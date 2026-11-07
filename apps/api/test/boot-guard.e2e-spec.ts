@@ -32,6 +32,35 @@ async function bootWith(urls: { database?: string; auth?: string }): Promise<voi
   }
 }
 
+// Heals a leftover disabled-RLS state first, for the whole file: a killed run of
+// the catalog tests below must not leave the test database weakened and fail
+// every other test here. Derived from the catalog, like the guard itself.
+let admin: PrismaClient;
+const restoreRls = async () => {
+  const tables = await admin.$queryRaw<{ relname: string }[]>`
+    SELECT c.relname::text AS relname
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+      AND (c.relname = 'companies'
+           OR EXISTS (SELECT 1 FROM pg_attribute a
+                       WHERE a.attrelid = c.oid AND a.attname = 'companyId' AND NOT a.attisdropped))`;
+  for (const { relname } of tables) {
+    await admin.$executeRawUnsafe(`ALTER TABLE "${relname}" ENABLE ROW LEVEL SECURITY`);
+    await admin.$executeRawUnsafe(`ALTER TABLE "${relname}" FORCE ROW LEVEL SECURITY`);
+  }
+};
+beforeAll(async () => {
+  admin = new PrismaClient({ datasourceUrl: adminUrl });
+  await restoreRls();
+});
+afterAll(async () => {
+  try {
+    await restoreRls();
+  } finally {
+    await admin.$disconnect();
+  }
+});
+
 describe('RLS-bypass boot guard', () => {
   it('boots on the constrained app and auth roles', async () => {
     await expect(bootWith({})).resolves.toBeUndefined();
@@ -110,6 +139,49 @@ describe('RLS-bypass boot guard', () => {
 
     it('refuses the member role on AUTH_DATABASE_URL too', async () => {
       await expect(bootWith({ auth: childUrl })).rejects.toThrow(/AUTH_DATABASE_URL.*BYPASSRLS/);
+    });
+  });
+
+  describe('catalog check: RLS must be enabled and forced on every tenant table', () => {
+    // With the tenant tables empty, the "zero rows visible" half of the guard is
+    // vacuously satisfied, so only the catalog check can notice that RLS is off.
+    // That is the state the guard used to boot in.
+    beforeEach(async () => {
+      await admin.$executeRawUnsafe(
+        'TRUNCATE TABLE audit_logs, users, projects, subscriptions, companies CASCADE',
+      );
+    });
+
+    it('control: boots on the correctly configured, empty database', async () => {
+      // Without this, the refusals below could pass by the guard always throwing.
+      await expect(bootWith({})).resolves.toBeUndefined();
+    });
+
+    // DATABASE_URL is checked first and the same catalog query serves
+    // AUTH_DATABASE_URL, so the auth connection's catalog check cannot be reached
+    // in isolation through bootWith; one refusal test covers the shared code.
+    it('refuses, naming companies, when RLS is disabled on an empty companies table', async () => {
+      expect(await admin.company.count()).toBe(0);
+      try {
+        await admin.$executeRawUnsafe('ALTER TABLE companies DISABLE ROW LEVEL SECURITY');
+        // Must be the catalog message naming the table, not the shared outer wrapper alone.
+        await expect(bootWith({})).rejects.toThrow(/DATABASE_URL.*not enabled and forced on: companies/);
+      } finally {
+        await restoreRls();
+      }
+    });
+
+    it('refuses when RLS is enabled but not forced, naming the table', async () => {
+      try {
+        await admin.$executeRawUnsafe('ALTER TABLE users NO FORCE ROW LEVEL SECURITY');
+        await expect(bootWith({})).rejects.toThrow(/not enabled and forced on: users/);
+      } finally {
+        await restoreRls();
+      }
+    });
+
+    it('boots again once RLS is restored', async () => {
+      await expect(bootWith({})).resolves.toBeUndefined();
     });
   });
 });
