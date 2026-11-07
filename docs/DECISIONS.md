@@ -53,10 +53,11 @@ reach `projects` or `audit_logs`. Cost: a third connection pool and the discipli
 nothing but `AuthService` may use it — enforced by that client being private to
 `AuthModule`.
 
-**Hardening (review round 1).** `raseed_auth` is created with the same default
-privileges as `raseed_app`, so it initially held full DML on `projects`, held off
-only by RLS. Before: `raseed_auth=arwd` on `projects`. After: the RLS migration runs
-`REVOKE ALL ON "projects" FROM "raseed_auth"`, so the role has no privilege there at
+**Hardening (review round 1).** `raseed_auth` was initially created with the same default
+privileges as `raseed_app`, so it held full DML on `projects`, held off only by RLS.
+Before: `raseed_auth=arwd` on `projects`. Round 1 revoked it by hand
+(`REVOKE ALL ON "projects" FROM "raseed_auth"`); round 2 below replaced that approach by removing
+the role from `ALTER DEFAULT PRIVILEGES` entirely, so it now has no privilege on `projects` at
 all and RLS is a second barrier rather than the only one. `audit_logs` (no
 UPDATE/DELETE) and `plans` (read-only) were already revoked the same way, and both app
 roles lost INSERT/UPDATE/DELETE on `_prisma_migrations`.

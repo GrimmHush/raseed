@@ -1,0 +1,55 @@
+import { parseEnv } from './env';
+
+const base = {
+  DATABASE_URL: 'postgresql://raseed_app:p@localhost:5433/raseed_dev?schema=public',
+  MIGRATION_DATABASE_URL: 'postgresql://raseed:p@localhost:5433/raseed_dev?schema=public',
+  AUTH_DATABASE_URL: 'postgresql://raseed_auth:p@localhost:5433/raseed_dev?schema=public',
+  JWT_ACCESS_SECRET: 'a'.repeat(32),
+  JWT_REFRESH_SECRET: 'b'.repeat(32),
+  CORS_ORIGINS: 'http://localhost:5173',
+  PUBLIC_WEB_URL: 'http://localhost:5173',
+  MAIL_FROM: 'no-reply@raseed.local',
+};
+
+describe('parseEnv', () => {
+  it('applies defaults for the optional values', () => {
+    const env = parseEnv(base);
+    expect(env.NODE_ENV).toBe('development');
+    expect(env.PORT).toBe(3000);
+    expect(env.JWT_ACCESS_TTL).toBe(900);
+    expect(env.JWT_REFRESH_TTL).toBe(2_592_000);
+  });
+
+  it('splits CORS_ORIGINS into a trimmed list', () => {
+    const env = parseEnv({ ...base, CORS_ORIGINS: 'http://a.test , http://b.test,' });
+    expect(env.CORS_ORIGINS).toEqual(['http://a.test', 'http://b.test']);
+  });
+
+  it('coerces numeric strings', () => {
+    expect(parseEnv({ ...base, PORT: '8080' }).PORT).toBe(8080);
+  });
+
+  it('rejects a missing database url', () => {
+    const { DATABASE_URL, ...rest } = base;
+    expect(() => parseEnv(rest)).toThrow(/DATABASE_URL/);
+  });
+
+  it('rejects a short jwt secret', () => {
+    expect(() => parseEnv({ ...base, JWT_ACCESS_SECRET: 'tooshort' })).toThrow(/JWT_ACCESS_SECRET/);
+  });
+
+  it('rejects identical access and refresh secrets', () => {
+    // Reusing one secret means a refresh token is accepted as an access token.
+    expect(() => parseEnv({ ...base, JWT_REFRESH_SECRET: base.JWT_ACCESS_SECRET })).toThrow(
+      /must differ/,
+    );
+  });
+
+  it('rejects an empty CORS allowlist', () => {
+    expect(() => parseEnv({ ...base, CORS_ORIGINS: '  ,  ' })).toThrow(/CORS_ORIGINS/);
+  });
+
+  it('reports every problem at once rather than the first', () => {
+    expect(() => parseEnv({ ...base, PORT: 'abc', MAIL_FROM: 'nope' })).toThrow(/PORT[\s\S]*MAIL_FROM|MAIL_FROM[\s\S]*PORT/);
+  });
+});
