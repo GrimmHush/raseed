@@ -46,6 +46,8 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    *   3. it does not own, or belong to the owner of, any tenant table (an
    *      owner can ALTER TABLE ... NO FORCE ROW LEVEL SECURITY), the tables
    *      being derived from the catalog.
+   *   3b. every tenant table has RLS enabled AND forced, read from the catalog
+   *      so it holds on an empty database, where a row count proves nothing.
    * And for DATABASE_URL only:
    *   4. with no tenant context it sees zero rows of `companies`. (.auth is
    *      exempt: it legitimately sees companies by design.)
@@ -119,6 +121,28 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
       const row = owned[0];
       if (!row || row.total < 1) throw new Error('no tenant tables found; has the schema been migrated?');
       if (row.owned.length > 0) throw new Error(`connection owns tenant tables (${row.owned.join(', ')})`);
+
+      // Catalog check, independent of row counts: with no rows the behavioural
+      // check below is vacuously zero, so a table whose RLS was switched off
+      // would pass it. The list comes from the catalog (every table with a
+      // companyId column, plus companies), so a table added later is covered
+      // without anyone remembering to register it here.
+      const unprotected = await client.$queryRaw<{ relname: string }[]>`
+        SELECT c.relname::text AS relname
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relkind IN ('r', 'p')
+          AND (c.relname = 'companies'
+               OR EXISTS (SELECT 1 FROM pg_attribute a
+                           WHERE a.attrelid = c.oid AND a.attname = 'companyId' AND NOT a.attisdropped))
+          AND NOT (c.relrowsecurity AND c.relforcerowsecurity)
+        ORDER BY c.relname`;
+      if (unprotected.length > 0) {
+        throw new Error(
+          `Row Level Security is not enabled and forced on: ${unprotected.map((r) => r.relname).join(', ')}`,
+        );
+      }
 
       if (checkRowCount) {
         // Behavioural check: with no tenant context a correctly-constrained
