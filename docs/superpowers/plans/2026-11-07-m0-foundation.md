@@ -2890,11 +2890,23 @@ describe('PrismaService.runInTenant', () => {
     expect(projects[0]?.companyId).toBe(companyA);
   });
 
-  it('ignores a caller-supplied companyId filter for another company', async () => {
+  it('rejects a caller-supplied companyId for another company', async () => {
+    // The extension REJECTS rather than rewrites. Rewriting was measured to be
+    // destructive on bulk mutations: under company A,
+    // deleteMany({where:{companyId: B}}) silently deleted A's OWN rows and
+    // reported success. A forged key is now a loud FORBIDDEN.
+    await expect(
+      prisma.runInTenant(ctx(companyA), (db) =>
+        db.project.findMany({ where: { companyId: companyB } }),
+      ),
+    ).rejects.toMatchObject({ code: ERROR_CODES.FORBIDDEN });
+  });
+
+  it('allows a caller-supplied companyId that matches the context', async () => {
     const projects = await prisma.runInTenant(ctx(companyA), (db) =>
-      db.project.findMany({ where: { companyId: companyB } }),
+      db.project.findMany({ where: { companyId: companyA } }),
     );
-    expect(projects).toHaveLength(0);
+    expect(projects).toHaveLength(1);
   });
 
   it('cannot update another company row even by its primary key', async () => {
@@ -4654,11 +4666,23 @@ describe('tenant isolation (HANDOVER section 13)', () => {
     expect(await ctx.owner.auditLog.count({ where: { companyId: b.companyId } })).toBe(1);
   });
 
-  it('cannot create a row attributed to another company', async () => {
-    // The extension overwrites a caller-supplied companyId; RLS would reject
-    // it even if the extension were removed.
+  it('rejects a create attributed to another company', async () => {
+    // The extension rejects a forged tenant key rather than rewriting it, and
+    // RLS would refuse the row even if the extension were removed. Use
+    // tenantCreate for legitimate creates -- it relaxes only companyId, where a
+    // bare cast would hide every missing required field.
+    await expect(
+      prisma.runInTenant(asTenant(a), (db) =>
+        db.project.create({ data: { name: 'Smuggled', companyId: b.companyId } as never }),
+      ),
+    ).rejects.toMatchObject({ code: ERROR_CODES.FORBIDDEN });
+
+    expect(await ctx.owner.project.count({ where: { name: 'Smuggled' } })).toBe(0);
+  });
+
+  it('creates with the context company when no companyId is supplied', async () => {
     const created = await prisma.runInTenant(asTenant(a), (db) =>
-      db.project.create({ data: { name: 'Smuggled', companyId: b.companyId } as never }),
+      db.project.create({ data: tenantCreate<Prisma.ProjectUncheckedCreateInput>({ name: 'Legit' }) }),
     );
     expect(created.companyId).toBe(a.companyId);
   });
