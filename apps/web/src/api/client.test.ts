@@ -1,0 +1,61 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, apiFetch } from './client';
+
+function mockFetch(status: number, body: unknown, ok = status < 400) {
+  return vi.fn().mockResolvedValue({
+    ok, status,
+    json: async () => body,
+    headers: new Headers({ 'content-type': 'application/json' }),
+  });
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('apiFetch', () => {
+  it('returns the parsed body on success', async () => {
+    vi.stubGlobal('fetch', mockFetch(200, { id: '1' }));
+    await expect(apiFetch<{ id: string }>('/me')).resolves.toEqual({ id: '1' });
+  });
+
+  it('sends credentials so the httpOnly refresh cookie travels', async () => {
+    const f = mockFetch(200, {});
+    vi.stubGlobal('fetch', f);
+    await apiFetch('/me');
+    expect(f.mock.calls[0]?.[1]).toMatchObject({ credentials: 'include' });
+  });
+
+  it('throws an ApiError carrying the stable code', async () => {
+    vi.stubGlobal('fetch', mockFetch(409, { code: 'EMAIL_TAKEN' }));
+    await expect(apiFetch('/auth/signup', { method: 'POST' })).rejects.toMatchObject({
+      code: 'EMAIL_TAKEN',
+      status: 409,
+    });
+  });
+
+  it('exposes validation field details', async () => {
+    vi.stubGlobal('fetch', mockFetch(422, { code: 'VALIDATION_FAILED', details: { fields: [{ path: 'email', code: 'invalid_string' }] } }));
+    const error = await apiFetch('/auth/signup', { method: 'POST' }).catch((e: unknown) => e as ApiError);
+    expect((error as ApiError).details).toEqual({ fields: [{ path: 'email', code: 'invalid_string' }] });
+  });
+
+  it('maps a network failure to the NETWORK code', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    await expect(apiFetch('/me')).rejects.toMatchObject({ code: 'NETWORK' });
+  });
+
+  it('maps an unparseable error body to INTERNAL rather than throwing a parse error', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: false, status: 502,
+      json: async () => { throw new SyntaxError('not json'); },
+      headers: new Headers(),
+    }));
+    await expect(apiFetch('/me')).rejects.toMatchObject({ code: 'INTERNAL', status: 502 });
+  });
+
+  it('attaches the bearer token when one is set', async () => {
+    const f = mockFetch(200, {});
+    vi.stubGlobal('fetch', f);
+    await apiFetch('/me', {}, 'token-123');
+    expect((f.mock.calls[0]?.[1] as RequestInit).headers).toMatchObject({ authorization: 'Bearer token-123' });
+  });
+});
