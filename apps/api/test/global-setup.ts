@@ -14,6 +14,12 @@ export default async function globalSetup(): Promise<void> {
   if (!url) throw new Error('TEST_ADMIN_DATABASE_URL must be set to run the e2e suite');
   const admin = new PrismaClient({ datasourceUrl: url });
   try {
+    // Self-heal a plan parked by a plans-guard run that was killed mid-test:
+    // re-adding BASIC alongside BASIC_PARKED would leave the table subtly wrong.
+    await admin.$executeRawUnsafe(
+      `DELETE FROM plans WHERE id = 'BASIC_PARKED' AND EXISTS (SELECT 1 FROM plans WHERE id = 'BASIC')`,
+    );
+    await admin.$executeRawUnsafe(`UPDATE plans SET id = 'BASIC' WHERE id = 'BASIC_PARKED'`);
     await seedPlans(admin);
   } finally {
     await admin.$disconnect();

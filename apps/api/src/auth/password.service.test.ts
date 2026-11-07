@@ -45,9 +45,14 @@ describe('PasswordService', () => {
     await service.verify(hash, 'wrong horse battery');
     const real = Number(process.hrtime.bigint() - start);
 
+    // The first call also computes the cached dummy HASH, which alone costs about
+    // a real verify. Warm it, then time the second call so only the verify is
+    // measured; otherwise a no-op verify would still pass.
+    await service.dummyVerify('anything at all');
     const dummyStart = process.hrtime.bigint();
     await service.dummyVerify('anything at all');
     const dummy = Number(process.hrtime.bigint() - dummyStart);
+    process.stderr.write(`dummy verify (warm) ${(dummy / 1e6).toFixed(1)} ms vs real verify ${(real / 1e6).toFixed(1)} ms\n`);
 
     // Same order of magnitude is enough; exact parity is not achievable.
     expect(dummy).toBeGreaterThan(real / 5);

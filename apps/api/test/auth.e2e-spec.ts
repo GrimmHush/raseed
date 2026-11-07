@@ -153,12 +153,21 @@ describe('auth', () => {
       expect(res.body).toEqual({ code: ERROR_CODES.INVALID_CREDENTIALS });
     });
 
-    it('returns the same code for an unknown identifier, so accounts cannot be enumerated', async () => {
-      const res = await request(app.getHttpServer())
+    it('answers an unknown identifier exactly as it answers a wrong password', async () => {
+      const wrongPassword = await request(app.getHttpServer())
         .post('/auth/login')
-        .send({ identifier: 'nobody@example.com', password: 'wrong password!!', deviceId: 'device-a' })
-        .expect(401);
-      expect(res.body).toEqual({ code: ERROR_CODES.INVALID_CREDENTIALS });
+        .send({ identifier: 'saif@example.com', password: 'wrong password!!', deviceId: 'device-a' });
+      const unknownUser = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ identifier: 'nobody@example.com', password: 'wrong password!!', deviceId: 'device-a' });
+
+      expect(wrongPassword.status).toBe(401);
+      expect(unknownUser.status).toBe(wrongPassword.status);
+      expect(unknownUser.body).toEqual(wrongPassword.body);
+      expect(unknownUser.body).toEqual({ code: ERROR_CODES.INVALID_CREDENTIALS });
+      // Neither response may set a cookie: that would also tell them apart.
+      expect(unknownUser.headers['set-cookie']).toBeUndefined();
+      expect(wrongPassword.headers['set-cookie']).toBeUndefined();
     });
 
     it('refuses a deactivated account', async () => {
@@ -325,13 +334,40 @@ describe('auth', () => {
     // session slides forward. Within one second the token value can be
     // byte-identical, and there is no reuse detection (DECISIONS D-005).
     it('re-issues the refresh cookie with the same security attributes', async () => {
-      const res = await agent.post('/auth/refresh').send({}).expect(200);
-      const cookie = (res.headers['set-cookie'] as unknown as string[] | undefined)?.find((c) =>
-        c.startsWith('raseed_rt='),
+      // Attribute names and values, minus the cookie value and the Expires
+      // timestamp (both vary by the second). Max-Age is compared by presence and
+      // value, since it is a fixed TTL, not a timestamp.
+      const attributes = (res: request.Response) => {
+        const header = (res.headers['set-cookie'] as unknown as string[]).find((c) => c.startsWith('raseed_rt='));
+        expect(header).toBeDefined();
+        return header!
+          .split(';')
+          .slice(1)
+          .map((part) => part.trim())
+          .filter((part) => !/^Expires=/i.test(part))
+          .sort();
+      };
+
+      const login = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ identifier: signup.email, password: signup.password, deviceId: 'device-a' })
+        .expect(200);
+      // The refresh must present the cookie the login issued, not the signup one.
+      const loginCookie = (login.headers['set-cookie'] as unknown as string[])[0]!.split(';')[0]!;
+      const refreshed = await request(app.getHttpServer())
+        .post('/auth/refresh')
+        .set('Cookie', loginCookie)
+        .send({})
+        .expect(200);
+
+      const before = attributes(login);
+      const after = attributes(refreshed);
+      expect(after).toEqual(before);
+      expect(after).toEqual(
+        expect.arrayContaining(['HttpOnly', 'SameSite=Lax', 'Path=/auth', expect.stringMatching(/^Max-Age=\d+$/)]),
       );
-      expect(cookie).toMatch(/HttpOnly/i);
-      expect(cookie).toMatch(/SameSite=Lax/i);
-      expect(cookie).toMatch(/Path=\/auth/);
+      // Secure is gated on NODE_ENV=production, so it must be absent under test.
+      expect(after.some((a) => /^Secure$/i.test(a))).toBe(false);
     });
 
     it('rejects a validly signed refresh token whose cid is not a uuid, with 401 not 500', async () => {
