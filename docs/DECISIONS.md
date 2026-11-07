@@ -43,7 +43,7 @@ cross-site request except a top-level GET navigation, so a cross-site POST to
 `/auth/refresh` arrives without the cookie and is rejected as unauthenticated. That meets
 the intent of section 13 without a token. Every other endpoint authenticates with an
 `Authorization: Bearer` header, which a cross-site form or image cannot set, and the
-cookie is scoped to `Path=/auth` so no other route receives it.
+cookie was originally scoped to `Path=/auth` (see the correction below).
 
 **Condition.** This holds only while the cookie is `SameSite=Lax` (or `Strict`) and no
 state-changing endpoint accepts a cookie on GET. If the refresh cookie is ever changed to
@@ -51,6 +51,25 @@ state-changing endpoint accepts a cookie on GET. If the refresh cookie is ever c
 Origin / Sec-Fetch-Site check) becomes mandatory **in the same change**. The comment on
 `setRefreshCookie` in `auth.controller.ts` points here so the constraint travels with
 the setting.
+
+**Correction (2026-11-08): the cookie path is `/`, not `/auth`.** The original
+`Path=/auth` scoping made `POST /auth/refresh` unreachable. The web client calls
+`/api/auth/refresh`; the Vite proxy strips `/api` only on the outbound request, so the
+browser stored the cookie for `/auth` while requesting `/api/auth/refresh`, and under
+RFC 6265 path-matching `/auth` is not a prefix of that path. The cookie was never sent.
+The same mismatch occurs with any same-origin `/api` routing in production. The API's
+refresh tests called `/auth/refresh` directly, which is why they passed. Path scoping was
+defence in depth only: `SameSite=Lax` is the CSRF control and `httpOnly` blocks script
+access, so scoping bought little and coupled the cookie to proxy configuration. The path
+is now `/` in both `setRefreshCookie` and `clearCookie` (a shared constant), and the e2e
+suite pins it. A `cookiePathRewrite` in the dev proxy was rejected: it would be correct
+only in dev.
+
+**Deployment requirement this exposes.** Web and API must be **same-origin** (or at
+least same-site) for the refresh POST to carry a `SameSite=Lax` cookie at all. A
+cross-site split would withhold the cookie and refresh would fail. If they are ever
+split across origins, the Condition above applies and a CSRF token becomes mandatory in
+that same change.
 
 **Consequences.** No token plumbing in M0. Older browsers that ignore SameSite are not
 covered; the supported baseline is evergreen browsers.

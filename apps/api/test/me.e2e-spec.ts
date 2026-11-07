@@ -192,7 +192,9 @@ describe('/me', () => {
 
       const setCookie = (res.headers['set-cookie'] as unknown as string[]).join(';');
       expect(setCookie).toMatch(/raseed_rt=;/);
-      expect(setCookie).toMatch(/Path=\/auth/);
+      // Must equal the path the cookie was set with, and be '/' (D-006): the browser
+      // requests /api/auth/*, which a '/auth' cookie never matches.
+      expect(setCookie).toMatch(/Path=\/(;|$)/);
       expect(setCookie).toMatch(/Expires=Thu, 01 Jan 1970/);
 
       const after = await ctx.owner.$queryRaw<{ sv: number; did: string | null }[]>`

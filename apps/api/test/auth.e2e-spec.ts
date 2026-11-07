@@ -56,7 +56,7 @@ describe('auth', () => {
       const cookie = (res.headers['set-cookie'] as unknown as string[]).find((c) => c.startsWith('raseed_rt='));
       expect(cookie).toMatch(/HttpOnly/i);
       expect(cookie).toMatch(/SameSite=Lax/i);
-      expect(cookie).toMatch(/Path=\/auth/);
+      expect(cookie).toMatch(/Path=\/(;|$)/);
     });
 
     it('rejects a duplicate email with EMAIL_TAKEN', async () => {
@@ -361,8 +361,13 @@ describe('auth', () => {
       const after = attributes(refreshed);
       expect(after).toEqual(before);
       expect(after).toEqual(
-        expect.arrayContaining(['HttpOnly', 'SameSite=Lax', 'Path=/auth', expect.stringMatching(/^Max-Age=\d+$/)]),
+        expect.arrayContaining(['HttpOnly', 'SameSite=Lax', 'Path=/', expect.stringMatching(/^Max-Age=\d+$/)]),
       );
+      // Pinned deliberately: '/auth' looks tighter but the browser requests
+      // /api/auth/refresh, so such a cookie is never sent. Loosening or tightening
+      // this means reading docs/DECISIONS.md D-006 first.
+      expect(after).toContain('Path=/');
+      expect(after).not.toContain('Path=/auth');
       // Secure is gated on NODE_ENV=production, so it must be absent under test.
       expect(after.some((a) => /^Secure$/i.test(a))).toBe(false);
     });

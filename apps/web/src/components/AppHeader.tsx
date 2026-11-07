@@ -12,7 +12,7 @@ export function AppHeader() {
       <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 p-4">
         <div className="flex items-baseline gap-2">
           <span className="text-lg font-bold text-brand-700">{t('app.name')}</span>
-          <span className="truncate text-sm text-slate-500">{session?.company.name}</span>
+          <span className="truncate text-sm text-slate-500"><bdi>{session?.company.name}</bdi></span>
         </div>
         <div className="flex items-center gap-2">
           <LanguageToggle />

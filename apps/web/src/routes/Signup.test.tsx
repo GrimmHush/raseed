@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
+import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { Signup } from './Signup';
 
 function renderSignup() {
@@ -21,6 +22,12 @@ async function fillValid(password = 'correct horse battery', email = 'saif@examp
   await userEvent.type(screen.getByLabelText('Password'), password);
 }
 
+const created = reply(201, {
+  accessToken: 't',
+  user: { id: 'u', name: 'Saif', role: 'MANAGEMENT', locale: 'ar', homeProjectId: null },
+  company: { id: 'c', name: 'X', defaultLocale: 'ar' },
+});
+
 describe('Signup', () => {
   beforeEach(async () => {
     localStorage.clear();
@@ -29,56 +36,51 @@ describe('Signup', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('renders the Arabic heading by default', async () => {
+    stubApi();
     renderSignup();
     expect(await screen.findByRole('heading', { name: 'أنشئ حساب شركتك' })).toBeInTheDocument();
   });
 
   it('renders the English heading after switching language', async () => {
+    stubApi();
     await setLocale('en');
     renderSignup();
     expect(await screen.findByRole('heading', { name: 'Create your company account' })).toBeInTheDocument();
   });
 
   it('submits the form and calls the signup endpoint', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true, status: 201,
-      json: async () => ({ accessToken: 't', user: { id: 'u', name: 'Saif', role: 'MANAGEMENT', locale: 'ar', homeProjectId: null }, company: { id: 'c', name: 'X', defaultLocale: 'ar' } }),
-      headers: new Headers(),
-    });
-    vi.stubGlobal('fetch', fetchMock);
+    const api = stubApi({ '/auth/signup': created });
     await setLocale('en');
     renderSignup();
 
     await fillValid();
     await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    const [url, init] = fetchMock.mock.calls[0]!;
-    expect(String(url)).toContain('/auth/signup');
-    expect(JSON.parse((init as RequestInit).body as string)).toMatchObject({ companyName: 'Nairobi Contractors', email: 'saif@example.com' });
+    await waitFor(() => expect(callsTo(api, '/auth/signup')).toHaveLength(1));
+    expect(bodyOf(callsTo(api, '/auth/signup')[0])).toMatchObject({ companyName: 'Nairobi Contractors', email: 'saif@example.com' });
   });
 
-  it('sends the language the user is looking at as their locale', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: false, status: 409, json: async () => ({ code: 'EMAIL_TAKEN' }), headers: new Headers(),
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    await setLocale('en');
-    renderSignup();
+  it.each([['en', 'Create account'], ['ar', 'إنشاء الحساب']] as const)(
+    'sends the on-screen language (%s) as the new user\'s locale',
+    async (locale, submit) => {
+      const api = stubApi({ '/auth/signup': reply(409, { code: 'EMAIL_TAKEN' }) });
+      await setLocale(locale);
+      renderSignup();
 
-    await fillValid();
-    await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+      await userEvent.type(screen.getByLabelText(locale === 'en' ? 'Company name' : 'اسم الشركة'), 'Nairobi Contractors');
+      await userEvent.type(screen.getByLabelText(locale === 'en' ? 'Your name' : 'اسمك'), 'Saif');
+      await userEvent.type(screen.getByLabelText(locale === 'en' ? 'Email' : 'البريد الإلكتروني'), 'saif@example.com');
+      await userEvent.type(screen.getByLabelText(locale === 'en' ? 'Password' : 'كلمة المرور'), 'correct horse battery');
+      await userEvent.click(screen.getByRole('button', { name: submit }));
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    const body = JSON.parse((fetchMock.mock.calls[0]![1] as RequestInit).body as string) as { locale: string };
-    // Otherwise the server default (Arabic) would flip an English user back on signup.
-    expect(body.locale).toBe('en');
-  });
+      await waitFor(() => expect(callsTo(api, '/auth/signup')).toHaveLength(1));
+      // Otherwise the server default (Arabic) would flip an English user back on signup.
+      expect(bodyOf(callsTo(api, '/auth/signup')[0])['locale']).toBe(locale);
+    },
+  );
 
   it('shows a translated error for a taken email', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-      ok: false, status: 409, json: async () => ({ code: 'EMAIL_TAKEN' }), headers: new Headers(),
-    }));
+    stubApi({ '/auth/signup': reply(409, { code: 'EMAIL_TAKEN' }) });
     await setLocale('en');
     renderSignup();
 
@@ -89,9 +91,7 @@ describe('Signup', () => {
   });
 
   it('falls back to the generic message for a code the catalogue does not know', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-      ok: false, status: 500, json: async () => ({ code: 'SOMETHING_NEW' }), headers: new Headers(),
-    }));
+    stubApi({ '/auth/signup': reply(500, { code: 'SOMETHING_NEW' }) });
     await setLocale('en');
     renderSignup();
 
@@ -101,9 +101,8 @@ describe('Signup', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong. Please try again.');
   });
 
-  it('validates client-side before calling the API', async () => {
-    const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+  it('validates client-side, shows the message and keeps the password rule visible', async () => {
+    const api = stubApi();
     await setLocale('en');
     renderSignup();
 
@@ -112,10 +111,31 @@ describe('Signup', () => {
 
     // Same zod schema as the API, so an obviously bad password costs no round trip.
     await waitFor(() => expect(screen.getByLabelText('Password')).toHaveAttribute('aria-invalid', 'true'));
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(callsTo(api, '/auth/signup')).toHaveLength(0);
+    expect(screen.getByText('Please check the highlighted fields.')).toBeInTheDocument();
+    // The rule must not vanish at the moment the user has broken it.
+    expect(screen.getByText('At least 12 characters')).toBeInTheDocument();
+    expect(screen.getByLabelText('Password')).toHaveAccessibleDescription(
+      'At least 12 characters Please check the highlighted fields.',
+    );
+  });
+
+  it('asks for an email when none is given, using the CONTACT_REQUIRED text', async () => {
+    const api = stubApi();
+    await setLocale('en');
+    renderSignup();
+
+    await userEvent.type(screen.getByLabelText('Company name'), 'Nairobi Contractors');
+    await userEvent.type(screen.getByLabelText('Your name'), 'Saif');
+    await userEvent.type(screen.getByLabelText('Password'), 'correct horse battery');
+    await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(await screen.findByText('Enter an email address or a phone number.')).toBeInTheDocument();
+    expect(callsTo(api, '/auth/signup')).toHaveLength(0);
   });
 
   it('keeps the email field LTR inside the Arabic page', async () => {
+    stubApi();
     renderSignup();
     expect(await screen.findByLabelText('البريد الإلكتروني')).toHaveAttribute('dir', 'ltr');
   });

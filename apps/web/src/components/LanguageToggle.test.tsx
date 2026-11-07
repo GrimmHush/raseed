@@ -1,15 +1,19 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n } from '../i18n';
+import { stubApi } from '../test/stubApi';
 import { LanguageToggle } from './LanguageToggle';
 
 describe('LanguageToggle', () => {
   beforeEach(async () => {
     localStorage.clear();
     await initI18n();
+    stubApi();
   });
+
+  afterEach(() => vi.unstubAllGlobals());
 
   it('offers English while the UI is Arabic', async () => {
     render(<AuthProvider><LanguageToggle /></AuthProvider>);
