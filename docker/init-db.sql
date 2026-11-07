@@ -30,14 +30,13 @@ GRANT CONNECT ON DATABASE raseed_dev TO raseed_auth;
 GRANT USAGE ON SCHEMA public TO raseed_app;
 GRANT USAGE ON SCHEMA public TO raseed_auth;
 -- Tables are created by raseed_owner, so default privileges are declared for it.
+-- raseed_auth deliberately gets NO default privileges: it is reachable by
+-- unauthenticated traffic, so the m0_rls migration grants it exactly what the
+-- login/signup path needs and nothing on any future table.
 ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO raseed_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
-  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO raseed_auth;
-ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO raseed_app;
-ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
-  GRANT USAGE, SELECT ON SEQUENCES TO raseed_auth;
 
 \connect raseed_test
 ALTER SCHEMA public OWNER TO raseed_owner;
@@ -49,8 +48,4 @@ GRANT USAGE ON SCHEMA public TO raseed_auth;
 ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO raseed_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
-  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO raseed_auth;
-ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO raseed_app;
-ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
-  GRANT USAGE, SELECT ON SEQUENCES TO raseed_auth;
