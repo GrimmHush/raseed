@@ -491,11 +491,11 @@ Create `packages/shared/package.json`:
   "version": "0.0.0",
   "private": true,
   "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
-  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "types": "./src/index.ts",
+  "exports": { ".": { "types": "./src/index.ts", "default": "./dist/index.js" } },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "dev": "tsc -p tsconfig.json --watch --preserveWatchOutput",
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit",
@@ -514,7 +514,9 @@ Create `packages/shared/package.json`:
 
 The package emits **CommonJS** and the compiled API consumes it from `dist`. An earlier version of this plan pointed `main` at `src/index.ts` so consumers would compile the source and avoid build ordering entirely. That works for Vite and for ts-jest, which both resolve the source directly, but **not** for `apps/api`, which compiles to CommonJS and runs under plain Node: `node dist/src/main.js` fails with `ERR_MODULE_NOT_FOUND` against a `type: module` package whose `exports` point at a `.ts` file. Task 5 hit exactly that, and the real server never booted.
 
-So the split is deliberate: tests and the web dev server keep mapping `@raseed/shared` to the source, so they stay fast and need no build, while the compiled API consumes `dist`. The root `dev` script builds shared first, and `apps/api` builds it ahead of its own build.
+So the split is deliberate: **types resolve from source, runtime resolves from `dist`.** Tests, `typecheck` and the web dev server all read `src` and need no build; only the compiled API requires `dist` at runtime. The root `dev` script builds shared first, and `apps/api` builds it ahead of its own build.
+
+Note that `"types"` must point at `./src/index.ts` in **both** the top-level field and the `exports` condition. `apps/api` uses `moduleResolution: "Node"`, which ignores `exports` entirely and falls back to the top-level fields, while other resolvers read `exports` — so setting only one leaves `pnpm typecheck` failing with `TS2307` on any clean checkout, which is exactly what happened once. Pointing `"types"` at `dist` instead makes a type check depend on a build that no type check performs, and the failure hides behind a stale `dist` until CI runs on a fresh clone.
 
 Create `packages/shared/tsconfig.json`:
 
@@ -529,6 +531,16 @@ Create `packages/shared/tsconfig.json`:
     "rootDir": "src"
   },
   "include": ["src"]
+}
+```
+
+Create `packages/shared/tsconfig.build.json` — `build` and `dev` use this so compiled tests
+stay out of `dist`, while `typecheck` stays on the plain config so tests are still type-checked:
+
+```json
+{
+  "extends": "./tsconfig.json",
+  "exclude": ["**/*.test.ts"]
 }
 ```
 
@@ -1028,7 +1040,7 @@ Create `apps/api/package.json`:
   "scripts": {
     "dev": "dotenv -e ../../.env -- nest start --watch",
     "build": "nest build",
-    "start": "node dist/src/main.js",
+    "start": "node dist/main.js",
     "test": "jest --config jest.config.js",
     "test:e2e": "jest --config jest-e2e.config.js --runInBand",
     "typecheck": "tsc -p tsconfig.json --noEmit",
@@ -1094,6 +1106,22 @@ Create `apps/api/tsconfig.json`:
 ```
 
 `strictPropertyInitialization` is off because Nest's constructor injection assigns `private readonly` members the compiler cannot see; `module: CommonJS` because Nest's decorator metadata requires it. Everything else stays strict.
+
+Create `apps/api/tsconfig.build.json`. `nest build` picks this up automatically when present,
+so the deploy artifact carries only `src` — without it, `rootDir: "."` emits `dist/prisma` and
+`dist/test` too, shipping seed scripts and test code into the runtime image:
+
+```json
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "rootDir": "src" },
+  "include": ["src"],
+  "exclude": ["**/*.test.ts", "**/*.e2e-spec.ts"]
+}
+```
+
+Leave the plain `tsconfig.json` as it is: `typecheck`, jest and ts-jest all rely on it including
+`prisma` and `test`. This is also why `start` runs `dist/main.js` rather than `dist/src/main.js`.
 
 Create `apps/api/nest-cli.json`:
 
