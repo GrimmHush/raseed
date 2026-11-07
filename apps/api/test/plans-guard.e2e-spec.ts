@@ -8,7 +8,24 @@ describe('plans boot check', () => {
   const admin = new PrismaClient({ datasourceUrl: process.env.TEST_ADMIN_DATABASE_URL });
   const parked = `${PlanId.BASIC}_PARKED`;
 
-  afterAll(() => admin.$disconnect());
+  // A killed earlier run can leave the plan parked. Undo that before anything
+  // else, and also in afterAll, so the table is never left subtly wrong.
+  const unpark = async () => {
+    await admin.$executeRawUnsafe(
+      `DELETE FROM plans WHERE id = '${parked}'
+         AND EXISTS (SELECT 1 FROM plans WHERE id = '${PlanId.BASIC}')`,
+    );
+    await admin.$executeRawUnsafe(`UPDATE plans SET id = '${PlanId.BASIC}' WHERE id = '${parked}'`);
+  };
+
+  beforeAll(unpark);
+  afterAll(async () => {
+    try {
+      await unpark();
+    } finally {
+      await admin.$disconnect();
+    }
+  });
 
   it('refuses to boot when the BASIC plan is absent, and names db:seed', async () => {
     // Renamed rather than deleted: plans.id is referenced ON UPDATE CASCADE, and
