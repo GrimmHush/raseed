@@ -17,6 +17,8 @@ export interface TenantContext {
   homeProjectId: string | null;
   deviceId?: string;
   requestId?: string;
+  /** Client address (req.ip), so AuditService can record it without each caller remembering to. */
+  ip?: string;
   /** Transaction-scoped, tenancy-extended client for this request. */
   db: TenantDb;
 }

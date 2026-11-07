@@ -7,6 +7,34 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-006 — CSRF protection for the refresh cookie is SameSite=Lax
+
+**Date:** 2026-11-07
+**Status:** Accepted for M0
+
+**Context.** `HANDOVER.md` section 13 requires CSRF protection on cookie-authenticated
+endpoints. `POST /auth/refresh` is cookie-authenticated (the `raseed_rt` cookie) and
+`@Public`, and it has no CSRF token or Origin check.
+
+**Decision.** `SameSite=Lax` is the control. Lax withholds the cookie from every
+cross-site request except a top-level GET navigation, so a cross-site POST to
+`/auth/refresh` arrives without the cookie and is rejected as unauthenticated. That meets
+the intent of section 13 without a token. Every other endpoint authenticates with an
+`Authorization: Bearer` header, which a cross-site form or image cannot set, and the
+cookie is scoped to `Path=/auth` so no other route receives it.
+
+**Condition.** This holds only while the cookie is `SameSite=Lax` (or `Strict`) and no
+state-changing endpoint accepts a cookie on GET. If the refresh cookie is ever changed to
+`SameSite=None`, or any non-GET cross-site flow is introduced, a CSRF token (or a strict
+Origin / Sec-Fetch-Site check) becomes mandatory **in the same change**. The comment on
+`setRefreshCookie` in `auth.controller.ts` points here so the constraint travels with
+the setting.
+
+**Consequences.** No token plumbing in M0. Older browsers that ignore SameSite are not
+covered; the supported baseline is evergreen browsers.
+
+---
+
 ## D-005 — Refresh cookies are not theft-proof in M0
 
 **Date:** 2026-11-07

@@ -1,0 +1,40 @@
+import { Controller, Get, Module, Post } from '@nestjs/common';
+import { Role } from '@raseed/shared';
+import { AuditService } from '../../src/audit/audit.service';
+import { Roles } from '../../src/auth/decorators/roles.decorator';
+import { PrismaService } from '../../src/prisma/prisma.service';
+
+/** Observations a probe route leaves for the test to assert on. */
+export const probeState = { auditRowsVisibleInsideTx: -1 };
+
+/**
+ * Test-only routes, registered by createTestApp(extraImports) and never by
+ * AppModule, so they cannot ship. They run through the real global guards,
+ * Reflector and interceptor.
+ */
+@Controller('__probe')
+export class ProbeController {
+  constructor(
+    private readonly audit: AuditService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  @Get('roles')
+  @Roles(Role.MANAGEMENT, Role.STORES_MANAGER)
+  restricted() {
+    return { ok: true };
+  }
+
+  /** Writes an audit row, proves it is visible in the transaction, then fails. */
+  @Post('audit-then-throw')
+  async auditThenThrow() {
+    await this.audit.record({ action: 'PROBE_ROLLBACK', entity: 'Probe' });
+    probeState.auditRowsVisibleInsideTx = await this.prisma.db.auditLog.count({
+      where: { action: 'PROBE_ROLLBACK' },
+    });
+    throw new Error('probe: deliberate failure after the audit write');
+  }
+}
+
+@Module({ controllers: [ProbeController] })
+export class ProbeModule {}

@@ -4,6 +4,7 @@ import { JwtService } from '@nestjs/jwt';
 import { ERROR_CODES } from '@raseed/shared';
 import { AuthService } from '../src/auth/auth.service';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { tenantStorage } from '../src/tenancy/tenant-context';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 
 const signup = {
@@ -147,15 +148,20 @@ describe('/me', () => {
         .send({ locale: 'en' })
         .expect(200);
       const rows = await ctx.owner.$queryRaw<
-        { companyId: string; deviceId: string; requestId: string; before: unknown; after: unknown; cid: string }[]
-      >`SELECT a."companyId", a."deviceId", a."requestId", a.before, a.after, u."companyId" AS cid
+        { companyId: string; deviceId: string; requestId: string; ip: string | null; before: unknown; after: unknown; cid: string }[]
+      >`SELECT a."companyId", a."deviceId", a."requestId", a.ip, a.before, a.after, u."companyId" AS cid
         FROM audit_logs a JOIN users u ON u.id = a."actorId"`;
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ deviceId: 'device-a', before: { locale: 'ar' }, after: { locale: 'en' } });
       expect(rows[0]!.companyId).toBe(rows[0]!.cid);
       expect(rows[0]!.requestId).toEqual(expect.any(String));
+      // Sourced from the request context, not passed by the call site.
+      expect(rows[0]!.ip).toEqual(expect.stringMatching(/\d|:/));
     });
 
+    // Tests PIPE ORDERING only: validation rejects before the handler runs, so
+    // AuditService.record() is never called here. It is NOT rollback coverage; see
+    // guards.e2e-spec.ts ('audit atomicity') for that.
     it('writes no audit row when validation fails', async () => {
       await request(app.getHttpServer())
         .patch('/me/locale')
@@ -223,6 +229,33 @@ describe('/me', () => {
         expect(spy).toHaveBeenCalledTimes(1);
         // The unresolved role is an explicit null, never a guessed role.
         expect(spy.mock.calls[0]![0].role).toBeNull();
+      } finally {
+        spy.mockRestore();
+      }
+      const after = await ctx.owner.$queryRaw<{ did: string | null }[]>`SELECT "activeDeviceId" AS did FROM users`;
+      expect(after[0]!.did).toBeNull();
+    });
+
+    it('opens its own context when the ambient one belongs to another company (mismatch branch)', async () => {
+      const prisma = app.get(PrismaService);
+      const auth = app.get(AuthService);
+      const user = (
+        await ctx.owner.$queryRaw<{ id: string; cid: string }[]>`SELECT id, "companyId" AS cid FROM users`
+      )[0]!;
+      // An ambient context for a DIFFERENT company, whose db must never be touched.
+      const poisoned = new Proxy({}, { get: () => { throw new Error('foreign tenant db was used'); } });
+      const foreign = {
+        companyId: '11111111-1111-4111-8111-111111111111',
+        userId: user.id,
+        role: 'MANAGEMENT' as const,
+        homeProjectId: null,
+        db: poisoned as never,
+      };
+      const spy = jest.spyOn(prisma, 'runInTenant');
+      try {
+        await tenantStorage.run(foreign, () => auth.logout(user.id, user.cid));
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(spy.mock.calls[0]![0].companyId).toBe(user.cid);
       } finally {
         spy.mockRestore();
       }
