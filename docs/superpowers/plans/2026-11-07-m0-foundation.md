@@ -4747,7 +4747,7 @@ docker exec raseed-postgres psql -U raseed -d raseed_test \
   -c 'ALTER TABLE users ENABLE ROW LEVEL SECURITY; ALTER TABLE users FORCE ROW LEVEL SECURITY;'
 ```
 
-Then **verify** the restore rather than assuming it, across every tenant table and both databases — a test database left with RLS off silently weakens every future run, and nothing else would notice:
+Then **verify** the restore rather than assuming it, across every tenant table and both databases. Note what the actual hazard is, because an earlier version of this paragraph overstated it: `rls.e2e-spec.ts`'s catalog coverage guard **does** catch a tenant table left without RLS — measured at 8 failures of 17 with one table's RLS dropped — so the next e2e run fails loudly rather than passing weakly. The reason to verify here is narrower and still worth it: the failure surfaces in a *different* suite from the one you were working on, so it reads as an unrelated regression, and a `db:deploy:test` that exits successfully having done nothing invites you to believe the restore worked:
 
 ```bash
 for db in raseed_dev raseed_test; do
