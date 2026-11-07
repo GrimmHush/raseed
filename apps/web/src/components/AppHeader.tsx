@@ -1,0 +1,24 @@
+import { useTranslation } from 'react-i18next';
+import { useAuth } from '../auth/AuthProvider';
+import { LanguageToggle } from './LanguageToggle';
+import { Button } from './ui/Button';
+
+export function AppHeader() {
+  const { t } = useTranslation('common');
+  const { session, logout } = useAuth();
+
+  return (
+    <header className="border-b border-slate-200 bg-white">
+      <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 p-4">
+        <div className="flex items-baseline gap-2">
+          <span className="text-lg font-bold text-brand-700">{t('app.name')}</span>
+          <span className="truncate text-sm text-slate-500">{session?.company.name}</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <LanguageToggle />
+          <Button variant="ghost" onClick={() => void logout()}>{t('nav.logout')}</Button>
+        </div>
+      </div>
+    </header>
+  );
+}

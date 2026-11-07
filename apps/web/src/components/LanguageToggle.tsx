@@ -1,0 +1,34 @@
+import { useTranslation } from 'react-i18next';
+import { Locale, type LocaleValue } from '@raseed/shared';
+import { setLocale } from '../i18n';
+import { useAuth } from '../auth/AuthProvider';
+
+export function LanguageToggle() {
+  const { t, i18n } = useTranslation('common');
+  const { session, authedFetch } = useAuth();
+  const next: LocaleValue = i18n.language === Locale.AR ? Locale.EN : Locale.AR;
+
+  async function onToggle() {
+    await setLocale(next);
+    if (session) {
+      // Persisted on the user so the choice follows them to another device
+      // (HANDOVER section 12). Failure is non-fatal: the UI has already switched.
+      // authedFetch still signs the user out if this was the call that found
+      // the session had been replaced.
+      await authedFetch('/me/locale', { method: 'PATCH', body: JSON.stringify({ locale: next }) })
+        .catch(() => undefined);
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => void onToggle()}
+      lang={next}
+      aria-label={t('language.switchTo', { language: t(`language.${next}`) })}
+      className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+    >
+      {t(`language.${next}`)}
+    </button>
+  );
+}

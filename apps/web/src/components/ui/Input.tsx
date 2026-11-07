@@ -1,0 +1,26 @@
+import { forwardRef, type InputHTMLAttributes } from 'react';
+
+interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
+  invalid?: boolean;
+  /** For values that always read LTR: emails, phone numbers. */
+  ltr?: boolean;
+}
+
+export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
+  { invalid, ltr, className = '', ...props },
+  ref,
+) {
+  return (
+    <input
+      ref={ref}
+      aria-invalid={invalid || undefined}
+      // An email address is LTR even inside an Arabic page; without it
+      // the cursor and a leading "@" land on the wrong side.
+      dir={ltr ? 'ltr' : undefined} // logical-css-ignore: emails and phone numbers are direction-fixed content
+      // text-start, not a physical alignment: in Arabic this must align to the right.
+      className={`w-full rounded-lg border px-3 py-2.5 text-start text-base outline-none transition
+          focus:ring-2 focus:ring-brand-500/40 ${invalid ? 'border-red-500' : 'border-slate-300'} ${className}`}
+      {...props}
+    />
+  );
+});
