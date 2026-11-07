@@ -20,6 +20,18 @@ describe('parseEnv', () => {
     expect(env.JWT_REFRESH_TTL).toBe(2_592_000);
   });
 
+  it('defaults TRUST_PROXY to 0 (trust nothing)', () => {
+    expect(parseEnv(base).TRUST_PROXY).toBe(0);
+  });
+
+  it('accepts a hop count for TRUST_PROXY', () => {
+    expect(parseEnv({ ...base, TRUST_PROXY: '1' }).TRUST_PROXY).toBe(1);
+  });
+
+  it.each(['true', 'false', '-1', '1.5', 'loopback', ''])('rejects TRUST_PROXY=%j at boot', (bad) => {
+    expect(() => parseEnv({ ...base, TRUST_PROXY: bad })).toThrow(/TRUST_PROXY/);
+  });
+
   it('splits CORS_ORIGINS into a trimmed list', () => {
     const env = parseEnv({ ...base, CORS_ORIGINS: 'http://a.test , http://b.test,' });
     expect(env.CORS_ORIGINS).toEqual(['http://a.test', 'http://b.test']);

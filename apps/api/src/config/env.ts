@@ -5,6 +5,18 @@ const envSchema = z
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     PORT: z.coerce.number().int().positive().default(3000),
 
+    /**
+     * Number of reverse-proxy hops whose X-Forwarded-For to trust (Express
+     * `trust proxy`). Digits only: a bare 'true' would trust every hop and let a
+     * client choose the IP recorded in the audit log, so it is rejected at boot.
+     * 0 = trust nothing (req.ip is the socket address).
+     */
+    TRUST_PROXY: z
+      .string()
+      .regex(/^\d+$/, 'TRUST_PROXY must be a non-negative integer hop count (e.g. 0 or 1), not a boolean')
+      .default('0')
+      .transform(Number),
+
     DATABASE_URL: z.string().min(1),
     MIGRATION_DATABASE_URL: z.string().min(1),
     AUTH_DATABASE_URL: z.string().min(1),
