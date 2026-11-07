@@ -9,6 +9,7 @@
 CREATE OR REPLACE FUNCTION app_current_company() RETURNS uuid
   LANGUAGE sql
   STABLE
+  SET search_path = pg_catalog, public
   AS $$ SELECT NULLIF(current_setting('app.current_company_id', true), '')::uuid $$;
 
 -- companies: the tenant root keys on its own id.
@@ -48,9 +49,6 @@ CREATE POLICY "tenant_isolation" ON "projects"
   FOR ALL TO PUBLIC
   USING ("companyId" = app_current_company())
   WITH CHECK ("companyId" = app_current_company());
--- raseed_auth is reachable by unauthenticated traffic and has no business on
--- projects at all, so withdraw the default privileges rather than rely on RLS.
-REVOKE ALL ON "projects" FROM "raseed_auth";
 
 -- audit_logs: no bootstrap policy, and no UPDATE or DELETE policy either --
 -- the audit trail is append-and-read-only by construction (HANDOVER 13).
@@ -63,19 +61,26 @@ CREATE POLICY "tenant_isolation_insert" ON "audit_logs"
 
 -- Belt and braces: the append-only guarantee must survive even if RLS were
 -- ever disabled on this table, so the privileges are withdrawn as well.
-REVOKE UPDATE, DELETE ON "audit_logs" FROM "raseed_app", "raseed_auth";
+REVOKE UPDATE, DELETE ON "audit_logs" FROM "raseed_app";
 
 -- plans is the platform price list, not tenant data: deliberately no RLS.
--- It is readable by every role and writable only by the owner.
-REVOKE INSERT, UPDATE, DELETE ON "plans" FROM "raseed_app", "raseed_auth";
+-- It is readable by the app roles and writable only by the owner.
+REVOKE INSERT, UPDATE, DELETE ON "plans" FROM "raseed_app";
 
--- Prisma's own bookkeeping table: the app roles may read it but never rewrite
+-- Prisma's own bookkeeping table: raseed_app may read it but never rewrite
 -- migration history.
 -- Guarded because Prisma replays migrations into a shadow database, where this
 -- bookkeeping table does not exist; on every real database it does.
 DO $$
 BEGIN
   IF to_regclass('public._prisma_migrations') IS NOT NULL THEN
-    REVOKE INSERT, UPDATE, DELETE ON "_prisma_migrations" FROM "raseed_app", "raseed_auth";
+    REVOKE INSERT, UPDATE, DELETE ON "_prisma_migrations" FROM "raseed_app";
   END IF;
 END $$;
+
+-- raseed_auth is reachable by unauthenticated traffic, so it holds no default
+-- privileges (see docker/init-db.sql) and is granted exactly what the login
+-- lookup and signup need. No DELETE: nothing pre-authentication deletes, and it
+-- holds nothing at all on projects, audit_logs or any future table.
+GRANT SELECT, INSERT, UPDATE ON "companies", "subscriptions", "users" TO "raseed_auth";
+GRANT SELECT ON "plans" TO "raseed_auth";

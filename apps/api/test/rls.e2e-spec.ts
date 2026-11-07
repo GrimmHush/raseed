@@ -123,6 +123,26 @@ describe('Postgres Row Level Security', () => {
     }
   });
 
+  it('lets raseed_auth do the pre-authentication work on its three tables, but never delete', async () => {
+    const auth = new PrismaClient({ datasourceUrl: authUrl });
+    const id = randomUUID();
+    try {
+      // No tenant context is set: this is the signup path creating a company.
+      await auth.$executeRaw`INSERT INTO companies (id, name, "defaultLocale", "createdAt", "updatedAt")
+                             VALUES (${id}::uuid, 'auth-probe', 'ar', now(), now())`;
+      expect(await auth.$executeRaw`UPDATE companies SET name = 'auth-probe-2' WHERE id = ${id}::uuid`).toBe(1);
+      expect(await auth.$queryRaw<unknown[]>`SELECT id FROM companies WHERE id IN (${id}::uuid, ${companyA}::uuid)`).toHaveLength(2);
+      // Login lookup: users and subscriptions are readable across tenants (none seeded; must not error).
+      await auth.$queryRaw`SELECT id FROM users LIMIT 1`;
+      await auth.$queryRaw`SELECT id FROM subscriptions LIMIT 1`;
+      await auth.$queryRaw`SELECT id FROM plans LIMIT 1`;
+      await expect(auth.$executeRaw`DELETE FROM companies WHERE id = ${id}::uuid`).rejects.toThrow(/permission denied/i);
+    } finally {
+      await admin.$executeRaw`DELETE FROM companies WHERE id = ${id}::uuid`;
+      await auth.$disconnect();
+    }
+  });
+
   it('forbids updating or deleting audit rows: the privileges are revoked', async () => {
     await expect(
       app.$transaction(async (tx) => {
@@ -167,7 +187,8 @@ describe('Postgres Row Level Security', () => {
       SELECT has_table_privilege('raseed_app', 'audit_logs', 'UPDATE') AS upd,
              has_table_privilege('raseed_app', 'audit_logs', 'DELETE') AS del`;
     expect(priv).toEqual({ upd: false, del: false });
-    const [count] = await admin.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM audit_logs`;
+    // Scoped to this test's own company so other suites' audit rows cannot affect it.
+    const [count] = await admin.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM audit_logs WHERE "companyId" = ${companyA}::uuid`;
     expect(count?.n).toBe(0);
   });
 
@@ -214,6 +235,38 @@ describe('Postgres Row Level Security', () => {
             'and a tenant_isolation policy to your migration.',
         );
       }
+    });
+
+    it('gives raseed_auth no privilege on any tenant table that lacks an auth_bootstrap policy', async () => {
+      // raseed_auth is reachable by unauthenticated traffic. It may touch only
+      // the tables the login/signup path needs; a new tenant table must not
+      // hand it DML via a default privilege or a stray GRANT.
+      const tables = await admin.$queryRaw<{ name: string; privs: string | null }[]>`
+        SELECT c.relname AS name,
+               nullif(concat_ws(', ',
+                 CASE WHEN has_table_privilege('raseed_auth', c.oid, 'SELECT') THEN 'SELECT' END,
+                 CASE WHEN has_table_privilege('raseed_auth', c.oid, 'INSERT') THEN 'INSERT' END,
+                 CASE WHEN has_table_privilege('raseed_auth', c.oid, 'UPDATE') THEN 'UPDATE' END,
+                 CASE WHEN has_table_privilege('raseed_auth', c.oid, 'DELETE') THEN 'DELETE' END), '') AS privs
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relkind IN ('r', 'p')
+          AND (c.relname = 'companies'
+               OR EXISTS (SELECT 1 FROM pg_attribute a
+                           WHERE a.attrelid = c.oid AND a.attname = 'companyId' AND NOT a.attisdropped))
+          AND NOT EXISTS (SELECT 1 FROM pg_policies p
+                           WHERE p.schemaname = 'public' AND p.tablename = c.relname
+                             AND p.policyname = 'auth_bootstrap')
+        ORDER BY c.relname`;
+      const problems = tables.filter((t) => t.privs).map((t) => `"${t.name}": raseed_auth holds ${t.privs}`);
+      if (problems.length) {
+        throw new Error(
+          `raseed_auth must hold no privilege on tenant tables without an auth_bootstrap policy:\n  ${problems.join('\n  ')}\n` +
+            'Do not GRANT to raseed_auth; if the table really belongs to login/signup, add an auth_bootstrap policy and an explicit grant.',
+        );
+      }
+      expect(tables.map((t) => t.name)).toEqual(expect.arrayContaining(['projects', 'audit_logs']));
     });
 
     it('leaves plans, the platform-global price list, without RLS', async () => {

@@ -61,6 +61,14 @@ all and RLS is a second barrier rather than the only one. `audit_logs` (no
 UPDATE/DELETE) and `plans` (read-only) were already revoked the same way, and both app
 roles lost INSERT/UPDATE/DELETE on `_prisma_migrations`.
 
+**Least privilege (review round 2).** Revoking on `projects` by hand did not generalise: default
+privileges would still have handed `raseed_auth` full DML on every future table. It is now
+removed from `ALTER DEFAULT PRIVILEGES` entirely and receives, in the RLS migration, only
+`SELECT, INSERT, UPDATE` on `companies`, `subscriptions` and `users` plus `SELECT` on `plans`
+(no DELETE). The coverage guard also fails when `raseed_auth` holds any privilege on a tenant
+table without an `auth_bootstrap` policy. `app_current_company()` pins
+`search_path = pg_catalog, public`.
+
 **Scope limit.** RLS here defends against a *forgotten* tenant context or a missing
 `WHERE` clause. It does not defend against SQL injection, nor against an application
 bug that computes the wrong tenant id and sets it as the context: the database will
