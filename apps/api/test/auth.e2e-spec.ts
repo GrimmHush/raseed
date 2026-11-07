@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { JwtService } from '@nestjs/jwt';
 import type { INestApplication } from '@nestjs/common';
 import { ERROR_CODES } from '@raseed/shared';
 import { PasswordService } from '../src/auth/password.service';
@@ -73,7 +74,7 @@ describe('auth', () => {
       expect(res.body).toEqual({ code: ERROR_CODES.PHONE_TAKEN });
     });
 
-    it('gives the same EMAIL_TAKEN response whether the address is in this company or another', async () => {
+    it('reports an email registered to a different company as plain EMAIL_TAKEN, with no extra fields', async () => {
       // Emails are globally unique by design, so signup cannot tell the two
       // cases apart and must not try: the response is identical either way.
       await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
@@ -84,12 +85,28 @@ describe('auth', () => {
       expect(res.body).toEqual({ code: ERROR_CODES.EMAIL_TAKEN });
     });
 
-    it('rolls the whole signup back when the user insert fails', async () => {
+    it('leaves no orphan company or subscription after a rejected duplicate signup', async () => {
+      // The pre-check normally rejects this before any insert, so this asserts
+      // the outcome, not the transaction rollback path.
       await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
       await request(app.getHttpServer())
         .post('/auth/signup')
         .send({ ...secondSignup, email: signup.email })
         .expect(409);
+      expect(await ctx.owner.company.count()).toBe(1);
+      expect(await ctx.owner.subscription.count()).toBe(1);
+    });
+
+    it('lets exactly one of two concurrent signups with the same email win, and leaves one company', async () => {
+      // Both pass the pre-check or the loser hits P2002 inside the transaction;
+      // either way the outcome is one 201, one 409 EMAIL_TAKEN, one company.
+      const [a, b] = await Promise.all([
+        request(app.getHttpServer()).post('/auth/signup').send(signup),
+        request(app.getHttpServer()).post('/auth/signup').send({ ...secondSignup, email: signup.email }),
+      ]);
+      expect([a.status, b.status].sort()).toEqual([201, 409]);
+      const loser = a.status === 409 ? a : b;
+      expect(loser.body).toEqual({ code: ERROR_CODES.EMAIL_TAKEN });
       expect(await ctx.owner.company.count()).toBe(1);
       expect(await ctx.owner.subscription.count()).toBe(1);
     });
@@ -100,10 +117,11 @@ describe('auth', () => {
       expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
     });
 
-    it('defaults the company locale to Arabic', async () => {
+    it('defaults the user and company locale to Arabic', async () => {
       const { locale, ...rest } = signup;
       const res = await request(app.getHttpServer()).post('/auth/signup').send(rest).expect(201);
       expect(res.body.user.locale).toBe('ar');
+      expect(res.body.company.defaultLocale).toBe('ar');
     });
   });
 
@@ -173,7 +191,7 @@ describe('auth', () => {
       expect(byPhone.body.company.id).toBe(second.body.company.id);
     });
 
-    it('does not let one company password open another company account', async () => {
+    it('rejects a password that belongs to a different account', async () => {
       await request(app.getHttpServer()).post('/auth/signup').send(secondSignup).expect(201);
       const res = await request(app.getHttpServer())
         .post('/auth/login')
@@ -247,7 +265,7 @@ describe('auth', () => {
       expect(res.body).toEqual({ code: ERROR_CODES.SESSION_REPLACED });
     });
 
-    it('bumps sessionVersion on every login', async () => {
+    it('bumps sessionVersion and rebinds the device on a second login', async () => {
       const before = await ctx.owner.user.findFirstOrThrow({ where: { email: 'saif@example.com' } });
       await request(app.getHttpServer())
         .post('/auth/login')
@@ -286,14 +304,27 @@ describe('auth', () => {
       expect(res.body.refreshToken).toBeUndefined();
     });
 
-    it('keeps sessionVersion unchanged, so concurrent refreshes do not fight', async () => {
+    it('does not change sessionVersion on refresh', async () => {
       const before = await ctx.owner.user.findFirstOrThrow({ where: { email: signup.email } });
       await agent.post('/auth/refresh').send({}).expect(200);
       const after = await ctx.owner.user.findFirstOrThrow({ where: { email: signup.email } });
       expect(after.sessionVersion).toBe(before.sessionVersion);
     });
 
-    it('rotates the cookie so the session slides forward', async () => {
+    it('two concurrent refreshes with one cookie both succeed', async () => {
+      const cookie = (await agent.post('/auth/refresh').send({})).headers['set-cookie'] as unknown as string[];
+      const pair = cookie[0]!.split(';')[0]!;
+      const [a, b] = await Promise.all([
+        request(app.getHttpServer()).post('/auth/refresh').set('Cookie', pair).send({}),
+        request(app.getHttpServer()).post('/auth/refresh').set('Cookie', pair).send({}),
+      ]);
+      expect([a.status, b.status]).toEqual([200, 200]);
+    });
+
+    // "Rotation" here means the cookie is re-issued with a fresh Max-Age so the
+    // session slides forward. Within one second the token value can be
+    // byte-identical, and there is no reuse detection (DECISIONS D-005).
+    it('re-issues the refresh cookie with the same security attributes', async () => {
       const res = await agent.post('/auth/refresh').send({}).expect(200);
       const cookie = (res.headers['set-cookie'] as unknown as string[] | undefined)?.find((c) =>
         c.startsWith('raseed_rt='),
@@ -301,6 +332,36 @@ describe('auth', () => {
       expect(cookie).toMatch(/HttpOnly/i);
       expect(cookie).toMatch(/SameSite=Lax/i);
       expect(cookie).toMatch(/Path=\/auth/);
+    });
+
+    it('rejects a validly signed refresh token whose cid is not a uuid, with 401 not 500', async () => {
+      const jwt = new JwtService();
+      const user = await ctx.owner.user.findFirstOrThrow({ where: { email: signup.email } });
+      const token = jwt.sign(
+        { sub: user.id, cid: 'not-a-uuid', sv: user.sessionVersion, did: user.activeDeviceId, typ: 'refresh' },
+        { secret: process.env.JWT_REFRESH_SECRET, expiresIn: 60 },
+      );
+      const res = await request(app.getHttpServer())
+        .post('/auth/refresh')
+        .set('Cookie', `raseed_rt=${token}`)
+        .send({})
+        .expect(401);
+      expect(res.body).toEqual({ code: ERROR_CODES.UNAUTHENTICATED });
+    });
+
+    it('rejects a refresh token signed with HS512, though the secret is right', async () => {
+      const jwt = new JwtService();
+      const user = await ctx.owner.user.findFirstOrThrow({ where: { email: signup.email } });
+      const token = jwt.sign(
+        { sub: user.id, cid: user.companyId, sv: user.sessionVersion, did: user.activeDeviceId, typ: 'refresh' },
+        { secret: process.env.JWT_REFRESH_SECRET, expiresIn: 60, algorithm: 'HS512' },
+      );
+      const res = await request(app.getHttpServer())
+        .post('/auth/refresh')
+        .set('Cookie', `raseed_rt=${token}`)
+        .send({})
+        .expect(401);
+      expect(res.body).toEqual({ code: ERROR_CODES.UNAUTHENTICATED });
     });
 
     it('rejects a request with no cookie', async () => {

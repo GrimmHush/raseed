@@ -7,6 +7,29 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-005 — Refresh cookies are not theft-proof in M0
+
+**Date:** 2026-11-07
+**Status:** Accepted for M0
+
+**Context.** `POST /auth/refresh` authenticates with a signed, httpOnly, `/auth`-scoped
+cookie and compares the token's `sv` with the user's `sessionVersion`. It also compares
+the token's `did` with `activeDeviceId`, but both were written by the same login, so
+that check passes for anyone holding the cookie; a client-supplied device id would not
+help either, since `did` is readable from the JWT.
+
+**Decision.** Accept it. A refresh cookie exfiltrated from a device works from any
+device until the next login or logout, either of which increments `sessionVersion` and
+kills it. The `did` comparison stays as a consistency check only and is documented as
+such in `AuthService.refresh`.
+
+**Consequences.** The follow-up is rotation with reuse detection: a stored token id
+(`jti`) per session, rotated on every refresh, with replay of a superseded id revoking
+the session. Not implemented in M0. The cookie is already re-issued on each refresh,
+but that only slides the expiry; it is not reuse detection.
+
+---
+
 ## D-004 — A non-superuser schema owner, so FORCE ROW LEVEL SECURITY binds
 
 **Date:** 2026-11-07

@@ -40,6 +40,16 @@ describe('TokenService', () => {
     expect(() => service.verifyRefresh(service.signAccess(payload))).toThrow();
   });
 
+  it('refuses a token signed with a different HMAC algorithm', () => {
+    const forged = new JwtService().sign(payload, { secret: env.JWT_ACCESS_SECRET, algorithm: 'HS512' });
+    expect(() => service.verifyAccess(forged)).toThrow();
+    const forgedRefresh = new JwtService().sign(
+      { ...refreshInput, typ: 'refresh' },
+      { secret: env.JWT_REFRESH_SECRET, algorithm: 'HS384' },
+    );
+    expect(() => service.verifyRefresh(forgedRefresh)).toThrow();
+  });
+
   it('refuses a tampered token', () => {
     const token = service.signAccess(payload);
     const tampered = `${token.slice(0, -2)}xy`;

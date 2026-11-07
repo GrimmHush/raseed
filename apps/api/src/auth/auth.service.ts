@@ -24,6 +24,7 @@ export interface AuthResult {
 }
 
 const DAY_MS = 86_400_000;
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Context role for the two operations that open a tenant context before the
@@ -44,18 +45,27 @@ export class AuthService {
   /**
    * Creates company + trial subscription + first MANAGEMENT user (HANDOVER section 8.1).
    *
-   * CROSS-TENANT USE 1 of 2 of prisma.auth (the raseed_auth role, D-003): no
-   * tenant context can exist before the company row does. Every other method
-   * here uses runInTenant. Because this client has no tenancy extension,
-   * companyId is passed explicitly on each insert.
+   * prisma.auth (the raseed_auth role, D-003) has FOUR call sites in this file,
+   * each marked "prisma.auth call N of 4": signup's transaction (1), login's
+   * lookup (2), and the two probes in assertContactFree (3, 4). Everything else
+   * here uses runInTenant. Grep `prisma.auth` and audit every hit.
+   *
+   * Call 1 of 4: no tenant context can exist before the company row does.
+   * Because this client has no tenancy extension, companyId is passed explicitly
+   * on each insert.
    */
   async signup(input: SignupInput): Promise<AuthResult> {
+    // Hash BEFORE the contact pre-check. A taken address returns early, so if the
+    // hash came after it, response time alone (~4 ms taken vs ~25 ms free) would
+    // reveal whether an address is registered. Both arms must pay the same cost;
+    // the wasted hash on a duplicate is the point.
+    const passwordHash = await this.passwords.hash(input.password);
+
     // Emails and phones are globally unique, so a taken address may belong to
     // ANOTHER company. Both cases yield the same EMAIL_TAKEN / PHONE_TAKEN:
     // nothing here, or in translateUniqueViolation, may tell them apart.
     await this.assertContactFree(input.email, input.phone);
 
-    const passwordHash = await this.passwords.hash(input.password);
     const trialEndsAt = new Date(Date.now() + TRIAL_DAYS * DAY_MS);
     // Signup implies a login on this device. The client sends no device id on
     // signup, so bind to a generated one; the row and the tokens must agree on
@@ -64,6 +74,7 @@ export class AuthService {
     const sessionVersion = 1;
 
     try {
+      // prisma.auth call 1 of 4 (signup transaction; INSERT only).
       const { company, user } = await this.prisma.auth.$transaction(async (tx) => {
         const company = await tx.company.create({
           data: { name: input.companyName, defaultLocale: input.locale },
@@ -106,9 +117,9 @@ export class AuthService {
   }
 
   async login(input: LoginInput): Promise<AuthResult> {
-    // CROSS-TENANT USE 2 of 2 of prisma.auth: the login form has no company
-    // selector, so the account must be found across every tenant. This read is
-    // the only thing the client does here; the write below is tenant-scoped.
+    // prisma.auth call 2 of 4: the login form has no company selector, so the
+    // account must be found across every tenant. This read is the only thing the
+    // client does here; the write below is tenant-scoped.
     const isEmail = input.identifier.includes('@');
     const found = await this.prisma.auth.user.findFirst({
       where: isEmail ? { email: input.identifier } : { phone: input.identifier },
@@ -172,7 +183,11 @@ export class AuthService {
       // Expired, tampered, or an access token presented in the cookie.
       throw DomainException.unauthenticated();
     }
-    if (!payload.cid) throw DomainException.unauthenticated();
+    // Shape check, not just presence: a validly signed token with a malformed cid
+    // would otherwise reach Prisma and surface as a 500 instead of a 401.
+    if (typeof payload.cid !== 'string' || !UUID_SHAPE.test(payload.cid)) {
+      throw DomainException.unauthenticated();
+    }
 
     const user = await this.prisma.runInTenant(
       { companyId: payload.cid, userId: payload.sub, role: UNRESOLVED_ROLE, homeProjectId: null },
@@ -181,8 +196,13 @@ export class AuthService {
     if (!user) throw DomainException.unauthenticated();
     if (!user.active) throw DomainException.unauthenticated(ERROR_CODES.ACCOUNT_INACTIVE);
 
-    // Either another device logged in (sessionVersion moved) or this cookie
-    // belongs to a device that is no longer the active one.
+    // sessionVersion is the real check: any later login or logout moves it and
+    // kills this cookie. The device comparison is only a consistency check --
+    // both values were written by the same login, so it passes for any holder of
+    // the cookie, and a request-supplied device id would not help since the id is
+    // readable from the JWT. It is NOT a theft defence. Residual risk: a refresh
+    // cookie exfiltrated from a device works from any device until the next login
+    // or logout. Rotation with reuse detection is the follow-up (DECISIONS D-005).
     if (user.sessionVersion !== payload.sv || user.activeDeviceId !== payload.did) {
       throw DomainException.unauthenticated(ERROR_CODES.SESSION_REPLACED);
     }
@@ -211,10 +231,17 @@ export class AuthService {
     );
   }
 
+  /**
+   * A third distinct pre-authentication operation: a cross-tenant existence
+   * probe, deliberately answered with one plain code whichever company holds the
+   * address (see signup). Both reads below are prisma.auth calls.
+   */
   private async assertContactFree(email?: string, phone?: string): Promise<void> {
+    // prisma.auth call 3 of 4: cross-tenant email existence probe.
     if (email && (await this.prisma.auth.user.findFirst({ where: { email }, select: { id: true } }))) {
       throw DomainException.conflict(ERROR_CODES.EMAIL_TAKEN);
     }
+    // prisma.auth call 4 of 4: cross-tenant phone existence probe.
     if (phone && (await this.prisma.auth.user.findFirst({ where: { phone }, select: { id: true } }))) {
       throw DomainException.conflict(ERROR_CODES.PHONE_TAKEN);
     }
