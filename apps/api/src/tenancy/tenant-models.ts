@@ -1,0 +1,19 @@
+/**
+ * Every tenant-scoped Prisma model, mapped to the column that holds its
+ * company. `Company` keys on its own `id`; everything else on `companyId`.
+ *
+ * A model absent from this map is treated as platform-global and passes
+ * through unscoped -- so adding a tenant table WITHOUT adding it here is a
+ * data-leak bug. The guard test in tenant.extension.test.ts fails when a
+ * Prisma model with a companyId field is missing from this map.
+ */
+export const TENANT_MODELS: Record<string, 'id' | 'companyId'> = {
+  Company: 'id',
+  Subscription: 'companyId',
+  Project: 'companyId',
+  User: 'companyId',
+  AuditLog: 'companyId',
+};
+
+/** Models deliberately NOT tenant-scoped. Kept explicit so the guard test can tell "global" from "forgotten". */
+export const GLOBAL_MODELS: readonly string[] = ['Plan'];

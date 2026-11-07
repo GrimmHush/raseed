@@ -1,0 +1,86 @@
+import { Prisma } from '@prisma/client';
+import { ERROR_CODES } from '@raseed/shared';
+import { buildTenantArgs } from './tenant.extension';
+import { GLOBAL_MODELS, TENANT_MODELS } from './tenant-models';
+
+const COMPANY = '11111111-1111-1111-1111-111111111111';
+
+describe('buildTenantArgs', () => {
+  it('adds companyId to a findMany where clause', () => {
+    const out = buildTenantArgs('Project', 'findMany', { where: { status: 'ACTIVE' } }, COMPANY);
+    expect(out).toEqual({ where: { status: 'ACTIVE', companyId: COMPANY } });
+  });
+
+  it('adds a where clause when the call had none', () => {
+    expect(buildTenantArgs('Project', 'count', {}, COMPANY)).toEqual({ where: { companyId: COMPANY } });
+    expect(buildTenantArgs('Project', 'count', undefined, COMPANY)).toEqual({ where: { companyId: COMPANY } });
+  });
+
+  it('keys Company on its own id', () => {
+    expect(buildTenantArgs('Company', 'findMany', {}, COMPANY)).toEqual({ where: { id: COMPANY } });
+  });
+
+  it('overrides a companyId the caller supplied for a different company', () => {
+    // Defence against a service that forwards a client-supplied filter.
+    const out = buildTenantArgs('Project', 'findMany', { where: { companyId: 'someone-else' } }, COMPANY);
+    expect(out).toEqual({ where: { companyId: COMPANY } });
+  });
+
+  it('adds companyId to create data', () => {
+    const out = buildTenantArgs('Project', 'create', { data: { name: 'SYMPHONY' } }, COMPANY);
+    expect(out).toEqual({ data: { name: 'SYMPHONY', companyId: COMPANY } });
+  });
+
+  it('adds companyId to every row of createMany', () => {
+    const out = buildTenantArgs('Project', 'createMany', { data: [{ name: 'A' }, { name: 'B' }] }, COMPANY);
+    expect(out).toEqual({ data: [{ name: 'A', companyId: COMPANY }, { name: 'B', companyId: COMPANY }] });
+  });
+
+  it('scopes both halves of an upsert', () => {
+    const out = buildTenantArgs('Project', 'upsert', { where: { id: 'p1' }, create: { name: 'A' }, update: { name: 'B' } }, COMPANY);
+    expect(out).toEqual({ where: { id: 'p1' }, create: { name: 'A', companyId: COMPANY }, update: { name: 'B' } });
+  });
+
+  it('adds companyId to updateMany and deleteMany filters', () => {
+    expect(buildTenantArgs('Project', 'updateMany', { where: { status: 'ACTIVE' }, data: { extraSeats: 1 } }, COMPANY))
+      .toEqual({ where: { status: 'ACTIVE', companyId: COMPANY }, data: { extraSeats: 1 } });
+    expect(buildTenantArgs('Project', 'deleteMany', {}, COMPANY))
+      .toEqual({ where: { companyId: COMPANY } });
+  });
+
+  it('leaves a unique-keyed operation untouched, because Prisma rejects extra where keys there', () => {
+    const args = { where: { id: 'p1' } };
+    expect(buildTenantArgs('Project', 'findUnique', args, COMPANY)).toEqual(args);
+    expect(buildTenantArgs('Project', 'delete', args, COMPANY)).toEqual(args);
+  });
+
+  it('passes a global model straight through', () => {
+    expect(buildTenantArgs('Plan', 'findMany', { where: { id: 'BASIC' } }, COMPANY))
+      .toEqual({ where: { id: 'BASIC' } });
+  });
+});
+
+describe('TENANT_MODELS registry', () => {
+  it('covers every Prisma model that has a companyId field', () => {
+    // Guards the one mistake that silently leaks data: adding a tenant table
+    // in a later milestone and forgetting to register it here.
+    const missing = Prisma.dmmf.datamodel.models
+      .filter((m) => m.fields.some((f) => f.name === 'companyId'))
+      .map((m) => m.name)
+      .filter((name) => !(name in TENANT_MODELS));
+    expect(missing).toEqual([]);
+  });
+
+  it('accounts for every Prisma model as either tenant-scoped or explicitly global', () => {
+    const unaccounted = Prisma.dmmf.datamodel.models
+      .map((m) => m.name)
+      .filter((name) => !(name in TENANT_MODELS) && !GLOBAL_MODELS.includes(name));
+    expect(unaccounted).toEqual([]);
+  });
+});
+
+describe('error code', () => {
+  it('uses the shared TENANT_CONTEXT_MISSING code', () => {
+    expect(ERROR_CODES.TENANT_CONTEXT_MISSING).toBe('TENANT_CONTEXT_MISSING');
+  });
+});
