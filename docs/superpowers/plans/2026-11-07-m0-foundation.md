@@ -29,6 +29,7 @@ Every task's requirements implicitly include this section. Values are copied ver
 - **Default locale is `ar`** (HANDOVER §15: `Company.defaultLocale @default("ar")`).
 - Every commit message ends with `Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>`.
 - **Any task that installs a dependency commits `pnpm-lock.yaml` in the same commit.** The per-task `git add` lists below name explicit paths and do not mention it; add it anyway whenever `package.json` changed. CI runs `pnpm install --frozen-lockfile`, which fails on a lockfile that disagrees with the manifests.
+- **There is exactly one `.env`, at the repo root**, copied from `.env.example` (Task 3 creates it; `.env` is gitignored, `.env.example` is committed). Prisma's CLI resolves `.env` relative to its own cwd, which under `pnpm --filter @raseed/api` is `apps/api` — so every `db:*` script runs through `dotenv-cli` pointed at `../../.env`. Never create a second `.env` inside `apps/api`: the value that would drift is which database role connects.
 - **`pnpm lint` is not runnable until Task 12.** Each package declares a `lint` script from the task that creates it, but ESLint and its configs are installed in Task 12, so `pnpm -r lint` fails before then. Run `pnpm lint:rtl`, `test` and `typecheck` in earlier tasks; do not treat a missing-ESLint failure as a defect in your own task.
 - **Entrypoint guards must work on Windows.** ``import.meta.url === `file://${process.argv[1]}` `` never matches on Windows, because `argv[1]` is a `D:\…` path while `import.meta.url` is `file:///D:/…`. Use `import.meta.url === pathToFileURL(process.argv[1]).href` (from `node:url`). A script whose guard never fires exits 0 having done nothing, which for a lint gate is worse than having no gate.
 
@@ -1443,6 +1444,26 @@ RLS keyed on `companyId` is fail-closed: with no GUC set, `companyId = NULL` is 
 
 Making the policy permissive when the GUC is unset would defeat the entire mechanism, since that is precisely the state an attacker reaches by not setting it. Instead, a third login role `raseed_auth` gets an explicit, table-scoped policy — `FOR ALL TO raseed_auth USING (true)` — on exactly `companies`, `subscriptions` and `users`. It has `NOBYPASSRLS`, so it is still fully governed by RLS on `projects` and `audit_logs`; the grant is visible in the schema rather than hidden in a role attribute; and `AuthService` is the only consumer, for exactly two methods. Record this as **D-003** in `docs/DECISIONS.md`.
 
+### Pointing a migration at the test database
+
+Several steps below migrate `raseed_test` rather than `raseed_dev`. Setting `MIGRATION_DATABASE_URL=...` inline on the command does **not** work once the `db:*` scripts run through `dotenv-cli`: the root `.env` supplies that variable, and an inline assignment is not guaranteed to win.
+
+Instead, add a committed `.env.test.example` and a gitignored `.env.test` at the repo root holding only the two test URLs:
+
+```bash
+DATABASE_URL="postgresql://raseed_app:raseed_app_dev@localhost:5433/raseed_test?schema=public"
+MIGRATION_DATABASE_URL="postgresql://raseed:raseed_dev@localhost:5433/raseed_test?schema=public"
+```
+
+and two more scripts in `apps/api/package.json`:
+
+```json
+"db:migrate:test": "dotenv -e ../../.env.test -e ../../.env -- prisma migrate dev",
+"db:deploy:test": "dotenv -e ../../.env.test -e ../../.env -- prisma migrate deploy"
+```
+
+`dotenv-cli` does not override an already-set variable, so the **first** `-e` file wins: `.env.test` supplies the two test URLs and `.env` fills in everything else. Use `db:deploy:test` wherever a step below migrates the test database, and never an inline variable assignment.
+
 - [ ] **Step 1: Add the auth role to the DB init script**
 
 Append to `docker/init-db.sql`, after the `raseed_app` role:
@@ -1731,7 +1752,7 @@ Add `dotenv` to `apps/api` devDependencies (`pnpm --filter @raseed/api add -D do
 
 Migrate the test database, then run:
 ```bash
-MIGRATION_DATABASE_URL="$TEST_MIGRATION_DATABASE_URL" pnpm --filter @raseed/api db:deploy
+pnpm --filter @raseed/api db:deploy:test
 pnpm --filter @raseed/api test:e2e -- rls
 ```
 Expected: PASS — 8 tests.
@@ -4584,7 +4605,7 @@ Expected: FAIL — isolation tests now break, confirming the suite genuinely det
 Restore both:
 ```bash
 git checkout apps/api/src/tenancy/tenant.extension.ts
-pnpm --filter @raseed/api db:deploy   # against TEST_MIGRATION_DATABASE_URL
+pnpm --filter @raseed/api db:deploy:test
 ```
 Re-run the suite and confirm green before committing.
 
