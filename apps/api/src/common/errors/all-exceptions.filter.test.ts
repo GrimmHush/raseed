@@ -1,0 +1,83 @@
+import { ArgumentsHost, HttpStatus, NotFoundException } from '@nestjs/common';
+import { z } from 'zod';
+import { ERROR_CODES } from '@raseed/shared';
+import { AllExceptionsFilter } from './all-exceptions.filter';
+import { DomainException } from './domain.exception';
+
+function hostFor() {
+  const json = jest.fn();
+  const status = jest.fn().mockReturnValue({ json });
+  const host = {
+    switchToHttp: () => ({
+      getResponse: () => ({ status }),
+      getRequest: () => ({ requestId: 'req-1', method: 'POST', url: '/x' }),
+    }),
+  } as unknown as ArgumentsHost;
+  return { host, status, json };
+}
+
+describe('AllExceptionsFilter', () => {
+  let filter: AllExceptionsFilter;
+  let logger: { error: jest.Mock; warn: jest.Mock };
+
+  beforeEach(() => {
+    logger = { error: jest.fn(), warn: jest.fn() };
+    filter = new AllExceptionsFilter(logger as never);
+  });
+
+  it('renders a DomainException as its stable code', () => {
+    const { host, status, json } = hostFor();
+    filter.catch(new DomainException(ERROR_CODES.SEAT_LIMIT, HttpStatus.CONFLICT, { limit: 3 }), host);
+    expect(status).toHaveBeenCalledWith(HttpStatus.CONFLICT);
+    expect(json).toHaveBeenCalledWith({ code: 'SEAT_LIMIT', details: { limit: 3 } });
+  });
+
+  it('omits details when there are none', () => {
+    const { host, json } = hostFor();
+    filter.catch(new DomainException(ERROR_CODES.FORBIDDEN, HttpStatus.FORBIDDEN), host);
+    expect(json).toHaveBeenCalledWith({ code: 'FORBIDDEN' });
+  });
+
+  it('renders a ZodError as VALIDATION_FAILED with field paths and no submitted values', () => {
+    const { host, status, json } = hostFor();
+    const schema = z.object({ qty: z.number(), name: z.string() });
+    const result = schema.safeParse({ qty: 'hunter2-secret' });
+    if (result.success) throw new Error('expected the schema to reject the input');
+    filter.catch(result.error, host);
+    expect(status).toHaveBeenCalledWith(HttpStatus.UNPROCESSABLE_ENTITY);
+    expect(json).toHaveBeenCalledWith({
+      code: 'VALIDATION_FAILED',
+      details: { fields: expect.arrayContaining([{ path: 'qty', code: 'invalid_type' }, { path: 'name', code: 'invalid_type' }]) },
+    });
+    // Neither the submitted value nor zod's message (which can quote it) may leak.
+    expect(JSON.stringify(json.mock.calls)).not.toContain('hunter2-secret');
+  });
+
+  it('maps a built-in NotFoundException to NOT_FOUND', () => {
+    const { host, status, json } = hostFor();
+    filter.catch(new NotFoundException(), host);
+    expect(status).toHaveBeenCalledWith(HttpStatus.NOT_FOUND);
+    expect(json).toHaveBeenCalledWith({ code: 'NOT_FOUND' });
+  });
+
+  it('renders an unknown error as INTERNAL without leaking the message', () => {
+    const { host, status, json } = hostFor();
+    filter.catch(new Error('connection string postgresql://user:secret@host/db'), host);
+    expect(status).toHaveBeenCalledWith(HttpStatus.INTERNAL_SERVER_ERROR);
+    expect(json).toHaveBeenCalledWith({ code: 'INTERNAL' });
+    const serialised = JSON.stringify(json.mock.calls);
+    expect(serialised).not.toContain('secret');
+  });
+
+  it('logs an unknown error with the request id so it can be correlated', () => {
+    const { host } = hostFor();
+    filter.catch(new Error('boom'), host);
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('req-1'), expect.any(String));
+  });
+
+  it('does not log a domain exception at error level', () => {
+    const { host } = hostFor();
+    filter.catch(new DomainException(ERROR_CODES.INVALID_CREDENTIALS, HttpStatus.UNAUTHORIZED), host);
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+});
