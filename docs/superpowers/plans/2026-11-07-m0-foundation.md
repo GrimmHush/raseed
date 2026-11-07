@@ -270,7 +270,6 @@ Create `tsconfig.base.json`:
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,
-    "exactOptionalPropertyTypes": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
@@ -281,7 +280,7 @@ Create `tsconfig.base.json`:
 }
 ```
 
-`noUncheckedIndexedAccess` and `exactOptionalPropertyTypes` are deliberate: this codebase indexes into locale catalogues and passes many optional movement fields, and both options catch exactly those mistakes.
+`noUncheckedIndexedAccess` is deliberate: this codebase indexes into locale catalogues and the option catches exactly those mistakes. `exactOptionalPropertyTypes` was considered and rejected: Prisma generates optional fields as `?:` with `| null`, so it would force conditional-spread gymnastics at every write call site without catching a class of bug the schema does not already prevent.
 
 - [ ] **Step 6: Write the Postgres compose stack**
 
@@ -1187,7 +1186,7 @@ model Subscription {
   plan    Plan    @relation(fields: [planId], references: [id])
 
   @@index([status, periodEndsAt])
-  @@map("projects_subscription_placeholder_avoid")
+  @@map("subscriptions")
 }
 
 model Project {
@@ -1261,8 +1260,6 @@ model AuditLog {
   @@map("audit_logs")
 }
 ```
-
-Fix before running: the `Subscription` model above carries a deliberately wrong `@@map`. Change it to `@@map("subscriptions")`. (It is wrong here so that a copy-paste without reading fails loudly at migrate time rather than producing a confusingly named table.)
 
 - [ ] **Step 3: Generate the migration and the client**
 
@@ -2214,22 +2211,28 @@ Expected: PASS — 7 tests.
 
 Create `apps/api/src/health/health.controller.ts`:
 
+Create `apps/api/src/auth/decorators/public.decorator.ts` here too, because `HealthController` is the first route that needs it:
+
+```ts
+import { SetMetadata } from '@nestjs/common';
+
+export const IS_PUBLIC_KEY = 'raseed:isPublic';
+/** Opts a route out of JwtAuthGuard. Everything is authenticated by default. */
+export const Public = () => SetMetadata(IS_PUBLIC_KEY, true);
+```
+
 ```ts
 import { Controller, Get } from '@nestjs/common';
 import { Public } from '../auth/decorators/public.decorator';
-import { PrismaService } from '../prisma/prisma.service';
 
 @Controller('health')
 export class HealthController {
-  constructor(private readonly prisma: PrismaService) {}
-
+  // No PrismaService dependency: that module arrives in Task 6, which extends
+  // this handler with the db probe. Task 5 has to boot on its own.
   @Public()
   @Get()
-  async check(): Promise<{ status: 'ok'; db: 'up' }> {
-    // Deliberately uses the unscoped client: `SELECT 1` touches no tenant
-    // table, so it needs no tenant context and must work before login.
-    await this.prisma.raw.$queryRaw`SELECT 1`;
-    return { status: 'ok', db: 'up' };
+  check(): { status: 'ok' } {
+    return { status: 'ok' };
   }
 }
 ```
@@ -2303,13 +2306,13 @@ void bootstrap();
 
 - [ ] **Step 10: Verify the app boots and health answers**
 
-Run (needs Task 6's `PrismaModule`; if running this task alone, stub `prisma.raw.$queryRaw` first):
+Run:
 ```bash
 pnpm --filter @raseed/api dev
 # in another shell
 curl -i http://localhost:3000/health
 ```
-Expected: `200`, body `{"status":"ok","db":"up"}`, and an `x-request-id` response header containing a UUID.
+Expected: `200`, body `{"status":"ok"}`, and an `x-request-id` response header containing a UUID.
 
 Then confirm the env guard works:
 ```bash
@@ -2681,24 +2684,10 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
       return tenantStorage.run({ ...partial, db }, () => fn(db));
     });
   }
-
-  /**
-   * Truncates every tenant table. Test-only, and refuses to run unless
-   * NODE_ENV is `test` -- this is one command away from destroying dev data.
-   */
-  async truncateAllForTests(): Promise<void> {
-    if (getEnv().NODE_ENV !== 'test') {
-      throw new Error('truncateAllForTests() refused: NODE_ENV is not "test"');
-    }
-    await this.raw.$executeRawUnsafe(
-      'TRUNCATE TABLE audit_logs, users, projects, subscriptions, companies CASCADE',
-    );
-    this.logger.warn('test database truncated');
-  }
 }
 ```
 
-`truncateAllForTests` runs as `raseed_app`, which lacks TRUNCATE rights. Grant them to the owner path instead by running it through the owner client in `test/helpers/db.ts` (Task 10), or add `GRANT TRUNCATE` for the app role in the test database only. Prefer the former: the app role should not hold TRUNCATE in any environment.
+Test cleanup deliberately does not live here. `test/helpers/app.ts` (Task 7) truncates on the owner connection instead, because the app role must not hold TRUNCATE in any environment, including the test one.
 
 Create `apps/api/src/prisma/prisma.module.ts`:
 
@@ -2710,6 +2699,32 @@ import { PrismaService } from './prisma.service';
 @Module({ providers: [PrismaService], exports: [PrismaService] })
 export class PrismaModule {}
 ```
+
+- [ ] **Step 6a: Extend the health check with a DB probe**
+
+`PrismaService` exists now, so `GET /health` can report database reachability. Replace `apps/api/src/health/health.controller.ts`:
+
+```ts
+import { Controller, Get } from '@nestjs/common';
+import { Public } from '../auth/decorators/public.decorator';
+import { PrismaService } from '../prisma/prisma.service';
+
+@Controller('health')
+export class HealthController {
+  constructor(private readonly prisma: PrismaService) {}
+
+  @Public()
+  @Get()
+  async check(): Promise<{ status: 'ok'; db: 'up' }> {
+    // Uses the unscoped client deliberately: SELECT 1 touches no tenant table,
+    // so it needs no tenant context and must answer before login.
+    await this.prisma.raw.$queryRaw`SELECT 1`;
+    return { status: 'ok', db: 'up' };
+  }
+}
+```
+
+Verify: `curl -s http://localhost:3000/health` returns `{"status":"ok","db":"up"}`, and returns 500 with `{"code":"INTERNAL"}` after `docker compose stop postgres` (restart it afterwards).
 
 - [ ] **Step 7: Write the tenancy integration test**
 
@@ -3487,14 +3502,14 @@ export class AuthService {
 
   private issue(
     company: { id: string; name: string; defaultLocale: string },
-    user: { id: string; name: string; role: string; locale: string; homeProjectId: string | null },
+    user: { id: string; name: string; role: RoleValue; locale: string; homeProjectId: string | null },
     deviceId: string,
     sessionVersion: number,
   ): AuthResult {
     const accessToken = this.tokens.signAccess({
       sub: user.id,
       cid: company.id,
-      role: user.role as AuthResult['user']['role'] & never,
+      role: user.role,
       hpid: user.homeProjectId,
       sv: sessionVersion,
       did: deviceId,
@@ -3518,7 +3533,9 @@ export class AuthService {
 }
 ```
 
-Note the `role as ... & never` cast is a smell introduced by widening `role` to `string` in the helper signature. Fix it while implementing: type the parameter as `RoleValue` imported from `@raseed/shared` and drop the cast.
+Import `RoleValue` from `@raseed/shared` and use it for `role` in both `AuthResult` and `issue()`, so no cast is needed anywhere.
+
+Also create `apps/api/src/auth/decorators/current-user.decorator.ts` in this task, since `AuthController.logout` is its first consumer. Its body is given in Task 8 step 1, and the `currentTenant()` it calls already exists from Task 6.
 
 - [ ] **Step 10: Implement the controller and module**
 
@@ -5291,6 +5308,24 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, accessTo
 
 Run: `pnpm --filter @raseed/web test`
 Expected: PASS — 18 tests.
+
+- [ ] **Step 7a: Generate the PWA icons the manifest references**
+
+The manifest names three files that nothing creates, so the install prompt is silently unavailable without them. Create `apps/web/public/icons/` and generate a wordmark icon at 192px, 512px, and 512px maskable (maskable needs the glyph inside the safe zone, so inset it to about 60% of the canvas).
+
+Write `apps/web/scripts/make-icons.mjs` using the `sharp` dev dependency to rasterise an inline SVG of the Arabic wordmark on the brand colour `#0f766e`, then run it:
+
+```bash
+pnpm --filter @raseed/web add -D sharp@0.33.5
+node apps/web/scripts/make-icons.mjs
+```
+
+Verify all three exist and are valid PNGs of the right dimensions:
+
+```bash
+node -e "const s=require('sharp');for(const f of ['icon-192','icon-512','icon-512-maskable'])s('apps/web/public/icons/'+f+'.png').metadata().then(m=>console.log(f,m.width+'x'+m.height,m.format))"
+```
+Expected: `icon-192 192x192 png`, `icon-512 512x512 png`, `icon-512-maskable 512x512 png`.
 
 - [ ] **Step 8: Verify the RTL gate passes on the new code**
 

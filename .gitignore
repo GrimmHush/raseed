@@ -36,3 +36,7 @@ apps/api/node_modules/.prisma/
 
 # import/export scratch output
 docs/source/output/
+
+# SDD scratch (ledger, briefs, review packages)
+.superpowers/
+.sdd-workspace-path
