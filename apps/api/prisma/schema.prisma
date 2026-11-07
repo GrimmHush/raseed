@@ -1,0 +1,165 @@
+// M0 subset. Later milestones add Item, Movement, ItemBalance, Transfer,
+// TransferLine, PlanLine, Asset, AssetAssignment, EditRequest,
+// FieldDefinition, Invoice and ImportJob (HANDOVER section 15).
+//
+// url       = the raseed_app role. Row Level Security applies. Serves requests.
+// directUrl = the raseed owner role. Used by Migrate and seed only.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("MIGRATION_DATABASE_URL")
+}
+
+enum Role {
+  STOREKEEPER
+  ACCOUNTANT
+  STORES_MANAGER
+  MANAGEMENT
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  GRACE
+  READ_ONLY
+  CANCELLED
+}
+
+enum BillingInterval {
+  MONTHLY
+  ANNUAL
+}
+
+enum ProjectStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+/// A subscribing organisation. The tenant root: its own key is `id`, every
+/// other tenant table keys on `companyId`.
+model Company {
+  id            String   @id @default(uuid()) @db.Uuid
+  name          String   @db.VarChar(120)
+  defaultLocale String   @default("ar") @db.VarChar(5)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  subscription Subscription?
+  projects     Project[]
+  users        User[]
+  auditLogs    AuditLog[]
+
+  @@map("companies")
+}
+
+/// Platform-wide price list, NOT tenant data. Prices live in the DB, never in
+/// code (HANDOVER section 5).
+model Plan {
+  id                String @id @db.VarChar(20) // BASIC | PROFESSIONAL | ENTERPRISE
+  monthlyPriceKes   Int
+  annualPriceKes    Int
+  maxProjects       Int? // null = unlimited
+  seatsPerProject   Int    @default(3)
+  extraSeatPriceKes Int    @default(2000)
+
+  subscriptions Subscription[]
+
+  @@map("plans")
+}
+
+model Subscription {
+  id           String             @id @default(uuid()) @db.Uuid
+  companyId    String             @unique @db.Uuid
+  planId       String             @db.VarChar(20)
+  interval     BillingInterval
+  status       SubscriptionStatus
+  trialEndsAt  DateTime?
+  periodEndsAt DateTime?
+  graceEndsAt  DateTime?
+  cancelledAt  DateTime?
+  /// A cancelled tenant may request exactly one full export (HANDOVER section 6).
+  exportUsed   Boolean            @default(false)
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  plan    Plan    @relation(fields: [planId], references: [id])
+
+  @@index([status, periodEndsAt])
+  @@map("subscriptions")
+}
+
+model Project {
+  id                        String        @id @default(uuid()) @db.Uuid
+  companyId                 String        @db.Uuid
+  name                      String        @db.VarChar(120)
+  status                    ProjectStatus @default(ACTIVE)
+  /// Paid seats beyond the 3 included (HANDOVER section 5).
+  extraSeats                Int           @default(0)
+  storekeeperCanEnterPrices Boolean       @default(false)
+  requireApprovalOverPlan   Boolean       @default(false)
+  createdAt                 DateTime      @default(now())
+  updatedAt                 DateTime      @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  users   User[]
+
+  @@unique([companyId, name])
+  @@index([companyId, status])
+  @@map("projects")
+}
+
+model User {
+  id             String  @id @default(uuid()) @db.Uuid
+  companyId      String  @db.Uuid
+  /// Null only for company-wide roles. See open question Q1 in docs/DECISIONS.md.
+  homeProjectId  String? @db.Uuid
+  role           Role
+  name           String  @db.VarChar(120)
+  /// Globally unique, not per-company: the login form asks for one identifier
+  /// with no company selector, so it must resolve to exactly one account.
+  email          String? @unique @db.VarChar(254)
+  phone          String? @unique @db.VarChar(20)
+  passwordHash   String
+  locale         String  @default("ar") @db.VarChar(5)
+  /// Deactivating frees the seat but keeps the rows (HANDOVER section 5).
+  active         Boolean @default(true)
+  /// Incremented on every login; old tokens then fail with SESSION_REPLACED.
+  sessionVersion Int     @default(0)
+  activeDeviceId String? @db.VarChar(200)
+  lastLoginAt    DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  homeProject Project? @relation(fields: [homeProjectId], references: [id])
+
+  @@index([companyId, active])
+  @@index([homeProjectId, active])
+  @@map("users")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @db.Uuid
+  actorId   String?  @db.Uuid
+  action    String   @db.VarChar(80)
+  entity    String   @db.VarChar(80)
+  entityId  String?  @db.VarChar(80)
+  before    Json?
+  after     Json?
+  at        DateTime @default(now())
+  ip        String?  @db.VarChar(64)
+  deviceId  String?  @db.VarChar(200)
+  requestId String?  @db.VarChar(64)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, at])
+  @@index([companyId, entity, entityId])
+  @@map("audit_logs")
+}
