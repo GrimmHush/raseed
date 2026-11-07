@@ -20,10 +20,25 @@ describe('buildTenantArgs', () => {
     expect(buildTenantArgs('Company', 'findMany', {}, COMPANY)).toEqual({ where: { id: COMPANY } });
   });
 
-  it('overrides a companyId the caller supplied for a different company', () => {
-    // Defence against a service that forwards a client-supplied filter.
-    const out = buildTenantArgs('Project', 'findMany', { where: { companyId: 'someone-else' } }, COMPANY);
-    expect(out).toEqual({ where: { companyId: COMPANY } });
+  it('rejects a companyId the caller supplied for a different company', () => {
+    // Defence against a service that forwards a client-supplied filter. Loud,
+    // not a silent rewrite, so a forged deleteMany cannot become "delete my own rows".
+    const forbidden = expect.objectContaining({ code: ERROR_CODES.FORBIDDEN });
+    expect(() => buildTenantArgs('Project', 'findMany', { where: { companyId: 'someone-else' } }, COMPANY)).toThrow(forbidden);
+    expect(() => buildTenantArgs('Project', 'deleteMany', { where: { companyId: 'someone-else' } }, COMPANY)).toThrow(forbidden);
+    expect(() => buildTenantArgs('Company', 'findMany', { where: { id: 'someone-else' } }, COMPANY)).toThrow(forbidden);
+  });
+
+  it('allows a caller-supplied companyId that matches the context', () => {
+    expect(buildTenantArgs('Project', 'findMany', { where: { companyId: COMPANY } }, COMPANY))
+      .toEqual({ where: { companyId: COMPANY } });
+  });
+
+  it('rejects a forged companyId on create, createMany (any row) and upsert', () => {
+    const forbidden = expect.objectContaining({ code: ERROR_CODES.FORBIDDEN });
+    expect(() => buildTenantArgs('Project', 'create', { data: { name: 'A', companyId: 'x' } }, COMPANY)).toThrow(forbidden);
+    expect(() => buildTenantArgs('Project', 'createMany', { data: [{ name: 'A' }, { name: 'B', companyId: 'x' }] }, COMPANY)).toThrow(forbidden);
+    expect(() => buildTenantArgs('Project', 'upsert', { where: { id: 'p' }, create: { name: 'A', companyId: 'x' }, update: {} }, COMPANY)).toThrow(forbidden);
   });
 
   it('adds companyId to create data', () => {

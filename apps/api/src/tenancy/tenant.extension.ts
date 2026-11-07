@@ -19,15 +19,41 @@ const UNIQUE_OPS = new Set(['findUnique', 'findUniqueOrThrow', 'update', 'delete
 
 type AnyArgs = Record<string, unknown> | undefined;
 
-function withCompany(data: unknown, column: string, companyId: string): unknown {
-  if (Array.isArray(data)) return data.map((row) => withCompany(row, column, companyId));
-  if (data && typeof data === 'object') return { ...(data as object), [column]: companyId };
+/**
+ * A caller that names a tenant key is either echoing the context (harmless) or
+ * forging another tenant (a bug or an attack). Silently rewriting a forged key
+ * would turn "delete the other tenant's rows" into "delete my own rows" and
+ * report success, so a mismatch is refused loudly instead.
+ */
+function assertNotForged(value: unknown, companyId: string, model: string, operation: string): void {
+  if (value !== undefined && value !== companyId) {
+    throw new DomainException(ERROR_CODES.FORBIDDEN, HttpStatus.FORBIDDEN, { model, operation });
+  }
+}
+
+function withCompany(
+  data: unknown,
+  column: string,
+  companyId: string,
+  model: string,
+  operation: string,
+): unknown {
+  if (Array.isArray(data)) {
+    return data.map((row) => withCompany(row, column, companyId, model, operation));
+  }
+  if (data && typeof data === 'object') {
+    assertNotForged((data as Record<string, unknown>)[column], companyId, model, operation);
+    return { ...(data as object), [column]: companyId };
+  }
   return { [column]: companyId };
 }
 
 /**
  * Pure argument rewriter, extracted so it is unit-testable without a database.
  * The extension below is a thin wrapper over it.
+ *
+ * Injects the tenant key; throws FORBIDDEN when the caller supplied a
+ * different one.
  */
 export function buildTenantArgs(
   model: string,
@@ -40,17 +66,16 @@ export function buildTenantArgs(
 
   if (FILTERED_OPS.has(operation)) {
     const where = (args?.['where'] ?? {}) as Record<string, unknown>;
-    // Spread first, then the column, so a caller-supplied companyId is
-    // overridden rather than honoured.
+    assertNotForged(where[column], companyId, model, operation);
     return { ...args, where: { ...where, [column]: companyId } };
   }
 
   if (operation === 'create' || operation === 'createMany' || operation === 'createManyAndReturn') {
-    return { ...args, data: withCompany(args?.['data'], column, companyId) };
+    return { ...args, data: withCompany(args?.['data'], column, companyId, model, operation) };
   }
 
   if (operation === 'upsert') {
-    return { ...args, create: withCompany(args?.['create'], column, companyId) };
+    return { ...args, create: withCompany(args?.['create'], column, companyId, model, operation) };
   }
 
   if (UNIQUE_OPS.has(operation)) return args;
@@ -84,4 +109,12 @@ export function applyTenantExtension(client: PrismaClient, companyId: string) {
   });
 }
 
-export type TenantDb = ReturnType<typeof applyTenantExtension>;
+/**
+ * The scoped client as services see it. Client-level methods are removed
+ * because the runtime object is a transaction client: calling $transaction,
+ * $connect and friends on it throws TypeError, so make that a compile error.
+ */
+export type TenantDb = Omit<
+  ReturnType<typeof applyTenantExtension>,
+  '$transaction' | '$connect' | '$disconnect' | '$extends' | '$on' | '$use'
+>;
