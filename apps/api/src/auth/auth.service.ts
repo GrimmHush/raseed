@@ -1,0 +1,272 @@
+import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import {
+  ERROR_CODES,
+  PlanId,
+  Role,
+  TRIAL_DAYS,
+  type LoginInput,
+  type RoleValue,
+  type SignupInput,
+} from '@raseed/shared';
+import { randomUUID } from 'node:crypto';
+import { DomainException } from '../common/errors/domain.exception';
+import { PrismaService } from '../prisma/prisma.service';
+import { currentTenantOrNull } from '../tenancy/tenant-context';
+import { PasswordService } from './password.service';
+import { TokenService, type RefreshPayload } from './token.service';
+
+export interface AuthResult {
+  accessToken: string;
+  refreshToken: string;
+  user: { id: string; name: string; role: RoleValue; locale: string; homeProjectId: string | null };
+  company: { id: string; name: string; defaultLocale: string };
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Context role for the two operations that open a tenant context before the
+ * user row has been read (refresh, logout). Nothing inside them consults the
+ * role -- RLS and the tenancy extension key on companyId alone -- so the least
+ * privileged value is used rather than inventing a stronger one.
+ */
+const UNRESOLVED_ROLE: RoleValue = Role.STOREKEEPER;
+
+@Injectable()
+export class AuthService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly passwords: PasswordService,
+    private readonly tokens: TokenService,
+  ) {}
+
+  /**
+   * Creates company + trial subscription + first MANAGEMENT user (HANDOVER section 8.1).
+   *
+   * CROSS-TENANT USE 1 of 2 of prisma.auth (the raseed_auth role, D-003): no
+   * tenant context can exist before the company row does. Every other method
+   * here uses runInTenant. Because this client has no tenancy extension,
+   * companyId is passed explicitly on each insert.
+   */
+  async signup(input: SignupInput): Promise<AuthResult> {
+    // Emails and phones are globally unique, so a taken address may belong to
+    // ANOTHER company. Both cases yield the same EMAIL_TAKEN / PHONE_TAKEN:
+    // nothing here, or in translateUniqueViolation, may tell them apart.
+    await this.assertContactFree(input.email, input.phone);
+
+    const passwordHash = await this.passwords.hash(input.password);
+    const trialEndsAt = new Date(Date.now() + TRIAL_DAYS * DAY_MS);
+    // Signup implies a login on this device. The client sends no device id on
+    // signup, so bind to a generated one; the row and the tokens must agree on
+    // it, or the first refresh would read as a replaced session.
+    const deviceId = `signup-${randomUUID()}`;
+    const sessionVersion = 1;
+
+    try {
+      const { company, user } = await this.prisma.auth.$transaction(async (tx) => {
+        const company = await tx.company.create({
+          data: { name: input.companyName, defaultLocale: input.locale },
+        });
+        await tx.subscription.create({
+          data: {
+            companyId: company.id,
+            // Starts on BASIC: the trial grants full features, and the plan only
+            // begins to bite at the first paid period (HANDOVER section 6).
+            planId: PlanId.BASIC,
+            interval: 'MONTHLY',
+            status: 'TRIALING',
+            trialEndsAt,
+          },
+        });
+        const user = await tx.user.create({
+          data: {
+            companyId: company.id,
+            // No project exists yet, so the first user has no home project.
+            // See Q1 in docs/DECISIONS.md.
+            homeProjectId: null,
+            role: Role.MANAGEMENT,
+            name: input.name,
+            email: input.email ?? null,
+            phone: input.phone ?? null,
+            passwordHash,
+            locale: input.locale,
+            sessionVersion,
+            activeDeviceId: deviceId,
+            lastLoginAt: new Date(),
+          },
+        });
+        return { company, user };
+      });
+
+      return this.issue(company, user, deviceId, sessionVersion);
+    } catch (error) {
+      throw this.translateUniqueViolation(error);
+    }
+  }
+
+  async login(input: LoginInput): Promise<AuthResult> {
+    // CROSS-TENANT USE 2 of 2 of prisma.auth: the login form has no company
+    // selector, so the account must be found across every tenant. This read is
+    // the only thing the client does here; the write below is tenant-scoped.
+    const isEmail = input.identifier.includes('@');
+    const found = await this.prisma.auth.user.findFirst({
+      where: isEmail ? { email: input.identifier } : { phone: input.identifier },
+      include: { company: true },
+    });
+
+    if (!found) {
+      // Burn comparable CPU so a missing account is not detectable by timing.
+      await this.passwords.dummyVerify(input.password);
+      throw DomainException.unauthenticated(ERROR_CODES.INVALID_CREDENTIALS);
+    }
+
+    const ok = await this.passwords.verify(found.passwordHash, input.password);
+    if (!ok) throw DomainException.unauthenticated(ERROR_CODES.INVALID_CREDENTIALS);
+
+    // Checked after the password so an attacker cannot learn which accounts
+    // exist but are deactivated.
+    if (!found.active) throw DomainException.unauthenticated(ERROR_CODES.ACCOUNT_INACTIVE);
+
+    // Single active device: bumping sessionVersion invalidates every token
+    // already issued, including the other device's (HANDOVER section 5). The
+    // company is known now, so this is an ordinary tenant-scoped write.
+    const updated = await this.prisma.runInTenant(
+      {
+        companyId: found.companyId,
+        userId: found.id,
+        role: found.role,
+        homeProjectId: found.homeProjectId,
+        deviceId: input.deviceId,
+      },
+      (db) =>
+        db.user.update({
+          where: { id: found.id },
+          data: {
+            sessionVersion: { increment: 1 },
+            activeDeviceId: input.deviceId,
+            lastLoginAt: new Date(),
+          },
+        }),
+    );
+
+    return this.issue(found.company, updated, input.deviceId, updated.sessionVersion);
+  }
+
+  /**
+   * Mints a new access token from a refresh token. Deliberately does NOT bump
+   * sessionVersion: that value is the single-device kill switch, and moving it
+   * on every refresh would invalidate the caller's own cookie and make two
+   * concurrent refreshes race each other out of a valid session.
+   *
+   * The company comes from the signed cookie, so this is an ordinary tenant
+   * context rather than a use of the cross-tenant client.
+   */
+  async refresh(refreshToken: string | undefined): Promise<AuthResult> {
+    if (!refreshToken) throw DomainException.unauthenticated();
+
+    let payload: RefreshPayload;
+    try {
+      payload = this.tokens.verifyRefresh(refreshToken);
+    } catch {
+      // Expired, tampered, or an access token presented in the cookie.
+      throw DomainException.unauthenticated();
+    }
+    if (!payload.cid) throw DomainException.unauthenticated();
+
+    const user = await this.prisma.runInTenant(
+      { companyId: payload.cid, userId: payload.sub, role: UNRESOLVED_ROLE, homeProjectId: null },
+      (db) => db.user.findFirst({ where: { id: payload.sub }, include: { company: true } }),
+    );
+    if (!user) throw DomainException.unauthenticated();
+    if (!user.active) throw DomainException.unauthenticated(ERROR_CODES.ACCOUNT_INACTIVE);
+
+    // Either another device logged in (sessionVersion moved) or this cookie
+    // belongs to a device that is no longer the active one.
+    if (user.sessionVersion !== payload.sv || user.activeDeviceId !== payload.did) {
+      throw DomainException.unauthenticated(ERROR_CODES.SESSION_REPLACED);
+    }
+
+    return this.issue(user.company, user, payload.did, user.sessionVersion);
+  }
+
+  /** Clears the device binding. The old token still fails, because sessionVersion moves. */
+  async logout(userId: string, companyId: string): Promise<void> {
+    const clear = (db: NonNullable<ReturnType<typeof currentTenantOrNull>>['db']) =>
+      db.user.update({
+        where: { id: userId },
+        data: { sessionVersion: { increment: 1 }, activeDeviceId: null },
+      });
+
+    // Inside a request the interceptor has already opened this company's
+    // transaction; reuse it rather than holding a second pooled connection.
+    const existing = currentTenantOrNull();
+    if (existing && existing.companyId === companyId) {
+      await clear(existing.db);
+      return;
+    }
+    await this.prisma.runInTenant(
+      { companyId, userId, role: UNRESOLVED_ROLE, homeProjectId: null },
+      clear,
+    );
+  }
+
+  private async assertContactFree(email?: string, phone?: string): Promise<void> {
+    if (email && (await this.prisma.auth.user.findFirst({ where: { email }, select: { id: true } }))) {
+      throw DomainException.conflict(ERROR_CODES.EMAIL_TAKEN);
+    }
+    if (phone && (await this.prisma.auth.user.findFirst({ where: { phone }, select: { id: true } }))) {
+      throw DomainException.conflict(ERROR_CODES.PHONE_TAKEN);
+    }
+  }
+
+  /**
+   * Two concurrent signups pass the pre-check and race; the unique index
+   * decides. The unique index spans all tenants, so this maps to the same plain
+   * code whichever company holds the address.
+   */
+  private translateUniqueViolation(error: unknown): unknown {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      const target = String(error.meta?.['target'] ?? '');
+      if (target.includes('email')) return DomainException.conflict(ERROR_CODES.EMAIL_TAKEN);
+      if (target.includes('phone')) return DomainException.conflict(ERROR_CODES.PHONE_TAKEN);
+    }
+    return error;
+  }
+
+  private issue(
+    company: { id: string; name: string; defaultLocale: string },
+    user: { id: string; name: string; role: RoleValue; locale: string; homeProjectId: string | null },
+    deviceId: string,
+    sessionVersion: number,
+  ): AuthResult {
+    const accessToken = this.tokens.signAccess({
+      sub: user.id,
+      cid: company.id,
+      role: user.role,
+      hpid: user.homeProjectId,
+      sv: sessionVersion,
+      did: deviceId,
+    });
+    const refreshToken = this.tokens.signRefresh({
+      sub: user.id,
+      cid: company.id,
+      sv: sessionVersion,
+      did: deviceId,
+    });
+
+    return {
+      accessToken,
+      refreshToken,
+      // passwordHash is never in this object, so it cannot leak by serialisation.
+      user: {
+        id: user.id,
+        name: user.name,
+        role: user.role,
+        locale: user.locale,
+        homeProjectId: user.homeProjectId,
+      },
+      company: { id: company.id, name: company.name, defaultLocale: company.defaultLocale },
+    };
+  }
+}

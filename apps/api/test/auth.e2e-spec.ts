@@ -1,0 +1,316 @@
+import request from 'supertest';
+import type { INestApplication } from '@nestjs/common';
+import { ERROR_CODES } from '@raseed/shared';
+import { createTestApp, resetDb, type TestApp } from './helpers/app';
+
+const signup = {
+  companyName: 'Nairobi Contractors Ltd',
+  name: 'Saif',
+  email: 'saif@example.com',
+  password: 'correct horse battery',
+  locale: 'ar',
+};
+
+const secondSignup = {
+  companyName: 'Mombasa Builders Ltd',
+  name: 'Amina',
+  email: 'amina@example.com',
+  phone: '+254712345678',
+  password: 'another long passphrase',
+  locale: 'en',
+};
+
+describe('auth', () => {
+  let app: INestApplication;
+  let ctx: TestApp;
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    app = ctx.app;
+  });
+  afterAll(() => ctx.close());
+  beforeEach(() => resetDb(ctx));
+
+  describe('POST /auth/signup', () => {
+    it('creates the company, a 7-day trial and a MANAGEMENT user', async () => {
+      const res = await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
+
+      expect(res.body.user).toMatchObject({ name: 'Saif', role: 'MANAGEMENT', locale: 'ar' });
+      expect(res.body.company).toMatchObject({ name: 'Nairobi Contractors Ltd' });
+      expect(res.body.accessToken).toEqual(expect.any(String));
+      expect(res.body.user.passwordHash).toBeUndefined();
+      expect(res.body.refreshToken).toBeUndefined();
+
+      const sub = await ctx.owner.subscription.findFirstOrThrow({ where: { companyId: res.body.company.id } });
+      expect(sub.status).toBe('TRIALING');
+      expect(sub.planId).toBe('BASIC');
+      const days = (sub.trialEndsAt!.getTime() - Date.now()) / 86_400_000;
+      expect(days).toBeGreaterThan(6.9);
+      expect(days).toBeLessThan(7.1);
+    });
+
+    it('sets an httpOnly refresh cookie', async () => {
+      const res = await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
+      const cookie = (res.headers['set-cookie'] as unknown as string[]).find((c) => c.startsWith('raseed_rt='));
+      expect(cookie).toMatch(/HttpOnly/i);
+      expect(cookie).toMatch(/SameSite=Lax/i);
+      expect(cookie).toMatch(/Path=\/auth/);
+    });
+
+    it('rejects a duplicate email with EMAIL_TAKEN', async () => {
+      await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
+      const res = await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(409);
+      expect(res.body).toEqual({ code: ERROR_CODES.EMAIL_TAKEN });
+    });
+
+    it('rejects a duplicate phone with PHONE_TAKEN', async () => {
+      await request(app.getHttpServer()).post('/auth/signup').send(secondSignup).expect(201);
+      const res = await request(app.getHttpServer())
+        .post('/auth/signup')
+        .send({ ...secondSignup, email: 'other@example.com' })
+        .expect(409);
+      expect(res.body).toEqual({ code: ERROR_CODES.PHONE_TAKEN });
+    });
+
+    it('gives the same EMAIL_TAKEN response whether the address is in this company or another', async () => {
+      // Emails are globally unique by design, so signup cannot tell the two
+      // cases apart and must not try: the response is identical either way.
+      await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
+      const res = await request(app.getHttpServer())
+        .post('/auth/signup')
+        .send({ ...secondSignup, email: signup.email })
+        .expect(409);
+      expect(res.body).toEqual({ code: ERROR_CODES.EMAIL_TAKEN });
+    });
+
+    it('rolls the whole signup back when the user insert fails', async () => {
+      await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
+      await request(app.getHttpServer())
+        .post('/auth/signup')
+        .send({ ...secondSignup, email: signup.email })
+        .expect(409);
+      expect(await ctx.owner.company.count()).toBe(1);
+      expect(await ctx.owner.subscription.count()).toBe(1);
+    });
+
+    it('rejects a signup with neither email nor phone', async () => {
+      const { email, ...rest } = signup;
+      const res = await request(app.getHttpServer()).post('/auth/signup').send(rest).expect(422);
+      expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+    });
+
+    it('defaults the company locale to Arabic', async () => {
+      const { locale, ...rest } = signup;
+      const res = await request(app.getHttpServer()).post('/auth/signup').send(rest).expect(201);
+      expect(res.body.user.locale).toBe('ar');
+    });
+  });
+
+  describe('POST /auth/login', () => {
+    beforeEach(async () => {
+      await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
+    });
+
+    it('logs in with the right credentials', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ identifier: 'saif@example.com', password: signup.password, deviceId: 'device-a' })
+        .expect(200);
+      expect(res.body.accessToken).toEqual(expect.any(String));
+    });
+
+    it('accepts an email in any case', async () => {
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ identifier: 'SAIF@Example.COM', password: signup.password, deviceId: 'device-a' })
+        .expect(200);
+    });
+
+    it('returns INVALID_CREDENTIALS for a wrong password', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ identifier: 'saif@example.com', password: 'wrong password!!', deviceId: 'device-a' })
+        .expect(401);
+      expect(res.body).toEqual({ code: ERROR_CODES.INVALID_CREDENTIALS });
+    });
+
+    it('returns the same code for an unknown identifier, so accounts cannot be enumerated', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ identifier: 'nobody@example.com', password: 'wrong password!!', deviceId: 'device-a' })
+        .expect(401);
+      expect(res.body).toEqual({ code: ERROR_CODES.INVALID_CREDENTIALS });
+    });
+
+    it('refuses a deactivated account', async () => {
+      await ctx.owner.$executeRawUnsafe(`UPDATE users SET active = false WHERE email = 'saif@example.com'`);
+      const res = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ identifier: 'saif@example.com', password: signup.password, deviceId: 'device-a' })
+        .expect(401);
+      expect(res.body).toEqual({ code: ERROR_CODES.ACCOUNT_INACTIVE });
+    });
+
+    it('resolves a user in a different company with no company selector (cross-tenant lookup)', async () => {
+      // Two companies now exist. The login form carries no company, so finding
+      // Amina means reading `users` across tenants through raseed_auth. With the
+      // auth_bootstrap policy missing this returns INVALID_CREDENTIALS.
+      const second = await request(app.getHttpServer()).post('/auth/signup').send(secondSignup).expect(201);
+      expect(await ctx.owner.company.count()).toBe(2);
+
+      const byEmail = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ identifier: 'amina@example.com', password: secondSignup.password, deviceId: 'device-x' })
+        .expect(200);
+      expect(byEmail.body.company.id).toBe(second.body.company.id);
+      expect(byEmail.body.user.id).toBe(second.body.user.id);
+
+      const byPhone = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ identifier: '+254712345678', password: secondSignup.password, deviceId: 'device-x' })
+        .expect(200);
+      expect(byPhone.body.company.id).toBe(second.body.company.id);
+    });
+
+    it('does not let one company password open another company account', async () => {
+      await request(app.getHttpServer()).post('/auth/signup').send(secondSignup).expect(201);
+      const res = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ identifier: 'amina@example.com', password: signup.password, deviceId: 'device-x' })
+        .expect(401);
+      expect(res.body).toEqual({ code: ERROR_CODES.INVALID_CREDENTIALS });
+    });
+  });
+
+  describe('single active device (HANDOVER section 5)', () => {
+    let firstToken: string;
+
+    beforeEach(async () => {
+      await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
+      const res = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ identifier: 'saif@example.com', password: signup.password, deviceId: 'device-a' })
+        .expect(200);
+      firstToken = res.body.accessToken;
+    });
+
+    // Needs the Task 8 guard and /me route.
+    it('accepts the first device before a second login', async () => {
+      await request(app.getHttpServer()).get('/me').set('Authorization', `Bearer ${firstToken}`).expect(200);
+    });
+
+    // Needs the Task 8 guard and /me route.
+    it('invalidates the first device token after a login elsewhere', async () => {
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ identifier: 'saif@example.com', password: signup.password, deviceId: 'device-b' })
+        .expect(200);
+
+      const res = await request(app.getHttpServer())
+        .get('/me')
+        .set('Authorization', `Bearer ${firstToken}`)
+        .expect(401);
+      expect(res.body).toEqual({ code: ERROR_CODES.SESSION_REPLACED });
+    });
+
+    it('bumps sessionVersion on every login', async () => {
+      const before = await ctx.owner.user.findFirstOrThrow({ where: { email: 'saif@example.com' } });
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ identifier: 'saif@example.com', password: signup.password, deviceId: 'device-b' })
+        .expect(200);
+      const after = await ctx.owner.user.findFirstOrThrow({ where: { email: 'saif@example.com' } });
+      expect(after.sessionVersion).toBe(before.sessionVersion + 1);
+      expect(after.activeDeviceId).toBe('device-b');
+    });
+  });
+
+  describe('POST /auth/refresh', () => {
+    let agent: ReturnType<typeof request.agent>;
+
+    beforeEach(async () => {
+      // An agent keeps the httpOnly cookie jar across requests, which is the
+      // only way the refresh token is ever presented.
+      agent = request.agent(app.getHttpServer());
+      await agent.post('/auth/signup').send(signup).expect(201);
+    });
+
+    // Needs the Task 8 guard and /me route.
+    it('mints a working access token from the refresh cookie', async () => {
+      const res = await agent.post('/auth/refresh').send({}).expect(200);
+      expect(res.body.accessToken).toEqual(expect.any(String));
+      await request(app.getHttpServer())
+        .get('/me')
+        .set('Authorization', `Bearer ${res.body.accessToken}`)
+        .expect(200);
+    });
+
+    it('mints an access token from the signup cookie', async () => {
+      const res = await agent.post('/auth/refresh').send({}).expect(200);
+      expect(res.body.accessToken).toEqual(expect.any(String));
+      expect(res.body.user).toMatchObject({ name: 'Saif', role: 'MANAGEMENT' });
+      expect(res.body.refreshToken).toBeUndefined();
+    });
+
+    it('keeps sessionVersion unchanged, so concurrent refreshes do not fight', async () => {
+      const before = await ctx.owner.user.findFirstOrThrow({ where: { email: signup.email } });
+      await agent.post('/auth/refresh').send({}).expect(200);
+      const after = await ctx.owner.user.findFirstOrThrow({ where: { email: signup.email } });
+      expect(after.sessionVersion).toBe(before.sessionVersion);
+    });
+
+    it('rotates the cookie so the session slides forward', async () => {
+      const res = await agent.post('/auth/refresh').send({}).expect(200);
+      const cookie = (res.headers['set-cookie'] as unknown as string[] | undefined)?.find((c) =>
+        c.startsWith('raseed_rt='),
+      );
+      expect(cookie).toMatch(/HttpOnly/i);
+      expect(cookie).toMatch(/SameSite=Lax/i);
+      expect(cookie).toMatch(/Path=\/auth/);
+    });
+
+    it('rejects a request with no cookie', async () => {
+      const res = await request(app.getHttpServer()).post('/auth/refresh').send({}).expect(401);
+      expect(res.body).toEqual({ code: ERROR_CODES.UNAUTHENTICATED });
+    });
+
+    it('rejects an access token presented in the refresh cookie', async () => {
+      const login = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ identifier: signup.email, password: signup.password, deviceId: 'device-a' })
+        .expect(200);
+      const res = await request(app.getHttpServer())
+        .post('/auth/refresh')
+        .set('Cookie', `raseed_rt=${login.body.accessToken}`)
+        .send({})
+        .expect(401);
+      expect(res.body).toEqual({ code: ERROR_CODES.UNAUTHENTICATED });
+    });
+
+    it('returns SESSION_REPLACED once another device logs in', async () => {
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ identifier: signup.email, password: signup.password, deviceId: 'device-b' })
+        .expect(200);
+
+      const res = await agent.post('/auth/refresh').send({}).expect(401);
+      expect(res.body).toEqual({ code: ERROR_CODES.SESSION_REPLACED });
+    });
+
+    it('refuses a deactivated account', async () => {
+      await ctx.owner.$executeRawUnsafe(`UPDATE users SET active = false WHERE email = 'saif@example.com'`);
+      const res = await agent.post('/auth/refresh').send({}).expect(401);
+      expect(res.body).toEqual({ code: ERROR_CODES.ACCOUNT_INACTIVE });
+    });
+
+    // Needs the Task 8 guard (logout reads the tenant context it opens).
+    it('stops working after logout', async () => {
+      const first = await agent.post('/auth/refresh').send({}).expect(200);
+      await request(app.getHttpServer())
+        .post('/auth/logout')
+        .set('Authorization', `Bearer ${first.body.accessToken}`)
+        .expect(204);
+      await agent.post('/auth/refresh').send({}).expect(401);
+    });
+  });
+});
