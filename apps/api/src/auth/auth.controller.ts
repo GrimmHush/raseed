@@ -8,6 +8,8 @@ import { CurrentUser } from './decorators/current-user.decorator';
 import { Public } from './decorators/public.decorator';
 
 const REFRESH_COOKIE = 'raseed_rt';
+/** Must be '/' (see setRefreshCookie and D-006); shared so set and clear cannot drift. */
+const REFRESH_COOKIE_PATH = '/';
 
 @Controller('auth')
 export class AuthController {
@@ -55,7 +57,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ) {
     await this.auth.logout(userId, companyId);
-    res.clearCookie(REFRESH_COOKIE, { path: '/auth' });
+    res.clearCookie(REFRESH_COOKIE, { path: REFRESH_COOKIE_PATH });
   }
 
   private setRefreshCookie(res: Response, token: string): void {
@@ -69,9 +71,11 @@ export class AuthController {
       // Strict cookie is withheld on that first cross-site navigation.
       sameSite: 'lax',
       secure: env.NODE_ENV === 'production',
-      // Scoped to /auth so no other endpoint ever receives it, which keeps the
-      // CSRF surface to the refresh route alone.
-      path: '/auth',
+      // Path is '/', not '/auth': the browser requests /api/auth/refresh (the proxy
+      // strips /api only on the outbound hop), so a '/auth' cookie never matches
+      // under RFC 6265 and is never sent. See docs/DECISIONS.md D-006. setRefreshCookie
+      // and clearCookie must use the same path or logout will not clear it.
+      path: REFRESH_COOKIE_PATH,
       maxAge: env.JWT_REFRESH_TTL * 1000,
     });
   }

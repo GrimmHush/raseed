@@ -1,0 +1,46 @@
+import { vi } from 'vitest';
+
+export interface Reply {
+  ok: boolean;
+  status: number;
+  json: () => Promise<unknown>;
+  headers: Headers;
+}
+
+export const reply = (status: number, body?: unknown): Reply => ({
+  ok: status < 400,
+  status,
+  json: async () => body,
+  headers: new Headers(),
+});
+
+type Handler = Reply | ((init: RequestInit) => Reply);
+
+/**
+ * Stubs fetch with per-path handlers. AuthProvider calls /auth/refresh at mount,
+ * so it is signed out (401) unless a test says otherwise. A path with no handler
+ * fails the test loudly rather than hanging on a real network call.
+ */
+export function stubApi(handlers: Record<string, Handler> = {}) {
+  const table: Record<string, Handler> = {
+    '/auth/refresh': reply(401, { code: 'UNAUTHENTICATED' }),
+    ...handlers,
+  };
+  const mock = vi.fn(async (url: string, init: RequestInit = {}) => {
+    const path = Object.keys(table).find((p) => String(url).endsWith(p));
+    if (!path) throw new Error(`stubApi: unexpected request to ${String(url)}`);
+    const handler = table[path]!;
+    return typeof handler === 'function' ? handler(init) : handler;
+  });
+  vi.stubGlobal('fetch', mock);
+  return mock;
+}
+
+/** Calls made to one path, in order. */
+export function callsTo(mock: ReturnType<typeof stubApi>, path: string) {
+  return mock.mock.calls.filter(([url]) => String(url).endsWith(path));
+}
+
+export function bodyOf(call: unknown[] | undefined): Record<string, unknown> {
+  return JSON.parse(((call?.[1] ?? {}) as RequestInit).body as string) as Record<string, unknown>;
+}

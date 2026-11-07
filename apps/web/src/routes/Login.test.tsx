@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as auth from '../auth/AuthProvider';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
+import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { Login } from './Login';
 
 function renderLogin() {
@@ -15,14 +16,10 @@ function renderLogin() {
   );
 }
 
-const okSession = {
+const okSession = reply(200, {
   accessToken: 'secret-access-token',
   user: { id: 'u', name: 'Saif', role: 'MANAGEMENT', locale: 'en', homeProjectId: null },
   company: { id: 'c', name: 'X', defaultLocale: 'en' },
-};
-
-const reply = (status: number, body: unknown) => ({
-  ok: status < 400, status, json: async () => body, headers: new Headers(),
 });
 
 describe('Login', () => {
@@ -36,19 +33,20 @@ describe('Login', () => {
   });
 
   it('renders the Arabic heading by default', async () => {
+    stubApi();
     renderLogin();
     expect(await screen.findByRole('heading', { name: 'تسجيل الدخول', level: 1 })).toBeInTheDocument();
   });
 
   it('renders the English heading after switching language', async () => {
+    stubApi();
     await setLocale('en');
     renderLogin();
     expect(await screen.findByRole('heading', { name: 'Log in', level: 1 })).toBeInTheDocument();
   });
 
   it('posts the credentials with a persisted device id to the login endpoint', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(reply(200, okSession));
-    vi.stubGlobal('fetch', fetchMock);
+    const api = stubApi({ '/auth/login': okSession });
     await setLocale('en');
     renderLogin();
 
@@ -56,10 +54,8 @@ describe('Login', () => {
     await userEvent.type(screen.getByLabelText('Password'), 'correct horse battery');
     await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    const [url, init] = fetchMock.mock.calls[0]!;
-    expect(String(url)).toContain('/auth/login');
-    const body = JSON.parse((init as RequestInit).body as string) as Record<string, string>;
+    await waitFor(() => expect(callsTo(api, '/auth/login')).toHaveLength(1));
+    const body = bodyOf(callsTo(api, '/auth/login')[0]);
     // Normalised by the shared schema, and bound to this install.
     expect(body).toMatchObject({ identifier: 'saif@example.com', password: 'correct horse battery' });
     expect(body['deviceId']).toBeTruthy();
@@ -67,8 +63,7 @@ describe('Login', () => {
   });
 
   it('never puts the access token in localStorage', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(reply(200, okSession));
-    vi.stubGlobal('fetch', fetchMock);
+    const api = stubApi({ '/auth/login': okSession });
     await setLocale('en');
     renderLogin();
 
@@ -76,13 +71,13 @@ describe('Login', () => {
     await userEvent.type(screen.getByLabelText('Password'), 'correct horse battery');
     await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await waitFor(() => expect(callsTo(api, '/auth/login')).toHaveLength(1));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Log in' })).not.toBeDisabled());
     expect(JSON.stringify({ ...localStorage })).not.toContain('secret-access-token');
   });
 
   it('shows a translated error for INVALID_CREDENTIALS', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(401, { code: 'INVALID_CREDENTIALS' })));
+    stubApi({ '/auth/login': reply(401, { code: 'INVALID_CREDENTIALS' }) });
     await setLocale('en');
     renderLogin();
 
@@ -93,8 +88,8 @@ describe('Login', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Incorrect login details.');
   });
 
-  it('shows the Arabic text for the same code', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(401, { code: 'INVALID_CREDENTIALS' })));
+  it('shows the Arabic text for the same code, not the generic error', async () => {
+    stubApi({ '/auth/login': reply(401, { code: 'INVALID_CREDENTIALS' }) });
     renderLogin();
 
     await userEvent.type(screen.getByLabelText('البريد الإلكتروني أو الهاتف'), 'saif@example.com');
@@ -102,13 +97,12 @@ describe('Login', () => {
     await userEvent.click(screen.getByRole('button', { name: 'تسجيل الدخول' }));
 
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).not.toMatch(/Incorrect/);
-    expect(alert.textContent?.length).toBeGreaterThan(3);
+    expect(alert).toHaveTextContent('بيانات الدخول غير صحيحة.');
+    expect(alert).not.toHaveTextContent('حدث خطأ ما');
   });
 
-  it('validates client-side and does not call the API', async () => {
-    const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+  it('validates client-side, shows the message and does not call the API', async () => {
+    const api = stubApi();
     await setLocale('en');
     renderLogin();
 
@@ -118,16 +112,27 @@ describe('Login', () => {
 
     await waitFor(() => expect(screen.getByLabelText('Email or phone')).toHaveAttribute('aria-invalid', 'true'));
     expect(screen.getByLabelText('Password')).toHaveAttribute('aria-invalid', 'true');
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getAllByText('Please check the highlighted fields.')).toHaveLength(2);
+    expect(callsTo(api, '/auth/login')).toHaveLength(0);
   });
 
-  it('explains that the account was opened on another device', async () => {
+  it('does not force an email keyboard on a field that also takes a phone number', async () => {
+    stubApi();
+    renderLogin();
+    expect(await screen.findByLabelText('البريد الإلكتروني أو الهاتف')).not.toHaveAttribute('inputmode', 'email');
+  });
+
+  it.each([
+    ['SESSION_REPLACED', 'This account was opened on another device.'],
+    ['ACCOUNT_INACTIVE', 'This account has been deactivated. Contact your manager.'],
+    ['UNAUTHENTICATED', 'Please log in to continue.'],
+  ] as const)('explains why the user was signed out (%s)', async (notice, text) => {
     await setLocale('en');
     vi.spyOn(auth, 'useAuth').mockReturnValue({
-      session: null, loading: false, notice: 'SESSION_REPLACED',
+      session: null, loading: false, restoring: false, notice,
       signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(),
     });
     renderLogin();
-    expect(await screen.findByRole('alert')).toHaveTextContent('This account was opened on another device.');
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
   });
 });

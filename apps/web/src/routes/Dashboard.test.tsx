@@ -16,7 +16,7 @@ describe('Dashboard', () => {
     localStorage.clear();
     await initI18n();
     vi.spyOn(auth, 'useAuth').mockReturnValue({
-      session, loading: false, notice: null,
+      session, loading: false, restoring: false, notice: null,
       signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(),
     });
   });
@@ -24,7 +24,10 @@ describe('Dashboard', () => {
 
   it('greets the user by name in Arabic', async () => {
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
-    expect(await screen.findByText('مرحباً، Saif')).toBeInTheDocument();
+    const greeting = (await screen.findByText('Saif', { selector: 'bdi' })).closest('p')!;
+    expect(greeting).toHaveTextContent('مرحباً، Saif');
+    // The Latin name is isolated so it cannot reorder the Arabic sentence around it.
+    expect(greeting.querySelector('bdi')).toHaveTextContent('Saif');
   });
 
   it('shows the empty state rather than fake numbers', async () => {
@@ -43,5 +46,6 @@ describe('Dashboard', () => {
   it('shows the company name in the header', async () => {
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
     expect(await screen.findByText('Nairobi Contractors Ltd')).toBeInTheDocument();
+    expect(screen.getByText('Nairobi Contractors Ltd').tagName).toBe('BDI');
   });
 });

@@ -65,7 +65,7 @@ export function Login() {
       <form onSubmit={(e) => void onSubmit(e)} noValidate className="space-y-4">
         {/* Email or an E.164 phone number: both read LTR. */}
         <Field id="identifier" label={t('auth:login.identifier')} error={fieldErrors['identifier']}>
-          <Input name="identifier" inputMode="email" autoComplete="username" autoCapitalize="none" ltr required />
+          <Input name="identifier" autoComplete="username" autoCapitalize="none" ltr required />
         </Field>
         <Field id="password" label={t('auth:login.password')} error={fieldErrors['password']}>
           <Input name="password" type="password" autoComplete="current-password" required />

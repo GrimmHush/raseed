@@ -16,7 +16,9 @@ interface FieldProps {
 }
 
 export function Field({ id, label, hint, error, children }: FieldProps) {
-  const describedBy = [hint && !error ? `${id}-hint` : null, error ? `${id}-error` : null]
+  // The hint stays visible next to an error: a short-password error is exactly
+  // when the user needs to be told the rule.
+  const describedBy = [hint ? `${id}-hint` : null, error ? `${id}-error` : null]
     .filter(Boolean)
     .join(' ');
   return (
@@ -31,7 +33,7 @@ export function Field({ id, label, hint, error, children }: FieldProps) {
         invalid: Boolean(error),
         'aria-describedby': describedBy || undefined,
       })}
-      {hint && !error && (
+      {hint && (
         <p id={`${id}-hint`} className="text-xs text-slate-500">{hint}</p>
       )}
       {error && (

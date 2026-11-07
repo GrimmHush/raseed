@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../auth/AuthProvider';
 import { AppHeader } from '../components/AppHeader';
+import { isolateName } from '../components/isolateName';
 import { Alert } from '../components/ui/Alert';
 
 export function Dashboard() {
@@ -15,7 +16,7 @@ export function Dashboard() {
       <AppHeader />
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <h1 className="text-2xl font-bold text-slate-900">{t('common:dashboard.title')}</h1>
-        <p className="text-slate-600">{t('common:dashboard.welcome', { name: session.user.name })}</p>
+        <p className="text-slate-600">{isolateName(t, 'common:dashboard.welcome', session.user.name)}</p>
 
         {trialDays !== null && <Alert tone="warning">{t('common:subscription.trialing', { days: trialDays })}</Alert>}
 
