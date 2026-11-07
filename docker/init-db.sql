@@ -1,6 +1,16 @@
--- The app's login role. Owns nothing, so FORCE ROW LEVEL SECURITY is not
--- required for policies to apply to it -- but we set FORCE on the tables
--- anyway (see Task 4) as defence in depth.
+-- This script runs once, as the bootstrap superuser `raseed` (POSTGRES_USER).
+-- After provisioning, `raseed` is for provisioning and test fixtures only --
+-- never application traffic and never migrations (see ADMIN_DATABASE_URL).
+
+-- The schema owner and migration role. NOT a superuser and NOBYPASSRLS, so
+-- FORCE ROW LEVEL SECURITY binds it as table owner. CREATEDB is deliberate:
+-- `prisma migrate dev` creates a shadow database. CREATEDB is neither
+-- SUPERUSER nor BYPASSRLS, so it does not reintroduce a bypass.
+CREATE ROLE raseed_owner WITH LOGIN PASSWORD 'raseed_owner_dev'
+  NOSUPERUSER NOBYPASSRLS CREATEDB NOCREATEROLE;
+
+-- The app's login role. Owns nothing, so it is subject to RLS regardless of
+-- FORCE; the tables set FORCE as well (see the m0_rls migration).
 CREATE ROLE raseed_app WITH LOGIN PASSWORD 'raseed_app_dev' NOBYPASSRLS;
 
 -- Used ONLY for pre-authentication lookups (login by identifier) and for
@@ -13,29 +23,34 @@ CREATE ROLE raseed_auth WITH LOGIN PASSWORD 'raseed_auth_dev' NOBYPASSRLS;
 CREATE DATABASE raseed_test OWNER raseed;
 
 \connect raseed_dev
+ALTER SCHEMA public OWNER TO raseed_owner;
+GRANT CONNECT ON DATABASE raseed_dev TO raseed_owner;
 GRANT CONNECT ON DATABASE raseed_dev TO raseed_app;
 GRANT CONNECT ON DATABASE raseed_dev TO raseed_auth;
 GRANT USAGE ON SCHEMA public TO raseed_app;
 GRANT USAGE ON SCHEMA public TO raseed_auth;
-ALTER DEFAULT PRIVILEGES FOR ROLE raseed IN SCHEMA public
+-- Tables are created by raseed_owner, so default privileges are declared for it.
+ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO raseed_app;
-ALTER DEFAULT PRIVILEGES FOR ROLE raseed IN SCHEMA public
+ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO raseed_auth;
-ALTER DEFAULT PRIVILEGES FOR ROLE raseed IN SCHEMA public
+ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO raseed_app;
-ALTER DEFAULT PRIVILEGES FOR ROLE raseed IN SCHEMA public
+ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO raseed_auth;
 
 \connect raseed_test
+ALTER SCHEMA public OWNER TO raseed_owner;
+GRANT CONNECT ON DATABASE raseed_test TO raseed_owner;
 GRANT CONNECT ON DATABASE raseed_test TO raseed_app;
 GRANT CONNECT ON DATABASE raseed_test TO raseed_auth;
 GRANT USAGE ON SCHEMA public TO raseed_app;
 GRANT USAGE ON SCHEMA public TO raseed_auth;
-ALTER DEFAULT PRIVILEGES FOR ROLE raseed IN SCHEMA public
+ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO raseed_app;
-ALTER DEFAULT PRIVILEGES FOR ROLE raseed IN SCHEMA public
+ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO raseed_auth;
-ALTER DEFAULT PRIVILEGES FOR ROLE raseed IN SCHEMA public
+ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO raseed_app;
-ALTER DEFAULT PRIVILEGES FOR ROLE raseed IN SCHEMA public
+ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO raseed_auth;

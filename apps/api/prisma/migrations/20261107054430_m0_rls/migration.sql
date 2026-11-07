@@ -48,6 +48,9 @@ CREATE POLICY "tenant_isolation" ON "projects"
   FOR ALL TO PUBLIC
   USING ("companyId" = app_current_company())
   WITH CHECK ("companyId" = app_current_company());
+-- raseed_auth is reachable by unauthenticated traffic and has no business on
+-- projects at all, so withdraw the default privileges rather than rely on RLS.
+REVOKE ALL ON "projects" FROM "raseed_auth";
 
 -- audit_logs: no bootstrap policy, and no UPDATE or DELETE policy either --
 -- the audit trail is append-and-read-only by construction (HANDOVER 13).
@@ -65,3 +68,14 @@ REVOKE UPDATE, DELETE ON "audit_logs" FROM "raseed_app", "raseed_auth";
 -- plans is the platform price list, not tenant data: deliberately no RLS.
 -- It is readable by every role and writable only by the owner.
 REVOKE INSERT, UPDATE, DELETE ON "plans" FROM "raseed_app", "raseed_auth";
+
+-- Prisma's own bookkeeping table: the app roles may read it but never rewrite
+-- migration history.
+-- Guarded because Prisma replays migrations into a shadow database, where this
+-- bookkeeping table does not exist; on every real database it does.
+DO $$
+BEGIN
+  IF to_regclass('public._prisma_migrations') IS NOT NULL THEN
+    REVOKE INSERT, UPDATE, DELETE ON "_prisma_migrations" FROM "raseed_app", "raseed_auth";
+  END IF;
+END $$;

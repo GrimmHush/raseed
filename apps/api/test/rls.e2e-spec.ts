@@ -1,23 +1,27 @@
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
+// Superuser: arranges fixtures and inspects the catalog across tenants. Never
+// application traffic. The schema owner (raseed_owner) is tested separately.
+const adminUrl = process.env.TEST_ADMIN_DATABASE_URL;
 const ownerUrl = process.env.TEST_MIGRATION_DATABASE_URL;
 const appUrl = process.env.TEST_DATABASE_URL;
+const authUrl = process.env.TEST_AUTH_DATABASE_URL;
 
 describe('Postgres Row Level Security', () => {
+  let admin: PrismaClient;
   let owner: PrismaClient;
   let app: PrismaClient;
   const companyA = randomUUID();
   const companyB = randomUUID();
 
   beforeAll(async () => {
+    admin = new PrismaClient({ datasourceUrl: adminUrl });
     owner = new PrismaClient({ datasourceUrl: ownerUrl });
     app = new PrismaClient({ datasourceUrl: appUrl });
-    // Seeded as owner. The owner is subject to FORCE RLS too, so set the GUC
-    // per insert rather than assuming owner can write freely.
+    // Seeded as the superuser, which bypasses RLS.
     for (const [id, name] of [[companyA, 'A'], [companyB, 'B']] as const) {
-      await owner.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT set_config('app.current_company_id', ${id}, true)`;
+      await admin.$transaction(async (tx) => {
         await tx.$executeRaw`INSERT INTO companies (id, name, "defaultLocale", "createdAt", "updatedAt")
                              VALUES (${id}::uuid, ${name}, 'ar', now(), now())`;
         await tx.$executeRaw`INSERT INTO projects (id, "companyId", name, status, "extraSeats",
@@ -29,12 +33,12 @@ describe('Postgres Row Level Security', () => {
 
   afterAll(async () => {
     for (const id of [companyA, companyB]) {
-      await owner.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT set_config('app.current_company_id', ${id}, true)`;
+      await admin.$transaction(async (tx) => {
+        await tx.$executeRaw`DELETE FROM projects WHERE "companyId" = ${id}::uuid`;
         await tx.$executeRaw`DELETE FROM companies WHERE id = ${id}::uuid`;
       });
     }
-    await Promise.all([owner.$disconnect(), app.$disconnect()]);
+    await Promise.all([admin.$disconnect(), owner.$disconnect(), app.$disconnect()]);
   });
 
   it('returns no rows when no company context is set', async () => {
@@ -90,16 +94,36 @@ describe('Postgres Row Level Security', () => {
     expect(await app.$queryRaw<unknown[]>`SELECT id FROM projects`).toHaveLength(0);
   });
 
+  it('fails closed for the schema owner too: FORCE binds a non-superuser owner', async () => {
+    // raseed_owner owns every table. Without FORCE ROW LEVEL SECURITY it would
+    // bypass the policies, which is exactly what a careless DATABASE_URL does.
+    expect(await owner.$queryRaw<unknown[]>`SELECT id FROM projects`).toHaveLength(0);
+    const updated = await owner.$executeRaw`UPDATE projects SET name = 'hijacked' WHERE "companyId" = ${companyB}::uuid`;
+    expect(updated).toBe(0);
+    const [row] = await admin.$queryRaw<{ name: string }[]>`SELECT name FROM projects WHERE "companyId" = ${companyB}::uuid`;
+    expect(row?.name).toBe('Site B');
+  });
+
   it('forbids the app role from writing the platform price list', async () => {
     await expect(
       app.$executeRaw`UPDATE plans SET "monthlyPriceKes" = 1 WHERE id = 'BASIC'`,
     ).rejects.toThrow(/permission denied/i);
   });
 
-  it('forbids updating or deleting audit rows even in the right company', async () => {
-    // The UPDATE privilege is revoked outright, so this fails with "permission
-    // denied"; if that revoke were ever lost, the missing UPDATE policy would
-    // still stop it with a row-level security error. Either proves the point.
+  it('forbids the app roles from rewriting migration history', async () => {
+    await expect(app.$executeRaw`DELETE FROM _prisma_migrations`).rejects.toThrow(/permission denied/i);
+  });
+
+  it('gives raseed_auth no access to projects at all', async () => {
+    const auth = new PrismaClient({ datasourceUrl: authUrl });
+    try {
+      await expect(auth.$queryRaw`SELECT id FROM projects`).rejects.toThrow(/permission denied/i);
+    } finally {
+      await auth.$disconnect();
+    }
+  });
+
+  it('forbids updating or deleting audit rows: the privileges are revoked', async () => {
     await expect(
       app.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT set_config('app.current_company_id', ${companyA}, true)`;
@@ -107,6 +131,96 @@ describe('Postgres Row Level Security', () => {
                              VALUES (gen_random_uuid(), ${companyA}::uuid, 'TEST', 'Company', now())`;
         await tx.$executeRaw`UPDATE audit_logs SET action = 'TAMPERED' WHERE "companyId" = ${companyA}::uuid`;
       }),
-    ).rejects.toThrow(/permission denied|row-level security/i);
+    ).rejects.toThrow(/permission denied/i);
+    await expect(
+      app.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('app.current_company_id', ${companyA}, true)`;
+        await tx.$executeRaw`DELETE FROM audit_logs WHERE "companyId" = ${companyA}::uuid`;
+      }),
+    ).rejects.toThrow(/permission denied/i);
+  });
+
+  it('forbids updating or deleting audit rows even if the privileges were granted: no policy exists', async () => {
+    // Independent of the REVOKE: re-grant inside a transaction that is always
+    // rolled back, then act as raseed_app. With RLS enabled and no UPDATE or
+    // DELETE policy those commands see no rows, so they affect nothing
+    // (Postgres filters silently here rather than raising).
+    const rollback = new Error('rollback');
+    let outcome: { updated: number; deleted: number; action: string } | undefined;
+    await expect(
+      admin.$transaction(async (tx) => {
+        await tx.$executeRaw`GRANT UPDATE, DELETE ON audit_logs TO raseed_app`;
+        await tx.$executeRawUnsafe('SET LOCAL ROLE raseed_app');
+        await tx.$executeRaw`SELECT set_config('app.current_company_id', ${companyA}, true)`;
+        await tx.$executeRaw`INSERT INTO audit_logs (id, "companyId", action, entity, at)
+                             VALUES (gen_random_uuid(), ${companyA}::uuid, 'TEST', 'Company', now())`;
+        const updated = await tx.$executeRaw`UPDATE audit_logs SET action = 'TAMPERED' WHERE "companyId" = ${companyA}::uuid`;
+        const deleted = await tx.$executeRaw`DELETE FROM audit_logs WHERE "companyId" = ${companyA}::uuid`;
+        const rows = await tx.$queryRaw<{ action: string }[]>`SELECT action FROM audit_logs WHERE "companyId" = ${companyA}::uuid`;
+        outcome = { updated, deleted, action: rows[0]?.action ?? '' };
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+    expect(outcome).toEqual({ updated: 0, deleted: 0, action: 'TEST' });
+    // The rollback must have restored the revoke and left no audit row behind.
+    const [priv] = await admin.$queryRaw<{ upd: boolean; del: boolean }[]>`
+      SELECT has_table_privilege('raseed_app', 'audit_logs', 'UPDATE') AS upd,
+             has_table_privilege('raseed_app', 'audit_logs', 'DELETE') AS del`;
+    expect(priv).toEqual({ upd: false, del: false });
+    const [count] = await admin.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM audit_logs`;
+    expect(count?.n).toBe(0);
+  });
+
+  describe('coverage guard: every tenant table must be protected', () => {
+    // Derived from the live catalog, never hardcoded, so it also catches tables
+    // that do not exist yet: a future migration that adds a table with a
+    // "companyId" column and forgets RLS fails here.
+    type Row = { name: string; rls: boolean; forced: boolean; policies: number };
+    const loadTenantTables = () =>
+      admin.$queryRaw<Row[]>`
+        SELECT c.relname AS name,
+               c.relrowsecurity AS rls,
+               c.relforcerowsecurity AS forced,
+               (SELECT count(*)::int FROM pg_policies p
+                 WHERE p.schemaname = 'public' AND p.tablename = c.relname) AS policies
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relkind IN ('r', 'p')
+          AND (c.relname = 'companies'
+               OR EXISTS (SELECT 1 FROM pg_attribute a
+                           WHERE a.attrelid = c.oid
+                             AND a.attname = 'companyId'
+                             AND NOT a.attisdropped))
+        ORDER BY c.relname`;
+
+    it('finds the known tenant tables (the query itself is not vacuous)', async () => {
+      const names = (await loadTenantTables()).map((t) => t.name);
+      expect(names).toEqual(expect.arrayContaining(['companies', 'subscriptions', 'projects', 'users', 'audit_logs']));
+    });
+
+    it('has ENABLE + FORCE ROW LEVEL SECURITY and at least one policy on every tenant table', async () => {
+      const problems = (await loadTenantTables()).flatMap((t) => {
+        const missing: string[] = [];
+        if (!t.rls) missing.push('ROW LEVEL SECURITY is not enabled');
+        if (!t.forced) missing.push('FORCE ROW LEVEL SECURITY is not set');
+        if (t.policies < 1) missing.push('it has no policy');
+        return missing.length ? [`"${t.name}": ${missing.join('; ')}`] : [];
+      });
+      if (problems.length) {
+        throw new Error(
+          `Tenant tables without Row Level Security:\n  ${problems.join('\n  ')}\n` +
+            'Add ALTER TABLE ... ENABLE ROW LEVEL SECURITY, ALTER TABLE ... FORCE ROW LEVEL SECURITY ' +
+            'and a tenant_isolation policy to your migration.',
+        );
+      }
+    });
+
+    it('leaves plans, the platform-global price list, without RLS', async () => {
+      const [plans] = await admin.$queryRaw<{ rls: boolean; forced: boolean }[]>`
+        SELECT relrowsecurity AS rls, relforcerowsecurity AS forced FROM pg_class
+        WHERE relname = 'plans' AND relnamespace = 'public'::regnamespace`;
+      expect(plans).toEqual({ rls: false, forced: false });
+    });
   });
 });

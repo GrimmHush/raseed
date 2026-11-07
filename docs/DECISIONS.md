@@ -7,6 +7,31 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-004 — A non-superuser schema owner, so FORCE ROW LEVEL SECURITY binds
+
+**Date:** 2026-11-07
+**Status:** Accepted
+
+**Context.** The Docker image makes `POSTGRES_USER` (`raseed`) a superuser with
+`BYPASSRLS`. Superusers ignore every policy and `FORCE ROW LEVEL SECURITY`, so while
+`raseed` owned the tables, the owner connection (the exact thing a careless
+`DATABASE_URL` points at) bypassed RLS, and the FORCE statements constrained nothing.
+
+**Decision.** Tables, schema and migrations belong to `raseed_owner`: `NOSUPERUSER`,
+`NOBYPASSRLS`, `NOCREATEROLE`, with `CREATEDB` retained because `prisma migrate dev`
+creates a shadow database and `CREATEDB` is neither superuser nor a bypass. `raseed`
+stays as the bootstrap superuser that runs `init-db.sql`; afterwards it is used only
+through `ADMIN_DATABASE_URL` / `TEST_ADMIN_DATABASE_URL`, for provisioning and test
+fixtures that must act across tenants. Default privileges are declared
+`FOR ROLE raseed_owner`, since that is now the creating role.
+
+**Consequences.** `MIGRATION_DATABASE_URL` is subject to RLS like everything else, and
+a test asserts it sees nothing without a context. Production must likewise migrate with a
+non-superuser owner, and `PrismaService` (Task 6) is to refuse to start if the runtime
+role is a superuser, bypasses RLS, or owns tables.
+
+---
+
 ## D-003 — A third database role for pre-authentication queries
 
 **Date:** 2026-11-07
@@ -27,6 +52,22 @@ since that is exactly the state reached by simply not setting it.
 reach `projects` or `audit_logs`. Cost: a third connection pool and the discipline that
 nothing but `AuthService` may use it — enforced by that client being private to
 `AuthModule`.
+
+**Hardening (review round 1).** `raseed_auth` is created with the same default
+privileges as `raseed_app`, so it initially held full DML on `projects`, held off
+only by RLS. Before: `raseed_auth=arwd` on `projects`. After: the RLS migration runs
+`REVOKE ALL ON "projects" FROM "raseed_auth"`, so the role has no privilege there at
+all and RLS is a second barrier rather than the only one. `audit_logs` (no
+UPDATE/DELETE) and `plans` (read-only) were already revoked the same way, and both app
+roles lost INSERT/UPDATE/DELETE on `_prisma_migrations`.
+
+**Scope limit.** RLS here defends against a *forgotten* tenant context or a missing
+`WHERE` clause. It does not defend against SQL injection, nor against an application
+bug that computes the wrong tenant id and sets it as the context: the database will
+faithfully enforce whatever `app.current_company_id` it is given. A standing e2e test
+fails CI when any table with a `companyId` column lacks ENABLE and FORCE ROW LEVEL
+SECURITY and a policy, because default privileges give the app roles DML on every new
+table whether or not it is protected.
 
 ---
 
