@@ -12,11 +12,15 @@
     "lint": "eslint src test",
     "db:migrate": "dotenv -e ../../.env -- prisma migrate dev",
     "db:deploy": "dotenv -e ../../.env -- prisma migrate deploy",
+    "db:migrate:test": "dotenv -e ../../.env.test -e ../../.env -- prisma migrate dev",
+    "db:deploy:test": "dotenv -e ../../.env.test -e ../../.env -- prisma migrate deploy",
     "db:seed": "dotenv -e ../../.env -- tsx prisma/seed.ts",
     "db:generate": "dotenv -e ../../.env -- prisma generate",
     "db:studio": "dotenv -e ../../.env -- prisma studio"
   },
-  "prisma": { "seed": "tsx prisma/seed.ts" },
+  "prisma": {
+    "seed": "dotenv -e ../../.env -- tsx prisma/seed.ts"
+  },
   "dependencies": {
     "@nestjs/common": "10.4.15",
     "@nestjs/core": "10.4.15",
@@ -39,6 +43,7 @@
     "@types/jest": "29.5.14",
     "@types/node": "22.10.2",
     "@types/supertest": "6.0.2",
+    "dotenv": "16.4.7",
     "dotenv-cli": "7.4.4",
     "jest": "29.7.0",
     "prisma": "6.1.0",

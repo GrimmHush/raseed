@@ -7,6 +7,29 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-003 — A third database role for pre-authentication queries
+
+**Date:** 2026-11-07
+**Status:** Accepted
+
+**Context.** RLS keyed on `companyId` is fail-closed: with no `app.current_company_id`
+set, every tenant table returns zero rows. Two operations necessarily run before a
+tenant is known — finding a user by email/phone at login, and creating a company at
+signup. Relaxing the policy when the GUC is unset would void the whole mechanism,
+since that is exactly the state reached by simply not setting it.
+
+**Decision.** A third login role `raseed_auth` (`NOBYPASSRLS`) gets explicit
+`FOR ALL TO raseed_auth USING (true)` policies on `companies`, `subscriptions` and
+`users` only. `AuthService` uses it for exactly two operations. All other traffic uses
+`raseed_app` under the tenant policies.
+
+**Consequences.** The exemption is table-scoped, visible in `pg_policies`, and cannot
+reach `projects` or `audit_logs`. Cost: a third connection pool and the discipline that
+nothing but `AuthService` may use it — enforced by that client being private to
+`AuthModule`.
+
+---
+
 ## D-002 — Product name is "Raseed"; domain deferred
 
 **Date:** 2026-11-07

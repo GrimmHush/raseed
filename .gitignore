@@ -11,7 +11,9 @@ build/
 # env
 .env
 .env.*
+.env.test
 !.env.example
+!.env.test.example
 
 # logs
 *.log
