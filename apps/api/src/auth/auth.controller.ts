@@ -62,6 +62,9 @@ export class AuthController {
     const env = getEnv();
     res.cookie(REFRESH_COOKIE, token, {
       httpOnly: true,
+      // CSRF: SameSite=Lax IS the CSRF control for /auth/refresh (docs/DECISIONS.md
+      // D-006). Changing this to 'none', or adding any cross-site non-GET flow,
+      // requires a CSRF token in the same change.
       // Lax, not Strict: the PWA is navigated to from the installed icon and a
       // Strict cookie is withheld on that first cross-site navigation.
       sameSite: 'lax',

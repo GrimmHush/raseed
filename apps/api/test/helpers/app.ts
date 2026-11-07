@@ -1,4 +1,4 @@
-import type { INestApplication } from '@nestjs/common';
+import type { INestApplication, ModuleMetadata } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PrismaClient } from '@prisma/client';
 import cookieParser from 'cookie-parser';
@@ -16,8 +16,14 @@ export interface TestApp {
   close: () => Promise<void>;
 }
 
-export async function createTestApp(): Promise<TestApp> {
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+/**
+ * `extraImports` registers test-only modules (probe controllers) beside AppModule,
+ * so they exist only in the e2e app and never ship.
+ */
+export async function createTestApp(extraImports: ModuleMetadata['imports'] = []): Promise<TestApp> {
+  const moduleRef = await Test.createTestingModule({
+    imports: [AppModule, ...(extraImports ?? [])],
+  }).compile();
   const app = moduleRef.createNestApplication();
   app.use(cookieParser());
   // Mirrors main.ts: no global ValidationPipe, zod per route instead.

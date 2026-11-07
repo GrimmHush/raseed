@@ -39,7 +39,8 @@ export class AuditService {
         after: entry.after,
         deviceId: tenant.deviceId ?? null,
         requestId: tenant.requestId ?? null,
-        ip: entry.ip ?? null,
+        // Default comes from the request context so no call site has to remember it.
+        ip: entry.ip ?? tenant.ip ?? null,
       }),
     });
   }

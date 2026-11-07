@@ -39,11 +39,12 @@ export class TenantTransactionInterceptor implements NestInterceptor {
           homeProjectId: auth.hpid,
           deviceId: auth.did,
           requestId: req.requestId,
+          ip: req.ip,
         },
         async (db) => {
           const user = await db.user.findUnique({
             where: { id: auth.sub },
-            select: { sessionVersion: true, active: true, activeDeviceId: true },
+            select: { sessionVersion: true, active: true, activeDeviceId: true, role: true, homeProjectId: true },
           });
 
           // Null means the token's company does not match the user's row, so
@@ -57,6 +58,17 @@ export class TenantTransactionInterceptor implements NestInterceptor {
 
           // Held open across the handler; responses are buffered, not streamed.
           // defaultValue: a 204 handler emits a value, but be safe on empty streams.
+          // The token's role and home project are claims, not facts: RolesGuard
+          // has already trusted them, so confirm them against the row we just
+          // read. A demotion or reassignment must not wait out the token TTL.
+          // UNAUTHENTICATED rather than SESSION_REPLACED (wrong meaning: nobody
+          // logged in elsewhere) and rather than a new code (the client's
+          // reaction is the same: refresh, which re-reads role from the row,
+          // or log in again).
+          if (user.role !== auth.role || user.homeProjectId !== auth.hpid) {
+            throw DomainException.unauthenticated();
+          }
+
           return firstValueFrom(next.handle(), { defaultValue: undefined });
         },
       ),
