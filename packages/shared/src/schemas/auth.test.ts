@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest';
+import { loginSchema, signupSchema } from './auth';
+
+const valid = {
+  companyName: 'Nairobi Contractors Ltd',
+  name: 'Saif',
+  email: 'saif@example.com',
+  password: 'correct horse battery',
+  locale: 'ar' as const,
+};
+
+describe('signupSchema', () => {
+  it('accepts a complete signup', () => {
+    expect(signupSchema.parse(valid).email).toBe('saif@example.com');
+  });
+
+  it('lowercases and trims the email', () => {
+    expect(signupSchema.parse({ ...valid, email: '  SAIF@Example.COM ' }).email).toBe('saif@example.com');
+  });
+
+  it('accepts a phone instead of an email', () => {
+    const { email, ...rest } = valid;
+    expect(signupSchema.parse({ ...rest, phone: '+254712345678' }).phone).toBe('+254712345678');
+  });
+
+  it('rejects a signup with neither email nor phone', () => {
+    const { email, ...rest } = valid;
+    expect(() => signupSchema.parse(rest)).toThrow(/CONTACT_REQUIRED/);
+  });
+
+  it('rejects a password under 12 characters', () => {
+    expect(() => signupSchema.parse({ ...valid, password: 'short1234' })).toThrow();
+  });
+
+  it('rejects a password over 128 characters', () => {
+    // argon2 hashing cost scales with input; cap it rather than let it be a DoS vector.
+    expect(() => signupSchema.parse({ ...valid, password: 'a'.repeat(129) })).toThrow();
+  });
+
+  it('rejects a blank company name', () => {
+    expect(() => signupSchema.parse({ ...valid, companyName: '   ' })).toThrow();
+  });
+
+  it('defaults the locale to Arabic', () => {
+    const { locale, ...rest } = valid;
+    expect(signupSchema.parse(rest).locale).toBe('ar');
+  });
+
+  it('rejects an unsupported locale', () => {
+    expect(() => signupSchema.parse({ ...valid, locale: 'fr' })).toThrow();
+  });
+
+  it('rejects a phone that is not E.164', () => {
+    const { email, ...rest } = valid;
+    expect(() => signupSchema.parse({ ...rest, phone: '0712 345 678' })).toThrow();
+  });
+});
+
+describe('loginSchema', () => {
+  it('accepts an email identifier and a device id', () => {
+    const parsed = loginSchema.parse({
+      identifier: 'saif@example.com',
+      password: 'correct horse battery',
+      deviceId: '7f1c2a9e-0b3d-4c5e-8a7b-9d0e1f2a3b4c',
+    });
+    expect(parsed.identifier).toBe('saif@example.com');
+  });
+
+  it('lowercases an email identifier but leaves a phone untouched', () => {
+    expect(loginSchema.parse({ identifier: ' SAIF@EXAMPLE.COM ', password: 'x'.repeat(12), deviceId: 'd' }).identifier)
+      .toBe('saif@example.com');
+    expect(loginSchema.parse({ identifier: '+254712345678', password: 'x'.repeat(12), deviceId: 'd' }).identifier)
+      .toBe('+254712345678');
+  });
+
+  it('requires a device id, because sessions are device-bound', () => {
+    expect(() => loginSchema.parse({ identifier: 'saif@example.com', password: 'x'.repeat(12) })).toThrow();
+  });
+});
