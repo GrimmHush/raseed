@@ -1,6 +1,10 @@
 import { ERROR_CODES } from '@raseed/shared';
 
-const BASE = import.meta.env['VITE_API_URL'] ?? '/api';
+// Always the page's own origin. There is deliberately no VITE_API_URL: Vite reads
+// .env from apps/web (not the repo root), so it never took effect, and a
+// cross-origin base would break the refresh cookie (DECISIONS D-006). Production
+// must reverse-proxy the API at /api on the web origin.
+const BASE = '/api';
 
 export class ApiError extends Error {
   constructor(

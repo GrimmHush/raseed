@@ -7,6 +7,49 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-009 — M0 ships with signup, login and logout unaudited
+
+**Date:** 2026-11-08
+**Status:** Accepted for M0; M1 work
+
+**Context.** HANDOVER section 13 requires an audit row for every create. Signup creates
+a company, a subscription and a user and writes no audit row. Login's session writes
+(`sessionVersion`, `activeDeviceId`, `lastLoginAt`) and logout are also unaudited. M0
+writes exactly one audited action, `USER_LOCALE_CHANGED`.
+
+**Decision.** Record the gap rather than hide it. It is not a one-liner: signup runs on
+`raseed_auth` (D-003), which holds no privilege on `audit_logs`, and there is no tenant
+context yet in which the app role could write one. Auditing signup needs a design
+decision: grant `raseed_auth` a narrowly scoped INSERT on `audit_logs` (with its own RLS
+policy), or write the row afterwards inside `runInTenant` as the new company, accepting
+that a crash between the two loses it.
+
+**Consequences.** M1 must choose and implement this, covering signup, login and logout,
+before the audit trail can be called complete. Until then, account creation and session
+events are not reconstructable from `audit_logs`.
+
+---
+
+## D-008 — Rate-limited login is deferred to M1
+
+**Date:** 2026-11-08
+**Status:** Accepted for M0; M1 work
+
+**Context.** HANDOVER section 13 requires rate limiting on login. M0 has none, and the
+plan never scheduled it; nothing in `apps`, `packages`, `docs` or `README` mentioned it.
+
+**Decision.** Defer to M1 and record it here so it is not lost. The existing
+equal-cost hashing on signup and login (no timing oracle for account existence) is
+unaffected.
+
+**Consequences.** Until it lands, online password guessing is not throttled. It must
+land together with: a `429` entry in `HTTP_STATUS_TO_CODE` (`all-exceptions.filter.ts`), a new error code
+in `@raseed/shared`, and matching Arabic and English catalogue keys. Without all three a
+throttled response renders as `INTERNAL` and tells the user "something went wrong",
+which reads as an outage, not a lockout.
+
+---
+
 ## D-007 — The audit IP depends on TRUST_PROXY being set per environment
 
 **Date:** 2026-11-07
@@ -65,11 +108,16 @@ is now `/` in both `setRefreshCookie` and `clearCookie` (a shared constant), and
 suite pins it. A `cookiePathRewrite` in the dev proxy was rejected: it would be correct
 only in dev.
 
-**Deployment requirement this exposes.** Web and API must be **same-origin** (or at
-least same-site) for the refresh POST to carry a `SameSite=Lax` cookie at all. A
-cross-site split would withhold the cookie and refresh would fail. If they are ever
-split across origins, the Condition above applies and a CSRF token becomes mandatory in
-that same change.
+**Deployment requirement this exposes.** Web and API must be **same-origin (the API
+mounted at `/api` on the web origin) in production**. D-006's own requirement is
+same-**site**, not same-origin: `app.example.com` calling `api.example.com` would carry a
+`SameSite=Lax` cookie, whereas two subdomains under a public-suffix host (for example two
+`*.up.railway.app` services) are different sites and would not. But the current client
+configuration requires same-origin regardless: `apiFetch` always requests `/api/...` on
+the page's own origin (there is no `VITE_API_URL`; Vite reads `.env` from `apps/web`, so
+it never took effect), so the API must be reverse-proxied at `/api` in production just
+as the Vite dev proxy does locally. Splitting origins would need a client change, and
+the Condition above applies: a CSRF token becomes mandatory in that same change.
 
 **Consequences.** No token plumbing in M0. Older browsers that ignore SameSite are not
 covered; the supported baseline is evergreen browsers.
@@ -81,8 +129,8 @@ covered; the supported baseline is evergreen browsers.
 **Date:** 2026-11-07
 **Status:** Accepted for M0
 
-**Context.** `POST /auth/refresh` authenticates with a signed, httpOnly, `/auth`-scoped
-cookie and compares the token's `sv` with the user's `sessionVersion`. It also compares
+**Context.** `POST /auth/refresh` authenticates with a signed, httpOnly cookie (path `/`,
+see D-006's correction) and compares the token's `sv` with the user's `sessionVersion`. It also compares
 the token's `did` with `activeDeviceId`, but both were written by the same login, so
 that check passes for anyone holding the cookie; a client-supplied device id would not
 help either, since `did` is readable from the JWT.
@@ -121,6 +169,17 @@ fixtures that must act across tenants. Default privileges are declared
 a test asserts it sees nothing without a context. Production must likewise migrate with a
 non-superuser owner, and `PrismaService` (Task 6) is to refuse to start if the runtime
 role is a superuser, bypasses RLS, or owns tables.
+
+**Interaction: `meta.target` is always null.** Because no application role is
+RLS-exempt, Postgres withholds the `DETAIL: Key (col)=(val) already exists` line of a
+unique violation from all of them, and Prisma derives `meta.target` from that line. So
+for every `P2002` this application can raise, `meta.target` is `null` (verified as
+`raseed_auth`: `{modelName: "User", target: null}`; as the superuser it is
+`["email"]`). The constraint name is dropped too. Any `P2002` handler must therefore
+derive the field itself, from the input and, where several columns could collide, by
+re-probing. `AuthService.signup` does this and a unit test pins it. M1 adds `Item.code`
+unique per company and `Project(companyId, name)`, so the next handler would repeat
+exactly this failure (a 500 instead of a 409) if it keyed on `meta.target`.
 
 ---
 
@@ -203,7 +262,7 @@ The development machine had neither Docker nor a native Postgres installed, and
 Windows 11 Home requires WSL2 before Docker Desktop will run.
 
 **Decision.** Keep the spec as written. `docker-compose.yml` at the repo root provides
-Postgres 16 with two databases (`inventory_dev`, `inventory_test`). WSL2 + Docker
+Postgres 16 with two databases (`raseed_dev`, `raseed_test`). WSL2 + Docker
 Desktop are documented as developer prerequisites in the README rather than worked
 around.
 

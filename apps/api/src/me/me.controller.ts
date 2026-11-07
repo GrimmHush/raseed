@@ -42,8 +42,9 @@ export class MeController {
   }
 
   @Patch('locale')
-  // The pipe sits on the param. ZodValidationPipe now ignores non-body params, so
-  // a method-level @UsePipes would also be safe; this is just the clearer form.
+  // The pipe sits on the param. ZodValidationPipe skips only `custom` params, so
+  // a method-level @UsePipes would be safe here too, but it would also validate any
+  // @Query/@Param against the body schema; the per-param form avoids that.
   async setLocale(
     @CurrentUser('userId') userId: string,
     @Body(new ZodValidationPipe(updateLocaleSchema)) body: UpdateLocaleInput,

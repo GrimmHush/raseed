@@ -39,7 +39,8 @@ export class AuthService {
    *
    * prisma.auth (the raseed_auth role, D-003) has FOUR call sites in this file,
    * each marked "prisma.auth call N of 4": signup's transaction (1), login's
-   * lookup (2), and the two probes in assertContactFree (3, 4). Everything else
+   * lookup (2), and the two probes in assertContactFree (3, 4). The probes
+   * are one helper (findTakenContact), also used after a P2002. Everything else
    * here uses runInTenant. Grep `prisma.auth` and audit every hit.
    *
    * Call 1 of 4: no tenant context can exist before the company row does.
@@ -104,7 +105,7 @@ export class AuthService {
 
       return this.issue(company, user, deviceId, sessionVersion);
     } catch (error) {
-      throw this.translateUniqueViolation(error);
+      throw await this.translateUniqueViolation(error, input);
     }
   }
 
@@ -226,29 +227,62 @@ export class AuthService {
   /**
    * A third distinct pre-authentication operation: a cross-tenant existence
    * probe, deliberately answered with one plain code whichever company holds the
-   * address (see signup). Both reads below are prisma.auth calls.
+   * address (see signup).
    */
   private async assertContactFree(email?: string, phone?: string): Promise<void> {
+    const taken = await this.findTakenContact(email, phone);
+    if (taken === 'email') throw DomainException.conflict(ERROR_CODES.EMAIL_TAKEN);
+    if (taken === 'phone') throw DomainException.conflict(ERROR_CODES.PHONE_TAKEN);
+  }
+
+  /** Both reads here are prisma.auth calls 3 and 4. Email is checked first. */
+  private async findTakenContact(email?: string, phone?: string): Promise<'email' | 'phone' | null> {
     // prisma.auth call 3 of 4: cross-tenant email existence probe.
     if (email && (await this.prisma.auth.user.findFirst({ where: { email }, select: { id: true } }))) {
-      throw DomainException.conflict(ERROR_CODES.EMAIL_TAKEN);
+      return 'email';
     }
     // prisma.auth call 4 of 4: cross-tenant phone existence probe.
     if (phone && (await this.prisma.auth.user.findFirst({ where: { phone }, select: { id: true } }))) {
-      throw DomainException.conflict(ERROR_CODES.PHONE_TAKEN);
+      return 'phone';
     }
+    return null;
   }
 
   /**
    * Two concurrent signups pass the pre-check and race; the unique index
    * decides. The unique index spans all tenants, so this maps to the same plain
    * code whichever company holds the address.
+   *
+   * meta.target is NOT relied on. Postgres withholds the "Key (col)=(val) already
+   * exists" DETAIL line from roles RLS applies to, and Prisma derives target from
+   * that line, so for every role this application connects as, target is null
+   * (DECISIONS D-004). It is read first only because an RLS-exempt caller would
+   * carry it. Otherwise the field comes from the input, re-probing when both an
+   * email and a phone were supplied.
    */
-  private translateUniqueViolation(error: unknown): unknown {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-      const target = String(error.meta?.['target'] ?? '');
-      if (target.includes('email')) return DomainException.conflict(ERROR_CODES.EMAIL_TAKEN);
-      if (target.includes('phone')) return DomainException.conflict(ERROR_CODES.PHONE_TAKEN);
+  private async translateUniqueViolation(error: unknown, input: SignupInput): Promise<unknown> {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
+      return error;
+    }
+    const taken = (code: typeof ERROR_CODES.EMAIL_TAKEN | typeof ERROR_CODES.PHONE_TAKEN) =>
+      DomainException.conflict(code);
+
+    const rawTarget = error.meta?.['target'];
+    const target = Array.isArray(rawTarget) ? rawTarget.join(',') : typeof rawTarget === 'string' ? rawTarget : '';
+    if (target.includes('email')) return taken(ERROR_CODES.EMAIL_TAKEN);
+    if (target.includes('phone')) return taken(ERROR_CODES.PHONE_TAKEN);
+
+    const { email, phone } = input;
+    if (email && !phone) return taken(ERROR_CODES.EMAIL_TAKEN);
+    if (phone && !email) return taken(ERROR_CODES.PHONE_TAKEN);
+    if (email && phone) {
+      try {
+        const hit = await this.findTakenContact(email, phone);
+        if (hit === 'phone') return taken(ERROR_CODES.PHONE_TAKEN);
+      } catch {
+        // Inconclusive probe: fall through to the default below.
+      }
+      return taken(ERROR_CODES.EMAIL_TAKEN);
     }
     return error;
   }

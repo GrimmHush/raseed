@@ -3729,7 +3729,7 @@ export class AuthController {
   @HttpCode(204)
   async logout(@CurrentUser('userId') userId: string, @Res({ passthrough: true }) res: Response) {
     await this.auth.logout(userId);
-    res.clearCookie(REFRESH_COOKIE, { path: '/auth' });
+    res.clearCookie(REFRESH_COOKIE, { path: '/' });
   }
 
   private setRefreshCookie(res: Response, token: string): void {
@@ -3740,9 +3740,10 @@ export class AuthController {
       // Strict cookie is withheld on that first cross-site navigation.
       sameSite: 'lax',
       secure: env.NODE_ENV === 'production',
-      // Scoped to /auth so no other endpoint ever receives it, which keeps the
-      // CSRF surface to the refresh route alone.
-      path: '/auth',
+      // Path is '/', not '/auth': the web client reaches the API at /api/auth/...,
+      // and '/auth' is not a path-prefix of that, so the browser would never send
+      // the cookie (DECISIONS D-006). SameSite=Lax is the CSRF control.
+      path: '/',
       maxAge: env.JWT_REFRESH_TTL * 1000,
     });
   }
