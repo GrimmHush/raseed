@@ -4727,7 +4727,7 @@ Expected: PASS — `rls` (8), `tenancy` (8), `auth` (13), `me` (8), `tenant-isol
 
 - [ ] **Step 4: Prove the suite would catch a regression**
 
-Temporarily comment out the `where` injection branch in `buildTenantArgs` (the `FILTERED_OPS` block) and re-run:
+Disable the `where` injection branch in `buildTenantArgs` (the `FILTERED_OPS` block) and re-run. **Commenting it out does not compile** — TypeScript narrows `query` to `never` once the branch is gone — so gate it behind a temporary env flag instead, e.g. `if (!process.env.BREAK_TENANCY && FILTERED_OPS.has(operation))`, and remove the flag afterwards:
 
 Run: `pnpm --filter @raseed/api test:e2e -- tenant-isolation`
 Expected: tests still pass for reads — because RLS catches them. That is the point of two layers, and it is worth seeing once.
@@ -4739,12 +4739,24 @@ pnpm --filter @raseed/api test:e2e -- tenant-isolation
 ```
 Expected: FAIL — isolation tests now break, confirming the suite genuinely detects a loss of isolation rather than passing vacuously.
 
-Restore both:
+Restore both. **`db:deploy:test` will NOT re-enable RLS** — the migration is already recorded, so it reports "No pending migrations" and does nothing. RLS must be restored by hand:
+
 ```bash
 git checkout apps/api/src/tenancy/tenant.extension.ts
-pnpm --filter @raseed/api db:deploy:test
+docker exec raseed-postgres psql -U raseed -d raseed_test \
+  -c 'ALTER TABLE users ENABLE ROW LEVEL SECURITY; ALTER TABLE users FORCE ROW LEVEL SECURITY;'
 ```
-Re-run the suite and confirm green before committing.
+
+Then **verify** the restore rather than assuming it, across every tenant table and both databases — a test database left with RLS off silently weakens every future run, and nothing else would notice:
+
+```bash
+for db in raseed_dev raseed_test; do
+  docker exec raseed-postgres psql -U raseed -d "$db" -c \
+    "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class
+     WHERE relname IN ('companies','subscriptions','projects','users','audit_logs') ORDER BY relname"
+done
+```
+Expected: `t | t` for all five tables in both databases. Confirm `tenant.extension.ts` carries no leftover flag, then re-run the full suite and confirm green before committing.
 
 - [ ] **Step 5: Commit**
 
