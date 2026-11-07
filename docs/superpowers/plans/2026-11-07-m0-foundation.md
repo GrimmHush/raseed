@@ -3607,6 +3607,153 @@ import { TokenService } from './token.service';
 export class AuthModule {}
 ```
 
+- [ ] **Step 10a: Write the failing refresh tests**
+
+Without this endpoint the access TTL of 900s ends the session after 15 minutes. Append to `apps/api/test/auth.e2e-spec.ts`:
+
+```ts
+  describe('POST /auth/refresh', () => {
+    let agent: ReturnType<typeof request.agent>;
+
+    beforeEach(async () => {
+      // An agent keeps the httpOnly cookie jar across requests, which is the
+      // only way the refresh token is ever presented.
+      agent = request.agent(app.getHttpServer());
+      await agent.post('/auth/signup').send(signup).expect(201);
+    });
+
+    it('mints a working access token from the refresh cookie', async () => {
+      const res = await agent.post('/auth/refresh').send({}).expect(200);
+      expect(res.body.accessToken).toEqual(expect.any(String));
+      await request(app.getHttpServer())
+        .get('/me')
+        .set('Authorization', `Bearer ${res.body.accessToken}`)
+        .expect(200);
+    });
+
+    it('keeps sessionVersion unchanged, so concurrent refreshes do not fight', async () => {
+      const before = await ctx.owner.user.findFirstOrThrow({ where: { email: signup.email } });
+      await agent.post('/auth/refresh').send({}).expect(200);
+      const after = await ctx.owner.user.findFirstOrThrow({ where: { email: signup.email } });
+      expect(after.sessionVersion).toBe(before.sessionVersion);
+    });
+
+    it('rotates the cookie so the session slides forward', async () => {
+      const res = await agent.post('/auth/refresh').send({}).expect(200);
+      const cookie = (res.headers['set-cookie'] as unknown as string[] | undefined)?.find((c) =>
+        c.startsWith('raseed_rt='),
+      );
+      expect(cookie).toMatch(/HttpOnly/i);
+    });
+
+    it('rejects a request with no cookie', async () => {
+      const res = await request(app.getHttpServer()).post('/auth/refresh').send({}).expect(401);
+      expect(res.body).toEqual({ code: ERROR_CODES.UNAUTHENTICATED });
+    });
+
+    it('rejects an access token presented in the refresh cookie', async () => {
+      const login = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ identifier: signup.email, password: signup.password, deviceId: 'device-a' })
+        .expect(200);
+      const res = await request(app.getHttpServer())
+        .post('/auth/refresh')
+        .set('Cookie', `raseed_rt=${login.body.accessToken}`)
+        .send({})
+        .expect(401);
+      expect(res.body).toEqual({ code: ERROR_CODES.UNAUTHENTICATED });
+    });
+
+    it('returns SESSION_REPLACED once another device logs in', async () => {
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ identifier: signup.email, password: signup.password, deviceId: 'device-b' })
+        .expect(200);
+
+      const res = await agent.post('/auth/refresh').send({}).expect(401);
+      expect(res.body).toEqual({ code: ERROR_CODES.SESSION_REPLACED });
+    });
+
+    it('stops working after logout', async () => {
+      const first = await agent.post('/auth/refresh').send({}).expect(200);
+      await request(app.getHttpServer())
+        .post('/auth/logout')
+        .set('Authorization', `Bearer ${first.body.accessToken}`)
+        .expect(204);
+      await agent.post('/auth/refresh').send({}).expect(401);
+    });
+  });
+```
+
+Run: `pnpm --filter @raseed/api test:e2e -- auth -t 'refresh'`
+Expected: FAIL — 404, the route does not exist.
+
+- [ ] **Step 10b: Implement refresh**
+
+Add to `AuthService`:
+
+```ts
+  /**
+   * Mints a new access token from a refresh token. Deliberately does NOT bump
+   * sessionVersion: that value is the single-device kill switch, and moving it
+   * on every refresh would invalidate the caller's own cookie and make two
+   * concurrent refreshes race each other out of a valid session.
+   *
+   * Uses prisma.auth for the same reason login does -- the request arrives with
+   * a cookie and no company context.
+   */
+  async refresh(refreshToken: string | undefined): Promise<AuthResult> {
+    if (!refreshToken) throw DomainException.unauthenticated();
+
+    let payload: RefreshPayload;
+    try {
+      payload = this.tokens.verifyRefresh(refreshToken);
+    } catch {
+      // Expired, tampered, or an access token presented in the cookie.
+      throw DomainException.unauthenticated();
+    }
+
+    const user = await this.prisma.auth.user.findFirst({
+      where: { id: payload.sub },
+      include: { company: true },
+    });
+    if (!user) throw DomainException.unauthenticated();
+    if (!user.active) throw DomainException.unauthenticated(ERROR_CODES.ACCOUNT_INACTIVE);
+
+    // Either another device logged in (sessionVersion moved) or this cookie
+    // belongs to a device that is no longer the active one.
+    if (user.sessionVersion !== payload.sv || user.activeDeviceId !== payload.did) {
+      throw DomainException.unauthenticated(ERROR_CODES.SESSION_REPLACED);
+    }
+
+    return this.issue(user.company, user, payload.did, user.sessionVersion);
+  }
+```
+
+Import `RefreshPayload` alongside `TokenService` at the top of the file.
+
+Add to `AuthController`:
+
+```ts
+  @Public()
+  @Post('refresh')
+  @HttpCode(200)
+  async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const result = await this.auth.refresh(req.cookies?.[REFRESH_COOKIE] as string | undefined);
+    // Rotated on every refresh so an active session slides forward rather than
+    // expiring at a fixed wall-clock time 30 days after login.
+    this.setRefreshCookie(res, result.refreshToken);
+    return this.publicPart(result);
+  }
+```
+
+`@Public()` is required: the route is reached precisely when the access token has expired, so `JwtAuthGuard` must not run on it. Authentication here comes from the cookie instead.
+
+- [ ] **Step 10c: Run the refresh tests**
+
+Run: `pnpm --filter @raseed/api test:e2e -- auth -t 'refresh'`
+Expected: PASS — 7 tests.
+
 - [ ] **Step 11: Run the auth e2e**
 
 The `/me` tests in the single-device block need Task 8. Run the rest now:
@@ -6140,7 +6287,7 @@ Run against `HANDOVER.md` after the plan is written, before execution.
 Cross-cutting spec items landed early because retrofitting them is expensive: audit log (§13) in Task 8; stable error codes (§12) in Tasks 2, 5 and 10; money primitives and the cement test (§7.3) in Task 2; the logical-CSS gate (§12) in Task 1.
 
 **Known gaps, deliberate and listed so they are not forgotten:**
-- `POST /auth/refresh` is specified in Task 7's interface list but has no implementation step. The access TTL is 15 minutes, so without it a session dies after 15 minutes. **Add it as Task 7 step 10a during execution**, or accept re-login until M1 — decide explicitly, do not let it slip silently.
+- `POST /auth/refresh` is implemented in Task 7 steps 10a-10c, added after the first self-review caught that the interface list promised it and no step delivered it. It refreshes without bumping `sessionVersion`, since that value is the single-device kill switch and moving it per refresh would make concurrent refreshes race each other out of a session.
 - Forgot-password is in HANDOVER §8.1 but needs email delivery, which no milestone provisions. Raise as a new open question (Q9) rather than inventing a provider.
 - `storekeeperCanEnterPrices`, `requireApprovalOverPlan` and `extraSeats` exist as columns but nothing reads them until M1/M6. Intentional: they are on the table from the first migration so no later migration has to add them.
 - PWA icons are referenced by the manifest but no task creates the three PNG files. Generate them in Task 10, or the install prompt is silently unavailable.
