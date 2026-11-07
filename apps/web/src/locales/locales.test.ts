@@ -13,6 +13,13 @@ function flatten(obj: Record<string, unknown>, prefix = ''): string[] {
   );
 }
 
+/** Every leaf as [dotted.key, value], however deeply nested. */
+function leaves(obj: Record<string, unknown>, prefix = ''): [string, unknown][] {
+  return Object.entries(obj).flatMap(([k, v]) =>
+    v && typeof v === 'object' ? leaves(v as Record<string, unknown>, `${prefix}${k}.`) : [[`${prefix}${k}`, v] as [string, unknown]],
+  );
+}
+
 const pairs = [
   ['common', enCommon, arCommon],
   ['auth', enAuth, arAuth],
@@ -24,9 +31,18 @@ describe('locale catalogues', () => {
     expect(flatten(ar as Record<string, unknown>).sort()).toEqual(flatten(en as Record<string, unknown>).sort());
   });
 
-  it.each(pairs)('%s has no empty Arabic value', (_name, _en, ar) => {
-    const empties = Object.entries(ar as Record<string, string>).filter(([, v]) => typeof v === 'string' && v.trim() === '');
+  it.each(pairs)('%s has no empty Arabic value at any depth', (_name, _en, ar) => {
+    const empties = leaves(ar as Record<string, unknown>).filter(([, v]) => typeof v !== 'string' || v.trim() === '');
     expect(empties).toEqual([]);
+  });
+
+  it.each(pairs)('%s contains no Eastern Arabic digits in either language', (_name, en, ar) => {
+    // HANDOVER section 12: digits stay Western (0-9). font-variant-numeric cannot
+    // change a literal U+0660-0669 / U+06F0-06F9 character, so guard the source.
+    const offenders = [...leaves(en as Record<string, unknown>), ...leaves(ar as Record<string, unknown>)]
+      .filter(([, v]) => typeof v === 'string' && /[\u0660-\u0669\u06F0-\u06F9]/.test(v))
+      .map(([k]) => k);
+    expect(offenders).toEqual([]);
   });
 
   it('translates every API error code', () => {
@@ -35,10 +51,11 @@ describe('locale catalogues', () => {
     expect(missing).toEqual([]);
   });
 
-  it('has Arabic text for every error code, not an English fallback', () => {
-    const latinOnly = Object.entries(arErrors as Record<string, string>)
-      .filter(([, v]) => !/[؀-ۿ]/.test(v))
+  it.each(pairs)('%s Arabic has Arabic script in every value, not an English fallback', (_name, _en, ar) => {
+    const latinOnly = leaves(ar as Record<string, unknown>)
+      .filter(([, v]) => typeof v !== 'string' || !/[\u0600-\u06FF]/.test(v))
       .map(([k]) => k);
-    expect(latinOnly).toEqual([]);
+    // Brand/language names that are intentionally Latin (the language picker shows "English" as-is).
+    expect(latinOnly.filter((k) => k !== 'language.en')).toEqual([]);
   });
 });

@@ -43,6 +43,43 @@ test('flags bare border and rounded side utilities', () => {
 });
 
 test('does not flag custom properties, logical or unrelated utilities', () => {
-  const src = '<div style={{ color: "var(--left-x)" }} className="space-x-4 rounded-lg border-red-500 rounded-s border-s">x</div>\n.a { --left-x: 1; --right-y: 2 }';
+  const src = '<div style={{ color: "var(--left-x)" }} className="gap-4 rounded-lg border-red-500 rounded-s border-s">x</div>\n.a { --left-x: 1; --right-y: 2 }';
   assert.deepEqual(findPhysicalUtilities('a.tsx', src), []);
+});
+
+const names = (src) => findPhysicalUtilities('a.tsx', src).map((h) => h.utility);
+
+test('flags direction-baked Tailwind utilities, including negative translate', () => {
+  const src = '<div className="space-x-4 divide-x divide-x-2 translate-x-2 -translate-x-1/2 origin-left origin-top-right object-right scroll-ml-4 scroll-pr-2 bg-gradient-to-r bg-gradient-to-tl">x</div>';
+  for (const u of ['space-x-4', 'divide-x', 'divide-x-2', 'translate-x-2', '-translate-x-1/2', 'origin-left', 'origin-top-right', 'object-right', 'scroll-ml-4', 'scroll-pr-2', 'bg-gradient-to-r', 'bg-gradient-to-tl']) {
+    assert.ok(names(src).includes(u), `missing ${u}`);
+  }
+});
+
+test('space-x and divide-x hits recommend gap with flex', () => {
+  const hits = findPhysicalUtilities('a.tsx', '<div className="space-x-2 divide-x">x</div>');
+  assert.equal(hits.length, 2);
+  for (const h of hits) assert.match(h.hint, /gap-\*/);
+});
+
+test('flags raw CSS physical properties', () => {
+  for (const css of ['margin-left: 4px', 'padding-right:1rem', 'text-align: left', 'float: right', 'left: 0', 'right: 4px', 'border-left: 1px solid red', 'border-top-left-radius: 4px']) {
+    assert.ok(names(`.a { ${css} }`).length > 0, css);
+  }
+});
+
+test('flags camelCase inline style props', () => {
+  for (const js of ["marginLeft: 4", "paddingRight: 8", "textAlign: 'left'", "borderLeft: '1px solid'", "borderTopLeftRadius: 4", "left: 0"]) {
+    assert.ok(names(`<div style={{ ${js} }} />`).length > 0, js);
+  }
+});
+
+test('flags a hardcoded dir="ltr" but not dir="rtl" or dirFor', () => {
+  assert.deepEqual(names('<div dir="ltr">x</div>'), ['dir="ltr"']);
+  assert.deepEqual(names('<html dir="rtl"><p dir={dirFor(l)}>'), []);
+});
+
+test('logical properties and logical-css-ignore pass for the new rules', () => {
+  assert.deepEqual(names('.a { margin-inline-start: 4px; inset-inline-start: 0; text-align: start }'), []);
+  assert.deepEqual(names('<div className="-translate-x-1/2">x</div> {/* logical-css-ignore: centred overlay */}'), []);
 });

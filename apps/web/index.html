@@ -6,6 +6,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0f766e" />
     <title>Raseed</title>
+    <script>
+      // Arabic is the static default above. Flip to English before first paint for
+      // users who chose it; the key must match LOCALE_STORAGE_KEY (pinned by a test).
+      try { if (localStorage.getItem('raseed.locale') === 'en') {
+        document.documentElement.lang = 'en'; document.documentElement.dir = 'ltr'; /* logical-css-ignore: sets the document direction for English */
+      } } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -9,7 +9,9 @@ import arCommon from '../locales/ar/common.json';
 import arAuth from '../locales/ar/auth.json';
 import arErrors from '../locales/ar/errors.json';
 
-const STORAGE_KEY = 'raseed.locale';
+/** Also read by the inline script in index.html; a test pins the two together. */
+export const LOCALE_STORAGE_KEY = 'raseed.locale';
+const STORAGE_KEY = LOCALE_STORAGE_KEY;
 
 const resources = {
   en: { common: enCommon, auth: enAuth, errors: enErrors },
