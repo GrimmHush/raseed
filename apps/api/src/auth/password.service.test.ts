@@ -28,7 +28,18 @@ describe('PasswordService', () => {
     await expect(service.verify('not-a-hash', 'whatever12345')).resolves.toBe(false);
   });
 
-  it('spends comparable time on a dummy verify, to hide whether the user exists', async () => {
+  it('does not cache a failed dummy hash, so the next call retries', async () => {
+    const fresh = new PasswordService();
+    const spy = jest.spyOn(fresh, 'hash').mockRejectedValueOnce(new Error('boom'));
+    await expect(fresh.dummyVerify('anything at all')).resolves.toBeUndefined();
+    const start = process.hrtime.bigint();
+    await fresh.dummyVerify('anything at all');
+    expect(spy).toHaveBeenCalledTimes(2);
+    // The retry did real hashing work rather than re-awaiting the rejection.
+    expect(Number(process.hrtime.bigint() - start)).toBeGreaterThan(1_000_000);
+  });
+
+  it('spends at least a fifth of a real verify on a dummy verify, so it is not a short-circuit', async () => {
     const hash = await service.hash('correct horse battery');
     const start = process.hrtime.bigint();
     await service.verify(hash, 'wrong horse battery');

@@ -55,6 +55,7 @@ export class TokenService {
   verifyAccess(token: string): AccessPayload {
     const payload = this.jwt.verify<AccessPayload & { typ?: string }>(token, {
       secret: this.env.JWT_ACCESS_SECRET,
+      algorithms: ['HS256'],
     });
     // Separate secrets already prevent cross-use; this is belt and braces and
     // documents the intent for whoever reads it next.
@@ -63,7 +64,10 @@ export class TokenService {
   }
 
   verifyRefresh(token: string): RefreshPayload {
-    const payload = this.jwt.verify<RefreshPayload>(token, { secret: this.env.JWT_REFRESH_SECRET });
+    const payload = this.jwt.verify<RefreshPayload>(token, {
+      secret: this.env.JWT_REFRESH_SECRET,
+      algorithms: ['HS256'],
+    });
     if (payload.typ !== 'refresh') throw new Error('not a refresh token');
     return payload;
   }

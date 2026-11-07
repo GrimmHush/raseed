@@ -123,14 +123,15 @@ describe('Postgres Row Level Security', () => {
     }
   });
 
-  it('lets raseed_auth do the pre-authentication work on its three tables, but never delete', async () => {
+  it('lets raseed_auth read and insert on its three tables, but never update or delete', async () => {
     const auth = new PrismaClient({ datasourceUrl: authUrl });
     const id = randomUUID();
     try {
       // No tenant context is set: this is the signup path creating a company.
       await auth.$executeRaw`INSERT INTO companies (id, name, "defaultLocale", "createdAt", "updatedAt")
                              VALUES (${id}::uuid, 'auth-probe', 'ar', now(), now())`;
-      expect(await auth.$executeRaw`UPDATE companies SET name = 'auth-probe-2' WHERE id = ${id}::uuid`).toBe(1);
+      // UPDATE was revoked once login's session bump moved into a tenant context.
+      await expect(auth.$executeRaw`UPDATE companies SET name = 'auth-probe-2' WHERE id = ${id}::uuid`).rejects.toThrow(/permission denied/i);
       expect(await auth.$queryRaw<unknown[]>`SELECT id FROM companies WHERE id IN (${id}::uuid, ${companyA}::uuid)`).toHaveLength(2);
       // Login lookup: users and subscriptions are readable across tenants (none seeded; must not error).
       await auth.$queryRaw`SELECT id FROM users LIMIT 1`;

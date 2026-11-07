@@ -1,5 +1,6 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
+import { PlanId } from '@raseed/shared';
 import { getEnv } from '../config/env';
 import { currentTenant, tenantStorage, type TenantContext } from '../tenancy/tenant-context';
 import { applyTenantExtension, type TenantDb } from '../tenancy/tenant.extension';
@@ -29,6 +30,7 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   async onModuleInit(): Promise<void> {
     await Promise.all([this.raw.$connect(), this.auth.$connect()]);
     await this.assertCannotBypassRls();
+    await this.assertPlansSeeded();
   }
 
   /**
@@ -56,6 +58,29 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   private async assertCannotBypassRls(): Promise<void> {
     await this.assertConstrained(this.raw, 'DATABASE_URL', true);
     await this.assertConstrained(this.auth, 'AUTH_DATABASE_URL', false);
+  }
+
+  /**
+   * Signup creates a subscription on the BASIC plan, and subscriptions.planId has
+   * a foreign key into `plans`. `db:deploy` migrates without seeding, so on a
+   * fresh database signup would fail as an unexplained 500. Fail at boot instead,
+   * and say what to run. Fail-closed: any error also aborts boot.
+   */
+  private async assertPlansSeeded(): Promise<void> {
+    const plan = PlanId.BASIC;
+    let found: number;
+    try {
+      const rows = await this.raw.$queryRaw<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM plans WHERE id = ${plan}`;
+      found = rows[0]?.n ?? 0;
+    } catch (error) {
+      throw new Error(
+        `could not verify that the ${plan} plan exists: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    if (found !== 1) {
+      throw new Error(`the ${plan} plan is missing from the plans table; run \`pnpm --filter @raseed/api db:seed\``);
+    }
   }
 
   private async assertConstrained(

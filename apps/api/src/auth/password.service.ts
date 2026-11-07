@@ -36,6 +36,13 @@ export class PasswordService {
    */
   async dummyVerify(plain: string): Promise<void> {
     this.dummyHashPromise ??= this.hash('raseed-dummy-password-never-valid');
-    await this.verify(await this.dummyHashPromise, plain);
+    try {
+      await this.verify(await this.dummyHashPromise, plain);
+    } catch {
+      // Never cache a rejected promise: that would turn every unknown-identifier
+      // login into a 500 for the process lifetime, itself an enumeration oracle.
+      this.dummyHashPromise = undefined;
+      this.logger.warn('dummy hash failed; will retry on the next call');
+    }
   }
 }
