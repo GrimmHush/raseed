@@ -6348,6 +6348,9 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24.17.0, cache: pnpm }
       - run: pnpm install --frozen-lockfile
+      # db:generate runs through dotenv-cli, which errors on a missing file, so
+      # the file must exist even though generate never opens a connection.
+      - run: cp .env.example .env
       # Prisma types are imported by src, so the client must exist before tsc.
       - run: pnpm --filter @raseed/api db:generate
       - run: pnpm lint
@@ -6387,36 +6390,93 @@ jobs:
       # The compose init script does not run for a GitHub service container,
       # so create the two non-owner roles and their grants here. Keep in step
       # with docker/init-db.sql.
-      - name: Create app roles
+      # Four roles, mirroring docker/init-db.sql. `raseed` is POSTGRES_USER and
+      # therefore a superuser, so it is used only to provision and for test
+      # fixtures -- never to serve requests, and never to own the schema, because
+      # a superuser bypasses RLS unconditionally and FORCE cannot reach it.
+      - name: Create database roles
         env: { PGPASSWORD: raseed_ci }
         run: |
           psql -h localhost -U raseed -d raseed_test <<'SQL'
-          CREATE ROLE raseed_app  WITH LOGIN PASSWORD 'raseed_app_ci'  NOBYPASSRLS;
-          CREATE ROLE raseed_auth WITH LOGIN PASSWORD 'raseed_auth_ci' NOBYPASSRLS;
+          -- Owns the schema and runs migrations. NOT a superuser, so FORCE ROW
+          -- LEVEL SECURITY actually binds it. CREATEDB is required because
+          -- `prisma migrate dev` provisions a shadow database; it is neither
+          -- SUPERUSER nor BYPASSRLS, so it does not reintroduce the problem.
+          CREATE ROLE raseed_owner WITH LOGIN PASSWORD 'raseed_owner_ci' NOSUPERUSER NOBYPASSRLS CREATEDB NOCREATEROLE;
+          -- Serves application requests, under RLS.
+          CREATE ROLE raseed_app   WITH LOGIN PASSWORD 'raseed_app_ci'   NOBYPASSRLS;
+          -- Pre-authentication only: login's identifier lookup and signup's
+          -- company creation. Its reach comes from explicit grants in the
+          -- migration, NOT from default privileges -- see below.
+          CREATE ROLE raseed_auth  WITH LOGIN PASSWORD 'raseed_auth_ci'  NOBYPASSRLS;
+
+          ALTER SCHEMA public OWNER TO raseed_owner;
           GRANT USAGE ON SCHEMA public TO raseed_app, raseed_auth;
-          ALTER DEFAULT PRIVILEGES FOR ROLE raseed IN SCHEMA public
-            GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO raseed_app, raseed_auth;
-          ALTER DEFAULT PRIVILEGES FOR ROLE raseed IN SCHEMA public
-            GRANT USAGE, SELECT ON SEQUENCES TO raseed_app, raseed_auth;
+
+          -- FOR ROLE raseed_owner, because that is the role that will create the
+          -- tables. Declaring these for `raseed` would silently grant nothing.
+          -- raseed_app only: raseed_auth deliberately receives no default
+          -- privileges, so a tenant table added in a later milestone does not
+          -- hand full DML to the one role reachable by unauthenticated traffic.
+          ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
+            GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO raseed_app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
+            GRANT USAGE, SELECT ON SEQUENCES TO raseed_app;
           SQL
 
+      # Every db:* script runs through `dotenv-cli -e ../../.env`, so CI needs
+      # the files to exist -- dotenv-cli errors on a missing one. Writing them
+      # here also means CI exercises the same code path developers use, rather
+      # than a parallel env-var-only path that could drift.
+      - name: Write .env and .env.test
+        run: |
+          cat > .env <<'ENV'
+          NODE_ENV=test
+          PORT=3000
+          TRUST_PROXY=0
+          DATABASE_URL="postgresql://raseed_app:raseed_app_ci@localhost:5432/raseed_test?schema=public"
+          MIGRATION_DATABASE_URL="postgresql://raseed_owner:raseed_owner_ci@localhost:5432/raseed_test?schema=public"
+          AUTH_DATABASE_URL="postgresql://raseed_auth:raseed_auth_ci@localhost:5432/raseed_test?schema=public"
+          ADMIN_DATABASE_URL="postgresql://raseed:raseed_ci@localhost:5432/raseed_test?schema=public"
+          TEST_DATABASE_URL="postgresql://raseed_app:raseed_app_ci@localhost:5432/raseed_test?schema=public"
+          TEST_MIGRATION_DATABASE_URL="postgresql://raseed_owner:raseed_owner_ci@localhost:5432/raseed_test?schema=public"
+          TEST_AUTH_DATABASE_URL="postgresql://raseed_auth:raseed_auth_ci@localhost:5432/raseed_test?schema=public"
+          TEST_ADMIN_DATABASE_URL="postgresql://raseed:raseed_ci@localhost:5432/raseed_test?schema=public"
+          JWT_ACCESS_SECRET=ci-access-secret-0123456789abcdefghijklmn
+          JWT_REFRESH_SECRET=ci-refresh-secret-0123456789abcdefghijkl
+          CORS_ORIGINS=http://localhost:5173
+          PUBLIC_WEB_URL=http://localhost:5173
+          MAIL_FROM=no-reply@raseed.local
+          ENV
+          cp .env.test.example .env.test
+
+      # db:seed is NOT optional: PrismaService refuses to boot without the
+      # BASIC plan row, because subscriptions.planId has a foreign key into
+      # plans and signup would otherwise fail with an unexplained 500.
       - name: Migrate and seed
-        env:
-          MIGRATION_DATABASE_URL: postgresql://raseed:raseed_ci@localhost:5432/raseed_test?schema=public
-          DATABASE_URL: postgresql://raseed_app:raseed_app_ci@localhost:5432/raseed_test?schema=public
         run: |
           pnpm --filter @raseed/api db:generate
           pnpm --filter @raseed/api db:deploy
           pnpm --filter @raseed/api db:seed
 
+      # The schema owner must not be able to bypass RLS. A superuser owner makes
+      # FORCE ROW LEVEL SECURITY inert, and this asserts the CI database has the
+      # same property the application's own boot guard enforces at runtime.
+      - name: Assert the owner cannot bypass RLS
+        env: { PGPASSWORD: raseed_ci }
+        run: |
+          psql -h localhost -U raseed -d raseed_test -v ON_ERROR_STOP=1 -c "
+            DO \$\$ BEGIN
+              IF EXISTS (SELECT 1 FROM pg_roles
+                         WHERE rolname = 'raseed_owner' AND (rolsuper OR rolbypassrls)) THEN
+                RAISE EXCEPTION 'raseed_owner must be neither SUPERUSER nor BYPASSRLS';
+              END IF;
+            END \$\$;"
+
+      # No inline env block: the suite reads the .env written above via
+      # test/setup-env.ts. Duplicating the URLs here would let the two drift,
+      # and the value that drifts is which database role connects.
       - name: e2e
-        env:
-          DATABASE_URL: postgresql://raseed_app:raseed_app_ci@localhost:5432/raseed_test?schema=public
-          MIGRATION_DATABASE_URL: postgresql://raseed:raseed_ci@localhost:5432/raseed_test?schema=public
-          AUTH_DATABASE_URL: postgresql://raseed_auth:raseed_auth_ci@localhost:5432/raseed_test?schema=public
-          TEST_DATABASE_URL: postgresql://raseed_app:raseed_app_ci@localhost:5432/raseed_test?schema=public
-          TEST_MIGRATION_DATABASE_URL: postgresql://raseed:raseed_ci@localhost:5432/raseed_test?schema=public
-          TEST_AUTH_DATABASE_URL: postgresql://raseed_auth:raseed_auth_ci@localhost:5432/raseed_test?schema=public
         run: pnpm --filter @raseed/api test:e2e
 
   build:
@@ -6429,6 +6489,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24.17.0, cache: pnpm }
       - run: pnpm install --frozen-lockfile
+      # Same reason as the check job: dotenv-cli needs the file to exist.
+      - run: cp .env.example .env
       - run: pnpm --filter @raseed/api db:generate
       - run: pnpm build
 ```
