@@ -7,6 +7,28 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-007 — The audit IP depends on TRUST_PROXY being set per environment
+
+**Date:** 2026-11-07
+**Status:** Accepted
+
+**Context.** `HANDOVER.md` section 13 requires `ip` on audit rows. `AuditService` takes
+it from `req.ip`, which Express resolves from the socket unless `trust proxy` is set.
+Behind Railway's proxy that is the proxy's address on every row: populated, non-null,
+and useless.
+
+**Decision.** `TRUST_PROXY` is an environment variable holding a hop count, default `0`,
+passed to `app.set('trust proxy', n)` in `main.ts`. It is not hardcoded: trusting more
+hops than exist lets a client forge `X-Forwarded-For`, making the audited IP
+attacker-controlled, which is worse than recording the proxy. A boolean string is
+rejected at boot for the same reason.
+
+**Consequences.** **Production must set `TRUST_PROXY=1`** (Railway terminates TLS and
+adds one hop). A deploy that forgets it satisfies the schema and silently loses the data.
+Re-check the hop count if a CDN or second proxy is ever put in front.
+
+---
+
 ## D-006 — CSRF protection for the refresh cookie is SameSite=Lax
 
 **Date:** 2026-11-07

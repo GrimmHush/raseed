@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
@@ -12,7 +13,15 @@ async function bootstrap(): Promise<void> {
   // full list of problems, not on the first request that happens to need a var.
   const env = getEnv();
 
-  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bufferLogs: true,
+  });
+  // Configuration, not a constant. 0 in dev (no proxy: req.ip is the socket
+  // address); the real hop count in production (Railway = 1). Trusting more hops
+  // than exist lets a client forge X-Forwarded-For, making the IP in the audit
+  // log attacker-controlled; trusting fewer records the proxy's address on every
+  // row. See docs/DECISIONS.md D-007.
+  app.set('trust proxy', env.TRUST_PROXY);
   app.use(helmet());
   app.use(cookieParser());
   app.enableCors({
