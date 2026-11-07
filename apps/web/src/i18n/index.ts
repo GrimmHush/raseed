@@ -1,0 +1,67 @@
+import i18next, { type i18n } from 'i18next';
+import { initReactI18next } from 'react-i18next';
+import { LOCALES, Locale, dirFor, type LocaleValue } from '@raseed/shared';
+
+import enCommon from '../locales/en/common.json';
+import enAuth from '../locales/en/auth.json';
+import enErrors from '../locales/en/errors.json';
+import arCommon from '../locales/ar/common.json';
+import arAuth from '../locales/ar/auth.json';
+import arErrors from '../locales/ar/errors.json';
+
+const STORAGE_KEY = 'raseed.locale';
+
+const resources = {
+  en: { common: enCommon, auth: enAuth, errors: enErrors },
+  ar: { common: arCommon, auth: arAuth, errors: arErrors },
+} as const;
+
+function isLocale(value: unknown): value is LocaleValue {
+  return typeof value === 'string' && (LOCALES as readonly string[]).includes(value);
+}
+
+/** Stored choice wins; otherwise Arabic, matching Company.defaultLocale. */
+export function detectLocale(): LocaleValue {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (isLocale(stored)) return stored;
+  } catch {
+    // Private mode or blocked storage: fall through to the default.
+  }
+  return Locale.AR;
+}
+
+export function applyDocumentDirection(locale: LocaleValue): void {
+  const html = document.documentElement;
+  html.lang = locale;
+  html.dir = dirFor(locale);
+}
+
+export async function initI18n(): Promise<i18n> {
+  const lng = detectLocale();
+  if (!i18next.isInitialized) {
+    await i18next.use(initReactI18next).init({
+      resources,
+      lng,
+      fallbackLng: Locale.AR,
+      defaultNS: 'common',
+      ns: ['common', 'auth', 'errors'],
+      interpolation: { escapeValue: false },
+      returnNull: false,
+    });
+  } else if (i18next.language !== lng) {
+    await i18next.changeLanguage(lng);
+  }
+  applyDocumentDirection(lng);
+  return i18next;
+}
+
+export async function setLocale(locale: LocaleValue): Promise<void> {
+  await i18next.changeLanguage(locale);
+  applyDocumentDirection(locale);
+  try {
+    localStorage.setItem(STORAGE_KEY, locale);
+  } catch {
+    // Non-fatal: the user record is the durable store, localStorage is a cache.
+  }
+}

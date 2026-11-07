@@ -1,0 +1,19 @@
+{
+  "app": { "name": "Raseed", "tagline": "Warehouse and projects inventory" },
+  "nav": { "dashboard": "Dashboard", "logout": "Log out" },
+  "language": { "label": "Language", "en": "English", "ar": "العربية", "switchTo": "Switch to {{language}}" },
+  "dashboard": {
+    "title": "Dashboard",
+    "welcome": "Welcome, {{name}}",
+    "emptyTitle": "Nothing to show yet",
+    "emptyBody": "Create your first project and add items to start recording stock movements.",
+    "stockValue": "Total stock value",
+    "projects": "Projects",
+    "openAlerts": "Open alerts",
+    "inTransit": "In transit"
+  },
+  "subscription": { "trialing": "Trial — {{days}} days left", "grace": "Payment overdue", "readOnly": "Read-only: subscription expired" },
+  "actions": { "save": "Save", "cancel": "Cancel", "retry": "Retry" },
+  "currency": { "kes": "KES" },
+  "state": { "loading": "Loading…", "offline": "Offline" }
+}

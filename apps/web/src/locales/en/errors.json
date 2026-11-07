@@ -1,0 +1,18 @@
+{
+  "VALIDATION_FAILED": "Please check the highlighted fields.",
+  "NOT_FOUND": "That record was not found.",
+  "UNAUTHENTICATED": "Please log in to continue.",
+  "FORBIDDEN": "You do not have permission to do that.",
+  "INTERNAL": "Something went wrong. Please try again.",
+  "EMAIL_TAKEN": "That email is already registered.",
+  "PHONE_TAKEN": "That phone number is already registered.",
+  "INVALID_CREDENTIALS": "Incorrect login details.",
+  "ACCOUNT_INACTIVE": "This account has been deactivated. Contact your manager.",
+  "SESSION_REPLACED": "This account was opened on another device.",
+  "CONTACT_REQUIRED": "Enter an email address or a phone number.",
+  "PLAN_PROJECT_LIMIT": "Your plan does not allow more projects. Upgrade to add another.",
+  "SEAT_LIMIT": "All seats for this project are in use. Add an extra seat or deactivate a user.",
+  "SUBSCRIPTION_READ_ONLY": "Your subscription has expired. You can view data but not change it.",
+  "TENANT_CONTEXT_MISSING": "Something went wrong. Please try again.",
+  "NETWORK": "No connection. Check your network and try again."
+}
