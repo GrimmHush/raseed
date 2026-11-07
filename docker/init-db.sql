@@ -1,3 +1,6 @@
+-- KEEP IN STEP with the "Create database roles" step in .github/workflows/ci.yml:
+-- a GitHub service container does not run this script, so CI repeats it.
+
 -- This script runs once, as the bootstrap superuser `raseed` (POSTGRES_USER).
 -- After provisioning, `raseed` is for provisioning and test fixtures only --
 -- never application traffic and never migrations (see ADMIN_DATABASE_URL).
