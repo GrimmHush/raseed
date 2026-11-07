@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { getEnv } from '../config/env';
 import { currentTenant, tenantStorage, type TenantContext } from '../tenancy/tenant-context';
@@ -6,8 +6,6 @@ import { applyTenantExtension, type TenantDb } from '../tenancy/tenant.extension
 
 @Injectable()
 export class PrismaService implements OnModuleInit, OnModuleDestroy {
-  private readonly logger = new Logger(PrismaService.name);
-
   /** Unscoped app-role client. RLS still applies, so it sees nothing tenant-scoped outside a context. */
   readonly raw: PrismaClient;
 
@@ -34,53 +32,86 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Refuses to start when the request-serving connection can bypass Row Level
-   * Security. A DATABASE_URL pointing at a privileged role is a silent
-   * security downgrade -- the app behaves perfectly while tenants see each
-   * other -- so this is the one place it must fail loudly.
+   * Refuses to start when a connection can bypass Row Level Security. A URL
+   * pointing at a privileged role is a silent security downgrade -- the app
+   * behaves perfectly while tenants see each other -- so this fails loudly.
    *
-   * Not attribute-based: inherited BYPASSRLS does not show up in
-   * pg_roles.rolbypassrls for the member role. So it checks role membership
-   * and also what the connection can actually read. Fail-closed: any error in the check itself aborts boot.
-   * Deliberately has no override environment variable -- an escape hatch here
-   * becomes the production configuration the first time it blocks a deploy.
+   * Enforced, for BOTH the request connection (DATABASE_URL) and the
+   * pre-authentication connection (AUTH_DATABASE_URL):
+   *   1. the role is not a superuser;
+   *   2. it is not, and is not a member of, a BYPASSRLS role (pg_roles'
+   *      rolbypassrls misses inherited BYPASSRLS, so membership is checked);
+   *   3. it does not own, or belong to the owner of, any tenant table (an
+   *      owner can ALTER TABLE ... NO FORCE ROW LEVEL SECURITY), the tables
+   *      being derived from the catalog.
+   * And for DATABASE_URL only:
+   *   4. with no tenant context it sees zero rows of `companies`. (.auth is
+   *      exempt: it legitimately sees companies by design.)
+   *
+   * Fail-closed: any error in a check aborts boot, and only an explicit safe
+   * answer passes. Deliberately has no override environment variable -- an
+   * escape hatch here becomes the production configuration the first time it
+   * blocks a deploy.
    */
   private async assertCannotBypassRls(): Promise<void> {
+    await this.assertConstrained(this.raw, 'DATABASE_URL', true);
+    await this.assertConstrained(this.auth, 'AUTH_DATABASE_URL', false);
+  }
+
+  private async assertConstrained(
+    client: PrismaClient,
+    label: string,
+    checkRowCount: boolean,
+  ): Promise<void> {
     try {
-      const su = await this.raw.$queryRaw<{ is_superuser: string }[]>`
+      const su = await client.$queryRaw<{ is_superuser: string }[]>`
         SELECT current_setting('is_superuser') AS is_superuser`;
-      // Fail-closed: anything other than an explicit 'off' is treated as unsafe.
+      // Anything other than an explicit 'off' is treated as unsafe.
       if (su[0]?.is_superuser !== 'off') throw new Error('connection is a superuser or its status is unknown');
 
-      // Membership-aware catalog check. pg_roles.rolbypassrls on the member row
-      // misses inherited BYPASSRLS, but pg_has_role(..., 'MEMBER') is true for
-      // the role itself and every role it belongs to (inherit or not). This is
-      // what catches a bypass role on an EMPTY database, where the row count
-      // below is vacuously zero (a fresh deploy).
-      const via = await this.raw.$queryRaw<{ bypass: boolean }[]>`
+      // pg_has_role(..., 'MEMBER') is true for the role itself and every role
+      // it belongs to (inherit or not). This also catches a bypass role on an
+      // EMPTY database, where a row count is vacuously zero.
+      const via = await client.$queryRaw<{ bypass: boolean }[]>`
         SELECT EXISTS (
           SELECT 1 FROM pg_roles r
           WHERE r.rolbypassrls AND pg_has_role(current_user, r.oid, 'MEMBER')
         ) AS bypass`;
       if (via[0]?.bypass !== false) throw new Error('connection holds, or belongs to a role holding, BYPASSRLS');
 
-      // Behavioural check: with no tenant context set, a correctly-constrained
-      // role sees nothing, whatever the catalog says.
-      // Only an explicit zero passes; a missing row or any other count aborts.
-      const seen = await this.raw.$queryRaw<{ visible: bigint }[]>`
-        SELECT count(*) AS visible FROM companies`;
-      if (seen[0]?.visible !== 0n) {
-        throw new Error(`${String(seen[0]?.visible)} rows visible with no tenant context`);
+      // Tenant tables from the catalog: `companies` plus anything with a companyId column.
+      const owned = await client.$queryRaw<{ total: number; owned: string[] }[]>`
+        SELECT count(*)::int AS total,
+               coalesce(array_agg(c.relname::text) FILTER (
+                 WHERE pg_has_role(current_user, c.relowner, 'MEMBER')), '{}') AS owned
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relkind IN ('r', 'p')
+          AND (c.relname = 'companies'
+               OR EXISTS (SELECT 1 FROM pg_attribute a
+                           WHERE a.attrelid = c.oid AND a.attname = 'companyId' AND NOT a.attisdropped))`;
+      const row = owned[0];
+      if (!row || row.total < 1) throw new Error('no tenant tables found; has the schema been migrated?');
+      if (row.owned.length > 0) throw new Error(`connection owns tenant tables (${row.owned.join(', ')})`);
+
+      if (checkRowCount) {
+        // Behavioural check: with no tenant context a correctly-constrained
+        // role sees nothing. Only an explicit zero passes.
+        const seen = await client.$queryRaw<{ visible: bigint }[]>`
+          SELECT count(*) AS visible FROM companies`;
+        if (seen[0]?.visible !== 0n) {
+          throw new Error(`${String(seen[0]?.visible)} rows visible with no tenant context`);
+        }
       }
     } catch (error) {
       throw new Error(
-        `DATABASE_URL must point at a role that cannot bypass Row Level Security. ${
+        `${label} must point at a role that cannot bypass Row Level Security. ${
           error instanceof Error ? error.message : String(error)
         }`,
       );
     }
   }
-
   async onModuleDestroy(): Promise<void> {
     await Promise.all([this.raw.$disconnect(), this.auth.$disconnect()]);
   }
@@ -98,6 +129,12 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    * With `false` it would persist on the pooled connection and hand the next
    * request another tenant's context -- the single most dangerous bug available
    * in this design, covered by a test in rls.e2e-spec.ts.
+   *
+   * CONCURRENCY CEILING: each in-flight request holds one pooled connection for
+   * its whole duration, so concurrent requests cannot exceed the Prisma pool
+   * size (`connection_limit`), and overflow FAILS (P2028 after maxWait) rather
+   * than queues. Size connection_limit to expected concurrency. Long report and
+   * PDF endpoints (M3) must not run inside this interceptor-held transaction.
    */
   async runInTenant<T>(
     partial: Omit<TenantContext, 'db'>,
@@ -106,10 +143,13 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     // Extend first, then open the transaction on the extended client, so every
     // model call made through `tx` carries the tenancy rewrite.
     const scoped = applyTenantExtension(this.raw, partial.companyId);
-    return scoped.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT set_config('app.current_company_id', ${partial.companyId}, true)`;
-      const db = tx as TenantDb;
-      return tenantStorage.run({ ...partial, db }, () => fn(db));
-    });
+    return scoped.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT set_config('app.current_company_id', ${partial.companyId}, true)`;
+        const db = tx as TenantDb;
+        return tenantStorage.run({ ...partial, db }, () => fn(db));
+      },
+      { maxWait: 5_000, timeout: 15_000 },
+    );
   }
 }

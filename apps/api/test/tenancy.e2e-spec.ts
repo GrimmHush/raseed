@@ -1,5 +1,6 @@
 import { Test } from '@nestjs/testing';
 import type { Prisma } from '@prisma/client';
+import { tenantCreate } from '../src/tenancy/tenant-create';
 import { randomUUID } from 'node:crypto';
 import { ERROR_CODES } from '@raseed/shared';
 import { PrismaModule } from '../src/prisma/prisma.module';
@@ -10,9 +11,7 @@ describe('PrismaService.runInTenant', () => {
   const companyA = randomUUID();
   const companyB = randomUUID();
 
-  // The extension injects companyId at runtime, but Prisma's static create type
-  // still demands it, so the assertion is confined to this one helper.
-  const newProject = (name: string) => ({ name }) as Prisma.ProjectUncheckedCreateInput;
+  const newProject = (name: string) => tenantCreate<Prisma.ProjectUncheckedCreateInput>({ name });
 
   const ctx = (companyId: string) => ({
     companyId,
@@ -54,14 +53,10 @@ describe('PrismaService.runInTenant', () => {
     expect(projects[0]?.companyId).toBe(companyA);
   });
 
-  it('overrides a caller-supplied companyId filter, so another company rows never come back', async () => {
-    const projects = await prisma.runInTenant(ctx(companyA), (db) =>
-      db.project.findMany({ where: { companyId: companyB } }),
-    );
-    // The extension replaces the forged filter with the real company, so the
-    // caller gets its own rows -- and never company B's.
-    expect(projects.length).toBeGreaterThan(0);
-    expect(projects.every((p) => p.companyId === companyA)).toBe(true);
+  it('rejects a caller-supplied companyId filter for another company', async () => {
+    await expect(
+      prisma.runInTenant(ctx(companyA), (db) => db.project.findMany({ where: { companyId: companyB } })),
+    ).rejects.toMatchObject({ code: ERROR_CODES.FORBIDDEN });
   });
 
   it('cannot update another company row even by its primary key', async () => {
@@ -76,6 +71,20 @@ describe('PrismaService.runInTenant', () => {
       db.project.findUniqueOrThrow({ where: { id: target.id } }),
     );
     expect(unchanged.name).toBe('Site 1');
+  });
+
+  it('rejects updateMany and deleteMany with a foreign companyId, leaving the caller own rows intact', async () => {
+    await expect(
+      prisma.runInTenant(ctx(companyA), (db) =>
+        db.project.updateMany({ where: { companyId: companyB }, data: { name: 'REWRITTEN' } }),
+      ),
+    ).rejects.toMatchObject({ code: ERROR_CODES.FORBIDDEN });
+    await expect(
+      prisma.runInTenant(ctx(companyA), (db) => db.project.deleteMany({ where: { companyId: companyB } })),
+    ).rejects.toMatchObject({ code: ERROR_CODES.FORBIDDEN });
+
+    const mine = await prisma.runInTenant(ctx(companyA), (db) => db.project.findMany({}));
+    expect(mine.map((p) => p.name)).toEqual(['Site 1']);
   });
 
   it('cannot read another company row by primary key', async () => {
