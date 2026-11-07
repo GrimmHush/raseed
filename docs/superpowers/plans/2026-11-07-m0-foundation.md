@@ -3375,7 +3375,10 @@ import { AllExceptionsFilter } from '../../src/common/errors/all-exceptions.filt
 
 export interface TestApp {
   app: INestApplication;
-  /** Owner-role client, for arranging and asserting outside the API's own rules. */
+  /**
+   * Admin-role client (`ADMIN_DATABASE_URL`), for arranging and asserting
+   * outside the API's own rules and outside RLS. Fixtures only.
+   */
   owner: PrismaClient;
   close: () => Promise<void>;
 }
@@ -3388,7 +3391,11 @@ export async function createTestApp(): Promise<TestApp> {
   app.useGlobalFilters(new AllExceptionsFilter());
   await app.init();
 
-  const owner = new PrismaClient({ datasourceUrl: process.env.MIGRATION_DATABASE_URL });
+  // ADMIN, not MIGRATION: the migration role is a non-superuser owner and is
+  // therefore subject to RLS (Task 4), so it cannot arrange or assert across
+  // tenants without a context. The admin role is the provisioning superuser,
+  // used only by fixtures -- never by application code.
+  const owner = new PrismaClient({ datasourceUrl: process.env.ADMIN_DATABASE_URL });
 
   return {
     app,
@@ -3401,10 +3408,10 @@ export async function createTestApp(): Promise<TestApp> {
 }
 
 /**
- * Truncates tenant tables between tests. Runs on the OWNER connection, which
- * holds TRUNCATE -- the app role deliberately does not, in any environment.
- * Note the owner is subject to FORCE RLS for row DML, but TRUNCATE is a table
- * operation and is governed by grants, not policies.
+ * Truncates tenant tables between tests. Runs on the ADMIN connection -- the
+ * app role deliberately holds no TRUNCATE in any environment, and the
+ * migration role, being a non-superuser owner since Task 4, is itself subject
+ * to RLS. TRUNCATE is table-level and governed by grants, not policies.
  */
 export async function resetDb(ctx: TestApp): Promise<void> {
   await ctx.owner.$executeRawUnsafe(
