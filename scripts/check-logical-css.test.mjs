@@ -31,3 +31,18 @@ test('reports the line number', () => {
   const hits = findPhysicalUtilities('a.tsx', 'line one\nline two\n<i className="mr-1" />');
   assert.equal(hits[0].line, 3);
 });
+
+test('flags negative-value utilities and reports the leading minus', () => {
+  const hits = findPhysicalUtilities('a.tsx', '<div className="-ml-4 -mr-2 -left-2">x</div>');
+  assert.deepEqual(hits.map((h) => h.utility), ['-ml-4', '-mr-2', '-left-2']);
+});
+
+test('flags bare border and rounded side utilities', () => {
+  const hits = findPhysicalUtilities('a.tsx', '<div className="border-l rounded-r rounded-tl">x</div>');
+  assert.deepEqual(hits.map((h) => h.utility), ['border-l', 'rounded-r', 'rounded-tl']);
+});
+
+test('does not flag custom properties, logical or unrelated utilities', () => {
+  const src = '<div style={{ color: "var(--left-x)" }} className="space-x-4 rounded-lg border-red-500 rounded-s border-s">x</div>\n.a { --left-x: 1; --right-y: 2 }';
+  assert.deepEqual(findPhysicalUtilities('a.tsx', src), []);
+});

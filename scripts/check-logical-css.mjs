@@ -2,18 +2,25 @@
 import { readFile, glob } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
-const PHYSICAL = [
-  'ml', 'mr', 'pl', 'pr', 'border-l', 'border-r',
+// Utilities that only exist with a value suffix (ml-4, left-0). A bare "left"
+// is ordinary prose, so these must be followed by -<value>.
+const VALUE_REQUIRED = ['ml', 'mr', 'pl', 'pr', 'left', 'right'];
+// Utilities that are valid bare (border-l) or with a value (border-l-2).
+const BARE_OR_VALUE = [
+  'border-l', 'border-r',
   'rounded-l', 'rounded-r', 'rounded-tl', 'rounded-tr', 'rounded-bl', 'rounded-br',
-  'left', 'right', 'inset-l', 'inset-r',
 ];
 const EXACT = ['text-left', 'text-right', 'float-left', 'float-right', 'clear-left', 'clear-right'];
 
 // A utility token is delimited by a word boundary on the left and either a
 // hyphen-value or the token end on the right. The leading (?<![\w-]) stops
-// `small-gap` matching `ml` and `html-right-pane` matching `right`.
+// `small-gap` matching `ml`, `html-right-pane` matching `right` and
+// `--left-x` (CSS custom property) matching `left`. One optional leading `-`
+// is consumed so negative utilities (-ml-4) are reported with their sign;
+// in `--left-x` the first `-` is followed by `-`, not a prefix, so it fails.
+const VALUE = '[\\w./[\\]%-]+';
 const pattern = new RegExp(
-  `(?<![\\w-])(?:(?:${PHYSICAL.join('|')})-[\\w./[\\]%-]+|${EXACT.join('|')})(?![\\w-])`,
+  `(?<![\\w-])-?(?:(?:${VALUE_REQUIRED.join('|')})-${VALUE}|(?:${BARE_OR_VALUE.join('|')})(?:-${VALUE})?|${EXACT.join('|')})(?![\\w-])`,
   'g',
 );
 
