@@ -24,6 +24,14 @@ describe('apiFetch', () => {
     expect(f.mock.calls[0]?.[1]).toMatchObject({ credentials: 'include' });
   });
 
+  it('requests the API on the page origin under /api', async () => {
+    // The one line that decides origin, cookie path match and proxy use.
+    const f = mockFetch(200, {});
+    vi.stubGlobal('fetch', f);
+    await apiFetch('/auth/refresh', { method: 'POST' });
+    expect(f.mock.calls[0]?.[0]).toBe('/api/auth/refresh');
+  });
+
   it('throws an ApiError carrying the stable code', async () => {
     vi.stubGlobal('fetch', mockFetch(409, { code: 'EMAIL_TAKEN' }));
     await expect(apiFetch('/auth/signup', { method: 'POST' })).rejects.toMatchObject({

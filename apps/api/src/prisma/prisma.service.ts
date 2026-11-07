@@ -16,8 +16,11 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    * Pre-authentication client (raseed_auth). Reaches companies/subscriptions/users
    * only, via the auth_bootstrap policies -- see D-003. It runs with no tenant
    * context, so neither the extension nor a scoped RLS setting constrains it.
-   * AuthService (Task 7) is the sole legitimate consumer, for exactly two
-   * pre-authentication operations; nothing else may touch it.
+   * AuthService (Task 7) is the sole legitimate consumer, with four call sites:
+   * signup's transaction, login's lookup, and the two probes in
+   * assertContactFree (a cross-tenant existence probe for an email or phone,
+   * answered with one plain code whichever company holds it). Nothing else may
+   * touch it.
    */
   readonly auth: PrismaClient;
 
