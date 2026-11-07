@@ -5355,7 +5355,7 @@ export async function setLocale(locale: LocaleValue): Promise<void> {
 - [ ] **Step 6: Run the i18n and locale tests**
 
 Run: `pnpm --filter @raseed/web test`
-Expected: PASS — 11 tests (7 i18n, 4 locales).
+Expected: PASS — 15 tests (7 i18n, 8 locales). The locale file uses `it.each` over three catalogue pairs, so the two parity checks yield 3 tests each, not one apiece: 3 + 3 + 1 + 1 = 8.
 
 - [ ] **Step 7: Write and pass the API client**
 
@@ -5480,7 +5480,28 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, accessTo
 ```
 
 Run: `pnpm --filter @raseed/web test`
-Expected: PASS — 18 tests.
+Expected: PASS — 22 tests (15 from step 6, plus 7 in `client.test.ts`).
+
+Also create a minimal `apps/web/src/main.tsx` so the scaffold can actually boot — Task 11 replaces it with the routed version. It must resolve i18n **before** mounting, so `dir` and `lang` are correct on the first paint rather than corrected in an effect:
+
+```tsx
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { initI18n } from './i18n';
+import './index.css';
+
+// i18n resolves before the first render. Mounting first and fixing direction in
+// an effect makes the Arabic UI paint once in the wrong direction.
+void initI18n().then(() => {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <main className="p-6 text-start">Raseed</main>
+    </StrictMode>,
+  );
+});
+```
+
+Note `text-start`, not `text-left`: the logical-CSS gate rejects the latter, and it also matches the string `left-to-` inside ordinary prose, so avoid writing "left-to-right" in comments or add `logical-css-ignore` with a reason.
 
 - [ ] **Step 7a: Generate the PWA icons the manifest references**
 
