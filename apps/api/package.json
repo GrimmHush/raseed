@@ -4,8 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "nest start --watch",
-    "build": "nest build",
-    "start": "node dist/main.js",
+    "build": "pnpm --filter @raseed/shared build && nest build",
+    "start": "node dist/src/main.js",
     "test": "jest --config jest.config.js",
     "test:e2e": "jest --config jest-e2e.config.js --runInBand",
     "typecheck": "tsc -p tsconfig.json --noEmit",
