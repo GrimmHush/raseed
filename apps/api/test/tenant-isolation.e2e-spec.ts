@@ -202,7 +202,7 @@ describe('tenant isolation (HANDOVER section 13)', () => {
       expect(await ctx.owner.auditLog.count({ where: { companyId: b.companyId } })).toBe(1);
     });
 
-    it('rejects create and createMany attributed to B and writes nothing', async () => {
+    it('rejects create, createMany and upsert attributed to B and writes nothing', async () => {
       await expect(
         prisma.runInTenant(asTenant(a), (db) =>
           db.project.create({ data: { name: 'Smuggled', companyId: b.companyId } }),
@@ -211,6 +211,15 @@ describe('tenant isolation (HANDOVER section 13)', () => {
       await expect(
         prisma.runInTenant(asTenant(a), (db) =>
           db.project.createMany({ data: [{ name: 'Smuggled', companyId: b.companyId }] }),
+        ),
+      ).rejects.toMatchObject({ code: ERROR_CODES.FORBIDDEN });
+      await expect(
+        prisma.runInTenant(asTenant(a), (db) =>
+          db.project.upsert({
+            where: { id: '00000000-0000-4000-8000-000000000001' },
+            create: { name: 'Smuggled', companyId: b.companyId },
+            update: {},
+          }),
         ),
       ).rejects.toMatchObject({ code: ERROR_CODES.FORBIDDEN });
       expect(await ctx.owner.project.count({ where: { name: 'Smuggled' } })).toBe(0);
@@ -336,7 +345,7 @@ describe('tenant isolation (HANDOVER section 13)', () => {
           .patch('/me/locale')
           .set('Authorization', `Bearer ${a.token}`)
           .send({ locale: 'ar', id: b.userId, userId: b.userId, companyId: b.companyId });
-        expect([200, 422]).toContain(res.status);
+        expect(res.status).toBe(200);
         expect((await ctx.owner.user.findUniqueOrThrow({ where: { id: b.userId } })).locale).toBe('en');
         expect(await ctx.owner.auditLog.count({ where: { companyId: b.companyId } })).toBe(1);
         expect(await ctx.owner.auditLog.count({ where: { entityId: b.userId, companyId: a.companyId } })).toBe(0);
