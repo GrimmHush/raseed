@@ -1,0 +1,5 @@
+# Mechanical, zero-content commits that `git blame` should skip.
+# Use: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style: renormalise line endings to LF (15 files, 1964+/1964-, no content change)
+938709e3d640ce55710e47ead1d5dc82240a7b59
