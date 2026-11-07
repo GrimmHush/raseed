@@ -44,13 +44,6 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U raseed -d raseed_test"
           --health-interval 5s --health-timeout 5s --health-retries 20
-    env:
-      JWT_ACCESS_SECRET: ci-access-secret-0123456789abcdefghijklmn
-      JWT_REFRESH_SECRET: ci-refresh-secret-0123456789abcdefghijkl
-      CORS_ORIGINS: http://localhost:5173
-      PUBLIC_WEB_URL: http://localhost:5173
-      MAIL_FROM: no-reply@raseed.local
-      NODE_ENV: test
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -97,10 +90,12 @@ jobs:
           SQL
 
       # Every db:* script runs through `dotenv-cli -e ../../.env`, so CI needs
-      # the files to exist -- dotenv-cli errors on a missing one. Writing them
+      # the file to exist -- dotenv-cli errors on a missing one. .env.test is not
+      # written: only the db:*:test scripts read it and CI does not run them. This
+      # file is the single source of DB URLs and secrets; the job has no env block. Writing it
       # here also means CI exercises the same code path developers use, rather
       # than a parallel env-var-only path that could drift.
-      - name: Write .env and .env.test
+      - name: Write .env
         run: |
           cat > .env <<'ENV'
           NODE_ENV=test
@@ -120,11 +115,15 @@ jobs:
           PUBLIC_WEB_URL=http://localhost:5173
           MAIL_FROM=no-reply@raseed.local
           ENV
-          cp .env.test.example .env.test
 
       # db:seed is NOT optional: PrismaService refuses to boot without the
       # BASIC plan row, because subscriptions.planId has a foreign key into
       # plans and signup would otherwise fail with an unexplained 500.
+      # seed.ts imports @raseed/shared, which resolves at runtime to
+      # packages/shared/dist (gitignored), so shared must be built first.
+      - name: Build shared
+        run: pnpm --filter @raseed/shared build
+
       - name: Migrate and seed
         run: |
           pnpm --filter @raseed/api db:generate

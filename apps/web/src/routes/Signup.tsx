@@ -42,7 +42,7 @@ export function Signup() {
     setFieldErrors({});
     try {
       await signup(parsed.data);
-      navigate('/', { replace: true });
+      void navigate('/', { replace: true }); // BrowserRouter: sync at runtime, typed void | Promise<void>
     } catch (error) {
       setFormError(forError(error));
     }
