@@ -10,7 +10,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "eslint src"
+    "lint": "eslint --max-warnings 0 src"
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans": "5.1.1",

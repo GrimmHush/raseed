@@ -39,7 +39,7 @@ export function Login() {
     setFieldErrors({});
     try {
       await login(parsed.data);
-      navigate('/', { replace: true });
+      void navigate('/', { replace: true }); // BrowserRouter: sync at runtime, typed void | Promise<void>
     } catch (error) {
       setFormError(forError(error));
     }
