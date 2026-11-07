@@ -249,7 +249,7 @@ Create `package.json`:
   "engines": { "node": ">=24.17.0" },
   "scripts": {
     "build": "pnpm -r build",
-    "dev": "pnpm -r --parallel dev",
+    "dev": "pnpm --filter @raseed/shared build && pnpm -r --parallel dev",
     "test": "pnpm -r test",
     "lint": "pnpm -r lint && pnpm lint:rtl",
     "lint:rtl": "node scripts/check-logical-css.mjs",
@@ -490,12 +490,12 @@ Create `packages/shared/package.json`:
   "name": "@raseed/shared",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
-  "main": "./src/index.ts",
-  "types": "./src/index.ts",
-  "exports": { ".": "./src/index.ts" },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch --preserveWatchOutput",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit",
@@ -512,14 +512,22 @@ Create `packages/shared/package.json`:
 }
 ```
 
-The package is consumed as TypeScript source (`main` points at `src/index.ts`), so API and web compile it with their own settings and there is no build-order problem during development.
+The package emits **CommonJS** and the compiled API consumes it from `dist`. An earlier version of this plan pointed `main` at `src/index.ts` so consumers would compile the source and avoid build ordering entirely. That works for Vite and for ts-jest, which both resolve the source directly, but **not** for `apps/api`, which compiles to CommonJS and runs under plain Node: `node dist/src/main.js` fails with `ERR_MODULE_NOT_FOUND` against a `type: module` package whose `exports` point at a `.ts` file. Task 5 hit exactly that, and the real server never booted.
+
+So the split is deliberate: tests and the web dev server keep mapping `@raseed/shared` to the source, so they stay fast and need no build, while the compiled API consumes `dist`. The root `dev` script builds shared first, and `apps/api` builds it ahead of its own build.
 
 Create `packages/shared/tsconfig.json`:
 
 ```json
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "outDir": "dist", "rootDir": "src" },
+  "compilerOptions": {
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "declaration": true,
+    "outDir": "dist",
+    "rootDir": "src"
+  },
   "include": ["src"]
 }
 ```
@@ -1018,9 +1026,9 @@ Create `apps/api/package.json`:
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "dev": "nest start --watch",
+    "dev": "dotenv -e ../../.env -- nest start --watch",
     "build": "nest build",
-    "start": "node dist/main.js",
+    "start": "node dist/src/main.js",
     "test": "jest --config jest.config.js",
     "test:e2e": "jest --config jest-e2e.config.js --runInBand",
     "typecheck": "tsc -p tsconfig.json --noEmit",
@@ -1826,7 +1834,7 @@ MSG
   - `DomainException` with `.code`, plus constructors `notFound(entity)`, `forbidden(details?)`, `unauthenticated(code?)`, `conflict(code, details?)`
   - `AllExceptionsFilter`, `ZodValidationPipe`
   - `RequestIdMiddleware` setting `req.requestId` and the `x-request-id` response header
-  - `GET /health` returning `{ status: 'ok', db: 'up' }`
+  - `GET /health` returning `{ status: 'ok' }` (Task 6 step 6a extends it to `{ status: 'ok', db: 'up' }`)
 
 Every error leaves the API as `{ "code": "<STABLE_CODE>", "details"?: ... }` and nothing else. That shape is the contract the web app's `errors.json` is keyed on, and it is what makes HANDOVER §12's "the web app translates error codes" implementable rather than aspirational.
 
@@ -2295,7 +2303,7 @@ Create `apps/api/src/main.ts`:
 
 ```ts
 import 'reflect-metadata';
-import { Logger, ValidationPipe } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
@@ -2317,7 +2325,9 @@ async function bootstrap(): Promise<void> {
     allowedHeaders: ['content-type', 'authorization', 'x-request-id', 'x-device-id'],
     exposedHeaders: ['x-request-id'],
   });
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+  // No global ValidationPipe: it requires class-validator, which this project
+  // does not use. Validation is zod via ZodValidationPipe, applied per route
+  // from the schemas in @raseed/shared, so API and web enforce identical rules.
   app.useGlobalFilters(new AllExceptionsFilter());
   app.enableShutdownHooks();
 
@@ -3366,7 +3376,7 @@ describe('auth', () => {
 Create `apps/api/test/helpers/app.ts`:
 
 ```ts
-import { ValidationPipe, type INestApplication } from '@nestjs/common';
+import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PrismaClient } from '@prisma/client';
 import cookieParser from 'cookie-parser';
@@ -3387,7 +3397,7 @@ export async function createTestApp(): Promise<TestApp> {
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
   const app = moduleRef.createNestApplication();
   app.use(cookieParser());
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+  // Mirrors main.ts: no global ValidationPipe, zod per route instead.
   app.useGlobalFilters(new AllExceptionsFilter());
   await app.init();
 
