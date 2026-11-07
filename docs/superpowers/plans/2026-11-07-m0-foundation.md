@@ -28,6 +28,8 @@ Every task's requirements implicitly include this section. Values are copied ver
 - **No secrets or personal data in logs** (HANDOVER §13).
 - **Default locale is `ar`** (HANDOVER §15: `Company.defaultLocale @default("ar")`).
 - Every commit message ends with `Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>`.
+- **Any task that installs a dependency commits `pnpm-lock.yaml` in the same commit.** The per-task `git add` lists below name explicit paths and do not mention it; add it anyway whenever `package.json` changed. CI runs `pnpm install --frozen-lockfile`, which fails on a lockfile that disagrees with the manifests.
+- **Entrypoint guards must work on Windows.** ``import.meta.url === `file://${process.argv[1]}` `` never matches on Windows, because `argv[1]` is a `D:\…` path while `import.meta.url` is `file:///D:/…`. Use `import.meta.url === pathToFileURL(process.argv[1]).href` (from `node:url`). A script whose guard never fires exits 0 having done nothing, which for a lint gate is worse than having no gate.
 
 ## Out of scope for M0
 
