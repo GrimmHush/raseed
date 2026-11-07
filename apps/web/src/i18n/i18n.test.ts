@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { applyDocumentDirection, initI18n, setLocale } from './index';
+import indexHtml from '../../index.html?raw';
+import { LOCALE_STORAGE_KEY, applyDocumentDirection, initI18n, setLocale } from './index';
 
 describe('i18n', () => {
   beforeEach(async () => {
@@ -10,6 +11,9 @@ describe('i18n', () => {
   });
 
   it('defaults to Arabic when nothing is stored', async () => {
+    // beforeEach already initialised i18n; start from a clean slate inside the test.
+    await setLocale('en');
+    localStorage.clear();
     const i18n = await initI18n();
     expect(i18n.language).toBe('ar');
   });
@@ -49,5 +53,9 @@ describe('i18n', () => {
     const i18n = await initI18n();
     const value = i18n.t('app.name', { ns: 'common' });
     expect(value).not.toBe('app.name');
+  });
+
+  it('uses the storage key that the inline script in index.html reads', () => {
+    expect(indexHtml).toContain(`localStorage.getItem('${LOCALE_STORAGE_KEY}')`);
   });
 });

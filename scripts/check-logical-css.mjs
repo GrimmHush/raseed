@@ -24,6 +24,32 @@ const pattern = new RegExp(
   'g',
 );
 
+// Recall extensions. Each of these breaks silently in RTL, so the gate must
+// catch them; the logical-css-ignore escape hatch covers genuine exceptions.
+const GAP_HINT =
+  'use flex/grid with gap-* instead (space-x/divide-x put the margin or border on the wrong side in RTL)';
+const EXTRA_RULES = [
+  // Tailwind utilities with direction baked in.
+  { re: /(?<![\w-])-?(?:space-x|divide-x)(?:-[\w./[\]%-]+)?(?![\w-])/g, hint: GAP_HINT },
+  { re: /(?<![\w-])-?(?:translate-x|scroll-m[lr]|scroll-p[lr])-[\w./[\]%-]+(?![\w-])/g },
+  { re: /(?<![\w-])(?:origin|object)-(?:(?:top|bottom)-)?(?:left|right)(?![\w-])/g },
+  { re: /(?<![\w-])bg-gradient-to-(?:t|b)?[lr](?![\w-])/g },
+  // Raw CSS (.css files and <style> blocks).
+  { re: /(?<![\w-])(?:margin|padding|scroll-margin|scroll-padding)-(?:left|right)\s*:/g },
+  { re: /(?<![\w-])border-(?:left|right)(?:-[a-z]+)?\s*:/g },
+  { re: /(?<![\w-])border-(?:top|bottom)-(?:left|right)-radius\s*:/g },
+  { re: /(?<![\w-])(?:text-align|float|clear)\s*:\s*(?:left|right)\b/g },
+  // Inline style props, camelCase.
+  { re: /\b(?:margin|padding|scrollMargin|scrollPadding)(?:Left|Right)\s*:/g },
+  { re: /\bborder(?:Left|Right)(?:Width|Color|Style)?\s*:/g },
+  { re: /\bborder(?:Top|Bottom)(?:Left|Right)Radius\s*:/g },
+  { re: /\b(?:textAlign|float|clear)\s*:\s*['"](?:left|right)['"]/g },
+  // Physical offsets: `left: 0`, `right: 4px`, `left: auto`.
+  { re: /(?<![\w-])(?:left|right)\s*:\s*['"]?(?:-?\d|auto\b|var\(|calc\()/g },
+  // Hardcoded direction.
+  { re: /\bdir\s*=\s*\{?\s*['"]ltr['"]/g },
+];
+
 export function findPhysicalUtilities(file, source) {
   const hits = [];
   source.split('\n').forEach((text, index) => {
@@ -31,13 +57,26 @@ export function findPhysicalUtilities(file, source) {
     for (const match of text.matchAll(pattern)) {
       hits.push({ file, line: index + 1, utility: match[0] });
     }
+    for (const { re, hint } of EXTRA_RULES) {
+      for (const match of text.matchAll(re)) {
+        hits.push({ file, line: index + 1, utility: match[0].trim(), ...(hint ? { hint } : {}) });
+      }
+    }
   });
   return hits;
 }
 
+// Scanned: app code, plus any stylesheet or HTML in the web app (index.html,
+// stray .css outside src). Dependencies and build output are skipped.
+const SCAN = ['apps/web/src/**/*.{ts,tsx,css}', 'apps/web/**/*.{css,html}'];
+const skip = (entry) =>
+  /(^|[\\/])(node_modules|dist|dev-dist)([\\/]|$)/.test(typeof entry === 'string' ? entry : entry.name);
+
 async function main() {
   const all = [];
-  for await (const file of glob('apps/web/src/**/*.{ts,tsx,css}')) {
+  const files = new Set();
+  for await (const file of glob(SCAN, { exclude: skip })) files.add(file);
+  for (const file of [...files].sort()) {
     all.push(...findPhysicalUtilities(file, await readFile(file, 'utf8')));
   }
   if (all.length === 0) {
@@ -45,7 +84,7 @@ async function main() {
     return;
   }
   console.error('Physical-direction CSS found. HANDOVER section 12 requires logical utilities.');
-  for (const h of all) console.error(`  ${h.file}:${h.line}  ${h.utility}`);
+  for (const h of all) console.error(`  ${h.file}:${h.line}  ${h.utility}${h.hint ? `  -> ${h.hint}` : ''}`);
   console.error('\nUse ms-/me-/ps-/pe-/start-/end-/text-start/text-end instead.');
   console.error('If a case is genuinely direction-agnostic, add: // logical-css-ignore: <reason>');
   process.exitCode = 1;
