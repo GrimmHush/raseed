@@ -2991,7 +2991,10 @@ MSG
   - `PasswordService.hash(plain): Promise<string>`, `.verify(hash, plain): Promise<boolean>`, `.dummyVerify(plain): Promise<void>`
   - `AccessPayload { sub, cid, role, hpid, sv, did }`, `RefreshPayload { sub, sv, did, typ: 'refresh' }`
   - `TokenService.signAccess(p)`, `.signRefresh(p)`, `.verifyAccess(t)`, `.verifyRefresh(t)`
-  - `AuthService.signup(input)`, `.login(input)`, `.refresh(token, deviceId)`, `.logout(userId, companyId)`
+  - `AuthService.signup(input)`, `.login(input)`, `.refresh(refreshToken)`, `.logout(userId, companyId)`
+    (`refresh` takes the cookie only. A request-supplied device id would add nothing: anyone
+    holding the cookie can decode the JWT and echo back its `did`. Real protection needs
+    rotation with reuse detection, which is out of scope here -- see D-005.)
   - `POST /auth/signup`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`
 
 ### Why signup and login use the `raseed_auth` client
@@ -3190,6 +3193,15 @@ export interface AccessPayload {
 
 export interface RefreshPayload {
   sub: string;
+  /**
+   * Company id, so refresh can open `runInTenant` and do its user lookup on the
+   * RLS-scoped path. Without it, refresh would need a third `prisma.auth` use --
+   * widening the one object in the codebase that can cross tenants. It leaks
+   * nothing: `cid` is already in the access token the client holds, and a forged
+   * value makes the user row invisible to RLS, so the lookup finds nothing and
+   * the request is rejected.
+   */
+  cid: string;
   sv: number;
   did: string;
   typ: 'refresh';
@@ -3508,9 +3520,13 @@ export class AuthService {
    * in the codebase permitted to use that client.
    */
   async signup(input: SignupInput): Promise<AuthResult> {
-    await this.assertContactFree(input.email, input.phone);
-
+    // Hash FIRST, then check the contact. The reverse order makes signup an
+    // account-existence oracle with perfect separation: measured 3ms for an
+    // already-registered address against 24ms for a free one, AUC 1.000 from a
+    // single unauthenticated request -- which defeats everything dummyVerify
+    // buys on the login path. The wasted hash on a duplicate is the price.
     const passwordHash = await this.passwords.hash(input.password);
+    await this.assertContactFree(input.email, input.phone);
     const trialEndsAt = new Date(Date.now() + TRIAL_DAYS * DAY_MS);
 
     try {
@@ -3541,6 +3557,12 @@ export class AuthService {
             phone: input.phone ?? null,
             passwordHash,
             locale: input.locale,
+            // Signup implies a login on this device, so the row must match the
+            // token issued below. Leaving these at their defaults (0 / NULL)
+            // while minting a token claiming sv:1 makes the first refresh of
+            // every new account return SESSION_REPLACED.
+            sessionVersion: 1,
+            activeDeviceId: deviceId,
           },
         });
         return { company, user };
