@@ -26,14 +26,6 @@ export interface AuthResult {
 const DAY_MS = 86_400_000;
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/**
- * Context role for the two operations that open a tenant context before the
- * user row has been read (refresh, logout). Nothing inside them consults the
- * role -- RLS and the tenancy extension key on companyId alone -- so the least
- * privileged value is used rather than inventing a stronger one.
- */
-const UNRESOLVED_ROLE: RoleValue = Role.STOREKEEPER;
-
 @Injectable()
 export class AuthService {
   constructor(
@@ -190,7 +182,7 @@ export class AuthService {
     }
 
     const user = await this.prisma.runInTenant(
-      { companyId: payload.cid, userId: payload.sub, role: UNRESOLVED_ROLE, homeProjectId: null },
+      { companyId: payload.cid, userId: payload.sub, role: null, homeProjectId: null },
       (db) => db.user.findFirst({ where: { id: payload.sub }, include: { company: true } }),
     );
     if (!user) throw DomainException.unauthenticated();
@@ -226,7 +218,7 @@ export class AuthService {
       return;
     }
     await this.prisma.runInTenant(
-      { companyId, userId, role: UNRESOLVED_ROLE, homeProjectId: null },
+      { companyId, userId, role: null, homeProjectId: null },
       clear,
     );
   }
