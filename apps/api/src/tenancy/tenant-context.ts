@@ -7,7 +7,12 @@ import type { TenantDb } from './tenant.extension';
 export interface TenantContext {
   companyId: string;
   userId: string;
-  role: RoleValue;
+  /**
+   * Null means UNRESOLVED: refresh and logout open a context before the user row
+   * has been read and must not guess a role. Never treat null as any particular
+   * role. Contexts built by the interceptor always carry the real role.
+   */
+  role: RoleValue | null;
   /** Null only for company-wide roles. See Q1 in docs/DECISIONS.md. */
   homeProjectId: string | null;
   deviceId?: string;

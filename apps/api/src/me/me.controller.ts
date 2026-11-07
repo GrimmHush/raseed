@@ -1,0 +1,69 @@
+import { Body, Controller, Get, Patch } from '@nestjs/common';
+import { updateLocaleSchema, type UpdateLocaleInput } from '@raseed/shared';
+import { AuditService } from '../audit/audit.service';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { PrismaService } from '../prisma/prisma.service';
+
+@Controller('me')
+export class MeController {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
+
+  /** What the dashboard loads on boot: identity, company and entitlement summary. */
+  @Get()
+  async me(@CurrentUser('userId') userId: string) {
+    // passwordHash and sessionVersion are absent from the select, so they
+    // cannot leak through this endpoint.
+    return this.prisma.db.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        role: true,
+        locale: true,
+        homeProjectId: true,
+        company: {
+          select: {
+            id: true,
+            name: true,
+            defaultLocale: true,
+            subscription: {
+              select: { status: true, planId: true, trialEndsAt: true, periodEndsAt: true },
+            },
+          },
+        },
+      },
+    });
+  }
+
+  @Patch('locale')
+  // Pipe on the param, not @UsePipes: a method-level pipe would also run on
+  // @CurrentUser and fail to parse the user id as a locale body.
+  async setLocale(
+    @CurrentUser('userId') userId: string,
+    @Body(new ZodValidationPipe(updateLocaleSchema)) body: UpdateLocaleInput,
+  ) {
+    const before = await this.prisma.db.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { locale: true },
+    });
+    const after = await this.prisma.db.user.update({
+      where: { id: userId },
+      data: { locale: body.locale },
+      select: { id: true, locale: true },
+    });
+    await this.audit.record({
+      action: 'USER_LOCALE_CHANGED',
+      entity: 'User',
+      entityId: userId,
+      before,
+      after: { locale: after.locale },
+    });
+    return after;
+  }
+}
