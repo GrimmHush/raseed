@@ -1592,7 +1592,7 @@ docker exec raseed-postgres psql -U raseed -d raseed_dev \
 docker exec raseed-postgres psql -U raseed -d raseed_dev \
   -c "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname IN ('companies','subscriptions','projects','users','audit_logs','plans')"
 ```
-Expected: 11 policies; `relrowsecurity` and `relforcerowsecurity` both true for the five tenant tables and both false for `plans`.
+Expected: **9** policies — `tenant_isolation` on `companies`, `subscriptions`, `projects`, `users`; `tenant_isolation_select` and `tenant_isolation_insert` on `audit_logs`; `auth_bootstrap` on `companies`, `subscriptions`, `users`. Plus `relrowsecurity` and `relforcerowsecurity` both true for the five tenant tables and both false for `plans`.
 
 - [ ] **Step 5: Write the RLS e2e test**
 
@@ -2749,6 +2749,52 @@ export class HealthController {
 ```
 
 Verify: `curl -s http://localhost:3000/health` returns `{"status":"ok","db":"up"}`, and returns 500 with `{"code":"INTERNAL"}` after `docker compose stop postgres` (restart it afterwards).
+
+- [ ] **Step 6b: Refuse to boot on a connection that can bypass RLS**
+
+Task 4's review established that RLS protects application traffic only while `DATABASE_URL` points at a role that cannot bypass it — and that nothing in the repo enforces or even checks that. A production URL pointing at a privileged role is a silent downgrade: the app works perfectly and tenants see each other. This guard turns that into a loud failure at deploy.
+
+It must be **behavioural, not attribute-based**: transitive `BYPASSRLS` (membership in a role that has it) does not appear in `pg_roles.rolbypassrls` for the member. So test what the connection can actually *do*.
+
+Add to `PrismaService.onModuleInit`, before anything else uses the client:
+
+```ts
+  /**
+   * Refuses to start when the request-serving connection can bypass Row Level
+   * Security. A DATABASE_URL pointing at a privileged role is a silent
+   * security downgrade -- the app behaves perfectly while tenants see each
+   * other -- so this is the one place it must fail loudly.
+   *
+   * Behavioural, not attribute-based: inherited BYPASSRLS does not show up in
+   * pg_roles.rolbypassrls for the member role, so we check what the connection
+   * can actually read. Fail-closed: any error in the check itself aborts boot.
+   * Deliberately has no override environment variable -- an escape hatch here
+   * becomes the production configuration the first time it blocks a deploy.
+   */
+  private async assertCannotBypassRls(): Promise<void> {
+    try {
+      const [{ is_superuser }] = await this.raw.$queryRaw<{ is_superuser: boolean }[]>`
+        SELECT current_setting('is_superuser')::bool AS is_superuser`;
+      if (is_superuser) throw new Error('connection is a superuser');
+
+      // With no tenant context set, a correctly-constrained role sees nothing.
+      // This catches inherited BYPASSRLS, which no catalog column reveals.
+      const [{ visible }] = await this.raw.$queryRaw<{ visible: bigint }[]>`
+        SELECT count(*) AS visible FROM companies`;
+      if (visible > 0n) throw new Error(`${visible} rows visible with no tenant context`);
+    } catch (error) {
+      throw new Error(
+        `DATABASE_URL must point at a role that cannot bypass Row Level Security. ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+```
+
+Call it from `onModuleInit` after `$connect()`. Note the check runs against an empty-or-not database: `count(*) = 0` is the required answer either way, because no tenant context is set.
+
+Test it in `apps/api/test/rls.e2e-spec.ts` by constructing a `PrismaService` whose `DATABASE_URL` is `ADMIN_DATABASE_URL` and asserting `onModuleInit()` rejects. A guard whose failure path has never been exercised is a guard nobody has seen work.
 
 - [ ] **Step 7: Write the tenancy integration test**
 
