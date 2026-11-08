@@ -8,12 +8,13 @@ import { RequestIdMiddleware } from './common/logging/request-id.middleware';
 import { EntitlementsModule } from './entitlements/entitlements.module';
 import { HealthModule } from './health/health.module';
 import { ProjectsModule } from './projects/projects.module';
+import { UsersModule } from './users/users.module';
 import { MeModule } from './me/me.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { TenantTransactionInterceptor } from './tenancy/tenant-transaction.interceptor';
 
 @Module({
-  imports: [PrismaModule, AuditModule, AuthModule, MeModule, EntitlementsModule, ProjectsModule, HealthModule],
+  imports: [PrismaModule, AuditModule, AuthModule, MeModule, EntitlementsModule, ProjectsModule, UsersModule, HealthModule],
   providers: [
     // Authenticated by default; a route opts out with @Public(). The opposite
     // default would make every new endpoint a potential leak.

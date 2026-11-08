@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { ERROR_CODES } from '@raseed/shared';
+import { ERROR_CODES, ProjectStatus } from '@raseed/shared';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
@@ -32,9 +32,19 @@ export class EntitlementsService {
     }
   }
 
-  /** Locks the company row, counts active users in the project, throws SEAT_LIMIT. */
+  /**
+   * Locks the company row, then refuses an unknown project (NOT_FOUND), an ARCHIVED
+   * project (PROJECT_ARCHIVED: HANDOVER section 5.6 makes it read-only, and a new
+   * seat is a write into it) and a full one (SEAT_LIMIT). The archived check lives
+   * here so every caller inherits it. Status is read after the lock.
+   */
   async assertCanAddSeat(projectId: string): Promise<void> {
     await this.lockCompany();
+    const project = await this.prisma.db.project.findFirst({ where: { id: projectId }, select: { status: true } });
+    if (!project) throw DomainException.notFound('project');
+    if (project.status === ProjectStatus.ARCHIVED) {
+      throw DomainException.conflict(ERROR_CODES.PROJECT_ARCHIVED, { projectId });
+    }
     const { used, total } = await this.seatUsage(projectId);
     if (used >= total) {
       throw DomainException.conflict(ERROR_CODES.SEAT_LIMIT, { projectId, used, total });
@@ -101,8 +111,12 @@ export class EntitlementsService {
    * forged or unknown company id selects zero rows and locks nothing, so
    * anything other than exactly one row is refused. A missing lock must never
    * read as a taken one.
+   *
+   * Public so a caller that must READ state and then decide (user updates) can take
+   * the lock first and read after it, instead of deciding from a pre-lock read.
+   * Re-taking it within the same transaction is a no-op.
    */
-  private async lockCompany(): Promise<void> {
+  async lockCompany(): Promise<void> {
     const { companyId } = currentTenant();
     const rows = await this.prisma.db.$queryRaw<{ id: string }[]>`
       SELECT "id" FROM "companies" WHERE "id" = ${companyId}::uuid FOR NO KEY UPDATE`;

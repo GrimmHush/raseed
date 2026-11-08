@@ -9,6 +9,6 @@ import { TokenService } from './token.service';
   imports: [JwtModule.register({})],
   controllers: [AuthController],
   providers: [AuthService, PasswordService, TokenService],
-  exports: [TokenService],
+  exports: [TokenService, PasswordService],
 })
 export class AuthModule {}

@@ -3,6 +3,7 @@ import type { SignupInput } from '@raseed/shared';
 import { DomainException } from '../common/errors/domain.exception';
 import type { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from './auth.service';
+import type { AuditService } from '../audit/audit.service';
 import type { PasswordService } from './password.service';
 import type { TokenService } from './token.service';
 
@@ -43,7 +44,7 @@ function harness(txError: unknown, taken: { email?: boolean; phone?: boolean } =
     },
   } as unknown as PrismaService;
   const passwords = { hash: jest.fn().mockResolvedValue('hash') } as unknown as PasswordService;
-  return { service: new AuthService(prisma, passwords, {} as TokenService), findFirst };
+  return { service: new AuthService(prisma, passwords, {} as TokenService, {} as AuditService), findFirst };
 }
 
 const base = { name: 'N', companyName: 'C', password: 'longenough-1', locale: 'en' } as const;
