@@ -1,0 +1,343 @@
+import request from 'supertest';
+import type { INestApplication } from '@nestjs/common';
+import { ERROR_CODES, type RoleValue } from '@raseed/shared';
+import { createTestApp, resetDb, type TestApp } from './helpers/app';
+import { forgeAccess } from './helpers/tenants';
+
+const PASSWORD = 'correct horse battery';
+
+describe('/projects', () => {
+  let app: INestApplication;
+  let ctx: TestApp;
+  let companyId: string;
+  let founderId: string;
+  let founderEmail: string;
+  let token: string;
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    app = ctx.app;
+  });
+  afterAll(() => ctx.close());
+
+  const http = () => request(app.getHttpServer());
+  const post = (path: string, body: object, t = token) =>
+    http().post(path).set('authorization', `Bearer ${t}`).send(body);
+  const get = (path: string, t = token) => http().get(path).set('authorization', `Bearer ${t}`);
+  const patch = (path: string, body: object, t = token) =>
+    http().patch(path).set('authorization', `Bearer ${t}`).send(body);
+
+  async function signupAndLogin(slug: string) {
+    const email = `${slug}@example.com`;
+    const res = await http()
+      .post('/auth/signup')
+      .send({ companyName: `Company ${slug}`, name: `Founder ${slug}`, email, password: PASSWORD, locale: 'en' })
+      .expect(201);
+    return { email, companyId: res.body.company.id as string, userId: res.body.user.id as string };
+  }
+
+  async function login(email: string): Promise<string> {
+    const res = await http()
+      .post('/auth/login')
+      .send({ identifier: email, password: PASSWORD, deviceId: 'device-founder' })
+      .expect(200);
+    return res.body.accessToken;
+  }
+
+  /** A user created with the admin client, plus an access token the interceptor will accept for it. */
+  async function userToken(role: RoleValue, homeProjectId: string | null): Promise<string> {
+    const user = await ctx.owner.user.create({
+      data: {
+        companyId,
+        homeProjectId,
+        role,
+        name: `${role} user`,
+        email: `${role.toLowerCase()}-${Math.random().toString(36).slice(2)}@example.com`,
+        passwordHash: 'not-a-real-hash',
+        sessionVersion: 1,
+        activeDeviceId: 'device-x',
+      },
+    });
+    return forgeAccess(token, { sub: user.id, role, hpid: homeProjectId, sv: 1, did: 'device-x' });
+  }
+
+  const setPlan = (planId: string) => ctx.owner.subscription.update({ where: { companyId }, data: { planId } });
+
+  beforeEach(async () => {
+    await resetDb(ctx);
+    const f = await signupAndLogin('founder');
+    companyId = f.companyId;
+    founderId = f.userId;
+    founderEmail = f.email;
+    token = await login(founderEmail);
+  });
+
+  /**
+   * Creating the first project gives the founder a home project, and the
+   * interceptor revalidates that claim on every request, so the token that made
+   * the call is stale straight afterwards. Callers that go on to use the founder
+   * must log in again.
+   */
+  async function createProject(name: string, t = token) {
+    const res = await post('/projects', { name }, t).expect(201);
+    return res.body as { id: string; name: string };
+  }
+
+  it('creates the first project and assigns the founding MANAGEMENT user to it', async () => {
+    const res = await post('/projects', { name: 'SYMPHONY' }).expect(201);
+    const founder = await ctx.owner.user.findUniqueOrThrow({ where: { id: founderId } });
+    expect(founder.homeProjectId).toBe(res.body.id);
+  });
+
+  it('does not reassign the founder when a second project is created', async () => {
+    await setPlan('PROFESSIONAL');
+    const first = await createProject('SYMPHONY');
+    token = await login(founderEmail);
+    const second = await createProject('OSTREA');
+    const founder = await ctx.owner.user.findUniqueOrThrow({ where: { id: founderId } });
+    expect(second.id).not.toBe(first.id);
+    expect(founder.homeProjectId).toBe(first.id);
+  });
+
+  it('rejects a duplicate project name with PROJECT_NAME_TAKEN', async () => {
+    await setPlan('PROFESSIONAL');
+    await createProject('SYMPHONY');
+    token = await login(founderEmail);
+    const res = await post('/projects', { name: 'SYMPHONY' }).expect(409);
+    expect(res.body.code).toBe(ERROR_CODES.PROJECT_NAME_TAKEN);
+    expect(await ctx.owner.project.count({ where: { companyId } })).toBe(1);
+  });
+
+  it('refuses project creation to a STORES_MANAGER', async () => {
+    const t = await userToken('STORES_MANAGER', null);
+    const res = await post('/projects', { name: 'SYMPHONY' }, t).expect(403);
+    expect(res.body.code).toBe(ERROR_CODES.FORBIDDEN);
+    expect(await ctx.owner.project.count({ where: { companyId } })).toBe(0);
+  });
+
+  describe('scoping', () => {
+    let a: string;
+    let b: string;
+    beforeEach(async () => {
+      a = (await ctx.owner.project.create({ data: { companyId, name: 'A' } })).id;
+      b = (await ctx.owner.project.create({ data: { companyId, name: 'B' } })).id;
+    });
+
+    it('lists only the home project for a STOREKEEPER', async () => {
+      const t = await userToken('STOREKEEPER', a);
+      const res = await get('/projects', t).expect(200);
+      expect(res.body.projects.map((p: { id: string }) => p.id)).toEqual([a]);
+    });
+
+    it('lists only the home project for an ACCOUNTANT', async () => {
+      const t = await userToken('ACCOUNTANT', b);
+      const res = await get('/projects', t).expect(200);
+      expect(res.body.projects.map((p: { id: string }) => p.id)).toEqual([b]);
+    });
+
+    it('lists every project for a STORES_MANAGER', async () => {
+      const t = await userToken('STORES_MANAGER', null);
+      const res = await get('/projects', t).expect(200);
+      expect(res.body.projects.map((p: { id: string }) => p.id).sort()).toEqual([a, b].sort());
+    });
+
+    it('refuses a STOREKEEPER another project of the same company with FORBIDDEN', async () => {
+      const t = await userToken('STOREKEEPER', a);
+      await get(`/projects/${a}`, t).expect(200);
+      const res = await get(`/projects/${b}`, t).expect(403);
+      expect(res.body.code).toBe(ERROR_CODES.FORBIDDEN);
+    });
+
+    it('returns the project usage beside the list', async () => {
+      const res = await get('/projects').expect(200);
+      expect(res.body.usage).toEqual({ used: 2, max: 1 });
+    });
+  });
+
+  it('returns 404, not 403, for another company project', async () => {
+    const other = await signupAndLogin('other');
+    const foreign = await ctx.owner.project.create({ data: { companyId: other.companyId, name: 'Foreign' } });
+    const res = await get(`/projects/${foreign.id}`).expect(404);
+    expect(res.body.code).toBe(ERROR_CODES.NOT_FOUND);
+    await patch(`/projects/${foreign.id}`, { name: 'Taken over' }).expect(404);
+    await post(`/projects/${foreign.id}/archive`, {}).expect(404);
+    const row = await ctx.owner.project.findUniqueOrThrow({ where: { id: foreign.id } });
+    expect(row).toMatchObject({ name: 'Foreign', status: 'ACTIVE' });
+  });
+
+  it('rejects a non-uuid project id with VALIDATION_FAILED, not a 500', async () => {
+    const res = await get('/projects/not-a-uuid');
+    expect(res.status).toBeLessThan(500);
+    expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+  });
+
+  it('frees a project slot when the project is archived', async () => {
+    const first = await createProject('SYMPHONY');
+    token = await login(founderEmail);
+    const refused = await post('/projects', { name: 'OSTREA' }).expect(409);
+    expect(refused.body.code).toBe(ERROR_CODES.PLAN_PROJECT_LIMIT);
+
+    await post(`/projects/${first.id}/archive`, {}).expect(201);
+    await post('/projects', { name: 'OSTREA' }).expect(201);
+    expect(await ctx.owner.project.count({ where: { companyId, status: 'ACTIVE' } })).toBe(1);
+  });
+
+  it('rejects a PATCH against an archived project with PROJECT_ARCHIVED', async () => {
+    const p = await createProject('SYMPHONY');
+    token = await login(founderEmail);
+    await post(`/projects/${p.id}/archive`, {}).expect(201);
+    const res = await patch(`/projects/${p.id}`, { name: 'Renamed' }).expect(409);
+    expect(res.body.code).toBe(ERROR_CODES.PROJECT_ARCHIVED);
+    expect((await ctx.owner.project.findUniqueOrThrow({ where: { id: p.id } })).name).toBe('SYMPHONY');
+  });
+
+  it('refuses to archive an already archived project with PROJECT_ARCHIVED', async () => {
+    const p = await createProject('SYMPHONY');
+    token = await login(founderEmail);
+    await post(`/projects/${p.id}/archive`, {}).expect(201);
+    const res = await post(`/projects/${p.id}/archive`, {}).expect(409);
+    expect(res.body.code).toBe(ERROR_CODES.PROJECT_ARCHIVED);
+  });
+
+  describe('PATCH roles (HANDOVER section 4)', () => {
+    let p: string;
+    beforeEach(async () => {
+      p = (await ctx.owner.project.create({ data: { companyId, name: 'A' } })).id;
+    });
+
+    it('lets a STORES_MANAGER toggle the two project settings', async () => {
+      const t = await userToken('STORES_MANAGER', null);
+      const res = await patch(
+        `/projects/${p}`,
+        { storekeeperCanEnterPrices: true, requireApprovalOverPlan: true },
+        t,
+      ).expect(200);
+      expect(res.body).toMatchObject({ storekeeperCanEnterPrices: true, requireApprovalOverPlan: true });
+    });
+
+    it('refuses a STORES_MANAGER the name and extra seats', async () => {
+      const t = await userToken('STORES_MANAGER', null);
+      await patch(`/projects/${p}`, { name: 'Renamed' }, t).expect(403);
+      await patch(`/projects/${p}`, { extraSeats: 5 }, t).expect(403);
+      expect(await ctx.owner.project.findUniqueOrThrow({ where: { id: p } })).toMatchObject({
+        name: 'A',
+        extraSeats: 0,
+      });
+    });
+
+    it('refuses a STOREKEEPER any PATCH', async () => {
+      const t = await userToken('STOREKEEPER', p);
+      await patch(`/projects/${p}`, { storekeeperCanEnterPrices: true }, t).expect(403);
+    });
+
+    it('lets MANAGEMENT change the name and extra seats', async () => {
+      const res = await patch(`/projects/${p}`, { name: 'Renamed', extraSeats: 2 }).expect(200);
+      expect(res.body).toMatchObject({ name: 'Renamed', extraSeats: 2 });
+    });
+
+    it('maps a rename onto an existing name to PROJECT_NAME_TAKEN', async () => {
+      await ctx.owner.project.create({ data: { companyId, name: 'Bb' } });
+      const res = await patch(`/projects/${p}`, { name: 'Bb' }).expect(409);
+      expect(res.body.code).toBe(ERROR_CODES.PROJECT_NAME_TAKEN);
+    });
+  });
+
+  it('audits the creation with the project id and name', async () => {
+    const p = await createProject('SYMPHONY');
+    const rows = await ctx.owner.auditLog.findMany({ where: { companyId, action: 'PROJECT_CREATED' } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ entity: 'Project', entityId: p.id, actorId: founderId });
+    expect(rows[0]!.after).toMatchObject({ name: 'SYMPHONY' });
+  });
+
+  it('audits the founder assignment, the settings change and the archive', async () => {
+    const p = await createProject('SYMPHONY');
+    token = await login(founderEmail);
+    await patch(`/projects/${p.id}`, { storekeeperCanEnterPrices: true }).expect(200);
+    await post(`/projects/${p.id}/archive`, {}).expect(201);
+    const actions = (await ctx.owner.auditLog.findMany({ where: { companyId } })).map((r) => r.action);
+    expect(actions).toEqual(
+      expect.arrayContaining(['USER_HOME_PROJECT_ASSIGNED', 'PROJECT_UPDATED', 'PROJECT_ARCHIVED']),
+    );
+  });
+
+  it('leaves no extra project or creation audit row when the plan limit refuses a creation', async () => {
+    await createProject('SYMPHONY');
+    token = await login(founderEmail);
+    await post('/projects', { name: 'OSTREA' }).expect(409);
+    expect(await ctx.owner.project.count({ where: { companyId } })).toBe(1);
+    expect(await ctx.owner.auditLog.count({ where: { companyId, action: 'PROJECT_CREATED' } })).toBe(1);
+  });
+
+  // Relocated here by pre-flight ruling F2. HANDOVER 5.4 names the mechanism and
+  // 16 makes it a milestone gate, so it is proven in the task that owns the route.
+  type Res = { status: number; body: { code?: string } };
+  const settled = (promises: PromiseSettledResult<unknown>[]): Res[] =>
+    promises.map((r) => {
+      if (r.status !== 'fulfilled') throw new Error(`request rejected: ${String(r.reason)}`);
+      return r.value as Res;
+    });
+  const race = (names: string[], t: string) =>
+    Promise.allSettled(
+      names.map((name) => request(app.getHttpServer()).post('/projects').set('authorization', `Bearer ${t}`).send({ name })),
+    ).then(settled);
+
+  it('rejects all but one of three concurrent project creations on BASIC', async () => {
+    // BASIC allows 1 project; signup creates none. The caller is a MANAGEMENT user who
+    // already has a home project (an archived one, which does not count against the
+    // limit), so the winner does not reassign anyone and every loser reaches the lock
+    // with a valid token. Using the founder here is racy: the winner's commit changes
+    // the founder's homeProjectId, and a request that has not yet passed the
+    // interceptor then gets 401 instead of 409 (covered separately below).
+    const archived = await ctx.owner.project.create({ data: { companyId, name: 'Closed', status: 'ARCHIVED' } });
+    const t = await userToken('MANAGEMENT', archived.id);
+
+    const results = await race(['Alpha', 'Beta', 'Gamma'], t);
+    const created = results.filter((r) => r.status === 201);
+    const refused = results.filter((r) => r.status === 409);
+
+    expect(created).toHaveLength(1);
+    expect(refused).toHaveLength(2);
+    expect(refused.map((r) => r.body.code)).toEqual([
+      ERROR_CODES.PLAN_PROJECT_LIMIT,
+      ERROR_CODES.PLAN_PROJECT_LIMIT,
+    ]);
+    // The row count is the assertion that matters: a service returning 409 AFTER
+    // inserting passes a response-only check. Two rows: the archived one plus the winner.
+    expect(await ctx.owner.project.count({ where: { companyId } })).toBe(2);
+    expect(await ctx.owner.project.count({ where: { companyId, status: 'ACTIVE' } })).toBe(1);
+  });
+
+  it('creates exactly one project when the founder races three creations, whatever the losers read', async () => {
+    const results = await race(['Alpha', 'Beta', 'Gamma'], token);
+    const created = results.filter((r) => r.status === 201);
+
+    expect(created).toHaveLength(1);
+    // A loser is refused by the limit (409) or, if it reached the interceptor after the
+    // winner committed, by the founder's now-stale homeProjectId claim (401). Never a 5xx,
+    // never a second project.
+    for (const r of results.filter((r) => r.status !== 201)) {
+      expect([401, 409]).toContain(r.status);
+      if (r.status === 409) expect(r.body.code).toBe(ERROR_CODES.PLAN_PROJECT_LIMIT);
+    }
+    expect(await ctx.owner.project.count({ where: { companyId } })).toBe(1);
+    const founder = await ctx.owner.user.findUniqueOrThrow({ where: { id: founderId } });
+    expect(founder.homeProjectId).toBe((created[0] as unknown as { body: { id: string } }).body.id);
+  });
+
+  it('allows unlimited projects on ENTERPRISE (maxProjects null)', async () => {
+    await setPlan('ENTERPRISE');
+    await createProject('P1');
+    token = await login(founderEmail);
+    for (const name of ['P2', 'P3', 'P4', 'P5']) await createProject(name);
+    expect(await ctx.owner.project.count({ where: { companyId } })).toBe(5);
+    const res = await get('/projects').expect(200);
+    expect(res.body.usage).toEqual({ used: 5, max: null });
+  });
+
+  it('does not count an archived project against the project limit', async () => {
+    await ctx.owner.project.create({ data: { companyId, name: 'Old', status: 'ARCHIVED' } });
+    await post('/projects', { name: 'New' }).expect(201);
+    expect(await ctx.owner.project.count({ where: { companyId } })).toBe(2);
+  });
+});
