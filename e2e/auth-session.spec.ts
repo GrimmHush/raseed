@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import arAuth from '../apps/web/src/locales/ar/auth.json';
 import arCommon from '../apps/web/src/locales/ar/common.json';
+import enCommon from '../apps/web/src/locales/en/common.json';
 import arErrors from '../apps/web/src/locales/ar/errors.json';
 
 // Every user-visible string is read from the catalogue the app renders from, so
@@ -31,6 +32,9 @@ test('a signed-up user survives a reload and can switch to English', async ({ pa
   await signUp(page, `e2e-${Date.now()}@example.com`, 'Playwright Contractors');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+  // A new company has no data, so the empty state is what renders (HANDOVER
+  // section 16: "empty dashboard in both languages").
+  await expect(page.getByRole('heading', { name: arCommon.dashboard.emptyTitle })).toBeVisible();
 
   await page.reload();
   await expect(page.getByRole('heading', { name: dashboardTitle })).toBeVisible();
@@ -38,6 +42,10 @@ test('a signed-up user survives a reload and can switch to English', async ({ pa
   await page.getByRole('button', { name: arCommon.language.en }).click();
   await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  // The attributes alone would pass with a missing English bundle: pin the
+  // rendered English strings too.
+  await expect(page.getByRole('heading', { name: enCommon.dashboard.title })).toBeVisible();
+  await expect(page.getByRole('heading', { name: enCommon.dashboard.emptyTitle })).toBeVisible();
 });
 
 test('the reload restores the session through POST /api/auth/refresh', async ({ page }) => {

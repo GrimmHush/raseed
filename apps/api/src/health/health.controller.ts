@@ -21,13 +21,12 @@ export class HealthController {
   @Public()
   @Get()
   async check(): Promise<HealthResponse> {
-    // Uses the unscoped client deliberately: SELECT 1 touches no tenant table,
-    // so it needs no tenant context and must answer before login.
-    if (getEnv().NODE_ENV === 'production') {
-      await this.prisma.raw.$queryRaw`SELECT 1`;
-      return { status: 'ok', db: 'up' };
-    }
+    // Uses the unscoped client deliberately: this touches no tenant table, so it
+    // needs no tenant context and must answer before login. One query in every
+    // environment, so production runs the same SQL the tests do; only the
+    // response field is gated.
     const [row] = await this.prisma.raw.$queryRaw<{ name: string }[]>`SELECT current_database() AS name`;
+    if (getEnv().NODE_ENV === 'production') return { status: 'ok', db: 'up' };
     return { status: 'ok', db: 'up', database: row?.name };
   }
 }
