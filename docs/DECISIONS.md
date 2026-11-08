@@ -7,6 +7,33 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-015 — Every user takes a seat in exactly one project; a home project is mandatory
+
+**Date:** 2026-11-08
+**Status:** Accepted for M1
+
+**Context.** HANDOVER section 5.3 excepts company-wide roles from "every user belongs to
+exactly one project", while section 18's Q1 assumption says every user, management
+included, consumes a seat. Q1 is still unanswered.
+
+**Decision.** Follow Q1. `homeProjectId` is mandatory on create and cannot be set to null
+on update, for every role. Making it nullable would let a company create unlimited
+MANAGEMENT users that consume no seat, the free-seat hole the founder auto-assignment
+closed. Seat revenue is the pricing mechanism, so an exception that large should be a
+deliberate product decision, not a side effect of a nullable column.
+
+**Consequences.**
+- A second MANAGEMENT or STORES_MANAGER cannot be created before any project exists. This
+  matches section 8.2's onboarding order (company profile, first project, invite users).
+- A row that already has no home project (the founder, before their first project) may be
+  renamed, but a role change must name a home project (`HOME_PROJECT_REQUIRED`).
+- A user homed in an archived project can still be renamed or re-roled. Section 5.6 makes
+  the project's data read-only, not its people unmanageable: a manager must be able to
+  re-home someone out of an archived site. Only the home-project change and reactivation
+  paths check the archive.
+
+---
+
 ## D-011 — A new user's temporary password is shown once, to the manager who created them
 
 **Date:** 2026-11-08

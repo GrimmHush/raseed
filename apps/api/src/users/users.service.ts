@@ -1,7 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
-  COMPANY_WIDE_ROLES,
   ERROR_CODES,
   Role,
   type CreateUserInput,
@@ -167,7 +166,12 @@ export class UsersService {
       const remaining = await this.prisma.db.user.count({ where: { role: Role.MANAGEMENT, active: true } });
       if (remaining <= 1) throw DomainException.forbidden({ reason: 'LAST_MANAGEMENT' });
     }
-    if (!COMPANY_WIDE_ROLES.includes(role) && homeProjectId === null) {
+    // Every user consumes a seat in exactly one project, company-wide roles included (Q1, D-015).
+    // A null home project is unreachable by construction: createUserSchema makes it mandatory and
+    // updateUserSchema is optional, not nullable. The one null that can exist is a row created before
+    // any project did (the founder); it may be renamed, but a role change must name a home project.
+    // Do not restore a company-wide exception here as a fix: it would mint free MANAGEMENT seats.
+    if (roleChanged && homeProjectId === null) {
       throw new DomainException(ERROR_CODES.HOME_PROJECT_REQUIRED, HttpStatus.UNPROCESSABLE_ENTITY);
     }
 

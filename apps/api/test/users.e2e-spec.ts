@@ -251,6 +251,17 @@ describe('/users', () => {
       expect(stale.body.code).toBe(ERROR_CODES.UNAUTHENTICATED);
     });
 
+    it('refuses a role change for a user with no home project, even to a company-wide role (Q1: every user takes a seat)', async () => {
+      const noHome = await ctx.owner.user.create({
+        data: { companyId, homeProjectId: null, role: 'MANAGEMENT', name: 'M2', email: 'm2@example.com', passwordHash: 'h' },
+      });
+      const res = await patch(`/users/${noHome.id}`, { role: 'STORES_MANAGER' }).expect(422);
+      expect(res.body.code).toBe(ERROR_CODES.HOME_PROJECT_REQUIRED);
+      await patch(`/users/${noHome.id}`, { name: 'Renamed' }).expect(200);
+      const ok = await patch(`/users/${noHome.id}`, { role: 'STORES_MANAGER', homeProjectId: projectId }).expect(200);
+      expect(ok.body.user.homeProjectId).toBe(projectId);
+    });
+
     it('refuses to make a project-scoped role out of a user with no home project', async () => {
       const keeperLess = await ctx.owner.user.create({
         data: { companyId, homeProjectId: null, role: 'MANAGEMENT', name: 'M', email: 'm@example.com', passwordHash: 'h' },
