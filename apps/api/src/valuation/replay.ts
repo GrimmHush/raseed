@@ -125,8 +125,9 @@ function contributes(
  * outbound reorders ahead of the receipt that covered it) and is reported in
  * `negativeAt` for the caller to act on, not raised.
  *
- * The running quantity and average are carried at full precision and rounded only
- * when written onto a result, so a long ledger does not accumulate rounding error.
+ * The running quantity and average are carried at full precision for the whole fold, so
+ * a long ledger does not accumulate rounding error; rounding happens only on the way
+ * out, where every money figure is derived from the rounded unit cost stored beside it.
  */
 export function replay(movements: readonly LedgerMovement[]): ReplayResult {
   const idsInWindow = new Set(movements.map((m) => m.id));
@@ -182,29 +183,34 @@ export function replay(movements: readonly LedgerMovement[]): ReplayResult {
     // next outbound at a price none of the stock on hand was bought at.
     if (qty.isZero()) avgCost = dec(0);
 
-    // The stored unit cost is the authoritative figure of the pair: `totalValue` is
-    // derived from the *rounded* cost, so an accountant multiplying the quantity by the
-    // unit cost on the row reproduces the total exactly. HANDOVER 7.3 persists both, and
-    // two stored numbers that disagree cost more trust than a cent of drift.
+    // One rounding rule, for both pairs this row stores: every money figure is derived
+    // from the rounded unit cost printed beside it, so any pair a user can see
+    // multiplies out by hand. HANDOVER 7.3 persists the cost and the value together, and
+    // two stored numbers that disagree cost more trust than a cent of accuracy. The
+    // values are still *derived* rather than accumulated from earlier rows, so a cached
+    // balance can never drift from the quantity and average it describes.
     const storedUnitCost = roundUnitCost(unitCost);
+    const storedAvgCost = roundUnitCost(avgCost);
 
     valued.push({
       id: movement.id,
       unitCost: storedUnitCost,
       totalValue: roundMoney(moveQty.times(storedUnitCost)),
       balanceQty: roundQty(qty),
-      balanceAvgCost: roundUnitCost(avgCost),
-      // Derived from the quantity and the unrounded average, never accumulated from the
-      // rows' totals, so a cached balance can never drift from the quantity it describes.
-      balanceValue: roundMoney(qty.times(avgCost)),
+      balanceAvgCost: storedAvgCost,
+      balanceValue: roundMoney(qty.times(storedAvgCost)),
     });
   }
+
+  // The ItemBalance row this ledger leaves behind, under the same rule as each movement:
+  // qty x the average stored beside it reproduces the value stored beside them both.
+  const finalAvgCost = roundUnitCost(avgCost);
 
   return {
     movements: valued,
     qty: roundQty(qty),
-    avgCost: roundUnitCost(avgCost),
-    value: roundMoney(qty.times(avgCost)),
+    avgCost: finalAvgCost,
+    value: roundMoney(qty.times(finalAvgCost)),
     pricePendingCount,
     negativeAt,
   };

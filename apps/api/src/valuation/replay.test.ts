@@ -185,11 +185,15 @@ describe('replay', () => {
     expect(ret.totalValue.toFixed(2)).toBe('8000.00');
     expect(result.qty.toFixed(3)).toBe('110.000');
     expect(result.avgCost.toFixed(4)).toBe('854.5455');
-    // The average is carried unrounded: 110 x the rounded 854.5455 would be 94,000.01.
-    // This discriminates only because money.ts sets ROUND_HALF_UP globally; under
-    // half-even, 94,000.005 would round to 94,000.00 either way and prove nothing.
-    expect(ret.balanceValue.toFixed(2)).toBe('94000.00');
-    expect(result.value.toFixed(2)).toBe('94000.00');
+    // The balance multiplies out by hand: 110 x the stored 854.5455 = 94,000.005, which
+    // rounds to 94,000.01. Deriving it from the unrounded average would store 94,000.00
+    // beside an average that cannot produce it, and accumulating the rows' values
+    // (80,000 - 48,000 + 54,000 + 8,000) would also give 94,000.00 -- so this pins
+    // "derived from the stored average" against both of the alternatives.
+    // It discriminates only because money.ts sets ROUND_HALF_UP globally: under
+    // half-even, 94,000.005 would round to 94,000.00 and all three would agree.
+    expect(ret.balanceValue.toFixed(2)).toBe('94000.01');
+    expect(result.value.toFixed(2)).toBe('94000.01');
   });
 
   it('enters a RETURN_FROM_SITE at the current average when it has none', () => {
@@ -370,6 +374,24 @@ describe('replay', () => {
     const issue = result.movements[2]!;
     expect(issue.unitCost.toFixed(4)).toBe('466.6667');
     expect(issue.totalValue.toFixed(2)).toBe('420000.03');
+  });
+
+  it('carries the average at full precision, so a rounded step does not feed the next one', () => {
+    const result = replay([
+      inbound('r1', 'RECEIPT', { qty: '2', unitPrice: '1000', occurredAt: day(1) }),
+      // Two free deliveries, each landing the average on a non-terminating decimal, so
+      // the error of rounding one step would be carried into the next and amplified.
+      inbound('r2', 'RECEIPT', { qty: '1', unitPrice: '0', occurredAt: day(2) }),
+      inbound('r3', 'RECEIPT', { qty: '3', unitPrice: '0', occurredAt: day(3) }),
+    ]);
+
+    // Rounded on the way out at every step: 2000/3 stores as 666.6667.
+    expect(result.movements[1]!.balanceAvgCost.toFixed(4)).toBe('666.6667');
+    // But carried unrounded, so the next step divides 2000/6 and not 2000.0001/6.
+    // Rounding the carried average would store 333.3334 here.
+    expect(result.avgCost.toFixed(4)).toBe('333.3333');
+    expect(result.qty.toFixed(3)).toBe('6.000');
+    expect(result.value.toFixed(2)).toBe('2000.00');
   });
 
   it('returns a zero balance and a zero average for an empty ledger', () => {
