@@ -1,6 +1,8 @@
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
-import { ERROR_CODES, type RoleValue } from '@raseed/shared';
+import { ERROR_CODES, Role, type RoleValue } from '@raseed/shared';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { ProjectsService } from '../src/projects/projects.service';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { forgeAccess } from './helpers/tenants';
 
@@ -432,13 +434,25 @@ describe('/projects', () => {
     expect(founder.homeProjectId).toBe((created[0] as unknown as { body: { id: string } }).body.id);
   });
 
-  it('assigns the founder exactly once when three creations race on PROFESSIONAL', async () => {
+  it('assigns the founder exactly once when two creations race past the same null home project', async () => {
     await setPlan('PROFESSIONAL');
-    const results = await race(['Alpha', 'Beta', 'Gamma'], token);
-    const created = results.filter((r) => r.status === 201) as unknown as { body: { id: string } }[];
-    // Losers may be refused by the interceptor (401) if they arrive after a winner commits.
-    // At least two must have created for the race to have exercised the assignment.
-    expect(created.length).toBeGreaterThanOrEqual(2);
+    // Driven through runInTenant against the service, not HTTP: the interceptor would
+    // revalidate the founder's claim and could 401 a loser, which would make the contention
+    // a matter of timing. Here both calls are handed homeProjectId: null, so both reach the
+    // assignment with the stale value, and they serialise on the company lock.
+    const prisma = app.get(PrismaService);
+    const projects = app.get(ProjectsService);
+    const asFounder = () => ({
+      companyId,
+      userId: founderId,
+      role: Role.MANAGEMENT,
+      homeProjectId: null,
+    });
+    const [one, two] = await Promise.all([
+      prisma.runInTenant(asFounder(), () => projects.create({ name: 'Alpha' })),
+      prisma.runInTenant(asFounder(), () => projects.create({ name: 'Beta' })),
+    ]);
+    expect(await ctx.owner.project.count({ where: { companyId } })).toBe(2);
 
     const founder = await ctx.owner.user.findUniqueOrThrow({ where: { id: founderId } });
     const assignments = await ctx.owner.auditLog.findMany({
@@ -448,7 +462,7 @@ describe('/projects', () => {
     expect(assignments).toHaveLength(1);
     expect(assignments[0]!.before).toEqual({ homeProjectId: null });
     expect(assignments[0]!.after).toEqual({ homeProjectId: founder.homeProjectId });
-    expect(created.map((c) => c.body.id)).toContain(founder.homeProjectId);
+    expect([one.id, two.id]).toContain(founder.homeProjectId);
   });
 
   it('allows unlimited projects on ENTERPRISE (maxProjects null)', async () => {
