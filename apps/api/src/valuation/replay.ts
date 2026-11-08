@@ -51,6 +51,18 @@ export interface ReplayResult {
   value: Decimal;
   /** Non-zero means this balance is provisional (HANDOVER 7.3). */
   pricePendingCount: number;
+  /**
+   * Ids of the movements that left the running balance below zero, in replay order.
+   *
+   * Non-empty means the ledger is physically impossible, most often a back-dated
+   * outbound that exceeds the balance at its own date. Reported rather than thrown
+   * because the engine's callers need opposite things from it: a write path rejects
+   * such a ledger (INSUFFICIENT_STOCK), a read path renders the item card with a flag,
+   * and the pilot import reports it as a data defect (HANDOVER 14: defects are
+   * "reported, not silently fixed"). Each id's `balanceQty` in `movements` says how far
+   * below zero it went.
+   */
+  negativeAt: string[];
 }
 
 /** Unit costs and average costs land in a Decimal(18,4) column. */
@@ -59,15 +71,42 @@ function roundUnitCost(value: Decimal.Value): Decimal {
 }
 
 /**
+ * The ids that a live VOID row in this window reverses.
+ *
+ * A VOID row that is itself voided has been undone and reverses nothing, so the
+ * movement it pointed at stands.
+ */
+function voidTargets(movements: readonly LedgerMovement[]): ReadonlySet<string> {
+  const targets = new Set<string>();
+  for (const m of movements) {
+    if (!m.voided && m.type === MovementType.VOID && m.voidsMovementId !== null) {
+      targets.add(m.voidsMovementId);
+    }
+  }
+  return targets;
+}
+
+/**
  * Whether a row changes the balance at all.
  *
- * A VOID and the row it reverses cancel, so when both are inside the replay window
- * neither contributes. A VOID whose target lies outside the window has nothing to
- * cancel against, so it applies its own reversal -- in its `direction`, which is the
- * opposite of the row it voided.
+ * Being voided is the **union** of the two fields that record it: the row's own
+ * `voided` flag, and a live VOID row in this window pointing at it. The union rather
+ * than an assumption that the two agree, because if a write path ever inserts the VOID
+ * without flipping the flag, trusting the flag alone would skip the VOID as a cancelled
+ * pair while still counting the row it voids in full -- the void would do nothing, and
+ * the error would compound forward through every later movement.
+ *
+ * A VOID and the row it reverses cancel, so when both are inside the window neither
+ * contributes. A VOID whose target lies outside the window has nothing to cancel
+ * against, so it applies its own reversal -- in its `direction`, which is the opposite
+ * of the row it voided.
  */
-function contributes(movement: LedgerMovement, idsInWindow: ReadonlySet<string>): boolean {
-  if (movement.voided) return false;
+function contributes(
+  movement: LedgerMovement,
+  idsInWindow: ReadonlySet<string>,
+  voidedInWindow: ReadonlySet<string>,
+): boolean {
+  if (movement.voided || voidedInWindow.has(movement.id)) return false;
   if (movement.type !== MovementType.VOID) return true;
   return movement.voidsMovementId === null || !idsInWindow.has(movement.voidsMovementId);
 }
@@ -81,20 +120,27 @@ function contributes(movement: LedgerMovement, idsInWindow: ReadonlySet<string>)
  * order, which is what makes replay after a back-dated or newly priced movement safe
  * to run. Sorts a copy; never mutates its input.
  *
+ * Total: every orderable ledger of well-formed rows produces a result, and nothing here
+ * throws. A balance that goes below zero is a possible ledger state (a back-dated
+ * outbound reorders ahead of the receipt that covered it) and is reported in
+ * `negativeAt` for the caller to act on, not raised.
+ *
  * The running quantity and average are carried at full precision and rounded only
  * when written onto a result, so a long ledger does not accumulate rounding error.
  */
 export function replay(movements: readonly LedgerMovement[]): ReplayResult {
   const idsInWindow = new Set(movements.map((m) => m.id));
+  const voidedInWindow = voidTargets(movements);
   const ordered = [...movements].sort(compareMovements);
 
   let qty = dec(0);
   let avgCost = dec(0);
   let pricePendingCount = 0;
+  const negativeAt: string[] = [];
   const valued: ValuedMovement[] = [];
 
   for (const movement of ordered) {
-    if (!contributes(movement, idsInWindow)) continue;
+    if (!contributes(movement, idsInWindow, voidedInWindow)) continue;
 
     const moveQty = dec(movement.qty);
     let unitCost: Decimal;
@@ -113,7 +159,16 @@ export function replay(movements: readonly LedgerMovement[]): ReplayResult {
         // silently write off stock whose source cost went missing.
         unitCost = dec(movement.sourceUnitCost ?? movement.unitPrice ?? avgCost);
       }
-      avgCost = weightedAverage({ qty, avgCost, inQty: moveQty, inUnitCost: unitCost });
+      // A balance below zero contributes no cost basis: the stock that went out before
+      // it arrived left at a cost nobody knows, so the arriving stock sets the average
+      // on its own rather than being averaged against a negative quantity.
+      const basisQty = qty.lessThan(0) ? dec(0) : qty;
+      avgCost = weightedAverage({
+        qty: basisQty,
+        avgCost,
+        inQty: moveQty,
+        inUnitCost: unitCost,
+      });
       qty = qty.plus(moveQty);
     } else {
       // Outbound leaves at the average at this moment; the average itself is unchanged.
@@ -121,18 +176,26 @@ export function replay(movements: readonly LedgerMovement[]): ReplayResult {
       qty = qty.minus(moveQty);
     }
 
+    if (qty.lessThan(0)) negativeAt.push(movement.id);
+
     // A balance of nothing has no average cost. Keeping the old one would value the
     // next outbound at a price none of the stock on hand was bought at.
     if (qty.isZero()) avgCost = dec(0);
 
+    // The stored unit cost is the authoritative figure of the pair: `totalValue` is
+    // derived from the *rounded* cost, so an accountant multiplying the quantity by the
+    // unit cost on the row reproduces the total exactly. HANDOVER 7.3 persists both, and
+    // two stored numbers that disagree cost more trust than a cent of drift.
+    const storedUnitCost = roundUnitCost(unitCost);
+
     valued.push({
       id: movement.id,
-      unitCost: roundUnitCost(unitCost),
-      totalValue: roundMoney(moveQty.times(unitCost)),
+      unitCost: storedUnitCost,
+      totalValue: roundMoney(moveQty.times(storedUnitCost)),
       balanceQty: roundQty(qty),
       balanceAvgCost: roundUnitCost(avgCost),
-      // Derived from the quantity and average it came from, never accumulated, so a
-      // cached value can never drift away from the two numbers that explain it.
+      // Derived from the quantity and the unrounded average, never accumulated from the
+      // rows' totals, so a cached balance can never drift from the quantity it describes.
       balanceValue: roundMoney(qty.times(avgCost)),
     });
   }
@@ -143,5 +206,6 @@ export function replay(movements: readonly LedgerMovement[]): ReplayResult {
     avgCost: roundUnitCost(avgCost),
     value: roundMoney(qty.times(avgCost)),
     pricePendingCount,
+    negativeAt,
   };
 }
