@@ -9,22 +9,26 @@
     "build": "pnpm -r build",
     "dev": "pnpm --filter @raseed/shared build && pnpm -r --parallel dev",
     "test": "pnpm -r test",
-    "lint": "pnpm -r lint && pnpm lint:rtl",
+    "lint": "pnpm -r lint && pnpm lint:rtl && pnpm lint:root",
     "lint:rtl": "node scripts/check-logical-css.mjs",
     "lint:rtl:test": "node --test scripts/check-logical-css.test.mjs",
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "pnpm -r typecheck && pnpm typecheck:root",
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down",
     "db:reset": "docker compose down -v && docker compose up -d --wait && pnpm --filter @raseed/api db:migrate && pnpm --filter @raseed/api db:seed",
     "test:e2e:browser": "playwright test",
-    "test:e2e:guard": "node --test e2e/assert-test-database.test.ts"
+    "test:e2e:guard": "node --test e2e/assert-test-database.test.ts",
+    "lint:root": "eslint --max-warnings 0 e2e playwright.config.ts",
+    "typecheck:root": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
     "@playwright/test": "1.61.0",
+    "@types/node": "22.10.2",
     "@typescript-eslint/eslint-plugin": "8.18.2",
     "@typescript-eslint/parser": "8.18.2",
     "eslint": "8.57.1",
     "eslint-plugin-react": "7.37.3",
-    "eslint-plugin-react-hooks": "5.1.0"
+    "eslint-plugin-react-hooks": "5.1.0",
+    "typescript": "5.6.3"
   }
 }

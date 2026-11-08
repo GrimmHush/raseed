@@ -1,0 +1,16 @@
+{
+  // Covers what `pnpm -r typecheck` cannot reach: the workspace root. Playwright
+  // transpiles specs without typechecking them, so without this a renamed
+  // translation key or a bad import surfaces only as a browser-suite failure.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "declaration": false,
+    "sourceMap": false,
+    // e2e/assert-test-database.test.ts runs under `node --test`, which needs the
+    // explicit .ts extension on relative imports.
+    "allowImportingTsExtensions": true,
+    "types": ["node"]
+  },
+  "include": ["e2e/**/*.ts", "playwright.config.ts"]
+}

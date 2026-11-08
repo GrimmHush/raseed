@@ -1,4 +1,4 @@
-import { assertTestDatabase } from './assert-test-database';
+import { assertTestDatabase } from './assert-test-database.ts';
 
 // Runs after the webServers are up, whether Playwright started them or reused
 // ones already listening, so it covers both.
