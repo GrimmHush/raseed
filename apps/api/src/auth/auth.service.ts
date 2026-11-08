@@ -10,6 +10,7 @@ import {
   type SignupInput,
 } from '@raseed/shared';
 import { randomUUID } from 'node:crypto';
+import { AuditService } from '../audit/audit.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenantOrNull } from '../tenancy/tenant-context';
@@ -32,6 +33,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly passwords: PasswordService,
     private readonly tokens: TokenService,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -203,25 +205,29 @@ export class AuthService {
     return this.issue(user.company, user, payload.did, user.sessionVersion);
   }
 
-  /** Clears the device binding. The old token still fails, because sessionVersion moves. */
+  /**
+   * Clears the device binding. The old token still fails, because sessionVersion moves.
+   * Audited (M0-RULINGS ruling 38): the row is written from inside whichever tenant
+   * context actually exists, because AuditService reads currentTenant(). No role is
+   * recorded: audit_logs has none, and on this path the context role is unresolved (null).
+   */
   async logout(userId: string, companyId: string): Promise<void> {
-    const clear = (db: NonNullable<ReturnType<typeof currentTenantOrNull>>['db']) =>
-      db.user.update({
+    const clearAndAudit = async (db: NonNullable<ReturnType<typeof currentTenantOrNull>>['db']) => {
+      await db.user.update({
         where: { id: userId },
         data: { sessionVersion: { increment: 1 }, activeDeviceId: null },
       });
+      await this.audit.record({ action: 'USER_LOGGED_OUT', entity: 'User', entityId: userId });
+    };
 
     // Inside a request the interceptor has already opened this company's
     // transaction; reuse it rather than holding a second pooled connection.
     const existing = currentTenantOrNull();
     if (existing && existing.companyId === companyId) {
-      await clear(existing.db);
+      await clearAndAudit(existing.db);
       return;
     }
-    await this.prisma.runInTenant(
-      { companyId, userId, role: null, homeProjectId: null },
-      clear,
-    );
+    await this.prisma.runInTenant({ companyId, userId, role: null, homeProjectId: null }, clearAndAudit);
   }
 
   /**

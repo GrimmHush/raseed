@@ -7,6 +7,29 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-011 — A new user's temporary password is shown once, to the manager who created them
+
+**Date:** 2026-11-08
+**Status:** Accepted for M1; email invites are M2 or later
+
+**Context.** HANDOVER section 8.2 wants invited users, but no mail transport exists
+anywhere in the stack (`MAIL_FROM` is defined; nothing sends). An invited user therefore
+cannot be emailed a link or a password.
+
+**Decision.** `POST /users` generates a 16-character password with `randomBytes`
+(unbiased, from an alphabet without `O/0`, `I/l/1`, because a manager reads it aloud or
+types it on a phone) and returns it once, in the create response only. Only its argon2id
+hash is stored. It is never returned by any later route, logged, or written to
+`audit_logs` (the `USER_CREATED` row records name, role and home project). A test greps a
+later `GET /users` and the whole audit trail for it.
+
+**Consequences.** The password travels out of band, from the MANAGEMENT user to the new
+one. There is no "resend"; a lost password needs a reset flow, which does not exist yet.
+The account has no forced-change-on-first-login either. Email invites and that flow are
+M2 or later.
+
+---
+
 ## D-010 — Movements persist a `direction`; `qty` is always positive
 
 **Date:** 2026-11-08
