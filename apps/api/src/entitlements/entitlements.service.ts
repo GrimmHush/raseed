@@ -23,8 +23,9 @@ export class EntitlementsService {
   async assertCanAddProject(): Promise<void> {
     await this.lockCompany();
     const { used, max } = await this.projectUsage();
-    // Explicit null branch: `used >= null` is false in JS, which would be
-    // right by accident. Null means unlimited and should say so.
+    // Explicit null branch. Null means unlimited, and `used >= null` is NOT
+    // safe: null coerces to 0, so it is true for every used >= 0 and would
+    // reject every project on an unlimited plan.
     if (max === null) return;
     if (used >= max) {
       throw DomainException.conflict(ERROR_CODES.PLAN_PROJECT_LIMIT, { used, max, upgrade: true });
@@ -60,7 +61,14 @@ export class EntitlementsService {
   }
 
   /**
-   * SELECT ... FOR UPDATE on the company row. `$queryRaw` is NOT rewritten by
+   * SELECT ... FOR NO KEY UPDATE on the company row. This conflicts with itself
+   * and with FOR UPDATE, so two checks still serialise, but it does NOT conflict
+   * with the FOR KEY SHARE that every composite foreign-key insert into
+   * `companies` takes. FOR UPDATE would block essentially every other write for
+   * the tenant while held, and turn an insert-before-assert ordering mistake
+   * into a deadlock.
+   *
+   * `$queryRaw` is NOT rewritten by
    * the tenancy extension, so the id is interpolated explicitly (as a bound
    * parameter, never concatenated). RLS still applies to the statement: a
    * forged or unknown company id selects zero rows and locks nothing, so
@@ -70,7 +78,7 @@ export class EntitlementsService {
   private async lockCompany(): Promise<void> {
     const { companyId } = currentTenant();
     const rows = await this.prisma.db.$queryRaw<{ id: string }[]>`
-      SELECT "id" FROM "companies" WHERE "id" = ${companyId}::uuid FOR UPDATE`;
+      SELECT "id" FROM "companies" WHERE "id" = ${companyId}::uuid FOR NO KEY UPDATE`;
     if (rows.length !== 1) {
       throw new DomainException(ERROR_CODES.TENANT_CONTEXT_MISSING, HttpStatus.INTERNAL_SERVER_ERROR);
     }

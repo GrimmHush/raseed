@@ -35,6 +35,35 @@ describe('EntitlementsService company row lock', () => {
     }
   }
 
+  /**
+   * Positive proof that a transaction is parked on the company lock: a backend
+   * running the lock statement is waiting on a Lock event. Raced against
+   * `pending` so that if that transaction throws or finishes instead, the test
+   * reports it at once rather than timing out with a generic message.
+   */
+  async function expectBlockedOnLock(pending: Promise<unknown>): Promise<void> {
+    const blocked = (async () => {
+      const start = Date.now();
+      for (;;) {
+        const rows = await admin.$queryRaw<{ n: bigint }[]>`
+          SELECT count(*) AS n FROM pg_stat_activity
+          WHERE datname = current_database()
+            AND wait_event_type = 'Lock'
+            AND query LIKE '%FOR NO KEY UPDATE%'
+            AND query NOT LIKE '%pg_stat_activity%'`;
+        if ((rows[0]?.n ?? 0n) > 0n) return;
+        if (Date.now() - start > 5_000) throw new Error('no backend ever waited on the company lock');
+        await delay(20);
+      }
+    })();
+    await Promise.race([
+      blocked,
+      pending.then(() => {
+        throw new Error('the second transaction finished instead of blocking on the lock');
+      }),
+    ]);
+  }
+
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [PrismaModule, EntitlementsModule],
@@ -80,8 +109,8 @@ describe('EntitlementsService company row lock', () => {
         await entitlements.assertCanAddProject();
         order.push('second-locked');
       });
-      // The second must NOT have acquired the lock while the first holds it.
-      await delay(250);
+      // The second must be parked on the lock while the first holds it.
+      await expectBlockedOnLock(second);
       expect(order).not.toContain('second-locked');
     } finally {
       releaseFirst();
@@ -112,7 +141,8 @@ describe('EntitlementsService company row lock', () => {
         order.push('b-locked');
       });
       // B must acquire while A still holds its lock.
-      await waitFor(() => order.includes('b-locked'));
+      // Raced against `second` so a throw inside B reports itself, not a timeout.
+      await Promise.race([waitFor(() => order.includes('b-locked')), second]);
       expect(order).toEqual(['a-locked', 'b-locked']);
     } finally {
       releaseFirst();
@@ -141,7 +171,7 @@ describe('EntitlementsService company row lock', () => {
         await entitlements.assertCanAddSeat(project.id);
         order.push('seat-locked');
       });
-      await delay(250);
+      await expectBlockedOnLock(second);
       expect(order).not.toContain('seat-locked');
     } finally {
       releaseFirst();
