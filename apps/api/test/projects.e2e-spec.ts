@@ -148,6 +148,38 @@ describe('/projects', () => {
       expect(res.body.code).toBe(ERROR_CODES.FORBIDDEN);
     });
 
+    it('withholds the company usage counter from a STOREKEEPER and an ACCOUNTANT', async () => {
+      for (const role of ['STOREKEEPER', 'ACCOUNTANT'] as const) {
+        const res = await get('/projects', await userToken(role, a)).expect(200);
+        expect(res.body).not.toHaveProperty('usage');
+      }
+      const manager = await get('/projects', await userToken('STORES_MANAGER', null)).expect(200);
+      expect(manager.body.usage).toEqual({ used: 2, max: 1 });
+    });
+
+    it("never lists another company's projects, for any role", async () => {
+      const other = await signupAndLogin('other-list');
+      const foreign = await ctx.owner.project.createMany({
+        data: [
+          { companyId: other.companyId, name: 'Foreign 1' },
+          { companyId: other.companyId, name: 'Foreign 2' },
+        ],
+      });
+      expect(foreign.count).toBe(2);
+      const tokens = [
+        token,
+        await userToken('STORES_MANAGER', null),
+        await userToken('STOREKEEPER', a),
+        await userToken('ACCOUNTANT', b),
+      ];
+      for (const t of tokens) {
+        const res = await get('/projects', t).expect(200);
+        const names = res.body.projects.map((p: { name: string }) => p.name);
+        expect(names.filter((n: string) => n.startsWith('Foreign'))).toEqual([]);
+        expect(names.length).toBeGreaterThan(0);
+      }
+    });
+
     it('returns the project usage beside the list', async () => {
       const res = await get('/projects').expect(200);
       expect(res.body.usage).toEqual({ used: 2, max: 1 });
@@ -233,6 +265,81 @@ describe('/projects', () => {
     it('lets MANAGEMENT change the name and extra seats', async () => {
       const res = await patch(`/projects/${p}`, { name: 'Renamed', extraSeats: 2 }).expect(200);
       expect(res.body).toMatchObject({ name: 'Renamed', extraSeats: 2 });
+    });
+
+    async function seatUsers(projectId: string, active: number, inactive = 0) {
+      const rows = Array.from({ length: active + inactive }, (_, i) => ({
+        companyId,
+        homeProjectId: projectId,
+        role: 'STOREKEEPER' as const,
+        name: `Seat ${i}`,
+        email: `seat-${projectId.slice(0, 6)}-${i}-${Math.random().toString(36).slice(2)}@example.com`,
+        passwordHash: 'x',
+        active: i < active,
+      }));
+      await ctx.owner.user.createMany({ data: rows });
+    }
+
+    it('refuses lowering extraSeats below the active users with SEAT_LIMIT and the usage', async () => {
+      await ctx.owner.project.update({ where: { id: p }, data: { extraSeats: 2 } }); // 5 seats
+      await seatUsers(p, 5);
+      const res = await patch(`/projects/${p}`, { extraSeats: 1 }).expect(409);
+      expect(res.body).toMatchObject({ code: ERROR_CODES.SEAT_LIMIT, details: { used: 5, total: 4 } });
+      expect((await ctx.owner.project.findUniqueOrThrow({ where: { id: p } })).extraSeats).toBe(2);
+    });
+
+    it('allows lowering extraSeats to exactly the active users, and ignores deactivated users', async () => {
+      await ctx.owner.project.update({ where: { id: p }, data: { extraSeats: 2 } });
+      await seatUsers(p, 3, 2); // 3 active, 2 deactivated
+      const res = await patch(`/projects/${p}`, { extraSeats: 0 }).expect(200);
+      expect(res.body.extraSeats).toBe(0);
+    });
+
+    it('checks the reduction under the company lock, so a user added meanwhile is counted', async () => {
+      await ctx.owner.project.update({ where: { id: p }, data: { extraSeats: 1 } }); // 4 seats
+      await seatUsers(p, 3);
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      let held!: () => void;
+      const heldLock = new Promise<void>((r) => (held = r));
+
+      // Another request holds the company lock and is about to take the fourth seat.
+      const holder = ctx.owner.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "companies" WHERE "id" = ${companyId}::uuid FOR NO KEY UPDATE`;
+        held();
+        await gate;
+        await tx.user.create({
+          data: {
+            companyId,
+            homeProjectId: p,
+            role: 'STOREKEEPER',
+            name: 'Fourth',
+            email: `fourth-${Math.random().toString(36).slice(2)}@example.com`,
+            passwordHash: 'x',
+          },
+        });
+      });
+      await heldLock;
+      // 3 active users fit in 3 seats, so a check that ran now, unlocked, would pass.
+      const pending = patch(`/projects/${p}`, { extraSeats: 0 }).then((r) => r);
+      try {
+        for (let i = 0; ; i++) {
+          const rows = await ctx.owner.$queryRaw<{ n: bigint }[]>`
+            SELECT count(*) AS n FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'
+              AND query LIKE '%FOR NO KEY UPDATE%' AND query NOT LIKE '%pg_stat_activity%'`;
+          if ((rows[0]?.n ?? 0n) > 0n) break;
+          if (i > 250) throw new Error('the PATCH never waited on the company lock');
+          await new Promise((r) => setTimeout(r, 20));
+        }
+      } finally {
+        release();
+      }
+      await holder;
+      const res = await pending;
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({ code: ERROR_CODES.SEAT_LIMIT, details: { used: 4, total: 3 } });
+      expect((await ctx.owner.project.findUniqueOrThrow({ where: { id: p } })).extraSeats).toBe(1);
     });
 
     it('maps a rename onto an existing name to PROJECT_NAME_TAKEN', async () => {
@@ -323,6 +430,25 @@ describe('/projects', () => {
     expect(await ctx.owner.project.count({ where: { companyId } })).toBe(1);
     const founder = await ctx.owner.user.findUniqueOrThrow({ where: { id: founderId } });
     expect(founder.homeProjectId).toBe((created[0] as unknown as { body: { id: string } }).body.id);
+  });
+
+  it('assigns the founder exactly once when three creations race on PROFESSIONAL', async () => {
+    await setPlan('PROFESSIONAL');
+    const results = await race(['Alpha', 'Beta', 'Gamma'], token);
+    const created = results.filter((r) => r.status === 201) as unknown as { body: { id: string } }[];
+    // Losers may be refused by the interceptor (401) if they arrive after a winner commits.
+    // At least two must have created for the race to have exercised the assignment.
+    expect(created.length).toBeGreaterThanOrEqual(2);
+
+    const founder = await ctx.owner.user.findUniqueOrThrow({ where: { id: founderId } });
+    const assignments = await ctx.owner.auditLog.findMany({
+      where: { companyId, action: 'USER_HOME_PROJECT_ASSIGNED' },
+    });
+    // One assignment, recorded truthfully: its target is where the founder actually is.
+    expect(assignments).toHaveLength(1);
+    expect(assignments[0]!.before).toEqual({ homeProjectId: null });
+    expect(assignments[0]!.after).toEqual({ homeProjectId: founder.homeProjectId });
+    expect(created.map((c) => c.body.id)).toContain(founder.homeProjectId);
   });
 
   it('allows unlimited projects on ENTERPRISE (maxProjects null)', async () => {

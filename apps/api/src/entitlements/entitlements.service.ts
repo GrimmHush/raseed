@@ -41,6 +41,22 @@ export class EntitlementsService {
     }
   }
 
+  /**
+   * Locks the company row, then refuses an `extraSeats` value that would leave the
+   * project with more active users than seats (HANDOVER section 5: a reduction must
+   * fit current usage, as a downgrade must). Throws SEAT_LIMIT with the same
+   * details as assertCanAddSeat. Under the lock so a user added concurrently is counted.
+   */
+  async assertExtraSeatsFit(projectId: string, extraSeats: number): Promise<void> {
+    await this.lockCompany();
+    const { seatsPerProject } = await this.plan();
+    const used = await this.prisma.db.user.count({ where: { homeProjectId: projectId, active: true } });
+    const total = seatsPerProject + extraSeats;
+    if (used > total) {
+      throw DomainException.conflict(ERROR_CODES.SEAT_LIMIT, { projectId, used, total });
+    }
+  }
+
   /** For the UI's "2 of 3 used" counter (HANDOVER section 8.13). Takes no lock. */
   async seatUsage(projectId: string): Promise<{ used: number; total: number }> {
     const db = this.prisma.db;
