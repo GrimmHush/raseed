@@ -46,3 +46,56 @@ export const TRIAL_DAYS = 7;
 export const GRACE_DAYS = 5;
 /** Seats included with every project (HANDOVER section 5). */
 export const SEATS_PER_PROJECT = 3;
+
+export const MovementType = {
+  OPENING_BALANCE: 'OPENING_BALANCE',
+  RECEIPT: 'RECEIPT',
+  ISSUE: 'ISSUE',
+  RETURN_FROM_SITE: 'RETURN_FROM_SITE',
+  RETURN_TO_SUPPLIER: 'RETURN_TO_SUPPLIER',
+  TRANSFER_OUT: 'TRANSFER_OUT',
+  TRANSFER_IN: 'TRANSFER_IN',
+  ADJUSTMENT: 'ADJUSTMENT',
+  VOID: 'VOID',
+} as const;
+export type MovementTypeValue = (typeof MovementType)[keyof typeof MovementType];
+
+export const MovementDirection = { IN: 'IN', OUT: 'OUT' } as const;
+export type MovementDirectionValue = (typeof MovementDirection)[keyof typeof MovementDirection];
+
+// A Record keyed by MovementTypeValue, not a switch with a default: adding a type
+// without deciding its direction is then a compile error rather than a silent IN.
+const FIXED_DIRECTION: Record<MovementTypeValue, MovementDirectionValue | null> = {
+  OPENING_BALANCE: MovementDirection.IN,
+  RECEIPT: MovementDirection.IN,
+  ISSUE: MovementDirection.OUT,
+  RETURN_FROM_SITE: MovementDirection.IN,
+  RETURN_TO_SUPPLIER: MovementDirection.OUT,
+  TRANSFER_OUT: MovementDirection.OUT,
+  TRANSFER_IN: MovementDirection.IN,
+  ADJUSTMENT: null,
+  VOID: null,
+};
+
+/** The direction a type fixes, or null when it depends on the row (ADJUSTMENT, VOID). See D-010. */
+export function fixedDirectionOf(type: MovementTypeValue): MovementDirectionValue | null {
+  return FIXED_DIRECTION[type];
+}
+
+export const ReturnReason = {
+  EXCESS: 'EXCESS',
+  DAMAGED: 'DAMAGED',
+  NOT_MATCHING_SPEC: 'NOT_MATCHING_SPEC',
+  OTHER: 'OTHER',
+} as const;
+export type ReturnReasonValue = (typeof ReturnReason)[keyof typeof ReturnReason];
+
+/** HANDOVER section 7.2: back-dating beyond this needs STORES_MANAGER. */
+export const DEFAULT_BACKDATE_LIMIT_DAYS = 7;
+
+/** The three types M1 exposes over HTTP. The engine handles all nine (see the M1 plan). */
+export const M1_MOVEMENT_TYPES: readonly MovementTypeValue[] = [
+  MovementType.OPENING_BALANCE,
+  MovementType.RECEIPT,
+  MovementType.ISSUE,
+];

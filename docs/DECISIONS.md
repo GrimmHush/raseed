@@ -7,6 +7,30 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-010 — Movements persist a `direction`; `qty` is always positive
+
+**Date:** 2026-11-08
+**Status:** Accepted
+
+**Context.** HANDOVER section 7.2 lists nine movement types and says `qty` is "always
+positive; direction from type". That holds for seven of them. `ADJUSTMENT` is a
+stock-count correction in either direction, and `VOID` reverses whatever it voids, so
+for those two the type alone does not say whether stock goes up or down.
+
+**Decision.** Keep `qty` positive and give every `Movement` a persisted `direction`
+(`IN` | `OUT`). It is fixed by the type for `OPENING_BALANCE`, `RECEIPT`,
+`RETURN_FROM_SITE` and `TRANSFER_IN` (IN) and `ISSUE`, `RETURN_TO_SUPPLIER` and
+`TRANSFER_OUT` (OUT); `fixedDirectionOf()` in `@raseed/shared` encodes this and returns
+`null` for `ADJUSTMENT` (supplied by the user) and `VOID` (derived from the voided row).
+
+**Consequences.** A signed `qty` was rejected because it would break every `SUM(qty)` in
+later reports; with `direction`, signed totals are `SUM(CASE direction ...)`. The cost is
+one more column that must agree with the type, which the ledger engine enforces and a
+test (`fixedDirectionOf` is total over `MovementType`) guards against a new type being
+added without a direction.
+
+---
+
 ## D-009 — M0 ships with signup, login and logout unaudited
 
 **Date:** 2026-11-08
@@ -280,10 +304,10 @@ assumption must reference the question id in a comment so it is findable later.
 | Id | Question | Working assumption | Blocks |
 |---|---|---|---|
 | Q1 | Do MANAGEMENT / STORES_MANAGER users consume one of a project's 3 seats? | Yes — every user consumes a seat in exactly one home project; company-wide roles still get cross-project visibility. (Stated in HANDOVER 18.) | M1 seat enforcement |
-| Q2 | ACCOUNTANT scope: one project or all? | Assigned project(s), via an explicit join table so either answer is supportable without a schema change. | M1 roles |
+| Q2 | ACCOUNTANT scope: one project or all? | ACCOUNTANT is scoped to its `homeProjectId` in v1; no join table yet. A later `AccountantProject` table would be purely additive. (Revised in M1; previously an explicit join table.) | M1 roles |
 | Q3 | Multiple stores per project? | One store per project in v1. `Movement.projectId` is the store key; a future `storeId` would be an additive migration. | M1 ledger |
 | Q4 | Payment provider: Paystack, IntaSend or Pesapal? | Unresolved. `PaymentProvider` interface written first; no provider implemented until answered. | M6 |
 | Q5 | Expiry: per-receipt date, or full lot/batch FEFO? | Per-receipt `expiryDate` only (HANDOVER 7.2). Batch tracking deferred. | M3 alerts |
-| Q6 | RETURN_FROM_SITE valuation: original issue cost or current average? | Current project average cost at the time of return — simpler and always computable. Documented in the valuation engine; revisit if the client wants issue-cost traceability. | M2 valuation |
+| Q6 | RETURN_FROM_SITE valuation: original issue cost or current average? | `RETURN_FROM_SITE` re-enters at the originating issue's `unitCost` when the return references one, and at the current project average otherwise. This is HANDOVER section 7.3's stated order of preference. (Revised in M1; replaces the M0 assumption "current average always".) | M2 valuation |
 | Q7 | Product name and domain? | **Answered** 2026-11-07: name is Raseed; domain still unregistered — see D-002. | — |
 | Q8 | VAT / KRA eTIMS invoicing for subscription invoices? | Invoices store a nullable `taxAmountKes` and `taxRef` from the start so eTIMS can be added without a data migration. | M6 billing |
