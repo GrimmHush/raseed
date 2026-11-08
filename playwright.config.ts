@@ -25,6 +25,9 @@ for (const key of required) {
 
 export default defineConfig({
   testDir: './e2e',
+  testMatch: '*.spec.ts',
+  // Refuses to run if the API (started or reused) is not on the test database.
+  globalSetup: './e2e/global-setup.ts',
   // One worker: every spec signs up a fresh company, but they share one API
   // process and one database, and the signup rate limit is per IP.
   workers: 1,

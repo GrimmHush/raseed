@@ -16,7 +16,8 @@
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down",
     "db:reset": "docker compose down -v && docker compose up -d --wait && pnpm --filter @raseed/api db:migrate && pnpm --filter @raseed/api db:seed",
-    "test:e2e:browser": "playwright test"
+    "test:e2e:browser": "playwright test",
+    "test:e2e:guard": "node --test e2e/assert-test-database.test.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.61.0",
