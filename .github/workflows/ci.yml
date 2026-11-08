@@ -28,6 +28,7 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm lint:rtl:test
+      - run: pnpm test:e2e:guard
       - run: pnpm -r test
 
   e2e:

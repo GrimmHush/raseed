@@ -1,6 +1,18 @@
 import { Controller, Get } from '@nestjs/common';
 import { Public } from '../auth/decorators/public.decorator';
+import { getEnv } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
+
+export interface HealthResponse {
+  status: 'ok';
+  db: 'up';
+  /**
+   * The database NAME, never a URL, host or credential. Outside production only:
+   * the browser e2e suite asks a server it did not start which database it is
+   * on, so it can refuse to run against the dev database (e2e/assert-test-database.ts).
+   */
+  database?: string;
+}
 
 @Controller('health')
 export class HealthController {
@@ -8,10 +20,14 @@ export class HealthController {
 
   @Public()
   @Get()
-  async check(): Promise<{ status: 'ok'; db: 'up' }> {
+  async check(): Promise<HealthResponse> {
     // Uses the unscoped client deliberately: SELECT 1 touches no tenant table,
     // so it needs no tenant context and must answer before login.
-    await this.prisma.raw.$queryRaw`SELECT 1`;
-    return { status: 'ok', db: 'up' };
+    if (getEnv().NODE_ENV === 'production') {
+      await this.prisma.raw.$queryRaw`SELECT 1`;
+      return { status: 'ok', db: 'up' };
+    }
+    const [row] = await this.prisma.raw.$queryRaw<{ name: string }[]>`SELECT current_database() AS name`;
+    return { status: 'ok', db: 'up', database: row?.name };
   }
 }
