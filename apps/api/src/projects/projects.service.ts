@@ -115,10 +115,18 @@ export class ProjectsService {
     ) {
       throw DomainException.forbidden();
     }
-    const before = await this.find(id);
-    if (before.status === ProjectStatus.ARCHIVED) {
+    // ARCHIVED never reverts, so this early read cannot go stale in a way that matters.
+    const current = await this.find(id);
+    if (current.status === ProjectStatus.ARCHIVED) {
       throw DomainException.conflict(ERROR_CODES.PROJECT_ARCHIVED, { projectId: id });
     }
+    // Whenever extraSeats is in the payload, the assertion takes the company lock and
+    // decides under it whether this is a reduction that must fit current usage. Taking
+    // the lock for a raise too is the price of never deciding from a pre-lock read.
+    // Everything compared or audited below is read after it.
+    const { extraSeats } = input;
+    if (extraSeats !== undefined) await this.entitlements.assertExtraSeatsFit(id, extraSeats);
+    const before = extraSeats !== undefined ? await this.find(id) : current;
 
     const data: Record<string, unknown> = {};
     const previous: Record<string, unknown> = {};
@@ -128,12 +136,6 @@ export class ProjectsService {
       previous[key] = before[key];
     }
     if (Object.keys(data).length === 0) return before;
-
-    // Only a reduction can over-subscribe the project. Assert under the company
-    // lock BEFORE writing, for the same reason create() does.
-    if (typeof input.extraSeats === 'number' && input.extraSeats < before.extraSeats) {
-      await this.entitlements.assertExtraSeatsFit(id, input.extraSeats);
-    }
 
     let after;
     try {
