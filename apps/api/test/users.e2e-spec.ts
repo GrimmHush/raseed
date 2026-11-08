@@ -266,6 +266,52 @@ describe('/users', () => {
       expect([row.role, row.active]).toEqual(['MANAGEMENT', true]);
     });
 
+    it('never leaves the company with no active MANAGEMENT when two managers act on each other at once', async () => {
+      const secondToken = await userToken('MANAGEMENT', projectId);
+      const second = await ctx.owner.user.findFirstOrThrow({
+        where: { companyId, id: { not: founderId }, role: 'MANAGEMENT' },
+      });
+
+      // Park both requests on the company lock AFTER their interceptors have passed, so both
+      // reach the guard with valid tokens: the interleaving a plain Promise.all only hits by
+      // luck (a winner that commits first stales the loser's token and it gets a 401 instead).
+      let release!: () => void;
+      let held!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      const holding = new Promise<void>((r) => (held = r));
+      const holder = ctx.owner.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT id FROM companies WHERE id = ${companyId}::uuid FOR UPDATE`;
+          held();
+          await gate;
+        },
+        { timeout: 30_000 },
+      );
+      await holding;
+      const pending = Promise.all([
+        patch(`/users/${second.id}`, { role: 'STOREKEEPER' }),
+        patch(`/users/${founderId}`, { role: 'STOREKEEPER' }, secondToken),
+      ]);
+      const start = Date.now();
+      for (;;) {
+        const rows = await ctx.owner.$queryRaw<{ n: bigint }[]>`
+          SELECT count(*) AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+            AND query LIKE '%FOR NO KEY UPDATE%' AND query NOT LIKE '%pg_stat_activity%'`;
+        if ((rows[0]?.n ?? 0n) >= 2n) break;
+        if (Date.now() - start > 5_000) throw new Error('both requests never parked on the company lock');
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      release();
+      await holder;
+      const results = await pending;
+
+      expect(results.map((r) => r.status).sort()).toEqual([200, 403]);
+      const loser = results.find((r) => r.status === 403)!;
+      expect(loser.body).toEqual({ code: ERROR_CODES.FORBIDDEN, details: { reason: 'LAST_MANAGEMENT' } });
+      expect(await ctx.owner.user.count({ where: { companyId, role: 'MANAGEMENT', active: true } })).toBe(1);
+    });
+
     it('answers NOT_FOUND for a user in another company', async () => {
       const other = await signup('other');
       const res = await patch(`/users/${other.userId}`, { name: 'Hijacked' }).expect(404);

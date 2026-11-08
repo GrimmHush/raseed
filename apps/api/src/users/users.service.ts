@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import {
   COMPANY_WIDE_ROLES,
   ERROR_CODES,
+  Role,
   type CreateUserInput,
   type RoleValue,
   type UpdateUserInput,
@@ -85,11 +86,13 @@ export class UsersService {
 
   /** Returns the temporary password once. It is never stored in clear, logged or audited. */
   async create(input: CreateUserInput) {
-    // Assert BEFORE inserting: the assertion takes the company row lock.
-    await this.entitlements.assertCanAddSeat(input.homeProjectId);
-
+    // Hash BEFORE taking the lock: argon2 is ~25 ms and depends on nothing the lock protects,
+    // so doing it inside would serialise every concurrent creation in the company behind it.
     const temporaryPassword = generateTemporaryPassword();
     const passwordHash = await this.passwords.hash(temporaryPassword);
+
+    // Assert BEFORE inserting: the assertion takes the company row lock.
+    await this.entitlements.assertCanAddSeat(input.homeProjectId);
 
     // Email and phone are globally unique, so a collision may be with ANOTHER company and
     // must read the same either way. meta.target is null for this role (D-004), and a failed
@@ -155,6 +158,14 @@ export class UsersService {
     // Locking yourself out of the only account that can undo it is not a change to offer.
     if (id === actor.userId && (roleChanged || !active)) {
       throw DomainException.forbidden({ reason: 'SELF_CHANGE' });
+    }
+    // At least one active MANAGEMENT must survive (HANDOVER section 4: only MANAGEMENT can manage
+    // users, billing and settings, and nothing in the product can restore one). Counted under
+    // the company lock, so two managers demoting or deactivating each other cannot both pass.
+    const losesManagement = before.role === Role.MANAGEMENT && before.active && (role !== Role.MANAGEMENT || !active);
+    if (losesManagement) {
+      const remaining = await this.prisma.db.user.count({ where: { role: Role.MANAGEMENT, active: true } });
+      if (remaining <= 1) throw DomainException.forbidden({ reason: 'LAST_MANAGEMENT' });
     }
     if (!COMPANY_WIDE_ROLES.includes(role) && homeProjectId === null) {
       throw new DomainException(ERROR_CODES.HOME_PROJECT_REQUIRED, HttpStatus.UNPROCESSABLE_ENTITY);
