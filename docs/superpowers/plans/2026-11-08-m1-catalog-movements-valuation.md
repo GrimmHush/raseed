@@ -741,17 +741,21 @@ Spelled out because the tie-break is the whole point and a signature alone does 
 
 Fold over the sorted ledger carrying `{ qty, avgCost }`. Per row:
 
-- Skip rows where `voided` is true, and skip a `VOID` row whose `voidsMovementId` is in the window — the pair cancels, so neither contributes. A `VOID` whose target is outside the window applies its own reversal.
+- A row counts as voided if **either** its own `voided` flag is set **or** a `VOID` row in the window targets it. The union is deliberate: requiring both to agree meant a `VOID` inserted without flipping its target's flag made the void do nothing, silently, with the error compounding forward — and that invariant would have been enforced in a different task entirely. A flagged row whose `VOID` lies outside the window is still excluded by its flag; a `VOID` whose target lies outside the window still applies its own reversal. A `VOID` that is itself voided reverses nothing.
 - Inbound: `unitCost` is `sourceUnitCost ?? unitPrice ?? avgCost` — the current running average, **not** zero. An earlier draft of this plan said `?? 0`, which contradicted HANDOVER §7.3 ("or current avg if not traceable"), the Q6 row in `docs/DECISIONS.md`, and this task's own test `enters a RETURN_FROM_SITE at the current average when it has none`, which `?? 0` cannot pass. The rule generalises beyond returns: a `TRANSFER_IN` whose `sourceUnitCost` is missing degrades to the destination average rather than destroying value. Recorded as D-013. When `pricePending`, the cost contribution is zero and `pricePendingCount` increments, but `qty` still moves (HANDOVER §7.3: "quantity counts immediately"). Update the average with `weightedAverage`.
 - Outbound: `unitCost` is the average **before** this row; `qty` decreases; the average is unchanged.
-- `balanceValue` is `roundMoney(qty × avgCost)` rather than an accumulated sum, so the cached value can never drift from the quantity and average it is derived from.
+- `balanceValue` is `roundMoney(qty × roundUnitCost(avgCost))` rather than an accumulated sum, so the cached value can never drift from the quantity and average it is derived from — and so the three numbers a user sees on the item card multiply out by hand. One rule governs every stored money figure: **it derives from the rounded unit cost printed beside it.** That covers the movement pair (`unitCost` / `totalValue`) and the balance triple alike; two pairs under two rounding rules is worse than either rule applied uniformly, because a reader who learns one will be confidently wrong about the other.
 
-Carry the average at full precision and round only on output. Rounding the average each step accumulates error across a long ledger — the cement example survives either way, which is exactly why a test cannot be the only thing holding this rule.
+Carry the average at full precision and round only on output. Rounding the average each step accumulates error across a long ledger — the cement example survives either way, which is exactly why a test cannot be the only thing holding this rule, and why the suite carries one fixture (`carries the average at full precision, so a rounded step does not feed the next one`) whose only job is to pin it.
+
+`replay` is **total: it never throws.** A back-dated outbound can order before the receipt that supplied it, driving the running quantity negative — ordinary data, since HANDOVER §7.3 makes back-dating a first-class replay trigger, and a write-time check against the *final* balance does not catch it. A negative running quantity therefore contributes no cost basis (clamped to zero for the averaging step only), the real negative stays visible in `balanceQty`, and every offending movement id is listed in `ReplayResult.negativeAt`. The two callers then choose: Task 9's write path rejects with `INSUFFICIENT_STOCK`, which is exactly what a back-dated issue exceeding the balance at its own date is; Task 10's item card renders the row with a flag; and M4's import of the pilot's defective historical data gets the data-quality signal HANDOVER §14 asks for ("report, not silently fix"). A throwing engine would have turned a messy-data item card into a 500.
 
 - [ ] **Step 6: Run the tests to verify they pass**
 
 Run: `pnpm --filter @raseed/api test -- valuation`
-Expected: PASS (17 tests: 15 in `replay.test.ts`, 2 in `movement-order.test.ts`).
+Expected: PASS. The suite reached 28 tests across the two files as implemented — the count
+grew through review, so treat it as a floor rather than a target, and never add tests to
+reach a number.
 
 - [ ] **Step 7: Commit**
 
