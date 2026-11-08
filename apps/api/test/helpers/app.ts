@@ -1,12 +1,9 @@
 import type { INestApplication, ModuleMetadata } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PrismaClient } from '@prisma/client';
-import cookieParser from 'cookie-parser';
-import helmet from 'helmet';
 import { seedPlans } from '../../prisma/seed';
 import { AppModule } from '../../src/app.module';
-import { AllExceptionsFilter } from '../../src/common/errors/all-exceptions.filter';
-import { getEnv } from '../../src/config/env';
+import { configureApp } from '../../src/common/configure-app';
 
 export interface TestApp {
   app: INestApplication;
@@ -27,21 +24,9 @@ export async function createTestApp(extraImports: ModuleMetadata['imports'] = []
     imports: [AppModule, ...(extraImports ?? [])],
   }).compile();
   const app = moduleRef.createNestApplication();
-  // helmet, cookieParser, CORS and the exception filter are repeated from main.ts
-  // with the same options, so the e2e suite exercises the real HTTP surface. If
-  // you change one in main.ts, change it here (http-security.e2e-spec.ts covers
-  // helmet and the CORS allowlist). What deliberately differs: there is no
-  // `trust proxy` setting (supertest talks to the socket directly), and no global
-  // ValidationPipe (none exists in main.ts either; zod is applied per route).
-  app.use(helmet());
-  app.use(cookieParser());
-  app.enableCors({
-    origin: getEnv().CORS_ORIGINS,
-    credentials: true,
-    allowedHeaders: ['content-type', 'authorization', 'x-request-id', 'x-device-id'],
-    exposedHeaders: ['x-request-id'],
-  });
-  app.useGlobalFilters(new AllExceptionsFilter());
+  // The same HTTP surface main.ts serves. It has no `trust proxy` (supertest talks
+  // to the socket directly) and no global ValidationPipe (zod is applied per route).
+  configureApp(app);
   await app.init();
 
   // ADMIN, not MIGRATION: the migration role is a non-superuser owner and is
