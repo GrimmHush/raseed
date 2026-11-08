@@ -1,8 +1,10 @@
 import { MovementDirection, type Decimal } from '@raseed/shared';
 import { replay, type LedgerMovement } from './replay';
 
-/** A business date: movement ordering only ever compares these. */
+/** A business date, the date the user chose. */
 const day = (n: number) => new Date(Date.UTC(2026, 0, n));
+/** A server insert time, for rows whose entry order differs from their business date. */
+const at = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, n));
 
 interface RowOptions {
   qty: Decimal.Value;
@@ -141,6 +143,19 @@ describe('replay', () => {
     expect(priced.pricePendingCount).toBe(0);
   });
 
+  it('does not count a voided price-pending receipt as pending', () => {
+    const result = replay([
+      inbound('r1', 'RECEIPT', { qty: '100', unitPrice: '800', occurredAt: day(1) }),
+      inbound('p1', 'RECEIPT', { qty: '50', pricePending: true, occurredAt: day(2), voided: true }),
+    ]);
+
+    // A balance is only provisional because of prices someone still owes us.
+    expect(result.pricePendingCount).toBe(0);
+    expect(result.movements.map((m) => m.id)).toEqual(['r1']);
+    expect(result.qty.toFixed(3)).toBe('100.000');
+    expect(result.value.toFixed(2)).toBe('80000.00');
+  });
+
   it('enters a TRANSFER_IN at its sourceUnitCost, not the destination average', () => {
     const result = replay([
       inbound('r1', 'RECEIPT', { qty: '100', unitPrice: '800', occurredAt: day(1) }),
@@ -171,6 +186,8 @@ describe('replay', () => {
     expect(result.qty.toFixed(3)).toBe('110.000');
     expect(result.avgCost.toFixed(4)).toBe('854.5455');
     // The average is carried unrounded: 110 x the rounded 854.5455 would be 94,000.01.
+    // This discriminates only because money.ts sets ROUND_HALF_UP globally; under
+    // half-even, 94,000.005 would round to 94,000.00 either way and prove nothing.
     expect(ret.balanceValue.toFixed(2)).toBe('94000.00');
     expect(result.value.toFixed(2)).toBe('94000.00');
   });
@@ -192,6 +209,24 @@ describe('replay', () => {
     expect(result.value.toFixed(2)).toBe('94600.00');
   });
 
+  it('enters an untraceable RETURN_FROM_SITE at zero when the balance is empty', () => {
+    const result = replay([
+      inbound('r1', 'RECEIPT', { qty: '100', unitPrice: '800', occurredAt: day(1) }),
+      outbound('i1', 'ISSUE', { qty: '100', occurredAt: day(2) }),
+      inbound('ret', 'RETURN_FROM_SITE', { qty: '10', occurredAt: day(3) }),
+    ]);
+
+    // The fallback is the current average, and an empty balance has no average, so an
+    // untraceable return onto nothing enters free. Spec-compliant and deliberate: the
+    // alternative would be inventing a cost for stock whose cost nothing records.
+    const ret = result.movements[2]!;
+    expect(ret.unitCost.toFixed(4)).toBe('0.0000');
+    expect(ret.totalValue.toFixed(2)).toBe('0.00');
+    expect(result.qty.toFixed(3)).toBe('10.000');
+    expect(result.avgCost.toFixed(4)).toBe('0.0000');
+    expect(result.value.toFixed(2)).toBe('0.00');
+  });
+
   it('excludes a voided movement and the VOID row that reverses it', () => {
     const result = replay([
       inbound('r1', 'RECEIPT', { qty: '100', unitPrice: '800', occurredAt: day(1) }),
@@ -203,6 +238,53 @@ describe('replay', () => {
     expect(result.qty.toFixed(3)).toBe('100.000');
     expect(result.avgCost.toFixed(4)).toBe('800.0000');
     expect(result.value.toFixed(2)).toBe('80000.00');
+  });
+
+  it('excludes a row a VOID in the window targets even when its voided flag was never set', () => {
+    const result = replay([
+      inbound('r1', 'RECEIPT', { qty: '100', unitPrice: '800', occurredAt: day(1) }),
+      // The write path inserted the VOID without flipping this row's flag. Trusting the
+      // flag alone would skip the VOID as a cancelled pair and still count this in full.
+      inbound('r2', 'RECEIPT', { qty: '50', unitPrice: '860', occurredAt: day(2) }),
+      outbound('v1', 'VOID', { qty: '50', occurredAt: day(3), voidsMovementId: 'r2' }),
+    ]);
+
+    expect(result.movements.map((m) => m.id)).toEqual(['r1']);
+    expect(result.qty.toFixed(3)).toBe('100.000');
+    expect(result.avgCost.toFixed(4)).toBe('800.0000');
+    expect(result.value.toFixed(2)).toBe('80000.00');
+  });
+
+  it('excludes a voided row whose VOID lies outside the window', () => {
+    const result = replay([
+      inbound('r1', 'RECEIPT', { qty: '100', unitPrice: '800', occurredAt: day(1) }),
+      // Voided by a row the replay window does not contain: the flag is all there is.
+      inbound('r2', 'RECEIPT', { qty: '50', unitPrice: '860', occurredAt: day(2), voided: true }),
+    ]);
+
+    expect(result.movements.map((m) => m.id)).toEqual(['r1']);
+    expect(result.qty.toFixed(3)).toBe('100.000');
+    expect(result.avgCost.toFixed(4)).toBe('800.0000');
+    expect(result.value.toFixed(2)).toBe('80000.00');
+  });
+
+  it('leaves a movement standing when the VOID that reversed it was itself voided', () => {
+    const result = replay([
+      inbound('r1', 'RECEIPT', { qty: '100', unitPrice: '800', occurredAt: day(1) }),
+      inbound('r2', 'RECEIPT', { qty: '50', unitPrice: '860', occurredAt: day(2) }),
+      // A voided VOID has been undone, so it reverses nothing and r2 counts again.
+      outbound('v1', 'VOID', {
+        qty: '50',
+        occurredAt: day(3),
+        voidsMovementId: 'r2',
+        voided: true,
+      }),
+    ]);
+
+    expect(result.movements.map((m) => m.id)).toEqual(['r1', 'r2']);
+    expect(result.qty.toFixed(3)).toBe('150.000');
+    expect(result.avgCost.toFixed(4)).toBe('820.0000');
+    expect(result.value.toFixed(2)).toBe('123000.00');
   });
 
   it('reverses in the opposite direction when a VOID has no matching row in the window', () => {
@@ -232,6 +314,64 @@ describe('replay', () => {
     expect(result.value.toFixed(2)).toBe('69000.00');
   });
 
+  it('values a back-dated outbound without throwing, and reports the balance it drove negative', () => {
+    // A receipt dated the 5th, then an issue back-dated to the 3rd: ordering puts the
+    // issue first, against nothing on hand. HANDOVER 7.3 makes back-dating a replay
+    // trigger, and a write-time check against the final balance (40) passes this, so
+    // the engine must not throw on it.
+    const result = replay([
+      inbound('r1', 'RECEIPT', { qty: '100', unitPrice: '800', occurredAt: day(5), createdAt: at(1) }),
+      outbound('i1', 'ISSUE', { qty: '60', occurredAt: day(3), createdAt: at(2) }),
+    ]);
+
+    const [issue, receipt] = [result.movements[0]!, result.movements[1]!];
+    expect(result.movements.map((m) => m.id)).toEqual(['i1', 'r1']);
+    expect(result.negativeAt).toEqual(['i1']);
+
+    // The issue left at a cost nobody knows, and said how far below zero it went.
+    expect(issue.unitCost.toFixed(4)).toBe('0.0000');
+    expect(issue.totalValue.toFixed(2)).toBe('0.00');
+    expect(issue.balanceQty.toFixed(3)).toBe('-60.000');
+
+    // The receipt is averaged against a zero basis, not a negative one: 100 bags at 800
+    // set the average at 800. Averaging against -60 would give 2,000.
+    expect(receipt.balanceAvgCost.toFixed(4)).toBe('800.0000');
+    expect(result.qty.toFixed(3)).toBe('40.000');
+    expect(result.avgCost.toFixed(4)).toBe('800.0000');
+    expect(result.value.toFixed(2)).toBe('32000.00');
+  });
+
+  it('reports every movement whose running balance was negative, and no others', () => {
+    const result = replay([
+      outbound('i1', 'ISSUE', { qty: '30', occurredAt: day(1) }),
+      outbound('i2', 'ISSUE', { qty: '20', occurredAt: day(2) }),
+      inbound('r1', 'RECEIPT', { qty: '100', unitPrice: '800', occurredAt: day(3) }),
+    ]);
+
+    // Both issues ran the balance below zero; the receipt brought it back above.
+    expect(result.negativeAt).toEqual(['i1', 'i2']);
+    expect(result.movements[1]!.balanceQty.toFixed(3)).toBe('-50.000');
+    expect(result.qty.toFixed(3)).toBe('50.000');
+    expect(result.avgCost.toFixed(4)).toBe('800.0000');
+    expect(result.value.toFixed(2)).toBe('40000.00');
+  });
+
+  it('derives totalValue from the stored unitCost, so the two agree on inspection', () => {
+    const result = replay([
+      inbound('r1', 'RECEIPT', { qty: '300', unitPrice: '1000', occurredAt: day(1) }),
+      inbound('r2', 'RECEIPT', { qty: '600', unitPrice: '200', occurredAt: day(2) }),
+      outbound('i1', 'ISSUE', { qty: '900', occurredAt: day(3) }),
+    ]);
+
+    // The average is 420,000 / 900 = 466.66666..., stored at 4dp as 466.6667. An
+    // accountant checking the row multiplies the two numbers in front of them:
+    // 900 x 466.6667 = 420,000.03. Deriving the total from the unrounded cost instead
+    // would store 420,000.00 beside a unit cost that cannot produce it.
+    const issue = result.movements[2]!;
+    expect(issue.unitCost.toFixed(4)).toBe('466.6667');
+    expect(issue.totalValue.toFixed(2)).toBe('420000.03');
+  });
+
   it('returns a zero balance and a zero average for an empty ledger', () => {
     const result = replay([]);
 
@@ -240,6 +380,7 @@ describe('replay', () => {
     expect(result.avgCost.toFixed(4)).toBe('0.0000');
     expect(result.value.toFixed(2)).toBe('0.00');
     expect(result.pricePendingCount).toBe(0);
+    expect(result.negativeAt).toEqual([]);
   });
 
   it('returns a zero average when the balance reaches exactly zero', () => {
