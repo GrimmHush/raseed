@@ -6,8 +6,8 @@ const E164 = /^\+[1-9]\d{7,14}$/;
 
 export const localeSchema = z.enum(LOCALES as [LocaleValue, ...LocaleValue[]]);
 
-const emailField = z.string().trim().toLowerCase().email().max(254);
-const phoneField = z.string().trim().regex(E164, 'Phone must be E.164, e.g. +254712345678');
+export const emailField = z.string().trim().toLowerCase().email().max(254);
+export const phoneField = z.string().trim().regex(E164, 'Phone must be E.164, e.g. +254712345678');
 
 // 12 chars minimum: the client's storekeepers type on phones, so a long
 // passphrase beats a short one with character-class rules. Capped at 128 so a

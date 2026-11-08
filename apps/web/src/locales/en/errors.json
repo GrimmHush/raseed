@@ -14,5 +14,16 @@
   "SEAT_LIMIT": "All seats for this project are in use. Add an extra seat or deactivate a user.",
   "SUBSCRIPTION_READ_ONLY": "Your subscription has expired. You can view data but not change it.",
   "TENANT_CONTEXT_MISSING": "Something went wrong. Please try again.",
+  "ITEM_CODE_TAKEN": "That item code is already in use.",
+  "ITEM_CODE_IMMUTABLE": "An item code cannot change once the item has movements.",
+  "ITEM_INACTIVE": "That item is deactivated. Reactivate it to record an inbound movement.",
+  "INSUFFICIENT_STOCK": "Not enough stock available.",
+  "PROJECT_ARCHIVED": "This project is archived and cannot be changed.",
+  "BACKDATE_NOT_ALLOWED": "That date is older than your back-dating limit. Ask a stores manager to record it.",
+  "PRICE_NOT_ALLOWED": "You cannot enter prices on this project.",
+  "PRICE_ALREADY_SET": "This receipt already has a price.",
+  "PROJECT_NAME_TAKEN": "A project with that name already exists.",
+  "CATEGORY_NAME_TAKEN": "A category with that name already exists.",
+  "HOME_PROJECT_REQUIRED": "Choose the project this user will work on.",
   "NETWORK": "No connection. Check your network and try again."
 }
