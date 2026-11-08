@@ -13,6 +13,10 @@ export const TENANT_MODELS: Record<string, 'id' | 'companyId'> = {
   Project: 'companyId',
   User: 'companyId',
   AuditLog: 'companyId',
+  Category: 'companyId',
+  Item: 'companyId',
+  Movement: 'companyId',
+  ItemBalance: 'companyId',
 };
 
 /** Models deliberately NOT tenant-scoped. Kept explicit so the guard test can tell "global" from "forgotten". */

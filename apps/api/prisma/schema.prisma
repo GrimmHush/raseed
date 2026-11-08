@@ -1,5 +1,4 @@
-// M0 subset. Later milestones add Item, Movement, ItemBalance, Transfer,
-// TransferLine, PlanLine, Asset, AssetAssignment, EditRequest,
+// M0 + M1 subset. Later milestones add Transfer, TransferLine, PlanLine, Asset, AssetAssignment, EditRequest,
 // FieldDefinition, Invoice and ImportJob (HANDOVER section 15).
 //
 // url       = the raseed_app role. Row Level Security applies. Serves requests.
@@ -39,19 +38,51 @@ enum ProjectStatus {
   ARCHIVED
 }
 
+// The three enums below mirror packages/shared/src/enums.ts value for value.
+// A drift is a runtime error nothing catches at compile time.
+enum MovementType {
+  OPENING_BALANCE
+  RECEIPT
+  ISSUE
+  RETURN_FROM_SITE
+  RETURN_TO_SUPPLIER
+  TRANSFER_OUT
+  TRANSFER_IN
+  ADJUSTMENT
+  VOID
+}
+
+enum MovementDirection {
+  IN
+  OUT
+}
+
+enum ReturnReason {
+  EXCESS
+  DAMAGED
+  NOT_MATCHING_SPEC
+  OTHER
+}
+
 /// A subscribing organisation. The tenant root: its own key is `id`, every
 /// other tenant table keys on `companyId`.
 model Company {
-  id            String   @id @default(uuid()) @db.Uuid
-  name          String   @db.VarChar(120)
-  defaultLocale String   @default("ar") @db.VarChar(5)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id                String   @id @default(uuid()) @db.Uuid
+  name              String   @db.VarChar(120)
+  defaultLocale     String   @default("ar") @db.VarChar(5)
+  /// HANDOVER 7.2: back-dating beyond this many days needs STORES_MANAGER.
+  backdateLimitDays Int      @default(7)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   subscription Subscription?
   projects     Project[]
   users        User[]
   auditLogs    AuditLog[]
+  categories   Category[]
+  items        Item[]
+  movements    Movement[]
+  itemBalances ItemBalance[]
 
   @@map("companies")
 }
@@ -105,8 +136,10 @@ model Project {
   createdAt                 DateTime      @default(now())
   updatedAt                 DateTime      @updatedAt
 
-  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  users   User[]
+  company      Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  users        User[]
+  movements    Movement[]
+  itemBalances ItemBalance[]
 
   @@unique([companyId, name])
   @@index([companyId, status])
@@ -114,29 +147,30 @@ model Project {
 }
 
 model User {
-  id             String  @id @default(uuid()) @db.Uuid
-  companyId      String  @db.Uuid
+  id             String    @id @default(uuid()) @db.Uuid
+  companyId      String    @db.Uuid
   /// Null only for company-wide roles. See open question Q1 in docs/DECISIONS.md.
-  homeProjectId  String? @db.Uuid
+  homeProjectId  String?   @db.Uuid
   role           Role
-  name           String  @db.VarChar(120)
+  name           String    @db.VarChar(120)
   /// Globally unique, not per-company: the login form asks for one identifier
   /// with no company selector, so it must resolve to exactly one account.
-  email          String? @unique @db.VarChar(254)
-  phone          String? @unique @db.VarChar(20)
+  email          String?   @unique @db.VarChar(254)
+  phone          String?   @unique @db.VarChar(20)
   passwordHash   String
-  locale         String  @default("ar") @db.VarChar(5)
+  locale         String    @default("ar") @db.VarChar(5)
   /// Deactivating frees the seat but keeps the rows (HANDOVER section 5).
-  active         Boolean @default(true)
+  active         Boolean   @default(true)
   /// Incremented on every login; old tokens then fail with SESSION_REPLACED.
-  sessionVersion Int     @default(0)
-  activeDeviceId String? @db.VarChar(200)
+  sessionVersion Int       @default(0)
+  activeDeviceId String?   @db.VarChar(200)
   lastLoginAt    DateTime?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
-  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  homeProject Project? @relation(fields: [homeProjectId], references: [id])
+  company     Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  homeProject Project?   @relation(fields: [homeProjectId], references: [id])
+  movements   Movement[]
 
   @@index([companyId, active])
   @@index([homeProjectId, active])
@@ -162,4 +196,133 @@ model AuditLog {
   @@index([companyId, at])
   @@index([companyId, entity, entityId])
   @@map("audit_logs")
+}
+
+model Category {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @db.Uuid
+  nameEn    String?  @db.VarChar(120)
+  nameAr    String?  @db.VarChar(120)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  items   Item[]
+
+  // Each nullable: Postgres treats NULLs as distinct, so an Arabic-only category
+  // does not collide with every English-only one.
+  @@unique([companyId, nameEn])
+  @@unique([companyId, nameAr])
+  @@map("categories")
+}
+
+model Item {
+  id           String   @id @default(uuid()) @db.Uuid
+  companyId    String   @db.Uuid
+  /// Unique per company; immutable after the first movement (HANDOVER 7.1, enforced in the service).
+  code         String   @db.VarChar(50)
+  nameEn       String?  @db.VarChar(120)
+  nameAr       String?  @db.VarChar(120)
+  categoryId   String   @db.Uuid
+  unit         String   @db.VarChar(30)
+  minQty       Decimal? @db.Decimal(18, 3)
+  tracksExpiry Boolean  @default(false)
+  dimensions   String?  @db.VarChar(120)
+  pcsPerBox    Decimal? @db.Decimal(18, 3)
+  m2PerBox     Decimal? @db.Decimal(18, 3)
+  imageUrl     String?  @db.VarChar(2000)
+  notes        String?  @db.VarChar(2000)
+  customFields Json?
+  /// Items with movements are deactivated, never deleted (HANDOVER 7.1).
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  company      Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  category     Category      @relation(fields: [categoryId], references: [id], onDelete: NoAction)
+  movements    Movement[]
+  itemBalances ItemBalance[]
+
+  @@unique([companyId, code])
+  @@index([companyId, categoryId])
+  @@map("items")
+}
+
+/// The append-only ledger (HANDOVER 7.2). The app role may INSERT and SELECT, and
+/// UPDATE only the valuation columns; see the m1_catalog_movements migration.
+model Movement {
+  id               String            @id @default(uuid()) @db.Uuid
+  companyId        String            @db.Uuid
+  projectId        String            @db.Uuid
+  itemId           String            @db.Uuid
+  type             MovementType
+  /// D-010: ADJUSTMENT and VOID are not fixed by type, so direction is stored per row.
+  direction        MovementDirection
+  /// Always positive; `direction` carries the sign.
+  qty              Decimal           @db.Decimal(18, 3)
+  /// Entered price. Scale 4: spreadsheet prices derived from a bulk total are real input.
+  unitPrice        Decimal?          @db.Decimal(18, 4)
+  pricePending     Boolean           @default(false)
+  /// Computed by valuation (replay owns it).
+  unitCost         Decimal?          @db.Decimal(18, 4)
+  totalValue       Decimal?          @db.Decimal(18, 2)
+  /// Cost established elsewhere: a TRANSFER_IN enters at the source average,
+  /// a RETURN_FROM_SITE at its issue cost (HANDOVER 7.3).
+  sourceUnitCost   Decimal?          @db.Decimal(18, 4)
+  /// The movement that cost came from. M1 writes neither this nor sourceUnitCost.
+  sourceMovementId String?           @db.Uuid
+  occurredAt       DateTime
+  createdAt        DateTime          @default(now())
+  createdById      String            @db.Uuid
+  docNo            String?           @db.VarChar(80)
+  supplier         String?           @db.VarChar(200)
+  block            String?           @db.VarChar(80)
+  floor            String?           @db.VarChar(80)
+  apartment        String?           @db.VarChar(80)
+  element          String?           @db.VarChar(80)
+  supervisor       String?           @db.VarChar(120)
+  expiryDate       DateTime?         @db.Date
+  returnReason     ReturnReason?
+  returnNote       String?           @db.VarChar(1000)
+  /// Plain column until the Transfer table lands in M2.
+  transferLineId   String?           @db.Uuid
+  voidsMovementId  String?           @unique @db.Uuid
+  voided           Boolean           @default(false)
+  /// Offline idempotency (M5).
+  clientCommandId  String?           @unique @db.VarChar(64)
+  customFields     Json?
+
+  company          Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  project          Project    @relation(fields: [projectId], references: [id], onDelete: NoAction)
+  item             Item       @relation(fields: [itemId], references: [id], onDelete: NoAction)
+  createdBy        User       @relation(fields: [createdById], references: [id], onDelete: NoAction)
+  voidsMovement    Movement?  @relation("MovementVoid", fields: [voidsMovementId], references: [id], onDelete: NoAction)
+  voidedBy         Movement?  @relation("MovementVoid")
+  sourceMovement   Movement?  @relation("MovementSource", fields: [sourceMovementId], references: [id], onDelete: NoAction)
+  derivedMovements Movement[] @relation("MovementSource")
+
+  // The replay read order, so a 10k-movement item card needs no sort.
+  @@index([companyId, projectId, itemId, occurredAt, createdAt, id])
+  // The price-pending alert (HANDOVER 7.8).
+  @@index([companyId, projectId, pricePending])
+  @@map("movements")
+}
+
+model ItemBalance {
+  projectId String   @db.Uuid
+  itemId    String   @db.Uuid
+  companyId String   @db.Uuid
+  qty       Decimal  @db.Decimal(18, 3)
+  avgCost   Decimal  @db.Decimal(18, 4)
+  value     Decimal  @db.Decimal(18, 2)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: NoAction)
+  item    Item    @relation(fields: [itemId], references: [id], onDelete: NoAction)
+
+  @@id([projectId, itemId])
+  @@index([companyId])
+  @@map("item_balances")
 }
