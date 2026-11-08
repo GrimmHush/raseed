@@ -467,7 +467,7 @@ Decimal columns and their scales — Review Focus 1:
 | Column | Type | Why |
 |---|---|---|
 | `Movement.qty` | `@db.Decimal(18, 3)` | `QTY_DP` is 3 |
-| `Movement.unitPrice`, `unitCost` | `@db.Decimal(18, 4)` | Unit costs need more scale than money: an average of 820.0000 divided across 150 bags must not be truncated at 2 before it is multiplied back up |
+| `Movement.unitPrice`, `unitCost` | `@db.Decimal(18, 4)` | Unit costs need more scale than money: an average of 820.0000 divided across 150 bags must not be truncated at 2 before it is multiplied back up. This holds for the **entered** `unitPrice` too, not just the computed `unitCost` — HANDOVER §14 says the pilot's historical prices come from spreadsheets where a unit price was derived by dividing a bulk total by a quantity, so values like `816.6667` are real input that M4's import must accept. `@raseed/shared` validates `unitPrice` at 4 decimal places for that reason, with a 14-digit integer cap (18 − 4). The UI still *presents* money at 2 places via `formatMoney` |
 | `Movement.totalValue` | `@db.Decimal(18, 2)` | `MONEY_DP` is 2 |
 | `ItemBalance.qty` | `@db.Decimal(18, 3)` | |
 | `ItemBalance.avgCost` | `@db.Decimal(18, 4)` | |
@@ -742,7 +742,7 @@ Spelled out because the tie-break is the whole point and a signature alone does 
 Fold over the sorted ledger carrying `{ qty, avgCost }`. Per row:
 
 - Skip rows where `voided` is true, and skip a `VOID` row whose `voidsMovementId` is in the window — the pair cancels, so neither contributes. A `VOID` whose target is outside the window applies its own reversal.
-- Inbound: `unitCost` is `sourceUnitCost ?? unitPrice ?? 0`; when `pricePending`, the cost contribution is zero and `pricePendingCount` increments, but `qty` still moves (HANDOVER §7.3: "quantity counts immediately"). Update the average with `weightedAverage`.
+- Inbound: `unitCost` is `sourceUnitCost ?? unitPrice ?? avgCost` — the current running average, **not** zero. An earlier draft of this plan said `?? 0`, which contradicted HANDOVER §7.3 ("or current avg if not traceable"), the Q6 row in `docs/DECISIONS.md`, and this task's own test `enters a RETURN_FROM_SITE at the current average when it has none`, which `?? 0` cannot pass. The rule generalises beyond returns: a `TRANSFER_IN` whose `sourceUnitCost` is missing degrades to the destination average rather than destroying value. Recorded as D-013. When `pricePending`, the cost contribution is zero and `pricePendingCount` increments, but `qty` still moves (HANDOVER §7.3: "quantity counts immediately"). Update the average with `weightedAverage`.
 - Outbound: `unitCost` is the average **before** this row; `qty` decreases; the average is unchanged.
 - `balanceValue` is `roundMoney(qty × avgCost)` rather than an accumulated sum, so the cached value can never drift from the quantity and average it is derived from.
 
@@ -1584,7 +1584,7 @@ Expected: all green. Report the final counts against the M0 baseline (shared 23,
 
 - [ ] **Step 4: Update the milestone record**
 
-Append to `docs/DECISIONS.md`: D-010 (persisted movement direction), D-011 (one-time temporary passwords, no mail transport), D-012 (full-ledger replay rather than partial, with the measurement if one was taken), and the revised Q2/Q6 rows. Tick HANDOVER §17's checklist items this milestone closes: per-item movement ledger with running balance, item catalog controlled by one role, error-reducing entry screen, weighted average valuation, four roles with clear permissions, project without accountant lets the storekeeper enter prices, plans and seat limits, single-device sessions.
+Append to `docs/DECISIONS.md` whatever is not already there — Task 2 landed D-010 (persisted movement direction) and the revised Q2/Q6 rows, so check before adding. Still owed: D-011 (one-time temporary passwords, no mail transport), D-012 (full-ledger replay rather than partial, with the measurement if one was taken), and **D-013** (an inbound movement with no `sourceUnitCost` and no `unitPrice` enters at the current running average, never at zero — stated for `RETURN_FROM_SITE` by HANDOVER §7.3 and Q6, and generalised here to `TRANSFER_IN`, so a missing source cost degrades the valuation instead of destroying it). Tick HANDOVER §17's checklist items this milestone closes: per-item movement ledger with running balance, item catalog controlled by one role, error-reducing entry screen, weighted average valuation, four roles with clear permissions, project without accountant lets the storekeeper enter prices, plans and seat limits, single-device sessions.
 
 - [ ] **Step 5: Commit**
 
