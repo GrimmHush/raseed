@@ -297,33 +297,27 @@ describe('/projects', () => {
       expect(res.body.extraSeats).toBe(0);
     });
 
-    it('checks the reduction under the company lock, so a user added meanwhile is counted', async () => {
-      await ctx.owner.project.update({ where: { id: p }, data: { extraSeats: 1 } }); // 4 seats
-      await seatUsers(p, 3);
+    /**
+     * Sends a PATCH while another transaction holds the company lock, waits until the PATCH is
+     * observably parked on that lock, then lets `whileHeld` change the world inside the holder
+     * before committing it. Whatever the PATCH decides afterwards was decided after the commit.
+     */
+    async function patchWhileLockHeld(
+      body: object,
+      whileHeld: (tx: Parameters<Parameters<typeof ctx.owner.$transaction>[0]>[0]) => Promise<void>,
+    ) {
       let release!: () => void;
       const gate = new Promise<void>((r) => (release = r));
       let held!: () => void;
       const heldLock = new Promise<void>((r) => (held = r));
-
-      // Another request holds the company lock and is about to take the fourth seat.
       const holder = ctx.owner.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT "id" FROM "companies" WHERE "id" = ${companyId}::uuid FOR NO KEY UPDATE`;
         held();
         await gate;
-        await tx.user.create({
-          data: {
-            companyId,
-            homeProjectId: p,
-            role: 'STOREKEEPER',
-            name: 'Fourth',
-            email: `fourth-${Math.random().toString(36).slice(2)}@example.com`,
-            passwordHash: 'x',
-          },
-        });
+        await whileHeld(tx);
       });
       await heldLock;
-      // 3 active users fit in 3 seats, so a check that ran now, unlocked, would pass.
-      const pending = patch(`/projects/${p}`, { extraSeats: 0 }).then((r) => r);
+      const pending = patch(`/projects/${p}`, body).then((r) => r);
       try {
         for (let i = 0; ; i++) {
           const rows = await ctx.owner.$queryRaw<{ n: bigint }[]>`
@@ -336,12 +330,49 @@ describe('/projects', () => {
         }
       } finally {
         release();
+        // Settle both even when the poll threw, so nothing is left running or unhandled.
+        await Promise.allSettled([holder, pending]);
       }
       await holder;
-      const res = await pending;
+      return pending;
+    }
+    const addActiveUsers = (tx: { user: typeof ctx.owner.user }, projectId: string, count: number) =>
+      tx.user.createMany({
+        data: Array.from({ length: count }, (_, i) => ({
+          companyId,
+          homeProjectId: projectId,
+          role: 'STOREKEEPER' as const,
+          name: `Meanwhile ${i}`,
+          email: `meanwhile-${i}-${Math.random().toString(36).slice(2)}@example.com`,
+          passwordHash: 'x',
+        })),
+      });
+
+    it('checks the reduction under the company lock, so a user added meanwhile is counted', async () => {
+      await ctx.owner.project.update({ where: { id: p }, data: { extraSeats: 1 } }); // 4 seats
+      await seatUsers(p, 3);
+      // 3 active users fit in 3 seats, so a check that ran now, unlocked, would pass.
+      const res = await patchWhileLockHeld({ extraSeats: 0 }, async (tx) => {
+        await addActiveUsers(tx, p, 1);
+      });
       expect(res.status).toBe(409);
       expect(res.body).toMatchObject({ code: ERROR_CODES.SEAT_LIMIT, details: { used: 4, total: 3 } });
       expect((await ctx.owner.project.findUniqueOrThrow({ where: { id: p } })).extraSeats).toBe(1);
+    });
+
+    it('decides whether a PATCH is a reduction under the lock, not from a read taken before it', async () => {
+      await ctx.owner.project.update({ where: { id: p }, data: { extraSeats: 1 } }); // 4 seats
+      await seatUsers(p, 3);
+      // Read before the lock, extraSeats 2 is a RAISE (1 to 2). While it waits, another admin raises
+      // the project to 4 extra seats and fills them (7 users, 7 seats), so 2 is now a reduction that
+      // leaves 7 users on 5 seats.
+      const res = await patchWhileLockHeld({ extraSeats: 2 }, async (tx) => {
+        await tx.project.update({ where: { id: p }, data: { extraSeats: 4 } });
+        await addActiveUsers(tx, p, 4);
+      });
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({ code: ERROR_CODES.SEAT_LIMIT, details: { used: 7, total: 5 } });
+      expect((await ctx.owner.project.findUniqueOrThrow({ where: { id: p } })).extraSeats).toBe(4);
     });
 
     it('maps a rename onto an existing name to PROJECT_NAME_TAKEN', async () => {

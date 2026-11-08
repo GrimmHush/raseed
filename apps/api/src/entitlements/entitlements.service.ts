@@ -45,10 +45,21 @@ export class EntitlementsService {
    * Locks the company row, then refuses an `extraSeats` value that would leave the
    * project with more active users than seats (HANDOVER section 5: a reduction must
    * fit current usage, as a downgrade must). Throws SEAT_LIMIT with the same
-   * details as assertCanAddSeat. Under the lock so a user added concurrently is counted.
+   * details as assertCanAddSeat.
+   *
+   * Whether the value is a reduction is decided HERE, from the project's extraSeats
+   * read after the lock, never from a read the caller took earlier: a concurrent
+   * PATCH can change it in between. A raise or a no-op returns before the count.
    */
   async assertExtraSeatsFit(projectId: string, extraSeats: number): Promise<void> {
     await this.lockCompany();
+    const project = await this.prisma.db.project.findFirst({
+      where: { id: projectId },
+      select: { extraSeats: true },
+    });
+    if (!project) throw DomainException.notFound('project');
+    if (extraSeats >= project.extraSeats) return;
+
     const { seatsPerProject } = await this.plan();
     const used = await this.prisma.db.user.count({ where: { homeProjectId: projectId, active: true } });
     const total = seatsPerProject + extraSeats;
