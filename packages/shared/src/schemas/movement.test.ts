@@ -23,6 +23,12 @@ describe('createReceiptSchema', () => {
   it('accepts a zero unit price, which is a free delivery rather than a missing price', () => {
     expect(createReceiptSchema.parse({ ...base, unitPrice: '0' }).unitPrice).toBe('0');
   });
+  it('takes unit prices to 4 places and at most 14 integer digits (Decimal(18,4))', () => {
+    expect(createReceiptSchema.safeParse({ ...base, unitPrice: '12.3456' }).success).toBe(true);
+    expect(createReceiptSchema.safeParse({ ...base, unitPrice: '12.34567' }).success).toBe(false);
+    expect(createReceiptSchema.safeParse({ ...base, unitPrice: '9'.repeat(14) }).success).toBe(true);
+    expect(createReceiptSchema.safeParse({ ...base, unitPrice: '9'.repeat(15) }).success).toBe(false);
+  });
   it('rejects a quantity that is a JSON number rather than a string', () => {
     expect(createReceiptSchema.safeParse({ ...base, qty: 10 }).success).toBe(false);
   });
@@ -34,6 +40,14 @@ describe('createReceiptSchema', () => {
 });
 
 describe('createIssueSchema', () => {
+  it('accepts a valid issue (positive control for the rejections below)', () => {
+    expect(createIssueSchema.safeParse(issueBase).success).toBe(true);
+  });
+  it('tolerates a few minutes of device clock skew but not more', () => {
+    const at = (min: number) => new Date(Date.now() + min * 60_000).toISOString();
+    expect(createIssueSchema.safeParse({ ...issueBase, occurredAt: at(2) }).success).toBe(true);
+    expect(createIssueSchema.safeParse({ ...issueBase, occurredAt: at(10) }).success).toBe(false);
+  });
   it('rejects an occurredAt in the future', () => {
     const tomorrow = new Date(Date.now() + 86_400_000).toISOString();
     expect(createIssueSchema.safeParse({ ...issueBase, occurredAt: tomorrow }).success).toBe(false);

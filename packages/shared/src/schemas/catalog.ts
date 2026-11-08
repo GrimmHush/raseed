@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ERROR_CODES } from '../errors';
 import { QTY_DP } from '../money';
-import { decimalString } from './decimal';
+import { decimalString, positiveDecimalString } from './decimal';
 
 /** Blank after trimming means "not provided", so a cleared form field is not a name. */
 const optionalName = z
@@ -35,6 +35,15 @@ export const customFieldsSchema = z
   .record(z.string().max(100), z.union([z.string().max(1000), z.number(), z.boolean(), z.null()]))
   .refine((r) => Object.keys(r).length <= 50, { message: 'Too many custom fields' });
 
+// M1 has no upload endpoint or object storage, so a client supplies a URL. http(s) only:
+// z.string().url() alone would accept javascript: and data: URLs a UI might render.
+const imageUrlField = z
+  .string()
+  .trim()
+  .max(2000)
+  .url()
+  .refine((v) => /^https?:\/\//i.test(v), { message: 'Must be an http(s) URL' });
+
 const itemFields = {
   nameEn: optionalName,
   nameAr: optionalName,
@@ -44,7 +53,8 @@ const itemFields = {
   tracksExpiry: z.boolean().optional(),
   dimensions: z.string().trim().max(120).optional(),
   pcsPerBox: z.number().int().positive().max(100_000).optional(),
-  m2PerBox: decimalString(QTY_DP).optional(),
+  m2PerBox: positiveDecimalString(QTY_DP).optional(),
+  imageUrl: imageUrlField.optional(),
   notes: z.string().trim().max(2000).optional(),
   customFields: customFieldsSchema.optional(),
 };

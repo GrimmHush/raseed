@@ -14,4 +14,15 @@ describe('createItemSchema', () => {
     expect(createItemSchema.safeParse({ ...noName, nameEn: '   ' }).success).toBe(false);
     expect(createItemSchema.safeParse({ ...noName, nameAr: 'x' }).success).toBe(true);
   });
+  it('accepts an http(s) imageUrl and rejects other schemes', () => {
+    const url = (imageUrl: string) => createItemSchema.safeParse({ ...base, imageUrl });
+    expect(url(' https://example.com/a.png ').success).toBe(true);
+    expect(url('javascript:alert(1)').success).toBe(false);
+    expect(url('data:text/html,x').success).toBe(false);
+    expect(url('not a url').success).toBe(false);
+  });
+  it('rejects zero square metres per box', () => {
+    expect(createItemSchema.safeParse({ ...base, m2PerBox: '0' }).success).toBe(false);
+    expect(createItemSchema.safeParse({ ...base, m2PerBox: '1.44' }).success).toBe(true);
+  });
 });

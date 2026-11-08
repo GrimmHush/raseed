@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { dec } from '../money';
 
-/** Whole-number digits allowed before the point; keeps values inside the DB column. */
-const MAX_INTEGER_DIGITS = 15;
+/** Total digits of the widest column (Decimal(18,s)); integer digits are 18 minus the scale. */
+const COLUMN_PRECISION = 18;
 
 function tryDec(v: string) {
   try {
@@ -22,14 +22,18 @@ function tryDec(v: string) {
  * happily parse. `dec()` is still called as the final gate so this schema can
  * never accept a value the rest of the codebase would refuse.
  *
+ * The integer width defaults to what a Decimal(18,maxDp) column holds, so passing the
+ * scale of the target column keeps this schema and the migration in agreement: an
+ * over-wide value is a 422 here, not a numeric-overflow 500 at the database.
+ *
  * The scale is bounded (not rounded): '1.0001' for a 3-place field is an error
  * the user should see, not a value to be silently truncated into the ledger.
  *
  * zod runs every refine in a chain even after an earlier one failed, so each
  * check tolerates input the earlier checks already rejected (see tryDec).
  */
-export function decimalString(maxDp: number) {
-  const grammar = new RegExp(String.raw`^\d{1,${MAX_INTEGER_DIGITS}}(\.\d{1,${maxDp}})?$`);
+export function decimalString(maxDp: number, maxIntegerDigits: number = COLUMN_PRECISION - maxDp) {
+  const grammar = new RegExp(String.raw`^\d{1,${maxIntegerDigits}}(\.\d{1,${maxDp}})?$`);
   return z
     .string()
     .trim()
@@ -38,8 +42,8 @@ export function decimalString(maxDp: number) {
 }
 
 /** As decimalString, but strictly greater than zero (quantities). */
-export function positiveDecimalString(maxDp: number) {
-  return decimalString(maxDp).refine((v) => tryDec(v)?.gt(0) === true, {
+export function positiveDecimalString(maxDp: number, maxIntegerDigits?: number) {
+  return decimalString(maxDp, maxIntegerDigits).refine((v) => tryDec(v)?.gt(0) === true, {
     message: 'Must be greater than zero',
   });
 }
