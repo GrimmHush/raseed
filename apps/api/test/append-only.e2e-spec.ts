@@ -92,12 +92,28 @@ describe('movements ledger is append-only for the application role', () => {
     expect(rows).toHaveLength(1);
   });
 
-  it('gives the pre-authentication role no privilege on any M1 table', async () => {
+  it('gives the pre-authentication role no privilege of any kind on any M1 table', async () => {
+    // has_table_privilege / has_any_column_privilege read the ACLs directly, so this
+    // holds whichever role granted what, and catches INSERT without SELECT.
+    const privileges = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'];
+    for (const table of ['categories', 'items', 'movements', 'item_balances']) {
+      for (const privilege of privileges) {
+        const rows = await admin.$queryRawUnsafe<{ held: boolean }[]>(
+          `SELECT has_table_privilege('raseed_auth', 'public."${table}"', '${privilege}') AS held`,
+        );
+        expect({ table, privilege, held: rows[0]?.held }).toEqual({ table, privilege, held: false });
+      }
+      const columns = await admin.$queryRawUnsafe<{ held: boolean }[]>(
+        `SELECT has_any_column_privilege('raseed_auth', 'public."${table}"', 'SELECT, INSERT, UPDATE, REFERENCES') AS held`,
+      );
+      expect({ table, columnLevel: columns[0]?.held }).toEqual({ table, columnLevel: false });
+    }
+  });
+
+  it('and a query as that role is refused', async () => {
     const auth = new PrismaClient({ datasourceUrl: process.env.TEST_AUTH_DATABASE_URL });
     try {
-      for (const table of ['categories', 'items', 'movements', 'item_balances']) {
-        await expect(auth.$queryRawUnsafe(`SELECT 1 FROM "${table}" LIMIT 1`)).rejects.toThrow(/permission denied/i);
-      }
+      await expect(auth.$queryRawUnsafe('SELECT 1 FROM "movements" LIMIT 1')).rejects.toThrow(/permission denied/i);
     } finally {
       await auth.$disconnect();
     }

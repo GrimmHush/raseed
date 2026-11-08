@@ -72,8 +72,8 @@ describe('cross-tenant references are refused by the database', () => {
 
   describe('items', () => {
     const insertItem = (categoryId: string) =>
-      admin.$executeRaw`INSERT INTO items (id, "companyId", code, "categoryId", unit, "createdAt", "updatedAt")
-        VALUES (${randomUUID()}::uuid, ${a.companyId}::uuid, ${`X-${randomUUID().slice(0, 8)}`}, ${categoryId}::uuid, 'bag', now(), now())`;
+      admin.$executeRaw`INSERT INTO items (id, "companyId", code, "nameEn", "categoryId", unit, "createdAt", "updatedAt")
+        VALUES (${randomUUID()}::uuid, ${a.companyId}::uuid, ${`X-${randomUUID().slice(0, 8)}`}, 'X', ${categoryId}::uuid, 'bag', now(), now())`;
     it('refuses another company category, accepts its own', async () => {
       await expect(insertItem(b.categoryId)).rejects.toThrow(FK);
       await expect(insertItem(a.categoryId)).resolves.toBe(1);

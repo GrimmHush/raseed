@@ -35,8 +35,8 @@ export async function insertLedgerFixture(admin: PrismaClient): Promise<LedgerFi
       VALUES (${f.userId}::uuid, ${f.companyId}::uuid, 'STORES_MANAGER', 'Fixture', ${`${f.userId}@fixture.test`}, 'x', now(), now())`;
     await tx.$executeRaw`INSERT INTO categories (id, "companyId", "nameEn", "createdAt", "updatedAt")
       VALUES (${f.categoryId}::uuid, ${f.companyId}::uuid, 'Cement', now(), now())`;
-    await tx.$executeRaw`INSERT INTO items (id, "companyId", code, "categoryId", unit, "createdAt", "updatedAt")
-      VALUES (${f.itemId}::uuid, ${f.companyId}::uuid, 'CEM-1', ${f.categoryId}::uuid, 'bag', now(), now())`;
+    await tx.$executeRaw`INSERT INTO items (id, "companyId", code, "nameEn", "categoryId", unit, "createdAt", "updatedAt")
+      VALUES (${f.itemId}::uuid, ${f.companyId}::uuid, 'CEM-1', 'Cement', ${f.categoryId}::uuid, 'bag', now(), now())`;
     await tx.$executeRaw`INSERT INTO movements (id, "companyId", "projectId", "itemId", type, direction, qty,
         "unitPrice", "occurredAt", "createdById")
       VALUES (${f.movementId}::uuid, ${f.companyId}::uuid, ${f.projectId}::uuid, ${f.itemId}::uuid,
