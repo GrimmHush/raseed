@@ -2,10 +2,8 @@ import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import cookieParser from 'cookie-parser';
-import helmet from 'helmet';
 import { AppModule } from './app.module';
-import { AllExceptionsFilter } from './common/errors/all-exceptions.filter';
+import { configureApp } from './common/configure-app';
 import { getEnv } from './config/env';
 
 async function bootstrap(): Promise<void> {
@@ -22,17 +20,7 @@ async function bootstrap(): Promise<void> {
   // log attacker-controlled; trusting fewer records the proxy's address on every
   // row. See docs/DECISIONS.md D-007.
   app.set('trust proxy', env.TRUST_PROXY);
-  app.use(helmet());
-  app.use(cookieParser());
-  app.enableCors({
-    origin: env.CORS_ORIGINS,
-    credentials: true, // the refresh token is an httpOnly cookie
-    allowedHeaders: ['content-type', 'authorization', 'x-request-id', 'x-device-id'],
-    exposedHeaders: ['x-request-id'],
-  });
-  // No global ValidationPipe: it needs class-validator, which this project does not use.
-  // Request validation is zod, applied per-route with ZodValidationPipe.
-  app.useGlobalFilters(new AllExceptionsFilter());
+  configureApp(app);
   app.enableShutdownHooks();
 
   await app.listen(env.PORT);

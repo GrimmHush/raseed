@@ -15,9 +15,11 @@
     "typecheck": "pnpm -r typecheck",
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down",
-    "db:reset": "docker compose down -v && docker compose up -d --wait && pnpm --filter @raseed/api db:migrate && pnpm --filter @raseed/api db:seed"
+    "db:reset": "docker compose down -v && docker compose up -d --wait && pnpm --filter @raseed/api db:migrate && pnpm --filter @raseed/api db:seed",
+    "test:e2e:browser": "playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "1.61.0",
     "@typescript-eslint/eslint-plugin": "8.18.2",
     "@typescript-eslint/parser": "8.18.2",
     "eslint": "8.57.1",
