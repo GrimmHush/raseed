@@ -142,6 +142,8 @@ model Project {
   itemBalances ItemBalance[]
 
   @@unique([companyId, name])
+  // Target of the composite (companyId, id) foreign keys that stop a cross-tenant reference.
+  @@unique([companyId, id])
   @@index([companyId, status])
   @@map("projects")
 }
@@ -169,9 +171,10 @@ model User {
   updatedAt      DateTime  @updatedAt
 
   company     Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  homeProject Project?   @relation(fields: [homeProjectId], references: [id])
+  homeProject Project?   @relation(fields: [companyId, homeProjectId], references: [companyId, id], onDelete: NoAction)
   movements   Movement[]
 
+  @@unique([companyId, id])
   @@index([companyId, active])
   @@index([homeProjectId, active])
   @@map("users")
@@ -213,6 +216,7 @@ model Category {
   // does not collide with every English-only one.
   @@unique([companyId, nameEn])
   @@unique([companyId, nameAr])
+  @@unique([companyId, id])
   @@map("categories")
 }
 
@@ -228,7 +232,7 @@ model Item {
   minQty       Decimal? @db.Decimal(18, 3)
   tracksExpiry Boolean  @default(false)
   dimensions   String?  @db.VarChar(120)
-  pcsPerBox    Decimal? @db.Decimal(18, 3)
+  pcsPerBox    Int?
   m2PerBox     Decimal? @db.Decimal(18, 3)
   imageUrl     String?  @db.VarChar(2000)
   notes        String?  @db.VarChar(2000)
@@ -239,11 +243,12 @@ model Item {
   updatedAt    DateTime @updatedAt
 
   company      Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  category     Category      @relation(fields: [categoryId], references: [id], onDelete: NoAction)
+  category     Category      @relation(fields: [companyId, categoryId], references: [companyId, id], onDelete: NoAction)
   movements    Movement[]
   itemBalances ItemBalance[]
 
   @@unique([companyId, code])
+  @@unique([companyId, id])
   @@index([companyId, categoryId])
   @@map("items")
 }
@@ -293,14 +298,17 @@ model Movement {
   customFields     Json?
 
   company          Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  project          Project    @relation(fields: [projectId], references: [id], onDelete: NoAction)
-  item             Item       @relation(fields: [itemId], references: [id], onDelete: NoAction)
-  createdBy        User       @relation(fields: [createdById], references: [id], onDelete: NoAction)
-  voidsMovement    Movement?  @relation("MovementVoid", fields: [voidsMovementId], references: [id], onDelete: NoAction)
-  voidedBy         Movement?  @relation("MovementVoid")
-  sourceMovement   Movement?  @relation("MovementSource", fields: [sourceMovementId], references: [id], onDelete: NoAction)
+  project          Project    @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: NoAction)
+  item             Item       @relation(fields: [companyId, itemId], references: [companyId, id], onDelete: NoAction)
+  createdBy        User       @relation(fields: [companyId, createdById], references: [companyId, id], onDelete: NoAction)
+  voidsMovement    Movement?  @relation("MovementVoid", fields: [companyId, voidsMovementId], references: [companyId, id], onDelete: NoAction)
+  // Modelled as a list only because a composite (companyId, voidsMovementId) relation must be
+  // non-unique to Prisma; voidsMovementId @unique above still allows at most one void per movement.
+  voidedBy         Movement[] @relation("MovementVoid")
+  sourceMovement   Movement?  @relation("MovementSource", fields: [companyId, sourceMovementId], references: [companyId, id], onDelete: NoAction)
   derivedMovements Movement[] @relation("MovementSource")
 
+  @@unique([companyId, id])
   // The replay read order, so a 10k-movement item card needs no sort.
   @@index([companyId, projectId, itemId, occurredAt, createdAt, id])
   // The price-pending alert (HANDOVER 7.8).
@@ -319,8 +327,8 @@ model ItemBalance {
   updatedAt DateTime @updatedAt
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  project Project @relation(fields: [projectId], references: [id], onDelete: NoAction)
-  item    Item    @relation(fields: [itemId], references: [id], onDelete: NoAction)
+  project Project @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: NoAction)
+  item    Item    @relation(fields: [companyId, itemId], references: [companyId, id], onDelete: NoAction)
 
   @@id([projectId, itemId])
   @@index([companyId])

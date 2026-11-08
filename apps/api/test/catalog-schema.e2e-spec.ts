@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
-import { MONEY_DP, QTY_DP, UNIT_COST_DP, decimalString } from '@raseed/shared';
+import { randomUUID } from 'node:crypto';
+import { MONEY_DP, QTY_DP, UNIT_COST_DP, createItemSchema, decimalString } from '@raseed/shared';
 
 // Ties the shared validation constants to the real column types. decimalString()
 // caps integer digits at 18 minus the scale, derived from the migration's
@@ -16,7 +17,6 @@ const COLUMNS: { table: string; column: string; dp: number }[] = [
   { table: 'item_balances', column: 'avgCost', dp: UNIT_COST_DP },
   { table: 'item_balances', column: 'value', dp: MONEY_DP },
   { table: 'items', column: 'minQty', dp: QTY_DP },
-  { table: 'items', column: 'pcsPerBox', dp: QTY_DP },
   { table: 'items', column: 'm2PerBox', dp: QTY_DP },
 ];
 
@@ -47,6 +47,15 @@ describe('shared decimal validation agrees with the migrated column types', () =
       expect(schema.safeParse(`1.${'0'.repeat(scale + 1)}`).success).toBe(false);
     },
   );
+
+  it('items.pcsPerBox is an integer column, as the shared schema validates it', async () => {
+    const rows = await admin.$queryRaw<{ data_type: string }[]>`
+      SELECT data_type FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'items' AND column_name = 'pcsPerBox'`;
+    expect(rows[0]?.data_type).toBe('integer');
+    expect(createItemSchema.safeParse({ code: 'A', nameEn: 'A', categoryId: randomUUID(), unit: 'box', pcsPerBox: 1.5 }).success).toBe(false);
+    expect(createItemSchema.safeParse({ code: 'A', nameEn: 'A', categoryId: randomUUID(), unit: 'box', pcsPerBox: 12 }).success).toBe(true);
+  });
 
   it('the widest value the schema accepts survives a cast to the column type', async () => {
     // Behavioural twin of the metadata check: the cast raises "numeric field
