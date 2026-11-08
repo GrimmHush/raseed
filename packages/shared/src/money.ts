@@ -5,6 +5,8 @@ Decimal.set({ precision: 28, rounding: Decimal.ROUND_HALF_UP });
 
 export const MONEY_DP = 2;
 export const QTY_DP = 3;
+/** Scale of unit price / unit cost / average cost columns, Decimal(18,4). */
+export const UNIT_COST_DP = 4;
 
 /**
  * The only way to construct a Decimal in this codebase. Rejects NaN and

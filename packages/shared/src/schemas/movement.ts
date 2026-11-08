@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ReturnReason, type ReturnReasonValue } from '../enums';
-import { MONEY_DP, QTY_DP } from '../money';
+import { QTY_DP, UNIT_COST_DP } from '../money';
 import { customFieldsSchema } from './catalog';
 import { decimalString, positiveDecimalString } from './decimal';
 
@@ -29,14 +29,14 @@ const movementBase = {
 
 export const createOpeningBalanceSchema = z.object({
   ...movementBase,
-  unitCost: decimalString(MONEY_DP),
+  unitCost: decimalString(UNIT_COST_DP),
 });
 export type CreateOpeningBalanceInput = z.infer<typeof createOpeningBalanceSchema>;
 
 export const createReceiptSchema = z.object({
   ...movementBase,
   /** Absent means price pending; '0' is a genuine free delivery. */
-  unitPrice: decimalString(MONEY_DP).optional(),
+  unitPrice: decimalString(UNIT_COST_DP).optional(),
   supplier: optionalText(200),
   docNo: optionalText(100),
   expiryDate: z
@@ -59,7 +59,7 @@ export const createIssueSchema = z.object({
 });
 export type CreateIssueInput = z.infer<typeof createIssueSchema>;
 
-export const setReceiptPriceSchema = z.object({ unitPrice: decimalString(MONEY_DP) });
+export const setReceiptPriceSchema = z.object({ unitPrice: decimalString(UNIT_COST_DP) });
 export type SetReceiptPriceInput = z.infer<typeof setReceiptPriceSchema>;
 
 /**
