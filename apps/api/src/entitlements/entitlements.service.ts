@@ -1,0 +1,87 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { ERROR_CODES } from '@raseed/shared';
+import { DomainException } from '../common/errors/domain.exception';
+import { PrismaService } from '../prisma/prisma.service';
+import { currentTenant } from '../tenancy/tenant-context';
+
+/**
+ * Plan limits (HANDOVER section 5). Limits and seat counts are read from the
+ * Plan and Project rows, never from constants: prices and limits live in the
+ * database, and SEATS_PER_PROJECT exists only to seed it.
+ *
+ * Both assert* methods run inside the caller's request transaction (the one
+ * runInTenant opened), so the company row lock they take is held until that
+ * request commits or rolls back. Callers must insert the project or user in
+ * the same request, after the assertion; the lock is what makes
+ * check-then-insert safe.
+ */
+@Injectable()
+export class EntitlementsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /** Locks the company row, counts ACTIVE projects, throws PLAN_PROJECT_LIMIT. */
+  async assertCanAddProject(): Promise<void> {
+    await this.lockCompany();
+    const { used, max } = await this.projectUsage();
+    // Explicit null branch: `used >= null` is false in JS, which would be
+    // right by accident. Null means unlimited and should say so.
+    if (max === null) return;
+    if (used >= max) {
+      throw DomainException.conflict(ERROR_CODES.PLAN_PROJECT_LIMIT, { used, max, upgrade: true });
+    }
+  }
+
+  /** Locks the company row, counts active users in the project, throws SEAT_LIMIT. */
+  async assertCanAddSeat(projectId: string): Promise<void> {
+    await this.lockCompany();
+    const { used, total } = await this.seatUsage(projectId);
+    if (used >= total) {
+      throw DomainException.conflict(ERROR_CODES.SEAT_LIMIT, { projectId, used, total });
+    }
+  }
+
+  /** For the UI's "2 of 3 used" counter (HANDOVER section 8.13). Takes no lock. */
+  async seatUsage(projectId: string): Promise<{ used: number; total: number }> {
+    const db = this.prisma.db;
+    const project = await db.project.findFirst({ where: { id: projectId }, select: { extraSeats: true } });
+    if (!project) throw DomainException.notFound('project');
+    const { seatsPerProject } = await this.plan();
+    // Deactivated users free their seat (HANDOVER section 5.5).
+    const used = await db.user.count({ where: { homeProjectId: projectId, active: true } });
+    return { used, total: seatsPerProject + project.extraSeats };
+  }
+
+  /** For the UI's "Add project" disabled state. Takes no lock. `max: null` means unlimited. */
+  async projectUsage(): Promise<{ used: number; max: number | null }> {
+    const { maxProjects } = await this.plan();
+    // Archived projects free their slot (HANDOVER section 5.5).
+    const used = await this.prisma.db.project.count({ where: { status: 'ACTIVE' } });
+    return { used, max: maxProjects };
+  }
+
+  /**
+   * SELECT ... FOR UPDATE on the company row. `$queryRaw` is NOT rewritten by
+   * the tenancy extension, so the id is interpolated explicitly (as a bound
+   * parameter, never concatenated). RLS still applies to the statement: a
+   * forged or unknown company id selects zero rows and locks nothing, so
+   * anything other than exactly one row is refused. A missing lock must never
+   * read as a taken one.
+   */
+  private async lockCompany(): Promise<void> {
+    const { companyId } = currentTenant();
+    const rows = await this.prisma.db.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "companies" WHERE "id" = ${companyId}::uuid FOR UPDATE`;
+    if (rows.length !== 1) {
+      throw new DomainException(ERROR_CODES.TENANT_CONTEXT_MISSING, HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+  }
+
+  private async plan(): Promise<{ maxProjects: number | null; seatsPerProject: number }> {
+    const subscription = await this.prisma.db.subscription.findFirst({
+      select: { plan: { select: { maxProjects: true, seatsPerProject: true } } },
+    });
+    // Every company gets a subscription at signup; absence is a data fault, not a limit.
+    if (!subscription) throw new DomainException(ERROR_CODES.INTERNAL, HttpStatus.INTERNAL_SERVER_ERROR);
+    return subscription.plan;
+  }
+}
