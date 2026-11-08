@@ -1,0 +1,105 @@
+import { Test } from '@nestjs/testing';
+import { PrismaClient } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { PrismaModule } from '../src/prisma/prisma.module';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { deleteLedgerFixture, insertLedgerFixture, type LedgerFixture } from './helpers/ledger-fixture';
+
+// Connects as the APP role (TEST_DATABASE_URL via PrismaService), not the admin
+// role: a grant is only proven by the role it restricts. Each refusal is paired
+// with a control that writes the permitted columns, so "permission denied" cannot
+// be the result of the whole table having become unwritable.
+describe('movements ledger is append-only for the application role', () => {
+  let prisma: PrismaService;
+  let admin: PrismaClient;
+  let f: LedgerFixture;
+  const ctx = () => ({ companyId: f.companyId, userId: f.userId, role: 'STORES_MANAGER' as const, homeProjectId: null });
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [PrismaModule] }).compile();
+    await moduleRef.init();
+    prisma = moduleRef.get(PrismaService);
+    admin = new PrismaClient({ datasourceUrl: process.env.TEST_ADMIN_DATABASE_URL });
+    f = await insertLedgerFixture(admin);
+  });
+
+  afterAll(async () => {
+    await deleteLedgerFixture(admin, f);
+    await admin.$disconnect();
+    await prisma.onModuleDestroy();
+  });
+
+  const read = () =>
+    admin.$queryRaw<
+      { qty: string; unitCost: string | null; totalValue: string | null; unitPrice: string | null; pricePending: boolean; voided: boolean }[]
+    >`SELECT qty::text, "unitCost"::text, "totalValue"::text, "unitPrice"::text, "pricePending", voided
+      FROM movements WHERE id = ${f.movementId}::uuid`;
+
+  it('refuses to rewrite a movement quantity', async () => {
+    await expect(
+      prisma.runInTenant(ctx(), (db) => db.$executeRaw`UPDATE "movements" SET "qty" = 1 WHERE "id" = ${f.movementId}::uuid`),
+    ).rejects.toThrow(/permission denied/i);
+    expect((await read())[0]?.qty).toBe('100.000');
+  });
+
+  it.each([
+    ['occurredAt', `UPDATE "movements" SET "occurredAt" = now() - interval '30 days' WHERE "id" = $1::uuid`],
+    ['itemId', `UPDATE "movements" SET "itemId" = "itemId" WHERE "id" = $1::uuid`],
+    ['projectId', `UPDATE "movements" SET "projectId" = "projectId" WHERE "id" = $1::uuid`],
+    ['type', `UPDATE "movements" SET "type" = 'ISSUE' WHERE "id" = $1::uuid`],
+    ['direction', `UPDATE "movements" SET "direction" = 'OUT' WHERE "id" = $1::uuid`],
+    ['sourceUnitCost', `UPDATE "movements" SET "sourceUnitCost" = 1 WHERE "id" = $1::uuid`],
+  ])('refuses to rewrite %s, even to its own value', async (_column, sql) => {
+    await expect(prisma.runInTenant(ctx(), (db) => db.$executeRawUnsafe(sql, f.movementId))).rejects.toThrow(
+      /permission denied/i,
+    );
+  });
+
+  it('refuses to delete a movement', async () => {
+    await expect(
+      prisma.runInTenant(ctx(), (db) => db.$executeRaw`DELETE FROM "movements" WHERE "id" = ${f.movementId}::uuid`),
+    ).rejects.toThrow(/permission denied/i);
+    expect(await read()).toHaveLength(1);
+  });
+
+  it('allows the valuation columns to be written', async () => {
+    const updated = await prisma.runInTenant(
+      ctx(),
+      (db) => db.$executeRaw`UPDATE "movements"
+        SET "unitCost" = 816.6667, "totalValue" = 81666.67, "unitPrice" = 816.6667,
+            "pricePending" = true, "voided" = true
+        WHERE "id" = ${f.movementId}::uuid`,
+    );
+    expect(updated).toBe(1);
+    expect((await read())[0]).toEqual({
+      qty: '100.000',
+      unitCost: '816.6667',
+      totalValue: '81666.67',
+      unitPrice: '816.6667',
+      pricePending: true,
+      voided: true,
+    });
+  });
+
+  it('still lets the app role insert movements', async () => {
+    const id = randomUUID();
+    await prisma.runInTenant(
+      ctx(),
+      (db) => db.$executeRaw`INSERT INTO "movements" (id, "companyId", "projectId", "itemId", type, direction, qty, "occurredAt", "createdById")
+        VALUES (${id}::uuid, ${f.companyId}::uuid, ${f.projectId}::uuid, ${f.itemId}::uuid, 'ISSUE', 'OUT', 5, now(), ${f.userId}::uuid)`,
+    );
+    const rows = await admin.$queryRaw<{ id: string }[]>`SELECT id FROM movements WHERE id = ${id}::uuid`;
+    expect(rows).toHaveLength(1);
+  });
+
+  it('gives the pre-authentication role no privilege on any M1 table', async () => {
+    const auth = new PrismaClient({ datasourceUrl: process.env.TEST_AUTH_DATABASE_URL });
+    try {
+      for (const table of ['categories', 'items', 'movements', 'item_balances']) {
+        await expect(auth.$queryRawUnsafe(`SELECT 1 FROM "${table}" LIMIT 1`)).rejects.toThrow(/permission denied/i);
+      }
+    } finally {
+      await auth.$disconnect();
+    }
+  });
+});

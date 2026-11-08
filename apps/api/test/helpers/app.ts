@@ -58,6 +58,6 @@ export async function createTestApp(extraImports: ModuleMetadata['imports'] = []
  */
 export async function resetDb(ctx: TestApp): Promise<void> {
   await ctx.owner.$executeRawUnsafe(
-    'TRUNCATE TABLE audit_logs, users, projects, subscriptions, companies CASCADE',
+    'TRUNCATE TABLE audit_logs, movements, item_balances, items, categories, users, projects, subscriptions, companies CASCADE',
   );
 }
