@@ -187,14 +187,14 @@ The assertion is on the Arabic string from `errors.json`, not on a status code: 
 
 The API must run against the **test** database, not the dev one: these specs create companies. Set `env: { DATABASE_URL: process.env.TEST_DATABASE_URL, … }` on the API `webServer` entry, mirroring `apps/api/test/setup-env.ts`, and fail fast if `TEST_DATABASE_URL` is unset.
 
-- [ ] **Step 3: Run the test to verify it fails**
+- [ ] **Step 3: Add `@playwright/test` and the scripts**
+
+Pin an exact version in the root `package.json` devDependencies. Add `"test:e2e:browser": "playwright test"`. Add `e2e/.gitignore` for `test-results/` and `playwright-report/`. Run `npx playwright install chromium`.
+
+- [ ] **Step 4: Run the tests to verify they fail**
 
 Run: `pnpm test:e2e:browser`
-Expected: FAIL — `@playwright/test` is not installed, then (after install) the servers boot and the specs fail on whatever is actually broken at the seam. **Record the failure reason in the task report**: that reason is the only evidence M0's exit criterion was genuinely untested rather than merely undemonstrated. If both specs pass on the first run, say so plainly — the gap was documentation, not behaviour.
-
-- [ ] **Step 4: Add `@playwright/test` and the scripts**
-
-Pin an exact version in the root `package.json` devDependencies. Add `"test:e2e:browser": "playwright test"`. Add `e2e/.gitignore` for `test-results/` and `playwright-report/`.
+Expected: the servers boot and the specs fail on whatever is actually broken at the seam. **Record the failure reason in the task report**: that reason is the only evidence M0's exit criterion was genuinely untested rather than merely undemonstrated. If all three specs pass on the first run, say so plainly — the gap was documentation, not behaviour, and that is a perfectly good outcome to report.
 
 - [ ] **Step 5: Extract `configureApp` and use it in both places**
 
@@ -295,7 +295,8 @@ Force Western digits by appending the numbering-system subtag to the locale (`ar
 - [ ] **Step 4: Run to verify they pass**
 
 Run: `pnpm --filter @raseed/shared test -- format`
-Expected: PASS (8 tests).
+Expected: PASS (6 tests). Do not add tests to reach a different number -- if the
+count disagrees with the file, the plan's count is the thing that is wrong.
 
 - [ ] **Step 5: Add the enums to `enums.ts`**
 
@@ -518,11 +519,19 @@ Then the grants. `docker/init-db.sql` declares default privileges for `raseed_ow
 
 ```sql
 GRANT SELECT, INSERT, UPDATE, DELETE ON "categories", "items", "item_balances" TO "raseed_app";
+
+-- Append-only ledger (HANDOVER 7.2): "Rows are never updated in place for
+-- quantities or costs that users entered" -- corrections are a VOID row plus a
+-- new movement.
+--
+-- The REVOKE is load-bearing and MUST come first. `ALTER DEFAULT PRIVILEGES`
+-- in docker/init-db.sql already granted table-level UPDATE and DELETE on every
+-- future table to raseed_app, and PostgreSQL grants are ADDITIVE: a
+-- column-level GRANT layered on a table-level one restricts nothing. Without
+-- these two lines the column list below is decoration and the append-only
+-- guarantee reads as true while being false.
+REVOKE UPDATE, DELETE ON "movements" FROM "raseed_app";
 GRANT SELECT, INSERT ON "movements" TO "raseed_app";
--- Append-only ledger (HANDOVER 7.2): corrections are a VOID row plus a new
--- movement, never an in-place edit. UPDATE is granted for the two
--- valuation-owned columns only, via a trigger-enforced check below, because
--- Postgres column-level UPDATE cannot express "and nothing else changed".
 GRANT UPDATE ("unitCost", "totalValue", "unitPrice", "pricePending", "voided") ON "movements" TO "raseed_app";
 
 DO $$ BEGIN
@@ -543,6 +552,22 @@ Add `Category: 'companyId'`, `Item: 'companyId'`, `Movement: 'companyId'`, `Item
 
 Run: `pnpm --filter @raseed/api test -- tenant.extension`
 Expected: PASS. Then **prove the guard works**: temporarily delete the `Movement` line from `TENANT_MODELS` and re-run — it must FAIL naming `Movement`. Restore the line. A registry guard nobody has seen fail is a registry guard that does not run.
+
+- [ ] **Step 5b: Prove the append-only grant actually binds**
+
+A grant nobody has watched refuse something is a grant that may not work. Create `apps/api/test/append-only.e2e-spec.ts`, which connects as the **app** role (`TEST_DATABASE_URL`, not the admin URL) inside a tenant context and asserts:
+
+```ts
+it('refuses to rewrite a movement quantity', async () => {
+  await expect(
+    prisma.runInTenant(ctx, (db) => db.$executeRaw`UPDATE "movements" SET "qty" = 1 WHERE "id" = ${id}::uuid`),
+  ).rejects.toThrow(/permission denied/i);
+});
+it('refuses to delete a movement', async () => { … });
+it('allows the valuation columns to be written', async () => { … });
+```
+
+The third assertion is what stops the revoke from being over-broad: if it fails, `recompute` in Task 9 cannot work, and finding that out here is far cheaper than finding it out there.
 
 - [ ] **Step 6: Extend `resetDb` and apply the migration**
 
@@ -742,7 +767,9 @@ git commit -m "feat(api): add the deterministic moving-average valuation engine"
 HANDOVER §5's "hard enforcement" is non-negotiable and clause 4 names the mechanism: "Check limits inside a DB transaction with a row lock on the company (`SELECT ... FOR UPDATE`) to prevent races creating extra projects/users." The milestone's second gate is "limits enforced under concurrent requests", so the concurrency test is the deliverable, not a nicety. Test-first per §19.
 
 **Files:**
-- Create: `apps/api/src/entitlements/entitlements.service.ts`, `apps/api/src/entitlements/entitlements.module.ts`, `apps/api/test/entitlements.e2e-spec.ts`
+- Create: `apps/api/src/entitlements/entitlements.service.ts`, `apps/api/src/entitlements/entitlements.module.ts`, `apps/api/test/entitlements.lock.e2e-spec.ts`
+
+> **Pre-flight ruling F2.** The HTTP concurrency suite below cannot live in this task: it calls `POST /projects` and `POST /users`, which do not exist until Tasks 6 and 7. Leaving a suite red across two tasks would break this plan's own constraint that each task ends with a testable deliverable, and would train the next reviewers to tolerate red. **This task proves the lock directly, with no HTTP.** The three-project race moves to Task 6 and the four-user race to Task 7, each landing in the task that owns its endpoint. HANDOVER §16's gate is unchanged.
 
 **Interfaces:**
 - Consumes: `PrismaService.db`, `currentTenant()`.
@@ -764,53 +791,64 @@ export class EntitlementsService {
 
 Both `assert*` methods run inside the caller's request transaction — the one the `TenantTransactionInterceptor` already opened — so the lock they take is released when the request commits. `TenantDb` deliberately has no `$transaction` (M0 removed it, so a nested transaction is a compile error); do not reach for one.
 
-- [ ] **Step 1: Write the concurrency test** — `apps/api/test/entitlements.e2e-spec.ts`
+- [ ] **Step 1: Write the lock proof** — `apps/api/test/entitlements.lock.e2e-spec.ts`
 
-The gate. A sequential test passes against a read-then-write check and proves nothing.
+This is the mechanism test, and it needs no routes. Two `runInTenant` transactions on the same company, both calling `assertCanAddProject`; the second must block until the first commits.
 
 ```ts
-it('rejects all but one of three concurrent project creations on BASIC', async () => {
-  // BASIC allows 1 project; signup creates none.
-  const results = await Promise.allSettled(
-    ['Alpha', 'Beta', 'Gamma'].map((name) =>
-      request(app.getHttpServer())
-        .post('/projects')
-        .set('authorization', `Bearer ${tenant.token}`)
-        .send({ name }),
-    ),
-  );
-  const created = results.filter((r) => r.status === 'fulfilled' && r.value.status === 201);
-  const refused = results.filter((r) => r.status === 'fulfilled' && r.value.status === 409);
+it('serialises two concurrent limit checks on the same company', async () => {
+  const order: string[] = [];
+  let releaseFirst: () => void;
+  const gate = new Promise<void>((r) => { releaseFirst = r; });
 
-  expect(created).toHaveLength(1);
-  expect(refused).toHaveLength(2);
-  expect(refused.map((r) => (r as PromiseFulfilledResult<Response>).value.body.code))
-    .toEqual([ERROR_CODES.PLAN_PROJECT_LIMIT, ERROR_CODES.PLAN_PROJECT_LIMIT]);
-  expect(await ctx.owner.project.count({ where: { companyId: tenant.companyId } })).toBe(1);
+  const first = prisma.runInTenant(ctx(companyA), async () => {
+    await entitlements.assertCanAddProject();
+    order.push('first-locked');
+    await gate;                       // hold the lock
+    order.push('first-committing');
+  });
+  await waitFor(() => order.includes('first-locked'));
+
+  const second = prisma.runInTenant(ctx(companyA), async () => {
+    await entitlements.assertCanAddProject();
+    order.push('second-locked');
+  });
+  // The second must NOT have acquired the lock while the first holds it.
+  await delay(250);
+  expect(order).not.toContain('second-locked');
+
+  releaseFirst!();
+  await Promise.all([first, second]);
+  expect(order).toEqual(['first-locked', 'first-committing', 'second-locked']);
 });
 
-it('rejects the fourth concurrent user in a 3-seat project', async () => {
-  // Four at once into a project holding one user: exactly two must succeed.
-  …
-  expect(created).toHaveLength(2);
-  expect(refused.every((r) => r.body.code === ERROR_CODES.SEAT_LIMIT)).toBe(true);
-  expect(await ctx.owner.user.count({ where: { homeProjectId: project.id, active: true } })).toBe(3);
+it('does not serialise checks for different companies', async () => {
+  // Same shape, companyA and companyB: both must acquire immediately.
+  // Without this, a lock on the wrong row (or a table lock) passes the test above.
 });
 
-it('counts extraSeats toward the project total', async () => { … });
-it('does not count a deactivated user against the seat limit', async () => { … });  // 5.6
-it('does not count an archived project against the project limit', async () => { … });  // 5.6
-it('allows unlimited projects on ENTERPRISE (maxProjects null)', async () => { … });
+it('throws TENANT_CONTEXT_MISSING when the lock selects no row', async () => {
+  // A forged company id is filtered by RLS, so FOR UPDATE locks nothing and
+  // returns zero rows -- which must not read as a successfully taken lock.
+});
 ```
 
-Three concurrent requests each hold a pooled connection for the whole request, and `runInTenant` fails after `maxWait: 5_000` rather than queueing. The e2e suite's default pool must therefore be at least 4 — if these tests fail with P2028 rather than 409, that is the connection ceiling, not the lock. Set `connection_limit` in `.env.test.example` and say so in the report.
+The second spec is the one that stops a false pass: a lock taken on the wrong row, or a `LOCK TABLE`, satisfies the first spec perfectly.
 
-The database-count assertion after each is what distinguishes "the API returned 409" from "the API returned 409 *and* no extra row exists". Without it, a check that refuses the response after writing the row passes.
+The HTTP races that Tasks 6 and 7 inherit are specified there. For reference, they assert that of three concurrent `POST /projects` on BASIC exactly one returns 201 and two return 409 `PLAN_PROJECT_LIMIT`, and that of four concurrent `POST /users` into a 3-seat project holding one user exactly two succeed — each followed by a database count, because a service that returns 409 *after* inserting the row passes a response-only assertion.
+
+A pooling note that Tasks 6 and 7 both need: each in-flight request holds one
+pooled connection for its whole duration, and `runInTenant` fails after
+`maxWait: 5_000` rather than queueing. The e2e suite's pool must therefore be at
+least 5 for the four-user race. If a concurrency test fails with P2028 rather
+than 409, that is the connection ceiling, not the lock. Set `connection_limit`
+in `.env.test.example` as part of THIS task, so both later tasks inherit it.
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
 Run: `pnpm --filter @raseed/api test:e2e -- entitlements`
-Expected: FAIL — `POST /projects` 404 (no route until Task 6). Write the service here and let the suite stay red until Task 6 lands the controller; note in the report that it is red for that reason.
+Expected: FAIL — `EntitlementsService` does not exist. The lock specs need no HTTP
+route, so this task goes green on its own.
 
 - [ ] **Step 3: Implement `EntitlementsService`**
 
@@ -827,14 +865,18 @@ await this.prisma.db.$queryRaw`
 
 Seat total is `plan.seatsPerProject + project.extraSeats`, read from the DB, never from the `SEATS_PER_PROJECT` constant — HANDOVER §5 says prices and limits live in the `Plan` table, not in code. `SEATS_PER_PROJECT` exists only to seed it.
 
-- [ ] **Step 4: Verify the lock actually serialises**
+- [ ] **Step 4: Run the lock proof**
 
-A unit-level proof that does not depend on Task 6: open two `runInTenant` transactions on the same company, call `assertCanAddProject` in both, and assert the second blocks until the first commits. Add it as `entitlements.lock.e2e-spec.ts`. A `FOR UPDATE` against the wrong row, or a statement RLS filtered to zero rows, takes no lock and this is the only test that notices.
+Run: `pnpm --filter @raseed/api test:e2e -- entitlements`
+Expected: PASS (3 tests). Then prove the proof: change the lock to
+`SELECT "id" FROM "companies" WHERE "id" = ${companyId}::uuid` with no
+`FOR UPDATE`, re-run, and confirm the first spec FAILS. Restore it. A
+serialisation test that passes without a lock is testing the event loop.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add apps/api/src/entitlements apps/api/test/entitlements.e2e-spec.ts apps/api/test/entitlements.lock.e2e-spec.ts .env.test.example
+git add apps/api/src/entitlements apps/api/test/entitlements.lock.e2e-spec.ts .env.test.example
 git commit -m "feat(api): enforce project and seat limits under a company row lock"
 ```
 
@@ -886,6 +928,33 @@ it('returns 404, not 403, for another company project', async () => { … });  /
 it('frees a project slot when the project is archived', async () => { … });  // 5.6
 it('rejects a PATCH against an archived project with PROJECT_ARCHIVED', async () => { … });
 it('audits the creation with the project id and name', async () => { … });  // 13
+
+// Relocated here by pre-flight ruling F2. HANDOVER 5.4 names the mechanism and
+// 16 makes it a milestone gate, so it is proven in the task that owns the route.
+it('rejects all but one of three concurrent project creations on BASIC', async () => {
+  // BASIC allows 1 project; signup creates none.
+  const results = await Promise.allSettled(
+    ['Alpha', 'Beta', 'Gamma'].map((name) =>
+      request(app.getHttpServer())
+        .post('/projects')
+        .set('authorization', `Bearer ${tenant.token}`)
+        .send({ name }),
+    ),
+  );
+  const created = results.filter((r) => r.status === 'fulfilled' && r.value.status === 201);
+  const refused = results.filter((r) => r.status === 'fulfilled' && r.value.status === 409);
+
+  expect(created).toHaveLength(1);
+  expect(refused).toHaveLength(2);
+  expect(refused.map((r) => (r as PromiseFulfilledResult<Response>).value.body.code))
+    .toEqual([ERROR_CODES.PLAN_PROJECT_LIMIT, ERROR_CODES.PLAN_PROJECT_LIMIT]);
+  // The row count is the assertion that matters: a service returning 409 AFTER
+  // inserting passes a response-only check.
+  expect(await ctx.owner.project.count({ where: { companyId: tenant.companyId } })).toBe(1);
+});
+
+it('allows unlimited projects on ENTERPRISE (maxProjects null)', async () => { … });  // 5
+it('does not count an archived project against the project limit', async () => { … });  // 5.6
 ```
 
 The founder auto-assignment is the Q1 ruling made concrete: signup creates a MANAGEMENT user with `homeProjectId: null` because no project exists yet, and leaving it null permanently would give every BASIC company a fourth seat for free. Creating the first project is the moment the hole closes.
@@ -963,6 +1032,29 @@ it('refuses user management to a STORES_MANAGER', async () => { … });
 it('audits a role change with before and after', async () => { … });  // 13
 it('audits a logout', async () => { … });  // M0-RULINGS ruling 38
 it('never exposes passwordHash or sessionVersion through any user route', async () => { … });
+
+// Relocated here by pre-flight ruling F2, the seat half of HANDOVER 16's
+// "limits enforced under concurrent requests" gate.
+it('rejects all but two of four concurrent user creations in a 3-seat project', async () => {
+  // The project already holds one active user, so exactly two of the four win.
+  const results = await Promise.allSettled(
+    ['a', 'b', 'c', 'd'].map((k) =>
+      request(app.getHttpServer())
+        .post('/users')
+        .set('authorization', `Bearer ${tenant.token}`)
+        .send({ name: `User ${k}`, email: `seat-${k}@example.com`, role: 'STOREKEEPER', homeProjectId: project.id }),
+    ),
+  );
+  const created = results.filter((r) => r.status === 'fulfilled' && r.value.status === 201);
+  const refused = results.filter((r) => r.status === 'fulfilled' && r.value.status === 409);
+
+  expect(created).toHaveLength(2);
+  expect(refused).toHaveLength(2);
+  expect(refused.every((r) => (r as PromiseFulfilledResult<Response>).value.body.code === ERROR_CODES.SEAT_LIMIT)).toBe(true);
+  expect(await ctx.owner.user.count({ where: { homeProjectId: project.id, active: true } })).toBe(3);
+});
+
+it('counts extraSeats toward the project total', async () => { … });  // 5
 ```
 
 The "never returns it again" test is the one that makes the one-time claim true. HANDOVER §8.2 wants invited users; there is no mail transport configured (`MAIL_FROM` exists, nothing sends), so M1 shows the password once to the MANAGEMENT user who created the account. Record as **D-011**, with the consequence that the password travels out of band and email invites are M2 or later.
@@ -1197,7 +1289,11 @@ Order inside the request transaction, and the order is the correctness argument:
 3. `occurredAt` against `company.backdateLimitDays`; beyond it requires `STORES_MANAGER`.
 4. For an outbound type: `lockBalance`, then compare — `INSUFFICIENT_STOCK` if short.
 5. Round at the boundary (`roundQty`, `roundMoney`) so the stored and returned values match (Review Focus 1).
-6. Insert the movement with its `direction` from `fixedDirectionOf(type)`.
+6. Insert the movement with its `direction` from `fixedDirectionOf(type)`. That
+   function returns `null` for `ADJUSTMENT` and `VOID`; **throw** on null rather
+   than asserting non-null with `!`. M1 ships none of those types, so the branch
+   is unreachable today — which is exactly why a `!` would pass review here and
+   then misfile every adjustment as `IN` when M2 adds it (pre-flight ruling F3).
 7. `recompute(projectId, itemId)`.
 8. `audit.record`.
 
@@ -1255,7 +1351,15 @@ it('returns 404 for an item in another company', async () => { … });
 Run: `pnpm --filter @raseed/api test:e2e -- item-card`
 Expected: FAIL — 404.
 
-Implement by replaying the full ledger and slicing the requested window out of the result, so the running balance and the date-window opening balance both come from the same source of truth as `ItemBalance`. If that misses §13's 2s/10k target, measure it and record the number before changing the approach (D-012).
+Implement by replaying the full ledger and slicing the requested window out of the result, so the running balance and the date-window opening balance both come from the same source of truth as `ItemBalance`.
+
+Call `replay` **directly**, never `ValuationService.recompute` — `recompute`
+writes, and this is a GET (pre-flight ruling F4). Beyond being wrong on its own
+terms, after Task 3's `REVOKE UPDATE ON "movements"` the read path holds no
+privilege on most of the columns `recompute` touches, so the wrong choice fails
+at the database under load rather than in review. Add a read-only
+`ValuationService.project(projectId, itemId)` that loads and replays without
+writing, and have `recompute` call it. If that misses §13's 2s/10k target, measure it and record the number before changing the approach (D-012).
 
 - [ ] **Step 3: Extend the isolation matrix**
 
@@ -1427,6 +1531,12 @@ it('shows a provisional-value notice when a price is pending', async () => { …
 The client-side balance check is an early warning only (§11: "Client checks against cached balance before queuing to catch obvious errors early"). It must never suppress the server's answer, and both must reach the user — otherwise a stale cache turns a refused issue into an apparently successful one, which is the exact failure M5's sync issues exist to surface.
 
 Mobile-first: numeric inputs get `inputMode="decimal"`, targets are at least 44px, and the layout works at 360px. Logical utilities only.
+
+The item card's balance row carries `data-testid="balance-qty"` and
+`data-testid="balance-value"` (pre-flight ruling F5). Task 15 asserts the
+milestone's acceptance numbers through those hooks, and its assertions are not
+to be rewritten to match whatever markup appears — the hooks are the cheaper
+half of the contract.
 
 - [ ] **Step 3: Run the full web suite and commit**
 
