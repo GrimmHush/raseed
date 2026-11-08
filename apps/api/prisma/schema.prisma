@@ -279,13 +279,13 @@ model Movement {
   occurredAt       DateTime
   createdAt        DateTime          @default(now())
   createdById      String            @db.Uuid
-  docNo            String?           @db.VarChar(80)
+  docNo            String?           @db.VarChar(100)
   supplier         String?           @db.VarChar(200)
-  block            String?           @db.VarChar(80)
-  floor            String?           @db.VarChar(80)
-  apartment        String?           @db.VarChar(80)
-  element          String?           @db.VarChar(80)
-  supervisor       String?           @db.VarChar(120)
+  block            String?           @db.VarChar(100)
+  floor            String?           @db.VarChar(100)
+  apartment        String?           @db.VarChar(100)
+  element          String?           @db.VarChar(100)
+  supervisor       String?           @db.VarChar(200)
   expiryDate       DateTime?         @db.Date
   returnReason     ReturnReason?
   returnNote       String?           @db.VarChar(1000)

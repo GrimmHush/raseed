@@ -1,13 +1,27 @@
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
-import { MONEY_DP, QTY_DP, UNIT_COST_DP, createItemSchema, decimalString } from '@raseed/shared';
+import {
+  MONEY_DP,
+  QTY_DP,
+  UNIT_COST_DP,
+  createCategorySchema,
+  createIssueSchema,
+  createItemSchema,
+  createReceiptSchema,
+  decimalString,
+  returnDetailsSchema,
+} from '@raseed/shared';
+import type { ZodTypeAny } from 'zod';
 
-// Ties the shared validation constants to the real column types. decimalString()
-// caps integer digits at 18 minus the scale, derived from the migration's
-// Decimal(18, s) columns; nothing else connects the two, so a later migration
-// that widened or narrowed a column would leave validation silently disagreeing
-// (a 422 that should have been accepted, or a numeric-overflow 500 at the database).
-const COLUMNS: { table: string; column: string; dp: number }[] = [
+// Ties the shared validation layer to the migrated column types, in both
+// dimensions that can disagree: numeric precision/scale, and text length. A
+// column narrower than validation turns a value the API accepted into a 500
+// (22001 / numeric overflow); a column wider is safe but is reported where it is
+// not deliberate. The tables are enumerated from the catalog, so a column added
+// or renamed by a later migration fails here until it is accounted for.
+const TABLES = ['categories', 'items', 'movements', 'item_balances'];
+
+const DECIMAL_COLUMNS: { table: string; column: string; dp: number }[] = [
   { table: 'movements', column: 'qty', dp: QTY_DP },
   { table: 'movements', column: 'unitPrice', dp: UNIT_COST_DP },
   { table: 'movements', column: 'unitCost', dp: UNIT_COST_DP },
@@ -20,7 +34,58 @@ const COLUMNS: { table: string; column: string; dp: number }[] = [
   { table: 'items', column: 'm2PerBox', dp: QTY_DP },
 ];
 
-describe('shared decimal validation agrees with the migrated column types', () => {
+/** The max() of a string field, looking through optional / transform / refine wrappers. */
+function maxLength(schema: ZodTypeAny): number {
+  let node: ZodTypeAny = schema;
+  for (;;) {
+    const def = node._def as { typeName: string; innerType?: ZodTypeAny; schema?: ZodTypeAny; checks?: { kind: string; value: number }[] };
+    if (def.typeName === 'ZodString') {
+      const max = def.checks?.find((c) => c.kind === 'max');
+      if (!max) throw new Error('string field has no max()');
+      return max.value;
+    }
+    const next = def.innerType ?? def.schema;
+    if (!next) throw new Error(`cannot find a string inside ${def.typeName}`);
+    node = next;
+  }
+}
+/** The object shape under a schema that may be wrapped in .refine(). */
+function shapeOf(schema: ZodTypeAny): Record<string, ZodTypeAny> {
+  let node: ZodTypeAny = schema;
+  while (!('shape' in node)) node = (node._def as { schema: ZodTypeAny }).schema;
+  return (node as unknown as { shape: Record<string, ZodTypeAny> }).shape;
+}
+const item = shapeOf(createItemSchema);
+const category = shapeOf(createCategorySchema);
+const receipt = shapeOf(createReceiptSchema);
+const issue = shapeOf(createIssueSchema);
+const returns = shapeOf(returnDetailsSchema);
+
+// exact: the column must equal the validator. Not exact: it may be wider (returnNote
+// is deliberately wider than the 500 the validator allows).
+const TEXT_COLUMNS: { table: string; column: string; schema: ZodTypeAny; exact: boolean }[] = [
+  { table: 'categories', column: 'nameEn', schema: category.nameEn!, exact: true },
+  { table: 'categories', column: 'nameAr', schema: category.nameAr!, exact: true },
+  { table: 'items', column: 'code', schema: item.code!, exact: true },
+  { table: 'items', column: 'nameEn', schema: item.nameEn!, exact: true },
+  { table: 'items', column: 'nameAr', schema: item.nameAr!, exact: true },
+  { table: 'items', column: 'unit', schema: item.unit!, exact: true },
+  { table: 'items', column: 'dimensions', schema: item.dimensions!, exact: true },
+  { table: 'items', column: 'imageUrl', schema: item.imageUrl!, exact: true },
+  { table: 'items', column: 'notes', schema: item.notes!, exact: true },
+  { table: 'movements', column: 'supplier', schema: receipt.supplier!, exact: true },
+  { table: 'movements', column: 'docNo', schema: receipt.docNo!, exact: true },
+  { table: 'movements', column: 'block', schema: issue.block!, exact: true },
+  { table: 'movements', column: 'floor', schema: issue.floor!, exact: true },
+  { table: 'movements', column: 'apartment', schema: issue.apartment!, exact: true },
+  { table: 'movements', column: 'element', schema: issue.element!, exact: true },
+  { table: 'movements', column: 'supervisor', schema: issue.supervisor!, exact: true },
+  { table: 'movements', column: 'returnNote', schema: returns.returnNote!, exact: false },
+];
+// Text columns with no shared validator yet. M5 must validate clientCommandId at 64.
+const UNVALIDATED_TEXT = [{ table: 'movements', column: 'clientCommandId', length: 64 }];
+
+describe('shared validation agrees with the migrated column types', () => {
   let admin: PrismaClient;
   beforeAll(() => {
     admin = new PrismaClient({ datasourceUrl: process.env.TEST_ADMIN_DATABASE_URL });
@@ -29,44 +94,88 @@ describe('shared decimal validation agrees with the migrated column types', () =
     await admin.$disconnect();
   });
 
-  it.each(COLUMNS)(
-    '$table.$column is numeric(18, $dp) and decimalString($dp) accepts exactly what it holds',
-    async ({ table, column, dp }) => {
-      const rows = await admin.$queryRaw<{ numeric_precision: number; numeric_scale: number }[]>`
-        SELECT numeric_precision, numeric_scale FROM information_schema.columns
-        WHERE table_schema = 'public' AND table_name = ${table} AND column_name = ${column}`;
-      expect(rows).toHaveLength(1);
-      const { numeric_precision: precision, numeric_scale: scale } = rows[0]!;
-      expect(precision).toBe(18);
-      expect(scale).toBe(dp);
+  const columnsOfType = (dataType: string) =>
+    admin.$queryRaw<{ table_name: string; column_name: string }[]>`
+      SELECT table_name, column_name FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = ANY(${TABLES}) AND data_type = ${dataType}
+      ORDER BY table_name, column_name`;
+  const asSet = (rows: { table_name: string; column_name: string }[]) =>
+    rows.map((r) => `${r.table_name}.${r.column_name}`).sort();
 
-      const schema = decimalString(dp);
-      const widest = `${'9'.repeat(precision - scale)}.${'9'.repeat(scale)}`;
-      expect(schema.safeParse(widest).success).toBe(true);
-      expect(schema.safeParse(`9${widest}`).success).toBe(false);
-      expect(schema.safeParse(`1.${'0'.repeat(scale + 1)}`).success).toBe(false);
-    },
-  );
+  describe('numbers', () => {
+    it('every numeric column in the catalog and ledger tables is covered below', async () => {
+      expect(asSet(await columnsOfType('numeric'))).toEqual(
+        DECIMAL_COLUMNS.map((c) => `${c.table}.${c.column}`).sort(),
+      );
+    });
 
-  it('items.pcsPerBox is an integer column, as the shared schema validates it', async () => {
-    const rows = await admin.$queryRaw<{ data_type: string }[]>`
-      SELECT data_type FROM information_schema.columns
-      WHERE table_schema = 'public' AND table_name = 'items' AND column_name = 'pcsPerBox'`;
-    expect(rows[0]?.data_type).toBe('integer');
-    expect(createItemSchema.safeParse({ code: 'A', nameEn: 'A', categoryId: randomUUID(), unit: 'box', pcsPerBox: 1.5 }).success).toBe(false);
-    expect(createItemSchema.safeParse({ code: 'A', nameEn: 'A', categoryId: randomUUID(), unit: 'box', pcsPerBox: 12 }).success).toBe(true);
+    it.each(DECIMAL_COLUMNS)(
+      '$table.$column is numeric(18, $dp) and decimalString($dp) accepts exactly what it holds',
+      async ({ table, column, dp }) => {
+        const rows = await admin.$queryRaw<{ numeric_precision: number; numeric_scale: number }[]>`
+          SELECT numeric_precision, numeric_scale FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = ${table} AND column_name = ${column}`;
+        expect(rows).toHaveLength(1);
+        const { numeric_precision: precision, numeric_scale: scale } = rows[0]!;
+        expect(precision).toBe(18);
+        expect(scale).toBe(dp);
+
+        const schema = decimalString(dp);
+        const widest = `${'9'.repeat(precision - scale)}.${'9'.repeat(scale)}`;
+        expect(schema.safeParse(widest).success).toBe(true);
+        expect(schema.safeParse(`9${widest}`).success).toBe(false);
+        expect(schema.safeParse(`1.${'0'.repeat(scale + 1)}`).success).toBe(false);
+      },
+    );
+
+    it('items.pcsPerBox is an integer column, as the shared schema validates it', async () => {
+      const rows = await admin.$queryRaw<{ data_type: string }[]>`
+        SELECT data_type FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'items' AND column_name = 'pcsPerBox'`;
+      expect(rows[0]?.data_type).toBe('integer');
+      const base = { code: 'A', nameEn: 'A', categoryId: randomUUID(), unit: 'box' };
+      expect(createItemSchema.safeParse({ ...base, pcsPerBox: 1.5 }).success).toBe(false);
+      expect(createItemSchema.safeParse({ ...base, pcsPerBox: 12 }).success).toBe(true);
+    });
+
+    it('the widest value the schema accepts survives a cast to the column type', async () => {
+      // Behavioural twin of the metadata check: the cast raises "numeric field
+      // overflow" if the column shape were narrower than validation assumes.
+      for (const dp of new Set(DECIMAL_COLUMNS.map((c) => c.dp))) {
+        const widest = `${'9'.repeat(18 - dp)}.${'9'.repeat(dp)}`;
+        expect(decimalString(dp).safeParse(widest).success).toBe(true);
+        const rows = await admin.$queryRawUnsafe<{ v: string }[]>(
+          `SELECT ('${widest}')::numeric(18,${dp})::text AS v`,
+        );
+        expect(rows[0]?.v).toBe(widest);
+      }
+    });
   });
 
-  it('the widest value the schema accepts survives a cast to the column type', async () => {
-    // Behavioural twin of the metadata check: the cast raises "numeric field
-    // overflow" if the column shape were narrower than validation assumes.
-    for (const dp of new Set(COLUMNS.map((c) => c.dp))) {
-      const widest = `${'9'.repeat(18 - dp)}.${'9'.repeat(dp)}`;
-      expect(decimalString(dp).safeParse(widest).success).toBe(true);
-      const rows = await admin.$queryRawUnsafe<{ v: string }[]>(
-        `SELECT ('${widest}')::numeric(18,${dp})::text AS v`,
-      );
-      expect(rows[0]?.v).toBe(widest);
-    }
+  describe('text', () => {
+    it('every varchar column in the catalog and ledger tables is covered below', async () => {
+      const covered = [...TEXT_COLUMNS, ...UNVALIDATED_TEXT].map((c) => `${c.table}.${c.column}`).sort();
+      expect(asSet(await columnsOfType('character varying'))).toEqual(covered);
+    });
+
+    it.each(TEXT_COLUMNS.map((c) => ({ ...c, max: maxLength(c.schema) })))(
+      '$table.$column holds at least the $max characters validation accepts (exact: $exact)',
+      async ({ table, column, max, exact }) => {
+        const rows = await admin.$queryRaw<{ character_maximum_length: number }[]>`
+          SELECT character_maximum_length FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = ${table} AND column_name = ${column}`;
+        expect(rows).toHaveLength(1);
+        const length = rows[0]!.character_maximum_length;
+        if (exact) expect(length).toBe(max);
+        else expect(length).toBeGreaterThanOrEqual(max);
+      },
+    );
+
+    it.each(UNVALIDATED_TEXT)('$table.$column is varchar($length) until a shared validator exists', async ({ table, column, length }) => {
+      const rows = await admin.$queryRaw<{ character_maximum_length: number }[]>`
+        SELECT character_maximum_length FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = ${table} AND column_name = ${column}`;
+      expect(rows[0]?.character_maximum_length).toBe(length);
+    });
   });
 });
