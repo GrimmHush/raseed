@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
+  COMPANY_WIDE_ROLES,
   ERROR_CODES,
   ProjectStatus,
   Role,
@@ -50,6 +51,10 @@ export class ProjectsService {
     });
     // Feeds the "Add project" button state only. It takes no lock and must never
     // decide whether a write proceeds; create() asserts under the lock instead.
+    // Company-wide roles only: the plan limit and project count are beyond a
+    // STOREKEEPER's or ACCOUNTANT's scope (HANDOVER section 4).
+    const role = currentTenant().role;
+    if (role === null || !COMPANY_WIDE_ROLES.includes(role)) return { projects };
     return { projects, usage: await this.entitlements.projectUsage() };
   }
 
@@ -80,12 +85,16 @@ export class ProjectsService {
     });
 
     // Q1: signup leaves the founder with no home project because none exists yet.
-    // Left null, every BASIC company would get a free fourth seat. A user who
-    // already has a home project is never moved; the null check is what makes a
-    // second project leave the founder where they are.
+    // Left null, every BASIC company would get a free fourth seat. The check is part
+    // of the write, not a decision made from the token's claim: that claim was read
+    // before the company lock, so two concurrent creations can both see null. Only
+    // the statement that actually moved the user may audit the move.
     const actor = currentTenant();
-    if (actor.homeProjectId === null) {
-      await this.prisma.db.user.update({ where: { id: actor.userId }, data: { homeProjectId: project.id } });
+    const assigned = await this.prisma.db.user.updateMany({
+      where: { id: actor.userId, homeProjectId: null },
+      data: { homeProjectId: project.id },
+    });
+    if (assigned.count === 1) {
       await this.audit.record({
         action: 'USER_HOME_PROJECT_ASSIGNED',
         entity: 'User',
@@ -119,6 +128,12 @@ export class ProjectsService {
       previous[key] = before[key];
     }
     if (Object.keys(data).length === 0) return before;
+
+    // Only a reduction can over-subscribe the project. Assert under the company
+    // lock BEFORE writing, for the same reason create() does.
+    if (typeof input.extraSeats === 'number' && input.extraSeats < before.extraSeats) {
+      await this.entitlements.assertExtraSeatsFit(id, input.extraSeats);
+    }
 
     let after;
     try {
