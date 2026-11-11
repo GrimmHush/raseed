@@ -5,6 +5,8 @@
   "searchHint": "Search by code, English name or Arabic name.",
   "add": "Add item",
   "edit": "Edit",
+  "card": "Card",
+  "cardLabel": "Item card for {{code}}",
   "editLabel": "Edit {{code}}",
   "empty": "No items yet.",
   "noResults": "No items match your search.",

@@ -111,6 +111,13 @@ export function Catalog() {
                       {t('catalog:inactive')}
                     </span>
                   )}
+                  <Link
+                    to={`/items/${item.id}/card`}
+                    aria-label={t('catalog:cardLabel', { code: item.code })}
+                    className="flex min-h-11 items-center px-2 text-sm font-semibold text-brand-700 hover:underline"
+                  >
+                    {t('catalog:card')}
+                  </Link>
                   {canEdit && (
                     <Link
                       to={`/items/${item.id}/edit`}
