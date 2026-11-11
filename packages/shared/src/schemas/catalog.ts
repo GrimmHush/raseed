@@ -21,6 +21,23 @@ export const createCategorySchema = z
   .refine(hasAName, nameRequired);
 export type CreateCategoryInput = z.infer<typeof createCategorySchema>;
 
+/**
+ * On a PATCH a blank or null name means "clear it", where a create reads blank as "not provided":
+ * otherwise a wrong name could never be removed. Whether the row still has a name is for the
+ * database CHECK (categories_has_a_name / items_has_a_name) to say; a partial update cannot see
+ * the stored values.
+ */
+const clearableName = z
+  .string()
+  .trim()
+  .max(120)
+  .transform((v) => (v === '' ? null : v))
+  .nullable()
+  .optional();
+
+export const updateCategorySchema = z.object({ nameEn: clearableName, nameAr: clearableName });
+export type UpdateCategoryInput = z.infer<typeof updateCategorySchema>;
+
 // Uppercased and trimmed here so 'cement-01' and 'CEMENT-01' cannot both exist:
 // the uniqueness index is on the stored value, and normalising at the boundary is
 // what makes the index mean what the client expects.
@@ -64,12 +81,17 @@ export const createItemSchema = z
   .refine(hasAName, nameRequired);
 export type CreateItemInput = z.infer<typeof createItemSchema>;
 
-// No `code` (immutable after the first movement, enforced server-side, and simply
-// not editable here) and no name refine: a partial update cannot know the stored names.
+// `code` is editable until the first movement (HANDOVER 7.1); the service refuses it after,
+// inside the transaction. No name refine: a partial update cannot know the stored names.
 export const updateItemSchema = z
   .object(itemFields)
   .partial()
-  .extend({ active: z.boolean().optional() });
+  .extend({
+    code: codeField.optional(),
+    nameEn: clearableName,
+    nameAr: clearableName,
+    active: z.boolean().optional(),
+  });
 export type UpdateItemInput = z.infer<typeof updateItemSchema>;
 
 export const itemQuerySchema = z.object({

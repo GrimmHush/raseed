@@ -1,0 +1,390 @@
+import request from 'supertest';
+import { randomUUID } from 'node:crypto';
+import type { INestApplication } from '@nestjs/common';
+import { ERROR_CODES, type RoleValue } from '@raseed/shared';
+import { createTestApp, resetDb, type TestApp } from './helpers/app';
+import { forgeAccess, makeTenant } from './helpers/tenants';
+
+const PASSWORD = 'correct horse battery';
+
+describe('/catalog', () => {
+  let app: INestApplication;
+  let ctx: TestApp;
+  let companyId: string;
+  let founderToken: string;
+  let smToken: string;
+  let categoryId: string;
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    app = ctx.app;
+  });
+  afterAll(() => ctx.close());
+
+  const http = () => request(app.getHttpServer());
+  const post = (path: string, body: object, t = smToken) =>
+    http().post(path).set('authorization', `Bearer ${t}`).send(body);
+  const get = (path: string, t = smToken) => http().get(path).set('authorization', `Bearer ${t}`);
+  const patch = (path: string, body: object, t = smToken) =>
+    http().patch(path).set('authorization', `Bearer ${t}`).send(body);
+  const del = (path: string, t = smToken) => http().delete(path).set('authorization', `Bearer ${t}`);
+
+  /** A user created with the admin client, plus an access token the interceptor will accept for it. */
+  async function userToken(role: RoleValue, homeProjectId: string | null = null): Promise<string> {
+    const user = await ctx.owner.user.create({
+      data: {
+        companyId,
+        homeProjectId,
+        role,
+        name: `${role} user`,
+        email: `${role.toLowerCase()}-${Math.random().toString(36).slice(2)}@example.com`,
+        passwordHash: 'not-a-real-hash',
+        sessionVersion: 1,
+        activeDeviceId: 'device-x',
+      },
+    });
+    return forgeAccess(founderToken, { sub: user.id, role, hpid: homeProjectId, sv: 1, did: 'device-x' });
+  }
+
+  const newItem = (over: Record<string, unknown> = {}) => ({
+    code: 'CEM-01',
+    nameEn: 'Cement 50kg',
+    categoryId,
+    unit: 'bag',
+    ...over,
+  });
+  const createItem = async (over: Record<string, unknown> = {}) =>
+    (await post('/catalog/items', newItem(over)).expect(201)).body as { id: string; code: string };
+
+  /** The first movement, inserted as the admin role (the movement endpoint is a later task). */
+  async function addMovement(itemId: string) {
+    const project = await ctx.owner.project.create({ data: { companyId, name: `Site ${randomUUID()}` } });
+    const user = await ctx.owner.user.findFirstOrThrow({ where: { companyId } });
+    await ctx.owner.movement.create({
+      data: {
+        companyId,
+        projectId: project.id,
+        itemId,
+        type: 'RECEIPT',
+        direction: 'IN',
+        qty: '10',
+        unitPrice: '800',
+        occurredAt: new Date(),
+        createdById: user.id,
+      },
+    });
+  }
+
+  beforeEach(async () => {
+    await resetDb(ctx);
+    const email = 'founder@example.com';
+    const signup = await http()
+      .post('/auth/signup')
+      .send({ companyName: 'Company', name: 'Founder', email, password: PASSWORD, locale: 'en' })
+      .expect(201);
+    companyId = signup.body.company.id;
+    const login = await http()
+      .post('/auth/login')
+      .send({ identifier: email, password: PASSWORD, deviceId: 'device-founder' })
+      .expect(200);
+    founderToken = login.body.accessToken;
+    smToken = await userToken('STORES_MANAGER');
+    categoryId = (await post('/catalog/categories', { nameEn: 'Cement' }).expect(201)).body.id;
+  });
+
+  describe('categories', () => {
+    it('creates a category with an Arabic name only and lists it', async () => {
+      const res = await post('/catalog/categories', { nameAr: 'إسمنت' }).expect(201);
+      expect(res.body).toMatchObject({ nameAr: 'إسمنت', nameEn: null });
+      const list = await get('/catalog/categories').expect(200);
+      expect(list.body.map((c: { id: string }) => c.id)).toContain(res.body.id);
+    });
+
+    it('rejects a category with neither name', async () => {
+      await post('/catalog/categories', {}).expect(422);
+    });
+
+    it('rejects a duplicate English name with CATEGORY_NAME_TAKEN', async () => {
+      const res = await post('/catalog/categories', { nameEn: 'Cement' }).expect(409);
+      expect(res.body.code).toBe(ERROR_CODES.CATEGORY_NAME_TAKEN);
+    });
+
+    it('rejects a duplicate Arabic name with CATEGORY_NAME_TAKEN', async () => {
+      await post('/catalog/categories', { nameAr: 'حديد' }).expect(201);
+      const res = await post('/catalog/categories', { nameEn: 'Steel', nameAr: 'حديد' }).expect(409);
+      expect(res.body.code).toBe(ERROR_CODES.CATEGORY_NAME_TAKEN);
+    });
+
+    it('does not collide Arabic-only categories with each other or with English-only ones', async () => {
+      await post('/catalog/categories', { nameAr: 'حديد' }).expect(201);
+      await post('/catalog/categories', { nameAr: 'رمل' }).expect(201);
+      await post('/catalog/categories', { nameEn: 'Sand' }).expect(201);
+    });
+
+    it('renames a category, rejects a clash on rename, and audits the change', async () => {
+      await post('/catalog/categories', { nameEn: 'Steel' }).expect(201);
+      const res = await patch(`/catalog/categories/${categoryId}`, { nameEn: 'Cements' }).expect(200);
+      expect(res.body.nameEn).toBe('Cements');
+      const clash = await patch(`/catalog/categories/${categoryId}`, { nameEn: 'Steel' }).expect(409);
+      expect(clash.body.code).toBe(ERROR_CODES.CATEGORY_NAME_TAKEN);
+      const rows = await ctx.owner.auditLog.findMany({ where: { companyId, action: 'CATEGORY_UPDATED' } });
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ before: { nameEn: 'Cement' }, after: { nameEn: 'Cements' } });
+    });
+
+    it('returns a 422, not a 500, when a PATCH clears the last name of a category', async () => {
+      const res = await patch(`/catalog/categories/${categoryId}`, { nameEn: '' }).expect(422);
+      expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+      expect((await ctx.owner.category.findUniqueOrThrow({ where: { id: categoryId } })).nameEn).toBe('Cement');
+    });
+
+    it('refuses category writes to a STOREKEEPER and to MANAGEMENT, but lets them read', async () => {
+      const keeper = await userToken('STOREKEEPER');
+      await post('/catalog/categories', { nameEn: 'X' }, keeper).expect(403);
+      await post('/catalog/categories', { nameEn: 'X' }, founderToken).expect(403);
+      await patch(`/catalog/categories/${categoryId}`, { nameEn: 'X' }, founderToken).expect(403);
+      await get('/catalog/categories', keeper).expect(200);
+    });
+  });
+
+  describe('items', () => {
+    it('creates an item with an Arabic name only', async () => {
+      const res = await post('/catalog/items', newItem({ nameEn: undefined, nameAr: 'إسمنت' })).expect(201);
+      expect(res.body).toMatchObject({ code: 'CEM-01', nameAr: 'إسمنت', nameEn: null, active: true });
+    });
+
+    it('creates an item with an English name only', async () => {
+      const res = await post('/catalog/items', newItem()).expect(201);
+      expect(res.body).toMatchObject({ nameEn: 'Cement 50kg', nameAr: null });
+    });
+
+    it('rejects an item with neither name', async () => {
+      const res = await post('/catalog/items', { code: 'X1', categoryId, unit: 'bag' }).expect(422);
+      expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+    });
+
+    it('normalises the code to upper case', async () => {
+      const res = await post('/catalog/items', newItem({ code: ' cement-01 ' })).expect(201);
+      expect(res.body.code).toBe('CEMENT-01');
+    });
+
+    it('rejects a duplicate code with ITEM_CODE_TAKEN', async () => {
+      await createItem();
+      const res = await post('/catalog/items', newItem()).expect(409);
+      expect(res.body.code).toBe(ERROR_CODES.ITEM_CODE_TAKEN);
+    });
+
+    it('rejects a code differing only in case as a duplicate', async () => {
+      await createItem({ code: 'CEM-01' });
+      const res = await post('/catalog/items', newItem({ code: 'cem-01' })).expect(409);
+      expect(res.body.code).toBe(ERROR_CODES.ITEM_CODE_TAKEN);
+    });
+
+    it('allows the same code in a different company', async () => {
+      await createItem();
+      const other = await makeTenant(app, ctx, 'other');
+      const otherCategory = await ctx.owner.category.create({ data: { companyId: other.companyId, nameEn: 'Cement' } });
+      const otherSm = await ctx.owner.user.create({
+        data: {
+          companyId: other.companyId,
+          role: 'STORES_MANAGER',
+          name: 'Other SM',
+          email: 'other-sm@example.com',
+          passwordHash: 'x',
+          sessionVersion: 1,
+          activeDeviceId: 'device-y',
+        },
+      });
+      const t = forgeAccess(other.token, {
+        sub: otherSm.id,
+        role: 'STORES_MANAGER',
+        hpid: null,
+        sv: 1,
+        did: 'device-y',
+      });
+      await post('/catalog/items', newItem({ categoryId: otherCategory.id }), t).expect(201);
+    });
+
+    it('refuses a category from another company, or one that does not exist, with NOT_FOUND', async () => {
+      const other = await makeTenant(app, ctx, 'other');
+      const foreign = await ctx.owner.category.create({ data: { companyId: other.companyId, nameEn: 'Foreign' } });
+      const res = await post('/catalog/items', newItem({ categoryId: foreign.id })).expect(404);
+      expect(res.body.code).toBe(ERROR_CODES.NOT_FOUND);
+      await post('/catalog/items', newItem({ categoryId: randomUUID() })).expect(404);
+    });
+
+    it('allows a code change before the first movement', async () => {
+      const item = await createItem();
+      const res = await patch(`/catalog/items/${item.id}`, { code: 'cem-02' }).expect(200);
+      expect(res.body.code).toBe('CEM-02');
+    });
+
+    it('rejects a code change after the first movement with ITEM_CODE_IMMUTABLE', async () => {
+      const item = await createItem();
+      await addMovement(item.id);
+      const res = await patch(`/catalog/items/${item.id}`, { code: 'CEM-02' }).expect(409);
+      expect(res.body.code).toBe(ERROR_CODES.ITEM_CODE_IMMUTABLE);
+      expect((await ctx.owner.item.findUniqueOrThrow({ where: { id: item.id } })).code).toBe('CEM-01');
+    });
+
+    it('accepts a PATCH that repeats the unchanged code after the first movement', async () => {
+      const item = await createItem();
+      await addMovement(item.id);
+      const res = await patch(`/catalog/items/${item.id}`, { code: 'cem-01', unit: 'sack' }).expect(200);
+      expect(res.body).toMatchObject({ code: 'CEM-01', unit: 'sack' });
+    });
+
+    it('reports a code change onto an existing code as ITEM_CODE_TAKEN', async () => {
+      await createItem({ code: 'A-1' });
+      const b = await createItem({ code: 'B-1' });
+      const res = await patch(`/catalog/items/${b.id}`, { code: 'a-1' }).expect(409);
+      expect(res.body.code).toBe(ERROR_CODES.ITEM_CODE_TAKEN);
+    });
+
+    it('deactivates an item that has movements', async () => {
+      const item = await createItem();
+      await addMovement(item.id);
+      const res = await patch(`/catalog/items/${item.id}`, { active: false }).expect(200);
+      expect(res.body.active).toBe(false);
+      expect(await ctx.owner.item.count({ where: { id: item.id } })).toBe(1);
+    });
+
+    it('refuses to delete an item', async () => {
+      const item = await createItem();
+      await del(`/catalog/items/${item.id}`).expect(404);
+      expect(await ctx.owner.item.count({ where: { id: item.id } })).toBe(1);
+    });
+
+    it('refuses catalog writes to a STOREKEEPER', async () => {
+      const keeper = await userToken('STOREKEEPER');
+      const item = await createItem();
+      const res = await post('/catalog/items', newItem({ code: 'Z' }), keeper).expect(403);
+      expect(res.body.code).toBe(ERROR_CODES.FORBIDDEN);
+      await patch(`/catalog/items/${item.id}`, { unit: 'x' }, keeper).expect(403);
+    });
+
+    it('refuses catalog writes to a MANAGEMENT user', async () => {
+      // HANDOVER 4: "one person controls the codes". See the task report on the table/row tension.
+      const item = await createItem();
+      const res = await post('/catalog/items', newItem({ code: 'Z' }), founderToken).expect(403);
+      expect(res.body.code).toBe(ERROR_CODES.FORBIDDEN);
+      await patch(`/catalog/items/${item.id}`, { unit: 'x' }, founderToken).expect(403);
+      expect(await ctx.owner.item.count({ where: { companyId } })).toBe(1);
+    });
+
+    it('lets every role read the catalog', async () => {
+      const item = await createItem();
+      for (const role of ['STOREKEEPER', 'ACCOUNTANT', 'MANAGEMENT', 'STORES_MANAGER'] as const) {
+        const t = await userToken(role);
+        const res = await get(`/catalog/items/${item.id}`, t).expect(200);
+        expect(res.body.id).toBe(item.id);
+        await get('/catalog/items', t).expect(200);
+      }
+    });
+
+    it('does not leak an item to another company', async () => {
+      const item = await createItem();
+      const other = await makeTenant(app, ctx, 'other');
+      await get(`/catalog/items/${item.id}`, other.token).expect(404);
+      expect((await get('/catalog/items', other.token).expect(200)).body.items).toHaveLength(0);
+    });
+
+    it('finds an item by code fragment, English name or Arabic name', async () => {
+      const cement = await createItem({ code: 'CEM-01', nameEn: 'Portland Cement', nameAr: 'إسمنت بورتلاند' });
+      await createItem({ code: 'STL-09', nameEn: 'Rebar', nameAr: 'حديد تسليح' });
+      const ids = async (q: string) =>
+        (await get(`/catalog/items?q=${encodeURIComponent(q)}`).expect(200)).body.items.map(
+          (i: { id: string }) => i.id,
+        );
+      expect(await ids('em-0')).toEqual([cement.id]);
+      expect(await ids('portland')).toEqual([cement.id]);
+      expect(await ids('بورتلاند')).toEqual([cement.id]);
+      expect(await ids('nothing-like-this')).toEqual([]);
+    });
+
+    it('filters by category and by active, and returns both names', async () => {
+      const other = (await post('/catalog/categories', { nameEn: 'Steel' }).expect(201)).body.id;
+      await createItem({ code: 'A-1', nameAr: 'أ' });
+      const b = await createItem({ code: 'B-1', categoryId: other });
+      await patch(`/catalog/items/${b.id}`, { active: false }).expect(200);
+      const byCat = (await get(`/catalog/items?categoryId=${other}`).expect(200)).body.items;
+      expect(byCat.map((i: { code: string }) => i.code)).toEqual(['B-1']);
+      const active = (await get('/catalog/items?active=true').expect(200)).body.items;
+      expect(active.map((i: { code: string }) => i.code)).toEqual(['A-1']);
+      expect(active[0]).toMatchObject({ nameEn: 'Cement 50kg', nameAr: 'أ' });
+    });
+
+    it('paginates by code with a cursor and no repeats', async () => {
+      for (const code of ['C-3', 'C-1', 'C-5', 'C-2', 'C-4']) await createItem({ code });
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      for (let i = 0; i < 5; i++) {
+        const res: request.Response = await get(
+          `/catalog/items?limit=2${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+        ).expect(200);
+        seen.push(...res.body.items.map((x: { code: string }) => x.code));
+        cursor = res.body.nextCursor;
+        if (!cursor) break;
+      }
+      expect(seen).toEqual(['C-1', 'C-2', 'C-3', 'C-4', 'C-5']);
+    });
+
+    it('rejects a malformed cursor with a 422', async () => {
+      await get('/catalog/items?cursor=garbage').expect(422);
+    });
+
+    it('stores customFields without affecting any other field', async () => {
+      const item = await createItem({ minQty: '5', unit: 'bag' });
+      const before = await ctx.owner.item.findUniqueOrThrow({ where: { id: item.id } });
+      const fields = { grade: '42.5N', qty: 99999, price: 1, active: false, code: 'HACK' };
+      const res = await patch(`/catalog/items/${item.id}`, { customFields: fields }).expect(200);
+      expect(res.body.customFields).toEqual(fields);
+      const after = await ctx.owner.item.findUniqueOrThrow({ where: { id: item.id } });
+      const { customFields: _c, updatedAt: _u, ...restAfter } = after;
+      const { customFields: _c0, updatedAt: _u0, ...restBefore } = before;
+      expect(restAfter).toEqual(restBefore);
+      expect(await ctx.owner.itemBalance.count({ where: { companyId } })).toBe(0);
+    });
+
+    it('returns a 422 with a translated code, not a 500, when a PATCH clears the last name', async () => {
+      const item = await createItem(); // English name only
+      const res = await patch(`/catalog/items/${item.id}`, { nameEn: '' }).expect(422);
+      expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+      expect((await ctx.owner.item.findUniqueOrThrow({ where: { id: item.id } })).nameEn).toBe('Cement 50kg');
+      expect(await ctx.owner.auditLog.count({ where: { companyId, action: 'ITEM_UPDATED' } })).toBe(0);
+    });
+
+    it('lets a PATCH clear one name while another remains', async () => {
+      const item = await createItem({ nameAr: 'إسمنت' });
+      const res = await patch(`/catalog/items/${item.id}`, { nameEn: '   ' }).expect(200);
+      expect(res.body.nameEn).toBeNull();
+      expect(res.body.nameAr).toBe('إسمنت');
+      await patch(`/catalog/items/${item.id}`, { nameAr: '' }).expect(422);
+    });
+
+    it('audits item creation and every field change', async () => {
+      const item = await createItem();
+      await patch(`/catalog/items/${item.id}`, { unit: 'sack', minQty: '4', nameAr: 'إسمنت' }).expect(200);
+      await patch(`/catalog/items/${item.id}`, { unit: 'sack' }).expect(200); // no-op: no audit row
+      await patch(`/catalog/items/${item.id}`, { active: false }).expect(200);
+      const rows = await ctx.owner.auditLog.findMany({
+        where: { companyId, entity: 'Item', entityId: item.id },
+        orderBy: { at: 'asc' },
+      });
+      expect(rows.map((r) => r.action)).toEqual(['ITEM_CREATED', 'ITEM_UPDATED', 'ITEM_UPDATED']);
+      expect(rows[0]!.after).toMatchObject({ code: 'CEM-01', unit: 'bag' });
+      expect(rows[1]).toMatchObject({
+        before: { unit: 'bag', minQty: null, nameAr: null },
+        after: { unit: 'sack', minQty: '4', nameAr: 'إسمنت' },
+      });
+      expect(rows[2]).toMatchObject({ before: { active: true }, after: { active: false } });
+    });
+
+    it('audits a code change', async () => {
+      const item = await createItem();
+      await patch(`/catalog/items/${item.id}`, { code: 'NEW-1' }).expect(200);
+      const row = await ctx.owner.auditLog.findFirstOrThrow({ where: { companyId, action: 'ITEM_UPDATED' } });
+      expect(row).toMatchObject({ before: { code: 'CEM-01' }, after: { code: 'NEW-1' } });
+    });
+  });
+});

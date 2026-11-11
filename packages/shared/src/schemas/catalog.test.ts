@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createItemSchema } from './catalog';
+import { createItemSchema, updateCategorySchema, updateItemSchema } from './catalog';
 
 const uuid = '3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b';
 const base = { code: ' cement-01 ', nameEn: 'Cement', categoryId: uuid, unit: 'bag' };
@@ -24,5 +24,20 @@ describe('createItemSchema', () => {
   it('rejects zero square metres per box', () => {
     expect(createItemSchema.safeParse({ ...base, m2PerBox: '0' }).success).toBe(false);
     expect(createItemSchema.safeParse({ ...base, m2PerBox: '1.44' }).success).toBe(true);
+  });
+  it('lets an update carry a code, normalised the same way as a create', () => {
+    // The code is editable until the first movement (HANDOVER 7.1); the service enforces the cutoff.
+    expect(updateItemSchema.parse({ code: ' cement-02 ' }).code).toBe('CEMENT-02');
+    expect(updateItemSchema.safeParse({ code: '   ' }).success).toBe(false);
+  });
+  it('treats a blank or null name on an update as clearing it, and an absent name as unchanged', () => {
+    // createItemSchema reads blank as "not provided"; on a PATCH that would make a name impossible to
+    // remove. The database CHECK (items_has_a_name) decides whether the resulting row still has one.
+    expect(updateItemSchema.parse({ nameEn: '  ' }).nameEn).toBeNull();
+    expect(updateItemSchema.parse({ nameAr: null }).nameAr).toBeNull();
+    expect(updateItemSchema.parse({ nameEn: ' Cement ' }).nameEn).toBe('Cement');
+    expect('nameEn' in updateItemSchema.parse({ unit: 'bag' })).toBe(false);
+    expect(updateCategorySchema.parse({ nameAr: '' }).nameAr).toBeNull();
+    expect(updateCategorySchema.parse({ nameEn: 'Steel' }).nameEn).toBe('Steel');
   });
 });
