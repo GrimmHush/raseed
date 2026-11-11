@@ -466,25 +466,25 @@ Each milestone ends with passing tests, a short demo note, and a commit. Do i18n
 - [ ] Works online and offline
 - [ ] Calculations protected (server-side only)
 - [ ] Dashboard charts: stock value, most and least requested items
-- [ ] Item catalog controlled by one role
-- [ ] Per-item movement ledger with running balance
-- [ ] Error-reducing entry screen (pickers, over-issue blocked)
+- [x] Item catalog controlled by one role
+- [x] Per-item movement ledger with running balance
+- [x] Error-reducing entry screen (pickers, over-issue blocked)
 - [ ] Tools and assets with price, qty, available, history
 - [ ] Inter-project transfers with in-transit state
 - [ ] Item filter with in/out/dates and PDF print
 - [ ] Red alerts: min qty, expiry, planned qty fully issued, general
 - [ ] Reports: qty available, fast/slow movers, stock value, plan vs actual
-- [ ] Four roles with clear permissions
-- [ ] Project without accountant: storekeeper may enter prices
+- [x] Four roles with clear permissions
+- [x] Project without accountant: storekeeper may enter prices
 - [ ] Returns with reason
 - [ ] Add/hide fields without affecting results
-- [ ] Weighted average valuation
+- [x] Weighted average valuation
 - [ ] 24h lock with manager approval
 - [ ] Excel import from previous systems + in-app guide
 - [ ] No copyable file (SaaS)
 - [ ] Master view for management only
 - [ ] Arabic and English, user-switchable, full RTL
-- [ ] Plans, seat limits (3 per project + paid extras), single-device sessions
+- [x] Plans, seat limits (3 per project + paid extras), single-device sessions
 - [ ] Trial 7d, grace 5d, read-only without download, cancellation one-time export
 
 ---

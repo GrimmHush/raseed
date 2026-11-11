@@ -34,6 +34,120 @@ deliberate product decision, not a side effect of a nullable column.
 
 ---
 
+## D-014 — Every tenant-scoped foreign key is composite on `(companyId, id)`
+
+**Date:** 2026-11-08
+**Status:** Accepted
+
+**Context.** Foreign keys are not subject to row level security. A single-column
+reference such as `Movement.projectId -> projects(id)` is therefore checked against every
+company's rows, and lets one tenant's row point at another tenant's: the constraint is
+satisfied, RLS never sees the check, and the Prisma extension only filters queries the
+application writes.
+
+**Decision.** Every tenant table carries `@@unique([companyId, id])` as a reference target,
+and every tenant-scoped reference names the pair: `User.homeProject`, `Item.category`,
+`Movement.project`, `.item`, `.createdBy`, `.voidsMovement`, `.sourceMovement`, and
+`ItemBalance.project`, `.item`. A row can only reference a row of its own company, and the
+database is what says so.
+
+**Consequences.**
+- An optional composite reference cannot use `ON DELETE SET NULL`: nulling the pair would
+  null the `NOT NULL` `companyId` beside the nullable id. Every composite reference is
+  `ON DELETE NO ACTION` instead.
+- So `User.homeProjectId` no longer nulls when its project is deleted, and
+  `DELETE FROM projects` raises a foreign-key violation unless the caller clears
+  `homeProjectId` first, in the same transaction. A whole-company cascade still succeeds,
+  because `User.company` is the single-column reference it always was.
+- Whoever writes the project-delete endpoint meets this as a stated rule rather than as a
+  runtime error. M1 has no such endpoint: a project is archived (section 5.6), not deleted.
+
+---
+
+## D-013 — The inbound cost falls back to the running average, and every stored money figure derives from the cost printed beside it
+
+**Date:** 2026-11-08
+**Status:** Accepted
+
+**Context.** Section 7.3 fixes the moving average but leaves two things undecided. An
+inbound movement may arrive with no cost of its own (a return from site, a transfer in),
+and open question Q6 asks what it is then worth. Separately, a user sees two groups of
+money figures — a movement's `unitCost` with its `totalValue`, and a balance's
+`balanceAvgCost` with its `balanceQty` and `balanceValue` — and if each is rounded from
+full precision independently, the figures on an item card do not multiply out by hand.
+That is a trust problem rather than an accuracy one: the client's requirement is a card
+they can check against their own spreadsheet.
+
+**Decision.** Two rules, each stated once. The wording is the valuation engine's own, from
+Task 4's report, rather than a paraphrase of it.
+
+**Inbound cost.** An inbound movement enters at `sourceUnitCost ?? unitPrice ?? the
+current average` — the cost established where it came from, else the price entered on
+it, else the average of what is already on hand (HANDOVER §7.3's "or current avg if
+not traceable", Q6). At a zero balance there is no average, so an untraceable return
+onto nothing enters at zero and adds no value. That is deliberate: the alternative is
+inventing a cost for stock whose cost nothing records.
+
+**Stored money figures.** Every stored money figure is derived from the rounded unit
+cost printed beside it, so any pair a user can see multiplies out by hand:
+`totalValue` from the row's stored `unitCost`, `balanceValue` from the stored
+`balanceQty` and `balanceAvgCost`, and the `ItemBalance` value from the stored
+quantity and average. Values are derived, never accumulated from earlier rows, so a
+cached balance cannot drift from the numbers that explain it; and the running average
+is carried at full precision for the whole fold, so a long ledger does not accumulate
+rounding error. Rounding happens only on the way out: 4dp for unit and average costs,
+2dp for money, 3dp for quantities. The accuracy given up is bounded by half a unit in
+the fourth decimal place times the quantity — sub-cent on realistic data, and
+invisible beside the trust cost of a column that does not multiply out.
+
+**Consequences.**
+- The fallback is stated for `RETURN_FROM_SITE` by section 7.3 and Q6 and generalised here
+  to `TRANSFER_IN`: whichever inbound type arrives without a traceable cost, a missing
+  source cost degrades the valuation to the current average instead of destroying it with a
+  zero. The one case that does enter at zero is an untraceable inbound onto an empty
+  balance, where there is no average to fall back to; a test pins it so it reads as
+  deliberate.
+- Section 7.3's own example multiplies out at every layer: 100 @ 800 with 50 @ 860 averages
+  820, an issue of 60 is valued at 49,200.00, and 90 remain worth 73,800.00 — asserted in
+  the engine's unit tests, in the API e2e suite, and on the rendered item card.
+- Both return types are M2, so the inbound fallback is written and tested before any
+  endpoint can reach it.
+
+---
+
+## D-012 — A recomputation replays the whole ledger, never part of it
+
+**Date:** 2026-11-08
+**Status:** Accepted for M1, on the measurement below
+
+**Context.** The moving average is order-dependent, and three things reorder a ledger after
+the fact: a back-dated entry, a price set late on a pending receipt, and a void (section
+7.3). A partial replay from the affected row forward would be cheaper, but it has to trust
+the stored balance of the row before it — the figure a bug or an earlier partial replay
+would have corrupted — so the cheap path is the one that cannot heal.
+
+**Decision.** Every recomputation replays the whole `(project, item)` ledger from its first
+movement, under the ledger lock, and rewrites what it finds. The decision was explicitly
+conditional on a measurement nobody had taken, and Task 10 took it: an item card over
+**10,000 movements** renders in **475–600 ms** (four runs: 600, 532, 523, 475) against
+section 13's 2,000 ms target, met with a three- to fourfold margin. The figure is an upper
+bound, since it was taken before the card's two ledger reads were collapsed into one. The
+timing test stays in the suite as a regression guard, asserting under 2,000 ms, with the
+flake risk on a much slower machine accepted over having no guard at all.
+
+**Consequences.**
+- The cost of a replay grows with an item's history rather than with the edit, so the guard
+  above is what keeps that honest as the pilot's history lands.
+- A `(companyId, itemId)` index on `movements` is deliberately not added. The composite
+  index leads with `(companyId, projectId)`, so the `hasMovements` probe and the movement
+  `count` on the code-immutability path scan one company's index entries when no movement
+  matches — milliseconds at the pilot's ~2,092 movements and at 100k per company alike,
+  though the `count` is the costlier of the two because it runs while holding a row lock.
+  **Revisit when M4's historical import raises per-company movements by an order of
+  magnitude**; if it is added, one index should serve both callers.
+
+---
+
 ## D-011 — A new user's temporary password is shown once, to the manager who created them
 
 **Date:** 2026-11-08
