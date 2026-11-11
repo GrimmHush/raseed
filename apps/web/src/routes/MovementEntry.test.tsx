@@ -38,6 +38,7 @@ function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}) {
   const mock = stubApi({
     '/auth/refresh': sessionAs(role),
     '/projects': projects(project(P1, 'Westlands')),
+    '/me': reply(200, { company: { backdateLimitDays: 7 } }),
     '/catalog/items?q=ce': found,
     [BALANCE]: stock('5'),
     ...handlers,
@@ -233,6 +234,46 @@ describe('MovementEntry', () => {
   });
 
   describe('the date', () => {
+    const utcDay = (offsetDays: number) => {
+      const d = new Date();
+      return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + offsetDays)).toISOString().slice(0, 10);
+    };
+
+    it('bounds the date input at the back-dating limit for a STOREKEEPER, so a too-old day cannot be picked', async () => {
+      open('STOREKEEPER');
+      // The limit arrives after the form is up; the bound follows it.
+      await waitFor(() => expect(screen.getByLabelText('Date')).toHaveAttribute('min', utcDay(-7)));
+      expect(screen.getByLabelText('Date')).toHaveAttribute('max', localDate());
+    });
+
+    it('follows a company that changed its limit', async () => {
+      open('STOREKEEPER', { '/me': reply(200, { company: { backdateLimitDays: 30 } }) });
+      await waitFor(() => expect(screen.getByLabelText('Date')).toHaveAttribute('min', utcDay(-30)));
+    });
+
+    it('does not bound a STORES_MANAGER, who may back-date past the limit, and still sends such a date', async () => {
+      const mock = open('STORES_MANAGER', { '/movements/receipt': created('RECEIPT') });
+      const u = userEvent.setup();
+      await pickCement(u);
+      // /me has answered by now for a storekeeper's bound to exist; the manager's input has none.
+      await waitFor(() => expect(callsTo(mock, '/me')).toHaveLength(1));
+      expect(screen.getByLabelText('Date')).not.toHaveAttribute('min');
+      setQty('8');
+      fireEvent.change(screen.getByLabelText('Date'), { target: { value: localDate(-30) } });
+      await submit(u);
+      await waitFor(() => expect(posts(mock, '/movements/receipt')).toHaveLength(1));
+    });
+
+    it('still lets a STOREKEEPER enter a movement when the limit cannot be read, leaving the server to refuse', async () => {
+      open('STOREKEEPER', { '/me': reply(500, { code: 'INTERNAL' }), '/movements/receipt': created('RECEIPT') });
+      const u = userEvent.setup();
+      await pickCement(u);
+      expect(screen.getByLabelText('Date')).not.toHaveAttribute('min');
+      setQty('8');
+      await submit(u);
+      expect(await screen.findByText('Movement recorded.')).toBeInTheDocument();
+    });
+
     it('defaults to today and sends the moment of entry', async () => {
       const mock = open('STOREKEEPER', { '/movements/receipt': created('RECEIPT') });
       const u = userEvent.setup();
@@ -281,9 +322,9 @@ describe('MovementEntry', () => {
     });
   });
 
-  it('finds an item by Arabic name on a narrow viewport', async () => {
-    // jsdom has no layout, so "narrow" is what can be asserted: one stacked column of full-width
-    // controls with 44px targets, and the Arabic name sent to the server as typed.
+  it('sends an Arabic search term as typed and renders each result as a full-width min-h-11 button', async () => {
+    // Class names only: jsdom has no layout, so this does not prove the 360px layout or a 44px rendered
+    // target. Task 15's browser spec carries that, with a real 360px viewport.
     const arabic = encodeURIComponent('أسمنت');
     const mock = open('STOREKEEPER', { [`/catalog/items?q=${arabic}`]: found });
     const u = userEvent.setup();

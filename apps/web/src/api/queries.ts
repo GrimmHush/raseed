@@ -229,8 +229,14 @@ export interface ItemCardParams {
   cursor?: string;
 }
 
+/** The part of GET /me a screen reads. The back-dating limit lets a date input bound itself; the server's refusal stays the guarantee. */
+export interface Me {
+  company: { backdateLimitDays: number };
+}
+
 export function createApi(fetcher: Fetcher) {
   return {
+    me: () => fetcher<Me>('/me'),
     listProjects: () => fetcher<ProjectList>('/projects'),
     createProject: (input: CreateProjectInput) => fetcher<Project>('/projects', json('POST', input)),
     listUsers: (projectId?: string) => fetcher<UserList>(`/users${qs({ projectId })}`),

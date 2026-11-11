@@ -37,6 +37,15 @@ export function localDay(now: Date): string {
 }
 
 /**
+ * The earliest day a user without back-dating rights may pick: the API counts whole UTC days, and a day exactly
+ * `limitDays` back is allowed. A courtesy bound for the date input; the server's refusal is the guarantee.
+ */
+export function earliestAllowedDay(now: Date, limitDays: number): string {
+  const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - limitDays));
+  return day.toISOString().slice(0, 10);
+}
+
+/**
  * The instant to send for a calendar day. Today is the moment of entry, so a movement entered at
  * 08:00 is not stamped midday. Any other day is noon UTC, which is that same day in every timezone
  * the product is sold in and counts as exactly N whole UTC days back for the back-dating limit.
