@@ -7,6 +7,7 @@ import { Dashboard } from './routes/Dashboard';
 import { Login } from './routes/Login';
 import { Projects } from './routes/Projects';
 import { Signup } from './routes/Signup';
+import { Users } from './routes/Users';
 
 /**
  * The route table as data, so a test can ask which paths are real and which fall
@@ -19,6 +20,10 @@ export const appRoutes: RouteObject[] = [
   {
     path: '/settings/projects',
     element: <RequireAuth><RequireRole roles={COMPANY_WIDE_ROLES}><Projects /></RequireRole></RequireAuth>,
+  },
+  {
+    path: '/settings/users',
+    element: <RequireAuth><RequireRole roles={COMPANY_WIDE_ROLES}><Users /></RequireRole></RequireAuth>,
   },
   { path: '*', element: <Navigate to="/" replace /> },
 ];

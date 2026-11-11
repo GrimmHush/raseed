@@ -1,5 +1,5 @@
 import { useMemo, useRef } from 'react';
-import type { CreateProjectInput, ProjectStatusValue } from '@raseed/shared';
+import type { CreateProjectInput, CreateUserInput, ProjectStatusValue, RoleValue, UpdateUserInput } from '@raseed/shared';
 import { useAuth } from '../auth/AuthProvider';
 
 /**
@@ -62,10 +62,57 @@ export interface ProjectList {
   usage?: ProjectUsage;
 }
 
+/** Never carries a password hash, session version or device id: the API does not select them. */
+export interface User {
+  id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  role: RoleValue;
+  homeProjectId: string | null;
+  locale: string;
+  active: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SeatUsage {
+  used: number;
+  total: number;
+}
+
+export interface UserList {
+  users: User[];
+  /**
+   * For `?projectId`, else the caller's own home project, else null: a MANAGEMENT
+   * user with no home project, before any project exists. Not an error.
+   */
+  seats: SeatUsage | null;
+}
+
+/** The only response that ever carries `temporaryPassword`; it is shown once and never sent again. */
+export interface CreatedUser {
+  user: User;
+  temporaryPassword: string;
+}
+
+/** `reauthRequired` is the server's decision: the role or home project changed. */
+export interface UserChange {
+  user: User;
+  reauthRequired: boolean;
+}
+
 export function createApi(fetcher: Fetcher) {
   return {
     listProjects: () => fetcher<ProjectList>('/projects'),
     createProject: (input: CreateProjectInput) => fetcher<Project>('/projects', json('POST', input)),
+    listUsers: (projectId?: string) => fetcher<UserList>(`/users${qs({ projectId })}`),
+    createUser: (input: CreateUserInput) => fetcher<CreatedUser>('/users', json('POST', input)),
+    updateUser: (id: string, input: UpdateUserInput) => fetcher<UserChange>(`/users/${id}`, json('PATCH', input)),
+    // These two POST with no body and answer 201 (NestJS's POST default), with the same shape as an update.
+    deactivateUser: (id: string) => fetcher<UserChange>(`/users/${id}/deactivate`, { method: 'POST' }),
+    reactivateUser: (id: string) => fetcher<UserChange>(`/users/${id}/reactivate`, { method: 'POST' }),
   };
 }
 
