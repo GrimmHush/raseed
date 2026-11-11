@@ -4,6 +4,7 @@ import type { INestApplication } from '@nestjs/common';
 import { ERROR_CODES, type RoleValue } from '@raseed/shared';
 import { AuthService } from '../src/auth/auth.service';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
+import { raceOnCompanyLock } from './helpers/company-lock';
 import { forgeAccess } from './helpers/tenants';
 
 const PASSWORD = 'correct horse battery';
@@ -286,36 +287,16 @@ describe('/users', () => {
       // Park both requests on the company lock AFTER their interceptors have passed, so both
       // reach the guard with valid tokens: the interleaving a plain Promise.all only hits by
       // luck (a winner that commits first stales the loser's token and it gets a 401 instead).
-      let release!: () => void;
-      let held!: () => void;
-      const gate = new Promise<void>((r) => (release = r));
-      const holding = new Promise<void>((r) => (held = r));
-      const holder = ctx.owner.$transaction(
-        async (tx) => {
-          await tx.$queryRaw`SELECT id FROM companies WHERE id = ${companyId}::uuid FOR UPDATE`;
-          held();
-          await gate;
-        },
-        { timeout: 30_000 },
-      );
-      await holding;
-      const pending = Promise.all([
-        patch(`/users/${second.id}`, { role: 'STOREKEEPER' }),
-        patch(`/users/${founderId}`, { role: 'STOREKEEPER' }, secondToken),
-      ]);
-      const start = Date.now();
-      for (;;) {
-        const rows = await ctx.owner.$queryRaw<{ n: bigint }[]>`
-          SELECT count(*) AS n FROM pg_stat_activity
-          WHERE datname = current_database() AND wait_event_type = 'Lock'
-            AND query LIKE '%FOR NO KEY UPDATE%' AND query NOT LIKE '%pg_stat_activity%'`;
-        if ((rows[0]?.n ?? 0n) >= 2n) break;
-        if (Date.now() - start > 5_000) throw new Error('both requests never parked on the company lock');
-        await new Promise((r) => setTimeout(r, 20));
-      }
-      release();
-      await holder;
-      const results = await pending;
+      const results = await raceOnCompanyLock({
+        owner: ctx.owner,
+        companyId,
+        waiters: 2,
+        fire: () =>
+          Promise.all([
+            patch(`/users/${second.id}`, { role: 'STOREKEEPER' }),
+            patch(`/users/${founderId}`, { role: 'STOREKEEPER' }, secondToken),
+          ]),
+      });
 
       expect(results.map((r) => r.status).sort()).toEqual([200, 403]);
       const loser = results.find((r) => r.status === 403)!;
@@ -403,14 +384,24 @@ describe('/users', () => {
   // The seat half of HANDOVER 16's "limits enforced under concurrent requests" gate.
   it('rejects all but two of four concurrent user creations in a 3-seat project', async () => {
     // The project already holds one active user (the founder), so exactly two of the four win.
-    const results = await Promise.allSettled(
-      ['a', 'b', 'c', 'd'].map((k) =>
-        request(app.getHttpServer())
-          .post('/users')
-          .set('authorization', `Bearer ${token}`)
-          .send({ name: `User ${k}`, email: `seat-${k}@example.com`, role: 'STOREKEEPER', homeProjectId: projectId }),
-      ),
-    );
+    //
+    // All four are parked on the company lock before any of them counts the seats: a bare
+    // fan-out from one client lets the first request finish its protected read -- usually its
+    // whole transaction -- before the second arrives, and then passes with the lock deleted.
+    const results = await raceOnCompanyLock({
+      owner: ctx.owner,
+      companyId,
+      waiters: 4,
+      fire: () =>
+        Promise.allSettled(
+          ['a', 'b', 'c', 'd'].map((k) =>
+            request(app.getHttpServer())
+              .post('/users')
+              .set('authorization', `Bearer ${token}`)
+              .send({ name: `User ${k}`, email: `seat-${k}@example.com`, role: 'STOREKEEPER', homeProjectId: projectId }),
+          ),
+        ),
+    });
     const fulfilled = results.filter((r): r is PromiseFulfilledResult<Response> => r.status === 'fulfilled');
     expect(fulfilled).toHaveLength(4);
     const created = fulfilled.filter((r) => r.value.status === 201);

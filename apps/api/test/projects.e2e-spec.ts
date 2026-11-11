@@ -4,6 +4,7 @@ import { ERROR_CODES, Role, type RoleValue } from '@raseed/shared';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { ProjectsService } from '../src/projects/projects.service';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
+import { raceOnCompanyLock } from './helpers/company-lock';
 import { forgeAccess } from './helpers/tenants';
 
 const PASSWORD = 'correct horse battery';
@@ -432,7 +433,16 @@ describe('/projects', () => {
     const archived = await ctx.owner.project.create({ data: { companyId, name: 'Closed', status: 'ARCHIVED' } });
     const t = await userToken('MANAGEMENT', archived.id);
 
-    const results = await race(['Alpha', 'Beta', 'Gamma'], t);
+    // All three are parked on the company lock before any of them counts the projects: a bare
+    // fan-out from one client lets the first request finish its protected read -- usually its
+    // whole transaction -- before the second arrives, so the statuses come out right even with
+    // the lock deleted, and the gate would be proven only at the transaction layer.
+    const results = await raceOnCompanyLock({
+      owner: ctx.owner,
+      companyId,
+      waiters: 3,
+      fire: () => race(['Alpha', 'Beta', 'Gamma'], t),
+    });
     const created = results.filter((r) => r.status === 201);
     const refused = results.filter((r) => r.status === 409);
 
