@@ -38,6 +38,8 @@ export function Users() {
   // The one place the temporary password lives: component state, cleared on Done.
   const [issued, setIssued] = useState<Issued | null>(null);
   const pageRef = useRef<HTMLDivElement>(null);
+  // Where focus was when the user was added, to return to when the password dialog closes.
+  const openerRef = useRef<HTMLElement | null>(null);
 
   const homeProjectId = session?.user.homeProjectId ?? null;
   const signedIn = session !== null;
@@ -89,6 +91,15 @@ export function Users() {
   const seats = data?.seats ?? null;
   const seatsFull = seats !== null && seats.used >= seats.total;
   const selected = projects?.find((p) => p.id === projectId);
+
+  function closePasswordDialog() {
+    // In this order, and synchronously: focus() on an element inside an inert subtree is ignored,
+    // so inert must be lifted before focus is handed back, whatever order effects would run in.
+    pageRef.current?.removeAttribute('inert');
+    openerRef.current?.focus();
+    openerRef.current = null;
+    setIssued(null);
+  }
 
   function chooseProject(id: string) {
     // The previous project's users and seats must not sit under the new project's name,
@@ -199,7 +210,11 @@ export function Users() {
               projectId={selected.id}
               projectName={selected.name}
               seatsFull={seatsFull}
-              onCreated={async (created) => { setIssued(created); await loadUsers(); }}
+              onCreated={async ({ name, password, opener }) => {
+                openerRef.current = opener;
+                setIssued({ name, password });
+                await loadUsers();
+              }}
               onSeatLimit={loadUsers}
             />
           )}
@@ -207,7 +222,7 @@ export function Users() {
       </div>
 
       {issued && (
-        <TemporaryPasswordDialog userName={issued.name} password={issued.password} onDone={() => setIssued(null)} />
+        <TemporaryPasswordDialog userName={issued.name} password={issued.password} onDone={closePasswordDialog} />
       )}
     </>
   );

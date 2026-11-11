@@ -18,6 +18,9 @@ interface Props {
  * to dismiss by accident: no Escape, no backdrop click, no close button, and the
  * only way out is to confirm the password has been recorded. While it is open the
  * browser also asks before the page is closed or reloaded.
+ *
+ * Focus is handed back by the page that opened it, not here: the page is inert while this
+ * is open, and only the page knows when that ends.
  */
 export function TemporaryPasswordDialog({ userName, password, onDone }: Props) {
   const { t } = useTranslation('settings');
@@ -26,14 +29,12 @@ export function TemporaryPasswordDialog({ userName, password, onDone }: Props) {
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
     // The first control is the copy action: the thing a manager most wants to do next.
     dialogRef.current?.querySelector<HTMLElement>('button')?.focus();
     const confirmLeave = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener('beforeunload', confirmLeave);
     return () => {
       window.removeEventListener('beforeunload', confirmLeave);
-      opener?.focus?.();
     };
   }, []);
 
