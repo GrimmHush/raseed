@@ -1,0 +1,271 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import {
+  COMPANY_WIDE_ROLES,
+  ERROR_CODES,
+  MovementType,
+  UNIT_COST_DP,
+  dec,
+  type Decimal,
+  type ItemCardQuery,
+  type StockBalanceQuery,
+} from '@raseed/shared';
+import { ItemsService } from '../catalog/items.service';
+import { DomainException } from '../common/errors/domain.exception';
+import { PrismaService } from '../prisma/prisma.service';
+import { ProjectAccessService } from '../projects/project-access.service';
+import { currentTenant } from '../tenancy/tenant-context';
+import { compareMovements, type MovementOrderKey } from '../valuation/movement-order';
+import type { ValuedMovement } from '../valuation/replay';
+import { ValuationService } from '../valuation/valuation.service';
+
+/**
+ * What the walk over the whole ledger needs, and nothing else. The ledger is read in full
+ * (the running balance depends on every earlier row) but only the requested page is read
+ * with its display columns.
+ */
+const WALK_SELECT = {
+  id: true,
+  projectId: true,
+  type: true,
+  voided: true,
+  voidsMovementId: true,
+  pricePending: true,
+  occurredAt: true,
+  createdAt: true,
+} satisfies Prisma.MovementSelect;
+
+const PAGE_SELECT = {
+  id: true,
+  type: true,
+  direction: true,
+  projectId: true,
+  qty: true,
+  unitPrice: true,
+  unitCost: true,
+  totalValue: true,
+  pricePending: true,
+  occurredAt: true,
+  createdAt: true,
+  docNo: true,
+  supplier: true,
+  block: true,
+  floor: true,
+  apartment: true,
+  element: true,
+  supervisor: true,
+} satisfies Prisma.MovementSelect;
+
+type WalkRow = Prisma.MovementGetPayload<{ select: typeof WALK_SELECT }>;
+
+interface Balance {
+  qty: Decimal;
+  avgCost: Decimal;
+  value: Decimal;
+}
+
+const ZERO: Balance = { qty: dec(0), avgCost: dec(0), value: dec(0) };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+function balanceOut(b: Balance) {
+  return { qty: b.qty.toString(), avgCost: b.avgCost.toString(), value: b.value.toString() };
+}
+
+/**
+ * The position a page ended at, as an opaque string. A position rather than an offset, so a
+ * movement back-dated between two page requests moves rows around the cursor instead of
+ * shifting every later page by one.
+ */
+function encodeCursor(row: WalkRow): string {
+  return Buffer.from(JSON.stringify([row.occurredAt.toISOString(), row.createdAt.toISOString(), row.id])).toString('base64url');
+}
+
+function decodeCursor(cursor: string): MovementOrderKey {
+  try {
+    const [occurredAt, createdAt, id] = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as unknown[];
+    if (typeof occurredAt === 'string' && typeof createdAt === 'string' && typeof id === 'string' && UUID.test(id)) {
+      const key = { id, occurredAt: new Date(occurredAt), createdAt: new Date(createdAt) };
+      if (!Number.isNaN(key.occurredAt.getTime()) && !Number.isNaN(key.createdAt.getTime())) return key;
+    }
+  } catch {
+    // falls through to the refusal below
+  }
+  throw new DomainException(ERROR_CODES.VALIDATION_FAILED, HttpStatus.UNPROCESSABLE_ENTITY, {
+    fields: [{ path: 'cursor', code: 'custom' }],
+  });
+}
+
+/**
+ * The item card (HANDOVER section 8.5) and the stock balance lookup. Read-only: valuation
+ * comes from `ValuationService.project`, never `recompute`, so a GET takes no lock and writes
+ * nothing.
+ *
+ * The running balance is computed here, from the replay, because a client that accumulates a
+ * paginated ledger gets page two wrong and section 13 keeps calculations off the client.
+ */
+@Injectable()
+export class ItemCardService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly projects: ProjectAccessService,
+    private readonly items: ItemsService,
+    private readonly valuation: ValuationService,
+  ) {}
+
+  async card(itemId: string, query: ItemCardQuery) {
+    const scope = await this.resolveScope(query.projectId);
+    await this.items.get(itemId);
+
+    const walk = await this.prisma.db.movement.findMany({
+      where: { itemId, ...(scope ? { projectId: scope } : {}) },
+      select: WALK_SELECT,
+      orderBy: [{ occurredAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+    });
+
+    // One replay per project, each the same read-only projection. The engine omits voided rows
+    // and cancelled VOID pairs from `movements`; they are still in `walk`, which is how the
+    // card keeps them visible (section 7.4).
+    const projectIds = scope ? [scope] : [...new Set(walk.map((r) => r.projectId))];
+    const valued = new Map<string, ValuedMovement>();
+    const negative = new Set<string>();
+    for (const projectId of projectIds) {
+      const result = await this.valuation.project(projectId, itemId);
+      for (const m of result.movements) valued.set(m.id, m);
+      for (const id of result.negativeAt) negative.add(id);
+    }
+
+    // A live VOID row reverses its target even if the target's own flag was never set; the
+    // engine takes the union of the two, so the card does too.
+    const voidTargets = new Set(
+      walk.filter((r) => !r.voided && r.type === MovementType.VOID && r.voidsMovementId !== null).map((r) => r.voidsMovementId!),
+    );
+
+    const perProject = new Map<string, Balance>();
+    const running = new Map<string, Balance>();
+    let state: Balance = ZERO;
+    let opening: Balance = ZERO;
+    let pricePendingCount = 0;
+    const inWindow: WalkRow[] = [];
+
+    for (const row of walk) {
+      // Ordered by occurredAt, so the first row past the window ends the walk and `state` is the closing balance.
+      if (query.to && row.occurredAt > query.to) break;
+      const v = valued.get(row.id);
+      if (v) {
+        if (row.pricePending) pricePendingCount += 1;
+        perProject.set(row.projectId, { qty: v.balanceQty, avgCost: v.balanceAvgCost, value: v.balanceValue });
+        state = combine([...perProject.values()]);
+        running.set(row.id, state);
+      }
+      if (query.from && row.occurredAt < query.from) opening = state;
+      else inWindow.push(row);
+    }
+
+    const after = query.cursor ? decodeCursor(query.cursor) : null;
+    const remaining = after ? inWindow.filter((r) => compareMovements(r, after) > 0) : inWindow;
+    const page = remaining.slice(0, query.limit);
+    const nextCursor = remaining.length > page.length ? encodeCursor(page[page.length - 1]!) : null;
+
+    const detail = new Map(
+      (await this.prisma.db.movement.findMany({ where: { id: { in: page.map((r) => r.id) } }, select: PAGE_SELECT })).map((m) => [m.id, m]),
+    );
+
+    const rows = page.map((row) => {
+      const m = detail.get(row.id)!;
+      const v = valued.get(row.id);
+      const balance = running.get(row.id);
+      return {
+        id: m.id,
+        type: m.type,
+        direction: m.direction,
+        projectId: m.projectId,
+        qty: m.qty.toString(),
+        // Two different columns: `unitPrice` is what was entered (an opening balance's cost is
+        // stored here), `unitCost` is what the replay valued the movement at.
+        unitPrice: m.unitPrice === null ? null : m.unitPrice.toString(),
+        unitCost: v ? v.unitCost.toString() : (m.unitCost?.toString() ?? null),
+        totalValue: v ? v.totalValue.toString() : (m.totalValue?.toString() ?? null),
+        pricePending: m.pricePending,
+        occurredAt: m.occurredAt.toISOString(),
+        createdAt: m.createdAt.toISOString(),
+        docNo: m.docNo,
+        supplier: m.supplier,
+        block: m.block,
+        floor: m.floor,
+        apartment: m.apartment,
+        element: m.element,
+        supervisor: m.supervisor,
+        // Struck through (section 7.4): reversed by a VOID. Not the same as `inBalance`, which
+        // is also false for the VOID row that cancelled it.
+        voided: row.voided || voidTargets.has(row.id),
+        inBalance: v !== undefined,
+        // The ledger went below zero at this row: reported for the reader, not refused (section 14).
+        negative: negative.has(row.id),
+        runningBalance: balance ? balanceOut(balance) : null,
+      };
+    });
+
+    return {
+      rows,
+      // The window's opening position, so a card that starts mid-ledger does not read as starting at zero.
+      openingBalance: balanceOut(opening),
+      // Closing balance of the window, the same on every page.
+      balance: { ...balanceOut(state), provisional: pricePendingCount > 0 },
+      pricePendingCount,
+      nextCursor,
+    };
+  }
+
+  async balance(query: StockBalanceQuery) {
+    const scope = await this.resolveScope(query.projectId);
+    await this.items.get(query.itemId);
+
+    const rows = await this.prisma.db.itemBalance.findMany({
+      where: { itemId: query.itemId, ...(scope ? { projectId: scope } : {}) },
+      select: { qty: true, avgCost: true, value: true },
+    });
+    const pending = await this.prisma.db.movement.count({
+      where: { itemId: query.itemId, pricePending: true, voided: false, ...(scope ? { projectId: scope } : {}) },
+    });
+    const total = combine(rows.map((r) => ({ qty: dec(r.qty.toString()), avgCost: dec(r.avgCost.toString()), value: dec(r.value.toString()) })));
+    return { ...balanceOut(total), provisional: pending > 0 };
+  }
+
+  /**
+   * The project a read is limited to, or null for the consolidated view.
+   *
+   * A named project must be reachable by the caller (FORBIDDEN otherwise) and must exist in
+   * their company (NOT_FOUND otherwise: RLS hides other tenants' rows, so a foreign id is
+   * indistinguishable from a missing one).
+   *
+   * No project means "every project", which HANDOVER section 4 reserves for company-wide
+   * roles. A STOREKEEPER or ACCOUNTANT is refused rather than silently handed their home
+   * project: a figure labelled as the item's consolidated balance that is really one site's
+   * is a wrong number, and the client already knows the home project to ask for.
+   */
+  private async resolveScope(projectId: string | undefined): Promise<string | null> {
+    if (projectId === undefined) {
+      const { role } = currentTenant();
+      if (role === null || !COMPANY_WIDE_ROLES.includes(role)) throw DomainException.forbidden();
+      return null;
+    }
+    await this.projects.assertCanAccess(projectId);
+    const project = await this.prisma.db.project.findFirst({ where: { id: projectId }, select: { id: true } });
+    if (!project) throw DomainException.notFound('project');
+    return projectId;
+  }
+}
+
+/**
+ * The balance across projects. One project's balance is its own (so its stored average is
+ * not re-derived); several are summed and the average re-derived from quantity and value.
+ */
+function combine(balances: readonly Balance[]): Balance {
+  if (balances.length === 0) return ZERO;
+  if (balances.length === 1) return balances[0]!;
+  const qty = balances.reduce((sum, b) => sum.plus(b.qty), dec(0));
+  const value = balances.reduce((sum, b) => sum.plus(b.value), dec(0));
+  const avgCost = qty.greaterThan(0) ? value.dividedBy(qty).toDecimalPlaces(UNIT_COST_DP) : dec(0);
+  return { qty, avgCost, value };
+}

@@ -1,0 +1,426 @@
+import request from 'supertest';
+import type { INestApplication } from '@nestjs/common';
+import { ERROR_CODES, type RoleValue } from '@raseed/shared';
+import { createTestApp, resetDb, type TestApp } from './helpers/app';
+import { forgeAccess, makeTenant } from './helpers/tenants';
+
+const PASSWORD = 'correct horse battery';
+const DAY = 86_400_000;
+
+interface CardRow {
+  id: string;
+  type: string;
+  projectId: string;
+  qty: string;
+  unitPrice: string | null;
+  unitCost: string | null;
+  totalValue: string | null;
+  pricePending: boolean;
+  voided: boolean;
+  inBalance: boolean;
+  negative: boolean;
+  occurredAt: string;
+  runningBalance: { qty: string; avgCost: string; value: string } | null;
+}
+
+/**
+ * The item card and the stock balance (HANDOVER sections 8.5, 7.3, 7.4 and 4), through the real
+ * guards, interceptor and request transaction. Ledgers whose shape the write path refuses on
+ * purpose (a negative balance, a voided row) are inserted with the admin client, exactly as
+ * M4's historical import will deliver them.
+ */
+describe('GET /items/:itemId/card and /stock/balance', () => {
+  let app: INestApplication;
+  let ctx: TestApp;
+  let companyId: string;
+  let projectId: string;
+  let otherProjectId: string;
+  let itemId: string;
+  let founderToken: string;
+  let smToken: string;
+  let smUserId: string;
+  let skToken: string;
+  let accToken: string;
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    app = ctx.app;
+  });
+  afterAll(() => ctx.close());
+
+  const http = () => request(app.getHttpServer());
+  const post = (path: string, body: object, t = smToken) =>
+    http().post(path).set('authorization', `Bearer ${t}`).send(body);
+  const get = (path: string, t = smToken) => http().get(path).set('authorization', `Bearer ${t}`);
+  const card = (query = '', item = itemId, t = smToken) => get(`/items/${item}/card${query}`, t);
+  const balance = (query = '', t = smToken) => get(`/stock/balance?itemId=${itemId}${query}`, t);
+
+  async function newUser(role: RoleValue, homeProjectId: string | null) {
+    const user = await ctx.owner.user.create({
+      data: {
+        companyId,
+        homeProjectId,
+        role,
+        name: `${role} user`,
+        email: `${role.toLowerCase()}-${Math.random().toString(36).slice(2)}@example.com`,
+        passwordHash: 'not-a-real-hash',
+        sessionVersion: 1,
+        activeDeviceId: 'device-x',
+      },
+    });
+    const token = forgeAccess(founderToken, { sub: user.id, role, hpid: homeProjectId, sv: 1, did: 'device-x' });
+    return { id: user.id, token };
+  }
+
+  /** `days` days ago at a fixed time of day, so a window boundary can name a row exactly. */
+  const daysAgo = (days: number) => new Date(Math.floor(Date.now() / DAY) * DAY - days * DAY + 9 * 3_600_000).toISOString();
+
+  const receipt = (days: number, qty: string, unitPrice?: string, project = projectId) =>
+    post('/movements/receipt', { projectId: project, itemId, qty, occurredAt: daysAgo(days), ...(unitPrice ? { unitPrice } : {}) }).expect(201);
+  const issue = (days: number, qty: string, project = projectId) =>
+    post('/movements/issue', { projectId: project, itemId, qty, occurredAt: daysAgo(days) }).expect(201);
+
+  /** A movement written with the admin client: no write-path checks, no valuation. */
+  const raw = (data: Record<string, unknown>) =>
+    ctx.owner.movement.create({
+      data: { companyId, projectId, itemId, createdById: smUserId, type: 'RECEIPT', direction: 'IN', qty: '1', occurredAt: new Date(), ...data } as never,
+    });
+
+  beforeEach(async () => {
+    await resetDb(ctx);
+    const email = 'founder@example.com';
+    const signup = await http()
+      .post('/auth/signup')
+      .send({ companyName: 'Company', name: 'Founder', email, password: PASSWORD, locale: 'en' })
+      .expect(201);
+    companyId = signup.body.company.id;
+    const login = await http()
+      .post('/auth/login')
+      .send({ identifier: email, password: PASSWORD, deviceId: 'device-founder' })
+      .expect(200);
+    founderToken = login.body.accessToken;
+
+    projectId = (await ctx.owner.project.create({ data: { companyId, name: 'Site A' } })).id;
+    otherProjectId = (await ctx.owner.project.create({ data: { companyId, name: 'Site B' } })).id;
+    const sm = await newUser('STORES_MANAGER', projectId);
+    smToken = sm.token;
+    smUserId = sm.id;
+    skToken = (await newUser('STOREKEEPER', projectId)).token;
+    accToken = (await newUser('ACCOUNTANT', projectId)).token;
+
+    const categoryId = (await post('/catalog/categories', { nameEn: 'Cement' }).expect(201)).body.id;
+    itemId = (await post('/catalog/items', { code: 'CEM-01', nameEn: 'Cement 50kg', categoryId, unit: 'bag' }).expect(201)).body.id;
+  });
+
+  describe('the ledger', () => {
+    it('returns every movement with a running balance computed from the replay', async () => {
+      await receipt(5, '100', '800');
+      await issue(4, '30');
+      await receipt(3, '50', '900');
+
+      const res = await card(`?projectId=${projectId}`).expect(200);
+
+      const rows = res.body.rows as CardRow[];
+      expect(rows.map((r) => r.type)).toEqual(['RECEIPT', 'ISSUE', 'RECEIPT']);
+      // 70 on hand at an average of 800 (value 56000), then 50 more at 900: 101000 / 120.
+      expect(rows.map((r) => r.runningBalance)).toEqual([
+        { qty: '100', avgCost: '800', value: '80000' },
+        { qty: '70', avgCost: '800', value: '56000' },
+        { qty: '120', avgCost: '841.6667', value: '101000' },
+      ]);
+      expect(rows[1]).toMatchObject({ unitCost: '800', totalValue: '24000', voided: false, inBalance: true, negative: false });
+      expect(res.body.balance).toEqual({ qty: '120', avgCost: '841.6667', value: '101000', provisional: false });
+      expect(res.body.pricePendingCount).toBe(0);
+      expect(res.body.nextCursor).toBeNull();
+    });
+
+    it('returns the entered price as unitPrice and the replay output as unitCost on an opening balance', async () => {
+      await post('/movements/opening-balance', { projectId, itemId, qty: '10', unitCost: '100', occurredAt: daysAgo(5) }).expect(201);
+
+      const [row] = (await card(`?projectId=${projectId}`).expect(200)).body.rows as CardRow[];
+
+      expect(row).toMatchObject({ type: 'OPENING_BALANCE', unitPrice: '100', unitCost: '100', totalValue: '1000' });
+    });
+
+    it('is not a write: stored valuation is neither refreshed nor repaired by reading', async () => {
+      await receipt(5, '10', '100');
+      // Make the stored numbers disagree with the ledger. A read that recomputed would repair them.
+      await ctx.owner.movement.updateMany({ data: { unitCost: '1', totalValue: '1' } });
+      await ctx.owner.itemBalance.updateMany({ data: { qty: '999' } });
+
+      const res = await card(`?projectId=${projectId}`).expect(200);
+
+      expect(res.body.rows[0]).toMatchObject({ unitCost: '100', totalValue: '1000' });
+      expect(res.body.balance.qty).toBe('10');
+      const stored = await ctx.owner.movement.findFirstOrThrow({ where: { companyId } });
+      expect(stored.unitCost!.toString()).toBe('1');
+      expect((await ctx.owner.itemBalance.findFirstOrThrow({ where: { companyId } })).qty.toString()).toBe('999');
+    });
+  });
+
+  describe('pagination and windows', () => {
+    it('continues the running balance across page boundaries, where client-side accumulation cannot', async () => {
+      // 25 movements: every fifth is an issue of 4, the rest receipts of 10.
+      const expected: string[] = [];
+      let qty = 0;
+      for (let i = 0; i < 25; i++) {
+        if (i % 5 === 4) {
+          await issue(30 - i, '4');
+          qty -= 4;
+        } else {
+          await receipt(30 - i, '10', '100');
+          qty += 10;
+        }
+        expected.push(String(qty));
+      }
+
+      const p1 = (await card(`?projectId=${projectId}&limit=10`).expect(200)).body;
+      expect(p1.rows).toHaveLength(10);
+      expect(p1.nextCursor).not.toBeNull();
+      const p2 = (await card(`?projectId=${projectId}&limit=10&cursor=${encodeURIComponent(p1.nextCursor)}`).expect(200)).body;
+      expect(p2.rows).toHaveLength(10);
+      const p3 = (await card(`?projectId=${projectId}&limit=10&cursor=${encodeURIComponent(p2.nextCursor)}`).expect(200)).body;
+      expect(p3.rows).toHaveLength(5);
+      expect(p3.nextCursor).toBeNull();
+
+      const seen = [...p1.rows, ...p2.rows, ...p3.rows] as CardRow[];
+      expect(seen.map((r) => r.runningBalance!.qty)).toEqual(expected);
+      // The boundary itself: page 2's first row is page 1's last row plus its own movement (row 11 is a receipt of 10).
+      expect(p1.rows[9].runningBalance.qty).toBe(expected[9]);
+      expect(p2.rows[0].runningBalance.qty).toBe(String(Number(expected[9]) + 10));
+      expect(new Set(seen.map((r) => r.id)).size).toBe(25);
+      // The closing balance describes the whole ledger on every page, not the page.
+      for (const page of [p1, p2, p3]) expect(page.balance.qty).toBe(expected[24]);
+    });
+
+    it('opens a window mid-ledger at the balance carried into it, and keeps the running balance', async () => {
+      await receipt(10, '100', '800'); // 100
+      await issue(8, '30'); // 70
+      await receipt(6, '20', '900'); // 90 @ (56000 + 18000) / 90
+      await issue(4, '10'); // 80
+
+      const mid = (await card(`?projectId=${projectId}&from=${encodeURIComponent(daysAgo(7))}&to=${encodeURIComponent(daysAgo(5))}`).expect(200)).body;
+
+      expect(mid.rows).toHaveLength(1);
+      expect(mid.openingBalance).toEqual({ qty: '70', avgCost: '800', value: '56000' });
+      expect(mid.rows[0].runningBalance.qty).toBe('90');
+      expect(mid.balance).toMatchObject({ qty: '90' });
+
+      const all = (await card(`?projectId=${projectId}`).expect(200)).body;
+      expect(all.openingBalance).toEqual({ qty: '0', avgCost: '0', value: '0' });
+    });
+
+    it('includes a movement exactly on the window boundaries, and carries the closing balance past an empty window', async () => {
+      await receipt(10, '100', '800');
+      await issue(8, '30');
+      await receipt(6, '20', '900');
+
+      const edge = (await card(`?projectId=${projectId}&from=${encodeURIComponent(daysAgo(8))}&to=${encodeURIComponent(daysAgo(8))}`).expect(200)).body;
+      expect(edge.rows.map((r: CardRow) => r.type)).toEqual(['ISSUE']);
+      expect(edge.openingBalance.qty).toBe('100');
+      expect(edge.balance.qty).toBe('70');
+
+      const after = (await card(`?projectId=${projectId}&from=${encodeURIComponent(daysAgo(1))}`).expect(200)).body;
+      expect(after.rows).toEqual([]);
+      expect(after.openingBalance.qty).toBe('90');
+      expect(after.balance.qty).toBe('90');
+    });
+  });
+
+  describe('provisional balances (section 7.3)', () => {
+    it('marks the balance provisional while a price is pending, and clears it when the price is entered', async () => {
+      await receipt(5, '100', '800');
+      const pending = (await receipt(4, '50')).body;
+
+      const before = (await card(`?projectId=${projectId}`).expect(200)).body;
+      expect(before.pricePendingCount).toBe(1);
+      expect(before.balance).toMatchObject({ qty: '150', provisional: true });
+      expect(before.rows[1]).toMatchObject({ pricePending: true });
+      expect((await balance(`&projectId=${projectId}`).expect(200)).body.provisional).toBe(true);
+
+      await http().patch(`/movements/${pending.id}/price`).set('authorization', `Bearer ${accToken}`).send({ unitPrice: '900' }).expect(200);
+
+      const after = (await card(`?projectId=${projectId}`).expect(200)).body;
+      expect(after.pricePendingCount).toBe(0);
+      expect(after.balance.provisional).toBe(false);
+      expect((await balance(`&projectId=${projectId}`).expect(200)).body.provisional).toBe(false);
+    });
+  });
+
+  describe('messy ledgers are rendered, not refused (section 14)', () => {
+    it('renders a ledger that goes below zero with the offending row flagged', async () => {
+      await raw({ type: 'RECEIPT', direction: 'IN', qty: '10', unitPrice: '100', occurredAt: new Date(daysAgo(3)) });
+      const over = await raw({ type: 'ISSUE', direction: 'OUT', qty: '25', occurredAt: new Date(daysAgo(2)) });
+      await raw({ type: 'RECEIPT', direction: 'IN', qty: '20', unitPrice: '100', occurredAt: new Date(daysAgo(1)) });
+
+      const res = await card(`?projectId=${projectId}`).expect(200);
+
+      const rows = res.body.rows as CardRow[];
+      expect(rows.map((r) => [r.runningBalance!.qty, r.negative])).toEqual([
+        ['10', false],
+        ['-15', true],
+        ['5', false],
+      ]);
+      expect(rows[1]!.id).toBe(over.id);
+    });
+
+    it('keeps voided movements and their VOID rows visible, struck through, and out of the balance', async () => {
+      await raw({ type: 'RECEIPT', direction: 'IN', qty: '10', unitPrice: '100', occurredAt: new Date(daysAgo(4)) });
+      const wrong = await raw({ type: 'RECEIPT', direction: 'IN', qty: '5', unitPrice: '100', occurredAt: new Date(daysAgo(3)), voided: true });
+      const reversal = await raw({ type: 'VOID', direction: 'OUT', qty: '5', voidsMovementId: wrong.id, occurredAt: new Date(daysAgo(2)) });
+      await raw({ type: 'RECEIPT', direction: 'IN', qty: '2', unitPrice: '100', occurredAt: new Date(daysAgo(1)) });
+
+      const res = await card(`?projectId=${projectId}`).expect(200);
+
+      const rows = res.body.rows as CardRow[];
+      expect(rows).toHaveLength(4);
+      expect(rows.map((r) => r.id)).toContain(wrong.id);
+      expect(rows.map((r) => r.id)).toContain(reversal.id);
+      const struck = rows.find((r) => r.id === wrong.id)!;
+      expect(struck).toMatchObject({ voided: true, inBalance: false, runningBalance: null });
+      expect(rows.find((r) => r.id === reversal.id)).toMatchObject({ type: 'VOID', voided: false, inBalance: false, runningBalance: null });
+      expect(rows.filter((r) => r.inBalance).map((r) => r.runningBalance!.qty)).toEqual(['10', '12']);
+      expect(res.body.balance.qty).toBe('12');
+    });
+
+    it('treats a movement targeted by a live VOID as voided even if its own flag was never set', async () => {
+      await raw({ type: 'RECEIPT', direction: 'IN', qty: '10', unitPrice: '100', occurredAt: new Date(daysAgo(4)) });
+      const target = await raw({ type: 'RECEIPT', direction: 'IN', qty: '5', unitPrice: '100', occurredAt: new Date(daysAgo(3)) });
+      await raw({ type: 'VOID', direction: 'OUT', qty: '5', voidsMovementId: target.id, occurredAt: new Date(daysAgo(2)) });
+
+      const res = await card(`?projectId=${projectId}`).expect(200);
+
+      expect((res.body.rows as CardRow[]).find((r) => r.id === target.id)).toMatchObject({ voided: true, inBalance: false });
+      expect(res.body.balance.qty).toBe('10');
+    });
+  });
+
+  describe('scope (section 4)', () => {
+    beforeEach(async () => {
+      await receipt(5, '100', '800');
+      await receipt(4, '50', '900', otherProjectId);
+    });
+
+    it('shows a STOREKEEPER their home project, and refuses another project', async () => {
+      const own = (await card(`?projectId=${projectId}`, itemId, skToken).expect(200)).body;
+      expect(own.rows).toHaveLength(1);
+      expect(own.rows[0].projectId).toBe(projectId);
+      expect(own.balance.qty).toBe('100');
+
+      const res = await card(`?projectId=${otherProjectId}`, itemId, skToken).expect(403);
+      expect(res.body.code).toBe(ERROR_CODES.FORBIDDEN);
+      expect(JSON.stringify(res.body)).not.toContain('900');
+    });
+
+    it('refuses the consolidated view to a STOREKEEPER and an ACCOUNTANT rather than narrowing it silently', async () => {
+      for (const token of [skToken, accToken]) {
+        expect((await card('', itemId, token).expect(403)).body.code).toBe(ERROR_CODES.FORBIDDEN);
+        expect((await balance('', token).expect(403)).body.code).toBe(ERROR_CODES.FORBIDDEN);
+      }
+    });
+
+    it('consolidates across projects for a STORES_MANAGER and for MANAGEMENT when no projectId is given', async () => {
+      await issue(3, '30'); // project A: 70
+      const management = (await newUser('MANAGEMENT', null)).token;
+
+      for (const token of [smToken, management]) {
+        const res = (await card('', itemId, token).expect(200)).body;
+        const rows = res.rows as CardRow[];
+        expect(rows.map((r) => r.projectId)).toEqual([projectId, otherProjectId, projectId]);
+        // 100 + 50 = 150 across both sites, then 30 out of A. (80000 + 45000) / 150, then 101000 / 120.
+        expect(rows.map((r) => r.runningBalance)).toEqual([
+          { qty: '100', avgCost: '800', value: '80000' },
+          { qty: '150', avgCost: '833.3333', value: '125000' },
+          { qty: '120', avgCost: '841.6667', value: '101000' },
+        ]);
+        expect(res.balance).toEqual({ qty: '120', avgCost: '841.6667', value: '101000', provisional: false });
+      }
+      expect((await balance('', smToken).expect(200)).body).toEqual({ qty: '120', avgCost: '841.6667', value: '101000', provisional: false });
+    });
+
+    it('returns 404 for a project that does not exist, to a company-wide role', async () => {
+      const res = await card('?projectId=00000000-0000-4000-8000-000000000001').expect(404);
+      expect(res.body.code).toBe(ERROR_CODES.NOT_FOUND);
+    });
+  });
+
+  describe('NOT_FOUND', () => {
+    it('returns 404 for an item in another company, on the card and the balance', async () => {
+      const other = await makeTenant(app, ctx, 'other');
+      const cat = await ctx.owner.category.create({ data: { companyId: other.companyId, nameEn: 'Theirs' } });
+      const theirs = await ctx.owner.item.create({
+        data: { companyId: other.companyId, code: 'X-1', nameEn: 'Theirs', categoryId: cat.id, unit: 'bag' },
+      });
+
+      expect((await card(`?projectId=${projectId}`, theirs.id).expect(404)).body.code).toBe(ERROR_CODES.NOT_FOUND);
+      expect((await card('', theirs.id).expect(404)).body.code).toBe(ERROR_CODES.NOT_FOUND);
+      expect((await get(`/stock/balance?itemId=${theirs.id}&projectId=${projectId}`).expect(404)).body.code).toBe(ERROR_CODES.NOT_FOUND);
+    });
+
+    it('returns 404 for an item that does not exist', async () => {
+      await card(`?projectId=${projectId}`, '00000000-0000-4000-8000-000000000001').expect(404);
+    });
+  });
+
+  describe('validation', () => {
+    it.each([
+      ['a window that ends before it starts', () => `?from=${encodeURIComponent(daysAgo(1))}&to=${encodeURIComponent(daysAgo(5))}`],
+      ['a cursor that is not one the card issued', () => '?cursor=not-a-cursor'],
+      ['a limit of zero', () => '?limit=0'],
+      ['a limit over the cap', () => '?limit=201'],
+      ['a projectId that is not a uuid', () => '?projectId=nope'],
+    ])('rejects %s with VALIDATION_FAILED', async (_name, query) => {
+      const res = await card(query()).expect(422);
+      expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+    });
+
+    it('rejects an itemId that is not a uuid, on the card and the balance', async () => {
+      await card('', 'nope').expect(422);
+      await get('/stock/balance?itemId=nope').expect(422);
+      await get('/stock/balance').expect(422);
+    });
+  });
+
+  describe('/stock/balance', () => {
+    it('returns quantity, average cost and value for one project', async () => {
+      await receipt(5, '100', '800');
+      await issue(4, '30');
+
+      const res = await balance(`&projectId=${projectId}`).expect(200);
+
+      expect(res.body).toEqual({ qty: '70', avgCost: '800', value: '56000', provisional: false });
+    });
+
+    it('returns zeros, not an error, for an item with no movements', async () => {
+      const res = await balance(`&projectId=${projectId}`).expect(200);
+
+      expect(res.body).toEqual({ qty: '0', avgCost: '0', value: '0', provisional: false });
+    });
+  });
+
+  describe('performance (section 13: item card for 10k movements < 2 s)', () => {
+    it('serves a 10,000-movement ledger inside the target, with a correct closing balance', async () => {
+      // 7,500 receipts of 10 and 2,500 issues of 5 (every fourth): 75,000 - 12,500 on hand.
+      await ctx.owner.$executeRaw`
+        INSERT INTO movements (id, "companyId", "projectId", "itemId", type, direction, qty, "unitPrice", "occurredAt", "createdById")
+        SELECT gen_random_uuid(), ${companyId}::uuid, ${projectId}::uuid, ${itemId}::uuid,
+               CASE WHEN i % 4 = 3 THEN 'ISSUE'::"MovementType" ELSE 'RECEIPT'::"MovementType" END,
+               CASE WHEN i % 4 = 3 THEN 'OUT'::"MovementDirection" ELSE 'IN'::"MovementDirection" END,
+               CASE WHEN i % 4 = 3 THEN 5 ELSE 10 END,
+               CASE WHEN i % 4 = 3 THEN NULL ELSE 100 + (i % 7) END,
+               now() - make_interval(mins => 10000 - i), ${smUserId}::uuid
+        FROM generate_series(0, 9999) AS i`;
+
+      const started = process.hrtime.bigint();
+      const res = await card(`?projectId=${projectId}&limit=200`).expect(200);
+      const elapsedMs = Number(process.hrtime.bigint() - started) / 1e6;
+      // eslint-disable-next-line no-console
+      console.log(`item card, 10,000 movements, first page of 200: ${elapsedMs.toFixed(0)} ms`);
+
+      expect(res.body.balance.qty).toBe('62500');
+      expect(res.body.rows).toHaveLength(200);
+      expect(res.body.nextCursor).not.toBeNull();
+      expect(elapsedMs).toBeLessThan(2000);
+    });
+  });
+});
