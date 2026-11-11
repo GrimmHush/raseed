@@ -1,0 +1,111 @@
+import { Prisma } from '@prisma/client';
+import { ERROR_CODES } from '@raseed/shared';
+import type { AuditService } from '../audit/audit.service';
+import type { PrismaService } from '../prisma/prisma.service';
+import { ItemsService } from './items.service';
+
+const ID = '11111111-1111-4111-8111-111111111111';
+const CATEGORY = '22222222-2222-4222-8222-222222222222';
+
+const stored = {
+  id: ID,
+  code: 'CEM-01',
+  nameEn: 'Cement',
+  nameAr: null,
+  categoryId: CATEGORY,
+  unit: 'bag',
+  minQty: null,
+  tracksExpiry: false,
+  dimensions: null,
+  pcsPerBox: null,
+  m2PerBox: null,
+  imageUrl: null,
+  notes: null,
+  customFields: null,
+  active: true,
+  createdAt: new Date(0),
+  updatedAt: new Date(0),
+};
+
+function setup(movementCount = 0) {
+  const calls: string[] = [];
+  const db = {
+    $queryRaw: jest.fn(async () => {
+      calls.push('lock');
+      return [{ id: ID }];
+    }),
+    item: {
+      findFirst: jest.fn(async () => {
+        calls.push('read');
+        return stored;
+      }),
+      update: jest.fn(async () => {
+        calls.push('write');
+        return stored;
+      }),
+    },
+    movement: {
+      count: jest.fn(async () => {
+        calls.push('count');
+        return movementCount;
+      }),
+    },
+  };
+  const audit = { record: jest.fn(async () => undefined) };
+  const service = new ItemsService({ db } as unknown as PrismaService, audit as unknown as AuditService);
+  return { service, db, audit, calls };
+}
+
+const knownError = (code: string) =>
+  new Prisma.PrismaClientKnownRequestError('x', { code, clientVersion: 'test', meta: { target: null } });
+
+describe('ItemsService.update', () => {
+  it('locks the item before reading it and counts movements only after, when the code changes', async () => {
+    const { service, calls } = setup(0);
+    await service.update(ID, { code: 'CEM-02' });
+    expect(calls).toEqual(['lock', 'read', 'count', 'write']);
+  });
+
+  it('refuses a code change once a movement exists, without writing or auditing', async () => {
+    const { service, db, audit } = setup(1);
+    await expect(service.update(ID, { code: 'CEM-02' })).rejects.toMatchObject({
+      code: ERROR_CODES.ITEM_CODE_IMMUTABLE,
+    });
+    expect(db.item.update).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('neither locks nor counts when the code is not in the payload', async () => {
+    const { service, db } = setup(5);
+    await service.update(ID, { unit: 'sack' });
+    expect(db.$queryRaw).not.toHaveBeenCalled();
+    expect(db.movement.count).not.toHaveBeenCalled();
+  });
+
+  it('does not count movements when the payload repeats the stored code', async () => {
+    const { service, db } = setup(5);
+    await service.update(ID, { code: 'CEM-01', unit: 'sack' });
+    expect(db.movement.count).not.toHaveBeenCalled();
+    expect(db.item.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes and audits nothing when no field differs', async () => {
+    const { service, db, audit } = setup();
+    await service.update(ID, { unit: 'bag', nameAr: undefined });
+    expect(db.item.update).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('maps a P2002 with a null meta.target to ITEM_CODE_TAKEN (D-004)', async () => {
+    const { service, db } = setup();
+    db.item.update.mockRejectedValueOnce(knownError('P2002'));
+    await expect(service.update(ID, { code: 'CEM-02' })).rejects.toMatchObject({ code: ERROR_CODES.ITEM_CODE_TAKEN });
+  });
+
+  it('leaves an unrecognised database error untouched', async () => {
+    const { service, db } = setup();
+    const boom = knownError('P2025');
+    db.item.update.mockRejectedValueOnce(boom);
+    await expect(service.update(ID, { unit: 'sack' })).rejects.toBe(boom);
+  });
+});
