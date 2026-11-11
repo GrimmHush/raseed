@@ -4,6 +4,7 @@ import { ERROR_CODES, type CreateItemInput, type ItemQuery, type UpdateItemInput
 import { AuditService } from '../audit/audit.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
+import { currentTenant } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { isForeignKeyViolation, isNameCheckViolation, isUniqueViolation, nameRequired } from './catalog-errors';
 
@@ -84,10 +85,7 @@ export class ItemsService {
     const and: Prisma.ItemWhereInput[] = [];
     if (query.categoryId) and.push({ categoryId: query.categoryId });
     if (query.active !== undefined) and.push({ active: query.active });
-    if (query.q) {
-      const contains = { contains: query.q, mode: 'insensitive' as const };
-      and.push({ OR: [{ code: contains }, { nameEn: contains }, { nameAr: contains }] });
-    }
+    if (query.q) and.push({ id: { in: await this.searchIds(query.q) } });
     if (query.cursor) {
       const after = decodeCursor(query.cursor);
       and.push({ OR: [{ code: { gt: after.code } }, { code: after.code, id: { gt: after.id } }] });
@@ -100,6 +98,21 @@ export class ItemsService {
     });
     const items = rows.slice(0, query.limit);
     return { items, nextCursor: rows.length > query.limit ? encodeCursor(items[items.length - 1]!) : null };
+  }
+
+  /**
+   * Prisma's `contains` does not escape % and _, so a search for the code A_1 would also match A-1 and
+   * AB1. Item codes routinely hold underscores, so the term is escaped here and matched with ILIKE
+   * (backslash is Postgres's default escape character). $queryRaw is not rewritten by the tenancy
+   * extension, so the company is stated explicitly; RLS applies as well.
+   */
+  private async searchIds(q: string): Promise<string[]> {
+    const pattern = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+    const rows = await this.prisma.db.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "items"
+      WHERE "companyId" = ${currentTenant().companyId}::uuid
+        AND ("code" ILIKE ${pattern} OR "nameEn" ILIKE ${pattern} OR "nameAr" ILIKE ${pattern})`;
+    return rows.map((r) => r.id);
   }
 
   get(id: string) {
