@@ -119,8 +119,8 @@ describe('ValuationService.recompute', () => {
   });
 
   it('rewrites a stored valuation that no longer matches the replay', async () => {
-    // What a late price entry or a back-dated movement leaves behind: the stored pair is
-    // stale, and every row from that point onward has to be written.
+    // What a late price entry leaves behind: the first row's stored pair is stale and is
+    // rewritten, while the second already matches the replay and is left alone.
     const { service, db } = setup([
       { unitCost: '0', totalValue: '0' },
       { unitCost: '860', totalValue: '43000' },

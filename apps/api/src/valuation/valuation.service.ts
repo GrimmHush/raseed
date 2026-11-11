@@ -165,10 +165,6 @@ export class ValuationService {
   }
 
   /**
-   * The ledger in the deterministic order of `movement-order.ts`, which is the Task 3
-   * index's order, so `replay` needs no sort of its own.
-   */
-  /**
    * The ledger write lock: `FOR NO KEY UPDATE` on the item row. Private, so no caller can
    * take the lock without the read it exists for, or take the read without the lock.
    *
@@ -185,6 +181,10 @@ export class ValuationService {
     if (locked.length !== 1) throw DomainException.notFound('item');
   }
 
+  /**
+   * The ledger in the deterministic order of `movement-order.ts`, which is the Task 3
+   * index's order, so `replay` needs no sort of its own.
+   */
   private readLedger(projectId: string, itemId: string): Promise<LedgerRow[]> {
     return this.prisma.db.movement.findMany({
       where: { projectId, itemId },
