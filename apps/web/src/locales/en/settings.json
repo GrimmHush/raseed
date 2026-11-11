@@ -51,6 +51,9 @@
       "copyFailed": "Could not copy. Select the password and copy it by hand.",
       "confirm": "I have saved this password",
       "done": "Done"
-    }
+    },
+    "editFor": "Edit {{name}}",
+    "deactivateFor": "Deactivate {{name}}",
+    "reactivateFor": "Reactivate {{name}}"
   }
 }

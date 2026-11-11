@@ -156,7 +156,7 @@ describe('Users', () => {
       renderScreen();
       expect(await screen.findByText('Amina Wanjiru')).toBeInTheDocument();
       expect(screen.getByText('2 of 3 seats used')).toBeInTheDocument();
-      for (const name of ['Add user', 'Edit', 'Deactivate', 'Reactivate']) {
+      for (const name of [/^Add user/, /^Edit/, /^Deactivate/, /^Reactivate/]) {
         expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
       }
       expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();
@@ -166,8 +166,8 @@ describe('Users', () => {
       manage([ME, AMINA], { used: 2, total: 3 });
       renderScreen();
       const aminaRow = (await screen.findByText('Amina Wanjiru')).closest('li')!;
-      expect(within(aminaRow).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
-      expect(within(aminaRow).getByRole('button', { name: 'Deactivate' })).toBeInTheDocument();
+      expect(within(aminaRow).getByRole('button', { name: /^Edit/ })).toBeInTheDocument();
+      expect(within(aminaRow).getByRole('button', { name: /^Deactivate/ })).toBeInTheDocument();
       // The API refuses changing yourself (SELF_CHANGE), so the control is withheld.
       const myRow = screen.getByText('Saif').closest('li')!;
       expect(within(myRow).queryByRole('button')).not.toBeInTheDocument();
@@ -181,18 +181,142 @@ describe('Users', () => {
     });
   });
 
+  describe('switching project', () => {
+    /** Two projects; the second one's answer is held until `release()` is called. */
+    function slowSecond(second: 'ok' | 'fail' = 'ok') {
+      let release: () => void = () => {};
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      stubApi({
+        '/auth/refresh': sessionAs('MANAGEMENT'),
+        '/projects': PROJECTS,
+        [LIST]: list([ME, AMINA], { used: 2, total: 3 }),
+        // A handler may return a promise: the stub's fetch awaits it.
+        [`/users?projectId=${P2}`]: (() => gate.then(() => (second === 'ok'
+          ? list([user('u7', 'Kilimani Clerk', { homeProjectId: P2 })], { used: 1, total: 1 })
+          : reply(500, { code: 'INTERNAL' })))) as never,
+      });
+      return release;
+    }
+
+    it('shows no users or counter for the new project while its answer is in flight', async () => {
+      const release = slowSecond();
+      renderScreen();
+      await screen.findByText('2 of 3 seats used');
+      await userEvent.setup().selectOptions(screen.getByLabelText('Project'), P2);
+      // The old project's figures must not sit under the new project's name.
+      expect(screen.queryByText('2 of 3 seats used')).not.toBeInTheDocument();
+      expect(screen.queryByText('Amina Wanjiru')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Add user' })).not.toBeInTheDocument();
+      release();
+      expect(await screen.findByText('1 of 1 seat used')).toBeInTheDocument();
+      // Control: the new project's own answer does render once it arrives.
+      expect(screen.getByText('Kilimani Clerk')).toBeInTheDocument();
+    });
+
+    it('keeps the old project out of view when the new project fails to load', async () => {
+      const release = slowSecond('fail');
+      renderScreen();
+      await screen.findByText('2 of 3 seats used');
+      await userEvent.setup().selectOptions(screen.getByLabelText('Project'), P2);
+      release();
+      expect(await screen.findByRole('alert')).toHaveTextContent(enErrors.INTERNAL);
+      expect(screen.queryByText('2 of 3 seats used')).not.toBeInTheDocument();
+      expect(screen.queryByText('Amina Wanjiru')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Add user' })).not.toBeInTheDocument();
+    });
+
+    it('clears the sign-out notice when another project is chosen', async () => {
+      manage([ME, AMINA], { used: 2, total: 3 }, {
+        '/users/u2': reply(200, { user: { ...AMINA, role: 'ACCOUNTANT' }, reauthRequired: true }),
+        [`/users?projectId=${P2}`]: list([], { used: 0, total: 3 }),
+      });
+      renderScreen();
+      const u = userEvent.setup();
+      await u.click(within((await screen.findByText('Amina Wanjiru')).closest('li')!).getByRole('button', { name: /^Edit/ }));
+      await u.selectOptions(screen.getByLabelText('Role of Amina Wanjiru'), 'ACCOUNTANT');
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByRole('status')).toBeInTheDocument();
+      await u.selectOptions(screen.getByLabelText('Project'), P2);
+      await screen.findByText('0 of 3 seats used');
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('archived projects', () => {
+    const withArchived = (over: Parameters<typeof stubApi>[0] = {}) => stubApi({
+      '/auth/refresh': sessionAs('MANAGEMENT'),
+      '/projects': reply(200, { projects: [project(P1, 'Westlands Tower'), project(P2, 'Old Site', 'ARCHIVED')], usage: { used: 1, max: 3 } }),
+      [LIST]: list([ME, AMINA], { used: 2, total: 3 }),
+      [`/users?projectId=${P2}`]: list([], { used: 0, total: 3 }),
+      ...over,
+    });
+
+    it('marks an archived project in the selector and keeps it selectable', async () => {
+      withArchived();
+      renderScreen();
+      await screen.findByText('Amina Wanjiru');
+      const select = screen.getByLabelText('Project');
+      expect(within(select).getByRole('option', { name: 'Old Site (Archived)' })).toBeInTheDocument();
+      // Control: an active project carries no mark.
+      expect(within(select).getByRole('option', { name: 'Westlands Tower' })).toBeInTheDocument();
+    });
+
+    it('withholds the Add form when the selected project is archived', async () => {
+      withArchived();
+      renderScreen();
+      const u = userEvent.setup();
+      expect(await screen.findByRole('button', { name: 'Add user' })).toBeInTheDocument(); // active: offered
+      await u.selectOptions(screen.getByLabelText('Project'), P2);
+      expect(await screen.findByText('0 of 3 seats used')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Add user' })).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();
+    });
+
+    it('does not offer an archived project to move a user into', async () => {
+      withArchived();
+      renderScreen();
+      await userEvent.setup().click(within((await screen.findByText('Amina Wanjiru')).closest('li')!).getByRole('button', { name: /^Edit/ }));
+      const options = within(screen.getByLabelText('Project of Amina Wanjiru')).getAllByRole('option').map((o) => o.textContent);
+      expect(options).toEqual(['Westlands Tower']);
+    });
+
+    it('selects the first project, not nothing, when every project is archived', async () => {
+      stubApi({
+        '/auth/refresh': sessionAs('MANAGEMENT', null),
+        '/projects': reply(200, { projects: [project(P2, 'Old Site', 'ARCHIVED')], usage: { used: 0, max: 3 } }),
+        [`/users?projectId=${P2}`]: list([ME], { used: 1, total: 3 }),
+      });
+      renderScreen();
+      expect(await screen.findByText('1 of 3 seats used')).toBeInTheDocument();
+      // The selector and the list agree about what is shown.
+      expect(screen.getByLabelText('Project')).toHaveValue(P2);
+      expect(screen.queryByRole('button', { name: 'Add user' })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('row controls name their user', () => {
+    it('says which user an Edit, Deactivate or Reactivate button acts on', async () => {
+      manage([ME, AMINA, OTIENO], { used: 2, total: 3 });
+      renderScreen();
+      await screen.findByText('Amina Wanjiru');
+      expect(screen.getByRole('button', { name: 'Edit Amina Wanjiru' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Deactivate Amina Wanjiru' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Reactivate Otieno Odhiambo' })).toBeInTheDocument();
+    });
+  });
+
   describe('inactive users', () => {
     it('shows a deactivated user as inactive and offers reactivation', async () => {
       manage([ME, AMINA, OTIENO], { used: 2, total: 3 });
       renderScreen();
       const row = (await screen.findByText('Otieno Odhiambo')).closest('li')!;
       expect(within(row).getByText('Inactive')).toBeInTheDocument();
-      expect(within(row).getByRole('button', { name: 'Reactivate' })).toBeInTheDocument();
-      expect(within(row).queryByRole('button', { name: 'Deactivate' })).not.toBeInTheDocument();
+      expect(within(row).getByRole('button', { name: /^Reactivate/ })).toBeInTheDocument();
+      expect(within(row).queryByRole('button', { name: /^Deactivate/ })).not.toBeInTheDocument();
       // Control: an active user carries neither the mark nor the reactivate action.
       const active = screen.getByText('Amina Wanjiru').closest('li')!;
       expect(within(active).queryByText('Inactive')).not.toBeInTheDocument();
-      expect(within(active).queryByRole('button', { name: 'Reactivate' })).not.toBeInTheDocument();
+      expect(within(active).queryByRole('button', { name: /^Reactivate/ })).not.toBeInTheDocument();
     });
 
     it('reactivates through the API (201) and shows the refreshed seat count', async () => {
@@ -205,7 +329,7 @@ describe('Users', () => {
       });
       renderScreen();
       const u = userEvent.setup();
-      await u.click(within((await screen.findByText('Otieno Odhiambo')).closest('li')!).getByRole('button', { name: 'Reactivate' }));
+      await u.click(within((await screen.findByText('Otieno Odhiambo')).closest('li')!).getByRole('button', { name: /^Reactivate/ }));
       expect(await screen.findByText('3 of 3 seats used')).toBeInTheDocument();
       expect(writes(mock, '/users/u3/reactivate')).toHaveLength(1);
       expect(within(screen.getByText('Otieno Odhiambo').closest('li')!).queryByText('Inactive')).not.toBeInTheDocument();
@@ -214,7 +338,7 @@ describe('Users', () => {
     it('shows the SEAT_LIMIT message when reactivation is refused', async () => {
       manage([ME, AMINA, OTIENO], { used: 2, total: 3 }, { '/users/u3/reactivate': reply(409, { code: 'SEAT_LIMIT' }) });
       renderScreen();
-      await userEvent.setup().click(within((await screen.findByText('Otieno Odhiambo')).closest('li')!).getByRole('button', { name: 'Reactivate' }));
+      await userEvent.setup().click(within((await screen.findByText('Otieno Odhiambo')).closest('li')!).getByRole('button', { name: /^Reactivate/ }));
       expect(await screen.findByRole('alert')).toHaveTextContent(enErrors.SEAT_LIMIT);
       expect(within(screen.getByText('Otieno Odhiambo').closest('li')!).getByText('Inactive')).toBeInTheDocument();
     });
@@ -224,7 +348,7 @@ describe('Users', () => {
         '/users/u2/deactivate': reply(201, { user: { ...AMINA, active: false }, reauthRequired: false }),
       });
       renderScreen();
-      await userEvent.setup().click(within((await screen.findByText('Amina Wanjiru')).closest('li')!).getByRole('button', { name: 'Deactivate' }));
+      await userEvent.setup().click(within((await screen.findByText('Amina Wanjiru')).closest('li')!).getByRole('button', { name: /^Deactivate/ }));
       await waitFor(() => expect(writes(mock, '/users/u2/deactivate')).toHaveLength(1));
     });
   });
@@ -236,7 +360,7 @@ describe('Users', () => {
       });
       renderScreen();
       const u = userEvent.setup();
-      await u.click(within((await screen.findByText('Amina Wanjiru')).closest('li')!).getByRole('button', { name: 'Edit' }));
+      await u.click(within((await screen.findByText('Amina Wanjiru')).closest('li')!).getByRole('button', { name: /^Edit/ }));
       await u.selectOptions(screen.getByLabelText('Project of Amina Wanjiru'), P2);
       await u.click(screen.getByRole('button', { name: 'Save' }));
       return mock;
@@ -261,7 +385,7 @@ describe('Users', () => {
       const mock = manage([ME, AMINA], { used: 2, total: 3 });
       renderScreen();
       const u = userEvent.setup();
-      await u.click(within((await screen.findByText('Amina Wanjiru')).closest('li')!).getByRole('button', { name: 'Edit' }));
+      await u.click(within((await screen.findByText('Amina Wanjiru')).closest('li')!).getByRole('button', { name: /^Edit/ }));
       await u.click(screen.getByRole('button', { name: 'Save' }));
       expect(writes(mock, '/users/u2')).toHaveLength(0);
       expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
@@ -363,6 +487,22 @@ describe('Users', () => {
       expect(done).toBeEnabled();
       await u.click(done);
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    });
+
+    it('makes the rest of the page inert while the password is showing, and live again after', async () => {
+      creating();
+      renderScreen();
+      const u = userEvent.setup();
+      await fillNewUser(u);
+      const page = screen.getByRole('main').parentElement!;
+      expect(page).not.toHaveAttribute('inert'); // control: not inert before the dialog
+      await u.click(screen.getByRole('button', { name: 'Add user' }));
+      const dialog = await screen.findByRole('dialog');
+      expect(page).toHaveAttribute('inert');
+      expect(page).not.toContainElement(dialog);
+      await u.click(within(dialog).getByRole('checkbox'));
+      await u.click(within(dialog).getByRole('button', { name: 'Done' }));
+      await waitFor(() => expect(page).not.toHaveAttribute('inert'));
     });
 
     it('asks the browser to confirm before the page is closed while the password is showing', async () => {
