@@ -1,0 +1,217 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { initI18n, setLocale } from '../i18n';
+import { AuthProvider } from '../auth/AuthProvider';
+import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { ItemForm } from './ItemForm';
+
+const CAT = '33333333-3333-4333-8333-333333333333';
+const CATEGORIES = reply(200, [{ id: CAT, nameEn: 'Cement and binders', nameAr: 'الأسمنت' }]);
+
+const item = (over: Record<string, unknown> = {}) => ({
+  id: 'i1', code: 'CEM-01', nameEn: 'Cement', nameAr: 'أسمنت', categoryId: CAT, unit: 'bag', minQty: null,
+  tracksExpiry: false, dimensions: null, pcsPerBox: null, m2PerBox: null, imageUrl: null, notes: null,
+  customFields: null, active: true, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', ...over,
+});
+
+const NO_MOVEMENTS = reply(200, { rows: [], balance: '0', openingBalance: '0', pricePendingCount: 0, nextCursor: null });
+const HAS_MOVEMENTS = reply(200, {
+  rows: [{ id: 'm1' }], balance: '5', openingBalance: '0', pricePendingCount: 0, nextCursor: null,
+});
+
+const session = reply(200, {
+  accessToken: 't',
+  user: { id: 'u', name: 'Saif', role: 'STORES_MANAGER', locale: 'en', homeProjectId: null },
+  company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en' },
+});
+
+const NAME_422 = reply(422, { code: 'VALIDATION_FAILED', details: { fields: [{ path: 'nameEn', code: 'custom' }] } });
+const NAMES_MESSAGE = 'An item needs a name in English or Arabic. Keep at least one.';
+
+function open(path: string, handlers: Parameters<typeof stubApi>[0]) {
+  const mock = stubApi({ '/auth/refresh': session, '/catalog/categories': CATEGORIES, ...handlers });
+  render(
+    <AuthProvider>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/items/new" element={<ItemForm />} />
+          <Route path="/items/:id/edit" element={<ItemForm />} />
+          <Route path="/items" element={<p>Items list</p>} />
+        </Routes>
+      </MemoryRouter>
+    </AuthProvider>,
+  );
+  return mock;
+}
+
+/** Opens the edit screen for an item and waits until its form is on screen. */
+async function openEdit(over: Record<string, unknown>, handlers: Parameters<typeof stubApi>[0] = {}, card = NO_MOVEMENTS) {
+  const mock = open('/items/i1/edit', {
+    '/catalog/items/i1': (init) => (init.method === 'PATCH' ? reply(200, item(over)) : reply(200, item(over))),
+    '/items/i1/card?limit=1': card,
+    ...handlers,
+  });
+  await screen.findByLabelText('Item code');
+  // The code field settles once the movement check returns.
+  await waitFor(() => expect(callsTo(mock, '/items/i1/card?limit=1')).toHaveLength(1));
+  return mock;
+}
+
+const patches = (mock: ReturnType<typeof stubApi>) => callsTo(mock, '/catalog/items/i1').filter(([, init]) => init?.method === 'PATCH');
+
+describe('ItemForm', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  describe('creating', () => {
+    async function fillRequired(u: ReturnType<typeof userEvent.setup>, code = 'cem-01') {
+      await u.type(await screen.findByLabelText('Item code'), code);
+      await u.type(screen.getByLabelText('Unit'), 'bag');
+      await u.selectOptions(await screen.findByLabelText('Category'), CAT);
+    }
+
+    it('requires at least one of the two names before submitting', async () => {
+      const mock = open('/items/new', { '/catalog/items': reply(201, item()) });
+      const u = userEvent.setup();
+      await fillRequired(u);
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText(NAMES_MESSAGE)).toBeInTheDocument();
+      expect(callsTo(mock, '/catalog/items')).toHaveLength(0);
+
+      // Control: with one name the same form goes through, so the refusal was the missing name.
+      await u.type(screen.getByLabelText('Name (Arabic)'), 'أسمنت');
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText('Items list')).toBeInTheDocument();
+      expect(callsTo(mock, '/catalog/items')).toHaveLength(1);
+    });
+
+    it('leaves the typed code alone; the shared schema does the uppercasing the API sees', async () => {
+      const mock = open('/items/new', { '/catalog/items': reply(201, item()) });
+      const u = userEvent.setup();
+      await fillRequired(u, 'cem-01');
+      await u.type(screen.getByLabelText('Name (English)'), 'Cement');
+      expect(screen.getByLabelText('Item code')).toHaveValue('cem-01');
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      await screen.findByText('Items list');
+      expect(bodyOf(callsTo(mock, '/catalog/items')[0])).toMatchObject({ code: 'CEM-01', nameEn: 'Cement', unit: 'bag', categoryId: CAT });
+    });
+
+    it('shows ITEM_CODE_TAKEN against the code field', async () => {
+      open('/items/new', { '/catalog/items': reply(409, { code: 'ITEM_CODE_TAKEN' }) });
+      const u = userEvent.setup();
+      await fillRequired(u);
+      await u.type(screen.getByLabelText('Name (English)'), 'Cement');
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.getByLabelText('Item code')).toHaveAccessibleDescription(/That item code is already in use\./));
+      // The user stays on the form with what they typed.
+      expect(screen.getByLabelText('Name (English)')).toHaveValue('Cement');
+      expect(screen.queryByText('Items list')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('the item code', () => {
+    it('disables the code field once the item has movements', async () => {
+      await openEdit({}, {}, HAS_MOVEMENTS);
+      await waitFor(() => expect(screen.getByLabelText('Item code')).toBeDisabled());
+      expect(screen.getByLabelText('Item code')).toHaveAccessibleDescription(/locked because this item has movements/);
+    });
+
+    it('leaves the code field editable while the item has no movements', async () => {
+      // Control for the test above: without it, a field that is always disabled passes.
+      await openEdit({}, {}, NO_MOVEMENTS);
+      expect(screen.getByLabelText('Item code')).toBeEnabled();
+    });
+
+    it('does not send a locked code back to the API', async () => {
+      const mock = await openEdit({}, {}, HAS_MOVEMENTS);
+      await waitFor(() => expect(screen.getByLabelText('Item code')).toBeDisabled());
+      const u = userEvent.setup();
+      await u.clear(screen.getByLabelText('Unit'));
+      await u.type(screen.getByLabelText('Unit'), 'tonne');
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      await screen.findByText('Items list');
+      expect(bodyOf(patches(mock)[0])).not.toHaveProperty('code');
+      expect(bodyOf(patches(mock)[0])).toMatchObject({ unit: 'tonne' });
+    });
+
+    it('locks the field and explains it when the API refuses with ITEM_CODE_IMMUTABLE', async () => {
+      // The card check said no movements; the server disagrees. The server is the guard.
+      await openEdit({}, {
+        '/catalog/items/i1': (init) => (init.method === 'PATCH' ? reply(409, { code: 'ITEM_CODE_IMMUTABLE' }) : reply(200, item())),
+      });
+      const u = userEvent.setup();
+      await u.clear(screen.getByLabelText('Item code'));
+      await u.type(screen.getByLabelText('Item code'), 'CEM-02');
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.getByLabelText('Item code')).toBeDisabled());
+      expect(screen.getByLabelText('Item code')).toHaveAccessibleDescription(/cannot change once the item has movements/);
+    });
+  });
+
+  describe('clearing a name', () => {
+    it('sends a cleared name to the API as a clear, and succeeds while the other name remains', async () => {
+      const mock = await openEdit({}, {});
+      const u = userEvent.setup();
+      await u.clear(screen.getByLabelText('Name (Arabic)'));
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText('Items list')).toBeInTheDocument();
+      // null clears; an omitted field would mean "unchanged" and leave the wrong name in place.
+      expect(bodyOf(patches(mock)[0])).toMatchObject({ nameAr: null, nameEn: 'Cement' });
+    });
+
+    it('shows the name message when the server refuses to clear the last name (field named)', async () => {
+      // The real shape: the CHECK-derived 422 names nameEn whichever name was cleared.
+      const mock = await openEdit({ nameAr: null }, {
+        '/catalog/items/i1': (init) => (init.method === 'PATCH' ? NAME_422 : reply(200, item({ nameAr: null }))),
+      });
+      const u = userEvent.setup();
+      await u.clear(screen.getByLabelText('Name (English)'));
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText(NAMES_MESSAGE)).toBeInTheDocument();
+      expect(patches(mock)).toHaveLength(1);
+      expect(bodyOf(patches(mock)[0])).toMatchObject({ nameEn: null });
+      expect(screen.queryByText('Items list')).not.toBeInTheDocument();
+    });
+
+    it('shows the same message when the last name was the Arabic one, though the server names nameEn', async () => {
+      await openEdit({ nameEn: null }, {
+        '/catalog/items/i1': (init) => (init.method === 'PATCH' ? NAME_422 : reply(200, item({ nameEn: null }))),
+      });
+      const u = userEvent.setup();
+      await u.clear(screen.getByLabelText('Name (Arabic)'));
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText(NAMES_MESSAGE)).toBeInTheDocument();
+    });
+
+    it('falls back to a form-level message when a 422 names no field', async () => {
+      // A domain 422 is not guaranteed to carry details.fields: the form must still say something.
+      await openEdit({ nameAr: null }, {
+        '/catalog/items/i1': (init) =>
+          init.method === 'PATCH' ? reply(422, { code: 'VALIDATION_FAILED' }) : reply(200, item({ nameAr: null })),
+      });
+      const u = userEvent.setup();
+      await u.clear(screen.getByLabelText('Name (English)'));
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Please check the highlighted fields.');
+      expect(screen.queryByText(NAMES_MESSAGE)).not.toBeInTheDocument();
+    });
+
+    it('puts a 422 on another field against that field, not on the names', async () => {
+      await openEdit({}, {
+        '/catalog/items/i1': (init) =>
+          init.method === 'PATCH'
+            ? reply(422, { code: 'VALIDATION_FAILED', details: { fields: [{ path: 'unit', code: 'too_big' }] } })
+            : reply(200, item()),
+      });
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(screen.getByLabelText('Unit')).toHaveAccessibleDescription(/Please check the highlighted fields\./));
+      expect(screen.queryByText(NAMES_MESSAGE)).not.toBeInTheDocument();
+    });
+  });
+});

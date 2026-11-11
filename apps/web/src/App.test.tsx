@@ -15,7 +15,6 @@ import { reply, stubApi } from './test/stubApi';
  * The branch review checks that this array is empty.
  */
 const KNOWN_PENDING: string[] = [
-  '/items', // Task 13
   '/movements/new', // Task 14
 ];
 
@@ -94,5 +93,34 @@ describe('route guards', () => {
   it.each(['MANAGEMENT', 'STORES_MANAGER'])('lets %s open the users settings', async (role) => {
     openUsers(role);
     expect(await screen.findByRole('heading', { name: 'Users', level: 1 })).toBeInTheDocument();
+  });
+
+  const openAt = (role: string, path: string) => {
+    stubApi({
+      '/auth/refresh': session(role),
+      '/catalog/categories': reply(200, []),
+      '/catalog/items': reply(200, { items: [], nextCursor: null }),
+    });
+    return render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={[path]}><AppRoutes /></MemoryRouter>
+      </AuthProvider>,
+    );
+  };
+
+  it.each(['STOREKEEPER', 'ACCOUNTANT', 'MANAGEMENT'])('sends %s from the add-item form to the dashboard', async (role) => {
+    openAt(role, '/items/new');
+    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Add item', level: 1 })).not.toBeInTheDocument();
+  });
+
+  it('lets STORES_MANAGER open the add-item form', async () => {
+    openAt('STORES_MANAGER', '/items/new');
+    expect(await screen.findByRole('heading', { name: 'Add item', level: 1 })).toBeInTheDocument();
+  });
+
+  it.each(['STOREKEEPER', 'ACCOUNTANT', 'MANAGEMENT', 'STORES_MANAGER'])('lets %s read the item catalog', async (role) => {
+    openAt(role, '/items');
+    expect(await screen.findByRole('heading', { name: 'Items', level: 1 })).toBeInTheDocument();
   });
 });

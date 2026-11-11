@@ -1,5 +1,13 @@
 import { useMemo, useRef } from 'react';
-import type { CreateProjectInput, CreateUserInput, ProjectStatusValue, RoleValue, UpdateUserInput } from '@raseed/shared';
+import type {
+  CreateItemInput,
+  CreateProjectInput,
+  CreateUserInput,
+  ProjectStatusValue,
+  RoleValue,
+  UpdateItemInput,
+  UpdateUserInput,
+} from '@raseed/shared';
 import { useAuth } from '../auth/AuthProvider';
 
 /**
@@ -103,6 +111,46 @@ export interface UserChange {
   reauthRequired: boolean;
 }
 
+/** Either name may be null: an item or category has at least one, not necessarily both. */
+export interface Category {
+  id: string;
+  nameEn: string | null;
+  nameAr: string | null;
+}
+
+/** Quantities are decimal strings on the wire, never numbers. */
+export interface Item {
+  id: string;
+  code: string;
+  nameEn: string | null;
+  nameAr: string | null;
+  categoryId: string;
+  unit: string;
+  minQty: string | null;
+  tracksExpiry: boolean;
+  dimensions: string | null;
+  pcsPerBox: number | null;
+  m2PerBox: string | null;
+  imageUrl: string | null;
+  notes: string | null;
+  customFields: Record<string, string | number | boolean | null> | null;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ItemPage {
+  items: Item[];
+  /** Null on the last page. */
+  nextCursor: string | null;
+}
+
+export interface ItemListParams {
+  /** Matched against code, English name and Arabic name at once; the server escapes % and _. */
+  q?: string;
+  cursor?: string;
+}
+
 export function createApi(fetcher: Fetcher) {
   return {
     listProjects: () => fetcher<ProjectList>('/projects'),
@@ -113,6 +161,19 @@ export function createApi(fetcher: Fetcher) {
     // These two POST with no body and answer 201 (NestJS's POST default), with the same shape as an update.
     deactivateUser: (id: string) => fetcher<UserChange>(`/users/${id}/deactivate`, { method: 'POST' }),
     reactivateUser: (id: string) => fetcher<UserChange>(`/users/${id}/reactivate`, { method: 'POST' }),
+    listCategories: () => fetcher<Category[]>('/catalog/categories'),
+    listItems: (params: ItemListParams = {}) => fetcher<ItemPage>(`/catalog/items${qs({ ...params })}`),
+    getItem: (id: string) => fetcher<Item>(`/catalog/items/${id}`),
+    createItem: (input: CreateItemInput) => fetcher<Item>('/catalog/items', json('POST', input)),
+    /** A blank or null name clears it; an omitted field is left as it is. */
+    updateItem: (id: string, input: UpdateItemInput) => fetcher<Item>(`/catalog/items/${id}`, json('PATCH', input)),
+    /**
+     * Whether the item has any movement. The item record does not say, so this asks for one row of its
+     * card: any row, voided or not, means the code is frozen (section 7.1). Only for enabling or
+     * disabling a control: the API's ITEM_CODE_IMMUTABLE is the guarantee.
+     */
+    itemHasMovements: async (id: string) =>
+      (await fetcher<{ rows: unknown[] }>(`/items/${id}/card${qs({ limit: 1 })}`)).rows.length > 0,
   };
 }
 
