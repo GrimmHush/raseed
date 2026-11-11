@@ -444,8 +444,40 @@ since that is exactly the state reached by simply not setting it.
 
 **Consequences.** The exemption is table-scoped, visible in `pg_policies`, and cannot
 reach `projects` or `audit_logs`. Cost: a third connection pool and the discipline that
-nothing but `AuthService` may use it — enforced by that client being private to
-`AuthModule`.
+nothing but `AuthService` may use it.
+
+**Correction (2026-11-11): the client is NOT private to `AuthModule`.** This record
+previously claimed the discipline was "enforced by that client being private to
+`AuthModule`". It never was. `PrismaService` declares `readonly auth: PrismaClient`
+(`apps/api/src/prisma/prisma.service.ts`) and `PrismaModule` is `@Global()`, so every
+module that injects `PrismaService` can reach the cross-tenant client; M1 added six such
+services. The only thing standing between a new service and a tenant-boundary bypass was
+a comment in `AuthService` asking the reader to grep.
+
+What is true now: **a public field on a global provider, guarded by a lint rule and four
+audited call sites.** The rule is `no-restricted-syntax` in `apps/api/.eslintrc.cjs`
+(`CROSS_TENANT_CLIENT`), disabled by an `overrides` entry only for
+`src/auth/auth.service.ts`, and it fails `pnpm lint` on any `.auth` read whose object is
+named for a Prisma service. Verified by introducing a violation in `users.service.ts` and
+watching the build fail.
+
+**The gap the rule leaves.** It matches name shape, not type. `this.prisma.auth`,
+`prisma.auth`, `prismaService.auth` and `ctx.prisma.auth` are caught;
+`const { auth } = this.prisma` and `const p = this.prisma; p.auth` are not. ESLint 8 has
+no type-aware member-access restriction, so closing that needs the structural fix below.
+The gap is stated rather than papered over: a decision record that overstates its own
+enforcement is worse than one that admits the gap, because the next reader stops checking.
+
+**The structural fix, considered and deferred.** Moving the client into its own provider
+inside `AuthModule` would make the boundary structural instead of lint-enforced, and it is
+the right end state. It was not done here because it tangles with the boot guard, not with
+the tenant interceptor: `PrismaService.onModuleInit` runs `assertCannotBypassRls` over BOTH
+connections through the private `assertConstrained`, and `test/boot-guard.e2e-spec.ts`
+drives five `AUTH_DATABASE_URL` refusals by constructing `new PrismaService()` and calling
+`onModuleInit`. Relocating the client means extracting that guard, giving `AuthModule`'s
+provider its own lifecycle hook, and rewriting the spec that proves the guard works --
+a change to security-critical boot code that deserves its own commit and its own review,
+not a ride-along.
 
 **Hardening (review round 1).** `raseed_auth` was initially created with the same default
 privileges as `raseed_app`, so it held full DML on `projects`, held off only by RLS.
