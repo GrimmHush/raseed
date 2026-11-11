@@ -270,6 +270,22 @@ describe('ItemCard', () => {
     });
   });
 
+  describe('changing the scope after a failure', () => {
+    it('removes the failed request alert while the next project loads', async () => {
+      const KAREN = `${CARD}?projectId=${P2}`;
+      open('STORES_MANAGER', {
+        [CARD_P1]: reply(500, { code: 'INTERNAL' }),
+        [KAREN]: () => new Promise<never>(() => undefined) as never,
+      });
+      const u = userEvent.setup();
+      await waitFor(() => expect(screen.getByLabelText('Project')).toBeInTheDocument());
+      await u.selectOptions(screen.getByLabelText('Project'), P1);
+      expect(await screen.findByText('Something went wrong. Please try again.')).toBeInTheDocument();
+      await u.selectOptions(screen.getByLabelText('Project'), P2);
+      await waitFor(() => expect(screen.queryByText('Something went wrong. Please try again.')).not.toBeInTheDocument());
+    });
+  });
+
   it('tells a scoped role with no project what to do, instead of an empty page', async () => {
     const mock = open('STOREKEEPER', { '/projects': reply(200, { projects: [] }) });
     expect(await screen.findByText('There is no project to show this card for. Ask a manager to assign you to one.')).toBeInTheDocument();

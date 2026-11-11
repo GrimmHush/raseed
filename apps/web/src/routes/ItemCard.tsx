@@ -98,6 +98,8 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
     const run = ++latest.current;
     // Cleared before asking, not only on failure: another project's balances must not sit under this one's label while it loads.
     setData(null);
+    // The error too: a failed request for one project must not leave its alert under the next project's label.
+    setError(null);
     if (!canAsk) return;
     try {
       const next = await api.itemCard(item.id, { projectId: pid, from: pFrom, to: pTo });
