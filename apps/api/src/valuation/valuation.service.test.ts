@@ -79,6 +79,12 @@ describe('ValuationService.project', () => {
     // Nor does it lock: a GET must not serialise against the write path.
     expect(locks(raw)).toHaveLength(0);
   });
+
+  it('returns the rows it replayed, so a reader needing the ones the engine omits does not read twice', async () => {
+    const { service } = setup(PRICED);
+    const result = await run(() => service.project(PROJECT, ITEM));
+    expect(result.rows.map((r) => r.id)).toEqual(result.movements.map((m) => m.id));
+  });
 });
 
 describe('ValuationService.recompute', () => {

@@ -432,12 +432,21 @@ describe('tenant isolation (HANDOVER section 13)', () => {
       let bCategoryId: string;
       let bItemId: string;
       let bPendingMovementId: string;
+      let aPendingMovementId: string;
       let aCategoryId: string;
       let aItemId: string;
 
       const send = (method: 'get' | 'post' | 'patch', path: string, token: string, body?: object) => {
         const req = request(app.getHttpServer())[method](path).set('Authorization', `Bearer ${token}`);
         return body ? req.send(body) : req;
+      };
+
+      /** A refusal that is specifically a 404 NOT_FOUND: a 500, a timeout or a mistyped route would not satisfy it. */
+      const notFound = async (req: request.Test) => {
+        const res = await req;
+        expect(res.status).toBe(404);
+        expect(res.body.code).toBe(ERROR_CODES.NOT_FOUND);
+        return res;
       };
 
       /** A user of the given role made with the admin client, and a token the interceptor accepts for them. */
@@ -496,6 +505,7 @@ describe('tenant isolation (HANDOVER section 13)', () => {
         bCategoryId = theirs.category;
         bItemId = theirs.item;
         bPendingMovementId = theirs.pending;
+        aPendingMovementId = mine.pending;
       });
 
       it('fixtures: B has a category, an item, two movements and a balance, confirmed outside the API', async () => {
@@ -528,13 +538,13 @@ describe('tenant isolation (HANDOVER section 13)', () => {
           expect(ids).toContain(a.colleagueId);
           expect(ids).not.toContain(b.userId);
           expect(ids).not.toContain(b.colleagueId);
-          const byProject = await send('get', `/users?projectId=${b.projectId}`, aMgmt);
+          const byProject = await notFound(send('get', `/users?projectId=${b.projectId}`, aMgmt));
           expect(JSON.stringify(byProject.body)).not.toContain(b.colleagueId);
         });
 
         it('by id: B item and B project read as NOT_FOUND, never FORBIDDEN, and A own are found (control)', async () => {
           for (const path of [`/catalog/items/${bItemId}`, `/projects/${b.projectId}`]) {
-            const res = await send('get', path, aMgmt).expect(404);
+            const res = await notFound(send('get', path, aMgmt));
             expect(res.body.code).toBe(ERROR_CODES.NOT_FOUND);
           }
           await send('get', `/catalog/items/${aItemId}`, aMgr).expect(200);
@@ -552,10 +562,13 @@ describe('tenant isolation (HANDOVER section 13)', () => {
             `/stock/balance?itemId=${aItemId}&projectId=${b.projectId}`,
           ];
           for (const path of paths) {
-            const res = await send('get', path, aMgr).expect(404);
+            const res = await notFound(send('get', path, aMgr));
             expect(res.body.code).toBe(ERROR_CODES.NOT_FOUND);
             expect(JSON.stringify(res.body)).not.toContain(b.companyId);
           }
+          // Control: the same routes answer for A's own item and project.
+          await send('get', `/items/${aItemId}/card?projectId=${a.projectId}`, aMgr).expect(200);
+          await send('get', `/stock/balance?itemId=${aItemId}&projectId=${a.projectId}`, aMgr).expect(200);
         });
 
         it('the consolidated card and balance cover A only: B quantities never appear', async () => {
@@ -572,9 +585,9 @@ describe('tenant isolation (HANDOVER section 13)', () => {
       describe('writes', () => {
         it('catalog: A cannot edit B category or item, nor create an item in B category', async () => {
           const before = await snapshot(b.companyId);
-          await send('patch', `/catalog/categories/${bCategoryId}`, aMgr, { nameEn: 'hijacked' }).expect(404);
-          await send('patch', `/catalog/items/${bItemId}`, aMgr, { nameEn: 'hijacked', active: false }).expect(404);
-          await send('post', '/catalog/items', aMgr, { code: 'SMUGGLE', nameEn: 'S', categoryId: bCategoryId, unit: 'bag' }).expect(404);
+          await notFound(send('patch', `/catalog/categories/${bCategoryId}`, aMgr, { nameEn: 'hijacked' }));
+          await notFound(send('patch', `/catalog/items/${bItemId}`, aMgr, { nameEn: 'hijacked', active: false }));
+          await notFound(send('post', '/catalog/items', aMgr, { code: 'SMUGGLE', nameEn: 'S', categoryId: bCategoryId, unit: 'bag' }));
           expect(await ctx.owner.item.count({ where: { code: 'SMUGGLE' } })).toBe(0);
           expect(await snapshot(b.companyId)).toEqual(before);
         });
@@ -596,25 +609,28 @@ describe('tenant isolation (HANDOVER section 13)', () => {
             expect(res.status).toBe(404);
             expect(res.body.code).toBe(ERROR_CODES.NOT_FOUND);
           }
-          await send('patch', `/movements/${bPendingMovementId}/price`, aMgr, { unitPrice: '999' }).expect(404);
+          const priced = await notFound(send('patch', `/movements/${bPendingMovementId}/price`, aMgr, { unitPrice: '999' }));
+          expect(priced.body.code).toBe(ERROR_CODES.NOT_FOUND);
           expect(await ctx.owner.movement.count({ where: { companyId: a.companyId } })).toBe(aMovements);
           expect(await snapshot(b.companyId)).toEqual(before);
+          // Control: the same route prices A's own pending receipt, so the 404s above are about B's id and not a dead route.
+          await send('patch', `/movements/${aPendingMovementId}/price`, aMgr, { unitPrice: '150' }).expect(200);
         });
 
         it('projects: A cannot rename, reconfigure or archive B project', async () => {
           const before = await snapshot(b.companyId);
-          await send('patch', `/projects/${b.projectId}`, aMgmt, { name: 'hijacked', extraSeats: 50 }).expect(404);
-          await send('post', `/projects/${b.projectId}/archive`, aMgmt).expect(404);
+          await notFound(send('patch', `/projects/${b.projectId}`, aMgmt, { name: 'hijacked', extraSeats: 50 }));
+          await notFound(send('post', `/projects/${b.projectId}/archive`, aMgmt));
           expect(await snapshot(b.companyId)).toEqual(before);
         });
 
         it('users: A cannot edit, deactivate or reactivate B user, nor seat anyone in B project', async () => {
           const before = await snapshot(b.companyId);
-          await send('patch', `/users/${b.colleagueId}`, aMgmt, { name: 'hijacked', role: 'MANAGEMENT' }).expect(404);
-          await send('post', `/users/${b.colleagueId}/deactivate`, aMgmt).expect(404);
-          await send('post', `/users/${b.colleagueId}/reactivate`, aMgmt).expect(404);
-          await send('post', '/users', aMgmt, { name: 'Smuggled', email: 'smuggled@example.com', role: 'STOREKEEPER', homeProjectId: b.projectId }).expect(404);
-          await send('patch', `/users/${a.colleagueId}`, aMgmt, { homeProjectId: b.projectId }).expect(404);
+          await notFound(send('patch', `/users/${b.colleagueId}`, aMgmt, { name: 'hijacked', role: 'MANAGEMENT' }));
+          await notFound(send('post', `/users/${b.colleagueId}/deactivate`, aMgmt));
+          await notFound(send('post', `/users/${b.colleagueId}/reactivate`, aMgmt));
+          await notFound(send('post', '/users', aMgmt, { name: 'Smuggled', email: 'smuggled@example.com', role: 'STOREKEEPER', homeProjectId: b.projectId }));
+          await notFound(send('patch', `/users/${a.colleagueId}`, aMgmt, { homeProjectId: b.projectId }));
           expect(await ctx.owner.user.count({ where: { email: 'smuggled@example.com' } })).toBe(0);
           expect((await ctx.owner.user.findUniqueOrThrow({ where: { id: a.colleagueId } })).homeProjectId).toBe(a.projectId);
           expect(await snapshot(b.companyId)).toEqual(before);
