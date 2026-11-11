@@ -5,8 +5,10 @@ import { RequireAuth } from './auth/RequireAuth';
 import { RequireRole } from './auth/RequireRole';
 import { Catalog } from './routes/Catalog';
 import { Dashboard } from './routes/Dashboard';
+import { ItemCard } from './routes/ItemCard';
 import { ItemForm } from './routes/ItemForm';
 import { Login } from './routes/Login';
+import { MovementEntry } from './routes/MovementEntry';
 import { Projects } from './routes/Projects';
 import { Signup } from './routes/Signup';
 import { Users } from './routes/Users';
@@ -33,6 +35,13 @@ export const appRoutes: RouteObject[] = [
   {
     path: '/items/:id/edit',
     element: <RequireAuth><RequireRole roles={[Role.STORES_MANAGER]}><ItemForm /></RequireRole></RequireAuth>,
+  },
+  // Every role may open a card; the scope it may ask for is decided by the role (the API refuses the rest).
+  { path: '/items/:id/card', element: <RequireAuth><ItemCard /></RequireAuth> },
+  // Writing a movement is the storekeeper's and the stores manager's (section 4), the same pair the nav offers it to.
+  {
+    path: '/movements/new',
+    element: <RequireAuth><RequireRole roles={[Role.STOREKEEPER, Role.STORES_MANAGER]}><MovementEntry /></RequireRole></RequireAuth>,
   },
   { path: '*', element: <Navigate to="/" replace /> },
 ];

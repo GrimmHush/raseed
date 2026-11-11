@@ -1,0 +1,206 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link, useParams } from 'react-router-dom';
+import { COMPANY_WIDE_ROLES, formatInt, formatMoney, formatQty, type LocaleValue } from '@raseed/shared';
+import { useApi, type ItemCard as ItemCardData, type ItemDetail, type Project } from '../api/queries';
+import { useAuth } from '../auth/AuthProvider';
+import { useErrorText } from '../auth/formErrors';
+import { AppHeader } from '../components/AppHeader';
+import { CardTable } from '../components/CardTable';
+import { displayName } from '../components/itemName';
+import { Alert } from '../components/ui/Alert';
+import { Button } from '../components/ui/Button';
+import { Field } from '../components/ui/Field';
+import { Input } from '../components/ui/Input';
+import { SelectField } from '../components/ui/SelectField';
+
+/** A calendar day as the whole UTC day the API counts in. */
+const startOfDay = (day: string) => (day ? `${day}T00:00:00.000Z` : undefined);
+const endOfDay = (day: string) => (day ? `${day}T23:59:59.999Z` : undefined);
+
+/** The stock ledger of one item (section 8.5), at /items/:id/card. Every role may open it; which scope it may ask for depends on the role. */
+export function ItemCard() {
+  const { t } = useTranslation(['movements', 'common']);
+  const { id } = useParams();
+  const api = useApi();
+  const { forError } = useErrorText();
+  const { session } = useAuth();
+  const [item, setItem] = useState<ItemDetail | null>(null);
+  const [projects, setProjects] = useState<Project[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!id) return;
+    let live = true;
+    void (async () => {
+      try {
+        const [found, list] = await Promise.all([api.getItem(id), api.listProjects()]);
+        if (!live) return;
+        setItem(found);
+        setProjects(list.projects);
+        setLoadError(null);
+      } catch (failure) {
+        if (live) setLoadError(forError(failure));
+      }
+    })();
+    return () => { live = false; };
+  }, [api, forError, id, attempt]);
+
+  // The fetched item counts only while it is the one the route names (as on the item form).
+  const current = item && item.id === id ? item : null;
+
+  return (
+    <div className="min-h-dvh">
+      <AppHeader />
+      <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+        <Link to="/items" className="flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 hover:underline">
+          {t('movements:card.back')}
+        </Link>
+        <h1 className="text-2xl font-bold text-slate-900">{t('movements:card.title')}</h1>
+        {loadError && (
+          <div className="space-y-2">
+            <Alert>{loadError}</Alert>
+            <Button variant="ghost" className="min-h-11" onClick={() => setAttempt((n) => n + 1)}>{t('common:actions.retry')}</Button>
+          </div>
+        )}
+        {/* Keyed on the item, so another item is another card and not this one with stale rows. */}
+        {/* The role is known before the scope is chosen: the scope is picked once, from the role, when the body mounts. */}
+        {session && current && projects && <CardBody key={current.id} item={current} projects={projects} />}
+      </main>
+    </div>
+  );
+}
+
+function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] }) {
+  const { t, i18n } = useTranslation('movements');
+  const { session } = useAuth();
+  const api = useApi();
+  const { forError } = useErrorText();
+  const locale = i18n.language as LocaleValue;
+
+  // Only a company-wide role may ask for the consolidated card. The API refuses it to anyone else
+  // (a site's figure labelled as the company's is a wrong number), so it is not offered either.
+  const companyWide = session !== null && (COMPANY_WIDE_ROLES as readonly string[]).includes(session.user.role);
+  const [projectId, setProjectId] = useState(companyWide ? '' : (projects[0]?.id ?? ''));
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [data, setData] = useState<ItemCardData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const latest = useRef(0);
+
+  const canAsk = companyWide || projectId !== '';
+  const params = { projectId: projectId || undefined, from: startOfDay(from), to: endOfDay(to) };
+  const { projectId: pid, from: pFrom, to: pTo } = params;
+
+  const load = useCallback(async () => {
+    const run = ++latest.current;
+    if (!canAsk) {
+      setData(null);
+      return;
+    }
+    try {
+      const next = await api.itemCard(item.id, { projectId: pid, from: pFrom, to: pTo });
+      if (run !== latest.current) return;
+      setData(next);
+      setError(null);
+    } catch (failure) {
+      if (run !== latest.current) return;
+      // A failed card is not the previous card: leaving its figures up would show them under the wrong filter.
+      setData(null);
+      setError(forError(failure));
+    }
+  }, [api, forError, item.id, canAsk, pid, pFrom, pTo]);
+  useEffect(() => { void load(); }, [load]);
+
+  async function loadMore() {
+    if (!data?.nextCursor) return;
+    const run = latest.current;
+    setLoadingMore(true);
+    try {
+      const next = await api.itemCard(item.id, { projectId: pid, from: pFrom, to: pTo, cursor: data.nextCursor });
+      if (run !== latest.current) return;
+      // Rows are appended; the balance is the first page's, which the server computed over the whole window.
+      setData({ ...data, rows: [...data.rows, ...next.rows], nextCursor: next.nextCursor });
+    } catch (failure) {
+      if (run === latest.current) setError(forError(failure));
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <bdi className="block font-mono text-sm font-semibold text-slate-900">{item.code}</bdi>
+        <bdi className="block text-lg text-slate-700">{displayName(item, locale)}</bdi>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <SelectField id="card-project" label={t('card.project')} className="min-h-11" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
+          {companyWide && <option value="">{t('card.allProjects')}</option>}
+          {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </SelectField>
+        <Field id="card-from" label={t('card.from')}>
+          <Input ltr type="date" className="min-h-11" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} />
+        </Field>
+        <Field id="card-to" label={t('card.to')}>
+          <Input ltr type="date" className="min-h-11" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />
+        </Field>
+      </div>
+
+      {error && (
+        <div className="space-y-2">
+          <Alert>{error}</Alert>
+          <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
+        </div>
+      )}
+
+      {data && (
+        <>
+          <section aria-label={t('card.balance')} className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <Figure label={t('card.qtyOnHand')} testId="balance-qty" value={formatQty(data.balance.qty, locale)} unit={item.unit} />
+            <Figure label={t('card.value')} testId="balance-value" value={formatMoney(data.balance.value, locale)} unit={t('common:currency.kes')} />
+            <Figure label={t('card.avgCost')} testId="balance-avg" value={formatMoney(data.balance.avgCost, locale)} />
+            {from && (
+              <>
+                <Figure label={`${t('card.opening')} · ${t('card.qtyOnHand')}`} testId="opening-qty" value={formatQty(data.openingBalance.qty, locale)} />
+                <Figure label={`${t('card.opening')} · ${t('card.value')}`} testId="opening-value" value={formatMoney(data.openingBalance.value, locale)} />
+              </>
+            )}
+          </section>
+
+          {data.pricePendingCount > 0 && (
+            <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+              {t('card.provisional', { count: data.pricePendingCount, n: formatInt(data.pricePendingCount, locale) })}
+            </p>
+          )}
+
+          {data.rows.length === 0 ? (
+            <p className="text-slate-600">{t('card.empty')}</p>
+          ) : (
+            <CardTable rows={data.rows} locale={locale} />
+          )}
+
+          {data.nextCursor && (
+            <Button variant="ghost" className="min-h-11" loading={loadingMore} onClick={() => void loadMore()}>{t('card.loadMore')}</Button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The testid element holds the figure alone: a spec asserting "90" must not have to strip a unit from "90 bag". */
+function Figure({ label, value, testId, unit }: { label: string; value: string; testId: string; unit?: string }) {
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-3">
+      <p className="text-xs font-semibold text-slate-600">{label}</p>
+      <p className="text-lg font-bold text-slate-900">
+        <span data-testid={testId} className="tabular-nums">{value}</span>
+        {unit && <bdi className="ms-1 text-sm font-semibold text-slate-600">{unit}</bdi>}
+      </p>
+    </div>
+  );
+}

@@ -49,6 +49,13 @@ describe('Catalog', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+  it.each(['STOREKEEPER', 'ACCOUNTANT', 'STORES_MANAGER'])('links every item to its card for %s', async (role) => {
+    // Reading a ledger is open to every role; the card screen decides what scope it may ask for.
+    open(role, { '/catalog/items': MIXED });
+    const link = await screen.findByRole('link', { name: 'Item card for CEM-01' });
+    expect(link).toHaveAttribute('href', '/items/i1/card');
+  });
+
   describe('item names', () => {
     it('shows nameAr in Arabic and falls back to nameEn when it is missing', async () => {
       await setLocale('ar');

@@ -14,9 +14,7 @@ import { reply, stubApi } from './test/stubApi';
  * on a listed entry that is already registered (so it cannot be left behind).
  * The branch review checks that this array is empty.
  */
-const KNOWN_PENDING: string[] = [
-  '/movements/new', // Task 14
-];
+const KNOWN_PENDING: string[] = [];
 
 const isRealRoute = (path: string) => matchRoutes(appRoutes, path)?.at(-1)?.route.path !== '*';
 
@@ -122,5 +120,29 @@ describe('route guards', () => {
   it.each(['STOREKEEPER', 'ACCOUNTANT', 'MANAGEMENT', 'STORES_MANAGER'])('lets %s read the item catalog', async (role) => {
     openAt(role, '/items');
     expect(await screen.findByRole('heading', { name: 'Items', level: 1 })).toBeInTheDocument();
+  });
+
+  const openMovements = (role: string) => {
+    stubApi({
+      '/auth/refresh': session(role),
+      '/projects': reply(200, { projects: [] }),
+    });
+    return render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/movements/new']}><AppRoutes /></MemoryRouter>
+      </AuthProvider>,
+    );
+  };
+
+  it.each(['ACCOUNTANT', 'MANAGEMENT'])('sends %s from movement entry to the dashboard', async (role) => {
+    // The API refuses these roles' writes (section 4); the screen is not theirs to open.
+    openMovements(role);
+    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Record movement', level: 1 })).not.toBeInTheDocument();
+  });
+
+  it.each(['STOREKEEPER', 'STORES_MANAGER'])('lets %s open movement entry', async (role) => {
+    openMovements(role);
+    expect(await screen.findByRole('heading', { name: 'Record movement', level: 1 })).toBeInTheDocument();
   });
 });

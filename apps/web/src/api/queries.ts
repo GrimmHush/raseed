@@ -161,6 +161,74 @@ export interface ItemListParams {
   cursor?: string;
 }
 
+/** Wire shapes of the three movement writes: the instant is an ISO string here (the shared schema parses it to a Date). */
+interface MovementBody {
+  projectId: string;
+  itemId: string;
+  qty: string;
+  occurredAt: string;
+}
+export type ReceiptBody = MovementBody & { unitPrice?: string };
+export type IssueBody = MovementBody;
+export type OpeningBalanceBody = MovementBody & { unitCost: string };
+
+/** The movement as the API echoes it back. Only what a caller reads is typed. */
+export interface Movement {
+  id: string;
+  type: string;
+  projectId: string;
+  itemId: string;
+  qty: string;
+  pricePending: boolean;
+}
+
+/** `provisional` is true while any receipt in scope still waits for a price (section 7.3). */
+export interface StockBalance {
+  qty: string;
+  avgCost: string;
+  value: string;
+  provisional: boolean;
+}
+
+export interface CardRow {
+  id: string;
+  type: string;
+  direction: 'IN' | 'OUT';
+  projectId: string;
+  qty: string;
+  unitPrice: string | null;
+  unitCost: string | null;
+  totalValue: string | null;
+  pricePending: boolean;
+  occurredAt: string;
+  /** Reversed by a VOID (section 7.4): shown struck through, not hidden. */
+  voided: boolean;
+  /** False for a row the replay left out. `runningBalance` is null for exactly those rows. */
+  inBalance: boolean;
+  /** The running balance went below zero here. Reported, never an error (section 14). */
+  negative: boolean;
+  runningBalance: { qty: string; avgCost: string; value: string } | null;
+}
+
+export interface ItemCard {
+  rows: CardRow[];
+  /** Closing balance of the window, the same on every page. */
+  balance: StockBalance;
+  /** Carried into a date window; a windowed card that opens at zero is wrong. */
+  openingBalance: { qty: string; avgCost: string; value: string };
+  /** Non-zero means the valuation is provisional (section 7.3). */
+  pricePendingCount: number;
+  nextCursor: string | null;
+}
+
+export interface ItemCardParams {
+  /** Absent asks for the consolidated view, which the API refuses to a STOREKEEPER or ACCOUNTANT. */
+  projectId?: string;
+  from?: string;
+  to?: string;
+  cursor?: string;
+}
+
 export function createApi(fetcher: Fetcher) {
   return {
     listProjects: () => fetcher<ProjectList>('/projects'),
@@ -178,6 +246,12 @@ export function createApi(fetcher: Fetcher) {
     /** A blank or null name clears it; an omitted field is left as it is. */
     updateItem: (id: string, input: UpdateItemInput) => fetcher<Item>(`/catalog/items/${id}`, json('PATCH', input)),
     createCategory: (input: CreateCategoryInput) => fetcher<Category>('/catalog/categories', json('POST', input)),
+    createReceipt: (input: ReceiptBody) => fetcher<Movement>('/movements/receipt', json('POST', input)),
+    createIssue: (input: IssueBody) => fetcher<Movement>('/movements/issue', json('POST', input)),
+    createOpeningBalance: (input: OpeningBalanceBody) => fetcher<Movement>('/movements/opening-balance', json('POST', input)),
+    /** The cached balance behind the over-issue warning. Early warning only: the server decides (section 7.2). */
+    stockBalance: (itemId: string, projectId: string) => fetcher<StockBalance>(`/stock/balance${qs({ itemId, projectId })}`),
+    itemCard: (itemId: string, params: ItemCardParams = {}) => fetcher<ItemCard>(`/items/${itemId}/card${qs({ ...params })}`),
   };
 }
 
