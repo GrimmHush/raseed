@@ -210,10 +210,18 @@ export class ItemsService {
     return item;
   }
 
-  /** $queryRaw is not rewritten by the tenancy extension; RLS still scopes it, so a foreign id locks nothing. */
+  /**
+   * `$queryRaw` is not rewritten by the tenancy extension, so the company is stated
+   * explicitly; RLS applies as well, so a foreign id locks nothing and reads as NOT_FOUND.
+   * A missing lock must never read as a taken one. Same stated-predicate form as
+   * `ValuationService.takeLock`, which locks the same row for a ledger write.
+   */
   private async lockItem(id: string): Promise<void> {
+    const { companyId } = currentTenant();
     const rows = await this.prisma.db.$queryRaw<{ id: string }[]>`
-      SELECT "id" FROM "items" WHERE "id" = ${id}::uuid FOR UPDATE`;
+      SELECT "id" FROM "items"
+      WHERE "companyId" = ${companyId}::uuid AND "id" = ${id}::uuid
+      FOR UPDATE`;
     if (rows.length !== 1) throw DomainException.notFound('item');
   }
 
