@@ -40,4 +40,16 @@ describe('createItemSchema', () => {
     expect(updateCategorySchema.parse({ nameAr: '' }).nameAr).toBeNull();
     expect(updateCategorySchema.parse({ nameEn: 'Steel' }).nameEn).toBe('Steel');
   });
+  it('treats a null minQty on an update as clearing it, and an absent one as unchanged', () => {
+    // Optional-but-not-nullable would make a minimum impossible to remove: the user blanks the field,
+    // saves, and the old value silently stays.
+    expect(updateItemSchema.parse({ minQty: null }).minQty).toBeNull();
+    expect(updateItemSchema.parse({ minQty: '5' }).minQty).toBe('5');
+    expect('minQty' in updateItemSchema.parse({ unit: 'bag' })).toBe(false);
+    // Still a real decimal when present: null is the only way to clear, not a blank string.
+    expect(updateItemSchema.safeParse({ minQty: '' }).success).toBe(false);
+    expect(updateItemSchema.safeParse({ minQty: '-1' }).success).toBe(false);
+    // A create has nothing to clear.
+    expect(createItemSchema.safeParse({ ...base, minQty: null }).success).toBe(false);
+  });
 });

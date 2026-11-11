@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { initI18n, setLocale } from '../i18n';
 import { AuthProvider } from '../auth/AuthProvider';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
@@ -24,6 +24,12 @@ const session = reply(200, {
 
 const NAME_422 = reply(422, { code: 'VALIDATION_FAILED', details: { fields: [{ path: 'nameEn', code: 'custom' }] } });
 const NAMES_MESSAGE = 'An item needs a name in English or Arabic. Keep at least one.';
+
+/** Moves between routes without unmounting the ItemForm, as a history jump does. */
+function Jump({ to, label }: { to: string; label: string }) {
+  const navigate = useNavigate();
+  return <button type="button" onClick={() => void navigate(to)}>{label}</button>;
+}
 
 function open(path: string, handlers: Parameters<typeof stubApi>[0]) {
   const mock = stubApi({ '/auth/refresh': session, '/catalog/categories': CATEGORIES, ...handlers });
@@ -154,6 +160,100 @@ describe('ItemForm', () => {
       await u.click(screen.getByRole('button', { name: 'Save' }));
       await waitFor(() => expect(screen.getByLabelText('Item code')).toBeDisabled());
       expect(screen.getByLabelText('Item code')).toHaveAccessibleDescription(/cannot change once the item has movements/);
+      // A locked field must show the stored code, not the rejected one it was refused for.
+      expect(screen.getByLabelText('Item code')).toHaveValue('CEM-01');
+    });
+  });
+
+  describe('moving between routes inside one mounted form', () => {
+    const I2 = item({ id: 'i2', code: 'REB-02', nameEn: 'Rebar', nameAr: null, unit: 'tonne' });
+
+    /** i2 answers only once released, so the test can look at the form while it is still loading. */
+    function gatedSecondItem() {
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      const answers: Record<string, () => Promise<unknown>> = {
+        '/auth/refresh': async () => session,
+        '/catalog/categories': async () => CATEGORIES,
+        '/catalog/items/i1': async () => reply(200, item()),
+        '/catalog/items/i2': async () => { await gate; return reply(200, I2); },
+      };
+      const requests: { url: string; method?: string; body?: string }[] = [];
+      vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+        const path = Object.keys(answers).find((p) => String(url).endsWith(p));
+        if (!path) throw new Error(`unexpected request to ${String(url)}`);
+        requests.push({ url: String(url), method: init.method, body: init.body as string | undefined });
+        return answers[path]!();
+      }));
+      return { release, requests };
+    }
+
+    function mount() {
+      render(
+        <AuthProvider>
+          <MemoryRouter initialEntries={['/items/i1/edit']}>
+            <Routes>
+              <Route path="/items/new" element={<ItemForm />} />
+              <Route path="/items/:id/edit" element={<ItemForm />} />
+            </Routes>
+            <Jump to="/items/i2/edit" label="Jump to i2" />
+            <Jump to="/items/new" label="Jump to new" />
+          </MemoryRouter>
+        </AuthProvider>,
+      );
+    }
+
+    it('never shows the previous item under the new id, and saves the new item with its own values', async () => {
+      const { release, requests } = gatedSecondItem();
+      mount();
+      expect(await screen.findByLabelText('Item code')).toHaveValue('CEM-01');
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Jump to i2' }));
+
+      // While i2 is loading there must be no form at all: a form here would carry i1's values.
+      expect(screen.queryByLabelText('Item code')).not.toBeInTheDocument();
+      release();
+      await waitFor(() => expect(screen.getByLabelText('Item code')).toHaveValue('REB-02'));
+      expect(screen.getByLabelText('Unit')).toHaveValue('tonne');
+
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(requests.some((r) => r.method === 'PATCH')).toBe(true));
+      const patch = requests.find((r) => r.method === 'PATCH')!;
+      expect(patch.url).toMatch(/\/catalog\/items\/i2$/);
+      expect(JSON.parse(patch.body!)).toMatchObject({ unit: 'tonne', nameEn: 'Rebar' });
+    });
+
+    it('opens a blank create form after an edit, not one pre-filled from the last item', async () => {
+      gatedSecondItem();
+      mount();
+      expect(await screen.findByLabelText('Item code')).toHaveValue('CEM-01');
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Jump to new' }));
+      await waitFor(() => expect(screen.getByRole('heading', { name: 'Add item', level: 1 })).toBeInTheDocument());
+      expect(screen.getByLabelText('Item code')).toHaveValue('');
+      expect(screen.getByLabelText('Name (English)')).toHaveValue('');
+      expect(screen.getByLabelText('Unit')).toHaveValue('');
+    });
+  });
+
+  describe('the minimum quantity', () => {
+    it('sends null when the field is blanked, so the minimum is actually cleared', async () => {
+      const mock = await openEdit({ minQty: '5.000' });
+      expect(screen.getByLabelText('Minimum quantity')).toHaveValue('5.000');
+      const u = userEvent.setup();
+      await u.clear(screen.getByLabelText('Minimum quantity'));
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      await screen.findByText('Items list');
+      // An omitted field would mean "unchanged" and the old minimum would silently stay.
+      expect(bodyOf(patches(mock)[0])).toMatchObject({ minQty: null });
+    });
+
+    it('sends the typed value when it is changed (the control for the clear)', async () => {
+      const mock = await openEdit({ minQty: '5.000' });
+      const u = userEvent.setup();
+      await u.clear(screen.getByLabelText('Minimum quantity'));
+      await u.type(screen.getByLabelText('Minimum quantity'), '8');
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      await screen.findByText('Items list');
+      expect(bodyOf(patches(mock)[0])).toMatchObject({ minQty: '8' });
     });
   });
 
@@ -177,6 +277,12 @@ describe('ItemForm', () => {
       await u.clear(screen.getByLabelText('Name (English)'));
       await u.click(screen.getByRole('button', { name: 'Save' }));
       expect(await screen.findByText(NAMES_MESSAGE)).toBeInTheDocument();
+      // The message is tied to both inputs, not just printed below them.
+      for (const name of ['Name (English)', 'Name (Arabic)']) {
+        expect(screen.getByLabelText(name)).toBeInvalid();
+        expect(screen.getByLabelText(name)).toHaveAccessibleDescription(new RegExp(NAMES_MESSAGE));
+      }
+      expect(screen.getByLabelText('Unit')).toBeValid();
       expect(patches(mock)).toHaveLength(1);
       expect(bodyOf(patches(mock)[0])).toMatchObject({ nameEn: null });
       expect(screen.queryByText('Items list')).not.toBeInTheDocument();

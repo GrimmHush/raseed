@@ -3,8 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { createCategorySchema, ERROR_CODES, Role, type LocaleValue } from '@raseed/shared';
 import { useApi, type Category } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
-import { serverFields, useErrorText } from '../auth/formErrors';
-import { itemFieldErrors } from '../routes/itemFormErrors';
+import { itemFieldErrors, serverFields, useErrorText } from '../auth/formErrors';
 import { displayName } from './itemName';
 import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
@@ -106,13 +105,19 @@ export function CategoryPanel() {
       {canAdd && categories && (
         <form onSubmit={(event) => void onSubmit(event)} noValidate className="max-w-md space-y-3">
           {formError && <Alert>{formError}</Alert>}
-          <Field id="category-name-en" label={t('catalog:form.nameEn')}>
+          <Field id="category-name-en" label={t('catalog:form.nameEn')} invalid={Boolean(namesError)} describedBy={namesError ? 'category-names-error' : undefined}>
             <Input value={nameEn} onChange={(event) => setNameEn(event.target.value)} />
           </Field>
-          <Field id="category-name-ar" label={t('catalog:form.nameAr')} hint={t('catalog:categories.namesHint')}>
+          <Field
+            id="category-name-ar"
+            label={t('catalog:form.nameAr')}
+            hint={t('catalog:categories.namesHint')}
+            invalid={Boolean(namesError)}
+            describedBy={namesError ? 'category-names-error' : undefined}
+          >
             <Input value={nameAr} onChange={(event) => setNameAr(event.target.value)} />
           </Field>
-          {namesError && <p role="alert" className="text-sm font-medium text-red-700">{namesError}</p>}
+          {namesError && <p id="category-names-error" role="alert" className="text-sm font-medium text-red-700">{namesError}</p>}
           <Button type="submit" loading={saving}>{t('catalog:categories.add')}</Button>
         </form>
       )}
