@@ -43,7 +43,12 @@ export class AuthService {
    * each marked "prisma.auth call N of 4": signup's transaction (1), login's
    * lookup (2), and the two probes in assertContactFree (3, 4). The probes
    * are one helper (findTakenContact), also used after a P2002. Everything else
-   * here uses runInTenant. Grep `prisma.auth` and audit every hit.
+   * here uses runInTenant.
+   *
+   * This file is the ONLY place `.auth` may be read: apps/api/.eslintrc.cjs
+   * disables its `no-restricted-syntax` ban here and nowhere else, so a fifth
+   * call site in any other file fails `pnpm lint`. Adding one HERE still costs
+   * nothing but a reviewer's attention -- keep the count in this comment honest.
    *
    * Call 1 of 4: no tenant context can exist before the company row does.
    * Because this client has no tenancy extension, companyId is passed explicitly

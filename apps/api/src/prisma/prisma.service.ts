@@ -19,8 +19,13 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    * AuthService (Task 7) is the sole legitimate consumer, with four call sites:
    * signup's transaction, login's lookup, and the two probes in
    * assertContactFree (a cross-tenant existence probe for an email or phone,
-   * answered with one plain code whichever company holds it). Nothing else may
-   * touch it.
+   * answered with one plain code whichever company holds it).
+   *
+   * PrismaModule is @Global(), so this field is in reach of every module that
+   * injects PrismaService. The thing that stops a fifth call site is the
+   * `no-restricted-syntax` rule in apps/api/.eslintrc.cjs, which fails the build
+   * on a `.auth` read anywhere but src/auth/auth.service.ts. D-003 states what
+   * that rule does and does not catch; do not rely on this comment alone.
    */
   readonly auth: PrismaClient;
 
