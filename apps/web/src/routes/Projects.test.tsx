@@ -54,6 +54,15 @@ describe('Projects', () => {
     expect(screen.getByText('Westlands Tower').tagName).toBe('BDI');
   });
 
+  it('uses the singular in English for a limit of one', async () => {
+    stubApi({
+      '/auth/refresh': sessionAs('MANAGEMENT'),
+      '/projects': reply(200, { projects: [], usage: { used: 1, max: 1 } }),
+    });
+    renderScreen();
+    expect(await screen.findByText('1 of 1 project in use')).toBeInTheDocument();
+  });
+
   it('marks an archived project', async () => {
     stubApi({
       '/auth/refresh': sessionAs('MANAGEMENT'),

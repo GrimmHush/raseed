@@ -2,8 +2,10 @@
   "projects": {
     "title": "Projects",
     "listLabel": "Your projects",
-    "usage": "{{used}} of {{max}} projects in use",
-    "usageUnlimited": "{{used}} projects in use. Your plan has no limit.",
+    "usage_one": "{{used}} of {{max}} project in use",
+    "usage_other": "{{used}} of {{max}} projects in use",
+    "usageUnlimited_one": "{{used}} project in use. Your plan has no limit.",
+    "usageUnlimited_other": "{{used}} projects in use. Your plan has no limit.",
     "empty": "No projects yet. Add your first project to start recording stock.",
     "archived": "Archived",
     "nameLabel": "Project name",
