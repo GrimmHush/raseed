@@ -13,12 +13,7 @@ const CATEGORIES = reply(200, [{ id: CAT, nameEn: 'Cement and binders', nameAr: 
 const item = (over: Record<string, unknown> = {}) => ({
   id: 'i1', code: 'CEM-01', nameEn: 'Cement', nameAr: 'أسمنت', categoryId: CAT, unit: 'bag', minQty: null,
   tracksExpiry: false, dimensions: null, pcsPerBox: null, m2PerBox: null, imageUrl: null, notes: null,
-  customFields: null, active: true, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', ...over,
-});
-
-const NO_MOVEMENTS = reply(200, { rows: [], balance: '0', openingBalance: '0', pricePendingCount: 0, nextCursor: null });
-const HAS_MOVEMENTS = reply(200, {
-  rows: [{ id: 'm1' }], balance: '5', openingBalance: '0', pricePendingCount: 0, nextCursor: null,
+  customFields: null, active: true, hasMovements: false, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', ...over,
 });
 
 const session = reply(200, {
@@ -47,15 +42,9 @@ function open(path: string, handlers: Parameters<typeof stubApi>[0]) {
 }
 
 /** Opens the edit screen for an item and waits until its form is on screen. */
-async function openEdit(over: Record<string, unknown>, handlers: Parameters<typeof stubApi>[0] = {}, card = NO_MOVEMENTS) {
-  const mock = open('/items/i1/edit', {
-    '/catalog/items/i1': (init) => (init.method === 'PATCH' ? reply(200, item(over)) : reply(200, item(over))),
-    '/items/i1/card?limit=1': card,
-    ...handlers,
-  });
+async function openEdit(over: Record<string, unknown>, handlers: Parameters<typeof stubApi>[0] = {}) {
+  const mock = open('/items/i1/edit', { '/catalog/items/i1': reply(200, item(over)), ...handlers });
   await screen.findByLabelText('Item code');
-  // The code field settles once the movement check returns.
-  await waitFor(() => expect(callsTo(mock, '/items/i1/card?limit=1')).toHaveLength(1));
   return mock;
 }
 
@@ -117,20 +106,34 @@ describe('ItemForm', () => {
 
   describe('the item code', () => {
     it('disables the code field once the item has movements', async () => {
-      await openEdit({}, {}, HAS_MOVEMENTS);
-      await waitFor(() => expect(screen.getByLabelText('Item code')).toBeDisabled());
+      await openEdit({ hasMovements: true });
+      expect(screen.getByLabelText('Item code')).toBeDisabled();
       expect(screen.getByLabelText('Item code')).toHaveAccessibleDescription(/locked because this item has movements/);
     });
 
     it('leaves the code field editable while the item has no movements', async () => {
       // Control for the test above: without it, a field that is always disabled passes.
-      await openEdit({}, {}, NO_MOVEMENTS);
+      await openEdit({ hasMovements: false });
       expect(screen.getByLabelText('Item code')).toBeEnabled();
     });
 
+    it('leaves the code field editable when the API sends no hasMovements signal', async () => {
+      // The disabled field is a courtesy; the API's ITEM_CODE_IMMUTABLE is the guarantee.
+      const withoutSignal: Record<string, unknown> = item();
+      delete withoutSignal.hasMovements;
+      await openEdit({}, { '/catalog/items/i1': reply(200, withoutSignal) });
+      expect(screen.getByLabelText('Item code')).toBeEnabled();
+    });
+
+    it('does not ask for the item card: that endpoint replays the whole ledger', async () => {
+      // A stubApi path with no handler throws, so a card request would fail this test loudly.
+      const mock = await openEdit({ hasMovements: true });
+      expect(mock.mock.calls.some(([url]) => String(url).includes('/card'))).toBe(false);
+    });
+
     it('does not send a locked code back to the API', async () => {
-      const mock = await openEdit({}, {}, HAS_MOVEMENTS);
-      await waitFor(() => expect(screen.getByLabelText('Item code')).toBeDisabled());
+      const mock = await openEdit({ hasMovements: true });
+      expect(screen.getByLabelText('Item code')).toBeDisabled();
       const u = userEvent.setup();
       await u.clear(screen.getByLabelText('Unit'));
       await u.type(screen.getByLabelText('Unit'), 'tonne');
@@ -141,7 +144,7 @@ describe('ItemForm', () => {
     });
 
     it('locks the field and explains it when the API refuses with ITEM_CODE_IMMUTABLE', async () => {
-      // The card check said no movements; the server disagrees. The server is the guard.
+      // The item said it has no movements; the server disagrees. The server is the guard.
       await openEdit({}, {
         '/catalog/items/i1': (init) => (init.method === 'PATCH' ? reply(409, { code: 'ITEM_CODE_IMMUTABLE' }) : reply(200, item())),
       });

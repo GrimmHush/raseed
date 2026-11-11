@@ -282,6 +282,17 @@ describe('/catalog', () => {
       }
     });
 
+    it('reports on the item read whether it has movements, to every role that may read it', async () => {
+      const item = await createItem();
+      const keeper = await userToken('STOREKEEPER');
+      expect((await get(`/catalog/items/${item.id}`, keeper).expect(200)).body.hasMovements).toBe(false);
+      await addMovement(item.id);
+      expect((await get(`/catalog/items/${item.id}`, keeper).expect(200)).body.hasMovements).toBe(true);
+      // Per item: another item in the same company is unaffected.
+      const other = await createItem({ code: 'OTHER-1' });
+      expect((await get(`/catalog/items/${other.id}`).expect(200)).body.hasMovements).toBe(false);
+    });
+
     it('does not leak an item to another company', async () => {
       const item = await createItem();
       const other = await makeTenant(app, ctx, 'other');

@@ -6,6 +6,7 @@ import { useApi, type ItemPage } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
+import { CategoryPanel } from '../components/CategoryPanel';
 import { displayName } from '../components/itemName';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -128,6 +129,8 @@ export function Catalog() {
         {page?.nextCursor && (
           <Button variant="ghost" loading={loadingMore} onClick={() => void loadMore()}>{t('catalog:loadMore')}</Button>
         )}
+
+        <CategoryPanel />
       </main>
     </div>
   );

@@ -25,7 +25,7 @@ const sessionAs = (role: string) =>
   });
 
 function open(role: string, handlers: Parameters<typeof stubApi>[0]) {
-  const mock = stubApi({ '/auth/refresh': sessionAs(role), ...handlers });
+  const mock = stubApi({ '/auth/refresh': sessionAs(role), '/catalog/categories': reply(200, []), ...handlers });
   render(
     <AuthProvider>
       <MemoryRouter><Catalog /></MemoryRouter>
@@ -76,6 +76,7 @@ describe('Catalog', () => {
         await setLocale(locale);
         stubApi({
           '/auth/refresh': sessionAs('STORES_MANAGER'),
+          '/catalog/categories': reply(200, []),
           '/catalog/items': page([item('i1', 'CEM-0042_B', { nameAr: 'أسمنت', nameEn: 'Cement' })]),
         });
         const { unmount } = render(
@@ -118,6 +119,42 @@ describe('Catalog', () => {
       expect(screen.queryByText('CEM-01')).not.toBeInTheDocument();
     });
 
+    it('shows the results of the latest search when an earlier one answers last', async () => {
+      // On a slow connection the answer to "a" can arrive after the answer to "ab". It must not win.
+      let releaseSlow: () => void = () => undefined;
+      const slow = new Promise<void>((resolve) => { releaseSlow = resolve; });
+      const answers: Record<string, () => Promise<unknown>> = {
+        '/auth/refresh': async () => sessionAs('STORES_MANAGER'),
+        '/catalog/categories': async () => reply(200, []),
+        '/catalog/items': async () => page([item('i0', 'ALL-01', { nameEn: 'Everything' })]),
+        '/catalog/items?q=a': async () => { await slow; return page([item('i1', 'STALE-A', { nameEn: 'Stale' })]); },
+        '/catalog/items?q=ab': async () => page([item('i2', 'FRESH-AB', { nameEn: 'Fresh' })]),
+      };
+      const seen: string[] = [];
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+        const path = Object.keys(answers).find((p) => String(url).endsWith(p));
+        if (!path) throw new Error(`unexpected request to ${String(url)}`);
+        seen.push(path);
+        return answers[path]!();
+      }));
+      render(<AuthProvider><MemoryRouter><Catalog /></MemoryRouter></AuthProvider>);
+
+      const u = userEvent.setup();
+      const box = await screen.findByRole('searchbox', { name: 'Search items' });
+      await screen.findByText('ALL-01');
+      await u.type(box, 'a');
+      await vi.waitFor(() => expect(seen).toContain('/catalog/items?q=a'));
+      await u.type(box, 'b');
+      expect(await screen.findByText('FRESH-AB')).toBeInTheDocument();
+
+      releaseSlow();
+      await vi.waitFor(() => expect(seen.filter((p) => p === '/catalog/items?q=a')).toHaveLength(1));
+      // Let the late answer land, then check it was ignored.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.queryByText('STALE-A')).not.toBeInTheDocument();
+      expect(screen.getByText('FRESH-AB')).toBeInTheDocument();
+    });
+
     it('says so when nothing matches, rather than showing an empty page', async () => {
       open('STORES_MANAGER', {
         '/catalog/items': MIXED,
@@ -142,6 +179,16 @@ describe('Catalog', () => {
       // The last page ends the list.
       expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
     });
+  });
+
+  it('shows the categories on the catalog screen, so a new company can add its first one', async () => {
+    open('STORES_MANAGER', {
+      '/catalog/items': page([]),
+      '/catalog/categories': reply(200, [{ id: 'c1', nameEn: 'Cement', nameAr: null }]),
+    });
+    expect(await screen.findByRole('heading', { name: 'Categories', level: 2 })).toBeInTheDocument();
+    expect(await screen.findByText('Cement')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add category' })).toBeInTheDocument();
   });
 
   describe('who can edit', () => {

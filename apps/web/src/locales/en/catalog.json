@@ -27,5 +27,13 @@
     "minQty": "Minimum quantity",
     "active": "Active",
     "activeHint": "A deactivated item cannot receive new stock but keeps its history."
+  },
+  "categories": {
+    "title": "Categories",
+    "listLabel": "Categories",
+    "empty": "No categories yet. Add one before adding items.",
+    "namesHint": "Enter at least one name.",
+    "namesRequired": "A category needs a name in English or Arabic. Keep at least one.",
+    "add": "Add category"
   }
 }

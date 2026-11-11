@@ -119,6 +119,18 @@ export class ItemsService {
     return this.find(id);
   }
 
+  /**
+   * The item plus whether any movement exists for it (voided ones included), which is what freezes its
+   * code (HANDOVER section 7.1). An existence probe (LIMIT 1), not a ledger replay: the web
+   * form reads this to disable the code field, and the item card would replay every movement for it.
+   * Only a courtesy to the UI: update() still checks, under a row lock, and is the guarantee.
+   */
+  async detail(id: string) {
+    const item = await this.find(id);
+    const first = await this.prisma.db.movement.findFirst({ where: { itemId: id }, select: { id: true } });
+    return { ...item, hasMovements: first !== null };
+  }
+
   async create(input: CreateItemInput) {
     let item;
     try {

@@ -59,7 +59,7 @@ export class CatalogController {
 
   @Get('items/:id')
   getItem(@Param('id', idParam) id: string) {
-    return this.items.get(id);
+    return this.items.detail(id);
   }
 
   @Post('items')
