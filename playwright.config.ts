@@ -28,8 +28,9 @@ export default defineConfig({
   testMatch: '*.spec.ts',
   // Refuses to run if the API (started or reused) is not on the test database.
   globalSetup: './e2e/global-setup.ts',
-  // One worker: every spec signs up a fresh company, but they share one API
-  // process and one database, and the signup rate limit is per IP.
+  // One worker: every spec signs up a fresh company, but they share one API process
+  // and one database. (Not a rate-limit concession -- rate-limited login is still
+  // deferred, see D-008.)
   workers: 1,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {

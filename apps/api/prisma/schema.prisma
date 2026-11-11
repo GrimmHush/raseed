@@ -151,7 +151,10 @@ model Project {
 model User {
   id             String    @id @default(uuid()) @db.Uuid
   companyId      String    @db.Uuid
-  /// Null only for company-wide roles. See open question Q1 in docs/DECISIONS.md.
+  /// Nullable for exactly one state: the founder, between signup and the company's first
+  /// project. D-015 makes a home project mandatory for EVERY role, company-wide ones
+  /// included, and the API refuses to clear it on update. D-014 explains why a composite
+  /// reference cannot null itself when its project is deleted.
   homeProjectId  String?   @db.Uuid
   role           Role
   name           String    @db.VarChar(120)
