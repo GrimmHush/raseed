@@ -37,6 +37,18 @@ export function localDay(now: Date): string {
 }
 
 /**
+ * Arabic-Indic (U+0660-0669) and Eastern Arabic-Indic (U+06F0-06F9) digits to Western, and the Arabic decimal
+ * separator (U+066B) to a point. An Arabic phone keyboard types these; section 12's Western-digits rule is about what
+ * is displayed, and rejecting what a storekeeper typed would leave them unable to enter a quantity.
+ */
+export function westernDigits(text: string): string {
+  return text
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/\u066B/g, '.');
+}
+
+/**
  * The earliest day a user without back-dating rights may pick: the API counts whole UTC days, and a day exactly
  * `limitDays` back is allowed. A courtesy bound for the date input; the server's refusal is the guarantee.
  */

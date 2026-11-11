@@ -96,10 +96,9 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
 
   const load = useCallback(async () => {
     const run = ++latest.current;
-    if (!canAsk) {
-      setData(null);
-      return;
-    }
+    // Cleared before asking, not only on failure: another project's balances must not sit under this one's label while it loads.
+    setData(null);
+    if (!canAsk) return;
     try {
       const next = await api.itemCard(item.id, { projectId: pid, from: pFrom, to: pTo });
       if (run !== latest.current) return;
@@ -107,8 +106,6 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
       setError(null);
     } catch (failure) {
       if (run !== latest.current) return;
-      // A failed card is not the previous card: leaving its figures up would show them under the wrong filter.
-      setData(null);
       setError(forError(failure));
     }
   }, [api, forError, item.id, canAsk, pid, pFrom, pTo]);
@@ -149,6 +146,8 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
           <Input ltr type="date" className="min-h-11" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />
         </Field>
       </div>
+
+      {!canAsk && <p className="text-slate-600">{t('card.noProject')}</p>}
 
       {error && (
         <div className="space-y-2">

@@ -61,6 +61,9 @@ const localDate = (offsetDays = 0) => {
 const setQty = (value: string) => fireEvent.change(screen.getByLabelText('Quantity'), { target: { value } });
 const submit = (u: ReturnType<typeof userEvent.setup>) => u.click(screen.getByRole('button', { name: 'Record movement' }));
 const posts = (mock: ReturnType<typeof stubApi>, path: string) => callsTo(mock, path).filter(([, init]) => init?.method === 'POST');
+/** Text of a paragraph, whole: the unit sits in its own <bdi>, so no single text node holds the sentence. */
+const para = (match: string | RegExp) => (_content: string, el: Element | null) =>
+  el?.tagName === 'P' && (typeof match === 'string' ? el.textContent === match : match.test(el.textContent ?? ''));
 const optionsOf = (el: HTMLElement) => Array.from(el.querySelectorAll('option')).map((o) => o.textContent);
 
 describe('MovementEntry', () => {
@@ -85,7 +88,7 @@ describe('MovementEntry', () => {
   it('shows the available quantity for the picked item and project', async () => {
     const mock = open('STOREKEEPER');
     await pickCement(userEvent.setup());
-    expect(await screen.findByText('Available: 5 bag')).toBeInTheDocument();
+    expect(await screen.findByText(para('Available: 5 bag'))).toBeInTheDocument();
     expect(callsTo(mock, BALANCE)).toHaveLength(1);
   });
 
@@ -94,12 +97,12 @@ describe('MovementEntry', () => {
     const u = userEvent.setup();
     await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
     await pickCement(u);
-    await screen.findByText('Available: 5 bag');
+    await screen.findByText(para('Available: 5 bag'));
 
     setQty('4');
-    expect(screen.queryByText(/more than the 5 bag available/)).not.toBeInTheDocument();
+    expect(screen.queryByText(para(/more than the 5 bag available/))).not.toBeInTheDocument();
     setQty('8');
-    expect(screen.getByText(/more than the 5 bag available/)).toBeInTheDocument();
+    expect(screen.getByText(para(/more than the 5 bag available/))).toBeInTheDocument();
     // The warning is early help, not a gate: nothing has been sent, and the submit still reaches the server.
     expect(posts(mock, '/movements/issue')).toHaveLength(0);
     await submit(u);
@@ -118,18 +121,58 @@ describe('MovementEntry', () => {
     await waitFor(() => expect(optionsOf(screen.getByLabelText('Project'))).toContain('Karen'));
     await u.selectOptions(screen.getByLabelText('Project'), P1);
     await pickCement(u);
-    expect(await screen.findByText('Available: 5 bag')).toBeInTheDocument();
+    expect(await screen.findByText(para('Available: 5 bag'))).toBeInTheDocument();
     await u.selectOptions(screen.getByLabelText('Project'), P2);
-    await waitFor(() => expect(screen.queryByText('Available: 5 bag')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(para('Available: 5 bag'))).not.toBeInTheDocument());
+  });
+
+  it('isolates the unit in its own bdi, so a Latin unit cannot reorder an Arabic sentence', async () => {
+    await setLocale('ar');
+    open('STOREKEEPER');
+    const u = userEvent.setup();
+    // The picker is labelled in Arabic here, so it is found by role alone.
+    await u.type(await screen.findByRole('searchbox'), 'ce');
+    await u.click(await screen.findByRole('button', { name: /CEM-01/ }));
+    const line = (await screen.findByText(para(/5/))).closest('p')!;
+    expect(line.querySelector('bdi')?.textContent).toBe('bag');
+    expect(line.textContent).toContain('المتاح');
+  });
+
+  describe('Arabic keyboards', () => {
+    it.each([
+      ['Arabic-Indic', '٥', '5'],
+      ['Eastern Arabic-Indic', '۸', '8'],
+    ])('accepts %s digits in the quantity and sends them as Western digits', async (_range, typed, western) => {
+      const mock = open('STOREKEEPER', { '/movements/receipt': created('RECEIPT') });
+      const u = userEvent.setup();
+      await pickCement(u);
+      setQty(typed);
+      // The field shows what will be sent, so nothing differs silently from what was typed.
+      expect(screen.getByLabelText('Quantity')).toHaveValue(western);
+      await submit(u);
+      await waitFor(() => expect(posts(mock, '/movements/receipt')).toHaveLength(1));
+      expect(bodyOf(posts(mock, '/movements/receipt')[0]).qty).toBe(western);
+    });
+
+    it('accepts the Arabic decimal separator, and Arabic digits in the price', async () => {
+      const mock = open('STORES_MANAGER', { '/movements/receipt': created('RECEIPT') });
+      const u = userEvent.setup();
+      await pickCement(u);
+      setQty('١٢٫٥');
+      fireEvent.change(await screen.findByLabelText('Unit price (KES)'), { target: { value: '٧٢٥' } });
+      await submit(u);
+      await waitFor(() => expect(posts(mock, '/movements/receipt')).toHaveLength(1));
+      expect(bodyOf(posts(mock, '/movements/receipt')[0])).toMatchObject({ qty: '12.5', unitPrice: '725' });
+    });
   });
 
   it('does not warn about a receipt of any size', async () => {
     open('STOREKEEPER');
     const u = userEvent.setup();
     await pickCement(u);
-    await screen.findByText('Available: 5 bag');
+    await screen.findByText(para('Available: 5 bag'));
     setQty('500');
-    expect(screen.queryByText(/more than the/)).not.toBeInTheDocument();
+    expect(screen.queryByText(para(/more than the/))).not.toBeInTheDocument();
   });
 
   it('still shows INSUFFICIENT_STOCK when the server refuses', async () => {
@@ -141,9 +184,9 @@ describe('MovementEntry', () => {
     const u = userEvent.setup();
     await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
     await pickCement(u);
-    await screen.findByText('Available: 100 bag');
+    await screen.findByText(para('Available: 100 bag'));
     setQty('8');
-    expect(screen.queryByText(/more than the/)).not.toBeInTheDocument();
+    expect(screen.queryByText(para(/more than the/))).not.toBeInTheDocument();
     await submit(u);
     expect(await screen.findByText('Not enough stock available.')).toBeInTheDocument();
     // A refused issue must not read as a recorded one.
@@ -157,7 +200,7 @@ describe('MovementEntry', () => {
     const u = userEvent.setup();
     await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
     await pickCement(u);
-    await screen.findByText('Available: 5 bag');
+    await screen.findByText(para('Available: 5 bag'));
     setQty('4');
     await submit(u);
     expect(await screen.findByText('Movement recorded.')).toBeInTheDocument();
@@ -173,7 +216,7 @@ describe('MovementEntry', () => {
       const mock = open('STOREKEEPER', { '/movements/receipt': created('RECEIPT') });
       const u = userEvent.setup();
       await pickCement(u);
-      await screen.findByText('Available: 5 bag');
+      await screen.findByText(para('Available: 5 bag'));
       expect(screen.queryByLabelText('Unit price (KES)')).not.toBeInTheDocument();
       setQty('8');
       await submit(u);

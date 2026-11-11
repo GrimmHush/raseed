@@ -234,18 +234,46 @@ describe('ItemCard', () => {
 
   describe('paging', () => {
     it('appends the next page by cursor and keeps the server balance, never summing rows itself', async () => {
+      // Page two carries a DIFFERENT balance: if the screen took its balance from page two, or summed rows, 100 would change.
       const mock = open('STORES_MANAGER', {
         [CARD]: card([row('m1', { qty: '11' })], { nextCursor: 'c2' }),
-        [`${CARD}?cursor=c2`]: card([row('m2', { qty: '22' })], { balance: { ...bal('100', '700', '70000'), provisional: false } }),
+        [`${CARD}?cursor=c2`]: card([row('m2', { qty: '22', runningBalance: bal('999', '1', '999') })], { balance: { ...bal('999', '1', '999'), provisional: false } }),
       });
       const u = userEvent.setup();
       await screen.findByTestId('balance-qty');
       await u.click(screen.getByRole('button', { name: 'Load more' }));
       await waitFor(() => expect(screen.getAllByRole('row')).toHaveLength(3));
       expect(callsTo(mock, `${CARD}?cursor=c2`)).toHaveLength(1);
-      expect(screen.getByTestId('balance-qty')).toHaveTextContent('100');
+      expect(screen.getByTestId('balance-qty').textContent).toBe('100');
+      expect(screen.getByTestId('balance-value').textContent).toBe('70,000.00');
+      // The first page rows are as they were, each with the server running figure.
+      expect(screen.getAllByTestId('running-qty').map((c) => c.textContent)).toEqual(['100', '999']);
       expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
     });
+  });
+
+  describe('changing the scope', () => {
+    it('clears the previous project figures while the next ones load', async () => {
+      // Karen never answers: the Westlands balance must not stay up under the Karen label.
+      const KAREN = `${CARD}?projectId=${P2}`;
+      open('STORES_MANAGER', {
+        [CARD_P1]: card([row('m1')], { balance: { ...bal('40', '700', '28000'), provisional: false } }),
+        [KAREN]: () => new Promise<never>(() => undefined) as never,
+      });
+      const u = userEvent.setup();
+      await waitFor(() => expect(screen.getByLabelText('Project')).toBeInTheDocument());
+      await u.selectOptions(screen.getByLabelText('Project'), P1);
+      expect(await screen.findByTestId('balance-qty')).toHaveTextContent('40');
+      await u.selectOptions(screen.getByLabelText('Project'), P2);
+      await waitFor(() => expect(screen.queryByTestId('balance-qty')).not.toBeInTheDocument());
+      expect(screen.queryByTestId('running-qty')).not.toBeInTheDocument();
+    });
+  });
+
+  it('tells a scoped role with no project what to do, instead of an empty page', async () => {
+    const mock = open('STOREKEEPER', { '/projects': reply(200, { projects: [] }) });
+    expect(await screen.findByText('There is no project to show this card for. Ask a manager to assign you to one.')).toBeInTheDocument();
+    expect(mock.mock.calls.filter(([url]) => String(url).includes('/card'))).toHaveLength(0);
   });
 
   it('shows the item with its code isolated and an empty ledger as empty, not as an error', async () => {
