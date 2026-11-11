@@ -276,7 +276,16 @@ export class MovementsService {
     // zero at its own date -- a physically impossible ledger. The engine reports every such
     // movement instead of throwing, precisely so the write path can refuse it here while the
     // item card renders it. Throwing rolls the whole request back, insert included.
-    if (result.negativeAt.length > 0) {
+    //
+    // OUTBOUND ONLY (docs/DECISIONS.md D-016). An inbound movement raises the running balance
+    // from its own position onward and leaves every earlier row untouched, so it can never add
+    // a negative position: a non-empty `negativeAt` after a receipt means the ledger was ALREADY
+    // negative, and refusing the receipt would refuse the very movement that repairs it -- the
+    // shape HANDOVER section 14 has M4 import and REPORT rather than silently fix. `setPrice`
+    // exempts itself for the same reason. Filtering `negativeAt` by position instead would be
+    // wrong rather than merely incomplete: on a deeply negative ledger the rows AFTER a
+    // legitimate receipt are still negative, and that receipt is still legitimate.
+    if (direction === MovementDirection.OUT && result.negativeAt.length > 0) {
       throw DomainException.conflict(ERROR_CODES.INSUFFICIENT_STOCK, {
         projectId,
         itemId,

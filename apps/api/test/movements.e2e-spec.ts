@@ -283,6 +283,105 @@ describe('/movements', () => {
     });
   });
 
+  /**
+   * HANDOVER section 14: the pilot's historical data holds ledgers that are ALREADY below
+   * zero, and the import must report them rather than silently fix them. No M1 HTTP path can
+   * produce one -- the write path refuses the outbound that would -- so the fixture is seeded
+   * with the owner client, as an import will write it, and the repair is then driven through
+   * the real route (docs/DECISIONS.md D-016).
+   */
+  describe('an already-negative ledger (the M4 import shape)', () => {
+    /** An ISSUE of `qty` dated `days` ago, written outside the API with the balance it leaves. */
+    async function seedNegative(qty = '10', days = 2): Promise<string> {
+      const createdById = (await ctx.owner.user.findFirstOrThrow({ where: { companyId } })).id;
+      const seeded = await ctx.owner.movement.create({
+        data: {
+          companyId,
+          projectId,
+          itemId,
+          type: 'ISSUE',
+          direction: 'OUT',
+          qty,
+          occurredAt: new Date(Date.now() - days * DAY),
+          createdById,
+        },
+        select: { id: true },
+      });
+      // Stock that left before anything arrived has no cost basis, which is what the engine
+      // computes for this ledger too: a quantity below zero at an average of nothing.
+      await ctx.owner.itemBalance.create({
+        data: { companyId, projectId, itemId, qty: `-${qty}`, avgCost: '0', value: '0' },
+      });
+      return seeded.id;
+    }
+
+    const card = (t = smToken) =>
+      http().get(`/items/${itemId}/card?projectId=${projectId}`).set('authorization', `Bearer ${t}`);
+
+    it('accepts the receipt that repairs it, and reports the negative history it leaves intact', async () => {
+      const issueId = await seedNegative();
+
+      // The movement that fixes the ledger must not be refused BY the ledger it fixes.
+      await receipt({ qty: '20', unitPrice: '800' }).expect(201);
+
+      expect((await balanceOf()).qty.toFixed(0)).toBe('10');
+      const body = (await card().expect(200)).body;
+      expect(body.balance).toMatchObject({ qty: '10', avgCost: '800' });
+      // Reported, not repaired: the row that took the ledger below zero is still flagged, and
+      // the receipt that brought it back is not. A fix that erased the history would pass the
+      // balance assertion above on its own.
+      const rows = body.rows as { id: string; negative: boolean; runningBalance: { qty: string } | null }[];
+      expect(rows.map((r) => [r.id, r.negative])).toEqual([
+        [issueId, true],
+        [expect.any(String), false],
+      ]);
+      expect(rows[0]!.runningBalance!.qty).toBe('-10');
+      expect(rows[1]!.runningBalance!.qty).toBe('10');
+    });
+
+    it('still refuses a back-dated issue that adds a NEW negative position', async () => {
+      const issueId = await seedNegative();
+      await receipt({ qty: '20', unitPrice: '800' }).expect(201);
+
+      // 10 on hand, so the pre-insert compare passes and only the replay can refuse this.
+      // The control that matters: delete the gate and this is accepted, leaving a ledger that
+      // reads -15 on the day in between.
+      const res = await issue({ qty: '5', occurredAt: ago(1.5 * DAY) }).expect(409);
+      expect(res.body.code).toBe(ERROR_CODES.INSUFFICIENT_STOCK);
+      expect(res.body.details.negativeAt).toHaveLength(2);
+      expect(res.body.details.negativeAt).toContain(issueId);
+      expect(await countMovements('ISSUE')).toBe(1);
+      expect((await balanceOf()).qty.toFixed(0)).toBe('10');
+    });
+
+    it('still refuses an issue larger than the repaired balance', async () => {
+      await seedNegative();
+      await receipt({ qty: '20', unitPrice: '800' }).expect(201);
+
+      // Refused by the available compare, before any row is written. This control holds
+      // whatever the replay gate does, which is exactly why it cannot stand in for the one above.
+      const res = await issue({ qty: '11' }).expect(409);
+      expect(res.body.details).toMatchObject({ available: '10', requested: '11' });
+      expect(await countMovements('ISSUE')).toBe(1);
+    });
+
+    /**
+     * The open half of the fix, characterised rather than endorsed (D-016). The day-1 negative
+     * stays in `negativeAt` for the life of the ledger, so a direction-scoped gate refuses every
+     * later outbound even though the stock is on hand. If M4 replaces the direction gate with a
+     * diff gate ("refuse only a movement that ADDS a negative position"), this expectation
+     * becomes 201 -- deliberately a loud failure rather than a silent change of behaviour.
+     */
+    it('refuses an ordinary issue the repaired balance covers, until the history is repaired too', async () => {
+      await seedNegative();
+      await receipt({ qty: '20', unitPrice: '800' }).expect(201);
+
+      const res = await issue({ qty: '1' }).expect(409);
+      expect(res.body.code).toBe(ERROR_CODES.INSUFFICIENT_STOCK);
+      expect(await countMovements('ISSUE')).toBe(1);
+    });
+  });
+
   describe('roles and scope', () => {
     it('rejects an opening balance entered by a STOREKEEPER', async () => {
       const res = await opening({}, skToken).expect(403);
