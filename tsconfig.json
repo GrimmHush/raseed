@@ -4,6 +4,11 @@
   // translation key or a bad import surfaces only as a browser-suite failure.
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
+    // The specs run code inside the page (`page.evaluate`), which is where the
+    // browser-only assertions live: a 360px viewport's scroll width and where focus
+    // landed. Without DOM those callbacks could only be written as untypechecked
+    // strings, which is what this file exists to prevent.
+    "lib": ["ES2023", "DOM"],
     "noEmit": true,
     "declaration": false,
     "sourceMap": false,
