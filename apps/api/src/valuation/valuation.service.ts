@@ -26,6 +26,9 @@ const LEDGER_SELECT = {
 
 type LedgerRow = Prisma.MovementGetPayload<{ select: typeof LEDGER_SELECT }>;
 
+/** A replay plus the ledger rows it was computed from, in ledger order. */
+export type ProjectedLedger = ReplayResult & { rows: readonly LedgerRow[] };
+
 /**
  * Persists what the pure engine computes (HANDOVER section 7.3).
  *
@@ -95,8 +98,12 @@ export class ValuationService {
    * at the database, and the distinction has to be visible at the call site rather than
    * remembered.
    */
-  async project(projectId: string, itemId: string): Promise<ReplayResult> {
-    return replay(toEngine(await this.readLedger(projectId, itemId)));
+  async project(projectId: string, itemId: string): Promise<ProjectedLedger> {
+    const rows = await this.readLedger(projectId, itemId);
+    // The rows come back with the result because the engine omits voided rows and cancelled
+    // VOID pairs from `movements`: a reader that must show them (the item card) needs the
+    // very rows that were replayed, not a second read that a concurrent commit could skew.
+    return { ...replay(toEngine(rows)), rows };
   }
 
   /**

@@ -17,23 +17,17 @@ import { ProjectAccessService } from '../projects/project-access.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import { compareMovements, type MovementOrderKey } from '../valuation/movement-order';
 import type { ValuedMovement } from '../valuation/replay';
-import { ValuationService } from '../valuation/valuation.service';
+import { ValuationService, type ProjectedLedger } from '../valuation/valuation.service';
+
+type LedgerRowShape = ProjectedLedger['rows'][number];
 
 /**
- * What the walk over the whole ledger needs, and nothing else. The ledger is read in full
- * (the running balance depends on every earlier row) but only the requested page is read
- * with its display columns.
+ * What the walk over the whole ledger needs. The ledger is read in full (the running balance
+ * depends on every earlier row) but only the requested page is read with its display columns.
  */
-const WALK_SELECT = {
-  id: true,
-  projectId: true,
-  type: true,
-  voided: true,
-  voidsMovementId: true,
-  pricePending: true,
-  occurredAt: true,
-  createdAt: true,
-} satisfies Prisma.MovementSelect;
+type WalkRow = Pick<LedgerRowShape, 'id' | 'type' | 'voided' | 'voidsMovementId' | 'pricePending' | 'occurredAt' | 'createdAt'> & {
+  projectId: string;
+};
 
 const PAGE_SELECT = {
   id: true,
@@ -56,7 +50,6 @@ const PAGE_SELECT = {
   supervisor: true,
 } satisfies Prisma.MovementSelect;
 
-type WalkRow = Prisma.MovementGetPayload<{ select: typeof WALK_SELECT }>;
 
 interface Balance {
   qty: Decimal;
@@ -117,23 +110,27 @@ export class ItemCardService {
     const scope = await this.resolveScope(query.projectId);
     await this.items.get(itemId);
 
-    const walk = await this.prisma.db.movement.findMany({
-      where: { itemId, ...(scope ? { projectId: scope } : {}) },
-      select: WALK_SELECT,
-      orderBy: [{ occurredAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
-    });
-
-    // One replay per project, each the same read-only projection. The engine omits voided rows
-    // and cancelled VOID pairs from `movements`; they are still in `walk`, which is how the
-    // card keeps them visible (section 7.4).
-    const projectIds = scope ? [scope] : [...new Set(walk.map((r) => r.projectId))];
+    // Which projects hold the item. Only the replay below reads the ledger itself, so every
+    // row the walk sees is a row that was replayed: `runningBalance: null` means the row does
+    // not move the balance, never that two reads disagreed.
+    const projectIds = scope
+      ? [scope]
+      : (await this.prisma.db.movement.findMany({ where: { itemId }, select: { projectId: true }, distinct: ['projectId'] })).map(
+          (r) => r.projectId,
+        );
     const valued = new Map<string, ValuedMovement>();
     const negative = new Set<string>();
+    const walk: WalkRow[] = [];
     for (const projectId of projectIds) {
+      // One replay per project, each the same read-only projection. The engine omits voided rows
+      // and cancelled VOID pairs from `movements`; they are still in `rows`, which is how the
+      // card keeps them visible (section 7.4).
       const result = await this.valuation.project(projectId, itemId);
       for (const m of result.movements) valued.set(m.id, m);
       for (const id of result.negativeAt) negative.add(id);
+      for (const r of result.rows) walk.push({ ...r, projectId });
     }
+    walk.sort(compareMovements);
 
     // A live VOID row reverses its target even if the target's own flag was never set; the
     // engine takes the union of the two, so the card does too.
