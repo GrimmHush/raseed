@@ -6,6 +6,7 @@ import {
   MovementType,
 } from '@raseed/shared';
 import type { IssueBody, OpeningBalanceBody, ReceiptBody } from '../api/queries';
+import { westernDigits } from './westernDigits';
 
 /** The three types M1 exposes over HTTP. */
 export type EntryType = typeof MovementType.RECEIPT | typeof MovementType.ISSUE | typeof MovementType.OPENING_BALANCE;
@@ -34,18 +35,6 @@ export type BuiltEntry =
 export function localDay(now: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-
-/**
- * Arabic-Indic (U+0660-0669) and Eastern Arabic-Indic (U+06F0-06F9) digits to Western, and the Arabic decimal
- * separator (U+066B) to a point. An Arabic phone keyboard types these; section 12's Western-digits rule is about what
- * is displayed, and rejecting what a storekeeper typed would leave them unable to enter a quantity.
- */
-export function westernDigits(text: string): string {
-  return text
-    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
-    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
-    .replace(/\u066B/g, '.');
 }
 
 /**
@@ -88,8 +77,10 @@ export function movementFieldErrors(fields: { path: string; code: string }[]): E
 export function buildEntry(values: EntryValues, now: Date): BuiltEntry {
   if (!values.date) return { ok: false, errors: { date: true } };
 
-  const price = values.price.trim();
-  const base = { projectId: values.projectId, itemId: values.itemId, qty: values.qty.trim(), occurredAt: instantFor(values.date, now) };
+  // Normalised here as well as in the inputs: this is the boundary that validates, and it is exported, so it must not
+  // depend on every caller having cleaned the text first. Idempotent.
+  const price = westernDigits(values.price).trim();
+  const base = { projectId: values.projectId, itemId: values.itemId, qty: westernDigits(values.qty).trim(), occurredAt: instantFor(values.date, now) };
   let body: ReceiptBody | IssueBody | OpeningBalanceBody;
   let parsed;
   if (values.type === MovementType.OPENING_BALANCE) {

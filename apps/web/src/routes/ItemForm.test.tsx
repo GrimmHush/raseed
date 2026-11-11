@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
@@ -95,6 +95,22 @@ describe('ItemForm', () => {
       await u.click(screen.getByRole('button', { name: 'Save' }));
       await screen.findByText('Items list');
       expect(bodyOf(callsTo(mock, '/catalog/items')[0])).toMatchObject({ code: 'CEM-01', nameEn: 'Cement', unit: 'bag', categoryId: CAT });
+    });
+
+    it.each([
+      ['Arabic-Indic', '٢٥٫٥', '25.5'],
+      ['Eastern Arabic-Indic', '۱۰۰', '100'],
+    ])('accepts %s digits in the minimum quantity and sends them as Western digits', async (_range, typed, western) => {
+      const mock = open('/items/new', { '/catalog/items': reply(201, item()) });
+      const u = userEvent.setup();
+      await fillRequired(u, 'cem-01');
+      await u.type(screen.getByLabelText('Name (English)'), 'Cement');
+      fireEvent.change(screen.getByLabelText('Minimum quantity'), { target: { value: typed } });
+      // The field shows what will be sent.
+      expect(screen.getByLabelText('Minimum quantity')).toHaveValue(western);
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      await screen.findByText('Items list');
+      expect(bodyOf(callsTo(mock, '/catalog/items')[0])).toMatchObject({ minQty: western });
     });
 
     it('shows ITEM_CODE_TAKEN against the code field', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildEntry, earliestAllowedDay, westernDigits, exceedsAvailable, instantFor, localDay, movementFieldErrors, type EntryValues } from './movementBody';
+import { buildEntry, earliestAllowedDay, exceedsAvailable, instantFor, localDay, movementFieldErrors, type EntryValues } from './movementBody';
 
 const U = '11111111-1111-4111-8111-111111111111';
 const NOW = new Date('2026-11-11T08:30:00.000Z');
@@ -24,21 +24,6 @@ describe('instantFor', () => {
   it('is the moment of entry for today and noon UTC for any other day', () => {
     expect(instantFor(localDay(NOW), NOW)).toBe(NOW.toISOString());
     expect(instantFor('2026-11-04', NOW)).toBe('2026-11-04T12:00:00.000Z');
-  });
-});
-
-describe('westernDigits', () => {
-  it('converts every Arabic-Indic digit', () => {
-    expect(westernDigits('٠١٢٣٤٥٦٧٨٩')).toBe('0123456789');
-  });
-
-  it('converts every Eastern Arabic-Indic digit', () => {
-    expect(westernDigits('۰۱۲۳۴۵۶۷۸۹')).toBe('0123456789');
-  });
-
-  it('converts the Arabic decimal separator and leaves Western text alone', () => {
-    expect(westernDigits('١٢٫٥')).toBe('12.5');
-    expect(westernDigits('12.5 abc')).toBe('12.5 abc');
   });
 });
 
@@ -74,6 +59,18 @@ describe('buildEntry', () => {
 
   it('refuses a future day with the future-date message, not a generic one', () => {
     expect(buildEntry({ ...base, date: '2026-11-13' }, NOW)).toEqual({ ok: false, errors: { future: true } });
+  });
+
+  it('reads Arabic-Indic and Eastern Arabic-Indic digits in the quantity and the price, whoever called it', () => {
+    const arabic = buildEntry({ ...base, qty: '١٢٫٥', price: '٧٢٥' }, NOW);
+    expect(arabic.ok && arabic.body).toMatchObject({ qty: '12.5', unitPrice: '725' });
+    const eastern = buildEntry({ ...base, qty: '۸', price: '۷۲۵' }, NOW);
+    expect(eastern.ok && eastern.body).toMatchObject({ qty: '8', unitPrice: '725' });
+  });
+
+  it('reads an Arabic-digit unit cost on an opening balance', () => {
+    const built = buildEntry({ ...base, type: 'OPENING_BALANCE', price: '٧٠٠' }, NOW);
+    expect(built.ok && built.body).toMatchObject({ unitCost: '700' });
   });
 
   it('refuses zero, which the API refuses too', () => {

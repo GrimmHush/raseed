@@ -7,6 +7,7 @@ import { useApi, type Category, type Item, type ItemDetail } from '../api/querie
 import { itemFieldErrors, serverFields, useErrorText, type FieldErrors } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
 import { displayName } from '../components/itemName';
+import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
@@ -224,7 +225,7 @@ function ItemEditor({ itemId, categories, initial, codeLockedAtStart }: ItemEdit
         <Input value={values.unit} onChange={(event) => set('unit', event.target.value)} />
       </Field>
       <Field id="item-min-qty" label={t('catalog:form.minQty')} error={errors.minQty}>
-        <Input ltr inputMode="decimal" value={values.minQty} onChange={(event) => set('minQty', event.target.value)} />
+        <Input ltr inputMode="decimal" value={values.minQty} onChange={(event) => set('minQty', westernDigits(event.target.value))} />
       </Field>
 
       {itemId && (

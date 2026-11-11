@@ -135,7 +135,8 @@ describe('MovementEntry', () => {
     await u.click(await screen.findByRole('button', { name: /CEM-01/ }));
     const line = (await screen.findByText(para(/5/))).closest('p')!;
     expect(line.querySelector('bdi')?.textContent).toBe('bag');
-    expect(line.textContent).toContain('المتاح');
+    // The whole sentence, so the unit cannot be isolated inside an otherwise broken line.
+    expect(line.textContent).toBe('المتاح: 5 bag');
   });
 
   describe('Arabic keyboards', () => {

@@ -8,13 +8,13 @@ import { serverFields, useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
 import { isolateName } from '../components/isolateName';
 import { ItemPicker } from '../components/ItemPicker';
+import { westernDigits } from '../components/westernDigits';
 import {
   buildEntry,
   exceedsAvailable,
   earliestAllowedDay,
   localDay,
   movementFieldErrors,
-  westernDigits,
   type EntryErrors,
   type EntryType,
 } from '../components/movementBody';
