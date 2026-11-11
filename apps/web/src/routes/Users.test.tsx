@@ -280,6 +280,24 @@ describe('Users', () => {
       expect(options).toEqual(['Westlands Tower']);
     });
 
+    it('keeps the current archived project in the move-to select, but no other archived one', async () => {
+      // A select whose current value is not among its options silently shows the wrong project.
+      const homedInArchived = user('u5', 'Archived Hand', { homeProjectId: P2 });
+      stubApi({
+        '/auth/refresh': sessionAs('MANAGEMENT'),
+        '/projects': reply(200, {
+          projects: [project(P1, 'Westlands Tower'), project(P2, 'Old Site', 'ARCHIVED'), project('33333333-3333-4333-8333-333333333333', 'Closed Site', 'ARCHIVED')],
+          usage: { used: 1, max: 3 },
+        }),
+        [LIST]: list([ME, homedInArchived], { used: 2, total: 3 }),
+      });
+      renderScreen();
+      await userEvent.setup().click(within((await screen.findByText('Archived Hand')).closest('li')!).getByRole('button', { name: /^Edit/ }));
+      const select = screen.getByLabelText('Project of Archived Hand');
+      expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Westlands Tower', 'Old Site']);
+      expect(select).toHaveValue(P2);
+    });
+
     it('selects the first project, not nothing, when every project is archived', async () => {
       stubApi({
         '/auth/refresh': sessionAs('MANAGEMENT', null),
@@ -503,6 +521,32 @@ describe('Users', () => {
       await u.click(within(dialog).getByRole('checkbox'));
       await u.click(within(dialog).getByRole('button', { name: 'Done' }));
       await waitFor(() => expect(page).not.toHaveAttribute('inert'));
+    });
+
+    it('lifts inert before it hands focus back to the Add user button', async () => {
+      // Focus on an element inside an inert subtree is ignored, so the order matters. jsdom does not
+      // enforce inertness; what it can show is the state of the page at the moment focus() is called.
+      creating();
+      renderScreen();
+      const u = userEvent.setup();
+      await fillNewUser(u);
+      const page = screen.getByRole('main').parentElement!;
+      const add = screen.getByRole('button', { name: 'Add user' });
+      let inertWhenFocused: boolean | null = null;
+      const realFocus = add.focus.bind(add);
+      const focus = vi.spyOn(add, 'focus').mockImplementation(() => { inertWhenFocused = page.hasAttribute('inert'); realFocus(); });
+      await u.click(add);
+      const dialog = await screen.findByRole('dialog');
+      expect(page).toHaveAttribute('inert'); // control: it was inert while the dialog was open
+      // Clicking focused the button once already (before any dialog); only the hand-back counts.
+      focus.mockClear();
+      inertWhenFocused = null;
+      await u.click(within(dialog).getByRole('checkbox'));
+      await u.click(within(dialog).getByRole('button', { name: 'Done' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(focus).toHaveBeenCalledTimes(1);
+      expect(inertWhenFocused).toBe(false);
+      expect(add).toHaveFocus();
     });
 
     it('asks the browser to confirm before the page is closed while the password is showing', async () => {

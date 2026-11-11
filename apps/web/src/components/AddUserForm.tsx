@@ -18,8 +18,11 @@ interface Props {
   projectName: string;
   /** The server's figures say every seat in this project is taken (HANDOVER section 5.2). */
   seatsFull: boolean;
-  /** Receives the one-time password. The form keeps no copy of it. */
-  onCreated: (issued: { name: string; password: string }) => void | Promise<void>;
+  /**
+   * Receives the one-time password. The form keeps no copy of it. `opener` is the element
+   * that had focus when the form was submitted, for the caller to hand focus back to.
+   */
+  onCreated: (issued: { name: string; password: string; opener: HTMLElement | null }) => void | Promise<void>;
   /** The page's idea of the seats was stale; the caller should re-read them. */
   onSeatLimit: () => void | Promise<void>;
 }
@@ -40,6 +43,8 @@ export function AddUserForm({ projectId, projectName, seatsFull, onCreated, onSe
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
+    // Taken now: once the request is in flight the submit button is disabled and no longer holds focus.
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const parsed = createUserSchema.safeParse({
       name,
       email: email.trim() || undefined,
@@ -59,7 +64,7 @@ export function AddUserForm({ projectId, projectName, seatsFull, onCreated, onSe
       setEmail('');
       setPhone('');
       setRole(Role.STOREKEEPER);
-      await onCreated({ name: created.user.name, password: created.temporaryPassword });
+      await onCreated({ name: created.user.name, password: created.temporaryPassword, opener });
     } catch (caught) {
       setError(forError(caught));
       if (caught instanceof ApiError && caught.code === ERROR_CODES.SEAT_LIMIT) await onSeatLimit();
