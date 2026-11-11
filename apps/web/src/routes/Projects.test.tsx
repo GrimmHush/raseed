@@ -235,9 +235,37 @@ describe('Projects', () => {
         '/projects': reply(200, { projects: TWO, usage: { used: 2, max: 3 } }),
       });
       renderScreen();
-      const usage = await screen.findByText(/من/);
-      expect(usage).toHaveTextContent('2 من 3');
+      const usage = await screen.findByText('2 من 3 مشاريع قيد الاستخدام');
       expect(usage.textContent).not.toMatch(/[٠-٩۰-۹]/);
+    });
+
+    // Arabic has singular, dual, few, many and other forms; each count must read correctly.
+    it.each([
+      [1, '0 من مشروع واحد قيد الاستخدام'],
+      [2, '0 من مشروعين قيد الاستخدام'],
+      [3, '0 من 3 مشاريع قيد الاستخدام'],
+      [11, '0 من 11 مشروعاً قيد الاستخدام'],
+      [100, '0 من 100 مشروع قيد الاستخدام'],
+    ])('uses the right plural form for a limit of %i', async (max, text) => {
+      stubApi({
+        '/auth/refresh': sessionAs('MANAGEMENT'),
+        '/projects': reply(200, { projects: [], usage: { used: 0, max } }),
+      });
+      renderScreen();
+      expect(await screen.findByText(text)).toBeInTheDocument();
+    });
+
+    it.each([
+      [1, 'مشروع واحد قيد الاستخدام. خطتك بلا حد أقصى.'],
+      [2, 'مشروعان قيد الاستخدام. خطتك بلا حد أقصى.'],
+      [5, '5 مشاريع قيد الاستخدام. خطتك بلا حد أقصى.'],
+    ])('uses the right plural form on an unlimited plan with %i in use', async (used, text) => {
+      stubApi({
+        '/auth/refresh': sessionAs('MANAGEMENT'),
+        '/projects': reply(200, { projects: [], usage: { used, max: null } }),
+      });
+      renderScreen();
+      expect(await screen.findByText(text)).toBeInTheDocument();
     });
   });
 });
