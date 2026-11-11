@@ -425,5 +425,256 @@ describe('tenant isolation (HANDOVER section 13)', () => {
         await request(app.getHttpServer()).post('/auth/refresh').set('Cookie', `raseed_rt=${ok}`).send({}).expect(200);
       });
     });
+
+    describe('every M1 endpoint, with A tokens against B ids (HANDOVER section 13: through any endpoint)', () => {
+      let aMgr: string;
+      let aMgmt: string;
+      let bCategoryId: string;
+      let bItemId: string;
+      let bPendingMovementId: string;
+      let aCategoryId: string;
+      let aItemId: string;
+
+      const send = (method: 'get' | 'post' | 'patch', path: string, token: string, body?: object) => {
+        const req = request(app.getHttpServer())[method](path).set('Authorization', `Bearer ${token}`);
+        return body ? req.send(body) : req;
+      };
+
+      /** A user of the given role made with the admin client, and a token the interceptor accepts for them. */
+      async function tokenFor(t: Tenant, role: 'STORES_MANAGER' | 'MANAGEMENT'): Promise<string> {
+        const user = await ctx.owner.user.create({
+          data: {
+            companyId: t.companyId,
+            homeProjectId: role === 'STORES_MANAGER' ? t.projectId : null,
+            role,
+            name: `${role} ${t.slug}`,
+            email: `${role.toLowerCase()}-${t.slug}@example.com`,
+            passwordHash: 'not-a-real-hash',
+            sessionVersion: 1,
+            activeDeviceId: 'device-x',
+          },
+        });
+        return forgeAccess(t.token, { sub: user.id, role, hpid: user.homeProjectId, sv: 1, did: 'device-x' });
+      }
+
+      /** Everything company B owns that an M1 endpoint can reach, in a comparable form. */
+      const snapshot = async (companyId: string) => {
+        const where = { companyId };
+        const orderBy = { id: 'asc' as const };
+        return JSON.parse(
+          JSON.stringify({
+            categories: await ctx.owner.category.findMany({ where, orderBy }),
+            items: await ctx.owner.item.findMany({ where, orderBy }),
+            movements: await ctx.owner.movement.findMany({ where, orderBy }),
+            balances: await ctx.owner.itemBalance.findMany({ where, orderBy: { itemId: 'asc' } }),
+            projects: await ctx.owner.project.findMany({ where, orderBy }),
+            users: await ctx.owner.user.findMany({ where, orderBy }),
+            audit: await ctx.owner.auditLog.count({ where }),
+          }),
+        );
+      };
+
+      beforeEach(async () => {
+        const aTokens = [await tokenFor(a, 'STORES_MANAGER'), await tokenFor(a, 'MANAGEMENT')];
+        const bMgr = await tokenFor(b, 'STORES_MANAGER');
+        [aMgr, aMgmt] = aTokens as [string, string];
+
+        const make = async (token: string, project: string, tag: string) => {
+          const category = (await send('post', '/catalog/categories', token, { nameEn: `Cat ${tag}` }).expect(201)).body.id as string;
+          const item = (
+            await send('post', '/catalog/items', token, { code: `ITM-${tag}`, nameEn: `Item ${tag}`, categoryId: category, unit: 'bag' }).expect(201)
+          ).body.id as string;
+          const occurredAt = new Date(Date.now() - 86_400_000).toISOString();
+          await send('post', '/movements/receipt', token, { projectId: project, itemId: item, qty: '10', unitPrice: '100', occurredAt }).expect(201);
+          const pending = (await send('post', '/movements/receipt', token, { projectId: project, itemId: item, qty: '5', occurredAt }).expect(201)).body.id as string;
+          return { category, item, pending };
+        };
+        const mine = await make(aMgr, a.projectId, 'alpha');
+        const theirs = await make(bMgr, b.projectId, 'beta');
+        aCategoryId = mine.category;
+        aItemId = mine.item;
+        bCategoryId = theirs.category;
+        bItemId = theirs.item;
+        bPendingMovementId = theirs.pending;
+      });
+
+      it('fixtures: B has a category, an item, two movements and a balance, confirmed outside the API', async () => {
+        const where = { companyId: b.companyId };
+        expect(await ctx.owner.category.count({ where })).toBe(1);
+        expect(await ctx.owner.item.count({ where })).toBe(1);
+        expect(await ctx.owner.movement.count({ where })).toBe(2);
+        expect(await ctx.owner.itemBalance.count({ where })).toBe(1);
+        expect(await ctx.owner.movement.count({ where: { id: bPendingMovementId, pricePending: true } })).toBe(1);
+      });
+
+      describe('reads', () => {
+        it('lists and searches: A sees only its own categories, items and projects, and a forged companyId query key changes nothing', async () => {
+          for (const suffix of ['', `?companyId=${b.companyId}`]) {
+            const categories = (await send('get', `/catalog/categories${suffix}`, aMgr).expect(200)).body as { id: string }[];
+            expect(categories.map((c) => c.id)).toEqual([aCategoryId]);
+            const items = (await send('get', `/catalog/items${suffix}`, aMgr).expect(200)).body.items as { id: string }[];
+            expect(items.map((i) => i.id)).toEqual([aItemId]);
+            const projects = (await send('get', `/projects${suffix}`, aMgmt).expect(200)).body.projects as { id: string }[];
+            expect(projects.map((p) => p.id)).toEqual([a.projectId]);
+          }
+          // Searching for B's own name finds nothing, though the item exists.
+          const found = (await send('get', '/catalog/items?q=beta', aMgr).expect(200)).body.items as unknown[];
+          expect(found).toEqual([]);
+        });
+
+        it('users: A sees none of B users, listed or by project', async () => {
+          const listed = (await send('get', '/users', aMgmt).expect(200)).body as { users: { id: string }[] };
+          const ids = listed.users.map((u) => u.id);
+          expect(ids).toContain(a.colleagueId);
+          expect(ids).not.toContain(b.userId);
+          expect(ids).not.toContain(b.colleagueId);
+          const byProject = await send('get', `/users?projectId=${b.projectId}`, aMgmt);
+          expect(JSON.stringify(byProject.body)).not.toContain(b.colleagueId);
+        });
+
+        it('by id: B item and B project read as NOT_FOUND, never FORBIDDEN, and A own are found (control)', async () => {
+          for (const path of [`/catalog/items/${bItemId}`, `/projects/${b.projectId}`]) {
+            const res = await send('get', path, aMgmt).expect(404);
+            expect(res.body.code).toBe(ERROR_CODES.NOT_FOUND);
+          }
+          await send('get', `/catalog/items/${aItemId}`, aMgr).expect(200);
+          await send('get', `/projects/${a.projectId}`, aMgmt).expect(200);
+        });
+
+        it('the item card and the stock balance: B item, B project and the cross pairings are NOT_FOUND', async () => {
+          const paths = [
+            `/items/${bItemId}/card`,
+            `/items/${bItemId}/card?projectId=${a.projectId}`,
+            `/items/${bItemId}/card?projectId=${b.projectId}`,
+            `/items/${aItemId}/card?projectId=${b.projectId}`,
+            `/stock/balance?itemId=${bItemId}`,
+            `/stock/balance?itemId=${bItemId}&projectId=${a.projectId}`,
+            `/stock/balance?itemId=${aItemId}&projectId=${b.projectId}`,
+          ];
+          for (const path of paths) {
+            const res = await send('get', path, aMgr).expect(404);
+            expect(res.body.code).toBe(ERROR_CODES.NOT_FOUND);
+            expect(JSON.stringify(res.body)).not.toContain(b.companyId);
+          }
+        });
+
+        it('the consolidated card and balance cover A only: B quantities never appear', async () => {
+          // A holds 15 (10 + 5 pending); B holds the same, so a leak would double it.
+          const card = (await send('get', `/items/${aItemId}/card`, aMgr).expect(200)).body;
+          expect(card.balance.qty).toBe('15');
+          expect(card.rows).toHaveLength(2);
+          expect(new Set(card.rows.map((r: { projectId: string }) => r.projectId))).toEqual(new Set([a.projectId]));
+          const stock = (await send('get', `/stock/balance?itemId=${aItemId}`, aMgr).expect(200)).body;
+          expect(stock.qty).toBe('15');
+        });
+      });
+
+      describe('writes', () => {
+        it('catalog: A cannot edit B category or item, nor create an item in B category', async () => {
+          const before = await snapshot(b.companyId);
+          await send('patch', `/catalog/categories/${bCategoryId}`, aMgr, { nameEn: 'hijacked' }).expect(404);
+          await send('patch', `/catalog/items/${bItemId}`, aMgr, { nameEn: 'hijacked', active: false }).expect(404);
+          await send('post', '/catalog/items', aMgr, { code: 'SMUGGLE', nameEn: 'S', categoryId: bCategoryId, unit: 'bag' }).expect(404);
+          expect(await ctx.owner.item.count({ where: { code: 'SMUGGLE' } })).toBe(0);
+          expect(await snapshot(b.companyId)).toEqual(before);
+        });
+
+        it('movements: A cannot post against B item or B project, nor price B movement', async () => {
+          const before = await snapshot(b.companyId);
+          const aMovements = await ctx.owner.movement.count({ where: { companyId: a.companyId } });
+          const occurredAt = new Date().toISOString();
+          const cases: [string, object][] = [
+            ['/movements/receipt', { projectId: a.projectId, itemId: bItemId, qty: '1', unitPrice: '1', occurredAt }],
+            ['/movements/receipt', { projectId: b.projectId, itemId: aItemId, qty: '1', unitPrice: '1', occurredAt }],
+            ['/movements/issue', { projectId: a.projectId, itemId: bItemId, qty: '1', occurredAt }],
+            ['/movements/issue', { projectId: b.projectId, itemId: bItemId, qty: '1', occurredAt }],
+            ['/movements/opening-balance', { projectId: a.projectId, itemId: bItemId, qty: '1', unitCost: '1', occurredAt }],
+            ['/movements/opening-balance', { projectId: b.projectId, itemId: aItemId, qty: '1', unitCost: '1', occurredAt }],
+          ];
+          for (const [path, body] of cases) {
+            const res = await send('post', path, aMgr, body);
+            expect(res.status).toBe(404);
+            expect(res.body.code).toBe(ERROR_CODES.NOT_FOUND);
+          }
+          await send('patch', `/movements/${bPendingMovementId}/price`, aMgr, { unitPrice: '999' }).expect(404);
+          expect(await ctx.owner.movement.count({ where: { companyId: a.companyId } })).toBe(aMovements);
+          expect(await snapshot(b.companyId)).toEqual(before);
+        });
+
+        it('projects: A cannot rename, reconfigure or archive B project', async () => {
+          const before = await snapshot(b.companyId);
+          await send('patch', `/projects/${b.projectId}`, aMgmt, { name: 'hijacked', extraSeats: 50 }).expect(404);
+          await send('post', `/projects/${b.projectId}/archive`, aMgmt).expect(404);
+          expect(await snapshot(b.companyId)).toEqual(before);
+        });
+
+        it('users: A cannot edit, deactivate or reactivate B user, nor seat anyone in B project', async () => {
+          const before = await snapshot(b.companyId);
+          await send('patch', `/users/${b.colleagueId}`, aMgmt, { name: 'hijacked', role: 'MANAGEMENT' }).expect(404);
+          await send('post', `/users/${b.colleagueId}/deactivate`, aMgmt).expect(404);
+          await send('post', `/users/${b.colleagueId}/reactivate`, aMgmt).expect(404);
+          await send('post', '/users', aMgmt, { name: 'Smuggled', email: 'smuggled@example.com', role: 'STOREKEEPER', homeProjectId: b.projectId }).expect(404);
+          await send('patch', `/users/${a.colleagueId}`, aMgmt, { homeProjectId: b.projectId }).expect(404);
+          expect(await ctx.owner.user.count({ where: { email: 'smuggled@example.com' } })).toBe(0);
+          expect((await ctx.owner.user.findUniqueOrThrow({ where: { id: a.colleagueId } })).homeProjectId).toBe(a.projectId);
+          expect(await snapshot(b.companyId)).toEqual(before);
+        });
+      });
+
+      describe('a body naming B companyId', () => {
+        it('cannot steer a create over HTTP: the boundary strips the key, and what is written belongs to A', async () => {
+          const res = await send('post', '/catalog/categories', aMgr, { nameEn: 'Forged', companyId: b.companyId }).expect(201);
+          expect((await ctx.owner.category.findUniqueOrThrow({ where: { id: res.body.id } })).companyId).toBe(a.companyId);
+          expect(await ctx.owner.category.count({ where: { companyId: b.companyId, nameEn: 'Forged' } })).toBe(0);
+
+          const receipt = await send('post', '/movements/receipt', aMgr, {
+            projectId: a.projectId, itemId: aItemId, qty: '1', unitPrice: '1', occurredAt: new Date().toISOString(), companyId: b.companyId,
+          }).expect(201);
+          expect((await ctx.owner.movement.findUniqueOrThrow({ where: { id: receipt.body.id } })).companyId).toBe(a.companyId);
+          expect(await ctx.owner.movement.count({ where: { companyId: b.companyId } })).toBe(2);
+        });
+
+        it('is refused with FORBIDDEN, not rewritten, where it reaches the data layer: M1 models as A', async () => {
+          const before = await snapshot(b.companyId);
+          const forged: ((db: Prisma.TransactionClient) => Promise<unknown>)[] = [
+            (db) => db.item.findMany({ where: { companyId: b.companyId } }),
+            (db) => db.movement.deleteMany({ where: { companyId: b.companyId } }),
+            (db) => db.itemBalance.updateMany({ where: { companyId: b.companyId }, data: { qty: '0' } }),
+            (db) => db.category.create({ data: { companyId: b.companyId, nameEn: 'Smuggled' } }),
+            (db) =>
+              db.movement.create({
+                data: {
+                  companyId: b.companyId, projectId: b.projectId, itemId: bItemId, createdById: b.userId,
+                  type: 'RECEIPT', direction: 'IN', qty: '1', occurredAt: new Date(),
+                },
+              }),
+          ];
+          for (const op of forged) {
+            await expect(prisma.runInTenant(asTenant(a), (db) => op(db as unknown as Prisma.TransactionClient))).rejects.toMatchObject({
+              code: ERROR_CODES.FORBIDDEN,
+            });
+          }
+          expect(await snapshot(b.companyId)).toEqual(before);
+        });
+      });
+
+      describe('Postgres RLS alone, on the M1 tables', () => {
+        it('an unfiltered read as A sees none of B categories, items, movements or balances', async () => {
+          const seen = await prisma.raw.$transaction(async (tx) => {
+            await tx.$executeRaw`SELECT set_config('app.current_company_id', ${a.companyId}, true)`;
+            return {
+              categories: await tx.category.findMany({ select: { companyId: true } }),
+              items: await tx.item.findMany({ select: { companyId: true } }),
+              movements: await tx.movement.findMany({ select: { companyId: true } }),
+              balances: await tx.itemBalance.findMany({ select: { companyId: true } }),
+            };
+          });
+          for (const rows of Object.values(seen)) {
+            expect(rows.length).toBeGreaterThan(0);
+            expect(new Set(rows.map((r) => r.companyId))).toEqual(new Set([a.companyId]));
+          }
+        });
+      });
+    });
   });
 });
