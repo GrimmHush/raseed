@@ -344,10 +344,14 @@ describe('/movements', () => {
       await receipt({ qty: '20', unitPrice: '800' }).expect(201);
 
       // 10 on hand, so the pre-insert compare passes and only the replay can refuse this.
-      // The control that matters: delete the gate and this is accepted, leaving a ledger that
-      // reads -15 on the day in between.
+      // The control that matters: make the gate vacuous and this is accepted, leaving a ledger
+      // that reads -15 on the day in between.
       const res = await issue({ qty: '5', occurredAt: ago(1.5 * DAY) }).expect(409);
       expect(res.body.code).toBe(ERROR_CODES.INSUFFICIENT_STOCK);
+      // Both halves of the refusal: the position this movement ADDED is why it was refused, and
+      // the day-1 position the ledger arrived with is reported beside it, not blamed for it.
+      expect(res.body.details.addedAt).toHaveLength(1);
+      expect(res.body.details.addedAt).not.toContain(issueId);
       expect(res.body.details.negativeAt).toHaveLength(2);
       expect(res.body.details.negativeAt).toContain(issueId);
       expect(await countMovements('ISSUE')).toBe(1);
@@ -358,27 +362,39 @@ describe('/movements', () => {
       await seedNegative();
       await receipt({ qty: '20', unitPrice: '800' }).expect(201);
 
-      // Refused by the available compare, before any row is written. This control holds
-      // whatever the replay gate does, which is exactly why it cannot stand in for the one above.
+      // A genuine over-issue on an item with negative history is still refused -- by the
+      // available compare, before any row is written. This control holds whatever the replay
+      // gate does, which is exactly why it cannot stand in for the back-dated one above.
       const res = await issue({ qty: '11' }).expect(409);
       expect(res.body.details).toMatchObject({ available: '10', requested: '11' });
       expect(await countMovements('ISSUE')).toBe(1);
     });
 
     /**
-     * The open half of the fix, characterised rather than endorsed (D-016). The day-1 negative
-     * stays in `negativeAt` for the life of the ledger, so a direction-scoped gate refuses every
-     * later outbound even though the stock is on hand. If M4 replaces the direction gate with a
-     * diff gate ("refuse only a movement that ADDS a negative position"), this expectation
-     * becomes 201 -- deliberately a loud failure rather than a silent change of behaviour.
+     * The rule, stated from the other side: a movement that adds no negative position is
+     * allowed, however negative the ledger's history is.
+     *
+     * This case was first written to characterise the opposite -- a direction-scoped gate
+     * refused every later outbound, because the day-1 negative stays in `negativeAt` for the
+     * life of the ledger -- and it was marked as characterised rather than endorsed. The ruling
+     * on D-016 was to implement the diff gate now rather than leave it to M4: an imported
+     * ledger whose balance has been repaired to 10 must be issuable, or HANDOVER section 14's
+     * "report, do not silently fix" becomes an outage with a 409 attached. So it now asserts
+     * the rule, and the refusal above is what keeps the two apart.
      */
-    it('refuses an ordinary issue the repaired balance covers, until the history is repaired too', async () => {
-      await seedNegative();
+    it('allows an ordinary issue the repaired balance covers, though the history stays negative', async () => {
+      const issueId = await seedNegative();
       await receipt({ qty: '20', unitPrice: '800' }).expect(201);
 
-      const res = await issue({ qty: '1' }).expect(409);
-      expect(res.body.code).toBe(ERROR_CODES.INSUFFICIENT_STOCK);
-      expect(await countMovements('ISSUE')).toBe(1);
+      await issue({ qty: '1' }).expect(201);
+
+      expect(await countMovements('ISSUE')).toBe(2);
+      expect((await balanceOf()).qty.toFixed(0)).toBe('9');
+      // Still reported, not fixed: the day-1 row keeps its flag, and the issue just accepted
+      // does not get one.
+      const rows = (await card().expect(200)).body.rows as { id: string; negative: boolean }[];
+      expect(rows.filter((r) => r.negative).map((r) => r.id)).toEqual([issueId]);
+      expect(rows).toHaveLength(3);
     });
   });
 

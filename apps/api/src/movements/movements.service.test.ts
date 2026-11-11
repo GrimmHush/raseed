@@ -24,7 +24,9 @@ const emptyReplay = (negativeAt: string[] = []): ReplayResult => ({
   negativeAt,
 });
 
-function setup(options: { available?: string; negativeAt?: string[]; active?: boolean } = {}) {
+function setup(
+  options: { available?: string; negativeAt?: string[]; negativeBefore?: string[]; active?: boolean } = {},
+) {
   const calls: string[] = [];
   const stored = {
     id: MOVEMENT,
@@ -90,6 +92,12 @@ function setup(options: { available?: string; negativeAt?: string[]; active?: bo
       calls.push('recompute');
       return emptyReplay(options.negativeAt);
     }),
+    // The verdict the ledger gives without the row just inserted: what the replay reported
+    // before this movement existed. Only consulted when the replay reports a negative.
+    negativeWithout: jest.fn(async () => {
+      calls.push('negativeWithout');
+      return options.negativeBefore ?? [];
+    }),
   };
   const audit = {
     record: jest.fn(async () => {
@@ -151,14 +159,54 @@ describe('MovementsService ordering', () => {
    * A back-dated outbound can pass the balance compare and still drive the running
    * balance below zero at its own date. The replay reports it; the write path refuses
    * it, and the audit row must not be written for a movement that is rolled back.
+   *
+   * The position is new -- the ledger without this row has none -- so it is this movement's
+   * doing (D-016).
    */
-  it('refuses a movement whose replay goes negative, after recomputing and before auditing', async () => {
+  it('refuses a movement whose replay adds a negative position, after recomputing and before auditing', async () => {
     const { service, calls, audit } = setup({ available: '100', negativeAt: [MOVEMENT] });
     await expect(run(() => service.createIssue(issueInput))).rejects.toMatchObject({
       code: ERROR_CODES.INSUFFICIENT_STOCK,
+      details: { negativeAt: [MOVEMENT], addedAt: [MOVEMENT] },
     });
-    expect(calls).toEqual(['access', 'writable', 'lock', 'item', 'company', 'insert', 'recompute']);
+    expect(calls).toEqual([
+      'access',
+      'writable',
+      'lock',
+      'item',
+      'company',
+      'insert',
+      'recompute',
+      'negativeWithout',
+    ]);
     expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  /**
+   * The same verdict, where the ledger already read negative at exactly that position before
+   * the movement was inserted: the movement added nothing, so it stands (D-016). This is the
+   * imported ledger of HANDOVER section 14 -- reported, and still issuable from.
+   */
+  it('allows an outbound movement whose replay adds no negative position the ledger lacked', async () => {
+    const { service, calls, audit } = setup({
+      available: '100',
+      negativeAt: [MOVEMENT],
+      negativeBefore: [MOVEMENT],
+    });
+    await run(() => service.createIssue(issueInput));
+    expect(calls).toEqual([
+      'access',
+      'writable',
+      'lock',
+      'item',
+      'company',
+      'insert',
+      'recompute',
+      'negativeWithout',
+      'read',
+      'audit',
+    ]);
+    expect(audit.record).toHaveBeenCalledTimes(1);
   });
 
   /**
@@ -169,6 +217,8 @@ describe('MovementsService ordering', () => {
   it('accepts an inbound movement whose replay reports an already-negative ledger', async () => {
     const { service, calls, audit } = setup({ negativeAt: [MOVEMENT] });
     await run(() => service.createReceipt(receiptInput));
+    // No `negativeWithout` in the calls: an inbound movement cannot add a negative position,
+    // so it is not made to prove it with a second replay.
     expect(calls).toEqual(['access', 'writable', 'lock', 'item', 'company', 'insert', 'recompute', 'read', 'audit']);
     expect(audit.record).toHaveBeenCalledTimes(1);
   });

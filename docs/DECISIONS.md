@@ -7,39 +7,58 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
-## D-016 — The replay's `negativeAt` gate refuses outbound movements only
+## D-016 — A movement is refused for the negative positions it ADDS, not for the ledger's history
 
-**Date:** 2026-11-11
-**Status:** Accepted for M1; the residual below is M4's to decide
+**Date:** 2026-11-11 (amended the same day: the residual below was ruled in, not deferred)
+**Status:** Accepted
 
 **Context.** `MovementsService.create` inserts, recomputes, and then refuses the request when
 the replay reports any position where the running balance went below zero. That check was
-unconditional. An inbound movement can only raise the running balance from its own position
-onward and leaves every earlier row untouched, so a non-empty `negativeAt` after a receipt
-says the ledger was ALREADY negative -- and the refused receipt is the movement that repairs
-it. HANDOVER section 14 has exactly that ledger arriving with the pilot's history, to be
-imported and reported rather than silently fixed. No M1 HTTP path can produce a pre-negative
-ledger, which is why nothing reached the defect before M4 would have.
+unconditional, which refused two different things at once.
 
-**Decision.** Gate on direction: an `OUT` movement is refused when the replay reports any
-negative position; an `IN` movement never is. `setPrice` already exempts itself on the same
-argument. Filtering `negativeAt` by position instead would be wrong rather than merely
-incomplete: on a deeply negative ledger the rows AFTER a legitimate receipt are still
-negative, and that receipt is still legitimate.
+An inbound movement can only raise the running balance from its own position onward and leaves
+every earlier row untouched, so a non-empty `negativeAt` after a receipt says the ledger was
+ALREADY negative -- and the refused receipt is the movement that repairs it. HANDOVER section 14
+has exactly that ledger arriving with the pilot's history, to be imported and REPORTED rather
+than silently fixed. No M1 HTTP path can produce a pre-negative ledger, which is why nothing
+reached the defect before M4 would have.
+
+Scoping the check to outbound movements fixes that half and leaves the mirror of it: a
+historical negative position stays in `negativeAt` for the life of the ledger, so every later
+outbound is refused as well. An imported item whose balance has been repaired to 10 could be
+received into and never issued from. That is not reporting a data-quality problem; it is an
+outage with a 409 attached, and it reads as an intentional rule ("an outbound is refused
+whenever this item was ever negative") rather than as an oversight.
+
+**Decision.** Refuse a movement for the negative positions it ADDS, and nothing else. After the
+replay, the ledger is replayed again WITHOUT the row just inserted
+(`ValuationService.negativeWithout`), and only a position in the new verdict that is absent
+from the old one is a refusal. The response carries both: `addedAt` is why the movement was
+refused, `negativeAt` is every position the reader still has to fix.
+
+The direction check stays as the outer condition. It is the cheap half of the same rule -- an
+inbound movement cannot add a negative position, so it is not made to prove it with a second
+replay -- and `setPrice` exempts itself on the same argument. Filtering `negativeAt` by position
+instead of diffing it would be wrong rather than merely incomplete: on a deeply negative ledger
+the rows after a legitimate receipt are still negative, and legitimate.
 
 **Consequences.**
-- A receipt or opening balance (and, from M2, every other inbound type) may be entered against
-  an imported negative ledger, and the history stays visible: the item card still flags every
-  row where the balance was below zero (`negative: true`).
-- Residual, deliberately left for M4: an already-negative ledger refuses EVERY outbound
-  movement until its history is repaired, because the historical negative stays in
-  `negativeAt` for the life of the ledger -- a repaired balance of 10 still refuses an issue
-  of 1. The complete rule is a diff ("refuse only a movement that ADDS a negative position"),
-  computable by replaying the ledger without the row just inserted, at the cost of one extra
-  replay on the refusal path. It changes outbound behaviour on imported ledgers, so it is a
-  product decision that belongs with the import that creates them.
-  `movements.e2e-spec.ts` characterises the current refusal, so making that change announces
-  itself as a failing test rather than a silent shift.
+- Cost: one extra ledger replay, paid only by an outbound movement on a ledger that already
+  reads negative somewhere. The healthy path pays nothing, and a pure replay over a ledger that
+  was just read and replayed anyway is the cheapest half of the request.
+- The identity the second replay relies on -- "the rows now, minus mine" is the ledger as it was
+  -- holds only inside the transaction that inserted the row and still holds the ledger lock.
+  `negativeWithout` documents that; it must never be called by a reader.
+- `recompute` rewrites `unitCost` and `totalValue` only, and a negative position depends on
+  quantities, directions and void state, so running the comparison after the write changes no
+  answer.
+- An imported negative ledger behaves as section 14 asks: every position below zero stays
+  flagged on the item card (`negative: true`), the stock on hand is issuable, and a movement
+  that would take the balance below zero at its own date is still refused -- including a
+  back-dated one on an item whose history is already negative.
+- A genuine over-issue is still refused before any row is written, by the available-quantity
+  compare. That check and this one are independent: `movements.e2e-spec.ts` keeps both controls,
+  because a refusal test satisfied by the compare proves nothing about the replay gate.
 
 ---
 
