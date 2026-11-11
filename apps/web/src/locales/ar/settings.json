@@ -63,6 +63,9 @@
       "copyFailed": "تعذّر النسخ. حدّد كلمة المرور وانسخها يدوياً.",
       "confirm": "لقد حفظت كلمة المرور",
       "done": "تم"
-    }
+    },
+    "editFor": "تعديل {{name}}",
+    "deactivateFor": "إيقاف {{name}}",
+    "reactivateFor": "إعادة تفعيل {{name}}"
   }
 }
