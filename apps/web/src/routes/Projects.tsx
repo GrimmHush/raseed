@@ -85,9 +85,10 @@ export function Projects() {
 
         {usage && (
           <p className="text-sm text-slate-600">
+            {/* `count` picks the plural form (Arabic has six); the digits shown are formatted separately. */}
             {usage.max === null
-              ? t('settings:projects.usageUnlimited', { used: formatInt(usage.used, locale) })
-              : t('settings:projects.usage', { used: formatInt(usage.used, locale), max: formatInt(usage.max, locale) })}
+              ? t('settings:projects.usageUnlimited', { count: usage.used, used: formatInt(usage.used, locale) })
+              : t('settings:projects.usage', { count: usage.max, used: formatInt(usage.used, locale), max: formatInt(usage.max, locale) })}
           </p>
         )}
 

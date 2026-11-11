@@ -22,6 +22,23 @@ const json = (method: 'POST' | 'PATCH', body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+type QueryValue = string | number | boolean | null | undefined;
+
+/**
+ * Builds a query string ("?a=1&b=x", or "" when nothing is set) for a GET path.
+ * null, undefined and '' are left out, so a cleared filter does not send `q=`.
+ * Values are encoded; `false` and 0 are real values and are kept.
+ */
+export function qs(params: Record<string, QueryValue>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === null || value === undefined || value === '') continue;
+    search.set(key, String(value));
+  }
+  const text = search.toString();
+  return text ? `?${text}` : '';
+}
+
 export interface Project {
   id: string;
   name: string;

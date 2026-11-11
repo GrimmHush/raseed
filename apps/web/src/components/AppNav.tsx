@@ -3,7 +3,7 @@ import { NavLink } from 'react-router-dom';
 import { COMPANY_WIDE_ROLES, Role } from '@raseed/shared';
 import { useAuth } from '../auth/AuthProvider';
 
-interface NavEntry {
+export interface NavEntry {
   to: string;
   labelKey: string;
   /** Absent means every signed-in role. */
@@ -13,7 +13,7 @@ interface NavEntry {
 // Mirrors who the API lets in (HANDOVER section 4). Hiding a link is a courtesy:
 // the API refusal is the guarantee, and the routes behind these links do not
 // rely on this list.
-const ENTRIES: readonly NavEntry[] = [
+export const NAV_ENTRIES: readonly NavEntry[] = [
   { to: '/', labelKey: 'nav.dashboard' },
   { to: '/items', labelKey: 'nav.items' },
   { to: '/movements/new', labelKey: 'nav.movements', roles: [Role.STOREKEEPER, Role.STORES_MANAGER] },
@@ -25,7 +25,7 @@ export function AppNav() {
   const { t } = useTranslation('common');
   const { session } = useAuth();
   const role = session?.user.role;
-  const visible = ENTRIES.filter((entry) => !entry.roles || (role !== undefined && entry.roles.includes(role)));
+  const visible = NAV_ENTRIES.filter((entry) => !entry.roles || (role !== undefined && entry.roles.includes(role)));
 
   return (
     <nav aria-label={t('nav.label')} className="mx-auto w-full max-w-5xl overflow-x-auto px-4">
