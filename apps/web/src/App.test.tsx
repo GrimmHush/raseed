@@ -17,7 +17,6 @@ import { reply, stubApi } from './test/stubApi';
 const KNOWN_PENDING: string[] = [
   '/items', // Task 13
   '/movements/new', // Task 14
-  '/settings/users', // Task 12
 ];
 
 const isRealRoute = (path: string) => matchRoutes(appRoutes, path)?.at(-1)?.route.path !== '*';
@@ -71,5 +70,29 @@ describe('route guards', () => {
   it.each(['MANAGEMENT', 'STORES_MANAGER'])('lets %s open the projects settings', async (role) => {
     open(role);
     expect(await screen.findByRole('heading', { name: 'Projects', level: 1 })).toBeInTheDocument();
+  });
+
+  const openUsers = (role: string) => {
+    stubApi({
+      '/auth/refresh': session(role),
+      '/projects': reply(200, { projects: [], usage: { used: 0, max: 3 } }),
+      '/users': reply(200, { users: [], seats: null }),
+    });
+    return render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/settings/users']}><AppRoutes /></MemoryRouter>
+      </AuthProvider>,
+    );
+  };
+
+  it.each(['STOREKEEPER', 'ACCOUNTANT'])('sends %s from the users settings to the dashboard', async (role) => {
+    openUsers(role);
+    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Users', level: 1 })).not.toBeInTheDocument();
+  });
+
+  it.each(['MANAGEMENT', 'STORES_MANAGER'])('lets %s open the users settings', async (role) => {
+    openUsers(role);
+    expect(await screen.findByRole('heading', { name: 'Users', level: 1 })).toBeInTheDocument();
   });
 });
