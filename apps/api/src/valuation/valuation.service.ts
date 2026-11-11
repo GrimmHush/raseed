@@ -68,20 +68,15 @@ export class ValuationService {
    *    It also blocks `UPDATE items SET active = false`, so an `active` flag read after
    *    this lock cannot go stale before the movement is inserted.
    *
-   * `$queryRaw` is not rewritten by the tenancy extension, so the company is stated
-   * explicitly; RLS applies as well, so a foreign id locks nothing and reads as NOT_FOUND.
-   * A missing lock must never read as a taken one.
+   * The lock itself lives in the private `takeLock`, which `recompute` also calls, so holding
+   * it is an invariant of every write rather than a rule each caller has to remember.
    */
   async lockLedger(projectId: string, itemId: string): Promise<Decimal> {
-    const { companyId } = currentTenant();
-    const locked = await this.prisma.db.$queryRaw<{ id: string }[]>`
-      SELECT "id" FROM "items"
-      WHERE "companyId" = ${companyId}::uuid AND "id" = ${itemId}::uuid
-      FOR NO KEY UPDATE`;
-    if (locked.length !== 1) throw DomainException.notFound('item');
+    await this.takeLock(itemId);
 
     // Read after the lock, never before it: the number a caller decides on must be the
     // number no concurrent writer can still change.
+    const { companyId } = currentTenant();
     const rows = await this.prisma.db.$queryRaw<{ qty: string }[]>`
       SELECT "qty"::text AS qty FROM "item_balances"
       WHERE "companyId" = ${companyId}::uuid
@@ -108,15 +103,22 @@ export class ValuationService {
    * Replays the whole (projectId, itemId) ledger and writes the result: every movement's
    * `unitCost` and `totalValue`, plus the `ItemBalance` row. A write path only.
    *
-   * The caller must already hold the ledger lock (`lockLedger`) and must inspect the
-   * returned `negativeAt`: a ledger that goes below zero is refused by the write path
-   * (INSUFFICIENT_STOCK) and rendered with a flag by the read path.
+   * Takes the ledger lock itself rather than documenting that the caller should hold one.
+   * This is a read-replay-write of shared state, so running it unlocked loses a concurrent
+   * writer's numbers -- and a precondition that only a comment enforces is one a later caller
+   * will miss (this service is exported for the item card to consume as well). Re-acquiring a
+   * row lock the transaction already holds is a no-op in Postgres, so the write path pays one
+   * round trip and the invariant stops depending on anyone remembering it.
+   *
+   * The caller must still inspect the returned `negativeAt`: a ledger that goes below zero is
+   * refused by the write path (INSUFFICIENT_STOCK) and rendered with a flag by the read path.
    *
    * `unitCost` and `totalValue` are two of the five columns Task 3 granted column-level
    * UPDATE on, so a mistake that tried to rewrite `qty`, `occurredAt`, `projectId` or
    * `itemId` fails loudly at the database rather than quietly rewriting history.
    */
   async recompute(projectId: string, itemId: string): Promise<ReplayResult> {
+    await this.takeLock(itemId);
     const rows = await this.readLedger(projectId, itemId);
     const result = replay(toEngine(rows));
 
@@ -166,6 +168,23 @@ export class ValuationService {
    * The ledger in the deterministic order of `movement-order.ts`, which is the Task 3
    * index's order, so `replay` needs no sort of its own.
    */
+  /**
+   * The ledger write lock: `FOR NO KEY UPDATE` on the item row. Private, so no caller can
+   * take the lock without the read it exists for, or take the read without the lock.
+   *
+   * `$queryRaw` is not rewritten by the tenancy extension, so the company is stated
+   * explicitly; RLS applies as well, so a foreign id locks nothing and reads as NOT_FOUND.
+   * A missing lock must never read as a taken one.
+   */
+  private async takeLock(itemId: string): Promise<void> {
+    const { companyId } = currentTenant();
+    const locked = await this.prisma.db.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "items"
+      WHERE "companyId" = ${companyId}::uuid AND "id" = ${itemId}::uuid
+      FOR NO KEY UPDATE`;
+    if (locked.length !== 1) throw DomainException.notFound('item');
+  }
+
   private readLedger(projectId: string, itemId: string): Promise<LedgerRow[]> {
     return this.prisma.db.movement.findMany({
       where: { projectId, itemId },

@@ -32,7 +32,14 @@ export const ERROR_CODES = {
   PROJECT_ARCHIVED: 'PROJECT_ARCHIVED',
   BACKDATE_NOT_ALLOWED: 'BACKDATE_NOT_ALLOWED',
   PRICE_NOT_ALLOWED: 'PRICE_NOT_ALLOWED',
-  PRICE_ALREADY_SET: 'PRICE_ALREADY_SET',
+  /**
+   * The movement is not a receipt awaiting a price: it is an issue, or a receipt priced on
+   * entry, or one already priced. Named for the precondition rather than for one of the three
+   * ways of failing it -- "already set" is wrong for two of them. Renamed from
+   * PRICE_ALREADY_SET while no client had shipped and before the M5 offline outbox could hold
+   * a queued command reporting the old name.
+   */
+  PRICE_NOT_PENDING: 'PRICE_NOT_PENDING',
   PROJECT_NAME_TAKEN: 'PROJECT_NAME_TAKEN',
   CATEGORY_NAME_TAKEN: 'CATEGORY_NAME_TAKEN',
   HOME_PROJECT_REQUIRED: 'HOME_PROJECT_REQUIRED',

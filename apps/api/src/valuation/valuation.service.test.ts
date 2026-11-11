@@ -1,6 +1,9 @@
 import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
+import { tenantStorage, type TenantContext } from '../tenancy/tenant-context';
 import { ValuationService } from './valuation.service';
+
+const COMPANY = '00000000-0000-4000-8000-000000000000';
 
 const PROJECT = '11111111-1111-4111-8111-111111111111';
 const ITEM = '22222222-2222-4222-8222-222222222222';
@@ -28,15 +31,31 @@ function ledger(stored: { unitCost: string | null; totalValue: string | null }[]
 }
 
 function setup(stored: { unitCost: string | null; totalValue: string | null }[]) {
+  /** Each $queryRaw call as its tagged-template text, so a test can see what was locked. */
+  const raw: string[] = [];
   const db = {
+    $queryRaw: jest.fn(async (strings: TemplateStringsArray) => {
+      raw.push([...strings.raw].join('?'));
+      return [{ id: ITEM, qty: '0' }];
+    }),
     movement: {
       findMany: jest.fn(async () => ledger(stored)),
       updateMany: jest.fn(async () => ({ count: 1 })),
     },
     itemBalance: { upsert: jest.fn(async () => undefined) },
   };
-  return { db, service: new ValuationService({ db } as unknown as PrismaService) };
+  return { db, raw, service: new ValuationService({ db } as unknown as PrismaService) };
 }
+
+/** Every method reads the company from the request context. */
+function run<T>(fn: () => Promise<T>): Promise<T> {
+  return tenantStorage.run(
+    { companyId: COMPANY, userId: COMPANY, role: null, homeProjectId: null, db: {} as TenantContext['db'] },
+    fn,
+  );
+}
+
+const locks = (raw: string[]) => raw.filter((sql) => sql.includes('FOR NO KEY UPDATE'));
 
 const PRICED = [
   { unitCost: '800', totalValue: '80000' },
@@ -50,23 +69,41 @@ describe('ValuationService.project', () => {
    * 500 under load rather than a finding in review.
    */
   it('replays the ledger and writes nothing', async () => {
-    const { service, db } = setup(PRICED);
-    const result = await service.project(PROJECT, ITEM);
+    const { service, db, raw } = setup(PRICED);
+    const result = await run(() => service.project(PROJECT, ITEM));
     expect(result.qty.toFixed(0)).toBe('150');
     expect(result.avgCost.toFixed(0)).toBe('820');
     expect(result.value.toFixed(2)).toBe('123000.00');
     expect(db.movement.updateMany).not.toHaveBeenCalled();
     expect(db.itemBalance.upsert).not.toHaveBeenCalled();
+    // Nor does it lock: a GET must not serialise against the write path.
+    expect(locks(raw)).toHaveLength(0);
   });
 });
 
 describe('ValuationService.recompute', () => {
+  /**
+   * The precondition is code, not a comment: recompute is a read-replay-write of shared
+   * state, and a caller that skipped the lock would lose a concurrent writer's numbers.
+   * Re-taking a row lock the transaction already holds is a no-op in Postgres, so the write
+   * path holds it twice rather than trusting every future caller to hold it once.
+   */
+  it('takes the ledger lock itself, before reading the ledger', async () => {
+    const { service, db, raw } = setup(PRICED);
+    await run(() => service.recompute(PROJECT, ITEM));
+    expect(locks(raw)).toHaveLength(1);
+    expect(locks(raw)[0]).toContain('FROM "items"');
+    expect(db.$queryRaw.mock.invocationCallOrder[0]!).toBeLessThan(
+      db.movement.findMany.mock.invocationCallOrder[0]!,
+    );
+  });
+
   it('writes the balance and only the movements whose stored valuation differs', async () => {
     // The first row already holds what the replay computes; the second has never been
     // valued. Appending a movement must not rewrite the rows before it, or an item with
     // thousands of movements cannot meet section 13's 500ms save.
     const { service, db } = setup([PRICED[0]!, { unitCost: null, totalValue: null }]);
-    await service.recompute(PROJECT, ITEM);
+    await run(() => service.recompute(PROJECT, ITEM));
 
     expect(db.movement.updateMany).toHaveBeenCalledTimes(1);
     expect(db.movement.updateMany).toHaveBeenCalledWith({
@@ -88,7 +125,7 @@ describe('ValuationService.recompute', () => {
       { unitCost: '0', totalValue: '0' },
       { unitCost: '860', totalValue: '43000' },
     ]);
-    await service.recompute(PROJECT, ITEM);
+    await run(() => service.recompute(PROJECT, ITEM));
     expect(db.movement.updateMany).toHaveBeenCalledTimes(1);
     expect(db.movement.updateMany).toHaveBeenCalledWith({
       where: { id: A },
@@ -101,7 +138,7 @@ describe('ValuationService.recompute', () => {
       { unitCost: null, totalValue: null },
       { unitCost: null, totalValue: null },
     ]);
-    await service.recompute(PROJECT, ITEM);
+    await run(() => service.recompute(PROJECT, ITEM));
     expect(db.movement.updateMany).toHaveBeenCalledTimes(2);
   });
 });

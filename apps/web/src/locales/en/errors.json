@@ -21,7 +21,7 @@
   "PROJECT_ARCHIVED": "This project is archived and cannot be changed.",
   "BACKDATE_NOT_ALLOWED": "That date is older than your back-dating limit. Ask a stores manager to record it.",
   "PRICE_NOT_ALLOWED": "You cannot enter prices on this project.",
-  "PRICE_ALREADY_SET": "This receipt already has a price.",
+  "PRICE_NOT_PENDING": "This receipt is not waiting for a price.",
   "PROJECT_NAME_TAKEN": "A project with that name already exists.",
   "CATEGORY_NAME_TAKEN": "A category with that name already exists.",
   "HOME_PROJECT_REQUIRED": "Choose the project this user will work on.",

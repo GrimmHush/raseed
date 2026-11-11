@@ -113,9 +113,13 @@ describe('/movements', () => {
       const refused = (no[0] as PromiseFulfilledResult<request.Response>).value.body;
       expect(refused.code).toBe(ERROR_CODES.INSUFFICIENT_STOCK);
       // Refused on the balance the loser itself measured -- 40 left of 100, under the
-      // ledger lock, before any row was written. Without the lock both see 100 and the
-      // refusal can only come later, from the replay going negative (details.negativeAt),
-      // which leaves the ledger right only because the request rolls back.
+      // ledger lock, before any row was written. This discriminates deterministically
+      // against the defect class that keeps recurring (a decision made from a read taken
+      // BEFORE the lock): move the read earlier and the refusal can only come later, from
+      // the replay going negative (details.negativeAt). It does NOT reliably detect a
+      // DELETED lock, because the first request usually commits before the second reads
+      // either way; the inbound test below is what catches that, where the lockless
+      // outcome is a wrong persisted number rather than a converging status code.
       expect(refused.details).toMatchObject({ available: '40', requested: '60' });
 
       const balance = await balanceOf();
@@ -146,7 +150,7 @@ describe('/movements', () => {
       expect(await countMovements('RECEIPT')).toBe(2);
     });
 
-    it('settles two concurrent price entries on the same receipt as one 200 and one PRICE_ALREADY_SET', async () => {
+    it('settles two concurrent price entries on the same receipt as one 200 and one PRICE_NOT_PENDING', async () => {
       const pending = (await receipt({ qty: '100' }).expect(201)).body.id as string;
 
       const results = await Promise.allSettled([setPrice(pending, '800'), setPrice(pending, '900')]);
@@ -155,7 +159,7 @@ describe('/movements', () => {
       expect(ok).toHaveLength(1);
       expect(no).toHaveLength(1);
       expect((no[0] as PromiseFulfilledResult<request.Response>).value.body.code).toBe(
-        ERROR_CODES.PRICE_ALREADY_SET,
+        ERROR_CODES.PRICE_NOT_PENDING,
       );
 
       // The winner's price is the stored one, and it is one of the two attempts.
@@ -322,6 +326,20 @@ describe('/movements', () => {
       await receipt({ qty: '1', unitPrice: '1', occurredAt: ago(6 * DAY) }, skToken).expect(201);
     });
 
+    /**
+     * The boundary, in the units HANDOVER 7.2 states the limit in: a delivery note dated
+     * exactly backdateLimitDays ago. A date picker sends that day's midnight, which is the
+     * limit PLUS the current time of day earlier than now, so an elapsed-milliseconds
+     * comparison refuses it and sends ordinary work to a manager.
+     */
+    it('allows a STOREKEEPER to back-date to exactly backdateLimitDays ago, dated midnight', async () => {
+      const midnightSevenDaysAgo = new Date(Date.now() - 7 * DAY);
+      midnightSevenDaysAgo.setUTCHours(0, 0, 0, 0);
+      await receipt({ qty: '1', unitPrice: '1', occurredAt: midnightSevenDaysAgo.toISOString() }, skToken).expect(
+        201,
+      );
+    });
+
     it('allows a STORES_MANAGER to back-date beyond the limit', async () => {
       await receipt({ qty: '1', unitPrice: '1', occurredAt: ago(8 * DAY) }, smToken).expect(201);
       expect(await countMovements('RECEIPT')).toBe(1);
@@ -362,25 +380,25 @@ describe('/movements', () => {
   });
 
   describe('price entry', () => {
-    it('rejects setting a price twice with PRICE_ALREADY_SET', async () => {
+    it('rejects setting a price twice with PRICE_NOT_PENDING', async () => {
       const pending = (await receipt({ qty: '10' }).expect(201)).body.id as string;
       await setPrice(pending, '800').expect(200);
       const res = await setPrice(pending, '900').expect(409);
-      expect(res.body.code).toBe(ERROR_CODES.PRICE_ALREADY_SET);
+      expect(res.body.code).toBe(ERROR_CODES.PRICE_NOT_PENDING);
       expect((await movementRow(pending)).unitPrice?.toFixed(4)).toBe('800.0000');
     });
 
     it('rejects setting a price on a receipt that was priced on entry', async () => {
       const priced = (await receipt({ qty: '10', unitPrice: '800' }).expect(201)).body.id as string;
       const res = await setPrice(priced, '900').expect(409);
-      expect(res.body.code).toBe(ERROR_CODES.PRICE_ALREADY_SET);
+      expect(res.body.code).toBe(ERROR_CODES.PRICE_NOT_PENDING);
     });
 
     it('rejects setting a price on an issue', async () => {
       await receipt({ qty: '10', unitPrice: '800' }).expect(201);
       const out = (await issue({ qty: '1' }).expect(201)).body.id as string;
       const res = await setPrice(out, '900').expect(409);
-      expect(res.body.code).toBe(ERROR_CODES.PRICE_ALREADY_SET);
+      expect(res.body.code).toBe(ERROR_CODES.PRICE_NOT_PENDING);
     });
 
     it('returns NOT_FOUND for a price entry against an unknown movement', async () => {

@@ -88,10 +88,27 @@ export function directionFor(type: MovementTypeValue): MovementDirectionValue {
  * Whether `occurredAt` is further in the past than the company's limit allows
  * (HANDOVER section 7.2: back-dating more than N days requires STORES_MANAGER).
  *
- * Exactly N days back is inside the limit -- "more than N days" is the rule.
+ * Counted in whole days, not elapsed milliseconds, because section 7.2 calls `occurredAt`
+ * a business date and states the limit in days. Both sides are truncated to their UTC day
+ * first, so exactly N calendar days back is inside the limit whatever the time of day: a
+ * storekeeper on the 11th can still enter a delivery note dated the 4th under a limit of 7,
+ * which an elapsed-time comparison refuses, because the note arrives as midnight and is
+ * therefore seven days PLUS the current time of day earlier than now.
+ *
+ * UTC, deliberately: the comparison has to be deterministic wherever this deploys, the
+ * Company row carries no timezone (adding one is a migration this task does not own), and a
+ * date picker already sends UTC midnight -- so truncating `now` the same way compares like
+ * with like. The residual error is a few hours at the edge of a multi-day window, well
+ * inside the tolerance a back-dating allowance exists to provide. A company timezone belongs
+ * with M3's reports, where a day boundary changes a number someone reads.
  */
 export function isBeyondBackdateLimit(occurredAt: Date, limitDays: number, now: Date = new Date()): boolean {
-  return occurredAt.getTime() < now.getTime() - limitDays * MS_PER_DAY;
+  return startOfUtcDay(occurredAt) < startOfUtcDay(now) - limitDays * MS_PER_DAY;
+}
+
+/** Midnight UTC of the day a given instant falls in, as epoch milliseconds. */
+function startOfUtcDay(at: Date): number {
+  return Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate());
 }
 
 /** Prices land in a Decimal(18,4) column; rounding them as money (2dp) would lose a real digit. */
@@ -316,7 +333,7 @@ export class MovementsService {
       select: { type: true, pricePending: true, unitPrice: true },
     });
     if (before.type !== MovementType.RECEIPT || !before.pricePending) {
-      throw DomainException.conflict(ERROR_CODES.PRICE_ALREADY_SET, { movementId: id });
+      throw DomainException.conflict(ERROR_CODES.PRICE_NOT_PENDING, { movementId: id });
     }
 
     const unitPrice = roundUnitCost(input.unitPrice);
@@ -349,7 +366,8 @@ export class MovementsService {
    * STOREKEEPER may enter them only where the project says so -- the setting exists for
    * projects with no accountant. The route's @Roles has already refused every other role,
    * so this is the service-level half of the same rule ("the UI hiding a button is not
-   * security"), and it fails closed for an unresolved role.
+   * security"). Every role other than STOREKEEPER returns early, an unresolved (null) role
+   * included -- the guard is what refuses those, not this method.
    */
   private async assertMayEnterPrices(projectId: string): Promise<void> {
     const { role } = currentTenant();
