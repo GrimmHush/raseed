@@ -7,6 +7,42 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-016 — The replay's `negativeAt` gate refuses outbound movements only
+
+**Date:** 2026-11-11
+**Status:** Accepted for M1; the residual below is M4's to decide
+
+**Context.** `MovementsService.create` inserts, recomputes, and then refuses the request when
+the replay reports any position where the running balance went below zero. That check was
+unconditional. An inbound movement can only raise the running balance from its own position
+onward and leaves every earlier row untouched, so a non-empty `negativeAt` after a receipt
+says the ledger was ALREADY negative -- and the refused receipt is the movement that repairs
+it. HANDOVER section 14 has exactly that ledger arriving with the pilot's history, to be
+imported and reported rather than silently fixed. No M1 HTTP path can produce a pre-negative
+ledger, which is why nothing reached the defect before M4 would have.
+
+**Decision.** Gate on direction: an `OUT` movement is refused when the replay reports any
+negative position; an `IN` movement never is. `setPrice` already exempts itself on the same
+argument. Filtering `negativeAt` by position instead would be wrong rather than merely
+incomplete: on a deeply negative ledger the rows AFTER a legitimate receipt are still
+negative, and that receipt is still legitimate.
+
+**Consequences.**
+- A receipt or opening balance (and, from M2, every other inbound type) may be entered against
+  an imported negative ledger, and the history stays visible: the item card still flags every
+  row where the balance was below zero (`negative: true`).
+- Residual, deliberately left for M4: an already-negative ledger refuses EVERY outbound
+  movement until its history is repaired, because the historical negative stays in
+  `negativeAt` for the life of the ledger -- a repaired balance of 10 still refuses an issue
+  of 1. The complete rule is a diff ("refuse only a movement that ADDS a negative position"),
+  computable by replaying the ledger without the row just inserted, at the cost of one extra
+  replay on the refusal path. It changes outbound behaviour on imported ledgers, so it is a
+  product decision that belongs with the import that creates them.
+  `movements.e2e-spec.ts` characterises the current refusal, so making that change announces
+  itself as a failing test rather than a silent shift.
+
+---
+
 ## D-015 — Every user takes a seat in exactly one project; a home project is mandatory
 
 **Date:** 2026-11-08

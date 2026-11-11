@@ -161,6 +161,18 @@ describe('MovementsService ordering', () => {
     expect(audit.record).not.toHaveBeenCalled();
   });
 
+  /**
+   * The same replay verdict on an INBOUND movement is not a refusal (D-016). A receipt only
+   * raises the running balance from its own position onward, so a non-empty `negativeAt` after
+   * one says the ledger was already negative -- and the receipt is what repairs it.
+   */
+  it('accepts an inbound movement whose replay reports an already-negative ledger', async () => {
+    const { service, calls, audit } = setup({ negativeAt: [MOVEMENT] });
+    await run(() => service.createReceipt(receiptInput));
+    expect(calls).toEqual(['access', 'writable', 'lock', 'item', 'company', 'insert', 'recompute', 'read', 'audit']);
+    expect(audit.record).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses an inbound movement for a deactivated item and allows an outbound one', async () => {
     const inbound = setup({ active: false });
     await expect(run(() => inbound.service.createReceipt(receiptInput))).rejects.toMatchObject({
