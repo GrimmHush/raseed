@@ -625,6 +625,13 @@ describe('tenant isolation (HANDOVER section 13)', () => {
           await notFound(send('patch', `/projects/${b.projectId}`, aMgmt, { name: 'hijacked', extraSeats: 50 }));
           await notFound(send('post', `/projects/${b.projectId}/archive`, aMgmt));
           expect(await snapshot(b.companyId)).toEqual(before);
+          // Controls: the same two routes succeed on A's own project, so the 404s above are
+          // about B's id and not about a route that answers 404 for everyone. Without them,
+          // a query broken for every tenant satisfies the refusals.
+          const renamed = await send('patch', `/projects/${a.projectId}`, aMgmt, { name: 'Renamed', extraSeats: 50 }).expect(200);
+          expect(renamed.body).toMatchObject({ name: 'Renamed', extraSeats: 50 });
+          const archived = await send('post', `/projects/${a.projectId}/archive`, aMgmt).expect(201);
+          expect(archived.body.status).toBe('ARCHIVED');
         });
 
         it('users: A cannot edit, deactivate or reactivate B user, nor seat anyone in B project', async () => {
