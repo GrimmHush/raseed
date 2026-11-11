@@ -1,5 +1,6 @@
 import { useMemo, useRef } from 'react';
 import type {
+  CreateCategoryInput,
   CreateItemInput,
   CreateProjectInput,
   CreateUserInput,
@@ -139,6 +140,15 @@ export interface Item {
   updatedAt: string;
 }
 
+/**
+ * One item as GET /catalog/items/:id returns it. `hasMovements` freezes the code (section 7.1). It is
+ * optional here on purpose: a missing signal leaves the code field editable and the API's
+ * ITEM_CODE_IMMUTABLE refuses, because the disabled field is a courtesy and the refusal is the guarantee.
+ */
+export interface ItemDetail extends Item {
+  hasMovements?: boolean;
+}
+
 export interface ItemPage {
   items: Item[];
   /** Null on the last page. */
@@ -163,17 +173,11 @@ export function createApi(fetcher: Fetcher) {
     reactivateUser: (id: string) => fetcher<UserChange>(`/users/${id}/reactivate`, { method: 'POST' }),
     listCategories: () => fetcher<Category[]>('/catalog/categories'),
     listItems: (params: ItemListParams = {}) => fetcher<ItemPage>(`/catalog/items${qs({ ...params })}`),
-    getItem: (id: string) => fetcher<Item>(`/catalog/items/${id}`),
+    getItem: (id: string) => fetcher<ItemDetail>(`/catalog/items/${id}`),
     createItem: (input: CreateItemInput) => fetcher<Item>('/catalog/items', json('POST', input)),
     /** A blank or null name clears it; an omitted field is left as it is. */
     updateItem: (id: string, input: UpdateItemInput) => fetcher<Item>(`/catalog/items/${id}`, json('PATCH', input)),
-    /**
-     * Whether the item has any movement. The item record does not say, so this asks for one row of its
-     * card: any row, voided or not, means the code is frozen (section 7.1). Only for enabling or
-     * disabling a control: the API's ITEM_CODE_IMMUTABLE is the guarantee.
-     */
-    itemHasMovements: async (id: string) =>
-      (await fetcher<{ rows: unknown[] }>(`/items/${id}/card${qs({ limit: 1 })}`)).rows.length > 0,
+    createCategory: (input: CreateCategoryInput) => fetcher<Category>('/catalog/categories', json('POST', input)),
   };
 }
 

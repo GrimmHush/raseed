@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { createItemSchema, ERROR_CODES, updateItemSchema, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
-import { useApi, type Category, type Item } from '../api/queries';
+import { useApi, type Category, type Item, type ItemDetail } from '../api/queries';
 import { serverFields, useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
 import { displayName } from '../components/itemName';
@@ -43,7 +43,7 @@ export function ItemForm() {
   const api = useApi();
   const { forError } = useErrorText();
   const [categories, setCategories] = useState<Category[] | null>(null);
-  const [existing, setExisting] = useState<{ item: Item; hasMovements: boolean } | null>(null);
+  const [existing, setExisting] = useState<ItemDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
@@ -51,15 +51,10 @@ export function ItemForm() {
     let live = true;
     void (async () => {
       try {
-        // The movement check only enables or disables a control, so its failure must not block the form:
-        // the API refuses a frozen code regardless.
-        const [cats, found] = await Promise.all([
-          api.listCategories(),
-          id ? Promise.all([api.getItem(id), api.itemHasMovements(id).catch(() => false)]) : null,
-        ]);
+        const [cats, found] = await Promise.all([api.listCategories(), id ? api.getItem(id) : null]);
         if (!live) return;
         setCategories(cats);
-        setExisting(found ? { item: found[0], hasMovements: found[1] } : null);
+        setExisting(found);
         setLoadError(null);
       } catch (error) {
         if (live) setLoadError(forError(error));
@@ -87,7 +82,7 @@ export function ItemForm() {
             key={id ?? 'new'}
             itemId={id}
             categories={categories}
-            initial={existing ? fromItem(existing.item) : BLANK}
+            initial={existing ? fromItem(existing) : BLANK}
             codeLockedAtStart={existing?.hasMovements ?? false}
           />
         )}
