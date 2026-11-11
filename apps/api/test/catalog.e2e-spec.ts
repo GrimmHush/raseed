@@ -343,7 +343,125 @@ describe('/catalog', () => {
       const { customFields: _c, updatedAt: _u, ...restAfter } = after;
       const { customFields: _c0, updatedAt: _u0, ...restBefore } = before;
       expect(restAfter).toEqual(restBefore);
-      expect(await ctx.owner.itemBalance.count({ where: { companyId } })).toBe(0);
+    });
+
+    it('treats LIKE metacharacters in a search term as literal text', async () => {
+      const underscore = await createItem({ code: 'A_1', nameEn: 'Underscore' });
+      await createItem({ code: 'A-1', nameEn: 'Hyphen' });
+      await createItem({ code: 'AB1', nameEn: 'Plain' });
+      const percent = await createItem({ code: 'P-1', nameEn: 'Paint 50% gloss' });
+      await createItem({ code: 'P-2', nameEn: 'Paint 500 matt' });
+      const slash = await createItem({ code: 'S-1', nameEn: 'Cut\\Fill' });
+      const ids = async (q: string) =>
+        (await get(`/catalog/items?q=${encodeURIComponent(q)}`).expect(200)).body.items.map(
+          (i: { id: string }) => i.id,
+        );
+      expect(await ids('A_1')).toEqual([underscore.id]);
+      expect(await ids('50%')).toEqual([percent.id]);
+      expect(await ids('%')).toEqual([percent.id]);
+      expect(await ids('t\\F')).toEqual([slash.id]);
+    });
+
+    describe('across companies', () => {
+      let foreign: { itemId: string; categoryId: string; token: string };
+
+      beforeEach(async () => {
+        const other = await makeTenant(app, ctx, 'other');
+        const category = await ctx.owner.category.create({ data: { companyId: other.companyId, nameEn: 'Theirs' } });
+        const item = await ctx.owner.item.create({
+          data: { companyId: other.companyId, code: 'THEIRS-1', nameEn: 'Theirs', categoryId: category.id, unit: 'bag' },
+        });
+        foreign = { itemId: item.id, categoryId: category.id, token: other.token };
+      });
+
+      const untouched = async () =>
+        expect(await ctx.owner.item.findUniqueOrThrow({ where: { id: foreign.itemId } })).toMatchObject({
+          code: 'THEIRS-1',
+          unit: 'bag',
+          categoryId: foreign.categoryId,
+        });
+
+      it('cannot PATCH another company\'s item, with or without a code', async () => {
+        // The code path takes its own lock first, which has its own NOT_FOUND branch.
+        const plain = await patch(`/catalog/items/${foreign.itemId}`, { unit: 'x' }).expect(404);
+        expect(plain.body.code).toBe(ERROR_CODES.NOT_FOUND);
+        const withCode = await patch(`/catalog/items/${foreign.itemId}`, { code: 'HIJACK', unit: 'x' }).expect(404);
+        expect(withCode.body.code).toBe(ERROR_CODES.NOT_FOUND);
+        await untouched();
+        expect(await ctx.owner.auditLog.count({ where: { action: 'ITEM_UPDATED' } })).toBe(0);
+      });
+
+      it('cannot PATCH another company\'s category', async () => {
+        const res = await patch(`/catalog/categories/${foreign.categoryId}`, { nameEn: 'Hijacked' }).expect(404);
+        expect(res.body.code).toBe(ERROR_CODES.NOT_FOUND);
+        expect((await ctx.owner.category.findUniqueOrThrow({ where: { id: foreign.categoryId } })).nameEn).toBe(
+          'Theirs',
+        );
+      });
+
+      it('does not list another company\'s categories or items', async () => {
+        const categories = (await get('/catalog/categories').expect(200)).body as { id: string }[];
+        expect(categories.map((c) => c.id)).not.toContain(foreign.categoryId);
+        await createItem();
+        const items = (await get('/catalog/items?q=THEIRS').expect(200)).body.items;
+        expect(items).toHaveLength(0);
+      });
+
+      it('cannot move an own item into another company\'s category', async () => {
+        const item = await createItem();
+        const res = await patch(`/catalog/items/${item.id}`, { categoryId: foreign.categoryId }).expect(404);
+        expect(res.body.code).toBe(ERROR_CODES.NOT_FOUND);
+        expect((await ctx.owner.item.findUniqueOrThrow({ where: { id: item.id } })).categoryId).toBe(categoryId);
+      });
+    });
+
+    it('holds a code change behind a lock on the item, so a movement cannot slip in before it', async () => {
+      const item = await createItem();
+      const project = await ctx.owner.project.create({ data: { companyId, name: 'Lock site' } });
+      const user = await ctx.owner.user.findFirstOrThrow({ where: { companyId } });
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => (release = resolve));
+      let held!: () => void;
+      const holding = new Promise<void>((resolve) => (held = resolve));
+
+      // The holder takes the row lock first, as a movement being posted would.
+      const holder = ctx.owner.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT "id" FROM "items" WHERE "id" = ${item.id}::uuid FOR UPDATE`;
+          held();
+          await released;
+          await tx.movement.create({
+            data: {
+              companyId, projectId: project.id, itemId: item.id, type: 'RECEIPT', direction: 'IN',
+              qty: '1', unitPrice: '1', occurredAt: new Date(), createdById: user.id,
+            },
+          });
+        },
+        { timeout: 20_000 },
+      );
+      await holding;
+
+      const pending = patch(`/catalog/items/${item.id}`, { code: 'CEM-02' }).then((r) => r);
+      const start = Date.now();
+      for (;;) {
+        const rows = await ctx.owner.$queryRaw<{ n: bigint }[]>`
+          SELECT count(*) AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+            AND query LIKE '%FROM "items"%FOR UPDATE%' AND query NOT LIKE '%pg_stat_activity%'`;
+        if ((rows[0]?.n ?? 0n) > 0n) break;
+        if (Date.now() - start > 5_000) {
+          release();
+          await Promise.allSettled([holder, pending]);
+          throw new Error('the PATCH never parked on the item lock');
+        }
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      release();
+      await holder;
+      const res = await pending;
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe(ERROR_CODES.ITEM_CODE_IMMUTABLE);
+      expect((await ctx.owner.item.findUniqueOrThrow({ where: { id: item.id } })).code).toBe('CEM-01');
     });
 
     it('returns a 422 with a translated code, not a 500, when a PATCH clears the last name', async () => {

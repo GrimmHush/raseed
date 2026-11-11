@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { ERROR_CODES } from '@raseed/shared';
 import type { AuditService } from '../audit/audit.service';
 import type { PrismaService } from '../prisma/prisma.service';
+import { isNameCheckViolation } from './catalog-errors';
 import { ItemsService } from './items.service';
 
 const ID = '11111111-1111-4111-8111-111111111111';
@@ -107,5 +108,23 @@ describe('ItemsService.update', () => {
     const boom = knownError('P2025');
     db.item.update.mockRejectedValueOnce(boom);
     await expect(service.update(ID, { unit: 'sack' })).rejects.toBe(boom);
+  });
+});
+
+describe('isNameCheckViolation', () => {
+  const unknown = (message: string) => new Prisma.PrismaClientUnknownRequestError(message, { clientVersion: 'test' });
+  const engine =
+    'Error occurred during query execution:\nConnectorError { kind: QueryError(PostgresError { code: "23514", ' +
+    'message: "new row for relation \\"items\\" violates check constraint \\"items_has_a_name\\"" }) }';
+
+  it('recognises the engine report of the CHECK', () => {
+    expect(isNameCheckViolation(unknown(`Invalid invocation\n${engine}`), 'items_has_a_name')).toBe(true);
+    expect(isNameCheckViolation(unknown(`Invalid invocation\n${engine}`), 'categories_has_a_name')).toBe(false);
+  });
+
+  it('is not fooled by the constraint name appearing in user text echoed by the invocation', () => {
+    const echoed = 'data: { notes: "items_has_a_name" violates check constraint \\"items_has_a_name\\" code: "23514" }';
+    const unrelated = 'Error occurred during query execution:\nConnectorError { kind: QueryError(PostgresError { code: "40001" }) }';
+    expect(isNameCheckViolation(unknown(`${echoed}\n${unrelated}`), 'items_has_a_name')).toBe(false);
   });
 });
