@@ -590,6 +590,9 @@ describe('tenant isolation (HANDOVER section 13)', () => {
           await notFound(send('post', '/catalog/items', aMgr, { code: 'SMUGGLE', nameEn: 'S', categoryId: bCategoryId, unit: 'bag' }));
           expect(await ctx.owner.item.count({ where: { code: 'SMUGGLE' } })).toBe(0);
           expect(await snapshot(b.companyId)).toEqual(before);
+          // Controls: the same two PATCH routes succeed on A's own category and item.
+          await send('patch', `/catalog/categories/${aCategoryId}`, aMgr, { nameEn: 'Renamed' }).expect(200);
+          await send('patch', `/catalog/items/${aItemId}`, aMgr, { nameEn: 'Renamed' }).expect(200);
         });
 
         it('movements: A cannot post against B item or B project, nor price B movement', async () => {
@@ -634,6 +637,10 @@ describe('tenant isolation (HANDOVER section 13)', () => {
           expect(await ctx.owner.user.count({ where: { email: 'smuggled@example.com' } })).toBe(0);
           expect((await ctx.owner.user.findUniqueOrThrow({ where: { id: a.colleagueId } })).homeProjectId).toBe(a.projectId);
           expect(await snapshot(b.companyId)).toEqual(before);
+          // Controls: the same three routes succeed on A's own colleague.
+          await send('patch', `/users/${a.colleagueId}`, aMgmt, { name: 'Renamed' }).expect(200);
+          await send('post', `/users/${a.colleagueId}/deactivate`, aMgmt).expect(201);
+          await send('post', `/users/${a.colleagueId}/reactivate`, aMgmt).expect(201);
         });
       });
 
