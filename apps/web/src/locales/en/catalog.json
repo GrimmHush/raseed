@@ -1,0 +1,31 @@
+{
+  "title": "Items",
+  "listLabel": "Items",
+  "searchLabel": "Search items",
+  "searchHint": "Search by code, English name or Arabic name.",
+  "add": "Add item",
+  "edit": "Edit",
+  "editLabel": "Edit {{code}}",
+  "empty": "No items yet.",
+  "noResults": "No items match your search.",
+  "inactive": "Inactive",
+  "loadMore": "Load more",
+  "form": {
+    "addTitle": "Add item",
+    "editTitle": "Edit item",
+    "code": "Item code",
+    "codeHint": "Letters are saved in capitals.",
+    "codeLocked": "The code is locked because this item has movements.",
+    "nameEn": "Name (English)",
+    "nameAr": "Name (Arabic)",
+    "namesHint": "Enter at least one name. Clear a name to remove it.",
+    "namesRequired": "An item needs a name in English or Arabic. Keep at least one.",
+    "category": "Category",
+    "categoryPlaceholder": "Choose a category",
+    "noCategories": "There are no categories yet. Add a category before adding items.",
+    "unit": "Unit",
+    "minQty": "Minimum quantity",
+    "active": "Active",
+    "activeHint": "A deactivated item cannot receive new stock but keeps its history."
+  }
+}

@@ -1,0 +1,171 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
+import { initI18n, setLocale } from '../i18n';
+import { AuthProvider } from '../auth/AuthProvider';
+import { callsTo, reply, stubApi } from '../test/stubApi';
+import { Catalog } from './Catalog';
+
+const CAT = '33333333-3333-4333-8333-333333333333';
+
+const item = (id: string, code: string, over: Record<string, unknown> = {}) => ({
+  id, code, nameEn: null, nameAr: null, categoryId: CAT, unit: 'bag', minQty: null, tracksExpiry: false,
+  dimensions: null, pcsPerBox: null, m2PerBox: null, imageUrl: null, notes: null, customFields: null,
+  active: true, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', ...over,
+});
+
+const page = (items: unknown[], nextCursor: string | null = null) => reply(200, { items, nextCursor });
+
+const sessionAs = (role: string) =>
+  reply(200, {
+    accessToken: 't',
+    user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId: null },
+    company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en' },
+  });
+
+function open(role: string, handlers: Parameters<typeof stubApi>[0]) {
+  const mock = stubApi({ '/auth/refresh': sessionAs(role), ...handlers });
+  render(
+    <AuthProvider>
+      <MemoryRouter><Catalog /></MemoryRouter>
+    </AuthProvider>,
+  );
+  return mock;
+}
+
+/** Cement has both names, Rebar only English, Sand only Arabic: every fallback case. */
+const MIXED = page([
+  item('i1', 'CEM-01', { nameEn: 'Cement', nameAr: 'أسمنت' }),
+  item('i2', 'REB-12', { nameEn: 'Rebar' }),
+  item('i3', 'SND-01', { nameAr: 'رمل' }),
+]);
+
+describe('Catalog', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  describe('item names', () => {
+    it('shows nameAr in Arabic and falls back to nameEn when it is missing', async () => {
+      await setLocale('ar');
+      open('STORES_MANAGER', { '/catalog/items': MIXED });
+      const list = await screen.findByRole('list', { name: 'الأصناف' });
+      expect(within(list).getByText('أسمنت')).toBeInTheDocument();
+      expect(within(list).queryByText('Cement')).not.toBeInTheDocument();
+      // Rebar has no Arabic name: it must still be legible, not blank.
+      expect(within(list).getByText('Rebar')).toBeInTheDocument();
+      expect(within(list).getByText('رمل')).toBeInTheDocument();
+    });
+
+    it('shows nameEn in English and falls back to nameAr when it is missing', async () => {
+      open('STORES_MANAGER', { '/catalog/items': MIXED });
+      const list = await screen.findByRole('list', { name: 'Items' });
+      expect(within(list).getByText('Cement')).toBeInTheDocument();
+      expect(within(list).queryByText('أسمنت')).not.toBeInTheDocument();
+      expect(within(list).getByText('Rebar')).toBeInTheDocument();
+      // Sand has no English name: the Arabic one stands in rather than a blank row.
+      expect(within(list).getByText('رمل')).toBeInTheDocument();
+    });
+
+    it('keeps the item code in Latin digits and letters in both languages', async () => {
+      for (const locale of ['ar', 'en'] as const) {
+        await setLocale(locale);
+        stubApi({
+          '/auth/refresh': sessionAs('STORES_MANAGER'),
+          '/catalog/items': page([item('i1', 'CEM-0042_B', { nameAr: 'أسمنت', nameEn: 'Cement' })]),
+        });
+        const { unmount } = render(
+          <AuthProvider><MemoryRouter><Catalog /></MemoryRouter></AuthProvider>,
+        );
+        const code = await screen.findByText('CEM-0042_B');
+        // <bdi> keeps the Latin code from reordering the Arabic text around it.
+        expect(code.tagName).toBe('BDI');
+        expect(document.body.textContent).not.toMatch(/[٠-٩۰-۹]/);
+        unmount();
+      }
+    });
+  });
+
+  describe('search', () => {
+    it('searches by code, English name and Arabic name', async () => {
+      const mock = open('STORES_MANAGER', {
+        '/catalog/items': MIXED,
+        '/catalog/items?q=SND_01': page([item('i3', 'SND_01', { nameAr: 'رمل' })]),
+        '/catalog/items?q=Cement': page([item('i1', 'CEM-01', { nameEn: 'Cement' })]),
+        [`/catalog/items?q=${encodeURIComponent('رمل')}`]: page([item('i3', 'SND-01', { nameAr: 'رمل' })]),
+      });
+      const u = userEvent.setup();
+      const box = await screen.findByRole('searchbox', { name: 'Search items' });
+
+      // A code with an underscore goes to the server as typed: escaping is the server's job.
+      await u.type(box, 'SND_01');
+      expect(await screen.findByText('SND_01')).toBeInTheDocument();
+      expect(screen.queryByText('REB-12')).not.toBeInTheDocument();
+      expect(callsTo(mock, '/catalog/items?q=SND_01')).toHaveLength(1);
+
+      await u.clear(box);
+      await u.type(box, 'Cement');
+      expect(await screen.findByText('CEM-01')).toBeInTheDocument();
+      expect(screen.queryByText('SND_01')).not.toBeInTheDocument();
+
+      await u.clear(box);
+      await u.type(box, 'رمل');
+      expect(await screen.findByText('SND-01')).toBeInTheDocument();
+      expect(screen.queryByText('CEM-01')).not.toBeInTheDocument();
+    });
+
+    it('says so when nothing matches, rather than showing an empty page', async () => {
+      open('STORES_MANAGER', {
+        '/catalog/items': MIXED,
+        '/catalog/items?q=zzz': page([]),
+      });
+      await screen.findByText('CEM-01');
+      await userEvent.setup().type(screen.getByRole('searchbox', { name: 'Search items' }), 'zzz');
+      expect(await screen.findByText('No items match your search.')).toBeInTheDocument();
+    });
+
+    it('loads the next page with the cursor the server gave', async () => {
+      const mock = open('STORES_MANAGER', {
+        '/catalog/items': page([item('i1', 'AAA-01', { nameEn: 'First' })], 'cur1'),
+        '/catalog/items?cursor=cur1': page([item('i2', 'BBB-01', { nameEn: 'Second' })]),
+      });
+      const u = userEvent.setup();
+      await screen.findByText('AAA-01');
+      await u.click(screen.getByRole('button', { name: 'Load more' }));
+      expect(await screen.findByText('BBB-01')).toBeInTheDocument();
+      expect(screen.getByText('AAA-01')).toBeInTheDocument();
+      expect(callsTo(mock, '/catalog/items?cursor=cur1')).toHaveLength(1);
+      // The last page ends the list.
+      expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('who can edit', () => {
+    it('hides catalog editing from a STOREKEEPER', async () => {
+      open('STOREKEEPER', { '/catalog/items': MIXED });
+      // They still read the catalog (the movement picker needs it)...
+      expect(await screen.findByText('CEM-01')).toBeInTheDocument();
+      // ...but are offered no way to change it.
+      expect(screen.queryByRole('link', { name: 'Add item' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /^Edit/ })).not.toBeInTheDocument();
+    });
+
+    it('hides it from MANAGEMENT too: only the stores manager controls the codes', async () => {
+      open('MANAGEMENT', { '/catalog/items': MIXED });
+      expect(await screen.findByText('CEM-01')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Add item' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /^Edit/ })).not.toBeInTheDocument();
+    });
+
+    it('offers a STORES_MANAGER the add and edit links (the control for the two above)', async () => {
+      open('STORES_MANAGER', { '/catalog/items': MIXED });
+      await screen.findByText('CEM-01');
+      expect(screen.getByRole('link', { name: 'Add item' })).toHaveAttribute('href', '/items/new');
+      expect(screen.getByRole('link', { name: 'Edit CEM-01' })).toHaveAttribute('href', '/items/i1/edit');
+    });
+  });
+});

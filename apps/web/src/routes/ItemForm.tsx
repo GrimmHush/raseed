@@ -1,0 +1,240 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { createItemSchema, ERROR_CODES, updateItemSchema, type LocaleValue } from '@raseed/shared';
+import { ApiError } from '../api/client';
+import { useApi, type Category, type Item } from '../api/queries';
+import { serverFields, useErrorText } from '../auth/formErrors';
+import { AppHeader } from '../components/AppHeader';
+import { displayName } from '../components/itemName';
+import { Alert } from '../components/ui/Alert';
+import { Button } from '../components/ui/Button';
+import { Field } from '../components/ui/Field';
+import { Input } from '../components/ui/Input';
+import { SelectField } from '../components/ui/SelectField';
+import { itemFieldErrors, type FieldErrors } from './itemFormErrors';
+
+interface Values {
+  code: string;
+  nameEn: string;
+  nameAr: string;
+  categoryId: string;
+  unit: string;
+  minQty: string;
+  active: boolean;
+}
+
+const BLANK: Values = { code: '', nameEn: '', nameAr: '', categoryId: '', unit: '', minQty: '', active: true };
+
+const fromItem = (item: Item): Values => ({
+  code: item.code,
+  nameEn: item.nameEn ?? '',
+  nameAr: item.nameAr ?? '',
+  categoryId: item.categoryId,
+  unit: item.unit,
+  minQty: item.minQty ?? '',
+  active: item.active,
+});
+
+/** Create at /items/new, edit at /items/:id/edit. Both routes sit behind the STORES_MANAGER guard. */
+export function ItemForm() {
+  const { t } = useTranslation(['catalog', 'common']);
+  const { id } = useParams();
+  const api = useApi();
+  const { forError } = useErrorText();
+  const [categories, setCategories] = useState<Category[] | null>(null);
+  const [existing, setExisting] = useState<{ item: Item; hasMovements: boolean } | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        // The movement check only enables or disables a control, so its failure must not block the form:
+        // the API refuses a frozen code regardless.
+        const [cats, found] = await Promise.all([
+          api.listCategories(),
+          id ? Promise.all([api.getItem(id), api.itemHasMovements(id).catch(() => false)]) : null,
+        ]);
+        if (!live) return;
+        setCategories(cats);
+        setExisting(found ? { item: found[0], hasMovements: found[1] } : null);
+        setLoadError(null);
+      } catch (error) {
+        if (live) setLoadError(forError(error));
+      }
+    })();
+    return () => { live = false; };
+  }, [api, forError, id, attempt]);
+
+  const ready = categories !== null && (!id || existing !== null);
+
+  return (
+    <div className="min-h-dvh">
+      <AppHeader />
+      <main className="mx-auto w-full max-w-2xl space-y-6 p-4 sm:p-6">
+        <h1 className="text-2xl font-bold text-slate-900">{t(id ? 'catalog:form.editTitle' : 'catalog:form.addTitle')}</h1>
+        {loadError && (
+          <div className="space-y-2">
+            <Alert>{loadError}</Alert>
+            <Button variant="ghost" onClick={() => setAttempt((n) => n + 1)}>{t('common:actions.retry')}</Button>
+          </div>
+        )}
+        {ready && (
+          <ItemEditor
+            // A different item is a different form, not the same one with stale values.
+            key={id ?? 'new'}
+            itemId={id}
+            categories={categories}
+            initial={existing ? fromItem(existing.item) : BLANK}
+            codeLockedAtStart={existing?.hasMovements ?? false}
+          />
+        )}
+      </main>
+    </div>
+  );
+}
+
+interface ItemEditorProps {
+  itemId: string | undefined;
+  categories: Category[];
+  initial: Values;
+  codeLockedAtStart: boolean;
+}
+
+function ItemEditor({ itemId, categories, initial, codeLockedAtStart }: ItemEditorProps) {
+  const { t, i18n } = useTranslation(['catalog', 'common']);
+  const api = useApi();
+  const navigate = useNavigate();
+  const { forCode, forError } = useErrorText();
+  const locale = i18n.language as LocaleValue;
+
+  const [values, setValues] = useState(initial);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [codeLocked, setCodeLocked] = useState(codeLockedAtStart);
+  const [saving, setSaving] = useState(false);
+
+  const set = <K extends keyof Values>(key: K, value: Values[K]) => setValues((v) => ({ ...v, [key]: value }));
+  const errorText = { names: t('catalog:form.namesRequired'), generic: forCode(ERROR_CODES.VALIDATION_FAILED) };
+
+  /** Field errors if the failure names a field the form shows, else a form-level message: never nothing. */
+  function showFailure(fields: { path: string; code: string }[], fallback: string) {
+    const mapped = itemFieldErrors(fields, errorText);
+    if (Object.keys(mapped).length > 0) setErrors(mapped);
+    else setFormError(fallback);
+  }
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setErrors({});
+    setFormError(null);
+    // Names go as typed. On create the schema reads blank as "not provided"; on update it reads blank as
+    // "clear", which is how a wrong name is removed. Whether a name is the LAST one is the database's call.
+    const body = {
+      nameEn: values.nameEn,
+      nameAr: values.nameAr,
+      categoryId: values.categoryId,
+      unit: values.unit,
+      ...(values.minQty.trim() ? { minQty: values.minQty.trim() } : {}),
+    };
+    const parsed = itemId
+      ? updateItemSchema.safeParse({ ...body, active: values.active, ...(codeLocked ? {} : { code: values.code }) })
+      : createItemSchema.safeParse({ ...body, code: values.code });
+    if (!parsed.success) {
+      showFailure(
+        parsed.error.issues.map((i) => ({ path: String(i.path[0] ?? ''), code: i.code })),
+        forCode(ERROR_CODES.VALIDATION_FAILED),
+      );
+      return;
+    }
+    setSaving(true);
+    try {
+      if (itemId) await api.updateItem(itemId, parsed.data as Parameters<typeof api.updateItem>[1]);
+      else await api.createItem(parsed.data as Parameters<typeof api.createItem>[0]);
+      void navigate('/items');
+    } catch (error) {
+      const code = error instanceof ApiError ? error.code : '';
+      if (code === ERROR_CODES.ITEM_CODE_TAKEN || code === ERROR_CODES.ITEM_CODE_IMMUTABLE) {
+        // The server knows better than the movement check that enabled this field.
+        if (code === ERROR_CODES.ITEM_CODE_IMMUTABLE) setCodeLocked(true);
+        setErrors({ code: forError(error) });
+      } else {
+        showFailure(serverFields(error), forError(error));
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const categoryHint = errors.categoryId ?? (categories.length === 0 ? t('catalog:form.noCategories') : undefined);
+
+  return (
+    <form onSubmit={(event) => void onSubmit(event)} noValidate className="space-y-4">
+      {formError && <Alert>{formError}</Alert>}
+      <Field
+        id="item-code"
+        label={t('catalog:form.code')}
+        hint={codeLocked ? t('catalog:form.codeLocked') : t('catalog:form.codeHint')}
+        error={errors.code}
+      >
+        {/* Typed as the user wishes: the shared schema trims and uppercases, so the API sees one canonical code. */}
+        <Input ltr value={values.code} disabled={codeLocked} onChange={(event) => set('code', event.target.value)} />
+      </Field>
+
+      <div className="space-y-2">
+        <Field id="item-name-en" label={t('catalog:form.nameEn')} error={errors.nameEn}>
+          <Input value={values.nameEn} onChange={(event) => set('nameEn', event.target.value)} />
+        </Field>
+        <Field id="item-name-ar" label={t('catalog:form.nameAr')} hint={t('catalog:form.namesHint')} error={errors.nameAr}>
+          <Input value={values.nameAr} onChange={(event) => set('nameAr', event.target.value)} />
+        </Field>
+        {errors.names && <p role="alert" className="text-sm font-medium text-red-700">{errors.names}</p>}
+      </div>
+
+      <SelectField
+        id="item-category"
+        label={t('catalog:form.category')}
+        hint={categoryHint}
+        value={values.categoryId}
+        onChange={(event) => set('categoryId', event.target.value)}
+      >
+        <option value="">{t('catalog:form.categoryPlaceholder')}</option>
+        {categories.map((category) => (
+          <option key={category.id} value={category.id}>{displayName(category, locale)}</option>
+        ))}
+      </SelectField>
+
+      <Field id="item-unit" label={t('catalog:form.unit')} error={errors.unit}>
+        <Input value={values.unit} onChange={(event) => set('unit', event.target.value)} />
+      </Field>
+      <Field id="item-min-qty" label={t('catalog:form.minQty')} error={errors.minQty}>
+        <Input ltr inputMode="decimal" value={values.minQty} onChange={(event) => set('minQty', event.target.value)} />
+      </Field>
+
+      {itemId && (
+        <div>
+          <label className="flex min-h-11 items-center gap-3 text-sm font-semibold text-slate-700">
+            <input
+              type="checkbox"
+              checked={values.active}
+              aria-describedby="item-active-hint"
+              onChange={(event) => set('active', event.target.checked)}
+              className="size-5"
+            />
+            {t('catalog:form.active')}
+          </label>
+          <p id="item-active-hint" className="text-xs text-slate-500">{t('catalog:form.activeHint')}</p>
+        </div>
+      )}
+
+      <div className="flex items-center gap-3">
+        <Button type="submit" loading={saving}>{t('common:actions.save')}</Button>
+        <Link to="/items" className="flex min-h-11 items-center px-3 text-sm font-semibold text-brand-700 hover:underline">
+          {t('common:actions.cancel')}
+        </Link>
+      </div>
+    </form>
+  );
+}

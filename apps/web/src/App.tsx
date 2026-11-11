@@ -1,9 +1,11 @@
 import { BrowserRouter, Navigate, useRoutes, type RouteObject } from 'react-router-dom';
-import { COMPANY_WIDE_ROLES } from '@raseed/shared';
+import { COMPANY_WIDE_ROLES, Role } from '@raseed/shared';
 import { AuthProvider } from './auth/AuthProvider';
 import { RequireAuth } from './auth/RequireAuth';
 import { RequireRole } from './auth/RequireRole';
+import { Catalog } from './routes/Catalog';
 import { Dashboard } from './routes/Dashboard';
+import { ItemForm } from './routes/ItemForm';
 import { Login } from './routes/Login';
 import { Projects } from './routes/Projects';
 import { Signup } from './routes/Signup';
@@ -24,6 +26,13 @@ export const appRoutes: RouteObject[] = [
   {
     path: '/settings/users',
     element: <RequireAuth><RequireRole roles={COMPANY_WIDE_ROLES}><Users /></RequireRole></RequireAuth>,
+  },
+  // Every role reads the catalog; only the stores manager writes it (section 4), so the write screens are guarded.
+  { path: '/items', element: <RequireAuth><Catalog /></RequireAuth> },
+  { path: '/items/new', element: <RequireAuth><RequireRole roles={[Role.STORES_MANAGER]}><ItemForm /></RequireRole></RequireAuth> },
+  {
+    path: '/items/:id/edit',
+    element: <RequireAuth><RequireRole roles={[Role.STORES_MANAGER]}><ItemForm /></RequireRole></RequireAuth>,
   },
   { path: '*', element: <Navigate to="/" replace /> },
 ];
