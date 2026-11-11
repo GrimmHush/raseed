@@ -487,6 +487,13 @@ Each milestone ends with passing tests, a short demo note, and a commit. Do i18n
 - [x] Plans, seat limits (3 per project + paid extras), single-device sessions
 - [ ] Trial 7d, grace 5d, read-only without download, cancellation one-time export
 
+Two M1 ticks carry a stated residue, so the list is not read as promising more than it
+closed. **Error-reducing entry screen** ships the item picker, the available-quantity line
+and a server-side over-issue refusal; section 8.4's block/floor/element pickers are free text
+until M3 brings plan lines, and Return/Transfer join the type selector in M2.
+**Plans, seat limits** enforces three seats per project and the paid-extras arithmetic on top
+of them; buying extras needs billing, which is M6.
+
 ---
 
 ## 18. Open questions (ask Saif before deciding)
