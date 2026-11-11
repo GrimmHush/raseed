@@ -282,6 +282,20 @@ describe('/catalog', () => {
       }
     });
 
+    it('clears minQty when a PATCH sends null, keeps it when the field is absent, and audits the clear', async () => {
+      const item = await createItem({ minQty: '5' });
+      const kept = await patch(`/catalog/items/${item.id}`, { unit: 'sack' }).expect(200);
+      expect(kept.body.minQty).toBe('5');
+      const cleared = await patch(`/catalog/items/${item.id}`, { minQty: null }).expect(200);
+      expect(cleared.body.minQty).toBeNull();
+      expect((await ctx.owner.item.findUniqueOrThrow({ where: { id: item.id } })).minQty).toBeNull();
+      const audit = await ctx.owner.auditLog.findFirstOrThrow({
+        where: { companyId, entityId: item.id, action: 'ITEM_UPDATED' },
+        orderBy: { at: 'desc' },
+      });
+      expect(audit.after).toEqual({ minQty: null });
+    });
+
     it('reports on the item read whether it has movements, to every role that may read it', async () => {
       const item = await createItem();
       const keeper = await userToken('STOREKEEPER');

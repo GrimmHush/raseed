@@ -88,6 +88,8 @@ export const updateItemSchema = z
   .partial()
   .extend({
     code: codeField.optional(),
+    // null clears it, like a name: optional-but-not-nullable made a minimum impossible to remove.
+    minQty: decimalString(QTY_DP).nullable().optional(),
     nameEn: clearableName,
     nameAr: clearableName,
     active: z.boolean().optional(),

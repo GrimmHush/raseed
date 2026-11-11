@@ -76,6 +76,10 @@ describe('CategoryPanel', () => {
     await u.click(await screen.findByRole('button', { name: 'Add category' }));
     expect(await screen.findByText(NAMES_MESSAGE)).toBeInTheDocument();
     expect(posts(mock)).toHaveLength(0);
+    for (const name of ['Name (English)', 'Name (Arabic)']) {
+      expect(screen.getByLabelText(name)).toBeInvalid();
+      expect(screen.getByLabelText(name)).toHaveAccessibleDescription(new RegExp(NAMES_MESSAGE));
+    }
 
     // Control: an Arabic-only category is valid (the same rule as items).
     await u.type(screen.getByLabelText('Name (Arabic)'), 'دهان');

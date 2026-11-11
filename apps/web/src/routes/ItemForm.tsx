@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { createItemSchema, ERROR_CODES, updateItemSchema, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useApi, type Category, type Item, type ItemDetail } from '../api/queries';
-import { serverFields, useErrorText } from '../auth/formErrors';
+import { itemFieldErrors, serverFields, useErrorText, type FieldErrors } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
 import { displayName } from '../components/itemName';
 import { Alert } from '../components/ui/Alert';
@@ -12,7 +12,6 @@ import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { SelectField } from '../components/ui/SelectField';
-import { itemFieldErrors, type FieldErrors } from './itemFormErrors';
 
 interface Values {
   code: string;
@@ -63,7 +62,11 @@ export function ItemForm() {
     return () => { live = false; };
   }, [api, forError, id, attempt]);
 
-  const ready = categories !== null && (!id || existing !== null);
+  // The fetched item counts only while it is the one the route names. `existing` still holds the previous
+  // item for a moment after the id changes, and a form built from it would show one item under another's
+  // id and save over it.
+  const current = id && existing?.id === id ? existing : null;
+  const ready = categories !== null && (!id || current !== null);
 
   return (
     <div className="min-h-dvh">
@@ -82,8 +85,8 @@ export function ItemForm() {
             key={id ?? 'new'}
             itemId={id}
             categories={categories}
-            initial={existing ? fromItem(existing) : BLANK}
-            codeLockedAtStart={existing?.hasMovements ?? false}
+            initial={current ? fromItem(current) : BLANK}
+            codeLockedAtStart={current?.hasMovements ?? false}
           />
         )}
       </main>
@@ -132,7 +135,9 @@ function ItemEditor({ itemId, categories, initial, codeLockedAtStart }: ItemEdit
       nameAr: values.nameAr,
       categoryId: values.categoryId,
       unit: values.unit,
-      ...(values.minQty.trim() ? { minQty: values.minQty.trim() } : {}),
+      // Blank clears the minimum on an edit (null), where an omitted field would leave the old one in place.
+      // A create has nothing to clear, so it simply leaves the field out.
+      ...(values.minQty.trim() ? { minQty: values.minQty.trim() } : itemId ? { minQty: null } : {}),
     };
     const parsed = itemId
       ? updateItemSchema.safeParse({ ...body, active: values.active, ...(codeLocked ? {} : { code: values.code }) })
@@ -153,7 +158,11 @@ function ItemEditor({ itemId, categories, initial, codeLockedAtStart }: ItemEdit
       const code = error instanceof ApiError ? error.code : '';
       if (code === ERROR_CODES.ITEM_CODE_TAKEN || code === ERROR_CODES.ITEM_CODE_IMMUTABLE) {
         // The server knows better than the movement check that enabled this field.
-        if (code === ERROR_CODES.ITEM_CODE_IMMUTABLE) setCodeLocked(true);
+        if (code === ERROR_CODES.ITEM_CODE_IMMUTABLE) {
+          setCodeLocked(true);
+          // Show the code the item really has, not the one it was just refused for.
+          set('code', initial.code);
+        }
         setErrors({ code: forError(error) });
       } else {
         showFailure(serverFields(error), forError(error));
@@ -163,6 +172,9 @@ function ItemEditor({ itemId, categories, initial, codeLockedAtStart }: ItemEdit
     }
   }
 
+  // One message for the pair, so both inputs point at it rather than only sitting above it.
+  const namesInvalid = Boolean(errors.names);
+  const namesDescribedBy = errors.names ? 'item-names-error' : undefined;
   const categoryHint = errors.categoryId ?? (categories.length === 0 ? t('catalog:form.noCategories') : undefined);
 
   return (
@@ -179,13 +191,20 @@ function ItemEditor({ itemId, categories, initial, codeLockedAtStart }: ItemEdit
       </Field>
 
       <div className="space-y-2">
-        <Field id="item-name-en" label={t('catalog:form.nameEn')} error={errors.nameEn}>
+        <Field id="item-name-en" label={t('catalog:form.nameEn')} error={errors.nameEn} invalid={namesInvalid} describedBy={namesDescribedBy}>
           <Input value={values.nameEn} onChange={(event) => set('nameEn', event.target.value)} />
         </Field>
-        <Field id="item-name-ar" label={t('catalog:form.nameAr')} hint={t('catalog:form.namesHint')} error={errors.nameAr}>
+        <Field
+          id="item-name-ar"
+          label={t('catalog:form.nameAr')}
+          hint={t('catalog:form.namesHint')}
+          error={errors.nameAr}
+          invalid={namesInvalid}
+          describedBy={namesDescribedBy}
+        >
           <Input value={values.nameAr} onChange={(event) => set('nameAr', event.target.value)} />
         </Field>
-        {errors.names && <p role="alert" className="text-sm font-medium text-red-700">{errors.names}</p>}
+        {errors.names && <p id="item-names-error" role="alert" className="text-sm font-medium text-red-700">{errors.names}</p>}
       </div>
 
       <SelectField
