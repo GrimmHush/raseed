@@ -9,6 +9,13 @@ import { deleteLedgerFixture, insertLedgerFixture, type LedgerFixture } from './
 // role: a grant is only proven by the role it restricts. Each refusal is paired
 // with a control that writes the permitted columns, so "permission denied" cannot
 // be the result of the whole table having become unwritable.
+/**
+ * The five columns Task 3's migration granted column-level UPDATE on, sorted as
+ * `information_schema.columns` orders them. The replay writes the first two, a late price
+ * entry the next two, and M2's void the last.
+ */
+const WRITABLE_COLUMNS = ['pricePending', 'totalValue', 'unitCost', 'unitPrice', 'voided'];
+
 describe('movements ledger is append-only for the application role', () => {
   let prisma: PrismaService;
   let admin: PrismaClient;
@@ -60,6 +67,34 @@ describe('movements ledger is append-only for the application role', () => {
       prisma.runInTenant(ctx(), (db) => db.$executeRaw`DELETE FROM "movements" WHERE "id" = ${f.movementId}::uuid`),
     ).rejects.toThrow(/permission denied/i);
     expect(await read()).toHaveLength(1);
+  });
+
+  /**
+   * The blacklist above proves each named column is refused; it cannot prove the permitted
+   * set has not grown. Grants are additive and `ALTER DEFAULT PRIVILEGES` hands `raseed_app`
+   * DML on every future table, so any later migration can widen the ledger's writable surface
+   * without a single test noticing -- and the ledger being append-only is the integrity claim
+   * the whole valuation rests on. So the set is asserted for EQUALITY, in the same shape as
+   * catalog-schema's "every numeric column is covered below".
+   *
+   * `has_column_privilege` rather than `column_privileges WHERE grantee = 'raseed_app'`: the
+   * function also sees a privilege held through PUBLIC, through role membership, or granted at
+   * table level, and a grantee filter sees none of those.
+   */
+  it('grants the app role UPDATE on exactly the five valuation columns and nothing else', async () => {
+    const granted = await admin.$queryRaw<{ column_name: string }[]>`
+      SELECT column_name FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'movements'
+        AND has_column_privilege('raseed_app', 'public."movements"', column_name, 'UPDATE')
+      ORDER BY column_name`;
+    expect(granted.map((r) => r.column_name)).toEqual(WRITABLE_COLUMNS);
+
+    // Column-level only: a table-level UPDATE would cover every column, including ones added
+    // by a later migration, and DELETE would make the ledger erasable rather than append-only.
+    const table = await admin.$queryRaw<{ update: boolean; delete: boolean }[]>`
+      SELECT has_table_privilege('raseed_app', 'public."movements"', 'UPDATE') AS "update",
+             has_table_privilege('raseed_app', 'public."movements"', 'DELETE') AS "delete"`;
+    expect(table[0]).toEqual({ update: false, delete: false });
   });
 
   it('allows the valuation columns to be written', async () => {
