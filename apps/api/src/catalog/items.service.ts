@@ -6,7 +6,7 @@ import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
-import { isForeignKeyViolation, isNameCheckViolation, isUniqueViolation, nameRequired } from './catalog-errors';
+import { isCheckViolation, isForeignKeyViolation, isUniqueViolation, nameRequired } from './catalog-errors';
 
 const ITEM_SELECT = {
   id: true,
@@ -214,7 +214,7 @@ export class ItemsService {
   private translate(error: unknown): unknown {
     if (isUniqueViolation(error)) return DomainException.conflict(ERROR_CODES.ITEM_CODE_TAKEN);
     if (isForeignKeyViolation(error)) return DomainException.notFound('category');
-    if (isNameCheckViolation(error, 'items_has_a_name')) return nameRequired();
+    if (isCheckViolation(error, 'items_has_a_name')) return nameRequired();
     return error;
   }
 }

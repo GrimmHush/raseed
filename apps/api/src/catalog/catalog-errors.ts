@@ -3,16 +3,28 @@ import { Prisma } from '@prisma/client';
 import { ERROR_CODES } from '@raseed/shared';
 import { DomainException } from '../common/errors/domain.exception';
 
+/** The CHECK constraints a service translates. A union, so a typo is a compile error. */
+export type CheckConstraint =
+  | 'items_has_a_name'
+  | 'categories_has_a_name'
+  | 'movements_qty_positive'
+  | 'movements_unitPrice_non_negative'
+  | 'movements_unitCost_non_negative';
+
 /**
+ * Whether a database error is the named CHECK constraint firing.
+ *
  * A PATCH can clear the last remaining name. Only the database knows the result (a partial update
  * cannot see the stored values), so the items_has_a_name / categories_has_a_name CHECK decides.
+ * The movement CHECKs (Task 3) are the same shape, so they share this detector rather than a
+ * second one with its own bugs.
  *
  * Prisma gives this no structured form: it is a PrismaClientUnknownRequestError with no code and no
  * meta, and the SQLSTATE exists only as text inside the connector error. The message starts with the
  * invocation, which can echo user-supplied text, so only what follows the engine marker (text the
  * database wrote) is inspected, and it must carry SQLSTATE 23514 and the constraint name together.
  */
-export function isNameCheckViolation(error: unknown, constraint: 'items_has_a_name' | 'categories_has_a_name'): boolean {
+export function isCheckViolation(error: unknown, constraint: CheckConstraint): boolean {
   if (!(error instanceof Prisma.PrismaClientUnknownRequestError)) return false;
   const marker = 'Error occurred during query execution:';
   const at = error.message.lastIndexOf(marker);

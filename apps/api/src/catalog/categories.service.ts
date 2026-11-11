@@ -5,7 +5,7 @@ import { AuditService } from '../audit/audit.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { tenantCreate } from '../tenancy/tenant-create';
-import { isNameCheckViolation, isUniqueViolation, nameRequired } from './catalog-errors';
+import { isCheckViolation, isUniqueViolation, nameRequired } from './catalog-errors';
 
 const CATEGORY_SELECT = {
   id: true,
@@ -87,7 +87,7 @@ export class CategoriesService {
    */
   private translate(error: unknown): unknown {
     if (isUniqueViolation(error)) return DomainException.conflict(ERROR_CODES.CATEGORY_NAME_TAKEN);
-    if (isNameCheckViolation(error, 'categories_has_a_name')) return nameRequired();
+    if (isCheckViolation(error, 'categories_has_a_name')) return nameRequired();
     return error;
   }
 }

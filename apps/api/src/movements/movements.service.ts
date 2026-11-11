@@ -1,0 +1,396 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import {
+  ERROR_CODES,
+  MovementDirection,
+  MovementType,
+  Role,
+  UNIT_COST_DP,
+  dec,
+  fixedDirectionOf,
+  roundQty,
+  type CreateIssueInput,
+  type CreateOpeningBalanceInput,
+  type CreateReceiptInput,
+  type Decimal,
+  type MovementDirectionValue,
+  type MovementTypeValue,
+  type SetReceiptPriceInput,
+} from '@raseed/shared';
+import { AuditService } from '../audit/audit.service';
+import { isCheckViolation } from '../catalog/catalog-errors';
+import { ItemsService } from '../catalog/items.service';
+import { DomainException } from '../common/errors/domain.exception';
+import { PrismaService } from '../prisma/prisma.service';
+import { ProjectAccessService } from '../projects/project-access.service';
+import { currentTenant } from '../tenancy/tenant-context';
+import { tenantCreate } from '../tenancy/tenant-create';
+import { ValuationService } from '../valuation/valuation.service';
+
+const MS_PER_DAY = 86_400_000;
+
+/** Everything a movement response carries. The valuation columns are read back after replay. */
+const MOVEMENT_SELECT = {
+  id: true,
+  type: true,
+  direction: true,
+  projectId: true,
+  itemId: true,
+  qty: true,
+  unitPrice: true,
+  unitCost: true,
+  totalValue: true,
+  pricePending: true,
+  occurredAt: true,
+  createdAt: true,
+  docNo: true,
+  supplier: true,
+  expiryDate: true,
+  block: true,
+  floor: true,
+  apartment: true,
+  element: true,
+  supervisor: true,
+  customFields: true,
+} satisfies Prisma.MovementSelect;
+
+type MovementRow = Prisma.MovementGetPayload<{ select: typeof MOVEMENT_SELECT }>;
+
+/**
+ * The fields each type adds on top of what every movement carries. The shared fields are
+ * excluded rather than merely overwritten, so no type-specific block can restate the
+ * quantity, the direction or the date that `create` has already decided.
+ */
+type TypeSpecific = Partial<
+  Omit<
+    Prisma.MovementUncheckedCreateInput,
+    'companyId' | 'projectId' | 'itemId' | 'type' | 'direction' | 'qty' | 'occurredAt' | 'createdById'
+  >
+>;
+
+/**
+ * The direction a movement type fixes, or a thrown error when it fixes none.
+ *
+ * ADJUSTMENT and VOID carry their direction per row (D-010), so `fixedDirectionOf` returns
+ * null for them. M1 ships neither, which is exactly why this throws rather than asserting
+ * non-null with `!`: a `!` would pass review today and then file every adjustment as an IN
+ * when M2 adds the type (pre-flight ruling F3).
+ */
+export function directionFor(type: MovementTypeValue): MovementDirectionValue {
+  const direction = fixedDirectionOf(type);
+  if (direction === null) {
+    throw new Error(`movement type ${type} does not fix a direction; the caller must supply one (D-010)`);
+  }
+  return direction;
+}
+
+/**
+ * Whether `occurredAt` is further in the past than the company's limit allows
+ * (HANDOVER section 7.2: back-dating more than N days requires STORES_MANAGER).
+ *
+ * Exactly N days back is inside the limit -- "more than N days" is the rule.
+ */
+export function isBeyondBackdateLimit(occurredAt: Date, limitDays: number, now: Date = new Date()): boolean {
+  return occurredAt.getTime() < now.getTime() - limitDays * MS_PER_DAY;
+}
+
+/** Prices land in a Decimal(18,4) column; rounding them as money (2dp) would lose a real digit. */
+function roundUnitCost(value: string): Decimal {
+  return dec(value).toDecimalPlaces(UNIT_COST_DP);
+}
+
+/** The shape AllExceptionsFilter renders for a ZodError, so a client handles one 422. */
+function fieldInvalid(path: string): DomainException {
+  return new DomainException(ERROR_CODES.VALIDATION_FAILED, HttpStatus.UNPROCESSABLE_ENTITY, {
+    fields: [{ path, code: 'custom' }],
+  });
+}
+
+function money(value: Prisma.Decimal | null): string | null {
+  return value === null ? null : value.toString();
+}
+
+/** Decimals as strings and dates as ISO instants: the stored value, returned verbatim. */
+function toResponse(row: MovementRow) {
+  return {
+    id: row.id,
+    type: row.type,
+    direction: row.direction,
+    projectId: row.projectId,
+    itemId: row.itemId,
+    qty: row.qty.toString(),
+    unitPrice: money(row.unitPrice),
+    unitCost: money(row.unitCost),
+    totalValue: money(row.totalValue),
+    pricePending: row.pricePending,
+    occurredAt: row.occurredAt.toISOString(),
+    createdAt: row.createdAt.toISOString(),
+    docNo: row.docNo,
+    supplier: row.supplier,
+    expiryDate: row.expiryDate === null ? null : row.expiryDate.toISOString().slice(0, 10),
+    block: row.block,
+    floor: row.floor,
+    apartment: row.apartment,
+    element: row.element,
+    supervisor: row.supervisor,
+    customFields: row.customFields,
+  };
+}
+
+/**
+ * The append-only movement ledger (HANDOVER section 7.2). Every write runs inside the
+ * request transaction the tenant interceptor opened, so the ledger lock, the inserted row,
+ * the replayed valuation and the audit row commit together or not at all.
+ */
+@Injectable()
+export class MovementsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly projects: ProjectAccessService,
+    private readonly items: ItemsService,
+    private readonly valuation: ValuationService,
+    private readonly audit: AuditService,
+  ) {}
+
+  createOpeningBalance(input: CreateOpeningBalanceInput) {
+    // The entered cost is stored as `unitPrice`: `unitCost` is the replay's own column,
+    // and the engine reads `unitPrice` as "the price entered on this inbound row".
+    return this.create(MovementType.OPENING_BALANCE, input, {
+      unitPrice: roundUnitCost(input.unitCost).toString(),
+      pricePending: false,
+    });
+  }
+
+  createReceipt(input: CreateReceiptInput) {
+    // Absent means price pending; '0' is a genuine free delivery (HANDOVER section 7.2).
+    return this.create(MovementType.RECEIPT, input, {
+      unitPrice: input.unitPrice === undefined ? null : roundUnitCost(input.unitPrice).toString(),
+      pricePending: input.unitPrice === undefined,
+      supplier: input.supplier ?? null,
+      docNo: input.docNo ?? null,
+      expiryDate: input.expiryDate === undefined ? null : new Date(`${input.expiryDate}T00:00:00Z`),
+      customFields: input.customFields ?? Prisma.DbNull,
+    });
+  }
+
+  createIssue(input: CreateIssueInput) {
+    return this.create(MovementType.ISSUE, input, {
+      block: input.block ?? null,
+      floor: input.floor ?? null,
+      apartment: input.apartment ?? null,
+      element: input.element ?? null,
+      supervisor: input.supervisor ?? null,
+      customFields: input.customFields ?? Prisma.DbNull,
+    });
+  }
+
+  /**
+   * One path for every type, because the order of the checks IS the correctness argument:
+   *
+   *  1. scope (FORBIDDEN), then project state (NOT_FOUND / PROJECT_ARCHIVED);
+   *  2. the ledger write lock -- before anything this method decides on is read;
+   *  3. the item, refused for an inbound movement when inactive (HANDOVER section 7.1 lets
+   *     an item with movements be deactivated, and stock on hand must stay issuable);
+   *  4. the back-date limit against the company setting;
+   *  5. the available balance, for an outbound movement;
+   *  6. the insert, then the replay, then the replay's own verdict;
+   *  7. the audit row, written only for a movement that survived every check.
+   */
+  private async create(type: MovementTypeValue, input: MovementInput, specific: TypeSpecific) {
+    const { projectId, itemId } = input;
+    // Pure, so it is decided before anything is read or locked: an unsupported type must
+    // fail without side effects.
+    const direction = directionFor(type);
+    await this.projects.assertCanAccess(projectId);
+    await this.projects.assertWritable(projectId);
+
+    const available = await this.valuation.lockLedger(projectId, itemId);
+
+    const item = await this.items.get(itemId);
+    if (direction === MovementDirection.IN && !item.active) {
+      throw DomainException.conflict(ERROR_CODES.ITEM_INACTIVE, { itemId });
+    }
+
+    const { backdateLimitDays } = await this.prisma.db.company.findFirstOrThrow({
+      select: { backdateLimitDays: true },
+    });
+    const { role, userId } = currentTenant();
+    if (isBeyondBackdateLimit(input.occurredAt, backdateLimitDays) && role !== Role.STORES_MANAGER) {
+      throw new DomainException(ERROR_CODES.BACKDATE_NOT_ALLOWED, HttpStatus.FORBIDDEN, {
+        limitDays: backdateLimitDays,
+      });
+    }
+
+    // Rounded at the boundary, so the value stored, the value replayed and the value
+    // returned are one number (Review Focus 1). The schemas bound the scale, so this
+    // cannot silently truncate a value the user was allowed to send.
+    const qty = roundQty(input.qty);
+    if (direction === MovementDirection.OUT && available.lessThan(qty)) {
+      throw DomainException.conflict(ERROR_CODES.INSUFFICIENT_STOCK, {
+        projectId,
+        itemId,
+        available: available.toString(),
+        requested: qty.toString(),
+      });
+    }
+
+    let created: { id: string };
+    try {
+      created = await this.prisma.db.movement.create({
+        data: tenantCreate<Prisma.MovementUncheckedCreateInput>({
+          ...specific,
+          projectId,
+          itemId,
+          type,
+          direction,
+          qty: qty.toString(),
+          occurredAt: input.occurredAt,
+          createdById: userId,
+        }),
+        select: { id: true },
+      });
+    } catch (error) {
+      throw translate(error);
+    }
+
+    const result = await this.valuation.recompute(projectId, itemId);
+    // The authoritative outbound check. The compare above is against the CURRENT balance,
+    // which a back-dated outbound can satisfy while still driving the running balance below
+    // zero at its own date -- a physically impossible ledger. The engine reports every such
+    // movement instead of throwing, precisely so the write path can refuse it here while the
+    // item card renders it. Throwing rolls the whole request back, insert included.
+    if (result.negativeAt.length > 0) {
+      throw DomainException.conflict(ERROR_CODES.INSUFFICIENT_STOCK, {
+        projectId,
+        itemId,
+        negativeAt: result.negativeAt,
+      });
+    }
+
+    const movement = await this.read(created.id);
+    await this.audit.record({
+      action: 'MOVEMENT_CREATED',
+      entity: 'Movement',
+      entityId: movement.id,
+      after: {
+        type: movement.type,
+        projectId: movement.projectId,
+        itemId: movement.itemId,
+        qty: movement.qty,
+        direction: movement.direction,
+        unitPrice: movement.unitPrice,
+        unitCost: movement.unitCost,
+        totalValue: movement.totalValue,
+        occurredAt: movement.occurredAt,
+      },
+    });
+    return movement;
+  }
+
+  /**
+   * The late price entry of HANDOVER section 7.3. Updating `unitPrice` and clearing
+   * `pricePending` is the whole of the replay requirement, because `recompute` revalues
+   * every movement from that receipt onward -- including issues already made at the
+   * provisional average.
+   *
+   * `unitPrice` and `pricePending` are two of the five columns Task 3 granted UPDATE on;
+   * the quantity and dates of a movement cannot be rewritten at all.
+   */
+  async setPrice(id: string, input: SetReceiptPriceInput) {
+    // RLS hides other companies' rows, so a foreign id is NOT_FOUND, never FORBIDDEN.
+    const target = await this.prisma.db.movement.findFirst({
+      where: { id },
+      select: { projectId: true, itemId: true },
+    });
+    if (!target) throw DomainException.notFound('movement');
+    await this.projects.assertCanAccess(target.projectId);
+    await this.projects.assertWritable(target.projectId);
+    await this.assertMayEnterPrices(target.projectId);
+
+    await this.valuation.lockLedger(target.projectId, target.itemId);
+    // Read AFTER the lock. Two concurrent price entries on the same receipt would both
+    // see it pending if this read came before, and the second would silently overwrite
+    // the first's price and its replayed valuation.
+    const before = await this.prisma.db.movement.findUniqueOrThrow({
+      where: { id },
+      select: { type: true, pricePending: true, unitPrice: true },
+    });
+    if (before.type !== MovementType.RECEIPT || !before.pricePending) {
+      throw DomainException.conflict(ERROR_CODES.PRICE_ALREADY_SET, { movementId: id });
+    }
+
+    const unitPrice = roundUnitCost(input.unitPrice);
+    try {
+      await this.prisma.db.movement.update({
+        where: { id },
+        data: { unitPrice: unitPrice.toString(), pricePending: false },
+      });
+    } catch (error) {
+      throw translate(error);
+    }
+    // No negativeAt gate here: a price changes no quantity, so it cannot make a ledger
+    // negative, and refusing the entry would leave an already-negative imported ledger
+    // unpriceable as well as negative.
+    await this.valuation.recompute(target.projectId, target.itemId);
+
+    const movement = await this.read(id);
+    await this.audit.record({
+      action: 'MOVEMENT_PRICE_SET',
+      entity: 'Movement',
+      entityId: id,
+      before: { unitPrice: money(before.unitPrice), pricePending: before.pricePending },
+      after: { unitPrice: movement.unitPrice, pricePending: movement.pricePending, totalValue: movement.totalValue },
+    });
+    return movement;
+  }
+
+  /**
+   * HANDOVER section 4: prices are the ACCOUNTANT's (and the managers') job, and a
+   * STOREKEEPER may enter them only where the project says so -- the setting exists for
+   * projects with no accountant. The route's @Roles has already refused every other role,
+   * so this is the service-level half of the same rule ("the UI hiding a button is not
+   * security"), and it fails closed for an unresolved role.
+   */
+  private async assertMayEnterPrices(projectId: string): Promise<void> {
+    const { role } = currentTenant();
+    if (role !== Role.STOREKEEPER) return;
+    const project = await this.prisma.db.project.findFirst({
+      where: { id: projectId },
+      select: { storekeeperCanEnterPrices: true },
+    });
+    if (!project) throw DomainException.notFound('project');
+    if (!project.storekeeperCanEnterPrices) {
+      throw new DomainException(ERROR_CODES.PRICE_NOT_ALLOWED, HttpStatus.FORBIDDEN, { projectId });
+    }
+  }
+
+  /** Read back after the replay, so the response carries the stored valuation, not a predicted one. */
+  private async read(id: string) {
+    return toResponse(
+      await this.prisma.db.movement.findUniqueOrThrow({ where: { id }, select: MOVEMENT_SELECT }),
+    );
+  }
+}
+
+/** The four fields every movement schema shares. */
+interface MovementInput {
+  projectId: string;
+  itemId: string;
+  qty: string;
+  occurredAt: Date;
+}
+
+/**
+ * Task 3's movement CHECK constraints, which the Zod schemas already make unreachable over
+ * HTTP (`positiveDecimalString` refuses qty <= 0, and no decimal schema accepts a sign).
+ * Translated anyway: a CHECK violation reaches Prisma as a raw error with no code and no
+ * meta, so if a schema ever drifts, an ordinary bad value would render as INTERNAL and a
+ * 500 instead of a 422 the client can act on. `movements_unitCost_non_negative` is left
+ * untranslated on purpose -- a negative computed cost means the replay engine is broken,
+ * and a 500 is the honest answer to that.
+ */
+function translate(error: unknown): unknown {
+  if (isCheckViolation(error, 'movements_qty_positive')) return fieldInvalid('qty');
+  if (isCheckViolation(error, 'movements_unitPrice_non_negative')) return fieldInvalid('unitPrice');
+  return error;
+}
