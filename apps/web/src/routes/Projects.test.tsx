@@ -1,0 +1,234 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
+import enErrors from '../locales/en/errors.json';
+import { initI18n, setLocale } from '../i18n';
+import { AuthProvider } from '../auth/AuthProvider';
+import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { Projects } from './Projects';
+
+const project = (id: string, name: string, status = 'ACTIVE') => ({
+  id, name, status, extraSeats: 0, storekeeperCanEnterPrices: false,
+  requireApprovalOverPlan: false, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z',
+});
+
+const sessionAs = (role: string) =>
+  reply(200, {
+    accessToken: 't',
+    user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId: null },
+    company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en' },
+  });
+
+function renderScreen() {
+  return render(
+    <AuthProvider>
+      <MemoryRouter><Projects /></MemoryRouter>
+    </AuthProvider>,
+  );
+}
+
+const posts = (mock: ReturnType<typeof stubApi>) =>
+  callsTo(mock, '/projects').filter(([, init]) => init?.method === 'POST');
+
+const TWO = [project('p1', 'Westlands Tower'), project('p2', 'Kilimani Villas')];
+
+describe('Projects', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('lists the projects and says how many of the plan are in use', async () => {
+    stubApi({
+      '/auth/refresh': sessionAs('MANAGEMENT'),
+      '/projects': reply(200, { projects: TWO, usage: { used: 2, max: 3 } }),
+    });
+    renderScreen();
+    expect(await screen.findByText('Westlands Tower')).toBeInTheDocument();
+    expect(screen.getByText('Kilimani Villas')).toBeInTheDocument();
+    expect(screen.getByText('2 of 3 projects in use')).toBeInTheDocument();
+    // A project name is user text: isolated so it cannot reorder an Arabic row.
+    expect(screen.getByText('Westlands Tower').tagName).toBe('BDI');
+  });
+
+  it('marks an archived project', async () => {
+    stubApi({
+      '/auth/refresh': sessionAs('MANAGEMENT'),
+      '/projects': reply(200, { projects: [project('p1', 'Old Site', 'ARCHIVED'), TWO[0]], usage: { used: 1, max: 3 } }),
+    });
+    renderScreen();
+    const archivedRow = (await screen.findByText('Old Site')).closest('li')!;
+    expect(within(archivedRow).getByText('Archived')).toBeInTheDocument();
+    // Control: an active project in the same list carries no such mark.
+    const activeRow = screen.getByText('Westlands Tower').closest('li')!;
+    expect(within(activeRow).queryByText('Archived')).not.toBeInTheDocument();
+  });
+
+  it('enables Add project while the plan has room', async () => {
+    stubApi({
+      '/auth/refresh': sessionAs('MANAGEMENT'),
+      '/projects': reply(200, { projects: TWO, usage: { used: 2, max: 3 } }),
+    });
+    renderScreen();
+    expect(await screen.findByRole('button', { name: 'Add project' })).toBeEnabled();
+    expect(screen.queryByText(/project limit is reached/)).not.toBeInTheDocument();
+  });
+
+  it('disables Add project and explains why when the plan limit is reached', async () => {
+    // usage reaches only company-wide roles, so this is a MANAGEMENT user.
+    const fetchMock = stubApi({
+      '/auth/refresh': sessionAs('MANAGEMENT'),
+      '/projects': reply(200, { projects: TWO, usage: { used: 3, max: 3 } }),
+    });
+    renderScreen();
+    const add = await screen.findByRole('button', { name: 'Add project' });
+    expect(add).toBeDisabled();
+    expect(screen.getByText(/project limit is reached/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Project name')).toBeDisabled();
+    expect(posts(fetchMock)).toHaveLength(0);
+  });
+
+  it('treats a plan with no limit as unlimited, not as already full', async () => {
+    // max null means unlimited; `used >= null` is true for every used.
+    stubApi({
+      '/auth/refresh': sessionAs('MANAGEMENT'),
+      '/projects': reply(200, { projects: TWO, usage: { used: 2, max: null } }),
+    });
+    renderScreen();
+    expect(await screen.findByRole('button', { name: 'Add project' })).toBeEnabled();
+    expect(screen.getByText('2 projects in use. Your plan has no limit.')).toBeInTheDocument();
+  });
+
+  it.each(['STOREKEEPER', 'ACCOUNTANT', 'STORES_MANAGER'])(
+    'shows %s no Add project control at all, not a disabled one',
+    async (role) => {
+      // The first two get no usage from the API (HANDOVER section 4). STORES_MANAGER does,
+      // but POST /projects is MANAGEMENT-only, so a control would only ever be refused.
+      stubApi({
+        '/auth/refresh': sessionAs(role),
+        '/projects': reply(
+          200,
+          role === 'STORES_MANAGER' ? { projects: TWO, usage: { used: 2, max: 3 } } : { projects: TWO },
+        ),
+      });
+      renderScreen();
+      expect(await screen.findByText('Westlands Tower')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Add project' })).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Project name')).not.toBeInTheDocument();
+      expect(screen.queryByText(/project limit is reached/)).not.toBeInTheDocument();
+    },
+  );
+
+  it('shows no usage line when the API sends none', async () => {
+    stubApi({
+      '/auth/refresh': sessionAs('STOREKEEPER'),
+      '/projects': reply(200, { projects: [TWO[0]] }),
+    });
+    renderScreen();
+    expect(await screen.findByText('Westlands Tower')).toBeInTheDocument();
+    expect(screen.queryByText(/projects in use/)).not.toBeInTheDocument();
+  });
+
+  it('shows the server PLAN_PROJECT_LIMIT message when creation is refused', async () => {
+    // The page believes there is room (2 of 3) but the server disagrees: the UI is not the guard.
+    const fetchMock = stubApi({
+      '/auth/refresh': sessionAs('MANAGEMENT'),
+      '/projects': (init) =>
+        init.method === 'POST'
+          ? reply(409, { code: 'PLAN_PROJECT_LIMIT' })
+          : reply(200, { projects: TWO, usage: { used: 2, max: 3 } }),
+    });
+    renderScreen();
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText('Project name'), 'Karen Annex');
+    await user.click(screen.getByRole('button', { name: 'Add project' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(enErrors.PLAN_PROJECT_LIMIT);
+    expect(posts(fetchMock)).toHaveLength(1);
+    expect(bodyOf(posts(fetchMock)[0])).toEqual({ name: 'Karen Annex' });
+  });
+
+  it('adds the project and shows it in the refreshed list', async () => {
+    let created = false;
+    stubApi({
+      '/auth/refresh': sessionAs('MANAGEMENT'),
+      '/projects': (init) => {
+        if (init.method === 'POST') {
+          created = true;
+          return reply(201, project('p3', 'Karen Annex'));
+        }
+        return reply(200, {
+          projects: created ? [...TWO, project('p3', 'Karen Annex')] : TWO,
+          usage: { used: created ? 3 : 2, max: 3 },
+        });
+      },
+    });
+    renderScreen();
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText('Project name'), '  Karen Annex ');
+    await user.click(screen.getByRole('button', { name: 'Add project' }));
+
+    expect(await screen.findByText('Karen Annex')).toBeInTheDocument();
+    expect(screen.getByText('3 of 3 projects in use')).toBeInTheDocument();
+    // The field is cleared and, the plan now full, Add is disabled with its reason.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add project' })).toBeDisabled());
+    expect(screen.getByLabelText('Project name')).toHaveValue('');
+  });
+
+  it('does not send a name that is too short', async () => {
+    const fetchMock = stubApi({
+      '/auth/refresh': sessionAs('MANAGEMENT'),
+      '/projects': reply(200, { projects: TWO, usage: { used: 2, max: 3 } }),
+    });
+    renderScreen();
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText('Project name'), 'K');
+    await user.click(screen.getByRole('button', { name: 'Add project' }));
+    expect(await screen.findByText(enErrors.VALIDATION_FAILED)).toBeInTheDocument();
+    expect(posts(fetchMock)).toHaveLength(0);
+  });
+
+  it('shows the error and a retry when the list cannot be loaded', async () => {
+    let fail = true;
+    stubApi({
+      '/auth/refresh': sessionAs('MANAGEMENT'),
+      '/projects': () =>
+        fail ? reply(500, { code: 'INTERNAL' }) : reply(200, { projects: TWO, usage: { used: 2, max: 3 } }),
+    });
+    renderScreen();
+    expect(await screen.findByRole('alert')).toHaveTextContent(enErrors.INTERNAL);
+    fail = false;
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Westlands Tower')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  describe('in Arabic', () => {
+    beforeEach(async () => { await setLocale('ar'); });
+
+    it('renders in Arabic with dir=rtl', async () => {
+      stubApi({
+        '/auth/refresh': sessionAs('MANAGEMENT'),
+        '/projects': reply(200, { projects: TWO, usage: { used: 2, max: 3 } }),
+      });
+      renderScreen();
+      expect(await screen.findByRole('heading', { name: 'المشاريع', level: 1 })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'إضافة مشروع' })).toBeInTheDocument();
+      expect(document.documentElement).toHaveAttribute('dir', 'rtl');
+    });
+
+    it('uses Western digits for the project count in Arabic', async () => {
+      stubApi({
+        '/auth/refresh': sessionAs('MANAGEMENT'),
+        '/projects': reply(200, { projects: TWO, usage: { used: 2, max: 3 } }),
+      });
+      renderScreen();
+      const usage = await screen.findByText(/من/);
+      expect(usage).toHaveTextContent('2 من 3');
+      expect(usage.textContent).not.toMatch(/[٠-٩۰-۹]/);
+    });
+  });
+});

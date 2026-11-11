@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../auth/AuthProvider';
+import { AppNav } from './AppNav';
 import { LanguageToggle } from './LanguageToggle';
 import { Button } from './ui/Button';
 
@@ -19,6 +20,7 @@ export function AppHeader() {
           <Button variant="ghost" onClick={() => void logout()}>{t('nav.logout')}</Button>
         </div>
       </div>
+      <AppNav />
     </header>
   );
 }
