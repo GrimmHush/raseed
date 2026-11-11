@@ -1604,6 +1604,7 @@ git commit -m "test: prove the M1 valuation flow in a browser in Arabic"
 Named here so nothing in this plan looks like an oversight:
 
 - **Returns, adjustments, voids, transfers, 24h lock and edit requests** — M2. The engine already values all nine movement types and the `voided`/`voidsMovementId`/`transferLineId` columns exist, so M2 adds endpoints and workflow, not valuation.
+  - **Explicitly including the movement-entry type selector.** §8.4 names it "Receipt / Issue / Return / Transfer", and M1 ships only Receipt, Issue and (for STORES_MANAGER) Opening balance — because Return and Transfer need endpoints that are M2's by §16. Review flagged that this was absent from the deferred list, which it was; recorded here so the screen is understood as incomplete by design rather than by omission. The card already renders `voided` rows struck through per §7.4, so M2's void flow has its display waiting for it.
 - **Plan lines, assets, alerts, dashboard tiles, reports, PDF and Excel** — M3. The dashboard tiles stay dashes.
 - **Project lists (blocks, floors, elements) as pickers** — M3, with plan lines. M1 takes them as free text, which is what the pilot's spreadsheets contain anyway.
 - **Per-project `minQty` override** (§7.1) — M3, where the min-quantity alert that reads it lives. `Item.minQty` is the company-wide default from M1.
