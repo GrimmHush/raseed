@@ -10,6 +10,7 @@ import { ItemPicker } from '../components/ItemPicker';
 import {
   buildEntry,
   exceedsAvailable,
+  earliestAllowedDay,
   localDay,
   movementFieldErrors,
   type EntryErrors,
@@ -32,11 +33,15 @@ export function MovementEntry() {
   const { forError } = useErrorText();
   const { session } = useAuth();
   const [projects, setProjects] = useState<Project[] | null>(null);
+  const [backdateLimitDays, setBackdateLimitDays] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let live = true;
+    // The limit only bounds the date input. Failing to read it must not stop a movement being entered:
+    // the server enforces the limit either way.
+    api.me().then((me) => { if (live) setBackdateLimitDays(me.company.backdateLimitDays); }).catch(() => undefined);
     void (async () => {
       try {
         const { projects: list } = await api.listProjects();
@@ -62,7 +67,7 @@ export function MovementEntry() {
             <Button variant="ghost" className="min-h-11" onClick={() => setAttempt((n) => n + 1)}>{t('common:actions.retry')}</Button>
           </div>
         )}
-        {session && projects && (projects.length === 0 ? <p className="text-slate-600">{t('movements:entry.noProjects')}</p> : <EntryForm projects={projects} />)}
+        {session && projects && (projects.length === 0 ? <p className="text-slate-600">{t('movements:entry.noProjects')}</p> : <EntryForm projects={projects} backdateLimitDays={backdateLimitDays} />)}
       </main>
     </div>
   );
@@ -71,7 +76,7 @@ export function MovementEntry() {
 /** The cached balance and which item and project it was read for, so a stale answer is never shown for another pair. */
 interface Cached { key: string; qty: string }
 
-function EntryForm({ projects }: { projects: Project[] }) {
+function EntryForm({ projects, backdateLimitDays }: { projects: Project[]; backdateLimitDays: number | null }) {
   const { t, i18n } = useTranslation(['movements', 'common']);
   const { session } = useAuth();
   const api = useApi();
@@ -95,6 +100,8 @@ function EntryForm({ projects }: { projects: Project[] }) {
   const project = projects.find((p) => p.id === projectId);
   // The service enforces this per project (section 4); the field is hidden to match, not to protect.
   const canEnterPrices = role !== Role.STOREKEEPER || Boolean(project?.storekeeperCanEnterPrices);
+  // A stores manager may back-date past the limit, so their input is not bounded; everyone else's is, up front.
+  const earliest = role !== Role.STORES_MANAGER && backdateLimitDays !== null ? earliestAllowedDay(new Date(), backdateLimitDays) : undefined;
   const priceOffered = type === MovementType.OPENING_BALANCE || (type === MovementType.RECEIPT && canEnterPrices);
 
   const itemId = item?.id;
@@ -223,7 +230,7 @@ function EntryForm({ projects }: { projects: Project[] }) {
       )}
 
       <Field id="movement-date" label={t('movements:entry.date')} error={errorText('future') ?? errorText('date')}>
-        <Input ltr type="date" className="min-h-11" value={date} max={localDay(new Date())} onChange={(event) => { setDate(event.target.value); edited(); }} />
+        <Input ltr type="date" className="min-h-11" value={date} min={earliest} max={localDay(new Date())} onChange={(event) => { setDate(event.target.value); edited(); }} />
       </Field>
 
       <Button type="submit" loading={saving} className="min-h-11 w-full">{t('movements:entry.submit')}</Button>

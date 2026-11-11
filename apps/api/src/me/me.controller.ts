@@ -32,6 +32,8 @@ export class MeController {
             id: true,
             name: true,
             defaultLocale: true,
+            // The back-dating limit, so a date input can bound itself. A courtesy: the movement service still refuses (section 4).
+            backdateLimitDays: true,
             subscription: {
               select: { status: true, planId: true, trialEndsAt: true, periodEndsAt: true },
             },

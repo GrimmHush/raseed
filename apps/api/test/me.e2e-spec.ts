@@ -56,6 +56,14 @@ describe('/me', () => {
     });
   });
 
+  it('carries the back-dating limit, the default and a changed one, so a date input can bound itself', async () => {
+    const read = async () =>
+      (await request(app.getHttpServer()).get('/me').set('Authorization', `Bearer ${token}`).expect(200)).body.company.backdateLimitDays;
+    expect(await read()).toBe(7);
+    await ctx.owner.company.updateMany({ data: { backdateLimitDays: 14 } });
+    expect(await read()).toBe(14);
+  });
+
   it('never exposes the password hash or session version', async () => {
     const res = await request(app.getHttpServer()).get('/me').set('Authorization', `Bearer ${token}`).expect(200);
     const body = JSON.stringify(res.body);

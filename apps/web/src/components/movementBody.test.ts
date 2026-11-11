@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildEntry, exceedsAvailable, instantFor, localDay, movementFieldErrors, type EntryValues } from './movementBody';
+import { buildEntry, earliestAllowedDay, exceedsAvailable, instantFor, localDay, movementFieldErrors, type EntryValues } from './movementBody';
 
 const U = '11111111-1111-4111-8111-111111111111';
 const NOW = new Date('2026-11-11T08:30:00.000Z');
@@ -24,6 +24,18 @@ describe('instantFor', () => {
   it('is the moment of entry for today and noon UTC for any other day', () => {
     expect(instantFor(localDay(NOW), NOW)).toBe(NOW.toISOString());
     expect(instantFor('2026-11-04', NOW)).toBe('2026-11-04T12:00:00.000Z');
+  });
+});
+
+describe('earliestAllowedDay', () => {
+  it('counts whole UTC days back, so a day exactly N back is the first allowed', () => {
+    expect(earliestAllowedDay(NOW, 7)).toBe('2026-11-04');
+    expect(earliestAllowedDay(new Date('2026-11-11T00:00:00.000Z'), 7)).toBe('2026-11-04');
+    expect(earliestAllowedDay(new Date('2026-11-11T23:59:59.999Z'), 7)).toBe('2026-11-04');
+  });
+
+  it('crosses a month and a year boundary', () => {
+    expect(earliestAllowedDay(new Date('2026-01-03T10:00:00.000Z'), 7)).toBe('2025-12-27');
   });
 });
 
