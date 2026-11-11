@@ -277,20 +277,35 @@ export class MovementsService {
     // movement instead of throwing, precisely so the write path can refuse it here while the
     // item card renders it. Throwing rolls the whole request back, insert included.
     //
-    // OUTBOUND ONLY (docs/DECISIONS.md D-016). An inbound movement raises the running balance
-    // from its own position onward and leaves every earlier row untouched, so it can never add
-    // a negative position: a non-empty `negativeAt` after a receipt means the ledger was ALREADY
-    // negative, and refusing the receipt would refuse the very movement that repairs it -- the
-    // shape HANDOVER section 14 has M4 import and REPORT rather than silently fix. `setPrice`
-    // exempts itself for the same reason. Filtering `negativeAt` by position instead would be
-    // wrong rather than merely incomplete: on a deeply negative ledger the rows AFTER a
-    // legitimate receipt are still negative, and that receipt is still legitimate.
+    // What is refused is a movement that ADDS a negative position, not a movement made against
+    // a ledger that has one (docs/DECISIONS.md D-016). An already-negative ledger is what
+    // HANDOVER section 14 has M4 import and REPORT rather than silently fix, and a rule that
+    // refused every movement touching such an item would make the pilot's own data unusable:
+    // 20 received against 10 historically over-issued is 10 on hand, and those 10 must be
+    // issuable. So the replay's verdict is compared against the verdict the ledger WITHOUT
+    // this row gives, and only a position that is new is a refusal. Filtering `negativeAt` by
+    // position instead would be wrong rather than merely incomplete: on a deeply negative
+    // ledger the rows after a legitimate receipt are still negative, and legitimate.
+    //
+    // The direction check is the cheap half of the same rule, kept as the outer condition: an
+    // inbound movement raises the running balance from its own position onward and leaves every
+    // earlier row untouched, so it can never add a negative position and needs no second replay
+    // to prove it. `setPrice` exempts itself on the same argument. So the extra replay is paid
+    // only by an outbound movement on a ledger that reads negative somewhere -- never by the
+    // healthy case.
     if (direction === MovementDirection.OUT && result.negativeAt.length > 0) {
-      throw DomainException.conflict(ERROR_CODES.INSUFFICIENT_STOCK, {
-        projectId,
-        itemId,
-        negativeAt: result.negativeAt,
-      });
+      const before = await this.valuation.negativeWithout(projectId, itemId, created.id);
+      const added = result.negativeAt.filter((id) => !before.includes(id));
+      if (added.length > 0) {
+        throw DomainException.conflict(ERROR_CODES.INSUFFICIENT_STOCK, {
+          projectId,
+          itemId,
+          // Every position the ledger reads negative at, not only the added ones: `addedAt` is
+          // why the movement was refused, `negativeAt` is what the reader has to fix.
+          negativeAt: result.negativeAt,
+          addedAt: added,
+        });
+      }
     }
 
     const movement = await this.read(created.id);

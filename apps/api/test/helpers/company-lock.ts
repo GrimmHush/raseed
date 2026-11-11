@@ -54,6 +54,12 @@ export async function raceOnCompanyLock<T>(options: {
       // Counted in the database, not inferred from timing: `wait_event_type = 'Lock'` is true
       // only for a backend actually blocked on a lock.
       //
+      // DEPENDENCY: this counts EVERY backend blocked on a lock in the test database, which is
+      // safe only because `jest-e2e.config.js` pins `maxWorkers: 1` -- no other suite can be
+      // mid-transaction. Raising the worker count makes this count another suite's waiter and
+      // release the gate early; narrow the predicate (back to matching the statement text)
+      // before doing that.
+      //
       // The statement text is deliberately NOT matched. A build with the lock deleted still
       // parks here -- on the foreign-key `KEY SHARE` its insert needs on the same company row
       // -- so the requests interleave either way and the test dies on what it is really

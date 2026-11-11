@@ -107,6 +107,26 @@ export class ValuationService {
   }
 
   /**
+   * The negative positions the ledger had WITHOUT one movement: the same replay over the same
+   * rows, with that row removed.
+   *
+   * It is the verdict a writer would have got before it inserted, recovered after the fact.
+   * That identity holds only for a caller inside the request transaction that inserted the
+   * row and still holds the ledger lock -- nobody else can have committed a change to this
+   * ledger in between, so "the rows now, minus mine" IS the ledger as it was. `recompute`
+   * rewrites `unitCost` and `totalValue` and nothing else, and a negative position depends on
+   * quantities, directions and void state alone, so running after the write changes no answer.
+   *
+   * Removing the row from the window also removes it from the void bookkeeping (M2: a VOID
+   * that is not there cannot cancel its target), which is what makes this the pre-insert
+   * ledger rather than merely the ledger with one fewer row.
+   */
+  async negativeWithout(projectId: string, itemId: string, movementId: string): Promise<string[]> {
+    const rows = await this.readLedger(projectId, itemId);
+    return replay(toEngine(rows.filter((row) => row.id !== movementId))).negativeAt;
+  }
+
+  /**
    * Replays the whole (projectId, itemId) ledger and writes the result: every movement's
    * `unitCost` and `totalValue`, plus the `ItemBalance` row. A write path only.
    *
