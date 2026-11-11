@@ -215,20 +215,37 @@ describe('MovementsService database constraint translation', () => {
 });
 
 describe('isBeyondBackdateLimit', () => {
-  const now = new Date('2026-11-11T12:00:00.000Z');
-  const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000);
+  // Mid-afternoon, so a comparison counting elapsed time rather than whole days is half a
+  // day out and the boundary cases below catch it.
+  const now = new Date('2026-11-11T15:30:00.000Z');
+  const utc = (iso: string) => new Date(iso);
 
-  it('is false on and inside the limit, true past it', () => {
-    expect(isBeyondBackdateLimit(now, 7, now)).toBe(false);
-    expect(isBeyondBackdateLimit(daysAgo(7), 7, now)).toBe(false);
-    expect(isBeyondBackdateLimit(daysAgo(7.001), 7, now)).toBe(true);
-    expect(isBeyondBackdateLimit(daysAgo(8), 7, now)).toBe(true);
+  it('allows the whole of the day exactly limitDays back, and nothing before it', () => {
+    // HANDOVER 7.2 states the limit in days and a date picker sends midnight, so the
+    // earliest acceptable instant under a limit of 7 is 2026-11-04T00:00:00Z.
+    expect(isBeyondBackdateLimit(utc('2026-11-04T00:00:00.000Z'), 7, now)).toBe(false);
+    expect(isBeyondBackdateLimit(utc('2026-11-04T23:59:59.999Z'), 7, now)).toBe(false);
+    expect(isBeyondBackdateLimit(utc('2026-11-03T23:59:59.999Z'), 7, now)).toBe(true);
   });
 
-  it('refuses every back-date when the limit is zero, and none when it is large', () => {
-    expect(isBeyondBackdateLimit(daysAgo(0.001), 0, now)).toBe(true);
+  it('counts calendar days, not elapsed milliseconds', () => {
+    // Midnight 7 days back is 7 days and 15.5 hours before `now`: inside the limit as a
+    // business date, outside it as elapsed time. This is the case that was wrong.
+    const elapsedDays = (now.getTime() - utc('2026-11-04T00:00:00.000Z').getTime()) / 86_400_000;
+    expect(elapsedDays).toBeGreaterThan(7);
+    expect(isBeyondBackdateLimit(utc('2026-11-04T00:00:00.000Z'), 7, now)).toBe(false);
+  });
+
+  it('allows anything dated today when the limit is zero, and refuses yesterday', () => {
     expect(isBeyondBackdateLimit(now, 0, now)).toBe(false);
-    expect(isBeyondBackdateLimit(daysAgo(364), 365, now)).toBe(false);
+    expect(isBeyondBackdateLimit(utc('2026-11-11T00:00:00.000Z'), 0, now)).toBe(false);
+    expect(isBeyondBackdateLimit(utc('2026-11-10T23:59:59.999Z'), 0, now)).toBe(true);
+  });
+
+  it('allows a far older date under a large limit', () => {
+    // 365 days before 2026-11-11 is 2025-11-11, so that day is the earliest allowed one.
+    expect(isBeyondBackdateLimit(utc('2025-11-11T00:00:00.000Z'), 365, now)).toBe(false);
+    expect(isBeyondBackdateLimit(utc('2025-11-10T23:59:59.999Z'), 365, now)).toBe(true);
   });
 });
 
