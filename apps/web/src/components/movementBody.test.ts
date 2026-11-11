@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildEntry, earliestAllowedDay, exceedsAvailable, instantFor, localDay, movementFieldErrors, type EntryValues } from './movementBody';
+import { buildEntry, earliestAllowedDay, westernDigits, exceedsAvailable, instantFor, localDay, movementFieldErrors, type EntryValues } from './movementBody';
 
 const U = '11111111-1111-4111-8111-111111111111';
 const NOW = new Date('2026-11-11T08:30:00.000Z');
@@ -24,6 +24,21 @@ describe('instantFor', () => {
   it('is the moment of entry for today and noon UTC for any other day', () => {
     expect(instantFor(localDay(NOW), NOW)).toBe(NOW.toISOString());
     expect(instantFor('2026-11-04', NOW)).toBe('2026-11-04T12:00:00.000Z');
+  });
+});
+
+describe('westernDigits', () => {
+  it('converts every Arabic-Indic digit', () => {
+    expect(westernDigits('٠١٢٣٤٥٦٧٨٩')).toBe('0123456789');
+  });
+
+  it('converts every Eastern Arabic-Indic digit', () => {
+    expect(westernDigits('۰۱۲۳۴۵۶۷۸۹')).toBe('0123456789');
+  });
+
+  it('converts the Arabic decimal separator and leaves Western text alone', () => {
+    expect(westernDigits('١٢٫٥')).toBe('12.5');
+    expect(westernDigits('12.5 abc')).toBe('12.5 abc');
   });
 });
 

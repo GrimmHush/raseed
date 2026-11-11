@@ -6,6 +6,7 @@ import { useApi, type Item, type Project } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { serverFields, useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
+import { isolateName } from '../components/isolateName';
 import { ItemPicker } from '../components/ItemPicker';
 import {
   buildEntry,
@@ -13,6 +14,7 @@ import {
   earliestAllowedDay,
   localDay,
   movementFieldErrors,
+  westernDigits,
   type EntryErrors,
   type EntryType,
 } from '../components/movementBody';
@@ -199,7 +201,7 @@ function EntryForm({ projects, backdateLimitDays }: { projects: Project[]; backd
       <ItemPicker selected={item} onSelect={(picked) => { setItem(picked); edited(); }} onClear={() => setItem(null)} error={errorText('item')} />
       {item && available !== null && (
         <p className="text-sm font-semibold text-slate-700">
-          {t('movements:entry.available', { qty: formatQty(available, locale), unit: item.unit })}
+          {isolateName(t, 'movements:entry.available', item.unit, { qty: formatQty(available, locale) })}
         </p>
       )}
 
@@ -210,11 +212,11 @@ function EntryForm({ projects, backdateLimitDays }: { projects: Project[]; backd
         invalid={overIssue}
         describedBy={overIssue ? warningId : undefined}
       >
-        <Input ltr className="min-h-11" inputMode="decimal" value={qty} onChange={(event) => { setQty(event.target.value); edited(); }} />
+        <Input ltr className="min-h-11" inputMode="decimal" value={qty} onChange={(event) => { setQty(westernDigits(event.target.value)); edited(); }} />
       </Field>
       {overIssue && item && available !== null && (
         <p id={warningId} role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
-          {t('movements:entry.overIssue', { qty: formatQty(available, locale), unit: item.unit })}
+          {isolateName(t, 'movements:entry.overIssue', item.unit, { qty: formatQty(available, locale) })}
         </p>
       )}
 
@@ -225,7 +227,7 @@ function EntryForm({ projects, backdateLimitDays }: { projects: Project[]; backd
           hint={type === MovementType.RECEIPT ? t('movements:entry.priceHint') : undefined}
           error={errorText('price')}
         >
-          <Input ltr className="min-h-11" inputMode="decimal" value={price} onChange={(event) => { setPrice(event.target.value); edited(); }} />
+          <Input ltr className="min-h-11" inputMode="decimal" value={price} onChange={(event) => { setPrice(westernDigits(event.target.value)); edited(); }} />
         </Field>
       )}
 
