@@ -3,9 +3,11 @@ import { ERROR_CODES } from '@raseed/shared';
 import enCommon from './en/common.json';
 import enAuth from './en/auth.json';
 import enErrors from './en/errors.json';
+import enSettings from './en/settings.json';
 import arCommon from './ar/common.json';
 import arAuth from './ar/auth.json';
 import arErrors from './ar/errors.json';
+import arSettings from './ar/settings.json';
 
 function flatten(obj: Record<string, unknown>, prefix = ''): string[] {
   return Object.entries(obj).flatMap(([k, v]) =>
@@ -24,6 +26,7 @@ const pairs = [
   ['common', enCommon, arCommon],
   ['auth', enAuth, arAuth],
   ['errors', enErrors, arErrors],
+  ['settings', enSettings, arSettings],
 ] as const;
 
 describe('locale catalogues', () => {

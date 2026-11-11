@@ -1,0 +1,13 @@
+{
+  "projects": {
+    "title": "Projects",
+    "listLabel": "Your projects",
+    "usage": "{{used}} of {{max}} projects in use",
+    "usageUnlimited": "{{used}} projects in use. Your plan has no limit.",
+    "empty": "No projects yet. Add your first project to start recording stock.",
+    "archived": "Archived",
+    "nameLabel": "Project name",
+    "add": "Add project",
+    "limitReached": "Your plan's project limit is reached. Upgrade your plan or archive a project to add another."
+  }
+}
