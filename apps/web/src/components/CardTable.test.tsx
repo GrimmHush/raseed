@@ -5,6 +5,10 @@ import { initI18n, setLocale } from '../i18n';
 import { CardTable } from './CardTable';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
+const P2 = '22222222-2222-4222-8222-222222222222';
+const NAMES: Record<string, string> = { [P1]: 'Westlands', [P2]: 'Karen' };
+
+const DASH = '—';
 
 const row = (id: string, over: Partial<CardRow> = {}): CardRow => ({
   id,
@@ -30,6 +34,48 @@ const dates = () =>
     .getAllByRole('row')
     .slice(1)
     .map((r) => within(r).getAllByRole('cell')[0]?.textContent ?? '');
+
+/** Every body row's cells, as text, in column order. */
+const bodyCells = () =>
+  screen
+    .getAllByRole('row')
+    .slice(1)
+    .map((r) => within(r).getAllByRole('cell').map((c) => c.textContent ?? ''));
+
+const headers = () => screen.getAllByRole('columnheader').map((h) => h.textContent ?? '');
+
+describe('CardTable project attribution', () => {
+  beforeEach(async () => {
+    await initI18n();
+    await setLocale('en');
+  });
+
+  const mixed = [row('m1', { projectId: P1 }), row('m2', { projectId: P2 })];
+
+  /**
+   * The consolidated card interleaves every project that holds the item against one combined
+   * running balance. Without attribution a MANAGEMENT user sees three sites' rows as one site's.
+   */
+  it('names the project of every row when the scope is consolidated', () => {
+    render(<CardTable rows={mixed} locale="en" projectName={(id) => NAMES[id] ?? '?'} />);
+    expect(headers()).toContain('Project');
+    expect(bodyCells().map((cells) => cells[1])).toEqual(['Westlands', 'Karen']);
+  });
+
+  it('leaves the column out when the card is scoped to one project, where it would say nothing', () => {
+    render(<CardTable rows={mixed} locale="en" />);
+    expect(headers()).not.toContain('Project');
+    // Date, type, in, out, unit cost, value, running qty, running value: the project column is gone,
+    // not merely blank.
+    expect(bodyCells()[0]).toHaveLength(8);
+  });
+
+  it('shows a dash for a project it has no name for, rather than an id', () => {
+    render(<CardTable rows={[row('m1', { projectId: P1 })]} locale="en" projectName={() => DASH} />);
+    expect(bodyCells()[0]![1]).toBe(DASH);
+    expect(bodyCells()[0]![1]).not.toContain(P1);
+  });
+});
 
 describe('CardTable dates', () => {
   // Nairobi, where the pilot customer works, is UTC+3 all year. Without a fixed zone this
