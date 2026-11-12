@@ -29,8 +29,15 @@ export default defineConfig({
   // Refuses to run if the API (started or reused) is not on the test database.
   globalSetup: './e2e/global-setup.ts',
   // One worker: every spec signs up a fresh company, but they share one API process
-  // and one database. (Not a rate-limit concession -- rate-limited login is still
-  // deferred, see D-008.)
+  // and one database.
+  //
+  // It IS partly a rate-limit concession now. Signup and login are throttled per
+  // client IP (docs/DECISIONS.md D-008, landed 2026-11-11), and every request in
+  // this suite arrives from one address, so parallel workers would multiply the
+  // hits in a window without multiplying the allowance. The webServer env below
+  // raises the limits for the API this config starts; with the production defaults
+  // (5 signups / 900 s) the four signups in e2e/ would sit one under the ceiling
+  // and a single retry would turn into a 429.
   workers: 1,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
@@ -52,6 +59,20 @@ export default defineConfig({
         MIGRATION_DATABASE_URL: process.env.TEST_MIGRATION_DATABASE_URL!,
         AUTH_DATABASE_URL: process.env.TEST_AUTH_DATABASE_URL!,
         ADMIN_DATABASE_URL: process.env.TEST_ADMIN_DATABASE_URL!,
+        // Auth rate limits RAISED, not switched off (docs/DECISIONS.md D-008):
+        // ThrottlerGuard still runs on every signup and login here. The specs make
+        // four signups and three logins from one address, and `reuseExistingServer`
+        // keeps the in-memory buckets alive between local runs, so the production
+        // 15-minute signup window would refuse a second run of the suite.
+        //
+        // CAVEAT: this only applies when Playwright STARTS the API. With a server
+        // already on :3000 (reuseExistingServer, true outside CI) these values are
+        // whatever that process booted with -- if the browser suite ever fails with
+        // a 429, restart the API before looking anywhere else.
+        AUTH_LOGIN_RATE_LIMIT: '50',
+        AUTH_LOGIN_RATE_TTL: '60',
+        AUTH_SIGNUP_RATE_LIMIT: '50',
+        AUTH_SIGNUP_RATE_TTL: '60',
       },
     },
     {

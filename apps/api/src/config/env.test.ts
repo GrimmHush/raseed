@@ -20,6 +20,26 @@ describe('parseEnv', () => {
     expect(env.JWT_REFRESH_TTL).toBe(2_592_000);
   });
 
+  it('defaults the auth rate limits so an existing .env still boots (D-008)', () => {
+    const env = parseEnv(base);
+    expect(env.AUTH_LOGIN_RATE_LIMIT).toBe(10);
+    expect(env.AUTH_LOGIN_RATE_TTL).toBe(60);
+    expect(env.AUTH_SIGNUP_RATE_LIMIT).toBe(5);
+    expect(env.AUTH_SIGNUP_RATE_TTL).toBe(900);
+  });
+
+  it('reads the auth rate limits from the environment', () => {
+    const env = parseEnv({ ...base, AUTH_LOGIN_RATE_LIMIT: '3', AUTH_SIGNUP_RATE_TTL: '30' });
+    expect(env.AUTH_LOGIN_RATE_LIMIT).toBe(3);
+    expect(env.AUTH_SIGNUP_RATE_TTL).toBe(30);
+  });
+
+  it.each(['0', '-1', 'none', '1.5'])('rejects a nonsense auth rate limit %j at boot', (bad) => {
+    // A limit of 0 would refuse every login, and a negative TTL would never
+    // expire: both must fail at boot rather than at the first login attempt.
+    expect(() => parseEnv({ ...base, AUTH_LOGIN_RATE_LIMIT: bad })).toThrow(/AUTH_LOGIN_RATE_LIMIT/);
+  });
+
   it('defaults TRUST_PROXY to 0 (trust nothing)', () => {
     expect(parseEnv(base).TRUST_PROXY).toBe(0);
   });

@@ -22,6 +22,10 @@ const HTTP_STATUS_TO_CODE: Partial<Record<number, ErrorCode>> = {
   [HttpStatus.FORBIDDEN]: ERROR_CODES.FORBIDDEN,
   [HttpStatus.NOT_FOUND]: ERROR_CODES.NOT_FOUND,
   [HttpStatus.UNPROCESSABLE_ENTITY]: ERROR_CODES.VALIDATION_FAILED,
+  // ThrottlerException (D-008). Without this entry a throttled login renders as
+  // INTERNAL and tells the user "something went wrong", which reads as an outage
+  // rather than a lockout.
+  [HttpStatus.TOO_MANY_REQUESTS]: ERROR_CODES.RATE_LIMITED,
 };
 
 @Catch()
