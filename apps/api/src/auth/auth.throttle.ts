@@ -1,0 +1,45 @@
+import type { ThrottlerModuleOptions } from '@nestjs/throttler';
+import { getEnv } from '../config/env';
+
+/** Throttler names. One bucket each, so a burst of signups cannot lock out logins. */
+export const LOGIN_THROTTLER = 'login';
+export const SIGNUP_THROTTLER = 'signup';
+
+/**
+ * Rate limits for `POST /auth/login` and `POST /auth/signup` (HANDOVER section 13,
+ * docs/DECISIONS.md D-008). `POST /auth/refresh` is deliberately NOT throttled: it
+ * authenticates with a signed cookie, so it is not an online guessing surface, and
+ * throttling it would log out whoever shares an IP with a busy tab.
+ *
+ * THE NUMBERS LIVE IN THE ENVIRONMENT (`AUTH_LOGIN_RATE_LIMIT` and friends,
+ * apps/api/src/config/env.ts, defaults 10/60s for login and 5/900s for signup).
+ * Read that block before changing one: the limit is the count that SUCCEEDS, every
+ * request counts whether or not it succeeded, and the bucket is keyed on `req.ip`,
+ * which is only meaningful if `TRUST_PROXY` matches the real hop count.
+ *
+ * `limit` and `ttl` are passed as FUNCTIONS, not numbers. The throttler resolves
+ * them per request, so the limits are read from the environment on each call rather
+ * than frozen when the module was built. That is what lets the e2e suite retune them
+ * (`resetEnvCache()`) without rebuilding the app, instead of switching the control
+ * off in the environment where it is tested.
+ *
+ * PER PROCESS: @nestjs/throttler's default store is an in-memory Map, so two API
+ * instances mean two independent buckets and the effective limit is N x instances.
+ * See D-008 for what replaces it when the API scales past one instance.
+ */
+export function authThrottlerOptions(): ThrottlerModuleOptions {
+  return {
+    throttlers: [
+      {
+        name: LOGIN_THROTTLER,
+        limit: () => getEnv().AUTH_LOGIN_RATE_LIMIT,
+        ttl: () => getEnv().AUTH_LOGIN_RATE_TTL * 1000,
+      },
+      {
+        name: SIGNUP_THROTTLER,
+        limit: () => getEnv().AUTH_SIGNUP_RATE_LIMIT,
+        ttl: () => getEnv().AUTH_SIGNUP_RATE_TTL * 1000,
+      },
+    ],
+  };
+}

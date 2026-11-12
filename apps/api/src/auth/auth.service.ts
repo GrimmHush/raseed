@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   ERROR_CODES,
@@ -10,10 +10,10 @@ import {
   type SignupInput,
 } from '@raseed/shared';
 import { randomUUID } from 'node:crypto';
-import { AuditService } from '../audit/audit.service';
+import { AuditService, type AuditEntry } from '../audit/audit.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
-import { currentTenantOrNull } from '../tenancy/tenant-context';
+import { currentTenantOrNull, type TenantContext } from '../tenancy/tenant-context';
 import { PasswordService } from './password.service';
 import { TokenService, type RefreshPayload } from './token.service';
 
@@ -22,6 +22,17 @@ export interface AuthResult {
   refreshToken: string;
   user: { id: string; name: string; role: RoleValue; locale: string; homeProjectId: string | null };
   company: { id: string; name: string; defaultLocale: string };
+}
+
+/**
+ * What the request knows that a pre-authentication service cannot read for itself:
+ * there is no tenant context on signup or login, so the controller passes these in
+ * for the audit row (HANDOVER section 13 requires `ip` on every row). Optional, so
+ * a direct caller -- a unit test, or users.e2e-spec calling logout() -- still works.
+ */
+export interface AuthRequestMeta {
+  ip?: string;
+  requestId?: string;
 }
 
 const DAY_MS = 86_400_000;
@@ -35,6 +46,8 @@ export class AuthService {
     private readonly tokens: TokenService,
     private readonly audit: AuditService,
   ) {}
+
+  private readonly logger = new Logger(AuthService.name);
 
   /**
    * Creates company + trial subscription + first MANAGEMENT user (HANDOVER section 8.1).
@@ -54,7 +67,7 @@ export class AuthService {
    * Because this client has no tenancy extension, companyId is passed explicitly
    * on each insert.
    */
-  async signup(input: SignupInput): Promise<AuthResult> {
+  async signup(input: SignupInput, meta: AuthRequestMeta = {}): Promise<AuthResult> {
     // Hash BEFORE the contact pre-check. A taken address returns early, so if the
     // hash came after it, response time alone (~4 ms taken vs ~25 ms free) would
     // reveal whether an address is registered. Both arms must pay the same cost;
@@ -110,13 +123,43 @@ export class AuthService {
         return { company, user };
       });
 
+      // D-009: the audit row is written AFTER the auth transaction, from a tenant
+      // context opened as the company that now exists. One row covers the three
+      // creates (company, subscription, first user); `after` carries the ids so
+      // account creation is reconstructable from it. Best-effort -- see
+      // auditAuthEvent.
+      await this.auditAuthEvent(
+        {
+          companyId: company.id,
+          userId: user.id,
+          role: Role.MANAGEMENT,
+          homeProjectId: null,
+          deviceId,
+          requestId: meta.requestId,
+          ip: meta.ip,
+        },
+        {
+          action: 'COMPANY_CREATED',
+          entity: 'Company',
+          entityId: company.id,
+          after: {
+            companyId: company.id,
+            userId: user.id,
+            role: Role.MANAGEMENT,
+            planId: PlanId.BASIC,
+            subscriptionStatus: 'TRIALING',
+            trialEndsAt: trialEndsAt.toISOString(),
+          },
+        },
+      );
+
       return this.issue(company, user, deviceId, sessionVersion);
     } catch (error) {
       throw await this.translateUniqueViolation(error, input);
     }
   }
 
-  async login(input: LoginInput): Promise<AuthResult> {
+  async login(input: LoginInput, meta: AuthRequestMeta = {}): Promise<AuthResult> {
     // prisma.auth call 2 of 4: the login form has no company selector, so the
     // account must be found across every tenant. This read is the only thing the
     // client does here; the write below is tenant-scoped.
@@ -161,7 +204,50 @@ export class AuthService {
         }),
     );
 
+    // D-009: a second, separate transaction. Folding this into the update above
+    // would make the session bump and its audit row atomic, which is tempting and
+    // wrong here: a failed INSERT aborts the enclosing Postgres transaction, so an
+    // audit outage would become a login outage. Deliberately NOT atomic.
+    await this.auditAuthEvent(
+      {
+        companyId: found.companyId,
+        userId: found.id,
+        role: found.role,
+        homeProjectId: found.homeProjectId,
+        deviceId: input.deviceId,
+        requestId: meta.requestId,
+        ip: meta.ip,
+      },
+      { action: 'USER_LOGGED_IN', entity: 'User', entityId: found.id },
+    );
+
     return this.issue(found.company, updated, input.deviceId, updated.sessionVersion);
+  }
+
+  /**
+   * Writes one audit row for an auth event in its own tenant transaction, after the
+   * authentication write has committed. This is D-009's second design, chosen over
+   * granting `raseed_auth` a scoped INSERT on `audit_logs`: giving the
+   * pre-authentication role any write access to the audit trail is a worse trade
+   * than a best-effort row, and D-003's whole argument is that this role's surface
+   * stays minimal. The cost D-009 names is real -- a crash between the two loses the
+   * row.
+   *
+   * DELIBERATELY SWALLOWS EVERY FAILURE. A user who cannot log in because an audit
+   * insert failed is a worse outcome than a missing audit row, so this logs at error
+   * level and returns. Do not "fix" this into a rethrow, and do not move the call
+   * inside the transaction it follows: both turn an audit fault into an
+   * authentication outage. It is covered by a unit test for exactly that reason.
+   */
+  private async auditAuthEvent(context: Omit<TenantContext, 'db'>, entry: AuditEntry): Promise<void> {
+    try {
+      await this.prisma.runInTenant(context, () => this.audit.record(entry));
+    } catch (error) {
+      this.logger.error(
+        `[${context.requestId ?? 'no-request-id'}] audit row ${entry.action} for company ${context.companyId} was not written`,
+        error instanceof Error ? (error.stack ?? error.message) : String(error),
+      );
+    }
   }
 
   /**

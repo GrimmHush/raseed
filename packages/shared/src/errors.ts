@@ -11,6 +11,13 @@ export const ERROR_CODES = {
   UNAUTHENTICATED: 'UNAUTHENTICATED',
   FORBIDDEN: 'FORBIDDEN',
   INTERNAL: 'INTERNAL',
+  /**
+   * HTTP 429. The caller is being rate limited (login and signup, D-008). A
+   * distinct code because the user must be told to wait, not that the service
+   * broke: without it a throttled response renders as INTERNAL and reads as an
+   * outage rather than a lockout.
+   */
+  RATE_LIMITED: 'RATE_LIMITED',
 
   EMAIL_TAKEN: 'EMAIL_TAKEN',
   PHONE_TAKEN: 'PHONE_TAKEN',

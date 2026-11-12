@@ -4,6 +4,7 @@
   "UNAUTHENTICATED": "Please log in to continue.",
   "FORBIDDEN": "You do not have permission to do that.",
   "INTERNAL": "Something went wrong. Please try again.",
+  "RATE_LIMITED": "Too many attempts. Wait a moment and try again.",
   "EMAIL_TAKEN": "That email is already registered.",
   "PHONE_TAKEN": "That phone number is already registered.",
   "INVALID_CREDENTIALS": "Incorrect login details.",
