@@ -36,7 +36,7 @@ function harness(txError: unknown, taken: { email?: boolean; phone?: boolean } =
     return Promise.resolve(null);
   });
   const prisma = {
-    auth: {
+    unsafeCrossTenantAuth: {
       user: { findFirst },
       $transaction: jest.fn(() => {
         raced = true;
@@ -149,7 +149,7 @@ describe('AuthService auth-event auditing (D-009)', () => {
 
     const prisma = {
       ...(options.noRunInTenant ? {} : { runInTenant }),
-      auth: {
+      unsafeCrossTenantAuth: {
         // Two different reads go through this one mock. Login asks with
         // `include: { company: true }` and must find the account; signup's contact
         // pre-check asks with `select: { id: true }` and must find nothing, or it

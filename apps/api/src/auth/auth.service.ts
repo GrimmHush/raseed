@@ -52,16 +52,18 @@ export class AuthService {
   /**
    * Creates company + trial subscription + first MANAGEMENT user (HANDOVER section 8.1).
    *
-   * prisma.auth (the raseed_auth role, D-003) has FOUR call sites in this file,
-   * each marked "prisma.auth call N of 4": signup's transaction (1), login's
-   * lookup (2), and the two probes in assertContactFree (3, 4). The probes
-   * are one helper (findTakenContact), also used after a P2002. Everything else
-   * here uses runInTenant.
+   * prisma.unsafeCrossTenantAuth (the raseed_auth role, D-003) has FOUR call
+   * sites in this file, each marked "cross-tenant call N of 4": signup's
+   * transaction (1), login's lookup (2), and the two probes in assertContactFree
+   * (3, 4). The probes are one helper (findTakenContact), also used after a
+   * P2002. Everything else here uses runInTenant.
    *
-   * This file is the ONLY place `.auth` may be read: apps/api/.eslintrc.cjs
-   * disables its `no-restricted-syntax` ban here and nowhere else, so a fifth
-   * call site in any other file fails `pnpm lint`. Adding one HERE still costs
-   * nothing but a reviewer's attention -- keep the count in this comment honest.
+   * This file is the ONLY place that name may be read: apps/api/.eslintrc.cjs
+   * disables its `no-restricted-syntax` ban here and nowhere else, and the rule
+   * matches the property name wherever it appears, so no amount of aliasing or
+   * destructuring gets a fifth call site past `pnpm lint` in another file.
+   * Adding one HERE still costs nothing but a reviewer's attention -- keep the
+   * count in this comment honest.
    *
    * Call 1 of 4: no tenant context can exist before the company row does.
    * Because this client has no tenancy extension, companyId is passed explicitly
@@ -87,8 +89,8 @@ export class AuthService {
     const sessionVersion = 1;
 
     try {
-      // prisma.auth call 1 of 4 (signup transaction; INSERT only).
-      const { company, user } = await this.prisma.auth.$transaction(async (tx) => {
+      // cross-tenant call 1 of 4 (signup transaction; INSERT only).
+      const { company, user } = await this.prisma.unsafeCrossTenantAuth.$transaction(async (tx) => {
         const company = await tx.company.create({
           data: { name: input.companyName, defaultLocale: input.locale },
         });
@@ -160,11 +162,11 @@ export class AuthService {
   }
 
   async login(input: LoginInput, meta: AuthRequestMeta = {}): Promise<AuthResult> {
-    // prisma.auth call 2 of 4: the login form has no company selector, so the
+    // cross-tenant call 2 of 4: the login form has no company selector, so the
     // account must be found across every tenant. This read is the only thing the
     // client does here; the write below is tenant-scoped.
     const isEmail = input.identifier.includes('@');
-    const found = await this.prisma.auth.user.findFirst({
+    const found = await this.prisma.unsafeCrossTenantAuth.user.findFirst({
       where: isEmail ? { email: input.identifier } : { phone: input.identifier },
       include: { company: true },
     });
@@ -332,14 +334,14 @@ export class AuthService {
     if (taken === 'phone') throw DomainException.conflict(ERROR_CODES.PHONE_TAKEN);
   }
 
-  /** Both reads here are prisma.auth calls 3 and 4. Email is checked first. */
+  /** Both reads here are cross-tenant calls 3 and 4. Email is checked first. */
   private async findTakenContact(email?: string, phone?: string): Promise<'email' | 'phone' | null> {
-    // prisma.auth call 3 of 4: cross-tenant email existence probe.
-    if (email && (await this.prisma.auth.user.findFirst({ where: { email }, select: { id: true } }))) {
+    // cross-tenant call 3 of 4: email existence probe.
+    if (email && (await this.prisma.unsafeCrossTenantAuth.user.findFirst({ where: { email }, select: { id: true } }))) {
       return 'email';
     }
-    // prisma.auth call 4 of 4: cross-tenant phone existence probe.
-    if (phone && (await this.prisma.auth.user.findFirst({ where: { phone }, select: { id: true } }))) {
+    // cross-tenant call 4 of 4: phone existence probe.
+    if (phone && (await this.prisma.unsafeCrossTenantAuth.user.findFirst({ where: { phone }, select: { id: true } }))) {
       return 'phone';
     }
     return null;

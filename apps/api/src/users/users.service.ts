@@ -52,7 +52,7 @@ export function generateTemporaryPassword(): string {
 
 /**
  * User management (HANDOVER sections 4, 5, 13). Every mutation runs inside the request's
- * tenant transaction, through this.prisma.db: this module never touches prisma.auth.
+ * tenant transaction, through this.prisma.db: this module never touches prisma.unsafeCrossTenantAuth.
  *
  * Users homed in an ARCHIVED project are deliberately NOT blocked (section 5.6: an archived
  * project keeps its data read-only; its people do not disappear). They authenticate and read
