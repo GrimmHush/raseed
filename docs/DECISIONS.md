@@ -250,46 +250,175 @@ added without a direction.
 
 ---
 
-## D-009 — M0 ships with signup, login and logout unaudited
+## D-009 — Signup and login write a best-effort audit row after the auth transaction
 
-**Date:** 2026-11-08
-**Status:** Accepted for M0; M1 work
+**Date:** 2026-11-08; **implemented** 2026-11-11
+**Status:** Implemented in M1 (was: accepted for M0, deferred to M1)
 
-**Context.** HANDOVER section 13 requires an audit row for every create. Signup creates
-a company, a subscription and a user and writes no audit row. Login's session writes
-(`sessionVersion`, `activeDeviceId`, `lastLoginAt`) and logout are also unaudited. M0
-writes exactly one audited action, `USER_LOCALE_CHANGED`.
+**Context.** HANDOVER section 13 requires an audit row for every create. Signup creates a
+company, a subscription and a user and wrote no audit row. Login's session writes
+(`sessionVersion`, `activeDeviceId`, `lastLoginAt`) were also unaudited; logout already
+wrote `USER_LOGGED_OUT` (M0-RULINGS ruling 38). M0 wrote exactly one audited action,
+`USER_LOCALE_CHANGED`.
 
-**Decision.** Record the gap rather than hide it. It is not a one-liner: signup runs on
-`raseed_auth` (D-003), which holds no privilege on `audit_logs`, and there is no tenant
-context yet in which the app role could write one. Auditing signup needs a design
-decision: grant `raseed_auth` a narrowly scoped INSERT on `audit_logs` (with its own RLS
-policy), or write the row afterwards inside `runInTenant` as the new company, accepting
-that a crash between the two loses it.
+It was not a one-liner: signup runs on `raseed_auth` (D-003), which holds no privilege on
+`audit_logs`, and there is no tenant context yet in which the app role could write one.
+This record named two possible designs and said M1 must choose and implement one.
 
-**Consequences.** M1 must choose and implement this, covering signup, login and logout,
-before the audit trail can be called complete. Until then, account creation and session
-events are not reconstructable from `audit_logs`.
+**Decision — the second design.** The audit row is written **after** the auth transaction
+has committed, from a tenant context opened as the company in question
+(`PrismaService.runInTenant`), by the ordinary app role under the ordinary tenant policies.
+The alternative — granting `raseed_auth` a narrowly scoped INSERT on `audit_logs` with its
+own RLS policy — was rejected: giving the **pre-authentication** role any write access to
+the audit trail is a worse trade than a best-effort row, and D-003's whole argument is that
+this role's surface stays minimal. The row is therefore indistinguishable from every other
+audit row in origin and privilege, which is the point of choosing this half of the trade.
+
+**What is written.**
+
+| Event | Action | Entity | Carries |
+|---|---|---|---|
+| Signup | `COMPANY_CREATED` | `Company` | `after`: company id, first user id, role, plan, subscription status, trial end |
+| Login | `USER_LOGGED_IN` | `User` | the `deviceId` the session was bound to |
+| Logout | `USER_LOGGED_OUT` | `User` | (already shipped in M0) |
+
+Signup and login have no tenant context to read `ip` and `requestId` from, so
+`AuthController` passes them to `AuthService` explicitly (`AuthRequestMeta`) and they land
+on the row like every other — section 13 asks for `ip` on all of them.
+
+**A failed audit write does not fail the request.** `AuthService.auditAuthEvent` catches
+everything, logs at error level and returns. A user who cannot log in because an audit
+insert failed is a worse outcome than a missing audit row. Two consequences are deliberate
+and pinned by unit tests in `auth.service.test.ts`, because neither is visible over HTTP:
+
+1. **Login's audit row is NOT atomic with its session bump, by choice.** The session write
+   already runs inside `runInTenant`, so the row could have gone in that transaction. It
+   does not, because a failed INSERT aborts the enclosing Postgres transaction — so
+   "making it atomic" would convert an audit fault into a login outage. It is a second,
+   separate transaction, and that is the whole reason.
+2. The `try` encloses the `runInTenant` **call**, not merely the `await`, so a synchronous
+   failure opening the context is swallowed too rather than escaping as a 500.
+
+### Residue — what is deliberately still missing
+
+**1. The crash window.** Between the committed auth transaction and the audit row there is
+a gap. A process that dies in it leaves a created company, or a bumped session, with no
+audit row — and nothing detects or repairs it. This record named that cost when it offered
+the design; it is accepted, not solved. The only clean fixes are the rejected one (a
+privilege grant to `raseed_auth`) or an outbox row written inside the auth transaction, and
+neither is worth it at this scale. **An auditor must be told that account-creation and
+login rows are best-effort, not guaranteed.** Everything else in `audit_logs` commits with
+the change it describes (`AuditService.record` writes inside the caller's transaction,
+proven by `guards.e2e-spec.ts`, "audit atomicity"); these two actions are the exception,
+and they are the only exception.
+
+**2. One row for three creates.** Signup inserts a company, a subscription and a user and
+writes a single `COMPANY_CREATED` row. Its `after` names all three, so account creation is
+reconstructable from it, but a strict reading of "an audit row for every create" wants
+three. Deliberate: each extra row widens the crash window above and tells a reader nothing
+the one row does not already carry.
+
+**3. Refresh is unaudited.** `POST /auth/refresh` mints an access token many times a day
+per user, and auditing it would bury every other action under token churn. The session it
+refreshes is already represented by its `USER_LOGGED_IN` row.
+
+**4. A refused login writes nothing.** There is no `USER_LOGIN_FAILED` action, so the trail
+shows successes only and cannot evidence a guessing attempt. D-008's throttle is what
+answers that, and it leaves no durable record either. Failed-attempt auditing is a
+follow-up and needs care: a row per failure is itself a write-amplification vector from an
+unauthenticated endpoint.
 
 ---
 
-## D-008 — Rate-limited login is deferred to M1
+## D-008 — Login and signup are rate limited per IP, per process
 
-**Date:** 2026-11-08
-**Status:** Accepted for M0; M1 work
+**Date:** 2026-11-08; **implemented** 2026-11-11
+**Status:** Implemented in M1 (was: accepted for M0, deferred to M1)
 
-**Context.** HANDOVER section 13 requires rate limiting on login. M0 has none, and the
+**Context.** HANDOVER section 13 requires rate limiting on login. M0 had none, and the
 plan never scheduled it; nothing in `apps`, `packages`, `docs` or `README` mentioned it.
+It was deferred to M1 and recorded here so it would not be lost.
 
-**Decision.** Defer to M1 and record it here so it is not lost. The existing
-equal-cost hashing on signup and login (no timing oracle for account existence) is
-unaffected.
+**Decision.** `@nestjs/throttler`, pinned to `6.4.0`, applied as a route-level
+`ThrottlerGuard` on **two** endpoints with **separate buckets**:
 
-**Consequences.** Until it lands, online password guessing is not throttled. It must
-land together with: a `429` entry in `HTTP_STATUS_TO_CODE` (`all-exceptions.filter.ts`), a new error code
-in `@raseed/shared`, and matching Arabic and English catalogue keys. Without all three a
-throttled response renders as `INTERNAL` and tells the user "something went wrong",
-which reads as an outage, not a lockout.
+| Route | Default | Environment variables |
+|---|---|---|
+| `POST /auth/login` | 10 per 60 s | `AUTH_LOGIN_RATE_LIMIT` / `AUTH_LOGIN_RATE_TTL` |
+| `POST /auth/signup` | 5 per 900 s | `AUTH_SIGNUP_RATE_LIMIT` / `AUTH_SIGNUP_RATE_TTL` |
+
+Login is the section 13 requirement: emails and phones are globally unique, so an online
+guesser needs no company selector. Signup is throttled too because unauthenticated
+company creation is the same abuse shape — the dev database had accumulated twelve stray
+companies from automated runs. The buckets are separate so a burst of signups cannot lock
+out logins, which `auth-throttle.e2e-spec.ts` asserts.
+
+**`POST /auth/refresh` is deliberately not throttled.** It authenticates with a signed
+httpOnly cookie, so it is not a guessing surface, and a limit there would log out whoever
+shares an address with a busy tab. Pinned by a test, so the scope is a decision rather
+than an omission.
+
+**What landed with it,** as this record required: a `429` entry in `HTTP_STATUS_TO_CODE`
+(`all-exceptions.filter.ts`), `RATE_LIMITED` in `@raseed/shared`, and Arabic and English
+catalogue keys. Without all three a throttled response renders as `INTERNAL` and tells the
+user "something went wrong", which reads as an outage rather than a lockout.
+
+**Semantics worth knowing before changing a number.** The limit is the count that
+SUCCEEDS — the N+1th request in a window is refused, and the refusal lasts another full
+window (`blockDuration` defaults to `ttl`). The hit is counted by the guard, which runs
+BEFORE the validation pipe and before the tenant interceptor, so a refused request neither
+hashes a password nor opens a transaction — and so every request counts, whether it
+succeeded, failed its password check or failed validation. Ten correct logins a minute
+trip the login limit too. Size these above honest use.
+
+### Residue — what is deliberately still missing
+
+**1. The store is per process.** `@nestjs/throttler`'s default storage is an in-memory
+`Map`, so two API instances mean two independent buckets and the effective limit is
+`N × instances`. A per-process limiter is a real control; a silently-assumed-global one is
+a lie, so it is stated here rather than implied. **What replaces it when the API scales
+past one instance: a shared store** — `@nest-lab/throttler-storage-redis` or equivalent,
+against a Redis the instances share, wired through the `storage` option in
+`apps/api/src/auth/auth.throttle.ts`. That is the only change needed; the limits, the
+error code and the tests already exist. **Until then, running more than one API instance
+silently multiplies the ceiling**, and nothing in the code or the boot guards notices.
+
+**2. It is keyed on `req.ip`, so it inherits every `TRUST_PROXY` mistake (D-007).** This
+is the deployment-shaped failure mode, and it cuts both ways:
+
+- With `TRUST_PROXY=0` **behind a proxy** — which is Railway — every request carries the
+  **proxy's** address. All tenants then share ONE bucket and the limit becomes a
+  **platform-wide lockout**: ten logins a minute across the whole product, after which
+  nobody can sign in at all.
+- With `TRUST_PROXY` **above the real hop count**, a client can forge `X-Forwarded-For`
+  and mint itself a fresh bucket per request, which removes the throttle entirely.
+
+So `TRUST_PROXY=1` in production is no longer only about the audit IP (D-007): it is what
+makes this control both correct and non-catastrophic. Re-check the hop count if a CDN or a
+second proxy is ever put in front, and re-read this entry when doing so.
+
+**3. There is no per-account counter.** The bucket is per IP only, so a shared-NAT office
+is one bucket — colleagues fumbling passwords can lock each other out — and a distributed
+guesser with many addresses gets the full allowance from each one. A per-identifier counter
+beside the per-IP one is the follow-up; it needs the shared store from (1) to be worth
+anything.
+
+**4. No account lockout and no notification.** A throttled attacker waits out the window.
+Progressive delay, a per-account lock after N failures, and telling the account owner are
+all out of scope here.
+
+**How it is tested, because a control switched off in every test run is not tested.** The
+limits are passed to the throttler as resolver FUNCTIONS reading `getEnv()`, so they are
+read per request rather than frozen into the built app. `apps/api/test/setup-env.ts`
+therefore **raises** them for the other suites (the guard still runs, still counts, still
+sets `X-RateLimit-*`) rather than disabling them; `test/helpers/app.ts` exposes
+`resetThrottle()` to empty a bucket mid-suite; and `test/auth-throttle.e2e-spec.ts` lowers
+them to 3 and 2 and proves the real refusal — a 429 whose body is
+`{ code: 'RATE_LIMITED' }`, the correct password refused too once the limit is reached (a
+lockout, not a credential check), the two buckets independent, refresh unaffected, and the
+code carrying a non-generic entry in both catalogues. `playwright.config.ts` raises the
+limits for the API it starts, and its `workers: 1` comment now says that one worker IS
+partly a rate-limit concession.
 
 ---
 
@@ -312,6 +441,13 @@ rejected at boot for the same reason.
 **Consequences.** **Production must set `TRUST_PROXY=1`** (Railway terminates TLS and
 adds one hop). A deploy that forgets it satisfies the schema and silently loses the data.
 Re-check the hop count if a CDN or second proxy is ever put in front.
+
+**It stopped being only about the audit IP (2026-11-11).** The auth rate limits (D-008)
+are keyed on the same `req.ip`. At `TRUST_PROXY=0` behind a proxy every request carries
+the proxy's address, so all tenants share one rate-limit bucket and the limit becomes a
+platform-wide login lockout; above the real hop count a forged `X-Forwarded-For` gives a
+client a fresh bucket per request and removes the throttle. Read D-008's residue before
+changing this value.
 
 ---
 
