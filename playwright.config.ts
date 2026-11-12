@@ -5,7 +5,7 @@ import { defineConfig } from '@playwright/test';
 // .env here so a local run and CI (which writes .env) take the same path.
 // Missing file is fine: a CI runner or a shell may already export everything.
 try {
-  process.loadEnvFile(`${__dirname}/.env`);
+  process.loadEnvFile(`${import.meta.dirname}/.env`);
 } catch {
   // fall through to the required-variable check below
 }
