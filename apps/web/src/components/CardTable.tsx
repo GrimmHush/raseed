@@ -26,7 +26,18 @@ function Badge({ tone, children }: { tone: 'slate' | 'amber'; children: string }
  * local day is right for both shapes. Not `toLocaleDateString`: an Arabic locale answers in Eastern
  * Arabic-Indic digits, which section 12 forbids.
  */
-export function CardTable({ rows, locale }: { rows: CardRow[]; locale: LocaleValue }) {
+export interface CardTableProps {
+  rows: CardRow[];
+  locale: LocaleValue;
+  /**
+   * Names a row's project, for the consolidated card only. The combined running balance is what
+   * makes this necessary: without it, one item held at three sites reads as three times the rows of
+   * one site. Absent for a card scoped to one project, where the column would repeat the filter.
+   */
+  projectName?: (projectId: string) => string;
+}
+
+export function CardTable({ rows, locale, projectName }: CardTableProps) {
   const { t } = useTranslation('movements');
   const th = 'whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-slate-600';
   const td = 'px-3 py-2 text-start align-top tabular-nums';
@@ -38,6 +49,7 @@ export function CardTable({ rows, locale }: { rows: CardRow[]; locale: LocaleVal
         <thead className="bg-slate-50">
           <tr>
             <th scope="col" className={th}>{t('card.date')}</th>
+            {projectName && <th scope="col" className={th}>{t('card.project')}</th>}
             <th scope="col" className={th}>{t('card.type')}</th>
             <th scope="col" className={th}>{t('card.in')}</th>
             <th scope="col" className={th}>{t('card.out')}</th>
@@ -53,6 +65,8 @@ export function CardTable({ rows, locale }: { rows: CardRow[]; locale: LocaleVal
             return (
               <tr key={row.id} className={row.voided ? 'text-slate-400 line-through' : 'text-slate-800'}>
                 <td className={td}>{localDay(new Date(row.occurredAt))}</td>
+                {/* A project name is user data of unknown direction, so it is isolated as AppHeader isolates a company name. */}
+                {projectName && <td className={td}><bdi>{projectName(row.projectId)}</bdi></td>}
                 <td className={td}>
                   <div className="space-y-1">
                     <span className="block">{t(`types.${row.type}`)}</span>

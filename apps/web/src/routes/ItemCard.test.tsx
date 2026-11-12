@@ -201,6 +201,29 @@ describe('ItemCard', () => {
       expect(String(cardCalls[0]![0])).toContain(`projectId=${P1}`);
     });
 
+    it('attributes each row to its project on the consolidated card, and drops the column once one project is chosen', async () => {
+      // Two projects hold the item, against one combined running balance: without the column
+      // these two rows read as two movements at one site.
+      const mock = open('MANAGEMENT', {
+        [CARD]: card([row('m1', { projectId: P1 }), row('m2', { projectId: P2 })]),
+        [CARD_P1]: card([row('m1', { projectId: P1 })]),
+      });
+      await screen.findByTestId('balance-qty');
+      const columns = () => screen.getAllByRole('columnheader').map((h) => h.textContent);
+      // "Project" is the filter's label too, so the header is found among the table's own.
+      expect(within(screen.getByRole('table')).getAllByRole('columnheader').map((h) => h.textContent)).toContain('Project');
+      expect(screen.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[1]?.textContent)).toEqual([
+        'Westlands',
+        'Karen',
+      ]);
+
+      await userEvent.setup().selectOptions(screen.getByLabelText('Project'), P1);
+      await waitFor(() => expect(callsTo(mock, CARD_P1)).toHaveLength(1));
+      await waitFor(() => expect(columns()).not.toContain('Project'));
+      // The row is still there: the column went, not the ledger.
+      expect(screen.getAllByRole('row').slice(1)).toHaveLength(1);
+    });
+
     it('surfaces the API refusal, since hiding the consolidated view is a courtesy and not the guarantee', async () => {
       open('STORES_MANAGER', { [CARD]: reply(403, { code: 'FORBIDDEN' }) });
       expect(await screen.findByText('You do not have permission to do that.')).toBeInTheDocument();

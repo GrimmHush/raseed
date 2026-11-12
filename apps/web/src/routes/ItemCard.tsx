@@ -14,6 +14,9 @@ import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { SelectField } from '../components/ui/SelectField';
 
+/** What an absent figure reads as, as in the ledger itself. */
+const DASH = '—';
+
 /** A calendar day as the whole UTC day the API counts in. */
 const startOfDay = (day: string) => (day ? `${day}T00:00:00.000Z` : undefined);
 const endOfDay = (day: string) => (day ? `${day}T23:59:59.999Z` : undefined);
@@ -181,7 +184,15 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
           {data.rows.length === 0 ? (
             <p className="text-slate-600">{t('card.empty')}</p>
           ) : (
-            <CardTable rows={data.rows} locale={locale} />
+            <CardTable
+              rows={data.rows}
+              locale={locale}
+              // Only the consolidated card interleaves projects, and only then does the column
+              // carry information. A project the list does not name reads as a dash rather than
+              // as a raw id: /projects returns archived projects too, so a historical row still
+              // resolves, and an unnameable one is the server's business, not the reader's.
+              projectName={projectId === '' ? (id) => projects.find((p) => p.id === id)?.name ?? DASH : undefined}
+            />
           )}
 
           {data.nextCursor && (
