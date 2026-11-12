@@ -48,7 +48,18 @@ describe('tenant isolation (HANDOVER section 13)', () => {
         expect(await ctx.owner.user.count({ where: { companyId: t.companyId } })).toBe(2);
         expect(await ctx.owner.project.count({ where: { companyId: t.companyId } })).toBe(1);
         expect(await ctx.owner.subscription.count({ where: { companyId: t.companyId } })).toBe(1);
-        expect(await ctx.owner.auditLog.count({ where: { companyId: t.companyId } })).toBe(1);
+        // Three audited actions per tenant since D-009: the signup, the login
+        // makeTenant performs, and the locale change arranged above. Named rather
+        // than counted, so a missing one says which.
+        const audited = await ctx.owner.auditLog.findMany({
+          where: { companyId: t.companyId },
+          select: { action: true },
+        });
+        expect(audited.map((r) => r.action).sort()).toEqual([
+          'COMPANY_CREATED',
+          'USER_LOCALE_CHANGED',
+          'USER_LOGGED_IN',
+        ]);
       }
     });
   });
@@ -195,11 +206,15 @@ describe('tenant isolation (HANDOVER section 13)', () => {
       expect(byUnique).toBeNull();
     });
 
-    it('scopes audit rows: A sees its own one, B row exists but is invisible', async () => {
+    it('scopes audit rows: every row A sees is its own, and B rows exist but are invisible', async () => {
       const rows = await prisma.runInTenant(asTenant(a), (db) => db.auditLog.findMany({}));
-      expect(rows).toHaveLength(1);
-      expect(rows[0]!.companyId).toBe(a.companyId);
-      expect(await ctx.owner.auditLog.count({ where: { companyId: b.companyId } })).toBe(1);
+      // Asserted as "no foreign companyId among them" rather than as a count: the
+      // number of auth rows per tenant is D-009's business, the isolation is this
+      // test's. The two bounds below keep it meaningful -- A must see something,
+      // and B must have rows for "sees nothing of B" to say anything at all.
+      expect(rows.length).toBeGreaterThan(0);
+      expect([...new Set(rows.map((r) => r.companyId))]).toEqual([a.companyId]);
+      expect(await ctx.owner.auditLog.count({ where: { companyId: b.companyId } })).toBeGreaterThan(0);
     });
 
     it('rejects create, createMany and upsert attributed to B and writes nothing', async () => {
@@ -275,7 +290,8 @@ describe('tenant isolation (HANDOVER section 13)', () => {
       expect(ids(seen.users)).toEqual([a.userId, a.colleagueId].sort());
       expect(ids(seen.projects)).toEqual([a.projectId]);
       expect(seen.subscriptions).toEqual([{ companyId: a.companyId }]);
-      expect(seen.audit).toEqual([{ companyId: a.companyId }]);
+      expect(seen.audit.length).toBeGreaterThan(0);
+      expect([...new Set(seen.audit.map((r) => r.companyId))]).toEqual([a.companyId]);
       expect(seen.companies).toEqual([{ id: a.companyId }]);
     });
 
@@ -341,13 +357,16 @@ describe('tenant isolation (HANDOVER section 13)', () => {
       });
 
       it('extra body keys naming B cannot steer the write', async () => {
+        const bRows = () => ctx.owner.auditLog.count({ where: { companyId: b.companyId } });
+        const before = await bRows();
         const res = await request(app.getHttpServer())
           .patch('/me/locale')
           .set('Authorization', `Bearer ${a.token}`)
           .send({ locale: 'ar', id: b.userId, userId: b.userId, companyId: b.companyId });
         expect(res.status).toBe(200);
         expect((await ctx.owner.user.findUniqueOrThrow({ where: { id: b.userId } })).locale).toBe('en');
-        expect(await ctx.owner.auditLog.count({ where: { companyId: b.companyId } })).toBe(1);
+        // A delta of exactly zero: not one new row under B, whatever B already had.
+        expect(await bRows()).toBe(before);
         expect(await ctx.owner.auditLog.count({ where: { entityId: b.userId, companyId: a.companyId } })).toBe(0);
       });
 
