@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
-import { COMPANY_WIDE_ROLES, formatInt, formatMoney, formatQty, type LocaleValue } from '@raseed/shared';
-import { useApi, type ItemCard as ItemCardData, type ItemDetail, type Project } from '../api/queries';
+import { COMPANY_WIDE_ROLES, formatInt, formatMoney, formatQty, Role, type LocaleValue } from '@raseed/shared';
+import { useApi, type CardRow, type ItemCard as ItemCardData, type ItemDetail, type Project } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
-import { CardTable } from '../components/CardTable';
+import { CardTable, FIRST_PENDING_ROW_ID } from '../components/CardTable';
 import { displayName } from '../components/itemName';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -91,7 +91,21 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
   const [data, setData] = useState<ItemCardData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [priceNotice, setPriceNotice] = useState<string | null>(null);
   const latest = useRef(0);
+
+  /**
+   * Whether this user may price a row, by the row's own project. The same rule as the entry
+   * screen's `canEnterPrices` and the same rule the service enforces (section 4): a STOREKEEPER
+   * only where the project says so, every other role always. On the consolidated card each row may
+   * answer differently, which is why it is asked per row and not once per screen.
+   */
+  const canEnterPrice = useCallback(
+    (cardRow: CardRow) =>
+      session?.user.role !== Role.STOREKEEPER ||
+      Boolean(projects.find((p) => p.id === cardRow.projectId)?.storekeeperCanEnterPrices),
+    [projects, session],
+  );
 
   const canAsk = companyWide || projectId !== '';
   const params = { projectId: projectId || undefined, from: startOfDay(from), to: endOfDay(to) };
@@ -115,6 +129,9 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
     }
   }, [api, forError, item.id, canAsk, pid, pFrom, pTo]);
   useEffect(() => { void load(); }, [load]);
+  // A price notice belongs to the scope it was earned in: "price saved" must not sit over another
+  // project's or another window's ledger.
+  useEffect(() => { setPriceNotice(null); }, [pid, pFrom, pTo]);
 
   async function loadMore() {
     if (!data?.nextCursor) return;
@@ -161,6 +178,14 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
         </div>
       )}
 
+      {/* Outside the loaded card: the re-read it announces clears `data` first, and a notice that
+          blinks out while the server answers reads as nothing having happened. */}
+      {priceNotice && (
+        <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">
+          {priceNotice}
+        </p>
+      )}
+
       {data && (
         <>
           <section aria-label={t('card.balance')} className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -176,9 +201,23 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
           </section>
 
           {data.pricePendingCount > 0 && (
-            <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
-              {t('card.provisional', { count: data.pricePendingCount, n: formatInt(data.pricePendingCount, locale) })}
-            </p>
+            <div className="space-y-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+              <p role="status">
+                {t('card.provisional', { count: data.pricePendingCount, n: formatInt(data.pricePendingCount, locale) })}
+              </p>
+              {/* Offered only when such a row is actually loaded. `pricePendingCount` covers the whole
+                  window up to `to`, including rows before `from` and rows on pages not yet fetched,
+                  so a control that claims to jump to one must first know that one is here. */}
+              {data.rows.some((cardRow) => cardRow.pricePending && !cardRow.voided) && (
+                <button
+                  type="button"
+                  className="min-h-11 font-semibold underline underline-offset-2"
+                  onClick={() => document.getElementById(FIRST_PENDING_ROW_ID)?.focus()}
+                >
+                  {t('card.goToPending')}
+                </button>
+              )}
+            </div>
           )}
 
           {data.rows.length === 0 ? (
@@ -192,6 +231,11 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
               // as a raw id: /projects returns archived projects too, so a historical row still
               // resolves, and an unnameable one is the server's business, not the reader's.
               projectName={projectId === '' ? (id) => projects.find((p) => p.id === id)?.name ?? DASH : undefined}
+              canEnterPrice={canEnterPrice}
+              // The server replayed the ledger from the priced receipt forward, so the card is read
+              // again rather than patched: the balance, every later row's value and the pending
+              // count all moved (section 13).
+              onPriceSettled={(notice) => { setPriceNotice(notice); void load(); }}
             />
           )}
 

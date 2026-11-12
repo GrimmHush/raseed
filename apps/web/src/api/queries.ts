@@ -6,6 +6,7 @@ import type {
   CreateUserInput,
   ProjectStatusValue,
   RoleValue,
+  SetReceiptPriceInput,
   UpdateItemInput,
   UpdateUserInput,
 } from '@raseed/shared';
@@ -255,6 +256,13 @@ export function createApi(fetcher: Fetcher) {
     createReceipt: (input: ReceiptBody) => fetcher<Movement>('/movements/receipt', json('POST', input)),
     createIssue: (input: IssueBody) => fetcher<Movement>('/movements/issue', json('POST', input)),
     createOpeningBalance: (input: OpeningBalanceBody) => fetcher<Movement>('/movements/opening-balance', json('POST', input)),
+    /**
+     * The late price entry of section 7.3. The server replays the item's ledger from this receipt
+     * forward, so the echoed movement is NOT the whole change: every later row's `unitCost` and
+     * `totalValue`, the balance and `pricePendingCount` move too. A caller re-reads the card; it
+     * never patches this response into rows it already holds (section 13).
+     */
+    setPrice: (id: string, input: SetReceiptPriceInput) => fetcher<Movement>(`/movements/${id}/price`, json('PATCH', input)),
     /** The cached balance behind the over-issue warning. Early warning only: the server decides (section 7.2). */
     stockBalance: (itemId: string, projectId: string) => fetcher<StockBalance>(`/stock/balance${qs({ itemId, projectId })}`),
     itemCard: (itemId: string, params: ItemCardParams = {}) => fetcher<ItemCard>(`/items/${itemId}/card${qs({ ...params })}`),
