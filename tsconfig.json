@@ -18,11 +18,18 @@
     "noEmit": true,
     // The base config sets `moduleResolution: "Bundler"`, which is right for the two
     // apps and wrong here: nothing bundles these files. Playwright transforms them and
-    // `node --test` runs e2e/assert-test-database.test.ts directly, both as ESM (see
-    // e2e/package.json), where a relative import needs its extension. Under Bundler,
+    // `node --test` runs e2e/assert-test-database.test.ts directly, both as ESM, where a
+    // relative import needs its extension. Under Bundler,
     // `import './assert-test-database'` typechecked happily and then failed at runtime
     // with ERR_MODULE_NOT_FOUND -- the exact class of break this file exists to catch
     // before the browser suite does. NodeNext makes it TS2835 instead.
+    //
+    // This only binds if the files are ESM to TypeScript, which is decided by the nearest
+    // package.json, NOT by this file: `"type": "module"` at the repo root is what makes
+    // NodeNext mean anything here. It is at the ROOT rather than in e2e/ because both
+    // entries in `include` have to be covered -- scoping it to e2e/ left
+    // playwright.config.ts as CommonJS, so the extension rule skipped it and, worse, it
+    // could no longer import from e2e/ at all (TS1479).
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     // Which is why the explicit .ts extension on those imports is allowed: NodeNext
