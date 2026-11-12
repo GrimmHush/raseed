@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { formatMoney, formatQty, type LocaleValue } from '@raseed/shared';
 import type { CardRow } from '../api/queries';
+import { localDay } from './movementBody';
 
 const DASH = '—';
 
@@ -17,6 +18,13 @@ function Badge({ tone, children }: { tone: 'slate' | 'amber'; children: string }
  * the replay left out has no running balance, and that null is all it means. A row that went below
  * zero keeps its figure and gains a note: imported history will have such rows (section 14), and a
  * card that refuses to show them hides the very defects it is there to report.
+ *
+ * The date is the reader's own calendar day, formatted from local components. `occurredAt` is NOT
+ * always UTC midnight: `movementBody.instantFor` sends today's movement as the instant it was
+ * entered, so slicing the ISO string dates a 01:00 Nairobi entry on the previous day. A back-dated
+ * row is noon UTC, which is the same calendar day in every timezone this product is sold in, so the
+ * local day is right for both shapes. Not `toLocaleDateString`: an Arabic locale answers in Eastern
+ * Arabic-Indic digits, which section 12 forbids.
  */
 export function CardTable({ rows, locale }: { rows: CardRow[]; locale: LocaleValue }) {
   const { t } = useTranslation('movements');
@@ -44,7 +52,7 @@ export function CardTable({ rows, locale }: { rows: CardRow[]; locale: LocaleVal
             const qty = formatQty(row.qty, locale);
             return (
               <tr key={row.id} className={row.voided ? 'text-slate-400 line-through' : 'text-slate-800'}>
-                <td className={td}>{row.occurredAt.slice(0, 10)}</td>
+                <td className={td}>{localDay(new Date(row.occurredAt))}</td>
                 <td className={td}>
                   <div className="space-y-1">
                     <span className="block">{t(`types.${row.type}`)}</span>
