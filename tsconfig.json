@@ -8,12 +8,26 @@
     // browser-only assertions live: a 360px viewport's scroll width and where focus
     // landed. Without DOM those callbacks could only be written as untypechecked
     // strings, which is what this file exists to prevent.
+    //
+    // Note the cost, since it is not free: DOM is ambient, so `document.x` written in
+    // the Node half of a spec -- outside a page.evaluate callback -- also typechecks,
+    // and then throws at runtime. TypeScript has no per-callback lib, and every
+    // alternative is worse, so the three current uses are all inside evaluate
+    // callbacks and a reviewer should keep it that way.
     "lib": ["ES2023", "DOM"],
     "noEmit": true,
-    "declaration": false,
-    "sourceMap": false,
-    // e2e/assert-test-database.test.ts runs under `node --test`, which needs the
-    // explicit .ts extension on relative imports.
+    // The base config sets `moduleResolution: "Bundler"`, which is right for the two
+    // apps and wrong here: nothing bundles these files. Playwright transforms them and
+    // `node --test` runs e2e/assert-test-database.test.ts directly, both as ESM (see
+    // e2e/package.json), where a relative import needs its extension. Under Bundler,
+    // `import './assert-test-database'` typechecked happily and then failed at runtime
+    // with ERR_MODULE_NOT_FOUND -- the exact class of break this file exists to catch
+    // before the browser suite does. NodeNext makes it TS2835 instead.
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    // Which is why the explicit .ts extension on those imports is allowed: NodeNext
+    // would otherwise demand the .js an emitting build would produce, and this project
+    // never emits.
     "allowImportingTsExtensions": true,
     "types": ["node"]
   },
