@@ -7,6 +7,47 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-017 — A movement is DISPLAYED in the reader's local day and FILTERED by whole UTC days
+
+**Date:** 2026-11-12
+**Status:** Accepted for M1; the window half is M3's
+
+**Context.** `occurredAt` is not one shape. `movementBody.instantFor` sends a back-dated movement
+as noon UTC -- the same calendar day in every timezone this product is sold in -- and today's
+movement as the actual instant of entry, so that a delivery recorded at 08:00 is not filed at
+midday. `CardTable` dated every row with `occurredAt.slice(0, 10)`, which is the UTC day. That is
+correct for the first shape and wrong for the second: at 01:00 in Nairobi (UTC+3) the instant of
+entry belongs to the previous UTC day, so the card dated a storekeeper's own entry yesterday.
+
+An earlier ruling on this branch said the slice was right because `occurredAt` is always UTC
+midnight. It is not, and that ruling is superseded here.
+
+**Decision.** The item card renders the **local** calendar day, from local date components through
+the existing `localDay` helper. That is right for both shapes: a noon-UTC row is the same day
+everywhere, and today's real instant is by definition the reader's own day. Not
+`toLocaleDateString` -- section 12 requires Western digits and a stable order in both languages,
+and `toLocaleDateString('ar')` answers `4‏/11‏/2026` with embedded right-to-left marks (and
+`٤‏/١١‏/٢٠٢٦` under a region variant such as `ar-EG`).
+
+The date **window** is unchanged: `ItemCard`'s `startOfDay`/`endOfDay` send
+`T00:00:00.000Z`/`T23:59:59.999Z`, because whole UTC days are what the API counts in. The Company
+row carries no timezone, and adding one is the migration `isBeyondBackdateLimit` already defers to
+M3's reports, where a day boundary changes a number somebody reads.
+
+**Consequences.**
+- The two halves disagree by one day at the boundary, for today's entries only: an entry made at
+  01:00 in Nairobi now displays as the 4th while a `from=` window of the 4th excludes it. A reader
+  who filters to "today" on an early-morning shift can see a row they just entered drop out of the
+  window it is dated in. Accepted for M1 over guessing at a company timezone.
+- **This is now the only place the UTC/local split is visible.** Everything else that reasons
+  about a day -- the back-dating limit, the window, the replay's ordering -- is UTC throughout and
+  consistent with itself. When M3 adds a company timezone, this entry is the whole list of what
+  has to change.
+- Tested with the process clock pinned to `Africa/Nairobi`, because on a UTC machine the defect and
+  the fix render identically and the test would assert nothing.
+
+---
+
 ## D-016 — A movement is refused for the negative positions it ADDS, not for the ledger's history
 
 **Date:** 2026-11-11 (amended the same day: the residual below was ruled in, not deferred)

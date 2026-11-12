@@ -99,6 +99,13 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
    * screen's `canEnterPrices` and the same rule the service enforces (section 4): a STOREKEEPER
    * only where the project says so, every other role always. On the consolidated card each row may
    * answer differently, which is why it is asked per row and not once per screen.
+   *
+   * An ARCHIVED project is deliberately not excluded here, where `MovementEntry` does exclude it,
+   * and the difference is the point: that screen CREATES data, and creating a movement in an
+   * archived project is never valid, whereas pricing COMPLETES data that already exists and is
+   * legitimate in principle. So the control is offered and the server's translated
+   * PROJECT_ARCHIVED refusal explains itself, where a hidden control would leave a pending row
+   * looking actionable with no way for the reader to find out who may act on it.
    */
   const canEnterPrice = useCallback(
     (cardRow: CardRow) =>
