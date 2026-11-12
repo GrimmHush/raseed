@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest';
+import { buildEntry, earliestAllowedDay, exceedsAvailable, instantFor, localDay, movementFieldErrors, type EntryValues } from './movementBody';
+
+const U = '11111111-1111-4111-8111-111111111111';
+const NOW = new Date('2026-11-11T08:30:00.000Z');
+
+describe('exceedsAvailable', () => {
+  it('is false for exactly the available quantity: issuing all of it is allowed', () => {
+    expect(exceedsAvailable('5', '5')).toBe(false);
+    expect(exceedsAvailable('5.000', '5')).toBe(false);
+  });
+
+  it('is true for the smallest step above it, where a float would call 0.1 + 0.2 equal to 0.3', () => {
+    expect(exceedsAvailable('5.001', '5')).toBe(true);
+    expect(exceedsAvailable('0.3', '0.30000000000000004')).toBe(false);
+  });
+
+  it('says nothing about text that is not yet a quantity, rather than throwing while the user types', () => {
+    for (const typed of ['', '.', '5.', 'abc', '-3', '1e3']) expect(exceedsAvailable(typed, '5')).toBe(false);
+  });
+});
+
+describe('instantFor', () => {
+  it('is the moment of entry for today and noon UTC for any other day', () => {
+    expect(instantFor(localDay(NOW), NOW)).toBe(NOW.toISOString());
+    expect(instantFor('2026-11-04', NOW)).toBe('2026-11-04T12:00:00.000Z');
+  });
+});
+
+describe('earliestAllowedDay', () => {
+  it('counts whole UTC days back, so a day exactly N back is the first allowed', () => {
+    expect(earliestAllowedDay(NOW, 7)).toBe('2026-11-04');
+    expect(earliestAllowedDay(new Date('2026-11-11T00:00:00.000Z'), 7)).toBe('2026-11-04');
+    expect(earliestAllowedDay(new Date('2026-11-11T23:59:59.999Z'), 7)).toBe('2026-11-04');
+  });
+
+  it('crosses a month and a year boundary', () => {
+    expect(earliestAllowedDay(new Date('2026-01-03T10:00:00.000Z'), 7)).toBe('2025-12-27');
+  });
+});
+
+describe('buildEntry', () => {
+  const base: EntryValues = { type: 'RECEIPT', projectId: U, itemId: U, qty: '8', date: localDay(NOW), price: '', priceOffered: true };
+
+  it('builds a receipt without a price when none was typed', () => {
+    const built = buildEntry(base, NOW);
+    expect(built.ok && built.body).not.toHaveProperty('unitPrice');
+  });
+
+  it('drops a price that was not on offer, whatever the field still holds', () => {
+    const built = buildEntry({ ...base, price: '10', priceOffered: false }, NOW);
+    expect(built.ok && built.body).not.toHaveProperty('unitPrice');
+  });
+
+  it('accepts a free delivery priced at zero, which is not the same as no price', () => {
+    const built = buildEntry({ ...base, price: '0' }, NOW);
+    expect(built.ok && (built.body as { unitPrice?: string }).unitPrice).toBe('0');
+  });
+
+  it('refuses a future day with the future-date message, not a generic one', () => {
+    expect(buildEntry({ ...base, date: '2026-11-13' }, NOW)).toEqual({ ok: false, errors: { future: true } });
+  });
+
+  it('reads Arabic-Indic and Eastern Arabic-Indic digits in the quantity and the price, whoever called it', () => {
+    const arabic = buildEntry({ ...base, qty: '١٢٫٥', price: '٧٢٥' }, NOW);
+    expect(arabic.ok && arabic.body).toMatchObject({ qty: '12.5', unitPrice: '725' });
+    const eastern = buildEntry({ ...base, qty: '۸', price: '۷۲۵' }, NOW);
+    expect(eastern.ok && eastern.body).toMatchObject({ qty: '8', unitPrice: '725' });
+  });
+
+  it('reads an Arabic-digit unit cost on an opening balance', () => {
+    const built = buildEntry({ ...base, type: 'OPENING_BALANCE', price: '٧٠٠' }, NOW);
+    expect(built.ok && built.body).toMatchObject({ unitCost: '700' });
+  });
+
+  it('refuses zero, which the API refuses too', () => {
+    expect(buildEntry({ ...base, qty: '0' }, NOW)).toEqual({ ok: false, errors: { qty: true } });
+  });
+});
+
+describe('movementFieldErrors', () => {
+  it('maps the paths the API names, and ignores one it cannot place', () => {
+    expect(movementFieldErrors([{ path: 'unitCost', code: 'x' }, { path: 'itemId', code: 'x' }, { path: 'cursor', code: 'x' }])).toEqual({
+      price: true,
+      item: true,
+    });
+  });
+});

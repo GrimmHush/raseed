@@ -12,3 +12,24 @@ process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 process.env.MIGRATION_DATABASE_URL = process.env.TEST_MIGRATION_DATABASE_URL;
 process.env.AUTH_DATABASE_URL = process.env.TEST_AUTH_DATABASE_URL;
 process.env.ADMIN_DATABASE_URL = process.env.TEST_ADMIN_DATABASE_URL;
+
+// ---- Auth rate limits (docs/DECISIONS.md D-008) ----
+// RAISED, not switched off. ThrottlerGuard still runs on every /auth/login and
+// /auth/signup in this suite, still counts the hit and still sets the
+// X-RateLimit-* headers; only the ceiling is lifted above what the suite does.
+// It has to be: auth.e2e-spec.ts alone posts 20 signups and 17 logins from one
+// IP, and the production defaults (5 signups / 15 min, 10 logins / min) would
+// refuse most of them.
+//
+// The limits are read from the environment PER REQUEST (see
+// src/auth/auth.throttle.ts), so a spec that wants the real thing lowers these
+// and calls resetEnvCache() -- auth-throttle.e2e-spec.ts does, and proves the
+// 429 fires. A suite that wants a clean bucket instead calls resetThrottle()
+// from test/helpers/app.ts.
+//
+// An individual spec may override these before createTestApp(); whatever it
+// sets wins, because nothing here is frozen into the built app.
+process.env.AUTH_LOGIN_RATE_LIMIT ??= '200';
+process.env.AUTH_LOGIN_RATE_TTL ??= '60';
+process.env.AUTH_SIGNUP_RATE_LIMIT ??= '200';
+process.env.AUTH_SIGNUP_RATE_TTL ??= '60';

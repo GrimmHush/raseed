@@ -56,6 +56,14 @@ describe('/me', () => {
     });
   });
 
+  it('carries the back-dating limit, the default and a changed one, so a date input can bound itself', async () => {
+    const read = async () =>
+      (await request(app.getHttpServer()).get('/me').set('Authorization', `Bearer ${token}`).expect(200)).body.company.backdateLimitDays;
+    expect(await read()).toBe(7);
+    await ctx.owner.company.updateMany({ data: { backdateLimitDays: 14 } });
+    expect(await read()).toBe(14);
+  });
+
   it('never exposes the password hash or session version', async () => {
     const res = await request(app.getHttpServer()).get('/me').set('Authorization', `Bearer ${token}`).expect(200);
     const body = JSON.stringify(res.body);
@@ -147,10 +155,13 @@ describe('/me', () => {
         .set('Authorization', `Bearer ${token}`)
         .send({ locale: 'en' })
         .expect(200);
+      // Scoped to this action: signup and login write their own rows now (D-009),
+      // so an unfiltered read would pick those up as well.
       const rows = await ctx.owner.$queryRaw<
         { companyId: string; deviceId: string; requestId: string; ip: string | null; before: unknown; after: unknown; cid: string }[]
       >`SELECT a."companyId", a."deviceId", a."requestId", a.ip, a.before, a.after, u."companyId" AS cid
-        FROM audit_logs a JOIN users u ON u.id = a."actorId"`;
+        FROM audit_logs a JOIN users u ON u.id = a."actorId"
+        WHERE a.action = 'USER_LOCALE_CHANGED'`;
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ deviceId: 'device-a', before: { locale: 'ar' }, after: { locale: 'en' } });
       expect(rows[0]!.companyId).toBe(rows[0]!.cid);
@@ -163,13 +174,18 @@ describe('/me', () => {
     // AuditService.record() is never called here. It is NOT rollback coverage; see
     // guards.e2e-spec.ts ('audit atomicity') for that.
     it('writes no audit row when validation fails', async () => {
+      // A delta, not an absolute zero: the signup and login in beforeEach write
+      // their own rows (D-009). Still counts EVERY row, so a stray write from any
+      // action would fail this.
+      const count = async (): Promise<number> =>
+        (await ctx.owner.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM audit_logs`)[0]!.n;
+      const before = await count();
       await request(app.getHttpServer())
         .patch('/me/locale')
         .set('Authorization', `Bearer ${token}`)
         .send({ locale: 'fr' })
         .expect(422);
-      const rows = await ctx.owner.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM audit_logs`;
-      expect(rows[0]!.n).toBe(0);
+      expect(await count()).toBe(before);
     });
   });
 

@@ -1,0 +1,81 @@
+import { render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
+import { initI18n, setLocale } from '../i18n';
+import * as auth from '../auth/AuthProvider';
+import { AppNav } from './AppNav';
+
+function signInAs(role: string) {
+  vi.spyOn(auth, 'useAuth').mockReturnValue({
+    session: {
+      accessToken: 't',
+      user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId: null },
+      company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en' },
+    },
+    loading: false, restoring: false, notice: null,
+    signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(),
+  });
+}
+
+function linkNames(): string[] {
+  const nav = screen.getByRole('navigation');
+  return within(nav).getAllByRole('link').map((a) => a.textContent ?? '');
+}
+
+describe('AppNav', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  // HANDOVER section 4. Each row is the whole list, so a link a role should not
+  // have fails here as surely as a missing one.
+  it.each([
+    ['STOREKEEPER', ['Dashboard', 'Items', 'Record movement']],
+    ['ACCOUNTANT', ['Dashboard', 'Items']],
+    ['STORES_MANAGER', ['Dashboard', 'Items', 'Record movement', 'Users', 'Projects']],
+    ['MANAGEMENT', ['Dashboard', 'Items', 'Users', 'Projects']],
+  ])('shows only the links %s may use', (role, expected) => {
+    signInAs(role!);
+    render(<MemoryRouter><AppNav /></MemoryRouter>);
+    expect(linkNames()).toEqual(expected);
+  });
+
+  it('points each link at its own route', () => {
+    signInAs('STORES_MANAGER');
+    render(<MemoryRouter><AppNav /></MemoryRouter>);
+    const hrefs = Object.fromEntries(
+      screen.getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')]),
+    );
+    expect(hrefs).toEqual({
+      Dashboard: '/',
+      Items: '/items',
+      'Record movement': '/movements/new',
+      Users: '/settings/users',
+      Projects: '/settings/projects',
+    });
+  });
+
+  it('marks the current page for assistive technology', () => {
+    signInAs('MANAGEMENT');
+    render(<MemoryRouter initialEntries={['/settings/projects']}><AppNav /></MemoryRouter>);
+    expect(screen.getByRole('link', { name: 'Projects' })).toHaveAttribute('aria-current', 'page');
+    // "/" must not stay highlighted on every page.
+    expect(screen.getByRole('link', { name: 'Dashboard' })).not.toHaveAttribute('aria-current');
+  });
+
+  it('grants a role it does not know only what every role has, not the restricted links', () => {
+    signInAs('SOMETHING_ELSE');
+    render(<MemoryRouter><AppNav /></MemoryRouter>);
+    expect(linkNames()).toEqual(['Dashboard', 'Items']);
+  });
+
+  it('labels the links in Arabic', async () => {
+    await setLocale('ar');
+    signInAs('STOREKEEPER');
+    render(<MemoryRouter><AppNav /></MemoryRouter>);
+    expect(linkNames()).toEqual(['لوحة المعلومات', 'الأصناف', 'تسجيل حركة']);
+  });
+});

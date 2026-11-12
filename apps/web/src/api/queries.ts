@@ -1,0 +1,285 @@
+import { useMemo, useRef } from 'react';
+import type {
+  CreateCategoryInput,
+  CreateItemInput,
+  CreateProjectInput,
+  CreateUserInput,
+  ProjectStatusValue,
+  RoleValue,
+  SetReceiptPriceInput,
+  UpdateItemInput,
+  UpdateUserInput,
+} from '@raseed/shared';
+import { useAuth } from '../auth/AuthProvider';
+
+/**
+ * The one typed layer over the API. A component never calls `authedFetch` itself:
+ * it calls a method here, so the request shape, the response type and the path of
+ * every endpoint live in exactly one place.
+ *
+ * Conventions for adding an endpoint (Tasks 12 to 14 extend this file):
+ *  - one method per endpoint, named for what it does, taking one typed argument
+ *    (the shared zod schema's input type for a write) and returning the response type;
+ *  - response types are written out here from what the API sends, not inferred;
+ *  - methods throw `ApiError` untouched. Turning a code into text is the caller's
+ *    job, through `useErrorText`;
+ *  - no business logic: a method sends and receives, nothing more.
+ */
+export type Fetcher = <T>(path: string, init?: RequestInit) => Promise<T>;
+
+const json = (method: 'POST' | 'PATCH', body: unknown): RequestInit => ({
+  method,
+  body: JSON.stringify(body),
+});
+
+type QueryValue = string | number | boolean | null | undefined;
+
+/**
+ * Builds a query string ("?a=1&b=x", or "" when nothing is set) for a GET path.
+ * null, undefined and '' are left out, so a cleared filter does not send `q=`.
+ * Values are encoded; `false` and 0 are real values and are kept.
+ */
+export function qs(params: Record<string, QueryValue>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === null || value === undefined || value === '') continue;
+    search.set(key, String(value));
+  }
+  const text = search.toString();
+  return text ? `?${text}` : '';
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  status: ProjectStatusValue;
+  extraSeats: number;
+  storekeeperCanEnterPrices: boolean;
+  requireApprovalOverPlan: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** `max` is null on a plan with no project limit. */
+export interface ProjectUsage {
+  used: number;
+  max: number | null;
+}
+
+export interface ProjectList {
+  projects: Project[];
+  /** Present only for company-wide roles; the plan limit is not a STOREKEEPER's or ACCOUNTANT's business (section 4). */
+  usage?: ProjectUsage;
+}
+
+/** Never carries a password hash, session version or device id: the API does not select them. */
+export interface User {
+  id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  role: RoleValue;
+  homeProjectId: string | null;
+  locale: string;
+  active: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SeatUsage {
+  used: number;
+  total: number;
+}
+
+export interface UserList {
+  users: User[];
+  /**
+   * For `?projectId`, else the caller's own home project, else null: a MANAGEMENT
+   * user with no home project, before any project exists. Not an error.
+   */
+  seats: SeatUsage | null;
+}
+
+/** The only response that ever carries `temporaryPassword`; it is shown once and never sent again. */
+export interface CreatedUser {
+  user: User;
+  temporaryPassword: string;
+}
+
+/** `reauthRequired` is the server's decision: the role or home project changed. */
+export interface UserChange {
+  user: User;
+  reauthRequired: boolean;
+}
+
+/** Either name may be null: an item or category has at least one, not necessarily both. */
+export interface Category {
+  id: string;
+  nameEn: string | null;
+  nameAr: string | null;
+}
+
+/** Quantities are decimal strings on the wire, never numbers. */
+export interface Item {
+  id: string;
+  code: string;
+  nameEn: string | null;
+  nameAr: string | null;
+  categoryId: string;
+  unit: string;
+  minQty: string | null;
+  tracksExpiry: boolean;
+  dimensions: string | null;
+  pcsPerBox: number | null;
+  m2PerBox: string | null;
+  imageUrl: string | null;
+  notes: string | null;
+  customFields: Record<string, string | number | boolean | null> | null;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * One item as GET /catalog/items/:id returns it. `hasMovements` freezes the code (section 7.1). It is
+ * optional here on purpose: a missing signal leaves the code field editable and the API's
+ * ITEM_CODE_IMMUTABLE refuses, because the disabled field is a courtesy and the refusal is the guarantee.
+ */
+export interface ItemDetail extends Item {
+  hasMovements?: boolean;
+}
+
+export interface ItemPage {
+  items: Item[];
+  /** Null on the last page. */
+  nextCursor: string | null;
+}
+
+export interface ItemListParams {
+  /** Matched against code, English name and Arabic name at once; the server escapes % and _. */
+  q?: string;
+  cursor?: string;
+}
+
+/** Wire shapes of the three movement writes: the instant is an ISO string here (the shared schema parses it to a Date). */
+interface MovementBody {
+  projectId: string;
+  itemId: string;
+  qty: string;
+  occurredAt: string;
+}
+export type ReceiptBody = MovementBody & { unitPrice?: string };
+export type IssueBody = MovementBody;
+export type OpeningBalanceBody = MovementBody & { unitCost: string };
+
+/** The movement as the API echoes it back. Only what a caller reads is typed. */
+export interface Movement {
+  id: string;
+  type: string;
+  projectId: string;
+  itemId: string;
+  qty: string;
+  pricePending: boolean;
+}
+
+/** `provisional` is true while any receipt in scope still waits for a price (section 7.3). */
+export interface StockBalance {
+  qty: string;
+  avgCost: string;
+  value: string;
+  provisional: boolean;
+}
+
+export interface CardRow {
+  id: string;
+  type: string;
+  direction: 'IN' | 'OUT';
+  projectId: string;
+  qty: string;
+  unitPrice: string | null;
+  unitCost: string | null;
+  totalValue: string | null;
+  pricePending: boolean;
+  occurredAt: string;
+  /** Reversed by a VOID (section 7.4): shown struck through, not hidden. */
+  voided: boolean;
+  /** False for a row the replay left out. `runningBalance` is null for exactly those rows. */
+  inBalance: boolean;
+  /** The running balance went below zero here. Reported, never an error (section 14). */
+  negative: boolean;
+  runningBalance: { qty: string; avgCost: string; value: string } | null;
+}
+
+export interface ItemCard {
+  rows: CardRow[];
+  /** Closing balance of the window, the same on every page. */
+  balance: StockBalance;
+  /** Carried into a date window; a windowed card that opens at zero is wrong. */
+  openingBalance: { qty: string; avgCost: string; value: string };
+  /** Non-zero means the valuation is provisional (section 7.3). */
+  pricePendingCount: number;
+  nextCursor: string | null;
+}
+
+export interface ItemCardParams {
+  /** Absent asks for the consolidated view, which the API refuses to a STOREKEEPER or ACCOUNTANT. */
+  projectId?: string;
+  from?: string;
+  to?: string;
+  cursor?: string;
+}
+
+/** The part of GET /me a screen reads. The back-dating limit lets a date input bound itself; the server's refusal stays the guarantee. */
+export interface Me {
+  company: { backdateLimitDays: number };
+}
+
+export function createApi(fetcher: Fetcher) {
+  return {
+    me: () => fetcher<Me>('/me'),
+    listProjects: () => fetcher<ProjectList>('/projects'),
+    createProject: (input: CreateProjectInput) => fetcher<Project>('/projects', json('POST', input)),
+    listUsers: (projectId?: string) => fetcher<UserList>(`/users${qs({ projectId })}`),
+    createUser: (input: CreateUserInput) => fetcher<CreatedUser>('/users', json('POST', input)),
+    updateUser: (id: string, input: UpdateUserInput) => fetcher<UserChange>(`/users/${id}`, json('PATCH', input)),
+    // These two POST with no body and answer 201 (NestJS's POST default), with the same shape as an update.
+    deactivateUser: (id: string) => fetcher<UserChange>(`/users/${id}/deactivate`, { method: 'POST' }),
+    reactivateUser: (id: string) => fetcher<UserChange>(`/users/${id}/reactivate`, { method: 'POST' }),
+    listCategories: () => fetcher<Category[]>('/catalog/categories'),
+    listItems: (params: ItemListParams = {}) => fetcher<ItemPage>(`/catalog/items${qs({ ...params })}`),
+    getItem: (id: string) => fetcher<ItemDetail>(`/catalog/items/${id}`),
+    createItem: (input: CreateItemInput) => fetcher<Item>('/catalog/items', json('POST', input)),
+    /** A blank or null name clears it; an omitted field is left as it is. */
+    updateItem: (id: string, input: UpdateItemInput) => fetcher<Item>(`/catalog/items/${id}`, json('PATCH', input)),
+    createCategory: (input: CreateCategoryInput) => fetcher<Category>('/catalog/categories', json('POST', input)),
+    createReceipt: (input: ReceiptBody) => fetcher<Movement>('/movements/receipt', json('POST', input)),
+    createIssue: (input: IssueBody) => fetcher<Movement>('/movements/issue', json('POST', input)),
+    createOpeningBalance: (input: OpeningBalanceBody) => fetcher<Movement>('/movements/opening-balance', json('POST', input)),
+    /**
+     * The late price entry of section 7.3. The server replays the item's ledger from this receipt
+     * forward, so the echoed movement is NOT the whole change: every later row's `unitCost` and
+     * `totalValue`, the balance and `pricePendingCount` move too. A caller re-reads the card; it
+     * never patches this response into rows it already holds (section 13).
+     */
+    setPrice: (id: string, input: SetReceiptPriceInput) => fetcher<Movement>(`/movements/${id}/price`, json('PATCH', input)),
+    /** The cached balance behind the over-issue warning. Early warning only: the server decides (section 7.2). */
+    stockBalance: (itemId: string, projectId: string) => fetcher<StockBalance>(`/stock/balance${qs({ itemId, projectId })}`),
+    itemCard: (itemId: string, params: ItemCardParams = {}) => fetcher<ItemCard>(`/items/${itemId}/card${qs({ ...params })}`),
+  };
+}
+
+export type Api = ReturnType<typeof createApi>;
+
+/**
+ * The API bound to the signed-in session. The returned object keeps the same
+ * identity for the life of the component, so it is safe in an effect's
+ * dependency list: `authedFetch` itself changes whenever the access token is
+ * refreshed, and depending on it would refetch on every refresh.
+ */
+export function useApi(): Api {
+  const { authedFetch } = useAuth();
+  const latest = useRef<Fetcher>(authedFetch);
+  latest.current = authedFetch;
+  return useMemo(() => createApi((path, init) => latest.current(path, init)), []);
+}

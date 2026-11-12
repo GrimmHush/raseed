@@ -30,6 +30,19 @@ describe('Field', () => {
     expect(screen.getByText('Check this field')).toBeVisible();
   });
 
+  it('links extra descriptions and an outside invalid state to the control', () => {
+    // A message shared by several controls (a pair of names) lives outside any one Field.
+    render(
+      <>
+        <Field id="a" label="Name A" hint="Hint" invalid describedBy="shared-error"><Input name="a" /></Field>
+        <p id="shared-error">Shared problem</p>
+      </>,
+    );
+    const input = screen.getByLabelText('Name A');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(input).toHaveAccessibleDescription('Hint Shared problem');
+  });
+
   it('describes only what exists', () => {
     render(<Field id="a" label="Name"><Input name="a" /></Field>);
     const input = screen.getByLabelText('Name');

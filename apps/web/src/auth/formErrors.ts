@@ -5,6 +5,50 @@ import { ApiError } from '../api/client';
 
 interface Issue { path: PropertyKey[]; message: string }
 
+/** A field a server 422 named: a dotted zod path and the zod issue code. No message text is ever sent. */
+export interface ServerField { path: string; code: string }
+
+/** Where an item-form error can be shown. `names` is the pair of names taken together. */
+export const SHOWN_FIELDS = ['code', 'nameEn', 'nameAr', 'names', 'categoryId', 'unit', 'minQty'] as const;
+export type ShownField = (typeof SHOWN_FIELDS)[number];
+export type FieldErrors = Partial<Record<ShownField, string>>;
+
+/**
+ * Turns the fields a 422 named (from the server, or from the shared schema client-side: same
+ * shape) into text against the fields the form shows.
+ *
+ * "Needs a name" is raised under the path `nameEn` whichever name was cleared, with the issue
+ * code `custom` (a refine on create, the database CHECK on update). It belongs to the pair, so it
+ * is shown once for both. Any other issue on a name is about that name alone.
+ *
+ * Returns an empty object when nothing named is a field the form shows; the caller then needs a
+ * form-level message, because a form that highlights nothing looks like a dead button.
+ */
+export function itemFieldErrors(fields: ServerField[], text: { names: string; generic: string }): FieldErrors {
+  const out: FieldErrors = {};
+  for (const { path, code } of fields) {
+    const head = path.split('.')[0] ?? '';
+    const key = head === 'nameEn' && code === 'custom' ? 'names' : head;
+    if (!(SHOWN_FIELDS as readonly string[]).includes(key)) continue;
+    out[key as ShownField] ??= key === 'names' ? text.names : text.generic;
+  }
+  return out;
+}
+
+/**
+ * The fields a server 422 names, or an empty list. An empty list is a real case, not an
+ * oversight: a 422 raised from a database constraint instead of from zod need not name any, so
+ * the caller must have a form-level message for it.
+ */
+export function serverFields(error: unknown): ServerField[] {
+  if (!(error instanceof ApiError) || error.status !== 422) return [];
+  const fields = (error.details as { fields?: unknown } | undefined)?.fields;
+  if (!Array.isArray(fields)) return [];
+  return fields.filter(
+    (f): f is ServerField => typeof f === 'object' && f !== null && typeof f.path === 'string' && typeof f.code === 'string',
+  );
+}
+
 /**
  * Turns API failures and zod issues into user-facing text by looking the stable
  * code up in errors.json. Messages from the API are never displayed.

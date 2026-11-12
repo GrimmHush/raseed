@@ -1,8 +1,10 @@
+import { Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import type { SignupInput } from '@raseed/shared';
+import type { LoginInput, SignupInput } from '@raseed/shared';
 import { DomainException } from '../common/errors/domain.exception';
 import type { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from './auth.service';
+import type { AuditService } from '../audit/audit.service';
 import type { PasswordService } from './password.service';
 import type { TokenService } from './token.service';
 
@@ -34,7 +36,7 @@ function harness(txError: unknown, taken: { email?: boolean; phone?: boolean } =
     return Promise.resolve(null);
   });
   const prisma = {
-    auth: {
+    unsafeCrossTenantAuth: {
       user: { findFirst },
       $transaction: jest.fn(() => {
         raced = true;
@@ -43,7 +45,7 @@ function harness(txError: unknown, taken: { email?: boolean; phone?: boolean } =
     },
   } as unknown as PrismaService;
   const passwords = { hash: jest.fn().mockResolvedValue('hash') } as unknown as PasswordService;
-  return { service: new AuthService(prisma, passwords, {} as TokenService), findFirst };
+  return { service: new AuthService(prisma, passwords, {} as TokenService, {} as AuditService), findFirst };
 }
 
 const base = { name: 'N', companyName: 'C', password: 'longenough-1', locale: 'en' } as const;
@@ -103,5 +105,142 @@ describe('AuthService.signup unique-violation mapping (meta.target is null)', ()
     const boom = new Error('boom');
     const { service } = harness(boom);
     await expect(service.signup(emailOnly)).rejects.toBe(boom);
+  });
+});
+
+/**
+ * D-009: the audit row for signup and login is written AFTER the auth transaction,
+ * in its own tenant context, and a failure to write it must NOT fail the request --
+ * a user who cannot log in because an audit insert failed is a worse outcome than a
+ * missing audit row. That swallow is deliberate and invisible over HTTP (the
+ * response is a 200 either way), so it is pinned here: it is exactly the kind of
+ * thing a later refactor "fixes" back into a hard failure.
+ */
+describe('AuthService auth-event auditing (D-009)', () => {
+  const company = { id: 'c0000000-0000-0000-0000-000000000001', name: 'C', defaultLocale: 'en' };
+  const user = {
+    id: 'u0000000-0000-0000-0000-000000000001',
+    companyId: company.id,
+    name: 'N',
+    role: 'MANAGEMENT' as const,
+    locale: 'en',
+    homeProjectId: null,
+    passwordHash: 'hash',
+    active: true,
+    sessionVersion: 1,
+    company,
+  };
+
+  interface AuditHarness {
+    service: AuthService;
+    record: jest.Mock;
+    runInTenant: jest.Mock;
+    logged: jest.SpyInstance;
+  }
+
+  function auditHarness(options: { auditFails?: boolean; noRunInTenant?: boolean } = {}): AuditHarness {
+    const record = jest.fn(
+      options.auditFails
+        ? () => Promise.reject(new Error('permission denied for table audit_logs'))
+        : () => Promise.resolve(),
+    );
+    const db = { user: { update: jest.fn().mockResolvedValue({ ...user, sessionVersion: 2 }) } };
+    const runInTenant = jest.fn((_ctx: unknown, fn: (db: unknown) => Promise<unknown>) => fn(db));
+
+    const prisma = {
+      ...(options.noRunInTenant ? {} : { runInTenant }),
+      unsafeCrossTenantAuth: {
+        // Two different reads go through this one mock. Login asks with
+        // `include: { company: true }` and must find the account; signup's contact
+        // pre-check asks with `select: { id: true }` and must find nothing, or it
+        // returns EMAIL_TAKEN before it ever reaches the audit write.
+        user: {
+          findFirst: jest.fn((args: { include?: unknown }) =>
+            Promise.resolve(args.include ? user : null),
+          ),
+        },
+        $transaction: jest.fn().mockResolvedValue({ company, user }),
+      },
+    } as unknown as PrismaService;
+
+    const passwords = {
+      hash: jest.fn().mockResolvedValue('hash'),
+      verify: jest.fn().mockResolvedValue(true),
+      dummyVerify: jest.fn().mockResolvedValue(undefined),
+    } as unknown as PasswordService;
+    const tokens = {
+      signAccess: jest.fn().mockReturnValue('access'),
+      signRefresh: jest.fn().mockReturnValue('refresh'),
+    } as unknown as TokenService;
+
+    // Swallowed failures are logged at error level; silence it and assert on it.
+    const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+    return { service: new AuthService(prisma, passwords, tokens, { record } as unknown as AuditService), record, runInTenant, logged };
+  }
+
+  const loginInput = { identifier: 'a@b.co', password: 'longenough-1', deviceId: 'device-a' } as LoginInput;
+  const signupInput = { name: 'N', companyName: 'C', password: 'longenough-1', locale: 'en', email: 'a@b.co' } as SignupInput;
+
+  it('audits a signup as COMPANY_CREATED, naming the three rows it created', async () => {
+    const { service, record, runInTenant } = auditHarness();
+    await expect(service.signup(signupInput, { ip: '1.2.3.4', requestId: 'req-1' })).resolves.toMatchObject({
+      accessToken: 'access',
+    });
+
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record.mock.calls[0]![0]).toMatchObject({
+      action: 'COMPANY_CREATED',
+      entity: 'Company',
+      entityId: company.id,
+      after: { companyId: company.id, userId: user.id, role: 'MANAGEMENT', planId: 'BASIC' },
+    });
+    // Written as the new company, with what only the request knows.
+    expect(runInTenant.mock.calls[0]![0]).toMatchObject({
+      companyId: company.id,
+      userId: user.id,
+      ip: '1.2.3.4',
+      requestId: 'req-1',
+    });
+  });
+
+  it('audits a login as USER_LOGGED_IN, in a SECOND transaction after the session bump', async () => {
+    const { service, record, runInTenant } = auditHarness();
+    await expect(service.login(loginInput, { ip: '1.2.3.4' })).resolves.toMatchObject({ accessToken: 'access' });
+
+    // Two calls, not one: folding the audit insert into the transaction that bumps
+    // sessionVersion would make an audit fault abort the login (a failed INSERT
+    // aborts the enclosing Postgres transaction). Deliberately not atomic.
+    expect(runInTenant).toHaveBeenCalledTimes(2);
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record.mock.calls[0]![0]).toMatchObject({
+      action: 'USER_LOGGED_IN',
+      entity: 'User',
+      entityId: user.id,
+    });
+    expect(runInTenant.mock.calls[1]![0]).toMatchObject({ companyId: company.id, deviceId: 'device-a', ip: '1.2.3.4' });
+  });
+
+  it('still logs the user in when the audit insert fails, and logs the loss', async () => {
+    const { service, logged } = auditHarness({ auditFails: true });
+    await expect(service.login(loginInput)).resolves.toMatchObject({ accessToken: 'access' });
+    expect(logged).toHaveBeenCalledTimes(1);
+    expect(logged.mock.calls[0]![0]).toContain('USER_LOGGED_IN');
+  });
+
+  it('still completes the signup when the audit insert fails, and logs the loss', async () => {
+    const { service, logged } = auditHarness({ auditFails: true });
+    await expect(service.signup(signupInput)).resolves.toMatchObject({ accessToken: 'access' });
+    expect(logged).toHaveBeenCalledTimes(1);
+    expect(logged.mock.calls[0]![0]).toContain('COMPANY_CREATED');
+  });
+
+  it('survives a SYNCHRONOUS failure opening the tenant context, not just a rejected promise', async () => {
+    // The `try` must enclose the runInTenant CALL, not only the await: a throw on
+    // the way in (a missing dependency, a context error) would otherwise escape and
+    // turn an audit fault into a 500 on a successful login.
+    const { service, logged } = auditHarness({ noRunInTenant: true });
+    await expect(service.signup(signupInput)).resolves.toMatchObject({ accessToken: 'access' });
+    expect(logged).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,5 +1,5 @@
 import type { ArgumentMetadata, PipeTransform } from '@nestjs/common';
-import type { ZodSchema } from 'zod';
+import type { ZodType, ZodTypeDef } from 'zod';
 
 /**
  * Validates a body, query or route param against a schema from @raseed/shared, so the API and
@@ -15,7 +15,7 @@ import type { ZodSchema } from 'zod';
  * otherwise attach the pipe to the individual parameter.
  */
 export class ZodValidationPipe<T> implements PipeTransform<unknown, T> {
-  constructor(private readonly schema: ZodSchema<T>) {}
+  constructor(private readonly schema: ZodType<T, ZodTypeDef, unknown>) {}
 
   transform(value: unknown, metadata?: ArgumentMetadata): T {
     if (metadata && metadata.type === 'custom') return value as T;

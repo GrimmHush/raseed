@@ -1,5 +1,6 @@
 import type { INestApplication, ModuleMetadata } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { getStorageToken, type ThrottlerStorageService } from '@nestjs/throttler';
 import { PrismaClient } from '@prisma/client';
 import { seedPlans } from '../../prisma/seed';
 import { AppModule } from '../../src/app.module';
@@ -51,6 +52,22 @@ export async function createTestApp(extraImports: ModuleMetadata['imports'] = []
 }
 
 /**
+ * Empties the auth rate-limit buckets for this app (docs/DECISIONS.md D-008).
+ *
+ * The escape hatch for a suite that logs in more often than the configured limit
+ * allows: the guard stays on and keeps counting, the tally just starts again. Each
+ * createTestApp() gets its own in-memory ThrottlerStorageService, so counts do not
+ * leak between suites; this is for repeated logins WITHIN one suite.
+ *
+ * Reaches into the default store's `storage` Map, which @nestjs/throttler exposes
+ * as a public getter. Pending decrement timers are left alone: they look the key up
+ * again and tolerate finding nothing.
+ */
+export function resetThrottle(ctx: TestApp): void {
+  (ctx.app.get<ThrottlerStorageService>(getStorageToken())).storage.clear();
+}
+
+/**
  * Truncates tenant tables between tests. Runs on the ADMIN connection -- the
  * app role deliberately holds no TRUNCATE in any environment, and the
  * migration role, being a non-superuser owner since Task 4, is itself subject
@@ -58,6 +75,6 @@ export async function createTestApp(extraImports: ModuleMetadata['imports'] = []
  */
 export async function resetDb(ctx: TestApp): Promise<void> {
   await ctx.owner.$executeRawUnsafe(
-    'TRUNCATE TABLE audit_logs, users, projects, subscriptions, companies CASCADE',
+    'TRUNCATE TABLE audit_logs, movements, item_balances, items, categories, users, projects, subscriptions, companies CASCADE',
   );
 }

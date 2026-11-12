@@ -3,7 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import type { INestApplication } from '@nestjs/common';
 import { ERROR_CODES } from '@raseed/shared';
 import { PasswordService } from '../src/auth/password.service';
-import { createTestApp, resetDb, type TestApp } from './helpers/app';
+import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
 
 const signup = {
   companyName: 'Nairobi Contractors Ltd',
@@ -31,7 +31,14 @@ describe('auth', () => {
     app = ctx.app;
   });
   afterAll(() => ctx.close());
-  beforeEach(() => resetDb(ctx));
+  beforeEach(async () => {
+    await resetDb(ctx);
+    // This file posts 20 signups and 17 logins from one address. The limits are
+    // raised for the suite (test/setup-env.ts), but clearing the buckets as well
+    // means a later change to those numbers cannot quietly fail this file --
+    // without anyone switching the guard off. See docs/DECISIONS.md D-008.
+    resetThrottle(ctx);
+  });
 
   describe('POST /auth/signup', () => {
     it('creates the company, a 7-day trial and a MANAGEMENT user', async () => {
@@ -443,6 +450,86 @@ describe('auth', () => {
         .set('Authorization', `Bearer ${first.body.accessToken}`)
         .expect(204);
       await agent.post('/auth/refresh').send({}).expect(401);
+    });
+  });
+
+  /**
+   * HANDOVER section 13 requires an audit row for every create; docs/DECISIONS.md
+   * D-009 is the decision. These rows are written AFTER the auth transaction, from
+   * a tenant context opened as the company in question, and a failure to write one
+   * does not fail the request -- see the unit tests in auth.service.test.ts for
+   * that half, which cannot be arranged over HTTP.
+   */
+  describe('audit rows for signup and login (D-009)', () => {
+    const rows = (action: string) => ctx.owner.auditLog.findMany({ where: { action } });
+
+    it('audits a signup, naming the company, the first user and the trial', async () => {
+      const res = await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
+
+      const [row] = await rows('COMPANY_CREATED');
+      expect(row).toMatchObject({
+        companyId: res.body.company.id,
+        actorId: res.body.user.id,
+        entity: 'Company',
+        entityId: res.body.company.id,
+      });
+      expect(row!.after).toMatchObject({
+        companyId: res.body.company.id,
+        userId: res.body.user.id,
+        role: 'MANAGEMENT',
+        planId: 'BASIC',
+        subscriptionStatus: 'TRIALING',
+      });
+      // Section 13 wants ip and a request id on every row; signup has no tenant
+      // context, so the controller has to hand them over explicitly.
+      expect(row!.ip).toEqual(expect.stringMatching(/\d|:/));
+      expect(row!.requestId).toEqual(expect.any(String));
+      expect(row!.deviceId).toEqual(expect.stringMatching(/^signup-/));
+    });
+
+    it('audits a login, with the device it bound', async () => {
+      const created = await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ identifier: signup.email, password: signup.password, deviceId: 'device-x' })
+        .expect(200);
+
+      const [row] = await rows('USER_LOGGED_IN');
+      expect(row).toMatchObject({
+        companyId: created.body.company.id,
+        actorId: created.body.user.id,
+        entity: 'User',
+        entityId: created.body.user.id,
+        deviceId: 'device-x',
+      });
+      expect(row!.ip).toEqual(expect.stringMatching(/\d|:/));
+    });
+
+    it('writes the signup row under the new company, which is the only place RLS lets it be read', async () => {
+      const res = await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
+      const [row] = await rows('COMPANY_CREATED');
+      // The row is tenant-scoped like every other: it was written by the app role
+      // inside the new company's context, not by raseed_auth (D-003, D-009).
+      expect(row!.companyId).toBe(res.body.company.id);
+    });
+
+    it('writes no login row for a refused login', async () => {
+      await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ identifier: signup.email, password: 'wrong password entirely', deviceId: 'device-x' })
+        .expect(401);
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ identifier: 'nobody@example.com', password: signup.password, deviceId: 'device-x' })
+        .expect(401);
+      expect(await rows('USER_LOGGED_IN')).toHaveLength(0);
+    });
+
+    it('writes no signup row for a refused signup', async () => {
+      await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
+      await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(409);
+      expect(await rows('COMPANY_CREATED')).toHaveLength(1);
     });
   });
 });

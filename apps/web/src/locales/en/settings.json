@@ -1,0 +1,59 @@
+{
+  "projects": {
+    "title": "Projects",
+    "listLabel": "Your projects",
+    "usage_one": "{{used}} of {{max}} project in use",
+    "usage_other": "{{used}} of {{max}} projects in use",
+    "usageUnlimited_one": "{{used}} project in use. Your plan has no limit.",
+    "usageUnlimited_other": "{{used}} projects in use. Your plan has no limit.",
+    "empty": "No projects yet. Add your first project to start recording stock.",
+    "archived": "Archived",
+    "nameLabel": "Project name",
+    "add": "Add project",
+    "limitReached": "Your plan's project limit is reached. Upgrade your plan or archive a project to add another."
+  },
+  "users": {
+    "title": "Users",
+    "listLabel": "Users in this project",
+    "projectLabel": "Project",
+    "seats_one": "{{used}} of {{total}} seat used",
+    "seats_other": "{{used}} of {{total}} seats used",
+    "seatsNone": "Seats are counted per project. Create a project to start adding users.",
+    "empty": "No users in this project yet.",
+    "seatsFull": "Every seat in this project is in use. Add an extra seat or deactivate a user to add another.",
+    "inactive": "Inactive",
+    "edit": "Edit",
+    "deactivate": "Deactivate",
+    "reactivate": "Reactivate",
+    "roleLabel": "Role",
+    "editRole": "Role of {{name}}",
+    "editProject": "Project of {{name}}",
+    "editHint": "Changing a role or project signs the user out. They must log in again.",
+    "reauthNotice": "{{name}} has been signed out and must log in again.",
+    "roles": {
+      "STOREKEEPER": "Storekeeper",
+      "ACCOUNTANT": "Accountant",
+      "STORES_MANAGER": "Stores manager",
+      "MANAGEMENT": "Management"
+    },
+    "add": "Add user",
+    "nameLabel": "Name",
+    "emailLabel": "Email",
+    "phoneLabel": "Phone",
+    "joins": "New users join {{name}}.",
+    "password": {
+      "title": "Temporary password for {{name}}",
+      "body": "Read this password to the new user or send it to them yourself. Raseed does not email it.",
+      "wontShow": "This password will not be shown again.",
+      "lost": "If you lose it, deactivate this user and create the account again to get a new password.",
+      "copy": "Copy password",
+      "copied": "Copied",
+      "copyFailed": "Could not copy. Select the password and copy it by hand.",
+      "confirm": "I have saved this password",
+      "done": "Done"
+    },
+    "editFor": "Edit {{name}}",
+    "deactivateFor": "Deactivate {{name}}",
+    "reactivateFor": "Reactivate {{name}}"
+  }
+}
