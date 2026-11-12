@@ -354,9 +354,16 @@ export class MovementsService {
     // the first's price and its replayed valuation.
     const before = await this.prisma.db.movement.findUniqueOrThrow({
       where: { id },
-      select: { type: true, pricePending: true, unitPrice: true },
+      select: { type: true, pricePending: true, unitPrice: true, voided: true },
     });
-    if (before.type !== MovementType.RECEIPT || !before.pricePending) {
+    // `voided` is part of the same condition, not a separate rule: a reversed receipt is not
+    // waiting for a price. The replay omits it and the card's `pricePendingCount` does not count
+    // it, so pricing one would write a price, clear the flag and audit a valuation change to a row
+    // the ledger ignores -- a change no figure anywhere would reflect. M1 ships no void endpoint,
+    // so no HTTP path reaches this; M2's voids are what make it reachable, and it is one condition
+    // wide, so it is closed here rather than left for the reader who meets it as a bug (D-016's
+    // argument, same shape).
+    if (before.type !== MovementType.RECEIPT || !before.pricePending || before.voided) {
       throw DomainException.conflict(ERROR_CODES.PRICE_NOT_PENDING, { movementId: id });
     }
 

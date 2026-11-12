@@ -516,6 +516,51 @@ describe('/movements', () => {
       expect(res.body.code).toBe(ERROR_CODES.PRICE_NOT_PENDING);
     });
 
+    /**
+     * A reversed receipt is not waiting for a price: the replay omits it and the item card's
+     * `pricePendingCount` does not count it, so pricing one would write a price, clear the flag and
+     * audit a valuation change that no figure anywhere reflects. M1 ships no void endpoint, so the
+     * fixture is seeded with the owner client exactly as the already-negative ledger above is;
+     * M2's voids are what make this reachable over HTTP.
+     */
+    it('refuses a price on a VOIDED price-pending receipt, and writes nothing for it', async () => {
+      const createdById = (await ctx.owner.user.findFirstOrThrow({ where: { companyId } })).id;
+      const voided = await ctx.owner.movement.create({
+        data: {
+          companyId,
+          projectId,
+          itemId,
+          type: 'RECEIPT',
+          direction: 'IN',
+          qty: '10',
+          pricePending: true,
+          voided: true,
+          occurredAt: new Date(),
+          createdById,
+        },
+        select: { id: true },
+      });
+
+      const res = await setPrice(voided.id, '800').expect(409);
+      expect(res.body.code).toBe(ERROR_CODES.PRICE_NOT_PENDING);
+      const row = await movementRow(voided.id);
+      expect(row.pricePending).toBe(true);
+      expect(row.unitPrice).toBeNull();
+      expect(
+        await ctx.owner.auditLog.count({ where: { companyId, action: 'MOVEMENT_PRICE_SET', entityId: voided.id } }),
+      ).toBe(0);
+
+      // The control, without which the refusal above is satisfied by price entry being broken for
+      // everything: an ordinary pending receipt in the same ledger is still priced.
+      const pending = (await receipt({ qty: '10' }).expect(201)).body.id as string;
+      await setPrice(pending, '800').expect(200);
+      const priced = await movementRow(pending);
+      expect(priced.pricePending).toBe(false);
+      expect(priced.unitPrice?.toFixed(4)).toBe('800.0000');
+      // The voided row is still ignored by the valuation: 10 bags at 800, not 20.
+      expect((await balanceOf()).qty.toFixed(0)).toBe('10');
+    });
+
     it('returns NOT_FOUND for a price entry against an unknown movement', async () => {
       const pending = (await receipt({ qty: '10' }).expect(201)).body.id as string;
       const res = await setPrice('11111111-1111-4111-8111-111111111111', '800').expect(404);
