@@ -293,9 +293,13 @@ and pinned by unit tests in `auth.service.test.ts`, because neither is visible o
 
 1. **Login's audit row is NOT atomic with its session bump, by choice.** The session write
    already runs inside `runInTenant`, so the row could have gone in that transaction. It
-   does not, because a failed INSERT aborts the enclosing Postgres transaction — so
-   "making it atomic" would convert an audit fault into a login outage. It is a second,
-   separate transaction, and that is the whole reason.
+   does not, because a failed INSERT aborts the enclosing Postgres transaction — so a
+   caught error would still fail the commit, and "making it atomic" would convert an audit
+   fault into a login outage. It is a second, separate transaction, and that is the whole
+   reason. **Login therefore opens two transactions, and the second one is not redundant.**
+   A reader optimising away the "extra" `runInTenant` is the realistic failure here, which
+   is why a unit test asserts `runInTenant` is called exactly TWICE rather than merely
+   asserting that the row is written.
 2. The `try` encloses the `runInTenant` **call**, not merely the `await`, so a synchronous
    failure opening the context is swallowed too rather than escaping as a 500.
 
@@ -584,33 +588,57 @@ nothing but `AuthService` may use it.
 
 **Correction (2026-11-11): the client is NOT private to `AuthModule`.** This record
 previously claimed the discipline was "enforced by that client being private to
-`AuthModule`". It never was. `PrismaService` declares `readonly auth: PrismaClient`
+`AuthModule`". It never was. `PrismaService` declares `readonly auth: PrismaClient` (now `unsafeCrossTenantAuth`)
 (`apps/api/src/prisma/prisma.service.ts`) and `PrismaModule` is `@Global()`, so every
 module that injects `PrismaService` can reach the cross-tenant client; M1 added six such
 services. The only thing standing between a new service and a tenant-boundary bypass was
 a comment in `AuthService` asking the reader to grep.
 
-What is true now: **a public field on a global provider, guarded by a lint rule and four
-audited call sites.** The rule is `no-restricted-syntax` in `apps/api/.eslintrc.cjs`
-(`CROSS_TENANT_CLIENT`), disabled by an `overrides` entry only for
-`src/auth/auth.service.ts`, and it fails `pnpm lint` on any `.auth` read whose object is
-named for a Prisma service. Verified by introducing a violation in `users.service.ts` and
-watching the build fail.
+What is true now: **a public field on a global provider, guarded by a lint rule that
+matches the field's name wherever it appears, and four audited call sites.** The rule is
+`no-restricted-syntax` in `apps/api/.eslintrc.cjs` (`CROSS_TENANT_CLIENT`), disabled by an
+`overrides` entry only for `src/auth/auth.service.ts`.
 
-**The gap the rule leaves.** It matches name shape, not type. `this.prisma.auth`,
-`prisma.auth`, `prismaService.auth` and `ctx.prisma.auth` are caught. THREE shapes are
-not, confirmed by putting each one in a spec file and watching only the third fail the
-build:
+**The field was renamed from `auth` to `unsafeCrossTenantAuth`** to make that possible. Two
+things fall out of the name, and both are the point:
+
+- It carries the warning to every call site. The most dangerous object in the codebase
+  should not be spelled like a module directory.
+- It is unique in this codebase, so the rule can restrict the **property name** and ignore
+  the object entirely. `req.auth` and `this.auth` (the injected `AuthService`) are
+  untouched, which a name-shaped rule on `auth` could never have managed.
+
+**Why the property name and not the object.** The first version of this rule (2026-11-11)
+matched the object expression — `this.prisma.auth`, `prisma.auth`, `prismaService.auth`.
+Three shapes walked straight past it, confirmed by putting each in a spec file and watching
+only one fail the build:
 
 1. destructuring — `const { auth } = this.prisma;`
 2. aliasing — `const p = this.prisma; p.auth`
-3. **reading it straight off a resolved provider** — `app.get(PrismaService).auth`. The
-   object is a call expression, so it has neither `name` nor `property.name` for the
-   selector to match. This is the shape a test or a probe module would most naturally
-   reach for, which makes it the likeliest of the three to appear.
+3. reading it off a resolved provider — `app.get(PrismaService).auth`, whose object is a
+   call expression with no `name` or `property.name` at all. That is the shape a test or a
+   probe module reaches for first, so it was the likeliest of the three to appear.
 
-ESLint 8 has no type-aware member-access restriction, so closing these needs the
-structural fix below.
+**Nothing can avoid naming the property**, so the name is what is restricted. Four
+selectors cover it: a member read in any shape, a computed read with a string literal, and
+an `ObjectPattern` key in either plain or renaming form (a pattern is not a member
+expression, so it needs its own). **All five shapes — the three above plus a renaming
+destructure and a computed read — were re-run against the hardened rule and each fails
+`pnpm lint` with its own error.** That is the evidence for the claim in this paragraph; it
+is not inferred from the selectors.
+
+**The four exemptions inside `prisma.service.ts`** are the ones the declaring class cannot
+avoid: construct, connect, hand to the boot guard, disconnect. That file is deliberately
+**not** exempted as a whole — each use carries its own `eslint-disable-next-line`, so every
+exemption stays visible in review and a fifth could not be added there by accident either.
+
+**What the rule still cannot do.** It is syntactic, not type-aware: ESLint 8 has no
+type-aware member-access restriction, so a future field on some unrelated object that
+happened to be called `unsafeCrossTenantAuth` would also be flagged (harmless), and a
+caller that obtained the client through an intermediate of its own — a helper that returns
+it, a value passed as an argument and read as `client.user` — would not be. Both require
+someone to first write one of the flagged shapes to get hold of it, which is the chokepoint
+the rule defends. The structural fix below removes the chokepoint instead of guarding it.
 The gap is stated rather than papered over: a decision record that overstates its own
 enforcement is worse than one that admits the gap, because the next reader stops checking.
 
