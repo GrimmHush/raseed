@@ -58,6 +58,15 @@
     "opening": "Opening balance",
     "provisional_one": "Value is provisional: {{n}} receipt is waiting for a price.",
     "provisional_other": "Value is provisional: {{n}} receipts are waiting for a price.",
+    "goToPending": "Go to the first receipt waiting for a price",
+    "actions": "Actions",
+    "price": {
+      "action": "Enter price",
+      "label": "Unit price (KES)",
+      "save": "Save price",
+      "saved": "Price saved. The movements from it onward have been revalued.",
+      "invalid": "Enter a valid price."
+    },
     "ledger": "Movements",
     "date": "Date",
     "type": "Type",

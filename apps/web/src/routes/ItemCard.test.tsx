@@ -4,7 +4,8 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
-import { callsTo, reply, stubApi } from '../test/stubApi';
+import { FIRST_PENDING_ROW_ID } from '../components/CardTable';
+import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { ItemCard } from './ItemCard';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
@@ -306,6 +307,130 @@ describe('ItemCard', () => {
       expect(await screen.findByText('Something went wrong. Please try again.')).toBeInTheDocument();
       await u.selectOptions(screen.getByLabelText('Project'), P2);
       await waitFor(() => expect(screen.queryByText('Something went wrong. Please try again.')).not.toBeInTheDocument());
+    });
+  });
+
+  /**
+   * HANDOVER section 7.3: the price arrives after the receipt, and setting it replays the ledger
+   * from that receipt forward. 63 of the pilot customer's 149 receipts arrive unpriced, and entering
+   * them is the ACCOUNTANT's whole responsibility under section 4.
+   */
+  describe('late price entry', () => {
+    const M = '44444444-4444-4444-8444-444444444444';
+    const PRICE = `/movements/${M}/price`;
+    const SAVED = 'Price saved. The movements from it onward have been revalued.';
+    const GOTO = 'Go to the first receipt waiting for a price';
+
+    const pendingRow = (over: Record<string, unknown> = {}) =>
+      row(M, { pricePending: true, unitPrice: null, unitCost: '0', totalValue: '0', runningBalance: bal('100', '0', '0'), ...over });
+    const pendingCard = () =>
+      card([pendingRow()], { pricePendingCount: 1, balance: { ...bal('100', '0', '0'), provisional: true } });
+    /** The movement the PATCH echoes. Its figures are wrong on purpose: none of them may reach the screen. */
+    const echoed = reply(200, { id: M, type: 'RECEIPT', projectId: P1, itemId: I1, qty: '999', pricePending: false });
+    const soloProject = reply(200, { projects: [project(P1, 'Westlands')] });
+
+    const save = async (price: string) => {
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('button', { name: 'Enter price' }));
+      await u.type(screen.getByLabelText('Unit price (KES)'), price);
+      await u.click(screen.getByRole('button', { name: 'Save price' }));
+    };
+
+    /**
+     * The one that matters. The replay moves the balance, every later row's value and the pending
+     * count, so the only correct answer is to read the card again: patching the row from the PATCH
+     * response would show a figure the server never computed, and summing rows in the browser is
+     * wrong on page two of a paginated ledger anyway (section 13).
+     */
+    it('re-reads the whole card from the server after a price is set, rather than patching what it holds', async () => {
+      const after = card([pendingRow({ pricePending: false, unitPrice: '820', unitCost: '820', totalValue: '82000', runningBalance: bal('100', '820', '82000') })], {
+        pricePendingCount: 0,
+        balance: { ...bal('100', '820', '82000'), provisional: false },
+      });
+      let reads = 0;
+      const mock = open('STORES_MANAGER', {
+        [CARD]: () => (reads++ === 0 ? pendingCard() : after),
+        [PRICE]: echoed,
+      });
+      expect(await screen.findByTestId('balance-value')).toHaveTextContent('0.00');
+
+      await save('820');
+
+      await waitFor(() => expect(screen.getByTestId('balance-value')).toHaveTextContent('82,000.00'));
+      expect(bodyOf(callsTo(mock, PRICE)[0])).toEqual({ unitPrice: '820' });
+      expect(callsTo(mock, CARD)).toHaveLength(2);
+      expect(screen.getByText(SAVED)).toBeInTheDocument();
+      // The provisional notice went with the server's count, not with a local decrement.
+      expect(screen.queryByText(/provisional/i)).not.toBeInTheDocument();
+      expect(screen.getByTestId('balance-avg')).toHaveTextContent('820.00');
+      // Nothing from the echoed movement: its quantity of 999 appears nowhere.
+      expect(screen.getByRole('table').textContent).not.toContain('999');
+    });
+
+    it.each(['ACCOUNTANT', 'STORES_MANAGER', 'MANAGEMENT'])('offers price entry to %s, for whom prices are in scope', async (role) => {
+      open(role, { '/projects': soloProject, [CARD]: pendingCard(), [CARD_P1]: pendingCard() });
+      expect(await screen.findByRole('button', { name: 'Enter price' })).toBeInTheDocument();
+    });
+
+    it('offers a STOREKEEPER nothing on a project that does not let them price (section 4)', async () => {
+      const mock = open('STOREKEEPER', { '/projects': soloProject, [CARD_P1]: pendingCard() });
+      await screen.findByTestId('balance-qty');
+      // Absent, not disabled: a disabled control still discloses the feature.
+      expect(screen.queryByRole('button', { name: 'Enter price' })).not.toBeInTheDocument();
+      expect(screen.queryByText('Actions')).not.toBeInTheDocument();
+      // They can still see which row is waiting, and still find it.
+      expect(screen.getByText('Price pending')).toBeInTheDocument();
+      expect(callsTo(mock, PRICE)).toHaveLength(0);
+    });
+
+    /** The positive control: without it, the test above is satisfied by the feature being broken for everyone. */
+    it('offers it to a STOREKEEPER on a project that does, and sends the price', async () => {
+      const allowed = reply(200, { projects: [{ ...project(P1, 'Westlands'), storekeeperCanEnterPrices: true }] });
+      const mock = open('STOREKEEPER', { '/projects': allowed, [CARD_P1]: pendingCard(), [PRICE]: echoed });
+      await save('800');
+      await waitFor(() => expect(callsTo(mock, PRICE)).toHaveLength(1));
+      expect(bodyOf(callsTo(mock, PRICE)[0])).toEqual({ unitPrice: '800' });
+    });
+
+    /** Section 4: hiding the control is a courtesy, the API's refusal is the guarantee. Here the UI offered and the API said no. */
+    it('surfaces a PRICE_NOT_ALLOWED refusal of a price the screen did offer, and does not re-read', async () => {
+      const mock = open('MANAGEMENT', { [CARD]: pendingCard(), [PRICE]: reply(403, { code: 'PRICE_NOT_ALLOWED' }) });
+      await save('800');
+      expect(await screen.findByText('You cannot enter prices on this project.')).toBeInTheDocument();
+      expect(callsTo(mock, CARD)).toHaveLength(1);
+      expect(screen.queryByText(SAVED)).not.toBeInTheDocument();
+    });
+
+    it('treats a receipt another manager priced first as settled: says why, and re-reads', async () => {
+      let reads = 0;
+      const mock = open('STORES_MANAGER', {
+        [CARD]: () => (reads++ === 0 ? pendingCard() : card([pendingRow({ pricePending: false, unitCost: '900', totalValue: '90000' })], { pricePendingCount: 0 })),
+        [PRICE]: reply(409, { code: 'PRICE_NOT_PENDING' }),
+      });
+      await save('800');
+      expect(await screen.findByText('This receipt is not waiting for a price.')).toBeInTheDocument();
+      await waitFor(() => expect(callsTo(mock, CARD)).toHaveLength(2));
+      expect(screen.queryByRole('button', { name: 'Enter price' })).not.toBeInTheDocument();
+    });
+
+    it('sends the reader from the provisional notice to the first row waiting for a price', async () => {
+      open('STORES_MANAGER', { [CARD]: card([row('priced'), pendingRow()], { pricePendingCount: 1 }) });
+      await screen.findByRole('table');
+      await userEvent.setup().click(screen.getByRole('button', { name: GOTO }));
+      const rows = screen.getAllByRole('row');
+      expect(document.activeElement).toBe(document.getElementById(FIRST_PENDING_ROW_ID));
+      // The second body row, which is the pending one, not the priced row above it.
+      expect(document.activeElement).toBe(rows[2]);
+    });
+
+    /**
+     * `pricePendingCount` counts the whole window up to `to`, including rows before `from` and rows
+     * on pages not yet fetched. A control promising to jump to one must know one is loaded.
+     */
+    it('states the count but offers no jump when no pending row is on this page', async () => {
+      open('STORES_MANAGER', { [CARD]: card([row('priced')], { pricePendingCount: 3 }) });
+      expect(await screen.findByText('Value is provisional: 3 receipts are waiting for a price.')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: GOTO })).not.toBeInTheDocument();
     });
   });
 
