@@ -142,7 +142,11 @@ describe('CardTable dates', () => {
     process.env.TZ = 'Africa/Nairobi';
   });
   afterAll(() => {
-    process.env.TZ = original;
+    // Deleted, not assigned: TZ is usually unset, and `process.env.TZ = undefined` leaves the
+    // literal string "undefined", which ICU resolves as Etc/Unknown. A test about environment
+    // hygiene must not leave the environment in a state it was never in.
+    if (original === undefined) delete process.env.TZ;
+    else process.env.TZ = original;
   });
 
   beforeEach(async () => {
