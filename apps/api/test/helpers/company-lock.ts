@@ -55,10 +55,12 @@ export async function raceOnCompanyLock<T>(options: {
       // only for a backend actually blocked on a lock.
       //
       // DEPENDENCY: this counts EVERY backend blocked on a lock in the test database, which is
-      // safe only because `jest-e2e.config.js` pins `maxWorkers: 1` -- no other suite can be
-      // mid-transaction. Raising the worker count makes this count another suite's waiter and
-      // release the gate early; narrow the predicate (back to matching the statement text)
-      // before doing that.
+      // safe only because the e2e suites run one at a time -- no other suite can be
+      // mid-transaction. The pin is `--runInBand` in `apps/api/package.json`'s `test:e2e`
+      // script, NOT a `maxWorkers` setting in `jest-e2e.config.js`: a review checked, and
+      // `jest --showConfig --maxWorkers=3` reports 3, so the config does not hold this.
+      // Running these in parallel makes this count another suite's waiter and release the
+      // gate early; narrow the predicate (back to matching the statement text) first.
       //
       // The statement text is deliberately NOT matched. A build with the lock deleted still
       // parks here -- on the foreign-key `KEY SHARE` its insert needs on the same company row

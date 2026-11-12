@@ -637,8 +637,16 @@ a comment in `AuthService` asking the reader to grep.
 
 What is true now: **a public field on a global provider, guarded by a lint rule that
 matches the field's name wherever it appears, and four audited call sites.** The rule is
-`no-restricted-syntax` in `apps/api/.eslintrc.cjs` (`CROSS_TENANT_CLIENT`), disabled by an
-`overrides` entry only for `src/auth/auth.service.ts`.
+`no-restricted-syntax` in the **root** `.eslintrc.cjs` (`CROSS_TENANT_CLIENT`), disabled by an
+`overrides` entry in `apps/api/.eslintrc.cjs` only for `src/auth/auth.service.ts`.
+
+It lives at the root because it did not, at first. The rule was defined in
+`apps/api/.eslintrc.cjs`, which covers only that package, while `pnpm lint` also lints `e2e/`
+and `playwright.config.ts` with the root config -- so a plain `p.unsafeCrossTenantAuth`, the
+very shape the rule documents itself against, passed both `pnpm lint` and `pnpm typecheck`
+from `e2e/`. A Playwright fixture importing `PrismaService` to seed data is an ordinary thing
+to write. A ban's scope is part of the ban: one loaded for some of the repo is not a guard,
+and this one's whole deliverable is to fail the build.
 
 **The field was renamed from `auth` to `unsafeCrossTenantAuth`** to make that possible. Two
 things fall out of the name, and both are the point:
@@ -661,25 +669,30 @@ only one fail the build:
    probe module reaches for first, so it was the likeliest of the three to appear.
 
 **Nothing can avoid naming the property**, so the name is what is restricted. Four
-selectors cover it: a member read in any shape, a computed read with a string literal, and
-an `ObjectPattern` key in either plain or renaming form (a pattern is not a member
-expression, so it needs its own). **All five shapes — the three above plus a renaming
-destructure and a computed read — were re-run against the hardened rule and each fails
+selectors cover it: a member read in any shape, a computed read with a string literal, a
+computed read with a single-part template literal (whose `quasis` match neither `name` nor
+`value`), and an `ObjectPattern` key in either plain or renaming form (a pattern is not a
+member expression, so it needs its own). **All five shapes were run against the rule in
+`apps/api`, `apps/web` and `e2e` — three scopes, five errors each — and each fails
 `pnpm lint` with its own error.** That is the evidence for the claim in this paragraph; it
-is not inferred from the selectors.
+is not inferred from the selectors, and the scopes are listed because the first version of
+this record proved the rule in one package and implied it everywhere.
 
 **The four exemptions inside `prisma.service.ts`** are the ones the declaring class cannot
 avoid: construct, connect, hand to the boot guard, disconnect. That file is deliberately
 **not** exempted as a whole — each use carries its own `eslint-disable-next-line`, so every
 exemption stays visible in review and a fifth could not be added there by accident either.
 
-**What the rule still cannot do.** It is syntactic, not type-aware: ESLint 8 has no
-type-aware member-access restriction, so a future field on some unrelated object that
-happened to be called `unsafeCrossTenantAuth` would also be flagged (harmless), and a
-caller that obtained the client through an intermediate of its own — a helper that returns
-it, a value passed as an argument and read as `client.user` — would not be. Both require
-someone to first write one of the flagged shapes to get hold of it, which is the chokepoint
-the rule defends. The structural fix below removes the chokepoint instead of guarding it.
+**What the rule still cannot do — stated exactly, because this record has overstated its
+own enforcement twice.** It is syntactic: it matches the name where the name is *written*.
+It does not see a key reached indirectly, and a review confirmed five such shapes lint
+clean: a computed read through a `const` identifier (`p[NAME]`), string concatenation,
+`Reflect.get`, `Object.getOwnPropertyDescriptor`, and a helper that *returns* the client or
+takes it as a parameter. It is also not type-aware — ESLint 8 has no type-aware
+member-access restriction — so an unrelated field that happened to carry this name would be
+flagged too (harmless). None of the five happens by accident; each takes a deliberate line,
+and every one of them still needs someone to write a flagged shape first in order to obtain
+the client. That is the chokepoint the rule defends. The structural fix below removes the chokepoint instead of guarding it.
 The gap is stated rather than papered over: a decision record that overstates its own
 enforcement is worse than one that admits the gap, because the next reader stops checking.
 
