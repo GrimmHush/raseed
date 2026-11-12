@@ -1,0 +1,6 @@
+{
+  "//": "Not a workspace package: pnpm-workspace.yaml globs only apps/* and packages/*. This file exists for one field. Node already runs these specs as ESM, and declaring it makes TypeScript agree, so `moduleResolution: NodeNext` in ../tsconfig.json rejects a relative import with no extension instead of leaving it to fail at runtime.",
+  "name": "@raseed/e2e-type-scope",
+  "private": true,
+  "type": "module"
+}

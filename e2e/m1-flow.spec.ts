@@ -1,9 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
-import arAuth from '../apps/web/src/locales/ar/auth.json';
-import arCatalog from '../apps/web/src/locales/ar/catalog.json';
-import arCommon from '../apps/web/src/locales/ar/common.json';
-import arMovements from '../apps/web/src/locales/ar/movements.json';
-import arSettings from '../apps/web/src/locales/ar/settings.json';
+import arAuth from '../apps/web/src/locales/ar/auth.json' with { type: 'json' };
+import arCatalog from '../apps/web/src/locales/ar/catalog.json' with { type: 'json' };
+import arCommon from '../apps/web/src/locales/ar/common.json' with { type: 'json' };
+import arMovements from '../apps/web/src/locales/ar/movements.json' with { type: 'json' };
+import arSettings from '../apps/web/src/locales/ar/settings.json' with { type: 'json' };
 
 // Every user-visible string is read from the catalogue the app renders from, as in
 // auth-session.spec.ts, so a wording change cannot make a working product look broken.
