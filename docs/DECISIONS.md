@@ -7,6 +7,266 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-017 — A movement is DISPLAYED in the reader's local day and FILTERED by whole UTC days
+
+**Date:** 2026-11-12
+**Status:** Accepted for M1; the window half is M3's
+
+**Context.** `occurredAt` is not one shape. `movementBody.instantFor` sends a back-dated movement
+as noon UTC -- the same calendar day in every timezone this product is sold in -- and today's
+movement as the actual instant of entry, so that a delivery recorded at 08:00 is not filed at
+midday. `CardTable` dated every row with `occurredAt.slice(0, 10)`, which is the UTC day. That is
+correct for the first shape and wrong for the second: at 01:00 in Nairobi (UTC+3) the instant of
+entry belongs to the previous UTC day, so the card dated a storekeeper's own entry yesterday.
+
+An earlier ruling on this branch said the slice was right because `occurredAt` is always UTC
+midnight. It is not, and that ruling is superseded here.
+
+**Decision.** The item card renders the **local** calendar day, from local date components through
+the existing `localDay` helper. That is right for both shapes: a noon-UTC row is the same day
+everywhere, and today's real instant is by definition the reader's own day. Not
+`toLocaleDateString` -- section 12 requires Western digits and a stable order in both languages,
+and `toLocaleDateString('ar')` answers `4‏/11‏/2026` with embedded right-to-left marks (and
+`٤‏/١١‏/٢٠٢٦` under a region variant such as `ar-EG`).
+
+The date **window** is unchanged: `ItemCard`'s `startOfDay`/`endOfDay` send
+`T00:00:00.000Z`/`T23:59:59.999Z`, because whole UTC days are what the API counts in. The Company
+row carries no timezone, and adding one is the migration `isBeyondBackdateLimit` already defers to
+M3's reports, where a day boundary changes a number somebody reads.
+
+**Consequences.**
+- The two halves disagree by one day at the boundary, for today's entries only: an entry made at
+  01:00 in Nairobi now displays as the 4th while a `from=` window of the 4th excludes it. A reader
+  who filters to "today" on an early-morning shift can see a row they just entered drop out of the
+  window it is dated in. Accepted for M1 over guessing at a company timezone.
+- **This is now the only place the UTC/local split is visible.** Everything else that reasons
+  about a day -- the back-dating limit, the window, the replay's ordering -- is UTC throughout and
+  consistent with itself. When M3 adds a company timezone, this entry is the whole list of what
+  has to change.
+- Tested with the process clock pinned to `Africa/Nairobi`, because on a UTC machine the defect and
+  the fix render identically and the test would assert nothing.
+
+---
+
+## D-016 — A movement is refused for the negative positions it ADDS, not for the ledger's history
+
+**Date:** 2026-11-11 (amended the same day: the residual below was ruled in, not deferred)
+**Status:** Accepted
+
+**Context.** `MovementsService.create` inserts, recomputes, and then refuses the request when
+the replay reports any position where the running balance went below zero. That check was
+unconditional, which refused two different things at once.
+
+An inbound movement can only raise the running balance from its own position onward and leaves
+every earlier row untouched, so a non-empty `negativeAt` after a receipt says the ledger was
+ALREADY negative -- and the refused receipt is the movement that repairs it. HANDOVER section 14
+has exactly that ledger arriving with the pilot's history, to be imported and REPORTED rather
+than silently fixed. No M1 HTTP path can produce a pre-negative ledger, which is why nothing
+reached the defect before M4 would have.
+
+Scoping the check to outbound movements fixes that half and leaves the mirror of it: a
+historical negative position stays in `negativeAt` for the life of the ledger, so every later
+outbound is refused as well. An imported item whose balance has been repaired to 10 could be
+received into and never issued from. That is not reporting a data-quality problem; it is an
+outage with a 409 attached, and it reads as an intentional rule ("an outbound is refused
+whenever this item was ever negative") rather than as an oversight.
+
+**Decision.** Refuse a movement for the negative positions it ADDS, and nothing else. After the
+replay, the ledger is replayed again WITHOUT the row just inserted
+(`ValuationService.negativeWithout`), and only a position in the new verdict that is absent
+from the old one is a refusal. The response carries both: `addedAt` is why the movement was
+refused, `negativeAt` is every position the reader still has to fix.
+
+The direction check stays as the outer condition. It is the cheap half of the same rule -- an
+inbound movement cannot add a negative position, so it is not made to prove it with a second
+replay -- and `setPrice` exempts itself on the same argument. Filtering `negativeAt` by position
+instead of diffing it would be wrong rather than merely incomplete: on a deeply negative ledger
+the rows after a legitimate receipt are still negative, and legitimate.
+
+**Consequences.**
+- Cost: one extra ledger replay, paid only by an outbound movement on a ledger that already
+  reads negative somewhere. The healthy path pays nothing, and a pure replay over a ledger that
+  was just read and replayed anyway is the cheapest half of the request.
+- The identity the second replay relies on -- "the rows now, minus mine" is the ledger as it was
+  -- holds only inside the transaction that inserted the row and still holds the ledger lock.
+  `negativeWithout` documents that; it must never be called by a reader.
+- `recompute` rewrites `unitCost` and `totalValue` only, and a negative position depends on
+  quantities, directions and void state, so running the comparison after the write changes no
+  answer.
+- An imported negative ledger behaves as section 14 asks: every position below zero stays
+  flagged on the item card (`negative: true`), the stock on hand is issuable, and a movement
+  that would take the balance below zero at its own date is still refused -- including a
+  back-dated one on an item whose history is already negative.
+- A genuine over-issue is still refused before any row is written, by the available-quantity
+  compare. That check and this one are independent: `movements.e2e-spec.ts` keeps both controls,
+  because a refusal test satisfied by the compare proves nothing about the replay gate.
+
+---
+
+## D-015 — Every user takes a seat in exactly one project; a home project is mandatory
+
+**Date:** 2026-11-08
+**Status:** Accepted for M1
+
+**Context.** HANDOVER section 5.3 excepts company-wide roles from "every user belongs to
+exactly one project", while section 18's Q1 assumption says every user, management
+included, consumes a seat. Q1 is still unanswered.
+
+**Decision.** Follow Q1. `homeProjectId` is mandatory on create and cannot be set to null
+on update, for every role. Making it nullable would let a company create unlimited
+MANAGEMENT users that consume no seat, the free-seat hole the founder auto-assignment
+closed. Seat revenue is the pricing mechanism, so an exception that large should be a
+deliberate product decision, not a side effect of a nullable column.
+
+**Consequences.**
+- A second MANAGEMENT or STORES_MANAGER cannot be created before any project exists. This
+  matches section 8.2's onboarding order (company profile, first project, invite users).
+- A row that already has no home project (the founder, before their first project) may be
+  renamed, but a role change must name a home project (`HOME_PROJECT_REQUIRED`).
+- A user homed in an archived project can still be renamed or re-roled. Section 5.6 makes
+  the project's data read-only, not its people unmanageable: a manager must be able to
+  re-home someone out of an archived site. Only the home-project change and reactivation
+  paths check the archive.
+
+---
+
+## D-014 — Every tenant-scoped foreign key is composite on `(companyId, id)`
+
+**Date:** 2026-11-08
+**Status:** Accepted
+
+**Context.** Foreign keys are not subject to row level security. A single-column
+reference such as `Movement.projectId -> projects(id)` is therefore checked against every
+company's rows, and lets one tenant's row point at another tenant's: the constraint is
+satisfied, RLS never sees the check, and the Prisma extension only filters queries the
+application writes.
+
+**Decision.** Every tenant table carries `@@unique([companyId, id])` as a reference target,
+and every tenant-scoped reference names the pair: `User.homeProject`, `Item.category`,
+`Movement.project`, `.item`, `.createdBy`, `.voidsMovement`, `.sourceMovement`, and
+`ItemBalance.project`, `.item`. A row can only reference a row of its own company, and the
+database is what says so.
+
+**Consequences.**
+- An optional composite reference cannot use `ON DELETE SET NULL`: nulling the pair would
+  null the `NOT NULL` `companyId` beside the nullable id. Every composite reference is
+  `ON DELETE NO ACTION` instead.
+- So `User.homeProjectId` no longer nulls when its project is deleted, and
+  `DELETE FROM projects` raises a foreign-key violation unless the caller clears
+  `homeProjectId` first, in the same transaction. A whole-company cascade still succeeds,
+  because `User.company` is the single-column reference it always was.
+- Whoever writes the project-delete endpoint meets this as a stated rule rather than as a
+  runtime error. M1 has no such endpoint: a project is archived (section 5.6), not deleted.
+
+---
+
+## D-013 — The inbound cost falls back to the running average, and every stored money figure derives from the cost printed beside it
+
+**Date:** 2026-11-08
+**Status:** Accepted
+
+**Context.** Section 7.3 fixes the moving average but leaves two things undecided. An
+inbound movement may arrive with no cost of its own (a return from site, a transfer in),
+and open question Q6 asks what it is then worth. Separately, a user sees two groups of
+money figures — a movement's `unitCost` with its `totalValue`, and a balance's
+`balanceAvgCost` with its `balanceQty` and `balanceValue` — and if each is rounded from
+full precision independently, the figures on an item card do not multiply out by hand.
+That is a trust problem rather than an accuracy one: the client's requirement is a card
+they can check against their own spreadsheet.
+
+**Decision.** Two rules, each stated once. The wording is the valuation engine's own, from
+Task 4's report, rather than a paraphrase of it.
+
+**Inbound cost.** An inbound movement enters at `sourceUnitCost ?? unitPrice ?? the
+current average` — the cost established where it came from, else the price entered on
+it, else the average of what is already on hand (HANDOVER §7.3's "or current avg if
+not traceable", Q6). At a zero balance there is no average, so an untraceable return
+onto nothing enters at zero and adds no value. That is deliberate: the alternative is
+inventing a cost for stock whose cost nothing records.
+
+**Stored money figures.** Every stored money figure is derived from the rounded unit
+cost printed beside it, so any pair a user can see multiplies out by hand:
+`totalValue` from the row's stored `unitCost`, `balanceValue` from the stored
+`balanceQty` and `balanceAvgCost`, and the `ItemBalance` value from the stored
+quantity and average. Values are derived, never accumulated from earlier rows, so a
+cached balance cannot drift from the numbers that explain it; and the running average
+is carried at full precision for the whole fold, so a long ledger does not accumulate
+rounding error. Rounding happens only on the way out: 4dp for unit and average costs,
+2dp for money, 3dp for quantities. The accuracy given up is bounded by half a unit in
+the fourth decimal place times the quantity — sub-cent on realistic data, and
+invisible beside the trust cost of a column that does not multiply out.
+
+**Consequences.**
+- The fallback is stated for `RETURN_FROM_SITE` by section 7.3 and Q6 and generalised here
+  to `TRANSFER_IN`: whichever inbound type arrives without a traceable cost, a missing
+  source cost degrades the valuation to the current average instead of destroying it with a
+  zero. The one case that does enter at zero is an untraceable inbound onto an empty
+  balance, where there is no average to fall back to; a test pins it so it reads as
+  deliberate.
+- Section 7.3's own example multiplies out at every layer: 100 @ 800 with 50 @ 860 averages
+  820, an issue of 60 is valued at 49,200.00, and 90 remain worth 73,800.00 — asserted in
+  the engine's unit tests, in the API e2e suite, and on the rendered item card.
+- Both return types are M2, so the inbound fallback is written and tested before any
+  endpoint can reach it.
+
+---
+
+## D-012 — A recomputation replays the whole ledger, never part of it
+
+**Date:** 2026-11-08
+**Status:** Accepted for M1, on the measurement below
+
+**Context.** The moving average is order-dependent, and three things reorder a ledger after
+the fact: a back-dated entry, a price set late on a pending receipt, and a void (section
+7.3). A partial replay from the affected row forward would be cheaper, but it has to trust
+the stored balance of the row before it — the figure a bug or an earlier partial replay
+would have corrupted — so the cheap path is the one that cannot heal.
+
+**Decision.** Every recomputation replays the whole `(project, item)` ledger from its first
+movement, under the ledger lock, and rewrites what it finds. The decision was explicitly
+conditional on a measurement nobody had taken, and Task 10 took it: an item card over
+**10,000 movements** renders in **475–600 ms** (four runs: 600, 532, 523, 475) against
+section 13's 2,000 ms target, met with a three- to fourfold margin. The figure is an upper
+bound, since it was taken before the card's two ledger reads were collapsed into one. The
+timing test stays in the suite as a regression guard, asserting under 2,000 ms, with the
+flake risk on a much slower machine accepted over having no guard at all.
+
+**Consequences.**
+- The cost of a replay grows with an item's history rather than with the edit, so the guard
+  above is what keeps that honest as the pilot's history lands.
+- A `(companyId, itemId)` index on `movements` is deliberately not added. The composite
+  index leads with `(companyId, projectId)`, so the `hasMovements` probe and the movement
+  `count` on the code-immutability path scan one company's index entries when no movement
+  matches — milliseconds at the pilot's ~2,092 movements and at 100k per company alike,
+  though the `count` is the costlier of the two because it runs while holding a row lock.
+  **Revisit when M4's historical import raises per-company movements by an order of
+  magnitude**; if it is added, one index should serve both callers.
+
+---
+
+## D-011 — A new user's temporary password is shown once, to the manager who created them
+
+**Date:** 2026-11-08
+**Status:** Accepted for M1; email invites are M2 or later
+
+**Context.** HANDOVER section 8.2 wants invited users, but no mail transport exists
+anywhere in the stack (`MAIL_FROM` is defined; nothing sends). An invited user therefore
+cannot be emailed a link or a password.
+
+**Decision.** `POST /users` generates a 16-character password with `randomBytes`
+(unbiased, from an alphabet without `O/0`, `I/l/1`, because a manager reads it aloud or
+types it on a phone) and returns it once, in the create response only. Only its argon2id
+hash is stored. It is never returned by any later route, logged, or written to
+`audit_logs` (the `USER_CREATED` row records name, role and home project). A test greps a
+later `GET /users` and the whole audit trail for it.
+
+**Consequences.** The password travels out of band, from the MANAGEMENT user to the new
+one. There is no "resend"; a lost password needs a reset flow, which does not exist yet.
+The account has no forced-change-on-first-login either. Email invites and that flow are
+M2 or later.
+
+---
+
 ## D-010 — Movements persist a `direction`; `qty` is always positive
 
 **Date:** 2026-11-08
@@ -31,46 +291,179 @@ added without a direction.
 
 ---
 
-## D-009 — M0 ships with signup, login and logout unaudited
+## D-009 — Signup and login write a best-effort audit row after the auth transaction
 
-**Date:** 2026-11-08
-**Status:** Accepted for M0; M1 work
+**Date:** 2026-11-08; **implemented** 2026-11-11
+**Status:** Implemented in M1 (was: accepted for M0, deferred to M1)
 
-**Context.** HANDOVER section 13 requires an audit row for every create. Signup creates
-a company, a subscription and a user and writes no audit row. Login's session writes
-(`sessionVersion`, `activeDeviceId`, `lastLoginAt`) and logout are also unaudited. M0
-writes exactly one audited action, `USER_LOCALE_CHANGED`.
+**Context.** HANDOVER section 13 requires an audit row for every create. Signup creates a
+company, a subscription and a user and wrote no audit row. Login's session writes
+(`sessionVersion`, `activeDeviceId`, `lastLoginAt`) were also unaudited; logout already
+wrote `USER_LOGGED_OUT` (M0-RULINGS ruling 38). M0 wrote exactly one audited action,
+`USER_LOCALE_CHANGED`.
 
-**Decision.** Record the gap rather than hide it. It is not a one-liner: signup runs on
-`raseed_auth` (D-003), which holds no privilege on `audit_logs`, and there is no tenant
-context yet in which the app role could write one. Auditing signup needs a design
-decision: grant `raseed_auth` a narrowly scoped INSERT on `audit_logs` (with its own RLS
-policy), or write the row afterwards inside `runInTenant` as the new company, accepting
-that a crash between the two loses it.
+It was not a one-liner: signup runs on `raseed_auth` (D-003), which holds no privilege on
+`audit_logs`, and there is no tenant context yet in which the app role could write one.
+This record named two possible designs and said M1 must choose and implement one.
 
-**Consequences.** M1 must choose and implement this, covering signup, login and logout,
-before the audit trail can be called complete. Until then, account creation and session
-events are not reconstructable from `audit_logs`.
+**Decision — the second design.** The audit row is written **after** the auth transaction
+has committed, from a tenant context opened as the company in question
+(`PrismaService.runInTenant`), by the ordinary app role under the ordinary tenant policies.
+The alternative — granting `raseed_auth` a narrowly scoped INSERT on `audit_logs` with its
+own RLS policy — was rejected: giving the **pre-authentication** role any write access to
+the audit trail is a worse trade than a best-effort row, and D-003's whole argument is that
+this role's surface stays minimal. The row is therefore indistinguishable from every other
+audit row in origin and privilege, which is the point of choosing this half of the trade.
+
+**What is written.**
+
+| Event | Action | Entity | Carries |
+|---|---|---|---|
+| Signup | `COMPANY_CREATED` | `Company` | `after`: company id, first user id, role, plan, subscription status, trial end |
+| Login | `USER_LOGGED_IN` | `User` | the `deviceId` the session was bound to |
+| Logout | `USER_LOGGED_OUT` | `User` | (already shipped in M0) |
+
+Signup and login have no tenant context to read `ip` and `requestId` from, so
+`AuthController` passes them to `AuthService` explicitly (`AuthRequestMeta`) and they land
+on the row like every other — section 13 asks for `ip` on all of them.
+
+**A failed audit write does not fail the request.** `AuthService.auditAuthEvent` catches
+everything, logs at error level and returns. A user who cannot log in because an audit
+insert failed is a worse outcome than a missing audit row. Two consequences are deliberate
+and pinned by unit tests in `auth.service.test.ts`, because neither is visible over HTTP:
+
+1. **Login's audit row is NOT atomic with its session bump, by choice.** The session write
+   already runs inside `runInTenant`, so the row could have gone in that transaction. It
+   does not, because a failed INSERT aborts the enclosing Postgres transaction — so a
+   caught error would still fail the commit, and "making it atomic" would convert an audit
+   fault into a login outage. It is a second, separate transaction, and that is the whole
+   reason. **Login therefore opens two transactions, and the second one is not redundant.**
+   A reader optimising away the "extra" `runInTenant` is the realistic failure here, which
+   is why a unit test asserts `runInTenant` is called exactly TWICE rather than merely
+   asserting that the row is written.
+2. The `try` encloses the `runInTenant` **call**, not merely the `await`, so a synchronous
+   failure opening the context is swallowed too rather than escaping as a 500.
+
+### Residue — what is deliberately still missing
+
+**1. The crash window.** Between the committed auth transaction and the audit row there is
+a gap. A process that dies in it leaves a created company, or a bumped session, with no
+audit row — and nothing detects or repairs it. This record named that cost when it offered
+the design; it is accepted, not solved. The only clean fixes are the rejected one (a
+privilege grant to `raseed_auth`) or an outbox row written inside the auth transaction, and
+neither is worth it at this scale. **An auditor must be told that account-creation and
+login rows are best-effort, not guaranteed.** Everything else in `audit_logs` commits with
+the change it describes (`AuditService.record` writes inside the caller's transaction,
+proven by `guards.e2e-spec.ts`, "audit atomicity"); these two actions are the exception,
+and they are the only exception.
+
+**2. One row for three creates.** Signup inserts a company, a subscription and a user and
+writes a single `COMPANY_CREATED` row. Its `after` names all three, so account creation is
+reconstructable from it, but a strict reading of "an audit row for every create" wants
+three. Deliberate: each extra row widens the crash window above and tells a reader nothing
+the one row does not already carry.
+
+**3. Refresh is unaudited.** `POST /auth/refresh` mints an access token many times a day
+per user, and auditing it would bury every other action under token churn. The session it
+refreshes is already represented by its `USER_LOGGED_IN` row.
+
+**4. A refused login writes nothing.** There is no `USER_LOGIN_FAILED` action, so the trail
+shows successes only and cannot evidence a guessing attempt. D-008's throttle is what
+answers that, and it leaves no durable record either. Failed-attempt auditing is a
+follow-up and needs care: a row per failure is itself a write-amplification vector from an
+unauthenticated endpoint.
 
 ---
 
-## D-008 — Rate-limited login is deferred to M1
+## D-008 — Login and signup are rate limited per IP, per process
 
-**Date:** 2026-11-08
-**Status:** Accepted for M0; M1 work
+**Date:** 2026-11-08; **implemented** 2026-11-11
+**Status:** Implemented in M1 (was: accepted for M0, deferred to M1)
 
-**Context.** HANDOVER section 13 requires rate limiting on login. M0 has none, and the
+**Context.** HANDOVER section 13 requires rate limiting on login. M0 had none, and the
 plan never scheduled it; nothing in `apps`, `packages`, `docs` or `README` mentioned it.
+It was deferred to M1 and recorded here so it would not be lost.
 
-**Decision.** Defer to M1 and record it here so it is not lost. The existing
-equal-cost hashing on signup and login (no timing oracle for account existence) is
-unaffected.
+**Decision.** `@nestjs/throttler`, pinned to `6.4.0`, applied as a route-level
+`ThrottlerGuard` on **two** endpoints with **separate buckets**:
 
-**Consequences.** Until it lands, online password guessing is not throttled. It must
-land together with: a `429` entry in `HTTP_STATUS_TO_CODE` (`all-exceptions.filter.ts`), a new error code
-in `@raseed/shared`, and matching Arabic and English catalogue keys. Without all three a
-throttled response renders as `INTERNAL` and tells the user "something went wrong",
-which reads as an outage, not a lockout.
+| Route | Default | Environment variables |
+|---|---|---|
+| `POST /auth/login` | 10 per 60 s | `AUTH_LOGIN_RATE_LIMIT` / `AUTH_LOGIN_RATE_TTL` |
+| `POST /auth/signup` | 5 per 900 s | `AUTH_SIGNUP_RATE_LIMIT` / `AUTH_SIGNUP_RATE_TTL` |
+
+Login is the section 13 requirement: emails and phones are globally unique, so an online
+guesser needs no company selector. Signup is throttled too because unauthenticated
+company creation is the same abuse shape — the dev database had accumulated twelve stray
+companies from automated runs. The buckets are separate so a burst of signups cannot lock
+out logins, which `auth-throttle.e2e-spec.ts` asserts.
+
+**`POST /auth/refresh` is deliberately not throttled.** It authenticates with a signed
+httpOnly cookie, so it is not a guessing surface, and a limit there would log out whoever
+shares an address with a busy tab. Pinned by a test, so the scope is a decision rather
+than an omission.
+
+**What landed with it,** as this record required: a `429` entry in `HTTP_STATUS_TO_CODE`
+(`all-exceptions.filter.ts`), `RATE_LIMITED` in `@raseed/shared`, and Arabic and English
+catalogue keys. Without all three a throttled response renders as `INTERNAL` and tells the
+user "something went wrong", which reads as an outage rather than a lockout.
+
+**Semantics worth knowing before changing a number.** The limit is the count that
+SUCCEEDS — the N+1th request in a window is refused, and the refusal lasts another full
+window (`blockDuration` defaults to `ttl`). The hit is counted by the guard, which runs
+BEFORE the validation pipe and before the tenant interceptor, so a refused request neither
+hashes a password nor opens a transaction — and so every request counts, whether it
+succeeded, failed its password check or failed validation. Ten correct logins a minute
+trip the login limit too. Size these above honest use.
+
+### Residue — what is deliberately still missing
+
+**1. The store is per process.** `@nestjs/throttler`'s default storage is an in-memory
+`Map`, so two API instances mean two independent buckets and the effective limit is
+`N × instances`. A per-process limiter is a real control; a silently-assumed-global one is
+a lie, so it is stated here rather than implied. **What replaces it when the API scales
+past one instance: a shared store** — `@nest-lab/throttler-storage-redis` or equivalent,
+against a Redis the instances share, wired through the `storage` option in
+`apps/api/src/auth/auth.throttle.ts`. That is the only change needed; the limits, the
+error code and the tests already exist. **Until then, running more than one API instance
+silently multiplies the ceiling**, and nothing in the code or the boot guards notices.
+
+**2. It is keyed on `req.ip`, so it inherits every `TRUST_PROXY` mistake (D-007).** This
+is the deployment-shaped failure mode, and it cuts both ways:
+
+- With `TRUST_PROXY=0` **behind a proxy** — which is Railway — every request carries the
+  **proxy's** address. All tenants then share ONE bucket and the limit becomes a
+  **platform-wide lockout**: ten logins a minute across the whole product, after which
+  nobody can sign in at all.
+- With `TRUST_PROXY` **above the real hop count**, a client can forge `X-Forwarded-For`
+  and mint itself a fresh bucket per request, which removes the throttle entirely.
+
+So `TRUST_PROXY=1` in production is no longer only about the audit IP (D-007): it is what
+makes this control both correct and non-catastrophic. Re-check the hop count if a CDN or a
+second proxy is ever put in front, and re-read this entry when doing so.
+
+**3. There is no per-account counter.** The bucket is per IP only, so a shared-NAT office
+is one bucket — colleagues fumbling passwords can lock each other out — and a distributed
+guesser with many addresses gets the full allowance from each one. A per-identifier counter
+beside the per-IP one is the follow-up; it needs the shared store from (1) to be worth
+anything.
+
+**4. No account lockout and no notification.** A throttled attacker waits out the window.
+Progressive delay, a per-account lock after N failures, and telling the account owner are
+all out of scope here.
+
+**How it is tested, because a control switched off in every test run is not tested.** The
+limits are passed to the throttler as resolver FUNCTIONS reading `getEnv()`, so they are
+read per request rather than frozen into the built app. `apps/api/test/setup-env.ts`
+therefore **raises** them for the other suites (the guard still runs, still counts, still
+sets `X-RateLimit-*`) rather than disabling them; `test/helpers/app.ts` exposes
+`resetThrottle()` to empty a bucket mid-suite; and `test/auth-throttle.e2e-spec.ts` lowers
+them to 3 and 2 and proves the real refusal — a 429 whose body is
+`{ code: 'RATE_LIMITED' }`, the correct password refused too once the limit is reached (a
+lockout, not a credential check), the two buckets independent, refresh unaffected, and the
+code carrying a non-generic entry in both catalogues. `playwright.config.ts` raises the
+limits for the API it starts, and its `workers: 1` comment now says that one worker IS
+partly a rate-limit concession.
 
 ---
 
@@ -93,6 +486,13 @@ rejected at boot for the same reason.
 **Consequences.** **Production must set `TRUST_PROXY=1`** (Railway terminates TLS and
 adds one hop). A deploy that forgets it satisfies the schema and silently loses the data.
 Re-check the hop count if a CDN or second proxy is ever put in front.
+
+**It stopped being only about the audit IP (2026-11-11).** The auth rate limits (D-008)
+are keyed on the same `req.ip`. At `TRUST_PROXY=0` behind a proxy every request carries
+the proxy's address, so all tenants share one rate-limit bucket and the limit becomes a
+platform-wide login lockout; above the real hop count a forged `X-Forwarded-For` gives a
+client a fresh bucket per request and removes the throttle. Read D-008's residue before
+changing this value.
 
 ---
 
@@ -225,8 +625,87 @@ since that is exactly the state reached by simply not setting it.
 
 **Consequences.** The exemption is table-scoped, visible in `pg_policies`, and cannot
 reach `projects` or `audit_logs`. Cost: a third connection pool and the discipline that
-nothing but `AuthService` may use it — enforced by that client being private to
-`AuthModule`.
+nothing but `AuthService` may use it.
+
+**Correction (2026-11-11): the client is NOT private to `AuthModule`.** This record
+previously claimed the discipline was "enforced by that client being private to
+`AuthModule`". It never was. `PrismaService` declares `readonly auth: PrismaClient` (now `unsafeCrossTenantAuth`)
+(`apps/api/src/prisma/prisma.service.ts`) and `PrismaModule` is `@Global()`, so every
+module that injects `PrismaService` can reach the cross-tenant client; M1 added six such
+services. The only thing standing between a new service and a tenant-boundary bypass was
+a comment in `AuthService` asking the reader to grep.
+
+What is true now: **a public field on a global provider, guarded by a lint rule that
+matches the field's name wherever it appears, and four audited call sites.** The rule is
+`no-restricted-syntax` in the **root** `.eslintrc.cjs` (`CROSS_TENANT_CLIENT`), disabled by an
+`overrides` entry in `apps/api/.eslintrc.cjs` only for `src/auth/auth.service.ts`.
+
+It lives at the root because it did not, at first. The rule was defined in
+`apps/api/.eslintrc.cjs`, which covers only that package, while `pnpm lint` also lints `e2e/`
+and `playwright.config.ts` with the root config -- so a plain `p.unsafeCrossTenantAuth`, the
+very shape the rule documents itself against, passed both `pnpm lint` and `pnpm typecheck`
+from `e2e/`. A Playwright fixture importing `PrismaService` to seed data is an ordinary thing
+to write. A ban's scope is part of the ban: one loaded for some of the repo is not a guard,
+and this one's whole deliverable is to fail the build.
+
+**The field was renamed from `auth` to `unsafeCrossTenantAuth`** to make that possible. Two
+things fall out of the name, and both are the point:
+
+- It carries the warning to every call site. The most dangerous object in the codebase
+  should not be spelled like a module directory.
+- It is unique in this codebase, so the rule can restrict the **property name** and ignore
+  the object entirely. `req.auth` and `this.auth` (the injected `AuthService`) are
+  untouched, which a name-shaped rule on `auth` could never have managed.
+
+**Why the property name and not the object.** The first version of this rule (2026-11-11)
+matched the object expression — `this.prisma.auth`, `prisma.auth`, `prismaService.auth`.
+Three shapes walked straight past it, confirmed by putting each in a spec file and watching
+only one fail the build:
+
+1. destructuring — `const { auth } = this.prisma;`
+2. aliasing — `const p = this.prisma; p.auth`
+3. reading it off a resolved provider — `app.get(PrismaService).auth`, whose object is a
+   call expression with no `name` or `property.name` at all. That is the shape a test or a
+   probe module reaches for first, so it was the likeliest of the three to appear.
+
+**Nothing can avoid naming the property**, so the name is what is restricted. Four
+selectors cover it: a member read in any shape, a computed read with a string literal, a
+computed read with a single-part template literal (whose `quasis` match neither `name` nor
+`value`), and an `ObjectPattern` key in either plain or renaming form (a pattern is not a
+member expression, so it needs its own). **All five shapes were run against the rule in
+`apps/api`, `apps/web` and `e2e` — three scopes, five errors each — and each fails
+`pnpm lint` with its own error.** That is the evidence for the claim in this paragraph; it
+is not inferred from the selectors, and the scopes are listed because the first version of
+this record proved the rule in one package and implied it everywhere.
+
+**The four exemptions inside `prisma.service.ts`** are the ones the declaring class cannot
+avoid: construct, connect, hand to the boot guard, disconnect. That file is deliberately
+**not** exempted as a whole — each use carries its own `eslint-disable-next-line`, so every
+exemption stays visible in review and a fifth could not be added there by accident either.
+
+**What the rule still cannot do — stated exactly, because this record has overstated its
+own enforcement twice.** It is syntactic: it matches the name where the name is *written*.
+It does not see a key reached indirectly, and a review confirmed five such shapes lint
+clean: a computed read through a `const` identifier (`p[NAME]`), string concatenation,
+`Reflect.get`, `Object.getOwnPropertyDescriptor`, and a helper that *returns* the client or
+takes it as a parameter. It is also not type-aware — ESLint 8 has no type-aware
+member-access restriction — so an unrelated field that happened to carry this name would be
+flagged too (harmless). None of the five happens by accident; each takes a deliberate line,
+and every one of them still needs someone to write a flagged shape first in order to obtain
+the client. That is the chokepoint the rule defends. The structural fix below removes the chokepoint instead of guarding it.
+The gap is stated rather than papered over: a decision record that overstates its own
+enforcement is worse than one that admits the gap, because the next reader stops checking.
+
+**The structural fix, considered and deferred.** Moving the client into its own provider
+inside `AuthModule` would make the boundary structural instead of lint-enforced, and it is
+the right end state. It was not done here because it tangles with the boot guard, not with
+the tenant interceptor: `PrismaService.onModuleInit` runs `assertCannotBypassRls` over BOTH
+connections through the private `assertConstrained`, and `test/boot-guard.e2e-spec.ts`
+drives five `AUTH_DATABASE_URL` refusals by constructing `new PrismaService()` and calling
+`onModuleInit`. Relocating the client means extracting that guard, giving `AuthModule`'s
+provider its own lifecycle hook, and rewriting the spec that proves the guard works --
+a change to security-critical boot code that deserves its own commit and its own review,
+not a ride-along.
 
 **Hardening (review round 1).** `raseed_auth` was initially created with the same default
 privileges as `raseed_app`, so it held full DML on `projects`, held off only by RLS.

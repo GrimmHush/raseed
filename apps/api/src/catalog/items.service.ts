@@ -1,0 +1,240 @@
+import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { ERROR_CODES, type CreateItemInput, type ItemQuery, type UpdateItemInput } from '@raseed/shared';
+import { AuditService } from '../audit/audit.service';
+import { DomainException } from '../common/errors/domain.exception';
+import { PrismaService } from '../prisma/prisma.service';
+import { currentTenant } from '../tenancy/tenant-context';
+import { tenantCreate } from '../tenancy/tenant-create';
+import { isCheckViolation, isForeignKeyViolation, isUniqueViolation, nameRequired } from './catalog-errors';
+
+const ITEM_SELECT = {
+  id: true,
+  code: true,
+  nameEn: true,
+  nameAr: true,
+  categoryId: true,
+  unit: true,
+  minQty: true,
+  tracksExpiry: true,
+  dimensions: true,
+  pcsPerBox: true,
+  m2PerBox: true,
+  imageUrl: true,
+  notes: true,
+  customFields: true,
+  active: true,
+  createdAt: true,
+  updatedAt: true,
+} satisfies Prisma.ItemSelect;
+
+type ItemRow = Prisma.ItemGetPayload<{ select: typeof ITEM_SELECT }>;
+
+/** Fields an update may change; createdAt and updatedAt are bookkeeping, not catalog data. */
+const EDITABLE = [
+  'code',
+  'nameEn',
+  'nameAr',
+  'categoryId',
+  'unit',
+  'minQty',
+  'tracksExpiry',
+  'dimensions',
+  'pcsPerBox',
+  'm2PerBox',
+  'imageUrl',
+  'notes',
+  'customFields',
+  'active',
+] as const satisfies readonly (keyof ItemRow & keyof UpdateItemInput)[];
+
+/** A value as the audit log (and a comparison) should see it: decimals as strings, never Decimal objects. */
+function plain(value: unknown): Prisma.InputJsonValue | null {
+  if (value === null || value === undefined) return null;
+  if (Prisma.Decimal.isDecimal(value)) return (value as Prisma.Decimal).toString();
+  return value as Prisma.InputJsonValue;
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  return JSON.stringify(plain(a)) === JSON.stringify(plain(b));
+}
+
+function encodeCursor(row: { code: string; id: string }): string {
+  return Buffer.from(JSON.stringify([row.code, row.id])).toString('base64url');
+}
+
+function decodeCursor(cursor: string): { code: string; id: string } {
+  try {
+    const [code, id] = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as unknown[];
+    if (typeof code === 'string' && typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id)) return { code, id };
+  } catch {
+    // fall through to the 422 below
+  }
+  throw new DomainException(ERROR_CODES.VALIDATION_FAILED, 422, { fields: [{ path: 'cursor', code: 'custom' }] });
+}
+
+@Injectable()
+export class ItemsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
+
+  /** Cursor-paginated on (code, id). Both names are returned; choosing one is the web app's job (HANDOVER section 12). */
+  async list(query: ItemQuery) {
+    const and: Prisma.ItemWhereInput[] = [];
+    if (query.categoryId) and.push({ categoryId: query.categoryId });
+    if (query.active !== undefined) and.push({ active: query.active });
+    if (query.q) and.push({ id: { in: await this.searchIds(query.q) } });
+    if (query.cursor) {
+      const after = decodeCursor(query.cursor);
+      and.push({ OR: [{ code: { gt: after.code } }, { code: after.code, id: { gt: after.id } }] });
+    }
+    const rows = await this.prisma.db.item.findMany({
+      where: { AND: and },
+      select: ITEM_SELECT,
+      orderBy: [{ code: 'asc' }, { id: 'asc' }],
+      take: query.limit + 1,
+    });
+    const items = rows.slice(0, query.limit);
+    return { items, nextCursor: rows.length > query.limit ? encodeCursor(items[items.length - 1]!) : null };
+  }
+
+  /**
+   * Prisma's `contains` does not escape % and _, so a search for the code A_1 would also match A-1 and
+   * AB1. Item codes routinely hold underscores, so the term is escaped here and matched with ILIKE
+   * (backslash is Postgres's default escape character). $queryRaw is not rewritten by the tenancy
+   * extension, so the company is stated explicitly; RLS applies as well.
+   */
+  private async searchIds(q: string): Promise<string[]> {
+    const pattern = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+    const rows = await this.prisma.db.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "items"
+      WHERE "companyId" = ${currentTenant().companyId}::uuid
+        AND ("code" ILIKE ${pattern} OR "nameEn" ILIKE ${pattern} OR "nameAr" ILIKE ${pattern})`;
+    return rows.map((r) => r.id);
+  }
+
+  get(id: string) {
+    return this.find(id);
+  }
+
+  /**
+   * The item plus whether any movement exists for it (voided ones included), which is what freezes its
+   * code (HANDOVER section 7.1). An existence probe (LIMIT 1), not a ledger replay: the web
+   * form reads this to disable the code field, and the item card would replay every movement for it.
+   * Only a courtesy to the UI: update() still checks, under a row lock, and is the guarantee.
+   */
+  async detail(id: string) {
+    const item = await this.find(id);
+    const first = await this.prisma.db.movement.findFirst({ where: { itemId: id }, select: { id: true } });
+    return { ...item, hasMovements: first !== null };
+  }
+
+  async create(input: CreateItemInput) {
+    let item;
+    try {
+      item = await this.prisma.db.item.create({
+        data: tenantCreate<Prisma.ItemUncheckedCreateInput>({
+          code: input.code,
+          nameEn: input.nameEn ?? null,
+          nameAr: input.nameAr ?? null,
+          categoryId: input.categoryId,
+          unit: input.unit,
+          minQty: input.minQty ?? null,
+          tracksExpiry: input.tracksExpiry ?? false,
+          dimensions: input.dimensions ?? null,
+          pcsPerBox: input.pcsPerBox ?? null,
+          m2PerBox: input.m2PerBox ?? null,
+          imageUrl: input.imageUrl ?? null,
+          notes: input.notes ?? null,
+          customFields: input.customFields ?? Prisma.DbNull,
+        }),
+        select: ITEM_SELECT,
+      });
+    } catch (error) {
+      throw this.translate(error);
+    }
+    await this.audit.record({
+      action: 'ITEM_CREATED',
+      entity: 'Item',
+      entityId: item.id,
+      after: Object.fromEntries(EDITABLE.map((key) => [key, plain(item[key])])),
+    });
+    return item;
+  }
+
+  async update(id: string, input: UpdateItemInput) {
+    // HANDOVER 7.1: the code is immutable after the first movement. A movement insert takes a
+    // FOR KEY SHARE lock on its item through the foreign key, so locking the row FOR UPDATE first
+    // makes it wait: the count below cannot go stale before the write, and a movement landing
+    // meanwhile sees the new code. Everything compared or audited is read after the lock.
+    if (input.code !== undefined) await this.lockItem(id);
+    const before = await this.find(id);
+    if (input.code !== undefined && input.code !== before.code) {
+      const movements = await this.prisma.db.movement.count({ where: { itemId: id } });
+      if (movements > 0) throw DomainException.conflict(ERROR_CODES.ITEM_CODE_IMMUTABLE, { itemId: id });
+    }
+
+    const data: Record<string, unknown> = {};
+    const previous: Record<string, Prisma.InputJsonValue | null> = {};
+    const after: Record<string, Prisma.InputJsonValue | null> = {};
+    for (const key of EDITABLE) {
+      const value = input[key];
+      if (value === undefined || sameValue(value, before[key])) continue;
+      // A Json column takes Prisma.DbNull, not a bare null, to store SQL NULL.
+      data[key] = key === 'customFields' && value === null ? Prisma.DbNull : value;
+      previous[key] = plain(before[key]);
+      after[key] = plain(value);
+    }
+    if (Object.keys(data).length === 0) return before;
+
+    let updated;
+    try {
+      updated = await this.prisma.db.item.update({
+        where: { id },
+        data: data as Prisma.ItemUncheckedUpdateInput,
+        select: ITEM_SELECT,
+      });
+    } catch (error) {
+      throw this.translate(error);
+    }
+    await this.audit.record({ action: 'ITEM_UPDATED', entity: 'Item', entityId: id, before: previous, after });
+    return updated;
+  }
+
+  private async find(id: string): Promise<ItemRow> {
+    // RLS hides other companies' rows, so a foreign id is NOT_FOUND, never FORBIDDEN.
+    const item = await this.prisma.db.item.findFirst({ where: { id }, select: ITEM_SELECT });
+    if (!item) throw DomainException.notFound('item');
+    return item;
+  }
+
+  /**
+   * `$queryRaw` is not rewritten by the tenancy extension, so the company is stated
+   * explicitly; RLS applies as well, so a foreign id locks nothing and reads as NOT_FOUND.
+   * A missing lock must never read as a taken one. Same stated-predicate form as
+   * `ValuationService.takeLock`, which locks the same row for a ledger write.
+   */
+  private async lockItem(id: string): Promise<void> {
+    const { companyId } = currentTenant();
+    const rows = await this.prisma.db.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "items"
+      WHERE "companyId" = ${companyId}::uuid AND "id" = ${id}::uuid
+      FOR UPDATE`;
+    if (rows.length !== 1) throw DomainException.notFound('item');
+  }
+
+  /**
+   * (companyId, code) is the only unique constraint an item write can trip, so the code comes from
+   * the input, not from meta.target, which Postgres withholds from RLS-subject roles
+   * (docs/DECISIONS.md D-004). A foreign-key violation can only be the (companyId, categoryId)
+   * reference: a category that is missing or belongs to another company.
+   */
+  private translate(error: unknown): unknown {
+    if (isUniqueViolation(error)) return DomainException.conflict(ERROR_CODES.ITEM_CODE_TAKEN);
+    if (isForeignKeyViolation(error)) return DomainException.notFound('category');
+    if (isCheckViolation(error, 'items_has_a_name')) return nameRequired();
+    return error;
+  }
+}

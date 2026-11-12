@@ -1,8 +1,18 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "module": "CommonJS",
-    "moduleResolution": "Node",
+    // `NodeNext`, not `CommonJS`/`Node`: the latter is TypeScript's node10 resolution,
+    // deprecated in TS 6 and removed in 7, and it predates `exports` maps -- it ignores
+    // them and tracks no module format, so importing an ESM-only dependency compiled
+    // clean and failed at runtime.
+    //
+    // The emitted format is unchanged: apps/api/package.json has no `"type": "module"`,
+    // so NodeNext treats these files as CommonJS. That matters more here than in
+    // packages/shared, because ts-jest compiles through THIS config (see jest.config.js
+    // and jest-e2e.config.js) and Nest's DI needs the decorator metadata a CommonJS emit
+    // carries. Relative imports still need no extension, since that is an ESM rule.
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
     "target": "ES2023",
     "lib": ["ES2023"],
     "outDir": "dist",

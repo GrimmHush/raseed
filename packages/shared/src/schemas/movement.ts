@@ -93,3 +93,10 @@ export const itemCardQuerySchema = z
     path: ['from'],
   });
 export type ItemCardQuery = z.infer<typeof itemCardQuerySchema>;
+
+/** `projectId` absent asks for the consolidated view, which only a company-wide role may have (HANDOVER section 4). */
+export const stockBalanceQuerySchema = z.object({
+  itemId: z.string().uuid(),
+  projectId: z.string().uuid().optional(),
+});
+export type StockBalanceQuery = z.infer<typeof stockBalanceQuerySchema>;

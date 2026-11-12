@@ -1,9 +1,11 @@
-import { Body, Controller, HttpCode, Post, Req, Res, UsePipes } from '@nestjs/common';
+import { Body, Controller, HttpCode, Post, Req, Res, UseGuards, UsePipes } from '@nestjs/common';
+import { SkipThrottle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { loginSchema, signupSchema, type LoginInput, type SignupInput } from '@raseed/shared';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { getEnv } from '../config/env';
 import { AuthService, type AuthResult } from './auth.service';
+import { LOGIN_THROTTLER, SIGNUP_THROTTLER } from './auth.throttle';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { Public } from './decorators/public.decorator';
 
@@ -15,21 +17,39 @@ const REFRESH_COOKIE_PATH = '/';
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
+  /**
+   * Throttled on the `signup` bucket only (D-008). The guard runs before the
+   * validation pipe and before the tenant interceptor, so a refused request
+   * neither hashes a password nor opens a transaction.
+   */
   @Public()
   @Post('signup')
+  @UseGuards(ThrottlerGuard)
+  @SkipThrottle({ [LOGIN_THROTTLER]: true })
   @UsePipes(new ZodValidationPipe(signupSchema))
-  async signup(@Body() body: SignupInput, @Res({ passthrough: true }) res: Response) {
-    const result = await this.auth.signup(body);
+  async signup(
+    @Body() body: SignupInput,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.auth.signup(body, { ip: req.ip, requestId: req.requestId });
     this.setRefreshCookie(res, result.refreshToken);
     return this.publicPart(result);
   }
 
+  /** Throttled on the `login` bucket only: HANDOVER section 13's rate-limited login (D-008). */
   @Public()
   @Post('login')
   @HttpCode(200)
+  @UseGuards(ThrottlerGuard)
+  @SkipThrottle({ [SIGNUP_THROTTLER]: true })
   @UsePipes(new ZodValidationPipe(loginSchema))
-  async login(@Body() body: LoginInput, @Res({ passthrough: true }) res: Response) {
-    const result = await this.auth.login(body);
+  async login(
+    @Body() body: LoginInput,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.auth.login(body, { ip: req.ip, requestId: req.requestId });
     this.setRefreshCookie(res, result.refreshToken);
     return this.publicPart(result);
   }

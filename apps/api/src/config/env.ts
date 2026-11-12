@@ -26,6 +26,29 @@ const envSchema = z
     JWT_ACCESS_TTL: z.coerce.number().int().positive().default(900),
     JWT_REFRESH_TTL: z.coerce.number().int().positive().default(2_592_000),
 
+    /**
+     * Rate limits on the two unauthenticated auth routes (docs/DECISIONS.md D-008).
+     * Counted PER CLIENT IP, PER PROCESS, by @nestjs/throttler's in-memory store.
+     *
+     * The limit is the number that SUCCEEDS: the N+1th request in a window is
+     * refused with 429 RATE_LIMITED, and the refusal lasts another full window.
+     * Every request counts, whether it succeeded or failed validation, so N
+     * correct logins a minute also trip it -- size these above honest use.
+     *
+     * The client IP comes from Express `req.ip`, so these are only as meaningful
+     * as TRUST_PROXY: at 0 behind a proxy every request carries the proxy's
+     * address and all tenants share ONE bucket (a platform-wide lockout at the
+     * limit); above the real hop count a client can forge X-Forwarded-For and
+     * give itself a fresh bucket per request. See D-007.
+     *
+     * TTLs are seconds here (the throttler wants milliseconds; auth.throttle.ts
+     * converts), matching JWT_ACCESS_TTL / JWT_REFRESH_TTL.
+     */
+    AUTH_LOGIN_RATE_LIMIT: z.coerce.number().int().positive().default(10),
+    AUTH_LOGIN_RATE_TTL: z.coerce.number().int().positive().default(60),
+    AUTH_SIGNUP_RATE_LIMIT: z.coerce.number().int().positive().default(5),
+    AUTH_SIGNUP_RATE_TTL: z.coerce.number().int().positive().default(900),
+
     CORS_ORIGINS: z
       .string()
       .transform((v) => v.split(',').map((s) => s.trim()).filter(Boolean))

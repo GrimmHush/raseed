@@ -19,19 +19,35 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    * AuthService (Task 7) is the sole legitimate consumer, with four call sites:
    * signup's transaction, login's lookup, and the two probes in
    * assertContactFree (a cross-tenant existence probe for an email or phone,
-   * answered with one plain code whichever company holds it). Nothing else may
-   * touch it.
+   * answered with one plain code whichever company holds it).
+   *
+   * NAMED, NOT SHORTENED. It was `auth` until 2026-11-12. The name is deliberately
+   * unique in this codebase and deliberately alarming, for two reasons: it carries
+   * the warning to every call site, and it is what lets the lint rule below match
+   * on the PROPERTY NAME alone. A rule that matched the object instead could be
+   * walked around by aliasing the service, destructuring it, or reading the field
+   * off `app.get(PrismaService)`; nothing can avoid naming the property.
+   *
+   * PrismaModule is @Global(), so this field is in reach of every module that
+   * injects PrismaService. The thing that stops a fifth call site is the
+   * `no-restricted-syntax` rule in apps/api/.eslintrc.cjs, which fails the build
+   * on any read of this name outside src/auth/auth.service.ts -- including the
+   * three shapes just listed. The four exemptions in THIS file are the ones the
+   * declaration cannot avoid (construct, connect, check, disconnect) and are
+   * disabled line by line so each stays visible. D-003 is the record.
    */
-  readonly auth: PrismaClient;
+  readonly unsafeCrossTenantAuth: PrismaClient;
 
   constructor() {
     const env = getEnv();
     this.raw = new PrismaClient({ datasourceUrl: env.DATABASE_URL });
-    this.auth = new PrismaClient({ datasourceUrl: env.AUTH_DATABASE_URL });
+    // eslint-disable-next-line no-restricted-syntax -- the declaring class constructs it
+    this.unsafeCrossTenantAuth = new PrismaClient({ datasourceUrl: env.AUTH_DATABASE_URL });
   }
 
   async onModuleInit(): Promise<void> {
-    await Promise.all([this.raw.$connect(), this.auth.$connect()]);
+    // eslint-disable-next-line no-restricted-syntax -- the declaring class owns its connection
+    await Promise.all([this.raw.$connect(), this.unsafeCrossTenantAuth.$connect()]);
     await this.assertCannotBypassRls();
     await this.assertPlansSeeded();
   }
@@ -52,8 +68,8 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    *   3b. every tenant table has RLS enabled AND forced, read from the catalog
    *      so it holds on an empty database, where a row count proves nothing.
    * And for DATABASE_URL only:
-   *   4. with no tenant context it sees zero rows of `companies`. (.auth is
-   *      exempt: it legitimately sees companies by design.)
+   *   4. with no tenant context it sees zero rows of `companies`. (The
+   *      cross-tenant client is exempt: it legitimately sees companies.)
    *
    * Fail-closed: any error in a check aborts boot, and only an explicit safe
    * answer passes. Deliberately has no override environment variable -- an
@@ -62,7 +78,8 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    */
   private async assertCannotBypassRls(): Promise<void> {
     await this.assertConstrained(this.raw, 'DATABASE_URL', true);
-    await this.assertConstrained(this.auth, 'AUTH_DATABASE_URL', false);
+    // eslint-disable-next-line no-restricted-syntax -- the boot guard must check this connection too
+    await this.assertConstrained(this.unsafeCrossTenantAuth, 'AUTH_DATABASE_URL', false);
   }
 
   /**
@@ -165,7 +182,8 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     }
   }
   async onModuleDestroy(): Promise<void> {
-    await Promise.all([this.raw.$disconnect(), this.auth.$disconnect()]);
+    // eslint-disable-next-line no-restricted-syntax -- the declaring class closes its connection
+    await Promise.all([this.raw.$disconnect(), this.unsafeCrossTenantAuth.$disconnect()]);
   }
 
   /** The current request's scoped client. Throws TENANT_CONTEXT_MISSING outside a tenant context. */

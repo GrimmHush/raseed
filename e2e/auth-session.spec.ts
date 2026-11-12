@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
-import arAuth from '../apps/web/src/locales/ar/auth.json';
-import arCommon from '../apps/web/src/locales/ar/common.json';
-import enCommon from '../apps/web/src/locales/en/common.json';
-import arErrors from '../apps/web/src/locales/ar/errors.json';
+import arAuth from '../apps/web/src/locales/ar/auth.json' with { type: 'json' };
+import arCommon from '../apps/web/src/locales/ar/common.json' with { type: 'json' };
+import enCommon from '../apps/web/src/locales/en/common.json' with { type: 'json' };
+import arErrors from '../apps/web/src/locales/ar/errors.json' with { type: 'json' };
 
 // Every user-visible string is read from the catalogue the app renders from, so
 // a typo cannot make a passing product look broken. A fresh browser context has

@@ -3,9 +3,15 @@ import { ERROR_CODES } from '@raseed/shared';
 import enCommon from './en/common.json';
 import enAuth from './en/auth.json';
 import enErrors from './en/errors.json';
+import enSettings from './en/settings.json';
+import enCatalog from './en/catalog.json';
+import enMovements from './en/movements.json';
 import arCommon from './ar/common.json';
 import arAuth from './ar/auth.json';
 import arErrors from './ar/errors.json';
+import arSettings from './ar/settings.json';
+import arCatalog from './ar/catalog.json';
+import arMovements from './ar/movements.json';
 
 function flatten(obj: Record<string, unknown>, prefix = ''): string[] {
   return Object.entries(obj).flatMap(([k, v]) =>
@@ -24,11 +30,34 @@ const pairs = [
   ['common', enCommon, arCommon],
   ['auth', enAuth, arAuth],
   ['errors', enErrors, arErrors],
+  ['settings', enSettings, arSettings],
+  ['catalog', enCatalog, arCatalog],
+  ['movements', enMovements, arMovements],
 ] as const;
 
+const PLURAL_SUFFIX = /_(zero|one|two|few|many|other)$/;
+const pluralBases = (obj: Record<string, unknown>) =>
+  [...new Set(flatten(obj).filter((k) => PLURAL_SUFFIX.test(k)).map((k) => k.replace(PLURAL_SUFFIX, '')))];
+
 describe('locale catalogues', () => {
+  // Plural forms differ by language (English has two, Arabic six), so parity is
+  // on the key with its plural suffix removed; the next test checks each form set.
   it.each(pairs)('%s has identical keys in both languages', (_name, en, ar) => {
-    expect(flatten(ar as Record<string, unknown>).sort()).toEqual(flatten(en as Record<string, unknown>).sort());
+    const base = (obj: Record<string, unknown>) => [...new Set(flatten(obj).map((k) => k.replace(PLURAL_SUFFIX, '')))].sort();
+    expect(base(ar as Record<string, unknown>)).toEqual(base(en as Record<string, unknown>));
+  });
+
+  it.each(pairs)('%s carries every plural form its language needs', (_name, en, ar) => {
+    // i18next falls back to another form silently, which in Arabic means wrong grammar.
+    const forms = (obj: Record<string, unknown>, base: string) =>
+      flatten(obj).filter((k) => k.startsWith(`${base}_`) && PLURAL_SUFFIX.test(k)).map((k) => k.slice(base.length + 1)).sort();
+    for (const base of pluralBases(en as Record<string, unknown>)) {
+      expect(forms(en as Record<string, unknown>, base)).toEqual(['one', 'other']);
+    }
+    for (const base of pluralBases(ar as Record<string, unknown>)) {
+      expect(forms(ar as Record<string, unknown>, base)).toEqual(['few', 'many', 'one', 'other', 'two', 'zero']);
+    }
+    expect(pluralBases(ar as Record<string, unknown>).sort()).toEqual(pluralBases(en as Record<string, unknown>).sort());
   });
 
   it.each(pairs)('%s has no empty Arabic value at any depth', (_name, _en, ar) => {

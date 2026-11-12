@@ -148,7 +148,7 @@ describe('RLS-bypass boot guard', () => {
     // That is the state the guard used to boot in.
     beforeEach(async () => {
       await admin.$executeRawUnsafe(
-        'TRUNCATE TABLE audit_logs, users, projects, subscriptions, companies CASCADE',
+        'TRUNCATE TABLE audit_logs, movements, item_balances, items, categories, users, projects, subscriptions, companies CASCADE',
       );
     });
 

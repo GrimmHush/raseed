@@ -1,6 +1,8 @@
 {
   "name": "raseed",
   "private": true,
+  "//type": "ESM for the root package only: it decides how TypeScript and Node read playwright.config.ts and e2e/*.ts, which is what tsconfig.json's NodeNext resolution needs to enforce import extensions on BOTH of them. Each app and package carries its own package.json and is unaffected; the root .cjs and .mjs files name their format explicitly.",
+  "type": "module",
   "packageManager": "pnpm@9.12.0",
   "engines": {
     "node": ">=24.17.0"

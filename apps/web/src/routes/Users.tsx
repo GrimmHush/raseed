@@ -1,0 +1,229 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ERROR_CODES, formatInt, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
+import { ApiError } from '../api/client';
+import { useApi, type Project, type User, type UserList } from '../api/queries';
+import { useAuth } from '../auth/AuthProvider';
+import { useErrorText } from '../auth/formErrors';
+import { AddUserForm } from '../components/AddUserForm';
+import { AppHeader } from '../components/AppHeader';
+import { isolateName } from '../components/isolateName';
+import { TemporaryPasswordDialog } from '../components/TemporaryPasswordDialog';
+import { UserRow, type UserChanges } from '../components/UserRow';
+import { Alert } from '../components/ui/Alert';
+import { Button } from '../components/ui/Button';
+import { SelectField } from '../components/ui/SelectField';
+
+interface Issued { name: string; password: string }
+
+/**
+ * Users and seats for one project at a time. This component owns what is loaded
+ * (the projects, the chosen project, that project's users and seats) and the
+ * one-time password; the row editor and the add form own their own inputs.
+ */
+export function Users() {
+  const { t, i18n } = useTranslation(['settings', 'common']);
+  const { session } = useAuth();
+  const api = useApi();
+  const { forError } = useErrorText();
+  const locale = i18n.language as LocaleValue;
+
+  const [projects, setProjects] = useState<Project[] | null>(null);
+  const [projectId, setProjectId] = useState('');
+  const [data, setData] = useState<UserList | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [reauthName, setReauthName] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  // The one place the temporary password lives: component state, cleared on Done.
+  const [issued, setIssued] = useState<Issued | null>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
+  // Where focus was when the user was added, to return to when the password dialog closes.
+  const openerRef = useRef<HTMLElement | null>(null);
+
+  const homeProjectId = session?.user.homeProjectId ?? null;
+  const signedIn = session !== null;
+
+  // While the password is showing, nothing behind the dialog can be reached by keyboard,
+  // pointer or screen reader. (React 18 has no `inert` prop, so it is set directly.)
+  useEffect(() => {
+    pageRef.current?.toggleAttribute('inert', issued !== null);
+  }, [issued, signedIn]);
+
+  const loadProjects = useCallback(async () => {
+    try {
+      const { projects: all } = await api.listProjects();
+      setProjects(all);
+      setLoadError(null);
+      const active = all.filter((p) => p.status === ProjectStatus.ACTIVE);
+      // Start on the caller's own project, else the first active one, else the first of any
+      // (all archived), else none (a brand-new company). Only when nothing is chosen yet, so a
+      // re-read never moves the manager's selection; the selector and the list always agree.
+      setProjectId((chosen) => chosen || (active.find((p) => p.id === homeProjectId)?.id ?? active[0]?.id ?? all[0]?.id ?? ''));
+    } catch (error) {
+      setLoadError(forError(error));
+    }
+  }, [api, forError, homeProjectId]);
+
+  // Waits for the session: the first render can precede the boot-time restore.
+  useEffect(() => { if (signedIn) void loadProjects(); }, [signedIn, loadProjects]);
+
+  // A slow answer for a project the manager has already switched away from must not overwrite the current one.
+  const latest = useRef(0);
+  const loadUsers = useCallback(async () => {
+    const ticket = ++latest.current;
+    try {
+      const result = await api.listUsers(projectId || undefined);
+      if (ticket !== latest.current) return;
+      setData(result);
+      setLoadError(null);
+    } catch (error) {
+      if (ticket === latest.current) setLoadError(forError(error));
+    }
+  }, [api, forError, projectId]);
+
+  const projectsLoaded = projects !== null;
+  useEffect(() => { if (projectsLoaded) void loadUsers(); }, [projectsLoaded, loadUsers]);
+
+  if (!session) return null;
+
+  const canManage = session.user.role === Role.MANAGEMENT;
+  const seats = data?.seats ?? null;
+  const seatsFull = seats !== null && seats.used >= seats.total;
+  const selected = projects?.find((p) => p.id === projectId);
+
+  function closePasswordDialog() {
+    // In this order, and synchronously: focus() on an element inside an inert subtree is ignored,
+    // so inert must be lifted before focus is handed back, whatever order effects would run in.
+    pageRef.current?.removeAttribute('inert');
+    openerRef.current?.focus();
+    openerRef.current = null;
+    setIssued(null);
+  }
+
+  function chooseProject(id: string) {
+    // The previous project's users and seats must not sit under the new project's name,
+    // whether the new answer is slow or never arrives: seatsFull is computed from them.
+    setData(null);
+    setReauthName(null);
+    setActionError(null);
+    setLoadError(null);
+    setProjectId(id);
+  }
+
+  async function retry() {
+    setLoadError(null);
+    await (projects === null ? loadProjects() : loadUsers());
+  }
+
+  /** Runs one change to one user, then re-reads the list so the seat count is the server's. */
+  async function act(target: User, run: () => Promise<{ reauthRequired: boolean }>): Promise<boolean> {
+    setActionError(null);
+    setReauthName(null);
+    setBusyId(target.id);
+    try {
+      const result = await run();
+      if (result.reauthRequired) setReauthName(target.name);
+      await loadUsers();
+      return true;
+    } catch (error) {
+      setActionError(forError(error));
+      if (error instanceof ApiError && error.code === ERROR_CODES.SEAT_LIMIT) await loadUsers();
+      return false;
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <>
+      <div ref={pageRef} className="min-h-dvh">
+        <AppHeader />
+        <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+          <h1 className="text-2xl font-bold text-slate-900">{t('settings:users.title')}</h1>
+
+          {loadError && (
+            <div className="space-y-2">
+              <Alert>{loadError}</Alert>
+              <Button variant="ghost" onClick={() => void retry()}>{t('common:actions.retry')}</Button>
+            </div>
+          )}
+          {actionError && <Alert>{actionError}</Alert>}
+          {reauthName && (
+            <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+              {isolateName(t, 'settings:users.reauthNotice', reauthName)}
+            </p>
+          )}
+
+          {projects && projects.length > 0 && (
+            <div className="max-w-xs">
+              <SelectField
+                id="users-project"
+                label={t('settings:users.projectLabel')}
+                value={projectId}
+                onChange={(event) => chooseProject(event.target.value)}
+              >
+                {/* Archived data stays readable (section 5.5), so an archived project stays selectable, marked. */}
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.status === ProjectStatus.ARCHIVED ? `${p.name} (${t('settings:projects.archived')})` : p.name}
+                  </option>
+                ))}
+              </SelectField>
+            </div>
+          )}
+
+          {data && (seats ? (
+            <p className="text-sm font-semibold text-slate-700">
+              {/* `count` picks the plural form (Arabic has six); the digits shown are formatted separately. */}
+              {t('settings:users.seats', { count: seats.total, used: formatInt(seats.used, locale), total: formatInt(seats.total, locale) })}
+            </p>
+          ) : (
+            // seats null is not a failure: no project exists to count seats in yet.
+            <p className="text-sm text-slate-600">{t('settings:users.seatsNone')}</p>
+          ))}
+
+          {data && (data.users.length === 0 ? (
+            <p className="text-slate-600">{t('settings:users.empty')}</p>
+          ) : (
+            <ul aria-label={t('settings:users.listLabel')} className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+              {data.users.map((u) => (
+                <UserRow
+                  key={u.id}
+                  user={u}
+                  projects={projects ?? []}
+                  // POST/PATCH /users are MANAGEMENT-only, and the API refuses changing yourself.
+                  canManage={canManage && u.id !== session.user.id}
+                  fallbackProjectId={projectId}
+                  busy={busyId === u.id}
+                  onUpdate={(target, changes: UserChanges) => act(target, () => api.updateUser(target.id, changes))}
+                  onDeactivate={(target) => act(target, () => api.deactivateUser(target.id))}
+                  onReactivate={(target) => act(target, () => api.reactivateUser(target.id))}
+                />
+              ))}
+            </ul>
+          ))}
+
+          {/* Nowhere to put a user in an archived project: the server refuses writes to it. */}
+          {canManage && data && selected && selected.status === ProjectStatus.ACTIVE && (
+            <AddUserForm
+              projectId={selected.id}
+              projectName={selected.name}
+              seatsFull={seatsFull}
+              onCreated={async ({ name, password, opener }) => {
+                openerRef.current = opener;
+                setIssued({ name, password });
+                await loadUsers();
+              }}
+              onSeatLimit={loadUsers}
+            />
+          )}
+        </main>
+      </div>
+
+      {issued && (
+        <TemporaryPasswordDialog userName={issued.name} password={issued.password} onDone={closePasswordDialog} />
+      )}
+    </>
+  );
+}
