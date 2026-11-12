@@ -40,4 +40,13 @@ export default defineConfig({
     // cookie is sent without any SameSite exception.
     proxy: { '/api': { target: 'http://localhost:3000', changeOrigin: true, rewrite: (p) => p.replace(/^\/api/, '') } },
   },
+  // The browser e2e suite serves the production bundle through `vite preview`
+  // (playwright.config.ts), so the port has to be stated here: Vite falls back to
+  // `server.proxy` for the preview server but NOT to `server.port`, and would
+  // otherwise listen on its own default of 4173. strictPort so a port already in
+  // use fails loudly instead of serving the suite from an unexpected one.
+  preview: {
+    port: 5173,
+    strictPort: true,
+  },
 });

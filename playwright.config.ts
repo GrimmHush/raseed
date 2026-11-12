@@ -76,11 +76,27 @@ export default defineConfig({
       },
     },
     {
-      // vite.config.ts proxies /api to :3000, which keeps web and API
-      // same-origin so the SameSite=Lax refresh cookie is actually sent.
-      command: 'pnpm --filter @raseed/web dev',
+      // The built bundle, served by `vite preview`, not the dev server: these specs
+      // are the only layer that exercises what ships, and a Vite dev server is a
+      // watcher, which this project does not run. The web `build` script typechecks
+      // first, so a type error fails here as a build failure rather than as a
+      // puzzling blank page.
+      //
+      // vite.config.ts proxies /api to :3000 (preview inherits `server.proxy`) and
+      // pins `preview.port` to 5173, which preview does NOT inherit. That proxy is
+      // what keeps web and API same-origin so the SameSite=Lax refresh cookie is
+      // actually sent.
+      //
+      // CAVEAT, the same shape as the API's below: with a server already on :5173
+      // (reuseExistingServer, true outside CI) this suite runs against whatever that
+      // process is serving -- a dev server among them. Nothing here can detect that;
+      // stop anything on :5173 before trusting a local run as a test of the bundle.
+      command: 'pnpm --filter @raseed/web build && pnpm --filter @raseed/web preview',
       port: 5173,
       reuseExistingServer: !process.env.CI,
+      // `tsc --noEmit && vite build` from cold passes the 60s default, which would
+      // read as a broken suite rather than as a slow build.
+      timeout: 180_000,
     },
   ],
 });

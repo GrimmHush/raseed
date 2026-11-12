@@ -198,4 +198,57 @@ test('a company can go from signup to a valued item card in Arabic', async ({ pa
 
     await expectNoHorizontalScroll(page, 'the item card');
   });
+
+  await test.step('a receipt with no price waits for one, and the card names its project and its day', async () => {
+    await page.getByRole('link', { name: arCommon.nav.movements }).click();
+    // Section 14: most of the pilot customer's receipts arrive with no price at all.
+    await enterMovement(page, { type: arMovements.types.RECEIPT, qty: '10', available: '90' });
+
+    await page.getByRole('link', { name: arCommon.nav.items }).click();
+    await page
+      .getByRole('link', { name: interpolate(arCatalog.cardLabel, { code: ITEM_CODE }), exact: true })
+      .click();
+
+    // The quantity counts at once; the value does not, because the cost is unknown (section 7.3).
+    await expect(page.getByTestId('balance-qty')).toHaveText('100');
+    await expect(page.getByTestId('balance-value')).toHaveText('73,800.00');
+    await expect(page.getByTestId('balance-avg')).toHaveText('738.00');
+    await expect(page.getByText(arMovements.card.provisional_one)).toBeVisible();
+
+    // A stores manager sees the consolidated card, so every row says which site it belongs to.
+    const table = page.getByRole('table');
+    await expect(table.getByRole('columnheader', { name: arMovements.card.project })).toBeVisible();
+    await expect(table).toContainText(PROJECT);
+
+    // The day is the reader's, formatted from local components. The browser and this process share
+    // the machine's timezone, so the expected day is computed the same way the screen must.
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    await expect(page.getByRole('row').nth(1).getByRole('cell').first()).toHaveText(today);
+  });
+
+  await test.step('the stores manager prices it late and the whole ledger is revalued', async () => {
+    // The notice leads to the row rather than only counting it.
+    await page.getByRole('button', { name: arMovements.card.goToPending, exact: true }).click();
+    await expect(page.locator('#card-first-price-pending')).toBeFocused();
+
+    await page.getByRole('button', { name: arMovements.card.price.action, exact: true }).click();
+    await page.getByLabel(arMovements.card.price.label, { exact: true }).fill('900');
+
+    const priced = page.waitForResponse(
+      (r) => /\/api\/movements\/[^/]+\/price$/.test(r.url()) && r.request().method() === 'PATCH',
+    );
+    await page.getByRole('button', { name: arMovements.card.price.save, exact: true }).click();
+    expect((await priced).status()).toBe(200);
+
+    // 90 bags at 820 with 10 at 900 is 100 bags at 828: the server replayed the ledger and the card
+    // read it again. Nothing on this screen could have computed these from the PATCH response.
+    await expect(page.getByText(arMovements.card.price.saved)).toBeVisible();
+    await expect(page.getByTestId('balance-value')).toHaveText('82,800.00');
+    await expect(page.getByTestId('balance-avg')).toHaveText('828.00');
+    await expect(page.getByTestId('balance-qty')).toHaveText('100');
+    await expect(page.getByText(arMovements.card.provisional_one)).toBeHidden();
+    await expect(page.getByRole('button', { name: arMovements.card.price.action })).toHaveCount(0);
+  });
 });
