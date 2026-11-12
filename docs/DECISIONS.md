@@ -598,9 +598,19 @@ named for a Prisma service. Verified by introducing a violation in `users.servic
 watching the build fail.
 
 **The gap the rule leaves.** It matches name shape, not type. `this.prisma.auth`,
-`prisma.auth`, `prismaService.auth` and `ctx.prisma.auth` are caught;
-`const { auth } = this.prisma` and `const p = this.prisma; p.auth` are not. ESLint 8 has
-no type-aware member-access restriction, so closing that needs the structural fix below.
+`prisma.auth`, `prismaService.auth` and `ctx.prisma.auth` are caught. THREE shapes are
+not, confirmed by putting each one in a spec file and watching only the third fail the
+build:
+
+1. destructuring — `const { auth } = this.prisma;`
+2. aliasing — `const p = this.prisma; p.auth`
+3. **reading it straight off a resolved provider** — `app.get(PrismaService).auth`. The
+   object is a call expression, so it has neither `name` nor `property.name` for the
+   selector to match. This is the shape a test or a probe module would most naturally
+   reach for, which makes it the likeliest of the three to appear.
+
+ESLint 8 has no type-aware member-access restriction, so closing these needs the
+structural fix below.
 The gap is stated rather than papered over: a decision record that overstates its own
 enforcement is worse than one that admits the gap, because the next reader stops checking.
 
