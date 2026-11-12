@@ -1,8 +1,19 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "module": "CommonJS",
-    "moduleResolution": "Node",
+    // `NodeNext`, not `CommonJS`/`Node`: the latter is TypeScript's node10 resolution,
+    // which predates `exports` maps and ignores them, so a dependency that ships only
+    // `exports` resolves at runtime and fails to typecheck here. NodeNext reads them, and
+    // it also makes importing an ESM-only package from this CommonJS build the error it
+    // really is instead of a clean compile and a runtime crash.
+    //
+    // The emitted format does not change: `packages/shared/package.json` has no
+    // `"type": "module"`, so NodeNext treats these files as CommonJS and emits the same
+    // `require`/`exports` output `main: ./dist/index.js` already promises. Relative imports
+    // therefore still need no extension -- that requirement is ESM's, and this package is
+    // not ESM. (The repo root IS, which is why `tsconfig.json` there demands extensions.)
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
     "declaration": true,
     "outDir": "dist",
     "rootDir": "src"
