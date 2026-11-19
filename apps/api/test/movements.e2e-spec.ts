@@ -1,6 +1,6 @@
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
-import { ERROR_CODES, type RoleValue } from '@raseed/shared';
+import { addDays, dayInZone, DEFAULT_TIMEZONE, ERROR_CODES, zonedDayBounds, type RoleValue } from '@raseed/shared';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { forgeAccess } from './helpers/tenants';
 
@@ -431,8 +431,25 @@ describe('/movements', () => {
       expect(await countMovements()).toBe(0);
     });
 
+    /**
+     * The limit is counted in company days (D-024), not UTC days: its first allowed instant is the
+     * start of the company day backdateLimitDays (7) before today, in the company's zone. The test
+     * company keeps the default zone. Computed from the same clock the server reads, so both sides
+     * of the boundary hold at every time of day (ruling M3a-R9: a UTC midnight was the company's
+     * eighth day back between 21:00 and 24:00 UTC).
+     */
+    const firstAllowedInstant = () =>
+      zonedDayBounds(addDays(dayInZone(new Date(), DEFAULT_TIMEZONE), -7), DEFAULT_TIMEZONE).start;
+
     it('rejects back-dating beyond backdateLimitDays for a STOREKEEPER', async () => {
       const res = await receipt({ qty: '1', unitPrice: '1', occurredAt: ago(8 * DAY) }, skToken).expect(403);
+      expect(res.body.code).toBe(ERROR_CODES.BACKDATE_NOT_ALLOWED);
+      expect(await countMovements()).toBe(0);
+    });
+
+    it('rejects a STOREKEEPER back-dating to the last moment of the company day before the limit', async () => {
+      const lastRefused = new Date(firstAllowedInstant().getTime() - 1);
+      const res = await receipt({ qty: '1', unitPrice: '1', occurredAt: lastRefused.toISOString() }, skToken).expect(403);
       expect(res.body.code).toBe(ERROR_CODES.BACKDATE_NOT_ALLOWED);
       expect(await countMovements()).toBe(0);
     });
@@ -448,11 +465,8 @@ describe('/movements', () => {
      * comparison refuses it and sends ordinary work to a manager.
      */
     it('allows a STOREKEEPER to back-date to exactly backdateLimitDays ago, dated midnight', async () => {
-      const midnightSevenDaysAgo = new Date(Date.now() - 7 * DAY);
-      midnightSevenDaysAgo.setUTCHours(0, 0, 0, 0);
-      await receipt({ qty: '1', unitPrice: '1', occurredAt: midnightSevenDaysAgo.toISOString() }, skToken).expect(
-        201,
-      );
+      // That day's midnight in the company's zone: what the entry screen sends for the day.
+      await receipt({ qty: '1', unitPrice: '1', occurredAt: firstAllowedInstant().toISOString() }, skToken).expect(201);
     });
 
     it('allows a STORES_MANAGER to back-date beyond the limit', async () => {

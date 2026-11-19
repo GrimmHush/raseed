@@ -4,13 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { COMPANY_ZONE, LATE, NAIROBI_DAY, pinProcessTimeZone } from '../test/timeZone';
 import { EditRequests } from './EditRequests';
 
 const sessionAs = (role: string) =>
   reply(200, {
     accessToken: 't',
     user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId: null },
-    company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en' },
+    company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: COMPANY_ZONE },
   });
 
 const movement = {
@@ -21,7 +22,7 @@ const movement = {
 const request = (id: string, over: Record<string, unknown> = {}) => ({
   id, kind: 'CORRECT', status: 'PENDING', reason: 'Typo in quantity', createdAt: '2026-11-04T09:00:00.000Z',
   proposed: { qty: '90', unitPrice: '700.0000', occurredAt: '2026-11-03T12:00:00.000Z' },
-  requestedBy: { id: 'k', name: 'Karim' }, movement, ...over,
+  requestedBy: { id: 'k', name: 'Karim' }, project: { id: 'p1', name: 'Site A' }, movement, ...over,
 });
 
 function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}) {
@@ -53,6 +54,8 @@ describe('EditRequests as the stores manager', () => {
     expect(await screen.findByText('Cement')).toBeInTheDocument();
     expect(callsTo(mock, '/edit-requests?status=PENDING')).toHaveLength(1);
     expect(screen.getByText('Typo in quantity')).toBeInTheDocument();
+    // Every request names its project, from the request itself.
+    expect(screen.getByTestId('edit-request')).toHaveTextContent('Project: Site A');
     expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reject' })).toBeInTheDocument();
   });
@@ -106,6 +109,51 @@ describe('EditRequests as the stores manager', () => {
     expect(await screen.findByText('Void this movement.')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
+
+  it('the manager queue shows an ISSUE request and approves it', async () => {
+    const issueRequest = request('r1', {
+      kind: 'ISSUE',
+      reason: 'Over plan for slab',
+      movement: null,
+      proposed: { projectId: 'p1', itemId: 'i1', qty: '5', occurredAt: '2026-11-03T12:00:00.000Z', block: 'Block A' },
+    });
+    const mock = open('STORES_MANAGER', {
+      '/edit-requests?status=PENDING': queue([issueRequest]),
+      '/catalog/items/i1': reply(200, { id: 'i1', code: 'CEM-01', nameEn: 'Cement', nameAr: 'أسمنت', unit: 'bag' }),
+      '/edit-requests/r1/approve': reply(201, request('r1', { status: 'APPROVED' })),
+    });
+    const row = await screen.findByTestId('edit-request');
+    // The item arrives from its own read: the proposal carries only its id.
+    expect(await within(row).findByText('CEM-01')).toBeInTheDocument();
+    expect(within(row).getByText('Cement')).toBeInTheDocument();
+    expect(within(row).getByText('New issue', { exact: false })).toBeInTheDocument();
+    expect(within(row).getByText('Over plan for slab')).toBeInTheDocument();
+    expect(row).toHaveTextContent('Requested by');
+    expect(row).toHaveTextContent('Karim');
+    expect(row).toHaveTextContent('5');
+    expect(row).toHaveTextContent('Block A');
+    // The project the issue is for: an ISSUE request has no movement to read it from.
+    expect(row).toHaveTextContent('Project: Site A');
+    expect(within(row).queryByRole('table')).not.toBeInTheDocument();
+    fireEvent.click(within(row).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(screen.queryByTestId('edit-request')).not.toBeInTheDocument());
+    expect(callsTo(mock, '/edit-requests/r1/approve')).toHaveLength(1);
+  });
+
+  it('an ISSUE request whose item cannot be read says so, keeps Approve disabled and Reject available', async () => {
+    const issueRequest = request('r1', { kind: 'ISSUE', movement: null, proposed: { itemId: 'i1', qty: '5', occurredAt: '2026-11-03T12:00:00.000Z' } });
+    const mock = open('STORES_MANAGER', {
+      '/edit-requests?status=PENDING': queue([issueRequest]),
+      '/catalog/items/i1': reply(404, { code: 'NOT_FOUND' }),
+    });
+    const row = await screen.findByTestId('edit-request');
+    expect(await within(row).findByRole('alert')).toHaveTextContent('Item unavailable');
+    expect(row).toHaveTextContent('i1');
+    expect(within(row).getByText('Typo in quantity')).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Approve' })).toBeDisabled();
+    expect(within(row).getByRole('button', { name: 'Reject' })).toBeEnabled();
+    expect(callsTo(mock, '/edit-requests/r1/approve')).toHaveLength(0);
+  });
 });
 
 describe('EditRequests as a storekeeper', () => {
@@ -142,5 +190,38 @@ describe('EditRequests as a storekeeper', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel request' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel request' })).not.toBeInTheDocument());
     expect(within(screen.getAllByTestId('edit-request')[0]!).getByText('Cancelled')).toBeInTheDocument();
+  });
+});
+
+describe('EditRequests dates (D-024)', () => {
+  pinProcessTimeZone('UTC');
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const late = request('r1', {
+    createdAt: LATE,
+    movement: { ...movement, occurredAt: LATE },
+    proposed: { qty: '90', unitPrice: '700', occurredAt: LATE },
+  });
+
+  it("dates the request, the movement and the comparison in the company's zone (queue)", async () => {
+    open('STORES_MANAGER', { '/edit-requests?status=PENDING': reply(200, { items: [late], nextCursor: null }) });
+    const row = await screen.findByTestId('edit-request');
+    expect(row.textContent).toContain(`Karim · ${NAIROBI_DAY}`);
+    const date = row.querySelector('[data-field="date"]')!;
+    expect(date).toHaveTextContent(NAIROBI_DAY);
+    expect(date).toHaveAttribute('data-changed', 'false');
+    expect(row.textContent).not.toContain('2026-11-18');
+  });
+
+  it("dates a storekeeper's own request in the company's zone", async () => {
+    open('STOREKEEPER', { '/edit-requests': reply(200, { items: [late], nextCursor: null }) });
+    await screen.findByText('Cement');
+    expect(document.body.textContent).toContain(NAIROBI_DAY);
+    expect(document.body.textContent).not.toContain('2026-11-18');
   });
 });

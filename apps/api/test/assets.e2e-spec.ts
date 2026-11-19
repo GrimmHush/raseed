@@ -1,0 +1,225 @@
+import request from 'supertest';
+import type { INestApplication } from '@nestjs/common';
+import { ERROR_CODES, type RoleValue } from '@raseed/shared';
+import { createTestApp, resetDb, type TestApp } from './helpers/app';
+import { forgeAccess, makeTenant } from './helpers/tenants';
+
+const PASSWORD = 'correct horse battery';
+const HOUR = 3_600_000;
+
+/** Assets, assignments, returns and condition (HANDOVER 7.7, D-028). */
+describe('assets', () => {
+  let app: INestApplication;
+  let ctx: TestApp;
+  let companyId: string;
+  let projectId: string;
+  let founderToken: string;
+  let sm: { id: string; token: string };
+  let sk: { id: string; token: string };
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    app = ctx.app;
+  });
+  afterAll(() => ctx.close());
+
+  const http = () => request(app.getHttpServer());
+  const post = (path: string, body: object, t: string) => http().post(path).set('authorization', `Bearer ${t}`).send(body);
+  const patch = (path: string, body: object, t: string) => http().patch(path).set('authorization', `Bearer ${t}`).send(body);
+  const get = (path: string, t: string) => http().get(path).set('authorization', `Bearer ${t}`);
+  const ago = (ms = 0) => new Date(Date.now() - ms).toISOString();
+
+  async function newUser(cid: string, token: string, role: RoleValue, homeProjectId: string | null) {
+    const user = await ctx.owner.user.create({
+      data: {
+        companyId: cid,
+        homeProjectId,
+        role,
+        name: `${role} user`,
+        email: `${role.toLowerCase()}-${Math.random().toString(36).slice(2)}@example.com`,
+        passwordHash: 'not-a-real-hash',
+        sessionVersion: 1,
+        activeDeviceId: 'device-x',
+      },
+    });
+    return { id: user.id, token: forgeAccess(token, { sub: user.id, role, hpid: homeProjectId, sv: 1, did: 'device-x' }) };
+  }
+
+  const makeAsset = async (body: Record<string, unknown> = {}) =>
+    (await post('/assets', { name: 'Drill', unitPrice: '250.5', totalQty: 5, ...body }, sm.token).expect(201)).body;
+  const assign = (assetId: string, body: Record<string, unknown> = {}, t = sm.token) =>
+    post(`/assets/${assetId}/assign`, { qty: 3, projectId, issuedAt: ago(2 * HOUR), ...body }, t);
+  const giveBack = (id: string, body: Record<string, unknown> = {}, t = sm.token) =>
+    post(`/assets/assignments/${id}/return`, { returnedAt: ago(HOUR), condition: 'GOOD', ...body }, t);
+  const one = async (assetId: string) => (await get(`/assets/${assetId}`, sm.token).expect(200)).body;
+
+  beforeEach(async () => {
+    await resetDb(ctx);
+    const email = 'founder@example.com';
+    const signup = await http()
+      .post('/auth/signup')
+      .send({ companyName: 'Company', name: 'Founder', email, password: PASSWORD, locale: 'en' })
+      .expect(201);
+    companyId = signup.body.company.id;
+    const login = await http()
+      .post('/auth/login')
+      .send({ identifier: email, password: PASSWORD, deviceId: 'device-founder' })
+      .expect(200);
+    founderToken = login.body.accessToken;
+    projectId = (await ctx.owner.project.create({ data: { companyId, name: 'Site A' } })).id;
+    sm = await newUser(companyId, founderToken, 'STORES_MANAGER', projectId);
+    sk = await newUser(companyId, founderToken, 'STOREKEEPER', projectId);
+  });
+
+  it('assign 3 of 5 -> available 2; assign 3 more -> 409 with available 2', async () => {
+    const asset = await makeAsset();
+    expect(asset).toMatchObject({ totalQty: 5, outstandingQty: 0, lostQty: 0, availableQty: 5, value: '1252.5' });
+
+    const a = (await assign(asset.id).expect(201)).body;
+    expect(a).toMatchObject({ qty: 3, projectId, projectName: 'Site A', returnedAt: null, condition: null });
+    expect(await one(asset.id)).toMatchObject({ outstandingQty: 3, availableQty: 2 });
+
+    const refused = await assign(asset.id).expect(409);
+    expect(refused.body.code).toBe(ERROR_CODES.ASSET_INSUFFICIENT_QTY);
+    expect(refused.body.details).toMatchObject({ available: 2 });
+    expect(await ctx.owner.assetAssignment.count({ where: { assetId: asset.id } })).toBe(1);
+  });
+
+  it('a person-only assignment works; a project must exist and be active', async () => {
+    const asset = await makeAsset();
+    await assign(asset.id, { projectId: undefined, personName: 'Omar', qty: 1 }).expect(201);
+    await ctx.owner.project.update({ where: { id: projectId }, data: { status: 'ARCHIVED' } });
+    expect((await assign(asset.id, { qty: 1 }).expect(409)).body.code).toBe(ERROR_CODES.PROJECT_ARCHIVED);
+    await assign(asset.id, { qty: 1, projectId: '00000000-0000-4000-8000-000000000000' }).expect(404);
+  });
+
+  it('return GOOD -> available back to 5; return LOST of 1 -> available 4, value (5-1) x price', async () => {
+    const asset = await makeAsset();
+    const a = (await assign(asset.id).expect(201)).body;
+    await giveBack(a.id, { condition: 'GOOD' }).expect(201);
+    expect(await one(asset.id)).toMatchObject({ outstandingQty: 0, availableQty: 5, lostQty: 0 });
+
+    const b = (await assign(asset.id, { qty: 1 }).expect(201)).body;
+    const returned = (await giveBack(b.id, { condition: 'LOST' }).expect(201)).body;
+    expect(returned).toMatchObject({ condition: 'LOST', returnedById: sm.id, returnedByName: 'STORES_MANAGER user' });
+
+    const detail = await one(asset.id);
+    expect(detail).toMatchObject({ totalQty: 5, outstandingQty: 0, lostQty: 1, availableQty: 4, value: '1002' });
+    expect(detail.byCondition).toEqual({ GOOD: 3, NEEDS_MAINTENANCE: 0, DAMAGED: 0, LOST: 1 });
+    expect(detail.assignments).toHaveLength(2);
+    expect(detail.assignments[0]).toMatchObject({ issuedByName: 'STORES_MANAGER user', projectName: 'Site A' });
+
+    // NEEDS_MAINTENANCE and DAMAGED come back to available and are counted per condition.
+    const c = (await assign(asset.id, { qty: 2 }).expect(201)).body;
+    await giveBack(c.id, { condition: 'DAMAGED' }).expect(201);
+    const after = await one(asset.id);
+    expect(after).toMatchObject({ availableQty: 4, lostQty: 1 });
+    expect(after.byCondition.DAMAGED).toBe(2);
+
+    const list = (await get('/assets', sk.token).expect(200)).body;
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ id: asset.id, availableQty: 4, value: '1002' });
+  });
+
+  it('two concurrent assigns of 3 against 5: one succeeds', async () => {
+    const asset = await makeAsset();
+
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    let held!: () => void;
+    const holding = new Promise<void>((r) => (held = r));
+    const holder = ctx.owner.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "assets" WHERE "id" = ${asset.id}::uuid FOR UPDATE`;
+        held();
+        await released;
+      },
+      { timeout: 20_000 },
+    );
+    await holding;
+
+    const pending = Promise.all([assign(asset.id).then((r) => r), assign(asset.id).then((r) => r)]);
+    const start = Date.now();
+    for (;;) {
+      const rows = await ctx.owner.$queryRaw<{ n: bigint }[]>`
+        SELECT count(*) AS n FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'
+          AND query LIKE '%FROM "assets"%FOR UPDATE%' AND query NOT LIKE '%pg_stat_activity%'`;
+      if ((rows[0]?.n ?? 0n) >= 2n) break;
+      if (Date.now() - start > 5_000) {
+        release();
+        await Promise.allSettled([holder, pending]);
+        throw new Error('the two assigns never both parked on the asset lock');
+      }
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    release();
+    await holder;
+    const results = await pending;
+
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(results.find((r) => r.status === 409)!.body.code).toBe(ERROR_CODES.ASSET_INSUFFICIENT_QTY);
+    expect(await ctx.owner.assetAssignment.count({ where: { assetId: asset.id } })).toBe(1);
+  });
+
+  it('double return -> 409 ASSET_ASSIGNMENT_RETURNED', async () => {
+    const asset = await makeAsset();
+    const a = (await assign(asset.id).expect(201)).body;
+    await giveBack(a.id).expect(201);
+    expect((await giveBack(a.id, { condition: 'LOST' }).expect(409)).body.code).toBe(ERROR_CODES.ASSET_ASSIGNMENT_RETURNED);
+    expect(await one(asset.id)).toMatchObject({ lostQty: 0, availableQty: 5 });
+  });
+
+  it('lowering totalQty below outstanding + lost -> 409; raising and renaming work', async () => {
+    const asset = await makeAsset();
+    const a = (await assign(asset.id).expect(201)).body;
+    const lost = (await assign(asset.id, { qty: 1 }).expect(201)).body;
+    await giveBack(lost.id, { condition: 'LOST' }).expect(201);
+
+    // outstanding 3 + lost 1 = 4
+    const refused = await patch(`/assets/${asset.id}`, { totalQty: 3 }, sm.token).expect(409);
+    expect(refused.body.code).toBe(ERROR_CODES.ASSET_QTY_BELOW_ASSIGNED);
+    expect((await one(asset.id)).totalQty).toBe(5);
+
+    const ok = (await patch(`/assets/${asset.id}`, { totalQty: 4, name: 'Hammer drill', unitPrice: '300' }, sm.token).expect(200)).body;
+    expect(ok).toMatchObject({ name: 'Hammer drill', totalQty: 4, availableQty: 0, value: '900' });
+    expect(a.qty).toBe(3);
+  });
+
+  it('storekeeper reads but cannot write', async () => {
+    const asset = await makeAsset();
+    const a = (await assign(asset.id).expect(201)).body;
+    await get('/assets', sk.token).expect(200);
+    await get(`/assets/${asset.id}`, sk.token).expect(200);
+    await post('/assets', { name: 'X', unitPrice: '1', totalQty: 1 }, sk.token).expect(403);
+    await patch(`/assets/${asset.id}`, { name: 'Y' }, sk.token).expect(403);
+    await assign(asset.id, {}, sk.token).expect(403);
+    await giveBack(a.id, {}, sk.token).expect(403);
+  });
+
+  it('cross-tenant: another company reads, assigns, returns and edits as NOT_FOUND', async () => {
+    const asset = await makeAsset();
+    const a = (await assign(asset.id, { qty: 1 }).expect(201)).body;
+    const other = await makeTenant(app, ctx, 'asset-other');
+    const osm = await newUser(other.companyId, other.token, 'STORES_MANAGER', other.projectId);
+
+    await get(`/assets/${asset.id}`, osm.token).expect(404);
+    await patch(`/assets/${asset.id}`, { name: 'Mine now' }, osm.token).expect(404);
+    await post(`/assets/${asset.id}/assign`, { qty: 1, personName: 'Eve', issuedAt: ago(HOUR) }, osm.token).expect(404);
+    await giveBack(a.id, {}, osm.token).expect(404);
+    expect((await get('/assets', osm.token).expect(200)).body).toEqual([]);
+    // A foreign project cannot be assigned to either.
+    await assign(asset.id, { qty: 1, projectId: other.projectId }).expect(404);
+  });
+
+  it('every write is audited', async () => {
+    const asset = await makeAsset();
+    await patch(`/assets/${asset.id}`, { notes: 'serviced' }, sm.token).expect(200);
+    const a = (await assign(asset.id, { qty: 1 }).expect(201)).body;
+    await giveBack(a.id).expect(201);
+    const actions = (await ctx.owner.auditLog.findMany({ where: { companyId }, select: { action: true } })).map((r) => r.action);
+    for (const action of ['ASSET_CREATED', 'ASSET_UPDATED', 'ASSET_ASSIGNED', 'ASSET_RETURNED']) {
+      expect(actions).toContain(action);
+    }
+  });
+});

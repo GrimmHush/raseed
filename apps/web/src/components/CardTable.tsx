@@ -1,9 +1,9 @@
 import { Fragment, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { formatMoney, formatQty, MovementType, type LocaleValue } from '@raseed/shared';
+import { dayInZone, formatMoney, formatQty, MovementType, type LocaleValue } from '@raseed/shared';
 import type { CardRow } from '../api/queries';
-import { localDay, type MovementPrefill } from './movementBody';
+import type { MovementPrefill } from './movementBody';
 import { PriceEntry } from './PriceEntry';
 import { VoidDialog } from './VoidDialog';
 import { Button } from './ui/Button';
@@ -35,16 +35,18 @@ function Badge({ tone, children }: { tone: 'slate' | 'amber'; children: string }
  * zero keeps its figure and gains a note: imported history will have such rows (section 14), and a
  * card that refuses to show them hides the very defects it is there to report.
  *
- * The date is the reader's own calendar day, formatted from local components. `occurredAt` is NOT
- * always UTC midnight: `movementBody.instantFor` sends today's movement as the instant it was
- * entered, so slicing the ISO string dates a 01:00 Nairobi entry on the previous day. A back-dated
- * row is noon UTC, which is the same calendar day in every timezone this product is sold in, so the
- * local day is right for both shapes. Not `toLocaleDateString`: an Arabic locale answers in Eastern
- * Arabic-Indic digits, which section 12 forbids.
+ * The date is the COMPANY's calendar day (D-024), the same day the API's `from`/`to` window counts
+ * the row in, so a row never sits in a window it is not dated in. `occurredAt` is NOT always UTC
+ * midnight: `movementBody.instantFor` sends today's movement as the instant it was entered, so
+ * slicing the ISO string dates a 01:00 Nairobi entry on the previous day. Not `toLocaleDateString`:
+ * an Arabic locale answers in Eastern Arabic-Indic digits, which section 12 forbids; `dayInZone`
+ * always writes Western digits in ISO order.
  */
 export interface CardTableProps {
   rows: CardRow[];
   locale: LocaleValue;
+  /** The company's IANA zone (the session's `company.timezone`), which every row is dated in. */
+  timeZone: string;
   /**
    * Names a row's project, for the consolidated card only. The combined running balance is what
    * makes this necessary: without it, one item held at three sites reads as three times the rows of
@@ -80,11 +82,16 @@ const prefillOf = (row: CardRow, itemId: string): MovementPrefill => ({
   unitCost: row.unitCost,
   direction: row.direction,
   occurredAt: row.occurredAt,
+  expiryDate: row.expiryDate ?? null,
+  block: row.block ?? null,
+  floor: row.floor ?? null,
+  apartment: row.apartment ?? null,
+  element: row.element ?? null,
 });
 
 const actionsOffered = (row: CardRow): boolean => row.actions.void || row.actions.correct || row.actions.requestEdit;
 
-export function CardTable({ rows, locale, projectName, canEnterPrice, onPriceSettled, itemId, onVoided }: CardTableProps) {
+export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, onPriceSettled, itemId, onVoided }: CardTableProps) {
   const { t } = useTranslation('movements');
   const [pricing, setPricing] = useState<string | null>(null);
   const [voiding, setVoiding] = useState<string | null>(null);
@@ -133,7 +140,7 @@ export function CardTable({ rows, locale, projectName, canEnterPrice, onPriceSet
                 tabIndex={row.id === anchor ? -1 : undefined}
                 className={row.voided ? 'text-slate-400 line-through' : 'text-slate-800'}
               >
-                <td className={td}>{localDay(new Date(row.occurredAt))}</td>
+                <td className={td}>{dayInZone(row.occurredAt, timeZone)}</td>
                 {/* A project name is user data of unknown direction, so it is isolated as AppHeader isolates a company name. */}
                 {projectName && <td className={td}><bdi>{projectName(row.projectId)}</bdi></td>}
                 <td className={td}>

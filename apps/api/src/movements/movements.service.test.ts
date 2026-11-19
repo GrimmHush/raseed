@@ -5,6 +5,8 @@ import type { ItemsService } from '../catalog/items.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { ReplayResult } from '../valuation/replay';
 import type { ValuationService } from '../valuation/valuation.service';
+import type { PlansService } from '../plans/plans.service';
+import type { ProjectListsService } from '../project-lists/project-lists.service';
 import type { ProjectAccessService } from '../projects/project-access.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { tenantStorage, type TenantContext } from '../tenancy/tenant-context';
@@ -54,7 +56,7 @@ function setup(options: { available?: string; addsNegative?: boolean; active?: b
     company: {
       findFirstOrThrow: jest.fn(async () => {
         calls.push('company');
-        return { backdateLimitDays: 7 };
+        return { backdateLimitDays: 7, timezone: 'Africa/Nairobi' };
       }),
     },
     movement: {
@@ -109,14 +111,21 @@ function setup(options: { available?: string; addsNegative?: boolean; active?: b
       calls.push('audit');
     }),
   };
+  const plans = {
+    assertWithinPlan: jest.fn(async () => {
+      calls.push('plan');
+    }),
+  };
   const service = new MovementsService(
     { db } as unknown as PrismaService,
     projects as unknown as ProjectAccessService,
     items as unknown as ItemsService,
     valuation as unknown as ValuationService,
     audit as unknown as AuditService,
+    { normaliseIssueTags: jest.fn(async (_p: string, tags: object) => tags) } as unknown as ProjectListsService,
+    plans as unknown as PlansService,
   );
-  return { service, db, projects, items, valuation, audit, calls };
+  return { service, db, projects, items, valuation, audit, plans, calls };
 }
 
 const receiptInput = { projectId: PROJECT, itemId: ITEM, qty: '1', occurredAt: new Date() };
@@ -187,6 +196,7 @@ describe('MovementsService ordering', () => {
     const { service, calls, valuation } = setup({ available: '10' });
     await run(() => service.createIssue(issueInput));
     expect(calls).toEqual([
+      'access', // createIssue: the scope check ahead of the project lists (D-025)
       'access',
       'writable',
       'lock',
@@ -196,6 +206,9 @@ describe('MovementsService ordering', () => {
       'company',
       'insert',
       'guard',
+      // Ruling M3a-R13: the over-plan check runs after the insert and the final-state guard, still
+      // under the ledger lock (D-026, Review Focus 3), so back-date and stock refusals come first.
+      'plan',
       'read',
       'audit',
     ]);
@@ -218,6 +231,18 @@ describe('MovementsService ordering', () => {
     expect(valuation.recompute).not.toHaveBeenCalled();
     expect(valuation.assertNoNewNegatives).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('refuses an issue short of the balance before the over-plan check runs (ruling M3a-R13)', async () => {
+    const { service, calls } = setup({ available: '0.5' });
+    await expect(run(() => service.createIssue(issueInput))).rejects.toMatchObject({ code: ERROR_CODES.INSUFFICIENT_STOCK });
+    expect(calls).not.toContain('plan');
+  });
+
+  it('passes the over-plan check the inserted quantity, so it counts the new row (ruling M3a-R13)', async () => {
+    const { service, plans } = setup({ available: '10' });
+    await run(() => service.createIssue({ ...issueInput, qty: '3', block: 'Block A' }));
+    expect(plans.assertWithinPlan).toHaveBeenCalledWith(PROJECT, ITEM, { block: 'Block A', element: null }, '3');
   });
 
   it('allows an issue exactly equal to the balance', async () => {
@@ -376,6 +401,18 @@ describe('MovementsService database constraint translation', () => {
 });
 
 describe('isBeyondBackdateLimit', () => {
+  // D-024: days are counted on the company's wall clock. The cases below that pass 'UTC' pin the
+  // whole-day arithmetic; this one pins the zone, at the hour where the two disagree.
+  it('counts days in the company timezone, not in UTC', () => {
+    // 21:30Z on the 19th is 00:30 on the 20th in Nairobi (UTC+3), so "1 day back" is the 19th.
+    const lateEvening = new Date('2026-11-19T21:30:00Z');
+    expect(isBeyondBackdateLimit(new Date('2026-11-19T09:00:00Z'), 1, 'Africa/Nairobi', lateEvening)).toBe(false);
+    expect(isBeyondBackdateLimit(new Date('2026-11-18T09:00:00Z'), 1, 'Africa/Nairobi', lateEvening)).toBe(true);
+    // The same instants in a UTC company: still the 19th there, so the 18th is within one day.
+    expect(isBeyondBackdateLimit(new Date('2026-11-18T09:00:00Z'), 1, 'UTC', lateEvening)).toBe(false);
+  });
+
+
   // Mid-afternoon, so a comparison counting elapsed time rather than whole days is half a
   // day out and the boundary cases below catch it.
   const now = new Date('2026-11-11T15:30:00.000Z');
@@ -384,9 +421,9 @@ describe('isBeyondBackdateLimit', () => {
   it('allows the whole of the day exactly limitDays back, and nothing before it', () => {
     // HANDOVER 7.2 states the limit in days and a date picker sends midnight, so the
     // earliest acceptable instant under a limit of 7 is 2026-11-04T00:00:00Z.
-    expect(isBeyondBackdateLimit(utc('2026-11-04T00:00:00.000Z'), 7, now)).toBe(false);
-    expect(isBeyondBackdateLimit(utc('2026-11-04T23:59:59.999Z'), 7, now)).toBe(false);
-    expect(isBeyondBackdateLimit(utc('2026-11-03T23:59:59.999Z'), 7, now)).toBe(true);
+    expect(isBeyondBackdateLimit(utc('2026-11-04T00:00:00.000Z'), 7, 'UTC', now)).toBe(false);
+    expect(isBeyondBackdateLimit(utc('2026-11-04T23:59:59.999Z'), 7, 'UTC', now)).toBe(false);
+    expect(isBeyondBackdateLimit(utc('2026-11-03T23:59:59.999Z'), 7, 'UTC', now)).toBe(true);
   });
 
   it('counts calendar days, not elapsed milliseconds', () => {
@@ -394,19 +431,19 @@ describe('isBeyondBackdateLimit', () => {
     // business date, outside it as elapsed time. This is the case that was wrong.
     const elapsedDays = (now.getTime() - utc('2026-11-04T00:00:00.000Z').getTime()) / 86_400_000;
     expect(elapsedDays).toBeGreaterThan(7);
-    expect(isBeyondBackdateLimit(utc('2026-11-04T00:00:00.000Z'), 7, now)).toBe(false);
+    expect(isBeyondBackdateLimit(utc('2026-11-04T00:00:00.000Z'), 7, 'UTC', now)).toBe(false);
   });
 
   it('allows anything dated today when the limit is zero, and refuses yesterday', () => {
-    expect(isBeyondBackdateLimit(now, 0, now)).toBe(false);
-    expect(isBeyondBackdateLimit(utc('2026-11-11T00:00:00.000Z'), 0, now)).toBe(false);
-    expect(isBeyondBackdateLimit(utc('2026-11-10T23:59:59.999Z'), 0, now)).toBe(true);
+    expect(isBeyondBackdateLimit(now, 0, 'UTC', now)).toBe(false);
+    expect(isBeyondBackdateLimit(utc('2026-11-11T00:00:00.000Z'), 0, 'UTC', now)).toBe(false);
+    expect(isBeyondBackdateLimit(utc('2026-11-10T23:59:59.999Z'), 0, 'UTC', now)).toBe(true);
   });
 
   it('allows a far older date under a large limit', () => {
     // 365 days before 2026-11-11 is 2025-11-11, so that day is the earliest allowed one.
-    expect(isBeyondBackdateLimit(utc('2025-11-11T00:00:00.000Z'), 365, now)).toBe(false);
-    expect(isBeyondBackdateLimit(utc('2025-11-10T23:59:59.999Z'), 365, now)).toBe(true);
+    expect(isBeyondBackdateLimit(utc('2025-11-11T00:00:00.000Z'), 365, 'UTC', now)).toBe(false);
+    expect(isBeyondBackdateLimit(utc('2025-11-10T23:59:59.999Z'), 365, 'UTC', now)).toBe(true);
   });
 });
 

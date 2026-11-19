@@ -6,6 +6,7 @@ import { AppRoutes } from '../App';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
 import { callsTo, reply, stubApi } from '../test/stubApi';
+import { COMPANY_ZONE, LATE, NAIROBI_DAY, pinProcessTimeZone } from '../test/timeZone';
 
 const row = (id: string, over: Record<string, unknown> = {}) => ({
   id, at: '2026-11-10T09:00:00.000Z', action: 'USER_CREATED', entity: 'User', entityId: 'e1',
@@ -15,7 +16,7 @@ const session = (role: string) =>
   reply(200, {
     accessToken: 't',
     user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId: null },
-    company: { id: 'c', name: 'Co', defaultLocale: 'en' },
+    company: { id: 'c', name: 'Co', defaultLocale: 'en', timezone: COMPANY_ZONE },
   });
 
 function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}) {
@@ -88,5 +89,31 @@ describe('Audit log', () => {
     release();
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByText('Item created')).not.toBeInTheDocument();
+  });
+});
+
+describe('Audit log dates (D-024)', () => {
+  pinProcessTimeZone('UTC');
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("dates a row in the company's zone", async () => {
+    open('MANAGEMENT', { '/audit-logs': reply(200, { rows: [row('a1', { at: LATE })], nextCursor: null }) });
+    expect(await screen.findByText(NAIROBI_DAY)).toBeInTheDocument();
+    expect(screen.queryByText('2026-11-18')).not.toBeInTheDocument();
+  });
+
+  it("filters by the company's day: From 2026-11-19 starts at 21:00Z on the 18th", async () => {
+    const mock = open('MANAGEMENT', { '/audit-logs': reply(200, { rows: [], nextCursor: null }) });
+    const from = await screen.findByLabelText('From');
+    await userEvent.setup().type(from, NAIROBI_DAY);
+    await waitFor(() => {
+      const urls = mock.mock.calls.map(([url]) => decodeURIComponent(String(url)));
+      expect(urls.some((url) => url.includes('from=2026-11-18T21:00:00.000Z'))).toBe(true);
+    });
   });
 });

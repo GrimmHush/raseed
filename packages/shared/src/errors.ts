@@ -75,6 +75,23 @@ export const ERROR_CODES = {
   TRANSFER_LINES_MISMATCH: 'TRANSFER_LINES_MISMATCH',
   /** The project cannot be archived while transfers to or from it are still in transit. */
   PROJECT_HAS_TRANSFERS_IN_TRANSIT: 'PROJECT_HAS_TRANSFERS_IN_TRANSIT',
+
+  /** The timezone is not a known IANA zone name. */
+  INVALID_TIMEZONE: 'INVALID_TIMEZONE',
+  /** The project already has this block, floor or element value. */
+  PROJECT_LIST_VALUE_TAKEN: 'PROJECT_LIST_VALUE_TAKEN',
+  /** A movement tag names a block, floor or element missing from the project's list. details: { field: 'block'|'floor'|'element', value }. */
+  TAG_NOT_IN_PROJECT_LIST: 'TAG_NOT_IN_PROJECT_LIST',
+  /** The project already has a plan line for this item and block/element combination. */
+  PLAN_LINE_TAKEN: 'PLAN_LINE_TAKEN',
+  /** An issue would exceed the plan; a manager must approve. details: { lines: [{ planLineId, planned, actual, requested }] }. */
+  PLAN_APPROVAL_REQUIRED: 'PLAN_APPROVAL_REQUIRED',
+  /** The asset has fewer unassigned units than the assignment asks for. */
+  ASSET_INSUFFICIENT_QTY: 'ASSET_INSUFFICIENT_QTY',
+  /** The asset assignment has already been returned. */
+  ASSET_ASSIGNMENT_RETURNED: 'ASSET_ASSIGNMENT_RETURNED',
+  /** The asset's total quantity cannot drop below the units currently assigned. */
+  ASSET_QTY_BELOW_ASSIGNED: 'ASSET_QTY_BELOW_ASSIGNED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

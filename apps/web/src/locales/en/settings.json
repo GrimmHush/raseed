@@ -1,4 +1,15 @@
 {
+  "company": {
+    "title": "Company settings",
+    "loadFailed": "Company settings could not be loaded.",
+    "timezone": "Timezone",
+    "timezoneHint": "An IANA name such as Africa/Nairobi. Every day in the app is counted in this zone.",
+    "backdateLimitDays": "Back-dating limit (days)",
+    "expiryAlertDays": "Expiry alert (days before)",
+    "transferOverdueDays": "Transfer overdue after (days)",
+    "invalidNumber": "Enter a whole number within the allowed range.",
+    "saved": "Settings saved."
+  },
   "projects": {
     "title": "Projects",
     "listLabel": "Your projects",
@@ -10,7 +21,12 @@
     "archived": "Archived",
     "nameLabel": "Project name",
     "add": "Add project",
-    "limitReached": "Your plan's project limit is reached. Upgrade your plan or archive a project to add another."
+    "limitReached": "Your plan's project limit is reached. Upgrade your plan or archive a project to add another.",
+    "manageLists": "Lists",
+    "manageListsLabel": "Lists for {{name}}",
+    "settingsLabel": "Settings for {{name}}",
+    "requireApprovalOverPlan": "Issues beyond plan need approval",
+    "storekeeperCanEnterPrices": "Storekeepers may enter prices"
   },
   "users": {
     "title": "Users",
@@ -82,16 +98,27 @@
       "CATEGORY_CREATED": "Category created",
       "CATEGORY_UPDATED": "Category updated",
       "COMPANY_CREATED": "Company created",
+      "COMPANY_UPDATED": "Company settings updated",
       "EDIT_REQUEST_CREATED": "Edit request created",
       "EDIT_REQUEST_APPROVED": "Edit request approved",
       "EDIT_REQUEST_REJECTED": "Edit request rejected",
       "EDIT_REQUEST_CANCELLED": "Edit request cancelled",
       "ITEM_CREATED": "Item created",
       "ITEM_UPDATED": "Item updated",
+      "ITEM_MIN_SET": "Project minimum quantity changed",
       "MOVEMENT_CREATED": "Movement recorded",
       "MOVEMENT_PRICE_SET": "Price set",
       "MOVEMENT_VOIDED": "Movement voided",
       "MOVEMENT_CORRECTED": "Movement corrected",
+      "PROJECT_LIST_ADDED": "Project list value added",
+      "PROJECT_LIST_REMOVED": "Project list value removed",
+      "PLAN_LINE_CREATED": "Plan line added",
+      "PLAN_LINE_UPDATED": "Plan line updated",
+      "PLAN_LINE_DELETED": "Plan line deleted",
+      "ASSET_CREATED": "Asset added",
+      "ASSET_UPDATED": "Asset updated",
+      "ASSET_ASSIGNED": "Asset assigned",
+      "ASSET_RETURNED": "Asset returned",
       "PROJECT_CREATED": "Project created",
       "PROJECT_UPDATED": "Project updated",
       "PROJECT_ARCHIVED": "Project archived",
@@ -107,5 +134,18 @@
       "USER_LOGGED_IN": "Signed in",
       "USER_LOGGED_OUT": "Signed out"
     }
+  },
+  "lists": {
+    "title": "Lists for {{name}}",
+    "intro": "Blocks, floors and elements that issues for this project can use. While a list is empty, issues accept free text for it. Once it has values, issues must pick from it.",
+    "back": "Back to projects",
+    "BLOCK": "Blocks",
+    "FLOOR": "Floors",
+    "ELEMENT": "Elements",
+    "empty": "No values yet. Issues accept free text for this.",
+    "newValue": "New value",
+    "add": "Add",
+    "remove": "Remove {{value}}",
+    "removeShort": "Remove"
   }
 }

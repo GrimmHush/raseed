@@ -107,7 +107,7 @@ function shortfall(line: { sentQty: Prisma.Decimal; receivedQty: Prisma.Decimal 
 }
 
 /** The discrepancy of a whole transfer: whether any line is short, and the summed value. */
-function discrepancy(lines: readonly Parameters<typeof shortfall>[0][]) {
+export function discrepancy(lines: readonly Parameters<typeof shortfall>[0][]) {
   let has = false;
   let value: Decimal = dec(0);
   for (const line of lines) {

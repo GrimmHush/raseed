@@ -469,10 +469,10 @@ Each milestone ends with passing tests, a short demo note, and a commit. Do i18n
 - [x] Item catalog controlled by one role
 - [x] Per-item movement ledger with running balance
 - [x] Error-reducing entry screen (pickers, over-issue blocked)
-- [ ] Tools and assets with price, qty, available, history
+- [x] Tools and assets with price, qty, available, history
 - [x] Inter-project transfers with in-transit state
 - [ ] Item filter with in/out/dates and PDF print
-- [ ] Red alerts: min qty, expiry, planned qty fully issued, general
+- [x] Red alerts: min qty, expiry, planned qty fully issued, general
 - [ ] Reports: qty available, fast/slow movers, stock value, plan vs actual
 - [x] Four roles with clear permissions
 - [x] Project without accountant: storekeeper may enter prices
@@ -506,6 +506,24 @@ voids and corrections inside the window, edit requests outside it, and the store
 (D-020, D-021); the pending-approval red alert is M3's, and the "approval for issues beyond plan"
 in section 7.6 waits for M3's plan lines. The entry screen's Return and Transfer types, named
 above as M2 work, are in.
+
+The two M3a ticks carry theirs in the same way. **Tools and assets with price, qty, available,
+history** ships the asset list and detail with total, assigned out, lost, available, unit price
+and value, the full assignment history, and the stores manager's create, edit, assign and return
+(to a project and/or a person, with the condition on return; D-028: whole numbers,
+whole-assignment returns, LOST never comes back to available); an asset cannot yet be deactivated
+(the `active` flag hides and blocks nothing), and assets join the reports and exports with M3b.
+**Red alerts: min qty, expiry, planned qty fully issued, general** ships the red strip at the top
+of every signed-in screen and the alerts page, derived on every read and never stored (D-027):
+minimum quantity per project (with per-project overrides), expiry soon and expired, plan fully
+issued and exceeded, transfer not received after N days and received short, price pending, and
+edit requests awaiting the stores manager; the subscription grace and read-only banners of
+section 7.8 are M6's, with the subscription state machine, and nothing sends an alert by email or
+push (no spec line asks for it). **Reports: ... plan vs actual** stays open for M3b: the plan vs
+actual screen exists (section 7.6, D-026: planned, issued, returned, actual, remaining, % used,
+overrun in red, and the optional stores-manager approval for issues beyond plan), but the report
+with its PDF and Excel exports is M3b's. M1's residue on the entry screen is closed: block, floor
+and element are pickers once a project keeps lists of them (D-025).
 
 ---
 

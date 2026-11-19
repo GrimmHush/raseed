@@ -1,4 +1,4 @@
-import { dec, movementInputByType, MovementType, reasonText } from '@raseed/shared';
+import { addDays, dayInZone, dec, movementInputByType, MovementType, reasonText } from '@raseed/shared';
 import type { EntryBody } from '../api/queries';
 import { westernDigits } from './westernDigits';
 
@@ -14,7 +14,7 @@ export type EntryType =
 /** Where an entry error can be shown. Each is a key under `movements:entry.errors`. */
 export type EntryField =
   | 'item' | 'project' | 'qty' | 'price' | 'date' | 'future'
-  | 'returnReason' | 'returnNote' | 'direction' | 'reason' | 'changeReason';
+  | 'expiry' | 'returnReason' | 'returnNote' | 'direction' | 'reason' | 'changeReason';
 export type EntryErrors = Partial<Record<EntryField, true>>;
 
 export interface EntryValues {
@@ -27,8 +27,13 @@ export interface EntryValues {
   price: string;
   /** Whether the price field was on offer; when it was not, nothing is sent however the state looks. */
   priceOffered: boolean;
+  /** A receipt of an item that tracks expiry only: a day, YYYY-MM-DD, or blank for none. Ignored when `expiryOffered` is false. */
+  expiryDate?: string;
+  expiryOffered?: boolean;
   returnReason?: string;
   returnNote?: string;
+  /** An issue only. Each is trimmed and left out of the body when blank: the server treats "" as a real tag value. */
+  tags?: Partial<Record<'block' | 'floor' | 'apartment' | 'element', string>>;
   /** A return from site only; blank means "not from a specific issue". */
   sourceMovementId?: string;
   direction?: 'IN' | 'OUT';
@@ -58,6 +63,13 @@ export interface MovementPrefill {
   unitCost?: string | null;
   direction?: 'IN' | 'OUT';
   occurredAt: string;
+  /** The receipt's expiry day, carried so a correction that leaves the field alone keeps it. */
+  expiryDate?: string | null;
+  /** An issue's tags, carried so a correction starts from them. */
+  block?: string | null;
+  floor?: string | null;
+  apartment?: string | null;
+  element?: string | null;
 }
 
 /** Whether `text` is an acceptable reason for a void, correction or adjustment: the shared rule, not a copy of it. */
@@ -65,28 +77,23 @@ export function isValidReason(text: string): boolean {
   return reasonText.safeParse(text).success;
 }
 
-/** Today as the user's calendar knows it (a date input's value). */
-export function localDay(now: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+/**
+ * The earliest day a user without back-dating rights may pick: the API counts whole days in the company's timezone
+ * (D-024), and a day exactly `limitDays` back is allowed. A courtesy bound for the date input; the server's refusal is
+ * the guarantee.
+ */
+export function earliestAllowedDay(now: Date, limitDays: number, timeZone: string): string {
+  return addDays(dayInZone(now, timeZone), -limitDays);
 }
 
 /**
- * The earliest day a user without back-dating rights may pick: the API counts whole UTC days, and a day exactly
- * `limitDays` back is allowed. A courtesy bound for the date input; the server's refusal is the guarantee.
+ * The instant to send for a company-zone day (D-024). Today, the company's, is the moment of entry, so
+ * a movement entered at 08:00 is not stamped midday, and the date input's `max` (also the company's
+ * today) can never yield a future instant. Any other day is noon UTC, which is that same day in every
+ * zone from UTC-11 to UTC+11, so the server reads it back as the day that was picked.
  */
-export function earliestAllowedDay(now: Date, limitDays: number): string {
-  const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - limitDays));
-  return day.toISOString().slice(0, 10);
-}
-
-/**
- * The instant to send for a calendar day. Today is the moment of entry, so a movement entered at
- * 08:00 is not stamped midday. Any other day is noon UTC, which is that same day in every timezone
- * the product is sold in and counts as exactly N whole UTC days back for the back-dating limit.
- */
-export function instantFor(date: string, now: Date): string {
-  return date === localDay(now) ? now.toISOString() : `${date}T12:00:00.000Z`;
+export function instantFor(date: string, now: Date, timeZone: string): string {
+  return date === dayInZone(now, timeZone) ? now.toISOString() : `${date}T12:00:00.000Z`;
 }
 
 /**
@@ -94,9 +101,9 @@ export function instantFor(date: string, now: Date): string {
  * would restamp a movement dated today as "now" and any other day as noon UTC, and moving it past a later issue (or
  * before its own issue) gets the replacement refused. Only a date the user changed goes through `instantFor`.
  */
-export function occurredAtFor(date: string, now: Date, originalOccurredAt?: string): string {
-  if (originalOccurredAt && date === localDay(new Date(originalOccurredAt))) return originalOccurredAt;
-  return instantFor(date, now);
+export function occurredAtFor(date: string, now: Date, timeZone: string, originalOccurredAt?: string): string {
+  if (originalOccurredAt && date === dayInZone(originalOccurredAt, timeZone)) return originalOccurredAt;
+  return instantFor(date, now, timeZone);
 }
 
 /** Zod issue paths and the paths of a server 422 are the same thing; both end up against these fields. */
@@ -115,6 +122,7 @@ export function movementFieldErrors(fields: { path: string; code: string }[], ch
     else if (head === 'unitPrice' || head === 'unitCost') out.price = true;
     else if (head === 'projectId') out.project = true;
     else if (head === 'itemId') out.item = true;
+    else if (head === 'expiryDate') out.expiry = true;
     else if (head === 'occurredAt') out[code === 'custom' ? 'future' : 'date'] = true;
   }
   return out;
@@ -125,7 +133,7 @@ export function movementFieldErrors(fields: { path: string; code: string }[], ch
  * request body. The server repeats every check: this only saves a round trip and points at the field.
  * A future day needs no check of its own: the schema refuses the instant it becomes, and that issue maps to `future`.
  */
-export function buildEntry(values: EntryValues, now: Date): BuiltEntry {
+export function buildEntry(values: EntryValues, now: Date, timeZone: string): BuiltEntry {
   const errors: EntryErrors = {};
   const changeReason = values.changeReason === undefined ? undefined : values.changeReason.trim();
   if (changeReason !== undefined && !isValidReason(changeReason)) errors.changeReason = true;
@@ -134,7 +142,7 @@ export function buildEntry(values: EntryValues, now: Date): BuiltEntry {
   // Normalised here as well as in the inputs: this is the boundary that validates, and it is exported, so it must not
   // depend on every caller having cleaned the text first. Idempotent.
   const price = westernDigits(values.price).trim();
-  const base = { projectId: values.projectId, itemId: values.itemId, qty: westernDigits(values.qty).trim(), occurredAt: occurredAtFor(values.date, now, values.originalOccurredAt) };
+  const base = { projectId: values.projectId, itemId: values.itemId, qty: westernDigits(values.qty).trim(), occurredAt: occurredAtFor(values.date, now, timeZone, values.originalOccurredAt) };
   const note = values.returnNote?.trim();
   let body: EntryBody;
   switch (values.type) {
@@ -144,10 +152,18 @@ export function buildEntry(values: EntryValues, now: Date): BuiltEntry {
     case MovementType.RECEIPT:
       // Blank means "price pending", which is its own state on the server, so the field is left out rather than sent empty.
       body = values.priceOffered && price ? { ...base, unitPrice: price } : base;
+      // Optional: blank is "no expiry date", so the field is left out rather than sent empty.
+      if (values.expiryOffered && values.expiryDate?.trim()) body = { ...body, expiryDate: values.expiryDate.trim() };
       break;
-    case MovementType.ISSUE:
-      body = base;
+    case MovementType.ISSUE: {
+      const tags: Record<string, string> = {};
+      for (const field of ['block', 'floor', 'apartment', 'element'] as const) {
+        const text = values.tags?.[field]?.trim();
+        if (text) tags[field] = text;
+      }
+      body = { ...base, ...tags };
       break;
+    }
     case MovementType.RETURN_FROM_SITE:
       body = {
         ...base,

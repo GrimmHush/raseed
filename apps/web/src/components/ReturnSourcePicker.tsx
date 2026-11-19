@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { formatQty, type LocaleValue } from '@raseed/shared';
+import { dayInZone, formatQty, type LocaleValue } from '@raseed/shared';
 import { useApi, type ReturnableIssue } from '../api/queries';
+import { useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { isolateName } from './isolateName';
 import { Alert } from './ui/Alert';
@@ -27,6 +28,7 @@ export function ReturnSourcePicker({ projectId, itemId, unit, value, onChange }:
   const api = useApi();
   const { forError } = useErrorText();
   const locale = i18n.language as LocaleValue;
+  const timeZone = useCompanyTimeZone();
   const [issues, setIssues] = useState<ReturnableIssue[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const latest = useRef(0);
@@ -44,7 +46,7 @@ export function ReturnSourcePicker({ projectId, itemId, unit, value, onChange }:
 
   const chosen = issues.find((issue) => issue.id === value) ?? null;
   const label = (issue: ReturnableIssue) =>
-    [issue.occurredAt.slice(0, 10), `${formatQty(issue.qty, locale)} ${unit}`, [issue.block, issue.element].filter(Boolean).join(' / ')]
+    [dayInZone(issue.occurredAt, timeZone), `${formatQty(issue.qty, locale)} ${unit}`, [issue.block, issue.element].filter(Boolean).join(' / ')]
       .filter(Boolean)
       .join(' · ');
 

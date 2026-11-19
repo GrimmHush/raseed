@@ -5,6 +5,7 @@ import {
   EditRequestStatus,
   ERROR_CODES,
   Role,
+  createIssueSchema,
   type CreateEditRequestInput,
   type DecideEditRequestInput,
   type EditRequestListQuery,
@@ -12,6 +13,7 @@ import {
 import { AuditService } from '../audit/audit.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { CorrectionsService, assertVoidableState, parseReplacementFor } from '../movements/corrections.service';
+import { MovementsService } from '../movements/movements.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { currentTenant } from '../tenancy/tenant-context';
@@ -30,6 +32,9 @@ const REQUEST_SELECT = {
   replacementMovementId: true,
   requestedBy: { select: { id: true, name: true } },
   decidedBy: { select: { id: true, name: true } },
+  // The request's own project, so the queue names it for every kind -- an ISSUE request has no
+  // movement to read it from.
+  project: { select: { id: true, name: true } },
   movement: {
     select: {
       id: true,
@@ -55,11 +60,14 @@ function toView(row: RequestRow) {
   return {
     ...rest,
     proposed: proposed ?? null,
-    movement: {
-      ...movement,
-      qty: movement.qty.toString(),
-      unitPrice: movement.unitPrice === null ? null : movement.unitPrice.toString(),
-    },
+    // Null only on an ISSUE request (M3a), whose issue is written on approval.
+    movement: movement
+      ? {
+          ...movement,
+          qty: movement.qty.toString(),
+          unitPrice: movement.unitPrice === null ? null : movement.unitPrice.toString(),
+        }
+      : null,
     ...(decidedBy ? { decidedBy } : {}),
     ...(decidedAt ? { decidedAt } : {}),
     ...(decisionNote !== null ? { decisionNote } : {}),
@@ -71,7 +79,8 @@ interface LockedRequest {
   id: string;
   status: string;
   kind: string;
-  movementId: string;
+  /** Null exactly on an ISSUE request (edit_requests_issue_without_movement). */
+  movementId: string | null;
   proposed: unknown;
   reason: string;
   requestedById: string;
@@ -90,6 +99,7 @@ export class EditRequestsService {
     private readonly prisma: PrismaService,
     private readonly projects: ProjectAccessService,
     private readonly corrections: CorrectionsService,
+    private readonly movements: MovementsService,
     private readonly audit: AuditService,
   ) {}
 
@@ -99,6 +109,7 @@ export class EditRequestsService {
    * never from input -- `edit_requests.projectId` has no FK tying it to the movement's.
    */
   async create(input: CreateEditRequestInput) {
+    if (input.kind === EditRequestKind.ISSUE) return this.createIssueRequest(input);
     const { userId } = currentTenant();
     const target = await this.prisma.db.movement.findFirst({
       where: { id: input.movementId },
@@ -148,6 +159,38 @@ export class EditRequestsService {
     return this.view(id);
   }
 
+  /**
+   * An over-plan issue held for a stores manager (D-026). There is no target movement: the project is
+   * the proposed issue's own, which must be within the caller's reach (the route admits only a
+   * STOREKEEPER, so that is their home project). `proposed` is stored as parsed, and parsed again
+   * at approval, where the issue's every check runs against the then-current ledger.
+   */
+  private async createIssueRequest(input: Extract<CreateEditRequestInput, { kind: 'ISSUE' }>) {
+    const { userId } = currentTenant();
+    const { projectId } = input.proposed;
+    await this.projects.assertCanAccess(projectId);
+    await this.projects.assertWritable(projectId);
+    const proposed = JSON.parse(JSON.stringify(input.proposed)) as Prisma.InputJsonValue;
+    const { id } = await this.prisma.db.editRequest.create({
+      data: tenantCreate<Prisma.EditRequestUncheckedCreateInput>({
+        projectId,
+        movementId: null,
+        kind: input.kind,
+        reason: input.reason,
+        proposed,
+        requestedById: userId,
+      }),
+      select: { id: true },
+    });
+    await this.audit.record({
+      action: 'EDIT_REQUEST_CREATED',
+      entity: 'EditRequest',
+      entityId: id,
+      after: { movementId: null, kind: input.kind, reason: input.reason, projectId, itemId: input.proposed.itemId, qty: input.proposed.qty },
+    });
+    return this.view(id);
+  }
+
   async list(query: EditRequestListQuery) {
     const { userId, role } = currentTenant();
     const where: Prisma.EditRequestWhereInput = {
@@ -184,6 +227,12 @@ export class EditRequestsService {
    */
   async approve(id: string, body: DecideEditRequestInput) {
     const request = await this.lockPending(id);
+    if (request.kind === EditRequestKind.ISSUE) return this.approveIssue(request, body);
+    if (request.movementId === null) {
+      // edit_requests_issue_without_movement makes this unreachable; never treated as a CORRECT,
+      // which the ternary below would otherwise do.
+      throw new Error(`Edit request ${request.id} of kind ${request.kind} names no movement`);
+    }
     const ctx = { editRequestId: request.id };
     const result =
       request.kind === EditRequestKind.VOID
@@ -202,6 +251,27 @@ export class EditRequestsService {
       entityId: request.id,
       before: { status: EditRequestStatus.PENDING },
       after: { movementId: request.movementId, voidMovementId: result.voidMovementId, replacementMovementId, note: body.note ?? null },
+    });
+    return this.view(request.id);
+  }
+
+  /**
+   * D-026: the issue is created by the approver, through the one issue path, linked to the request.
+   * The approver is a STORES_MANAGER, so the plan check passes them; stock, project lists and the
+   * back-date limit (at the approver's role, D-021) apply. Any refusal propagates, the request
+   * transaction rolls back, and the request stays PENDING. The request row is already locked, so
+   * the item lock `createIssue` takes comes after it, in the global lock order.
+   */
+  private async approveIssue(request: LockedRequest, body: DecideEditRequestInput) {
+    const proposed = createIssueSchema.parse(request.proposed);
+    const issue = await this.movements.createIssue(proposed, { editRequestId: request.id });
+    await this.decide(request.id, EditRequestStatus.APPROVED, body.note, { replacementMovementId: issue.id });
+    await this.audit.record({
+      action: 'EDIT_REQUEST_APPROVED',
+      entity: 'EditRequest',
+      entityId: request.id,
+      before: { status: EditRequestStatus.PENDING },
+      after: { movementId: null, kind: request.kind, issueMovementId: issue.id, note: body.note ?? null },
     });
     return this.view(request.id);
   }

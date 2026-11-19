@@ -1,4 +1,15 @@
 {
+  "company": {
+    "title": "إعدادات الشركة",
+    "loadFailed": "تعذر تحميل إعدادات الشركة.",
+    "timezone": "المنطقة الزمنية",
+    "timezoneHint": "اسم IANA مثل Africa/Nairobi. تُحسب كل الأيام في التطبيق وفق هذه المنطقة.",
+    "backdateLimitDays": "حد التاريخ السابق (أيام)",
+    "expiryAlertDays": "تنبيه الانتهاء (أيام قبله)",
+    "transferOverdueDays": "تأخر التحويل بعد (أيام)",
+    "invalidNumber": "أدخل عدداً صحيحاً ضمن المدى المسموح.",
+    "saved": "تم حفظ الإعدادات."
+  },
   "projects": {
     "title": "المشاريع",
     "listLabel": "مشاريعك",
@@ -18,7 +29,12 @@
     "archived": "مؤرشف",
     "nameLabel": "اسم المشروع",
     "add": "إضافة مشروع",
-    "limitReached": "بلغت الحد الأقصى للمشاريع في خطتك. رقِّ خطتك أو أرشف مشروعاً لإضافة آخر."
+    "limitReached": "بلغت الحد الأقصى للمشاريع في خطتك. رقِّ خطتك أو أرشف مشروعاً لإضافة آخر.",
+    "manageLists": "القوائم",
+    "manageListsLabel": "قوائم {{name}}",
+    "settingsLabel": "إعدادات {{name}}",
+    "requireApprovalOverPlan": "الصرف فوق المخطط يحتاج موافقة",
+    "storekeeperCanEnterPrices": "أمين المخزن يُدخل الأسعار"
   },
   "users": {
     "title": "المستخدمون",
@@ -94,16 +110,27 @@
       "CATEGORY_CREATED": "إنشاء فئة",
       "CATEGORY_UPDATED": "تعديل فئة",
       "COMPANY_CREATED": "إنشاء شركة",
+      "COMPANY_UPDATED": "تعديل إعدادات الشركة",
       "EDIT_REQUEST_CREATED": "إنشاء طلب تعديل",
       "EDIT_REQUEST_APPROVED": "الموافقة على طلب تعديل",
       "EDIT_REQUEST_REJECTED": "رفض طلب تعديل",
       "EDIT_REQUEST_CANCELLED": "إلغاء طلب تعديل",
       "ITEM_CREATED": "إنشاء صنف",
       "ITEM_UPDATED": "تعديل صنف",
+      "ITEM_MIN_SET": "تعديل الحد الأدنى للكمية في مشروع",
       "MOVEMENT_CREATED": "تسجيل حركة",
       "MOVEMENT_PRICE_SET": "تحديد سعر",
       "MOVEMENT_VOIDED": "إلغاء حركة",
       "MOVEMENT_CORRECTED": "تصحيح حركة",
+      "PROJECT_LIST_ADDED": "إضافة قيمة إلى قائمة المشروع",
+      "PROJECT_LIST_REMOVED": "إزالة قيمة من قائمة المشروع",
+      "PLAN_LINE_CREATED": "إضافة بند خطة",
+      "PLAN_LINE_UPDATED": "تعديل بند خطة",
+      "PLAN_LINE_DELETED": "حذف بند خطة",
+      "ASSET_CREATED": "تمت إضافة أصل",
+      "ASSET_UPDATED": "تم تعديل أصل",
+      "ASSET_ASSIGNED": "تم تخصيص أصل",
+      "ASSET_RETURNED": "تمت إعادة أصل",
       "PROJECT_CREATED": "إنشاء مشروع",
       "PROJECT_UPDATED": "تعديل مشروع",
       "PROJECT_ARCHIVED": "أرشفة مشروع",
@@ -119,5 +146,18 @@
       "USER_LOGGED_IN": "تسجيل الدخول",
       "USER_LOGGED_OUT": "تسجيل الخروج"
     }
+  },
+  "lists": {
+    "title": "قوائم {{name}}",
+    "intro": "المباني والأدوار والعناصر التي يمكن استخدامها في صرف هذا المشروع. ما دامت القائمة فارغة يقبل الصرف نصاً حراً، وبعد إضافة قيم يجب الاختيار منها.",
+    "back": "العودة إلى المشاريع",
+    "BLOCK": "المباني",
+    "FLOOR": "الأدوار",
+    "ELEMENT": "العناصر",
+    "empty": "لا توجد قيم بعد. يقبل الصرف نصاً حراً.",
+    "newValue": "قيمة جديدة",
+    "add": "إضافة",
+    "remove": "حذف {{value}}",
+    "removeShort": "حذف"
   }
 }

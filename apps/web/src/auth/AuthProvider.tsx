@@ -1,9 +1,10 @@
 import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode,
 } from 'react';
-import { ERROR_CODES, type LoginInput, type SignupInput } from '@raseed/shared';
+import { DEFAULT_TIMEZONE, ERROR_CODES, type LoginInput, type SignupInput } from '@raseed/shared';
 import { ApiError, apiFetch } from '../api/client';
 import { setLocale } from '../i18n';
+import { clearKnown, ownerKey } from './alertStore';
 import { getDeviceId } from './deviceId';
 
 interface SessionUser {
@@ -13,7 +14,13 @@ interface SessionUser {
   locale: 'en' | 'ar';
   homeProjectId: string | null;
 }
-interface SessionCompany { id: string; name: string; defaultLocale: string }
+interface SessionCompany {
+  id: string;
+  name: string;
+  defaultLocale: string;
+  /** D-024: the IANA zone the server counts days in; the item card dates its rows in it. */
+  timezone: string;
+}
 export interface Session { accessToken: string; user: SessionUser; company: SessionCompany }
 
 /** Why the user is signed out when it is not their own doing. Each is a key in errors.json. */
@@ -37,6 +44,11 @@ interface AuthValue {
    * retries; signs out on SESSION_REPLACED and ACCOUNT_INACTIVE.
    */
   authedFetch: <T>(path: string, init?: RequestInit) => Promise<T>;
+  /**
+   * Takes company settings the user just saved into the session, so the new timezone applies at once
+   * rather than after the next refresh.
+   */
+  updateSessionCompany: (patch: Partial<Pick<SessionCompany, 'name' | 'timezone'>>) => void;
 }
 
 const AuthContext = createContext<AuthValue | null>(null);
@@ -57,6 +69,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [restoring, setRestoring] = useState(true);
   const [notice, setNotice] = useState<SignedOutNotice | null>(null);
   const token = session?.accessToken;
+  // The alert total is one user's: drop it whenever the session ends or another user is adopted.
+  const owner = ownerKey(session);
+  useEffect(() => { clearKnown(); }, [owner]);
 
   // Single flight: StrictMode's double mount, or several calls expiring at once,
   // share one /auth/refresh request instead of racing the rotating cookie.
@@ -164,9 +179,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [authedFetch]);
 
+  const updateSessionCompany = useCallback((patch: Partial<Pick<SessionCompany, 'name' | 'timezone'>>) => {
+    setSession((current) => (current ? { ...current, company: { ...current.company, ...patch } } : current));
+  }, []);
+
   const value = useMemo<AuthValue>(
-    () => ({ session, loading, restoring, notice, signup, login, logout, authedFetch }),
-    [session, loading, restoring, notice, signup, login, logout, authedFetch],
+    () => ({ session, loading, restoring, notice, signup, login, logout, authedFetch, updateSessionCompany }),
+    [session, loading, restoring, notice, signup, login, logout, authedFetch, updateSessionCompany],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
@@ -175,4 +194,13 @@ export function useAuth(): AuthValue {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
   return ctx;
+}
+
+/**
+ * D-024: the company's IANA zone. Every day the web shows (`dayInZone`) and every day a date input
+ * offers or sends is read in it, never in the device's zone and never by slicing an ISO string.
+ * Falls back to the default zone only while no session is loaded, when nothing is shown.
+ */
+export function useCompanyTimeZone(): string {
+  return useAuth().session?.company.timezone ?? DEFAULT_TIMEZONE;
 }

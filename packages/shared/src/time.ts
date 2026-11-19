@@ -1,0 +1,86 @@
+/**
+ * Company-timezone day helpers. Pure and Intl-only: this package is bundled into the
+ * browser, so no date library is allowed here. A "day" is a YYYY-MM-DD string read on
+ * the company's wall clock; instants are real points in time.
+ */
+
+const DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function parseDay(day: string): { y: number; m: number; d: number } {
+  const match = DAY_RE.exec(day);
+  if (!match) throw new RangeError(`Invalid day: ${day}`);
+  return { y: Number(match[1]), m: Number(match[2]), d: Number(match[3]) };
+}
+
+/** True when the runtime's Intl database knows the IANA zone name. */
+export function isValidTimeZone(tz: string): boolean {
+  if (typeof tz !== 'string' || tz.length === 0) return false;
+  try {
+    new Intl.DateTimeFormat('en-CA', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The local calendar day (YYYY-MM-DD, Western digits) of an instant in a zone. */
+export function dayInZone(instant: Date | string, tz: string): string {
+  const date = typeof instant === 'string' ? new Date(instant) : instant;
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz,
+    numberingSystem: 'latn',
+    calendar: 'gregory',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
+/** Calendar arithmetic on a YYYY-MM-DD string; zone-free. */
+export function addDays(day: string, n: number): string {
+  const { y, m, d } = parseDay(day);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+/** Zone offset in ms (local wall clock minus UTC) at an instant. */
+function offsetAt(ms: number, tz: string): number {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz,
+    numberingSystem: 'latn',
+    calendar: 'gregory',
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).formatToParts(new Date(ms));
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  const asUtc = Date.UTC(
+    get('year'),
+    get('month') - 1,
+    get('day'),
+    get('hour'),
+    get('minute'),
+    get('second'),
+  );
+  return asUtc - Math.floor(ms / 1000) * 1000;
+}
+
+/** The first instant of a local day: probe at the naive UTC midnight, then correct once for DST. */
+function startOfDay(day: string, tz: string): number {
+  const { y, m, d } = parseDay(day);
+  const naive = Date.UTC(y, m - 1, d);
+  const first = naive - offsetAt(naive, tz);
+  return naive - offsetAt(first, tz);
+}
+
+/** First instant and last millisecond of a local day, so DST days have their true length. */
+export function zonedDayBounds(day: string, tz: string): { start: Date; end: Date } {
+  const start = startOfDay(day, tz);
+  const nextStart = startOfDay(addDays(day, 1), tz);
+  return { start: new Date(start), end: new Date(nextStart - 1) };
+}

@@ -27,6 +27,18 @@
     "noCategories": "There are no categories yet. Add a category before adding items.",
     "unit": "Unit",
     "minQty": "Minimum quantity",
+    "tracksExpiry": "Tracks expiry",
+    "tracksExpiryHint": "Receipts of this item can record an expiry date, and alerts warn before it passes.",
+    "projectMins": {
+      "title": "Minimum per project",
+      "hint": "A project's own minimum replaces the general one above. Leave it blank to use the general minimum.",
+      "loadFailed": "The per-project minimums could not be loaded.",
+      "qty": "Minimum for {{project}}",
+      "save": "Save minimum for {{project}}",
+      "saveShort": "Save",
+      "saved": "Saved.",
+      "invalid": "Enter a quantity of zero or more, with up to 3 decimals."
+    },
     "active": "Active",
     "activeHint": "A deactivated item cannot receive new stock but keeps its history."
   },

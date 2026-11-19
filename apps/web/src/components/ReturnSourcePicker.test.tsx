@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
 import { callsTo, reply, stubApi } from '../test/stubApi';
+import { COMPANY_ZONE, LATE, NAIROBI_DAY, pinProcessTimeZone } from '../test/timeZone';
 import { ReturnSourcePicker } from './ReturnSourcePicker';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
@@ -16,7 +17,7 @@ function show(handlers: Parameters<typeof stubApi>[0], value = '', onChange = vi
     '/auth/refresh': reply(200, {
       accessToken: 't',
       user: { id: 'u', name: 'Saif', role: 'STOREKEEPER', locale: 'en', homeProjectId: P1 },
-      company: { id: 'c', name: 'Co', defaultLocale: 'en' },
+      company: { id: 'c', name: 'Co', defaultLocale: 'en', timezone: COMPANY_ZONE },
     }),
     ...handlers,
   });
@@ -50,5 +51,21 @@ describe('ReturnSourcePicker', () => {
     show({ [PATH]: reply(500, { code: 'INTERNAL' }) });
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Not from a specific issue' })).toBeInTheDocument();
+  });
+});
+
+describe('ReturnSourcePicker dates (D-024)', () => {
+  pinProcessTimeZone('UTC');
+  beforeEach(async () => {
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("dates each issue in the company's zone, not by slicing the instant", async () => {
+    show({ [PATH]: reply(200, [{ ...issue, occurredAt: LATE }]) });
+    const select = await screen.findByLabelText('Returning from');
+    await waitFor(() => expect(select.querySelectorAll('option')).toHaveLength(2));
+    expect(select.querySelectorAll('option')[1]!.textContent).toMatch(new RegExp(`^${NAIROBI_DAY} · `));
   });
 });

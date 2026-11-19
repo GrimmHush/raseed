@@ -84,11 +84,57 @@ export async function insertTransferFixture(admin: PrismaClient, f: LedgerFixtur
   return t;
 }
 
+export interface M3aFixture {
+  projectListEntryId: string;
+  planLineId: string;
+  assetId: string;
+  assetAssignmentId: string;
+  /** An ISSUE edit request: it names no movement (the issue is written on approval). */
+  issueRequestId: string;
+}
+
+/**
+ * Adds one row to every M3a table on the fixture project and item -- a list entry, a plan line,
+ * a per-project minimum, an asset with an open assignment -- and a PENDING ISSUE edit request,
+ * as the ADMIN role. Raw SQL for the same reason as insertLedgerFixture.
+ */
+export async function insertM3aFixture(admin: PrismaClient, f: LedgerFixture): Promise<M3aFixture> {
+  const m: M3aFixture = {
+    projectListEntryId: randomUUID(),
+    planLineId: randomUUID(),
+    assetId: randomUUID(),
+    assetAssignmentId: randomUUID(),
+    issueRequestId: randomUUID(),
+  };
+  await admin.$transaction(async (tx) => {
+    await tx.$executeRaw`INSERT INTO project_list_entries (id, "companyId", "projectId", kind, value)
+      VALUES (${m.projectListEntryId}::uuid, ${f.companyId}::uuid, ${f.projectId}::uuid, 'BLOCK', 'Block A')`;
+    await tx.$executeRaw`INSERT INTO plan_lines (id, "companyId", "projectId", "itemId", block, "plannedQty", "updatedAt")
+      VALUES (${m.planLineId}::uuid, ${f.companyId}::uuid, ${f.projectId}::uuid, ${f.itemId}::uuid, 'Block A', 500, now())`;
+    await tx.$executeRaw`INSERT INTO project_item_settings ("companyId", "projectId", "itemId", "minQty")
+      VALUES (${f.companyId}::uuid, ${f.projectId}::uuid, ${f.itemId}::uuid, 20)`;
+    await tx.$executeRaw`INSERT INTO assets (id, "companyId", name, "unitPrice", "totalQty", "updatedAt")
+      VALUES (${m.assetId}::uuid, ${f.companyId}::uuid, 'Scaffold', 1500, 10, now())`;
+    await tx.$executeRaw`INSERT INTO asset_assignments (id, "companyId", "assetId", qty, "projectId", "issuedAt", "issuedById")
+      VALUES (${m.assetAssignmentId}::uuid, ${f.companyId}::uuid, ${m.assetId}::uuid, 2, ${f.projectId}::uuid, now(), ${f.userId}::uuid)`;
+    await tx.$executeRaw`INSERT INTO edit_requests (id, "companyId", "projectId", kind, reason, proposed, "requestedById", "updatedAt")
+      VALUES (${m.issueRequestId}::uuid, ${f.companyId}::uuid, ${f.projectId}::uuid, 'ISSUE', 'Over plan',
+        '{}'::jsonb, ${f.userId}::uuid, now())`;
+  });
+  return m;
+}
+
 /** Removes everything insertLedgerFixture created, children first (admin bypasses RLS and the grants). */
 export async function deleteLedgerFixture(admin: PrismaClient, f: LedgerFixture): Promise<void> {
   await admin.$transaction(async (tx) => {
     // movements and edit_requests reference each other, so one side lets go first.
     await tx.$executeRaw`UPDATE movements SET "editRequestId" = NULL WHERE "companyId" = ${f.companyId}::uuid`;
+    // M3a tables (insertM3aFixture); harmless when it was not called.
+    await tx.$executeRaw`DELETE FROM asset_assignments WHERE "companyId" = ${f.companyId}::uuid`;
+    await tx.$executeRaw`DELETE FROM assets WHERE "companyId" = ${f.companyId}::uuid`;
+    await tx.$executeRaw`DELETE FROM project_item_settings WHERE "companyId" = ${f.companyId}::uuid`;
+    await tx.$executeRaw`DELETE FROM plan_lines WHERE "companyId" = ${f.companyId}::uuid`;
+    await tx.$executeRaw`DELETE FROM project_list_entries WHERE "companyId" = ${f.companyId}::uuid`;
     await tx.$executeRaw`DELETE FROM edit_requests WHERE "companyId" = ${f.companyId}::uuid`;
     await tx.$executeRaw`DELETE FROM movements WHERE "companyId" = ${f.companyId}::uuid`;
     await tx.$executeRaw`DELETE FROM transfer_lines WHERE "companyId" = ${f.companyId}::uuid`;

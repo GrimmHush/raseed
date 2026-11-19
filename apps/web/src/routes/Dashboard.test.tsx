@@ -8,7 +8,7 @@ import { Dashboard } from './Dashboard';
 const session = {
   accessToken: 't',
   user: { id: 'u', name: 'Saif', role: 'MANAGEMENT', locale: 'ar' as const, homeProjectId: null },
-  company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'ar' },
+  company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'ar', timezone: 'Africa/Nairobi' },
 };
 
 describe('Dashboard', () => {
@@ -17,7 +17,7 @@ describe('Dashboard', () => {
     await initI18n();
     vi.spyOn(auth, 'useAuth').mockReturnValue({
       session, loading: false, restoring: false, notice: null,
-      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(),
+      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(),
     });
   });
   afterEach(() => vi.restoreAllMocks());

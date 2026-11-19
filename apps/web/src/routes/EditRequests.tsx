@@ -1,18 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { dec, EditRequestStatus, formatMoney, formatQty, Role, type LocaleValue } from '@raseed/shared';
-import { useApi, type EditRequestMovement, type EditRequestView } from '../api/queries';
-import { useAuth } from '../auth/AuthProvider';
+import { dayInZone, dec, EditRequestStatus, formatMoney, formatQty, Role, type LocaleValue } from '@raseed/shared';
+import { useApi, type EditRequestMovement, type EditRequestView, type Item } from '../api/queries';
+import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
 import { displayName } from '../components/itemName';
-import { localDay } from '../components/movementBody';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 
 const DASH = '—';
+
+/** The project a request is for, from the request itself (an ISSUE request has no movement to read it from). */
+function ProjectLine({ request }: { request: EditRequestView }) {
+  const { t } = useTranslation('movements');
+  return (
+    <p className="text-sm text-slate-700" data-testid="edit-request-project">
+      {t('editRequests.projectLabel')}: <bdi>{request.project.name}</bdi>
+    </p>
+  );
+}
 
 /** Told to the nav so its pending badge follows a decision without a reload. */
 export const EDIT_REQUESTS_CHANGED = 'raseed:edit-requests-changed';
@@ -34,15 +43,21 @@ interface Compared {
 }
 
 /** The fields a correction can change, original beside proposed. A field the proposal does not carry reads as a dash. */
-function compare(movement: EditRequestMovement, proposed: Record<string, unknown>, locale: LocaleValue, dirText: (d: string) => string): Compared[] {
+function compare(
+  movement: EditRequestMovement,
+  proposed: Record<string, unknown>,
+  locale: LocaleValue,
+  dirText: (d: string) => string,
+  timeZone: string,
+): Compared[] {
   const str = (v: unknown): string | null => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : null);
   const money = (v: string | null) => (v === null ? DASH : formatMoney(v, locale));
   const proposedQty = str(proposed.qty);
   const proposedPrice = str(proposed.unitPrice);
   const proposedAt = str(proposed.occurredAt);
   const proposedDir = str(proposed.direction);
-  const beforeDay = localDay(new Date(movement.occurredAt));
-  const afterDay = proposedAt && !Number.isNaN(new Date(proposedAt).getTime()) ? localDay(new Date(proposedAt)) : null;
+  const beforeDay = dayInZone(movement.occurredAt, timeZone);
+  const afterDay = proposedAt && !Number.isNaN(new Date(proposedAt).getTime()) ? dayInZone(proposedAt, timeZone) : null;
   const rows: Compared[] = [
     { field: 'qty', before: formatQty(movement.qty, locale), after: proposedQty === null ? DASH : formatQty(proposedQty, locale), changed: !same(movement.qty, proposedQty) },
     { field: 'unitPrice', before: money(movement.unitPrice), after: money(proposedPrice), changed: !same(movement.unitPrice, proposedPrice) },
@@ -58,8 +73,11 @@ function compare(movement: EditRequestMovement, proposed: Record<string, unknown
 function Comparison({ request, locale }: { request: EditRequestView; locale: LocaleValue }) {
   const { t } = useTranslation('movements');
   const { movement, proposed } = request;
+  const timeZone = useCompanyTimeZone();
+  // An ISSUE request proposes a new row: there is no original to compare against.
+  if (!movement) return null;
   if (request.kind === 'VOID' || !proposed) return <p className="text-sm text-slate-700">{t('editRequests.voidProposal')}</p>;
-  const rows = compare(movement, proposed, locale, (d) => t(`editRequests.direction.${d}`, { defaultValue: d }));
+  const rows = compare(movement, proposed, locale, (d) => t(`editRequests.direction.${d}`, { defaultValue: d }), timeZone);
   const th = 'px-2 py-1 text-start text-xs font-semibold text-slate-600';
   const td = 'px-2 py-1 text-start tabular-nums';
   return (
@@ -97,16 +115,85 @@ const STATUS_TONE: Record<string, string> = {
   CANCELLED: 'bg-slate-100 text-slate-700',
 };
 
-function Summary({ request, locale }: { request: EditRequestView; locale: LocaleValue }) {
+/**
+ * An ISSUE request (D-026): an over-plan issue waiting for approval. It names no movement and `proposed`
+ * carries only the item's id, so the item is read to show its code and name; until it arrives (or if
+ * it cannot be read) the rest of the issue is still shown. The requester's reason is the point of the
+ * request, so it is shown whole.
+ */
+const textOf = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
+
+/** The item an ISSUE request proposes to issue: found, still loading, or `failed` (shown, and approval is held back). */
+interface ProposedItem { itemId: string | null; item: Item | null; failed: boolean }
+
+function useProposedItem(request: EditRequestView): ProposedItem {
+  const api = useApi();
+  const itemId = request.kind === 'ISSUE' ? textOf(request.proposed?.itemId) : null;
+  const [state, setState] = useState<{ item: Item | null; failed: boolean }>({ item: null, failed: false });
+  useEffect(() => {
+    if (!itemId) return;
+    let live = true;
+    setState({ item: null, failed: false });
+    api.getItem(itemId).then(
+      (found) => { if (live) setState({ item: found, failed: false }); },
+      () => { if (live) setState({ item: null, failed: true }); },
+    );
+    return () => { live = false; };
+  }, [api, itemId]);
+  return { itemId, ...state };
+}
+
+function ProposedIssueSummary({ request, locale, proposedItem }: { request: EditRequestView; locale: LocaleValue; proposedItem: ProposedItem }) {
+  const { t } = useTranslation('movements');
+  const timeZone = useCompanyTimeZone();
+  const proposed = request.proposed ?? {};
+  const text = textOf;
+  const { item, failed, itemId } = proposedItem;
+  const qty = text(proposed.qty);
+  const at = text(proposed.occurredAt);
+  const day = at && !Number.isNaN(new Date(at).getTime()) ? dayInZone(at, timeZone) : null;
+  const tags = [text(proposed.block), text(proposed.element)].filter((v): v is string => v !== null);
+  return (
+    <div className="space-y-1">
+      <p className="font-semibold text-slate-900">
+        {t('editRequests.kindIssue')}
+        {item && (
+          <>
+            {': '}<bdi className="font-mono">{item.code}</bdi> <bdi>{displayName(item, locale)}</bdi>
+          </>
+        )}
+      </p>
+      {failed && (
+        <p role="alert" className="text-sm font-medium text-red-700">
+          {t('editRequests.itemUnavailable')} <bdi className="font-mono">{itemId}</bdi>
+        </p>
+      )}
+      <ProjectLine request={request} />
+      <p className="text-sm text-slate-600">
+        {qty === null ? DASH : formatQty(qty, locale)}
+        {item && <> <bdi>{item.unit}</bdi></>} · {day ?? DASH}
+        {tags.map((tag) => (
+          <span key={tag}> · <bdi>{tag}</bdi></span>
+        ))}
+      </p>
+      <p className="text-sm text-slate-700">{t('editRequests.reasonLabel')}: <bdi>{request.reason}</bdi></p>
+    </div>
+  );
+}
+
+function Summary({ request, locale, proposedItem }: { request: EditRequestView; locale: LocaleValue; proposedItem: ProposedItem }) {
   const { t } = useTranslation('movements');
   const { movement } = request;
+  const timeZone = useCompanyTimeZone();
+  if (!movement) return <ProposedIssueSummary request={request} locale={locale} proposedItem={proposedItem} />;
   return (
     <div className="space-y-1">
       <p className="font-semibold text-slate-900">
         <bdi className="font-mono">{movement.item.code}</bdi> <bdi>{displayName(movement.item, locale)}</bdi>
       </p>
+      <ProjectLine request={request} />
       <p className="text-sm text-slate-600">
-        {t(`types.${movement.type}`)} · {formatQty(movement.qty, locale)} · {localDay(new Date(movement.occurredAt))}
+        {t(`types.${movement.type}`)} · {formatQty(movement.qty, locale)} · {dayInZone(movement.occurredAt, timeZone)}
       </p>
       <p className="text-sm text-slate-700">
         {t(request.kind === 'VOID' ? 'editRequests.kindVoid' : 'editRequests.kindCorrect')}
@@ -119,11 +206,15 @@ function Summary({ request, locale }: { request: EditRequestView; locale: Locale
 /** One request in the manager's queue: the comparison, an optional note, and the two decisions. */
 function QueueItem({ request, locale, onDecided }: { request: EditRequestView; locale: LocaleValue; onDecided: (id: string) => void }) {
   const { t } = useTranslation(['movements', 'common']);
+  const timeZone = useCompanyTimeZone();
   const api = useApi();
   const { forError } = useErrorText();
   const [note, setNote] = useState('');
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState<'approve' | 'reject' | null>(null);
+  const proposedItem = useProposedItem(request);
+  // A manager must see what is being issued before approving it; Reject stays open either way.
+  const unidentified = request.kind === 'ISSUE' && !proposedItem.item;
 
   async function decide(kind: 'approve' | 'reject') {
     setFailure(null);
@@ -142,16 +233,16 @@ function QueueItem({ request, locale, onDecided }: { request: EditRequestView; l
   return (
     <li className="space-y-3 rounded-xl border border-slate-200 bg-white p-4" data-testid="edit-request">
       <p className="text-xs text-slate-500">
-        {t('movements:editRequests.requestedBy')} <bdi>{request.requestedBy.name}</bdi> · {localDay(new Date(request.createdAt))}
+        {t('movements:editRequests.requestedBy')} <bdi>{request.requestedBy.name}</bdi> · {dayInZone(request.createdAt, timeZone)}
       </p>
-      <Summary request={request} locale={locale} />
+      <Summary request={request} locale={locale} proposedItem={proposedItem} />
       <Comparison request={request} locale={locale} />
       {failure && <Alert>{failure}</Alert>}
       <Field id={`note-${request.id}`} label={t('movements:editRequests.note')}>
         <Input className="min-h-11" value={note} onChange={(event) => setNote(event.target.value)} />
       </Field>
       <div className="flex flex-wrap gap-2">
-        <Button className="min-h-11" loading={busy === 'approve'} disabled={busy !== null} onClick={() => void decide('approve')}>
+        <Button className="min-h-11" loading={busy === 'approve'} disabled={busy !== null || unidentified} onClick={() => void decide('approve')}>
           {t('movements:editRequests.approve')}
         </Button>
         <Button variant="ghost" className="min-h-11" loading={busy === 'reject'} disabled={busy !== null} onClick={() => void decide('reject')}>
@@ -165,10 +256,12 @@ function QueueItem({ request, locale, onDecided }: { request: EditRequestView; l
 /** One of the storekeeper's own requests: its status, how it was decided, and Cancel while it is still pending. */
 function OwnItem({ request, locale, onChanged }: { request: EditRequestView; locale: LocaleValue; onChanged: (next: EditRequestView) => void }) {
   const { t } = useTranslation(['movements', 'common']);
+  const timeZone = useCompanyTimeZone();
   const api = useApi();
   const { forError } = useErrorText();
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const proposedItem = useProposedItem(request);
 
   async function cancel() {
     setFailure(null);
@@ -187,9 +280,9 @@ function OwnItem({ request, locale, onChanged }: { request: EditRequestView; loc
         <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_TONE[request.status] ?? STATUS_TONE.CANCELLED}`}>
           {t(`movements:editRequests.status.${request.status}`)}
         </span>
-        <span className="text-xs text-slate-500">{localDay(new Date(request.createdAt))}</span>
+        <span className="text-xs text-slate-500">{dayInZone(request.createdAt, timeZone)}</span>
       </div>
-      <Summary request={request} locale={locale} />
+      <Summary request={request} locale={locale} proposedItem={proposedItem} />
       {request.decisionNote && (
         <p className="text-sm text-slate-700">{t('movements:editRequests.decisionNote')}: <bdi>{request.decisionNote}</bdi></p>
       )}

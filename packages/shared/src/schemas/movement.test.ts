@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createIssueSchema,
   createReceiptSchema,
+  itemCardQuerySchema,
   returnDetailsSchema,
 } from './movement';
 
@@ -61,5 +62,31 @@ describe('returnDetailsSchema', () => {
       false,
     );
     expect(returnDetailsSchema.safeParse({ returnReason: 'DAMAGED' }).success).toBe(true);
+  });
+});
+
+// D-024: the card's window is a pair of company-zone days; the API turns them into instants.
+describe('itemCardQuerySchema', () => {
+  it('accepts YYYY-MM-DD days and keeps them as day strings', () => {
+    const parsed = itemCardQuerySchema.parse({ from: '2026-11-19', to: '2026-11-19' });
+    expect(parsed.from).toBe('2026-11-19');
+    expect(parsed.to).toBe('2026-11-19');
+  });
+
+  it('refuses an ISO instant: the client no longer decides where a day starts', () => {
+    expect(itemCardQuerySchema.safeParse({ from: '2026-11-19T00:00:00.000Z' }).success).toBe(false);
+    expect(itemCardQuerySchema.safeParse({ to: '2026-11-19T23:59:59.999Z' }).success).toBe(false);
+  });
+
+  it('refuses a day that is not on the calendar', () => {
+    expect(itemCardQuerySchema.safeParse({ from: '2026-02-30' }).success).toBe(false);
+    expect(itemCardQuerySchema.safeParse({ from: '2026-13-01' }).success).toBe(false);
+  });
+
+  it('accepts from equal to to and refuses from after to', () => {
+    expect(itemCardQuerySchema.safeParse({ from: '2026-11-19', to: '2026-11-19' }).success).toBe(true);
+    const later = itemCardQuerySchema.safeParse({ from: '2026-11-20', to: '2026-11-19' });
+    expect(later.success).toBe(false);
+    expect(later.error?.issues[0]?.path).toEqual(['from']);
   });
 });

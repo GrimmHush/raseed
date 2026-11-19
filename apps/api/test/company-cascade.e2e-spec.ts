@@ -1,5 +1,5 @@
 import { PrismaClient } from '@prisma/client';
-import { insertLedgerFixture, insertTransferFixture } from './helpers/ledger-fixture';
+import { insertLedgerFixture, insertM3aFixture, insertTransferFixture } from './helpers/ledger-fixture';
 
 // The composite foreign keys are ON DELETE NO ACTION (not RESTRICT) so that deleting
 // a company can cascade through tables that also reference each other. This proves
@@ -33,6 +33,9 @@ describe('deleting a company cascades through the catalog and ledger', () => {
       VALUES (gen_random_uuid(), ${f.companyId}::uuid, ${f.projectId}::uuid, ${f.itemId}::uuid, 'TRANSFER_OUT', 'OUT', 10,
         now(), ${f.userId}::uuid, ${t.transferLineId}::uuid, ${t.editRequestId}::uuid, ${f.movementId}::uuid)`;
 
+    // M3a: a row in every new table, each with composite references to project, item, asset or user.
+    await insertM3aFixture(admin, f);
+
     const [before] = await admin.$queryRaw<{ users: number }[]>`
       SELECT count(*)::int AS users FROM users WHERE "companyId" = ${f.companyId}::uuid AND "homeProjectId" IS NOT NULL`;
     expect(before?.users).toBe(1);
@@ -41,6 +44,11 @@ describe('deleting a company cascades through the catalog and ledger', () => {
 
     const [left] = await admin.$queryRaw<{ n: number }[]>`
       SELECT (
+        (SELECT count(*) FROM asset_assignments WHERE "companyId" = ${f.companyId}::uuid) +
+        (SELECT count(*) FROM assets WHERE "companyId" = ${f.companyId}::uuid) +
+        (SELECT count(*) FROM project_item_settings WHERE "companyId" = ${f.companyId}::uuid) +
+        (SELECT count(*) FROM plan_lines WHERE "companyId" = ${f.companyId}::uuid) +
+        (SELECT count(*) FROM project_list_entries WHERE "companyId" = ${f.companyId}::uuid) +
         (SELECT count(*) FROM movements WHERE "companyId" = ${f.companyId}::uuid) +
         (SELECT count(*) FROM edit_requests WHERE "companyId" = ${f.companyId}::uuid) +
         (SELECT count(*) FROM transfer_lines WHERE "companyId" = ${f.companyId}::uuid) +

@@ -7,6 +7,8 @@ import { AuthProvider } from '../auth/AuthProvider';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { ItemForm } from './ItemForm';
 
+const P1 = '11111111-1111-4111-8111-111111111111';
+const P2 = '22222222-2222-4222-8222-222222222222';
 const CAT = '33333333-3333-4333-8333-333333333333';
 const CATEGORIES = reply(200, [{ id: CAT, nameEn: 'Cement and binders', nameAr: 'الأسمنت' }]);
 
@@ -16,11 +18,12 @@ const item = (over: Record<string, unknown> = {}) => ({
   customFields: null, active: true, hasMovements: false, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', ...over,
 });
 
-const session = reply(200, {
+const sessionFor = (role: string) => reply(200, {
   accessToken: 't',
-  user: { id: 'u', name: 'Saif', role: 'STORES_MANAGER', locale: 'en', homeProjectId: null },
+  user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId: null },
   company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en' },
 });
+const session = sessionFor('STORES_MANAGER');
 
 const NAME_422 = reply(422, { code: 'VALIDATION_FAILED', details: { fields: [{ path: 'nameEn', code: 'custom' }] } });
 const NAMES_MESSAGE = 'An item needs a name in English or Arabic. Keep at least one.';
@@ -31,8 +34,8 @@ function Jump({ to, label }: { to: string; label: string }) {
   return <button type="button" onClick={() => void navigate(to)}>{label}</button>;
 }
 
-function open(path: string, handlers: Parameters<typeof stubApi>[0]) {
-  const mock = stubApi({ '/auth/refresh': session, '/catalog/categories': CATEGORIES, ...handlers });
+function open(path: string, handlers: Parameters<typeof stubApi>[0], as = session) {
+  const mock = stubApi({ '/auth/refresh': as, '/catalog/categories': CATEGORIES, ...handlers });
   render(
     <AuthProvider>
       <MemoryRouter initialEntries={[path]}>
@@ -48,8 +51,8 @@ function open(path: string, handlers: Parameters<typeof stubApi>[0]) {
 }
 
 /** Opens the edit screen for an item and waits until its form is on screen. */
-async function openEdit(over: Record<string, unknown>, handlers: Parameters<typeof stubApi>[0] = {}) {
-  const mock = open('/items/i1/edit', { '/catalog/items/i1': reply(200, item(over)), ...handlers });
+async function openEdit(over: Record<string, unknown>, handlers: Parameters<typeof stubApi>[0] = {}, as = session) {
+  const mock = open('/items/i1/edit', { '/catalog/items/i1': reply(200, item(over)), '/items/i1/project-settings': reply(200, []), ...handlers }, as);
   await screen.findByLabelText('Item code');
   return mock;
 }
@@ -337,6 +340,54 @@ describe('ItemForm', () => {
       await userEvent.setup().click(screen.getByRole('button', { name: 'Save' }));
       await waitFor(() => expect(screen.getByLabelText('Unit')).toHaveAccessibleDescription(/Please check the highlighted fields\./));
       expect(screen.queryByText(NAMES_MESSAGE)).not.toBeInTheDocument();
+    });
+  });
+
+  describe('expiry and per-project minimums', () => {
+    const MINS = '/items/i1/project-settings';
+    const rows = (a: string | null, b: string | null) => reply(200, [
+      { projectId: P1, projectName: 'Westlands', minQty: a },
+      { projectId: P2, projectName: 'Karen', minQty: b },
+    ]);
+    const puts = (mock: ReturnType<typeof stubApi>) => callsTo(mock, MINS).filter(([, init]) => init?.method === 'PUT');
+
+    it('saves the tracks-expiry box on an edit', async () => {
+      const mock = await openEdit({}, { [MINS]: rows(null, null) });
+      const u = userEvent.setup();
+      await u.click(screen.getByLabelText('Tracks expiry'));
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(patches(mock)).toHaveLength(1));
+      expect(bodyOf(patches(mock)[0])).toMatchObject({ tracksExpiry: true });
+    });
+
+    it('per-project minimum saves and clears', async () => {
+      const mock = await openEdit({}, {
+        [MINS]: (init) => {
+          if (init.method !== 'PUT') return rows(null, '4');
+          const sent = JSON.parse(init.body as string) as { projectId: string; minQty: string | null };
+          return reply(200, { ...sent, itemId: 'i1' });
+        },
+      });
+      const u = userEvent.setup();
+      const westlands = await screen.findByLabelText('Minimum for Westlands');
+      expect(await screen.findByLabelText('Minimum for Karen')).toHaveValue('4');
+      await u.type(westlands, '12.5');
+      await u.click(screen.getByRole('button', { name: 'Save minimum for Westlands' }));
+      await waitFor(() => expect(puts(mock)).toHaveLength(1));
+      expect(bodyOf(puts(mock)[0])).toEqual({ projectId: P1, minQty: '12.5' });
+      expect(await screen.findByText('Saved.')).toBeInTheDocument();
+
+      await u.clear(screen.getByLabelText('Minimum for Karen'));
+      await u.click(screen.getByRole('button', { name: 'Save minimum for Karen' }));
+      await waitFor(() => expect(puts(mock)).toHaveLength(2));
+      expect(bodyOf(puts(mock)[1])).toEqual({ projectId: P2, minQty: null });
+    });
+
+    it('non-SM sees no per-project table', async () => {
+      const mock = open('/items/i1/edit', { '/catalog/items/i1': reply(200, item()) }, sessionFor('MANAGEMENT'));
+      await screen.findByLabelText('Item code');
+      expect(screen.queryByText('Minimum per project')).not.toBeInTheDocument();
+      expect(callsTo(mock, MINS)).toHaveLength(0);
     });
   });
 });

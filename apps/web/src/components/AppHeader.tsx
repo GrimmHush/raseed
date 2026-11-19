@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../auth/AuthProvider';
+import { AlertBanner } from './AlertBanner';
 import { AppNav } from './AppNav';
 import { LanguageToggle } from './LanguageToggle';
 import { Button } from './ui/Button';
@@ -10,6 +11,7 @@ export function AppHeader() {
 
   return (
     <header className="border-b border-slate-200 bg-white">
+      <AlertBanner />
       <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 p-4">
         <div className="flex items-baseline gap-2">
           <span className="text-lg font-bold text-brand-700">{t('app.name')}</span>

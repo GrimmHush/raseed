@@ -11,6 +11,7 @@ import {
 import { ZodError } from 'zod';
 import { AuditService } from '../audit/audit.service';
 import { DomainException } from '../common/errors/domain.exception';
+import { PlansService } from '../plans/plans.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { currentTenant } from '../tenancy/tenant-context';
@@ -60,6 +61,7 @@ export class CorrectionsService {
     private readonly valuation: ValuationService,
     private readonly movements: MovementsService,
     private readonly audit: AuditService,
+    private readonly plans: PlansService,
   ) {}
 
   /**
@@ -124,7 +126,8 @@ export class CorrectionsService {
     if (!CORRECTABLE_TYPES.includes(located.type)) {
       throw DomainException.conflict(ERROR_CODES.MOVEMENT_NOT_VOIDABLE, { movementId: id });
     }
-    const entry = parseReplacementFor(located, replacement);
+    // Scope was checked above; the lists (D-025) hold an ISSUE replacement before any lock is taken.
+    const entry = await this.movements.normaliseEntry(parseReplacementFor(located, replacement));
 
     const keys: LedgerKey[] = [
       { projectId: located.projectId, itemId: located.itemId },
@@ -158,6 +161,19 @@ export class CorrectionsService {
       insertedIds: [voidMovementId, created.id],
       voidedIds: [target.id],
     });
+    // Ruling M3a-R10: a storekeeper's DIRECT correction of an issue is held to the plan like a new
+    // issue, or issuing within plan and correcting upward would bypass the approval. The original
+    // is voided and the replacement inserted by now, so the actuals exclude one and count the
+    // other (ruling M3a-R13), under the ledger locks of both items. An approval (editRequestId)
+    // is the approver's act and skips it; `assertWithinPlan` itself passes every role but STOREKEEPER.
+    if (entry.type === MovementType.ISSUE && ctx.editRequestId === undefined) {
+      await this.plans.assertWithinPlan(
+        entry.input.projectId,
+        entry.input.itemId,
+        { block: entry.input.block ?? null, element: entry.input.element ?? null },
+        entry.input.qty,
+      );
+    }
 
     const replacementRow = await this.movements.read(created.id);
     await this.audit.record({

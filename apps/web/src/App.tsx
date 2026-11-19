@@ -3,7 +3,11 @@ import { COMPANY_WIDE_ROLES, Role } from '@raseed/shared';
 import { AuthProvider } from './auth/AuthProvider';
 import { RequireAuth } from './auth/RequireAuth';
 import { RequireRole } from './auth/RequireRole';
+import { Alerts } from './routes/Alerts';
+import { AssetDetail } from './routes/AssetDetail';
+import { Assets } from './routes/Assets';
 import { AuditLog } from './routes/AuditLog';
+import { CompanySettings } from './routes/CompanySettings';
 import { Catalog } from './routes/Catalog';
 import { Dashboard } from './routes/Dashboard';
 import { EditRequests } from './routes/EditRequests';
@@ -11,7 +15,9 @@ import { ItemCard } from './routes/ItemCard';
 import { ItemForm } from './routes/ItemForm';
 import { Login } from './routes/Login';
 import { MovementEntry } from './routes/MovementEntry';
+import { Plan } from './routes/Plan';
 import { Projects } from './routes/Projects';
+import { ProjectLists } from './routes/ProjectLists';
 import { Signup } from './routes/Signup';
 import { TransferDetail } from './routes/TransferDetail';
 import { TransferNew } from './routes/TransferNew';
@@ -30,6 +36,11 @@ export const appRoutes: RouteObject[] = [
     path: '/settings/projects',
     element: <RequireAuth><RequireRole roles={COMPANY_WIDE_ROLES}><Projects /></RequireRole></RequireAuth>,
   },
+  // Block, floor and element lists are kept by the stores manager alone (D-025).
+  {
+    path: '/settings/projects/:projectId/lists',
+    element: <RequireAuth><RequireRole roles={[Role.STORES_MANAGER]}><ProjectLists /></RequireRole></RequireAuth>,
+  },
   {
     path: '/settings/users',
     element: <RequireAuth><RequireRole roles={COMPANY_WIDE_ROLES}><Users /></RequireRole></RequireAuth>,
@@ -38,6 +49,11 @@ export const appRoutes: RouteObject[] = [
   {
     path: '/settings/audit',
     element: <RequireAuth><RequireRole roles={[Role.MANAGEMENT]}><AuditLog /></RequireRole></RequireAuth>,
+  },
+  // Company settings are management's alone (section 4).
+  {
+    path: '/settings/company',
+    element: <RequireAuth><RequireRole roles={[Role.MANAGEMENT]}><CompanySettings /></RequireRole></RequireAuth>,
   },
   // Every role reads the catalog; only the stores manager writes it (section 4), so the write screens are guarded.
   { path: '/items', element: <RequireAuth><Catalog /></RequireAuth> },
@@ -73,6 +89,13 @@ export const appRoutes: RouteObject[] = [
     path: '/transfers/new',
     element: <RequireAuth><RequireRole roles={[Role.STOREKEEPER, Role.STORES_MANAGER]}><TransferNew /></RequireRole></RequireAuth>,
   },
+  // Every role reads the plan (the API scopes it by project); only the stores manager edits it (section 4).
+  { path: '/plan', element: <RequireAuth><Plan /></RequireAuth> },
+  // Every role reads assets (company-wide, D-028); the write actions inside are the stores manager's.
+  // Every role sees the alerts the API derives for it (D-027).
+  { path: '/alerts', element: <RequireAuth><Alerts /></RequireAuth> },
+  { path: '/assets', element: <RequireAuth><Assets /></RequireAuth> },
+  { path: '/assets/:id', element: <RequireAuth><AssetDetail /></RequireAuth> },
   { path: '/transfers/:id', element: <RequireAuth><TransferDetail /></RequireAuth> },
   { path: '*', element: <Navigate to="/" replace /> },
 ];

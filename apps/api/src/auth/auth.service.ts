@@ -21,7 +21,8 @@ export interface AuthResult {
   accessToken: string;
   refreshToken: string;
   user: { id: string; name: string; role: RoleValue; locale: string; homeProjectId: string | null };
-  company: { id: string; name: string; defaultLocale: string };
+  /** `timezone` (D-024): the company zone the web dates the card in, as the API filters it. */
+  company: { id: string; name: string; defaultLocale: string; timezone: string };
 }
 
 /**
@@ -387,7 +388,7 @@ export class AuthService {
   }
 
   private issue(
-    company: { id: string; name: string; defaultLocale: string },
+    company: { id: string; name: string; defaultLocale: string; timezone: string },
     user: { id: string; name: string; role: RoleValue; locale: string; homeProjectId: string | null },
     deviceId: string,
     sessionVersion: number,
@@ -418,7 +419,7 @@ export class AuthService {
         locale: user.locale,
         homeProjectId: user.homeProjectId,
       },
-      company: { id: company.id, name: company.name, defaultLocale: company.defaultLocale },
+      company: { id: company.id, name: company.name, defaultLocale: company.defaultLocale, timezone: company.timezone },
     };
   }
 }
