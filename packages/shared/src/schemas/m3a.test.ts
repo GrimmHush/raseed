@@ -17,6 +17,13 @@ describe('M3a schemas', () => {
     expect(assignAssetSchema.safeParse({ ...base, personName: 'Ali' }).success).toBe(true);
     expect(assignAssetSchema.safeParse({ ...base, projectId: id }).success).toBe(true);
   });
+  it('assignAssetSchema takes a real calendar day as expectedReturn, never 2026-02-30', () => {
+    const base = { qty: 1, issuedAt: '2026-01-01T00:00:00Z', personName: 'Ali' };
+    expect(assignAssetSchema.safeParse({ ...base, expectedReturn: '2026-02-28' }).success).toBe(true);
+    expect(assignAssetSchema.safeParse({ ...base, expectedReturn: '2026-02-30' }).success).toBe(false);
+    expect(assignAssetSchema.safeParse({ ...base, expectedReturn: '2026-13-01' }).success).toBe(false);
+    expect(assignAssetSchema.safeParse({ ...base, expectedReturn: '2026-2-1' }).success).toBe(false);
+  });
   it('updateCompanySchema refuses an unknown timezone', () => {
     expect(updateCompanySchema.safeParse({ timezone: 'Mars/Base' }).success).toBe(false);
     expect(updateCompanySchema.safeParse({ timezone: 'Africa/Nairobi' }).success).toBe(true);

@@ -8,7 +8,7 @@ import {
 import { QTY_DP, UNIT_COST_DP } from '../money';
 import { isValidTimeZone } from '../time';
 import { decimalString, positiveDecimalString } from './decimal';
-import { occurredAt } from './movement';
+import { calendarDay, occurredAt } from './movement';
 
 export const updateCompanySchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
@@ -67,15 +67,14 @@ export type CreateAssetInput = z.infer<typeof createAssetSchema>;
 export const updateAssetSchema = z.object(assetFields).partial();
 export type UpdateAssetInput = z.infer<typeof updateAssetSchema>;
 
-const dayString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD');
-
 export const assignAssetSchema = z
   .object({
     qty: z.number().int().min(1),
     projectId: z.string().uuid().optional(),
     personName: z.string().trim().min(1).max(120).optional(),
     issuedAt: occurredAt,
-    expectedReturn: dayString.optional(),
+    // A real calendar day: a regex alone lets 2026-02-30 through to the database, which 500s.
+    expectedReturn: calendarDay.optional(),
     notes: z.string().trim().max(1000).optional(),
   })
   .refine((v) => v.projectId !== undefined || v.personName !== undefined, {
