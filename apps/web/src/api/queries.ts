@@ -8,6 +8,7 @@ import type {
   CreateCategoryInput,
   CreateItemInput,
   CreateProjectInput,
+  UpdateProjectInput,
   CreateUserInput,
   ProjectListKindValue,
   ProjectStatusValue,
@@ -569,6 +570,7 @@ export function createApi(fetcher: Fetcher) {
     removeProjectListEntry: (projectId: string, id: string) =>
       fetcher<void>(`/projects/${projectId}/lists/${id}`, { method: 'DELETE' }),
     createProject: (input: CreateProjectInput) => fetcher<Project>('/projects', json('POST', input)),
+    updateProject: (id: string, input: UpdateProjectInput) => fetcher<Project>(`/projects/${id}`, json('PATCH', input)),
     listUsers: (projectId?: string) => fetcher<UserList>(`/users${qs({ projectId })}`),
     createUser: (input: CreateUserInput) => fetcher<CreatedUser>('/users', json('POST', input)),
     updateUser: (id: string, input: UpdateUserInput) => fetcher<UserChange>(`/users/${id}`, json('PATCH', input)),

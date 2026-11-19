@@ -23,7 +23,10 @@
     "add": "Add project",
     "limitReached": "Your plan's project limit is reached. Upgrade your plan or archive a project to add another.",
     "manageLists": "Lists",
-    "manageListsLabel": "Lists for {{name}}"
+    "manageListsLabel": "Lists for {{name}}",
+    "settingsLabel": "Settings for {{name}}",
+    "requireApprovalOverPlan": "Issues beyond plan need approval",
+    "storekeeperCanEnterPrices": "Storekeepers may enter prices"
   },
   "users": {
     "title": "Users",

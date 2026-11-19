@@ -277,6 +277,91 @@ describe('Projects', () => {
     expect(links[0]).toHaveAttribute('href', '/settings/projects/p1/lists');
   });
 
+  describe('project settings toggles (ruling M3a-R12)', () => {
+    const patches = (mock: ReturnType<typeof stubApi>, id: string) =>
+      callsTo(mock, `/projects/${id}`).filter(([, init]) => init?.method === 'PATCH');
+    const rowOf = async (name: string) => (await screen.findByText(name)).closest('li')!;
+
+    it('MANAGEMENT turns on approval beyond plan for one project with PATCH /projects/:id', async () => {
+      const mock = stubApi({
+        '/auth/refresh': sessionAs('MANAGEMENT'),
+        '/projects': reply(200, { projects: TWO, usage: { used: 2, max: 3 } }),
+        '/projects/p1': reply(200, { ...TWO[0], requireApprovalOverPlan: true }),
+      });
+      renderScreen();
+      const row = await rowOf('Westlands Tower');
+      const approval = within(row).getByRole('checkbox', { name: 'Issues beyond plan need approval' });
+      const prices = within(row).getByRole('checkbox', { name: 'Storekeepers may enter prices' });
+      expect(approval).not.toBeChecked();
+      expect(prices).not.toBeChecked();
+      await userEvent.setup().click(approval);
+      await waitFor(() => expect(approval).toBeChecked());
+      expect(patches(mock, 'p1')).toHaveLength(1);
+      expect(bodyOf(patches(mock, 'p1')[0])).toEqual({ requireApprovalOverPlan: true });
+      expect(patches(mock, 'p2')).toHaveLength(0);
+    });
+
+    it('a STORES_MANAGER sets storekeeperCanEnterPrices', async () => {
+      const mock = stubApi({
+        '/auth/refresh': sessionAs('STORES_MANAGER'),
+        '/projects': reply(200, { projects: TWO, usage: { used: 2, max: 3 } }),
+        '/projects/p2': reply(200, { ...TWO[1], storekeeperCanEnterPrices: true }),
+      });
+      renderScreen();
+      const prices = within(await rowOf('Kilimani Villas')).getByRole('checkbox', { name: 'Storekeepers may enter prices' });
+      await userEvent.setup().click(prices);
+      await waitFor(() => expect(prices).toBeChecked());
+      expect(bodyOf(patches(mock, 'p2')[0])).toEqual({ storekeeperCanEnterPrices: true });
+    });
+
+    it('shows the current values, and a refused change is explained and reverted', async () => {
+      stubApi({
+        '/auth/refresh': sessionAs('MANAGEMENT'),
+        '/projects': reply(200, { projects: [{ ...TWO[0], requireApprovalOverPlan: true }], usage: { used: 1, max: 3 } }),
+        '/projects/p1': reply(403, { code: 'FORBIDDEN' }),
+      });
+      renderScreen();
+      const row = await rowOf('Westlands Tower');
+      const approval = within(row).getByRole('checkbox', { name: 'Issues beyond plan need approval' });
+      expect(approval).toBeChecked();
+      await userEvent.setup().click(approval);
+      expect(await within(row).findByRole('alert')).toHaveTextContent(enErrors.FORBIDDEN);
+      expect(approval).toBeChecked();
+    });
+
+    it('offers no toggles to other roles', async () => {
+      stubApi({
+        '/auth/refresh': sessionAs('ACCOUNTANT'),
+        '/projects': reply(200, { projects: TWO, usage: { used: 2, max: 3 } }),
+      });
+      renderScreen();
+      expect(await screen.findByText('Westlands Tower')).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    });
+
+    it('an archived project shows no toggles (the API refuses changes to it)', async () => {
+      stubApi({
+        '/auth/refresh': sessionAs('MANAGEMENT'),
+        '/projects': reply(200, { projects: [project('p1', 'Old Site', 'ARCHIVED'), TWO[1]], usage: { used: 1, max: 3 } }),
+      });
+      renderScreen();
+      expect(within(await rowOf('Old Site')).queryByRole('checkbox')).not.toBeInTheDocument();
+      expect(within(await rowOf('Kilimani Villas')).getAllByRole('checkbox')).toHaveLength(2);
+    });
+
+    it('labels the toggles in Arabic', async () => {
+      await setLocale('ar');
+      stubApi({
+        '/auth/refresh': sessionAs('MANAGEMENT'),
+        '/projects': reply(200, { projects: [TWO[0]], usage: { used: 1, max: 3 } }),
+      });
+      renderScreen();
+      const row = await rowOf('Westlands Tower');
+      expect(within(row).getByRole('checkbox', { name: 'الصرف فوق المخطط يحتاج موافقة' })).toBeInTheDocument();
+      expect(within(row).getByRole('checkbox', { name: 'أمين المخزن يُدخل الأسعار' })).toBeInTheDocument();
+    });
+  });
+
   it('offers MANAGEMENT no lists link: they are the stores manager\'s to maintain', async () => {
     stubApi({ '/auth/refresh': sessionAs('MANAGEMENT'), '/projects': reply(200, { projects: TWO, usage: { used: 2, max: 3 } }) });
     renderScreen();
