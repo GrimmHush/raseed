@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { EditRequestKind, EditRequestStatus, type EditRequestStatusValue } from '../enums';
-import { reasonText } from './movement';
+import { createIssueSchema, reasonText } from './movement';
 
 export const createEditRequestSchema = z.discriminatedUnion('kind', [
   z.object({
@@ -14,6 +14,15 @@ export const createEditRequestSchema = z.discriminatedUnion('kind', [
     reason: reasonText,
     /** Validated by the service against the target movement's type. Required, but any shape here. */
     replacement: z.unknown().refine((v) => v !== undefined, { message: 'Required' }),
+  }),
+  /**
+   * An over-plan issue held for a stores manager (D-026). It names no movement: the issue is
+   * written on approval, from `proposed`, which is parsed here as the issue body it will become.
+   */
+  z.object({
+    kind: z.literal(EditRequestKind.ISSUE),
+    reason: reasonText,
+    proposed: createIssueSchema,
   }),
 ]);
 export type CreateEditRequestInput = z.infer<typeof createEditRequestSchema>;
