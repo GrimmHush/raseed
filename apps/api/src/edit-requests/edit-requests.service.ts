@@ -1,0 +1,313 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import {
+  CORRECTABLE_TYPES,
+  EditRequestKind,
+  EditRequestStatus,
+  ERROR_CODES,
+  MovementType,
+  Role,
+  type CreateEditRequestInput,
+  type DecideEditRequestInput,
+  type EditRequestListQuery,
+} from '@raseed/shared';
+import { AuditService } from '../audit/audit.service';
+import { DomainException } from '../common/errors/domain.exception';
+import { CorrectionsService, parseReplacementFor } from '../movements/corrections.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { ProjectAccessService } from '../projects/project-access.service';
+import { currentTenant } from '../tenancy/tenant-context';
+import { tenantCreate } from '../tenancy/tenant-create';
+
+const REQUEST_SELECT = {
+  id: true,
+  kind: true,
+  status: true,
+  reason: true,
+  createdAt: true,
+  proposed: true,
+  decidedAt: true,
+  decisionNote: true,
+  voidMovementId: true,
+  replacementMovementId: true,
+  requestedBy: { select: { id: true, name: true } },
+  decidedBy: { select: { id: true, name: true } },
+  movement: {
+    select: {
+      id: true,
+      type: true,
+      direction: true,
+      projectId: true,
+      itemId: true,
+      qty: true,
+      unitPrice: true,
+      occurredAt: true,
+      createdAt: true,
+      voided: true,
+      docNo: true,
+      item: { select: { id: true, code: true, nameEn: true, nameAr: true } },
+    },
+  },
+} satisfies Prisma.EditRequestSelect;
+
+type RequestRow = Prisma.EditRequestGetPayload<{ select: typeof REQUEST_SELECT }>;
+
+function toView(row: RequestRow) {
+  const { movement, proposed, decidedBy, decidedAt, decisionNote, ...rest } = row;
+  return {
+    ...rest,
+    proposed: proposed ?? null,
+    movement: {
+      ...movement,
+      qty: movement.qty.toString(),
+      unitPrice: movement.unitPrice === null ? null : movement.unitPrice.toString(),
+    },
+    ...(decidedBy ? { decidedBy } : {}),
+    ...(decidedAt ? { decidedAt } : {}),
+    ...(decisionNote !== null ? { decisionNote } : {}),
+  };
+}
+
+/** What the lock read returns: only what the decision paths need. */
+interface LockedRequest {
+  id: string;
+  status: string;
+  kind: string;
+  movementId: string;
+  proposed: unknown;
+  reason: string;
+  requestedById: string;
+}
+
+/**
+ * Edit requests (HANDOVER section 7.4, D-021). A request never touches the ledger by itself;
+ * approval runs `CorrectionsService` inside the request transaction, as the approver, with the
+ * request's id, so the void, the replacement and the status change commit together or not at all.
+ *
+ * Lock order (global): the request row first, then the item locks `CorrectionsService` takes.
+ */
+@Injectable()
+export class EditRequestsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly projects: ProjectAccessService,
+    private readonly corrections: CorrectionsService,
+    private readonly audit: AuditService,
+  ) {}
+
+  /**
+   * Any age: the API accepts a request from the creator whether or not the 24h window has
+   * closed (D-021), so no clock edge strands one. The project is derived from the target,
+   * never from input -- `edit_requests.projectId` has no FK tying it to the movement's.
+   */
+  async create(input: CreateEditRequestInput) {
+    const { userId } = currentTenant();
+    const target = await this.prisma.db.movement.findFirst({
+      where: { id: input.movementId },
+      select: { id: true, type: true, projectId: true, createdById: true, voided: true, transferLineId: true },
+    });
+    if (!target) throw DomainException.notFound('movement');
+    await this.projects.assertCanAccess(target.projectId);
+    if (target.createdById !== userId) throw DomainException.forbidden();
+    if (target.voided) throw DomainException.conflict(ERROR_CODES.MOVEMENT_ALREADY_VOIDED, { movementId: target.id });
+    if (
+      target.type === MovementType.VOID ||
+      target.transferLineId !== null ||
+      !CORRECTABLE_TYPES.includes(target.type)
+    ) {
+      throw DomainException.conflict(ERROR_CODES.MOVEMENT_NOT_VOIDABLE, { movementId: target.id });
+    }
+
+    let proposed: Prisma.InputJsonValue | undefined;
+    if (input.kind === EditRequestKind.CORRECT) {
+      // The same parse the direct correction uses, so a request that passes here cannot be
+      // malformed at approval; 422 with `replacement.` paths otherwise.
+      parseReplacementFor(target, input.replacement);
+      proposed = input.replacement as Prisma.InputJsonValue;
+    }
+
+    let id: string;
+    try {
+      ({ id } = await this.prisma.db.editRequest.create({
+        data: tenantCreate<Prisma.EditRequestUncheckedCreateInput>({
+          projectId: target.projectId,
+          movementId: target.id,
+          kind: input.kind,
+          reason: input.reason,
+          proposed,
+          requestedById: userId,
+        }),
+        select: { id: true },
+      }));
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw DomainException.conflict(ERROR_CODES.EDIT_REQUEST_PENDING, { movementId: target.id });
+      }
+      throw error;
+    }
+
+    await this.audit.record({
+      action: 'EDIT_REQUEST_CREATED',
+      entity: 'EditRequest',
+      entityId: id,
+      after: { movementId: target.id, kind: input.kind, reason: input.reason },
+    });
+    return this.view(id);
+  }
+
+  async list(query: EditRequestListQuery) {
+    const { userId, role } = currentTenant();
+    const where: Prisma.EditRequestWhereInput = {
+      ...(role === Role.STOREKEEPER ? { requestedById: userId } : {}),
+      ...(query.status ? { status: query.status } : {}),
+    };
+    if (query.cursor) {
+      const after = decodeCursor(query.cursor);
+      where.OR = [{ createdAt: { lt: after.createdAt } }, { createdAt: after.createdAt, id: { lt: after.id } }];
+    }
+    const rows = await this.prisma.db.editRequest.findMany({
+      where,
+      select: REQUEST_SELECT,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: query.limit + 1,
+    });
+    const page = rows.slice(0, query.limit);
+    return {
+      items: page.map(toView),
+      nextCursor: rows.length > page.length ? encodeCursor(page[page.length - 1]!) : null,
+    };
+  }
+
+  async pendingCount(): Promise<{ count: number }> {
+    return { count: await this.prisma.db.editRequest.count({ where: { status: EditRequestStatus.PENDING } }) };
+  }
+
+  /**
+   *  1. lock the request row (RLS and the explicit companyId make a foreign id NOT_FOUND);
+   *  2. re-check PENDING under the lock;
+   *  3. execute the void or correction as the approver -- its errors propagate, the whole
+   *     request transaction rolls back, and the request stays PENDING (D-021);
+   *  4. mark APPROVED with the results, and audit.
+   */
+  async approve(id: string, body: DecideEditRequestInput) {
+    const request = await this.lockPending(id);
+    const ctx = { editRequestId: request.id };
+    const result =
+      request.kind === EditRequestKind.VOID
+        ? await this.corrections.voidMovement(request.movementId, request.reason, ctx)
+        : await this.corrections.correctMovement(request.movementId, request.reason, request.proposed, ctx);
+    const replacementMovementId: string | null =
+      'replacementMovementId' in result ? (result.replacementMovementId as string) : null;
+
+    await this.decide(request.id, EditRequestStatus.APPROVED, body.note, {
+      voidMovementId: result.voidMovementId,
+      replacementMovementId,
+    });
+    await this.audit.record({
+      action: 'EDIT_REQUEST_APPROVED',
+      entity: 'EditRequest',
+      entityId: request.id,
+      before: { status: EditRequestStatus.PENDING },
+      after: { movementId: request.movementId, voidMovementId: result.voidMovementId, replacementMovementId, note: body.note ?? null },
+    });
+    return this.view(request.id);
+  }
+
+  async reject(id: string, body: DecideEditRequestInput) {
+    const request = await this.lockPending(id);
+    await this.decide(request.id, EditRequestStatus.REJECTED, body.note, {});
+    await this.audit.record({
+      action: 'EDIT_REQUEST_REJECTED',
+      entity: 'EditRequest',
+      entityId: request.id,
+      before: { status: EditRequestStatus.PENDING },
+      after: { movementId: request.movementId, note: body.note ?? null },
+    });
+    return this.view(request.id);
+  }
+
+  /** Only the requester withdraws their own request; anyone else is FORBIDDEN. */
+  async cancel(id: string) {
+    const { userId } = currentTenant();
+    const request = await this.lockPending(id, (r) => {
+      if (r.requestedById !== userId) throw DomainException.forbidden();
+    });
+    await this.decide(request.id, EditRequestStatus.CANCELLED, undefined, {});
+    await this.audit.record({
+      action: 'EDIT_REQUEST_CANCELLED',
+      entity: 'EditRequest',
+      entityId: request.id,
+      before: { status: EditRequestStatus.PENDING },
+      after: { movementId: request.movementId },
+    });
+    return this.view(request.id);
+  }
+
+  private async lockPending(id: string, check?: (r: LockedRequest) => void): Promise<LockedRequest> {
+    const { companyId } = currentTenant();
+    const rows = await this.prisma.db.$queryRaw<LockedRequest[]>`
+      SELECT "id", "status"::text AS status, "kind"::text AS kind, "movementId", "proposed", "reason", "requestedById"
+      FROM "edit_requests"
+      WHERE "companyId" = ${companyId}::uuid AND "id" = ${id}::uuid
+      FOR UPDATE`;
+    const request = rows[0];
+    if (!request) throw DomainException.notFound('editRequest');
+    check?.(request);
+    if (request.status !== EditRequestStatus.PENDING) {
+      throw new DomainException(ERROR_CODES.EDIT_REQUEST_NOT_PENDING, HttpStatus.CONFLICT, { status: request.status });
+    }
+    return request;
+  }
+
+  private async decide(
+    id: string,
+    status: (typeof EditRequestStatus)[keyof typeof EditRequestStatus],
+    note: string | undefined,
+    results: { voidMovementId?: string; replacementMovementId?: string | null },
+  ): Promise<void> {
+    const { userId } = currentTenant();
+    await this.prisma.db.editRequest.update({
+      where: { id },
+      data: {
+        status,
+        // A cancellation is the requester withdrawing, not a decision by a decider.
+        ...(status === EditRequestStatus.CANCELLED ? {} : { decidedById: userId, decidedAt: new Date(), decisionNote: note ?? null }),
+        voidMovementId: results.voidMovementId ?? null,
+        replacementMovementId: results.replacementMovementId ?? null,
+      },
+    });
+  }
+
+  private async view(id: string) {
+    return toView(await this.prisma.db.editRequest.findUniqueOrThrow({ where: { id }, select: REQUEST_SELECT }));
+  }
+}
+
+/** The partial unique index `edit_requests_one_pending`, as Prisma or a raw driver reports 23505. */
+function isUniqueViolation(error: unknown): boolean {
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    if (error.code === 'P2002') return true;
+    const meta = error.meta as { code?: unknown } | undefined;
+    if (meta?.code === '23505') return true;
+  }
+  return error instanceof Error && /\b23505\b/.test(error.message);
+}
+
+function encodeCursor(row: { createdAt: Date; id: string }): string {
+  return Buffer.from(JSON.stringify([row.createdAt.toISOString(), row.id])).toString('base64url');
+}
+
+function decodeCursor(cursor: string): { createdAt: Date; id: string } {
+  try {
+    const [createdAt, id] = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as unknown[];
+    if (typeof createdAt === 'string' && typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id)) {
+      const date = new Date(createdAt);
+      if (!Number.isNaN(date.getTime())) return { createdAt: date, id };
+    }
+  } catch {
+    // falls through to the refusal below
+  }
+  throw new DomainException(ERROR_CODES.VALIDATION_FAILED, HttpStatus.UNPROCESSABLE_ENTITY, {
+    fields: [{ path: 'cursor', code: 'custom' }],
+  });
+}
