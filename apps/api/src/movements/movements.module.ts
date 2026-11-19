@@ -13,5 +13,6 @@ import { MovementsService } from './movements.service';
   imports: [ProjectsModule, CatalogModule, ValuationModule],
   controllers: [MovementsController, ItemCardController],
   providers: [MovementsService, ItemCardService, CorrectionsService],
+  exports: [CorrectionsService],
 })
 export class MovementsModule {}

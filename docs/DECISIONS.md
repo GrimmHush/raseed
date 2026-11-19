@@ -7,6 +7,36 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-021 — Edit requests: who files, who decides, and what a failed approval leaves
+
+**Date:** 2026-11-19
+**Status:** Accepted for M2
+
+**Context.** HANDOVER section 7.4 sends a storekeeper's edit after the 24-hour window through an
+`EditRequest` that a STORES_MANAGER approves or rejects, executed as a void plus a new movement,
+linked to the request. It left open who may file, whether the API should enforce the window at
+filing time, how many requests may be open, who decides, and what a failed approval does.
+
+**Decision.** Only the movement's creator may file one, at any age. Within 24h the UI offers
+direct action instead, but the API accepts a request either way, so no clock edge can strand one.
+One pending request per movement (a partial unique index, surfaced as `EDIT_REQUEST_PENDING`).
+Only STORES_MANAGER decides (sections 4 and 7.4 name only that role). On approval, the void and
+replacement rows are created by the approver, with the request linked. The approver's role
+therefore applies to the back-date limit, which is the point of sanctioning it. An approval that
+fails (stock, an already-voided target) leaves the request PENDING with the error returned, and
+the manager can reject it.
+
+**Consequences.** Approval locks the request row first, then calls `CorrectionsService`, which
+takes the item locks; the request row precedes the ledger locks in the global lock order. The
+whole request is one transaction, so an error from the correction rolls back the status change
+and the request stays PENDING. Two concurrent approvals serialise on the request row: one is
+APPROVED, the other `EDIT_REQUEST_NOT_PENDING`. The request's `projectId` is always derived from
+the target movement, never from input. A CORRECT request's replacement is validated at filing
+time by the same parser the direct correction uses, so the two cannot drift; it is validated
+again at approval against the then-current ledger.
+
+---
+
 ## D-020 — Who may void or correct a movement, and which movements cannot be
 
 **Date:** 2026-11-19
