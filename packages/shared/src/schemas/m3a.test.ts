@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+import {
+  assignAssetSchema,
+  createAssetSchema,
+  createPlanLineSchema,
+  updateCompanySchema,
+  upsertItemMinSchema,
+} from '../index';
+
+const id = '11111111-1111-4111-8111-111111111111';
+
+describe('M3a schemas', () => {
+  it('assignAssetSchema needs a project or a person', () => {
+    const base = { qty: 1, issuedAt: '2026-01-01T00:00:00Z' };
+    expect(assignAssetSchema.safeParse(base).success).toBe(false);
+    expect(assignAssetSchema.safeParse({ ...base, personName: 'Ali' }).success).toBe(true);
+    expect(assignAssetSchema.safeParse({ ...base, projectId: id }).success).toBe(true);
+  });
+  it('updateCompanySchema refuses an unknown timezone', () => {
+    expect(updateCompanySchema.safeParse({ timezone: 'Mars/Base' }).success).toBe(false);
+    expect(updateCompanySchema.safeParse({ timezone: 'Africa/Nairobi' }).success).toBe(true);
+    expect(updateCompanySchema.safeParse({ expiryAlertDays: 0 }).success).toBe(false);
+  });
+  it('createPlanLineSchema needs a positive qty', () => {
+    const b = { projectId: id, itemId: id };
+    expect(createPlanLineSchema.safeParse({ ...b, plannedQty: '0' }).success).toBe(false);
+    expect(createPlanLineSchema.safeParse({ ...b, plannedQty: '5.5' }).success).toBe(true);
+  });
+  it('upsertItemMinSchema accepts null', () => {
+    expect(upsertItemMinSchema.safeParse({ projectId: id, itemId: id, minQty: null }).success).toBe(true);
+  });
+  it('createAssetSchema validates', () => {
+    expect(createAssetSchema.safeParse({ name: 'Drill', unitPrice: '10', totalQty: 2 }).success).toBe(true);
+    expect(createAssetSchema.safeParse({ name: 'Drill', unitPrice: '10', totalQty: -1 }).success).toBe(false);
+  });
+});
