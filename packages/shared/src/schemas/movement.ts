@@ -8,19 +8,19 @@ import { decimalString, positiveDecimalString } from './decimal';
 // an offline storekeeper's "now" would be rejected as the future.
 const CLOCK_SKEW_MS = 5 * 60_000;
 
-const instant = z
+export const instant = z
   .string()
   .datetime({ offset: true })
   .transform((v) => new Date(v));
 
 /** ISO-8601 instant with a zone, as a Date, never later than now (plus clock skew). */
-const occurredAt = instant.refine((d) => d.getTime() <= Date.now() + CLOCK_SKEW_MS, {
+export const occurredAt = instant.refine((d) => d.getTime() <= Date.now() + CLOCK_SKEW_MS, {
   message: 'Cannot be in the future',
 });
 
-const optionalText = (max: number) => z.string().trim().max(max).optional();
+export const optionalText = (max: number) => z.string().trim().max(max).optional();
 
-const movementBase = {
+export const movementBase = {
   projectId: z.string().uuid(),
   itemId: z.string().uuid(),
   qty: positiveDecimalString(QTY_DP),
@@ -64,20 +64,24 @@ export type SetReceiptPriceInput = z.infer<typeof setReceiptPriceSchema>;
 
 /**
  * The reason block for RETURN_FROM_SITE / RETURN_TO_SUPPLIER (HANDOVER section 7.2:
- * free text required when OTHER). Neither return type is exposed over HTTP in M1;
- * the rule lives here so it is written once and tested before a return schema needs it.
+ * free text required when OTHER). The fields and the OTHER-needs-note rule are shared by
+ * both return create schemas below, so the rule is written once.
  */
+const returnDetailsShape = {
+  returnReason: z.enum(Object.values(ReturnReason) as [ReturnReasonValue, ...ReturnReasonValue[]]),
+  returnNote: optionalText(500),
+};
+
+const otherNeedsNote = (v: { returnReason: ReturnReasonValue; returnNote?: string | undefined }) =>
+  v.returnReason !== ReturnReason.OTHER || Boolean(v.returnNote);
+const otherNeedsNoteIssue = {
+  message: 'A note is required when the reason is OTHER',
+  path: ['returnNote'],
+};
+
 export const returnDetailsSchema = z
-  .object({
-    returnReason: z.enum(
-      Object.values(ReturnReason) as [ReturnReasonValue, ...ReturnReasonValue[]],
-    ),
-    returnNote: optionalText(500),
-  })
-  .refine((v) => v.returnReason !== ReturnReason.OTHER || Boolean(v.returnNote), {
-    message: 'A note is required when the reason is OTHER',
-    path: ['returnNote'],
-  });
+  .object(returnDetailsShape)
+  .refine(otherNeedsNote, otherNeedsNoteIssue);
 export type ReturnDetails = z.infer<typeof returnDetailsSchema>;
 
 export const itemCardQuerySchema = z
@@ -100,3 +104,59 @@ export const stockBalanceQuerySchema = z.object({
   projectId: z.string().uuid().optional(),
 });
 export type StockBalanceQuery = z.infer<typeof stockBalanceQuerySchema>;
+
+/** Reason text for voids, corrections, adjustments and cancellations. */
+export const reasonText = z.string().trim().min(3).max(1000);
+
+export const createReturnFromSiteSchema = z
+  .object({
+    ...movementBase,
+    ...returnDetailsShape,
+    sourceMovementId: z.string().uuid().optional(),
+  })
+  .refine(otherNeedsNote, otherNeedsNoteIssue);
+export type CreateReturnFromSiteInput = z.infer<typeof createReturnFromSiteSchema>;
+
+export const createReturnToSupplierSchema = z
+  .object({
+    ...movementBase,
+    ...returnDetailsShape,
+    supplier: optionalText(200),
+    docNo: optionalText(100),
+  })
+  .refine(otherNeedsNote, otherNeedsNoteIssue);
+export type CreateReturnToSupplierInput = z.infer<typeof createReturnToSupplierSchema>;
+
+export const createAdjustmentSchema = z
+  .object({
+    ...movementBase,
+    direction: z.enum(['IN', 'OUT']),
+    reason: reasonText,
+    /** Only meaningful for an IN adjustment; an OUT leaves at the current average cost. */
+    unitCost: decimalString(UNIT_COST_DP).optional(),
+  })
+  .refine((v) => v.unitCost === undefined || v.direction === 'IN', {
+    message: 'A unit cost is only allowed on an IN adjustment',
+    path: ['unitCost'],
+  });
+export type CreateAdjustmentInput = z.infer<typeof createAdjustmentSchema>;
+
+export const voidMovementSchema = z.object({ reason: reasonText });
+export type VoidMovementInput = z.infer<typeof voidMovementSchema>;
+
+/**
+ * Create schema per correctable type. The correction service picks from here by the
+ * stored row's type, never by anything in the request body.
+ */
+export const movementInputByType = {
+  OPENING_BALANCE: createOpeningBalanceSchema,
+  RECEIPT: createReceiptSchema,
+  ISSUE: createIssueSchema,
+  RETURN_FROM_SITE: createReturnFromSiteSchema,
+  RETURN_TO_SUPPLIER: createReturnToSupplierSchema,
+  ADJUSTMENT: createAdjustmentSchema,
+} as const;
+
+/** `replacement` is validated by the service against movementInputByType[target.type]. */
+export const correctMovementSchema = z.object({ reason: reasonText, replacement: z.unknown() });
+export type CorrectMovementInput = z.infer<typeof correctMovementSchema>;
