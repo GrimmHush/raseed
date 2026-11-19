@@ -242,6 +242,7 @@ export class PlansService {
 
   /**
    * The one statement of D-026's matching over rows (`planLineMatches` is the same predicate, pure).
+   * Block and element compare case-insensitively, lower() on both sides (ruling M3a-R14).
    * Issues match on their own block and element; a return from site on its source issue's, through
    * the LEFT JOIN, so an unsourced return has null tags and counts only toward a line setting
    * neither. Live rows only. The explicit companyId sits beside RLS, as in every raw read here.
@@ -258,16 +259,16 @@ export class PlansService {
           SELECT sum(m."qty") FROM "movements" m
           WHERE m."companyId" = pl."companyId" AND m."projectId" = pl."projectId" AND m."itemId" = pl."itemId"
             AND m."type" = 'ISSUE' AND m."voided" = false
-            AND (pl."block" IS NULL OR m."block" = pl."block")
-            AND (pl."element" IS NULL OR m."element" = pl."element")
+            AND (pl."block" IS NULL OR lower(m."block") = lower(pl."block"))
+            AND (pl."element" IS NULL OR lower(m."element") = lower(pl."element"))
         ), 0) AS issued,
         COALESCE((
           SELECT sum(r."qty") FROM "movements" r
           LEFT JOIN "movements" s ON s."companyId" = r."companyId" AND s."id" = r."sourceMovementId"
           WHERE r."companyId" = pl."companyId" AND r."projectId" = pl."projectId" AND r."itemId" = pl."itemId"
             AND r."type" = 'RETURN_FROM_SITE' AND r."voided" = false
-            AND (pl."block" IS NULL OR s."block" = pl."block")
-            AND (pl."element" IS NULL OR s."element" = pl."element")
+            AND (pl."block" IS NULL OR lower(s."block") = lower(pl."block"))
+            AND (pl."element" IS NULL OR lower(s."element") = lower(pl."element"))
         ), 0) AS returned
       FROM "plan_lines" pl
       JOIN "items" i ON i."companyId" = pl."companyId" AND i."id" = pl."itemId"

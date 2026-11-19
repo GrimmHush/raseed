@@ -113,9 +113,11 @@ files an `EditRequest` of the new kind `ISSUE` (`movementId` null, `proposed` = 
 stores manager's approval creates the issue as the approver, re-checking stock. STORES_MANAGER
 issues are never blocked. They are the approvers.
 - `planLineMatches` (pure) and `PlansService.actuals` (SQL, a LEFT JOIN from each return to its
-  source issue) state the one predicate. Tags compare exactly: plan-line block and element go
-  through `ProjectListsService.normaliseIssueTags`, as issues do (D-025), so both hold the list's
-  canonical spelling. `plan_lines_unique` on (project, item, block, element) surfaces as 409
+  source issue) state the one predicate. Plan-line block and element go through
+  `ProjectListsService.normaliseIssueTags`, as issues do (D-025), so with lists both hold the
+  list's canonical spelling. Tags compare case-insensitively, lower() on both sides in SQL and
+  `toLowerCase` in the pure matcher (ruling M3a-R14, amended 2026-11-20): with a project's lists
+  empty, issues keep free-text spellings, and "Block A" and "block a" name one block. `plan_lines_unique` on (project, item, block, element) surfaces as 409
   `PLAN_LINE_TAKEN`.
 - `PlansService.assertWithinPlan` runs in `MovementsService.createIssue`'s `afterInsert` hook: after
   the issue row is inserted and the final-state stock guard has passed, still under the item's
