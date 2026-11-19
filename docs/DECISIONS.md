@@ -7,6 +7,36 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-028 — Assets: whole-number units, whole-assignment returns, and what LOST means
+
+**Date:** 2026-11-20
+**Status:** Accepted for M3a.
+
+**Context.** HANDOVER 7.7 lists `Asset` and `AssetAssignment` and the derived figures (available,
+assigned out, value, history) without saying what the quantities are, whether an assignment can be
+returned in part, or what each condition does to the numbers.
+
+**Decision.** Assets. Quantities are whole numbers (Int). Assets are company-wide stock, not per
+project. An assignment goes to a project and/or a named person. Returning is whole-assignment only;
+a partial return is a return plus a new assignment. Condition on return is GOOD, NEEDS_MAINTENANCE,
+DAMAGED or LOST. LOST quantity never comes back to available; NEEDS_MAINTENANCE and DAMAGED come
+back and are counted per condition. available = totalQty − outstanding − lost, and
+value = (totalQty − lost) × unitPrice. Only STORES_MANAGER writes (§4). Every role reads.
+- Outstanding (assignments with no return) and lost are derived on read from the assignment rows
+  and never stored. Every write that depends on them (assign, edit, return) first takes the asset
+  row `FOR UPDATE`, with an explicit `companyId` as well as RLS. Return locks the asset, then the
+  assignment, so two requests cannot take them in opposite orders.
+- An assignment to a project requires an active project (`assertWritable`). A refused assign is
+  `ASSET_INSUFFICIENT_QTY` with `{ available }`. Lowering `totalQty` below outstanding + lost is
+  `ASSET_QTY_BELOW_ASSIGNED`. A second return is `ASSET_ASSIGNMENT_RETURNED`.
+- Value is rounded with the shared money rounding (`roundMoney`).
+
+**Consequences.** Figures never drift from the history: an assignment is closed once, by its
+return. A partly returned batch is two rows, which the history shows. The `active` flag on an
+asset hides nothing and blocks nothing in the API yet.
+
+---
+
 ## D-026 — Plan matching and the over-plan approval
 
 **Date:** 2026-11-20
