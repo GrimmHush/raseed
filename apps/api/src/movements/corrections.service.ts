@@ -286,11 +286,6 @@ export async function assertVoidableState(
 }
 
 /**
- * The replacement, parsed by the schema of the STORED row's type -- never anything in the body.
- * A ZodError is rethrown with every path under `replacement.`, so AllExceptionsFilter renders the
- * same VALIDATION_FAILED a route-level schema would, pointing at the field the client sent.
- */
-/**
  * The replacement's shape and its project, checked against the stored row. Shared by a direct
  * correction and by an edit request at submit time (Task 6), so the two cannot drift.
  */
@@ -304,6 +299,11 @@ export function parseReplacementFor(target: { type: MovementTypeValue; projectId
   return entry;
 }
 
+/**
+ * The replacement, parsed by the schema of the STORED row's type -- never anything in the body.
+ * A ZodError is rethrown with every path under `replacement.`, so AllExceptionsFilter renders the
+ * same VALIDATION_FAILED a route-level schema would, pointing at the field the client sent.
+ */
 function parseReplacement(type: MovementTypeValue, replacement: unknown): EntryInput {
   const schema = movementInputByType[type as keyof typeof movementInputByType];
   const parsed = schema.safeParse(replacement);
