@@ -12,6 +12,9 @@ import { Login } from './routes/Login';
 import { MovementEntry } from './routes/MovementEntry';
 import { Projects } from './routes/Projects';
 import { Signup } from './routes/Signup';
+import { TransferDetail } from './routes/TransferDetail';
+import { TransferNew } from './routes/TransferNew';
+import { Transfers } from './routes/Transfers';
 import { Users } from './routes/Users';
 
 /**
@@ -58,6 +61,13 @@ export const appRoutes: RouteObject[] = [
     path: '/edit-requests',
     element: <RequireAuth><RequireRole roles={[Role.STOREKEEPER, Role.STORES_MANAGER]}><EditRequests /></RequireRole></RequireAuth>,
   },
+  // Every role reads transfers (the API scopes the list); dispatching is the storekeeper's and the stores manager's.
+  { path: '/transfers', element: <RequireAuth><Transfers /></RequireAuth> },
+  {
+    path: '/transfers/new',
+    element: <RequireAuth><RequireRole roles={[Role.STOREKEEPER, Role.STORES_MANAGER]}><TransferNew /></RequireRole></RequireAuth>,
+  },
+  { path: '/transfers/:id', element: <RequireAuth><TransferDetail /></RequireAuth> },
   { path: '*', element: <Navigate to="/" replace /> },
 ];
 

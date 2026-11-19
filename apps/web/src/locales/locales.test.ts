@@ -6,12 +6,14 @@ import enErrors from './en/errors.json';
 import enSettings from './en/settings.json';
 import enCatalog from './en/catalog.json';
 import enMovements from './en/movements.json';
+import enTransfers from './en/transfers.json';
 import arCommon from './ar/common.json';
 import arAuth from './ar/auth.json';
 import arErrors from './ar/errors.json';
 import arSettings from './ar/settings.json';
 import arCatalog from './ar/catalog.json';
 import arMovements from './ar/movements.json';
+import arTransfers from './ar/transfers.json';
 
 function flatten(obj: Record<string, unknown>, prefix = ''): string[] {
   return Object.entries(obj).flatMap(([k, v]) =>
@@ -33,6 +35,7 @@ const pairs = [
   ['settings', enSettings, arSettings],
   ['catalog', enCatalog, arCatalog],
   ['movements', enMovements, arMovements],
+  ['transfers', enTransfers, arTransfers],
 ] as const;
 
 const PLURAL_SUFFIX = /_(zero|one|two|few|many|other)$/;

@@ -33,10 +33,10 @@ describe('AppNav', () => {
   // HANDOVER section 4. Each row is the whole list, so a link a role should not
   // have fails here as surely as a missing one.
   it.each([
-    ['STOREKEEPER', ['Dashboard', 'Items', 'Record movement', 'Edit requests']],
-    ['ACCOUNTANT', ['Dashboard', 'Items']],
-    ['STORES_MANAGER', ['Dashboard', 'Items', 'Record movement', 'Edit requests', 'Users', 'Projects']],
-    ['MANAGEMENT', ['Dashboard', 'Items', 'Users', 'Projects']],
+    ['STOREKEEPER', ['Dashboard', 'Items', 'Record movement', 'Transfers', 'Edit requests']],
+    ['ACCOUNTANT', ['Dashboard', 'Items', 'Transfers']],
+    ['STORES_MANAGER', ['Dashboard', 'Items', 'Record movement', 'Transfers', 'Edit requests', 'Users', 'Projects']],
+    ['MANAGEMENT', ['Dashboard', 'Items', 'Transfers', 'Users', 'Projects']],
   ])('shows only the links %s may use', (role, expected) => {
     signInAs(role!);
     render(<MemoryRouter><AppNav /></MemoryRouter>);
@@ -69,6 +69,7 @@ describe('AppNav', () => {
       Dashboard: '/',
       Items: '/items',
       'Record movement': '/movements/new',
+      Transfers: '/transfers',
       'Edit requests': '/edit-requests',
       Users: '/settings/users',
       Projects: '/settings/projects',
@@ -86,13 +87,13 @@ describe('AppNav', () => {
   it('grants a role it does not know only what every role has, not the restricted links', () => {
     signInAs('SOMETHING_ELSE');
     render(<MemoryRouter><AppNav /></MemoryRouter>);
-    expect(linkNames()).toEqual(['Dashboard', 'Items']);
+    expect(linkNames()).toEqual(['Dashboard', 'Items', 'Transfers']);
   });
 
   it('labels the links in Arabic', async () => {
     await setLocale('ar');
     signInAs('STOREKEEPER');
     render(<MemoryRouter><AppNav /></MemoryRouter>);
-    expect(linkNames()).toEqual(['لوحة المعلومات', 'الأصناف', 'تسجيل حركة', 'طلبات التعديل']);
+    expect(linkNames()).toEqual(['لوحة المعلومات', 'الأصناف', 'تسجيل حركة', 'التحويلات', 'طلبات التعديل']);
   });
 });

@@ -5,6 +5,7 @@ import type {
   CreateProjectInput,
   CreateUserInput,
   ProjectStatusValue,
+  TransferStatusValue,
   RoleValue,
   SetReceiptPriceInput,
   UpdateItemInput,
@@ -310,6 +311,80 @@ export interface Me {
   company: { backdateLimitDays: number };
 }
 
+export interface TransferProjectRef { id: string; name: string }
+
+/** One row of GET /transfers. `discrepancyValue` is the server's sum; the client only displays it. */
+export interface TransferListItem {
+  id: string;
+  status: TransferStatusValue;
+  from: TransferProjectRef;
+  to: TransferProjectRef;
+  occurredAt: string;
+  receivedAt: string | null;
+  lineCount: number;
+  hasDiscrepancy: boolean;
+  discrepancyValue: string;
+}
+
+export interface TransferPage {
+  items: TransferListItem[];
+  nextCursor: string | null;
+}
+
+export interface TransferListParams {
+  direction?: 'incoming' | 'outgoing';
+  status?: TransferStatusValue;
+  projectId?: string;
+  cursor?: string;
+}
+
+export interface TransferLineView {
+  id: string;
+  item: { id: string; code: string; nameEn: string | null; nameAr: string | null; unit: string };
+  sentQty: string;
+  receivedQty: string | null;
+  unitCost: string | null;
+  shortQty: string | null;
+  shortValue: string | null;
+}
+
+/** GET /transfers/:id, and what dispatch, receive and cancel answer. `canReceive` and `canCancel` are the server's verdicts. */
+export interface TransferView {
+  id: string;
+  status: TransferStatusValue;
+  from: TransferProjectRef;
+  to: TransferProjectRef;
+  occurredAt: string;
+  docNo: string | null;
+  note: string | null;
+  dispatchedBy: { id: string; name: string };
+  receivedAt: string | null;
+  receivedBy: { id: string; name: string } | null;
+  cancelledAt: string | null;
+  cancelledBy: { id: string; name: string } | null;
+  cancelReason: string | null;
+  createdAt: string;
+  hasDiscrepancy: boolean;
+  discrepancyValue: string;
+  canReceive: boolean;
+  canCancel: boolean;
+  lines: TransferLineView[];
+}
+
+/** Wire shapes: instants are ISO strings (the shared schema parses them). */
+export interface DispatchTransferBody {
+  fromProjectId: string;
+  toProjectId: string;
+  occurredAt: string;
+  docNo?: string;
+  note?: string;
+  lines: { itemId: string; qty: string }[];
+}
+export interface ReceiveTransferBody {
+  occurredAt: string;
+  lines: { lineId: string; receivedQty: string }[];
+}
+
 export function createApi(fetcher: Fetcher) {
   return {
     me: () => fetcher<Me>('/me'),
@@ -356,6 +431,11 @@ export function createApi(fetcher: Fetcher) {
     setPrice: (id: string, input: SetReceiptPriceInput) => fetcher<Movement>(`/movements/${id}/price`, json('PATCH', input)),
     /** The cached balance behind the over-issue warning. Early warning only: the server decides (section 7.2). */
     stockBalance: (itemId: string, projectId: string) => fetcher<StockBalance>(`/stock/balance${qs({ itemId, projectId })}`),
+    listTransfers: (params: TransferListParams = {}) => fetcher<TransferPage>(`/transfers${qs({ ...params })}`),
+    getTransfer: (id: string) => fetcher<TransferView>(`/transfers/${id}`),
+    dispatchTransfer: (input: DispatchTransferBody) => fetcher<TransferView>('/transfers', json('POST', input)),
+    receiveTransfer: (id: string, input: ReceiveTransferBody) => fetcher<TransferView>(`/transfers/${id}/receive`, json('POST', input)),
+    cancelTransfer: (id: string, input: { reason: string }) => fetcher<TransferView>(`/transfers/${id}/cancel`, json('POST', input)),
     itemCard: (itemId: string, params: ItemCardParams = {}) => fetcher<ItemCard>(`/items/${itemId}/card${qs({ ...params })}`),
   };
 }
