@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createPlanLineSchema, formatQty, Role, updatePlanLineSchema, type LocaleValue } from '@raseed/shared';
 import { useApi, type Item, type PlanVsActualRow, type Project, type ProjectLists } from '../api/queries';
@@ -36,6 +36,10 @@ function LineActions({ row, onChanged }: { row: PlanVsActualRow; onChanged: () =
     try {
       await action();
       await onChanged();
+      // The row keeps its key across the reload, so this same instance must leave edit mode itself.
+      setEditing(false);
+      setConfirming(false);
+      setBusy(false);
       return true;
     } catch (failure) {
       setError(forError(failure));
@@ -52,7 +56,7 @@ function LineActions({ row, onChanged }: { row: PlanVsActualRow; onChanged: () =
       return;
     }
     setQtyError(undefined);
-    // On success the table reloads and this row is rebuilt from the server's figures.
+    // On success the table reloads with the server's figures and this row leaves edit mode.
     await run(() => api.updatePlanLine(row.planLineId, parsed.data));
   }
 
@@ -203,16 +207,21 @@ export function Plan() {
     return () => { live = false; };
   }, [api, forError, signedIn]);
 
+  // Which read may still write to state: a slow answer for project A must not replace project B's.
+  const latest = useRef(0);
   const load = useCallback(async () => {
+    const run = ++latest.current;
     if (!projectId) {
       setRows(null);
       return;
     }
     try {
       const result = await api.planVsActual(projectId);
+      if (run !== latest.current) return;
       setRows(result.rows);
       setLoadError(null);
     } catch (failure) {
+      if (run !== latest.current) return;
       setRows(null);
       setLoadError(forError(failure));
     }
@@ -232,7 +241,7 @@ export function Plan() {
 
         {projects && projects.length === 0 && <p className="text-slate-600">{t('plan:noProjects')}</p>}
         {projects && projects.length > 1 && (
-          <SelectField id="plan-project" label={t('plan:project')} className="min-h-11" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
+          <SelectField id="plan-project" label={t('plan:project')} className="min-h-11" value={projectId} onChange={(event) => { setRows(null); setLoadError(null); setProjectId(event.target.value); }}>
             <option value="">{t('plan:projectPlaceholder')}</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </SelectField>

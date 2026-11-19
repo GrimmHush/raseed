@@ -162,6 +162,7 @@
     "kindCorrect": "Correction",
     "kindIssue": "New issue",
     "reasonLabel": "Reason",
+    "itemUnavailable": "Item unavailable, so this cannot be approved yet. Item id:",
     "voidProposal": "Void this movement.",
     "field": "Field",
     "original": "Original",

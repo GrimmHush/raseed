@@ -111,23 +111,34 @@ const STATUS_TONE: Record<string, string> = {
  * it cannot be read) the rest of the issue is still shown. The requester's reason is the point of the
  * request, so it is shown whole.
  */
-function ProposedIssueSummary({ request, locale }: { request: EditRequestView; locale: LocaleValue }) {
-  const { t } = useTranslation('movements');
-  const timeZone = useCompanyTimeZone();
+const textOf = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
+
+/** The item an ISSUE request proposes to issue: found, still loading, or `failed` (shown, and approval is held back). */
+interface ProposedItem { itemId: string | null; item: Item | null; failed: boolean }
+
+function useProposedItem(request: EditRequestView): ProposedItem {
   const api = useApi();
-  const proposed = request.proposed ?? {};
-  const text = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
-  const itemId = text(proposed.itemId);
-  const [item, setItem] = useState<Item | null>(null);
+  const itemId = request.kind === 'ISSUE' ? textOf(request.proposed?.itemId) : null;
+  const [state, setState] = useState<{ item: Item | null; failed: boolean }>({ item: null, failed: false });
   useEffect(() => {
     if (!itemId) return;
     let live = true;
+    setState({ item: null, failed: false });
     api.getItem(itemId).then(
-      (found) => { if (live) setItem(found); },
-      () => undefined,
+      (found) => { if (live) setState({ item: found, failed: false }); },
+      () => { if (live) setState({ item: null, failed: true }); },
     );
     return () => { live = false; };
   }, [api, itemId]);
+  return { itemId, ...state };
+}
+
+function ProposedIssueSummary({ request, locale, proposedItem }: { request: EditRequestView; locale: LocaleValue; proposedItem: ProposedItem }) {
+  const { t } = useTranslation('movements');
+  const timeZone = useCompanyTimeZone();
+  const proposed = request.proposed ?? {};
+  const text = textOf;
+  const { item, failed, itemId } = proposedItem;
   const qty = text(proposed.qty);
   const at = text(proposed.occurredAt);
   const day = at && !Number.isNaN(new Date(at).getTime()) ? dayInZone(at, timeZone) : null;
@@ -142,6 +153,11 @@ function ProposedIssueSummary({ request, locale }: { request: EditRequestView; l
           </>
         )}
       </p>
+      {failed && (
+        <p role="alert" className="text-sm font-medium text-red-700">
+          {t('editRequests.itemUnavailable')} <bdi className="font-mono">{itemId}</bdi>
+        </p>
+      )}
       <p className="text-sm text-slate-600">
         {qty === null ? DASH : formatQty(qty, locale)}
         {item && <> <bdi>{item.unit}</bdi></>} · {day ?? DASH}
@@ -154,11 +170,11 @@ function ProposedIssueSummary({ request, locale }: { request: EditRequestView; l
   );
 }
 
-function Summary({ request, locale }: { request: EditRequestView; locale: LocaleValue }) {
+function Summary({ request, locale, proposedItem }: { request: EditRequestView; locale: LocaleValue; proposedItem: ProposedItem }) {
   const { t } = useTranslation('movements');
   const { movement } = request;
   const timeZone = useCompanyTimeZone();
-  if (!movement) return <ProposedIssueSummary request={request} locale={locale} />;
+  if (!movement) return <ProposedIssueSummary request={request} locale={locale} proposedItem={proposedItem} />;
   return (
     <div className="space-y-1">
       <p className="font-semibold text-slate-900">
@@ -184,6 +200,9 @@ function QueueItem({ request, locale, onDecided }: { request: EditRequestView; l
   const [note, setNote] = useState('');
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState<'approve' | 'reject' | null>(null);
+  const proposedItem = useProposedItem(request);
+  // A manager must see what is being issued before approving it; Reject stays open either way.
+  const unidentified = request.kind === 'ISSUE' && !proposedItem.item;
 
   async function decide(kind: 'approve' | 'reject') {
     setFailure(null);
@@ -204,14 +223,14 @@ function QueueItem({ request, locale, onDecided }: { request: EditRequestView; l
       <p className="text-xs text-slate-500">
         {t('movements:editRequests.requestedBy')} <bdi>{request.requestedBy.name}</bdi> · {dayInZone(request.createdAt, timeZone)}
       </p>
-      <Summary request={request} locale={locale} />
+      <Summary request={request} locale={locale} proposedItem={proposedItem} />
       <Comparison request={request} locale={locale} />
       {failure && <Alert>{failure}</Alert>}
       <Field id={`note-${request.id}`} label={t('movements:editRequests.note')}>
         <Input className="min-h-11" value={note} onChange={(event) => setNote(event.target.value)} />
       </Field>
       <div className="flex flex-wrap gap-2">
-        <Button className="min-h-11" loading={busy === 'approve'} disabled={busy !== null} onClick={() => void decide('approve')}>
+        <Button className="min-h-11" loading={busy === 'approve'} disabled={busy !== null || unidentified} onClick={() => void decide('approve')}>
           {t('movements:editRequests.approve')}
         </Button>
         <Button variant="ghost" className="min-h-11" loading={busy === 'reject'} disabled={busy !== null} onClick={() => void decide('reject')}>
@@ -230,6 +249,7 @@ function OwnItem({ request, locale, onChanged }: { request: EditRequestView; loc
   const { forError } = useErrorText();
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const proposedItem = useProposedItem(request);
 
   async function cancel() {
     setFailure(null);
@@ -250,7 +270,7 @@ function OwnItem({ request, locale, onChanged }: { request: EditRequestView; loc
         </span>
         <span className="text-xs text-slate-500">{dayInZone(request.createdAt, timeZone)}</span>
       </div>
-      <Summary request={request} locale={locale} />
+      <Summary request={request} locale={locale} proposedItem={proposedItem} />
       {request.decisionNote && (
         <p className="text-sm text-slate-700">{t('movements:editRequests.decisionNote')}: <bdi>{request.decisionNote}</bdi></p>
       )}
