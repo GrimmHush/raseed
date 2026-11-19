@@ -108,20 +108,42 @@ describe('EditRequests as the stores manager', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
-  it('an ISSUE request (movement: null) renders as a new issue with its quantity, no comparison, no crash', async () => {
+  it('the manager queue shows an ISSUE request and approves it', async () => {
     const issueRequest = request('r1', {
       kind: 'ISSUE',
       reason: 'Over plan for slab',
       movement: null,
       proposed: { projectId: 'p1', itemId: 'i1', qty: '5', occurredAt: '2026-11-03T12:00:00.000Z', block: 'Block A' },
     });
-    open('STORES_MANAGER', { '/edit-requests?status=PENDING': queue([issueRequest]) });
+    const mock = open('STORES_MANAGER', {
+      '/edit-requests?status=PENDING': queue([issueRequest]),
+      '/catalog/items/i1': reply(200, { id: 'i1', code: 'CEM-01', nameEn: 'Cement', nameAr: 'أسمنت', unit: 'bag' }),
+      '/edit-requests/r1/approve': reply(201, request('r1', { status: 'APPROVED' })),
+    });
     const row = await screen.findByTestId('edit-request');
-    expect(within(row).getByText('New issue')).toBeInTheDocument();
+    // The item arrives from its own read: the proposal carries only its id.
+    expect(await within(row).findByText('CEM-01')).toBeInTheDocument();
+    expect(within(row).getByText('Cement')).toBeInTheDocument();
+    expect(within(row).getByText('New issue', { exact: false })).toBeInTheDocument();
     expect(within(row).getByText('Over plan for slab')).toBeInTheDocument();
+    expect(row).toHaveTextContent('Requested by');
+    expect(row).toHaveTextContent('Karim');
     expect(row).toHaveTextContent('5');
     expect(row).toHaveTextContent('Block A');
     expect(within(row).queryByRole('table')).not.toBeInTheDocument();
+    fireEvent.click(within(row).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(screen.queryByTestId('edit-request')).not.toBeInTheDocument());
+    expect(callsTo(mock, '/edit-requests/r1/approve')).toHaveLength(1);
+  });
+
+  it('an ISSUE request is still shown, without the item name, when the item cannot be read', async () => {
+    const issueRequest = request('r1', { kind: 'ISSUE', movement: null, proposed: { itemId: 'i1', qty: '5', occurredAt: '2026-11-03T12:00:00.000Z' } });
+    open('STORES_MANAGER', {
+      '/edit-requests?status=PENDING': queue([issueRequest]),
+      '/catalog/items/i1': reply(404, { code: 'NOT_FOUND' }),
+    });
+    const row = await screen.findByTestId('edit-request');
+    expect(within(row).getByText('Typo in quantity')).toBeInTheDocument();
     expect(within(row).getByRole('button', { name: 'Approve' })).toBeInTheDocument();
   });
 });

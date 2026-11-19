@@ -224,6 +224,37 @@ describe('MovementEntry', () => {
     expect(screen.getByLabelText('Quantity')).toHaveValue('');
   });
 
+  it('an over-plan issue offers Request approval, which posts kind ISSUE with the same body', async () => {
+    const lines = [{ planLineId: 'L1', planned: '10', actual: '8', requested: '4' }];
+    const mock = open('STOREKEEPER', {
+      '/movements/issue': reply(409, { code: 'PLAN_APPROVAL_REQUIRED', details: { lines } }),
+      '/edit-requests': reply(201, { id: 'r1', status: 'PENDING' }),
+    });
+    const u = userEvent.setup();
+    await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+    await pickCement(u);
+    await screen.findByText(para('Available: 5 bag'));
+    setQty('4');
+    await submit(u);
+
+    // The server's figures are shown as given, and nothing is recorded.
+    const shown = await screen.findByTestId('over-plan-lines');
+    expect(shown).toHaveTextContent('Planned 10, issued so far 8, this issue 4');
+    expect(screen.queryByText('Movement recorded.')).not.toBeInTheDocument();
+    const refused = bodyOf(posts(mock, '/movements/issue')[0]);
+
+    // A reason is asked for first.
+    await u.click(screen.getByRole('button', { name: 'Request approval' }));
+    expect(posts(mock, '/edit-requests')).toHaveLength(0);
+    await u.type(screen.getByLabelText('Why is this issue needed beyond the plan?'), 'Slab pour moved up');
+    await u.click(screen.getByRole('button', { name: 'Request approval' }));
+
+    expect(await screen.findByText('Edit request sent for approval.')).toBeInTheDocument();
+    const request = bodyOf(posts(mock, '/edit-requests')[0]);
+    expect(request).toEqual({ kind: 'ISSUE', reason: 'Slab pour moved up', proposed: refused });
+    expect(posts(mock, '/movements/issue')).toHaveLength(1);
+  });
+
   describe('the unit price', () => {
     it('is hidden for a STOREKEEPER when the project forbids it, and never sent', async () => {
       const mock = open('STOREKEEPER', { '/movements/receipt': created('RECEIPT') });

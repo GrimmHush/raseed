@@ -9,6 +9,7 @@ import {
   type IssueBody,
   type Item,
   type OpeningBalanceBody,
+  type OverPlanLine,
   type Project,
   type ProjectLists,
   type ReceiptBody,
@@ -180,6 +181,11 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
   const [saving, setSaving] = useState(false);
   const [cached, setCached] = useState<Cached | null>(null);
   const latest = useRef(0);
+  // D-026: the server held this issue for approval. Keeps the exact body it refused so the request carries it unchanged.
+  const [overPlan, setOverPlan] = useState<{ lines: OverPlanLine[]; body: IssueBody } | null>(null);
+  const [approvalReason, setApprovalReason] = useState('');
+  const [approvalReasonError, setApprovalReasonError] = useState(false);
+  const attempted = useRef<IssueBody | null>(null);
 
   const project = projects.find((p) => p.id === projectId);
   // The service enforces this per project (section 4); the field is hidden to match, not to protect.
@@ -236,6 +242,8 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
   function edited() {
     setSaved(false);
     setFormError(null);
+    // An edited form is a different issue from the one that was refused.
+    setOverPlan(null);
   }
 
   /** Runs the request, then marks the form saved; a refusal is shown against its field, or as a message. */
@@ -251,6 +259,13 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
           setRefusedTags({ [field]: true });
           return false;
         }
+      }
+      if (failure instanceof ApiError && failure.code === ERROR_CODES.PLAN_APPROVAL_REQUIRED && attempted.current) {
+        const lines = (failure.details as { lines?: OverPlanLine[] } | undefined)?.lines;
+        setOverPlan({ lines: Array.isArray(lines) ? lines : [], body: attempted.current });
+        setApprovalReason('');
+        setApprovalReasonError(false);
+        return false;
       }
       const mapped = movementFieldErrors(serverFields(failure), mode !== 'create');
       if (Object.keys(mapped).length > 0) setErrors(mapped);
@@ -269,6 +284,7 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
     setRefusedTags({});
     setFormError(null);
     setSaved(false);
+    setOverPlan(null);
 
     if (mode === 'request' && kind === 'VOID') {
       if (!isValidReason(changeReason)) {
@@ -300,6 +316,7 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
       const request = { kind: 'CORRECT' as const, movementId: prefill!.id, reason: built.changeReason!, replacement: built.body };
       if (await send(() => api.createEditRequest(request))) setDone(true);
     } else {
+      attempted.current = built.type === MovementType.ISSUE ? (built.body as IssueBody) : null;
       const ok = await send(() => {
         switch (built.type) {
           case MovementType.ISSUE: return api.createIssue(built.body as IssueBody);
@@ -322,6 +339,17 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
       setSourceId('');
       setAdjustReason('');
     }
+  }
+
+  /** Files the refused issue, unchanged, as an ISSUE edit request with the storekeeper's reason (D-026). */
+  async function requestApproval() {
+    if (!overPlan) return;
+    if (!isValidReason(approvalReason)) {
+      setApprovalReasonError(true);
+      return;
+    }
+    setApprovalReasonError(false);
+    if (await send(() => api.createEditRequest({ kind: 'ISSUE', reason: approvalReason.trim(), proposed: overPlan.body }))) setDone(true);
   }
 
   const errorText = (key: keyof EntryErrors) => (errors[key] ? t(`movements:entry.errors.${key}`) : undefined);
@@ -433,6 +461,27 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
           >
             <Input ltr className="min-h-11" inputMode="decimal" value={qty} onChange={(event) => { setQty(westernDigits(event.target.value)); edited(); }} />
           </Field>
+          {overPlan && (
+            <section aria-labelledby="over-plan-title" className="space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+              <h2 id="over-plan-title" className="font-semibold">{t('movements:entry.overPlan.title')}</h2>
+              <p>{t('movements:entry.overPlan.intro')}</p>
+              <ul className="list-disc space-y-1 ps-5" data-testid="over-plan-lines">
+                {overPlan.lines.map((line) => (
+                  <li key={line.planLineId}>
+                    {t('movements:entry.overPlan.line', {
+                      planned: formatQty(line.planned, locale),
+                      actual: formatQty(line.actual, locale),
+                      requested: formatQty(line.requested, locale),
+                    })}
+                  </li>
+                ))}
+              </ul>
+              <Field id="approval-reason" label={t('movements:entry.overPlan.reason')} error={approvalReasonError ? t('movements:entry.errors.changeReason') : undefined}>
+                <Input className="min-h-11" value={approvalReason} onChange={(event) => { setApprovalReason(event.target.value); setApprovalReasonError(false); }} />
+              </Field>
+              <Button loading={saving} className="min-h-11" onClick={() => void requestApproval()}>{t('movements:entry.overPlan.request')}</Button>
+            </section>
+          )}
           {overIssue && item && available !== null && (
             <p id={warningId} role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
               {isolateName(t, 'movements:entry.overIssue', item.unit, { qty: formatQty(available, locale) })}

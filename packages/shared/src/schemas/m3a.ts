@@ -38,6 +38,10 @@ export const createPlanLineSchema = z.object({
 });
 export type CreatePlanLineInput = z.infer<typeof createPlanLineSchema>;
 
+/** GET /plans and GET /plans/vs-actual: the project whose plan is read. */
+export const planProjectQuerySchema = z.object({ projectId: z.string().uuid() });
+export type PlanProjectQuery = z.infer<typeof planProjectQuerySchema>;
+
 export const updatePlanLineSchema = z.object({ plannedQty: positiveDecimalString(QTY_DP) });
 export type UpdatePlanLineInput = z.infer<typeof updatePlanLineSchema>;
 

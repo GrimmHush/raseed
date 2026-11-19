@@ -41,6 +41,8 @@ interface IssueFieldsProps {
   onChange: (field: TagField, value: string) => void;
   /** Fields the server refused as not in the project's list. */
   refused: Partial<Record<TagField, true>>;
+  /** Which tags to offer, in order; the plan line asks for block and element only. */
+  fields?: readonly TagField[];
 }
 
 /**
@@ -48,12 +50,12 @@ interface IssueFieldsProps {
  * the list is empty it is free text, as before lists existed (D-025). A value the list does not hold (a correction of
  * an older issue) stays selected and says so, rather than being dropped without a word.
  */
-export function IssueFields({ lists, tags, onChange, refused }: IssueFieldsProps) {
+export function IssueFields({ lists, tags, onChange, refused, fields = ORDER }: IssueFieldsProps) {
   const { t } = useTranslation('movements');
   const { forCode } = useErrorText();
   return (
     <>
-      {ORDER.map((field) => {
+      {fields.map((field) => {
         const id = `movement-${field}`;
         const label = t(`entry.tags.${field}`);
         const kind = KIND_OF[field];

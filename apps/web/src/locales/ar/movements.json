@@ -69,6 +69,13 @@
       "OUT": "صادر (ينقص المخزون)"
     },
     "adjustmentReason": "السبب",
+    "overPlan": {
+      "title": "هذا الصرف يتجاوز الخطة",
+      "intro": "يلزم موافقة مدير المخزن. ستتجاوز بنود الخطة التالية:",
+      "line": "المخطط {{planned}}، المصروف حتى الآن {{actual}}، هذا الصرف {{requested}}",
+      "request": "طلب موافقة",
+      "reason": "لماذا يلزم هذا الصرف خارج الخطة؟"
+    },
     "mode": {
       "correctTitle": "تصحيح حركة",
       "requestTitle": "طلب تعديل",
@@ -158,6 +165,7 @@
     "kindVoid": "إلغاء",
     "kindCorrect": "تصحيح",
     "kindIssue": "صرف جديد",
+    "reasonLabel": "السبب",
     "voidProposal": "إلغاء هذه الحركة.",
     "field": "الحقل",
     "original": "الأصلي",

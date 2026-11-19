@@ -69,6 +69,13 @@
       "OUT": "Out (removes stock)"
     },
     "adjustmentReason": "Reason",
+    "overPlan": {
+      "title": "This issue goes beyond the plan",
+      "intro": "A stores manager has to approve it. These plan lines would be exceeded:",
+      "line": "Planned {{planned}}, issued so far {{actual}}, this issue {{requested}}",
+      "request": "Request approval",
+      "reason": "Why is this issue needed beyond the plan?"
+    },
     "mode": {
       "correctTitle": "Correct movement",
       "requestTitle": "Request an edit",
@@ -154,6 +161,7 @@
     "kindVoid": "Void",
     "kindCorrect": "Correction",
     "kindIssue": "New issue",
+    "reasonLabel": "Reason",
     "voidProposal": "Void this movement.",
     "field": "Field",
     "original": "Original",
