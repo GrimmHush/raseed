@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { dec, EditRequestStatus, formatMoney, formatQty, Role, type LocaleValue } from '@raseed/shared';
+import { dayInZone, dec, EditRequestStatus, formatMoney, formatQty, Role, type LocaleValue } from '@raseed/shared';
 import { useApi, type EditRequestMovement, type EditRequestView } from '../api/queries';
-import { useAuth } from '../auth/AuthProvider';
+import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
 import { displayName } from '../components/itemName';
-import { localDay } from '../components/movementBody';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
@@ -34,15 +33,21 @@ interface Compared {
 }
 
 /** The fields a correction can change, original beside proposed. A field the proposal does not carry reads as a dash. */
-function compare(movement: EditRequestMovement, proposed: Record<string, unknown>, locale: LocaleValue, dirText: (d: string) => string): Compared[] {
+function compare(
+  movement: EditRequestMovement,
+  proposed: Record<string, unknown>,
+  locale: LocaleValue,
+  dirText: (d: string) => string,
+  timeZone: string,
+): Compared[] {
   const str = (v: unknown): string | null => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : null);
   const money = (v: string | null) => (v === null ? DASH : formatMoney(v, locale));
   const proposedQty = str(proposed.qty);
   const proposedPrice = str(proposed.unitPrice);
   const proposedAt = str(proposed.occurredAt);
   const proposedDir = str(proposed.direction);
-  const beforeDay = localDay(new Date(movement.occurredAt));
-  const afterDay = proposedAt && !Number.isNaN(new Date(proposedAt).getTime()) ? localDay(new Date(proposedAt)) : null;
+  const beforeDay = dayInZone(movement.occurredAt, timeZone);
+  const afterDay = proposedAt && !Number.isNaN(new Date(proposedAt).getTime()) ? dayInZone(proposedAt, timeZone) : null;
   const rows: Compared[] = [
     { field: 'qty', before: formatQty(movement.qty, locale), after: proposedQty === null ? DASH : formatQty(proposedQty, locale), changed: !same(movement.qty, proposedQty) },
     { field: 'unitPrice', before: money(movement.unitPrice), after: money(proposedPrice), changed: !same(movement.unitPrice, proposedPrice) },
@@ -58,8 +63,9 @@ function compare(movement: EditRequestMovement, proposed: Record<string, unknown
 function Comparison({ request, locale }: { request: EditRequestView; locale: LocaleValue }) {
   const { t } = useTranslation('movements');
   const { movement, proposed } = request;
+  const timeZone = useCompanyTimeZone();
   if (request.kind === 'VOID' || !proposed) return <p className="text-sm text-slate-700">{t('editRequests.voidProposal')}</p>;
-  const rows = compare(movement, proposed, locale, (d) => t(`editRequests.direction.${d}`, { defaultValue: d }));
+  const rows = compare(movement, proposed, locale, (d) => t(`editRequests.direction.${d}`, { defaultValue: d }), timeZone);
   const th = 'px-2 py-1 text-start text-xs font-semibold text-slate-600';
   const td = 'px-2 py-1 text-start tabular-nums';
   return (
@@ -100,13 +106,14 @@ const STATUS_TONE: Record<string, string> = {
 function Summary({ request, locale }: { request: EditRequestView; locale: LocaleValue }) {
   const { t } = useTranslation('movements');
   const { movement } = request;
+  const timeZone = useCompanyTimeZone();
   return (
     <div className="space-y-1">
       <p className="font-semibold text-slate-900">
         <bdi className="font-mono">{movement.item.code}</bdi> <bdi>{displayName(movement.item, locale)}</bdi>
       </p>
       <p className="text-sm text-slate-600">
-        {t(`types.${movement.type}`)} · {formatQty(movement.qty, locale)} · {localDay(new Date(movement.occurredAt))}
+        {t(`types.${movement.type}`)} · {formatQty(movement.qty, locale)} · {dayInZone(movement.occurredAt, timeZone)}
       </p>
       <p className="text-sm text-slate-700">
         {t(request.kind === 'VOID' ? 'editRequests.kindVoid' : 'editRequests.kindCorrect')}
@@ -119,6 +126,7 @@ function Summary({ request, locale }: { request: EditRequestView; locale: Locale
 /** One request in the manager's queue: the comparison, an optional note, and the two decisions. */
 function QueueItem({ request, locale, onDecided }: { request: EditRequestView; locale: LocaleValue; onDecided: (id: string) => void }) {
   const { t } = useTranslation(['movements', 'common']);
+  const timeZone = useCompanyTimeZone();
   const api = useApi();
   const { forError } = useErrorText();
   const [note, setNote] = useState('');
@@ -142,7 +150,7 @@ function QueueItem({ request, locale, onDecided }: { request: EditRequestView; l
   return (
     <li className="space-y-3 rounded-xl border border-slate-200 bg-white p-4" data-testid="edit-request">
       <p className="text-xs text-slate-500">
-        {t('movements:editRequests.requestedBy')} <bdi>{request.requestedBy.name}</bdi> · {localDay(new Date(request.createdAt))}
+        {t('movements:editRequests.requestedBy')} <bdi>{request.requestedBy.name}</bdi> · {dayInZone(request.createdAt, timeZone)}
       </p>
       <Summary request={request} locale={locale} />
       <Comparison request={request} locale={locale} />
@@ -165,6 +173,7 @@ function QueueItem({ request, locale, onDecided }: { request: EditRequestView; l
 /** One of the storekeeper's own requests: its status, how it was decided, and Cancel while it is still pending. */
 function OwnItem({ request, locale, onChanged }: { request: EditRequestView; locale: LocaleValue; onChanged: (next: EditRequestView) => void }) {
   const { t } = useTranslation(['movements', 'common']);
+  const timeZone = useCompanyTimeZone();
   const api = useApi();
   const { forError } = useErrorText();
   const [failure, setFailure] = useState<string | null>(null);
@@ -187,7 +196,7 @@ function OwnItem({ request, locale, onChanged }: { request: EditRequestView; loc
         <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_TONE[request.status] ?? STATUS_TONE.CANCELLED}`}>
           {t(`movements:editRequests.status.${request.status}`)}
         </span>
-        <span className="text-xs text-slate-500">{localDay(new Date(request.createdAt))}</span>
+        <span className="text-xs text-slate-500">{dayInZone(request.createdAt, timeZone)}</span>
       </div>
       <Summary request={request} locale={locale} />
       {request.decisionNote && (

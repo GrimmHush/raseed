@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { COMPANY_ZONE, LATE, NAIROBI_DAY, pinProcessTimeZone } from '../test/timeZone';
 import { TransferNew } from './TransferNew';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
@@ -25,7 +26,7 @@ const session = (role: string) =>
   reply(200, {
     accessToken: 't',
     user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId: P1 },
-    company: { id: 'c', name: 'Co', defaultLocale: 'en' },
+    company: { id: 'c', name: 'Co', defaultLocale: 'en', timezone: COMPANY_ZONE },
   });
 
 function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}) {
@@ -120,5 +121,30 @@ describe('TransferNew', () => {
     await u.click(screen.getByRole('button', { name: 'Add item' }));
     await u.click(screen.getByRole('button', { name: 'Remove line 2' }));
     await waitFor(() => expect(screen.queryByText('Line 2')).not.toBeInTheDocument());
+  });
+});
+
+describe('TransferNew date bounds (D-024)', () => {
+  pinProcessTimeZone('UTC');
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  // The device (UTC) is on the 18th, the company (Nairobi) on the 19th: under a limit of 0 both ends
+  // of the input must be the company's today, or min > max and no day can be picked.
+  it("bounds both ends at the company's today, and defaults to it", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(LATE));
+    open('STOREKEEPER', { '/me': reply(200, { company: { backdateLimitDays: 0 } }) });
+    const date = await screen.findByLabelText('Date');
+    await waitFor(() => expect(date).toHaveAttribute('min', NAIROBI_DAY));
+    expect(date).toHaveAttribute('max', NAIROBI_DAY);
+    expect(date).toHaveValue(NAIROBI_DAY);
   });
 });

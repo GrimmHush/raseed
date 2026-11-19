@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
-import { COMPANY_WIDE_ROLES, DEFAULT_TIMEZONE, formatInt, formatMoney, formatQty, Role, type LocaleValue } from '@raseed/shared';
+import { COMPANY_WIDE_ROLES, formatInt, formatMoney, formatQty, Role, type LocaleValue } from '@raseed/shared';
 import { useApi, type CardRow, type ItemCard as ItemCardData, type ItemDetail, type Project } from '../api/queries';
-import { useAuth } from '../auth/AuthProvider';
+import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
 import { CardTable, FIRST_PENDING_ROW_ID } from '../components/CardTable';
@@ -74,6 +74,7 @@ export function ItemCard() {
 function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] }) {
   const { t, i18n } = useTranslation('movements');
   const { session } = useAuth();
+  const timeZone = useCompanyTimeZone();
   const api = useApi();
   const { forError } = useErrorText();
   const locale = i18n.language as LocaleValue;
@@ -230,7 +231,7 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
             <CardTable
               rows={data.rows}
               locale={locale}
-              timeZone={session?.company.timezone ?? DEFAULT_TIMEZONE}
+              timeZone={timeZone}
               // Only the consolidated card interleaves projects, and only then does the column
               // carry information. A project the list does not name reads as a dash rather than
               // as a raw id: /projects returns archived projects too, so a historical row still

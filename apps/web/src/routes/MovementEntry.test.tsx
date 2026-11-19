@@ -4,7 +4,9 @@ import { MemoryRouter, Route, Routes, type To } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
+import { addDays, dayInZone } from '@raseed/shared';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { COMPANY_ZONE, LATE, NAIROBI_DAY, pinProcessTimeZone } from '../test/timeZone';
 import { MovementEntry } from './MovementEntry';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
@@ -31,7 +33,7 @@ const sessionAs = (role: string) =>
   reply(200, {
     accessToken: 't',
     user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId: P1 },
-    company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en' },
+    company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: COMPANY_ZONE },
   });
 
 function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}, at: { path: string; to: To; state?: unknown; mode?: 'correct' | 'request' } | null = null) {
@@ -62,11 +64,8 @@ async function pickCement(u: ReturnType<typeof userEvent.setup>) {
   await u.click(await screen.findByRole('button', { name: /CEM-01/ }));
 }
 
-const localDate = (offsetDays = 0) => {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
+/** A day relative to the company's today (D-024): the day the date input offers and the server counts. */
+const localDate = (offsetDays = 0) => addDays(dayInZone(new Date(), COMPANY_ZONE), offsetDays);
 const setQty = (value: string) => fireEvent.change(screen.getByLabelText('Quantity'), { target: { value } });
 const submit = (u: ReturnType<typeof userEvent.setup>) => u.click(screen.getByRole('button', { name: 'Record movement' }));
 const posts = (mock: ReturnType<typeof stubApi>, path: string) => callsTo(mock, path).filter(([, init]) => init?.method === 'POST');
@@ -287,10 +286,25 @@ describe('MovementEntry', () => {
   });
 
   describe('the date', () => {
-    const utcDay = (offsetDays: number) => {
-      const d = new Date();
-      return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + offsetDays)).toISOString().slice(0, 10);
-    };
+    const utcDay = localDate;
+
+    describe('with the device behind the company zone (D-024)', () => {
+      pinProcessTimeZone('UTC');
+      afterEach(() => vi.useRealTimers());
+
+      // 22:30Z on the 18th: the device (UTC) says the 18th, the company (Nairobi) the 19th. Under a
+      // limit of 0 the earliest day is the company's today, so `max` must be too, or min > max and
+      // no day can be picked.
+      it("bounds both ends at the company's today, and defaults to it", async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date(LATE));
+        open('STOREKEEPER', { '/me': reply(200, { company: { backdateLimitDays: 0 } }) });
+        const date = await screen.findByLabelText('Date');
+        await waitFor(() => expect(date).toHaveAttribute('min', NAIROBI_DAY));
+        expect(date).toHaveAttribute('max', NAIROBI_DAY);
+        expect(date).toHaveValue(NAIROBI_DAY);
+      });
+    });
 
     it('bounds the date input at the back-dating limit for a STOREKEEPER, so a too-old day cannot be picked', async () => {
       open('STOREKEEPER');

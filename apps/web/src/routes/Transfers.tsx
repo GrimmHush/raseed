@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { COMPANY_WIDE_ROLES, Role } from '@raseed/shared';
+import { COMPANY_WIDE_ROLES, dayInZone, Role } from '@raseed/shared';
 import { useApi, type Project, type TransferListItem } from '../api/queries';
-import { useAuth } from '../auth/AuthProvider';
+import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
 import { TransferStatusBadge } from '../components/TransferStatusBadge';
@@ -24,6 +24,7 @@ export function Transfers() {
   const { t } = useTranslation(['transfers', 'common']);
   const api = useApi();
   const { session } = useAuth();
+  const timeZone = useCompanyTimeZone();
   const { forError } = useErrorText();
   const role = session?.user.role;
   const companyWide = role !== undefined && (COMPANY_WIDE_ROLES as readonly string[]).includes(role);
@@ -121,7 +122,7 @@ export function Transfers() {
                       {t('transfers:list.route', { from: isolate(row.from.name), to: isolate(row.to.name) })}
                     </span>
                     <span className="block text-xs text-slate-500">
-                      <bdi>{row.occurredAt.slice(0, 10)}</bdi> · {t('transfers:list.lines', { count: row.lineCount })}
+                      <bdi>{dayInZone(row.occurredAt, timeZone)}</bdi> · {t('transfers:list.lines', { count: row.lineCount })}
                     </span>
                   </span>
                   <TransferStatusBadge status={row.status} discrepancyValue={row.hasDiscrepancy ? row.discrepancyValue : undefined} />
