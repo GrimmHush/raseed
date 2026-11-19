@@ -1,0 +1,532 @@
+import request from 'supertest';
+import type { INestApplication } from '@nestjs/common';
+import { ERROR_CODES, type RoleValue } from '@raseed/shared';
+import { createTestApp, resetDb, type TestApp } from './helpers/app';
+import { forgeAccess } from './helpers/tenants';
+
+const PASSWORD = 'correct horse battery';
+const HOUR = 3_600_000;
+
+interface CardRow {
+  id: string;
+  type: string;
+  voided: boolean;
+  transferId: string | null;
+  actions: { void: boolean; correct: boolean; requestEdit: boolean };
+}
+
+/** Two-step transfers between projects (HANDOVER section 7.5, D-018, D-022), through HTTP. */
+describe('transfers', () => {
+  let app: INestApplication;
+  let ctx: TestApp;
+  let companyId: string;
+  let projectA: string;
+  let projectB: string;
+  let projectC: string;
+  let itemId: string;
+  let item2Id: string;
+  let founderToken: string;
+  let sm: { id: string; token: string };
+  let skA: { id: string; token: string };
+  let skB: { id: string; token: string };
+  let skC: { id: string; token: string };
+  let mgmt: { id: string; token: string };
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    app = ctx.app;
+  });
+  afterAll(() => ctx.close());
+
+  const http = () => request(app.getHttpServer());
+  const post = (path: string, body: object, t: string) => http().post(path).set('authorization', `Bearer ${t}`).send(body);
+  const patch = (path: string, body: object, t: string) => http().patch(path).set('authorization', `Bearer ${t}`).send(body);
+  const get = (path: string, t: string) => http().get(path).set('authorization', `Bearer ${t}`);
+
+  async function newUser(role: RoleValue, homeProjectId: string | null) {
+    const user = await ctx.owner.user.create({
+      data: {
+        companyId,
+        homeProjectId,
+        role,
+        name: `${role} user`,
+        email: `${role.toLowerCase()}-${Math.random().toString(36).slice(2)}@example.com`,
+        passwordHash: 'not-a-real-hash',
+        sessionVersion: 1,
+        activeDeviceId: 'device-x',
+      },
+    });
+    return { id: user.id, token: forgeAccess(founderToken, { sub: user.id, role, hpid: homeProjectId, sv: 1, did: 'device-x' }) };
+  }
+
+  const ago = (ms = 0) => new Date(Date.now() - ms).toISOString();
+
+  const receipt = (body: Record<string, unknown> = {}, t = skA.token) =>
+    post('/movements/receipt', { projectId: projectA, itemId, qty: '100', unitPrice: '800', occurredAt: ago(10 * HOUR), ...body }, t);
+  const dispatch = (body: Record<string, unknown> = {}, t = skA.token) =>
+    post(
+      '/transfers',
+      { fromProjectId: projectA, toProjectId: projectB, occurredAt: ago(5 * HOUR), lines: [{ itemId, qty: '30' }], ...body },
+      t,
+    );
+  const receive = (id: string, lines: { lineId: string; receivedQty: string }[], t = skB.token, occurredAt = ago(4 * HOUR)) =>
+    post(`/transfers/${id}/receive`, { occurredAt, lines }, t);
+  const cancel = (id: string, t = skA.token, reason = 'sent to the wrong site') => post(`/transfers/${id}/cancel`, { reason }, t);
+
+  /** Every line received in full. */
+  const allOf = (transfer: { lines: { id: string; sentQty: string }[] }) =>
+    transfer.lines.map((l) => ({ lineId: l.id, receivedQty: l.sentQty }));
+
+  const balanceRow = (projectId: string, item = itemId) =>
+    ctx.owner.itemBalance.findUnique({ where: { projectId_itemId: { projectId, itemId: item } } });
+  const qtyOf = async (projectId: string, item = itemId) => (await balanceRow(projectId, item))?.qty.toFixed(0) ?? '0';
+  const stockBalance = async (projectId: string, t: string, item = itemId) =>
+    (await get(`/stock/balance?itemId=${item}&projectId=${projectId}`, t).expect(200)).body as {
+      qty: string;
+      inTransitQty: string;
+    };
+  const transferIns = (transferId: string) =>
+    ctx.owner.movement.findMany({ where: { type: 'TRANSFER_IN', transferLine: { transferId } } });
+
+  beforeEach(async () => {
+    await resetDb(ctx);
+    const email = 'founder@example.com';
+    const signup = await http()
+      .post('/auth/signup')
+      .send({ companyName: 'Company', name: 'Founder', email, password: PASSWORD, locale: 'en' })
+      .expect(201);
+    companyId = signup.body.company.id;
+    const login = await http()
+      .post('/auth/login')
+      .send({ identifier: email, password: PASSWORD, deviceId: 'device-founder' })
+      .expect(200);
+    founderToken = login.body.accessToken;
+
+    projectA = (await ctx.owner.project.create({ data: { companyId, name: 'Site A' } })).id;
+    projectB = (await ctx.owner.project.create({ data: { companyId, name: 'Site B' } })).id;
+    projectC = (await ctx.owner.project.create({ data: { companyId, name: 'Site C' } })).id;
+    sm = await newUser('STORES_MANAGER', projectA);
+    skA = await newUser('STOREKEEPER', projectA);
+    skB = await newUser('STOREKEEPER', projectB);
+    skC = await newUser('STOREKEEPER', projectC);
+    mgmt = await newUser('MANAGEMENT', null);
+
+    const categoryId = (await post('/catalog/categories', { nameEn: 'Cement' }, sm.token).expect(201)).body.id;
+    itemId = (await post('/catalog/items', { code: 'CEM-01', nameEn: 'Cement 50kg', categoryId, unit: 'bag' }, sm.token).expect(201))
+      .body.id;
+    item2Id = (await post('/catalog/items', { code: 'SND-01', nameEn: 'Sand', categoryId, unit: 'm3' }, sm.token).expect(201)).body.id;
+  });
+
+  describe('dispatch and receive', () => {
+    it('full flow: dispatch 2 lines from A to B; A drops; in-transit shows; B receives one line short; PARTIALLY_RECEIVED at A\'s average; discrepancy = short x unitCost', async () => {
+      await receipt().expect(201);
+      await receipt({ itemId: item2Id, qty: '50', unitPrice: '10' }).expect(201);
+
+      const sent = await dispatch({
+        lines: [
+          { itemId, qty: '30' },
+          { itemId: item2Id, qty: '20' },
+        ],
+      }).expect(201);
+      expect(sent.body).toMatchObject({
+        status: 'DISPATCHED',
+        from: { id: projectA, name: 'Site A' },
+        to: { id: projectB, name: 'Site B' },
+        canReceive: false,
+        canCancel: true,
+      });
+      const line1 = sent.body.lines.find((l: { item: { id: string } }) => l.item.id === itemId);
+      const line2 = sent.body.lines.find((l: { item: { id: string } }) => l.item.id === item2Id);
+      expect(line1).toMatchObject({ sentQty: '30', receivedQty: null, unitCost: '800', shortQty: null, shortValue: null });
+      expect(line2).toMatchObject({ sentQty: '20', unitCost: '10', item: { code: 'SND-01', unit: 'm3' } });
+
+      expect(await qtyOf(projectA)).toBe('70');
+      expect(await qtyOf(projectA, item2Id)).toBe('30');
+      // In transit belongs to neither store (section 7.5): reported beside qty, on both sides.
+      expect(await stockBalance(projectA, skA.token)).toMatchObject({ qty: '70', inTransitQty: '30' });
+      expect(await stockBalance(projectB, skB.token)).toMatchObject({ qty: '0', inTransitQty: '30' });
+      expect(await stockBalance(projectC, skC.token)).toMatchObject({ inTransitQty: '0' });
+      expect((await get(`/stock/balance?itemId=${itemId}`, mgmt.token).expect(200)).body).toMatchObject({ qty: '70', inTransitQty: '30' });
+
+      const asB = (await get(`/transfers/${sent.body.id}`, skB.token).expect(200)).body;
+      expect(asB).toMatchObject({ canReceive: true, canCancel: false });
+
+      const res = await receive(sent.body.id, [
+        { lineId: line1.id, receivedQty: '30' },
+        { lineId: line2.id, receivedQty: '15' },
+      ]).expect(201);
+      expect(res.body.status).toBe('PARTIALLY_RECEIVED');
+      expect(res.body).toMatchObject({ canReceive: false, canCancel: false, hasDiscrepancy: true, discrepancyValue: '50' });
+      expect(res.body.lines.find((l: { id: string }) => l.id === line2.id)).toMatchObject({
+        receivedQty: '15',
+        shortQty: '5',
+        shortValue: '50',
+      });
+      expect(res.body.lines.find((l: { id: string }) => l.id === line1.id)).toMatchObject({ shortQty: '0', shortValue: '0' });
+
+      const ins = await transferIns(sent.body.id);
+      expect(ins).toHaveLength(2);
+      const in1 = ins.find((m) => m.itemId === itemId)!;
+      expect(in1.projectId).toBe(projectB);
+      expect(in1.unitCost!.toString()).toBe('800');
+      expect(in1.sourceUnitCost!.toString()).toBe('800');
+      const out1 = await ctx.owner.movement.findFirstOrThrow({ where: { type: 'TRANSFER_OUT', transferLineId: line1.id } });
+      expect(in1.sourceMovementId).toBe(out1.id);
+      expect(in1.createdById).toBe(skB.id);
+
+      expect(await qtyOf(projectB)).toBe('30');
+      expect(await qtyOf(projectB, item2Id)).toBe('15');
+      expect((await balanceRow(projectB))!.avgCost.toString()).toBe('800');
+      expect(await stockBalance(projectA, skA.token)).toMatchObject({ inTransitQty: '0' });
+
+      const list = (await get('/transfers', mgmt.token).expect(200)).body;
+      expect(list.items).toHaveLength(1);
+      expect(list.items[0]).toMatchObject({
+        id: sent.body.id,
+        status: 'PARTIALLY_RECEIVED',
+        from: { id: projectA, name: 'Site A' },
+        to: { id: projectB, name: 'Site B' },
+        lineCount: 2,
+        hasDiscrepancy: true,
+        discrepancyValue: '50',
+      });
+      expect(list.items[0].receivedAt).not.toBeNull();
+    });
+
+    it('full receipt gives RECEIVED and no discrepancy', async () => {
+      await receipt().expect(201);
+      const sent = (await dispatch().expect(201)).body;
+      const res = await receive(sent.id, allOf(sent)).expect(201);
+      expect(res.body).toMatchObject({ status: 'RECEIVED', hasDiscrepancy: false, discrepancyValue: '0' });
+      expect(await qtyOf(projectB)).toBe('30');
+    });
+
+    it('a zero-received line gets receivedQty 0 and no movement', async () => {
+      await receipt().expect(201);
+      await receipt({ itemId: item2Id, qty: '50', unitPrice: '10' }).expect(201);
+      const sent = (
+        await dispatch({
+          lines: [
+            { itemId, qty: '30' },
+            { itemId: item2Id, qty: '20' },
+          ],
+        }).expect(201)
+      ).body;
+      const line2 = sent.lines.find((l: { item: { id: string } }) => l.item.id === item2Id);
+      const res = await receive(
+        sent.id,
+        sent.lines.map((l: { id: string; sentQty: string }) => ({ lineId: l.id, receivedQty: l.id === line2.id ? '0' : l.sentQty })),
+      ).expect(201);
+      expect(res.body.status).toBe('PARTIALLY_RECEIVED');
+      expect(res.body.lines.find((l: { id: string }) => l.id === line2.id)).toMatchObject({ receivedQty: '0', shortQty: '20', shortValue: '200' });
+      expect((await transferIns(sent.id)).map((m) => m.itemId)).toEqual([itemId]);
+    });
+
+    it('an inactive item can be dispatched and received', async () => {
+      await receipt().expect(201);
+      await patch(`/catalog/items/${itemId}`, { active: false }, sm.token).expect(200);
+      const sent = (await dispatch().expect(201)).body;
+      await receive(sent.id, allOf(sent)).expect(201);
+      expect(await qtyOf(projectB)).toBe('30');
+    });
+  });
+
+  describe('cancel', () => {
+    it('cancel restores A\'s balance and leaves the transfer CANCELLED; the out rows are struck through on A\'s card', async () => {
+      await receipt().expect(201);
+      const sent = (await dispatch().expect(201)).body;
+      expect(await qtyOf(projectA)).toBe('70');
+
+      const res = await cancel(sent.id).expect(201);
+      expect(res.body).toMatchObject({ status: 'CANCELLED', cancelReason: 'sent to the wrong site', canReceive: false, canCancel: false });
+      expect(res.body.cancelledAt).not.toBeNull();
+      expect(await qtyOf(projectA)).toBe('100');
+      expect(await stockBalance(projectA, skA.token)).toMatchObject({ qty: '100', inTransitQty: '0' });
+
+      const rows = (await get(`/items/${itemId}/card?projectId=${projectA}`, skA.token).expect(200)).body.rows as CardRow[];
+      const out = rows.find((r) => r.type === 'TRANSFER_OUT')!;
+      expect(out).toMatchObject({ voided: true, transferId: sent.id, actions: { void: false, correct: false, requestEdit: false } });
+      const voidRow = await ctx.owner.movement.findFirstOrThrow({ where: { type: 'VOID', voidsMovementId: out.id } });
+      expect(voidRow).toMatchObject({ direction: 'IN', reason: 'sent to the wrong site', projectId: projectA });
+      expect(voidRow.occurredAt.toISOString()).toBe(sent.occurredAt);
+
+      // Once cancelled, nothing more happens to it.
+      expect((await receive(sent.id, allOf(sent)).expect(409)).body.code).toBe(ERROR_CODES.TRANSFER_NOT_IN_TRANSIT);
+      expect((await cancel(sent.id).expect(409)).body.code).toBe(ERROR_CODES.TRANSFER_NOT_IN_TRANSIT);
+    });
+
+    it('a received transfer cannot be cancelled', async () => {
+      await receipt().expect(201);
+      const sent = (await dispatch().expect(201)).body;
+      await receive(sent.id, allOf(sent)).expect(201);
+      expect((await cancel(sent.id).expect(409)).body.code).toBe(ERROR_CODES.TRANSFER_NOT_IN_TRANSIT);
+    });
+
+    it('receive and cancel racing: one wins, the other is TRANSFER_NOT_IN_TRANSIT; never both', async () => {
+      await receipt().expect(201);
+      const sent = (await dispatch().expect(201)).body;
+
+      // Hold the transfer row so both requests are parked on its lock before either reads its status.
+      let release!: () => void;
+      const released = new Promise<void>((r) => (release = r));
+      let held!: () => void;
+      const holding = new Promise<void>((r) => (held = r));
+      const holder = ctx.owner.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT "id" FROM "transfers" WHERE "id" = ${sent.id}::uuid FOR UPDATE`;
+          held();
+          await released;
+        },
+        { timeout: 20_000 },
+      );
+      await holding;
+
+      const pending = Promise.all([receive(sent.id, allOf(sent)).then((r) => r), cancel(sent.id).then((r) => r)]);
+      const start = Date.now();
+      for (;;) {
+        const rows = await ctx.owner.$queryRaw<{ n: bigint }[]>`
+          SELECT count(*) AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+            AND query LIKE '%FROM "transfers"%FOR UPDATE%' AND query NOT LIKE '%pg_stat_activity%'`;
+        if ((rows[0]?.n ?? 0n) >= 2n) break;
+        if (Date.now() - start > 5_000) {
+          release();
+          await Promise.allSettled([holder, pending]);
+          throw new Error('receive and cancel never both parked on the transfer lock');
+        }
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      release();
+      await holder;
+      const results = await pending;
+
+      expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+      expect(results.find((r) => r.status === 409)!.body.code).toBe(ERROR_CODES.TRANSFER_NOT_IN_TRANSIT);
+      const status = (await ctx.owner.transfer.findUniqueOrThrow({ where: { id: sent.id } })).status;
+      const ins = (await transferIns(sent.id)).length;
+      const voids = await ctx.owner.movement.count({ where: { companyId, type: 'VOID' } });
+      if (status === 'RECEIVED') {
+        expect([ins, voids]).toEqual([1, 0]);
+        expect([await qtyOf(projectA), await qtyOf(projectB)]).toEqual(['70', '30']);
+      } else {
+        expect(status).toBe('CANCELLED');
+        expect([ins, voids]).toEqual([0, 1]);
+        expect([await qtyOf(projectA), await qtyOf(projectB)]).toEqual(['100', '0']);
+      }
+    });
+  });
+
+  describe('cost propagation (D-018)', () => {
+    it('a late price on A\'s pending receipt after B received revalues B\'s TRANSFER_IN, B\'s balance, and an issue B made from it', async () => {
+      await receipt({ qty: '100', unitPrice: '800', occurredAt: ago(10 * HOUR) }).expect(201);
+      const pendingReceipt = (await receipt({ qty: '100', unitPrice: undefined, occurredAt: ago(9 * HOUR) }).expect(201)).body;
+      // 100 @ 800 + 100 pending (enters at zero): the provisional average is 400.
+      const sent = (await dispatch({ lines: [{ itemId, qty: '40' }] }).expect(201)).body;
+      expect(sent.lines[0].unitCost).toBe('400');
+      await receive(sent.id, allOf(sent)).expect(201);
+      const issue = (
+        await post('/movements/issue', { projectId: projectB, itemId, qty: '10', occurredAt: ago(3 * HOUR) }, skB.token).expect(201)
+      ).body;
+      expect(issue.unitCost).toBe('400');
+
+      // The accountant's price arrives at A: the average there becomes (80,000 + 100,000) / 200 = 900.
+      await patch(`/movements/${pendingReceipt.id}/price`, { unitPrice: '1000' }, sm.token).expect(200);
+
+      const out = await ctx.owner.movement.findFirstOrThrow({ where: { type: 'TRANSFER_OUT', transferLineId: sent.lines[0].id } });
+      expect(out.unitCost!.toString()).toBe('900');
+      const line = await ctx.owner.transferLine.findUniqueOrThrow({ where: { id: sent.lines[0].id } });
+      expect(line.unitCost!.toString()).toBe('900');
+      const [tin] = await transferIns(sent.id);
+      expect(tin!.sourceUnitCost!.toString()).toBe('900');
+      expect(tin!.unitCost!.toString()).toBe('900');
+      expect(tin!.totalValue!.toString()).toBe('36000');
+
+      const issued = await ctx.owner.movement.findUniqueOrThrow({ where: { id: issue.id } });
+      expect(issued.unitCost!.toString()).toBe('900');
+      expect(issued.totalValue!.toString()).toBe('9000');
+      const b = (await balanceRow(projectB))!;
+      expect([b.qty.toFixed(0), b.avgCost.toString(), b.value.toString()]).toEqual(['30', '900', '27000']);
+    });
+
+    it('a late price keeps an in-transit line\'s unitCost equal to its TRANSFER_OUT', async () => {
+      await receipt({ qty: '100', unitPrice: undefined, occurredAt: ago(10 * HOUR) }).expect(201);
+      const pendingReceipt = (await ctx.owner.movement.findFirstOrThrow({ where: { type: 'RECEIPT' } })).id;
+      const sent = (await dispatch().expect(201)).body;
+      expect(sent.lines[0].unitCost).toBe('0');
+      await patch(`/movements/${pendingReceipt}/price`, { unitPrice: '700' }, sm.token).expect(200);
+      const detail = (await get(`/transfers/${sent.id}`, skA.token).expect(200)).body;
+      expect(detail.lines[0].unitCost).toBe('700');
+    });
+  });
+
+  describe('refusals', () => {
+    it('dispatch beyond A\'s balance is INSUFFICIENT_STOCK and creates no transfer', async () => {
+      await receipt().expect(201);
+      const res = await dispatch({ lines: [{ itemId, qty: '150' }] }).expect(409);
+      expect(res.body.code).toBe(ERROR_CODES.INSUFFICIENT_STOCK);
+      expect(await ctx.owner.transfer.count()).toBe(0);
+      expect(await ctx.owner.transferLine.count()).toBe(0);
+      expect(await qtyOf(projectA)).toBe('100');
+    });
+
+    it('dispatch to the same project is 422; to another company\'s project is NOT_FOUND; to an archived one is PROJECT_ARCHIVED', async () => {
+      await receipt().expect(201);
+      const same = await dispatch({ toProjectId: projectA }).expect(422);
+      expect(same.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+
+      const other = await http()
+        .post('/auth/signup')
+        .send({ companyName: 'Other', name: 'Other', email: 'other@example.com', password: PASSWORD, locale: 'en' })
+        .expect(201);
+      const foreign = (await ctx.owner.project.create({ data: { companyId: other.body.company.id, name: 'Theirs' } })).id;
+      expect((await dispatch({ toProjectId: foreign }).expect(404)).body.code).toBe(ERROR_CODES.NOT_FOUND);
+
+      await ctx.owner.project.update({ where: { id: projectC }, data: { status: 'ARCHIVED' } });
+      expect((await dispatch({ toProjectId: projectC }).expect(409)).body.code).toBe(ERROR_CODES.PROJECT_ARCHIVED);
+      expect(await ctx.owner.transfer.count()).toBe(0);
+    });
+
+    it('B\'s storekeeper cannot dispatch from A (403) and cannot cancel (403); A\'s storekeeper cannot receive (403)', async () => {
+      await receipt().expect(201);
+      expect((await dispatch({}, skB.token).expect(403)).body.code).toBe(ERROR_CODES.FORBIDDEN);
+      const sent = (await dispatch().expect(201)).body;
+      expect((await cancel(sent.id, skB.token).expect(403)).body.code).toBe(ERROR_CODES.FORBIDDEN);
+      expect((await receive(sent.id, allOf(sent), skA.token).expect(403)).body.code).toBe(ERROR_CODES.FORBIDDEN);
+      // C's storekeeper may not even read it.
+      await get(`/transfers/${sent.id}`, skC.token).expect(403);
+    });
+
+    it('receive with a missing line is TRANSFER_LINES_MISMATCH; receivedQty > sent is 422; dated before dispatch is 422', async () => {
+      await receipt().expect(201);
+      await receipt({ itemId: item2Id, qty: '50', unitPrice: '10' }).expect(201);
+      const sent = (
+        await dispatch({
+          lines: [
+            { itemId, qty: '30' },
+            { itemId: item2Id, qty: '20' },
+          ],
+        }).expect(201)
+      ).body;
+      const [first] = allOf(sent);
+
+      const missing = await receive(sent.id, [first!]).expect(409);
+      expect(missing.body.code).toBe(ERROR_CODES.TRANSFER_LINES_MISMATCH);
+
+      // The second line of the body is the over-received one, so the path names index 1.
+      const [l0, l1] = allOf(sent);
+      const over = await receive(sent.id, [l0!, { ...l1!, receivedQty: '21' }]).expect(422);
+      expect(over.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+      expect(over.body.details.fields).toEqual([{ path: 'lines.1.receivedQty', code: 'custom' }]);
+
+      const early = await receive(sent.id, allOf(sent), skB.token, ago(6 * HOUR)).expect(422);
+      expect(early.body.details.fields).toEqual([{ path: 'occurredAt', code: 'custom' }]);
+
+      expect((await ctx.owner.transfer.findUniqueOrThrow({ where: { id: sent.id } })).status).toBe('DISPATCHED');
+      expect(await transferIns(sent.id)).toHaveLength(0);
+    });
+
+    it('voiding a TRANSFER_OUT directly is MOVEMENT_NOT_VOIDABLE', async () => {
+      await receipt().expect(201);
+      const sent = (await dispatch().expect(201)).body;
+      const out = await ctx.owner.movement.findFirstOrThrow({ where: { type: 'TRANSFER_OUT', transferLineId: sent.lines[0].id } });
+      const res = await post(`/movements/${out.id}/void`, { reason: 'trying it' }, sm.token).expect(409);
+      expect(res.body.code).toBe(ERROR_CODES.MOVEMENT_NOT_VOIDABLE);
+    });
+  });
+
+  describe('archive guard (Review Focus 5)', () => {
+    it('archiving A or B with a DISPATCHED transfer is PROJECT_HAS_TRANSFERS_IN_TRANSIT; after receipt it succeeds', async () => {
+      await receipt().expect(201);
+      const sent = (await dispatch().expect(201)).body;
+      for (const id of [projectA, projectB]) {
+        const res = await post(`/projects/${id}/archive`, {}, mgmt.token).expect(409);
+        expect(res.body.code).toBe(ERROR_CODES.PROJECT_HAS_TRANSFERS_IN_TRANSIT);
+      }
+      // A project the transfer does not name is unaffected.
+      await post(`/projects/${projectC}/archive`, {}, mgmt.token).expect(201);
+
+      await receive(sent.id, allOf(sent)).expect(201);
+      await post(`/projects/${projectA}/archive`, {}, mgmt.token).expect(201);
+      await post(`/projects/${projectB}/archive`, {}, mgmt.token).expect(201);
+    });
+  });
+
+  describe('destinations', () => {
+    it("a storekeeper of A gets the other active projects (not A, not an archived one, not another company's); B's storekeeper cannot ask for A; an accountant is refused", async () => {
+      const archived = (await ctx.owner.project.create({ data: { companyId, name: 'Site D', status: 'ARCHIVED' } })).id;
+      const other = await http()
+        .post('/auth/signup')
+        .send({ companyName: 'Other', name: 'Other', email: 'other@example.com', password: PASSWORD, locale: 'en' })
+        .expect(201);
+      await ctx.owner.project.create({ data: { companyId: other.body.company.id, name: 'Theirs' } });
+
+      const res = await get(`/transfers/destinations?fromProjectId=${projectA}`, skA.token).expect(200);
+      expect(res.body).toEqual([
+        { id: projectB, name: 'Site B' },
+        { id: projectC, name: 'Site C' },
+      ]);
+      expect(res.body.map((p: { id: string }) => p.id)).not.toContain(archived);
+
+      expect((await get(`/transfers/destinations?fromProjectId=${projectB}`, skA.token).expect(403)).body.code).toBe(ERROR_CODES.FORBIDDEN);
+      const acct = await newUser('ACCOUNTANT', projectA);
+      await get(`/transfers/destinations?fromProjectId=${projectA}`, acct.token).expect(403);
+      await get('/transfers/destinations', skA.token).expect(422);
+      // A manager may ask for any source.
+      expect((await get(`/transfers/destinations?fromProjectId=${projectB}`, sm.token).expect(200)).body).toHaveLength(2);
+    });
+  });
+
+  describe('lists', () => {
+    it('A\'s storekeeper lists A\'s outgoing; B\'s sees it incoming; C\'s storekeeper sees neither', async () => {
+      await receipt().expect(201);
+      const sent = (await dispatch().expect(201)).body;
+      const ids = async (t: string, query = '') => ((await get(`/transfers${query}`, t).expect(200)).body.items as { id: string }[]).map((r) => r.id);
+
+      expect(await ids(skA.token)).toEqual([sent.id]);
+      expect(await ids(skA.token, '?direction=outgoing')).toEqual([sent.id]);
+      expect(await ids(skA.token, '?direction=incoming')).toEqual([]);
+      expect(await ids(skB.token, '?direction=incoming')).toEqual([sent.id]);
+      expect(await ids(skC.token)).toEqual([]);
+      expect(await ids(mgmt.token)).toEqual([sent.id]);
+      expect(await ids(mgmt.token, `?projectId=${projectC}`)).toEqual([]);
+      expect(await ids(mgmt.token, `?projectId=${projectB}&direction=incoming`)).toEqual([sent.id]);
+      expect(await ids(mgmt.token, '?status=RECEIVED')).toEqual([]);
+      // A scoped role naming another project is refused, not silently re-scoped.
+      await get(`/transfers?projectId=${projectA}`, skC.token).expect(403);
+    });
+
+    it('pages with a cursor, newest first', async () => {
+      await receipt().expect(201);
+      const first = (await dispatch({ lines: [{ itemId, qty: '1' }] }).expect(201)).body.id;
+      const second = (await dispatch({ lines: [{ itemId, qty: '1' }] }).expect(201)).body.id;
+      const page1 = (await get('/transfers?limit=1', mgmt.token).expect(200)).body;
+      expect(page1.items.map((r: { id: string }) => r.id)).toEqual([second]);
+      const page2 = (await get(`/transfers?limit=1&cursor=${page1.nextCursor}`, mgmt.token).expect(200)).body;
+      expect(page2.items.map((r: { id: string }) => r.id)).toEqual([first]);
+      expect(page2.nextCursor).toBeNull();
+    });
+  });
+
+  describe('audit', () => {
+    it('writes a row for dispatch, receipt (with discrepancies) and cancel', async () => {
+      await receipt().expect(201);
+      const a = (await dispatch({ lines: [{ itemId, qty: '30' }] }).expect(201)).body;
+      await receive(a.id, [{ lineId: a.lines[0].id, receivedQty: '25' }]).expect(201);
+      const b = (await dispatch({ lines: [{ itemId, qty: '10' }] }).expect(201)).body;
+      await cancel(b.id).expect(201);
+
+      const rows = await ctx.owner.auditLog.findMany({ where: { companyId, entity: 'Transfer' }, orderBy: { at: 'asc' } });
+      expect(rows.map((r) => [r.action, r.entityId])).toEqual([
+        ['TRANSFER_DISPATCHED', a.id],
+        ['TRANSFER_RECEIVED', a.id],
+        ['TRANSFER_DISPATCHED', b.id],
+        ['TRANSFER_CANCELLED', b.id],
+      ]);
+      expect(rows[1]!.after).toMatchObject({
+        status: 'PARTIALLY_RECEIVED',
+        discrepancies: [{ lineId: a.lines[0].id, itemId, shortQty: '5', shortValue: '4000' }],
+      });
+      expect(rows[3]!.after).toMatchObject({ reason: 'sent to the wrong site' });
+    });
+  });
+});

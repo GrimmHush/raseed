@@ -50,6 +50,31 @@ export const ERROR_CODES = {
   PROJECT_NAME_TAKEN: 'PROJECT_NAME_TAKEN',
   CATEGORY_NAME_TAKEN: 'CATEGORY_NAME_TAKEN',
   HOME_PROJECT_REQUIRED: 'HOME_PROJECT_REQUIRED',
+
+  /** The movement has already been voided; a movement can be voided once. */
+  MOVEMENT_ALREADY_VOIDED: 'MOVEMENT_ALREADY_VOIDED',
+  /** The movement's type cannot be voided or corrected (a VOID itself, or a transfer movement). */
+  MOVEMENT_NOT_VOIDABLE: 'MOVEMENT_NOT_VOIDABLE',
+  /** Voiding or correcting would break later records that depend on this movement (e.g. a return referencing an issue). */
+  MOVEMENT_HAS_DEPENDENTS: 'MOVEMENT_HAS_DEPENDENTS',
+  /** A direct void or correction was attempted after the 24-hour edit window; an edit request is required. */
+  EDIT_WINDOW_CLOSED: 'EDIT_WINDOW_CLOSED',
+  /** A return's sourceMovementId is not an ISSUE of the same item in the same project. */
+  RETURN_SOURCE_INVALID: 'RETURN_SOURCE_INVALID',
+  /** The returned quantity, with earlier returns, exceeds the quantity of the source issue. */
+  RETURN_EXCEEDS_ISSUED: 'RETURN_EXCEEDS_ISSUED',
+  /** The movement already has a pending edit request. */
+  EDIT_REQUEST_PENDING: 'EDIT_REQUEST_PENDING',
+  /** The edit request has already been decided or cancelled, so it cannot be decided or cancelled again. */
+  EDIT_REQUEST_NOT_PENDING: 'EDIT_REQUEST_NOT_PENDING',
+  /** A transfer names the same project as source and destination. */
+  TRANSFER_SAME_PROJECT: 'TRANSFER_SAME_PROJECT',
+  /** The transfer is no longer DISPATCHED, so it cannot be received or cancelled. */
+  TRANSFER_NOT_IN_TRANSIT: 'TRANSFER_NOT_IN_TRANSIT',
+  /** The received lines do not match the transfer's dispatched lines (missing, unknown, or over-received). */
+  TRANSFER_LINES_MISMATCH: 'TRANSFER_LINES_MISMATCH',
+  /** The project cannot be archived while transfers to or from it are still in transit. */
+  PROJECT_HAS_TRANSFERS_IN_TRANSIT: 'PROJECT_HAS_TRANSFERS_IN_TRANSIT',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

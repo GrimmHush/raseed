@@ -1,0 +1,126 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { StrictMode } from 'react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthProvider } from '../auth/AuthProvider';
+import { initI18n, setLocale } from '../i18n';
+import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { TransferDetail } from './TransferDetail';
+
+const L1 = '55555555-5555-4555-8555-555555555555';
+const view = (over: Record<string, unknown> = {}) => ({
+  id: 't1', status: 'DISPATCHED', from: { id: 'p1', name: 'Westlands' }, to: { id: 'p2', name: 'Karen' },
+  occurredAt: '2026-11-10T09:00:00.000Z', docNo: 'DN-7', note: null, dispatchedBy: { id: 'u', name: 'Saif' },
+  receivedAt: null, receivedBy: null, cancelledAt: null, cancelledBy: null, cancelReason: null,
+  createdAt: '2026-11-10T09:00:00.000Z', hasDiscrepancy: false, discrepancyValue: '0', canReceive: true, canCancel: true,
+  lines: [{
+    id: L1, item: { id: 'i1', code: 'CEM-01', nameEn: 'Cement', nameAr: 'أسمنت', unit: 'bag' },
+    sentQty: '10', receivedQty: null, unitCost: '20', shortQty: null, shortValue: null,
+  }],
+  ...over,
+});
+const received = view({
+  status: 'PARTIALLY_RECEIVED', canReceive: false, canCancel: false, hasDiscrepancy: true, discrepancyValue: '80.00',
+  receivedAt: '2026-11-12T09:00:00.000Z', receivedBy: { id: 'u', name: 'Saif' },
+  lines: [{ ...view().lines[0]!, receivedQty: '6', shortQty: '4', shortValue: '80.00' }],
+});
+const session = reply(200, {
+  accessToken: 't',
+  user: { id: 'u', name: 'Saif', role: 'STORES_MANAGER', locale: 'en', homeProjectId: 'p2' },
+  company: { id: 'c', name: 'Co', defaultLocale: 'en' },
+});
+
+function open(handlers: Parameters<typeof stubApi>[0]) {
+  const mock = stubApi({ '/auth/refresh': session, ...handlers });
+  render(
+    <StrictMode>
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/transfers/t1']}>
+          <Routes>
+            <Route path="/transfers/:id" element={<TransferDetail />} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    </StrictMode>,
+  );
+  return mock;
+}
+const get = (v: unknown) => reply(200, v);
+
+describe('TransferDetail', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('receiving a line short highlights it and shows the short value from the server only after submit', async () => {
+    const u = userEvent.setup();
+    const mock = open({ '/transfers/t1': get(view()), '/transfers/t1/receive': reply(201, received) });
+    const input = await screen.findByLabelText(/Received quantity for/);
+    expect(input).toHaveValue('10');
+    expect(screen.queryByText('Less than sent')).not.toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: '6' } });
+    expect(screen.getByText('Less than sent')).toBeInTheDocument();
+    // Nothing is computed client-side: no short value is on the page before the server has answered.
+    expect(screen.queryByText('80.00')).not.toBeInTheDocument();
+    expect(screen.queryByText(/80/)).not.toBeInTheDocument();
+
+    await u.click(screen.getByRole('button', { name: 'Confirm receipt' }));
+    expect((await screen.findAllByText('80.00')).length).toBeGreaterThan(0);
+    expect(bodyOf(callsTo(mock, '/transfers/t1/receive')[0]).lines).toEqual([{ lineId: L1, receivedQty: '6' }]);
+    expect(screen.queryByRole('button', { name: 'Confirm receipt' })).not.toBeInTheDocument();
+  });
+
+  it('refuses a quantity above what was sent without calling the server', async () => {
+    const u = userEvent.setup();
+    const mock = open({ '/transfers/t1': get(view()), '/transfers/t1/receive': reply(201, received) });
+    fireEvent.change(await screen.findByLabelText(/Received quantity for/), { target: { value: '11' } });
+    await u.click(screen.getByRole('button', { name: 'Confirm receipt' }));
+    expect(await screen.findByText('Enter a quantity, no more than was sent.')).toBeInTheDocument();
+    expect(callsTo(mock, '/transfers/t1/receive')).toHaveLength(0);
+  });
+
+  it('canReceive false hides the receive form', async () => {
+    open({ '/transfers/t1': get(view({ canReceive: false })) });
+    expect(await screen.findByText('CEM-01')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirm receipt' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Received quantity for/)).not.toBeInTheDocument();
+  });
+
+  it('TRANSFER_NOT_IN_TRANSIT renders translated', async () => {
+    const u = userEvent.setup();
+    open({ '/transfers/t1': get(view()), '/transfers/t1/receive': reply(409, { code: 'TRANSFER_NOT_IN_TRANSIT' }) });
+    await screen.findByLabelText(/Received quantity for/);
+    await u.click(screen.getByRole('button', { name: 'Confirm receipt' }));
+    expect(await screen.findByText('This transfer is no longer in transit.')).toBeInTheDocument();
+  });
+
+  it('cancels with a reason from a dialog that survives StrictMode', async () => {
+    const u = userEvent.setup();
+    const mock = open({
+      '/transfers/t1': get(view()),
+      '/transfers/t1/cancel': reply(201, view({ status: 'CANCELLED', canReceive: false, canCancel: false, cancelReason: 'wrong site' })),
+    });
+    await u.click(await screen.findByRole('button', { name: 'Cancel transfer' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveAttribute('open');
+    await u.click(within(dialog).getByRole('button', { name: 'Cancel transfer' }));
+    expect(await screen.findByText('Give a reason.')).toBeInTheDocument();
+    expect(callsTo(mock, '/transfers/t1/cancel')).toHaveLength(0);
+    await u.type(within(dialog).getByLabelText('Reason'), 'wrong site');
+    await u.click(within(dialog).getByRole('button', { name: 'Cancel transfer' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(bodyOf(callsTo(mock, '/transfers/t1/cancel')[0])).toEqual({ reason: 'wrong site' });
+    expect(await screen.findByText('Cancelled')).toBeInTheDocument();
+  });
+
+  it('hides cancel when canCancel is false', async () => {
+    open({ '/transfers/t1': get(view({ canCancel: false })) });
+    await screen.findByText('CEM-01');
+    expect(screen.queryByRole('button', { name: 'Cancel transfer' })).not.toBeInTheDocument();
+  });
+});

@@ -1,9 +1,11 @@
 import { Fragment, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { formatMoney, formatQty, MovementType, type LocaleValue } from '@raseed/shared';
 import type { CardRow } from '../api/queries';
-import { localDay } from './movementBody';
+import { localDay, type MovementPrefill } from './movementBody';
 import { PriceEntry } from './PriceEntry';
+import { VoidDialog } from './VoidDialog';
 import { Button } from './ui/Button';
 
 const DASH = '—';
@@ -58,11 +60,34 @@ export interface CardTableProps {
   canEnterPrice?: (row: CardRow) => boolean;
   /** Called once the server has answered a price entry: the caller re-reads the card and shows this text. */
   onPriceSettled?: (notice: string) => void;
+  /**
+   * The item this card is for. A row carries no item id, and the correct and request screens
+   * prefill from the row, so it is passed here from the card's own route.
+   */
+  itemId: string;
+  /** Called once a void went through, so the caller re-reads the card. */
+  onVoided?: () => void;
 }
 
-export function CardTable({ rows, locale, projectName, canEnterPrice, onPriceSettled }: CardTableProps) {
+/** What the correct and request-change screens start from, handed over as router state (the API has no single-movement read). */
+const prefillOf = (row: CardRow, itemId: string): MovementPrefill => ({
+  id: row.id,
+  type: row.type,
+  projectId: row.projectId,
+  itemId,
+  qty: row.qty,
+  unitPrice: row.unitPrice,
+  unitCost: row.unitCost,
+  direction: row.direction,
+  occurredAt: row.occurredAt,
+});
+
+const actionsOffered = (row: CardRow): boolean => row.actions.void || row.actions.correct || row.actions.requestEdit;
+
+export function CardTable({ rows, locale, projectName, canEnterPrice, onPriceSettled, itemId, onVoided }: CardTableProps) {
   const { t } = useTranslation('movements');
   const [pricing, setPricing] = useState<string | null>(null);
+  const [voiding, setVoiding] = useState<string | null>(null);
   const th = 'whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-slate-600';
   const td = 'px-3 py-2 text-start align-top tabular-nums';
 
@@ -73,7 +98,7 @@ export function CardTable({ rows, locale, projectName, canEnterPrice, onPriceSet
   const anchor = rows.find(needsPrice)?.id ?? null;
   // No column at all when nothing in view can be acted on: an empty column of empty cells reads as
   // a feature that is broken rather than as one that does not apply.
-  const actions = rows.some(offersPrice);
+  const actions = rows.some((row) => offersPrice(row) || actionsOffered(row));
   const columns = 8 + (projectName ? 1 : 0) + (actions ? 1 : 0);
 
   return (
@@ -121,6 +146,17 @@ export function CardTable({ rows, locale, projectName, canEnterPrice, onPriceSet
                       {row.negative && <Badge tone="amber">{t('card.negative')}</Badge>}
                       {row.pricePending && <Badge tone="amber">{t('card.pricePending')}</Badge>}
                     </span>
+                    {row.voided && row.voidReason && (
+                      // Inline-block: the row's line-through stops at it, and the reason is what the strike-through needs.
+                      <span className="inline-block text-xs text-slate-600 no-underline">
+                        {t('card.voidReason')}: <bdi>{row.voidReason}</bdi>
+                      </span>
+                    )}
+                    {row.transferId && (
+                      <Link to={`/transfers/${row.transferId}`} className="inline-block text-xs font-semibold text-brand-700 underline">
+                        {t('card.viewTransfer')}
+                      </Link>
+                    )}
                   </div>
                 </td>
                 <td className={td} data-cell={row.direction === 'IN' ? 'qty' : undefined}>{row.direction === 'IN' ? qty : ''}</td>
@@ -131,11 +167,36 @@ export function CardTable({ rows, locale, projectName, canEnterPrice, onPriceSet
                 <td className={td} data-testid="running-value">{row.runningBalance ? formatMoney(row.runningBalance.value, locale) : DASH}</td>
                 {actions && (
                   <td className={td}>
+                    <div className="flex flex-wrap gap-1">
                     {offer && !open && (
                       <Button variant="ghost" className="min-h-11 whitespace-nowrap px-2" onClick={() => setPricing(row.id)}>
                         {t('card.price.action')}
                       </Button>
                     )}
+                    {row.actions.void && (
+                      <Button variant="ghost" className="min-h-11 whitespace-nowrap px-2" onClick={() => setVoiding(row.id)}>
+                        {t('card.rowActions.void')}
+                      </Button>
+                    )}
+                    {row.actions.correct && (
+                      <Link
+                        to={`/movements/${row.id}/correct`}
+                        state={{ movement: prefillOf(row, itemId) }}
+                        className="flex min-h-11 items-center whitespace-nowrap rounded-lg px-2 text-sm font-semibold text-brand-700 hover:bg-brand-50"
+                      >
+                        {t('card.rowActions.correct')}
+                      </Link>
+                    )}
+                    {row.actions.requestEdit && (
+                      <Link
+                        to={`/movements/${row.id}/request-edit`}
+                        state={{ movement: prefillOf(row, itemId) }}
+                        className="flex min-h-11 items-center whitespace-nowrap rounded-lg px-2 text-sm font-semibold text-brand-700 hover:bg-brand-50"
+                      >
+                        {t('card.rowActions.requestEdit')}
+                      </Link>
+                    )}
+                    </div>
                   </td>
                 )}
               </tr>
@@ -153,6 +214,13 @@ export function CardTable({ rows, locale, projectName, canEnterPrice, onPriceSet
           })}
         </tbody>
       </table>
+      {voiding && (
+        <VoidDialog
+          movementId={voiding}
+          onClose={() => setVoiding(null)}
+          onVoided={() => { setVoiding(null); onVoided?.(); }}
+        />
+      )}
     </div>
   );
 }

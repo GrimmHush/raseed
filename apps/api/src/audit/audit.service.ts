@@ -1,5 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { ERROR_CODES, type AuditListQuery } from '@raseed/shared';
+import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
@@ -11,6 +13,28 @@ export interface AuditEntry {
   before?: Prisma.InputJsonValue;
   after?: Prisma.InputJsonValue;
   ip?: string;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** The position a page ended at, as an opaque (at, id) key: stable when newer rows arrive. */
+function encodeCursor(row: { at: Date; id: string }): string {
+  return Buffer.from(JSON.stringify([row.at.toISOString(), row.id])).toString('base64url');
+}
+
+function decodeCursor(cursor: string): { at: Date; id: string } {
+  try {
+    const [at, id] = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as unknown[];
+    if (typeof at === 'string' && typeof id === 'string' && UUID.test(id)) {
+      const date = new Date(at);
+      if (!Number.isNaN(date.getTime())) return { at: date, id };
+    }
+  } catch {
+    // falls through to the refusal below
+  }
+  throw new DomainException(ERROR_CODES.VALIDATION_FAILED, HttpStatus.UNPROCESSABLE_ENTITY, {
+    fields: [{ path: 'cursor', code: 'custom' }],
+  });
 }
 
 @Injectable()
@@ -43,5 +67,48 @@ export class AuditService {
         ip: entry.ip ?? tenant.ip ?? null,
       }),
     });
+  }
+
+  /** Newest first with an (at, id) keyset cursor. Tenancy extension + RLS scope the company. */
+  async list(query: AuditListQuery) {
+    const after = query.cursor ? decodeCursor(query.cursor) : null;
+    const and: Prisma.AuditLogWhereInput[] = [];
+    if (after) and.push({ OR: [{ at: { lt: after.at } }, { at: after.at, id: { lt: after.id } }] });
+    const found = await this.prisma.db.auditLog.findMany({
+      where: {
+        ...(query.entity ? { entity: query.entity } : {}),
+        ...(query.entityId ? { entityId: query.entityId } : {}),
+        ...(query.actorId ? { actorId: query.actorId } : {}),
+        ...(query.from || query.to
+          ? { at: { ...(query.from ? { gte: new Date(query.from) } : {}), ...(query.to ? { lte: new Date(query.to) } : {}) } }
+          : {}),
+        AND: and,
+      },
+      orderBy: [{ at: 'desc' }, { id: 'desc' }],
+      take: query.limit + 1,
+    });
+    const page = found.slice(0, query.limit);
+
+    const actorIds = [...new Set(page.map((r) => r.actorId).filter((id): id is string => id !== null))];
+    const users = actorIds.length
+      ? await this.prisma.db.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, name: true } })
+      : [];
+    const names = new Map(users.map((u) => [u.id, u.name]));
+
+    return {
+      rows: page.map((r) => ({
+        id: r.id,
+        at: r.at.toISOString(),
+        action: r.action,
+        entity: r.entity,
+        entityId: r.entityId,
+        actor: r.actorId ? { id: r.actorId, name: names.get(r.actorId) ?? '' } : null,
+        before: r.before,
+        after: r.after,
+        ip: r.ip,
+        deviceId: r.deviceId,
+      })),
+      nextCursor: found.length > page.length ? encodeCursor(page[page.length - 1]!) : null,
+    };
   }
 }

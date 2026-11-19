@@ -1,7 +1,8 @@
 import { Prisma } from '@prisma/client';
+import { ERROR_CODES } from '@raseed/shared';
 import type { PrismaService } from '../prisma/prisma.service';
 import { tenantStorage, type TenantContext } from '../tenancy/tenant-context';
-import { ValuationService } from './valuation.service';
+import { ValuationService, ledgerKey, parseLedgerKey } from './valuation.service';
 
 const COMPANY = '00000000-0000-4000-8000-000000000000';
 
@@ -25,6 +26,7 @@ function ledger(stored: { unitCost: string | null; totalValue: string | null }[]
     sourceUnitCost: null,
     voided: false,
     voidsMovementId: null,
+    sourceMovementId: null,
     unitCost: stored[i]!.unitCost === null ? null : new Prisma.Decimal(stored[i]!.unitCost!),
     totalValue: stored[i]!.totalValue === null ? null : new Prisma.Decimal(stored[i]!.totalValue!),
   }));
@@ -146,5 +148,355 @@ describe('ValuationService.recompute', () => {
     ]);
     await run(() => service.recompute(PROJECT, ITEM));
     expect(db.movement.updateMany).toHaveBeenCalledTimes(2);
+  });
+});
+
+/** A movement row as `readLedger` returns it, for ledgers the fixtures above do not cover. */
+function ledgerRow(id: string, direction: 'IN' | 'OUT', qty: string, day: number) {
+  return {
+    id,
+    type: (direction === 'IN' ? 'RECEIPT' : 'ISSUE') as string,
+    direction,
+    qty: new Prisma.Decimal(qty),
+    unitPrice: direction === 'IN' ? new Prisma.Decimal('10') : null,
+    pricePending: false,
+    sourceUnitCost: null,
+    voided: false,
+    voidsMovementId: null as string | null,
+    sourceMovementId: null,
+    occurredAt: new Date(day),
+    createdAt: new Date(day),
+    unitCost: null,
+    totalValue: null,
+  };
+}
+
+describe('ValuationService.lockLedgers', () => {
+  const ITEM_LOW = '11111111-0000-4000-8000-000000000000';
+  const ITEM_HIGH = 'ffffffff-0000-4000-8000-000000000000';
+
+  /**
+   * Two requests that lock the same items in different orders can deadlock; ascending itemId
+   * is the one order every multi-ledger caller shares, so the method imposes it rather than
+   * trusting each caller to sort.
+   */
+  it('lockLedgers takes item locks in ascending itemId order regardless of input order', async () => {
+    const { db, service } = setup(PRICED);
+    const sequence: string[] = [];
+    db.$queryRaw.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const sql = [...strings.raw].join('?');
+      if (sql.includes('FOR NO KEY UPDATE')) sequence.push(`lock ${String(values[1])}`);
+      else sequence.push(`read ${String(values[1])}:${String(values[2])}`);
+      return [{ id: 'x', qty: '5' }];
+    });
+    const result = await run(() =>
+      service.lockLedgers([
+        { projectId: PROJECT, itemId: ITEM_HIGH },
+        { projectId: PROJECT, itemId: ITEM_LOW },
+        // The same item in a second project is one lock: the item row covers every ledger of it.
+        { projectId: COMPANY, itemId: ITEM_HIGH },
+      ]),
+    );
+    // Every lock before any balance is read: a quantity read before the last lock is a number a
+    // concurrent writer on that later item could still be changing.
+    expect(sequence).toEqual([
+      `lock ${ITEM_LOW}`,
+      `lock ${ITEM_HIGH}`,
+      `read ${PROJECT}:${ITEM_HIGH}`,
+      `read ${PROJECT}:${ITEM_LOW}`,
+      `read ${COMPANY}:${ITEM_HIGH}`,
+    ]);
+    expect([...result.keys()]).toEqual([`${PROJECT}:${ITEM_HIGH}`, `${PROJECT}:${ITEM_LOW}`, `${COMPANY}:${ITEM_HIGH}`]);
+    expect(result.get(`${PROJECT}:${ITEM_LOW}`)!.toString()).toBe('5');
+  });
+
+  it("lockLedger is the one-key call, returning that ledger's available quantity", async () => {
+    const { db, service, raw } = setup(PRICED);
+    db.$queryRaw.mockImplementation(async (strings: TemplateStringsArray) => {
+      raw.push([...strings.raw].join('?'));
+      return [{ id: ITEM, qty: '7.5' }];
+    });
+    const available = await run(() => service.lockLedger(PROJECT, ITEM));
+    expect(available.toString()).toBe('7.5');
+    expect(locks(raw)).toHaveLength(1);
+  });
+});
+
+describe('ValuationService.assertNoNewNegatives', () => {
+  const C = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const D = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const V = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+  const ledgerOf = [{ projectId: PROJECT, itemId: ITEM }];
+
+  /** The ledger as it reads AFTER the request's writes, which is all the guard ever reads. */
+  function guardOver(rows: ReturnType<typeof ledgerRow>[]) {
+    const ctx = setup(PRICED);
+    ctx.db.movement.findMany.mockImplementation((async () => rows) as never);
+    return ctx;
+  }
+
+  /**
+   * The healthy save, outbound included: a ledger with no negative position after the write
+   * cannot have gained one, so the recompute's own read and replay are the whole cost.
+   */
+  it('passes a healthy ledger on the recompute alone, with exactly one ledger read', async () => {
+    const { db, service } = guardOver([ledgerRow(A, 'IN', '10', 1), ledgerRow(B, 'OUT', '4', 2)]);
+    await run(() => service.assertNoNewNegatives({ keys: ledgerOf, insertedIds: [B], voidedIds: [] }));
+    expect(db.movement.findMany).toHaveBeenCalledTimes(1);
+    expect(db.itemBalance.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes a ledger already negative at the same positions (D-016), still with one read', async () => {
+    // Receipt 10, issue 15 (historically negative), receipt 20, then the request's issue of 1.
+    const { db, service } = guardOver([
+      ledgerRow(A, 'IN', '10', 1),
+      ledgerRow(B, 'OUT', '15', 2),
+      ledgerRow(D, 'IN', '20', 3),
+      ledgerRow(C, 'OUT', '1', 4),
+    ]);
+    await expect(
+      run(() => service.assertNoNewNegatives({ keys: ledgerOf, insertedIds: [C], voidedIds: [] })),
+    ).resolves.toBeUndefined();
+    // The "before" ledger is rebuilt from the rows the recompute read, not read again.
+    expect(db.movement.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('throws with addedAt for a new position', async () => {
+    // The request's issue of 1 is back-dated before any receipt.
+    const { service } = guardOver([
+      ledgerRow(C, 'OUT', '1', 0),
+      ledgerRow(A, 'IN', '10', 1),
+      ledgerRow(B, 'OUT', '15', 2),
+    ]);
+    await expect(
+      run(() => service.assertNoNewNegatives({ keys: ledgerOf, insertedIds: [C], voidedIds: [] })),
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.INSUFFICIENT_STOCK,
+      details: { projectId: PROJECT, itemId: ITEM, negativeAt: [C, B], addedAt: [C] },
+    });
+  });
+
+  /**
+   * Voiding a receipt the later issue relied on. The VOID row is inserted and the receipt's flag
+   * flipped; without `voidedIds` the rebuilt "before" would still read the receipt as voided,
+   * already be negative at the issue, and wave the request through.
+   */
+  it('throws when a void (inserted VOID plus flipped flag) creates a negative position', async () => {
+    const { service } = guardOver([
+      ledgerRow(A, 'IN', '10', 1),
+      { ...ledgerRow(B, 'IN', '5', 2), voided: true },
+      ledgerRow(C, 'OUT', '12', 3),
+      { ...ledgerRow(V, 'OUT', '5', 4), type: 'VOID', unitPrice: null, voidsMovementId: B },
+    ]);
+    await expect(
+      run(() => service.assertNoNewNegatives({ keys: ledgerOf, insertedIds: [V], voidedIds: [B] })),
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.INSUFFICIENT_STOCK,
+      details: { negativeAt: [C], addedAt: [C] },
+    });
+  });
+
+  /**
+   * Task 5's correction shape: the void alone would leave the issue short, but the replacement
+   * inserted in the same request covers it. The final state is what is judged, so it passes.
+   */
+  it('passes a void whose transient negative a replacement in the same delta resolves', async () => {
+    const R = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+    const { service } = guardOver([
+      ledgerRow(A, 'IN', '10', 1),
+      { ...ledgerRow(B, 'IN', '5', 2), voided: true },
+      ledgerRow(R, 'IN', '4', 2),
+      ledgerRow(C, 'OUT', '12', 3),
+      { ...ledgerRow(V, 'OUT', '5', 4), type: 'VOID', unitPrice: null, voidsMovementId: B },
+    ]);
+    await expect(
+      run(() => service.assertNoNewNegatives({ keys: ledgerOf, insertedIds: [V, R], voidedIds: [B] })),
+    ).resolves.toBeUndefined();
+  });
+
+  it('judges each named ledger once, however many times the request names it', async () => {
+    const { db, service } = guardOver([ledgerRow(A, 'IN', '10', 1)]);
+    await run(() =>
+      service.assertNoNewNegatives({ keys: [...ledgerOf, ...ledgerOf], insertedIds: [A], voidedIds: [] }),
+    );
+    expect(db.movement.findMany).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ValuationService cross-ledger propagation (D-018)', () => {
+  const P_A = 'a0000000-0000-4000-8000-000000000000';
+  const P_B = 'b0000000-0000-4000-8000-000000000000';
+  const LINE_AB = 'a1000000-0000-4000-8000-000000000000';
+  const LINE_BA = 'b1000000-0000-4000-8000-000000000000';
+
+  type Row = Omit<ReturnType<typeof ledgerRow>, 'unitPrice' | 'sourceUnitCost' | 'unitCost' | 'totalValue'> & {
+    projectId: string;
+    transferLineId: string | null;
+    unitPrice: Prisma.Decimal | null;
+    sourceUnitCost: Prisma.Decimal | null;
+    unitCost: Prisma.Decimal | null;
+    totalValue: Prisma.Decimal | null;
+  };
+
+  function row(projectId: string, id: string, fields: Partial<Row>, day: number): Row {
+    return {
+      ...ledgerRow(id, 'IN', '1', day),
+      projectId,
+      transferLineId: null,
+      unitPrice: null,
+      // Every stored figure is the stale zero a pending receipt left behind.
+      unitCost: new Prisma.Decimal(0),
+      totalValue: new Prisma.Decimal(0),
+      ...fields,
+    } as Row;
+  }
+
+  /**
+   * A: a receipt of 100 just priced at 10 (its stored cost still the provisional 0), then 40 sent
+   * to B on day 2, and on day 5 the 10 that B sent back. B: the 40 received on day 3, 10 of it
+   * sent back to A on day 4. Cost flows A -> B -> A, and every receipt is dated after its dispatch.
+   */
+  function world() {
+    return stub([
+      row(P_A, 'a-receipt', { type: 'RECEIPT', qty: new Prisma.Decimal(100), unitPrice: new Prisma.Decimal(10) }, 1),
+      row(P_A, 'a-out', { type: 'TRANSFER_OUT', direction: 'OUT', qty: new Prisma.Decimal(40), transferLineId: LINE_AB }, 2),
+      row(P_B, 'b-in', { type: 'TRANSFER_IN', qty: new Prisma.Decimal(40), sourceUnitCost: new Prisma.Decimal(0), transferLineId: LINE_AB }, 3),
+      row(P_B, 'b-out', { type: 'TRANSFER_OUT', direction: 'OUT', qty: new Prisma.Decimal(10), transferLineId: LINE_BA }, 4),
+      row(P_A, 'a-in', { type: 'TRANSFER_IN', qty: new Prisma.Decimal(10), sourceUnitCost: new Prisma.Decimal(0), transferLineId: LINE_BA }, 5),
+    ]);
+  }
+
+  /** An in-memory database over `rows`: just the queries the recompute and propagation make. */
+  function stub(rows: Row[]) {
+    const lines = new Map<string, string | null>(
+      [...new Set(rows.map((r) => r.transferLineId).filter((id): id is string => id !== null))].map((id) => [id, '0']),
+    );
+    const reads: string[] = [];
+    type Where = Record<string, unknown>;
+    const db = {
+      $queryRaw: jest.fn(async () => [{ id: ITEM, qty: '0' }]),
+      movement: {
+        findMany: jest.fn(async ({ where }: { where: Where }) => {
+          if (typeof where.projectId === 'string') {
+            reads.push(where.projectId);
+            return rows.filter((r) => r.projectId === where.projectId).map((r) => ({ ...r }));
+          }
+          const ids = (where.id as { in: string[] }).in;
+          return rows.filter((r) => ids.includes(r.id) && r.transferLineId !== null).map((r) => ({ id: r.id, transferLineId: r.transferLineId }));
+        }),
+        findFirst: jest.fn(async ({ where }: { where: Where }) => {
+          const hit = rows.find((r) => r.transferLineId === where.transferLineId && r.type === where.type && !r.voided);
+          return hit ? { id: hit.id, projectId: hit.projectId, sourceUnitCost: hit.sourceUnitCost } : null;
+        }),
+        updateMany: jest.fn(async ({ where, data }: { where: { id: string }; data: Record<string, string> }) => {
+          const target = rows.find((r) => r.id === where.id);
+          if (!target) return { count: 0 };
+          for (const [key, value] of Object.entries(data)) (target as Record<string, unknown>)[key] = new Prisma.Decimal(value);
+          return { count: 1 };
+        }),
+      },
+      transferLine: {
+        updateMany: jest.fn(async ({ where, data }: { where: { id: string }; data: { unitCost: string } }) => {
+          lines.set(where.id, data.unitCost);
+          return { count: 1 };
+        }),
+        count: jest.fn(async () => lines.size),
+      },
+      itemBalance: { upsert: jest.fn(async () => undefined) },
+    };
+    return { rows, lines, reads, db, service: new ValuationService({ db } as unknown as PrismaService) };
+  }
+
+  const cost = (rows: Row[], id: string) => rows.find((r) => r.id === id)!.unitCost!.toString();
+
+  it('propagation stops at a fixpoint across A->B then B->A', async () => {
+    const { service, rows, lines, reads } = world();
+    const result = await run(() => service.recompute(P_A, ITEM));
+
+    // A, then B (its TRANSFER_IN re-sourced), then A again (B's dispatch back changed) -- and stop.
+    expect(reads).toEqual([P_A, P_B, P_A]);
+    for (const p of [P_A, P_B]) expect(reads.filter((r) => r === p).length).toBeLessThanOrEqual(2);
+
+    expect(cost(rows, 'a-out')).toBe('10');
+    expect(lines.get(LINE_AB)).toBe('10');
+    expect(rows.find((r) => r.id === 'b-in')!.sourceUnitCost!.toString()).toBe('10');
+    expect(cost(rows, 'b-in')).toBe('10');
+    expect(cost(rows, 'b-out')).toBe('10');
+    expect(lines.get(LINE_BA)).toBe('10');
+    expect(rows.find((r) => r.id === 'a-in')!.sourceUnitCost!.toString()).toBe('10');
+    expect(cost(rows, 'a-in')).toBe('10');
+    // The first ledger's result, as before propagation existed: 100 - 40 + 10.
+    expect(result.qty.toFixed(0)).toBe('70');
+  });
+
+  it('does no propagation work when no TRANSFER_OUT changed', async () => {
+    const { service, db, reads } = world();
+    await run(() => service.recompute(P_A, ITEM));
+    db.movement.findFirst.mockClear();
+    reads.length = 0;
+    await run(() => service.recompute(P_A, ITEM));
+    expect(reads).toEqual([P_A]);
+    expect(db.movement.findFirst).not.toHaveBeenCalled();
+  });
+
+  /**
+   * Review ruling R5: two sites shuttling their whole stock 60 times, the worst case. Every
+   * dispatch empties its site, so its cost is exactly the previous hop's, and each round of the
+   * worklist settles exactly one more hop, so this takes about 60 replays in all -- far past any flat cap -- yet no ledger
+   * is replayed more than the item's transfer lines + 1, and the late price reaches the end.
+   */
+  it('a late price on the first receipt propagates through 60 A<->B alternations', async () => {
+    const HOPS = 60;
+    const rows: Row[] = [
+      row(P_A, 'receipt', { type: 'RECEIPT', qty: new Prisma.Decimal(1000), unitPrice: new Prisma.Decimal(10) }, 1),
+    ];
+    for (let i = 0; i < HOPS; i += 1) {
+      const [from, to] = i % 2 === 0 ? [P_A, P_B] : [P_B, P_A];
+      const line = `line-${i}`;
+      rows.push(row(from, `out-${i}`, { type: 'TRANSFER_OUT', direction: 'OUT', qty: new Prisma.Decimal(1000), transferLineId: line }, 10 + 2 * i));
+      rows.push(
+        row(to, `in-${i}`, { type: 'TRANSFER_IN', qty: new Prisma.Decimal(1000), sourceUnitCost: new Prisma.Decimal(0), transferLineId: line }, 11 + 2 * i),
+      );
+    }
+    const { service, lines, reads } = stub(rows);
+    await run(() => service.recompute(P_A, ITEM));
+
+    const last = rows.find((r) => r.id === `in-${HOPS - 1}`)!;
+    expect(last.sourceUnitCost!.toString()).toBe('10');
+    expect(last.unitCost!.toString()).toBe('10');
+    expect(lines.get(`line-${HOPS - 1}`)).toBe('10');
+    expect(rows.filter((r) => r.type.startsWith('TRANSFER')).every((r) => r.unitCost!.toString() === '10')).toBe(true);
+    expect(reads.length).toBeGreaterThan(50);
+    for (const p of [P_A, P_B]) expect(reads.filter((r) => r === p).length).toBeLessThanOrEqual(HOPS + 1);
+  });
+
+  it('throws INTERNAL when one ledger is replayed more often than the per-ledger bound', async () => {
+    const { service, db } = world();
+    // A ledger whose TRANSFER_OUT reads as changed on every replay never reaches a fixpoint.
+    let flip = 0;
+    db.movement.findMany.mockImplementation((async ({ where }: { where: Record<string, unknown> }) => {
+      if (typeof where.projectId === 'string') {
+        flip += 1;
+        return [
+          row(String(where.projectId), `r${flip}`, { type: 'RECEIPT', qty: new Prisma.Decimal(10), unitPrice: new Prisma.Decimal(flip) }, 1),
+          row(String(where.projectId), `o${flip}`, { type: 'TRANSFER_OUT', direction: 'OUT', qty: new Prisma.Decimal(1), transferLineId: LINE_AB }, 2),
+        ];
+      }
+      return (where.id as { in: string[] }).in.map((id) => ({ id, transferLineId: LINE_AB }));
+    }) as never);
+    db.movement.findFirst.mockImplementation((async () => ({ id: 'in', projectId: P_B, sourceUnitCost: new Prisma.Decimal(-1) })) as never);
+    // Two live lines: no ledger may be replayed more than 3 times.
+    await expect(run(() => service.recompute(P_A, ITEM))).rejects.toMatchObject({
+      code: ERROR_CODES.INTERNAL,
+      details: { projectId: P_B, replays: 4, bound: 3 },
+    });
+    // A, then B three times; the fourth replay of B is refused before it runs.
+    expect(flip).toBe(4);
+  });
+});
+
+describe('ledgerKey / parseLedgerKey', () => {
+  it('round-trips a ledger key', () => {
+    expect(parseLedgerKey(ledgerKey({ projectId: PROJECT, itemId: ITEM }))).toEqual({ projectId: PROJECT, itemId: ITEM });
   });
 });

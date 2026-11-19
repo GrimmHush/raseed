@@ -93,9 +93,44 @@ export type ReturnReasonValue = (typeof ReturnReason)[keyof typeof ReturnReason]
 /** HANDOVER section 7.2: back-dating beyond this needs STORES_MANAGER. */
 export const DEFAULT_BACKDATE_LIMIT_DAYS = 7;
 
-/** The three types M1 exposes over HTTP. The engine handles all nine (see the M1 plan). */
-export const M1_MOVEMENT_TYPES: readonly MovementTypeValue[] = [
+/** The movement types created through the entry endpoints (VOID and the transfer pair have their own flows). */
+export const ENTRY_MOVEMENT_TYPES: readonly MovementTypeValue[] = [
+  MovementType.RECEIPT,
+  MovementType.ISSUE,
+  MovementType.RETURN_FROM_SITE,
+  MovementType.RETURN_TO_SUPPLIER,
+  MovementType.ADJUSTMENT,
+  MovementType.OPENING_BALANCE,
+];
+
+/** Types a void or correction may target. Excludes VOID itself and the transfer pair, which move as a unit. */
+export const CORRECTABLE_TYPES: readonly MovementTypeValue[] = [
   MovementType.OPENING_BALANCE,
   MovementType.RECEIPT,
   MovementType.ISSUE,
+  MovementType.RETURN_FROM_SITE,
+  MovementType.RETURN_TO_SUPPLIER,
+  MovementType.ADJUSTMENT,
 ];
+
+/** Hours after recording during which the author may void or correct directly. */
+export const EDIT_WINDOW_HOURS = 24;
+
+export const TransferStatus = {
+  DISPATCHED: 'DISPATCHED',
+  RECEIVED: 'RECEIVED',
+  PARTIALLY_RECEIVED: 'PARTIALLY_RECEIVED',
+  CANCELLED: 'CANCELLED',
+} as const;
+export type TransferStatusValue = (typeof TransferStatus)[keyof typeof TransferStatus];
+
+export const EditRequestKind = { VOID: 'VOID', CORRECT: 'CORRECT' } as const;
+export type EditRequestKindValue = (typeof EditRequestKind)[keyof typeof EditRequestKind];
+
+export const EditRequestStatus = {
+  PENDING: 'PENDING',
+  APPROVED: 'APPROVED',
+  REJECTED: 'REJECTED',
+  CANCELLED: 'CANCELLED',
+} as const;
+export type EditRequestStatusValue = (typeof EditRequestStatus)[keyof typeof EditRequestStatus];

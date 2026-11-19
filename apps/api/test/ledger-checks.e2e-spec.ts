@@ -1,6 +1,13 @@
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
-import { deleteLedgerFixture, insertLedgerFixture, type LedgerFixture } from './helpers/ledger-fixture';
+import {
+  deleteLedgerFixture,
+  insertLedgerFixture,
+  insertTransferFixture,
+  type LedgerFixture,
+  type TransferFixture,
+} from './helpers/ledger-fixture';
+import { pgRejection } from './helpers/pg-error';
 
 // CHECK constraints on rows that cannot be repaired by the app role. Run as ADMIN
 // so neither the Zod schemas, the extension nor the column grants are involved: a
@@ -43,6 +50,106 @@ describe('ledger and catalog CHECK constraints', () => {
     });
     it('refuses a negative unit cost', async () => {
       await expect(insertMovement('1', null, '-0.0001')).rejects.toThrow(CHECK);
+    });
+  });
+
+  // M2. Each refusal is asserted by SQLSTATE and constraint name, so a different CHECK (or a
+  // NOT NULL) firing on a malformed probe cannot pass for the one under test.
+  describe('M2 transfers, edit requests and void reasons', () => {
+    let t: TransferFixture;
+    beforeAll(async () => {
+      t = await insertTransferFixture(admin, f);
+    });
+    const expectCheck = async (call: Promise<unknown>, constraint: string) => {
+      const refusal = await pgRejection(call);
+      expect(refusal.code).toBe('23514');
+      expect(refusal.message).toContain(constraint);
+    };
+
+    it('transfers_distinct_projects: refuses a transfer from a project to itself', async () => {
+      await expectCheck(
+        admin.$executeRaw`INSERT INTO transfers (id, "companyId", "fromProjectId", "toProjectId", "occurredAt", "dispatchedById", "updatedAt")
+          VALUES (${randomUUID()}::uuid, ${f.companyId}::uuid, ${f.projectId}::uuid, ${f.projectId}::uuid, now(), ${f.userId}::uuid, now())`,
+        'transfers_distinct_projects',
+      );
+    });
+
+    const insertLine = (sentQty: string, receivedQty: string | null) =>
+      admin.$transaction(async (tx) => {
+        const itemId = randomUUID();
+        await tx.$executeRaw`INSERT INTO items (id, "companyId", code, "nameEn", "categoryId", unit, "createdAt", "updatedAt")
+          VALUES (${itemId}::uuid, ${f.companyId}::uuid, ${`L-${itemId.slice(0, 8)}`}, 'Line item', ${f.categoryId}::uuid, 'bag', now(), now())`;
+        return tx.$executeRaw`INSERT INTO transfer_lines (id, "companyId", "transferId", "itemId", "sentQty", "receivedQty")
+          VALUES (${randomUUID()}::uuid, ${f.companyId}::uuid, ${t.transferId}::uuid, ${itemId}::uuid,
+            ${sentQty}::numeric, ${receivedQty}::numeric)`;
+      });
+
+    it('transfer_lines_sent_positive: refuses a zero or negative sent quantity, accepts the smallest', async () => {
+      await expect(insertLine('0.001', null)).resolves.toBe(1);
+      await expectCheck(insertLine('0', null), 'transfer_lines_sent_positive');
+      await expectCheck(insertLine('-1', null), 'transfer_lines_sent_positive');
+    });
+
+    it('transfer_lines_received_range: accepts 0 to sentQty and NULL, refuses outside it', async () => {
+      await expect(insertLine('5', null)).resolves.toBe(1);
+      await expect(insertLine('5', '0')).resolves.toBe(1);
+      await expect(insertLine('5', '5')).resolves.toBe(1);
+      await expectCheck(insertLine('5', '5.001'), 'transfer_lines_received_range');
+      await expectCheck(insertLine('5', '-0.001'), 'transfer_lines_received_range');
+    });
+
+    it('transfer_lines_received_range also binds a later receipt (an UPDATE)', async () => {
+      await expectCheck(
+        admin.$executeRaw`UPDATE transfer_lines SET "receivedQty" = 11 WHERE id = ${t.transferLineId}::uuid`,
+        'transfer_lines_received_range',
+      );
+    });
+
+    const insertTyped = (type: string, direction: string, reason: string | null) =>
+      admin.$executeRaw`INSERT INTO movements (id, "companyId", "projectId", "itemId", type, direction, qty, "occurredAt", "createdById", reason)
+        VALUES (${randomUUID()}::uuid, ${f.companyId}::uuid, ${f.projectId}::uuid, ${f.itemId}::uuid,
+          ${type}::"MovementType", ${direction}::"MovementDirection", 1, now(), ${f.userId}::uuid, ${reason})`;
+
+    it.each([['ADJUSTMENT'], ['VOID']])('movements_reason_required: refuses %s without a reason, accepts it with one', async (type) => {
+      await expect(insertTyped(type, 'OUT', 'Stock count')).resolves.toBe(1);
+      await expectCheck(insertTyped(type, 'OUT', null), 'movements_reason_required');
+    });
+
+    it('movements_reason_required: other types need no reason', async () => {
+      await expect(insertTyped('ISSUE', 'OUT', null)).resolves.toBe(1);
+    });
+
+    const insertRequest = (status: string) =>
+      admin.$executeRaw`INSERT INTO edit_requests (id, "companyId", "projectId", "movementId", kind, reason, "requestedById", status, "updatedAt")
+        VALUES (${randomUUID()}::uuid, ${f.companyId}::uuid, ${f.projectId}::uuid, ${f.movementId}::uuid, 'CORRECT', 'x',
+          ${f.userId}::uuid, ${status}::"EditRequestStatus", now())`;
+
+    it('edit_requests_one_pending: refuses a second PENDING request on one movement with 23505', async () => {
+      // The fixture already holds one PENDING request on f.movementId.
+      const refusal = await pgRejection(insertRequest('PENDING'));
+      expect(refusal.code).toBe('23505');
+      // Prisma's raw-query error carries only the DETAIL line, never the constraint name, so the
+      // same insert is repeated inside PL/pgSQL, which reads CONSTRAINT_NAME off the error and
+      // re-raises it as the DETAIL, the one field Prisma passes through.
+      // The ids are generated UUIDs, so interpolating them is safe.
+      const named = await pgRejection(
+        admin.$executeRawUnsafe(`
+          DO $$ DECLARE c text; BEGIN
+            INSERT INTO edit_requests (id, "companyId", "projectId", "movementId", kind, reason, "requestedById", status, "updatedAt")
+            VALUES (gen_random_uuid(), '${f.companyId}', '${f.projectId}', '${f.movementId}', 'CORRECT', 'x', '${f.userId}', 'PENDING', now());
+          EXCEPTION WHEN unique_violation THEN
+            GET STACKED DIAGNOSTICS c = CONSTRAINT_NAME;
+            RAISE EXCEPTION 'unique violation' USING ERRCODE = 'unique_violation', DETAIL = 'violated constraint: ' || c;
+          END $$`),
+      );
+      expect(named.code).toBe('23505');
+      expect(named.message).toContain('violated constraint: edit_requests_one_pending');
+    });
+
+    it('edit_requests_one_pending: decided and cancelled requests on the same movement do not count', async () => {
+      await expect(insertRequest('REJECTED')).resolves.toBe(1);
+      await expect(insertRequest('APPROVED')).resolves.toBe(1);
+      await expect(insertRequest('CANCELLED')).resolves.toBe(1);
     });
   });
 

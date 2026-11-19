@@ -267,7 +267,7 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
     it('keeps voided movements and their VOID rows visible, struck through, and out of the balance', async () => {
       await raw({ type: 'RECEIPT', direction: 'IN', qty: '10', unitPrice: '100', occurredAt: new Date(daysAgo(4)) });
       const wrong = await raw({ type: 'RECEIPT', direction: 'IN', qty: '5', unitPrice: '100', occurredAt: new Date(daysAgo(3)), voided: true });
-      const reversal = await raw({ type: 'VOID', direction: 'OUT', qty: '5', voidsMovementId: wrong.id, occurredAt: new Date(daysAgo(2)) });
+      const reversal = await raw({ type: 'VOID', direction: 'OUT', qty: '5', reason: 'Entered against the wrong item', voidsMovementId: wrong.id, occurredAt: new Date(daysAgo(2)) });
       await raw({ type: 'RECEIPT', direction: 'IN', qty: '2', unitPrice: '100', occurredAt: new Date(daysAgo(1)) });
 
       const res = await card(`?projectId=${projectId}`).expect(200);
@@ -286,12 +286,34 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
     it('treats a movement targeted by a live VOID as voided even if its own flag was never set', async () => {
       await raw({ type: 'RECEIPT', direction: 'IN', qty: '10', unitPrice: '100', occurredAt: new Date(daysAgo(4)) });
       const target = await raw({ type: 'RECEIPT', direction: 'IN', qty: '5', unitPrice: '100', occurredAt: new Date(daysAgo(3)) });
-      await raw({ type: 'VOID', direction: 'OUT', qty: '5', voidsMovementId: target.id, occurredAt: new Date(daysAgo(2)) });
+      await raw({ type: 'VOID', direction: 'OUT', qty: '5', reason: 'Entered twice', voidsMovementId: target.id, occurredAt: new Date(daysAgo(2)) });
 
       const res = await card(`?projectId=${projectId}`).expect(200);
 
       expect((res.body.rows as CardRow[]).find((r) => r.id === target.id)).toMatchObject({ voided: true, inBalance: false });
       expect(res.body.balance.qty).toBe('10');
+    });
+
+    it('carries the void reason, the replacement, the transfer and the author of each row, with the reader’s actions (D-020)', async () => {
+      const wrong = await raw({ type: 'RECEIPT', direction: 'IN', qty: '5', unitPrice: '100', occurredAt: new Date(daysAgo(3)), voided: true });
+      const reversal = await raw({ type: 'VOID', direction: 'OUT', qty: '5', reason: 'Wrong quantity', voidsMovementId: wrong.id, occurredAt: new Date(daysAgo(3)) });
+      const fixed = await raw({ type: 'RECEIPT', direction: 'IN', qty: '4', unitPrice: '100', occurredAt: new Date(daysAgo(3)), replacesMovementId: wrong.id });
+      const transfer = await ctx.owner.transfer.create({
+        data: { companyId, fromProjectId: projectId, toProjectId: otherProjectId, occurredAt: new Date(daysAgo(1)), dispatchedById: smUserId },
+      });
+      const line = await ctx.owner.transferLine.create({ data: { companyId, transferId: transfer.id, itemId, sentQty: '1' } });
+      const out = await raw({ type: 'TRANSFER_OUT', direction: 'OUT', qty: '1', occurredAt: new Date(daysAgo(1)), transferLineId: line.id });
+
+      const rows = new Map(((await card(`?projectId=${projectId}`).expect(200)).body.rows as (CardRow & Record<string, unknown>)[]).map((r) => [r.id, r]));
+
+      expect(rows.get(wrong.id)).toMatchObject({ voided: true, voidReason: 'Wrong quantity', replacedBy: fixed.id, transferId: null, createdById: smUserId });
+      expect(rows.get(fixed.id)).toMatchObject({ voided: false, voidReason: null, replacedBy: null });
+      expect(rows.get(out.id)).toMatchObject({ transferId: transfer.id });
+      // A stores manager may void and correct any live entry row, and nothing else.
+      expect(rows.get(fixed.id)!.actions).toEqual({ void: true, correct: true, requestEdit: false });
+      for (const id of [wrong.id, reversal.id, out.id]) {
+        expect(rows.get(id)!.actions).toEqual({ void: false, correct: false, requestEdit: false });
+      }
     });
   });
 
@@ -335,7 +357,7 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
         ]);
         expect(res.balance).toEqual({ qty: '120', avgCost: '841.6667', value: '101000', provisional: false });
       }
-      expect((await balance('', smToken).expect(200)).body).toEqual({ qty: '120', avgCost: '841.6667', value: '101000', provisional: false });
+      expect((await balance('', smToken).expect(200)).body).toEqual({ qty: '120', avgCost: '841.6667', value: '101000', provisional: false, inTransitQty: '0' });
     });
 
     it('returns 404 for a project that does not exist, to a company-wide role', async () => {
@@ -388,13 +410,13 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
 
       const res = await balance(`&projectId=${projectId}`).expect(200);
 
-      expect(res.body).toEqual({ qty: '70', avgCost: '800', value: '56000', provisional: false });
+      expect(res.body).toEqual({ qty: '70', avgCost: '800', value: '56000', provisional: false, inTransitQty: '0' });
     });
 
     it('returns zeros, not an error, for an item with no movements', async () => {
       const res = await balance(`&projectId=${projectId}`).expect(200);
 
-      expect(res.body).toEqual({ qty: '0', avgCost: '0', value: '0', provisional: false });
+      expect(res.body).toEqual({ qty: '0', avgCost: '0', value: '0', provisional: false, inTransitQty: '0' });
     });
   });
 

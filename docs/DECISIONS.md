@@ -7,6 +7,232 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-023 — The audit log reader is MANAGEMENT only
+
+**Date:** 2026-11-19
+**Status:** Accepted for M2
+
+**Context.** HANDOVER section 13 asks for a read-only audit log. Section 4 gives management users, settings and billing, and the trail exposes all three.
+
+**Decision.** The audit log reader (`GET /audit-logs`) is MANAGEMENT only. Stores managers see a movement's void and approval history on the item card instead.
+
+**Consequences.**
+- Other roles get 403 `FORBIDDEN`; no per-project scoping is needed on the trail.
+- Paging is a keyset over (at, id), newest first, so rows written between pages never shift later pages.
+- Rows with no actor (signup, login) return `actor: null`.
+
+---
+
+## D-022 — Transfers: one receipt per transfer, shortfalls are final, in transit blocks archiving
+
+**Date:** 2026-11-19
+**Status:** Accepted for M2
+
+**Context.** HANDOVER section 7.5 describes a two-step transfer: the source dispatches (status
+DISPATCHED, TRANSFER_OUT rows, goods in transit), the destination confirms received quantity per
+line (RECEIVED, or PARTIALLY_RECEIVED when any line is short, TRANSFER_IN rows), a discrepancy
+raises a red alert with the difference and its value, and the source may cancel only while
+DISPATCHED. It left open whether a short line can be received again later, what an inactive item
+does, what happens to a project archived with goods on the road, and where the discrepancy lives.
+
+**Decision.** Receiving is one confirmation per transfer, and any shortfall is final: section 7.5
+has no second receipt, and a later correction is an ADJUSTMENT. Inactive items may be dispatched
+and received, because the stock physically exists and refusing it would strand goods in transit.
+A project with a DISPATCHED transfer in either direction cannot be archived
+(`PROJECT_HAS_TRANSFERS_IN_TRANSIT`). The discrepancy ((sentQty − receivedQty) × line unitCost) is
+listed with every transfer. It is computed when read, from the stored received quantity and the
+line's current unitCost, so it follows a revaluation of the source (D-018); only the
+TRANSFER_RECEIVED audit row's `discrepancies` is a frozen snapshot of the value at receipt. The red alert surface that section 7.5 point 3 asks for is M3's alerts engine,
+which reads the same records.
+
+**Consequences.**
+- Receipt and cancel lock the transfer row FOR UPDATE before any item lock and re-check DISPATCHED
+  under it, so a racing receive and cancel serialise: one wins, the other is
+  `TRANSFER_NOT_IN_TRANSIT`. The transfer row therefore precedes the ledger locks in the global
+  lock order, like an edit request (D-021).
+- The receipt names every line exactly once (`TRANSFER_LINES_MISMATCH` otherwise); a line received
+  at zero gets `receivedQty` 0 and no movement. The audit row carries the discrepancies per line.
+- Cancel reverses each TRANSFER_OUT with the same VOID row and flag a void writes (D-020), at the
+  dispatch's date, through a narrow `CorrectionsService.voidTransferMovement`; transfer rows stay
+  refused by `/movements/:id/void` (`MOVEMENT_NOT_VOIDABLE`).
+- Dispatch takes FOR KEY SHARE on both project rows and archive takes FOR UPDATE on its own, so a
+  dispatch and an archive of either project cannot interleave.
+- In-transit quantity is reported beside the balance (`inTransitQty`), never inside `qty`: it
+  belongs to neither store until received.
+
+---
+
+## D-021 — Edit requests: who files, who decides, and what a failed approval leaves
+
+**Date:** 2026-11-19
+**Status:** Accepted for M2
+
+**Context.** HANDOVER section 7.4 sends a storekeeper's edit after the 24-hour window through an
+`EditRequest` that a STORES_MANAGER approves or rejects, executed as a void plus a new movement,
+linked to the request. It left open who may file, whether the API should enforce the window at
+filing time, how many requests may be open, who decides, and what a failed approval does.
+
+**Decision.** Only the movement's creator may file one, at any age. Within 24h the UI offers
+direct action instead, but the API accepts a request either way, so no clock edge can strand one.
+One pending request per movement (a partial unique index, surfaced as `EDIT_REQUEST_PENDING`).
+Only STORES_MANAGER decides (sections 4 and 7.4 name only that role). On approval, the void and
+replacement rows are created by the approver, with the request linked. The approver's role
+therefore applies to the back-date limit, which is the point of sanctioning it. An approval that
+fails (stock, an already-voided target) leaves the request PENDING with the error returned, and
+the manager can reject it.
+
+**Consequences.** Approval locks the request row first, then calls `CorrectionsService`, which
+takes the item locks; the request row precedes the ledger locks in the global lock order. The
+whole request is one transaction, so an error from the correction rolls back the status change
+and the request stays PENDING. Two concurrent approvals serialise on the request row: one is
+APPROVED, the other `EDIT_REQUEST_NOT_PENDING`. The request's `projectId` is always derived from
+the target movement, never from input. A CORRECT request's replacement is validated at filing
+time by the same parser the direct correction uses, so the two cannot drift; it is validated
+again at approval against the then-current ledger.
+
+---
+
+## D-020 — Who may void or correct a movement, and which movements cannot be
+
+**Date:** 2026-11-19
+**Status:** Accepted for M2
+
+**Context.** HANDOVER section 7.4 lets the creator void or edit their own movement within 24
+hours of `createdAt`, sends anything later through an edit request, and lets STORES_MANAGER and
+MANAGEMENT void directly with a reason. The ledger is append-only (section 7.2), so a void is a
+reversal row and an edit is a void plus a re-entry. Three things were left open: what MANAGEMENT
+may do beyond voiding, which rows a void may target at all, and what a correction may change.
+
+**Decision.** Stores managers and management can void any movement directly with a reason. A
+stores manager can also correct any movement directly; MANAGEMENT cannot correct (ruling R3:
+section 7.4 names it for direct void only, and M1 gives it no movement-entry route, so it has no
+replacement to enter). The creator, while a storekeeper, can void or correct their own movement
+within 24h of `createdAt` -- server time, never `occurredAt`; for a correction's replacement, of
+the first entry's (see the amendment below) -- and afterwards can only request an edit. Anyone else, an accountant included, can do neither.
+
+A VOID row carries the target's `occurredAt`, opposite direction and same quantity, so the pair
+cancels in place; the back-date limit does not apply to it, because it reverses a row at that
+row's own date. Some rows cannot be voided: TRANSFER_OUT and TRANSFER_IN (use the transfer's
+cancel), VOID (re-enter instead), and an ISSUE that live returns name (void those first). The
+same holds for correcting them, because a correction voids the original: an issue's returns are
+valued at its replayed cost (D-019), and would silently lose that source.
+
+A correction keeps the type and project and may change everything else, the item included. Its
+replacement passes every create check (scope, inactive item, back-date limit by the actor's
+role, return-source rules) except the per-row balance compare, and the void and replacement are
+judged together on the request's final ledgers (D-016): correcting a receipt of 100 to 95 after
+90 were issued succeeds, though voiding it fails.
+
+`actionsFor` (`apps/api/src/movements/movement-actions.ts`) is the single statement of this
+table. The item card shows its result per row; `CorrectionsService` enforces it.
+
+**Amendment (ruling R7, 2026-11-19): the window runs from the movement's first entry.** A
+correction's replacement is a new row with a new `createdAt`, so measuring from the row's own
+`createdAt` let a storekeeper keep a movement editable forever by correcting it at hour 23. The
+replacement -- a direct correction's and an approved edit request's alike -- is now inserted with
+`movements."editWindowFrom"` = the replaced row's `editWindowFrom ?? createdAt`, and `actionsFor`
+measures the window from `editWindowFrom ?? createdAt`. Section 4 forbids editing "a movement older
+than 24h without approval", and a movement's age is its first entry, not its latest correction.
+The column is nullable (rows entered directly keep NULL and their window runs from `createdAt`),
+added by an additive migration, and insert-only: it is in no UPDATE grant, so the application
+cannot reopen a closed window. Cost if wrong: a storekeeper who corrects at hour 23 cannot correct
+the correction an hour later without approval.
+
+**Consequences.**
+- A creator past the window is refused `EDIT_WINDOW_CLOSED` (403), not `FORBIDDEN`, so the
+  client can offer the edit request instead.
+- Edit-request approval (Task 6) runs the same void and correct paths as the approver, a stores
+  manager, and both rows carry the request's id.
+- A storekeeper whose role changes to accountant loses the window on their own rows: section 4
+  gives accountants no quantity changes.
+- The card's buttons do not know about live returns; voiding such an issue is refused
+  `MOVEMENT_HAS_DEPENDENTS` by the service.
+
+---
+
+## D-019 — A return from site takes the replayed cost of the issue it names
+
+**Date:** 2026-11-19
+**Status:** Accepted for M2; answers Q6
+
+**Context.** HANDOVER section 7.3 has a `RETURN_FROM_SITE` re-enter "at the cost it was issued
+at (or current avg if not traceable; document choice)". The schema gives a return two ways to
+carry that cost: `sourceMovementId`, naming the issue, and `sourceUnitCost`, a stored copy of a
+cost. A stored copy is right when the cost is fixed somewhere this ledger cannot see -- a
+transfer's source project (D-018) -- but an issue's cost is not fixed. It is the average at the
+issue's position, and a late price on an earlier receipt, or a back-dated receipt, revalues it
+on the next replay. A copy taken when the return was written would go stale at exactly that
+moment, and keeping it true would need a second write path that rewrites returns whenever the
+issues they name are revalued.
+
+**Decision.** A return from site takes the replayed cost of the issue it names. It reads that
+cost in the same fold, not a stored copy, so a later price on an earlier receipt revalues the
+return too. With no issue named, it enters at the current average (Q6 as ruled). The return's
+`occurredAt` must be ≥ the issue's.
+
+In the engine (`replay.ts`, `inboundCost`) the fold keeps the unrounded unit cost of every row
+that has contributed so far, and a priced inbound row enters at the first of: the named issue's
+cost, for a `RETURN_FROM_SITE` whose `sourceMovementId` is in that map; `sourceUnitCost`;
+`unitPrice`; the running average. `pricePending` still enters at zero ahead of all of them.
+
+**Consequences.**
+- `sourceUnitCost` is written only for `TRANSFER_IN` (D-018). A return never stores one.
+- The issue is in the map only if it contributed and was replayed before the return. That is
+  why the return write path must refuse a return dated before its issue; without that rule the
+  return would silently fall back to the average. A return naming a voided issue also falls back
+  to the average: the voided issue never left the store, so it has no cost to give back.
+- While the receipt behind the issue is still price-pending, the issue leaves at the provisional
+  average and the return follows it; pricing the receipt revalues both in one replay, which is
+  what section 7.3's late price entry already promises for every later movement.
+- An untraceable return onto an empty balance still enters at zero, as M1 pinned: the average
+  of nothing is nothing, and inventing a cost would be worse.
+
+---
+
+## D-018 — Transfer costs propagate across ledgers
+
+**Date:** 2026-11-19
+**Status:** Accepted for M2
+
+**Context.** HANDOVER section 7.3: a TRANSFER_OUT leaves at the source average and the matching
+TRANSFER_IN enters the destination at that same unit cost. The destination's replay cannot see
+the source ledger, so the cost has to be stored on the destination row (`sourceUnitCost`) and on
+the transfer line (`unitCost`). The source average is not fixed: a late price, a back-dated
+movement or a void at the source revalues its TRANSFER_OUT after the fact (D-012), and a stored
+copy that is not kept in step goes stale silently.
+
+**Decision.** Transfer costs propagate across ledgers. The TRANSFER_IN.sourceUnitCost and
+TransferLine.unitCost columns are kept equal to the source TRANSFER_OUT's replayed unitCost. This
+happens inside recompute, so a late price, a back-dated movement or a void at the source revalues
+the destination too. Termination: a receipt's occurredAt must be ≥ its dispatch's occurredAt, so
+cost only flows forward in time. A ledger replayed more often within one propagation than the
+item has live transfer lines, plus one, throws INTERNAL as a safety net, never a business answer.
+
+**Consequences.**
+- It lives in `ValuationService`'s private per-ledger recompute, which both `recompute` and
+  `assertNoNewNegatives` go through, so every write path propagates without knowing it. A
+  worklist starts at the written ledger; each TRANSFER_OUT whose stored unit cost the replay moved
+  rewrites its line and its live TRANSFER_IN, and enqueues the destination ledger.
+- The common save pays nothing: only a TRANSFER_OUT whose unit cost actually changed triggers the
+  extra reads. A line still in transit has no TRANSFER_IN, so only its `unitCost` moves.
+- No new lock: the ledger lock is the item row, which covers that item's ledger in every project.
+- The ledgers propagation reaches change cost, never quantity, so they cannot add a negative
+  position; the caller still judges only the ledgers it wrote, on the first ledger's result. That
+  result's cost figures can be stale after a cycle (a chain that comes back into the first ledger
+  rewrites it later); no caller reads cost from it.
+- The bound is per ledger, not a flat count (review ruling R5). The worklist converges one
+  transfer hop per round at worst: each replay of a ledger revalues its outgoing transfers from
+  TRANSFER_IN costs that are only one hop fresh. Because cost flows forward in time, each round
+  settles at least the earliest stale hop, so no ledger needs more replays than the item has live
+  (not cancelled) transfer lines, plus one; exceeding that is a true cycle, which the
+  forward-in-time argument says cannot exist. A flat cap would have turned ordinary data -- two
+  sites shuttling an item weekly for a year -- into a 500 on a legitimate late price or void.
+- The worst case is quadratic in an item's transfer lines (k alternations between two sites take
+  about 2k replays, each reading a ledger). Acceptable at pilot scale; revisit with M4's import
+  volumes, measuring first.
+
+---
+
 ## D-017 — A movement is DISPLAYED in the reader's local day and FILTERED by whole UTC days
 
 **Date:** 2026-11-12
@@ -74,8 +300,10 @@ whenever this item was ever negative") rather than as an oversight.
 **Decision.** Refuse a movement for the negative positions it ADDS, and nothing else. After the
 replay, the ledger is replayed again WITHOUT the row just inserted
 (`ValuationService.negativeWithout`), and only a position in the new verdict that is absent
-from the old one is a refusal. The response carries both: `addedAt` is why the movement was
-refused, `negativeAt` is every position the reader still has to fix.
+from the old one is a refusal. *(Amended 2026-11-19, M2: `negativeWithout` is replaced by
+`assertNoNewNegatives`, which rebuilds the old verdict from the request's whole delta -- inserts
+and void-flag flips -- and only when the new one is non-empty. See the last consequence.)* The
+response carries both: `addedAt` is why the movement was refused, `negativeAt` is every position the reader still has to fix.
 
 The direction check stays as the outer condition. It is the cheap half of the same rule -- an
 inbound movement cannot add a negative position, so it is not made to prove it with a second
@@ -100,6 +328,27 @@ the rows after a legitimate receipt are still negative, and legitimate.
 - A genuine over-issue is still refused before any row is written, by the available-quantity
   compare. That check and this one are independent: `movements.e2e-spec.ts` keeps both controls,
   because a refusal test satisfied by the compare proves nothing about the replay gate.
+- **Amended 2026-11-19 (M2 Task 3).** The rule is now judged on a request's FINAL state, once,
+  however many rows the request writes: `ValuationService.assertNoNewNegatives({ keys,
+  insertedIds, voidedIds })` recomputes each ledger and diffs it against the ledger as it was.
+  - **Healthy path: one replay.** A ledger that reads no negative position after the write cannot
+    have gained one, so it passes on the recompute's own read and replay -- an outbound save costs
+    what it cost in M1. The inbound exemption is unchanged: an inbound-only request is recomputed
+    and not judged at all.
+  - **Reconstruction only on a ledger that reads negative after the write.** The pre-request
+    ledger is then rebuilt in memory from the same rows the recompute read: the request's inserted
+    rows dropped, and the rows whose `voided` flag it flipped read as live again. No second read.
+  - **Why it is exact.** The caller holds the item lock (`lockLedgers`) from before its first
+    write to after the guard, so its own inserts and void-flag flips are the only changes those
+    ledgers have seen. The other columns a request may update -- `unitPrice`, `pricePending`,
+    `unitCost`, `totalValue`, `sourceUnitCost` -- never move a quantity, so they cannot change a
+    negative position.
+  - **Why the delta is required.** `negativeWithout` dropped the inserted row only, which stops
+    being the old ledger once a request can void: a void flips its target's `voided` flag, and a
+    ledger with the VOID row filtered out still reads the target as voided. Both arrays are
+    therefore mandatory, and a caller with nothing to report passes `[]`. A void path that forgot
+    its `voidedIds` would rebuild a "before" with the void already applied and could pass a
+    request that created a negative, so the omission has to be visible at the call site.
 
 ---
 
@@ -668,12 +917,13 @@ only one fail the build:
    call expression with no `name` or `property.name` at all. That is the shape a test or a
    probe module reaches for first, so it was the likeliest of the three to appear.
 
-**Nothing can avoid naming the property**, so the name is what is restricted. Four
+**Nothing can avoid naming the property**, so the name is what is restricted. Six
 selectors cover it: a member read in any shape, a computed read with a string literal, a
 computed read with a single-part template literal (whose `quasis` match neither `name` nor
-`value`), and an `ObjectPattern` key in either plain or renaming form (a pattern is not a
-member expression, so it needs its own). **All five shapes were run against the rule in
-`apps/api`, `apps/web` and `e2e` — three scopes, five errors each — and each fails
+`value`), and three `ObjectPattern` selectors: a plain or renaming identifier key, a
+string-literal key, and a computed template-literal key (a pattern is not a member
+expression, so it needs its own). **All six shapes were run against the rule in
+`apps/api`, `apps/web` and `e2e` — three scopes, six errors each — and each fails
 `pnpm lint` with its own error.** That is the evidence for the claim in this paragraph; it
 is not inferred from the selectors, and the scopes are listed because the first version of
 this record proved the rule in one package and implied it everywhere.
@@ -787,6 +1037,6 @@ assumption must reference the question id in a comment so it is findable later.
 | Q3 | Multiple stores per project? | One store per project in v1. `Movement.projectId` is the store key; a future `storeId` would be an additive migration. | M1 ledger |
 | Q4 | Payment provider: Paystack, IntaSend or Pesapal? | Unresolved. `PaymentProvider` interface written first; no provider implemented until answered. | M6 |
 | Q5 | Expiry: per-receipt date, or full lot/batch FEFO? | Per-receipt `expiryDate` only (HANDOVER 7.2). Batch tracking deferred. | M3 alerts |
-| Q6 | RETURN_FROM_SITE valuation: original issue cost or current average? | `RETURN_FROM_SITE` re-enters at the originating issue's `unitCost` when the return references one, and at the current project average otherwise. This is HANDOVER section 7.3's stated order of preference. (Revised in M1; replaces the M0 assumption "current average always".) | M2 valuation |
+| Q6 | RETURN_FROM_SITE valuation: original issue cost or current average? | **Answered** 2026-11-19 by D-019: a return that names its issue (`sourceMovementId`) re-enters at that issue's cost as replayed in the same fold, so a late price revalues it too; with no issue named, at the current project average. HANDOVER section 7.3's stated order of preference. (Revised in M1; replaces the M0 assumption "current average always".) | — |
 | Q7 | Product name and domain? | **Answered** 2026-11-07: name is Raseed; domain still unregistered — see D-002. | — |
 | Q8 | VAT / KRA eTIMS invoicing for subscription invoices? | Invoices store a nullable `taxAmountKes` and `taxRef` from the start so eTIMS can be added without a data migration. | M6 billing |

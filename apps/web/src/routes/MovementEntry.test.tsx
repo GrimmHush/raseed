@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, type To } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
@@ -34,7 +34,7 @@ const sessionAs = (role: string) =>
     company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en' },
   });
 
-function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}) {
+function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}, at: { path: string; to: To; state?: unknown; mode?: 'correct' | 'request' } | null = null) {
   const mock = stubApi({
     '/auth/refresh': sessionAs(role),
     '/projects': projects(project(P1, 'Westlands')),
@@ -43,7 +43,16 @@ function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}) {
     [BALANCE]: stock('5'),
     ...handlers,
   });
-  render(<AuthProvider><MemoryRouter><MovementEntry /></MemoryRouter></AuthProvider>);
+  render(
+    <AuthProvider>
+      <MemoryRouter initialEntries={at ? [{ ...(typeof at.to === 'string' ? { pathname: at.to } : at.to), state: at.state }] : ['/movements/new']}>
+        <Routes>
+          <Route path={at?.path ?? '/movements/new'} element={<MovementEntry mode={at?.mode} />} />
+          <Route path="/transfers/new" element={<p>transfer screen</p>} />
+        </Routes>
+      </MemoryRouter>
+    </AuthProvider>,
+  );
   return mock;
 }
 
@@ -74,15 +83,15 @@ describe('MovementEntry', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-  it('offers receipt and issue, and opening balance only to a STORES_MANAGER', async () => {
+  it('a storekeeper sees Return from site and Return to supplier and no Adjustment or Opening balance', async () => {
     open('STOREKEEPER');
-    expect(optionsOf(await screen.findByLabelText('Movement type'))).toEqual(['Receipt', 'Issue']);
+    expect(optionsOf(await screen.findByLabelText('Movement type'))).toEqual(['Receipt', 'Issue', 'Return from site', 'Return to supplier', 'Transfer']);
   });
 
-  it('offers a STORES_MANAGER the opening balance as well', async () => {
+  it('a stores manager sees Adjustment and Opening balance as well', async () => {
     // The control for the test above: without it, "STOREKEEPER sees two" passes if nobody ever sees three.
     open('STORES_MANAGER');
-    expect(optionsOf(await screen.findByLabelText('Movement type'))).toEqual(['Receipt', 'Issue', 'Opening balance']);
+    expect(optionsOf(await screen.findByLabelText('Movement type'))).toEqual(['Receipt', 'Issue', 'Return from site', 'Return to supplier', 'Transfer', 'Adjustment', 'Opening balance']);
   });
 
   it('shows the available quantity for the picked item and project', async () => {
@@ -428,5 +437,204 @@ describe('MovementEntry', () => {
     expect(screen.getByText('Choose a project.')).toBeInTheDocument();
     expect(screen.getByText('Enter a quantity greater than zero.')).toBeInTheDocument();
     expect(posts(mock, '/movements/receipt')).toHaveLength(0);
+  });
+
+  describe('returns, adjustments and the correction modes', () => {
+    const ISSUE_1 = '44444444-4444-4444-8444-444444444444';
+    const ISSUES = `/movements/returnable-issues?projectId=${P1}&itemId=${I1}`;
+    const issues = reply(200, [
+      { id: ISSUE_1, occurredAt: '2026-11-05T09:00:00.000Z', qty: '10', returnedQty: '2.5', returnableQty: '7.5', block: 'A', element: 'Slab' },
+    ]);
+    const movement = { id: 'm1', type: 'RECEIPT', projectId: P1, itemId: I1, qty: '8', unitPrice: '12', unitCost: null, direction: 'IN', occurredAt: '2026-11-05T09:00:00.000Z' };
+    const editable = { ['/catalog/items/' + I1]: reply(200, cement) };
+
+    it('OTHER without a note shows the field error and sends nothing', async () => {
+      const mock = open('STOREKEEPER', { [ISSUES]: issues, '/movements/return-from-site': created('RETURN_FROM_SITE') });
+      const u = userEvent.setup();
+      await u.selectOptions(await screen.findByLabelText('Movement type'), 'RETURN_FROM_SITE');
+      await pickCement(u);
+      setQty('2');
+      await u.selectOptions(screen.getByLabelText('Reason'), 'OTHER');
+      await submit(u);
+      expect(await screen.findByText('A note is required when the reason is Other.')).toBeInTheDocument();
+      expect(posts(mock, '/movements/return-from-site')).toHaveLength(0);
+    });
+
+    it('sends the chosen source issue and reason with a return from site', async () => {
+      const mock = open('STOREKEEPER', { [ISSUES]: issues, '/movements/return-from-site': created('RETURN_FROM_SITE') });
+      const u = userEvent.setup();
+      await u.selectOptions(await screen.findByLabelText('Movement type'), 'RETURN_FROM_SITE');
+      await pickCement(u);
+      await u.selectOptions(await screen.findByLabelText('Returning from'), ISSUE_1);
+      setQty('2');
+      await u.selectOptions(screen.getByLabelText('Reason'), 'DAMAGED');
+      await submit(u);
+      await waitFor(() => expect(posts(mock, '/movements/return-from-site')).toHaveLength(1));
+      expect(bodyOf(posts(mock, '/movements/return-from-site')[0])).toMatchObject({ itemId: I1, qty: '2', returnReason: 'DAMAGED', sourceMovementId: ISSUE_1 });
+    });
+
+    it('treats "Not from a specific issue" as valid and sends no source', async () => {
+      const mock = open('STOREKEEPER', { [ISSUES]: issues, '/movements/return-from-site': created('RETURN_FROM_SITE') });
+      const u = userEvent.setup();
+      await u.selectOptions(await screen.findByLabelText('Movement type'), 'RETURN_FROM_SITE');
+      await pickCement(u);
+      expect(await screen.findByRole('option', { name: 'Not from a specific issue' })).toBeInTheDocument();
+      setQty('2');
+      await u.selectOptions(screen.getByLabelText('Reason'), 'EXCESS');
+      await submit(u);
+      await waitFor(() => expect(posts(mock, '/movements/return-from-site')).toHaveLength(1));
+      expect(bodyOf(posts(mock, '/movements/return-from-site')[0])).not.toHaveProperty('sourceMovementId');
+    });
+
+    it('picking a source issue shows its returnable quantity with Western digits in Arabic', async () => {
+      await setLocale('ar');
+      open('STOREKEEPER', { [ISSUES]: issues });
+      const u = userEvent.setup();
+      await u.selectOptions(await screen.findByLabelText('نوع الحركة'), 'RETURN_FROM_SITE');
+      await u.type(await screen.findByRole('searchbox'), 'ce');
+      await u.click(await screen.findByRole('button', { name: /CEM-01/ }));
+      await u.selectOptions(await screen.findByLabelText('المرتجع من'), ISSUE_1);
+      const line = (await screen.findByText(para(/7\.5/))).closest('p')!;
+      expect(line.textContent).toBe('المتاح للإرجاع من هذا الصرف: 7.5 bag');
+    });
+
+    it('sends an adjustment with its direction and reason, and offers a cost for IN only', async () => {
+      const mock = open('STORES_MANAGER', { '/movements/adjustment': created('ADJUSTMENT') });
+      const u = userEvent.setup();
+      await u.selectOptions(await screen.findByLabelText('Movement type'), 'ADJUSTMENT');
+      await pickCement(u);
+      setQty('3');
+      expect(screen.getByLabelText('Unit cost (KES)')).toBeInTheDocument();
+      await u.selectOptions(screen.getByLabelText('Direction'), 'OUT');
+      expect(screen.queryByLabelText('Unit cost (KES)')).not.toBeInTheDocument();
+      await submit(u);
+      expect(await screen.findByText('Enter a reason of at least 3 characters.')).toBeInTheDocument();
+      expect(posts(mock, '/movements/adjustment')).toHaveLength(0);
+      await u.type(screen.getByLabelText('Reason'), 'Stock count');
+      await submit(u);
+      await waitFor(() => expect(posts(mock, '/movements/adjustment')).toHaveLength(1));
+      expect(bodyOf(posts(mock, '/movements/adjustment')[0])).toMatchObject({ direction: 'OUT', reason: 'Stock count', qty: '3' });
+      expect(bodyOf(posts(mock, '/movements/adjustment')[0])).not.toHaveProperty('unitCost');
+    });
+
+    it('sends the user to the transfer screen when Transfer is chosen', async () => {
+      open('STOREKEEPER');
+      await userEvent.setup().selectOptions(await screen.findByLabelText('Movement type'), 'TRANSFER');
+      expect(await screen.findByText('transfer screen')).toBeInTheDocument();
+    });
+
+    it('RETURN_EXCEEDS_ISSUED renders its translated message', async () => {
+      open('STOREKEEPER', { [ISSUES]: issues, '/movements/return-from-site': reply(409, { code: 'RETURN_EXCEEDS_ISSUED' }) });
+      const u = userEvent.setup();
+      await u.selectOptions(await screen.findByLabelText('Movement type'), 'RETURN_FROM_SITE');
+      await pickCement(u);
+      setQty('99');
+      await u.selectOptions(screen.getByLabelText('Reason'), 'EXCESS');
+      await submit(u);
+      expect(await screen.findByText('The returned quantity is more than was issued.')).toBeInTheDocument();
+    });
+
+    it('the correct mode prefills qty and locks the type, and submits replacement and reason', async () => {
+      const mock = open(
+        'STOREKEEPER',
+        { ...editable, '/projects': projects(project(P1, 'Westlands', { storekeeperCanEnterPrices: true })), '/movements/m1/correct': reply(201, { void: {}, replacement: {} }) },
+        { path: '/movements/:id/correct', to: '/movements/m1/correct', state: { movement }, mode: 'correct' },
+      );
+      const u = userEvent.setup();
+      expect(await screen.findByLabelText('Quantity')).toHaveValue('8');
+      expect(screen.getByLabelText('Movement type')).toBeDisabled();
+      expect(screen.getByLabelText('Movement type')).toHaveValue('RECEIPT');
+      expect(screen.getByLabelText('Project')).toBeDisabled();
+      await screen.findByText(/CEM-01/);
+      setQty('9');
+      // A correction without a reason is refused before anything is sent.
+      await u.click(screen.getByRole('button', { name: 'Submit correction' }));
+      expect(await screen.findByText('Enter a reason of at least 3 characters.')).toBeInTheDocument();
+      expect(posts(mock, '/movements/m1/correct')).toHaveLength(0);
+      await u.type(screen.getByLabelText('Reason for the change'), 'Miscounted');
+      await u.click(screen.getByRole('button', { name: 'Submit correction' }));
+      await waitFor(() => expect(posts(mock, '/movements/m1/correct')).toHaveLength(1));
+      const body = bodyOf(posts(mock, '/movements/m1/correct')[0]);
+      expect(body.reason).toBe('Miscounted');
+      expect(body.replacement).toMatchObject({ projectId: P1, itemId: I1, qty: '9', unitPrice: '12' });
+      expect((body.replacement as { projectId: string }).projectId).toBe(movement.projectId);
+      // The date was left alone, so the replacement keeps the original's exact instant (not noon UTC, not "now").
+      expect((body.replacement as { occurredAt: string }).occurredAt).toBe(movement.occurredAt);
+    });
+
+    it("the correct mode keeps the original's instant for a movement dated today, and converts a changed date", async () => {
+      const earlier = new Date(Date.now() - 60_000).toISOString();
+      const today = { ...movement, occurredAt: earlier };
+      const mock = open(
+        'STORES_MANAGER',
+        { ...editable, '/movements/m1/correct': reply(201, { void: {}, replacement: {} }) },
+        { path: '/movements/:id/correct', to: '/movements/m1/correct', state: { movement: today }, mode: 'correct' },
+      );
+      const u = userEvent.setup();
+      await screen.findByText(/CEM-01/);
+      await u.type(screen.getByLabelText('Reason for the change'), 'Wrong price');
+      await u.click(screen.getByRole('button', { name: 'Submit correction' }));
+      await waitFor(() => expect(posts(mock, '/movements/m1/correct')).toHaveLength(1));
+      expect((bodyOf(posts(mock, '/movements/m1/correct')[0]).replacement as { occurredAt: string }).occurredAt).toBe(earlier);
+
+      cleanup();
+      const again = open(
+        'STORES_MANAGER',
+        { ...editable, '/movements/m1/correct': reply(201, { void: {}, replacement: {} }) },
+        { path: '/movements/:id/correct', to: '/movements/m1/correct', state: { movement: today }, mode: 'correct' },
+      );
+      await screen.findByText(/CEM-01/);
+      fireEvent.change(screen.getByLabelText('Date'), { target: { value: localDate(-2) } });
+      await u.type(screen.getByLabelText('Reason for the change'), 'Wrong day');
+      await u.click(screen.getByRole('button', { name: 'Submit correction' }));
+      await waitFor(() => expect(posts(again, '/movements/m1/correct')).toHaveLength(1));
+      expect((bodyOf(posts(again, '/movements/m1/correct')[0]).replacement as { occurredAt: string }).occurredAt).toBe(`${localDate(-2)}T12:00:00.000Z`);
+    });
+
+    it('shows an error instead of a blank form when the correct screen is opened without the movement', async () => {
+      open('STOREKEEPER', {}, { path: '/movements/:id/correct', to: '/movements/m1/correct', mode: 'correct' });
+      expect(await screen.findByText(/open the movement from its item card/i)).toBeInTheDocument();
+      expect(screen.queryByLabelText('Quantity')).not.toBeInTheDocument();
+    });
+
+    it('shows the missing-movement error when the prefilled type cannot be recorded here', async () => {
+      open('STOREKEEPER', editable, { path: '/movements/:id/correct', to: '/movements/m1/correct', state: { movement: { ...movement, type: 'TRANSFER_OUT' } }, mode: 'correct' });
+      expect(await screen.findByText(/open the movement from its item card/i)).toBeInTheDocument();
+      expect(screen.queryByLabelText('Quantity')).not.toBeInTheDocument();
+    });
+
+    it('the request mode posts kind CORRECT with replacement', async () => {
+      const mock = open(
+        'STOREKEEPER',
+        { ...editable, '/edit-requests': reply(201, { id: 'r1', status: 'PENDING' }) },
+        { path: '/movements/:id/request-edit', to: '/movements/m1/request-edit', state: { movement }, mode: 'request' },
+      );
+      const u = userEvent.setup();
+      await screen.findByText(/CEM-01/);
+      expect(screen.getByRole('radio', { name: 'Correct it' })).toBeChecked();
+      setQty('9');
+      await u.type(screen.getByLabelText('Reason for the change'), 'Miscounted');
+      await u.click(screen.getByRole('button', { name: 'Send request' }));
+      await waitFor(() => expect(posts(mock, '/edit-requests')).toHaveLength(1));
+      const body = bodyOf(posts(mock, '/edit-requests')[0]);
+      expect(body).toMatchObject({ kind: 'CORRECT', movementId: 'm1', reason: 'Miscounted' });
+      expect(body.replacement).toMatchObject({ qty: '9', itemId: I1, occurredAt: movement.occurredAt });
+    });
+
+    it('the request mode posts kind VOID with no replacement when Void it is chosen', async () => {
+      const mock = open(
+        'STOREKEEPER',
+        { ...editable, '/edit-requests': reply(201, { id: 'r1', status: 'PENDING' }) },
+        { path: '/movements/:id/request-edit', to: '/movements/m1/request-edit', state: { movement }, mode: 'request' },
+      );
+      const u = userEvent.setup();
+      await screen.findByText(/CEM-01/);
+      await u.click(screen.getByRole('radio', { name: 'Void it' }));
+      await u.type(screen.getByLabelText('Reason for the change'), 'Entered twice');
+      await u.click(screen.getByRole('button', { name: 'Send request' }));
+      await waitFor(() => expect(posts(mock, '/edit-requests')).toHaveLength(1));
+      const body = bodyOf(posts(mock, '/edit-requests')[0]);
+      expect(body).toEqual({ kind: 'VOID', movementId: 'm1', reason: 'Entered twice' });
+    });
   });
 });

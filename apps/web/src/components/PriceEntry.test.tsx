@@ -33,6 +33,11 @@ const pending: CardRow = {
   inBalance: true,
   negative: false,
   runningBalance: { qty: '100', avgCost: '0', value: '0' },
+  actions: { void: false, correct: false, requestEdit: false },
+  voidReason: null,
+  replacedBy: null,
+  transferId: null,
+  createdById: 'u1',
 };
 
 /** The movement the PATCH echoes back. Deliberately misleading: nothing here may reach the screen. */

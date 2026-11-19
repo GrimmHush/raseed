@@ -5,7 +5,7 @@ import { initI18n, setLocale } from '../i18n';
 import * as auth from '../auth/AuthProvider';
 import { AppNav } from './AppNav';
 
-function signInAs(role: string) {
+function signInAs(role: string, authedFetch: ReturnType<typeof vi.fn> = vi.fn()) {
   vi.spyOn(auth, 'useAuth').mockReturnValue({
     session: {
       accessToken: 't',
@@ -13,7 +13,7 @@ function signInAs(role: string) {
       company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en' },
     },
     loading: false, restoring: false, notice: null,
-    signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(),
+    signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch,
   });
 }
 
@@ -33,14 +33,30 @@ describe('AppNav', () => {
   // HANDOVER section 4. Each row is the whole list, so a link a role should not
   // have fails here as surely as a missing one.
   it.each([
-    ['STOREKEEPER', ['Dashboard', 'Items', 'Record movement']],
-    ['ACCOUNTANT', ['Dashboard', 'Items']],
-    ['STORES_MANAGER', ['Dashboard', 'Items', 'Record movement', 'Users', 'Projects']],
-    ['MANAGEMENT', ['Dashboard', 'Items', 'Users', 'Projects']],
+    ['STOREKEEPER', ['Dashboard', 'Items', 'Record movement', 'Transfers', 'Edit requests']],
+    ['ACCOUNTANT', ['Dashboard', 'Items', 'Transfers']],
+    ['STORES_MANAGER', ['Dashboard', 'Items', 'Record movement', 'Transfers', 'Edit requests', 'Users', 'Projects']],
+    ['MANAGEMENT', ['Dashboard', 'Items', 'Transfers', 'Users', 'Projects', 'Audit log']],
   ])('shows only the links %s may use', (role, expected) => {
     signInAs(role!);
     render(<MemoryRouter><AppNav /></MemoryRouter>);
     expect(linkNames()).toEqual(expected);
+  });
+
+  it('shows the pending count on Edit requests for the stores manager only', async () => {
+    const authedFetch = vi.fn(async () => ({ count: 3 }));
+    signInAs('STORES_MANAGER', authedFetch);
+    render(<MemoryRouter><AppNav /></MemoryRouter>);
+    expect(await screen.findByTestId('pending-badge')).toHaveTextContent('3');
+    expect(authedFetch).toHaveBeenCalledWith('/edit-requests/pending-count', undefined);
+  });
+
+  it('does not ask for or show a count for a storekeeper', () => {
+    const authedFetch = vi.fn(async () => ({ count: 3 }));
+    signInAs('STOREKEEPER', authedFetch);
+    render(<MemoryRouter><AppNav /></MemoryRouter>);
+    expect(screen.queryByTestId('pending-badge')).not.toBeInTheDocument();
+    expect(authedFetch).not.toHaveBeenCalled();
   });
 
   it('points each link at its own route', () => {
@@ -53,6 +69,8 @@ describe('AppNav', () => {
       Dashboard: '/',
       Items: '/items',
       'Record movement': '/movements/new',
+      Transfers: '/transfers',
+      'Edit requests': '/edit-requests',
       Users: '/settings/users',
       Projects: '/settings/projects',
     });
@@ -69,13 +87,13 @@ describe('AppNav', () => {
   it('grants a role it does not know only what every role has, not the restricted links', () => {
     signInAs('SOMETHING_ELSE');
     render(<MemoryRouter><AppNav /></MemoryRouter>);
-    expect(linkNames()).toEqual(['Dashboard', 'Items']);
+    expect(linkNames()).toEqual(['Dashboard', 'Items', 'Transfers']);
   });
 
   it('labels the links in Arabic', async () => {
     await setLocale('ar');
     signInAs('STOREKEEPER');
     render(<MemoryRouter><AppNav /></MemoryRouter>);
-    expect(linkNames()).toEqual(['لوحة المعلومات', 'الأصناف', 'تسجيل حركة']);
+    expect(linkNames()).toEqual(['لوحة المعلومات', 'الأصناف', 'تسجيل حركة', 'التحويلات', 'طلبات التعديل']);
   });
 });

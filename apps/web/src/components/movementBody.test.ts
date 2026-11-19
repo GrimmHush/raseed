@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildEntry, earliestAllowedDay, exceedsAvailable, instantFor, localDay, movementFieldErrors, type EntryValues } from './movementBody';
 
 const U = '11111111-1111-4111-8111-111111111111';
@@ -40,6 +40,15 @@ describe('earliestAllowedDay', () => {
 });
 
 describe('buildEntry', () => {
+  // The shared occurredAt refine reads the real Date.now(); pin it to NOW so "future" cannot rot.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   const base: EntryValues = { type: 'RECEIPT', projectId: U, itemId: U, qty: '8', date: localDay(NOW), price: '', priceOffered: true };
 
   it('builds a receipt without a price when none was typed', () => {
@@ -76,6 +85,28 @@ describe('buildEntry', () => {
   it('refuses zero, which the API refuses too', () => {
     expect(buildEntry({ ...base, qty: '0' }, NOW)).toEqual({ ok: false, errors: { qty: true } });
   });
+
+  describe('a correction or edit request (originalOccurredAt given)', () => {
+    const occurredOf = (built: ReturnType<typeof buildEntry>) => (built.ok ? built.body.occurredAt : undefined);
+
+    it("sends the original's instant verbatim when the date is untouched today, not the moment of entry", () => {
+      const original = '2026-11-11T06:00:00.000Z';
+      const built = buildEntry({ ...base, date: localDay(new Date(original)), originalOccurredAt: original }, NOW);
+      expect(occurredOf(built)).toBe(original);
+    });
+
+    it("sends the original's instant verbatim when the date is an untouched past day, not noon UTC", () => {
+      const original = '2026-11-05T15:00:00.000Z';
+      const built = buildEntry({ ...base, date: localDay(new Date(original)), originalOccurredAt: original }, NOW);
+      expect(occurredOf(built)).toBe(original);
+    });
+
+    it('still converts a date the user changed', () => {
+      const original = '2026-11-05T15:00:00.000Z';
+      expect(occurredOf(buildEntry({ ...base, date: '2026-11-06', originalOccurredAt: original }, NOW))).toBe('2026-11-06T12:00:00.000Z');
+      expect(occurredOf(buildEntry({ ...base, date: localDay(NOW), originalOccurredAt: original }, NOW))).toBe(NOW.toISOString());
+    });
+  });
 });
 
 describe('movementFieldErrors', () => {
@@ -84,5 +115,26 @@ describe('movementFieldErrors', () => {
       price: true,
       item: true,
     });
+  });
+
+  const base: EntryValues = { type: 'RECEIPT', projectId: U, itemId: U, qty: '8', date: '2026-11-11', price: '', priceOffered: true };
+
+  it('requires a note for OTHER, and sends the source only when one was chosen', () => {
+    const ret: EntryValues = { ...base, type: 'RETURN_FROM_SITE', priceOffered: false, returnReason: 'OTHER' };
+    const bad = buildEntry(ret, NOW);
+    expect(!bad.ok && bad.errors).toEqual({ returnNote: true });
+    const good = buildEntry({ ...ret, returnReason: 'DAMAGED', sourceMovementId: '' }, NOW);
+    expect(good.ok && good.body).toMatchObject({ returnReason: 'DAMAGED' });
+    expect(good.ok && good.body).not.toHaveProperty('sourceMovementId');
+  });
+
+  it('sends an adjustment cost for IN only and a change reason when one is asked for', () => {
+    const adj: EntryValues = { ...base, type: 'ADJUSTMENT', direction: 'OUT', reason: 'Count', price: '5', changeReason: 'ab' };
+    const refused = buildEntry(adj, NOW);
+    expect(!refused.ok && refused.errors).toEqual({ changeReason: true });
+    const out = buildEntry({ ...adj, changeReason: 'Miscounted' }, NOW);
+    expect(out.ok && out.body).not.toHaveProperty('unitCost');
+    expect(out.ok && out.changeReason).toBe('Miscounted');
+    expect(buildEntry({ ...adj, direction: 'IN', changeReason: undefined }, NOW)).toMatchObject({ ok: true, body: { unitCost: '5' } });
   });
 });

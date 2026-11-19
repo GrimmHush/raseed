@@ -1,0 +1,31 @@
+import { z } from 'zod';
+import { EditRequestKind, EditRequestStatus, type EditRequestStatusValue } from '../enums';
+import { reasonText } from './movement';
+
+export const createEditRequestSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal(EditRequestKind.VOID),
+    movementId: z.string().uuid(),
+    reason: reasonText,
+  }),
+  z.object({
+    kind: z.literal(EditRequestKind.CORRECT),
+    movementId: z.string().uuid(),
+    reason: reasonText,
+    /** Validated by the service against the target movement's type. Required, but any shape here. */
+    replacement: z.unknown().refine((v) => v !== undefined, { message: 'Required' }),
+  }),
+]);
+export type CreateEditRequestInput = z.infer<typeof createEditRequestSchema>;
+
+export const decideEditRequestSchema = z.object({ note: z.string().trim().max(1000).optional() });
+export type DecideEditRequestInput = z.infer<typeof decideEditRequestSchema>;
+
+export const editRequestListQuerySchema = z.object({
+  status: z
+    .enum(Object.values(EditRequestStatus) as [EditRequestStatusValue, ...EditRequestStatusValue[]])
+    .optional(),
+  cursor: z.string().max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+export type EditRequestListQuery = z.infer<typeof editRequestListQuerySchema>;

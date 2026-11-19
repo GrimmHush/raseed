@@ -1,0 +1,310 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
+import { dispatchTransferSchema, formatQty, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
+import { useApi, type Item, type Project, type TransferProjectRef } from '../api/queries';
+import { useAuth } from '../auth/AuthProvider';
+import { serverFields, useErrorText } from '../auth/formErrors';
+import { AppHeader } from '../components/AppHeader';
+import { isolateName } from '../components/isolateName';
+import { ItemPicker } from '../components/ItemPicker';
+import { earliestAllowedDay, instantFor, localDay } from '../components/movementBody';
+import { westernDigits } from '../components/westernDigits';
+import { Alert } from '../components/ui/Alert';
+import { Button } from '../components/ui/Button';
+import { Field } from '../components/ui/Field';
+import { Input } from '../components/ui/Input';
+import { SelectField } from '../components/ui/SelectField';
+
+interface Line { key: number; item: Item | null; qty: string }
+
+/** Where an error can be shown: a form field, or a line (by key). */
+interface Errors {
+  fromProjectId?: true;
+  toProjectId?: true;
+  occurredAt?: true;
+  docNo?: true;
+  note?: true;
+  lines?: 'duplicate' | 'none';
+  line: Record<number, { item?: true; qty?: true }>;
+}
+
+/** Maps zod issue paths (client side) and server 422 field paths (the same shape) onto the form. */
+function toErrors(fields: { path: string }[], lines: Line[]): Errors {
+  const errors: Errors = { line: {} };
+  for (const { path } of fields) {
+    const [head, index, leaf] = path.split('.');
+    if (head === 'lines') {
+      const line = index !== undefined ? lines[Number(index)] : undefined;
+      if (line && leaf === 'qty') errors.line[line.key] = { ...errors.line[line.key], qty: true };
+      else if (line && leaf === 'itemId') errors.line[line.key] = { ...errors.line[line.key], item: true };
+      else errors.lines = lines.length === 0 ? 'none' : 'duplicate';
+    } else if (head === 'fromProjectId' || head === 'toProjectId' || head === 'occurredAt' || head === 'docNo' || head === 'note') {
+      errors[head] = true;
+    }
+  }
+  return errors;
+}
+
+const hasErrors = (e: Errors) => Object.keys(e).some((k) => k !== 'line') || Object.keys(e.line).length > 0;
+
+/**
+ * Dispatches stock from one project to another. The source is the storekeeper's home project (fixed) or a stores
+ * manager's choice; the destination is any other active project. Every item line shows the stock available at the
+ * source, the same early warning the entry screen gives. The shared schema decides what is valid, including that an
+ * item appears once; the server decides what is allowed.
+ */
+export function TransferNew() {
+  const { t } = useTranslation(['transfers', 'common']);
+  const api = useApi();
+  const { forError } = useErrorText();
+  const { session } = useAuth();
+  const [projects, setProjects] = useState<Project[] | null>(null);
+  const [backdateLimitDays, setBackdateLimitDays] = useState<number | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let live = true;
+    api.me().then((me) => { if (live) setBackdateLimitDays(me.company.backdateLimitDays); }).catch(() => undefined);
+    api.listProjects().then(
+      ({ projects: list }) => { if (live) { setProjects(list.filter((p) => p.status === ProjectStatus.ACTIVE)); setLoadError(null); } },
+      (failure) => { if (live) setLoadError(forError(failure)); },
+    );
+    return () => { live = false; };
+  }, [api, forError, attempt]);
+
+  return (
+    <div className="min-h-dvh">
+      <AppHeader />
+      <main className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-6">
+        <h1 className="text-2xl font-bold text-slate-900">{t('transfers:new.title')}</h1>
+        {loadError && (
+          <div className="space-y-2">
+            <Alert>{loadError}</Alert>
+            <Button variant="ghost" className="min-h-11" onClick={() => setAttempt((n) => n + 1)}>{t('common:actions.retry')}</Button>
+          </div>
+        )}
+        {session && projects && <DispatchForm projects={projects} backdateLimitDays={backdateLimitDays} />}
+      </main>
+    </div>
+  );
+}
+
+let nextKey = 1;
+const emptyLine = (): Line => ({ key: nextKey++, item: null, qty: '' });
+
+function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; backdateLimitDays: number | null }) {
+  const { t } = useTranslation(['transfers', 'common']);
+  const api = useApi();
+  const navigate = useNavigate();
+  const { session } = useAuth();
+  const { forError } = useErrorText();
+  const role = session?.user.role;
+  const home = session?.user.homeProjectId ?? '';
+  const fixedSource = role === Role.STOREKEEPER;
+
+  const [fromId, setFromId] = useState(fixedSource ? home : projects.length === 1 ? projects[0]!.id : '');
+  const [toId, setToId] = useState('');
+  const [date, setDate] = useState(() => localDay(new Date()));
+  const [docNo, setDocNo] = useState('');
+  const [note, setNote] = useState('');
+  const [lines, setLines] = useState<Line[]>(() => [emptyLine()]);
+  const [errors, setErrors] = useState<Errors>({ line: {} });
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  // Not derived from `projects`: a storekeeper's own project list holds only the home project.
+  const [destinations, setDestinations] = useState<TransferProjectRef[]>([]);
+  const [destinationsLoaded, setDestinationsLoaded] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    setDestinations([]);
+    setDestinationsLoaded(false);
+    if (!fromId) return;
+    api.transferDestinations(fromId).then(
+      (list) => { if (live) { setDestinations(list); setDestinationsLoaded(true); } },
+      (failure) => { if (live) setFormError(forError(failure)); },
+    );
+    return () => { live = false; };
+  }, [api, forError, fromId]);
+
+  const source = projects.find((p) => p.id === fromId);
+  const earliest = role !== Role.STORES_MANAGER && backdateLimitDays !== null ? earliestAllowedDay(new Date(), backdateLimitDays) : undefined;
+  // One empty line at a time: its picker is the only search box on the page.
+  const canAdd = lines.every((l) => l.item !== null);
+
+  const touch = () => setFormError(null);
+  const patch = (key: number, change: Partial<Line>) => { setLines((all) => all.map((l) => (l.key === key ? { ...l, ...change } : l))); touch(); };
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFormError(null);
+
+    const missing: Errors['line'] = {};
+    for (const l of lines) if (!l.item) missing[l.key] = { item: true };
+    if (Object.keys(missing).length > 0) {
+      setErrors({ line: missing });
+      return;
+    }
+    const parsed = dispatchTransferSchema.safeParse({
+      fromProjectId: fromId,
+      toProjectId: toId,
+      occurredAt: instantFor(date, new Date()),
+      docNo: docNo.trim() || undefined,
+      note: note.trim() || undefined,
+      lines: lines.map((l) => ({ itemId: l.item!.id, qty: l.qty.trim() })),
+    });
+    if (!parsed.success) {
+      setErrors(toErrors(parsed.error.issues.map((i) => ({ path: i.path.join('.') })), lines));
+      return;
+    }
+    setErrors({ line: {} });
+    setSaving(true);
+    try {
+      const created = await api.dispatchTransfer({
+        fromProjectId: fromId,
+        toProjectId: toId,
+        occurredAt: instantFor(date, new Date()),
+        ...(docNo.trim() ? { docNo: docNo.trim() } : {}),
+        ...(note.trim() ? { note: note.trim() } : {}),
+        lines: lines.map((l) => ({ itemId: l.item!.id, qty: l.qty.trim() })),
+      });
+      void navigate(`/transfers/${created.id}`);
+    } catch (failure) {
+      const mapped = toErrors(serverFields(failure), lines);
+      if (hasErrors(mapped)) setErrors(mapped);
+      else setFormError(forError(failure));
+      setSaving(false);
+    }
+  }
+
+  const fieldError = (key: 'fromProjectId' | 'toProjectId' | 'occurredAt' | 'docNo' | 'note') => (errors[key] ? t(`transfers:new.errors.${key}`) : undefined);
+
+  return (
+    <form onSubmit={(event) => void onSubmit(event)} noValidate className="space-y-5">
+      {formError && <Alert>{formError}</Alert>}
+
+      {fixedSource ? (
+        <div className="space-y-1.5">
+          <p className="text-sm font-semibold text-slate-700">{t('transfers:new.source')}</p>
+          <p className="min-h-11 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-base"><bdi>{source?.name ?? ''}</bdi></p>
+        </div>
+      ) : (
+        <>
+          <SelectField
+            id="transfer-from"
+            label={t('transfers:new.source')}
+            className="min-h-11"
+            value={fromId}
+            onChange={(event) => {
+              setFromId(event.target.value);
+              if (event.target.value === toId) setToId('');
+              // A line's available quantity is the source's, so the lines start over with a new source.
+              setLines([emptyLine()]);
+              touch();
+            }}
+          >
+            <option value="">{t('transfers:new.sourcePlaceholder')}</option>
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </SelectField>
+          {errors.fromProjectId && <p role="alert" className="text-xs font-medium text-red-700">{fieldError('fromProjectId')}</p>}
+        </>
+      )}
+
+      <SelectField id="transfer-to" label={t('transfers:new.destination')} className="min-h-11" value={toId} onChange={(event) => { setToId(event.target.value); touch(); }}>
+        <option value="">{t('transfers:new.destinationPlaceholder')}</option>
+        {destinations.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+      </SelectField>
+      {errors.toProjectId && <p role="alert" className="text-xs font-medium text-red-700">{fieldError('toProjectId')}</p>}
+      {destinationsLoaded && destinations.length === 0 && <p className="text-sm text-slate-600">{t('transfers:new.noDestinations')}</p>}
+
+      <Field id="transfer-date" label={t('transfers:new.date')} error={fieldError('occurredAt')}>
+        <Input ltr type="date" className="min-h-11" value={date} min={earliest} max={localDay(new Date())} onChange={(event) => { setDate(event.target.value); touch(); }} />
+      </Field>
+      <Field id="transfer-docno" label={t('transfers:new.docNo')} error={fieldError('docNo')}>
+        <Input className="min-h-11" value={docNo} onChange={(event) => { setDocNo(event.target.value); touch(); }} />
+      </Field>
+      <Field id="transfer-note" label={t('transfers:new.note')} error={fieldError('note')}>
+        <Input className="min-h-11" value={note} onChange={(event) => { setNote(event.target.value); touch(); }} />
+      </Field>
+
+      <fieldset className="space-y-4">
+        <legend className="text-sm font-semibold text-slate-700">{t('transfers:new.lines')}</legend>
+        {errors.lines && <p role="alert" className="text-xs font-medium text-red-700">{t(errors.lines === 'none' ? 'transfers:new.errors.noLines' : 'transfers:new.errors.lines')}</p>}
+        {lines.map((line, index) => (
+          <LineRow
+            key={line.key}
+            n={index + 1}
+            line={line}
+            fromId={fromId}
+            error={errors.line[line.key]}
+            canRemove={lines.length > 1}
+            onItem={(item) => patch(line.key, { item })}
+            onQty={(qty) => patch(line.key, { qty })}
+            onRemove={() => { setLines((all) => all.filter((l) => l.key !== line.key)); touch(); }}
+          />
+        ))}
+        <Button variant="ghost" className="min-h-11" disabled={!canAdd} onClick={() => setLines((all) => [...all, emptyLine()])}>
+          {t('transfers:new.addLine')}
+        </Button>
+      </fieldset>
+
+      <Button type="submit" loading={saving} className="min-h-11 w-full">{t('transfers:new.submit')}</Button>
+    </form>
+  );
+}
+
+function LineRow({ n, line, fromId, error, canRemove, onItem, onQty, onRemove }: {
+  n: number;
+  line: Line;
+  fromId: string;
+  error: { item?: true; qty?: true } | undefined;
+  canRemove: boolean;
+  onItem: (item: Item | null) => void;
+  onQty: (qty: string) => void;
+  onRemove: () => void;
+}) {
+  const { t, i18n } = useTranslation('transfers');
+  const api = useApi();
+  const locale = i18n.language as LocaleValue;
+  const [cached, setCached] = useState<{ key: string; qty: string } | null>(null);
+  const latest = useRef(0);
+  const itemId = line.item?.id;
+
+  // The same early warning MovementEntry shows: a cached balance, never a decision.
+  useEffect(() => {
+    const run = ++latest.current;
+    if (!itemId || !fromId) {
+      setCached(null);
+      return;
+    }
+    api.stockBalance(itemId, fromId).then(
+      (balance) => { if (run === latest.current) setCached({ key: `${itemId}:${fromId}`, qty: balance.qty }); },
+      () => { if (run === latest.current) setCached(null); },
+    );
+  }, [api, itemId, fromId]);
+  const available = line.item && cached?.key === `${line.item.id}:${fromId}` ? cached.qty : null;
+
+  return (
+    <div className="space-y-3 rounded-xl border border-slate-200 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-semibold text-slate-700">{t('transfers:new.line', { n })}</p>
+        {canRemove && (
+          <Button variant="ghost" className="min-h-11" aria-label={t('transfers:new.removeLine', { n })} onClick={onRemove}>
+            &times;
+          </Button>
+        )}
+      </div>
+      <ItemPicker selected={line.item} onSelect={onItem} onClear={() => onItem(null)} error={error?.item ? t('transfers:new.errors.item') : undefined} />
+      {line.item && available !== null && (
+        <p className="text-sm font-semibold text-slate-700">
+          {isolateName(t, 'transfers:new.available', line.item.unit, { qty: formatQty(available, locale) })}
+        </p>
+      )}
+      <Field id={`transfer-qty-${line.key}`} label={t('transfers:new.qty')} error={error?.qty ? t('transfers:new.errors.qty') : undefined}>
+        <Input ltr className="min-h-11" inputMode="decimal" value={line.qty} onChange={(event) => onQty(westernDigits(event.target.value))} />
+      </Field>
+    </div>
+  );
+}

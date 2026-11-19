@@ -1,0 +1,146 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthProvider } from '../auth/AuthProvider';
+import { initI18n, setLocale } from '../i18n';
+import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { EditRequests } from './EditRequests';
+
+const sessionAs = (role: string) =>
+  reply(200, {
+    accessToken: 't',
+    user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId: null },
+    company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en' },
+  });
+
+const movement = {
+  id: 'm1', type: 'RECEIPT', direction: 'IN', projectId: 'p1', itemId: 'i1', qty: '100', unitPrice: '700',
+  occurredAt: '2026-11-03T12:00:00.000Z', createdAt: '2026-11-03T12:00:00.000Z', voided: false, docNo: null,
+  item: { id: 'i1', code: 'CEM-01', nameEn: 'Cement', nameAr: 'أسمنت' },
+};
+const request = (id: string, over: Record<string, unknown> = {}) => ({
+  id, kind: 'CORRECT', status: 'PENDING', reason: 'Typo in quantity', createdAt: '2026-11-04T09:00:00.000Z',
+  proposed: { qty: '90', unitPrice: '700.0000', occurredAt: '2026-11-03T12:00:00.000Z' },
+  requestedBy: { id: 'k', name: 'Karim' }, movement, ...over,
+});
+
+function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}) {
+  const mock = stubApi({
+    '/auth/refresh': sessionAs(role),
+    '/edit-requests/pending-count': reply(200, { count: 2 }),
+    ...handlers,
+  });
+  render(
+    <AuthProvider>
+      <MemoryRouter><EditRequests /></MemoryRouter>
+    </AuthProvider>,
+  );
+  return mock;
+}
+
+describe('EditRequests as the stores manager', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const queue = (items: unknown[]) => reply(200, { items, nextCursor: null });
+
+  it('asks for the pending queue and shows each request beside the original', async () => {
+    const mock = open('STORES_MANAGER', { '/edit-requests?status=PENDING': queue([request('r1')]) });
+    expect(await screen.findByText('Cement')).toBeInTheDocument();
+    expect(callsTo(mock, '/edit-requests?status=PENDING')).toHaveLength(1);
+    expect(screen.getByText('Typo in quantity')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reject' })).toBeInTheDocument();
+  });
+
+  it('the changed fields are highlighted in the comparison', async () => {
+    open('STORES_MANAGER', { '/edit-requests?status=PENDING': queue([request('r1')]) });
+    const row = await screen.findByTestId('edit-request');
+    const cell = (field: string) => row.querySelector(`[data-field="${field}"]`)!;
+    expect(cell('qty')).toHaveAttribute('data-changed', 'true');
+    // 700 and 700.0000 are the same number; only the quantity moved.
+    expect(cell('unitPrice')).toHaveAttribute('data-changed', 'false');
+    expect(cell('date')).toHaveAttribute('data-changed', 'false');
+    expect(cell('qty')).toHaveTextContent('90');
+  });
+
+  it('approve calls the endpoint and removes the request from the queue', async () => {
+    const mock = open('STORES_MANAGER', {
+      '/edit-requests?status=PENDING': queue([request('r1'), request('r2')]),
+      '/edit-requests/r1/approve': reply(201, request('r1', { status: 'APPROVED' })),
+    });
+    const first = (await screen.findAllByTestId('edit-request'))[0]!;
+    fireEvent.change(within(first).getByLabelText('Note (optional)'), { target: { value: 'ok' } });
+    fireEvent.click(within(first).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(screen.getAllByTestId('edit-request')).toHaveLength(1));
+    expect(bodyOf(callsTo(mock, '/edit-requests/r1/approve')[0])).toEqual({ note: 'ok' });
+  });
+
+  it('reject calls its endpoint and removes the request', async () => {
+    open('STORES_MANAGER', {
+      '/edit-requests?status=PENDING': queue([request('r1')]),
+      '/edit-requests/r1/reject': reply(201, request('r1', { status: 'REJECTED' })),
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Reject' }));
+    expect(await screen.findByText('No requests are waiting.')).toBeInTheDocument();
+  });
+
+  it('an approval error MOVEMENT_ALREADY_VOIDED renders translated and keeps the row', async () => {
+    open('STORES_MANAGER', {
+      '/edit-requests?status=PENDING': queue([request('r1')]),
+      '/edit-requests/r1/approve': reply(409, { code: 'MOVEMENT_ALREADY_VOIDED' }),
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    const row = screen.getByTestId('edit-request');
+    expect(await within(row).findByRole('alert')).toHaveTextContent('This movement has already been voided.');
+    expect(screen.getAllByTestId('edit-request')).toHaveLength(1);
+    expect(within(row).getByRole('button', { name: 'Approve' })).toBeEnabled();
+  });
+
+  it('a void request shows no field comparison', async () => {
+    open('STORES_MANAGER', { '/edit-requests?status=PENDING': queue([request('r1', { kind: 'VOID', proposed: null })]) });
+    expect(await screen.findByText('Void this movement.')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+});
+
+describe('EditRequests as a storekeeper', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("the storekeeper's list offers Cancel only on PENDING", async () => {
+    const mock = open('STOREKEEPER', {
+      '/edit-requests': reply(200, {
+        items: [
+          request('r1'),
+          request('r2', { status: 'APPROVED', decisionNote: 'Fine' }),
+          request('r3', { status: 'REJECTED' }),
+          request('r4', { status: 'CANCELLED' }),
+        ],
+        nextCursor: null,
+      }),
+      '/edit-requests/r1/cancel': reply(201, request('r1', { status: 'CANCELLED' })),
+    });
+    const rows = await screen.findAllByTestId('edit-request');
+    expect(rows).toHaveLength(4);
+    expect(screen.getAllByRole('button', { name: 'Cancel request' })).toHaveLength(1);
+    expect(within(rows[0]!).getByText('Pending')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('Approved')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('Fine')).toBeInTheDocument();
+    // The storekeeper's list is not a queue: no filter, and no decision controls.
+    expect(callsTo(mock, '/edit-requests')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel request' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel request' })).not.toBeInTheDocument());
+    expect(within(screen.getAllByTestId('edit-request')[0]!).getByText('Cancelled')).toBeInTheDocument();
+  });
+});

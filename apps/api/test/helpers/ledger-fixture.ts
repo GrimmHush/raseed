@@ -45,10 +45,54 @@ export async function insertLedgerFixture(admin: PrismaClient): Promise<LedgerFi
   return f;
 }
 
+export interface TransferFixture {
+  /** A second project in the fixture company, the transfer's destination. */
+  toProjectId: string;
+  transferId: string;
+  transferLineId: string;
+  /** A PENDING VOID request on the fixture movement. */
+  editRequestId: string;
+}
+
+/**
+ * Adds an M2 transfer (fixture project to a second project, one line of the fixture
+ * item) and a PENDING edit request on the fixture movement, as the ADMIN role. Raw
+ * SQL for the same reason as insertLedgerFixture.
+ */
+export async function insertTransferFixture(admin: PrismaClient, f: LedgerFixture): Promise<TransferFixture> {
+  const t: TransferFixture = {
+    toProjectId: randomUUID(),
+    transferId: randomUUID(),
+    transferLineId: randomUUID(),
+    editRequestId: randomUUID(),
+  };
+  await admin.$transaction(async (tx) => {
+    await tx.$executeRaw`INSERT INTO projects (id, "companyId", name, status, "extraSeats",
+        "storekeeperCanEnterPrices", "requireApprovalOverPlan", "createdAt", "updatedAt")
+      VALUES (${t.toProjectId}::uuid, ${f.companyId}::uuid, ${`Site ${t.toProjectId.slice(0, 8)}`}, 'ACTIVE', 0, false, false, now(), now())`;
+    await tx.$executeRaw`INSERT INTO transfers (id, "companyId", "fromProjectId", "toProjectId", "occurredAt",
+        "dispatchedById", "updatedAt")
+      VALUES (${t.transferId}::uuid, ${f.companyId}::uuid, ${f.projectId}::uuid, ${t.toProjectId}::uuid, now(),
+        ${f.userId}::uuid, now())`;
+    await tx.$executeRaw`INSERT INTO transfer_lines (id, "companyId", "transferId", "itemId", "sentQty")
+      VALUES (${t.transferLineId}::uuid, ${f.companyId}::uuid, ${t.transferId}::uuid, ${f.itemId}::uuid, 10)`;
+    await tx.$executeRaw`INSERT INTO edit_requests (id, "companyId", "projectId", "movementId", kind, reason,
+        "requestedById", "updatedAt")
+      VALUES (${t.editRequestId}::uuid, ${f.companyId}::uuid, ${f.projectId}::uuid, ${f.movementId}::uuid, 'VOID',
+        'Entered twice', ${f.userId}::uuid, now())`;
+  });
+  return t;
+}
+
 /** Removes everything insertLedgerFixture created, children first (admin bypasses RLS and the grants). */
 export async function deleteLedgerFixture(admin: PrismaClient, f: LedgerFixture): Promise<void> {
   await admin.$transaction(async (tx) => {
+    // movements and edit_requests reference each other, so one side lets go first.
+    await tx.$executeRaw`UPDATE movements SET "editRequestId" = NULL WHERE "companyId" = ${f.companyId}::uuid`;
+    await tx.$executeRaw`DELETE FROM edit_requests WHERE "companyId" = ${f.companyId}::uuid`;
     await tx.$executeRaw`DELETE FROM movements WHERE "companyId" = ${f.companyId}::uuid`;
+    await tx.$executeRaw`DELETE FROM transfer_lines WHERE "companyId" = ${f.companyId}::uuid`;
+    await tx.$executeRaw`DELETE FROM transfers WHERE "companyId" = ${f.companyId}::uuid`;
     await tx.$executeRaw`DELETE FROM item_balances WHERE "companyId" = ${f.companyId}::uuid`;
     await tx.$executeRaw`DELETE FROM items WHERE "companyId" = ${f.companyId}::uuid`;
     await tx.$executeRaw`DELETE FROM categories WHERE "companyId" = ${f.companyId}::uuid`;

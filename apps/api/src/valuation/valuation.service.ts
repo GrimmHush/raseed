@@ -1,6 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { Decimal, dec } from '@raseed/shared';
+import { Decimal, ERROR_CODES, MovementType, TransferStatus, dec } from '@raseed/shared';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
@@ -18,6 +18,7 @@ const LEDGER_SELECT = {
   sourceUnitCost: true,
   voided: true,
   voidsMovementId: true,
+  sourceMovementId: true,
   occurredAt: true,
   createdAt: true,
   unitCost: true,
@@ -25,6 +26,36 @@ const LEDGER_SELECT = {
 } satisfies Prisma.MovementSelect;
 
 type LedgerRow = Prisma.MovementGetPayload<{ select: typeof LEDGER_SELECT }>;
+
+/** One (projectId, itemId) ledger. */
+export interface LedgerKey {
+  projectId: string;
+  itemId: string;
+}
+
+/** The map key every multi-ledger method uses: `${projectId}:${itemId}`. */
+export function ledgerKey({ projectId, itemId }: LedgerKey): string {
+  return `${projectId}:${itemId}`;
+}
+
+/** The inverse of `ledgerKey`. UUIDs contain no colon, so the first one is the separator. */
+export function parseLedgerKey(key: string): LedgerKey {
+  const separator = key.indexOf(':');
+  return { projectId: key.slice(0, separator), itemId: key.slice(separator + 1) };
+}
+
+/** Each key once, first occurrence first: a request may name the same ledger twice. */
+function distinct(keys: readonly LedgerKey[]): LedgerKey[] {
+  const seen = new Map<string, LedgerKey>();
+  for (const key of keys) if (!seen.has(ledgerKey(key))) seen.set(ledgerKey(key), key);
+  return [...seen.values()];
+}
+
+/** A TRANSFER_OUT whose replayed unit cost differs from what was stored, with the new cost. */
+interface ChangedTransferOut {
+  id: string;
+  unitCost: Decimal;
+}
 
 /** A replay plus the ledger rows it was computed from, in ledger order. */
 export type ProjectedLedger = ReplayResult & { rows: readonly LedgerRow[] };
@@ -75,10 +106,50 @@ export class ValuationService {
    * it is an invariant of every write rather than a rule each caller has to remember.
    */
   async lockLedger(projectId: string, itemId: string): Promise<Decimal> {
-    await this.takeLock(itemId);
+    const available = await this.lockLedgers([{ projectId, itemId }]);
+    return available.get(ledgerKey({ projectId, itemId }))!;
+  }
 
-    // Read after the lock, never before it: the number a caller decides on must be the
-    // number no concurrent writer can still change.
+  /**
+   * `lockLedger` for every ledger a request writes, returning each one's available quantity
+   * keyed by `ledgerKey`.
+   *
+   * The locks are taken once per distinct ITEM, in ascending `itemId` order, whatever order the
+   * caller names them in. The lock is the item row, so it already covers that item's ledger in
+   * every project (a transfer's two sides are one lock); and one global order is what stops two
+   * requests that touch the same items from each holding the lock the other is waiting for. A
+   * caller that sorted for itself would be one forgotten sort away from a deadlock, so the
+   * method sorts.
+   *
+   * Every balance is read after the LAST lock, never between them: until then a concurrent
+   * writer on a later item can still change what an earlier read returned for it.
+   */
+  async lockLedgers(keys: readonly LedgerKey[]): Promise<Map<string, Decimal>> {
+    const ledgers = distinct(keys);
+    const itemIds = [...new Set(ledgers.map((key) => key.itemId))].sort();
+    for (const itemId of itemIds) await this.takeLock(itemId);
+
+    const available = new Map<string, Decimal>();
+    for (const key of ledgers) {
+      available.set(ledgerKey(key), await this.availableQty(key.projectId, key.itemId));
+    }
+    return available;
+  }
+
+  /**
+   * The quantity on hand in one ledger, as its `item_balances` row records it.
+   *
+   * Precondition: the caller holds that item's ledger lock (`lockLedgers`), taken earlier in
+   * this transaction. Read without it, the number can be changed by a concurrent writer before
+   * anything decided on it commits. `MovementsService.insertMovement` is the reason this is
+   * public: when its caller does not pass the quantity `lockLedgers` already returned, it reads
+   * it here under the lock its caller took, and must not take locks itself (a multi-ledger
+   * caller locks every item once, in order, before its first insert).
+   *
+   * It is the balance as of the last `recompute`, so a request that has inserted rows into this
+   * ledger and not yet recomputed it sees the balance from before those rows.
+   */
+  async availableQty(projectId: string, itemId: string): Promise<Decimal> {
     const { companyId } = currentTenant();
     const rows = await this.prisma.db.$queryRaw<{ qty: string }[]>`
       SELECT "qty"::text AS qty FROM "item_balances"
@@ -107,23 +178,59 @@ export class ValuationService {
   }
 
   /**
-   * The negative positions the ledger had WITHOUT one movement: the same replay over the same
-   * rows, with that row removed.
+   * Recomputes every ledger a request wrote and refuses the request (INSUFFICIENT_STOCK) if any
+   * now reads negative at a position it did not read negative at before the request (D-016).
+   * The FINAL state of the request is what is judged, not each write in turn: a correction that
+   * voids a row and inserts its replacement is refused only if the two together leave a new
+   * negative behind.
    *
-   * It is the verdict a writer would have got before it inserted, recovered after the fact.
-   * That identity holds only for a caller inside the request transaction that inserted the
-   * row and still holds the ledger lock -- nobody else can have committed a change to this
-   * ledger in between, so "the rows now, minus mine" IS the ledger as it was. `recompute`
-   * rewrites `unitCost` and `totalValue` and nothing else, and a negative position depends on
-   * quantities, directions and void state alone, so running after the write changes no answer.
+   * The "before" verdict is reconstructed, not snapshotted, and only when it is needed:
    *
-   * Removing the row from the window also removes it from the void bookkeeping (M2: a VOID
-   * that is not there cannot cancel its target), which is what makes this the pre-insert
-   * ledger rather than merely the ledger with one fewer row.
+   *  - A ledger that reads no negative position after the write cannot have gained one, so it
+   *    passes on the recompute alone. That is the healthy save, outbound included: one read and
+   *    one replay, which is all M1 paid.
+   *  - Otherwise the pre-request ledger is rebuilt in memory from the SAME rows the recompute
+   *    read -- the rows in `insertedIds` dropped, the rows in `voidedIds` read as not voided --
+   *    and replayed. That is exact because the caller holds the item lock (`lockLedgers`) for the
+   *    whole request, so the request's own inserts and void-flag flips are the only changes this
+   *    ledger has seen since it was locked; the other writable columns (prices, computed costs)
+   *    never move a quantity, so they cannot change a negative position.
+   *
+   * Both arrays are required, and a caller with nothing to report passes `[]`. A void path that
+   * forgot its `voidedIds` would rebuild a "before" that already had the void applied, and could
+   * pass a request that created a negative -- so the omission has to be a visible `[]` at the call
+   * site, never a defaulted parameter.
+   *
+   * Throws for the first ledger, in `keys` order, with an added position. Throwing rolls the
+   * whole request back, recomputed valuations included. The details carry every negative
+   * position, not only the added ones: `addedAt` is why the request was refused, `negativeAt` is
+   * what the reader has to fix.
    */
-  async negativeWithout(projectId: string, itemId: string, movementId: string): Promise<string[]> {
-    const rows = await this.readLedger(projectId, itemId);
-    return replay(toEngine(rows.filter((row) => row.id !== movementId))).negativeAt;
+  async assertNoNewNegatives(delta: {
+    keys: readonly LedgerKey[];
+    insertedIds: readonly string[];
+    voidedIds: readonly string[];
+  }): Promise<void> {
+    const inserted = new Set(delta.insertedIds);
+    const voided = new Set(delta.voidedIds);
+    for (const { projectId, itemId } of distinct(delta.keys)) {
+      const { result, rows } = await this.recomputeLedger(projectId, itemId);
+      if (result.negativeAt.length === 0) continue;
+
+      const beforeRows = rows
+        .filter((row) => !inserted.has(row.id))
+        .map((row) => (voided.has(row.id) ? { ...row, voided: false } : row));
+      const known = new Set(replay(toEngine(beforeRows)).negativeAt);
+      const addedAt = result.negativeAt.filter((id) => !known.has(id));
+      if (addedAt.length > 0) {
+        throw DomainException.conflict(ERROR_CODES.INSUFFICIENT_STOCK, {
+          projectId,
+          itemId,
+          negativeAt: result.negativeAt,
+          addedAt,
+        });
+      }
+    }
   }
 
   /**
@@ -145,11 +252,135 @@ export class ValuationService {
    * `itemId` fails loudly at the database rather than quietly rewriting history.
    */
   async recompute(projectId: string, itemId: string): Promise<ReplayResult> {
+    return (await this.recomputeLedger(projectId, itemId)).result;
+  }
+
+  /**
+   * `recompute`, returning the rows it replayed as well, so `assertNoNewNegatives` can rebuild
+   * the pre-request ledger from the very rows that were valued instead of reading them again.
+   *
+   * Both of them come through here, so every write path -- a create, a late price, a void, a
+   * correction, a transfer -- carries transfer costs across ledgers (D-018): see `propagate`. The
+   * first ledger's own result and rows are what is returned, as read by its FIRST replay. The
+   * ledgers propagation reaches change cost, never quantity, so the quantities and negative
+   * positions the caller judges are exact. Its cost figures are not, after a cycle: if a transfer
+   * chain comes back into this ledger (A to B and back to A), the later replay of A rewrites
+   * A's stored costs and balance, and the returned result still carries the costs of the first
+   * replay. No caller reads cost from it today; one that needs final costs reads the stored rows.
+   */
+  private async recomputeLedger(
+    projectId: string,
+    itemId: string,
+  ): Promise<{ result: ReplayResult; rows: readonly LedgerRow[] }> {
+    const first = await this.recomputeOne(projectId, itemId);
+    await this.propagate(projectId, itemId, first.changedTransferOuts);
+    return { result: first.result, rows: first.rows };
+  }
+
+  /**
+   * D-018: a TRANSFER_IN enters the destination at the replayed cost of the TRANSFER_OUT it was
+   * sent by, and that line's `unitCost` reads the same number. Both are stored copies (the
+   * destination's replay cannot see the source ledger), so whenever a replay moves a
+   * TRANSFER_OUT's cost, the copies are rewritten and the destination ledger is replayed in turn
+   * -- which may move a TRANSFER_OUT of its own, and so on, as a worklist.
+   *
+   * Termination: a receipt's `occurredAt` is never before its dispatch's, and its `createdAt` is
+   * always after, so cost only flows forward in time. Each round therefore settles at least the
+   * earliest transfer hop still stale, and no ledger needs more replays than the item has live
+   * transfer lines, plus one. The work is quadratic in an item's transfer lines at worst (two
+   * sites shuttling an item k times take about 2k replays): acceptable at pilot scale, to revisit
+   * with M4's import volumes.
+   *
+   * The bound is therefore PER LEDGER, not a flat count: a ledger replayed more often than that
+   * within one propagation is a true cycle the forward-in-time argument says cannot exist, and it
+   * throws INTERNAL, rolling the whole request back -- never a business answer. A flat cap would
+   * turn ordinary long transfer histories into a 500.
+   *
+   * No new lock: the ledger lock is the ITEM row, which already covers that item's ledger in
+   * every project, and propagation never leaves the item.
+   */
+  private async propagate(projectId: string, itemId: string, changed: readonly ChangedTransferOut[]): Promise<void> {
+    const pending: string[] = [];
+    const enqueue = (projectIds: readonly string[]) => {
+      for (const id of projectIds) if (!pending.includes(id)) pending.push(id);
+    };
+    enqueue(await this.carryTransferCosts(changed));
+    if (pending.length === 0) return;
+
+    // Read once, only when propagation has somewhere to go: a save that moves no transfer cost
+    // pays nothing for the bound.
+    const bound =
+      (await this.prisma.db.transferLine.count({
+        where: { itemId, transfer: { status: { not: TransferStatus.CANCELLED } } },
+      })) + 1;
+    const replays = new Map<string, number>([[projectId, 1]]);
+    while (pending.length > 0) {
+      const next = pending.shift()!;
+      const count = (replays.get(next) ?? 0) + 1;
+      if (count > bound) {
+        throw new DomainException(ERROR_CODES.INTERNAL, HttpStatus.INTERNAL_SERVER_ERROR, {
+          reason: 'transfer cost propagation did not converge',
+          itemId,
+          projectId: next,
+          replays: count,
+          bound,
+        });
+      }
+      replays.set(next, count);
+      const replayed = await this.recomputeOne(next, itemId);
+      enqueue(await this.carryTransferCosts(replayed.changedTransferOuts));
+    }
+  }
+
+  /**
+   * Writes each changed TRANSFER_OUT's new cost onto its transfer line and onto the line's live
+   * TRANSFER_IN, returning the projects whose ledger must now be replayed. A line still in
+   * transit has no TRANSFER_IN, so only its `unitCost` moves; a line received at zero has none
+   * either. A cancelled line's TRANSFER_OUT is voided, so the replay never values it and it is
+   * never reported here.
+   */
+  private async carryTransferCosts(changed: readonly ChangedTransferOut[]): Promise<string[]> {
+    if (changed.length === 0) return [];
+    const costs = new Map(changed.map((c) => [c.id, c.unitCost]));
+    const links = await this.prisma.db.movement.findMany({
+      where: { id: { in: [...costs.keys()] }, transferLineId: { not: null } },
+      select: { id: true, transferLineId: true },
+    });
+
+    const destinations: string[] = [];
+    for (const link of links) {
+      const unitCost = costs.get(link.id)!;
+      const transferLineId = link.transferLineId!;
+      await this.prisma.db.transferLine.updateMany({
+        where: { id: transferLineId },
+        data: { unitCost: unitCost.toString() },
+      });
+      const received = await this.prisma.db.movement.findFirst({
+        where: { transferLineId, type: MovementType.TRANSFER_IN, voided: false },
+        select: { id: true, projectId: true, sourceUnitCost: true },
+      });
+      if (!received) continue;
+      if (received.sourceUnitCost !== null && unitCost.equals(received.sourceUnitCost.toString())) continue;
+      await this.prisma.db.movement.updateMany({
+        where: { id: received.id },
+        data: { sourceUnitCost: unitCost.toString() },
+      });
+      destinations.push(received.projectId);
+    }
+    return destinations;
+  }
+
+  /** One ledger's read-replay-write, reporting the TRANSFER_OUT rows whose unit cost it moved. */
+  private async recomputeOne(
+    projectId: string,
+    itemId: string,
+  ): Promise<{ result: ReplayResult; rows: readonly LedgerRow[]; changedTransferOuts: ChangedTransferOut[] }> {
     await this.takeLock(itemId);
     const rows = await this.readLedger(projectId, itemId);
     const result = replay(toEngine(rows));
 
     const stored = new Map(rows.map((row) => [row.id, row]));
+    const changedTransferOuts: ChangedTransferOut[] = [];
     for (const valued of result.movements) {
       const before = stored.get(valued.id);
       // Only rows whose stored pair differs are written. Appending a movement leaves
@@ -170,6 +401,13 @@ export class ValuationService {
         where: { id: valued.id },
         data: { unitCost: valued.unitCost.toString(), totalValue: valued.totalValue.toString() },
       });
+      // Only a moved UNIT cost is carried: the copies hold the unit cost, not the total.
+      if (
+        before?.type === MovementType.TRANSFER_OUT &&
+        (before.unitCost === null || !valued.unitCost.equals(before.unitCost.toString()))
+      ) {
+        changedTransferOuts.push({ id: valued.id, unitCost: valued.unitCost });
+      }
     }
 
     await this.prisma.db.itemBalance.upsert({
@@ -188,12 +426,13 @@ export class ValuationService {
       },
     });
 
-    return result;
+    return { result, rows, changedTransferOuts };
   }
 
   /**
    * The ledger write lock: `FOR NO KEY UPDATE` on the item row. Private, so no caller can
-   * take the lock without the read it exists for, or take the read without the lock.
+   * take the lock without the balance read it exists for: `lockLedgers` is the only way in.
+   * (The read alone is public as `availableQty`, for a caller already holding the lock.)
    *
    * `$queryRaw` is not rewritten by the tenancy extension, so the company is stated
    * explicitly; RLS applies as well, so a foreign id locks nothing and reads as NOT_FOUND.
@@ -237,6 +476,7 @@ function toEngine(rows: readonly LedgerRow[]): LedgerMovement[] {
     sourceUnitCost: row.sourceUnitCost === null ? null : row.sourceUnitCost.toString(),
     voided: row.voided,
     voidsMovementId: row.voidsMovementId,
+    sourceMovementId: row.sourceMovementId,
     occurredAt: row.occurredAt,
     createdAt: row.createdAt,
   }));
