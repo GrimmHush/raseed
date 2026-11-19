@@ -125,7 +125,7 @@ function setup(options: { available?: string; addsNegative?: boolean; active?: b
     { normaliseIssueTags: jest.fn(async (_p: string, tags: object) => tags) } as unknown as ProjectListsService,
     plans as unknown as PlansService,
   );
-  return { service, db, projects, items, valuation, audit, calls };
+  return { service, db, projects, items, valuation, audit, plans, calls };
 }
 
 const receiptInput = { projectId: PROJECT, itemId: ITEM, qty: '1', occurredAt: new Date() };
@@ -200,13 +200,15 @@ describe('MovementsService ordering', () => {
       'access',
       'writable',
       'lock',
-      'plan', // the over-plan check reads under the ledger lock (D-026, Review Focus 3)
       'access',
       'writable',
       'item',
       'company',
       'insert',
       'guard',
+      // Ruling M3a-R13: the over-plan check runs after the insert and the final-state guard, still
+      // under the ledger lock (D-026, Review Focus 3), so back-date and stock refusals come first.
+      'plan',
       'read',
       'audit',
     ]);
@@ -229,6 +231,18 @@ describe('MovementsService ordering', () => {
     expect(valuation.recompute).not.toHaveBeenCalled();
     expect(valuation.assertNoNewNegatives).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('refuses an issue short of the balance before the over-plan check runs (ruling M3a-R13)', async () => {
+    const { service, calls } = setup({ available: '0.5' });
+    await expect(run(() => service.createIssue(issueInput))).rejects.toMatchObject({ code: ERROR_CODES.INSUFFICIENT_STOCK });
+    expect(calls).not.toContain('plan');
+  });
+
+  it('passes the over-plan check the inserted quantity, so it counts the new row (ruling M3a-R13)', async () => {
+    const { service, plans } = setup({ available: '10' });
+    await run(() => service.createIssue({ ...issueInput, qty: '3', block: 'Block A' }));
+    expect(plans.assertWithinPlan).toHaveBeenCalledWith(PROJECT, ITEM, { block: 'Block A', element: null }, '3');
   });
 
   it('allows an issue exactly equal to the balance', async () => {

@@ -219,6 +219,32 @@ describe('plans', () => {
     expect(await balanceOf()).toBe('991');
   });
 
+  describe('refusal order (ruling M3a-R13)', () => {
+    it('an over-plan storekeeper issue short of stock is INSUFFICIENT_STOCK, not PLAN_APPROVAL_REQUIRED', async () => {
+      await addLine({ plannedQty: '10' }).expect(201);
+      await requireApproval();
+      const refused = await issue({ qty: '1500' }).expect(409);
+      expect(refused.body.code).toBe(ERROR_CODES.INSUFFICIENT_STOCK);
+      expect(await balanceOf()).toBe('1000');
+    });
+
+    it('an over-plan storekeeper issue back-dated beyond the limit is BACKDATE_NOT_ALLOWED', async () => {
+      await addLine({ plannedQty: '10' }).expect(201);
+      await requireApproval();
+      const refused = await issue({ qty: '20', occurredAt: ago(30 * 24 * HOUR) }).expect(403);
+      expect(refused.body.code).toBe(ERROR_CODES.BACKDATE_NOT_ALLOWED);
+      expect(await balanceOf()).toBe('1000');
+    });
+
+    it('a refused over-plan issue leaves no row behind (the insert rolls back)', async () => {
+      await addLine({ plannedQty: '10' }).expect(201);
+      await requireApproval();
+      await issue({ qty: '11' }).expect(409);
+      expect(await ctx.owner.movement.count({ where: { companyId, type: 'ISSUE' } })).toBe(0);
+      expect(await ctx.owner.auditLog.count({ where: { companyId, action: 'MOVEMENT_CREATED', entity: 'Movement' } })).toBe(1);
+    });
+  });
+
   describe('ISSUE edit requests', () => {
     const fileIssue = (proposed: Record<string, unknown>, t = sk.token) =>
       post('/edit-requests', { kind: 'ISSUE', reason: 'slab pour needs more', proposed: issueBody(proposed) }, t);

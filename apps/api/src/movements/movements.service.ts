@@ -198,9 +198,11 @@ export class MovementsService {
     if (ctx.editRequestId !== undefined) mapped.specific.editRequestId = ctx.editRequestId;
     return this.create(MovementType.ISSUE, issue, mapped, {
       // Under the item's ledger lock, which every issue of the item takes, so two issues each within
-      // plan alone serialise and the second reads the first's quantity (D-026, Review Focus 3). Only
-      // here: a correction's replacement is not a new issue and is never held to the plan.
-      afterLock: () =>
+      // plan alone serialise and the second reads the first's quantity (D-026, Review Focus 3).
+      // After the insert (ruling M3a-R13), counting the new row, so the back-date and stock
+      // refusals come first; throwing rolls the insert back. A storekeeper's direct correction
+      // runs the same check on its replacement (ruling M3a-R10, CorrectionsService).
+      afterInsert: () =>
         this.plans.assertWithinPlan(
           issue.projectId,
           issue.itemId,
@@ -338,14 +340,14 @@ export class MovementsService {
    *     section 7.1 lets an item with movements be deactivated, and stock on hand must stay
    *     issuable), the back-date limit, the available balance for an outbound row, the insert;
    *  4. the replay, and for an outbound request its verdict on the final state
-   *     (`assertNoNewNegatives`, D-016);
+   *     (`assertNoNewNegatives`, D-016); then `afterInsert` (the over-plan check, ruling M3a-R13);
    *  5. the audit row, written only for a movement that survived every check.
    */
   private async create(
     type: MovementTypeValue,
     input: MovementInput,
     entry: MovementEntry,
-    opts: { afterLock?: () => Promise<void> } = {},
+    opts: { afterLock?: () => Promise<void>; afterInsert?: () => Promise<void> } = {},
   ) {
     const { projectId, itemId } = input;
     // Decided by the pure `entryFor` before anything is read or locked: an unsupported type
@@ -381,6 +383,9 @@ export class MovementsService {
       // one before it. Throwing rolls the whole request back, insert included.
       await this.valuation.assertNoNewNegatives({ keys, insertedIds: [created.id], voidedIds: [] });
     }
+    // Refusals that read the ledger WITH the new row (the over-plan check, ruling M3a-R13). Still
+    // under the lock; throwing rolls the request back, insert included, before the audit row.
+    await opts.afterInsert?.();
 
     const movement = await this.read(created.id);
     await this.audit.record({

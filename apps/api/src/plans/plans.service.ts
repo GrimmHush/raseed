@@ -204,31 +204,37 @@ export class PlansService {
   }
 
   /**
-   * D-026: refuses PLAN_APPROVAL_REQUIRED when a STOREKEEPER's issue would push any matching line's
+   * D-026: refuses PLAN_APPROVAL_REQUIRED when a STOREKEEPER's issue pushes any matching line's
    * actual above its plan, on a project with `requireApprovalOverPlan`. Every other role passes: the
-   * stores manager is the approver. Call it under the item's ledger lock (`createIssue`'s afterLock),
-   * which every issue of the item takes, so two issues each within plan alone cannot both read the
-   * same actual (Review Focus 3). Never called for corrections: D-026 scopes it to new issues.
-   * `tags` are the issue's canonical (already normalised) block and element.
+   * stores manager is the approver.
+   *
+   * Called AFTER the issue row is inserted (ruling M3a-R13), so the actuals read here already count
+   * it: a line refuses when `actual > planned`. The back-date and stock refusals therefore come
+   * first, and throwing rolls the insert back. Call it under the item's ledger lock, which every
+   * issue of the item takes, so two issues each within plan alone cannot both pass (Review Focus 3).
+   * Callers: a new issue (`createIssue`) and a storekeeper's direct correction's ISSUE replacement
+   * (ruling M3a-R10; the original is voided by then, so it no longer counts). `tags` are the
+   * issue's canonical block and element; `insertedQty` is the new row's quantity, reported back
+   * as `requested` beside the actual without it.
    */
-  async assertWithinPlan(projectId: string, itemId: string, tags: PlanTags, qty: Decimal | string): Promise<void> {
+  async assertWithinPlan(projectId: string, itemId: string, tags: PlanTags, insertedQty: Decimal | string): Promise<void> {
     if (currentTenant().role !== Role.STOREKEEPER) return;
     const project = await this.prisma.db.project.findFirst({
       where: { id: projectId },
       select: { requireApprovalOverPlan: true },
     });
     if (!project?.requireApprovalOverPlan) return;
-    const requested = roundQty(qty);
+    const requested = roundQty(insertedQty);
     const over = (await this.actuals(projectId, itemId))
       .filter((line) => planLineMatches(line, tags))
       .map((line) => ({ planLineId: line.planLineId, ...figures(line) }))
-      .filter((line) => line.actual.plus(requested).greaterThan(line.planned));
+      .filter((line) => line.actual.greaterThan(line.planned));
     if (over.length === 0) return;
     throw new DomainException(ERROR_CODES.PLAN_APPROVAL_REQUIRED, HttpStatus.CONFLICT, {
       lines: over.map((line) => ({
         planLineId: line.planLineId,
         planned: line.planned.toString(),
-        actual: line.actual.toString(),
+        actual: line.actual.minus(requested).toString(),
         requested: requested.toString(),
       })),
     });
