@@ -31,7 +31,7 @@ const row = (over: Record<string, unknown> = {}) => ({
   planned: '100', issued: '40', returned: '5', actual: '35', remaining: '65', pctUsed: '35.0', overrun: false, ...over,
 });
 
-function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}) {
+function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}, entry = '/plan') {
   const mock = stubApi({
     '/auth/refresh': sessionAs(role),
     '/projects': reply(200, { projects: [project] }),
@@ -40,7 +40,7 @@ function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}) {
   });
   render(
     <AuthProvider>
-      <MemoryRouter><Plan /></MemoryRouter>
+      <MemoryRouter initialEntries={[entry]}><Plan /></MemoryRouter>
     </AuthProvider>,
   );
   return mock;
@@ -80,6 +80,32 @@ describe('Plan', () => {
     // Reading only: no controls for a role that may not edit.
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add line' })).not.toBeInTheDocument();
+  });
+
+  it('preselects the project named in ?projectId= (a plan alert links here)', async () => {
+    const P2 = '22222222-2222-4222-8222-222222222222';
+    const projects = reply(200, { projects: [project, { ...project, id: P2, name: 'Karen' }] });
+    const mock = open(
+      'ACCOUNTANT',
+      { '/projects': projects, [`/plans/vs-actual?projectId=${P2}`]: reply(200, { rows: [row({ planLineId: 'B', planned: '7' })] }) },
+      `/plan?projectId=${P2}`,
+    );
+    expect(await screen.findByText(/^7$/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Project')).toHaveValue(P2);
+    expect(callsTo(mock, VS)).toHaveLength(0);
+  });
+
+  it("a ?projectId= outside the caller's projects selects nothing", async () => {
+    const P2 = '22222222-2222-4222-8222-222222222222';
+    const mock = open(
+      'ACCOUNTANT',
+      { '/projects': reply(200, { projects: [project, { ...project, id: P2, name: 'Karen' }] }) },
+      '/plan?projectId=44444444-4444-4444-8444-444444444444',
+    );
+    const select = await screen.findByLabelText('Project');
+    await waitFor(() => expect(select.querySelectorAll('option').length).toBeGreaterThan(2));
+    expect(select).toHaveValue('');
+    expect(mock.mock.calls.some(([url]) => String(url).includes('/plans/vs-actual'))).toBe(false);
   });
 
   it('a late answer for the project that was left does not replace the one now chosen', async () => {

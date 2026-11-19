@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router-dom';
 import { createPlanLineSchema, formatQty, Role, updatePlanLineSchema, type LocaleValue } from '@raseed/shared';
 import { useApi, type Item, type PlanVsActualRow, type Project, type ProjectLists } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
@@ -188,6 +189,9 @@ export function Plan() {
   const canEdit = session?.user.role === Role.STORES_MANAGER;
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [projectId, setProjectId] = useState('');
+  // ?projectId= (a plan alert links here) preselects that project, once the list shows it is the caller's.
+  const [searchParams] = useSearchParams();
+  const requestedProjectId = searchParams.get('projectId');
   const [rows, setRows] = useState<PlanVsActualRow[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -199,13 +203,14 @@ export function Plan() {
       ({ projects: list }) => {
         if (!live) return;
         setProjects(list);
+        if (requestedProjectId && list.some((p) => p.id === requestedProjectId)) setProjectId(requestedProjectId);
         // A scoped role has one project; asking it to pick it would be a pointless step.
-        if (list.length === 1) setProjectId(list[0]!.id);
+        else if (list.length === 1) setProjectId(list[0]!.id);
       },
       (failure) => { if (live) setLoadError(forError(failure)); },
     );
     return () => { live = false; };
-  }, [api, forError, signedIn]);
+  }, [api, forError, signedIn, requestedProjectId]);
 
   // Which read may still write to state: a slow answer for project A must not replace project B's.
   const latest = useRef(0);
