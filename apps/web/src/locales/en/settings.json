@@ -21,7 +21,9 @@
     "archived": "Archived",
     "nameLabel": "Project name",
     "add": "Add project",
-    "limitReached": "Your plan's project limit is reached. Upgrade your plan or archive a project to add another."
+    "limitReached": "Your plan's project limit is reached. Upgrade your plan or archive a project to add another.",
+    "manageLists": "Lists",
+    "manageListsLabel": "Lists for {{name}}"
   },
   "users": {
     "title": "Users",
@@ -129,5 +131,18 @@
       "USER_LOGGED_IN": "Signed in",
       "USER_LOGGED_OUT": "Signed out"
     }
+  },
+  "lists": {
+    "title": "Lists for {{name}}",
+    "intro": "Blocks, floors and elements that issues for this project can use. While a list is empty, issues accept free text for it. Once it has values, issues must pick from it.",
+    "back": "Back to projects",
+    "BLOCK": "Blocks",
+    "FLOOR": "Floors",
+    "ELEMENT": "Elements",
+    "empty": "No values yet. Issues accept free text for this.",
+    "newValue": "New value",
+    "add": "Add",
+    "remove": "Remove {{value}}",
+    "removeShort": "Remove"
   }
 }

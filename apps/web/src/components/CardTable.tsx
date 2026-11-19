@@ -83,6 +83,10 @@ const prefillOf = (row: CardRow, itemId: string): MovementPrefill => ({
   direction: row.direction,
   occurredAt: row.occurredAt,
   expiryDate: row.expiryDate ?? null,
+  block: row.block ?? null,
+  floor: row.floor ?? null,
+  apartment: row.apartment ?? null,
+  element: row.element ?? null,
 });
 
 const actionsOffered = (row: CardRow): boolean => row.actions.void || row.actions.correct || row.actions.requestEdit;

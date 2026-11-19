@@ -74,6 +74,31 @@ describe('route guards', () => {
     expect(await screen.findByRole('heading', { name: 'Projects', level: 1 })).toBeInTheDocument();
   });
 
+  const LISTS_PATH = '/settings/projects/11111111-1111-4111-8111-111111111111/lists';
+  const openLists = (role: string) => {
+    stubApi({
+      '/auth/refresh': session(role),
+      '/projects': reply(200, { projects: [{ id: '11111111-1111-4111-8111-111111111111', name: 'Westlands Tower', status: 'ACTIVE' }] }),
+      [LISTS_PATH.replace('/settings', '')]: reply(200, { BLOCK: [], FLOOR: [], ELEMENT: [] }),
+    });
+    return render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={[LISTS_PATH]}><AppRoutes /></MemoryRouter>
+      </AuthProvider>,
+    );
+  };
+
+  it.each(['STOREKEEPER', 'ACCOUNTANT', 'MANAGEMENT'])('storekeeper sees no list management: %s is sent to the dashboard', async (role) => {
+    openLists(role);
+    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Westlands Tower/ })).not.toBeInTheDocument();
+  });
+
+  it("lets a STORES_MANAGER open a project's lists", async () => {
+    openLists('STORES_MANAGER');
+    expect(await screen.findByRole('heading', { name: /Westlands Tower/, level: 1 })).toBeInTheDocument();
+  });
+
   const openUsers = (role: string) => {
     stubApi({
       '/auth/refresh': session(role),

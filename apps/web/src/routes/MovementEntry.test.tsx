@@ -27,6 +27,9 @@ const cement = {
 const found = reply(200, { items: [cement], nextCursor: null });
 const stock = (qty: string) => reply(200, { qty, avgCost: '10', value: '0', provisional: false });
 const BALANCE = `/stock/balance?itemId=${I1}&projectId=${P1}`;
+const LISTS = `/projects/${P1}/lists`;
+const noLists = reply(200, { BLOCK: [], FLOOR: [], ELEMENT: [] });
+const blockList = reply(200, { BLOCK: [{ id: 'b1', value: 'Block A' }, { id: 'b2', value: 'Block B' }], FLOOR: [], ELEMENT: [] });
 const created = (type: string) => reply(201, { id: 'm1', type, projectId: P1, itemId: I1, qty: '8', pricePending: false });
 
 const sessionAs = (role: string) =>
@@ -41,6 +44,7 @@ function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}, at: { 
     '/auth/refresh': sessionAs(role),
     '/projects': projects(project(P1, 'Westlands')),
     '/me': reply(200, { company: { backdateLimitDays: 7 } }),
+    [LISTS]: noLists,
     '/catalog/items?q=ce': found,
     [BALANCE]: stock('5'),
     ...handlers,
@@ -713,6 +717,124 @@ describe('MovementEntry', () => {
       // The item is still chosen (its name is shown), so the field is gone because of the type alone.
       expect(screen.getByText(/CEM-01/)).toBeInTheDocument();
       expect(screen.queryByLabelText('Expiry date')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('issue tags from the project lists (D-025)', () => {
+    const issueTarget = (extra: Record<string, unknown> = {}) => ({ '/movements/issue': created('ISSUE'), ...extra });
+    async function toIssue(u: ReturnType<typeof userEvent.setup>) {
+      await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+    }
+
+    it('with a BLOCK list the issue form offers a select, without one a text field', async () => {
+      open('STOREKEEPER', { [LISTS]: blockList });
+      const u = userEvent.setup();
+      await toIssue(u);
+      const block = await screen.findByLabelText('Block');
+      expect(block.tagName).toBe('SELECT');
+      expect(optionsOf(block)).toEqual(['Not specified', 'Block A', 'Block B']);
+      // The kinds without entries stay free text, and apartment always is.
+      expect(screen.getByLabelText('Floor').tagName).toBe('INPUT');
+      expect(screen.getByLabelText('Element').tagName).toBe('INPUT');
+      expect(screen.getByLabelText('Apartment').tagName).toBe('INPUT');
+    });
+
+    it('offers free text for every tag while the lists are empty, and only for an issue', async () => {
+      open('STOREKEEPER');
+      const u = userEvent.setup();
+      await toIssue(u);
+      expect((await screen.findByLabelText('Block')).tagName).toBe('INPUT');
+      await u.selectOptions(screen.getByLabelText('Movement type'), 'RECEIPT');
+      expect(screen.queryByLabelText('Block')).not.toBeInTheDocument();
+    });
+
+    it('never sends a blank block, floor, apartment or element', async () => {
+      const mock = open('STOREKEEPER', issueTarget({ [LISTS]: blockList }));
+      const u = userEvent.setup();
+      await toIssue(u);
+      await screen.findByLabelText('Block');
+      await pickCement(u);
+      setQty('4');
+      // Whitespace-only free text counts as blank.
+      fireEvent.change(screen.getByLabelText('Apartment'), { target: { value: '   ' } });
+      await submit(u);
+      await waitFor(() => expect(posts(mock, '/movements/issue')).toHaveLength(1));
+      const body = bodyOf(posts(mock, '/movements/issue')[0]);
+      for (const key of ['block', 'floor', 'apartment', 'element']) expect(body).not.toHaveProperty(key);
+    });
+
+    it('sends the chosen list value and the typed tags', async () => {
+      const mock = open('STOREKEEPER', issueTarget({ [LISTS]: blockList }));
+      const u = userEvent.setup();
+      await toIssue(u);
+      await u.selectOptions(await screen.findByLabelText('Block'), 'Block B');
+      fireEvent.change(screen.getByLabelText('Floor'), { target: { value: ' 3 ' } });
+      fireEvent.change(screen.getByLabelText('Apartment'), { target: { value: '12' } });
+      await pickCement(u);
+      setQty('4');
+      await submit(u);
+      await waitFor(() => expect(posts(mock, '/movements/issue')).toHaveLength(1));
+      expect(bodyOf(posts(mock, '/movements/issue')[0])).toMatchObject({ block: 'Block B', floor: '3', apartment: '12' });
+    });
+
+    it('re-reads the lists when the project changes and clears the tags', async () => {
+      const LISTS_P2 = `/projects/${P2}/lists`;
+      const mock = open('STORES_MANAGER', {
+        '/projects': projects(project(P1, 'Westlands'), project(P2, 'Karen')),
+        [LISTS]: blockList,
+        [LISTS_P2]: reply(200, { BLOCK: [], FLOOR: [{ id: 'f1', value: 'Ground' }], ELEMENT: [] }),
+      });
+      const u = userEvent.setup();
+      await toIssue(u);
+      await waitFor(() => expect(optionsOf(screen.getByLabelText('Project'))).toContain('Karen'));
+      await u.selectOptions(screen.getByLabelText('Project'), P1);
+      await u.selectOptions(await screen.findByLabelText('Block'), 'Block A');
+      await u.selectOptions(screen.getByLabelText('Project'), P2);
+      await waitFor(() => expect(screen.getByLabelText('Floor').tagName).toBe('SELECT'));
+      expect(screen.getByLabelText('Block').tagName).toBe('INPUT');
+      expect(screen.getByLabelText('Block')).toHaveValue('');
+      expect(callsTo(mock, LISTS_P2)).toHaveLength(1);
+    });
+
+    it('shows TAG_NOT_IN_PROJECT_LIST against the field the server named', async () => {
+      open('STOREKEEPER', issueTarget({
+        [LISTS]: blockList,
+        '/movements/issue': reply(422, { code: 'TAG_NOT_IN_PROJECT_LIST', details: { field: 'block', value: 'Block Z' } }),
+      }));
+      const u = userEvent.setup();
+      await toIssue(u);
+      await u.selectOptions(await screen.findByLabelText('Block'), 'Block A');
+      await pickCement(u);
+      setQty('4');
+      await submit(u);
+      expect(await screen.findByText("That value is not in this project's list.")).toBeInTheDocument();
+      expect(screen.getByLabelText('Block')).toHaveAttribute('aria-describedby');
+    });
+
+    describe('in the correct mode', () => {
+      const issue = { id: 'm9', type: 'ISSUE', projectId: P1, itemId: I1, qty: '2', direction: 'OUT' as const, occurredAt: '2026-11-05T09:00:00.000Z', block: 'Block Q', floor: '3', apartment: '7', element: 'slab' };
+      const at = { path: '/movements/:id/correct', to: '/movements/m9/correct', state: { movement: issue }, mode: 'correct' as const };
+      const editable = { ['/catalog/items/' + I1]: reply(200, cement) };
+
+      it('keeps a prefilled value that is not in the list, selected, with the hint', async () => {
+        open('STOREKEEPER', { ...editable, [LISTS]: blockList }, at);
+        const block = await screen.findByLabelText('Block');
+        expect(block.tagName).toBe('SELECT');
+        expect(block).toHaveValue('Block Q');
+        expect(optionsOf(block)).toContain('Block Q');
+        expect(screen.getByText("That value is not in this project's list.")).toBeInTheDocument();
+        // Free-text kinds keep their prefilled text.
+        expect(screen.getByLabelText('Floor')).toHaveValue('3');
+        expect(screen.getByLabelText('Apartment')).toHaveValue('7');
+      });
+
+      it('selects the canonical spelling when the prefill differs only by case', async () => {
+        const slab = reply(200, { BLOCK: [], FLOOR: [], ELEMENT: [{ id: 'e1', value: 'Slab' }] });
+        open('STOREKEEPER', { ...editable, [LISTS]: slab }, at);
+        const element = await screen.findByLabelText('Element');
+        expect(element).toHaveValue('Slab');
+        expect(screen.queryByText("That value is not in this project's list.")).not.toBeInTheDocument();
+      });
     });
   });
 });

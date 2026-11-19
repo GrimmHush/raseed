@@ -13,6 +13,7 @@ import { ItemForm } from './routes/ItemForm';
 import { Login } from './routes/Login';
 import { MovementEntry } from './routes/MovementEntry';
 import { Projects } from './routes/Projects';
+import { ProjectLists } from './routes/ProjectLists';
 import { Signup } from './routes/Signup';
 import { TransferDetail } from './routes/TransferDetail';
 import { TransferNew } from './routes/TransferNew';
@@ -30,6 +31,11 @@ export const appRoutes: RouteObject[] = [
   {
     path: '/settings/projects',
     element: <RequireAuth><RequireRole roles={COMPANY_WIDE_ROLES}><Projects /></RequireRole></RequireAuth>,
+  },
+  // Block, floor and element lists are kept by the stores manager alone (D-025).
+  {
+    path: '/settings/projects/:projectId/lists',
+    element: <RequireAuth><RequireRole roles={[Role.STORES_MANAGER]}><ProjectLists /></RequireRole></RequireAuth>,
   },
   {
     path: '/settings/users',

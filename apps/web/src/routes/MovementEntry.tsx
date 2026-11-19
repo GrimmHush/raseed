@@ -10,6 +10,7 @@ import {
   type Item,
   type OpeningBalanceBody,
   type Project,
+  type ProjectLists,
   type ReceiptBody,
   type ReturnFromSiteBody,
   type ReturnToSupplierBody,
@@ -20,6 +21,7 @@ import { AppHeader } from '../components/AppHeader';
 import { isolateName } from '../components/isolateName';
 import { ItemPicker } from '../components/ItemPicker';
 import { AdjustmentFields } from '../components/movement-fields/AdjustmentFields';
+import { IssueFields, NO_TAGS, resolveTags, type TagField, type Tags } from '../components/movement-fields/IssueFields';
 import { ReturnFields } from '../components/movement-fields/ReturnFields';
 import { ReturnSourcePicker } from '../components/ReturnSourcePicker';
 import { westernDigits } from '../components/westernDigits';
@@ -161,6 +163,16 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
   const [adjustReason, setAdjustReason] = useState('');
   const [changeReason, setChangeReason] = useState('');
   const [kind, setKind] = useState<'CORRECT' | 'VOID'>('CORRECT');
+  const [tags, setTags] = useState<Tags>({
+    block: prefill?.block ?? '',
+    floor: prefill?.floor ?? '',
+    apartment: prefill?.apartment ?? '',
+    element: prefill?.element ?? '',
+  });
+  // The server refused these tags as not in the project's list (a list that changed since it was read).
+  const [refusedTags, setRefusedTags] = useState<Partial<Record<TagField, true>>>({});
+  // The lists read for one project: a different project's lists are never shown for this one.
+  const [listed, setListed] = useState<{ projectId: string; lists: ProjectLists } | null>(null);
   const [errors, setErrors] = useState<EntryErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -185,6 +197,20 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
   const editing = mode !== 'request' || kind === 'CORRECT';
   const leavesStock =
     type === MovementType.ISSUE || type === MovementType.RETURN_TO_SUPPLIER || (type === MovementType.ADJUSTMENT && direction === 'OUT');
+
+  // Only an issue carries tags, so only an issue reads the lists. A failed read leaves the tags free text: the
+  // server's check (TAG_NOT_IN_PROJECT_LIST) is the one that constrains them, and it still runs.
+  const wantsLists = type === MovementType.ISSUE && editing && projectId !== '';
+  useEffect(() => {
+    if (!wantsLists) return;
+    let live = true;
+    api.getProjectLists(projectId).then(
+      (lists) => { if (live) setListed({ projectId, lists }); },
+      () => { if (live) setListed({ projectId, lists: { BLOCK: [], FLOOR: [], ELEMENT: [] } }); },
+    );
+    return () => { live = false; };
+  }, [api, wantsLists, projectId]);
+  const projectLists = listed?.projectId === projectId ? listed.lists : null;
 
   const itemId = item?.id;
   const loadBalance = useCallback(async () => {
@@ -219,6 +245,13 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
       await request();
       return true;
     } catch (failure) {
+      if (failure instanceof ApiError && failure.code === ERROR_CODES.TAG_NOT_IN_PROJECT_LIST) {
+        const field = (failure.details as { field?: string } | undefined)?.field;
+        if (field === 'block' || field === 'floor' || field === 'element') {
+          setRefusedTags({ [field]: true });
+          return false;
+        }
+      }
       const mapped = movementFieldErrors(serverFields(failure), mode !== 'create');
       if (Object.keys(mapped).length > 0) setErrors(mapped);
       else setFormError(forError(failure));
@@ -233,6 +266,7 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrors({});
+    setRefusedTags({});
     setFormError(null);
     setSaved(false);
 
@@ -248,6 +282,7 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
     const built = buildEntry(
       {
         type, projectId, itemId: item?.id ?? '', qty, date, price, priceOffered, expiryDate, expiryOffered,
+        tags: resolveTags(tags, projectLists),
         returnReason, returnNote, sourceMovementId: sourceId, direction, reason: adjustReason,
         ...(mode === 'create' ? {} : { changeReason, originalOccurredAt: prefill?.occurredAt }),
       },
@@ -362,7 +397,7 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
             value={projectId}
             // A correction stays in its movement's project; the server refuses a replacement that moves it.
             disabled={Boolean(prefill)}
-            onChange={(event) => { setProjectId(event.target.value); setSourceId(''); edited(); }}
+            onChange={(event) => { setProjectId(event.target.value); setSourceId(''); setTags(NO_TAGS); setRefusedTags({}); edited(); }}
           >
             <option value="">{t('movements:entry.projectPlaceholder')}</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -374,6 +409,15 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
             <p className="text-sm font-semibold text-slate-700">
               {isolateName(t, 'movements:entry.available', item.unit, { qty: formatQty(available, locale) })}
             </p>
+          )}
+
+          {type === MovementType.ISSUE && projectLists && (
+            <IssueFields
+              lists={projectLists}
+              tags={tags}
+              onChange={(field, value) => { setTags((current) => ({ ...current, [field]: value })); setRefusedTags({}); edited(); }}
+              refused={refusedTags}
+            />
           )}
 
           {type === MovementType.RETURN_FROM_SITE && item && projectId && (
