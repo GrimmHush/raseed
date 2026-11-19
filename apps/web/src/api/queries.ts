@@ -172,6 +172,31 @@ interface MovementBody {
 export type ReceiptBody = MovementBody & { unitPrice?: string };
 export type IssueBody = MovementBody;
 export type OpeningBalanceBody = MovementBody & { unitCost: string };
+export type ReturnFromSiteBody = MovementBody & { returnReason: string; returnNote?: string; sourceMovementId?: string };
+export type ReturnToSupplierBody = MovementBody & { returnReason: string; returnNote?: string };
+export type AdjustmentBody = MovementBody & { direction: 'IN' | 'OUT'; reason: string; unitCost?: string };
+/** Any entry body; it is also the `replacement` of a correction or edit request. */
+export type EntryBody = ReceiptBody | IssueBody | OpeningBalanceBody | ReturnFromSiteBody | ReturnToSupplierBody | AdjustmentBody;
+
+/** An issue a return from site may be charged against. Quantities are decimal strings. */
+export interface ReturnableIssue {
+  id: string;
+  occurredAt: string;
+  qty: string;
+  returnedQty: string;
+  returnableQty: string;
+  block: string | null;
+  element: string | null;
+}
+
+export interface CorrectionResult {
+  void: Movement;
+  replacement: Movement;
+}
+
+export type EditRequestBody =
+  | { kind: 'VOID'; movementId: string; reason: string }
+  | { kind: 'CORRECT'; movementId: string; reason: string; replacement: EntryBody };
 
 /** The movement as the API echoes it back. Only what a caller reads is typed. */
 export interface Movement {
@@ -256,6 +281,15 @@ export function createApi(fetcher: Fetcher) {
     createReceipt: (input: ReceiptBody) => fetcher<Movement>('/movements/receipt', json('POST', input)),
     createIssue: (input: IssueBody) => fetcher<Movement>('/movements/issue', json('POST', input)),
     createOpeningBalance: (input: OpeningBalanceBody) => fetcher<Movement>('/movements/opening-balance', json('POST', input)),
+    createReturnFromSite: (input: ReturnFromSiteBody) => fetcher<Movement>('/movements/return-from-site', json('POST', input)),
+    createReturnToSupplier: (input: ReturnToSupplierBody) => fetcher<Movement>('/movements/return-to-supplier', json('POST', input)),
+    createAdjustment: (input: AdjustmentBody) => fetcher<Movement>('/movements/adjustment', json('POST', input)),
+    returnableIssues: (projectId: string, itemId: string) =>
+      fetcher<ReturnableIssue[]>(`/movements/returnable-issues${qs({ projectId, itemId })}`),
+    /** Void plus replacement in one step. The API has no single-movement GET, so a caller prefills from the row it already holds. */
+    correctMovement: (id: string, input: { reason: string; replacement: EntryBody }) =>
+      fetcher<CorrectionResult>(`/movements/${id}/correct`, json('POST', input)),
+    createEditRequest: (input: EditRequestBody) => fetcher<{ id: string; status: string }>('/edit-requests', json('POST', input)),
     /**
      * The late price entry of section 7.3. The server replays the item's ledger from this receipt
      * forward, so the echoed movement is NOT the whole change: every later row's `unitCost` and

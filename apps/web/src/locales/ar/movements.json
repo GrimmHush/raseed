@@ -31,7 +31,47 @@
       "qty": "أدخل كمية أكبر من صفر.",
       "price": "أدخل سعراً صحيحاً.",
       "date": "اختر تاريخاً صحيحاً.",
-      "future": "لا يمكن أن يكون التاريخ في المستقبل."
+      "future": "لا يمكن أن يكون التاريخ في المستقبل.",
+      "returnReason": "اختر السبب.",
+      "returnNote": "الملاحظة مطلوبة عندما يكون السبب أخرى.",
+      "direction": "اختر الاتجاه.",
+      "reason": "أدخل سبباً لا يقل عن 3 أحرف.",
+      "changeReason": "أدخل سبباً لا يقل عن 3 أحرف."
+    },
+    "transfer": "تحويل",
+    "returnReason": "السبب",
+    "returnReasonPlaceholder": "اختر السبب",
+    "returnReasons": {
+      "EXCESS": "فائض",
+      "DAMAGED": "تالف",
+      "NOT_MATCHING_SPEC": "غير مطابق للمواصفات",
+      "OTHER": "أخرى"
+    },
+    "returnNote": "ملاحظة",
+    "source": {
+      "label": "المرتجع من",
+      "none": "ليس من صرف محدد",
+      "returnable": "المتاح للإرجاع من هذا الصرف: {{qty}} {{name}}"
+    },
+    "direction": "الاتجاه",
+    "directions": {
+      "IN": "وارد (يزيد المخزون)",
+      "OUT": "صادر (ينقص المخزون)"
+    },
+    "adjustmentReason": "السبب",
+    "mode": {
+      "correctTitle": "تصحيح حركة",
+      "requestTitle": "طلب تعديل",
+      "changeReason": "سبب التغيير",
+      "submitCorrection": "تقديم التصحيح",
+      "submitRequest": "إرسال الطلب",
+      "kind": "ما المطلوب؟",
+      "kindCorrect": "تصحيحها",
+      "kindVoid": "إلغاؤها",
+      "correctSaved": "تم تسجيل التصحيح. أُلغيت الحركة الأصلية واستُبدلت.",
+      "requestSaved": "تم إرسال طلب التعديل للموافقة.",
+      "prefillMissing": "افتح الحركة من بطاقة الصنف لتعديلها.",
+      "back": "العودة إلى بطاقة الصنف"
     }
   },
   "picker": {
