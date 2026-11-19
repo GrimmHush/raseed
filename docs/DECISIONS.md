@@ -7,6 +7,22 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-023 — The audit log reader is MANAGEMENT only
+
+**Date:** 2026-11-19
+**Status:** Accepted for M2
+
+**Context.** HANDOVER section 13 asks for a read-only audit log. Section 4 gives management users, settings and billing, and the trail exposes all three.
+
+**Decision.** The audit log reader (`GET /audit-logs`) is MANAGEMENT only. Stores managers see a movement's void and approval history on the item card instead.
+
+**Consequences.**
+- Other roles get 403 `FORBIDDEN`; no per-project scoping is needed on the trail.
+- Paging is a keyset over (at, id), newest first, so rows written between pages never shift later pages.
+- Rows with no actor (signup, login) return `actor: null`.
+
+---
+
 ## D-022 — Transfers: one receipt per transfer, shortfalls are final, in transit blocks archiving
 
 **Date:** 2026-11-19
