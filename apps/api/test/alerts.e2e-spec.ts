@@ -127,8 +127,9 @@ describe('alerts', () => {
     const sand = await newItem({ code: 'SND-01', minQty: '50' });
     await receipt({ itemId: cement, qty: '40' }).expect(201); // A: 40 <= 50
     await receipt({ projectId: projectB, itemId: cement, qty: '60' }, skB.token).expect(201); // B: 60 > 50 ...
-    await receipt({ projectId: projectC, itemId: cement, qty: '60' }, skC.token).expect(201);
-    // ... until B's override raises its minimum to exactly the balance (<=), and C's override of 0 beats the default.
+    await receipt({ projectId: projectC, itemId: cement, qty: '40' }, skC.token).expect(201); // C: 40 <= 50 ...
+    // ... until B's override raises its minimum to exactly the balance (<=), and C's override of 0 beats the default
+    // (C would alert on the default of 50; only the override silences it).
     await put(`/items/${cement}/project-settings`, { projectId: projectB, minQty: '60' }, sm.token).expect(200);
     await put(`/items/${cement}/project-settings`, { projectId: projectC, minQty: '0' }, sm.token).expect(200);
     // An inactive item raises nothing, and an item without a minimum raises nothing.
@@ -250,6 +251,25 @@ describe('alerts', () => {
 
     at(zonedDayBounds(addDays(receivedDay, 31), TZ).start);
     expect(ofType(await alertsOf(sm.token), AlertType.TRANSFER_SHORT)).toEqual([]);
+  });
+
+  it('an archived project raises no MIN_QTY, expiry, plan or price-pending alert (ruling M3a-R5)', async () => {
+    const low = await newItem({ code: 'LOW-01', minQty: '50' });
+    const milk = await newItem({ code: 'MLK-01', tracksExpiry: true });
+    await receipt({ projectId: projectB, itemId: low, qty: '10' }, skB.token).expect(201);
+    await receipt({ projectId: projectB, qty: '10', unitPrice: undefined }, skB.token).expect(201);
+    await receipt({ projectId: projectB, itemId: milk, qty: '10', expiryDate: '2030-01-20' }, skB.token).expect(201);
+    await post('/plans', { projectId: projectB, itemId: low, plannedQty: '5' }, sm.token).expect(201);
+    await issue({ projectId: projectB, itemId: low, qty: '5' }).expect(201);
+    const kinds = async () => [...new Set((await alertsOf(sm.token)).map((a) => a.type))];
+
+    at(new Date('2030-01-15T09:00:00Z'));
+    expect(await kinds()).toEqual([AlertType.MIN_QTY, AlertType.EXPIRY_SOON, AlertType.PLAN_REACHED, AlertType.PRICE_PENDING]);
+
+    await post(`/projects/${projectB}/archive`, {}, founderToken).expect(201);
+    expect(await kinds()).toEqual([]);
+    // Plan vs actual for the archived project still reads.
+    expect((await get(`/plans/vs-actual?projectId=${projectB}`, sm.token).expect(200)).body.rows).toHaveLength(1);
   });
 
   it('PRICE_PENDING: one alert per live receipt still waiting for its price', async () => {

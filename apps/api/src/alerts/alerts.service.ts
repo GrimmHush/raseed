@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import {
   AlertType,
   MovementType,
+  ProjectStatus,
   Role,
   TRANSFER_SHORT_ALERT_DAYS,
   TransferStatus,
@@ -118,7 +119,11 @@ export class AlertsService {
     const tz = company.timezone;
     const today = dayInZone(this.clock.now(), tz);
     // Names for every project an alert can name: a transfer's other end may lie outside the scope.
-    const names = new Map((await this.prisma.db.project.findMany({ select: { id: true, name: true } })).map((p) => [p.id, p.name]));
+    const projects = await this.prisma.db.project.findMany({ select: { id: true, name: true, status: true } });
+    const names = new Map(projects.map((p) => [p.id, p.name]));
+    // Ruling M3a-R5: an archived project takes no receipt, issue or price, so its stock, expiry,
+    // plan and price alerts could never clear. Those four rules read ACTIVE projects only.
+    const active = new Set(projects.filter((p) => p.status === ProjectStatus.ACTIVE).map((p) => p.id));
     const project = (id: string) => ({ projectId: id, projectName: names.get(id) ?? null });
     const fromRow = (r: ItemRow) => ({
       ...project(r.projectId),
@@ -134,7 +139,7 @@ export class AlertsService {
       alerts.push({ type: r.expired ? AlertType.EXPIRED : AlertType.EXPIRY_SOON, ...fromRow(r), movementId: r.movementId, date: r.date });
     }
     for (const line of await this.plans.linesWithActuals(scope)) {
-      if (line.actual.lessThan(line.planned)) continue;
+      if (!active.has(line.projectId) || line.actual.lessThan(line.planned)) continue;
       alerts.push({
         type: line.actual.greaterThan(line.planned) ? AlertType.PLAN_EXCEEDED : AlertType.PLAN_REACHED,
         ...project(line.projectId),
@@ -179,7 +184,7 @@ export class AlertsService {
     return { alerts, counts };
   }
 
-  /** Balance at or below the effective minimum, for active items that have one. */
+  /** Balance at or below the effective minimum, for active items that have one, in ACTIVE projects. */
   private minQty(projectId: string | undefined): Promise<MinQtyRow[]> {
     const { companyId } = currentTenant();
     const forProject = projectId === undefined ? Prisma.empty : Prisma.sql`AND b."projectId" = ${projectId}::uuid`;
@@ -187,6 +192,7 @@ export class AlertsService {
       SELECT b."projectId", b."itemId", i."code", i."nameEn", i."nameAr", b."qty", ${EFFECTIVE_MIN_QTY_SQL} AS "minQty"
       FROM "item_balances" b
       JOIN "items" i ON i."companyId" = b."companyId" AND i."id" = b."itemId"
+      JOIN "projects" p ON p."companyId" = b."companyId" AND p."id" = b."projectId" AND p."status" = 'ACTIVE'
       LEFT JOIN "project_item_settings" pis
         ON pis."companyId" = b."companyId" AND pis."projectId" = b."projectId" AND pis."itemId" = b."itemId"
       WHERE b."companyId" = ${companyId}::uuid ${forProject}
@@ -197,7 +203,7 @@ export class AlertsService {
 
   /**
    * Live receipts of expiry-tracked items expiring on or before `limitDay`, where the project still
-   * holds the item. The stored expiry is a calendar day, so it compares with company days as a date.
+   * holds the item, in ACTIVE projects. The stored expiry is a calendar day, so it compares with company days as a date.
    */
   private expiry(projectId: string | undefined, today: string, limitDay: string): Promise<ExpiryRow[]> {
     const { companyId } = currentTenant();
@@ -208,6 +214,7 @@ export class AlertsService {
         (m."expiryDate" < ${today}::date) AS "expired"
       FROM "movements" m
       JOIN "items" i ON i."companyId" = m."companyId" AND i."id" = m."itemId"
+      JOIN "projects" p ON p."companyId" = m."companyId" AND p."id" = m."projectId" AND p."status" = 'ACTIVE'
       JOIN "item_balances" b ON b."companyId" = m."companyId" AND b."projectId" = m."projectId" AND b."itemId" = m."itemId"
       WHERE m."companyId" = ${companyId}::uuid ${forProject}
         AND m."type" = 'RECEIPT' AND m."voided" = false
@@ -242,7 +249,13 @@ export class AlertsService {
 
   private pricePending(projectId: string | undefined) {
     return this.prisma.db.movement.findMany({
-      where: { type: MovementType.RECEIPT, pricePending: true, voided: false, ...(projectId === undefined ? {} : { projectId }) },
+      where: {
+        type: MovementType.RECEIPT,
+        pricePending: true,
+        voided: false,
+        project: { status: ProjectStatus.ACTIVE },
+        ...(projectId === undefined ? {} : { projectId }),
+      },
       select: { id: true, projectId: true, qty: true, occurredAt: true, item: { select: { id: true, code: true, nameEn: true, nameAr: true } } },
     });
   }
