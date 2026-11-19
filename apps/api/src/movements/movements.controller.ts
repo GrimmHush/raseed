@@ -8,6 +8,10 @@ import {
   createReceiptSchema,
   Role,
   setReceiptPriceSchema,
+  correctMovementSchema,
+  voidMovementSchema,
+  type CorrectMovementInput,
+  type VoidMovementInput,
   type CreateAdjustmentInput,
   type CreateReturnFromSiteInput,
   type CreateReturnToSupplierInput,
@@ -19,6 +23,7 @@ import {
 import { z } from 'zod';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { CorrectionsService } from './corrections.service';
 import { MovementsService } from './movements.service';
 
 const returnableQuery = new ZodValidationPipe(
@@ -33,7 +38,10 @@ const idParam = new ZodValidationPipe(z.string().uuid());
  */
 @Controller('movements')
 export class MovementsController {
-  constructor(private readonly movements: MovementsService) {}
+  constructor(
+    private readonly movements: MovementsService,
+    private readonly corrections: CorrectionsService,
+  ) {}
 
   /** An opening balance states stock that arrived before the system did, so it is the manager's. */
   @Post('opening-balance')
@@ -93,5 +101,36 @@ export class MovementsController {
     @Body(new ZodValidationPipe(setReceiptPriceSchema)) body: SetReceiptPriceInput,
   ) {
     return this.movements.setPrice(id, body);
+  }
+
+  /**
+   * Section 7.4: the creator within 24h of entry, or a stores manager or MANAGEMENT directly.
+   * The guard admits the three roles; who may void WHICH row is `actionsFor`, in the service.
+   */
+  @Post(':id/void')
+  @Roles(Role.STOREKEEPER, Role.STORES_MANAGER, Role.MANAGEMENT)
+  async voidMovement(
+    @Param('id', idParam) id: string,
+    @Body(new ZodValidationPipe(voidMovementSchema)) body: VoidMovementInput,
+  ) {
+    const { voidMovementId } = await this.corrections.voidMovement(id, body.reason);
+    return { void: await this.movements.read(voidMovementId) };
+  }
+
+  /**
+   * MANAGEMENT voids directly but does not correct (ruling R3): a correction enters a
+   * replacement movement, and M1 gives MANAGEMENT no movement-entry route.
+   */
+  @Post(':id/correct')
+  @Roles(Role.STOREKEEPER, Role.STORES_MANAGER)
+  async correctMovement(
+    @Param('id', idParam) id: string,
+    @Body(new ZodValidationPipe(correctMovementSchema)) body: CorrectMovementInput,
+  ) {
+    const created = await this.corrections.correctMovement(id, body.reason, body.replacement);
+    return {
+      void: await this.movements.read(created.voidMovementId),
+      replacement: await this.movements.read(created.replacementMovementId),
+    };
   }
 }

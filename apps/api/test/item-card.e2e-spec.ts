@@ -293,6 +293,28 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
       expect((res.body.rows as CardRow[]).find((r) => r.id === target.id)).toMatchObject({ voided: true, inBalance: false });
       expect(res.body.balance.qty).toBe('10');
     });
+
+    it('carries the void reason, the replacement, the transfer and the author of each row, with the reader’s actions (D-020)', async () => {
+      const wrong = await raw({ type: 'RECEIPT', direction: 'IN', qty: '5', unitPrice: '100', occurredAt: new Date(daysAgo(3)), voided: true });
+      const reversal = await raw({ type: 'VOID', direction: 'OUT', qty: '5', reason: 'Wrong quantity', voidsMovementId: wrong.id, occurredAt: new Date(daysAgo(3)) });
+      const fixed = await raw({ type: 'RECEIPT', direction: 'IN', qty: '4', unitPrice: '100', occurredAt: new Date(daysAgo(3)), replacesMovementId: wrong.id });
+      const transfer = await ctx.owner.transfer.create({
+        data: { companyId, fromProjectId: projectId, toProjectId: otherProjectId, occurredAt: new Date(daysAgo(1)), dispatchedById: smUserId },
+      });
+      const line = await ctx.owner.transferLine.create({ data: { companyId, transferId: transfer.id, itemId, sentQty: '1' } });
+      const out = await raw({ type: 'TRANSFER_OUT', direction: 'OUT', qty: '1', occurredAt: new Date(daysAgo(1)), transferLineId: line.id });
+
+      const rows = new Map(((await card(`?projectId=${projectId}`).expect(200)).body.rows as (CardRow & Record<string, unknown>)[]).map((r) => [r.id, r]));
+
+      expect(rows.get(wrong.id)).toMatchObject({ voided: true, voidReason: 'Wrong quantity', replacedBy: fixed.id, transferId: null, createdById: smUserId });
+      expect(rows.get(fixed.id)).toMatchObject({ voided: false, voidReason: null, replacedBy: null });
+      expect(rows.get(out.id)).toMatchObject({ transferId: transfer.id });
+      // A stores manager may void and correct any live entry row, and nothing else.
+      expect(rows.get(fixed.id)!.actions).toEqual({ void: true, correct: true, requestEdit: false });
+      for (const id of [wrong.id, reversal.id, out.id]) {
+        expect(rows.get(id)!.actions).toEqual({ void: false, correct: false, requestEdit: false });
+      }
+    });
   });
 
   describe('scope (section 4)', () => {
