@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { formatInt, formatMoney, type LocaleValue } from '@raseed/shared';
+import { formatInt, formatMoney, Role, type LocaleValue } from '@raseed/shared';
 import { useApi, type Asset } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
+import { AssetFormDialog } from '../components/AssetDialogs';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 
@@ -22,11 +23,20 @@ export function Assets() {
   const [assets, setAssets] = useState<Asset[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const [creating, setCreating] = useState(false);
+  const canWrite = session?.user.role === Role.STORES_MANAGER;
+  // Only the latest read may set state: a slower, superseded response is dropped.
+  const latest = useRef(0);
+
   const load = useCallback(async () => {
+    const mine = ++latest.current;
     try {
-      setAssets(await api.listAssets());
+      const result = await api.listAssets();
+      if (mine !== latest.current) return;
+      setAssets(result);
       setLoadError(null);
     } catch (failure) {
+      if (mine !== latest.current) return;
       setAssets(null);
       setLoadError(forError(failure));
     }
@@ -43,6 +53,7 @@ export function Assets() {
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <h1 className="text-2xl font-bold text-slate-900">{t('assets:title')}</h1>
         <p className="text-sm text-slate-600">{t('assets:intro')}</p>
+        {canWrite && <Button className="min-h-11" onClick={() => setCreating(true)}>{t('assets:form.new')}</Button>}
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
@@ -84,6 +95,7 @@ export function Assets() {
             </table>
           </div>
         )}
+        {creating && <AssetFormDialog onClose={() => setCreating(false)} onDone={() => { setCreating(false); void load(); }} />}
       </main>
     </div>
   );

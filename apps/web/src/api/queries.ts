@@ -2,6 +2,8 @@ import { useMemo, useRef } from 'react';
 import type {
   AssetConditionValue,
   AssignAssetInput,
+  CreateAssetInput,
+  UpdateAssetInput,
   ReturnAssetInput,
   CreateCategoryInput,
   CreateItemInput,
@@ -575,6 +577,8 @@ export function createApi(fetcher: Fetcher) {
     cancelEditRequest: (id: string) => fetcher<EditRequestView>(`/edit-requests/${id}/cancel`, { method: 'POST' }),
     listAssets: () => fetcher<Asset[]>('/assets'),
     getAsset: (id: string) => fetcher<AssetDetail>(`/assets/${id}`),
+    createAsset: (input: CreateAssetInput) => fetcher<Asset>('/assets', json('POST', input)),
+    updateAsset: (id: string, input: UpdateAssetInput) => fetcher<Asset>(`/assets/${id}`, json('PATCH', input)),
     assignAsset: (id: string, input: AssignAssetInput) => fetcher<AssetAssignment>(`/assets/${id}/assign`, json('POST', input)),
     returnAssignment: (id: string, input: ReturnAssetInput) =>
       fetcher<AssetAssignment>(`/assets/assignments/${id}/return`, json('POST', input)),

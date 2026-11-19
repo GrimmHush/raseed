@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
 import { AssetCondition, dayInZone, formatInt, formatMoney, Role, type LocaleValue } from '@raseed/shared';
@@ -6,7 +6,7 @@ import { useApi, type AssetDetail as AssetDetailData, type Project } from '../ap
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
-import { AssignDialog, ReturnDialog } from '../components/AssetDialogs';
+import { AssetFormDialog, AssignDialog, ReturnDialog } from '../components/AssetDialogs';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 
@@ -29,16 +29,33 @@ export function AssetDetail() {
   const [assigning, setAssigning] = useState(false);
   const [returning, setReturning] = useState<{ id: string; qty: number } | null>(null);
 
+  const [editing, setEditing] = useState(false);
+  // Only the latest read may set state: navigating from one asset to another must not let the first,
+  // slower response replace the second (Assign and Return act on the asset on screen).
+  const latest = useRef(0);
+
   const load = useCallback(async () => {
+    const mine = ++latest.current;
     try {
-      setAsset(await api.getAsset(id));
+      const result = await api.getAsset(id);
+      if (mine !== latest.current) return;
+      setAsset(result);
       setLoadError(null);
     } catch (failure) {
+      if (mine !== latest.current) return;
       setAsset(null);
       setLoadError(forError(failure));
     }
   }, [api, forError, id]);
   const signedIn = session !== null;
+  useEffect(() => {
+    // A different asset: nothing of the previous one (or its dialogs) stays on screen while this one loads.
+    setAsset(null);
+    setLoadError(null);
+    setAssigning(false);
+    setReturning(null);
+    setEditing(false);
+  }, [id]);
   useEffect(() => { if (signedIn) void load(); }, [load, signedIn]);
 
   // Only the manager assigns, so only the manager needs the project list for the picker.
@@ -68,7 +85,12 @@ export function AssetDetail() {
           <>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h1 className="text-2xl font-bold text-slate-900"><bdi>{asset.name}</bdi></h1>
-              {canWrite && <Button className="min-h-11" onClick={() => setAssigning(true)}>{t('assets:assign.open')}</Button>}
+              {canWrite && (
+                <div className="flex gap-2">
+                  <Button variant="ghost" className="min-h-11" onClick={() => setEditing(true)}>{t('assets:form.edit')}</Button>
+                  <Button className="min-h-11" onClick={() => setAssigning(true)}>{t('assets:assign.open')}</Button>
+                </div>
+              )}
             </div>
             {asset.category && <p className="text-sm text-slate-600"><bdi>{asset.category}</bdi></p>}
             <dl className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-white p-4 text-sm sm:grid-cols-3">
@@ -147,6 +169,14 @@ export function AssetDetail() {
                   </tbody>
                 </table>
               </div>
+            )}
+            {editing && (
+              <AssetFormDialog
+                asset={asset}
+                details={{ notes: asset.notes, serialNumbers: asset.serialNumbers }}
+                onClose={() => setEditing(false)}
+                onDone={() => { setEditing(false); void load(); }}
+              />
             )}
             {assigning && (
               <AssignDialog
