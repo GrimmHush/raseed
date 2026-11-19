@@ -61,7 +61,9 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
   const api = useApi();
   const { forError } = useErrorText();
   const { session } = useAuth();
-  const movement = (useLocation().state as { movement?: MovementPrefill } | null)?.movement;
+  const given = (useLocation().state as { movement?: MovementPrefill } | null)?.movement;
+  // A movement of a type this form cannot record (a void, a transfer leg) is as unusable as none at all.
+  const movement = given && ENTRY_TYPES.has(given.type) ? given : undefined;
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [backdateLimitDays, setBackdateLimitDays] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -353,6 +355,8 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
             label={t('movements:entry.project')}
             className="min-h-11"
             value={projectId}
+            // A correction stays in its movement's project; the server refuses a replacement that moves it.
+            disabled={Boolean(prefill)}
             onChange={(event) => { setProjectId(event.target.value); setSourceId(''); edited(); }}
           >
             <option value="">{t('movements:entry.projectPlaceholder')}</option>
