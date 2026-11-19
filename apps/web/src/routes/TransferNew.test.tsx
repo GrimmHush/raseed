@@ -31,7 +31,10 @@ const session = (role: string) =>
 function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}) {
   const mock = stubApi({
     '/auth/refresh': session(role),
-    '/projects': reply(200, { projects: [project(P1, 'Westlands'), project(P2, 'Karen'), project(P3, 'Kilimani')] }),
+    '/projects': reply(200, { projects: role === 'STOREKEEPER' ? [project(P1, 'Westlands')] : [project(P1, 'Westlands'), project(P2, 'Karen'), project(P3, 'Kilimani')] }),
+    // A storekeeper's /projects holds only the home project; the destinations come from their own endpoint.
+    [`/transfers/destinations?fromProjectId=${P1}`]: reply(200, [{ id: P2, name: 'Karen' }, { id: P3, name: 'Kilimani' }]),
+    [`/transfers/destinations?fromProjectId=${P2}`]: reply(200, [{ id: P1, name: 'Westlands' }, { id: P3, name: 'Kilimani' }]),
     '/me': reply(200, { company: { backdateLimitDays: 7 } }),
     '/catalog/items?q=ce': reply(200, { items: [cement], nextCursor: null }),
     [`/stock/balance?itemId=${I1}&projectId=${P1}`]: reply(200, { qty: '25', avgCost: '10', value: '250', provisional: false }),
@@ -68,7 +71,7 @@ describe('TransferNew', () => {
   it("a storekeeper's dispatch form fixes the source to the home project and excludes it from destinations", async () => {
     open('STOREKEEPER');
     const to = await screen.findByLabelText('To project');
-    expect(optionsOf(to)).toEqual(['Choose the destination project', 'Karen', 'Kilimani']);
+    await waitFor(() => expect(optionsOf(to)).toEqual(['Choose the destination project', 'Karen', 'Kilimani']));
     expect(screen.queryByLabelText('From project')).not.toBeInTheDocument();
     expect(screen.getByText('Westlands')).toBeInTheDocument();
   });
@@ -77,13 +80,15 @@ describe('TransferNew', () => {
     const u = userEvent.setup();
     open('STORES_MANAGER');
     await u.selectOptions(await screen.findByLabelText('From project'), P2);
-    expect(optionsOf(screen.getByLabelText('To project'))).toEqual(['Choose the destination project', 'Westlands', 'Kilimani']);
+    await waitFor(() => expect(optionsOf(screen.getByLabelText('To project'))).toEqual(['Choose the destination project', 'Westlands', 'Kilimani']));
   });
 
   it('shows the available quantity of each line and posts the dispatch', async () => {
     const u = userEvent.setup();
     const mock = open('STOREKEEPER', { '/transfers': reply(201, { id: 'new-id' }) });
-    await u.selectOptions(await screen.findByLabelText('To project'), P2);
+    const to = await screen.findByLabelText('To project');
+    await screen.findByRole('option', { name: 'Karen' });
+    await u.selectOptions(to, P2);
     await pickCement(u);
     expect(await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === 'Available: 25 bag')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '5' } });
@@ -95,7 +100,9 @@ describe('TransferNew', () => {
   it('a duplicate item line is refused client-side by the shared schema', async () => {
     const u = userEvent.setup();
     const mock = open('STOREKEEPER');
-    await u.selectOptions(await screen.findByLabelText('To project'), P2);
+    const to = await screen.findByLabelText('To project');
+    await screen.findByRole('option', { name: 'Karen' });
+    await u.selectOptions(to, P2);
     await pickCement(u);
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '5' } });
     await u.click(screen.getByRole('button', { name: 'Add item' }));

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { dispatchTransferSchema, formatQty, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
-import { useApi, type Item, type Project } from '../api/queries';
+import { useApi, type Item, type Project, type TransferProjectRef } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { serverFields, useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
@@ -113,8 +113,22 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
   const [errors, setErrors] = useState<Errors>({ line: {} });
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // Not derived from `projects`: a storekeeper's own project list holds only the home project.
+  const [destinations, setDestinations] = useState<TransferProjectRef[]>([]);
+  const [destinationsLoaded, setDestinationsLoaded] = useState(false);
 
-  const destinations = projects.filter((p) => p.id !== fromId);
+  useEffect(() => {
+    let live = true;
+    setDestinations([]);
+    setDestinationsLoaded(false);
+    if (!fromId) return;
+    api.transferDestinations(fromId).then(
+      (list) => { if (live) { setDestinations(list); setDestinationsLoaded(true); } },
+      (failure) => { if (live) setFormError(forError(failure)); },
+    );
+    return () => { live = false; };
+  }, [api, forError, fromId]);
+
   const source = projects.find((p) => p.id === fromId);
   const earliest = role !== Role.STORES_MANAGER && backdateLimitDays !== null ? earliestAllowedDay(new Date(), backdateLimitDays) : undefined;
   // One empty line at a time: its picker is the only search box on the page.
@@ -203,7 +217,7 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
         {destinations.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
       </SelectField>
       {errors.toProjectId && <p role="alert" className="text-xs font-medium text-red-700">{fieldError('toProjectId')}</p>}
-      {destinations.length === 0 && <p className="text-sm text-slate-600">{t('transfers:new.noDestinations')}</p>}
+      {destinationsLoaded && destinations.length === 0 && <p className="text-sm text-slate-600">{t('transfers:new.noDestinations')}</p>}
 
       <Field id="transfer-date" label={t('transfers:new.date')} error={fieldError('occurredAt')}>
         <Input ltr type="date" className="min-h-11" value={date} min={earliest} max={localDay(new Date())} onChange={(event) => { setDate(event.target.value); touch(); }} />
