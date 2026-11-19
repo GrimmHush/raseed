@@ -82,15 +82,36 @@ describe('Plan', () => {
     expect(screen.queryByRole('button', { name: 'Add line' })).not.toBeInTheDocument();
   });
 
+  it('a late answer for the project that was left does not replace the one now chosen', async () => {
+    const P2 = '22222222-2222-4222-8222-222222222222';
+    let release: (value: unknown) => void = () => undefined;
+    const late = { ...reply(200), json: () => new Promise((resolve) => { release = resolve; }) };
+    open('ACCOUNTANT', {
+      '/projects': reply(200, { projects: [project, { ...project, id: P2, name: 'Karen' }] }),
+      [VS]: late,
+      [`/plans/vs-actual?projectId=${P2}`]: reply(200, { rows: [row({ planLineId: 'B', planned: '7' })] }),
+    });
+    const u = userEvent.setup();
+    const select = await screen.findByLabelText('Project');
+    await u.selectOptions(select, P1);
+    await u.selectOptions(select, P2);
+    expect(await screen.findByText(/^7$/)).toBeInTheDocument();
+    release({ rows: [row({ planLineId: 'A', planned: '999' })] });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText(/^999$/)).not.toBeInTheDocument();
+    expect(screen.getAllByTestId('plan-row')).toHaveLength(1);
+  });
+
   it('SM adds and edits a line; PLAN_LINE_TAKEN translated', async () => {
     let created = false;
+    let planned = '100';
     const mock = open('STORES_MANAGER', {
-      [VS]: () => reply(200, { rows: [row()] }),
+      [VS]: () => reply(200, { rows: [row({ planned })] }),
       '/catalog/items?q=ce': reply(200, { items: [cement], nextCursor: null }),
       '/plans': (init) => (init.method === 'POST'
         ? (created ? reply(201, {}) : ((created = true), reply(409, { code: 'PLAN_LINE_TAKEN' })))
         : reply(200, [])),
-      '/plans/L1': reply(200, {}),
+      '/plans/L1': (init) => { planned = String(JSON.parse(init.body as string).plannedQty); return reply(200, {}); },
     });
     const u = userEvent.setup();
     await screen.findByTestId('plan-row');
@@ -118,5 +139,9 @@ describe('Plan', () => {
     const patch = callsTo(mock, '/plans/L1')[0]!;
     expect(patch[1]?.method).toBe('PATCH');
     expect(bodyOf(patch)).toEqual({ plannedQty: '120' });
+    // The row leaves edit mode and shows the server's new figure, rather than staying stuck saving.
+    expect(await screen.findByText(/^120$/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
   });
 });

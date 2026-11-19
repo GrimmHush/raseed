@@ -136,15 +136,19 @@ describe('EditRequests as the stores manager', () => {
     expect(callsTo(mock, '/edit-requests/r1/approve')).toHaveLength(1);
   });
 
-  it('an ISSUE request is still shown, without the item name, when the item cannot be read', async () => {
+  it('an ISSUE request whose item cannot be read says so, keeps Approve disabled and Reject available', async () => {
     const issueRequest = request('r1', { kind: 'ISSUE', movement: null, proposed: { itemId: 'i1', qty: '5', occurredAt: '2026-11-03T12:00:00.000Z' } });
-    open('STORES_MANAGER', {
+    const mock = open('STORES_MANAGER', {
       '/edit-requests?status=PENDING': queue([issueRequest]),
       '/catalog/items/i1': reply(404, { code: 'NOT_FOUND' }),
     });
     const row = await screen.findByTestId('edit-request');
+    expect(await within(row).findByRole('alert')).toHaveTextContent('Item unavailable');
+    expect(row).toHaveTextContent('i1');
     expect(within(row).getByText('Typo in quantity')).toBeInTheDocument();
-    expect(within(row).getByRole('button', { name: 'Approve' })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Approve' })).toBeDisabled();
+    expect(within(row).getByRole('button', { name: 'Reject' })).toBeEnabled();
+    expect(callsTo(mock, '/edit-requests/r1/approve')).toHaveLength(0);
   });
 });
 
