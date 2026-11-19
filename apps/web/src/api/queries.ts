@@ -1,5 +1,8 @@
 import { useMemo, useRef } from 'react';
 import type {
+  AssetConditionValue,
+  AssignAssetInput,
+  ReturnAssetInput,
   CreateCategoryInput,
   CreateItemInput,
   CreateProjectInput,
@@ -385,6 +388,46 @@ export interface ItemProjectMin {
   minQty: string | null;
 }
 
+/** One asset as GET /assets answers (D-028). Quantities are whole numbers; price and value are decimal strings. Every figure is the server's. */
+export interface Asset {
+  id: string;
+  name: string;
+  category: string | null;
+  unitPrice: string;
+  totalQty: number;
+  outstandingQty: number;
+  lostQty: number;
+  availableQty: number;
+  value: string;
+  active: boolean;
+}
+
+export interface AssetAssignment {
+  id: string;
+  qty: number;
+  projectId: string | null;
+  projectName: string | null;
+  personName: string | null;
+  issuedAt: string;
+  /** A date-only YYYY-MM-DD, shown as it is. */
+  expectedReturn: string | null;
+  returnedAt: string | null;
+  condition: AssetConditionValue | null;
+  notes: string | null;
+  issuedById: string;
+  issuedByName: string;
+  returnedById: string | null;
+  returnedByName: string | null;
+}
+
+/** GET /assets/:id: the asset, its count per return condition, and every assignment newest first. */
+export interface AssetDetail extends Asset {
+  notes: string | null;
+  serialNumbers: string[];
+  byCondition: Record<AssetConditionValue, number>;
+  assignments: AssetAssignment[];
+}
+
 export interface AuditRow {
   id: string;
   at: string;
@@ -530,6 +573,11 @@ export function createApi(fetcher: Fetcher) {
     approveEditRequest: (id: string, input: { note?: string }) => fetcher<EditRequestView>(`/edit-requests/${id}/approve`, json('POST', input)),
     rejectEditRequest: (id: string, input: { note?: string }) => fetcher<EditRequestView>(`/edit-requests/${id}/reject`, json('POST', input)),
     cancelEditRequest: (id: string) => fetcher<EditRequestView>(`/edit-requests/${id}/cancel`, { method: 'POST' }),
+    listAssets: () => fetcher<Asset[]>('/assets'),
+    getAsset: (id: string) => fetcher<AssetDetail>(`/assets/${id}`),
+    assignAsset: (id: string, input: AssignAssetInput) => fetcher<AssetAssignment>(`/assets/${id}/assign`, json('POST', input)),
+    returnAssignment: (id: string, input: ReturnAssetInput) =>
+      fetcher<AssetAssignment>(`/assets/assignments/${id}/return`, json('POST', input)),
     planVsActual: (projectId: string) => fetcher<{ rows: PlanVsActualRow[] }>(`/plans/vs-actual${qs({ projectId })}`),
     createPlanLine: (input: { projectId: string; itemId: string; block?: string; element?: string; plannedQty: string }) =>
       fetcher<PlanLine>('/plans', json('POST', input)),

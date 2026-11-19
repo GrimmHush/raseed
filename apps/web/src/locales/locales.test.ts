@@ -8,6 +8,8 @@ import enCatalog from './en/catalog.json';
 import enMovements from './en/movements.json';
 import enTransfers from './en/transfers.json';
 import enPlan from './en/plan.json';
+import enAssets from './en/assets.json';
+import arAssets from './ar/assets.json';
 import arCommon from './ar/common.json';
 import arAuth from './ar/auth.json';
 import arErrors from './ar/errors.json';
@@ -39,6 +41,7 @@ const pairs = [
   ['movements', enMovements, arMovements],
   ['transfers', enTransfers, arTransfers],
   ['plan', enPlan, arPlan],
+  ['assets', enAssets, arAssets],
 ] as const;
 
 const PLURAL_SUFFIX = /_(zero|one|two|few|many|other)$/;

@@ -33,10 +33,10 @@ describe('AppNav', () => {
   // HANDOVER section 4. Each row is the whole list, so a link a role should not
   // have fails here as surely as a missing one.
   it.each([
-    ['STOREKEEPER', ['Dashboard', 'Items', 'Record movement', 'Transfers', 'Plan', 'Edit requests']],
-    ['ACCOUNTANT', ['Dashboard', 'Items', 'Transfers', 'Plan']],
-    ['STORES_MANAGER', ['Dashboard', 'Items', 'Record movement', 'Transfers', 'Plan', 'Edit requests', 'Users', 'Projects']],
-    ['MANAGEMENT', ['Dashboard', 'Items', 'Transfers', 'Plan', 'Users', 'Projects', 'Company', 'Audit log']],
+    ['STOREKEEPER', ['Dashboard', 'Items', 'Record movement', 'Transfers', 'Plan', 'Assets', 'Edit requests']],
+    ['ACCOUNTANT', ['Dashboard', 'Items', 'Transfers', 'Plan', 'Assets']],
+    ['STORES_MANAGER', ['Dashboard', 'Items', 'Record movement', 'Transfers', 'Plan', 'Assets', 'Edit requests', 'Users', 'Projects']],
+    ['MANAGEMENT', ['Dashboard', 'Items', 'Transfers', 'Plan', 'Assets', 'Users', 'Projects', 'Company', 'Audit log']],
   ])('shows only the links %s may use', (role, expected) => {
     signInAs(role!);
     render(<MemoryRouter><AppNav /></MemoryRouter>);
@@ -71,6 +71,7 @@ describe('AppNav', () => {
       'Record movement': '/movements/new',
       Transfers: '/transfers',
       Plan: '/plan',
+      Assets: '/assets',
       'Edit requests': '/edit-requests',
       Users: '/settings/users',
       Projects: '/settings/projects',
@@ -88,13 +89,13 @@ describe('AppNav', () => {
   it('grants a role it does not know only what every role has, not the restricted links', () => {
     signInAs('SOMETHING_ELSE');
     render(<MemoryRouter><AppNav /></MemoryRouter>);
-    expect(linkNames()).toEqual(['Dashboard', 'Items', 'Transfers', 'Plan']);
+    expect(linkNames()).toEqual(['Dashboard', 'Items', 'Transfers', 'Plan', 'Assets']);
   });
 
   it('labels the links in Arabic', async () => {
     await setLocale('ar');
     signInAs('STOREKEEPER');
     render(<MemoryRouter><AppNav /></MemoryRouter>);
-    expect(linkNames()).toEqual(['لوحة المعلومات', 'الأصناف', 'تسجيل حركة', 'التحويلات', 'الخطة', 'طلبات التعديل']);
+    expect(linkNames()).toEqual(['لوحة المعلومات', 'الأصناف', 'تسجيل حركة', 'التحويلات', 'الخطة', 'الأصول', 'طلبات التعديل']);
   });
 });
