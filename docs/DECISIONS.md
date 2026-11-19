@@ -21,8 +21,7 @@ project. An assignment goes to a project and/or a named person. Returning is who
 a partial return is a return plus a new assignment. Condition on return is GOOD, NEEDS_MAINTENANCE,
 DAMAGED or LOST. LOST quantity never comes back to available; NEEDS_MAINTENANCE and DAMAGED come
 back and are counted per condition. available = totalQty − outstanding − lost, and
-value = (totalQty − lost) × unitPrice. Only STORES_MANAGER writes (§4). Every role reads.
-- Outstanding (assignments with no return) and lost are derived on read from the assignment rows
+value = (totalQty − lost) × unitPrice. Only STORES_MANAGER writes (§4). Every role reads.- Outstanding (assignments with no return) and lost are derived on read from the assignment rows
   and never stored. Every write that depends on them (assign, edit, return) first takes the asset
   row `FOR UPDATE`, with an explicit `companyId` as well as RLS. Return locks the asset, then the
   assignment, so two requests cannot take them in opposite orders.
@@ -34,6 +33,55 @@ value = (totalQty − lost) × unitPrice. Only STORES_MANAGER writes (§4). Ever
 **Consequences.** Figures never drift from the history: an assignment is closed once, by its
 return. A partly returned batch is two rows, which the history shows. The `active` flag on an
 asset hides nothing and blocks nothing in the API yet.
+
+---
+
+## D-027 — Alert rules
+
+**Date:** 2026-11-20
+**Status:** Accepted for M3a.
+
+**Context.** HANDOVER 7.8 lists the alerts (min qty, expiry, plan fully issued or exceeded,
+transfers not received or received short, price pending, edit requests awaiting approval) without
+exact conditions, settings or who sees which. The global constraint says alerts are derived, never
+stored: there is no alerts table and no acknowledge state.
+
+**Decision.** Alert rules. The alert types and exact conditions are below. "Today" is
+`dayInZone(now, Company.timezone)` (D-024).
+- `MIN_QTY`: an `item_balances` row whose qty ≤ the effective minimum (`EFFECTIVE_MIN_QTY_SQL`: the
+  project override, else `Item.minQty`), for active items that have one. `qty` = balance,
+  `threshold` = minimum. A (project, item) with no balance row raises nothing.
+- `EXPIRY_SOON` / `EXPIRED`: a live (not voided) RECEIPT of an item with `tracksExpiry`, whose
+  `expiryDate` ≤ today + `expiryAlertDays`, where the project's balance of the item is > 0.
+  EXPIRED when `expiryDate` < today, otherwise SOON, so a date equal to today is SOON. One alert per
+  receipt; `date` = expiryDate, `qty` = the receipt's quantity.
+- `PLAN_REACHED` / `PLAN_EXCEEDED`: a plan line whose actual ≥ planned, from the same query plan vs
+  actual reads (`PlansService.linesWithActuals`, D-026). EXCEEDED when actual > planned. `qty` =
+  actual, `threshold` = planned.
+- `TRANSFER_OVERDUE`: a DISPATCHED transfer whose dispatch day (`dayInZone(occurredAt)`) ≤ today −
+  `transferOverdueDays`. `date` = dispatch day.
+- `TRANSFER_SHORT`: a RECEIVED or PARTIALLY_RECEIVED transfer with any short line, received on or
+  after today − 30 days. `value` = the transfer's discrepancy value from the transfer read model
+  (`discrepancy`, D-022); `date` = receipt day.
+- `PRICE_PENDING`: one alert per live RECEIPT still pending its price. `date` = its business day.
+- `EDIT_REQUESTS_PENDING`: one alert, `qty` = the count of PENDING edit requests, when any exist.
+
+Settings: Company.expiryAlertDays (default 30) and Company.transferOverdueDays (default 3).
+TRANSFER_SHORT shows for 30 days after receipt (TRANSFER_SHORT_ALERT_DAYS = 30, a constant, not a
+setting). Scope: a scoped role sees only its home project's alerts. Company-wide roles see all
+projects. EDIT_REQUESTS_PENDING goes to STORES_MANAGER only.
+- `GET /alerts` (every role) returns `{ alerts, counts }`, `counts` holding every type (zero
+  included). Alerts sort by type in the order above, then project name, then item code.
+- Each rule is one query through `ProjectAccessService.scopeFilter()`. Transfer alerts reach a
+  scoped role from either end (source or destination), as the transfers list does, and name the
+  destination as their project.
+- The clock is `AlertsClock.now()`, an injectable, so the boundaries are tested at fixed instants
+  (00:30 in Nairobi is the next company day while UTC is still on the previous one).
+
+**Consequences.** An alert disappears when its cause does: a top-up, a void, a price set, a
+receipt, a decision, or a setting change. Nothing is acknowledged or snoozed. Every request
+recomputes every rule, which is cheap at pilot scale; a slow tenant would get indexes or a cache
+before any stored alert state.
 
 ---
 

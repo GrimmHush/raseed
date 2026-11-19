@@ -35,9 +35,18 @@ function toView(row: LineRow) {
   return { ...row, plannedQty: row.plannedQty.toString() };
 }
 
+/** A line's figures as plan vs actual reports them: `actual = issued − returned` (D-026). */
+function figures(r: ActualRow) {
+  const planned = dec(r.planned.toString());
+  const issued = dec(r.issued.toString());
+  const returned = dec(r.returned.toString());
+  return { planned, issued, returned, actual: issued.minus(returned) };
+}
+
 /** One plan line with its live issued and returned quantities, as `actuals` reads them. */
 interface ActualRow {
   planLineId: string;
+  projectId: string;
   itemId: string;
   block: string | null;
   element: string | null;
@@ -156,10 +165,7 @@ export class PlansService {
     const rows = await this.actuals(projectId);
     return {
       rows: rows.map((r) => {
-        const planned = dec(r.planned.toString());
-        const issued = dec(r.issued.toString());
-        const returned = dec(r.returned.toString());
-        const actual = issued.minus(returned);
+        const { planned, issued, returned, actual } = figures(r);
         return {
           planLineId: r.planLineId,
           item: { id: r.itemId, code: r.code, nameEn: r.nameEn, nameAr: r.nameAr, unit: r.unit },
@@ -176,6 +182,25 @@ export class PlansService {
         };
       }),
     };
+  }
+
+  /**
+   * Every plan line of one project, or with `projectId` undefined of the whole company, with the
+   * same figures `vsActual` reports, from the same query. The alerts engine reads plan
+   * reached/exceeded from here (D-027); scope is the caller's job (`ProjectAccessService.scopeFilter`).
+   */
+  async linesWithActuals(projectId: string | undefined) {
+    const rows = await this.actuals(projectId);
+    return rows.map((r) => {
+      const { planned, actual } = figures(r);
+      return {
+        planLineId: r.planLineId,
+        projectId: r.projectId,
+        item: { id: r.itemId, code: r.code, nameEn: r.nameEn, nameAr: r.nameAr },
+        planned,
+        actual,
+      };
+    });
   }
 
   /**
@@ -196,11 +221,7 @@ export class PlansService {
     const requested = roundQty(qty);
     const over = (await this.actuals(projectId, itemId))
       .filter((line) => planLineMatches(line, tags))
-      .map((line) => ({
-        planLineId: line.planLineId,
-        planned: dec(line.planned.toString()),
-        actual: dec(line.issued.toString()).minus(dec(line.returned.toString())),
-      }))
+      .map((line) => ({ planLineId: line.planLineId, ...figures(line) }))
       .filter((line) => line.actual.plus(requested).greaterThan(line.planned));
     if (over.length === 0) return;
     throw new DomainException(ERROR_CODES.PLAN_APPROVAL_REQUIRED, HttpStatus.CONFLICT, {
@@ -218,12 +239,14 @@ export class PlansService {
    * Issues match on their own block and element; a return from site on its source issue's, through
    * the LEFT JOIN, so an unsourced return has null tags and counts only toward a line setting
    * neither. Live rows only. The explicit companyId sits beside RLS, as in every raw read here.
+   * `projectId` undefined reads every project of the company (the alerts engine).
    */
-  private actuals(projectId: string, itemId?: string): Promise<ActualRow[]> {
+  private actuals(projectId: string | undefined, itemId?: string): Promise<ActualRow[]> {
     const { companyId } = currentTenant();
+    const forProject = projectId === undefined ? Prisma.empty : Prisma.sql`AND pl."projectId" = ${projectId}::uuid`;
     const forItem = itemId === undefined ? Prisma.empty : Prisma.sql`AND pl."itemId" = ${itemId}::uuid`;
     return this.prisma.db.$queryRaw<ActualRow[]>`
-      SELECT pl."id" AS "planLineId", pl."itemId", pl."block", pl."element", pl."plannedQty" AS planned,
+      SELECT pl."id" AS "planLineId", pl."projectId", pl."itemId", pl."block", pl."element", pl."plannedQty" AS planned,
         i."code", i."nameEn", i."nameAr", i."unit",
         COALESCE((
           SELECT sum(m."qty") FROM "movements" m
@@ -242,8 +265,8 @@ export class PlansService {
         ), 0) AS returned
       FROM "plan_lines" pl
       JOIN "items" i ON i."companyId" = pl."companyId" AND i."id" = pl."itemId"
-      WHERE pl."companyId" = ${companyId}::uuid AND pl."projectId" = ${projectId}::uuid ${forItem}
-      ORDER BY i."code", pl."block" NULLS FIRST, pl."element" NULLS FIRST, pl."id"`;
+      WHERE pl."companyId" = ${companyId}::uuid ${forProject} ${forItem}
+      ORDER BY pl."projectId", i."code", pl."block" NULLS FIRST, pl."element" NULLS FIRST, pl."id"`;
   }
 
   /** Scoped as the item card: FORBIDDEN outside the caller's reach, NOT_FOUND for an unknown project. */
