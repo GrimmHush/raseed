@@ -82,6 +82,7 @@
       "CATEGORY_CREATED": "Category created",
       "CATEGORY_UPDATED": "Category updated",
       "COMPANY_CREATED": "Company created",
+      "COMPANY_UPDATED": "Company settings updated",
       "EDIT_REQUEST_CREATED": "Edit request created",
       "EDIT_REQUEST_APPROVED": "Edit request approved",
       "EDIT_REQUEST_REJECTED": "Edit request rejected",

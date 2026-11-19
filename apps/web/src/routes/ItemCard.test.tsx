@@ -44,7 +44,7 @@ const sessionAs = (role: string) =>
   reply(200, {
     accessToken: 't',
     user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId: P1 },
-    company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en' },
+    company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
   });
 
 const CARD = `/items/${I1}/card`;
@@ -235,10 +235,11 @@ describe('ItemCard', () => {
   });
 
   describe('a date window', () => {
-    it('sends the window as whole UTC days and shows the balance carried into it', async () => {
+    // D-024: days, not instants. Where a day starts is the company's timezone, which the API owns.
+    it('sends the window as company-zone days and shows the balance carried into it', async () => {
       const mock = open('STORES_MANAGER', {
         [CARD]: card([row('m1')]),
-        [`${CARD}?from=${encodeURIComponent('2026-11-02T00:00:00.000Z')}`]: card([row('m1')], {
+        [`${CARD}?from=${'2026-11-02'}`]: card([row('m1')], {
           openingBalance: bal('60', '700', '42000'),
         }),
       });
@@ -246,15 +247,22 @@ describe('ItemCard', () => {
       expect(screen.queryByTestId('opening-qty')).not.toBeInTheDocument();
       fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-11-02' } });
       expect(await screen.findByTestId('opening-qty')).toHaveTextContent('60');
-      expect(callsTo(mock, `${CARD}?from=${encodeURIComponent('2026-11-02T00:00:00.000Z')}`)).toHaveLength(1);
+      expect(callsTo(mock, `${CARD}?from=${'2026-11-02'}`)).toHaveLength(1);
     });
 
-    it('ends a window at the last millisecond of the chosen day', async () => {
-      const to = `${CARD}?to=${encodeURIComponent('2026-11-05T23:59:59.999Z')}`;
+    it('ends a window on the chosen day, sent as that day', async () => {
+      const to = `${CARD}?to=2026-11-05`;
       const mock = open('STORES_MANAGER', { [CARD]: card([row('m1')]), [to]: card([row('m1')]) });
       await screen.findByTestId('balance-qty');
       fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-11-05' } });
       await waitFor(() => expect(callsTo(mock, to)).toHaveLength(1));
+    });
+
+    it("dates the rows in the session's company zone", async () => {
+      open('STORES_MANAGER', { [CARD]: card([row('m1', { occurredAt: '2026-11-18T22:30:00.000Z' })]) });
+      await screen.findByTestId('balance-qty');
+      const [first] = screen.getAllByRole('row').slice(1);
+      expect(within(first!).getAllByRole('cell')[0]).toHaveTextContent('2026-11-19');
     });
   });
 

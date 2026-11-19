@@ -6,8 +6,10 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import {
   deleteLedgerFixture,
   insertLedgerFixture,
+  insertM3aFixture,
   insertTransferFixture,
   type LedgerFixture,
+  type M3aFixture,
   type TransferFixture,
 } from './helpers/ledger-fixture';
 import { pgRejection } from './helpers/pg-error';
@@ -160,11 +162,15 @@ describe('movements ledger is append-only for the application role', () => {
     expect(rows).toHaveLength(1);
   });
 
-  it('gives the pre-authentication role no privilege of any kind on any M1 or M2 ledger table', async () => {
+  it('gives the pre-authentication role no privilege of any kind on any M1, M2 or M3a table', async () => {
     // has_table_privilege / has_any_column_privilege read the ACLs directly, so this
     // holds whichever role granted what, and catches INSERT without SELECT.
     const privileges = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'];
-    const tables = ['categories', 'items', 'movements', 'item_balances', 'transfers', 'transfer_lines', 'edit_requests'];
+    const tables = [
+      'categories', 'items', 'movements', 'item_balances', 'transfers', 'transfer_lines', 'edit_requests',
+      // M3a
+      'project_list_entries', 'plan_lines', 'project_item_settings', 'assets', 'asset_assignments',
+    ];
     for (const table of tables) {
       for (const privilege of privileges) {
         const rows = await admin.$queryRawUnsafe<{ held: boolean }[]>(
@@ -299,4 +305,104 @@ describe('transfers, transfer lines and edit requests are insert-once documents 
       expect(privileges[0]).toEqual({ update: false, delete: false });
     },
   );
+});
+
+/**
+ * The M3a tables' least-privilege grants, asserted for EQUALITY like the M2 ones above. A list
+ * entry is added or removed, never renamed (its value is what movements were tagged with); a plan
+ * line changes only its quantity; a per-project minimum only its value; an asset is edited freely
+ * but deactivated, never deleted; an assignment is closed by its return and never deleted.
+ */
+const M3A_GRANTS: Record<string, { update: string[]; delete: boolean }> = {
+  project_list_entries: { update: [], delete: true },
+  plan_lines: { update: ['plannedQty', 'updatedAt'], delete: true },
+  project_item_settings: { update: ['minQty'], delete: true },
+  assets: {
+    update: ['active', 'category', 'createdAt', 'name', 'notes', 'serialNumbers', 'totalQty', 'unitPrice', 'updatedAt'],
+    delete: false,
+  },
+  asset_assignments: { update: ['condition', 'notes', 'returnedAt', 'returnedById'], delete: false },
+};
+
+describe('M3a tables carry least-privilege grants for the application role', () => {
+  let prisma: PrismaService;
+  let admin: PrismaClient;
+  let f: LedgerFixture;
+  let m: M3aFixture;
+  const ctx = () => ({ companyId: f.companyId, userId: f.userId, role: 'STORES_MANAGER' as const, homeProjectId: null });
+  const asApp = (sql: string, ...params: unknown[]) => prisma.runInTenant(ctx(), (db) => db.$executeRawUnsafe(sql, ...params));
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [PrismaModule] }).compile();
+    await moduleRef.init();
+    prisma = moduleRef.get(PrismaService);
+    admin = new PrismaClient({ datasourceUrl: process.env.TEST_ADMIN_DATABASE_URL });
+    f = await insertLedgerFixture(admin);
+    m = await insertM3aFixture(admin, f);
+  });
+
+  afterAll(async () => {
+    await deleteLedgerFixture(admin, f);
+    await admin.$disconnect();
+    await prisma.onModuleDestroy();
+  });
+
+  it.each(Object.entries(M3A_GRANTS))(
+    '%s: SELECT and INSERT, UPDATE on exactly its columns, no table-level UPDATE, DELETE as specified',
+    async (table, expected) => {
+      const granted = await admin.$queryRawUnsafe<{ column_name: string }[]>(
+        `SELECT column_name FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = $1
+           AND has_column_privilege('raseed_app', format('public.%I', $1::text), column_name, 'UPDATE')`,
+        table,
+      );
+      expect(granted.map((r) => r.column_name).sort()).toEqual(expected.update);
+      const privileges = await admin.$queryRawUnsafe<{ select: boolean; insert: boolean; update: boolean; delete: boolean }[]>(
+        `SELECT has_table_privilege('raseed_app', format('public.%I', $1::text), 'SELECT') AS "select",
+                has_table_privilege('raseed_app', format('public.%I', $1::text), 'INSERT') AS "insert",
+                has_table_privilege('raseed_app', format('public.%I', $1::text), 'UPDATE') AS "update",
+                has_table_privilege('raseed_app', format('public.%I', $1::text), 'DELETE') AS "delete"`,
+        table,
+      );
+      expect(privileges[0]).toEqual({ select: true, insert: true, update: false, delete: expected.delete });
+    },
+  );
+
+  it.each([
+    ['assets', () => m.assetId],
+    ['asset_assignments', () => m.assetAssignmentId],
+  ])('refuses to delete from %s (deactivate or return instead)', async (table, id) => {
+    const refusal = await pgRejection(asApp(`DELETE FROM "${table}" WHERE "id" = $1::uuid`, id()));
+    expect(refusal.code).toBe('42501');
+  });
+
+  it.each([
+    ['project_list_entries.value', `UPDATE "project_list_entries" SET "value" = 'Renamed' WHERE "id" = $1::uuid`, () => m.projectListEntryId],
+    ['plan_lines.itemId', `UPDATE "plan_lines" SET "itemId" = "itemId" WHERE "id" = $1::uuid`, () => m.planLineId],
+    ['plan_lines.block', `UPDATE "plan_lines" SET "block" = 'Block B' WHERE "id" = $1::uuid`, () => m.planLineId],
+    ['assets.companyId', `UPDATE "assets" SET "companyId" = "companyId" WHERE "id" = $1::uuid`, () => m.assetId],
+    ['asset_assignments.qty', `UPDATE "asset_assignments" SET "qty" = 1 WHERE "id" = $1::uuid`, () => m.assetAssignmentId],
+    ['asset_assignments.assetId', `UPDATE "asset_assignments" SET "assetId" = "assetId" WHERE "id" = $1::uuid`, () => m.assetAssignmentId],
+  ])('refuses to rewrite %s, even to its own value', async (_column, sql, id) => {
+    const refusal = await pgRejection(asApp(sql, id()));
+    expect(refusal.code).toBe('42501');
+  });
+
+  it('allows the permitted writes, including deleting a plan line and a list entry', async () => {
+    await expect(asApp(`UPDATE "plan_lines" SET "plannedQty" = 600, "updatedAt" = now() WHERE "id" = $1::uuid`, m.planLineId)).resolves.toBe(1);
+    await expect(
+      asApp(`UPDATE "project_item_settings" SET "minQty" = NULL WHERE "projectId" = $1::uuid AND "itemId" = $2::uuid`, f.projectId, f.itemId),
+    ).resolves.toBe(1);
+    await expect(asApp(`UPDATE "assets" SET "active" = false, "name" = 'Scaffold set', "updatedAt" = now() WHERE "id" = $1::uuid`, m.assetId)).resolves.toBe(1);
+    await expect(
+      asApp(
+        `UPDATE "asset_assignments" SET "returnedAt" = now(), "condition" = 'GOOD', "returnedById" = $2::uuid, "notes" = 'ok'
+         WHERE "id" = $1::uuid`,
+        m.assetAssignmentId,
+        f.userId,
+      ),
+    ).resolves.toBe(1);
+    await expect(asApp(`DELETE FROM "plan_lines" WHERE "id" = $1::uuid`, m.planLineId)).resolves.toBe(1);
+    await expect(asApp(`DELETE FROM "project_list_entries" WHERE "id" = $1::uuid`, m.projectListEntryId)).resolves.toBe(1);
+  });
 });

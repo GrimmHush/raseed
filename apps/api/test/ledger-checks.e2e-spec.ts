@@ -3,8 +3,10 @@ import { randomUUID } from 'node:crypto';
 import {
   deleteLedgerFixture,
   insertLedgerFixture,
+  insertM3aFixture,
   insertTransferFixture,
   type LedgerFixture,
+  type M3aFixture,
   type TransferFixture,
 } from './helpers/ledger-fixture';
 import { pgRejection } from './helpers/pg-error';
@@ -150,6 +152,125 @@ describe('ledger and catalog CHECK constraints', () => {
       await expect(insertRequest('REJECTED')).resolves.toBe(1);
       await expect(insertRequest('APPROVED')).resolves.toBe(1);
       await expect(insertRequest('CANCELLED')).resolves.toBe(1);
+    });
+  });
+
+  // M3a. CHECKs asserted by SQLSTATE and name; the raw unique indexes by name through the same
+  // PL/pgSQL re-raise as edit_requests_one_pending, because Prisma drops the constraint name.
+  describe('M3a plan lines, project lists, assets, assignments and ISSUE requests', () => {
+    let m: M3aFixture;
+    beforeAll(async () => {
+      m = await insertM3aFixture(admin, f);
+    });
+    const expectCheck = async (call: Promise<unknown>, constraint: string) => {
+      const refusal = await pgRejection(call);
+      expect(refusal.code).toBe('23514');
+      expect(refusal.message).toContain(constraint);
+    };
+    /** Runs `sql` in a DO block and re-raises a unique violation with its constraint name in DETAIL. */
+    const expectUnique = async (sql: string, constraint: string) => {
+      const named = await pgRejection(
+        admin.$executeRawUnsafe(`
+          DO $$ DECLARE c text; BEGIN
+            ${sql};
+          EXCEPTION WHEN unique_violation THEN
+            GET STACKED DIAGNOSTICS c = CONSTRAINT_NAME;
+            RAISE EXCEPTION 'unique violation' USING ERRCODE = 'unique_violation', DETAIL = 'violated constraint: ' || c;
+          END $$`),
+      );
+      expect(named.code).toBe('23505');
+      expect(named.message).toContain(`violated constraint: ${constraint}`);
+    };
+    const lit = (v: string | null) => (v === null ? 'NULL' : `'${v}'`);
+    // The ids are generated UUIDs and the values literals below, so interpolating them is safe.
+    const planLineSql = (block: string | null, element: string | null, qty = '1') =>
+      `INSERT INTO plan_lines (id, "companyId", "projectId", "itemId", block, element, "plannedQty", "updatedAt")
+       VALUES (gen_random_uuid(), '${f.companyId}', '${f.projectId}', '${f.itemId}', ${lit(block)}, ${lit(element)}, ${qty}, now())`;
+
+    it('plan_lines_planned_positive: refuses a zero or negative planned quantity, accepts the smallest', async () => {
+      await expect(admin.$executeRawUnsafe(planLineSql('P', 'smallest', '0.001'))).resolves.toBe(1);
+      await expectCheck(admin.$executeRawUnsafe(planLineSql('P', 'zero', '0')), 'plan_lines_planned_positive');
+      await expectCheck(admin.$executeRawUnsafe(planLineSql('P', 'negative', '-1')), 'plan_lines_planned_positive');
+    });
+
+    it('plan_lines_unique: two lines with no block and no element are duplicates', async () => {
+      await expect(admin.$executeRawUnsafe(planLineSql(null, null))).resolves.toBe(1);
+      await expectUnique(planLineSql(null, null), 'plan_lines_unique');
+    });
+
+    it('plan_lines_unique: the fixture line (Block A, no element) collides; another element does not', async () => {
+      await expectUnique(planLineSql('Block A', null), 'plan_lines_unique');
+      await expect(admin.$executeRawUnsafe(planLineSql('Block A', 'Slab'))).resolves.toBe(1);
+    });
+
+    const listSql = (kind: string, value: string) =>
+      `INSERT INTO project_list_entries (id, "companyId", "projectId", kind, value)
+       VALUES (gen_random_uuid(), '${f.companyId}', '${f.projectId}', '${kind}', '${value}')`;
+
+    it('project_list_entries_unique: a value differing only in case is the same entry; another kind is not', async () => {
+      await expectUnique(listSql('BLOCK', 'BLOCK a'), 'project_list_entries_unique');
+      await expect(admin.$executeRawUnsafe(listSql('FLOOR', 'Block A'))).resolves.toBe(1);
+    });
+
+    it('assets_total_qty_non_negative: accepts zero, refuses below it', async () => {
+      const insert = (qty: number) =>
+        admin.$executeRaw`INSERT INTO assets (id, "companyId", name, "unitPrice", "totalQty", "updatedAt")
+          VALUES (${randomUUID()}::uuid, ${f.companyId}::uuid, 'Drill', 100, ${qty}, now())`;
+      await expect(insert(0)).resolves.toBe(1);
+      await expectCheck(insert(-1), 'assets_total_qty_non_negative');
+    });
+
+    const insertAssignment = (
+      over: Partial<{ qty: number; projectId: string | null; personName: string | null; returned: boolean; condition: string | null }>,
+    ) =>
+      admin.$executeRawUnsafe(
+        `INSERT INTO asset_assignments (id, "companyId", "assetId", qty, "projectId", "personName", "issuedAt", "issuedById",
+           "returnedAt", condition)
+         VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3::int, $4::uuid, $5, now(), $6::uuid,
+           CASE WHEN $7::boolean THEN now() ELSE NULL END, $8::"AssetCondition")`,
+        f.companyId,
+        m.assetId,
+        over.qty ?? 1,
+        over.projectId === undefined ? f.projectId : over.projectId,
+        over.personName ?? null,
+        f.userId,
+        over.returned ?? false,
+        over.condition ?? null,
+      );
+
+    it('asset_assignments_qty_positive: refuses a zero quantity', async () => {
+      await expect(insertAssignment({ qty: 1 })).resolves.toBe(1);
+      await expectCheck(insertAssignment({ qty: 0 }), 'asset_assignments_qty_positive');
+    });
+
+    it('asset_assignments_target_required: a project or a person, never neither', async () => {
+      await expect(insertAssignment({ projectId: null, personName: 'Hassan' })).resolves.toBe(1);
+      await expectCheck(insertAssignment({ projectId: null, personName: null }), 'asset_assignments_target_required');
+    });
+
+    it('asset_assignments_return_consistent: returnedAt and condition are set together or not at all', async () => {
+      await expect(insertAssignment({ returned: true, condition: 'DAMAGED' })).resolves.toBe(1);
+      await expectCheck(insertAssignment({ returned: true, condition: null }), 'asset_assignments_return_consistent');
+      await expectCheck(insertAssignment({ returned: false, condition: 'GOOD' }), 'asset_assignments_return_consistent');
+    });
+
+    const insertKind = (kind: string, movementId: string | null, status = 'CANCELLED') =>
+      admin.$executeRaw`INSERT INTO edit_requests (id, "companyId", "projectId", "movementId", kind, reason, "requestedById", status, "updatedAt")
+        VALUES (${randomUUID()}::uuid, ${f.companyId}::uuid, ${f.projectId}::uuid, ${movementId}::uuid,
+          ${kind}::"EditRequestKind", 'x', ${f.userId}::uuid, ${status}::"EditRequestStatus", now())`;
+
+    it('edit_requests_issue_without_movement: an ISSUE names no movement, and only an ISSUE may omit one', async () => {
+      await expect(insertKind('ISSUE', null)).resolves.toBe(1);
+      await expect(insertKind('VOID', f.movementId)).resolves.toBe(1);
+      await expectCheck(insertKind('ISSUE', f.movementId), 'edit_requests_issue_without_movement');
+      await expectCheck(insertKind('VOID', null), 'edit_requests_issue_without_movement');
+      await expectCheck(insertKind('CORRECT', null), 'edit_requests_issue_without_movement');
+    });
+
+    it('edit_requests_one_pending leaves ISSUE requests alone: NULL movement ids are distinct', async () => {
+      // The fixture already holds one PENDING ISSUE request; a second one is accepted.
+      expect(m.issueRequestId).toBeDefined();
+      await expect(insertKind('ISSUE', null, 'PENDING')).resolves.toBe(1);
     });
   });
 

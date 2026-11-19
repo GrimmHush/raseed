@@ -6,6 +6,8 @@ import {
   MovementType,
   Role,
   UNIT_COST_DP,
+  addDays,
+  dayInZone,
   dec,
   fixedDirectionOf,
   roundQty,
@@ -29,8 +31,6 @@ import { ProjectAccessService } from '../projects/project-access.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { ValuationService, ledgerKey } from '../valuation/valuation.service';
-
-const MS_PER_DAY = 86_400_000;
 
 /** Everything a movement response carries. The valuation columns are read back after replay. */
 const MOVEMENT_SELECT = {
@@ -98,26 +98,15 @@ export function directionFor(type: MovementTypeValue): MovementDirectionValue {
  * (HANDOVER section 7.2: back-dating more than N days requires STORES_MANAGER).
  *
  * Counted in whole days, not elapsed milliseconds, because section 7.2 calls `occurredAt`
- * a business date and states the limit in days. Both sides are truncated to their UTC day
- * first, so exactly N calendar days back is inside the limit whatever the time of day: a
- * storekeeper on the 11th can still enter a delivery note dated the 4th under a limit of 7,
- * which an elapsed-time comparison refuses, because the note arrives as midnight and is
- * therefore seven days PLUS the current time of day earlier than now.
+ * a business date and states the limit in days: a storekeeper on the 11th can still enter a
+ * delivery note dated the 4th under a limit of 7, whatever the time of day either was entered.
  *
- * UTC, deliberately: the comparison has to be deterministic wherever this deploys, the
- * Company row carries no timezone (adding one is a migration this task does not own), and a
- * date picker already sends UTC midnight -- so truncating `now` the same way compares like
- * with like. The residual error is a few hours at the edge of a multi-day window, well
- * inside the tolerance a back-dating allowance exists to provide. A company timezone belongs
- * with M3's reports, where a day boundary changes a number someone reads.
+ * The days are the company's (D-024): both instants are read on its wall clock, so at 00:30 in
+ * Nairobi "yesterday" is the Nairobi yesterday, not the UTC one. YYYY-MM-DD strings compare in
+ * calendar order, so the comparison is a string comparison.
  */
-export function isBeyondBackdateLimit(occurredAt: Date, limitDays: number, now: Date = new Date()): boolean {
-  return startOfUtcDay(occurredAt) < startOfUtcDay(now) - limitDays * MS_PER_DAY;
-}
-
-/** Midnight UTC of the day a given instant falls in, as epoch milliseconds. */
-function startOfUtcDay(at: Date): number {
-  return Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate());
+export function isBeyondBackdateLimit(occurredAt: Date, limitDays: number, tz: string, now: Date = new Date()): boolean {
+  return dayInZone(occurredAt, tz) < addDays(dayInZone(now, tz), -limitDays);
 }
 
 /** Prices land in a Decimal(18,4) column; rounding them as money (2dp) would lose a real digit. */
@@ -426,11 +415,11 @@ export class MovementsService {
       throw DomainException.conflict(ERROR_CODES.ITEM_INACTIVE, { itemId });
     }
 
-    const { backdateLimitDays } = await this.prisma.db.company.findFirstOrThrow({
-      select: { backdateLimitDays: true },
+    const { backdateLimitDays, timezone } = await this.prisma.db.company.findFirstOrThrow({
+      select: { backdateLimitDays: true, timezone: true },
     });
     const { role, userId } = currentTenant();
-    if (isBeyondBackdateLimit(input.occurredAt, backdateLimitDays) && role !== Role.STORES_MANAGER) {
+    if (isBeyondBackdateLimit(input.occurredAt, backdateLimitDays, timezone) && role !== Role.STORES_MANAGER) {
       throw new DomainException(ERROR_CODES.BACKDATE_NOT_ALLOWED, HttpStatus.FORBIDDEN, {
         limitDays: backdateLimitDays,
       });

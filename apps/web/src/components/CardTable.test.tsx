@@ -16,6 +16,8 @@ const NAMES: Record<string, string> = { [P1]: 'Westlands', [P2]: 'Karen' };
 const DASH = '—';
 const ITEM = '33333333-3333-4333-8333-333333333333';
 const NONE = { void: false, correct: false, requestEdit: false };
+/** The company zone the card dates rows in (D-024). Nairobi: UTC+3 all year, the pilot customer's. */
+const ZONE = 'Africa/Nairobi';
 
 const render = (ui: ReactElement) => rtlRender(<MemoryRouter>{ui}</MemoryRouter>);
 
@@ -71,13 +73,13 @@ describe('CardTable project attribution', () => {
    * running balance. Without attribution a MANAGEMENT user sees three sites' rows as one site's.
    */
   it('names the project of every row when the scope is consolidated', () => {
-    render(<CardTable itemId={ITEM} rows={mixed} locale="en" projectName={(id) => NAMES[id] ?? '?'} />);
+    render(<CardTable timeZone={ZONE} itemId={ITEM} rows={mixed} locale="en" projectName={(id) => NAMES[id] ?? '?'} />);
     expect(headers()).toContain('Project');
     expect(bodyCells().map((cells) => cells[1])).toEqual(['Westlands', 'Karen']);
   });
 
   it('leaves the column out when the card is scoped to one project, where it would say nothing', () => {
-    render(<CardTable itemId={ITEM} rows={mixed} locale="en" />);
+    render(<CardTable timeZone={ZONE} itemId={ITEM} rows={mixed} locale="en" />);
     expect(headers()).not.toContain('Project');
     // Date, type, in, out, unit cost, value, running qty, running value: the project column is gone,
     // not merely blank.
@@ -85,7 +87,7 @@ describe('CardTable project attribution', () => {
   });
 
   it('shows a dash for a project it has no name for, rather than an id', () => {
-    render(<CardTable itemId={ITEM} rows={[row('m1', { projectId: P1 })]} locale="en" projectName={() => DASH} />);
+    render(<CardTable timeZone={ZONE} itemId={ITEM} rows={[row('m1', { projectId: P1 })]} locale="en" projectName={() => DASH} />);
     expect(bodyCells()[0]![1]).toBe(DASH);
     expect(bodyCells()[0]![1]).not.toContain(P1);
   });
@@ -106,7 +108,7 @@ describe('CardTable price entry', () => {
   const control = () => screen.queryAllByRole('button', { name: 'Enter price' });
 
   it('offers price entry on every pending receipt, and on no other row, to a user who may enter it', () => {
-    render(<CardTable itemId={ITEM} rows={rows} locale="en" canEnterPrice={() => true} onPriceSettled={settled} />);
+    render(<CardTable timeZone={ZONE} itemId={ITEM} rows={rows} locale="en" canEnterPrice={() => true} onPriceSettled={settled} />);
     expect(headers()).toContain('Actions');
     expect(control()).toHaveLength(2);
     // The priced row's action cell is empty: the control follows the pending flag, not the column.
@@ -115,25 +117,25 @@ describe('CardTable price entry', () => {
 
   /** "The UI hiding a button is not security" (section 4) -- but it must still hide it. */
   it('offers nothing, not a disabled control and not an empty column, when the user may not price the row', () => {
-    render(<CardTable itemId={ITEM} rows={rows} locale="en" canEnterPrice={() => false} onPriceSettled={settled} />);
+    render(<CardTable timeZone={ZONE} itemId={ITEM} rows={rows} locale="en" canEnterPrice={() => false} onPriceSettled={settled} />);
     expect(control()).toHaveLength(0);
     expect(headers()).not.toContain('Actions');
   });
 
   it('offers nothing when the caller passes no permission rule at all', () => {
-    render(<CardTable itemId={ITEM} rows={rows} locale="en" onPriceSettled={settled} />);
+    render(<CardTable timeZone={ZONE} itemId={ITEM} rows={rows} locale="en" onPriceSettled={settled} />);
     expect(control()).toHaveLength(0);
   });
 
   it('does not invite a price onto a voided receipt, which the balance does not count', () => {
     const voided = [row('v', { pricePending: true, unitPrice: null, voided: true, inBalance: false, runningBalance: null })];
-    render(<CardTable itemId={ITEM} rows={voided} locale="en" canEnterPrice={() => true} onPriceSettled={settled} />);
+    render(<CardTable timeZone={ZONE} itemId={ITEM} rows={voided} locale="en" canEnterPrice={() => true} onPriceSettled={settled} />);
     expect(control()).toHaveLength(0);
   });
 
   it('anchors the first pending row for the notice to send the reader to, whoever is reading', () => {
     // No permission rule: a reader who cannot price still has to be able to find the row.
-    render(<CardTable itemId={ITEM} rows={rows} locale="en" />);
+    render(<CardTable timeZone={ZONE} itemId={ITEM} rows={rows} locale="en" />);
     const anchored = document.getElementById(FIRST_PENDING_ROW_ID);
     expect(anchored).not.toBeNull();
     expect(anchored).toBe(screen.getAllByRole('row')[2]);
@@ -143,17 +145,18 @@ describe('CardTable price entry', () => {
   });
 
   it('anchors nothing when no row is waiting for a price', () => {
-    render(<CardTable itemId={ITEM} rows={[row('priced')]} locale="en" />);
+    render(<CardTable timeZone={ZONE} itemId={ITEM} rows={[row('priced')]} locale="en" />);
     expect(document.getElementById(FIRST_PENDING_ROW_ID)).toBeNull();
   });
 });
 
 describe('CardTable dates', () => {
-  // Nairobi, where the pilot customer works, is UTC+3 all year. Without a fixed zone this
-  // asserts nothing on a UTC machine, which is where the suite usually runs.
+  // D-024: rows are dated in the COMPANY's zone, never the reader's. The process zone is pinned to
+  // UTC so a Nairobi date can only come from the zone the table was given: on a machine already in
+  // Nairobi, the old local-day rendering and the company-zone one would look the same.
   const original = process.env.TZ;
   beforeAll(() => {
-    process.env.TZ = 'Africa/Nairobi';
+    process.env.TZ = 'UTC';
   });
   afterAll(() => {
     // Deleted, not assigned: TZ is usually unset, and `process.env.TZ = undefined` leaves the
@@ -168,25 +171,27 @@ describe('CardTable dates', () => {
     await setLocale('en');
   });
 
-  /**
-   * `movementBody.ts` sends today's movement as the actual instant of entry, so a storekeeper
-   * recording at 01:00 in Nairobi stamps an instant that belongs to the previous UTC day. Slicing
-   * the ISO string dates their own entry yesterday.
-   */
-  it("dates today's entry by the user's calendar day, not by the UTC day of the instant", () => {
-    render(<CardTable itemId={ITEM} rows={[row('m1', { occurredAt: '2026-11-03T22:00:00.000Z' })]} locale="en" />);
-    expect(dates()).toEqual(['2026-11-04']);
+  /** 22:30Z on the 18th is 01:30 on the 19th in Nairobi: the day the API's from=to=19 window counts it in. */
+  it('dates a row by the company-zone day, whatever the process zone', () => {
+    expect(new Date('2026-11-18T22:30:00.000Z').getDate()).toBe(18);
+    render(<CardTable timeZone={ZONE} itemId={ITEM} rows={[row('m1', { occurredAt: '2026-11-18T22:30:00.000Z' })]} locale="en" />);
+    expect(dates()).toEqual(['2026-11-19']);
   });
 
-  /** The other shape: a back-dated row is sent as noon UTC, the same calendar day everywhere. */
+  it('dates the same instant on the 18th for a UTC company', () => {
+    render(<CardTable timeZone="UTC" itemId={ITEM} rows={[row('m1', { occurredAt: '2026-11-18T22:30:00.000Z' })]} locale="en" />);
+    expect(dates()).toEqual(['2026-11-18']);
+  });
+
+  /** A back-dated row is sent as noon UTC, the same calendar day in the zones this product is sold in. */
   it('dates a back-dated noon-UTC row as that same calendar day', () => {
-    render(<CardTable itemId={ITEM} rows={[row('m1', { occurredAt: '2026-11-03T12:00:00.000Z' })]} locale="en" />);
+    render(<CardTable timeZone={ZONE} itemId={ITEM} rows={[row('m1', { occurredAt: '2026-11-03T12:00:00.000Z' })]} locale="en" />);
     expect(dates()).toEqual(['2026-11-03']);
   });
 
   it('writes the day in Western digits and ISO order in Arabic (section 12)', async () => {
     await setLocale('ar');
-    render(<CardTable itemId={ITEM} rows={[row('m1', { occurredAt: '2026-11-03T22:00:00.000Z' })]} locale="ar" />);
+    render(<CardTable timeZone={ZONE} itemId={ITEM} rows={[row('m1', { occurredAt: '2026-11-03T22:00:00.000Z' })]} locale="ar" />);
     // Not toLocaleDateString: an Arabic locale renders Eastern Arabic-Indic digits, and
     // section 12 requires Western digits in both languages.
     expect(dates()).toEqual(['2026-11-04']);
@@ -202,7 +207,7 @@ describe('CardTable row actions', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('a row with actions.void shows Void; without, nothing', () => {
-    render(<CardTable itemId={ITEM} rows={[row('a', { actions: { ...NONE, void: true } }), row('b')]} locale="en" />);
+    render(<CardTable timeZone={ZONE} itemId={ITEM} rows={[row('a', { actions: { ...NONE, void: true } }), row('b')]} locale="en" />);
     expect(screen.getAllByRole('button', { name: 'Void' })).toHaveLength(1);
     expect(screen.queryByRole('link', { name: 'Correct' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Request change' })).not.toBeInTheDocument();
@@ -211,13 +216,13 @@ describe('CardTable row actions', () => {
   });
 
   it('offers no actions column when no row has an action', () => {
-    render(<CardTable itemId={ITEM} rows={[row('a')]} locale="en" />);
+    render(<CardTable timeZone={ZONE} itemId={ITEM} rows={[row('a')]} locale="en" />);
     expect(screen.queryByRole('columnheader', { name: 'Actions' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Void' })).not.toBeInTheDocument();
   });
 
   it('a voided row is struck through and shows its reason', () => {
-    render(<CardTable itemId={ITEM} rows={[row('v', { voided: true, voidReason: 'Wrong item' })]} locale="en" />);
+    render(<CardTable timeZone={ZONE} itemId={ITEM} rows={[row('v', { voided: true, voidReason: 'Wrong item' })]} locale="en" />);
     const tr = screen.getAllByRole('row')[1]!;
     expect(tr.className).toContain('line-through');
     expect(within(tr).getByText('Voided')).toBeInTheDocument();
@@ -225,7 +230,7 @@ describe('CardTable row actions', () => {
   });
 
   it('a transfer row links to its transfer', () => {
-    render(<CardTable itemId={ITEM} rows={[row('t', { transferId: 'tr-1' })]} locale="en" />);
+    render(<CardTable timeZone={ZONE} itemId={ITEM} rows={[row('t', { transferId: 'tr-1' })]} locale="en" />);
     expect(screen.getByRole('link', { name: 'View transfer' })).toHaveAttribute('href', '/transfers/tr-1');
   });
 
@@ -237,7 +242,7 @@ describe('CardTable row actions', () => {
     rtlRender(
       <MemoryRouter>
         <Routes>
-          <Route path="/" element={<CardTable itemId={ITEM} rows={[row('m9', { actions: { void: false, correct: true, requestEdit: true } })]} locale="en" />} />
+          <Route path="/" element={<CardTable timeZone={ZONE} itemId={ITEM} rows={[row('m9', { actions: { void: false, correct: true, requestEdit: true } })]} locale="en" />} />
           <Route path="*" element={<Probe />} />
         </Routes>
       </MemoryRouter>,
@@ -264,7 +269,7 @@ describe('CardTable row actions', () => {
     rtlRender(
       <AuthProvider>
         <MemoryRouter>
-          <CardTable itemId={ITEM} rows={[row('a', { actions: { ...NONE, void: true } })]} locale="en" onVoided={voided} />
+          <CardTable timeZone={ZONE} itemId={ITEM} rows={[row('a', { actions: { ...NONE, void: true } })]} locale="en" onVoided={voided} />
         </MemoryRouter>
       </AuthProvider>,
     );

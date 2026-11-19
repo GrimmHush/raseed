@@ -13,7 +13,13 @@ interface SessionUser {
   locale: 'en' | 'ar';
   homeProjectId: string | null;
 }
-interface SessionCompany { id: string; name: string; defaultLocale: string }
+interface SessionCompany {
+  id: string;
+  name: string;
+  defaultLocale: string;
+  /** D-024: the IANA zone the server counts days in; the item card dates its rows in it. */
+  timezone: string;
+}
 export interface Session { accessToken: string; user: SessionUser; company: SessionCompany }
 
 /** Why the user is signed out when it is not their own doing. Each is a key in errors.json. */

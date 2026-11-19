@@ -8,7 +8,7 @@ import { Dashboard } from './Dashboard';
 const session = {
   accessToken: 't',
   user: { id: 'u', name: 'Saif', role: 'MANAGEMENT', locale: 'ar' as const, homeProjectId: null },
-  company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'ar' },
+  company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'ar', timezone: 'Africa/Nairobi' },
 };
 
 describe('Dashboard', () => {

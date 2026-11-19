@@ -28,14 +28,20 @@ describe('instantFor', () => {
 });
 
 describe('earliestAllowedDay', () => {
-  it('counts whole UTC days back, so a day exactly N back is the first allowed', () => {
-    expect(earliestAllowedDay(NOW, 7)).toBe('2026-11-04');
-    expect(earliestAllowedDay(new Date('2026-11-11T00:00:00.000Z'), 7)).toBe('2026-11-04');
-    expect(earliestAllowedDay(new Date('2026-11-11T23:59:59.999Z'), 7)).toBe('2026-11-04');
+  it('counts whole days back in the given zone, so a day exactly N back is the first allowed', () => {
+    expect(earliestAllowedDay(NOW, 7, 'UTC')).toBe('2026-11-04');
+    expect(earliestAllowedDay(new Date('2026-11-11T00:00:00.000Z'), 7, 'UTC')).toBe('2026-11-04');
+    expect(earliestAllowedDay(new Date('2026-11-11T23:59:59.999Z'), 7, 'UTC')).toBe('2026-11-04');
+  });
+
+  it("counts from the company's today, not the UTC one (D-024)", () => {
+    // 21:30Z on the 19th is already the 20th in Nairobi, so one day back is the 19th.
+    expect(earliestAllowedDay(new Date('2026-11-19T21:30:00.000Z'), 1, 'Africa/Nairobi')).toBe('2026-11-19');
+    expect(earliestAllowedDay(new Date('2026-11-19T21:30:00.000Z'), 1, 'UTC')).toBe('2026-11-18');
   });
 
   it('crosses a month and a year boundary', () => {
-    expect(earliestAllowedDay(new Date('2026-01-03T10:00:00.000Z'), 7)).toBe('2025-12-27');
+    expect(earliestAllowedDay(new Date('2026-01-03T10:00:00.000Z'), 7, 'UTC')).toBe('2025-12-27');
   });
 });
 

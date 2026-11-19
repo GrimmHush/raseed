@@ -75,6 +75,6 @@ export function resetThrottle(ctx: TestApp): void {
  */
 export async function resetDb(ctx: TestApp): Promise<void> {
   await ctx.owner.$executeRawUnsafe(
-    'TRUNCATE TABLE audit_logs, edit_requests, movements, transfer_lines, transfers, item_balances, items, categories, users, projects, subscriptions, companies CASCADE',
+    'TRUNCATE TABLE audit_logs, asset_assignments, assets, project_item_settings, plan_lines, project_list_entries, edit_requests, movements, transfer_lines, transfers, item_balances, items, categories, users, projects, subscriptions, companies CASCADE',
   );
 }

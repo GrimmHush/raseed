@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, MovementType, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
+import { DEFAULT_TIMEZONE, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, MovementType, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import {
   useApi,
@@ -173,7 +173,7 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
   const canEnterPrices = role !== Role.STOREKEEPER || Boolean(project?.storekeeperCanEnterPrices);
   // A stores manager may back-date past the limit, so their input is not bounded; everyone else's is, up front.
   // A correction keeps the original's date, so it is not bounded here either: the server decides.
-  const earliest = mode === 'create' && role !== Role.STORES_MANAGER && backdateLimitDays !== null ? earliestAllowedDay(new Date(), backdateLimitDays) : undefined;
+  const earliest = mode === 'create' && role !== Role.STORES_MANAGER && backdateLimitDays !== null ? earliestAllowedDay(new Date(), backdateLimitDays, session?.company.timezone ?? DEFAULT_TIMEZONE) : undefined;
   const priceOffered =
     type === MovementType.OPENING_BALANCE ||
     (type === MovementType.RECEIPT && canEnterPrices) ||

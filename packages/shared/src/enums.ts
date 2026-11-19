@@ -124,7 +124,11 @@ export const TransferStatus = {
 } as const;
 export type TransferStatusValue = (typeof TransferStatus)[keyof typeof TransferStatus];
 
-export const EditRequestKind = { VOID: 'VOID', CORRECT: 'CORRECT' } as const;
+/**
+ * ISSUE (M3a): a storekeeper's over-plan issue, held for a manager's approval. It names no
+ * movement yet -- the issue is written on approval -- so its `movementId` is null.
+ */
+export const EditRequestKind = { VOID: 'VOID', CORRECT: 'CORRECT', ISSUE: 'ISSUE' } as const;
 export type EditRequestKindValue = (typeof EditRequestKind)[keyof typeof EditRequestKind];
 
 export const EditRequestStatus = {
