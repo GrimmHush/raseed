@@ -4,10 +4,12 @@ import {
   dispatchTransferSchema,
   receiveTransferSchema,
   Role,
+  transferDestinationsQuerySchema,
   transferListQuerySchema,
   type CancelTransferInput,
   type DispatchTransferInput,
   type ReceiveTransferInput,
+  type TransferDestinationsQuery,
   type TransferListQuery,
 } from '@raseed/shared';
 import { z } from 'zod';
@@ -36,6 +38,13 @@ export class TransfersController {
   @Get()
   list(@Query(new ZodValidationPipe(transferListQuerySchema)) query: TransferListQuery) {
     return this.transfers.list(query);
+  }
+
+  // Declared before ':id' so it is not read as a transfer id.
+  @Get('destinations')
+  @Roles(Role.STOREKEEPER, Role.STORES_MANAGER)
+  destinations(@Query(new ZodValidationPipe(transferDestinationsQuerySchema)) query: TransferDestinationsQuery) {
+    return this.transfers.destinations(query.fromProjectId);
   }
 
   @Get(':id')

@@ -52,3 +52,7 @@ export const transferListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 export type TransferListQuery = z.infer<typeof transferListQuerySchema>;
+
+/** The projects a transfer may be sent to from `fromProjectId`. */
+export const transferDestinationsQuerySchema = z.object({ fromProjectId: z.string().uuid() });
+export type TransferDestinationsQuery = z.infer<typeof transferDestinationsQuerySchema>;

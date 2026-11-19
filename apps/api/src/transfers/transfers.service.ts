@@ -5,6 +5,7 @@ import {
   ERROR_CODES,
   MovementDirection,
   MovementType,
+  ProjectStatus,
   Role,
   TransferStatus,
   dec,
@@ -403,6 +404,19 @@ export class TransfersService {
       })),
       nextCursor: rows.length > page.length ? encodeCursor(page[page.length - 1]!) : null,
     };
+  }
+
+  /**
+   * Where a transfer from `fromProjectId` may go: the company's other ACTIVE projects, by name. A storekeeper's
+   * own project list is home-scoped, so this is the only place they learn the others -- id and name, nothing else.
+   */
+  async destinations(fromProjectId: string) {
+    await this.projects.assertCanAccess(fromProjectId);
+    return this.prisma.db.project.findMany({
+      where: { status: ProjectStatus.ACTIVE, id: { not: fromProjectId } },
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
+    });
   }
 
   /** The header, the lines and what the reader may do with it -- decided here, not by the client. */

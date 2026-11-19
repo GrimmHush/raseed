@@ -451,6 +451,31 @@ describe('transfers', () => {
     });
   });
 
+  describe('destinations', () => {
+    it("a storekeeper of A gets the other active projects (not A, not an archived one, not another company's); B's storekeeper cannot ask for A; an accountant is refused", async () => {
+      const archived = (await ctx.owner.project.create({ data: { companyId, name: 'Site D', status: 'ARCHIVED' } })).id;
+      const other = await http()
+        .post('/auth/signup')
+        .send({ companyName: 'Other', name: 'Other', email: 'other@example.com', password: PASSWORD, locale: 'en' })
+        .expect(201);
+      await ctx.owner.project.create({ data: { companyId: other.body.company.id, name: 'Theirs' } });
+
+      const res = await get(`/transfers/destinations?fromProjectId=${projectA}`, skA.token).expect(200);
+      expect(res.body).toEqual([
+        { id: projectB, name: 'Site B' },
+        { id: projectC, name: 'Site C' },
+      ]);
+      expect(res.body.map((p: { id: string }) => p.id)).not.toContain(archived);
+
+      expect((await get(`/transfers/destinations?fromProjectId=${projectB}`, skA.token).expect(403)).body.code).toBe(ERROR_CODES.FORBIDDEN);
+      const acct = await newUser('ACCOUNTANT', projectA);
+      await get(`/transfers/destinations?fromProjectId=${projectA}`, acct.token).expect(403);
+      await get('/transfers/destinations', skA.token).expect(422);
+      // A manager may ask for any source.
+      expect((await get(`/transfers/destinations?fromProjectId=${projectB}`, sm.token).expect(200)).body).toHaveLength(2);
+    });
+  });
+
   describe('lists', () => {
     it('A\'s storekeeper lists A\'s outgoing; B\'s sees it incoming; C\'s storekeeper sees neither', async () => {
       await receipt().expect(201);
