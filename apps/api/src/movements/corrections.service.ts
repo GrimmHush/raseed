@@ -124,7 +124,8 @@ export class CorrectionsService {
     if (!CORRECTABLE_TYPES.includes(located.type)) {
       throw DomainException.conflict(ERROR_CODES.MOVEMENT_NOT_VOIDABLE, { movementId: id });
     }
-    const entry = parseReplacementFor(located, replacement);
+    // Scope was checked above; the lists (D-025) hold an ISSUE replacement before any lock is taken.
+    const entry = await this.movements.normaliseEntry(parseReplacementFor(located, replacement));
 
     const keys: LedgerKey[] = [
       { projectId: located.projectId, itemId: located.itemId },

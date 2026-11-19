@@ -105,6 +105,8 @@
       "MOVEMENT_PRICE_SET": "تحديد سعر",
       "MOVEMENT_VOIDED": "إلغاء حركة",
       "MOVEMENT_CORRECTED": "تصحيح حركة",
+      "PROJECT_LIST_ADDED": "إضافة قيمة إلى قائمة المشروع",
+      "PROJECT_LIST_REMOVED": "إزالة قيمة من قائمة المشروع",
       "PROJECT_CREATED": "إنشاء مشروع",
       "PROJECT_UPDATED": "تعديل مشروع",
       "PROJECT_ARCHIVED": "أرشفة مشروع",
