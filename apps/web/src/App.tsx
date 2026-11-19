@@ -3,6 +3,8 @@ import { COMPANY_WIDE_ROLES, Role } from '@raseed/shared';
 import { AuthProvider } from './auth/AuthProvider';
 import { RequireAuth } from './auth/RequireAuth';
 import { RequireRole } from './auth/RequireRole';
+import { AssetDetail } from './routes/AssetDetail';
+import { Assets } from './routes/Assets';
 import { AuditLog } from './routes/AuditLog';
 import { CompanySettings } from './routes/CompanySettings';
 import { Catalog } from './routes/Catalog';
@@ -88,6 +90,9 @@ export const appRoutes: RouteObject[] = [
   },
   // Every role reads the plan (the API scopes it by project); only the stores manager edits it (section 4).
   { path: '/plan', element: <RequireAuth><Plan /></RequireAuth> },
+  // Every role reads assets (company-wide, D-028); the write actions inside are the stores manager's.
+  { path: '/assets', element: <RequireAuth><Assets /></RequireAuth> },
+  { path: '/assets/:id', element: <RequireAuth><AssetDetail /></RequireAuth> },
   { path: '/transfers/:id', element: <RequireAuth><TransferDetail /></RequireAuth> },
   { path: '*', element: <Navigate to="/" replace /> },
 ];
