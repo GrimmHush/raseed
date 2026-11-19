@@ -21,7 +21,8 @@ project. An assignment goes to a project and/or a named person. Returning is who
 a partial return is a return plus a new assignment. Condition on return is GOOD, NEEDS_MAINTENANCE,
 DAMAGED or LOST. LOST quantity never comes back to available; NEEDS_MAINTENANCE and DAMAGED come
 back and are counted per condition. available = totalQty − outstanding − lost, and
-value = (totalQty − lost) × unitPrice. Only STORES_MANAGER writes (§4). Every role reads.- Outstanding (assignments with no return) and lost are derived on read from the assignment rows
+value = (totalQty − lost) × unitPrice. Only STORES_MANAGER writes (§4). Every role reads.
+- Outstanding (assignments with no return) and lost are derived on read from the assignment rows
   and never stored. Every write that depends on them (assign, edit, return) first takes the asset
   row `FOR UPDATE`, with an explicit `companyId` as well as RLS. Return locks the asset, then the
   assignment, so two requests cannot take them in opposite orders.
@@ -72,6 +73,11 @@ setting). Scope: a scoped role sees only its home project's alerts. Company-wide
 projects. EDIT_REQUESTS_PENDING goes to STORES_MANAGER only.
 - `GET /alerts` (every role) returns `{ alerts, counts }`, `counts` holding every type (zero
   included). Alerts sort by type in the order above, then project name, then item code.
+- Archived projects (ruling M3a-R5): MIN_QTY, EXPIRY_SOON/EXPIRED, PLAN_REACHED/PLAN_EXCEEDED and
+  PRICE_PENDING read ACTIVE projects only. An archived project refuses receipts, issues and price
+  entry (`PROJECT_ARCHIVED`), so those alerts could never clear. TRANSFER_OVERDUE and
+  TRANSFER_SHORT are unaffected: archiving is refused while a transfer is in transit, and a short
+  receipt's alert ends after its 30 days anyway. Plan vs actual of an archived project still reads.
 - Each rule is one query through `ProjectAccessService.scopeFilter()`. Transfer alerts reach a
   scoped role from either end (source or destination), as the transfers list does, and name the
   destination as their project.
