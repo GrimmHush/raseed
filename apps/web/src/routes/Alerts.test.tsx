@@ -162,7 +162,8 @@ describe('alerts', () => {
       'Below minimum quantity(1)', 'Expiring soon(1)', 'Plan exceeded(1)', 'Transfer not received(1)', 'Edit requests awaiting approval(1)',
     ]);
     const hrefs = screen.getAllByTestId('alert-row').map((r) => within(r).getByRole('link').getAttribute('href'));
-    expect(hrefs).toEqual(['/items/i1/card', '/items/i2/card', '/plan', '/transfers/t1', '/edit-requests']);
+    // A plan alert opens the plan of ITS project (the page preselects it from the query).
+    expect(hrefs).toEqual(['/items/i1/card', '/items/i2/card', '/plan?projectId=p1', '/transfers/t1', '/edit-requests']);
     const min = groups[0]!;
     expect(min).toHaveTextContent('Quantity: 1,234.5');
     expect(min).toHaveTextContent('Minimum: 2,000');

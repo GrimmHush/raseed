@@ -17,7 +17,8 @@ function targetOf(a: AlertRow): string | null {
   switch (a.type) {
     case AlertType.PLAN_REACHED:
     case AlertType.PLAN_EXCEEDED:
-      return '/plan';
+      // The plan of the alert's own project: the plan page preselects it from the query.
+      return a.projectId ? `/plan?projectId=${encodeURIComponent(a.projectId)}` : '/plan';
     case AlertType.EDIT_REQUESTS_PENDING:
       return '/edit-requests';
     default:
