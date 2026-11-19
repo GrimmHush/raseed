@@ -357,7 +357,7 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
         ]);
         expect(res.balance).toEqual({ qty: '120', avgCost: '841.6667', value: '101000', provisional: false });
       }
-      expect((await balance('', smToken).expect(200)).body).toEqual({ qty: '120', avgCost: '841.6667', value: '101000', provisional: false });
+      expect((await balance('', smToken).expect(200)).body).toEqual({ qty: '120', avgCost: '841.6667', value: '101000', provisional: false, inTransitQty: '0' });
     });
 
     it('returns 404 for a project that does not exist, to a company-wide role', async () => {
@@ -410,13 +410,13 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
 
       const res = await balance(`&projectId=${projectId}`).expect(200);
 
-      expect(res.body).toEqual({ qty: '70', avgCost: '800', value: '56000', provisional: false });
+      expect(res.body).toEqual({ qty: '70', avgCost: '800', value: '56000', provisional: false, inTransitQty: '0' });
     });
 
     it('returns zeros, not an error, for an item with no movements', async () => {
       const res = await balance(`&projectId=${projectId}`).expect(200);
 
-      expect(res.body).toEqual({ qty: '0', avgCost: '0', value: '0', provisional: false });
+      expect(res.body).toEqual({ qty: '0', avgCost: '0', value: '0', provisional: false, inTransitQty: '0' });
     });
   });
 

@@ -174,6 +174,26 @@ export class CorrectionsService {
     return { voidMovementId, replacementMovementId: created.id };
   }
 
+  /**
+   * A transfer cancel's reversal of one TRANSFER_OUT (HANDOVER section 7.5 point 4): the same VOID
+   * row and flag `voidMovement` writes, WITHOUT its voidable check -- a transfer row is not
+   * user-voidable (`assertVoidableState` refuses it, which keeps /movements/:id/void refusing it),
+   * because the transfer moves both sides as a unit, and the cancel is that unit's own reversal.
+   *
+   * Narrow on purpose: only a live TRANSFER_OUT on a transfer line passes; anything else is a
+   * caller bug and fails loudly. PRECONDITION: the caller holds the transfer row lock and the
+   * ledger lock, has checked the transfer is DISPATCHED and the actor's scope, and judges the
+   * final state (`assertNoNewNegatives`) with this id inserted and the target flipped. No audit
+   * row here: the cancel audits the transfer as a whole.
+   */
+  async voidTransferMovement(id: string, reason: string): Promise<string> {
+    const target = await this.readLocked(id);
+    if (target.type !== MovementType.TRANSFER_OUT || target.transferLineId === null || target.voided) {
+      throw new Error(`movement ${id} is not a live TRANSFER_OUT and cannot be reversed by a transfer cancel`);
+    }
+    return this.writeVoid(target, reason, {});
+  }
+
   /** RLS hides other companies' rows, so a foreign id is NOT_FOUND, never FORBIDDEN. */
   private async locate(id: string) {
     const row = await this.prisma.db.movement.findFirst({

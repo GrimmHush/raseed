@@ -1,6 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { Decimal, ERROR_CODES, dec } from '@raseed/shared';
+import { Decimal, ERROR_CODES, MovementType, dec } from '@raseed/shared';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
@@ -49,6 +49,19 @@ function distinct(keys: readonly LedgerKey[]): LedgerKey[] {
   const seen = new Map<string, LedgerKey>();
   for (const key of keys) if (!seen.has(ledgerKey(key))) seen.set(ledgerKey(key), key);
   return [...seen.values()];
+}
+
+/**
+ * D-018's safety net: the most ledgers one request may recompute through transfer-cost
+ * propagation, the first included. Never a business answer -- a receipt is dated no earlier than
+ * its dispatch, so cost only flows forward in time and propagation reaches a fixpoint long before.
+ */
+export const MAX_PROPAGATED_LEDGERS = 100;
+
+/** A TRANSFER_OUT whose replayed unit cost differs from what was stored, with the new cost. */
+interface ChangedTransferOut {
+  id: string;
+  unitCost: Decimal;
 }
 
 /** A replay plus the ledger rows it was computed from, in ledger order. */
@@ -252,16 +265,108 @@ export class ValuationService {
   /**
    * `recompute`, returning the rows it replayed as well, so `assertNoNewNegatives` can rebuild
    * the pre-request ledger from the very rows that were valued instead of reading them again.
+   *
+   * Both of them come through here, so every write path -- a create, a late price, a void, a
+   * correction, a transfer -- carries transfer costs across ledgers (D-018): see `propagate`. The
+   * first ledger's own result and rows are what is returned; the ledgers propagation reaches only
+   * change cost, never quantity, so they cannot change what the caller judges.
    */
   private async recomputeLedger(
     projectId: string,
     itemId: string,
   ): Promise<{ result: ReplayResult; rows: readonly LedgerRow[] }> {
+    const first = await this.recomputeOne(projectId, itemId);
+    await this.propagate(itemId, first.changedTransferOuts);
+    return { result: first.result, rows: first.rows };
+  }
+
+  /**
+   * D-018: a TRANSFER_IN enters the destination at the replayed cost of the TRANSFER_OUT it was
+   * sent by, and that line's `unitCost` reads the same number. Both are stored copies (the
+   * destination's replay cannot see the source ledger), so whenever a replay moves a
+   * TRANSFER_OUT's cost, the copies are rewritten and the destination ledger is replayed in turn
+   * -- which may move a TRANSFER_OUT of its own, and so on, as a worklist.
+   *
+   * Termination: a receipt's `occurredAt` is never before its dispatch's, and its `createdAt` is
+   * always after, so cost only flows forward through the ledgers' order and a cycle of transfers
+   * (A to B and back) settles once each later position has been rewritten. The cap is a safety
+   * net that throws INTERNAL, rolling the whole request back, never a business answer.
+   *
+   * No new lock: the ledger lock is the ITEM row, which already covers that item's ledger in
+   * every project, and propagation never leaves the item.
+   */
+  private async propagate(itemId: string, changed: readonly ChangedTransferOut[]): Promise<void> {
+    const pending: string[] = [];
+    const enqueue = (projectIds: readonly string[]) => {
+      for (const projectId of projectIds) if (!pending.includes(projectId)) pending.push(projectId);
+    };
+    enqueue(await this.carryTransferCosts(changed));
+
+    let recomputed = 1;
+    while (pending.length > 0) {
+      if (recomputed >= MAX_PROPAGATED_LEDGERS) {
+        throw new DomainException(ERROR_CODES.INTERNAL, HttpStatus.INTERNAL_SERVER_ERROR, {
+          reason: 'transfer cost propagation did not converge',
+          itemId,
+          ledgers: recomputed,
+        });
+      }
+      const projectId = pending.shift()!;
+      recomputed += 1;
+      const next = await this.recomputeOne(projectId, itemId);
+      enqueue(await this.carryTransferCosts(next.changedTransferOuts));
+    }
+  }
+
+  /**
+   * Writes each changed TRANSFER_OUT's new cost onto its transfer line and onto the line's live
+   * TRANSFER_IN, returning the projects whose ledger must now be replayed. A line still in
+   * transit has no TRANSFER_IN, so only its `unitCost` moves; a line received at zero has none
+   * either. A cancelled line's TRANSFER_OUT is voided, so the replay never values it and it is
+   * never reported here.
+   */
+  private async carryTransferCosts(changed: readonly ChangedTransferOut[]): Promise<string[]> {
+    if (changed.length === 0) return [];
+    const costs = new Map(changed.map((c) => [c.id, c.unitCost]));
+    const links = await this.prisma.db.movement.findMany({
+      where: { id: { in: [...costs.keys()] }, transferLineId: { not: null } },
+      select: { id: true, transferLineId: true },
+    });
+
+    const destinations: string[] = [];
+    for (const link of links) {
+      const unitCost = costs.get(link.id)!;
+      const transferLineId = link.transferLineId!;
+      await this.prisma.db.transferLine.updateMany({
+        where: { id: transferLineId },
+        data: { unitCost: unitCost.toString() },
+      });
+      const received = await this.prisma.db.movement.findFirst({
+        where: { transferLineId, type: MovementType.TRANSFER_IN, voided: false },
+        select: { id: true, projectId: true, sourceUnitCost: true },
+      });
+      if (!received) continue;
+      if (received.sourceUnitCost !== null && unitCost.equals(received.sourceUnitCost.toString())) continue;
+      await this.prisma.db.movement.updateMany({
+        where: { id: received.id },
+        data: { sourceUnitCost: unitCost.toString() },
+      });
+      destinations.push(received.projectId);
+    }
+    return destinations;
+  }
+
+  /** One ledger's read-replay-write, reporting the TRANSFER_OUT rows whose unit cost it moved. */
+  private async recomputeOne(
+    projectId: string,
+    itemId: string,
+  ): Promise<{ result: ReplayResult; rows: readonly LedgerRow[]; changedTransferOuts: ChangedTransferOut[] }> {
     await this.takeLock(itemId);
     const rows = await this.readLedger(projectId, itemId);
     const result = replay(toEngine(rows));
 
     const stored = new Map(rows.map((row) => [row.id, row]));
+    const changedTransferOuts: ChangedTransferOut[] = [];
     for (const valued of result.movements) {
       const before = stored.get(valued.id);
       // Only rows whose stored pair differs are written. Appending a movement leaves
@@ -282,6 +387,13 @@ export class ValuationService {
         where: { id: valued.id },
         data: { unitCost: valued.unitCost.toString(), totalValue: valued.totalValue.toString() },
       });
+      // Only a moved UNIT cost is carried: the copies hold the unit cost, not the total.
+      if (
+        before?.type === MovementType.TRANSFER_OUT &&
+        (before.unitCost === null || !valued.unitCost.equals(before.unitCost.toString()))
+      ) {
+        changedTransferOuts.push({ id: valued.id, unitCost: valued.unitCost });
+      }
     }
 
     await this.prisma.db.itemBalance.upsert({
@@ -300,7 +412,7 @@ export class ValuationService {
       },
     });
 
-    return { result, rows };
+    return { result, rows, changedTransferOuts };
   }
 
   /**

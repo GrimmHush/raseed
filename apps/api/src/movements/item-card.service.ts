@@ -4,6 +4,7 @@ import {
   COMPANY_WIDE_ROLES,
   ERROR_CODES,
   MovementType,
+  TransferStatus,
   UNIT_COST_DP,
   dec,
   type Decimal,
@@ -248,7 +249,27 @@ export class ItemCardService {
       where: { itemId: query.itemId, pricePending: true, voided: false, ...(scope ? { projectId: scope } : {}) },
     });
     const total = combine(rows.map((r) => ({ qty: dec(r.qty.toString()), avgCost: dec(r.avgCost.toString()), value: dec(r.value.toString()) })));
-    return { ...balanceOut(total), provisional: pending > 0 };
+    return { ...balanceOut(total), provisional: pending > 0, inTransitQty: (await this.inTransitQty(query.itemId, scope)).toString() };
+  }
+
+  /**
+   * HANDOVER section 7.5: stock in transit belongs to neither store until received, so it is
+   * reported beside `qty`, never inside it. It is the sent quantity of every DISPATCHED line of
+   * the item leaving or entering the project in scope (every project for the consolidated view).
+   * A line counts once even when both ends are in scope.
+   */
+  private async inTransitQty(itemId: string, projectId: string | null): Promise<Decimal> {
+    const sum = await this.prisma.db.transferLine.aggregate({
+      where: {
+        itemId,
+        transfer: {
+          status: TransferStatus.DISPATCHED,
+          ...(projectId ? { OR: [{ fromProjectId: projectId }, { toProjectId: projectId }] } : {}),
+        },
+      },
+      _sum: { sentQty: true },
+    });
+    return dec(sum._sum.sentQty?.toString() ?? 0);
   }
 
   /**

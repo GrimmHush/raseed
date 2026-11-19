@@ -7,6 +7,43 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-022 — Transfers: one receipt per transfer, shortfalls are final, in transit blocks archiving
+
+**Date:** 2026-11-19
+**Status:** Accepted for M2
+
+**Context.** HANDOVER section 7.5 describes a two-step transfer: the source dispatches (status
+DISPATCHED, TRANSFER_OUT rows, goods in transit), the destination confirms received quantity per
+line (RECEIVED, or PARTIALLY_RECEIVED when any line is short, TRANSFER_IN rows), a discrepancy
+raises a red alert with the difference and its value, and the source may cancel only while
+DISPATCHED. It left open whether a short line can be received again later, what an inactive item
+does, what happens to a project archived with goods on the road, and where the discrepancy lives.
+
+**Decision.** Receiving is one confirmation per transfer, and any shortfall is final: section 7.5
+has no second receipt, and a later correction is an ADJUSTMENT. Inactive items may be dispatched
+and received, because the stock physically exists and refusing it would strand goods in transit.
+A project with a DISPATCHED transfer in either direction cannot be archived
+(`PROJECT_HAS_TRANSFERS_IN_TRANSIT`). The discrepancy ((sentQty − receivedQty) × line unitCost) is
+stored and listed. The red alert surface that section 7.5 point 3 asks for is M3's alerts engine,
+which reads the same records.
+
+**Consequences.**
+- Receipt and cancel lock the transfer row FOR UPDATE before any item lock and re-check DISPATCHED
+  under it, so a racing receive and cancel serialise: one wins, the other is
+  `TRANSFER_NOT_IN_TRANSIT`. The transfer row therefore precedes the ledger locks in the global
+  lock order, like an edit request (D-021).
+- The receipt names every line exactly once (`TRANSFER_LINES_MISMATCH` otherwise); a line received
+  at zero gets `receivedQty` 0 and no movement. The audit row carries the discrepancies per line.
+- Cancel reverses each TRANSFER_OUT with the same VOID row and flag a void writes (D-020), at the
+  dispatch's date, through a narrow `CorrectionsService.voidTransferMovement`; transfer rows stay
+  refused by `/movements/:id/void` (`MOVEMENT_NOT_VOIDABLE`).
+- Dispatch takes FOR KEY SHARE on both project rows and archive takes FOR UPDATE on its own, so a
+  dispatch and an archive of either project cannot interleave.
+- In-transit quantity is reported beside the balance (`inTransitQty`), never inside `qty`: it
+  belongs to neither store until received.
+
+---
+
 ## D-021 — Edit requests: who files, who decides, and what a failed approval leaves
 
 **Date:** 2026-11-19
@@ -119,6 +156,41 @@ cost, for a `RETURN_FROM_SITE` whose `sourceMovementId` is in that map; `sourceU
   what section 7.3's late price entry already promises for every later movement.
 - An untraceable return onto an empty balance still enters at zero, as M1 pinned: the average
   of nothing is nothing, and inventing a cost would be worse.
+
+---
+
+## D-018 — Transfer costs propagate across ledgers
+
+**Date:** 2026-11-19
+**Status:** Accepted for M2
+
+**Context.** HANDOVER section 7.3: a TRANSFER_OUT leaves at the source average and the matching
+TRANSFER_IN enters the destination at that same unit cost. The destination's replay cannot see
+the source ledger, so the cost has to be stored on the destination row (`sourceUnitCost`) and on
+the transfer line (`unitCost`). The source average is not fixed: a late price, a back-dated
+movement or a void at the source revalues its TRANSFER_OUT after the fact (D-012), and a stored
+copy that is not kept in step goes stale silently.
+
+**Decision.** Transfer costs propagate across ledgers. The TRANSFER_IN.sourceUnitCost and
+TransferLine.unitCost columns are kept equal to the source TRANSFER_OUT's replayed unitCost. This
+happens inside recompute, so a late price, a back-dated movement or a void at the source revalues
+the destination too. Termination: a receipt's occurredAt must be ≥ its dispatch's occurredAt, so
+cost only flows forward in time. A cap of 100 ledgers per request throws INTERNAL as a safety net,
+never a business answer.
+
+**Consequences.**
+- It lives in `ValuationService`'s private per-ledger recompute, which both `recompute` and
+  `assertNoNewNegatives` go through, so every write path propagates without knowing it. A
+  worklist starts at the written ledger; each TRANSFER_OUT whose stored unit cost the replay moved
+  rewrites its line and its live TRANSFER_IN, and enqueues the destination ledger.
+- The common save pays nothing: only a TRANSFER_OUT whose unit cost actually changed triggers the
+  extra reads. A line still in transit has no TRANSFER_IN, so only its `unitCost` moves.
+- No new lock: the ledger lock is the item row, which covers that item's ledger in every project.
+- The ledgers propagation reaches change cost, never quantity, so they cannot add a negative
+  position; the caller still judges only the ledgers it wrote, on the first ledger's result.
+- A cycle (A to B, then B to A) settles: each step only rewrites positions later than the one that
+  moved, and a receipt's `createdAt` is after its dispatch's, so a ledger is replayed again only
+  when an earlier ledger's change reaches it.
 
 ---
 
