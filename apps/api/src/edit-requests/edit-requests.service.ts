@@ -32,6 +32,9 @@ const REQUEST_SELECT = {
   replacementMovementId: true,
   requestedBy: { select: { id: true, name: true } },
   decidedBy: { select: { id: true, name: true } },
+  // The request's own project, so the queue names it for every kind -- an ISSUE request has no
+  // movement to read it from.
+  project: { select: { id: true, name: true } },
   movement: {
     select: {
       id: true,

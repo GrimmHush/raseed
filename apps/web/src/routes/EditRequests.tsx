@@ -13,6 +13,16 @@ import { Input } from '../components/ui/Input';
 
 const DASH = '—';
 
+/** The project a request is for, from the request itself (an ISSUE request has no movement to read it from). */
+function ProjectLine({ request }: { request: EditRequestView }) {
+  const { t } = useTranslation('movements');
+  return (
+    <p className="text-sm text-slate-700" data-testid="edit-request-project">
+      {t('editRequests.projectLabel')}: <bdi>{request.project.name}</bdi>
+    </p>
+  );
+}
+
 /** Told to the nav so its pending badge follows a decision without a reload. */
 export const EDIT_REQUESTS_CHANGED = 'raseed:edit-requests-changed';
 
@@ -158,6 +168,7 @@ function ProposedIssueSummary({ request, locale, proposedItem }: { request: Edit
           {t('editRequests.itemUnavailable')} <bdi className="font-mono">{itemId}</bdi>
         </p>
       )}
+      <ProjectLine request={request} />
       <p className="text-sm text-slate-600">
         {qty === null ? DASH : formatQty(qty, locale)}
         {item && <> <bdi>{item.unit}</bdi></>} · {day ?? DASH}
@@ -180,6 +191,7 @@ function Summary({ request, locale, proposedItem }: { request: EditRequestView; 
       <p className="font-semibold text-slate-900">
         <bdi className="font-mono">{movement.item.code}</bdi> <bdi>{displayName(movement.item, locale)}</bdi>
       </p>
+      <ProjectLine request={request} />
       <p className="text-sm text-slate-600">
         {t(`types.${movement.type}`)} · {formatQty(movement.qty, locale)} · {dayInZone(movement.occurredAt, timeZone)}
       </p>

@@ -22,7 +22,7 @@ const movement = {
 const request = (id: string, over: Record<string, unknown> = {}) => ({
   id, kind: 'CORRECT', status: 'PENDING', reason: 'Typo in quantity', createdAt: '2026-11-04T09:00:00.000Z',
   proposed: { qty: '90', unitPrice: '700.0000', occurredAt: '2026-11-03T12:00:00.000Z' },
-  requestedBy: { id: 'k', name: 'Karim' }, movement, ...over,
+  requestedBy: { id: 'k', name: 'Karim' }, project: { id: 'p1', name: 'Site A' }, movement, ...over,
 });
 
 function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}) {
@@ -54,6 +54,8 @@ describe('EditRequests as the stores manager', () => {
     expect(await screen.findByText('Cement')).toBeInTheDocument();
     expect(callsTo(mock, '/edit-requests?status=PENDING')).toHaveLength(1);
     expect(screen.getByText('Typo in quantity')).toBeInTheDocument();
+    // Every request names its project, from the request itself.
+    expect(screen.getByTestId('edit-request')).toHaveTextContent('Project: Site A');
     expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reject' })).toBeInTheDocument();
   });
@@ -130,6 +132,8 @@ describe('EditRequests as the stores manager', () => {
     expect(row).toHaveTextContent('Karim');
     expect(row).toHaveTextContent('5');
     expect(row).toHaveTextContent('Block A');
+    // The project the issue is for: an ISSUE request has no movement to read it from.
+    expect(row).toHaveTextContent('Project: Site A');
     expect(within(row).queryByRole('table')).not.toBeInTheDocument();
     fireEvent.click(within(row).getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(screen.queryByTestId('edit-request')).not.toBeInTheDocument());
