@@ -147,6 +147,15 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
       expect(row).toMatchObject({ type: 'OPENING_BALANCE', unitPrice: '100', unitCost: '100', totalValue: '1000' });
     });
 
+    it('carries the expiryDate of a receipt as its calendar day, and null where there is none', async () => {
+      await raw({ expiryDate: new Date('2030-01-10T00:00:00Z'), occurredAt: new Date(daysAgo(3)) });
+      await raw({ occurredAt: new Date(daysAgo(2)) });
+
+      const rows = (await card(`?projectId=${projectId}`).expect(200)).body.rows as (CardRow & { expiryDate: string | null })[];
+
+      expect(rows.map((r) => r.expiryDate)).toEqual(['2030-01-10', null]);
+    });
+
     it('is not a write: stored valuation is neither refreshed nor repaired by reading', async () => {
       await receipt(5, '10', '100');
       // Make the stored numbers disagree with the ledger. A read that recomputed would repair them.
