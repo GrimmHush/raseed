@@ -41,6 +41,13 @@
       "reason": "Enter a reason of at least 3 characters.",
       "changeReason": "Enter a reason of at least 3 characters."
     },
+    "tags": {
+      "block": "Block",
+      "floor": "Floor",
+      "apartment": "Apartment",
+      "element": "Element",
+      "none": "Not specified"
+    },
     "transfer": "Transfer",
     "returnReason": "Reason",
     "returnReasonPlaceholder": "Choose a reason",

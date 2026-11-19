@@ -41,6 +41,13 @@
       "reason": "أدخل سبباً لا يقل عن 3 أحرف.",
       "changeReason": "أدخل سبباً لا يقل عن 3 أحرف."
     },
+    "tags": {
+      "block": "المبنى",
+      "floor": "الدور",
+      "apartment": "الشقة",
+      "element": "العنصر",
+      "none": "غير محدد"
+    },
     "transfer": "تحويل",
     "returnReason": "السبب",
     "returnReasonPlaceholder": "اختر السبب",

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { createProjectSchema, ERROR_CODES, formatInt, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useApi, type ProjectList } from '../api/queries';
@@ -43,6 +44,8 @@ export function Projects() {
   // POST /projects is MANAGEMENT-only. A STORES_MANAGER also receives `usage`, but
   // would only ever be refused, so the control is withheld rather than disabled.
   const canAdd = session.user.role === Role.MANAGEMENT;
+  // The block, floor and element lists are the stores manager's to maintain (D-025).
+  const canManageLists = session.user.role === Role.STORES_MANAGER;
   const usage = data?.usage;
   // max null is "no limit": it must not reach `used >= max`, where null reads as 0.
   const limitReached = usage !== undefined && usage.max !== null && usage.used >= usage.max;
@@ -99,6 +102,15 @@ export function Projects() {
             {data.projects.map((project) => (
               <li key={project.id} className="flex items-center justify-between gap-3 p-4">
                 <bdi className="font-semibold text-slate-900">{project.name}</bdi>
+                {canManageLists && (
+                  <Link
+                    to={`/settings/projects/${project.id}/lists`}
+                    aria-label={t('settings:projects.manageListsLabel', { name: project.name, interpolation: { escapeValue: false } })}
+                    className="ms-auto inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline"
+                  >
+                    {t('settings:projects.manageLists')}
+                  </Link>
+                )}
                 {project.status === ProjectStatus.ARCHIVED && (
                   <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
                     {t('settings:projects.archived')}

@@ -4,6 +4,7 @@ import type {
   CreateItemInput,
   CreateProjectInput,
   CreateUserInput,
+  ProjectListKindValue,
   ProjectStatusValue,
   TransferStatusValue,
   RoleValue,
@@ -73,6 +74,13 @@ export interface ProjectList {
   /** Present only for company-wide roles; the plan limit is not a STOREKEEPER's or ACCOUNTANT's business (section 4). */
   usage?: ProjectUsage;
 }
+
+/** One value of a project's block, floor or element list (D-025). */
+export interface ProjectListEntry {
+  id: string;
+  value: string;
+}
+export type ProjectLists = Record<ProjectListKindValue, ProjectListEntry[]>;
 
 /** Never carries a password hash, session version or device id: the API does not select them. */
 export interface User {
@@ -172,7 +180,8 @@ interface MovementBody {
   occurredAt: string;
 }
 export type ReceiptBody = MovementBody & { unitPrice?: string; expiryDate?: string };
-export type IssueBody = MovementBody;
+/** The tags are left out when blank: the server treats "" as a real value (422 against a non-empty list). */
+export type IssueBody = MovementBody & { block?: string; floor?: string; apartment?: string; element?: string };
 export type OpeningBalanceBody = MovementBody & { unitCost: string };
 export type ReturnFromSiteBody = MovementBody & { returnReason: string; returnNote?: string; sourceMovementId?: string };
 export type ReturnToSupplierBody = MovementBody & { returnReason: string; returnNote?: string };
@@ -271,6 +280,11 @@ export interface CardRow {
   expiryDate?: string | null;
   /** Reversed by a VOID (section 7.4): shown struck through, not hidden. */
   voided: boolean;
+  /** An issue's tags; null when it carries none. */
+  block?: string | null;
+  floor?: string | null;
+  apartment?: string | null;
+  element?: string | null;
   /** False for a row the replay left out. `runningBalance` is null for exactly those rows. */
   inBalance: boolean;
   /** The running balance went below zero here. Reported, never an error (section 14). */
@@ -442,6 +456,11 @@ export function createApi(fetcher: Fetcher) {
     setItemProjectMin: (itemId: string, input: { projectId: string; minQty: string | null }) =>
       fetcher<{ projectId: string; itemId: string; minQty: string | null }>(`/items/${itemId}/project-settings`, json('PUT', input)),
     listProjects: () => fetcher<ProjectList>('/projects'),
+    getProjectLists: (projectId: string) => fetcher<ProjectLists>(`/projects/${projectId}/lists`),
+    addProjectListEntry: (projectId: string, input: { kind: ProjectListKindValue; value: string }) =>
+      fetcher<ProjectListEntry & { kind: ProjectListKindValue }>(`/projects/${projectId}/lists`, json('POST', input)),
+    removeProjectListEntry: (projectId: string, id: string) =>
+      fetcher<void>(`/projects/${projectId}/lists/${id}`, { method: 'DELETE' }),
     createProject: (input: CreateProjectInput) => fetcher<Project>('/projects', json('POST', input)),
     listUsers: (projectId?: string) => fetcher<UserList>(`/users${qs({ projectId })}`),
     createUser: (input: CreateUserInput) => fetcher<CreatedUser>('/users', json('POST', input)),

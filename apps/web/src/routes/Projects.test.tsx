@@ -268,4 +268,19 @@ describe('Projects', () => {
       expect(await screen.findByText(text)).toBeInTheDocument();
     });
   });
+
+  it('links each project to its lists for a STORES_MANAGER only', async () => {
+    stubApi({ '/auth/refresh': sessionAs('STORES_MANAGER'), '/projects': reply(200, { projects: TWO, usage: { used: 2, max: 3 } }) });
+    renderScreen();
+    const links = await screen.findAllByRole('link', { name: /Lists for/ });
+    expect(links).toHaveLength(2);
+    expect(links[0]).toHaveAttribute('href', '/settings/projects/p1/lists');
+  });
+
+  it('offers MANAGEMENT no lists link: they are the stores manager\'s to maintain', async () => {
+    stubApi({ '/auth/refresh': sessionAs('MANAGEMENT'), '/projects': reply(200, { projects: TWO, usage: { used: 2, max: 3 } }) });
+    renderScreen();
+    expect(await screen.findByText('Westlands Tower')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Lists for/ })).not.toBeInTheDocument();
+  });
 });

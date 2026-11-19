@@ -32,6 +32,8 @@ export interface EntryValues {
   expiryOffered?: boolean;
   returnReason?: string;
   returnNote?: string;
+  /** An issue only. Each is trimmed and left out of the body when blank: the server treats "" as a real tag value. */
+  tags?: Partial<Record<'block' | 'floor' | 'apartment' | 'element', string>>;
   /** A return from site only; blank means "not from a specific issue". */
   sourceMovementId?: string;
   direction?: 'IN' | 'OUT';
@@ -63,6 +65,11 @@ export interface MovementPrefill {
   occurredAt: string;
   /** The receipt's expiry day, carried so a correction that leaves the field alone keeps it. */
   expiryDate?: string | null;
+  /** An issue's tags, carried so a correction starts from them. */
+  block?: string | null;
+  floor?: string | null;
+  apartment?: string | null;
+  element?: string | null;
 }
 
 /** Whether `text` is an acceptable reason for a void, correction or adjustment: the shared rule, not a copy of it. */
@@ -148,9 +155,15 @@ export function buildEntry(values: EntryValues, now: Date, timeZone: string): Bu
       // Optional: blank is "no expiry date", so the field is left out rather than sent empty.
       if (values.expiryOffered && values.expiryDate?.trim()) body = { ...body, expiryDate: values.expiryDate.trim() };
       break;
-    case MovementType.ISSUE:
-      body = base;
+    case MovementType.ISSUE: {
+      const tags: Record<string, string> = {};
+      for (const field of ['block', 'floor', 'apartment', 'element'] as const) {
+        const text = values.tags?.[field]?.trim();
+        if (text) tags[field] = text;
+      }
+      body = { ...base, ...tags };
       break;
+    }
     case MovementType.RETURN_FROM_SITE:
       body = {
         ...base,
