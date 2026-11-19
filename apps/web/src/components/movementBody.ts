@@ -14,7 +14,7 @@ export type EntryType =
 /** Where an entry error can be shown. Each is a key under `movements:entry.errors`. */
 export type EntryField =
   | 'item' | 'project' | 'qty' | 'price' | 'date' | 'future'
-  | 'returnReason' | 'returnNote' | 'direction' | 'reason' | 'changeReason';
+  | 'expiry' | 'returnReason' | 'returnNote' | 'direction' | 'reason' | 'changeReason';
 export type EntryErrors = Partial<Record<EntryField, true>>;
 
 export interface EntryValues {
@@ -27,6 +27,9 @@ export interface EntryValues {
   price: string;
   /** Whether the price field was on offer; when it was not, nothing is sent however the state looks. */
   priceOffered: boolean;
+  /** A receipt of an item that tracks expiry only: a day, YYYY-MM-DD, or blank for none. Ignored when `expiryOffered` is false. */
+  expiryDate?: string;
+  expiryOffered?: boolean;
   returnReason?: string;
   returnNote?: string;
   /** A return from site only; blank means "not from a specific issue". */
@@ -110,6 +113,7 @@ export function movementFieldErrors(fields: { path: string; code: string }[], ch
     else if (head === 'unitPrice' || head === 'unitCost') out.price = true;
     else if (head === 'projectId') out.project = true;
     else if (head === 'itemId') out.item = true;
+    else if (head === 'expiryDate') out.expiry = true;
     else if (head === 'occurredAt') out[code === 'custom' ? 'future' : 'date'] = true;
   }
   return out;
@@ -139,6 +143,8 @@ export function buildEntry(values: EntryValues, now: Date, timeZone: string): Bu
     case MovementType.RECEIPT:
       // Blank means "price pending", which is its own state on the server, so the field is left out rather than sent empty.
       body = values.priceOffered && price ? { ...base, unitPrice: price } : base;
+      // Optional: blank is "no expiry date", so the field is left out rather than sent empty.
+      if (values.expiryOffered && values.expiryDate?.trim()) body = { ...body, expiryDate: values.expiryDate.trim() };
       break;
     case MovementType.ISSUE:
       body = base;

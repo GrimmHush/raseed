@@ -43,6 +43,11 @@ interface AuthValue {
    * retries; signs out on SESSION_REPLACED and ACCOUNT_INACTIVE.
    */
   authedFetch: <T>(path: string, init?: RequestInit) => Promise<T>;
+  /**
+   * Takes company settings the user just saved into the session, so the new timezone applies at once
+   * rather than after the next refresh.
+   */
+  updateSessionCompany: (patch: Partial<Pick<SessionCompany, 'name' | 'timezone'>>) => void;
 }
 
 const AuthContext = createContext<AuthValue | null>(null);
@@ -170,9 +175,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [authedFetch]);
 
+  const updateSessionCompany = useCallback((patch: Partial<Pick<SessionCompany, 'name' | 'timezone'>>) => {
+    setSession((current) => (current ? { ...current, company: { ...current.company, ...patch } } : current));
+  }, []);
+
   const value = useMemo<AuthValue>(
-    () => ({ session, loading, restoring, notice, signup, login, logout, authedFetch }),
-    [session, loading, restoring, notice, signup, login, logout, authedFetch],
+    () => ({ session, loading, restoring, notice, signup, login, logout, authedFetch, updateSessionCompany }),
+    [session, loading, restoring, notice, signup, login, logout, authedFetch, updateSessionCompany],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

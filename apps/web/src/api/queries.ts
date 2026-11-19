@@ -8,6 +8,7 @@ import type {
   TransferStatusValue,
   RoleValue,
   SetReceiptPriceInput,
+  UpdateCompanyInput,
   UpdateItemInput,
   UpdateUserInput,
 } from '@raseed/shared';
@@ -28,7 +29,7 @@ import { useAuth } from '../auth/AuthProvider';
  */
 export type Fetcher = <T>(path: string, init?: RequestInit) => Promise<T>;
 
-const json = (method: 'POST' | 'PATCH', body: unknown): RequestInit => ({
+const json = (method: 'POST' | 'PATCH' | 'PUT', body: unknown): RequestInit => ({
   method,
   body: JSON.stringify(body),
 });
@@ -170,7 +171,7 @@ interface MovementBody {
   qty: string;
   occurredAt: string;
 }
-export type ReceiptBody = MovementBody & { unitPrice?: string };
+export type ReceiptBody = MovementBody & { unitPrice?: string; expiryDate?: string };
 export type IssueBody = MovementBody;
 export type OpeningBalanceBody = MovementBody & { unitCost: string };
 export type ReturnFromSiteBody = MovementBody & { returnReason: string; returnNote?: string; sourceMovementId?: string };
@@ -315,6 +316,22 @@ export interface Me {
   company: { backdateLimitDays: number };
 }
 
+/** GET and PATCH /company: the name and the settings every day computation reads. */
+export interface CompanySettings {
+  name: string;
+  timezone: string;
+  backdateLimitDays: number;
+  expiryAlertDays: number;
+  transferOverdueDays: number;
+}
+
+/** One active project with the item's own minimum there (null: the item's general minimum applies). */
+export interface ItemProjectMin {
+  projectId: string;
+  projectName: string;
+  minQty: string | null;
+}
+
 export interface AuditRow {
   id: string;
   at: string;
@@ -417,6 +434,11 @@ export interface ReceiveTransferBody {
 export function createApi(fetcher: Fetcher) {
   return {
     me: () => fetcher<Me>('/me'),
+    getCompany: () => fetcher<CompanySettings>('/company'),
+    updateCompany: (input: UpdateCompanyInput) => fetcher<CompanySettings>('/company', json('PATCH', input)),
+    listItemProjectMins: (itemId: string) => fetcher<ItemProjectMin[]>(`/items/${itemId}/project-settings`),
+    setItemProjectMin: (itemId: string, input: { projectId: string; minQty: string | null }) =>
+      fetcher<{ projectId: string; itemId: string; minQty: string | null }>(`/items/${itemId}/project-settings`, json('PUT', input)),
     listProjects: () => fetcher<ProjectList>('/projects'),
     createProject: (input: CreateProjectInput) => fetcher<Project>('/projects', json('POST', input)),
     listUsers: (projectId?: string) => fetcher<UserList>(`/users${qs({ projectId })}`),

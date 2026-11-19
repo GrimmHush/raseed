@@ -4,6 +4,7 @@ import { AuthProvider } from './auth/AuthProvider';
 import { RequireAuth } from './auth/RequireAuth';
 import { RequireRole } from './auth/RequireRole';
 import { AuditLog } from './routes/AuditLog';
+import { CompanySettings } from './routes/CompanySettings';
 import { Catalog } from './routes/Catalog';
 import { Dashboard } from './routes/Dashboard';
 import { EditRequests } from './routes/EditRequests';
@@ -38,6 +39,11 @@ export const appRoutes: RouteObject[] = [
   {
     path: '/settings/audit',
     element: <RequireAuth><RequireRole roles={[Role.MANAGEMENT]}><AuditLog /></RequireRole></RequireAuth>,
+  },
+  // Company settings are management's alone (section 4).
+  {
+    path: '/settings/company',
+    element: <RequireAuth><RequireRole roles={[Role.MANAGEMENT]}><CompanySettings /></RequireRole></RequireAuth>,
   },
   // Every role reads the catalog; only the stores manager writes it (section 4), so the write screens are guarded.
   { path: '/items', element: <RequireAuth><Catalog /></RequireAuth> },

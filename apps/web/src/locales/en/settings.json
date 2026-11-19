@@ -1,4 +1,15 @@
 {
+  "company": {
+    "title": "Company settings",
+    "loadFailed": "Company settings could not be loaded.",
+    "timezone": "Timezone",
+    "timezoneHint": "An IANA name such as Africa/Nairobi. Every day in the app is counted in this zone.",
+    "backdateLimitDays": "Back-dating limit (days)",
+    "expiryAlertDays": "Expiry alert (days before)",
+    "transferOverdueDays": "Transfer overdue after (days)",
+    "invalidNumber": "Enter a whole number within the allowed range.",
+    "saved": "Settings saved."
+  },
   "projects": {
     "title": "Projects",
     "listLabel": "Your projects",
