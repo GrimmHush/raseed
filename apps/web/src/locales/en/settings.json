@@ -99,6 +99,8 @@
       "TRANSFER_RECEIVED": "Transfer received",
       "TRANSFER_CANCELLED": "Transfer cancelled",
       "USER_CREATED": "User created",
+      "USER_DEACTIVATED": "User deactivated",
+      "USER_REACTIVATED": "User reactivated",
       "USER_UPDATED": "User updated",
       "USER_HOME_PROJECT_ASSIGNED": "Home project assigned",
       "USER_LOCALE_CHANGED": "Language changed",

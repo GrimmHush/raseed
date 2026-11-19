@@ -111,6 +111,8 @@
       "TRANSFER_RECEIVED": "استلام تحويل",
       "TRANSFER_CANCELLED": "إلغاء تحويل",
       "USER_CREATED": "إنشاء مستخدم",
+      "USER_DEACTIVATED": "تعطيل مستخدم",
+      "USER_REACTIVATED": "إعادة تفعيل مستخدم",
       "USER_UPDATED": "تعديل مستخدم",
       "USER_HOME_PROJECT_ASSIGNED": "تعيين المشروع الرئيسي",
       "USER_LOCALE_CHANGED": "تغيير اللغة",
