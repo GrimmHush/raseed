@@ -11,6 +11,7 @@ import { HealthModule } from './health/health.module';
 import { ItemSettingsModule } from './item-settings/item-settings.module';
 import { PlansModule } from './plans/plans.module';
 import { AssetsModule } from './assets/assets.module';
+import { AlertsModule } from './alerts/alerts.module';
 import { ProjectListsModule } from './project-lists/project-lists.module';
 import { ProjectsModule } from './projects/projects.module';
 import { UsersModule } from './users/users.module';
@@ -23,7 +24,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { TenantTransactionInterceptor } from './tenancy/tenant-transaction.interceptor';
 
 @Module({
-  imports: [PrismaModule, AuditModule, AuthModule, MeModule, CompanyModule, EntitlementsModule, ProjectsModule, ProjectListsModule, PlansModule, AssetsModule, ItemSettingsModule, UsersModule, CatalogModule, MovementsModule, EditRequestsModule, TransfersModule, HealthModule],
+  imports: [PrismaModule, AuditModule, AuthModule, MeModule, CompanyModule, EntitlementsModule, ProjectsModule, ProjectListsModule, PlansModule, AssetsModule, ItemSettingsModule, UsersModule, CatalogModule, MovementsModule, EditRequestsModule, TransfersModule, AlertsModule, HealthModule],
   providers: [
     // Authenticated by default; a route opts out with @Public(). The opposite
     // default would make every new endpoint a potential leak.
