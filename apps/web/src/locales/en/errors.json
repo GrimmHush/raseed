@@ -38,5 +38,13 @@
   "TRANSFER_NOT_IN_TRANSIT": "This transfer is no longer in transit.",
   "TRANSFER_LINES_MISMATCH": "The received lines do not match the dispatched lines.",
   "PROJECT_HAS_TRANSFERS_IN_TRANSIT": "This project has transfers in transit. Receive or cancel them first.",
+  "INVALID_TIMEZONE": "That timezone is not recognised.",
+  "PROJECT_LIST_VALUE_TAKEN": "That value is already in the list.",
+  "TAG_NOT_IN_PROJECT_LIST": "That value is not in this project's list.",
+  "PLAN_LINE_TAKEN": "This item already has a plan line for that block and element.",
+  "PLAN_APPROVAL_REQUIRED": "This issue exceeds the plan and needs manager approval.",
+  "ASSET_INSUFFICIENT_QTY": "Not enough unassigned units of this asset.",
+  "ASSET_ASSIGNMENT_RETURNED": "This assignment has already been returned.",
+  "ASSET_QTY_BELOW_ASSIGNED": "The total cannot be lower than the units currently assigned.",
   "NETWORK": "No connection. Check your network and try again."
 }

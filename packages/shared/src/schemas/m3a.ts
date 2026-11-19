@@ -1,0 +1,88 @@
+import { z } from 'zod';
+import {
+  AssetCondition,
+  ProjectListKind,
+  type AssetConditionValue,
+  type ProjectListKindValue,
+} from '../enums';
+import { QTY_DP, UNIT_COST_DP } from '../money';
+import { isValidTimeZone } from '../time';
+import { decimalString, positiveDecimalString } from './decimal';
+import { occurredAt } from './movement';
+
+export const updateCompanySchema = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  timezone: z
+    .string()
+    .trim()
+    .refine(isValidTimeZone, { message: 'Unknown timezone' })
+    .optional(),
+  backdateLimitDays: z.number().int().min(0).max(365).optional(),
+  expiryAlertDays: z.number().int().min(1).max(365).optional(),
+  transferOverdueDays: z.number().int().min(1).max(90).optional(),
+});
+export type UpdateCompanyInput = z.infer<typeof updateCompanySchema>;
+
+export const createProjectListEntrySchema = z.object({
+  kind: z.enum(Object.values(ProjectListKind) as [ProjectListKindValue, ...ProjectListKindValue[]]),
+  value: z.string().trim().min(1).max(100),
+});
+export type CreateProjectListEntryInput = z.infer<typeof createProjectListEntrySchema>;
+
+export const createPlanLineSchema = z.object({
+  projectId: z.string().uuid(),
+  itemId: z.string().uuid(),
+  block: z.string().trim().min(1).max(100).optional(),
+  element: z.string().trim().min(1).max(100).optional(),
+  plannedQty: positiveDecimalString(QTY_DP),
+});
+export type CreatePlanLineInput = z.infer<typeof createPlanLineSchema>;
+
+export const updatePlanLineSchema = z.object({ plannedQty: positiveDecimalString(QTY_DP) });
+export type UpdatePlanLineInput = z.infer<typeof updatePlanLineSchema>;
+
+export const upsertItemMinSchema = z.object({
+  projectId: z.string().uuid(),
+  itemId: z.string().uuid(),
+  /** null clears the minimum. */
+  minQty: decimalString(QTY_DP).nullable(),
+});
+export type UpsertItemMinInput = z.infer<typeof upsertItemMinSchema>;
+
+const assetFields = {
+  name: z.string().trim().min(1).max(120),
+  category: z.string().trim().max(80).optional(),
+  unitPrice: decimalString(UNIT_COST_DP),
+  totalQty: z.number().int().min(0),
+  notes: z.string().trim().max(1000).optional(),
+  serialNumbers: z.array(z.string().trim().min(1)).max(200).optional(),
+};
+export const createAssetSchema = z.object(assetFields);
+export type CreateAssetInput = z.infer<typeof createAssetSchema>;
+
+export const updateAssetSchema = z.object(assetFields).partial();
+export type UpdateAssetInput = z.infer<typeof updateAssetSchema>;
+
+const dayString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD');
+
+export const assignAssetSchema = z
+  .object({
+    qty: z.number().int().min(1),
+    projectId: z.string().uuid().optional(),
+    personName: z.string().trim().min(1).max(120).optional(),
+    issuedAt: occurredAt,
+    expectedReturn: dayString.optional(),
+    notes: z.string().trim().max(1000).optional(),
+  })
+  .refine((v) => v.projectId !== undefined || v.personName !== undefined, {
+    message: 'Name a project or a person',
+    path: ['projectId'],
+  });
+export type AssignAssetInput = z.infer<typeof assignAssetSchema>;
+
+export const returnAssetSchema = z.object({
+  returnedAt: occurredAt,
+  condition: z.enum(Object.values(AssetCondition) as [AssetConditionValue, ...AssetConditionValue[]]),
+  notes: z.string().trim().max(1000).optional(),
+});
+export type ReturnAssetInput = z.infer<typeof returnAssetSchema>;
