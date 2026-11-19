@@ -27,8 +27,16 @@ export interface LedgerMovement extends MovementOrderKey {
   /** Entered price for inbound rows. Null when pricePending, or for outbound rows. */
   unitPrice: Decimal.Value | null;
   pricePending: boolean;
-  /** TRANSFER_IN and RETURN_FROM_SITE enter at a cost established elsewhere (HANDOVER 7.3). */
+  /**
+   * The entry cost a TRANSFER_IN carries from its source project, written by the transfer
+   * (D-018). A RETURN_FROM_SITE does not use a stored copy: see `sourceMovementId`.
+   */
   sourceUnitCost: Decimal.Value | null;
+  /**
+   * The movement this row took its cost from. For a RETURN_FROM_SITE, the issue it names: the
+   * return enters at that issue's cost as replayed in this same fold (D-019).
+   */
+  sourceMovementId: string | null;
   voided: boolean;
   /** The movement this row reverses, for VOID. */
   voidsMovementId: string | null;
@@ -112,6 +120,37 @@ function contributes(
 }
 
 /**
+ * The unit cost a priced inbound row enters at: the first of these that applies.
+ *
+ *  1. A RETURN_FROM_SITE that names an issue this fold has already valued takes that issue's
+ *     cost -- the stock coming back is the stock that left, at what it left at (HANDOVER 7.3,
+ *     D-019). The cost is read from the fold itself rather than from a copy stored on the
+ *     return, so a late price on an earlier receipt, which revalues the issue, revalues the
+ *     return in the same replay; a stored copy would need a second write path to keep it true.
+ *     The issue is in `costById` only if it contributed and was replayed BEFORE the return,
+ *     which is why the write path requires the return's `occurredAt` to be no earlier than the
+ *     issue's. A voided issue, or one this window cannot see, falls through to the average.
+ *  2. `sourceUnitCost`: the cost a TRANSFER_IN carries from its source project (D-018).
+ *  3. `unitPrice`: the price entered on a RECEIPT or OPENING_BALANCE.
+ *  4. The running average -- 7.3's "or current avg if not traceable" for RETURN_FROM_SITE
+ *     (Q6). Entering at zero instead would silently write off stock whose source cost went
+ *     missing.
+ *
+ * The caller has already handled `pricePending`, which enters at zero ahead of all four.
+ */
+function inboundCost(
+  movement: LedgerMovement,
+  costById: ReadonlyMap<string, Decimal>,
+  avgCost: Decimal,
+): Decimal {
+  if (movement.type === MovementType.RETURN_FROM_SITE && movement.sourceMovementId !== null) {
+    const issueCost = costById.get(movement.sourceMovementId);
+    if (issueCost !== undefined) return issueCost;
+  }
+  return dec(movement.sourceUnitCost ?? movement.unitPrice ?? avgCost);
+}
+
+/**
  * Values an ordered movement ledger with the moving weighted average of
  * HANDOVER section 7.3, returning each movement's unit cost and total value plus
  * the balance it left behind.
@@ -139,6 +178,10 @@ export function replay(movements: readonly LedgerMovement[]): ReplayResult {
   let pricePendingCount = 0;
   const negativeAt: string[] = [];
   const valued: ValuedMovement[] = [];
+  // The unrounded unit cost of every row that has contributed so far, so a later row can take
+  // its cost from an earlier one in the same fold (D-019). Only contributing rows are entered:
+  // a voided issue never left the store, so it has no cost to give back to a return.
+  const costById = new Map<string, Decimal>();
 
   for (const movement of ordered) {
     if (!contributes(movement, idsInWindow, voidedInWindow)) continue;
@@ -153,12 +196,7 @@ export function replay(movements: readonly LedgerMovement[]): ReplayResult {
         pricePendingCount += 1;
         unitCost = dec(0);
       } else {
-        // TRANSFER_IN and RETURN_FROM_SITE enter at the cost established where they
-        // came from; a RECEIPT or OPENING_BALANCE at the price entered on it. With
-        // neither, the row enters at the current average -- 7.3's "or current avg if
-        // not traceable" for RETURN_FROM_SITE (Q6). Entering at zero instead would
-        // silently write off stock whose source cost went missing.
-        unitCost = dec(movement.sourceUnitCost ?? movement.unitPrice ?? avgCost);
+        unitCost = inboundCost(movement, costById, avgCost);
       }
       // A balance below zero contributes no cost basis: the stock that went out before
       // it arrived left at a cost nobody knows, so the arriving stock sets the average
@@ -176,6 +214,8 @@ export function replay(movements: readonly LedgerMovement[]): ReplayResult {
       unitCost = avgCost;
       qty = qty.minus(moveQty);
     }
+
+    costById.set(movement.id, unitCost);
 
     if (qty.lessThan(0)) negativeAt.push(movement.id);
 

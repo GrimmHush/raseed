@@ -308,10 +308,11 @@ model Movement {
   /// Computed by valuation (replay owns it).
   unitCost           Decimal?          @db.Decimal(18, 4)
   totalValue         Decimal?          @db.Decimal(18, 2)
-  /// Cost established elsewhere: a TRANSFER_IN enters at the source average,
-  /// a RETURN_FROM_SITE at its issue cost (HANDOVER 7.3).
+  /// Cost established in another project: written only for a TRANSFER_IN, which enters at
+  /// the source project's average (D-018). A RETURN_FROM_SITE never stores one (D-019).
   sourceUnitCost     Decimal?          @db.Decimal(18, 4)
-  /// The movement that cost came from. M1 writes neither this nor sourceUnitCost.
+  /// The movement a row's cost comes from. A RETURN_FROM_SITE names its issue here, and the
+  /// replay reads that issue's cost in the same fold rather than from a stored copy (D-019).
   sourceMovementId   String?           @db.Uuid
   /// Why an ADJUSTMENT or VOID was recorded. The movements_reason_required CHECK makes it
   /// mandatory for those two types. Written once, never updated.

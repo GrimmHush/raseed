@@ -61,7 +61,7 @@ type MovementRow = Prisma.MovementGetPayload<{ select: typeof MOVEMENT_SELECT }>
  * excluded rather than merely overwritten, so no type-specific block can restate the
  * quantity, the direction or the date that `create` has already decided.
  */
-type TypeSpecific = Partial<
+export type TypeSpecific = Partial<
   Omit<
     Prisma.MovementUncheckedCreateInput,
     'companyId' | 'projectId' | 'itemId' | 'type' | 'direction' | 'qty' | 'occurredAt' | 'createdById'
@@ -202,110 +202,62 @@ export class MovementsService {
   }
 
   /**
-   * One path for every type, because the order of the checks IS the correctness argument:
+   * One path for every single-row movement, because the order of the steps IS the correctness
+   * argument. It is also the reference caller of `insertMovement`, which the M2 flows that write
+   * several rows (returns, corrections, transfers) follow in the same shape:
    *
-   *  1. scope (FORBIDDEN), then project state (NOT_FOUND / PROJECT_ARCHIVED);
-   *  2. the ledger write lock -- before anything this method decides on is read;
-   *  3. the item, refused for an inbound movement when inactive (HANDOVER section 7.1 lets
-   *     an item with movements be deactivated, and stock on hand must stay issuable);
-   *  4. the back-date limit against the company setting;
-   *  5. the available balance, for an outbound movement;
-   *  6. the insert, then the replay, then the replay's own verdict;
-   *  7. the audit row, written only for a movement that survived every check.
+   *  1. the ledger write lock (`lockLedgers`) -- before anything this method decides on is read;
+   *  2. for an outbound request, the negative positions the ledger reads now (`snapshotNegatives`);
+   *  3. `insertMovement`: scope (FORBIDDEN), project state (NOT_FOUND / PROJECT_ARCHIVED), the
+   *     inactive item for an inbound row (HANDOVER section 7.1 lets an item with movements be
+   *     deactivated, and stock on hand must stay issuable), the back-date limit, the available
+   *     balance for an outbound row, then the insert;
+   *  4. the replay, and for an outbound request its verdict against the snapshot
+   *     (`assertNoNewNegatives`, D-016);
+   *  5. the audit row, written only for a movement that survived every check.
+   *
+   * The lock now precedes the scope check, where M1 checked scope first, because a multi-ledger
+   * caller must take every lock in one ordered call before its first insert, and `insertMovement`
+   * carries the scope check so no caller can skip it. Holding a lock a moment longer on a request
+   * that is then refused costs nothing: the transaction rolls back and releases it.
    */
   private async create(type: MovementTypeValue, input: MovementInput, specific: TypeSpecific) {
     const { projectId, itemId } = input;
     // Pure, so it is decided before anything is read or locked: an unsupported type must
     // fail without side effects.
     const direction = directionFor(type);
-    await this.projects.assertCanAccess(projectId);
-    await this.projects.assertWritable(projectId);
+    const ledger = [{ projectId, itemId }];
 
-    const available = await this.valuation.lockLedger(projectId, itemId);
+    await this.valuation.lockLedgers(ledger);
 
-    const item = await this.items.get(itemId);
-    if (direction === MovementDirection.IN && !item.active) {
-      throw DomainException.conflict(ERROR_CODES.ITEM_INACTIVE, { itemId });
-    }
-
-    const { backdateLimitDays } = await this.prisma.db.company.findFirstOrThrow({
-      select: { backdateLimitDays: true },
-    });
-    const { role, userId } = currentTenant();
-    if (isBeyondBackdateLimit(input.occurredAt, backdateLimitDays) && role !== Role.STORES_MANAGER) {
-      throw new DomainException(ERROR_CODES.BACKDATE_NOT_ALLOWED, HttpStatus.FORBIDDEN, {
-        limitDays: backdateLimitDays,
-      });
-    }
-
-    // Rounded at the boundary, so the value stored, the value replayed and the value
-    // returned are one number (Review Focus 1). The schemas bound the scale, so this
-    // cannot silently truncate a value the user was allowed to send.
-    const qty = roundQty(input.qty);
-    if (direction === MovementDirection.OUT && available.lessThan(qty)) {
-      throw DomainException.conflict(ERROR_CODES.INSUFFICIENT_STOCK, {
-        projectId,
-        itemId,
-        available: available.toString(),
-        requested: qty.toString(),
-      });
-    }
-
-    let created: { id: string };
-    try {
-      created = await this.prisma.db.movement.create({
-        data: tenantCreate<Prisma.MovementUncheckedCreateInput>({
-          ...specific,
-          projectId,
-          itemId,
-          type,
-          direction,
-          qty: qty.toString(),
-          occurredAt: input.occurredAt,
-          createdById: userId,
-        }),
-        select: { id: true },
-      });
-    } catch (error) {
-      throw translate(error);
-    }
-
-    const result = await this.valuation.recompute(projectId, itemId);
-    // The authoritative outbound check. The compare above is against the CURRENT balance,
-    // which a back-dated outbound can satisfy while still driving the running balance below
-    // zero at its own date -- a physically impossible ledger. The engine reports every such
-    // movement instead of throwing, precisely so the write path can refuse it here while the
-    // item card renders it. Throwing rolls the whole request back, insert included.
+    // The outbound compare inside `insertMovement` is against the CURRENT balance, which a
+    // back-dated outbound can satisfy while still driving the running balance below zero at its
+    // own date -- a physically impossible ledger. The engine reports every such position instead
+    // of throwing, precisely so the write path can refuse it while the item card renders it.
     //
-    // What is refused is a movement that ADDS a negative position, not a movement made against
-    // a ledger that has one (docs/DECISIONS.md D-016). An already-negative ledger is what
-    // HANDOVER section 14 has M4 import and REPORT rather than silently fix, and a rule that
-    // refused every movement touching such an item would make the pilot's own data unusable:
-    // 20 received against 10 historically over-issued is 10 on hand, and those 10 must be
-    // issuable. So the replay's verdict is compared against the verdict the ledger WITHOUT
-    // this row gives, and only a position that is new is a refusal. Filtering `negativeAt` by
-    // position instead would be wrong rather than merely incomplete: on a deeply negative
-    // ledger the rows after a legitimate receipt are still negative, and legitimate.
+    // What is refused is a request that ADDS a negative position, not a movement made against a
+    // ledger that has one (docs/DECISIONS.md D-016). An already-negative ledger is what HANDOVER
+    // section 14 has M4 import and REPORT rather than silently fix, and a rule that refused every
+    // movement touching such an item would make the pilot's own data unusable: 20 received
+    // against 10 historically over-issued is 10 on hand, and those 10 must be issuable. So the
+    // ledger's negative positions are taken before the insert and compared with the replay's
+    // after it, and only a position that is new is a refusal.
     //
     // The direction check is the cheap half of the same rule, kept as the outer condition: an
     // inbound movement raises the running balance from its own position onward and leaves every
-    // earlier row untouched, so it can never add a negative position and needs no second replay
-    // to prove it. `setPrice` exempts itself on the same argument. So the extra replay is paid
-    // only by an outbound movement on a ledger that reads negative somewhere -- never by the
-    // healthy case.
-    if (direction === MovementDirection.OUT && result.negativeAt.length > 0) {
-      const before = await this.valuation.negativeWithout(projectId, itemId, created.id);
-      const added = result.negativeAt.filter((id) => !before.includes(id));
-      if (added.length > 0) {
-        throw DomainException.conflict(ERROR_CODES.INSUFFICIENT_STOCK, {
-          projectId,
-          itemId,
-          // Every position the ledger reads negative at, not only the added ones: `addedAt` is
-          // why the movement was refused, `negativeAt` is what the reader has to fix.
-          negativeAt: result.negativeAt,
-          addedAt: added,
-        });
-      }
+    // earlier row untouched, so it can never add a negative position and needs no snapshot replay
+    // to prove it. `setPrice` exempts itself on the same argument. So the healthy receipt pays
+    // one replay, as it always has.
+    const before = direction === MovementDirection.OUT ? await this.valuation.snapshotNegatives(ledger) : null;
+
+    const created = await this.insertMovement(type, direction, input, specific);
+
+    if (before === null) {
+      await this.valuation.recompute(projectId, itemId);
+    } else {
+      // Recomputes the ledger and throws INSUFFICIENT_STOCK for an added position, which rolls
+      // the whole request back, insert included.
+      await this.valuation.assertNoNewNegatives(before);
     }
 
     const movement = await this.read(created.id);
@@ -326,6 +278,94 @@ export class MovementsService {
       },
     });
     return movement;
+  }
+
+  /**
+   * Validates and inserts one movement row: every check a single row needs, and nothing that
+   * belongs to the request as a whole. In order:
+   *
+   *  1. scope (FORBIDDEN), then project state (NOT_FOUND / PROJECT_ARCHIVED);
+   *  2. the item, refused for an inbound row when inactive -- unless `skipActiveCheck`, for a
+   *     transfer's receiving side, which lands stock that already exists (Task 7);
+   *  3. the back-date limit against the company setting;
+   *  4. for an outbound row, the available balance -- unless `skipBalanceGuard`;
+   *  5. the insert, with the movement CHECK constraints translated to a 422.
+   *
+   * PRECONDITION: the caller already holds the ledger lock of every ledger the request writes,
+   * taken in ONE `ValuationService.lockLedgers` call before the first insert. This method takes
+   * no lock, because a caller writing several ledgers must lock them all at once, in the one
+   * order every request shares, or two requests can deadlock; and the item-active flag and the
+   * balance it reads are only stable under that lock.
+   *
+   * It does not recompute, either: the caller judges the request's FINAL state, once, with
+   * `snapshotNegatives` before its inserts and `assertNoNewNegatives` after them (or a plain
+   * `recompute` for an inbound-only request). `create` is the reference caller.
+   *
+   * `skipBalanceGuard` skips ONLY step 4 (controller ruling R1). It exists for a correction that
+   * voids a row and inserts its replacement in one request: the replacement may use stock the
+   * void restores, which the balance row does not show until the request recomputes. Skipping it
+   * is never skipping the negative check -- the final-state guard stays authoritative on every
+   * path, and is what refuses a replacement the restored stock does not cover.
+   */
+  async insertMovement(
+    type: MovementTypeValue,
+    direction: MovementDirectionValue,
+    input: MovementInput,
+    specific: TypeSpecific,
+    opts: { skipActiveCheck?: boolean; skipBalanceGuard?: boolean } = {},
+  ): Promise<{ id: string }> {
+    const { projectId, itemId } = input;
+    await this.projects.assertCanAccess(projectId);
+    await this.projects.assertWritable(projectId);
+
+    const item = await this.items.get(itemId);
+    if (direction === MovementDirection.IN && !item.active && !opts.skipActiveCheck) {
+      throw DomainException.conflict(ERROR_CODES.ITEM_INACTIVE, { itemId });
+    }
+
+    const { backdateLimitDays } = await this.prisma.db.company.findFirstOrThrow({
+      select: { backdateLimitDays: true },
+    });
+    const { role, userId } = currentTenant();
+    if (isBeyondBackdateLimit(input.occurredAt, backdateLimitDays) && role !== Role.STORES_MANAGER) {
+      throw new DomainException(ERROR_CODES.BACKDATE_NOT_ALLOWED, HttpStatus.FORBIDDEN, {
+        limitDays: backdateLimitDays,
+      });
+    }
+
+    // Rounded at the boundary, so the value stored, the value replayed and the value
+    // returned are one number (Review Focus 1). The schemas bound the scale, so this
+    // cannot silently truncate a value the user was allowed to send.
+    const qty = roundQty(input.qty);
+    if (direction === MovementDirection.OUT && !opts.skipBalanceGuard) {
+      const available = await this.valuation.availableQty(projectId, itemId);
+      if (available.lessThan(qty)) {
+        throw DomainException.conflict(ERROR_CODES.INSUFFICIENT_STOCK, {
+          projectId,
+          itemId,
+          available: available.toString(),
+          requested: qty.toString(),
+        });
+      }
+    }
+
+    try {
+      return await this.prisma.db.movement.create({
+        data: tenantCreate<Prisma.MovementUncheckedCreateInput>({
+          ...specific,
+          projectId,
+          itemId,
+          type,
+          direction,
+          qty: qty.toString(),
+          occurredAt: input.occurredAt,
+          createdById: userId,
+        }),
+        select: { id: true },
+      });
+    } catch (error) {
+      throw translate(error);
+    }
   }
 
   /**
@@ -422,7 +462,7 @@ export class MovementsService {
 }
 
 /** The four fields every movement schema shares. */
-interface MovementInput {
+export interface MovementInput {
   projectId: string;
   itemId: string;
   qty: string;

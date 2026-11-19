@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { Decimal, dec } from '@raseed/shared';
+import { Decimal, ERROR_CODES, dec } from '@raseed/shared';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
@@ -18,6 +18,7 @@ const LEDGER_SELECT = {
   sourceUnitCost: true,
   voided: true,
   voidsMovementId: true,
+  sourceMovementId: true,
   occurredAt: true,
   createdAt: true,
   unitCost: true,
@@ -25,6 +26,24 @@ const LEDGER_SELECT = {
 } satisfies Prisma.MovementSelect;
 
 type LedgerRow = Prisma.MovementGetPayload<{ select: typeof LEDGER_SELECT }>;
+
+/** One (projectId, itemId) ledger. */
+export interface LedgerKey {
+  projectId: string;
+  itemId: string;
+}
+
+/** The map key every multi-ledger method uses: `${projectId}:${itemId}`. */
+export function ledgerKey({ projectId, itemId }: LedgerKey): string {
+  return `${projectId}:${itemId}`;
+}
+
+/** Each key once, first occurrence first: a request may name the same ledger twice. */
+function distinct(keys: readonly LedgerKey[]): LedgerKey[] {
+  const seen = new Map<string, LedgerKey>();
+  for (const key of keys) if (!seen.has(ledgerKey(key))) seen.set(ledgerKey(key), key);
+  return [...seen.values()];
+}
 
 /** A replay plus the ledger rows it was computed from, in ledger order. */
 export type ProjectedLedger = ReplayResult & { rows: readonly LedgerRow[] };
@@ -75,10 +94,50 @@ export class ValuationService {
    * it is an invariant of every write rather than a rule each caller has to remember.
    */
   async lockLedger(projectId: string, itemId: string): Promise<Decimal> {
-    await this.takeLock(itemId);
+    const available = await this.lockLedgers([{ projectId, itemId }]);
+    return available.get(ledgerKey({ projectId, itemId }))!;
+  }
 
-    // Read after the lock, never before it: the number a caller decides on must be the
-    // number no concurrent writer can still change.
+  /**
+   * `lockLedger` for every ledger a request writes, returning each one's available quantity
+   * keyed by `ledgerKey`.
+   *
+   * The locks are taken once per distinct ITEM, in ascending `itemId` order, whatever order the
+   * caller names them in. The lock is the item row, so it already covers that item's ledger in
+   * every project (a transfer's two sides are one lock); and one global order is what stops two
+   * requests that touch the same items from each holding the lock the other is waiting for. A
+   * caller that sorted for itself would be one forgotten sort away from a deadlock, so the
+   * method sorts.
+   *
+   * Every balance is read after the LAST lock, never between them: until then a concurrent
+   * writer on a later item can still change what an earlier read returned for it.
+   */
+  async lockLedgers(keys: readonly LedgerKey[]): Promise<Map<string, Decimal>> {
+    const ledgers = distinct(keys);
+    const itemIds = [...new Set(ledgers.map((key) => key.itemId))].sort();
+    for (const itemId of itemIds) await this.takeLock(itemId);
+
+    const available = new Map<string, Decimal>();
+    for (const key of ledgers) {
+      available.set(ledgerKey(key), await this.availableQty(key.projectId, key.itemId));
+    }
+    return available;
+  }
+
+  /**
+   * The quantity on hand in one ledger, as its `item_balances` row records it.
+   *
+   * Precondition: the caller holds that item's ledger lock (`lockLedgers`), taken earlier in
+   * this transaction. Read without it, the number can be changed by a concurrent writer before
+   * anything decided on it commits. `MovementsService.insertMovement` is the reason this is
+   * public: it compares an outbound quantity against this number under the lock its caller
+   * took, and must not take locks itself (a multi-ledger caller locks every item once, in
+   * order, before its first insert).
+   *
+   * It is the balance as of the last `recompute`, so a request that has inserted rows into this
+   * ledger and not yet recomputed it sees the balance from before those rows.
+   */
+  async availableQty(projectId: string, itemId: string): Promise<Decimal> {
     const { companyId } = currentTenant();
     const rows = await this.prisma.db.$queryRaw<{ qty: string }[]>`
       SELECT "qty"::text AS qty FROM "item_balances"
@@ -107,23 +166,51 @@ export class ValuationService {
   }
 
   /**
-   * The negative positions the ledger had WITHOUT one movement: the same replay over the same
-   * rows, with that row removed.
+   * The negative positions each ledger reads BEFORE a request writes to it: a read-only replay
+   * per ledger, keyed by `ledgerKey`. The half of D-016's rule taken before the inserts;
+   * `assertNoNewNegatives` is the half taken after.
    *
-   * It is the verdict a writer would have got before it inserted, recovered after the fact.
-   * That identity holds only for a caller inside the request transaction that inserted the
-   * row and still holds the ledger lock -- nobody else can have committed a change to this
-   * ledger in between, so "the rows now, minus mine" IS the ledger as it was. `recompute`
-   * rewrites `unitCost` and `totalValue` and nothing else, and a negative position depends on
-   * quantities, directions and void state alone, so running after the write changes no answer.
+   * Taken before rather than recovered afterwards by replaying the ledger minus the request's
+   * own rows, because that recovery is only exact for a request that adds rows. A void flips
+   * the `voided` flag on the row it reverses, and a ledger with the VOID filtered out still
+   * reads that row as voided -- so "now, minus mine" is not the ledger as it was once a
+   * request can void. A snapshot is the ledger as it was, whatever the request then does.
    *
-   * Removing the row from the window also removes it from the void bookkeeping (M2: a VOID
-   * that is not there cannot cancel its target), which is what makes this the pre-insert
-   * ledger rather than merely the ledger with one fewer row.
+   * The caller must already hold the ledger locks (`lockLedgers`), or the snapshot can be
+   * overtaken by a concurrent commit before the request's own writes land.
    */
-  async negativeWithout(projectId: string, itemId: string, movementId: string): Promise<string[]> {
-    const rows = await this.readLedger(projectId, itemId);
-    return replay(toEngine(rows.filter((row) => row.id !== movementId))).negativeAt;
+  async snapshotNegatives(keys: readonly LedgerKey[]): Promise<Map<string, string[]>> {
+    const before = new Map<string, string[]>();
+    for (const key of distinct(keys)) {
+      const rows = await this.readLedger(key.projectId, key.itemId);
+      before.set(ledgerKey(key), replay(toEngine(rows)).negativeAt);
+    }
+    return before;
+  }
+
+  /**
+   * Recomputes every ledger in `before` and refuses the request (INSUFFICIENT_STOCK) if any
+   * now reads negative at a position its snapshot did not (D-016). The final state of the
+   * request is what is judged, not each write in turn: a correction that voids a row and
+   * inserts its replacement is refused only if the two together leave a new negative behind.
+   *
+   * Throws for the first ledger, in `before`'s order, with an added position. Throwing rolls
+   * the whole request back, recomputed valuations included. The details carry every negative
+   * position, not only the added ones: `addedAt` is why the request was refused, `negativeAt`
+   * is what the reader has to fix.
+   */
+  async assertNoNewNegatives(before: ReadonlyMap<string, readonly string[]>): Promise<void> {
+    for (const [key, earlier] of before) {
+      const separator = key.indexOf(':');
+      const projectId = key.slice(0, separator);
+      const itemId = key.slice(separator + 1);
+      const { negativeAt } = await this.recompute(projectId, itemId);
+      const known = new Set(earlier);
+      const addedAt = negativeAt.filter((id) => !known.has(id));
+      if (addedAt.length > 0) {
+        throw DomainException.conflict(ERROR_CODES.INSUFFICIENT_STOCK, { projectId, itemId, negativeAt, addedAt });
+      }
+    }
   }
 
   /**
@@ -193,7 +280,8 @@ export class ValuationService {
 
   /**
    * The ledger write lock: `FOR NO KEY UPDATE` on the item row. Private, so no caller can
-   * take the lock without the read it exists for, or take the read without the lock.
+   * take the lock without the balance read it exists for: `lockLedgers` is the only way in.
+   * (The read alone is public as `availableQty`, for a caller already holding the lock.)
    *
    * `$queryRaw` is not rewritten by the tenancy extension, so the company is stated
    * explicitly; RLS applies as well, so a foreign id locks nothing and reads as NOT_FOUND.
@@ -237,6 +325,7 @@ function toEngine(rows: readonly LedgerRow[]): LedgerMovement[] {
     sourceUnitCost: row.sourceUnitCost === null ? null : row.sourceUnitCost.toString(),
     voided: row.voided,
     voidsMovementId: row.voidsMovementId,
+    sourceMovementId: row.sourceMovementId,
     occurredAt: row.occurredAt,
     createdAt: row.createdAt,
   }));
