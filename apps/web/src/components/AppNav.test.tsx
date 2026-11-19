@@ -13,7 +13,7 @@ function signInAs(role: string, authedFetch: ReturnType<typeof vi.fn> = vi.fn())
       company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
     },
     loading: false, restoring: false, notice: null,
-    signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch,
+    signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch, updateSessionCompany: vi.fn(),
   });
 }
 
@@ -36,7 +36,7 @@ describe('AppNav', () => {
     ['STOREKEEPER', ['Dashboard', 'Items', 'Record movement', 'Transfers', 'Edit requests']],
     ['ACCOUNTANT', ['Dashboard', 'Items', 'Transfers']],
     ['STORES_MANAGER', ['Dashboard', 'Items', 'Record movement', 'Transfers', 'Edit requests', 'Users', 'Projects']],
-    ['MANAGEMENT', ['Dashboard', 'Items', 'Transfers', 'Users', 'Projects', 'Audit log']],
+    ['MANAGEMENT', ['Dashboard', 'Items', 'Transfers', 'Users', 'Projects', 'Company', 'Audit log']],
   ])('shows only the links %s may use', (role, expected) => {
     signInAs(role!);
     render(<MemoryRouter><AppNav /></MemoryRouter>);

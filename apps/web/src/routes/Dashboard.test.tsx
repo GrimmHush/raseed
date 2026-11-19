@@ -17,7 +17,7 @@ describe('Dashboard', () => {
     await initI18n();
     vi.spyOn(auth, 'useAuth').mockReturnValue({
       session, loading: false, restoring: false, notice: null,
-      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(),
+      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(),
     });
   });
   afterEach(() => vi.restoreAllMocks());

@@ -651,4 +651,42 @@ describe('MovementEntry', () => {
       expect(body).toEqual({ kind: 'VOID', movementId: 'm1', reason: 'Entered twice' });
     });
   });
+
+  describe('expiry date', () => {
+    const milk = { ...cement, tracksExpiry: true };
+    const tracked = { '/catalog/items?q=ce': reply(200, { items: [milk], nextCursor: null }), '/movements/receipt': created('RECEIPT') };
+
+    it('the expiry field appears only for a tracksExpiry item and is posted as YYYY-MM-DD', async () => {
+      const mock = open('STOREKEEPER', tracked);
+      const u = userEvent.setup();
+      expect(screen.queryByLabelText('Expiry date')).not.toBeInTheDocument();
+      await pickCement(u);
+      const expiry = await screen.findByLabelText('Expiry date');
+      setQty('8');
+      fireEvent.change(expiry, { target: { value: '2027-03-01' } });
+      await submit(u);
+      await waitFor(() => expect(posts(mock, '/movements/receipt')).toHaveLength(1));
+      expect(bodyOf(posts(mock, '/movements/receipt')[0])).toMatchObject({ expiryDate: '2027-03-01' });
+    });
+
+    it('does not offer the field for an item that does not track expiry', async () => {
+      open('STOREKEEPER');
+      const u = userEvent.setup();
+      await pickCement(u);
+      expect(screen.queryByLabelText('Expiry date')).not.toBeInTheDocument();
+    });
+
+    it('leaves expiryDate out when blank, and hides the field for an issue', async () => {
+      const mock = open('STOREKEEPER', tracked);
+      const u = userEvent.setup();
+      await pickCement(u);
+      await screen.findByLabelText('Expiry date');
+      setQty('8');
+      await submit(u);
+      await waitFor(() => expect(posts(mock, '/movements/receipt')).toHaveLength(1));
+      expect(bodyOf(posts(mock, '/movements/receipt')[0])).not.toHaveProperty('expiryDate');
+      await u.selectOptions(screen.getByLabelText('Movement type'), 'ISSUE');
+      expect(screen.queryByLabelText('Expiry date')).not.toBeInTheDocument();
+    });
+  });
 });

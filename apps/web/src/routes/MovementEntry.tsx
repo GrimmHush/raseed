@@ -151,6 +151,7 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
   const [qty, setQty] = useState(prefill?.qty ?? '');
   const timeZone = useCompanyTimeZone();
   const [date, setDate] = useState(() => dayInZone(prefill ? prefill.occurredAt : new Date(), timeZone));
+  const [expiryDate, setExpiryDate] = useState('');
   const [price, setPrice] = useState(prefill?.unitPrice ?? prefill?.unitCost ?? '');
   // What a movement row does not carry (why it was returned, why it was adjusted) is asked for again.
   const [returnReason, setReturnReason] = useState('');
@@ -178,6 +179,8 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
     type === MovementType.OPENING_BALANCE ||
     (type === MovementType.RECEIPT && canEnterPrices) ||
     (type === MovementType.ADJUSTMENT && direction === 'IN');
+  // Only a receipt of an item that tracks expiry asks for one; the field is optional.
+  const expiryOffered = type === MovementType.RECEIPT && Boolean(item?.tracksExpiry);
   // A request to void replaces nothing, so it needs no replacement fields.
   const editing = mode !== 'request' || kind === 'CORRECT';
   const leavesStock =
@@ -244,7 +247,7 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
 
     const built = buildEntry(
       {
-        type, projectId, itemId: item?.id ?? '', qty, date, price, priceOffered,
+        type, projectId, itemId: item?.id ?? '', qty, date, price, priceOffered, expiryDate, expiryOffered,
         returnReason, returnNote, sourceMovementId: sourceId, direction, reason: adjustReason,
         ...(mode === 'create' ? {} : { changeReason, originalOccurredAt: prefill?.occurredAt }),
       },
@@ -279,6 +282,7 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
       setItem(null);
       setQty('');
       setPrice('');
+      setExpiryDate('');
       setReturnNote('');
       setSourceId('');
       setAdjustReason('');
@@ -365,7 +369,7 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
           </SelectField>
           {errors.project && <p role="alert" className="text-xs font-medium text-red-700">{errorText('project')}</p>}
 
-          <ItemPicker selected={item} onSelect={(picked) => { setItem(picked); setSourceId(''); edited(); }} onClear={() => { setItem(null); setSourceId(''); }} error={errorText('item')} />
+          <ItemPicker selected={item} onSelect={(picked) => { setItem(picked); setExpiryDate(''); setSourceId(''); edited(); }} onClear={() => { setItem(null); setExpiryDate(''); setSourceId(''); }} error={errorText('item')} />
           {item && available !== null && (
             <p className="text-sm font-semibold text-slate-700">
               {isolateName(t, 'movements:entry.available', item.unit, { qty: formatQty(available, locale) })}
@@ -420,6 +424,12 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
               error={errorText('price')}
             >
               <Input ltr className="min-h-11" inputMode="decimal" value={price} onChange={(event) => { setPrice(westernDigits(event.target.value)); edited(); }} />
+            </Field>
+          )}
+
+          {expiryOffered && (
+            <Field id="movement-expiry" label={t('movements:entry.expiry')} hint={t('movements:entry.expiryHint')} error={errorText('expiry')}>
+              <Input ltr type="date" className="min-h-11" value={expiryDate} onChange={(event) => { setExpiryDate(event.target.value); edited(); }} />
             </Field>
           )}
 

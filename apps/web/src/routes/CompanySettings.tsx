@@ -1,0 +1,134 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ERROR_CODES, updateCompanySchema } from '@raseed/shared';
+import { ApiError } from '../api/client';
+import { useApi, type CompanySettings as Settings } from '../api/queries';
+import { useAuth } from '../auth/AuthProvider';
+import { useErrorText } from '../auth/formErrors';
+import { AppHeader } from '../components/AppHeader';
+import { westernDigits } from '../components/westernDigits';
+import { Alert } from '../components/ui/Alert';
+import { Button } from '../components/ui/Button';
+import { Field } from '../components/ui/Field';
+import { Input } from '../components/ui/Input';
+
+const NUMBER_FIELDS = ['backdateLimitDays', 'expiryAlertDays', 'transferOverdueDays'] as const;
+type NumberField = (typeof NUMBER_FIELDS)[number];
+type Errors = Partial<Record<'timezone' | NumberField, string>>;
+
+interface Values { timezone: string; backdateLimitDays: string; expiryAlertDays: string; transferOverdueDays: string }
+
+const toValues = (s: Settings): Values => ({
+  timezone: s.timezone,
+  backdateLimitDays: String(s.backdateLimitDays),
+  expiryAlertDays: String(s.expiryAlertDays),
+  transferOverdueDays: String(s.transferOverdueDays),
+});
+
+/** Management's company settings: the timezone days are counted in and the alert and limit day counts (D-024). */
+export function CompanySettings() {
+  const { t } = useTranslation(['settings', 'common']);
+  const api = useApi();
+  const { session, updateSessionCompany } = useAuth();
+  const { forError, forCode } = useErrorText();
+  const [values, setValues] = useState<Values | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Errors>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const signedIn = session !== null;
+  const load = useCallback(async () => {
+    try {
+      setValues(toValues(await api.getCompany()));
+      setLoadError(null);
+    } catch (error) {
+      setLoadError(forError(error));
+    }
+  }, [api, forError]);
+  useEffect(() => { if (signedIn) void load(); }, [signedIn, load]);
+
+  if (!session) return null;
+
+  const set = (key: keyof Values, value: string) => {
+    setValues((v) => (v ? { ...v, [key]: value } : v));
+    setSaved(false);
+  };
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!values) return;
+    setErrors({});
+    setFormError(null);
+    setSaved(false);
+
+    const digits = (v: string) => westernDigits(v).trim();
+    const input: Record<string, unknown> = { timezone: values.timezone.trim() };
+    const next: Errors = {};
+    for (const key of NUMBER_FIELDS) {
+      const raw = digits(values[key]);
+      if (/^\d+$/.test(raw)) input[key] = Number(raw);
+      else next[key] = t('settings:company.invalidNumber');
+    }
+    const parsed = updateCompanySchema.safeParse(input);
+    if (!parsed.success) {
+      for (const issue of parsed.error.issues) {
+        const field = String(issue.path[0]);
+        if (field === 'timezone') next.timezone = forCode(ERROR_CODES.INVALID_TIMEZONE);
+        else if ((NUMBER_FIELDS as readonly string[]).includes(field)) next[field as NumberField] ??= t('settings:company.invalidNumber');
+      }
+    }
+    if (!parsed.success || Object.keys(next).length > 0) {
+      setErrors(next);
+      if (Object.keys(next).length === 0) setFormError(forCode(ERROR_CODES.VALIDATION_FAILED));
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const after = await api.updateCompany(parsed.data);
+      setValues(toValues(after));
+      // The saving user's own screens must count days in the new zone straight away, not after a refresh.
+      updateSessionCompany({ timezone: after.timezone, name: after.name });
+      setSaved(true);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === ERROR_CODES.INVALID_TIMEZONE) setErrors({ timezone: forError(error) });
+      else setFormError(forError(error));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const numberLabel = (key: NumberField) => t(`settings:company.${key}`);
+
+  return (
+    <div className="min-h-dvh">
+      <AppHeader />
+      <main className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-6">
+        <h1 className="text-2xl font-bold text-slate-900">{t('settings:company.title')}</h1>
+        {loadError && (
+          <div className="space-y-2">
+            <Alert>{loadError}</Alert>
+            <Button variant="ghost" onClick={() => void load()}>{t('common:actions.retry')}</Button>
+          </div>
+        )}
+        {values && (
+          <form onSubmit={(event) => void onSubmit(event)} noValidate className="space-y-4">
+            {formError && <Alert>{formError}</Alert>}
+            {saved && <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">{t('settings:company.saved')}</p>}
+            <Field id="company-timezone" label={t('settings:company.timezone')} hint={t('settings:company.timezoneHint')} error={errors.timezone}>
+              <Input ltr value={values.timezone} autoComplete="off" onChange={(event) => set('timezone', event.target.value)} />
+            </Field>
+            {NUMBER_FIELDS.map((key) => (
+              <Field key={key} id={`company-${key}`} label={numberLabel(key)} error={errors[key]}>
+                <Input ltr inputMode="numeric" value={values[key]} onChange={(event) => set(key, westernDigits(event.target.value))} />
+              </Field>
+            ))}
+            <Button type="submit" loading={saving}>{t('common:actions.save')}</Button>
+          </form>
+        )}
+      </main>
+    </div>
+  );
+}

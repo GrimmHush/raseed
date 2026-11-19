@@ -1,4 +1,15 @@
 {
+  "company": {
+    "title": "إعدادات الشركة",
+    "loadFailed": "تعذر تحميل إعدادات الشركة.",
+    "timezone": "المنطقة الزمنية",
+    "timezoneHint": "اسم IANA مثل Africa/Nairobi. تُحسب كل الأيام في التطبيق وفق هذه المنطقة.",
+    "backdateLimitDays": "حد التاريخ السابق (أيام)",
+    "expiryAlertDays": "تنبيه الانتهاء (أيام قبله)",
+    "transferOverdueDays": "تأخر التحويل بعد (أيام)",
+    "invalidNumber": "أدخل عدداً صحيحاً ضمن المدى المسموح.",
+    "saved": "تم حفظ الإعدادات."
+  },
   "projects": {
     "title": "المشاريع",
     "listLabel": "مشاريعك",
