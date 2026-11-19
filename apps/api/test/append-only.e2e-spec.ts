@@ -19,8 +19,9 @@ import { pgRejection } from './helpers/pg-error';
 /**
  * The six columns the app role may UPDATE on movements, sorted by name. M1 granted five: the
  * replay writes unitCost/totalValue, a late price entry unitPrice/pricePending, the void flow
- * voided. M2 added sourceUnitCost (D-018): a TRANSFER_IN or RETURN_FROM_SITE whose source is
- * re-valued by a back-dated replay has its entry cost re-derived.
+ * voided. M2 added sourceUnitCost (D-018): a TRANSFER_IN whose source is re-valued by a
+ * back-dated replay has its entry cost re-derived. It is written for TRANSFER_IN only; a
+ * RETURN_FROM_SITE stores no cost and is valued from its sourceMovementId in the fold (D-019).
  */
 const WRITABLE_COLUMNS = ['pricePending', 'sourceUnitCost', 'totalValue', 'unitCost', 'unitPrice', 'voided'];
 

@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { ERROR_CODES } from '@raseed/shared';
 import type { PrismaService } from '../prisma/prisma.service';
 import { tenantStorage, type TenantContext } from '../tenancy/tenant-context';
 import { ValuationService } from './valuation.service';
@@ -25,6 +26,7 @@ function ledger(stored: { unitCost: string | null; totalValue: string | null }[]
     sourceUnitCost: null,
     voided: false,
     voidsMovementId: null,
+    sourceMovementId: null,
     unitCost: stored[i]!.unitCost === null ? null : new Prisma.Decimal(stored[i]!.unitCost!),
     totalValue: stored[i]!.totalValue === null ? null : new Prisma.Decimal(stored[i]!.totalValue!),
   }));
@@ -146,5 +148,114 @@ describe('ValuationService.recompute', () => {
     ]);
     await run(() => service.recompute(PROJECT, ITEM));
     expect(db.movement.updateMany).toHaveBeenCalledTimes(2);
+  });
+});
+
+/** A movement row as `readLedger` returns it, for ledgers the fixtures above do not cover. */
+function ledgerRow(id: string, direction: 'IN' | 'OUT', qty: string, day: number) {
+  return {
+    id,
+    type: direction === 'IN' ? 'RECEIPT' : 'ISSUE',
+    direction,
+    qty: new Prisma.Decimal(qty),
+    unitPrice: direction === 'IN' ? new Prisma.Decimal('10') : null,
+    pricePending: false,
+    sourceUnitCost: null,
+    voided: false,
+    voidsMovementId: null,
+    sourceMovementId: null,
+    occurredAt: new Date(day),
+    createdAt: new Date(day),
+    unitCost: null,
+    totalValue: null,
+  };
+}
+
+describe('ValuationService.lockLedgers', () => {
+  const ITEM_LOW = '11111111-0000-4000-8000-000000000000';
+  const ITEM_HIGH = 'ffffffff-0000-4000-8000-000000000000';
+
+  /**
+   * Two requests that lock the same items in different orders can deadlock; ascending itemId
+   * is the one order every multi-ledger caller shares, so the method imposes it rather than
+   * trusting each caller to sort.
+   */
+  it('lockLedgers takes item locks in ascending itemId order regardless of input order', async () => {
+    const { db, service } = setup(PRICED);
+    const sequence: string[] = [];
+    db.$queryRaw.mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const sql = [...strings.raw].join('?');
+      if (sql.includes('FOR NO KEY UPDATE')) sequence.push(`lock ${String(values[1])}`);
+      else sequence.push(`read ${String(values[1])}:${String(values[2])}`);
+      return [{ id: 'x', qty: '5' }];
+    });
+    const result = await run(() =>
+      service.lockLedgers([
+        { projectId: PROJECT, itemId: ITEM_HIGH },
+        { projectId: PROJECT, itemId: ITEM_LOW },
+        // The same item in a second project is one lock: the item row covers every ledger of it.
+        { projectId: COMPANY, itemId: ITEM_HIGH },
+      ]),
+    );
+    // Every lock before any balance is read: a quantity read before the last lock is a number a
+    // concurrent writer on that later item could still be changing.
+    expect(sequence).toEqual([
+      `lock ${ITEM_LOW}`,
+      `lock ${ITEM_HIGH}`,
+      `read ${PROJECT}:${ITEM_HIGH}`,
+      `read ${PROJECT}:${ITEM_LOW}`,
+      `read ${COMPANY}:${ITEM_HIGH}`,
+    ]);
+    expect([...result.keys()]).toEqual([`${PROJECT}:${ITEM_HIGH}`, `${PROJECT}:${ITEM_LOW}`, `${COMPANY}:${ITEM_HIGH}`]);
+    expect(result.get(`${PROJECT}:${ITEM_LOW}`)!.toString()).toBe('5');
+  });
+
+  it("lockLedger is the one-key call, returning that ledger's available quantity", async () => {
+    const { db, service, raw } = setup(PRICED);
+    db.$queryRaw.mockImplementation(async (strings: TemplateStringsArray) => {
+      raw.push([...strings.raw].join('?'));
+      return [{ id: ITEM, qty: '7.5' }];
+    });
+    const available = await run(() => service.lockLedger(PROJECT, ITEM));
+    expect(available.toString()).toBe('7.5');
+    expect(locks(raw)).toHaveLength(1);
+  });
+});
+
+describe('ValuationService.assertNoNewNegatives', () => {
+  /** Receipt 10 on day 1, issue 15 on day 2: negative at the issue, and only there. */
+  const negativeLedger = () => [ledgerRow(A, 'IN', '10', 1), ledgerRow(B, 'OUT', '15', 2)];
+
+  it('assertNoNewNegatives passes a ledger already negative at the same positions', async () => {
+    const { db, service } = setup(PRICED);
+    db.movement.findMany.mockImplementation((async () => negativeLedger()) as never);
+    const before = await run(() => service.snapshotNegatives([{ projectId: PROJECT, itemId: ITEM }]));
+    expect(before.get(`${PROJECT}:${ITEM}`)).toEqual([B]);
+    // D-016: a position the ledger already had is history to report, not this request's doing.
+    await expect(run(() => service.assertNoNewNegatives(before))).resolves.toBeUndefined();
+    // It is the write path's recompute, not a read-only check: the balance is written.
+    expect(db.itemBalance.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it('assertNoNewNegatives throws with addedAt for a new position', async () => {
+    const { db, service } = setup(PRICED);
+    const C = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    db.movement.findMany.mockImplementationOnce((async () => negativeLedger()) as never);
+    const before = await run(() => service.snapshotNegatives([{ projectId: PROJECT, itemId: ITEM }]));
+    // What the request then inserted: a back-dated issue of 1 on day 0, before any receipt.
+    db.movement.findMany.mockImplementation((async () => [ledgerRow(C, 'OUT', '1', 0), ...negativeLedger()]) as never);
+    await expect(run(() => service.assertNoNewNegatives(before))).rejects.toMatchObject({
+      code: ERROR_CODES.INSUFFICIENT_STOCK,
+      details: { projectId: PROJECT, itemId: ITEM, negativeAt: [C, B], addedAt: [C] },
+    });
+  });
+
+  it('snapshotNegatives reads without locking or writing', async () => {
+    const { db, service, raw } = setup(PRICED);
+    const before = await run(() => service.snapshotNegatives([{ projectId: PROJECT, itemId: ITEM }]));
+    expect(before.get(`${PROJECT}:${ITEM}`)).toEqual([]);
+    expect(locks(raw)).toHaveLength(0);
+    expect(db.movement.updateMany).not.toHaveBeenCalled();
+    expect(db.itemBalance.upsert).not.toHaveBeenCalled();
   });
 });

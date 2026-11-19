@@ -7,6 +7,45 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-019 — A return from site takes the replayed cost of the issue it names
+
+**Date:** 2026-11-19
+**Status:** Accepted for M2; answers Q6
+
+**Context.** HANDOVER section 7.3 has a `RETURN_FROM_SITE` re-enter "at the cost it was issued
+at (or current avg if not traceable; document choice)". The schema gives a return two ways to
+carry that cost: `sourceMovementId`, naming the issue, and `sourceUnitCost`, a stored copy of a
+cost. A stored copy is right when the cost is fixed somewhere this ledger cannot see -- a
+transfer's source project (D-018) -- but an issue's cost is not fixed. It is the average at the
+issue's position, and a late price on an earlier receipt, or a back-dated receipt, revalues it
+on the next replay. A copy taken when the return was written would go stale at exactly that
+moment, and keeping it true would need a second write path that rewrites returns whenever the
+issues they name are revalued.
+
+**Decision.** A return from site takes the replayed cost of the issue it names. It reads that
+cost in the same fold, not a stored copy, so a later price on an earlier receipt revalues the
+return too. With no issue named, it enters at the current average (Q6 as ruled). The return's
+`occurredAt` must be ≥ the issue's.
+
+In the engine (`replay.ts`, `inboundCost`) the fold keeps the unrounded unit cost of every row
+that has contributed so far, and a priced inbound row enters at the first of: the named issue's
+cost, for a `RETURN_FROM_SITE` whose `sourceMovementId` is in that map; `sourceUnitCost`;
+`unitPrice`; the running average. `pricePending` still enters at zero ahead of all of them.
+
+**Consequences.**
+- `sourceUnitCost` is written only for `TRANSFER_IN` (D-018). A return never stores one.
+- The issue is in the map only if it contributed and was replayed before the return. That is
+  why the return write path must refuse a return dated before its issue; without that rule the
+  return would silently fall back to the average. A return naming a voided issue also falls back
+  to the average: the voided issue never left the store, so it has no cost to give back.
+- While the receipt behind the issue is still price-pending, the issue leaves at the provisional
+  average and the return follows it; pricing the receipt revalues both in one replay, which is
+  what section 7.3's late price entry already promises for every later movement.
+- An untraceable return onto an empty balance still enters at zero, as M1 pinned: the average
+  of nothing is nothing, and inventing a cost would be worse.
+
+---
+
 ## D-017 — A movement is DISPLAYED in the reader's local day and FILTERED by whole UTC days
 
 **Date:** 2026-11-12
@@ -74,7 +113,9 @@ whenever this item was ever negative") rather than as an oversight.
 **Decision.** Refuse a movement for the negative positions it ADDS, and nothing else. After the
 replay, the ledger is replayed again WITHOUT the row just inserted
 (`ValuationService.negativeWithout`), and only a position in the new verdict that is absent
-from the old one is a refusal. The response carries both: `addedAt` is why the movement was
+from the old one is a refusal. *(Amended 2026-11-19, M2: the old verdict is now a snapshot taken
+before the request's inserts -- `snapshotNegatives`, then `assertNoNewNegatives` after them --
+and `negativeWithout` is removed. See the last consequence.)* The response carries both: `addedAt` is why the movement was
 refused, `negativeAt` is every position the reader still has to fix.
 
 The direction check stays as the outer condition. It is the cheap half of the same rule -- an
@@ -100,6 +141,15 @@ the rows after a legitimate receipt are still negative, and legitimate.
 - A genuine over-issue is still refused before any row is written, by the available-quantity
   compare. That check and this one are independent: `movements.e2e-spec.ts` keeps both controls,
   because a refusal test satisfied by the compare proves nothing about the replay gate.
+- **Amended 2026-11-19 (M2 Task 3).** "The rows now, minus mine" stops being the ledger as it was
+  once a request can void: a void flips the target's `voided` flag, which filtering the VOID row
+  out does not undo. So the rule is now judged on a request's FINAL state: `create` (and every M2
+  flow after it) takes the ledgers' negative positions under the lock BEFORE inserting
+  (`ValuationService.snapshotNegatives`) and recomputes and diffs them AFTER
+  (`assertNoNewNegatives`), once per request however many rows it writes. The rule itself is
+  unchanged, and so is the inbound exemption: an inbound-only request takes no snapshot. The cost
+  moves: every outbound request now pays one read-only replay of its ledger, where it used to be
+  paid only by an outbound on a ledger already negative somewhere.
 
 ---
 
@@ -788,6 +838,6 @@ assumption must reference the question id in a comment so it is findable later.
 | Q3 | Multiple stores per project? | One store per project in v1. `Movement.projectId` is the store key; a future `storeId` would be an additive migration. | M1 ledger |
 | Q4 | Payment provider: Paystack, IntaSend or Pesapal? | Unresolved. `PaymentProvider` interface written first; no provider implemented until answered. | M6 |
 | Q5 | Expiry: per-receipt date, or full lot/batch FEFO? | Per-receipt `expiryDate` only (HANDOVER 7.2). Batch tracking deferred. | M3 alerts |
-| Q6 | RETURN_FROM_SITE valuation: original issue cost or current average? | `RETURN_FROM_SITE` re-enters at the originating issue's `unitCost` when the return references one, and at the current project average otherwise. This is HANDOVER section 7.3's stated order of preference. (Revised in M1; replaces the M0 assumption "current average always".) | M2 valuation |
+| Q6 | RETURN_FROM_SITE valuation: original issue cost or current average? | **Answered** 2026-11-19 by D-019: a return that names its issue (`sourceMovementId`) re-enters at that issue's cost as replayed in the same fold, so a late price revalues it too; with no issue named, at the current project average. HANDOVER section 7.3's stated order of preference. (Revised in M1; replaces the M0 assumption "current average always".) | — |
 | Q7 | Product name and domain? | **Answered** 2026-11-07: name is Raseed; domain still unregistered — see D-002. | — |
 | Q8 | VAT / KRA eTIMS invoicing for subscription invoices? | Invoices store a nullable `taxAmountKes` and `taxRef` from the start so eTIMS can be added without a data migration. | M6 billing |
