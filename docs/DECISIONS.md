@@ -673,8 +673,8 @@ selectors cover it: a member read in any shape, a computed read with a string li
 computed read with a single-part template literal (whose `quasis` match neither `name` nor
 `value`), and three `ObjectPattern` selectors: a plain or renaming identifier key, a
 string-literal key, and a computed template-literal key (a pattern is not a member
-expression, so it needs its own). **All five shapes were run against the rule in
-`apps/api`, `apps/web` and `e2e` — three scopes, five errors each — and each fails
+expression, so it needs its own). **All six shapes were run against the rule in
+`apps/api`, `apps/web` and `e2e` — three scopes, six errors each — and each fails
 `pnpm lint` with its own error.** That is the evidence for the claim in this paragraph; it
 is not inferred from the selectors, and the scopes are listed because the first version of
 this record proved the rule in one package and implied it everywhere.
