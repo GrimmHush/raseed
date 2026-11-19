@@ -18,6 +18,7 @@ import { currentTenant } from '../tenancy/tenant-context';
 import { compareMovements, type MovementOrderKey } from '../valuation/movement-order';
 import type { ValuedMovement } from '../valuation/replay';
 import { ValuationService, type ProjectedLedger } from '../valuation/valuation.service';
+import { actionsFor } from './movement-actions';
 
 type LedgerRowShape = ProjectedLedger['rows'][number];
 
@@ -48,6 +49,12 @@ const PAGE_SELECT = {
   apartment: true,
   element: true,
   supervisor: true,
+  createdById: true,
+  transferLineId: true,
+  transferLine: { select: { transferId: true } },
+  // The live VOID reversing this row carries the reason it is struck through (section 7.4).
+  voidedBy: { where: { voided: false }, select: { reason: true } },
+  replacedBy: { select: { id: true } },
 } satisfies Prisma.MovementSelect;
 
 
@@ -168,10 +175,16 @@ export class ItemCardService {
       (await this.prisma.db.movement.findMany({ where: { id: { in: page.map((r) => r.id) } }, select: PAGE_SELECT })).map((m) => [m.id, m]),
     );
 
+    // The actions are the reader's, now: the same `actionsFor` the void and correct paths enforce,
+    // so a button the card shows is one the service accepts (D-020).
+    const { userId, role } = currentTenant();
+    const now = new Date();
+
     const rows = page.map((row) => {
       const m = detail.get(row.id)!;
       const v = valued.get(row.id);
       const balance = running.get(row.id);
+      const voided = row.voided || voidTargets.has(row.id);
       return {
         id: m.id,
         type: m.type,
@@ -195,11 +208,20 @@ export class ItemCardService {
         supervisor: m.supervisor,
         // Struck through (section 7.4): reversed by a VOID. Not the same as `inBalance`, which
         // is also false for the VOID row that cancelled it.
-        voided: row.voided || voidTargets.has(row.id),
+        voided,
+        voidReason: m.voidedBy[0]?.reason ?? null,
+        replacedBy: m.replacedBy[0]?.id ?? null,
+        transferId: m.transferLine?.transferId ?? null,
+        createdById: m.createdById,
         inBalance: v !== undefined,
         // The ledger went below zero at this row: reported for the reader, not refused (section 14).
         negative: negative.has(row.id),
         runningBalance: balance ? balanceOut(balance) : null,
+        actions: actionsFor(
+          { type: m.type, createdById: m.createdById, createdAt: m.createdAt, voided, transferLineId: m.transferLineId },
+          { userId, role },
+          now,
+        ),
       };
     });
 

@@ -7,6 +7,52 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-020 — Who may void or correct a movement, and which movements cannot be
+
+**Date:** 2026-11-19
+**Status:** Accepted for M2
+
+**Context.** HANDOVER section 7.4 lets the creator void or edit their own movement within 24
+hours of `createdAt`, sends anything later through an edit request, and lets STORES_MANAGER and
+MANAGEMENT void directly with a reason. The ledger is append-only (section 7.2), so a void is a
+reversal row and an edit is a void plus a re-entry. Three things were left open: what MANAGEMENT
+may do beyond voiding, which rows a void may target at all, and what a correction may change.
+
+**Decision.** Stores managers and management can void any movement directly with a reason. A
+stores manager can also correct any movement directly; MANAGEMENT cannot correct (ruling R3:
+section 7.4 names it for direct void only, and M1 gives it no movement-entry route, so it has no
+replacement to enter). The creator, while a storekeeper, can void or correct their own movement
+within 24h of `createdAt` -- server time, never `occurredAt` -- and afterwards can only request
+an edit. Anyone else, an accountant included, can do neither.
+
+A VOID row carries the target's `occurredAt`, opposite direction and same quantity, so the pair
+cancels in place; the back-date limit does not apply to it, because it reverses a row at that
+row's own date. Some rows cannot be voided: TRANSFER_OUT and TRANSFER_IN (use the transfer's
+cancel), VOID (re-enter instead), and an ISSUE that live returns name (void those first). The
+same holds for correcting them, because a correction voids the original: an issue's returns are
+valued at its replayed cost (D-019), and would silently lose that source.
+
+A correction keeps the type and project and may change everything else, the item included. Its
+replacement passes every create check (scope, inactive item, back-date limit by the actor's
+role, return-source rules) except the per-row balance compare, and the void and replacement are
+judged together on the request's final ledgers (D-016): correcting a receipt of 100 to 95 after
+90 were issued succeeds, though voiding it fails.
+
+`actionsFor` (`apps/api/src/movements/movement-actions.ts`) is the single statement of this
+table. The item card shows its result per row; `CorrectionsService` enforces it.
+
+**Consequences.**
+- A creator past the window is refused `EDIT_WINDOW_CLOSED` (403), not `FORBIDDEN`, so the
+  client can offer the edit request instead.
+- Edit-request approval (Task 6) runs the same void and correct paths as the approver, a stores
+  manager, and both rows carry the request's id.
+- A storekeeper whose role changes to accountant loses the window on their own rows: section 4
+  gives accountants no quantity changes.
+- The card's buttons do not know about live returns; voiding such an issue is refused
+  `MOVEMENT_HAS_DEPENDENTS` by the service.
+
+---
+
 ## D-019 — A return from site takes the replayed cost of the issue it names
 
 **Date:** 2026-11-19

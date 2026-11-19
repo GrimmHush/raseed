@@ -59,6 +59,8 @@ const MOVEMENT_SELECT = {
   sourceMovementId: true,
   returnReason: true,
   returnNote: true,
+  voidsMovementId: true,
+  replacesMovementId: true,
 } satisfies Prisma.MovementSelect;
 
 type MovementRow = Prisma.MovementGetPayload<{ select: typeof MOVEMENT_SELECT }>;
@@ -162,6 +164,8 @@ function toResponse(row: MovementRow) {
     sourceMovementId: row.sourceMovementId,
     returnReason: row.returnReason,
     returnNote: row.returnNote,
+    voidsMovementId: row.voidsMovementId,
+    replacesMovementId: row.replacesMovementId,
   };
 }
 
@@ -181,74 +185,30 @@ export class MovementsService {
   ) {}
 
   createOpeningBalance(input: CreateOpeningBalanceInput) {
-    // The entered cost is stored as `unitPrice`: `unitCost` is the replay's own column,
-    // and the engine reads `unitPrice` as "the price entered on this inbound row".
-    return this.create(MovementType.OPENING_BALANCE, input, {
-      unitPrice: roundUnitCost(input.unitCost).toString(),
-      pricePending: false,
-    });
+    return this.create(MovementType.OPENING_BALANCE, input, entryFor({ type: MovementType.OPENING_BALANCE, input }));
   }
 
   createReceipt(input: CreateReceiptInput) {
-    // Absent means price pending; '0' is a genuine free delivery (HANDOVER section 7.2).
-    return this.create(MovementType.RECEIPT, input, {
-      unitPrice: input.unitPrice === undefined ? null : roundUnitCost(input.unitPrice).toString(),
-      pricePending: input.unitPrice === undefined,
-      supplier: input.supplier ?? null,
-      docNo: input.docNo ?? null,
-      expiryDate: input.expiryDate === undefined ? null : new Date(`${input.expiryDate}T00:00:00Z`),
-      customFields: input.customFields ?? Prisma.DbNull,
-    });
+    return this.create(MovementType.RECEIPT, input, entryFor({ type: MovementType.RECEIPT, input }));
   }
 
   createIssue(input: CreateIssueInput) {
-    return this.create(MovementType.ISSUE, input, {
-      block: input.block ?? null,
-      floor: input.floor ?? null,
-      apartment: input.apartment ?? null,
-      element: input.element ?? null,
-      supervisor: input.supervisor ?? null,
-      customFields: input.customFields ?? Prisma.DbNull,
-    });
+    return this.create(MovementType.ISSUE, input, entryFor({ type: MovementType.ISSUE, input }));
   }
 
   createReturnFromSite(input: CreateReturnFromSiteInput) {
-    return this.create(
-      MovementType.RETURN_FROM_SITE,
-      input,
-      {
-        sourceMovementId: input.sourceMovementId ?? null,
-        returnReason: input.returnReason,
-        returnNote: input.returnNote ?? null,
-      },
-      { afterLock: () => this.assertReturnable(input) },
-    );
+    return this.create(MovementType.RETURN_FROM_SITE, input, entryFor({ type: MovementType.RETURN_FROM_SITE, input }), {
+      afterLock: () => this.assertReturnable(input),
+    });
   }
 
   createReturnToSupplier(input: CreateReturnToSupplierInput) {
-    return this.create(MovementType.RETURN_TO_SUPPLIER, input, {
-      returnReason: input.returnReason,
-      returnNote: input.returnNote ?? null,
-      supplier: input.supplier ?? null,
-      docNo: input.docNo ?? null,
-    });
+    return this.create(MovementType.RETURN_TO_SUPPLIER, input, entryFor({ type: MovementType.RETURN_TO_SUPPLIER, input }));
   }
 
   /** The direction is the body's (D-010). An IN without a cost enters at the running average. */
   createAdjustment(input: CreateAdjustmentInput) {
-    return this.create(
-      MovementType.ADJUSTMENT,
-      input,
-      {
-        reason: input.reason,
-        unitPrice:
-          input.direction === MovementDirection.IN && input.unitCost !== undefined
-            ? roundUnitCost(input.unitCost).toString()
-            : null,
-        pricePending: false,
-      },
-      { direction: input.direction },
-    );
+    return this.create(MovementType.ADJUSTMENT, input, entryFor({ type: MovementType.ADJUSTMENT, input }));
   }
 
   /** Live returns from site naming this issue. Voided returns restore returnable quantity. */
@@ -306,8 +266,10 @@ export class MovementsService {
    * Run under the ledger lock. The replay values a return at whatever sourceMovementId points
    * at (D-019), so this is the only guard that the source is a live ISSUE of this project and
    * item, that the return does not exceed what remains returnable, and is not dated before it.
+   * Public for a correction whose replacement is a return: the same rules apply to it, checked
+   * after the original's void flag is flipped, so a corrected return's own quantity reads as freed.
    */
-  private async assertReturnable(input: CreateReturnFromSiteInput): Promise<void> {
+  async assertReturnable(input: CreateReturnFromSiteInput): Promise<void> {
     if (input.sourceMovementId === undefined) return;
     const issue = await this.prisma.db.movement.findFirst({
       where: { id: input.sourceMovementId },
@@ -353,13 +315,13 @@ export class MovementsService {
   private async create(
     type: MovementTypeValue,
     input: MovementInput,
-    specific: TypeSpecific,
-    opts: { direction?: MovementDirectionValue; afterLock?: () => Promise<void> } = {},
+    entry: MovementEntry,
+    opts: { afterLock?: () => Promise<void> } = {},
   ) {
     const { projectId, itemId } = input;
-    // Pure, so it is decided before anything is read or locked: an unsupported type must
-    // fail without side effects. A type that fixes no direction (ADJUSTMENT) takes the caller's.
-    const direction = opts.direction ?? directionFor(type);
+    // Decided by the pure `entryFor` before anything is read or locked: an unsupported type
+    // fails without side effects. A type that fixes no direction (ADJUSTMENT) took the body's.
+    const { direction, specific } = entry;
     await this.projects.assertCanAccess(projectId);
     await this.projects.assertWritable(projectId);
 
@@ -595,10 +557,99 @@ export class MovementsService {
   }
 
   /** Read back after the replay, so the response carries the stored valuation, not a predicted one. */
-  private async read(id: string) {
+  async read(id: string) {
     return toResponse(
       await this.prisma.db.movement.findUniqueOrThrow({ where: { id }, select: MOVEMENT_SELECT }),
     );
+  }
+}
+
+/** What a movement type adds to the shared fields, and the direction it moves in. */
+export interface MovementEntry {
+  direction: MovementDirectionValue;
+  specific: TypeSpecific;
+}
+
+/** A correctable type with its input as `movementInputByType[type]` parses it. */
+export type EntryInput =
+  | { type: typeof MovementType.OPENING_BALANCE; input: CreateOpeningBalanceInput }
+  | { type: typeof MovementType.RECEIPT; input: CreateReceiptInput }
+  | { type: typeof MovementType.ISSUE; input: CreateIssueInput }
+  | { type: typeof MovementType.RETURN_FROM_SITE; input: CreateReturnFromSiteInput }
+  | { type: typeof MovementType.RETURN_TO_SUPPLIER; input: CreateReturnToSupplierInput }
+  | { type: typeof MovementType.ADJUSTMENT; input: CreateAdjustmentInput };
+
+/**
+ * The columns and direction one entry type writes from its validated input. Pure, and the one
+ * place each type's mapping lives, so a create and a correction's replacement of the same type
+ * cannot store the same input differently.
+ */
+export function entryFor(e: EntryInput): MovementEntry {
+  switch (e.type) {
+    case MovementType.OPENING_BALANCE:
+      // The entered cost is stored as `unitPrice`: `unitCost` is the replay's own column,
+      // and the engine reads `unitPrice` as "the price entered on this inbound row".
+      return {
+        direction: directionFor(e.type),
+        specific: { unitPrice: roundUnitCost(e.input.unitCost).toString(), pricePending: false },
+      };
+    case MovementType.RECEIPT:
+      // Absent means price pending; '0' is a genuine free delivery (HANDOVER section 7.2).
+      return {
+        direction: directionFor(e.type),
+        specific: {
+          unitPrice: e.input.unitPrice === undefined ? null : roundUnitCost(e.input.unitPrice).toString(),
+          pricePending: e.input.unitPrice === undefined,
+          supplier: e.input.supplier ?? null,
+          docNo: e.input.docNo ?? null,
+          expiryDate: e.input.expiryDate === undefined ? null : new Date(`${e.input.expiryDate}T00:00:00Z`),
+          customFields: e.input.customFields ?? Prisma.DbNull,
+        },
+      };
+    case MovementType.ISSUE:
+      return {
+        direction: directionFor(e.type),
+        specific: {
+          block: e.input.block ?? null,
+          floor: e.input.floor ?? null,
+          apartment: e.input.apartment ?? null,
+          element: e.input.element ?? null,
+          supervisor: e.input.supervisor ?? null,
+          customFields: e.input.customFields ?? Prisma.DbNull,
+        },
+      };
+    case MovementType.RETURN_FROM_SITE:
+      return {
+        direction: directionFor(e.type),
+        specific: {
+          sourceMovementId: e.input.sourceMovementId ?? null,
+          returnReason: e.input.returnReason,
+          returnNote: e.input.returnNote ?? null,
+        },
+      };
+    case MovementType.RETURN_TO_SUPPLIER:
+      return {
+        direction: directionFor(e.type),
+        specific: {
+          returnReason: e.input.returnReason,
+          returnNote: e.input.returnNote ?? null,
+          supplier: e.input.supplier ?? null,
+          docNo: e.input.docNo ?? null,
+        },
+      };
+    case MovementType.ADJUSTMENT:
+      // ADJUSTMENT fixes no direction; it is the body's (D-010).
+      return {
+        direction: e.input.direction,
+        specific: {
+          reason: e.input.reason,
+          unitPrice:
+            e.input.direction === MovementDirection.IN && e.input.unitCost !== undefined
+              ? roundUnitCost(e.input.unitCost).toString()
+              : null,
+          pricePending: false,
+        },
+      };
   }
 }
 
