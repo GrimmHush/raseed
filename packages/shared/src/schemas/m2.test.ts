@@ -100,4 +100,25 @@ describe('createEditRequestSchema', () => {
         .success,
     ).toBe(true);
   });
+  it('accepts ISSUE without a movementId, its proposed parsed as an issue (D-026)', () => {
+    const r = createEditRequestSchema.safeParse({
+      kind: 'ISSUE',
+      reason: 'over plan',
+      proposed: { ...base, block: ' Block A ' },
+    });
+    expect(r.success).toBe(true);
+    if (r.success && r.data.kind === 'ISSUE') {
+      expect(r.data.proposed.occurredAt).toBeInstanceOf(Date);
+      expect(r.data.proposed.block).toBe('Block A');
+    }
+  });
+  it('refuses ISSUE with an invalid proposed issue, at a proposed path', () => {
+    const r = createEditRequestSchema.safeParse({
+      kind: 'ISSUE',
+      reason: 'over plan',
+      proposed: { ...base, qty: '0' },
+    });
+    expect(r.success).toBe(false);
+    expect(paths(r)).toContainEqual(['proposed', 'qty']);
+  });
 });
