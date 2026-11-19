@@ -61,6 +61,8 @@ export interface MovementPrefill {
   unitCost?: string | null;
   direction?: 'IN' | 'OUT';
   occurredAt: string;
+  /** The receipt's expiry day, carried so a correction that leaves the field alone keeps it. */
+  expiryDate?: string | null;
 }
 
 /** Whether `text` is an acceptable reason for a void, correction or adjustment: the shared rule, not a copy of it. */

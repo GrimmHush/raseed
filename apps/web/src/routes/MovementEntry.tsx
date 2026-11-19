@@ -151,7 +151,7 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
   const [qty, setQty] = useState(prefill?.qty ?? '');
   const timeZone = useCompanyTimeZone();
   const [date, setDate] = useState(() => dayInZone(prefill ? prefill.occurredAt : new Date(), timeZone));
-  const [expiryDate, setExpiryDate] = useState('');
+  const [expiryDate, setExpiryDate] = useState(prefill?.expiryDate ?? '');
   const [price, setPrice] = useState(prefill?.unitPrice ?? prefill?.unitCost ?? '');
   // What a movement row does not carry (why it was returned, why it was adjusted) is asked for again.
   const [returnReason, setReturnReason] = useState('');

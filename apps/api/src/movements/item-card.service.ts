@@ -48,6 +48,7 @@ const PAGE_SELECT = {
   editWindowFrom: true,
   docNo: true,
   supplier: true,
+  expiryDate: true,
   block: true,
   floor: true,
   apartment: true,
@@ -212,6 +213,8 @@ export class ItemCardService {
         createdAt: m.createdAt.toISOString(),
         docNo: m.docNo,
         supplier: m.supplier,
+        // A @db.Date column: read back as UTC midnight, so its day is the first 10 characters, with no zone conversion.
+        expiryDate: m.expiryDate === null ? null : m.expiryDate.toISOString().slice(0, 10),
         block: m.block,
         floor: m.floor,
         apartment: m.apartment,

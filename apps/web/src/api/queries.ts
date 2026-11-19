@@ -267,6 +267,8 @@ export interface CardRow {
   totalValue: string | null;
   pricePending: boolean;
   occurredAt: string;
+  /** A receipt's expiry day, YYYY-MM-DD; null when it has none. */
+  expiryDate?: string | null;
   /** Reversed by a VOID (section 7.4): shown struck through, not hidden. */
   voided: boolean;
   /** False for a row the replay left out. `runningBalance` is null for exactly those rows. */

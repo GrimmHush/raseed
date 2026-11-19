@@ -576,6 +576,23 @@ describe('MovementEntry', () => {
       expect((body.replacement as { occurredAt: string }).occurredAt).toBe(movement.occurredAt);
     });
 
+    it('correcting a tracked receipt keeps its expiry date, prefilled and sent in the replacement', async () => {
+      const tracked = { ...movement, expiryDate: '2027-03-01' };
+      const mock = open(
+        'STOREKEEPER',
+        { ['/catalog/items/' + I1]: reply(200, { ...cement, tracksExpiry: true }), '/movements/m1/correct': reply(201, { void: {}, replacement: {} }) },
+        { path: '/movements/:id/correct', to: '/movements/m1/correct', state: { movement: tracked }, mode: 'correct' },
+      );
+      const u = userEvent.setup();
+      expect(await screen.findByLabelText('Expiry date')).toHaveValue('2027-03-01');
+      setQty('9');
+      await u.type(screen.getByLabelText('Reason for the change'), 'Miscounted');
+      await u.click(screen.getByRole('button', { name: 'Submit correction' }));
+      await waitFor(() => expect(posts(mock, '/movements/m1/correct')).toHaveLength(1));
+      const body = bodyOf(posts(mock, '/movements/m1/correct')[0]);
+      expect(body.replacement).toMatchObject({ qty: '9', expiryDate: '2027-03-01' });
+    });
+
     it("the correct mode keeps the original's instant for a movement dated today, and converts a changed date", async () => {
       const earlier = new Date(Date.now() - 60_000).toISOString();
       const today = { ...movement, occurredAt: earlier };
@@ -676,7 +693,7 @@ describe('MovementEntry', () => {
       expect(screen.queryByLabelText('Expiry date')).not.toBeInTheDocument();
     });
 
-    it('leaves expiryDate out when blank, and hides the field for an issue', async () => {
+    it('leaves expiryDate out when blank', async () => {
       const mock = open('STOREKEEPER', tracked);
       const u = userEvent.setup();
       await pickCement(u);
@@ -685,7 +702,16 @@ describe('MovementEntry', () => {
       await submit(u);
       await waitFor(() => expect(posts(mock, '/movements/receipt')).toHaveLength(1));
       expect(bodyOf(posts(mock, '/movements/receipt')[0])).not.toHaveProperty('expiryDate');
+    });
+
+    it('hides the field for an issue while the tracked item is still selected', async () => {
+      open('STOREKEEPER', tracked);
+      const u = userEvent.setup();
+      await pickCement(u);
+      expect(await screen.findByLabelText('Expiry date')).toBeInTheDocument();
       await u.selectOptions(screen.getByLabelText('Movement type'), 'ISSUE');
+      // The item is still chosen (its name is shown), so the field is gone because of the type alone.
+      expect(screen.getByText(/CEM-01/)).toBeInTheDocument();
       expect(screen.queryByLabelText('Expiry date')).not.toBeInTheDocument();
     });
   });
