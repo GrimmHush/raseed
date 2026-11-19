@@ -55,5 +55,55 @@
     "editFor": "Edit {{name}}",
     "deactivateFor": "Deactivate {{name}}",
     "reactivateFor": "Reactivate {{name}}"
+  },
+  "audit": {
+    "title": "Audit log",
+    "empty": "No audit entries match.",
+    "more": "Load more",
+    "filter": {
+      "entity": "Entity",
+      "from": "From",
+      "to": "To"
+    },
+    "col": {
+      "time": "Time",
+      "actor": "Actor",
+      "action": "Action",
+      "entity": "Entity",
+      "details": "Details"
+    },
+    "system": "System",
+    "show": "Show changes",
+    "hide": "Hide changes",
+    "before": "Before",
+    "after": "After",
+    "none": "None",
+    "actions": {
+      "CATEGORY_CREATED": "Category created",
+      "CATEGORY_UPDATED": "Category updated",
+      "COMPANY_CREATED": "Company created",
+      "EDIT_REQUEST_CREATED": "Edit request created",
+      "EDIT_REQUEST_APPROVED": "Edit request approved",
+      "EDIT_REQUEST_REJECTED": "Edit request rejected",
+      "EDIT_REQUEST_CANCELLED": "Edit request cancelled",
+      "ITEM_CREATED": "Item created",
+      "ITEM_UPDATED": "Item updated",
+      "MOVEMENT_CREATED": "Movement recorded",
+      "MOVEMENT_PRICE_SET": "Price set",
+      "MOVEMENT_VOIDED": "Movement voided",
+      "MOVEMENT_CORRECTED": "Movement corrected",
+      "PROJECT_CREATED": "Project created",
+      "PROJECT_UPDATED": "Project updated",
+      "PROJECT_ARCHIVED": "Project archived",
+      "TRANSFER_DISPATCHED": "Transfer dispatched",
+      "TRANSFER_RECEIVED": "Transfer received",
+      "TRANSFER_CANCELLED": "Transfer cancelled",
+      "USER_CREATED": "User created",
+      "USER_UPDATED": "User updated",
+      "USER_HOME_PROJECT_ASSIGNED": "Home project assigned",
+      "USER_LOCALE_CHANGED": "Language changed",
+      "USER_LOGGED_IN": "Signed in",
+      "USER_LOGGED_OUT": "Signed out"
+    }
   }
 }

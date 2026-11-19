@@ -1,0 +1,170 @@
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useApi, type AuditRow } from '../api/queries';
+import { useErrorText } from '../auth/formErrors';
+import { AppHeader } from '../components/AppHeader';
+import { localDay } from '../components/movementBody';
+import { Alert } from '../components/ui/Alert';
+import { Button } from '../components/ui/Button';
+import { Field } from '../components/ui/Field';
+import { Input } from '../components/ui/Input';
+
+/** A date input's day, as the start (or end) of that day on the reader's own calendar, in UTC for the API. */
+const dayStart = (day: string) => new Date(`${day}T00:00:00`).toISOString();
+const dayEnd = (day: string) => new Date(`${day}T23:59:59.999`).toISOString();
+
+const json = (value: unknown) => (value === null || value === undefined ? '' : JSON.stringify(value, null, 2));
+
+/**
+ * Management's audit trail (D-023). The time is the reader's local day (D-017), in Western digits, never
+ * `toLocaleDateString`. An action code with no label is shown as the code itself, so a newer API never
+ * leaves a blank cell.
+ */
+export function AuditLog() {
+  const { t } = useTranslation(['settings', 'common']);
+  const api = useApi();
+  const { forError } = useErrorText();
+  const [entity, setEntity] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [rows, setRows] = useState<AuditRow[] | null>(null);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [more, setMore] = useState(false);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  // Only the newest request may write state: a slow answer for an old filter must not replace the new list.
+  const latest = useRef(0);
+
+  const load = useCallback(async (after?: string) => {
+    const mine = ++latest.current;
+    try {
+      const page = await api.listAuditLogs({
+        ...(entity.trim() ? { entity: entity.trim() } : {}),
+        ...(from ? { from: dayStart(from) } : {}),
+        ...(to ? { to: dayEnd(to) } : {}),
+        ...(after ? { cursor: after } : {}),
+      });
+      if (mine !== latest.current) return;
+      setRows((current) => (after && current ? [...current, ...page.rows] : page.rows));
+      setCursor(page.nextCursor);
+      setError(null);
+    } catch (failure) {
+      if (mine !== latest.current) return;
+      setError(forError(failure));
+    }
+  }, [api, forError, entity, from, to]);
+
+  useEffect(() => {
+    setRows(null);
+    setCursor(null);
+    void load();
+  }, [load]);
+
+  const toggle = (id: string) =>
+    setOpen((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+
+  const th = 'px-3 py-2 text-start text-xs font-semibold text-slate-600';
+  const td = 'px-3 py-2 align-top text-sm text-slate-800';
+
+  return (
+    <div className="min-h-dvh">
+      <AppHeader />
+      <main className="mx-auto w-full max-w-5xl space-y-5 p-4 sm:p-6">
+        <h1 className="text-2xl font-bold text-slate-900">{t('settings:audit.title')}</h1>
+
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field id="audit-entity" label={t('settings:audit.filter.entity')}>
+            <Input value={entity} onChange={(event) => setEntity(event.target.value)} className="min-h-11" />
+          </Field>
+          <Field id="audit-from" label={t('settings:audit.filter.from')}>
+            <Input type="date" ltr value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} className="min-h-11" />
+          </Field>
+          <Field id="audit-to" label={t('settings:audit.filter.to')}>
+            <Input type="date" ltr value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} className="min-h-11" />
+          </Field>
+        </div>
+
+        {error && (
+          <div className="space-y-2">
+            <Alert>{error}</Alert>
+            <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
+          </div>
+        )}
+        {rows && rows.length === 0 && !error && <p className="text-slate-600">{t('settings:audit.empty')}</p>}
+        {rows && rows.length > 0 && (
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+            <table className="w-full">
+              <thead className="border-b border-slate-200 bg-slate-50">
+                <tr>
+                  <th scope="col" className={th}>{t('settings:audit.col.time')}</th>
+                  <th scope="col" className={th}>{t('settings:audit.col.actor')}</th>
+                  <th scope="col" className={th}>{t('settings:audit.col.action')}</th>
+                  <th scope="col" className={th}>{t('settings:audit.col.entity')}</th>
+                  <th scope="col" className={th}>{t('settings:audit.col.details')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {rows.map((row) => {
+                  const expanded = open.has(row.id);
+                  return (
+                    <Fragment key={row.id}>
+                      <tr>
+                        <td className={td}><bdi>{localDay(new Date(row.at))}</bdi></td>
+                        <td className={td}>{row.actor ? <bdi>{row.actor.name}</bdi> : t('settings:audit.system')}</td>
+                        <td className={td}>{t(`settings:audit.actions.${row.action}`, { defaultValue: row.action })}</td>
+                        <td className={td}><bdi>{row.entity}</bdi></td>
+                        <td className={td}>
+                          <button
+                            type="button"
+                            aria-expanded={expanded}
+                            onClick={() => toggle(row.id)}
+                            className="min-h-11 text-sm font-semibold text-brand-700 hover:underline"
+                          >
+                            {expanded ? t('settings:audit.hide') : t('settings:audit.show')}
+                          </button>
+                        </td>
+                      </tr>
+                      {expanded && (
+                        <tr>
+                          <td colSpan={5} className="bg-slate-50 px-3 py-3">
+                            <div className="grid gap-3 sm:grid-cols-2">
+                              {(['before', 'after'] as const).map((side) => (
+                                <div key={side}>
+                                  <p className="text-xs font-semibold text-slate-600">{t(`settings:audit.${side}`)}</p>
+                                  <pre
+                                    dir="ltr" // logical-css-ignore: JSON is direction-fixed content
+                                    className="mt-1 overflow-x-auto whitespace-pre-wrap break-words text-start text-xs text-slate-800"
+                                  >
+                                    {json(row[side]) || t('settings:audit.none')}
+                                  </pre>
+                                </div>
+                              ))}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {cursor && (
+          <Button
+            variant="ghost"
+            className="min-h-11"
+            loading={more}
+            onClick={() => { setMore(true); void load(cursor).finally(() => setMore(false)); }}
+          >
+            {t('settings:audit.more')}
+          </Button>
+        )}
+      </main>
+    </div>
+  );
+}

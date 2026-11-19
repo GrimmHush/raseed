@@ -3,6 +3,7 @@ import { COMPANY_WIDE_ROLES, Role } from '@raseed/shared';
 import { AuthProvider } from './auth/AuthProvider';
 import { RequireAuth } from './auth/RequireAuth';
 import { RequireRole } from './auth/RequireRole';
+import { AuditLog } from './routes/AuditLog';
 import { Catalog } from './routes/Catalog';
 import { Dashboard } from './routes/Dashboard';
 import { EditRequests } from './routes/EditRequests';
@@ -32,6 +33,11 @@ export const appRoutes: RouteObject[] = [
   {
     path: '/settings/users',
     element: <RequireAuth><RequireRole roles={COMPANY_WIDE_ROLES}><Users /></RequireRole></RequireAuth>,
+  },
+  // The trail exposes users, settings and billing, so it is management's alone (D-023).
+  {
+    path: '/settings/audit',
+    element: <RequireAuth><RequireRole roles={[Role.MANAGEMENT]}><AuditLog /></RequireRole></RequireAuth>,
   },
   // Every role reads the catalog; only the stores manager writes it (section 4), so the write screens are guarded.
   { path: '/items', element: <RequireAuth><Catalog /></RequireAuth> },
