@@ -334,6 +334,23 @@ describe('voids and corrections', () => {
       expect(await balanceOf()).toBe('10');
     });
 
+    // Ruling R1: the replacement skips the per-row balance compare, because the void restores stock the cached
+    // balance row does not show until the recompute. These fail if CorrectionsService stops passing skipBalanceGuard.
+    it('R1: an issue of all 100 corrected down to 90 on the same item succeeds (balance 10)', async () => {
+      await receipt().expect(201);
+      const iss = (await issue({ qty: '100' }).expect(201)).body;
+      expect(await balanceOf()).toBe('0');
+      await correct(iss.id, issueBody({ qty: '90' })).expect(201);
+      expect(await balanceOf()).toBe('10');
+    });
+
+    it('R1: an issue of 95 corrected up to 98 succeeds (balance 2), though the cached 5 is below 98', async () => {
+      await receipt().expect(201);
+      const iss = (await issue({ qty: '95' }).expect(201)).body;
+      await correct(iss.id, issueBody({ qty: '98' })).expect(201);
+      expect(await balanceOf()).toBe('2');
+    });
+
     it('correcting an issue onto a different item moves the quantity between both ledgers', async () => {
       await receipt().expect(201);
       await receipt({ itemId: item2Id }).expect(201);
