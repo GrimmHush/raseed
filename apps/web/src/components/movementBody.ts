@@ -1,4 +1,4 @@
-import { dec, movementInputByType, MovementType, reasonText } from '@raseed/shared';
+import { addDays, dayInZone, dec, movementInputByType, MovementType, reasonText } from '@raseed/shared';
 import type { EntryBody } from '../api/queries';
 import { westernDigits } from './westernDigits';
 
@@ -72,12 +72,12 @@ export function localDay(now: Date): string {
 }
 
 /**
- * The earliest day a user without back-dating rights may pick: the API counts whole UTC days, and a day exactly
- * `limitDays` back is allowed. A courtesy bound for the date input; the server's refusal is the guarantee.
+ * The earliest day a user without back-dating rights may pick: the API counts whole days in the company's timezone
+ * (D-024), and a day exactly `limitDays` back is allowed. A courtesy bound for the date input; the server's refusal is
+ * the guarantee.
  */
-export function earliestAllowedDay(now: Date, limitDays: number): string {
-  const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - limitDays));
-  return day.toISOString().slice(0, 10);
+export function earliestAllowedDay(now: Date, limitDays: number, timeZone: string): string {
+  return addDays(dayInZone(now, timeZone), -limitDays);
 }
 
 /**

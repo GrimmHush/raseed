@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ReturnReason, type ReturnReasonValue } from '../enums';
 import { QTY_DP, UNIT_COST_DP } from '../money';
+import { addDays } from '../time';
 import { customFieldsSchema } from './catalog';
 import { decimalString, positiveDecimalString } from './decimal';
 
@@ -84,11 +85,26 @@ export const returnDetailsSchema = z
   .refine(otherNeedsNote, otherNeedsNoteIssue);
 export type ReturnDetails = z.infer<typeof returnDetailsSchema>;
 
+/**
+ * A calendar day, YYYY-MM-DD, that exists on the calendar (2026-02-30 does not). Which instants
+ * it covers depends on a timezone, so the server resolves it in the company's zone (D-024).
+ */
+export const calendarDay = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD')
+  // Zod runs a refinement even after the regex fails, and addDays throws on a malformed day.
+  .refine((day) => !/^\d{4}-\d{2}-\d{2}$/.test(day) || addDays(day, 0) === day, { message: 'Not a calendar day' });
+
+/**
+ * `from` and `to` are company-zone days, inclusive (D-024). Days, not instants: where a day
+ * starts is the company's timezone, which the server owns, not the reader's device.
+ * Same-shaped strings compare in calendar order, so `from <= to` is a string comparison.
+ */
 export const itemCardQuerySchema = z
   .object({
     projectId: z.string().uuid().optional(),
-    from: instant.optional(),
-    to: instant.optional(),
+    from: calendarDay.optional(),
+    to: calendarDay.optional(),
     cursor: z.string().max(200).optional(),
     limit: z.coerce.number().int().min(1).max(200).default(50),
   })

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { dispatchTransferSchema, formatQty, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
+import { DEFAULT_TIMEZONE, dispatchTransferSchema, formatQty, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
 import { useApi, type Item, type Project, type TransferProjectRef } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { serverFields, useErrorText } from '../auth/formErrors';
@@ -130,7 +130,7 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
   }, [api, forError, fromId]);
 
   const source = projects.find((p) => p.id === fromId);
-  const earliest = role !== Role.STORES_MANAGER && backdateLimitDays !== null ? earliestAllowedDay(new Date(), backdateLimitDays) : undefined;
+  const earliest = role !== Role.STORES_MANAGER && backdateLimitDays !== null ? earliestAllowedDay(new Date(), backdateLimitDays, session?.company.timezone ?? DEFAULT_TIMEZONE) : undefined;
   // One empty line at a time: its picker is the only search box on the page.
   const canAdd = lines.every((l) => l.item !== null);
 

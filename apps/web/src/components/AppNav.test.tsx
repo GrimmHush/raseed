@@ -10,7 +10,7 @@ function signInAs(role: string, authedFetch: ReturnType<typeof vi.fn> = vi.fn())
     session: {
       accessToken: 't',
       user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId: null },
-      company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en' },
+      company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
     },
     loading: false, restoring: false, notice: null,
     signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch,

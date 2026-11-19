@@ -1,5 +1,4 @@
-// M0 + M1 + M2 subset. Later milestones add PlanLine, Asset, AssetAssignment, FieldDefinition, Invoice and
-// ImportJob (HANDOVER section 15).
+// M0 + M1 + M2 + M3a subset. Later milestones add FieldDefinition, Invoice and ImportJob (HANDOVER section 15).
 //
 // url       = the raseed_app role. Row Level Security applies. Serves requests.
 // directUrl = the raseed owner role. Used by Migrate and seed only.
@@ -76,6 +75,8 @@ enum TransferStatus {
 enum EditRequestKind {
   VOID
   CORRECT
+  /// M3a: an over-plan issue held for approval. It names no movement (edit_requests_issue_without_movement).
+  ISSUE
 }
 
 enum EditRequestStatus {
@@ -85,16 +86,37 @@ enum EditRequestStatus {
   CANCELLED
 }
 
+// The two enums below mirror packages/shared/src/enums.ts value for value.
+// A drift is a runtime error nothing catches at compile time; src/prisma/enums-mirror.test.ts pins it.
+enum ProjectListKind {
+  BLOCK
+  FLOOR
+  ELEMENT
+}
+
+enum AssetCondition {
+  GOOD
+  NEEDS_MAINTENANCE
+  DAMAGED
+  LOST
+}
+
 /// A subscribing organisation. The tenant root: its own key is `id`, every
 /// other tenant table keys on `companyId`.
 model Company {
-  id                String   @id @default(uuid()) @db.Uuid
-  name              String   @db.VarChar(120)
-  defaultLocale     String   @default("ar") @db.VarChar(5)
+  id                  String   @id @default(uuid()) @db.Uuid
+  name                String   @db.VarChar(120)
+  defaultLocale       String   @default("ar") @db.VarChar(5)
   /// HANDOVER 7.2: back-dating beyond this many days needs STORES_MANAGER.
-  backdateLimitDays Int      @default(7)
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  backdateLimitDays   Int      @default(7)
+  /// D-024: the IANA zone every server-computed day is read in (back-dating, the card window, alerts).
+  timezone            String   @default("Africa/Nairobi") @db.VarChar(64)
+  /// How many days ahead EXPIRY_SOON looks.
+  expiryAlertDays     Int      @default(30)
+  /// How long a DISPATCHED transfer may sit before TRANSFER_OVERDUE.
+  transferOverdueDays Int      @default(3)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
 
   subscription  Subscription?
   projects      Project[]
@@ -107,6 +129,12 @@ model Company {
   transfers     Transfer[]
   transferLines TransferLine[]
   editRequests  EditRequest[]
+
+  projectListEntries  ProjectListEntry[]
+  planLines           PlanLine[]
+  projectItemSettings ProjectItemSetting[]
+  assets              Asset[]
+  assetAssignments    AssetAssignment[]
 
   @@map("companies")
 }
@@ -168,6 +196,11 @@ model Project {
   transfersIn  Transfer[]    @relation("TransferTo")
   editRequests EditRequest[]
 
+  listEntries      ProjectListEntry[]
+  planLines        PlanLine[]
+  itemSettings     ProjectItemSetting[]
+  assetAssignments AssetAssignment[]
+
   @@unique([companyId, name])
   // Target of the composite (companyId, id) foreign keys that stop a cross-tenant reference.
   @@unique([companyId, id])
@@ -200,14 +233,16 @@ model User {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
-  company             Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  homeProject         Project?      @relation(fields: [companyId, homeProjectId], references: [companyId, id], onDelete: NoAction)
+  company             Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  homeProject         Project?          @relation(fields: [companyId, homeProjectId], references: [companyId, id], onDelete: NoAction)
   movements           Movement[]
-  transfersDispatched Transfer[]    @relation("TransferDispatchedBy")
-  transfersReceived   Transfer[]    @relation("TransferReceivedBy")
-  transfersCancelled  Transfer[]    @relation("TransferCancelledBy")
-  editRequestsMade    EditRequest[] @relation("EditRequestRequestedBy")
-  editRequestsDecided EditRequest[] @relation("EditRequestDecidedBy")
+  transfersDispatched Transfer[]        @relation("TransferDispatchedBy")
+  transfersReceived   Transfer[]        @relation("TransferReceivedBy")
+  transfersCancelled  Transfer[]        @relation("TransferCancelledBy")
+  editRequestsMade    EditRequest[]     @relation("EditRequestRequestedBy")
+  editRequestsDecided EditRequest[]     @relation("EditRequestDecidedBy")
+  assetsIssued        AssetAssignment[] @relation("AssetAssignmentIssuedBy")
+  assetsReturned      AssetAssignment[] @relation("AssetAssignmentReturnedBy")
 
   @@unique([companyId, id])
   @@index([companyId, active])
@@ -277,11 +312,13 @@ model Item {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  category      Category       @relation(fields: [companyId, categoryId], references: [companyId, id], onDelete: NoAction)
-  movements     Movement[]
-  itemBalances  ItemBalance[]
-  transferLines TransferLine[]
+  company         Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  category        Category             @relation(fields: [companyId, categoryId], references: [companyId, id], onDelete: NoAction)
+  movements       Movement[]
+  itemBalances    ItemBalance[]
+  transferLines   TransferLine[]
+  planLines       PlanLine[]
+  projectSettings ProjectItemSetting[]
 
   @@unique([companyId, code])
   @@unique([companyId, id])
@@ -458,14 +495,16 @@ model TransferLine {
   @@map("transfer_lines")
 }
 
-/// A request to void or correct a movement. At most one PENDING request per movement: the
-/// edit_requests_one_pending partial unique index, which Prisma cannot express, lives in the
-/// m2_corrections_transfers migration.
+/// A request to void or correct a movement, or (M3a) to approve an over-plan issue. At most one
+/// PENDING request per movement: the edit_requests_one_pending partial unique index, which Prisma
+/// cannot express, lives in the m2_corrections_transfers migration. An ISSUE request names no
+/// movement (CHECK edit_requests_issue_without_movement); NULLs are distinct in that index.
 model EditRequest {
   id                    String            @id @default(uuid()) @db.Uuid
   companyId             String            @db.Uuid
   projectId             String            @db.Uuid
-  movementId            String            @db.Uuid
+  /// Null exactly for an ISSUE request, whose issue is written on approval.
+  movementId            String?           @db.Uuid
   kind                  EditRequestKind
   status                EditRequestStatus @default(PENDING)
   /// CORRECT only: the proposed replacement values.
@@ -484,7 +523,7 @@ model EditRequest {
 
   company             Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
   project             Project    @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: NoAction)
-  movement            Movement   @relation("EditRequestTarget", fields: [companyId, movementId], references: [companyId, id], onDelete: NoAction)
+  movement            Movement?  @relation("EditRequestTarget", fields: [companyId, movementId], references: [companyId, id], onDelete: NoAction)
   requestedBy         User       @relation("EditRequestRequestedBy", fields: [companyId, requestedById], references: [companyId, id], onDelete: NoAction)
   decidedBy           User?      @relation("EditRequestDecidedBy", fields: [companyId, decidedById], references: [companyId, id], onDelete: NoAction)
   voidMovement        Movement?  @relation("EditRequestVoid", fields: [companyId, voidMovementId], references: [companyId, id], onDelete: NoAction)
@@ -495,4 +534,116 @@ model EditRequest {
   @@unique([companyId, id])
   @@index([companyId, status, createdAt])
   @@map("edit_requests")
+}
+
+/// A project's allowed block, floor or element values (HANDOVER 7.5). Unique per (project, kind)
+/// ignoring case: the project_list_entries_unique index on lower(value), which Prisma cannot
+/// express, lives in the m3a migration. Added or removed, never renamed (no UPDATE grant).
+model ProjectListEntry {
+  id        String          @id @default(uuid()) @db.Uuid
+  companyId String          @db.Uuid
+  projectId String          @db.Uuid
+  kind      ProjectListKind
+  value     String          @db.VarChar(100)
+  createdAt DateTime        @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: NoAction)
+
+  @@unique([companyId, id])
+  @@index([companyId, projectId, kind])
+  @@map("project_list_entries")
+}
+
+/// How much of an item a project plans to use, optionally per block and element (HANDOVER 7.6).
+/// Unique per (project, item, block, element), a missing block or element counting as one value:
+/// the plan_lines_unique index on coalesce(...), in the m3a migration, as is plan_lines_planned_positive.
+model PlanLine {
+  id         String   @id @default(uuid()) @db.Uuid
+  companyId  String   @db.Uuid
+  projectId  String   @db.Uuid
+  itemId     String   @db.Uuid
+  block      String?  @db.VarChar(100)
+  element    String?  @db.VarChar(100)
+  plannedQty Decimal  @db.Decimal(18, 3)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: NoAction)
+  item    Item    @relation(fields: [companyId, itemId], references: [companyId, id], onDelete: NoAction)
+
+  @@unique([companyId, id])
+  @@index([companyId, projectId, itemId])
+  @@map("plan_lines")
+}
+
+/// A per-project minimum for an item, used by the MIN_QTY alert in place of Item.minQty. A null
+/// minQty clears the override.
+model ProjectItemSetting {
+  companyId String   @db.Uuid
+  projectId String   @db.Uuid
+  itemId    String   @db.Uuid
+  minQty    Decimal? @db.Decimal(18, 3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: NoAction)
+  item    Item    @relation(fields: [companyId, itemId], references: [companyId, id], onDelete: NoAction)
+
+  @@id([projectId, itemId])
+  @@index([companyId])
+  @@map("project_item_settings")
+}
+
+/// Company equipment (HANDOVER section 15), tracked by count and kept out of the stock ledger.
+/// Deactivated, never deleted (no DELETE grant); assets_total_qty_non_negative in the m3a migration.
+model Asset {
+  id            String   @id @default(uuid()) @db.Uuid
+  companyId     String   @db.Uuid
+  name          String   @db.VarChar(120)
+  category      String?  @db.VarChar(80)
+  unitPrice     Decimal  @db.Decimal(18, 4)
+  totalQty      Int
+  notes         String?  @db.VarChar(1000)
+  serialNumbers String[]
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  company     Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  assignments AssetAssignment[]
+
+  @@unique([companyId, id])
+  @@index([companyId, active])
+  @@map("assets")
+}
+
+/// Units of an asset handed to a project or a person, and their return. Closed by its return
+/// (returnedAt and condition together, asset_assignments_return_consistent), never deleted.
+model AssetAssignment {
+  id             String          @id @default(uuid()) @db.Uuid
+  companyId      String          @db.Uuid
+  assetId        String          @db.Uuid
+  qty            Int
+  projectId      String?         @db.Uuid
+  personName     String?         @db.VarChar(120)
+  issuedAt       DateTime
+  expectedReturn DateTime?       @db.Date
+  returnedAt     DateTime?
+  condition      AssetCondition?
+  notes          String?         @db.VarChar(1000)
+  issuedById     String          @db.Uuid
+  returnedById   String?         @db.Uuid
+  createdAt      DateTime        @default(now())
+
+  company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  asset      Asset    @relation(fields: [companyId, assetId], references: [companyId, id], onDelete: NoAction)
+  project    Project? @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: NoAction)
+  issuedBy   User     @relation("AssetAssignmentIssuedBy", fields: [companyId, issuedById], references: [companyId, id], onDelete: NoAction)
+  returnedBy User?    @relation("AssetAssignmentReturnedBy", fields: [companyId, returnedById], references: [companyId, id], onDelete: NoAction)
+
+  @@unique([companyId, id])
+  @@index([companyId, assetId, returnedAt])
+  @@index([companyId, projectId])
+  @@map("asset_assignments")
 }

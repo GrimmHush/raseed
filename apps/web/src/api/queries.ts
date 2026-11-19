@@ -301,6 +301,7 @@ export interface ItemCard {
 export interface ItemCardParams {
   /** Absent asks for the consolidated view, which the API refuses to a STOREKEEPER or ACCOUNTANT. */
   projectId?: string;
+  /** Company-zone days, YYYY-MM-DD, inclusive (D-024); the API turns them into instants. */
   from?: string;
   to?: string;
   cursor?: string;

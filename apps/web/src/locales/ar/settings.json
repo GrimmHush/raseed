@@ -94,6 +94,7 @@
       "CATEGORY_CREATED": "إنشاء فئة",
       "CATEGORY_UPDATED": "تعديل فئة",
       "COMPANY_CREATED": "إنشاء شركة",
+      "COMPANY_UPDATED": "تعديل إعدادات الشركة",
       "EDIT_REQUEST_CREATED": "إنشاء طلب تعديل",
       "EDIT_REQUEST_APPROVED": "الموافقة على طلب تعديل",
       "EDIT_REQUEST_REJECTED": "رفض طلب تعديل",

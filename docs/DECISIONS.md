@@ -7,6 +7,54 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-024 — Every server-computed day is a day in the company's timezone
+
+**Date:** 2026-11-19
+**Status:** Accepted for M3a. Supersedes D-017.
+
+**Context.** D-017 left the product with two clocks: the item card displayed the reader's local day
+while the window and the back-dating limit counted whole UTC days, so at 01:00 in Nairobi a
+storekeeper's own entry was dated the 4th and fell outside a `from=` window of the 4th. D-017 named
+the fix (a company timezone) and the list of what it would change. M3a's alerts need it too:
+"expires within 30 days" and "dispatched more than 3 days ago" are day counts somebody reads, and
+a day that starts at 03:00 local time is the wrong day for half the morning shift.
+
+**Decision.**
+- `Company.timezone` is an IANA zone name, `VarChar(64)`, default `Africa/Nairobi`. It is read
+  through `GET /company` (every role) and changed through `PATCH /company` (MANAGEMENT, audited
+  `COMPANY_UPDATED`). A name the runtime's zone database does not know (`isValidTimeZone` in
+  `packages/shared/src/time.ts`) is refused with 422 `INVALID_TIMEZONE`. `GET /me` and the session
+  a login, signup or refresh returns carry `company.timezone`.
+- Every day the server computes is a day on the company's wall clock, through the shared helpers
+  (`dayInZone`, `addDays`, `zonedDayBounds`), never through UTC truncation:
+  - `isBeyondBackdateLimit(occurredAt, limitDays, tz, now)` compares `dayInZone(occurredAt, tz)`
+    with `addDays(dayInZone(now, tz), -limitDays)`.
+  - The item card's `from`/`to` are `YYYY-MM-DD` days (`itemCardQuerySchema`; an ISO instant is
+    refused). The service turns them into `zonedDayBounds(from, tz).start` and
+    `zonedDayBounds(to, tz).end`, so a DST day keeps its true length.
+  - M3a's alert windows (expiry, overdue transfers) use the same helpers.
+- The web card sends the date inputs' days as they are and dates every row with
+  `dayInZone(row.occurredAt, session.company.timezone)`: the day the API counts the row in. The
+  back-dating input's lower bound (`earliestAllowedDay`) counts from the company's today too.
+- Entry is unchanged: `movementBody.localDay`/`instantFor` still pick the day on the reader's own
+  device and send an instant (today's actual instant, any other day as noon UTC). Noon UTC is the
+  same calendar day in every zone from UTC-11 to UTC+11, which covers every market this is sold in.
+
+**Consequences.**
+- The card's display and its window agree by construction, whatever zone the reader's device is in.
+  D-017's one-day disagreement at the boundary is gone.
+- A reader travelling outside the company's zone sees company days, not their own. Accepted: the
+  ledger is the company's record, and two readers must never date one row differently.
+- Changing the timezone re-dates nothing stored (instants are instants) but moves every day
+  boundary from then on, including which rows a saved window covers. It is audited for that reason.
+- Other screens that print a day (audit log, edit requests, transfers) still use the reader's local
+  day or the UTC slice. They filter nothing on the server by day, so they cannot disagree with a
+  window; moving them onto the company day is a display follow-up, not a correctness fix.
+- Tested with the process zone pinned to UTC (web) and with explicit instants on either side of
+  midnight in Nairobi (API), so a pass cannot come from the machine's own zone.
+
+---
+
 ## D-023 — The audit log reader is MANAGEMENT only
 
 **Date:** 2026-11-19
@@ -236,7 +284,7 @@ item has live transfer lines, plus one, throws INTERNAL as a safety net, never a
 ## D-017 — A movement is DISPLAYED in the reader's local day and FILTERED by whole UTC days
 
 **Date:** 2026-11-12
-**Status:** Accepted for M1; the window half is M3's
+**Status:** Superseded by D-024
 
 **Context.** `occurredAt` is not one shape. `movementBody.instantFor` sends a back-dated movement
 as noon UTC -- the same calendar day in every timezone this product is sold in -- and today's

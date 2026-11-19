@@ -54,7 +54,7 @@ function setup(options: { available?: string; addsNegative?: boolean; active?: b
     company: {
       findFirstOrThrow: jest.fn(async () => {
         calls.push('company');
-        return { backdateLimitDays: 7 };
+        return { backdateLimitDays: 7, timezone: 'Africa/Nairobi' };
       }),
     },
     movement: {
@@ -376,6 +376,18 @@ describe('MovementsService database constraint translation', () => {
 });
 
 describe('isBeyondBackdateLimit', () => {
+  // D-024: days are counted on the company's wall clock. The cases below that pass 'UTC' pin the
+  // whole-day arithmetic; this one pins the zone, at the hour where the two disagree.
+  it('counts days in the company timezone, not in UTC', () => {
+    // 21:30Z on the 19th is 00:30 on the 20th in Nairobi (UTC+3), so "1 day back" is the 19th.
+    const lateEvening = new Date('2026-11-19T21:30:00Z');
+    expect(isBeyondBackdateLimit(new Date('2026-11-19T09:00:00Z'), 1, 'Africa/Nairobi', lateEvening)).toBe(false);
+    expect(isBeyondBackdateLimit(new Date('2026-11-18T09:00:00Z'), 1, 'Africa/Nairobi', lateEvening)).toBe(true);
+    // The same instants in a UTC company: still the 19th there, so the 18th is within one day.
+    expect(isBeyondBackdateLimit(new Date('2026-11-18T09:00:00Z'), 1, 'UTC', lateEvening)).toBe(false);
+  });
+
+
   // Mid-afternoon, so a comparison counting elapsed time rather than whole days is half a
   // day out and the boundary cases below catch it.
   const now = new Date('2026-11-11T15:30:00.000Z');
@@ -384,9 +396,9 @@ describe('isBeyondBackdateLimit', () => {
   it('allows the whole of the day exactly limitDays back, and nothing before it', () => {
     // HANDOVER 7.2 states the limit in days and a date picker sends midnight, so the
     // earliest acceptable instant under a limit of 7 is 2026-11-04T00:00:00Z.
-    expect(isBeyondBackdateLimit(utc('2026-11-04T00:00:00.000Z'), 7, now)).toBe(false);
-    expect(isBeyondBackdateLimit(utc('2026-11-04T23:59:59.999Z'), 7, now)).toBe(false);
-    expect(isBeyondBackdateLimit(utc('2026-11-03T23:59:59.999Z'), 7, now)).toBe(true);
+    expect(isBeyondBackdateLimit(utc('2026-11-04T00:00:00.000Z'), 7, 'UTC', now)).toBe(false);
+    expect(isBeyondBackdateLimit(utc('2026-11-04T23:59:59.999Z'), 7, 'UTC', now)).toBe(false);
+    expect(isBeyondBackdateLimit(utc('2026-11-03T23:59:59.999Z'), 7, 'UTC', now)).toBe(true);
   });
 
   it('counts calendar days, not elapsed milliseconds', () => {
@@ -394,19 +406,19 @@ describe('isBeyondBackdateLimit', () => {
     // business date, outside it as elapsed time. This is the case that was wrong.
     const elapsedDays = (now.getTime() - utc('2026-11-04T00:00:00.000Z').getTime()) / 86_400_000;
     expect(elapsedDays).toBeGreaterThan(7);
-    expect(isBeyondBackdateLimit(utc('2026-11-04T00:00:00.000Z'), 7, now)).toBe(false);
+    expect(isBeyondBackdateLimit(utc('2026-11-04T00:00:00.000Z'), 7, 'UTC', now)).toBe(false);
   });
 
   it('allows anything dated today when the limit is zero, and refuses yesterday', () => {
-    expect(isBeyondBackdateLimit(now, 0, now)).toBe(false);
-    expect(isBeyondBackdateLimit(utc('2026-11-11T00:00:00.000Z'), 0, now)).toBe(false);
-    expect(isBeyondBackdateLimit(utc('2026-11-10T23:59:59.999Z'), 0, now)).toBe(true);
+    expect(isBeyondBackdateLimit(now, 0, 'UTC', now)).toBe(false);
+    expect(isBeyondBackdateLimit(utc('2026-11-11T00:00:00.000Z'), 0, 'UTC', now)).toBe(false);
+    expect(isBeyondBackdateLimit(utc('2026-11-10T23:59:59.999Z'), 0, 'UTC', now)).toBe(true);
   });
 
   it('allows a far older date under a large limit', () => {
     // 365 days before 2026-11-11 is 2025-11-11, so that day is the earliest allowed one.
-    expect(isBeyondBackdateLimit(utc('2025-11-11T00:00:00.000Z'), 365, now)).toBe(false);
-    expect(isBeyondBackdateLimit(utc('2025-11-10T23:59:59.999Z'), 365, now)).toBe(true);
+    expect(isBeyondBackdateLimit(utc('2025-11-11T00:00:00.000Z'), 365, 'UTC', now)).toBe(false);
+    expect(isBeyondBackdateLimit(utc('2025-11-10T23:59:59.999Z'), 365, 'UTC', now)).toBe(true);
   });
 });
 

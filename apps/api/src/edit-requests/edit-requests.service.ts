@@ -55,11 +55,14 @@ function toView(row: RequestRow) {
   return {
     ...rest,
     proposed: proposed ?? null,
-    movement: {
-      ...movement,
-      qty: movement.qty.toString(),
-      unitPrice: movement.unitPrice === null ? null : movement.unitPrice.toString(),
-    },
+    // Null only on an ISSUE request (M3a), whose issue is written on approval.
+    movement: movement
+      ? {
+          ...movement,
+          qty: movement.qty.toString(),
+          unitPrice: movement.unitPrice === null ? null : movement.unitPrice.toString(),
+        }
+      : null,
     ...(decidedBy ? { decidedBy } : {}),
     ...(decidedAt ? { decidedAt } : {}),
     ...(decisionNote !== null ? { decisionNote } : {}),
@@ -71,7 +74,8 @@ interface LockedRequest {
   id: string;
   status: string;
   kind: string;
-  movementId: string;
+  /** Null exactly on an ISSUE request (edit_requests_issue_without_movement). */
+  movementId: string | null;
   proposed: unknown;
   reason: string;
   requestedById: string;
@@ -184,6 +188,12 @@ export class EditRequestsService {
    */
   async approve(id: string, body: DecideEditRequestInput) {
     const request = await this.lockPending(id);
+    if (request.movementId === null) {
+      // An ISSUE request: createEditRequestSchema cannot produce one yet, and approving it writes
+      // an issue rather than a void or correction. Refused until that path exists; never treated
+      // as a CORRECT, which the ternary below would otherwise do.
+      throw new Error(`Edit request ${request.id} is of kind ${request.kind}, which this path does not approve`);
+    }
     const ctx = { editRequestId: request.id };
     const result =
       request.kind === EditRequestKind.VOID
