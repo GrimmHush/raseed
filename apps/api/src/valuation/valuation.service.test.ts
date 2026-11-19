@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import { ERROR_CODES } from '@raseed/shared';
 import type { PrismaService } from '../prisma/prisma.service';
 import { tenantStorage, type TenantContext } from '../tenancy/tenant-context';
-import { ValuationService } from './valuation.service';
+import { ValuationService, ledgerKey, parseLedgerKey } from './valuation.service';
 
 const COMPANY = '00000000-0000-4000-8000-000000000000';
 
@@ -155,14 +155,14 @@ describe('ValuationService.recompute', () => {
 function ledgerRow(id: string, direction: 'IN' | 'OUT', qty: string, day: number) {
   return {
     id,
-    type: direction === 'IN' ? 'RECEIPT' : 'ISSUE',
+    type: (direction === 'IN' ? 'RECEIPT' : 'ISSUE') as string,
     direction,
     qty: new Prisma.Decimal(qty),
     unitPrice: direction === 'IN' ? new Prisma.Decimal('10') : null,
     pricePending: false,
     sourceUnitCost: null,
     voided: false,
-    voidsMovementId: null,
+    voidsMovementId: null as string | null,
     sourceMovementId: null,
     occurredAt: new Date(day),
     createdAt: new Date(day),
@@ -223,39 +223,108 @@ describe('ValuationService.lockLedgers', () => {
 });
 
 describe('ValuationService.assertNoNewNegatives', () => {
-  /** Receipt 10 on day 1, issue 15 on day 2: negative at the issue, and only there. */
-  const negativeLedger = () => [ledgerRow(A, 'IN', '10', 1), ledgerRow(B, 'OUT', '15', 2)];
+  const C = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const D = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const V = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+  const ledgerOf = [{ projectId: PROJECT, itemId: ITEM }];
 
-  it('assertNoNewNegatives passes a ledger already negative at the same positions', async () => {
-    const { db, service } = setup(PRICED);
-    db.movement.findMany.mockImplementation((async () => negativeLedger()) as never);
-    const before = await run(() => service.snapshotNegatives([{ projectId: PROJECT, itemId: ITEM }]));
-    expect(before.get(`${PROJECT}:${ITEM}`)).toEqual([B]);
-    // D-016: a position the ledger already had is history to report, not this request's doing.
-    await expect(run(() => service.assertNoNewNegatives(before))).resolves.toBeUndefined();
-    // It is the write path's recompute, not a read-only check: the balance is written.
+  /** The ledger as it reads AFTER the request's writes, which is all the guard ever reads. */
+  function guardOver(rows: ReturnType<typeof ledgerRow>[]) {
+    const ctx = setup(PRICED);
+    ctx.db.movement.findMany.mockImplementation((async () => rows) as never);
+    return ctx;
+  }
+
+  /**
+   * The healthy save, outbound included: a ledger with no negative position after the write
+   * cannot have gained one, so the recompute's own read and replay are the whole cost.
+   */
+  it('passes a healthy ledger on the recompute alone, with exactly one ledger read', async () => {
+    const { db, service } = guardOver([ledgerRow(A, 'IN', '10', 1), ledgerRow(B, 'OUT', '4', 2)]);
+    await run(() => service.assertNoNewNegatives({ keys: ledgerOf, insertedIds: [B], voidedIds: [] }));
+    expect(db.movement.findMany).toHaveBeenCalledTimes(1);
     expect(db.itemBalance.upsert).toHaveBeenCalledTimes(1);
   });
 
-  it('assertNoNewNegatives throws with addedAt for a new position', async () => {
-    const { db, service } = setup(PRICED);
-    const C = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
-    db.movement.findMany.mockImplementationOnce((async () => negativeLedger()) as never);
-    const before = await run(() => service.snapshotNegatives([{ projectId: PROJECT, itemId: ITEM }]));
-    // What the request then inserted: a back-dated issue of 1 on day 0, before any receipt.
-    db.movement.findMany.mockImplementation((async () => [ledgerRow(C, 'OUT', '1', 0), ...negativeLedger()]) as never);
-    await expect(run(() => service.assertNoNewNegatives(before))).rejects.toMatchObject({
+  it('passes a ledger already negative at the same positions (D-016), still with one read', async () => {
+    // Receipt 10, issue 15 (historically negative), receipt 20, then the request's issue of 1.
+    const { db, service } = guardOver([
+      ledgerRow(A, 'IN', '10', 1),
+      ledgerRow(B, 'OUT', '15', 2),
+      ledgerRow(D, 'IN', '20', 3),
+      ledgerRow(C, 'OUT', '1', 4),
+    ]);
+    await expect(
+      run(() => service.assertNoNewNegatives({ keys: ledgerOf, insertedIds: [C], voidedIds: [] })),
+    ).resolves.toBeUndefined();
+    // The "before" ledger is rebuilt from the rows the recompute read, not read again.
+    expect(db.movement.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('throws with addedAt for a new position', async () => {
+    // The request's issue of 1 is back-dated before any receipt.
+    const { service } = guardOver([
+      ledgerRow(C, 'OUT', '1', 0),
+      ledgerRow(A, 'IN', '10', 1),
+      ledgerRow(B, 'OUT', '15', 2),
+    ]);
+    await expect(
+      run(() => service.assertNoNewNegatives({ keys: ledgerOf, insertedIds: [C], voidedIds: [] })),
+    ).rejects.toMatchObject({
       code: ERROR_CODES.INSUFFICIENT_STOCK,
       details: { projectId: PROJECT, itemId: ITEM, negativeAt: [C, B], addedAt: [C] },
     });
   });
 
-  it('snapshotNegatives reads without locking or writing', async () => {
-    const { db, service, raw } = setup(PRICED);
-    const before = await run(() => service.snapshotNegatives([{ projectId: PROJECT, itemId: ITEM }]));
-    expect(before.get(`${PROJECT}:${ITEM}`)).toEqual([]);
-    expect(locks(raw)).toHaveLength(0);
-    expect(db.movement.updateMany).not.toHaveBeenCalled();
-    expect(db.itemBalance.upsert).not.toHaveBeenCalled();
+  /**
+   * Voiding a receipt the later issue relied on. The VOID row is inserted and the receipt's flag
+   * flipped; without `voidedIds` the rebuilt "before" would still read the receipt as voided,
+   * already be negative at the issue, and wave the request through.
+   */
+  it('throws when a void (inserted VOID plus flipped flag) creates a negative position', async () => {
+    const { service } = guardOver([
+      ledgerRow(A, 'IN', '10', 1),
+      { ...ledgerRow(B, 'IN', '5', 2), voided: true },
+      ledgerRow(C, 'OUT', '12', 3),
+      { ...ledgerRow(V, 'OUT', '5', 4), type: 'VOID', unitPrice: null, voidsMovementId: B },
+    ]);
+    await expect(
+      run(() => service.assertNoNewNegatives({ keys: ledgerOf, insertedIds: [V], voidedIds: [B] })),
+    ).rejects.toMatchObject({
+      code: ERROR_CODES.INSUFFICIENT_STOCK,
+      details: { negativeAt: [C], addedAt: [C] },
+    });
+  });
+
+  /**
+   * Task 5's correction shape: the void alone would leave the issue short, but the replacement
+   * inserted in the same request covers it. The final state is what is judged, so it passes.
+   */
+  it('passes a void whose transient negative a replacement in the same delta resolves', async () => {
+    const R = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+    const { service } = guardOver([
+      ledgerRow(A, 'IN', '10', 1),
+      { ...ledgerRow(B, 'IN', '5', 2), voided: true },
+      ledgerRow(R, 'IN', '4', 2),
+      ledgerRow(C, 'OUT', '12', 3),
+      { ...ledgerRow(V, 'OUT', '5', 4), type: 'VOID', unitPrice: null, voidsMovementId: B },
+    ]);
+    await expect(
+      run(() => service.assertNoNewNegatives({ keys: ledgerOf, insertedIds: [V, R], voidedIds: [B] })),
+    ).resolves.toBeUndefined();
+  });
+
+  it('judges each named ledger once, however many times the request names it', async () => {
+    const { db, service } = guardOver([ledgerRow(A, 'IN', '10', 1)]);
+    await run(() =>
+      service.assertNoNewNegatives({ keys: [...ledgerOf, ...ledgerOf], insertedIds: [A], voidedIds: [] }),
+    );
+    expect(db.movement.findMany).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ledgerKey / parseLedgerKey', () => {
+  it('round-trips a ledger key', () => {
+    expect(parseLedgerKey(ledgerKey({ projectId: PROJECT, itemId: ITEM }))).toEqual({ projectId: PROJECT, itemId: ITEM });
   });
 });
