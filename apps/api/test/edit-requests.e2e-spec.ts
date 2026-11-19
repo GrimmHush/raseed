@@ -216,6 +216,18 @@ describe('edit requests', () => {
     expect((await requestVoid(rec.id).expect(409)).body.code).toBe(ERROR_CODES.MOVEMENT_ALREADY_VOIDED);
   });
 
+  it('an ISSUE that a live return names cannot be requested: MOVEMENT_HAS_DEPENDENTS, no request created', async () => {
+    const issued = await oldIssue();
+    await post(
+      '/movements/return-from-site',
+      { projectId, itemId, qty: '2', occurredAt: ago(HOUR), returnReason: 'EXCESS', sourceMovementId: issued.id },
+      sk.token,
+    ).expect(201);
+    const res = await requestVoid(issued.id).expect(409);
+    expect(res.body.code).toBe(ERROR_CODES.MOVEMENT_HAS_DEPENDENTS);
+    expect(await ctx.owner.editRequest.count({ where: { companyId } })).toBe(0);
+  });
+
   it('an invalid replacement is 422 at submit time', async () => {
     const rec = await oldReceipt();
     const res = await requestCorrect(rec.id, { projectId, itemId, qty: '-3', unitPrice: '800', occurredAt: rec.occurredAt }).expect(422);

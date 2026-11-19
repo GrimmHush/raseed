@@ -193,22 +193,8 @@ export class CorrectionsService {
    * void of the same row is what the first one catches, and a concurrent return naming an issue
    * takes the same item lock, so the dependents read cannot go stale either.
    */
-  private async assertVoidable(target: Target): Promise<void> {
-    if (target.voided) throw DomainException.conflict(ERROR_CODES.MOVEMENT_ALREADY_VOIDED, { movementId: target.id });
-    if (
-      target.type === MovementType.VOID ||
-      target.transferLineId !== null ||
-      !CORRECTABLE_TYPES.includes(target.type)
-    ) {
-      throw DomainException.conflict(ERROR_CODES.MOVEMENT_NOT_VOIDABLE, { movementId: target.id });
-    }
-    if (target.type === MovementType.ISSUE) {
-      const returns = await this.prisma.db.movement.count({
-        where: { sourceMovementId: target.id, type: MovementType.RETURN_FROM_SITE, voided: false },
-      });
-      // D-019: those returns are valued at this issue's cost; void them first.
-      if (returns > 0) throw DomainException.conflict(ERROR_CODES.MOVEMENT_HAS_DEPENDENTS, { movementId: target.id, returns });
-    }
+  private assertVoidable(target: Target): Promise<void> {
+    return assertVoidableState(this.prisma, target);
   }
 
   /** D-020's table, from `actionsFor`. A creator whose window has closed is told so, not just refused. */
@@ -248,6 +234,34 @@ export class CorrectionsService {
     });
     await this.prisma.db.movement.update({ where: { id: target.id }, data: { voided: true } });
     return id;
+  }
+}
+
+/**
+ * D-020's ledger-state refusals, in the order the brief fixes: already voided, not voidable
+ * (a VOID, a transfer row, a non-correctable type), and an ISSUE that live returns name. The one
+ * copy, shared by the void/correct paths (which run it under the ledger lock) and by an edit
+ * request at submit time, so the two cannot drift. At submit no lock is needed: the request is
+ * only a proposal, and approval re-checks under the lock.
+ */
+export async function assertVoidableState(
+  prisma: PrismaService,
+  target: { id: string; type: MovementTypeValue; voided: boolean; transferLineId: string | null },
+): Promise<void> {
+  if (target.voided) throw DomainException.conflict(ERROR_CODES.MOVEMENT_ALREADY_VOIDED, { movementId: target.id });
+  if (
+    target.type === MovementType.VOID ||
+    target.transferLineId !== null ||
+    !CORRECTABLE_TYPES.includes(target.type)
+  ) {
+    throw DomainException.conflict(ERROR_CODES.MOVEMENT_NOT_VOIDABLE, { movementId: target.id });
+  }
+  if (target.type === MovementType.ISSUE) {
+    const returns = await prisma.db.movement.count({
+      where: { sourceMovementId: target.id, type: MovementType.RETURN_FROM_SITE, voided: false },
+    });
+    // D-019: those returns are valued at this issue's cost; void them first.
+    if (returns > 0) throw DomainException.conflict(ERROR_CODES.MOVEMENT_HAS_DEPENDENTS, { movementId: target.id, returns });
   }
 }
 

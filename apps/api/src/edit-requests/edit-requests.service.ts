@@ -1,11 +1,9 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
-  CORRECTABLE_TYPES,
   EditRequestKind,
   EditRequestStatus,
   ERROR_CODES,
-  MovementType,
   Role,
   type CreateEditRequestInput,
   type DecideEditRequestInput,
@@ -13,7 +11,7 @@ import {
 } from '@raseed/shared';
 import { AuditService } from '../audit/audit.service';
 import { DomainException } from '../common/errors/domain.exception';
-import { CorrectionsService, parseReplacementFor } from '../movements/corrections.service';
+import { CorrectionsService, assertVoidableState, parseReplacementFor } from '../movements/corrections.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { currentTenant } from '../tenancy/tenant-context';
@@ -109,14 +107,9 @@ export class EditRequestsService {
     if (!target) throw DomainException.notFound('movement');
     await this.projects.assertCanAccess(target.projectId);
     if (target.createdById !== userId) throw DomainException.forbidden();
-    if (target.voided) throw DomainException.conflict(ERROR_CODES.MOVEMENT_ALREADY_VOIDED, { movementId: target.id });
-    if (
-      target.type === MovementType.VOID ||
-      target.transferLineId !== null ||
-      !CORRECTABLE_TYPES.includes(target.type)
-    ) {
-      throw DomainException.conflict(ERROR_CODES.MOVEMENT_NOT_VOIDABLE, { movementId: target.id });
-    }
+    // No ledger lock: a request only proposes. Approval re-checks under the lock, since returns
+    // can appear or vanish after this read.
+    await assertVoidableState(this.prisma, target);
 
     let proposed: Prisma.InputJsonValue | undefined;
     if (input.kind === EditRequestKind.CORRECT) {
