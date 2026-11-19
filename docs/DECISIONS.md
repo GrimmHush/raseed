@@ -7,6 +7,52 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-026 — Plan matching and the over-plan approval
+
+**Date:** 2026-11-20
+**Status:** Accepted for M3a.
+
+**Context.** HANDOVER 7.6 defines a `PlanLine(projectId, itemId, block?, element?, plannedQty)` and
+an actual of "net issued (issues minus returns-from-site) matching the same project/item and, when
+set on the plan line, the same block/element". It leaves open how a return, which carries no tags,
+is matched, and it offers a project setting to require STORES_MANAGER approval for issues beyond
+plan without saying who is held to it or how the held issue reaches the manager.
+
+**Decision.** Plan matching and the over-plan approval. A plan line (item, block?, element?) matches
+an issue for the same project and item when each field the line sets is equal. A line with no block
+counts every block. A return from site counts against a line only through the issue it names: it
+inherits that issue's block and element. A return with no source counts only against lines that set
+neither field. Actual = issued − returned, live rows only. With `Project.requireApprovalOverPlan`, a
+STOREKEEPER's issue that would push any matching line's actual above its plan is refused with
+`PLAN_APPROVAL_REQUIRED`. The details name the lines, and the UI offers "request approval", which
+files an `EditRequest` of the new kind `ISSUE` (`movementId` null, `proposed` = the issue body). A
+stores manager's approval creates the issue as the approver, re-checking stock. STORES_MANAGER
+issues are never blocked. They are the approvers.
+- `planLineMatches` (pure) and `PlansService.actuals` (SQL, a LEFT JOIN from each return to its
+  source issue) state the one predicate. Tags compare exactly: plan-line block and element go
+  through `ProjectListsService.normaliseIssueTags`, as issues do (D-025), so both hold the list's
+  canonical spelling. `plan_lines_unique` on (project, item, block, element) surfaces as 409
+  `PLAN_LINE_TAKEN`.
+- `PlansService.assertWithinPlan` runs in `MovementsService.createIssue`'s `afterLock` hook, after
+  the item's ledger lock that every issue of the item takes. Two concurrent issues each within plan
+  alone therefore serialise, and the second reads the first's quantity and is refused. Reaching the
+  plan exactly is within it; only exceeding it is refused.
+- Only new issues are checked. A correction's replacement (and so an approved CORRECT request) does
+  not run it: it re-enters an existing issue rather than adding one.
+- An ISSUE request is filed by a STOREKEEPER for their own project (checked through
+  `ProjectAccessService`), with `proposed` parsed by `createIssueSchema`. Approval locks the request
+  row, then calls `createIssue(proposed)` as the approver, linking the row (`editRequestId`) and
+  recording it as the request's `replacementMovementId`. Stock, project-list and back-date checks
+  apply at the approver's role (D-021); any refusal leaves the request PENDING.
+
+**Consequences.** Plan vs actual is computed on read and never stored, so voiding an issue or a
+return moves the figures at once. Several ISSUE requests may be pending at once (the one-pending
+index ignores null movement ids), and each is judged against the ledger at its own approval. A
+manager approving an over-plan issue knowingly overruns the plan; the PLAN_EXCEEDED alert (D-027)
+reports it.
+
+---
+
 ## D-025 — Project lists constrain issues once they exist
 
 **Date:** 2026-11-20

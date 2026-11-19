@@ -107,6 +107,23 @@ describe('EditRequests as the stores manager', () => {
     expect(await screen.findByText('Void this movement.')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
+
+  it('an ISSUE request (movement: null) renders as a new issue with its quantity, no comparison, no crash', async () => {
+    const issueRequest = request('r1', {
+      kind: 'ISSUE',
+      reason: 'Over plan for slab',
+      movement: null,
+      proposed: { projectId: 'p1', itemId: 'i1', qty: '5', occurredAt: '2026-11-03T12:00:00.000Z', block: 'Block A' },
+    });
+    open('STORES_MANAGER', { '/edit-requests?status=PENDING': queue([issueRequest]) });
+    const row = await screen.findByTestId('edit-request');
+    expect(within(row).getByText('New issue')).toBeInTheDocument();
+    expect(within(row).getByText('Over plan for slab')).toBeInTheDocument();
+    expect(row).toHaveTextContent('5');
+    expect(row).toHaveTextContent('Block A');
+    expect(within(row).queryByRole('table')).not.toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Approve' })).toBeInTheDocument();
+  });
 });
 
 describe('EditRequests as a storekeeper', () => {

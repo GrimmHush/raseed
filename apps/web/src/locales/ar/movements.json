@@ -147,6 +147,7 @@
     "requestedBy": "مقدّم الطلب",
     "kindVoid": "إلغاء",
     "kindCorrect": "تصحيح",
+    "kindIssue": "صرف جديد",
     "voidProposal": "إلغاء هذه الحركة.",
     "field": "الحقل",
     "original": "الأصلي",

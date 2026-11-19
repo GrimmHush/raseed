@@ -5,6 +5,7 @@ import type { ItemsService } from '../catalog/items.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { ReplayResult } from '../valuation/replay';
 import type { ValuationService } from '../valuation/valuation.service';
+import type { PlansService } from '../plans/plans.service';
 import type { ProjectListsService } from '../project-lists/project-lists.service';
 import type { ProjectAccessService } from '../projects/project-access.service';
 import { DomainException } from '../common/errors/domain.exception';
@@ -110,6 +111,11 @@ function setup(options: { available?: string; addsNegative?: boolean; active?: b
       calls.push('audit');
     }),
   };
+  const plans = {
+    assertWithinPlan: jest.fn(async () => {
+      calls.push('plan');
+    }),
+  };
   const service = new MovementsService(
     { db } as unknown as PrismaService,
     projects as unknown as ProjectAccessService,
@@ -117,6 +123,7 @@ function setup(options: { available?: string; addsNegative?: boolean; active?: b
     valuation as unknown as ValuationService,
     audit as unknown as AuditService,
     { normaliseIssueTags: jest.fn(async (_p: string, tags: object) => tags) } as unknown as ProjectListsService,
+    plans as unknown as PlansService,
   );
   return { service, db, projects, items, valuation, audit, calls };
 }
@@ -193,6 +200,7 @@ describe('MovementsService ordering', () => {
       'access',
       'writable',
       'lock',
+      'plan', // the over-plan check reads under the ledger lock (D-026, Review Focus 3)
       'access',
       'writable',
       'item',

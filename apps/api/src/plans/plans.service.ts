@@ -1,0 +1,267 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import {
+  ERROR_CODES,
+  Role,
+  dec,
+  roundQty,
+  type CreatePlanLineInput,
+  type Decimal,
+  type UpdatePlanLineInput,
+} from '@raseed/shared';
+import { AuditService } from '../audit/audit.service';
+import { isUniqueViolation } from '../catalog/catalog-errors';
+import { DomainException } from '../common/errors/domain.exception';
+import { PrismaService } from '../prisma/prisma.service';
+import { ProjectAccessService } from '../projects/project-access.service';
+import { ProjectListsService } from '../project-lists/project-lists.service';
+import { currentTenant } from '../tenancy/tenant-context';
+import { tenantCreate } from '../tenancy/tenant-create';
+import { planLineMatches, type PlanTags } from './plan-matching';
+
+const LINE_SELECT = {
+  id: true,
+  projectId: true,
+  itemId: true,
+  block: true,
+  element: true,
+  plannedQty: true,
+  item: { select: { id: true, code: true, nameEn: true, nameAr: true, unit: true } },
+} satisfies Prisma.PlanLineSelect;
+
+type LineRow = Prisma.PlanLineGetPayload<{ select: typeof LINE_SELECT }>;
+
+function toView(row: LineRow) {
+  return { ...row, plannedQty: row.plannedQty.toString() };
+}
+
+/** One plan line with its live issued and returned quantities, as `actuals` reads them. */
+interface ActualRow {
+  planLineId: string;
+  itemId: string;
+  block: string | null;
+  element: string | null;
+  planned: Prisma.Decimal;
+  issued: Prisma.Decimal;
+  returned: Prisma.Decimal;
+  code: string;
+  nameEn: string | null;
+  nameAr: string | null;
+  unit: string;
+}
+
+/**
+ * Plan lines and plan vs actual (HANDOVER 7.6, D-026). Nothing here writes the ledger: actuals are
+ * computed on read from live ISSUE and RETURN_FROM_SITE rows, and the over-plan check only refuses.
+ */
+@Injectable()
+export class PlansService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly projects: ProjectAccessService,
+    private readonly lists: ProjectListsService,
+    private readonly audit: AuditService,
+  ) {}
+
+  async list(projectId: string) {
+    await this.assertReadable(projectId);
+    const rows = await this.prisma.db.planLine.findMany({
+      where: { projectId },
+      select: LINE_SELECT,
+      orderBy: [{ item: { code: 'asc' } }, { block: { sort: 'asc', nulls: 'first' } }, { element: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
+    });
+    return rows.map(toView);
+  }
+
+  async create(input: CreatePlanLineInput) {
+    await this.projects.assertCanAccess(input.projectId);
+    await this.projects.assertWritable(input.projectId);
+    const item = await this.prisma.db.item.findFirst({ where: { id: input.itemId }, select: { id: true } });
+    if (!item) throw DomainException.notFound('item');
+    // The issue's rule, so a line and the issues it counts store one spelling (D-025).
+    const tags = await this.lists.normaliseIssueTags(input.projectId, { block: input.block, element: input.element });
+    let row: LineRow;
+    try {
+      row = await this.prisma.db.planLine.create({
+        data: tenantCreate<Prisma.PlanLineUncheckedCreateInput>({
+          projectId: input.projectId,
+          itemId: input.itemId,
+          block: tags.block ?? null,
+          element: tags.element ?? null,
+          plannedQty: roundQty(input.plannedQty).toString(),
+        }),
+        select: LINE_SELECT,
+      });
+    } catch (error) {
+      // plan_lines_unique, on (projectId, itemId, coalesce(block, ''), coalesce(element, '')): an
+      // expression index Prisma cannot name, so any unique violation here is that one.
+      if (isUniqueViolation(error)) {
+        throw DomainException.conflict(ERROR_CODES.PLAN_LINE_TAKEN, {
+          itemId: input.itemId,
+          block: tags.block ?? null,
+          element: tags.element ?? null,
+        });
+      }
+      throw error;
+    }
+    const view = toView(row);
+    await this.audit.record({
+      action: 'PLAN_LINE_CREATED',
+      entity: 'PlanLine',
+      entityId: view.id,
+      after: { projectId: view.projectId, itemId: view.itemId, block: view.block, element: view.element, plannedQty: view.plannedQty },
+    });
+    return view;
+  }
+
+  /** Only the planned quantity changes (the column grant allows nothing else); a line is otherwise deleted. */
+  async update(id: string, input: UpdatePlanLineInput) {
+    const before = await this.writableLine(id);
+    const row = await this.prisma.db.planLine.update({
+      where: { id },
+      data: { plannedQty: roundQty(input.plannedQty).toString() },
+      select: LINE_SELECT,
+    });
+    const view = toView(row);
+    await this.audit.record({
+      action: 'PLAN_LINE_UPDATED',
+      entity: 'PlanLine',
+      entityId: id,
+      before: { plannedQty: before.plannedQty.toString() },
+      after: { plannedQty: view.plannedQty },
+    });
+    return view;
+  }
+
+  async remove(id: string): Promise<void> {
+    const before = await this.writableLine(id);
+    await this.prisma.db.planLine.deleteMany({ where: { id } });
+    await this.audit.record({
+      action: 'PLAN_LINE_DELETED',
+      entity: 'PlanLine',
+      entityId: id,
+      before: {
+        projectId: before.projectId,
+        itemId: before.itemId,
+        block: before.block,
+        element: before.element,
+        plannedQty: before.plannedQty.toString(),
+      },
+    });
+  }
+
+  /** `actual = issued − returned`, `remaining = planned − actual` (may be negative), `pctUsed` to one place. */
+  async vsActual(projectId: string) {
+    await this.assertReadable(projectId);
+    const rows = await this.actuals(projectId);
+    return {
+      rows: rows.map((r) => {
+        const planned = dec(r.planned.toString());
+        const issued = dec(r.issued.toString());
+        const returned = dec(r.returned.toString());
+        const actual = issued.minus(returned);
+        return {
+          planLineId: r.planLineId,
+          item: { id: r.itemId, code: r.code, nameEn: r.nameEn, nameAr: r.nameAr, unit: r.unit },
+          block: r.block,
+          element: r.element,
+          planned: planned.toString(),
+          issued: issued.toString(),
+          returned: returned.toString(),
+          actual: actual.toString(),
+          remaining: planned.minus(actual).toString(),
+          // plan_lines_planned_positive: planned is never zero.
+          pctUsed: actual.div(planned).times(100).toFixed(1),
+          overrun: actual.greaterThan(planned),
+        };
+      }),
+    };
+  }
+
+  /**
+   * D-026: refuses PLAN_APPROVAL_REQUIRED when a STOREKEEPER's issue would push any matching line's
+   * actual above its plan, on a project with `requireApprovalOverPlan`. Every other role passes: the
+   * stores manager is the approver. Call it under the item's ledger lock (`createIssue`'s afterLock),
+   * which every issue of the item takes, so two issues each within plan alone cannot both read the
+   * same actual (Review Focus 3). Never called for corrections: D-026 scopes it to new issues.
+   * `tags` are the issue's canonical (already normalised) block and element.
+   */
+  async assertWithinPlan(projectId: string, itemId: string, tags: PlanTags, qty: Decimal | string): Promise<void> {
+    if (currentTenant().role !== Role.STOREKEEPER) return;
+    const project = await this.prisma.db.project.findFirst({
+      where: { id: projectId },
+      select: { requireApprovalOverPlan: true },
+    });
+    if (!project?.requireApprovalOverPlan) return;
+    const requested = roundQty(qty);
+    const over = (await this.actuals(projectId, itemId))
+      .filter((line) => planLineMatches(line, tags))
+      .map((line) => ({
+        planLineId: line.planLineId,
+        planned: dec(line.planned.toString()),
+        actual: dec(line.issued.toString()).minus(dec(line.returned.toString())),
+      }))
+      .filter((line) => line.actual.plus(requested).greaterThan(line.planned));
+    if (over.length === 0) return;
+    throw new DomainException(ERROR_CODES.PLAN_APPROVAL_REQUIRED, HttpStatus.CONFLICT, {
+      lines: over.map((line) => ({
+        planLineId: line.planLineId,
+        planned: line.planned.toString(),
+        actual: line.actual.toString(),
+        requested: requested.toString(),
+      })),
+    });
+  }
+
+  /**
+   * The one statement of D-026's matching over rows (`planLineMatches` is the same predicate, pure).
+   * Issues match on their own block and element; a return from site on its source issue's, through
+   * the LEFT JOIN, so an unsourced return has null tags and counts only toward a line setting
+   * neither. Live rows only. The explicit companyId sits beside RLS, as in every raw read here.
+   */
+  private actuals(projectId: string, itemId?: string): Promise<ActualRow[]> {
+    const { companyId } = currentTenant();
+    const forItem = itemId === undefined ? Prisma.empty : Prisma.sql`AND pl."itemId" = ${itemId}::uuid`;
+    return this.prisma.db.$queryRaw<ActualRow[]>`
+      SELECT pl."id" AS "planLineId", pl."itemId", pl."block", pl."element", pl."plannedQty" AS planned,
+        i."code", i."nameEn", i."nameAr", i."unit",
+        COALESCE((
+          SELECT sum(m."qty") FROM "movements" m
+          WHERE m."companyId" = pl."companyId" AND m."projectId" = pl."projectId" AND m."itemId" = pl."itemId"
+            AND m."type" = 'ISSUE' AND m."voided" = false
+            AND (pl."block" IS NULL OR m."block" = pl."block")
+            AND (pl."element" IS NULL OR m."element" = pl."element")
+        ), 0) AS issued,
+        COALESCE((
+          SELECT sum(r."qty") FROM "movements" r
+          LEFT JOIN "movements" s ON s."companyId" = r."companyId" AND s."id" = r."sourceMovementId"
+          WHERE r."companyId" = pl."companyId" AND r."projectId" = pl."projectId" AND r."itemId" = pl."itemId"
+            AND r."type" = 'RETURN_FROM_SITE' AND r."voided" = false
+            AND (pl."block" IS NULL OR s."block" = pl."block")
+            AND (pl."element" IS NULL OR s."element" = pl."element")
+        ), 0) AS returned
+      FROM "plan_lines" pl
+      JOIN "items" i ON i."companyId" = pl."companyId" AND i."id" = pl."itemId"
+      WHERE pl."companyId" = ${companyId}::uuid AND pl."projectId" = ${projectId}::uuid ${forItem}
+      ORDER BY i."code", pl."block" NULLS FIRST, pl."element" NULLS FIRST, pl."id"`;
+  }
+
+  /** Scoped as the item card: FORBIDDEN outside the caller's reach, NOT_FOUND for an unknown project. */
+  private async assertReadable(projectId: string): Promise<void> {
+    await this.projects.assertCanAccess(projectId);
+    const found = await this.prisma.db.project.findFirst({ where: { id: projectId }, select: { id: true } });
+    if (!found) throw DomainException.notFound('project');
+  }
+
+  private async writableLine(id: string) {
+    // RLS hides other companies' lines, so a foreign id is NOT_FOUND.
+    const line = await this.prisma.db.planLine.findFirst({
+      where: { id },
+      select: { projectId: true, itemId: true, block: true, element: true, plannedQty: true },
+    });
+    if (!line) throw DomainException.notFound('planLine');
+    await this.projects.assertCanAccess(line.projectId);
+    await this.projects.assertWritable(line.projectId);
+    return line;
+  }
+}

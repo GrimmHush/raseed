@@ -143,6 +143,7 @@
     "requestedBy": "Requested by",
     "kindVoid": "Void",
     "kindCorrect": "Correction",
+    "kindIssue": "New issue",
     "voidProposal": "Void this movement.",
     "field": "Field",
     "original": "Original",

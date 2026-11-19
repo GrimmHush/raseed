@@ -210,10 +210,13 @@ export interface EditRequestMovement {
   item: { id: string; code: string; nameEn: string | null; nameAr: string | null };
 }
 
-/** One edit request as GET /edit-requests answers. `proposed` is the replacement body of a CORRECT (any shape the movement's type takes), null for a VOID. */
+/**
+ * One edit request as GET /edit-requests answers. `proposed` is the replacement body of a CORRECT (any shape the
+ * movement's type takes), the issue body of an ISSUE (D-026), null for a VOID. `movement` is null on an ISSUE.
+ */
 export interface EditRequestView {
   id: string;
-  kind: 'VOID' | 'CORRECT';
+  kind: 'VOID' | 'CORRECT' | 'ISSUE';
   status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
   reason: string;
   createdAt: string;
@@ -222,7 +225,7 @@ export interface EditRequestView {
   decidedBy?: { id: string; name: string };
   decidedAt?: string;
   decisionNote?: string;
-  movement: EditRequestMovement;
+  movement: EditRequestMovement | null;
 }
 
 export interface EditRequestPage {
