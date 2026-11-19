@@ -202,8 +202,15 @@ export class AlertsService {
   }
 
   /**
-   * Live receipts of expiry-tracked items expiring on or before `limitDay`, where the project still
-   * holds the item, in ACTIVE projects. The stored expiry is a calendar day, so it compares with company days as a date.
+   * Live receipts of expiry-tracked items expiring on or before `limitDay`, in ACTIVE projects, while
+   * some of the receipt may still be on hand. The stored expiry is a calendar day, so it compares
+   * with company days as a date.
+   *
+   * "May still be on hand" is a FIFO approximation (ruling M3a-R11; lots are not modelled): the
+   * project's balance of the item exceeds the summed quantity of its live RECEIPT rows that come
+   * AFTER this receipt in the ledger order (occurredAt, then createdAt, then id). Once later receipts
+   * cover the whole balance, FIFO says this one has gone out and the alert clears, so an expiry
+   * alert does not stay up forever on stock long since used.
    */
   private expiry(projectId: string | undefined, today: string, limitDay: string): Promise<ExpiryRow[]> {
     const { companyId } = currentTenant();
@@ -220,7 +227,12 @@ export class AlertsService {
         AND m."type" = 'RECEIPT' AND m."voided" = false
         AND i."tracksExpiry" = true
         AND m."expiryDate" IS NOT NULL AND m."expiryDate" <= ${limitDay}::date
-        AND b."qty" > 0`;
+        AND b."qty" > COALESCE((
+          SELECT sum(l."qty") FROM "movements" l
+          WHERE l."companyId" = m."companyId" AND l."projectId" = m."projectId" AND l."itemId" = m."itemId"
+            AND l."type" = 'RECEIPT' AND l."voided" = false
+            AND (l."occurredAt", l."createdAt", l."id") > (m."occurredAt", m."createdAt", m."id")
+        ), 0)`;
   }
 
   private overdueTransfers(projectId: string | undefined, dispatchedBy: Date) {

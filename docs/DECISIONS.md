@@ -53,8 +53,13 @@ stored: there is no alerts table and no acknowledge state.
   project override, else `Item.minQty`), for active items that have one. `qty` = balance,
   `threshold` = minimum. A (project, item) with no balance row raises nothing.
 - `EXPIRY_SOON` / `EXPIRED`: a live (not voided) RECEIPT of an item with `tracksExpiry`, whose
-  `expiryDate` ≤ today + `expiryAlertDays`, where the project's balance of the item is > 0.
-  EXPIRED when `expiryDate` < today, otherwise SOON, so a date equal to today is SOON. One alert per
+  `expiryDate` ≤ today + `expiryAlertDays`, while some of the receipt may still be on hand: the
+  project's balance of the item exceeds the summed quantity of the live RECEIPT rows of that
+  project and item that come after it in the ledger order (occurredAt, then createdAt, then id).
+  A FIFO approximation (ruling M3a-R11, amended 2026-11-20; it was "balance > 0", so an alert could
+  never clear while the item was stocked at all, and an alert that can never clear gets ignored).
+  Lots are not modelled: a site that does not issue FIFO can see the alert drop while old stock is
+  physically still there. EXPIRED when `expiryDate` < today, otherwise SOON, so a date equal to today is SOON. One alert per
   receipt; `date` = expiryDate, `qty` = the receipt's quantity.
 - `PLAN_REACHED` / `PLAN_EXCEEDED`: a plan line whose actual ≥ planned, from the same query plan vs
   actual reads (`PlansService.linesWithActuals`, D-026). EXCEEDED when actual > planned. `qty` =
