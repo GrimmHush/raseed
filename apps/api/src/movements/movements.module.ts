@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { CatalogModule } from '../catalog/catalog.module';
+import { PlansModule } from '../plans/plans.module';
 import { ProjectListsModule } from '../project-lists/project-lists.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { ValuationModule } from '../valuation/valuation.module';
@@ -11,7 +12,7 @@ import { MovementsService } from './movements.service';
 
 /** AuditModule and PrismaModule are global, so they are not imported here. */
 @Module({
-  imports: [ProjectsModule, ProjectListsModule, CatalogModule, ValuationModule],
+  imports: [ProjectsModule, ProjectListsModule, PlansModule, CatalogModule, ValuationModule],
   controllers: [MovementsController, ItemCardController],
   providers: [MovementsService, ItemCardService, CorrectionsService],
   exports: [CorrectionsService, MovementsService],

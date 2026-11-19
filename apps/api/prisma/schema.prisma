@@ -507,7 +507,7 @@ model EditRequest {
   movementId            String?           @db.Uuid
   kind                  EditRequestKind
   status                EditRequestStatus @default(PENDING)
-  /// CORRECT only: the proposed replacement values.
+  /// CORRECT: the proposed replacement values; ISSUE: the proposed issue body.
   proposed              Json?
   reason                String            @db.VarChar(1000)
   requestedById         String            @db.Uuid
@@ -516,7 +516,7 @@ model EditRequest {
   decisionNote          String?           @db.VarChar(1000)
   /// Set on approval: the VOID row written.
   voidMovementId        String?           @db.Uuid
-  /// Set on approval of a CORRECT: the replacement row written.
+  /// Set on approval of a CORRECT: the replacement row written; of an ISSUE: the issue written.
   replacementMovementId String?           @db.Uuid
   createdAt             DateTime          @default(now())
   updatedAt             DateTime          @updatedAt

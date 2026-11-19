@@ -30,6 +30,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
+import { PlansService } from '../plans/plans.service';
 import { ProjectListsService } from '../project-lists/project-lists.service';
 import { ValuationService, ledgerKey } from '../valuation/valuation.service';
 
@@ -173,6 +174,7 @@ export class MovementsService {
     private readonly valuation: ValuationService,
     private readonly audit: AuditService,
     private readonly lists: ProjectListsService,
+    private readonly plans: PlansService,
   ) {}
 
   createOpeningBalance(input: CreateOpeningBalanceInput) {
@@ -183,11 +185,29 @@ export class MovementsService {
     return this.create(MovementType.RECEIPT, input, entryFor({ type: MovementType.RECEIPT, input }));
   }
 
-  async createIssue(input: CreateIssueInput) {
+  /**
+   * A new issue. `ctx.editRequestId` links the row to the approved ISSUE edit request it executes
+   * (D-026); the approver is then the caller, so the plan check below passes them through.
+   */
+  async createIssue(input: CreateIssueInput, ctx: { editRequestId?: string } = {}) {
     // After the scope check, so a foreign project is FORBIDDEN rather than a tag error.
     await this.projects.assertCanAccess(input.projectId);
     const entry = await this.normaliseEntry({ type: MovementType.ISSUE, input });
-    return this.create(MovementType.ISSUE, entry.input as CreateIssueInput, entryFor(entry));
+    const issue = entry.input as CreateIssueInput;
+    const mapped = entryFor(entry);
+    if (ctx.editRequestId !== undefined) mapped.specific.editRequestId = ctx.editRequestId;
+    return this.create(MovementType.ISSUE, issue, mapped, {
+      // Under the item's ledger lock, which every issue of the item takes, so two issues each within
+      // plan alone serialise and the second reads the first's quantity (D-026, Review Focus 3). Only
+      // here: a correction's replacement is not a new issue and is never held to the plan.
+      afterLock: () =>
+        this.plans.assertWithinPlan(
+          issue.projectId,
+          issue.itemId,
+          { block: issue.block ?? null, element: issue.element ?? null },
+          issue.qty,
+        ),
+    });
   }
 
   /**

@@ -64,6 +64,8 @@ function Comparison({ request, locale }: { request: EditRequestView; locale: Loc
   const { t } = useTranslation('movements');
   const { movement, proposed } = request;
   const timeZone = useCompanyTimeZone();
+  // An ISSUE request proposes a new row: there is no original to compare against.
+  if (!movement) return null;
   if (request.kind === 'VOID' || !proposed) return <p className="text-sm text-slate-700">{t('editRequests.voidProposal')}</p>;
   const rows = compare(movement, proposed, locale, (d) => t(`editRequests.direction.${d}`, { defaultValue: d }), timeZone);
   const th = 'px-2 py-1 text-start text-xs font-semibold text-slate-600';
@@ -103,10 +105,38 @@ const STATUS_TONE: Record<string, string> = {
   CANCELLED: 'bg-slate-100 text-slate-700',
 };
 
+/**
+ * An ISSUE request (D-026): an over-plan issue waiting for approval. It names no movement, so only
+ * the proposed body is shown, minimally; the full view is Task 10's.
+ */
+function ProposedIssueSummary({ request, locale }: { request: EditRequestView; locale: LocaleValue }) {
+  const { t } = useTranslation('movements');
+  const timeZone = useCompanyTimeZone();
+  const proposed = request.proposed ?? {};
+  const text = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
+  const qty = text(proposed.qty);
+  const at = text(proposed.occurredAt);
+  const day = at && !Number.isNaN(new Date(at).getTime()) ? dayInZone(at, timeZone) : null;
+  const tags = [text(proposed.block), text(proposed.element)].filter((v): v is string => v !== null);
+  return (
+    <div className="space-y-1">
+      <p className="font-semibold text-slate-900">{t('editRequests.kindIssue')}</p>
+      <p className="text-sm text-slate-600">
+        {qty === null ? DASH : formatQty(qty, locale)} · {day ?? DASH}
+        {tags.map((tag) => (
+          <span key={tag}> · <bdi>{tag}</bdi></span>
+        ))}
+      </p>
+      <p className="text-sm text-slate-700"><bdi>{request.reason}</bdi></p>
+    </div>
+  );
+}
+
 function Summary({ request, locale }: { request: EditRequestView; locale: LocaleValue }) {
   const { t } = useTranslation('movements');
   const { movement } = request;
   const timeZone = useCompanyTimeZone();
+  if (!movement) return <ProposedIssueSummary request={request} locale={locale} />;
   return (
     <div className="space-y-1">
       <p className="font-semibold text-slate-900">
