@@ -175,6 +175,26 @@ describe('alerts', () => {
     ]);
   });
 
+  it('expiry clears once later receipts cover the balance (ruling M3a-R11, FIFO approximation)', async () => {
+    const milk = await newItem({ code: 'MLK-01', tracksExpiry: true });
+    const r1 = (await receipt({ itemId: milk, qty: '10', expiryDate: '2030-01-20', occurredAt: ago(10 * HOUR) }).expect(201)).body.id;
+    // A later receipt: 20 of stock that is NOT the expiring receipt's.
+    await receipt({ itemId: milk, qty: '20', expiryDate: '2031-01-01', occurredAt: ago(5 * HOUR) }).expect(201);
+    // An earlier-dated receipt entered afterwards is not "after" R1 in the ledger order.
+    await receipt({ itemId: milk, qty: '1', occurredAt: ago(20 * HOUR) }).expect(201);
+    await issue({ itemId: milk, qty: '6' }).expect(201);
+    at(new Date('2030-01-15T09:00:00Z'));
+
+    // Balance 25 > 20 received after R1: some of R1 may still be on hand.
+    expect(ofType(await alertsOf(sm.token), AlertType.EXPIRY_SOON)).toEqual([
+      expect.objectContaining({ itemId: milk, movementId: r1, date: '2030-01-20' }),
+    ]);
+
+    // Balance 19 <= 20: under FIFO all of R1 has gone out.
+    await issue({ itemId: milk, qty: '6' }).expect(201);
+    expect(ofType(await alertsOf(sm.token), AlertType.EXPIRY_SOON)).toEqual([]);
+  });
+
   it('PLAN_REACHED / PLAN_EXCEEDED: lines whose actual reaches or passes the plan, from plan vs actual', async () => {
     const reached = (await post('/plans', { projectId: projectA, itemId, block: 'A1', plannedQty: '20' }, sm.token).expect(201)).body.id;
     const exceeded = (await post('/plans', { projectId: projectA, itemId, block: 'B1', plannedQty: '10' }, sm.token).expect(201)).body
