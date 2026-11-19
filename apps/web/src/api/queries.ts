@@ -432,6 +432,8 @@ export function createApi(fetcher: Fetcher) {
     /** The cached balance behind the over-issue warning. Early warning only: the server decides (section 7.2). */
     stockBalance: (itemId: string, projectId: string) => fetcher<StockBalance>(`/stock/balance${qs({ itemId, projectId })}`),
     listTransfers: (params: TransferListParams = {}) => fetcher<TransferPage>(`/transfers${qs({ ...params })}`),
+    /** The active projects a transfer from `fromProjectId` may go to: id and name only, and the only list a storekeeper can read. */
+    transferDestinations: (fromProjectId: string) => fetcher<TransferProjectRef[]>(`/transfers/destinations${qs({ fromProjectId })}`),
     getTransfer: (id: string) => fetcher<TransferView>(`/transfers/${id}`),
     dispatchTransfer: (input: DispatchTransferBody) => fetcher<TransferView>('/transfers', json('POST', input)),
     receiveTransfer: (id: string, input: ReceiveTransferBody) => fetcher<TransferView>(`/transfers/${id}/receive`, json('POST', input)),
