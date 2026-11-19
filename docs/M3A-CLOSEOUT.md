@@ -1,7 +1,7 @@
 # M3a close-out — company timezone, project lists, plans, assets, alerts
 
 Written at the end of the M3a session so the next one can start from this file rather than from
-the ledger. Branch `m3a-plans-assets-alerts`, off `master` at the M2 merge `9b28439`; 22 commits
+the ledger. Branch `m3a-plans-assets-alerts`, off `master` at the M2 merge `9b28439`; 25 commits
 including the browser e2e and this close-out. M3 was split in two: M3a is the data and the
 screens below, M3b is the dashboard, the reports and their PDF and Excel exports.
 
@@ -9,32 +9,28 @@ The binding spec is still `HANDOVER.md`. Where this file disagrees with it, HAND
 
 ## State of the suites
 
-All run once, in one chain, on `8d85e35` (the browser e2e and the §17 ticks; this file is docs only):
-`pnpm lint && pnpm typecheck && pnpm build && pnpm test && pnpm --filter @raseed/api test:e2e && pnpm test:e2e:guard && pnpm test:e2e:browser`.
+All run on `f5a57b0` (the last test commit; this file is docs only), step by step rather than in
+one chain to keep memory bounded, each step green before the next: `pnpm lint`, `pnpm typecheck`,
+`pnpm build`, `pnpm --filter @raseed/shared test`, `pnpm --filter @raseed/api test`,
+`pnpm --filter @raseed/web test -- --maxWorkers=2 --minWorkers=1`, `pnpm --filter @raseed/api test:e2e`,
+`pnpm test:e2e:guard`, `pnpm test:e2e:browser`. The chain form,
+`pnpm lint && pnpm typecheck && pnpm build && pnpm test && pnpm --filter @raseed/api test:e2e && pnpm test:e2e:guard && pnpm test:e2e:browser`,
+runs the same suites.
 
 | suite | count | command |
 |---|---|---|
 | shared | 91 across 10 files | `pnpm --filter @raseed/shared test` |
 | api unit | 217 across 20 suites | `pnpm --filter @raseed/api test` |
-| web | 519 across 40 files | `pnpm --filter @raseed/web test` |
-| api e2e | 634 across 34 suites: **633 passed, 1 failed** (see below) | `pnpm --filter @raseed/api test:e2e` |
+| web | 521 across 40 files | `pnpm --filter @raseed/web test` |
+| api e2e | 635 across 34 suites | `pnpm --filter @raseed/api test:e2e` |
 | RTL gate | clean (`logical-css: ok`) | `pnpm lint:rtl` (inside `pnpm lint`) |
 | database guard | 5 | `pnpm test:e2e:guard` |
 | browser | 7 (the 6 from M0–M2, plus 1 in `e2e/m3a-flow.spec.ts`) | `pnpm test:e2e:browser` |
 
 `pnpm lint` (which includes `lint:rtl` and `lint:root`), `pnpm typecheck` and `pnpm build` are
-clean. 1,473 tests, from 1,267 at the end of M2.
-
-**The one failure is a clock-dependent test, not a regression of this task.** `test/movements.e2e-spec.ts`,
-"allows a STOREKEEPER to back-date to exactly backdateLimitDays ago, dated midnight", builds its
-boundary as UTC midnight seven days ago, while D-024 counts the back-date limit in company days
-(`Africa/Nairobi` by default, UTC+3). Between 21:00 and 24:00 UTC the company's day is already the
-next one, so UTC midnight seven days back is the company's eighth day back and the server is right
-to refuse it (403). The gate ran at 22:21 UTC; the suite alone reproduced it at 22:23 UTC, and the
-guard and browser steps the chain then skipped were run straight after and passed (5 and 7). The
-fix is the test's: build the boundary as the company-zone midnight (`zonedDayBounds(addDays(dayInZone(now,
-zone), -7), zone).start`). Outside that three-hour window the suite passes, as it did at
-every earlier task's gate.
+clean. 1,476 tests, from 1,267 at the end of M2. The api e2e ran at 22:34 UTC, inside the
+21:00–24:00 UTC window where the back-date boundary test used to fail before ruling M3a-R9 moved
+its boundary into company days.
 
 **Never run `pnpm dev` or any API watcher.** It locks the Prisma engine DLL
 (`query_engine-windows.dll.node`) and every later `prisma generate` fails with `EPERM`.
@@ -104,11 +100,11 @@ is closed.
 
 ## Owed to you, not to the code
 
-1. **A native Arabic speaker's review of every new M3a string.** 192 new keys in
+1. **A native Arabic speaker's review of every new M3a string.** 193 new keys in
    `apps/web/src/locales/ar/`:
    - `plan.json`, all of it (27 keys, a new file);
    - `assets.json`, all of it (65 keys, a new file);
-   - `alerts.json`, all of it (29 keys, a new file), including the six `banner_*` plural forms;
+   - `alerts.json`, all of it (30 keys, a new file), including the six `banner_*` plural forms;
    - `movements.json`, 16 keys: `entry.{expiry,expiryHint}`, `entry.errors.expiry`, `entry.tags.*`,
      `entry.overPlan.*`, `editRequests.{kindIssue,reasonLabel,itemUnavailable}`;
    - `settings.json`, 33 keys: `company.*` (the new company settings screen),
@@ -119,9 +115,9 @@ is closed.
    - `common.json`, `nav.{plan,alerts,assets,company}`.
 
    Worth a specific look: "تجاوز الخطة" is both the plan row's overrun badge (`plan.overrun`) and the
-   PLAN_EXCEEDED alert type, which is right only if the client reads them as one thing; an alert row
-   for a plan labels the planned quantity with `alerts.threshold`, "الحد الأدنى" (minimum), which
-   reads wrongly for PLAN_REACHED and PLAN_EXCEEDED; "فئة" is used for an asset's category where
+   PLAN_EXCEEDED alert type, which is right only if the client reads them as one thing; "المخطط"
+   labels a plan alert's planned quantity (`alerts.planned`) as on the plan screen, while other
+   alerts keep "الحد الأدنى"; "فئة" is used for an asset's category where
    `errors.json` says "تصنيف" for an item's; and "مفقود" serves both as the LOST condition and the
    lost column. M1's and M2's review items are still open beside these.
 2. **D-026, the over-plan approval: a client question.** Only a storekeeper is held; the stores
@@ -148,6 +144,7 @@ is closed.
    - **Ruling M3a-R6:** the TRANSFER_SHORT window "today−30 .. today" (31 company days inclusive) is accepted as "within the last 30 days" — cost if wrong: one extra day of an informational alert.
    - **Ruling M3a-R7:** Task 11 fix round adds an asset create/edit form (STORES_MANAGER) — §8.8 "Assets: list, assign, return, history" plus §7.7's fields are unusable if assets can only be created through the raw API; plan Task 11 omitted it (plan defect) — cost if wrong: one extra form.
    - **Ruling M3a-R8:** the banner counts alerts (one per alert, = server `counts`), not summed quantities; EDIT_REQUESTS_PENDING stays one alert whose row shows N — matches the server contract and avoids client arithmetic — cost if wrong: a manager with only pending requests sees "1 alert" until they open the page.
+   - **Ruling M3a-R9:** the clock-dependent movements e2e is fixed in Task 13's fix round (compute the boundary with zonedDayBounds(addDays(dayInZone(now,tz),-7),tz).start and pin both sides) — Task 2's D-024 change made it time-of-day dependent; owner by proximity is the closing task — cost if wrong: none.
 5. **The deployment items carried from M1 and M2, all still open** (none of them code):
    - The throttle store is per-process, so the first horizontal scale-up multiplies every rate
      limit by the instance count (D-008).
@@ -182,10 +179,6 @@ is closed.
 - **The item card shows no block, floor or element column**: the tags are on the card's rows (the
   browser e2e reads the canonical "Block A" from the card's response) and in the correct and
   request-change forms, not in the table.
-- **The alert banner's last known total is module state** and is not cleared on sign-out, so a
-  second user signing in on the same tab can briefly see the first user's count (indefinitely if
-  their own first read fails). Queued at the time of writing as Task 12's second fix round, after
-  this close-out; if it has landed, this entry is closed.
 - **The edit-request queue fetches each ISSUE request's item separately** (N reads); fine at
   pilot volumes.
 - **The minimum-quantity alert fires at a zero balance when the minimum is 0** ("at or below"),
@@ -193,10 +186,12 @@ is closed.
 - **The apartment tag carries over between consecutive issues** on the entry screen (the other tags
   are lists and reset).
 - **Arabic copy is provisional** until the review in item 1 above.
-- **`e2e/m3a-flow.spec.ts` makes two writes through the API that a screen would make if it existed**:
-  `requireApprovalOverPlan` is set with `PATCH /projects/:id` (no screen carries the setting yet),
-  and the first issue is posted with the lower-case "block a" (the entry screen offers the list's
-  values as a select, so it cannot send another spelling). It needs no admin database connection:
+- **`e2e/m3a-flow.spec.ts` does three steps through the API rather than a screen**:
+  `requireApprovalOverPlan` is set with `PATCH /projects/:id` (no screen carries the setting yet);
+  the first issue is posted with the lower-case "block a" (the entry screen offers the list's
+  values as a select, so it cannot send another spelling); and the stored "Block A" is read from
+  the card screen's own `GET /items/:id/card` response (the card table has no tag column). It
+  needs no admin database connection:
   one project fits BASIC and nothing is aged. Its single test is serial with its own company.
 
 ## What is deferred, and to where
