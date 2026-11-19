@@ -13,6 +13,7 @@ jobs:
   check:
     name: lint, typecheck, unit tests
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -34,6 +35,7 @@ jobs:
   e2e:
     name: API e2e against Postgres
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16-alpine
@@ -102,11 +104,11 @@ jobs:
           NODE_ENV=test
           PORT=3000
           TRUST_PROXY=0
-          DATABASE_URL="postgresql://raseed_app:raseed_app_ci@localhost:5432/raseed_test?schema=public"
+          DATABASE_URL="postgresql://raseed_app:raseed_app_ci@localhost:5432/raseed_test?schema=public&connection_limit=10"
           MIGRATION_DATABASE_URL="postgresql://raseed_owner:raseed_owner_ci@localhost:5432/raseed_test?schema=public"
           AUTH_DATABASE_URL="postgresql://raseed_auth:raseed_auth_ci@localhost:5432/raseed_test?schema=public"
           ADMIN_DATABASE_URL="postgresql://raseed:raseed_ci@localhost:5432/raseed_test?schema=public"
-          TEST_DATABASE_URL="postgresql://raseed_app:raseed_app_ci@localhost:5432/raseed_test?schema=public"
+          TEST_DATABASE_URL="postgresql://raseed_app:raseed_app_ci@localhost:5432/raseed_test?schema=public&connection_limit=10"
           TEST_MIGRATION_DATABASE_URL="postgresql://raseed_owner:raseed_owner_ci@localhost:5432/raseed_test?schema=public"
           TEST_AUTH_DATABASE_URL="postgresql://raseed_auth:raseed_auth_ci@localhost:5432/raseed_test?schema=public"
           TEST_ADMIN_DATABASE_URL="postgresql://raseed:raseed_ci@localhost:5432/raseed_test?schema=public"
@@ -154,6 +156,7 @@ jobs:
   browser:
     name: browser e2e (Playwright)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16-alpine
@@ -222,11 +225,11 @@ jobs:
           NODE_ENV=test
           PORT=3000
           TRUST_PROXY=0
-          DATABASE_URL="postgresql://raseed_app:raseed_app_ci@localhost:5432/raseed_test?schema=public"
+          DATABASE_URL="postgresql://raseed_app:raseed_app_ci@localhost:5432/raseed_test?schema=public&connection_limit=10"
           MIGRATION_DATABASE_URL="postgresql://raseed_owner:raseed_owner_ci@localhost:5432/raseed_test?schema=public"
           AUTH_DATABASE_URL="postgresql://raseed_auth:raseed_auth_ci@localhost:5432/raseed_test?schema=public"
           ADMIN_DATABASE_URL="postgresql://raseed:raseed_ci@localhost:5432/raseed_test?schema=public"
-          TEST_DATABASE_URL="postgresql://raseed_app:raseed_app_ci@localhost:5432/raseed_test?schema=public"
+          TEST_DATABASE_URL="postgresql://raseed_app:raseed_app_ci@localhost:5432/raseed_test?schema=public&connection_limit=10"
           TEST_MIGRATION_DATABASE_URL="postgresql://raseed_owner:raseed_owner_ci@localhost:5432/raseed_test?schema=public"
           TEST_AUTH_DATABASE_URL="postgresql://raseed_auth:raseed_auth_ci@localhost:5432/raseed_test?schema=public"
           TEST_ADMIN_DATABASE_URL="postgresql://raseed:raseed_ci@localhost:5432/raseed_test?schema=public"
@@ -283,6 +286,7 @@ jobs:
   build:
     name: production build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
