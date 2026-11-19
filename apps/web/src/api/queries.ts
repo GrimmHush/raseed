@@ -194,6 +194,41 @@ export interface CorrectionResult {
   replacement: Movement;
 }
 
+export interface EditRequestMovement {
+  id: string;
+  type: string;
+  direction: 'IN' | 'OUT';
+  projectId: string;
+  itemId: string;
+  qty: string;
+  unitPrice: string | null;
+  occurredAt: string;
+  createdAt: string;
+  voided: boolean;
+  docNo: string | null;
+  item: { id: string; code: string; nameEn: string | null; nameAr: string | null };
+}
+
+/** One edit request as GET /edit-requests answers. `proposed` is the replacement body of a CORRECT (any shape the movement's type takes), null for a VOID. */
+export interface EditRequestView {
+  id: string;
+  kind: 'VOID' | 'CORRECT';
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+  reason: string;
+  createdAt: string;
+  proposed: Record<string, unknown> | null;
+  requestedBy: { id: string; name: string };
+  decidedBy?: { id: string; name: string };
+  decidedAt?: string;
+  decisionNote?: string;
+  movement: EditRequestMovement;
+}
+
+export interface EditRequestPage {
+  items: EditRequestView[];
+  nextCursor: string | null;
+}
+
 export type EditRequestBody =
   | { kind: 'VOID'; movementId: string; reason: string }
   | { kind: 'CORRECT'; movementId: string; reason: string; replacement: EntryBody };
@@ -234,6 +269,21 @@ export interface CardRow {
   /** The running balance went below zero here. Reported, never an error (section 14). */
   negative: boolean;
   runningBalance: { qty: string; avgCost: string; value: string } | null;
+  /** The server's verdict on what this reader may do to the row (actionsFor). The UI offers exactly these and decides nothing. */
+  actions: CardRowActions;
+  /** Why a voided row was voided. */
+  voidReason: string | null;
+  /** The movement that replaced this one in a correction. */
+  replacedBy: string | null;
+  /** Set when the row is one side of a transfer. */
+  transferId: string | null;
+  createdById: string;
+}
+
+export interface CardRowActions {
+  void: boolean;
+  correct: boolean;
+  requestEdit: boolean;
 }
 
 export interface ItemCard {
@@ -289,6 +339,13 @@ export function createApi(fetcher: Fetcher) {
     /** Void plus replacement in one step. The API has no single-movement GET, so a caller prefills from the row it already holds. */
     correctMovement: (id: string, input: { reason: string; replacement: EntryBody }) =>
       fetcher<CorrectionResult>(`/movements/${id}/correct`, json('POST', input)),
+    voidMovement: (id: string, input: { reason: string }) => fetcher<unknown>(`/movements/${id}/void`, json('POST', input)),
+    listEditRequests: (params: { status?: string; cursor?: string; limit?: number } = {}) =>
+      fetcher<EditRequestPage>(`/edit-requests${qs({ ...params })}`),
+    editRequestPendingCount: () => fetcher<{ count: number }>('/edit-requests/pending-count'),
+    approveEditRequest: (id: string, input: { note?: string }) => fetcher<EditRequestView>(`/edit-requests/${id}/approve`, json('POST', input)),
+    rejectEditRequest: (id: string, input: { note?: string }) => fetcher<EditRequestView>(`/edit-requests/${id}/reject`, json('POST', input)),
+    cancelEditRequest: (id: string) => fetcher<EditRequestView>(`/edit-requests/${id}/cancel`, { method: 'POST' }),
     createEditRequest: (input: EditRequestBody) => fetcher<{ id: string; status: string }>('/edit-requests', json('POST', input)),
     /**
      * The late price entry of section 7.3. The server replays the item's ledger from this receipt

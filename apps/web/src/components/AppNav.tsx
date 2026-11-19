@@ -1,7 +1,10 @@
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink } from 'react-router-dom';
-import { COMPANY_WIDE_ROLES, Role } from '@raseed/shared';
+import { COMPANY_WIDE_ROLES, formatInt, Role, type LocaleValue } from '@raseed/shared';
+import { useApi } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
+import { EDIT_REQUESTS_CHANGED } from '../routes/EditRequests';
 
 export interface NavEntry {
   to: string;
@@ -17,14 +20,38 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
   { to: '/', labelKey: 'nav.dashboard' },
   { to: '/items', labelKey: 'nav.items' },
   { to: '/movements/new', labelKey: 'nav.movements', roles: [Role.STOREKEEPER, Role.STORES_MANAGER] },
+  { to: '/edit-requests', labelKey: 'nav.editRequests', roles: [Role.STOREKEEPER, Role.STORES_MANAGER] },
   { to: '/settings/users', labelKey: 'nav.users', roles: COMPANY_WIDE_ROLES },
   { to: '/settings/projects', labelKey: 'nav.projects', roles: COMPANY_WIDE_ROLES },
 ];
 
 export function AppNav() {
-  const { t } = useTranslation('common');
+  const { t, i18n } = useTranslation('common');
+  const locale = i18n.language as LocaleValue;
   const { session } = useAuth();
   const role = session?.user.role;
+  const api = useApi();
+  const [pending, setPending] = useState(0);
+  const isManager = role === Role.STORES_MANAGER;
+
+  // The count is the manager's to act on, so only the manager asks for it. A failed read leaves the
+  // badge off: a nav that errors is worse than one that is a little behind.
+  const refresh = useCallback(async () => {
+    try {
+      const result = await api.editRequestPendingCount();
+      setPending(typeof result?.count === 'number' ? result.count : 0);
+    } catch {
+      setPending(0);
+    }
+  }, [api]);
+  useEffect(() => {
+    if (!isManager) return;
+    void refresh();
+    const onChanged = () => void refresh();
+    window.addEventListener(EDIT_REQUESTS_CHANGED, onChanged);
+    return () => window.removeEventListener(EDIT_REQUESTS_CHANGED, onChanged);
+  }, [isManager, refresh]);
+
   const visible = NAV_ENTRIES.filter((entry) => !entry.roles || (role !== undefined && entry.roles.includes(role)));
 
   return (
@@ -41,6 +68,15 @@ export function AppNav() {
                 }`}
             >
               {t(entry.labelKey)}
+              {entry.to === '/edit-requests' && isManager && pending > 0 && (
+                <span
+                  data-testid="pending-badge"
+                  aria-label={t('nav.pendingCount', { n: formatInt(pending, locale) })}
+                  className="ms-1.5 rounded-full bg-brand-700 px-1.5 text-xs font-bold text-white tabular-nums"
+                >
+                  {formatInt(pending, locale)}
+                </span>
+              )}
             </NavLink>
           </li>
         ))}

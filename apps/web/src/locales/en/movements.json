@@ -122,6 +122,38 @@
     "pricePending": "Price pending",
     "empty": "No movements in this period.",
     "noProject": "There is no project to show this card for. Ask a manager to assign you to one.",
-    "loadMore": "Load more"
+    "loadMore": "Load more",
+    "voidReason": "Reason",
+    "viewTransfer": "View transfer",
+    "rowActions": { "void": "Void", "correct": "Correct", "requestEdit": "Request change" }
+  },
+  "void": {
+    "title": "Void this movement",
+    "body": "The movement stays on the card, struck through, and its effect on the balance is reversed.",
+    "reason": "Reason",
+    "reasonInvalid": "Give a reason of at least 3 characters.",
+    "confirm": "Void movement"
+  },
+  "editRequests": {
+    "title": "Edit requests",
+    "managerHint": "Requests waiting for your decision.",
+    "ownHint": "Changes you have asked a manager to make.",
+    "emptyQueue": "No requests are waiting.",
+    "emptyOwn": "You have not made any requests.",
+    "requestedBy": "Requested by",
+    "kindVoid": "Void",
+    "kindCorrect": "Correction",
+    "voidProposal": "Void this movement.",
+    "field": "Field",
+    "original": "Original",
+    "proposed": "Proposed",
+    "fields": { "qty": "Quantity", "unitPrice": "Unit price", "date": "Date", "direction": "Direction" },
+    "direction": { "IN": "In", "OUT": "Out" },
+    "note": "Note (optional)",
+    "approve": "Approve",
+    "reject": "Reject",
+    "cancel": "Cancel request",
+    "decisionNote": "Note",
+    "status": { "PENDING": "Pending", "APPROVED": "Approved", "REJECTED": "Rejected", "CANCELLED": "Cancelled" }
   }
 }

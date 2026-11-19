@@ -205,14 +205,14 @@ describe('Catalog', () => {
       expect(await screen.findByText('CEM-01')).toBeInTheDocument();
       // ...but are offered no way to change it.
       expect(screen.queryByRole('link', { name: 'Add item' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('link', { name: /^Edit/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /^Edit(?! requests)/ })).not.toBeInTheDocument();
     });
 
     it('hides it from MANAGEMENT too: only the stores manager controls the codes', async () => {
       open('MANAGEMENT', { '/catalog/items': MIXED });
       expect(await screen.findByText('CEM-01')).toBeInTheDocument();
       expect(screen.queryByRole('link', { name: 'Add item' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('link', { name: /^Edit/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /^Edit(?! requests)/ })).not.toBeInTheDocument();
     });
 
     it('offers a STORES_MANAGER the add and edit links (the control for the two above)', async () => {

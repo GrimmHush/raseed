@@ -1,0 +1,292 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { dec, EditRequestStatus, formatMoney, formatQty, Role, type LocaleValue } from '@raseed/shared';
+import { useApi, type EditRequestMovement, type EditRequestView } from '../api/queries';
+import { useAuth } from '../auth/AuthProvider';
+import { useErrorText } from '../auth/formErrors';
+import { AppHeader } from '../components/AppHeader';
+import { displayName } from '../components/itemName';
+import { localDay } from '../components/movementBody';
+import { Alert } from '../components/ui/Alert';
+import { Button } from '../components/ui/Button';
+import { Field } from '../components/ui/Field';
+import { Input } from '../components/ui/Input';
+
+const DASH = '—';
+
+/** Told to the nav so its pending badge follows a decision without a reload. */
+export const EDIT_REQUESTS_CHANGED = 'raseed:edit-requests-changed';
+
+const same = (a: string | null | undefined, b: string | null | undefined): boolean => {
+  if (a == null || b == null) return a == b;
+  try {
+    return dec(a).eq(dec(b));
+  } catch {
+    return a === b;
+  }
+};
+
+interface Compared {
+  field: 'qty' | 'unitPrice' | 'date' | 'direction';
+  before: string;
+  after: string;
+  changed: boolean;
+}
+
+/** The fields a correction can change, original beside proposed. A field the proposal does not carry reads as a dash. */
+function compare(movement: EditRequestMovement, proposed: Record<string, unknown>, locale: LocaleValue, dirText: (d: string) => string): Compared[] {
+  const str = (v: unknown): string | null => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : null);
+  const money = (v: string | null) => (v === null ? DASH : formatMoney(v, locale));
+  const proposedQty = str(proposed.qty);
+  const proposedPrice = str(proposed.unitPrice);
+  const proposedAt = str(proposed.occurredAt);
+  const proposedDir = str(proposed.direction);
+  const beforeDay = localDay(new Date(movement.occurredAt));
+  const afterDay = proposedAt && !Number.isNaN(new Date(proposedAt).getTime()) ? localDay(new Date(proposedAt)) : null;
+  const rows: Compared[] = [
+    { field: 'qty', before: formatQty(movement.qty, locale), after: proposedQty === null ? DASH : formatQty(proposedQty, locale), changed: !same(movement.qty, proposedQty) },
+    { field: 'unitPrice', before: money(movement.unitPrice), after: money(proposedPrice), changed: !same(movement.unitPrice, proposedPrice) },
+    { field: 'date', before: beforeDay, after: afterDay ?? DASH, changed: afterDay !== beforeDay },
+  ];
+  // Only an adjustment carries a direction of its own.
+  if (proposedDir !== null) {
+    rows.push({ field: 'direction', before: dirText(movement.direction), after: dirText(proposedDir), changed: proposedDir !== movement.direction });
+  }
+  return rows;
+}
+
+function Comparison({ request, locale }: { request: EditRequestView; locale: LocaleValue }) {
+  const { t } = useTranslation('movements');
+  const { movement, proposed } = request;
+  if (request.kind === 'VOID' || !proposed) return <p className="text-sm text-slate-700">{t('editRequests.voidProposal')}</p>;
+  const rows = compare(movement, proposed, locale, (d) => t(`editRequests.direction.${d}`, { defaultValue: d }));
+  const th = 'px-2 py-1 text-start text-xs font-semibold text-slate-600';
+  const td = 'px-2 py-1 text-start tabular-nums';
+  return (
+    <table className="w-full text-sm">
+      <thead>
+        <tr>
+          <th scope="col" className={th}>{t('editRequests.field')}</th>
+          <th scope="col" className={th}>{t('editRequests.original')}</th>
+          <th scope="col" className={th}>{t('editRequests.proposed')}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.field}>
+            <th scope="row" className={`${td} font-medium text-slate-700`}>{t(`editRequests.fields.${r.field}`)}</th>
+            <td className={td}>{r.before}</td>
+            <td
+              className={`${td} ${r.changed ? 'rounded bg-amber-100 font-semibold text-amber-900' : ''}`}
+              data-field={r.field}
+              data-changed={r.changed ? 'true' : 'false'}
+            >
+              {r.after}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+const STATUS_TONE: Record<string, string> = {
+  PENDING: 'bg-amber-100 text-amber-900',
+  APPROVED: 'bg-emerald-100 text-emerald-900',
+  REJECTED: 'bg-red-100 text-red-900',
+  CANCELLED: 'bg-slate-100 text-slate-700',
+};
+
+function Summary({ request, locale }: { request: EditRequestView; locale: LocaleValue }) {
+  const { t } = useTranslation('movements');
+  const { movement } = request;
+  return (
+    <div className="space-y-1">
+      <p className="font-semibold text-slate-900">
+        <bdi className="font-mono">{movement.item.code}</bdi> <bdi>{displayName(movement.item, locale)}</bdi>
+      </p>
+      <p className="text-sm text-slate-600">
+        {t(`types.${movement.type}`)} · {formatQty(movement.qty, locale)} · {localDay(new Date(movement.occurredAt))}
+      </p>
+      <p className="text-sm text-slate-700">
+        {t(request.kind === 'VOID' ? 'editRequests.kindVoid' : 'editRequests.kindCorrect')}
+        {': '}<bdi>{request.reason}</bdi>
+      </p>
+    </div>
+  );
+}
+
+/** One request in the manager's queue: the comparison, an optional note, and the two decisions. */
+function QueueItem({ request, locale, onDecided }: { request: EditRequestView; locale: LocaleValue; onDecided: (id: string) => void }) {
+  const { t } = useTranslation(['movements', 'common']);
+  const api = useApi();
+  const { forError } = useErrorText();
+  const [note, setNote] = useState('');
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState<'approve' | 'reject' | null>(null);
+
+  async function decide(kind: 'approve' | 'reject') {
+    setFailure(null);
+    setBusy(kind);
+    const body = note.trim() ? { note: note.trim() } : {};
+    try {
+      await (kind === 'approve' ? api.approveEditRequest(request.id, body) : api.rejectEditRequest(request.id, body));
+      onDecided(request.id);
+    } catch (error) {
+      // The request stays where it is: a refused approval changed nothing on the server either.
+      setFailure(forError(error));
+      setBusy(null);
+    }
+  }
+
+  return (
+    <li className="space-y-3 rounded-xl border border-slate-200 bg-white p-4" data-testid="edit-request">
+      <p className="text-xs text-slate-500">
+        {t('movements:editRequests.requestedBy')} <bdi>{request.requestedBy.name}</bdi> · {localDay(new Date(request.createdAt))}
+      </p>
+      <Summary request={request} locale={locale} />
+      <Comparison request={request} locale={locale} />
+      {failure && <Alert>{failure}</Alert>}
+      <Field id={`note-${request.id}`} label={t('movements:editRequests.note')}>
+        <Input className="min-h-11" value={note} onChange={(event) => setNote(event.target.value)} />
+      </Field>
+      <div className="flex flex-wrap gap-2">
+        <Button className="min-h-11" loading={busy === 'approve'} disabled={busy !== null} onClick={() => void decide('approve')}>
+          {t('movements:editRequests.approve')}
+        </Button>
+        <Button variant="ghost" className="min-h-11" loading={busy === 'reject'} disabled={busy !== null} onClick={() => void decide('reject')}>
+          {t('movements:editRequests.reject')}
+        </Button>
+      </div>
+    </li>
+  );
+}
+
+/** One of the storekeeper's own requests: its status, how it was decided, and Cancel while it is still pending. */
+function OwnItem({ request, locale, onChanged }: { request: EditRequestView; locale: LocaleValue; onChanged: (next: EditRequestView) => void }) {
+  const { t } = useTranslation(['movements', 'common']);
+  const api = useApi();
+  const { forError } = useErrorText();
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function cancel() {
+    setFailure(null);
+    setBusy(true);
+    try {
+      onChanged(await api.cancelEditRequest(request.id));
+    } catch (error) {
+      setFailure(forError(error));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <li className="space-y-2 rounded-xl border border-slate-200 bg-white p-4" data-testid="edit-request">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_TONE[request.status] ?? STATUS_TONE.CANCELLED}`}>
+          {t(`movements:editRequests.status.${request.status}`)}
+        </span>
+        <span className="text-xs text-slate-500">{localDay(new Date(request.createdAt))}</span>
+      </div>
+      <Summary request={request} locale={locale} />
+      {request.decisionNote && (
+        <p className="text-sm text-slate-700">{t('movements:editRequests.decisionNote')}: <bdi>{request.decisionNote}</bdi></p>
+      )}
+      {failure && <Alert>{failure}</Alert>}
+      {request.status === EditRequestStatus.PENDING && (
+        <Button variant="ghost" className="min-h-11" loading={busy} onClick={() => void cancel()}>
+          {t('movements:editRequests.cancel')}
+        </Button>
+      )}
+    </li>
+  );
+}
+
+/**
+ * Edit requests (section 7.4). The stores manager works the pending queue and decides; a storekeeper
+ * sees their own requests and may withdraw one while it is pending. Which is shown follows the role,
+ * and the API scopes the list the same way, so a hidden control is a courtesy, not the guarantee.
+ */
+export function EditRequests() {
+  const { t, i18n } = useTranslation(['movements', 'common']);
+  const { session } = useAuth();
+  const api = useApi();
+  const { forError } = useErrorText();
+  const locale = i18n.language as LocaleValue;
+  const isManager = session?.user.role === Role.STORES_MANAGER;
+  const [items, setItems] = useState<EditRequestView[] | null>(null);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const latest = useRef(0);
+
+  const load = useCallback(async () => {
+    const run = ++latest.current;
+    setError(null);
+    try {
+      const page = await api.listEditRequests(isManager ? { status: EditRequestStatus.PENDING } : {});
+      if (run !== latest.current) return;
+      setItems(page.items);
+      setCursor(page.nextCursor);
+    } catch (failure) {
+      if (run === latest.current) setError(forError(failure));
+    }
+  }, [api, forError, isManager]);
+  useEffect(() => { if (session) void load(); }, [load, session]);
+
+  async function loadMore() {
+    if (!cursor) return;
+    setLoadingMore(true);
+    try {
+      const page = await api.listEditRequests({ ...(isManager ? { status: EditRequestStatus.PENDING } : {}), cursor });
+      setItems((current) => [...(current ?? []), ...page.items]);
+      setCursor(page.nextCursor);
+    } catch (failure) {
+      setError(forError(failure));
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  const announce = () => window.dispatchEvent(new Event(EDIT_REQUESTS_CHANGED));
+
+  return (
+    <div className="min-h-dvh">
+      <AppHeader />
+      <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+        <h1 className="text-2xl font-bold text-slate-900">{t('movements:editRequests.title')}</h1>
+        <p className="text-sm text-slate-600">{t(isManager ? 'movements:editRequests.managerHint' : 'movements:editRequests.ownHint')}</p>
+        {error && (
+          <div className="space-y-2">
+            <Alert>{error}</Alert>
+            <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
+          </div>
+        )}
+        {items && items.length === 0 && <p className="text-slate-600">{t(isManager ? 'movements:editRequests.emptyQueue' : 'movements:editRequests.emptyOwn')}</p>}
+        {items && items.length > 0 && (
+          <ul className="space-y-4">
+            {items.map((request) =>
+              isManager ? (
+                <QueueItem
+                  key={request.id}
+                  request={request}
+                  locale={locale}
+                  onDecided={(id) => { setItems((current) => (current ?? []).filter((r) => r.id !== id)); announce(); }}
+                />
+              ) : (
+                <OwnItem
+                  key={request.id}
+                  request={request}
+                  locale={locale}
+                  onChanged={(next) => { setItems((current) => (current ?? []).map((r) => (r.id === next.id ? next : r))); announce(); }}
+                />
+              ),
+            )}
+          </ul>
+        )}
+        {cursor && <Button variant="ghost" className="min-h-11" loading={loadingMore} onClick={() => void loadMore()}>{t('movements:card.loadMore')}</Button>}
+      </main>
+    </div>
+  );
+}
