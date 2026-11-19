@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthProvider } from '../auth/AuthProvider';
+import { AuthProvider, useAuth } from '../auth/AuthProvider';
 import { AlertBanner, resetAlertBannerStore } from '../components/AlertBanner';
 import { initI18n, setLocale } from '../i18n';
 import { callsTo, reply, stubApi } from '../test/stubApi';
@@ -119,6 +119,37 @@ describe('alerts', () => {
     expect(screen.getByTestId('alert-banner')).toHaveTextContent('5 alerts');
   });
 
+  it('one user count is never shown to the next user who signs in', async () => {
+    const userB = reply(200, {
+      accessToken: 't2',
+      user: { id: 'u2', name: 'Omar', role: 'STORES_MANAGER', locale: 'en', homeProjectId: null },
+      company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: COMPANY_ZONE },
+    });
+    let signedB = false;
+    stubApi({
+      '/auth/refresh': session,
+      '/auth/logout': reply(204),
+      '/auth/login': () => { signedB = true; return userB; },
+      '/alerts': () => (signedB ? reply(500, { code: 'INTERNAL' }) : body(ALERTS)),
+    });
+    function Controls() {
+      const { logout, login } = useAuth();
+      return (
+        <>
+          <button onClick={() => void logout()}>out</button>
+          <button onClick={() => void login({ email: 'b@x.co', password: 'pw' } as never)}>in</button>
+        </>
+      );
+    }
+    render(<AuthProvider><MemoryRouter><AlertBanner /><Controls /></MemoryRouter></AuthProvider>);
+    expect(await screen.findByTestId('alert-banner')).toHaveTextContent('5 alerts');
+    await userEvent.click(screen.getByText('out'));
+    await waitFor(() => expect(screen.queryByTestId('alert-banner')).not.toBeInTheDocument());
+    await userEvent.click(screen.getByText('in'));
+    expect(await screen.findByTestId('alert-banner-unknown')).toBeInTheDocument();
+    expect(screen.queryByTestId('alert-banner')).not.toBeInTheDocument();
+  });
+
   function openPage(alerts: unknown[]) {
     stubApi({ '/auth/refresh': session, '/alerts': body(alerts) });
     render(<AuthProvider><MemoryRouter initialEntries={['/alerts']}><Routes><Route path="/alerts" element={<Alerts />} /></Routes></MemoryRouter></AuthProvider>);
@@ -143,6 +174,13 @@ describe('alerts', () => {
     openPage(ALERTS.slice(0, 2));
     expect(await screen.findByText('CEM أسمنت')).toBeInTheDocument();
     expect(screen.getByText('ADH Adhesive')).toBeInTheDocument();
+  });
+
+  it('plan rows label the quantity as planned, not minimum', async () => {
+    openPage([{ type: 'PLAN_EXCEEDED', ...base, itemId: 'i1', itemCode: 'CEM', planLineId: 'l1', qty: '12', threshold: '10' }]);
+    const row = await screen.findByTestId('alert-row');
+    expect(row).toHaveTextContent('Planned: 10');
+    expect(row).not.toHaveTextContent('Minimum');
   });
 
   it('expiry date shown as the company-zone day', async () => {

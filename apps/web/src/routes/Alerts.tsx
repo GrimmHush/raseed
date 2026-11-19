@@ -77,7 +77,10 @@ export function Alerts() {
     if (a.type === AlertType.EDIT_REQUESTS_PENDING) {
       if (a.qty !== undefined) out.push(`${t('alerts:count')}: ${formatInt(Number(a.qty), locale)}`);
     } else if (a.qty !== undefined) out.push(`${t('alerts:qty')}: ${formatQty(a.qty, locale)}`);
-    if (a.threshold !== undefined) out.push(`${t('alerts:threshold')}: ${formatQty(a.threshold, locale)}`);
+    if (a.threshold !== undefined) {
+      const planRow = a.type === AlertType.PLAN_REACHED || a.type === AlertType.PLAN_EXCEEDED;
+      out.push(`${t(planRow ? 'alerts:planned' : 'alerts:threshold')}: ${formatQty(a.threshold, locale)}`);
+    }
     // A calendar day already in the company zone (D-024): shown as given, never re-zoned.
     if (a.date) out.push(`${t('alerts:date')}: ${a.date}`);
     if (a.value !== undefined) out.push(`${t('alerts:value')}: ${formatMoney(a.value, locale)}`);

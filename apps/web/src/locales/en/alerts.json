@@ -20,6 +20,7 @@
   "unknownType": "Other alert ({{type}})",
   "project": "Project",
   "qty": "Quantity",
+  "planned": "Planned",
   "threshold": "Minimum",
   "date": "Date",
   "value": "Value",
