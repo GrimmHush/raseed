@@ -13,8 +13,10 @@ import arSettings from '../apps/web/src/locales/ar/settings.json' with { type: '
 // banner showing the overrun, and an asset assigned and returned lost. Every user-visible string is
 // read from the catalogue the app renders from, as in m1-flow.spec.ts and m2-flow.spec.ts. The
 // company, its project, its users, its item and the opening stock are seeded through the API in
-// beforeAll; what each role then does is done through the screens, with the two exceptions named
-// where they happen (no screen exists for either).
+// beforeAll; what each role then does is done through the screens, except three steps that use the
+// API, each explained where it happens: the requireApprovalOverPlan PATCH (no screen carries the
+// setting), the first issue's lower-case "block a" (the entry screen can only send the list's
+// spelling), and the card's own GET response, read for the block (the card table has no tag column).
 //
 // Unlike m2-flow.spec.ts this spec needs no ADMIN connection: one project fits the BASIC plan, and
 // nothing has to be aged. So nothing here writes to the database except through the API.
