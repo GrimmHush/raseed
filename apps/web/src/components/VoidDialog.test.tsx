@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
@@ -70,5 +71,30 @@ describe('VoidDialog', () => {
     const { onClose } = open();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('stays open under StrictMode when close events arrive asynchronously, as in a browser', async () => {
+    const original = HTMLDialogElement.prototype.close;
+    HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+      if (!this.hasAttribute('open')) return;
+      this.removeAttribute('open');
+      setTimeout(() => this.dispatchEvent(new Event('close')), 0);
+    };
+    try {
+      stubApi({ '/auth/refresh': signedIn });
+      const onClose = vi.fn();
+      render(
+        <StrictMode>
+          <AuthProvider>
+            <VoidDialog movementId="m1" onClose={onClose} onVoided={vi.fn()} />
+          </AuthProvider>
+        </StrictMode>,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(screen.getByRole('dialog')).toHaveAttribute('open');
+      expect(onClose).not.toHaveBeenCalled();
+    } finally {
+      HTMLDialogElement.prototype.close = original;
+    }
   });
 });
