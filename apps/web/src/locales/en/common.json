@@ -1,6 +1,6 @@
 {
   "app": { "name": "Raseed", "tagline": "Warehouse and projects inventory" },
-  "nav": { "transfers": "Transfers", "label": "Main navigation", "dashboard": "Dashboard", "items": "Items", "movements": "Record movement", "users": "Users", "editRequests": "Edit requests", "pendingCount": "{{n}} pending", "projects": "Projects", "logout": "Log out" },
+  "nav": { "transfers": "Transfers", "label": "Main navigation", "dashboard": "Dashboard", "items": "Items", "movements": "Record movement", "users": "Users", "editRequests": "Edit requests", "pendingCount": "{{n}} pending", "projects": "Projects", "audit": "Audit log", "logout": "Log out" },
   "language": { "label": "Language", "en": "English", "ar": "العربية", "switchTo": "Switch to {{language}}" },
   "dashboard": {
     "title": "Dashboard",

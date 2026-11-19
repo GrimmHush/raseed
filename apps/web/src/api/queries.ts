@@ -311,6 +311,31 @@ export interface Me {
   company: { backdateLimitDays: number };
 }
 
+export interface AuditRow {
+  id: string;
+  at: string;
+  action: string;
+  entity: string;
+  entityId: string;
+  actor: { id: string; name: string } | null;
+  before: unknown;
+  after: unknown;
+  ip: string | null;
+  deviceId: string | null;
+}
+
+export interface AuditPage {
+  rows: AuditRow[];
+  nextCursor: string | null;
+}
+
+export interface AuditListParams {
+  entity?: string;
+  from?: string;
+  to?: string;
+  cursor?: string;
+}
+
 export interface TransferProjectRef { id: string; name: string }
 
 /** One row of GET /transfers. `discrepancyValue` is the server's sum; the client only displays it. */
@@ -431,6 +456,8 @@ export function createApi(fetcher: Fetcher) {
     setPrice: (id: string, input: SetReceiptPriceInput) => fetcher<Movement>(`/movements/${id}/price`, json('PATCH', input)),
     /** The cached balance behind the over-issue warning. Early warning only: the server decides (section 7.2). */
     stockBalance: (itemId: string, projectId: string) => fetcher<StockBalance>(`/stock/balance${qs({ itemId, projectId })}`),
+    /** MANAGEMENT only (D-023). */
+    listAuditLogs: (params: AuditListParams = {}) => fetcher<AuditPage>(`/audit-logs${qs({ ...params })}`),
     listTransfers: (params: TransferListParams = {}) => fetcher<TransferPage>(`/transfers${qs({ ...params })}`),
     /** The active projects a transfer from `fromProjectId` may go to: id and name only, and the only list a storekeeper can read. */
     transferDestinations: (fromProjectId: string) => fetcher<TransferProjectRef[]>(`/transfers/destinations${qs({ fromProjectId })}`),
