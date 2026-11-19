@@ -101,6 +101,7 @@
       "EDIT_REQUEST_CANCELLED": "إلغاء طلب تعديل",
       "ITEM_CREATED": "إنشاء صنف",
       "ITEM_UPDATED": "تعديل صنف",
+      "ITEM_MIN_SET": "تعديل الحد الأدنى للكمية في مشروع",
       "MOVEMENT_CREATED": "تسجيل حركة",
       "MOVEMENT_PRICE_SET": "تحديد سعر",
       "MOVEMENT_VOIDED": "إلغاء حركة",

@@ -89,6 +89,7 @@
       "EDIT_REQUEST_CANCELLED": "Edit request cancelled",
       "ITEM_CREATED": "Item created",
       "ITEM_UPDATED": "Item updated",
+      "ITEM_MIN_SET": "Project minimum quantity changed",
       "MOVEMENT_CREATED": "Movement recorded",
       "MOVEMENT_PRICE_SET": "Price set",
       "MOVEMENT_VOIDED": "Movement voided",
