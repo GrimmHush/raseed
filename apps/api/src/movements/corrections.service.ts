@@ -30,6 +30,7 @@ const TARGET_SELECT = {
   unitPrice: true,
   occurredAt: true,
   createdAt: true,
+  editWindowFrom: true,
   createdById: true,
   voided: true,
   transferLineId: true,
@@ -104,6 +105,9 @@ export class CorrectionsService {
    * (ruling R1: the void restores stock the replacement may use, which the balance row does not
    * show until the recompute). A replacement return also passes the return-source rules, after
    * the original's flag is flipped so its own quantity reads as returnable again.
+   *
+   * The replacement's `editWindowFrom` is the target's `editWindowFrom ?? createdAt` (ruling R7):
+   * the 24h window keeps running from the movement's first entry.
    */
   async correctMovement(
     id: string,
@@ -139,7 +143,14 @@ export class CorrectionsService {
       entry.type,
       direction,
       entry.input,
-      { ...specific, replacesMovementId: target.id, editRequestId: ctx.editRequestId ?? null },
+      {
+        ...specific,
+        replacesMovementId: target.id,
+        editRequestId: ctx.editRequestId ?? null,
+        // Ruling R7: the replacement inherits the window of the movement's first entry, so a
+        // correction never restarts it (direct or approved alike: both come through here).
+        editWindowFrom: target.editWindowFrom ?? target.createdAt,
+      },
       { skipBalanceGuard: true },
     );
     await this.valuation.assertNoNewNegatives({

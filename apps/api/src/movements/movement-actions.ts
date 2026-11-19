@@ -27,8 +27,11 @@ const NOTHING: MovementActions = { void: false, correct: false, requestEdit: fal
  *  - STORES_MANAGER voids and corrects any row directly. MANAGEMENT voids any row directly but
  *    never corrects (ruling R3: section 7.4 names it for direct void only, and M1 gives it no
  *    movement-entry route, so it has no replacement to enter).
- *  - The creator, while a STOREKEEPER, voids and corrects within EDIT_WINDOW_HOURS of the row's
- *    `createdAt` (server time, never `occurredAt`), and afterwards may only request an edit.
+ *  - The creator, while a STOREKEEPER, voids and corrects within EDIT_WINDOW_HOURS of the
+ *    movement's first entry -- `editWindowFrom ?? createdAt`, server time, never `occurredAt` --
+ *    and afterwards may only request an edit. A correction's replacement carries the replaced
+ *    row's start in `editWindowFrom` (ruling R7), so correcting at hour 23 does not reopen the
+ *    window: the movement's age is its first entry, not its latest correction.
  *  - Anyone else, an ACCOUNTANT included, gets nothing (section 4: accountants change no quantity).
  *
  * What this cannot see -- an ISSUE that live returns name -- the service refuses separately
@@ -39,6 +42,7 @@ export function actionsFor(
     type: MovementTypeValue;
     createdById: string;
     createdAt: Date;
+    editWindowFrom: Date | null;
     voided: boolean;
     transferLineId: string | null;
   },
@@ -52,7 +56,7 @@ export function actionsFor(
   if (actor.role === Role.MANAGEMENT) return { void: true, correct: false, requestEdit: false };
 
   if (actor.role === Role.STOREKEEPER && row.createdById === actor.userId) {
-    const open = now.getTime() - row.createdAt.getTime() < WINDOW_MS;
+    const open = now.getTime() - (row.editWindowFrom ?? row.createdAt).getTime() < WINDOW_MS;
     return open ? { void: true, correct: true, requestEdit: false } : { void: false, correct: false, requestEdit: true };
   }
   return NOTHING;

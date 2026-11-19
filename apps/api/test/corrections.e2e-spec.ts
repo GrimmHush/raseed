@@ -81,7 +81,10 @@ describe('voids and corrections', () => {
   const correct = (id: string, replacement: unknown, t = sk.token, reason = 'wrong quantity') =>
     post(`/movements/${id}/correct`, { reason, replacement }, t);
 
-  /** Ages a row's server timestamp: the 24h window runs from createdAt (section 7.4), never occurredAt. */
+  /**
+   * Ages a row's server timestamp: the 24h window runs from createdAt (section 7.4), never occurredAt -- or, on a
+   * correction's replacement, from editWindowFrom, the first entry's createdAt (ruling R7).
+   */
   const age = (id: string, ms: number) =>
     ctx.owner.movement.update({ where: { id }, data: { createdAt: new Date(Date.now() - ms) } });
 
@@ -392,6 +395,36 @@ describe('voids and corrections', () => {
       await age(rec.id, DAY);
       expect((await correct(rec.id, receiptBody({ qty: '90' })).expect(403)).body.code).toBe(ERROR_CODES.EDIT_WINDOW_CLOSED);
       expect(await voidRows()).toBe(0);
+    });
+
+    it("R7: correcting at hour 23 does not restart the window; the replacement's window still closes at the original's 24h", async () => {
+      const rec = (await receipt().expect(201)).body;
+      await age(rec.id, 23 * HOUR);
+      const original = await movementRow(rec.id);
+
+      const first = await correct(rec.id, receiptBody({ qty: '95', occurredAt: rec.occurredAt })).expect(201);
+      const replacementId = first.body.replacement.id as string;
+      const replacement = await movementRow(replacementId);
+      // A fresh row, but the window starts where the movement was first entered.
+      expect(Date.now() - replacement.createdAt.getTime()).toBeLessThan(HOUR);
+      expect(replacement.editWindowFrom?.toISOString()).toBe(original.createdAt.toISOString());
+
+      // Still inside the original's 24h: the creator may correct the correction.
+      const within = (await cardRows(sk.token)).find((r) => r.id === replacementId)!;
+      expect(within.actions).toEqual({ void: true, correct: true, requestEdit: false });
+
+      // Two hours pass: the original entry is now 25h old, the replacement's own createdAt still minutes old.
+      await ctx.owner.movement.update({ where: { id: replacementId }, data: { editWindowFrom: new Date(Date.now() - 25 * HOUR) } });
+      const closed = (await cardRows(sk.token)).find((r) => r.id === replacementId)!;
+      expect(closed.actions).toEqual({ void: false, correct: false, requestEdit: true });
+      const refused = await correct(replacementId, receiptBody({ qty: '90', occurredAt: rec.occurredAt })).expect(403);
+      expect(refused.body.code).toBe(ERROR_CODES.EDIT_WINDOW_CLOSED);
+      expect((await voidIt(replacementId).expect(403)).body.code).toBe(ERROR_CODES.EDIT_WINDOW_CLOSED);
+
+      // A stores manager's correction of that replacement carries the same start forward, not the replacement's createdAt.
+      const second = await correct(replacementId, receiptBody({ qty: '90', occurredAt: rec.occurredAt }), sm.token).expect(201);
+      const third = await movementRow(second.body.replacement.id);
+      expect(third.editWindowFrom?.toISOString()).toBe((await movementRow(replacementId)).editWindowFrom?.toISOString());
     });
 
     it('a corrected return still obeys the return-source rules, counting its own quantity as freed', async () => {
