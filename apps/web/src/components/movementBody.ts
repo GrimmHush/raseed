@@ -36,6 +36,11 @@ export interface EntryValues {
   reason?: string;
   /** The reason for a correction or an edit request. Undefined when the screen is not in one of those modes. */
   changeReason?: string;
+  /**
+   * A correction or edit request only: the corrected movement's exact instant. While `date` still shows that instant's
+   * local day it is sent verbatim, so fixing a price does not move the movement in the ledger; a changed date converts.
+   */
+  originalOccurredAt?: string;
 }
 
 export type BuiltEntry =
@@ -84,6 +89,16 @@ export function instantFor(date: string, now: Date): string {
   return date === localDay(now) ? now.toISOString() : `${date}T12:00:00.000Z`;
 }
 
+/**
+ * The instant to send for an entry. A correction whose date was left alone keeps the original's instant: re-deriving it
+ * would restamp a movement dated today as "now" and any other day as noon UTC, and moving it past a later issue (or
+ * before its own issue) gets the replacement refused. Only a date the user changed goes through `instantFor`.
+ */
+export function occurredAtFor(date: string, now: Date, originalOccurredAt?: string): string {
+  if (originalOccurredAt && date === localDay(new Date(originalOccurredAt))) return originalOccurredAt;
+  return instantFor(date, now);
+}
+
 /** Zod issue paths and the paths of a server 422 are the same thing; both end up against these fields. */
 export function movementFieldErrors(fields: { path: string; code: string }[], changeMode = false): EntryErrors {
   const out: EntryErrors = {};
@@ -119,7 +134,7 @@ export function buildEntry(values: EntryValues, now: Date): BuiltEntry {
   // Normalised here as well as in the inputs: this is the boundary that validates, and it is exported, so it must not
   // depend on every caller having cleaned the text first. Idempotent.
   const price = westernDigits(values.price).trim();
-  const base = { projectId: values.projectId, itemId: values.itemId, qty: westernDigits(values.qty).trim(), occurredAt: instantFor(values.date, now) };
+  const base = { projectId: values.projectId, itemId: values.itemId, qty: westernDigits(values.qty).trim(), occurredAt: occurredAtFor(values.date, now, values.originalOccurredAt) };
   const note = values.returnNote?.trim();
   let body: EntryBody;
   switch (values.type) {

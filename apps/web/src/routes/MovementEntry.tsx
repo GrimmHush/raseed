@@ -246,7 +246,7 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
       {
         type, projectId, itemId: item?.id ?? '', qty, date, price, priceOffered,
         returnReason, returnNote, sourceMovementId: sourceId, direction, reason: adjustReason,
-        ...(mode === 'create' ? {} : { changeReason }),
+        ...(mode === 'create' ? {} : { changeReason, originalOccurredAt: prefill?.occurredAt }),
       },
       new Date(),
     );

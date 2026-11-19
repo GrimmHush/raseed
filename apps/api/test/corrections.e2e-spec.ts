@@ -320,6 +320,20 @@ describe('voids and corrections', () => {
       expect(target).toMatchObject({ voided: true, replacedBy: res.body.replacement.id, voidReason: 'wrong quantity' });
     });
 
+    it("fixing a same-day receipt's price at its ORIGINAL instant succeeds; restamped as now it would land after the issue it covers", async () => {
+      const rec = (await receipt({ occurredAt: ago(3 * HOUR) }).expect(201)).body;
+      await issue({ qty: '90', occurredAt: ago(HOUR) }).expect(201);
+
+      // What the web client used to send for a movement dated today: "now", after the 90 issued an hour ago.
+      const moved = await correct(rec.id, receiptBody({ unitPrice: '850', occurredAt: ago() }), sk.token, 'wrong price').expect(409);
+      expect(moved.body.code).toBe(ERROR_CODES.INSUFFICIENT_STOCK);
+      expect(await voidRows()).toBe(0);
+
+      const res = await correct(rec.id, receiptBody({ unitPrice: '850', occurredAt: rec.occurredAt }), sk.token, 'wrong price').expect(201);
+      expect(res.body.replacement).toMatchObject({ type: 'RECEIPT', qty: '100', unitPrice: '850', occurredAt: rec.occurredAt });
+      expect(await balanceOf()).toBe('10');
+    });
+
     it('correcting an issue onto a different item moves the quantity between both ledgers', async () => {
       await receipt().expect(201);
       await receipt({ itemId: item2Id }).expect(201);

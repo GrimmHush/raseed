@@ -85,6 +85,28 @@ describe('buildEntry', () => {
   it('refuses zero, which the API refuses too', () => {
     expect(buildEntry({ ...base, qty: '0' }, NOW)).toEqual({ ok: false, errors: { qty: true } });
   });
+
+  describe('a correction or edit request (originalOccurredAt given)', () => {
+    const occurredOf = (built: ReturnType<typeof buildEntry>) => (built.ok ? built.body.occurredAt : undefined);
+
+    it("sends the original's instant verbatim when the date is untouched today, not the moment of entry", () => {
+      const original = '2026-11-11T06:00:00.000Z';
+      const built = buildEntry({ ...base, date: localDay(new Date(original)), originalOccurredAt: original }, NOW);
+      expect(occurredOf(built)).toBe(original);
+    });
+
+    it("sends the original's instant verbatim when the date is an untouched past day, not noon UTC", () => {
+      const original = '2026-11-05T15:00:00.000Z';
+      const built = buildEntry({ ...base, date: localDay(new Date(original)), originalOccurredAt: original }, NOW);
+      expect(occurredOf(built)).toBe(original);
+    });
+
+    it('still converts a date the user changed', () => {
+      const original = '2026-11-05T15:00:00.000Z';
+      expect(occurredOf(buildEntry({ ...base, date: '2026-11-06', originalOccurredAt: original }, NOW))).toBe('2026-11-06T12:00:00.000Z');
+      expect(occurredOf(buildEntry({ ...base, date: localDay(NOW), originalOccurredAt: original }, NOW))).toBe(NOW.toISOString());
+    });
+  });
 });
 
 describe('movementFieldErrors', () => {

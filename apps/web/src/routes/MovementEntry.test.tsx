@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, type To } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -558,6 +558,37 @@ describe('MovementEntry', () => {
       expect(body.reason).toBe('Miscounted');
       expect(body.replacement).toMatchObject({ projectId: P1, itemId: I1, qty: '9', unitPrice: '12' });
       expect((body.replacement as { projectId: string }).projectId).toBe(movement.projectId);
+      // The date was left alone, so the replacement keeps the original's exact instant (not noon UTC, not "now").
+      expect((body.replacement as { occurredAt: string }).occurredAt).toBe(movement.occurredAt);
+    });
+
+    it("the correct mode keeps the original's instant for a movement dated today, and converts a changed date", async () => {
+      const earlier = new Date(Date.now() - 60_000).toISOString();
+      const today = { ...movement, occurredAt: earlier };
+      const mock = open(
+        'STORES_MANAGER',
+        { ...editable, '/movements/m1/correct': reply(201, { void: {}, replacement: {} }) },
+        { path: '/movements/:id/correct', to: '/movements/m1/correct', state: { movement: today }, mode: 'correct' },
+      );
+      const u = userEvent.setup();
+      await screen.findByText(/CEM-01/);
+      await u.type(screen.getByLabelText('Reason for the change'), 'Wrong price');
+      await u.click(screen.getByRole('button', { name: 'Submit correction' }));
+      await waitFor(() => expect(posts(mock, '/movements/m1/correct')).toHaveLength(1));
+      expect((bodyOf(posts(mock, '/movements/m1/correct')[0]).replacement as { occurredAt: string }).occurredAt).toBe(earlier);
+
+      cleanup();
+      const again = open(
+        'STORES_MANAGER',
+        { ...editable, '/movements/m1/correct': reply(201, { void: {}, replacement: {} }) },
+        { path: '/movements/:id/correct', to: '/movements/m1/correct', state: { movement: today }, mode: 'correct' },
+      );
+      await screen.findByText(/CEM-01/);
+      fireEvent.change(screen.getByLabelText('Date'), { target: { value: localDate(-2) } });
+      await u.type(screen.getByLabelText('Reason for the change'), 'Wrong day');
+      await u.click(screen.getByRole('button', { name: 'Submit correction' }));
+      await waitFor(() => expect(posts(again, '/movements/m1/correct')).toHaveLength(1));
+      expect((bodyOf(posts(again, '/movements/m1/correct')[0]).replacement as { occurredAt: string }).occurredAt).toBe(`${localDate(-2)}T12:00:00.000Z`);
     });
 
     it('shows an error instead of a blank form when the correct screen is opened without the movement', async () => {
@@ -587,7 +618,7 @@ describe('MovementEntry', () => {
       await waitFor(() => expect(posts(mock, '/edit-requests')).toHaveLength(1));
       const body = bodyOf(posts(mock, '/edit-requests')[0]);
       expect(body).toMatchObject({ kind: 'CORRECT', movementId: 'm1', reason: 'Miscounted' });
-      expect(body.replacement).toMatchObject({ qty: '9', itemId: I1 });
+      expect(body.replacement).toMatchObject({ qty: '9', itemId: I1, occurredAt: movement.occurredAt });
     });
 
     it('the request mode posts kind VOID with no replacement when Void it is chosen', async () => {
