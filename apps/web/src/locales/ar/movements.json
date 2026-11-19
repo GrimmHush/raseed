@@ -166,6 +166,7 @@
     "kindCorrect": "تصحيح",
     "kindIssue": "صرف جديد",
     "reasonLabel": "السبب",
+    "projectLabel": "المشروع",
     "itemUnavailable": "الصنف غير متاح، لذا لا يمكن الموافقة بعد. معرّف الصنف:",
     "voidProposal": "إلغاء هذه الحركة.",
     "field": "الحقل",

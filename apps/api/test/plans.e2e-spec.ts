@@ -321,7 +321,14 @@ describe('plans', () => {
 
       const listed = (await get('/edit-requests?status=PENDING', sm.token).expect(200)).body.items;
       expect(listed).toHaveLength(1);
-      expect(listed[0]).toMatchObject({ id: filed.body.id, kind: 'ISSUE', movement: null, proposed: { qty: '5' } });
+      // The manager's queue names the project the issue is for (it has no movement to read it from).
+      expect(listed[0]).toMatchObject({
+        id: filed.body.id,
+        kind: 'ISSUE',
+        movement: null,
+        proposed: { qty: '5' },
+        project: { id: projectId, name: 'Site A' },
+      });
 
       const approved = await post(`/edit-requests/${filed.body.id}/approve`, { note: 'ok' }, sm.token).expect(201);
       expect(approved.body.status).toBe('APPROVED');

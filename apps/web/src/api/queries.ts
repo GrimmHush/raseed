@@ -237,6 +237,8 @@ export interface EditRequestView {
   createdAt: string;
   proposed: Record<string, unknown> | null;
   requestedBy: { id: string; name: string };
+  /** The request's own project: the only place an ISSUE request names it. */
+  project: { id: string; name: string };
   decidedBy?: { id: string; name: string };
   decidedAt?: string;
   decisionNote?: string;
