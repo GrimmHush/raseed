@@ -117,10 +117,15 @@ issues are never blocked. They are the approvers.
   through `ProjectListsService.normaliseIssueTags`, as issues do (D-025), so both hold the list's
   canonical spelling. `plan_lines_unique` on (project, item, block, element) surfaces as 409
   `PLAN_LINE_TAKEN`.
-- `PlansService.assertWithinPlan` runs in `MovementsService.createIssue`'s `afterLock` hook, after
-  the item's ledger lock that every issue of the item takes. Two concurrent issues each within plan
-  alone therefore serialise, and the second reads the first's quantity and is refused. Reaching the
-  plan exactly is within it; only exceeding it is refused.
+- `PlansService.assertWithinPlan` runs in `MovementsService.createIssue`'s `afterInsert` hook: after
+  the issue row is inserted and the final-state stock guard has passed, still under the item's
+  ledger lock that every issue of the item takes (ruling M3a-R13, amended 2026-11-20; it first ran
+  before the insert, so an over-plan issue that was also short of stock or back-dated beyond the
+  limit was told PLAN_APPROVAL_REQUIRED, and the approval then failed on the real refusal). The
+  actual it reads counts the new row, and a line refuses when actual > planned; throwing rolls the
+  insert back. Two concurrent issues each within plan alone therefore serialise, and the second
+  reads the first's quantity and is refused. Reaching the plan exactly is within it; only exceeding
+  it is refused.
 - Only new issues are checked. A correction's replacement (and so an approved CORRECT request) does
   not run it: it re-enters an existing issue rather than adding one.
 - An ISSUE request is filed by a STOREKEEPER for their own project (checked through
