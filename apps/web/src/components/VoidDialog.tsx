@@ -35,7 +35,8 @@ export function VoidDialog({ movementId, onClose, onVoided }: {
   useEffect(() => {
     const dialog = ref.current;
     if (dialog && !dialog.open) dialog.showModal();
-    return () => { if (dialog?.open) dialog.close(); };
+    // No close on cleanup: unmounting removes the element, and a close() here would fire its `close`
+    // event after StrictMode's re-open and report a closing the user never asked for.
   }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
