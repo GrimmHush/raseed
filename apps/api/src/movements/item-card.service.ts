@@ -43,6 +43,8 @@ const PAGE_SELECT = {
   pricePending: true,
   occurredAt: true,
   createdAt: true,
+  // Where the 24h window starts for a correction's replacement (ruling R7); read only for `actionsFor`.
+  editWindowFrom: true,
   docNo: true,
   supplier: true,
   block: true,
@@ -219,7 +221,14 @@ export class ItemCardService {
         negative: negative.has(row.id),
         runningBalance: balance ? balanceOut(balance) : null,
         actions: actionsFor(
-          { type: m.type, createdById: m.createdById, createdAt: m.createdAt, voided, transferLineId: m.transferLineId },
+          {
+            type: m.type,
+            createdById: m.createdById,
+            createdAt: m.createdAt,
+            editWindowFrom: m.editWindowFrom,
+            voided,
+            transferLineId: m.transferLineId,
+          },
           { userId, role },
           now,
         ),

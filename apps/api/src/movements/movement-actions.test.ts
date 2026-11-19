@@ -11,6 +11,7 @@ function row(overrides: Partial<Parameters<typeof actionsFor>[0]> = {}): Paramet
     type: MovementType.RECEIPT,
     createdById: CREATOR,
     createdAt: new Date(now.getTime() - HOUR),
+    editWindowFrom: null,
     voided: false,
     transferLineId: null,
     ...overrides,
@@ -39,6 +40,26 @@ describe('actionsFor (D-020)', () => {
         void: false,
         correct: false,
         requestEdit: true,
+      });
+    });
+
+    // Ruling R7: a correction's replacement is a fresh row with a fresh createdAt, but the movement's age is its
+    // first entry. Without editWindowFrom, correcting at hour 23 would reopen the window for another 24h, forever.
+    it('may only request an edit on a replacement whose editWindowFrom is 25h old, despite a fresh createdAt', () => {
+      const r = row({ createdAt: new Date(now.getTime() - MINUTE), editWindowFrom: new Date(now.getTime() - 25 * HOUR) });
+      expect(actionsFor(r, actor(Role.STOREKEEPER, CREATOR), now)).toEqual({
+        void: false,
+        correct: false,
+        requestEdit: true,
+      });
+    });
+
+    it('may still void and correct a replacement whose editWindowFrom is 23h old', () => {
+      const r = row({ createdAt: new Date(now.getTime() - MINUTE), editWindowFrom: new Date(now.getTime() - 23 * HOUR) });
+      expect(actionsFor(r, actor(Role.STOREKEEPER, CREATOR), now)).toEqual({
+        void: true,
+        correct: true,
+        requestEdit: false,
       });
     });
   });

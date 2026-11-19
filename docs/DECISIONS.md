@@ -107,8 +107,8 @@ may do beyond voiding, which rows a void may target at all, and what a correctio
 stores manager can also correct any movement directly; MANAGEMENT cannot correct (ruling R3:
 section 7.4 names it for direct void only, and M1 gives it no movement-entry route, so it has no
 replacement to enter). The creator, while a storekeeper, can void or correct their own movement
-within 24h of `createdAt` -- server time, never `occurredAt` -- and afterwards can only request
-an edit. Anyone else, an accountant included, can do neither.
+within 24h of `createdAt` -- server time, never `occurredAt`; for a correction's replacement, of
+the first entry's (see the amendment below) -- and afterwards can only request an edit. Anyone else, an accountant included, can do neither.
 
 A VOID row carries the target's `occurredAt`, opposite direction and same quantity, so the pair
 cancels in place; the back-date limit does not apply to it, because it reverses a row at that
@@ -125,6 +125,18 @@ judged together on the request's final ledgers (D-016): correcting a receipt of 
 
 `actionsFor` (`apps/api/src/movements/movement-actions.ts`) is the single statement of this
 table. The item card shows its result per row; `CorrectionsService` enforces it.
+
+**Amendment (ruling R7, 2026-11-19): the window runs from the movement's first entry.** A
+correction's replacement is a new row with a new `createdAt`, so measuring from the row's own
+`createdAt` let a storekeeper keep a movement editable forever by correcting it at hour 23. The
+replacement -- a direct correction's and an approved edit request's alike -- is now inserted with
+`movements."editWindowFrom"` = the replaced row's `editWindowFrom ?? createdAt`, and `actionsFor`
+measures the window from `editWindowFrom ?? createdAt`. Section 4 forbids editing "a movement older
+than 24h without approval", and a movement's age is its first entry, not its latest correction.
+The column is nullable (rows entered directly keep NULL and their window runs from `createdAt`),
+added by an additive migration, and insert-only: it is in no UPDATE grant, so the application
+cannot reopen a closed window. Cost if wrong: a storekeeper who corrects at hour 23 cannot correct
+the correction an hour later without approval.
 
 **Consequences.**
 - A creator past the window is refused `EDIT_WINDOW_CLOSED` (403), not `FORBIDDEN`, so the

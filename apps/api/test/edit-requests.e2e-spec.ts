@@ -149,6 +149,9 @@ describe('edit requests', () => {
     expect(voidRow.editRequestId).toBe(created.body.id);
     expect(replacement.editRequestId).toBe(created.body.id);
     expect(voidRow.createdById).toBe(sm.id);
+    // Ruling R7: an approved replacement keeps the original's window start, not the approval's moment.
+    const original = await ctx.owner.movement.findUniqueOrThrow({ where: { id: issued.id } });
+    expect(replacement.editWindowFrom?.toISOString()).toBe(original.createdAt.toISOString());
 
     const card = (await get(`/items/${itemId}/card?projectId=${projectId}`, sm.token).expect(200)).body.rows as CardRow[];
     expect(card.find((r) => r.id === issued.id)).toMatchObject({ voided: true, replacedBy: replacement.id });

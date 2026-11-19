@@ -22,6 +22,7 @@ import { pgRejection } from './helpers/pg-error';
  * voided. M2 added sourceUnitCost (D-018): a TRANSFER_IN whose source is re-valued by a
  * back-dated replay has its entry cost re-derived. It is written for TRANSFER_IN only; a
  * RETURN_FROM_SITE stores no cost and is valued from its sourceMovementId in the fold (D-019).
+ * M2's editWindowFrom (ruling R7) is deliberately absent: it is insert-only.
  */
 const WRITABLE_COLUMNS = ['pricePending', 'sourceUnitCost', 'totalValue', 'unitCost', 'unitPrice', 'voided'];
 
@@ -76,6 +77,8 @@ describe('movements ledger is append-only for the application role', () => {
     ['replacesMovementId', `UPDATE "movements" SET "replacesMovementId" = NULL WHERE "id" = $1::uuid`],
     ['editRequestId', `UPDATE "movements" SET "editRequestId" = NULL WHERE "id" = $1::uuid`],
     ['sourceMovementId', `UPDATE "movements" SET "sourceMovementId" = NULL WHERE "id" = $1::uuid`],
+    // Ruling R7: where the 24h edit window starts. Writable, it would let the app reopen a closed window.
+    ['editWindowFrom', `UPDATE "movements" SET "editWindowFrom" = now() WHERE "id" = $1::uuid`],
   ])('refuses to rewrite %s, even to its own value', async (_column, sql) => {
     const refusal = await pgRejection(prisma.runInTenant(ctx(), (db) => db.$executeRawUnsafe(sql, f.movementId)));
     expect(refusal.code).toBe('42501');

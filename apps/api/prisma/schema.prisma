@@ -323,6 +323,10 @@ model Movement {
   editRequestId      String?           @db.Uuid
   occurredAt         DateTime
   createdAt          DateTime          @default(now())
+  /// Ruling R7: where the 24h edit window starts, when not at this row's own createdAt. Set on a
+  /// correction's replacement to the replaced row's (editWindowFrom ?? createdAt), so the window
+  /// runs from the movement's FIRST entry. Insert-only: in no UPDATE grant.
+  editWindowFrom     DateTime?
   createdById        String            @db.Uuid
   docNo              String?           @db.VarChar(100)
   supplier           String?           @db.VarChar(200)
