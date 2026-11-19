@@ -9,9 +9,12 @@ import {
   dec,
   fixedDirectionOf,
   roundQty,
+  type CreateAdjustmentInput,
   type CreateIssueInput,
   type CreateOpeningBalanceInput,
   type CreateReceiptInput,
+  type CreateReturnFromSiteInput,
+  type CreateReturnToSupplierInput,
   type Decimal,
   type MovementDirectionValue,
   type MovementTypeValue,
@@ -52,6 +55,10 @@ const MOVEMENT_SELECT = {
   element: true,
   supervisor: true,
   customFields: true,
+  reason: true,
+  sourceMovementId: true,
+  returnReason: true,
+  returnNote: true,
 } satisfies Prisma.MovementSelect;
 
 type MovementRow = Prisma.MovementGetPayload<{ select: typeof MOVEMENT_SELECT }>;
@@ -151,6 +158,10 @@ function toResponse(row: MovementRow) {
     element: row.element,
     supervisor: row.supervisor,
     customFields: row.customFields,
+    reason: row.reason,
+    sourceMovementId: row.sourceMovementId,
+    returnReason: row.returnReason,
+    returnNote: row.returnNote,
   };
 }
 
@@ -201,6 +212,127 @@ export class MovementsService {
     });
   }
 
+  createReturnFromSite(input: CreateReturnFromSiteInput) {
+    return this.create(
+      MovementType.RETURN_FROM_SITE,
+      input,
+      {
+        sourceMovementId: input.sourceMovementId ?? null,
+        returnReason: input.returnReason,
+        returnNote: input.returnNote ?? null,
+      },
+      { afterLock: () => this.assertReturnable(input) },
+    );
+  }
+
+  createReturnToSupplier(input: CreateReturnToSupplierInput) {
+    return this.create(MovementType.RETURN_TO_SUPPLIER, input, {
+      returnReason: input.returnReason,
+      returnNote: input.returnNote ?? null,
+      supplier: input.supplier ?? null,
+      docNo: input.docNo ?? null,
+    });
+  }
+
+  /** The direction is the body's (D-010). An IN without a cost enters at the running average. */
+  createAdjustment(input: CreateAdjustmentInput) {
+    return this.create(
+      MovementType.ADJUSTMENT,
+      input,
+      {
+        reason: input.reason,
+        unitPrice:
+          input.direction === MovementDirection.IN && input.unitCost !== undefined
+            ? roundUnitCost(input.unitCost).toString()
+            : null,
+        pricePending: false,
+      },
+      { direction: input.direction },
+    );
+  }
+
+  /** Live returns from site naming this issue. Voided returns restore returnable quantity. */
+  async returnedQtyAgainst(issueId: string): Promise<Decimal> {
+    const sum = await this.prisma.db.movement.aggregate({
+      where: { sourceMovementId: issueId, type: MovementType.RETURN_FROM_SITE, voided: false },
+      _sum: { qty: true },
+    });
+    return dec(sum._sum.qty ?? 0);
+  }
+
+  /** Live issues of an item in a project with quantity still returnable, newest first. */
+  async returnableIssues(projectId: string, itemId: string) {
+    await this.projects.assertCanAccess(projectId);
+    const LIMIT = 50;
+    const PAGE = 100;
+    const out: {
+      id: string;
+      occurredAt: string;
+      qty: string;
+      returnedQty: string;
+      returnableQty: string;
+      block: string | null;
+      element: string | null;
+    }[] = [];
+    for (let skip = 0; out.length < LIMIT; skip += PAGE) {
+      const issues = await this.prisma.db.movement.findMany({
+        where: { projectId, itemId, type: MovementType.ISSUE, voided: false },
+        orderBy: [{ occurredAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, occurredAt: true, qty: true, block: true, element: true },
+        skip,
+        take: PAGE,
+      });
+      for (const issue of issues) {
+        const returned = await this.returnedQtyAgainst(issue.id);
+        const returnable = dec(issue.qty).minus(returned);
+        if (returnable.lessThanOrEqualTo(0)) continue;
+        out.push({
+          id: issue.id,
+          occurredAt: issue.occurredAt.toISOString(),
+          qty: issue.qty.toString(),
+          returnedQty: returned.toString(),
+          returnableQty: returnable.toString(),
+          block: issue.block,
+          element: issue.element,
+        });
+        if (out.length === LIMIT) break;
+      }
+      if (issues.length < PAGE) break;
+    }
+    return out;
+  }
+
+  /**
+   * Run under the ledger lock. The replay values a return at whatever sourceMovementId points
+   * at (D-019), so this is the only guard that the source is a live ISSUE of this project and
+   * item, that the return does not exceed what remains returnable, and is not dated before it.
+   */
+  private async assertReturnable(input: CreateReturnFromSiteInput): Promise<void> {
+    if (input.sourceMovementId === undefined) return;
+    const issue = await this.prisma.db.movement.findFirst({
+      where: { id: input.sourceMovementId },
+      select: { type: true, voided: true, projectId: true, itemId: true, qty: true, occurredAt: true },
+    });
+    if (
+      !issue ||
+      issue.type !== MovementType.ISSUE ||
+      issue.voided ||
+      issue.projectId !== input.projectId ||
+      issue.itemId !== input.itemId
+    ) {
+      throw DomainException.conflict(ERROR_CODES.RETURN_SOURCE_INVALID, {
+        sourceMovementId: input.sourceMovementId,
+      });
+    }
+    const returnable = dec(issue.qty).minus(await this.returnedQtyAgainst(input.sourceMovementId));
+    if (roundQty(input.qty).greaterThan(returnable)) {
+      throw DomainException.conflict(ERROR_CODES.RETURN_EXCEEDS_ISSUED, {
+        returnableQty: returnable.toString(),
+      });
+    }
+    if (input.occurredAt < issue.occurredAt) throw fieldInvalid('occurredAt');
+  }
+
   /**
    * One path for every single-row movement, because the order of the steps IS the correctness
    * argument. It is also the reference caller of `insertMovement`, which the M2 flows that write
@@ -218,16 +350,23 @@ export class MovementsService {
    *     (`assertNoNewNegatives`, D-016);
    *  5. the audit row, written only for a movement that survived every check.
    */
-  private async create(type: MovementTypeValue, input: MovementInput, specific: TypeSpecific) {
+  private async create(
+    type: MovementTypeValue,
+    input: MovementInput,
+    specific: TypeSpecific,
+    opts: { direction?: MovementDirectionValue; afterLock?: () => Promise<void> } = {},
+  ) {
     const { projectId, itemId } = input;
     // Pure, so it is decided before anything is read or locked: an unsupported type must
-    // fail without side effects.
-    const direction = directionFor(type);
+    // fail without side effects. A type that fixes no direction (ADJUSTMENT) takes the caller's.
+    const direction = opts.direction ?? directionFor(type);
     await this.projects.assertCanAccess(projectId);
     await this.projects.assertWritable(projectId);
 
     const keys = [{ projectId, itemId }];
     const available = await this.valuation.lockLedgers(keys);
+    // Reads the rows the lock protects (issues, returned quantities), so it runs after it.
+    await opts.afterLock?.();
 
     const created = await this.insertMovement(type, direction, input, specific, {
       available: available.get(ledgerKey({ projectId, itemId })),
@@ -267,6 +406,10 @@ export class MovementsService {
         unitCost: movement.unitCost,
         totalValue: movement.totalValue,
         occurredAt: movement.occurredAt,
+        reason: movement.reason,
+        sourceMovementId: movement.sourceMovementId,
+        returnReason: movement.returnReason,
+        returnNote: movement.returnNote,
       },
     });
     return movement;
