@@ -1,0 +1,110 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthProvider } from '../auth/AuthProvider';
+import { AlertBanner } from '../components/AlertBanner';
+import { initI18n, setLocale } from '../i18n';
+import { callsTo, reply, stubApi } from '../test/stubApi';
+import { COMPANY_ZONE } from '../test/timeZone';
+import { Alerts } from './Alerts';
+
+const session = reply(200, {
+  accessToken: 't',
+  user: { id: 'u', name: 'Saif', role: 'STORES_MANAGER', locale: 'en', homeProjectId: null },
+  company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: COMPANY_ZONE },
+});
+const base = { projectId: 'p1', projectName: 'Westlands' };
+const ALERTS = [
+  { type: 'MIN_QTY', ...base, itemId: 'i1', itemCode: 'CEM', itemNameEn: 'Cement', itemNameAr: 'أسمنت', qty: '1234.5', threshold: '2000' },
+  { type: 'EXPIRY_SOON', ...base, itemId: 'i2', itemCode: 'ADH', itemNameEn: 'Adhesive', itemNameAr: null, movementId: 'm1', date: '2026-11-19' },
+  { type: 'TRANSFER_OVERDUE', ...base, transferId: 't1', date: '2026-11-18' },
+  { type: 'PLAN_EXCEEDED', ...base, itemId: 'i1', itemCode: 'CEM', planLineId: 'l1', qty: '10' },
+  { type: 'EDIT_REQUESTS_PENDING', projectId: null, projectName: null, qty: '3' },
+];
+const body = (alerts: unknown[]) => reply(200, { alerts, counts: {} });
+
+describe('alerts', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('banner hidden at zero, red with the count otherwise', async () => {
+    const mock = stubApi({ '/auth/refresh': session, '/alerts': body([]) });
+    const { unmount } = render(<AuthProvider><MemoryRouter><AlertBanner /></MemoryRouter></AuthProvider>);
+    await waitFor(() => expect(callsTo(mock, '/alerts')).toHaveLength(1));
+    expect(screen.queryByTestId('alert-banner')).not.toBeInTheDocument();
+    unmount();
+
+    stubApi({ '/auth/refresh': session, '/alerts': body(ALERTS) });
+    render(<AuthProvider><MemoryRouter><AlertBanner /></MemoryRouter></AuthProvider>);
+    const banner = await screen.findByTestId('alert-banner');
+    expect(banner).toHaveTextContent('5 alerts need attention');
+    expect(banner.className).toContain('bg-red-');
+    expect(banner).toHaveAttribute('href', '/alerts');
+  });
+
+  it('refetches on route change and drops a stale answer', async () => {
+    let n = 0;
+    const resolvers: Array<() => void> = [];
+    const mock = stubApi({
+      '/auth/refresh': session,
+      '/alerts': () => {
+        n += 1;
+        return n === 1
+          ? ({ ok: true, status: 200, headers: new Headers(), json: () => new Promise((r) => resolvers.push(() => r({ alerts: ALERTS, counts: {} }))) } as never)
+          : body([ALERTS[0]]);
+      },
+    });
+    function Go() { const nav = useNavigate(); return <button onClick={() => void nav('/x')}>go</button>; }
+    render(<AuthProvider><MemoryRouter><AlertBanner /><Go /></MemoryRouter></AuthProvider>);
+    await waitFor(() => expect(callsTo(mock, '/alerts')).toHaveLength(1));
+    await userEvent.click(screen.getByText('go'));
+    expect(await screen.findByTestId('alert-banner')).toHaveTextContent('1 alert needs attention');
+    resolvers.forEach((r) => r());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByTestId('alert-banner')).toHaveTextContent('1 alert needs attention');
+  });
+
+  function openPage(alerts: unknown[]) {
+    stubApi({ '/auth/refresh': session, '/alerts': body(alerts) });
+    render(<AuthProvider><MemoryRouter initialEntries={['/alerts']}><Routes><Route path="/alerts" element={<Alerts />} /></Routes></MemoryRouter></AuthProvider>);
+  }
+
+  it('page groups by type with translated headings and links', async () => {
+    openPage(ALERTS);
+    const groups = await screen.findAllByTestId('alert-group');
+    expect(groups.map((g) => within(g).getByRole('heading').textContent)).toEqual([
+      'Below minimum quantity(1)', 'Expiring soon(1)', 'Plan exceeded(1)', 'Transfer not received(1)', 'Edit requests awaiting approval(1)',
+    ]);
+    const hrefs = screen.getAllByTestId('alert-row').map((r) => within(r).getByRole('link').getAttribute('href'));
+    expect(hrefs).toEqual(['/items/i1/card', '/items/i2/card', '/plan', '/transfers/t1', '/edit-requests']);
+    const min = groups[0]!;
+    expect(min).toHaveTextContent('Quantity: 1,234.5');
+    expect(min).toHaveTextContent('Minimum: 2,000');
+    expect(min).toHaveTextContent('CEM Cement');
+  });
+
+  it('shows the Arabic item name in the Arabic UI with English fallback', async () => {
+    await setLocale('ar');
+    openPage(ALERTS.slice(0, 2));
+    expect(await screen.findByText('CEM أسمنت')).toBeInTheDocument();
+    expect(screen.getByText('ADH Adhesive')).toBeInTheDocument();
+  });
+
+  it('expiry date shown as the company-zone day', async () => {
+    openPage([ALERTS[1]!]);
+    const row = await screen.findByTestId('alert-row');
+    expect(row).toHaveTextContent('Date: 2026-11-19');
+  });
+
+  it('an unknown future alert type renders a generic row instead of crashing', async () => {
+    openPage([{ type: 'FUTURE_THING', projectId: null, projectName: null }, ALERTS[0]]);
+    const rows = await screen.findAllByTestId('alert-row');
+    expect(rows).toHaveLength(2);
+    expect(screen.getByText(/Other alert \(FUTURE_THING\)/)).toBeInTheDocument();
+  });
+});

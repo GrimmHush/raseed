@@ -1,0 +1,28 @@
+{
+  "title": "Alerts",
+  "intro": "Conditions that need attention. They are worked out from current stock, plans and transfers, so an alert clears by itself once the cause is dealt with.",
+  "empty": "There are no alerts.",
+  "banner_one": "{{count}} alert needs attention",
+  "banner_other": "{{count}} alerts need attention",
+  "view": "View alerts",
+  "types": {
+    "MIN_QTY": "Below minimum quantity",
+    "EXPIRY_SOON": "Expiring soon",
+    "EXPIRED": "Expired",
+    "PLAN_REACHED": "Plan fully issued",
+    "PLAN_EXCEEDED": "Plan exceeded",
+    "TRANSFER_OVERDUE": "Transfer not received",
+    "TRANSFER_SHORT": "Transfer received short",
+    "PRICE_PENDING": "Price pending",
+    "EDIT_REQUESTS_PENDING": "Edit requests awaiting approval"
+  },
+  "unknownType": "Other alert ({{type}})",
+  "project": "Project",
+  "qty": "Quantity",
+  "threshold": "Minimum",
+  "date": "Date",
+  "value": "Value",
+  "count": "Requests",
+  "transfer": "Transfer",
+  "open": "Open"
+}
