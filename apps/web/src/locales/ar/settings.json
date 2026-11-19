@@ -31,7 +31,10 @@
     "add": "إضافة مشروع",
     "limitReached": "بلغت الحد الأقصى للمشاريع في خطتك. رقِّ خطتك أو أرشف مشروعاً لإضافة آخر.",
     "manageLists": "القوائم",
-    "manageListsLabel": "قوائم {{name}}"
+    "manageListsLabel": "قوائم {{name}}",
+    "settingsLabel": "إعدادات {{name}}",
+    "requireApprovalOverPlan": "الصرف فوق المخطط يحتاج موافقة",
+    "storekeeperCanEnterPrices": "أمين المخزن يُدخل الأسعار"
   },
   "users": {
     "title": "المستخدمون",

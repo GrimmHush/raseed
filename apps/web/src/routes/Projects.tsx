@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { createProjectSchema, ERROR_CODES, formatInt, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
-import { useApi, type ProjectList } from '../api/queries';
+import { useApi, type Project, type ProjectList } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
@@ -11,6 +11,56 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+
+type ProjectToggle = 'requireApprovalOverPlan' | 'storekeeperCanEnterPrices';
+const TOGGLES: readonly ProjectToggle[] = ['requireApprovalOverPlan', 'storekeeperCanEnterPrices'];
+
+/**
+ * The two per-project settings MANAGEMENT and STORES_MANAGER may change (HANDOVER section 4, ruling
+ * M3a-R12): approval for issues beyond plan (D-026) and storekeepers entering prices. Each box saves
+ * on its own with PATCH /projects/:id and shows what the server answered; a refusal is explained
+ * and the box keeps the stored value.
+ */
+function ProjectSettings({ project, onSaved }: { project: Project; onSaved: (next: Project) => void }) {
+  const { t } = useTranslation('settings');
+  const api = useApi();
+  const { forError } = useErrorText();
+  const [busy, setBusy] = useState<ProjectToggle | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function toggle(key: ProjectToggle, value: boolean) {
+    setError(null);
+    setBusy(key);
+    try {
+      onSaved(await api.updateProject(project.id, { [key]: value }));
+    } catch (failure) {
+      setError(forError(failure));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <fieldset
+      className="w-full space-y-1"
+      aria-label={t('projects.settingsLabel', { name: project.name, interpolation: { escapeValue: false } })}
+    >
+      {TOGGLES.map((key) => (
+        <label key={key} className="flex min-h-11 items-center gap-3 text-sm text-slate-700">
+          <input
+            type="checkbox"
+            className="size-5"
+            checked={project[key]}
+            disabled={busy !== null}
+            onChange={(event) => void toggle(key, event.target.checked)}
+          />
+          {t(`projects.${key}`)}
+        </label>
+      ))}
+      {error && <Alert>{error}</Alert>}
+    </fieldset>
+  );
+}
 
 export function Projects() {
   const { t, i18n } = useTranslation(['settings', 'common']);
@@ -46,6 +96,10 @@ export function Projects() {
   const canAdd = session.user.role === Role.MANAGEMENT;
   // The block, floor and element lists are the stores manager's to maintain (D-025).
   const canManageLists = session.user.role === Role.STORES_MANAGER;
+  // PATCH /projects/:id admits both for these two settings (section 4); the API decides the rest.
+  const canEditSettings = session.user.role === Role.MANAGEMENT || session.user.role === Role.STORES_MANAGER;
+  const replaceProject = (next: Project) =>
+    setData((current) => (current ? { ...current, projects: current.projects.map((p) => (p.id === next.id ? next : p)) } : current));
   const usage = data?.usage;
   // max null is "no limit": it must not reach `used >= max`, where null reads as 0.
   const limitReached = usage !== undefined && usage.max !== null && usage.used >= usage.max;
@@ -100,7 +154,7 @@ export function Projects() {
         ) : (
           <ul aria-label={t('settings:projects.listLabel')} className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
             {data.projects.map((project) => (
-              <li key={project.id} className="flex items-center justify-between gap-3 p-4">
+              <li key={project.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
                 <bdi className="font-semibold text-slate-900">{project.name}</bdi>
                 {canManageLists && (
                   <Link
@@ -115,6 +169,10 @@ export function Projects() {
                   <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
                     {t('settings:projects.archived')}
                   </span>
+                )}
+                {/* An archived project refuses every change (PROJECT_ARCHIVED), so it offers none. */}
+                {canEditSettings && project.status !== ProjectStatus.ARCHIVED && (
+                  <ProjectSettings project={project} onSaved={replaceProject} />
                 )}
               </li>
             ))}
