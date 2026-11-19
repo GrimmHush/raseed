@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildEntry, earliestAllowedDay, exceedsAvailable, instantFor, localDay, movementFieldErrors, type EntryValues } from './movementBody';
 
 const U = '11111111-1111-4111-8111-111111111111';
@@ -40,6 +40,15 @@ describe('earliestAllowedDay', () => {
 });
 
 describe('buildEntry', () => {
+  // The shared occurredAt refine reads the real Date.now(); pin it to NOW so "future" cannot rot.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   const base: EntryValues = { type: 'RECEIPT', projectId: U, itemId: U, qty: '8', date: localDay(NOW), price: '', priceOffered: true };
 
   it('builds a receipt without a price when none was typed', () => {
