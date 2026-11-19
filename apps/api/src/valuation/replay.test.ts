@@ -15,6 +15,7 @@ interface RowOptions {
   createdAt?: Date;
   voided?: boolean;
   voidsMovementId?: string;
+  sourceMovementId?: string;
 }
 
 function row(
@@ -36,6 +37,7 @@ function row(
     createdAt: options.createdAt ?? occurredAt,
     voided: options.voided ?? false,
     voidsMovementId: options.voidsMovementId ?? null,
+    sourceMovementId: options.sourceMovementId ?? null,
   };
 }
 
@@ -170,6 +172,9 @@ describe('replay', () => {
   });
 
   it('enters a RETURN_FROM_SITE at its sourceUnitCost when it has one', () => {
+    // No write path stores a cost on a return any more (D-019: it names its issue instead), but
+    // the engine is total over well-formed rows, so a stored cost on a return that names no issue
+    // is still honoured ahead of the average rather than ignored.
     const result = replay([
       inbound('r1', 'RECEIPT', { qty: '100', unitPrice: '800', occurredAt: day(1) }),
       outbound('i1', 'ISSUE', { qty: '60', occurredAt: day(2) }),
@@ -229,6 +234,109 @@ describe('replay', () => {
     expect(result.qty.toFixed(3)).toBe('10.000');
     expect(result.avgCost.toFixed(4)).toBe('0.0000');
     expect(result.value.toFixed(2)).toBe('0.00');
+  });
+
+  describe('a RETURN_FROM_SITE that names its issue (D-019)', () => {
+    /** Receipt 100 @ 800, issue 60 (at 800), receipt 50 @ 1000, then 10 back from site. */
+    const ledger = (options: { pending?: boolean; firstPrice?: string; issueVoided?: boolean } = {}) => [
+      inbound('r1', 'RECEIPT', {
+        qty: '100',
+        unitPrice: options.firstPrice ?? '800',
+        pricePending: options.pending ?? false,
+        occurredAt: day(1),
+      }),
+      outbound('i1', 'ISSUE', { qty: '60', occurredAt: day(2), voided: options.issueVoided ?? false }),
+      inbound('r2', 'RECEIPT', { qty: '50', unitPrice: '1000', occurredAt: day(3) }),
+      inbound('ret', 'RETURN_FROM_SITE', { qty: '10', sourceMovementId: 'i1', occurredAt: day(4) }),
+    ];
+    const byId = (result: ReturnType<typeof replay>, id: string) => result.movements.find((m) => m.id === id)!;
+
+    it("return from site re-enters at its issue's cost, not the current average", () => {
+      const result = replay(ledger());
+      // Before the return the average is (40 x 800 + 50 x 1000) / 90 = 911.1111; the issue left
+      // at 800, and the stock coming back is that stock.
+      expect(byId(result, 'r2').balanceAvgCost.toFixed(4)).toBe('911.1111');
+      expect(byId(result, 'ret').unitCost.toFixed(4)).toBe('800.0000');
+      expect(byId(result, 'ret').totalValue.toFixed(2)).toBe('8000.00');
+      // (40 x 800 + 50 x 1000 + 10 x 800) / 100
+      expect(result.qty.toFixed(3)).toBe('100.000');
+      expect(result.avgCost.toFixed(4)).toBe('900.0000');
+      expect(result.value.toFixed(2)).toBe('90000.00');
+    });
+
+    it('a late price on the earlier receipt revalues the return that names the issue', () => {
+      // While the first receipt is pending the issue leaves at an average of nothing, and the
+      // return follows it -- the cost is read from the fold, not stored on the return.
+      const pending = replay(ledger({ pending: true, firstPrice: '700' }));
+      expect(byId(pending, 'i1').unitCost.toFixed(4)).toBe('0.0000');
+      expect(byId(pending, 'ret').unitCost.toFixed(4)).toBe('0.0000');
+
+      const priced = replay(ledger({ firstPrice: '700' }));
+      expect(byId(priced, 'i1').unitCost.toFixed(4)).toBe('700.0000');
+      expect(byId(priced, 'ret').unitCost.toFixed(4)).toBe('700.0000');
+    });
+
+    it('a return naming a voided issue falls back to the average', () => {
+      const result = replay(ledger({ issueVoided: true }));
+      // The voided issue never left, so it has no cost to give back: 150 on hand at
+      // (100 x 800 + 50 x 1000) / 150 = 866.6667, and the return enters at that.
+      expect(byId(result, 'r2').balanceAvgCost.toFixed(4)).toBe('866.6667');
+      expect(byId(result, 'ret').unitCost.toFixed(4)).toBe('866.6667');
+    });
+
+    it("a return dated the same instant as its issue but entered later takes the issue's cost", () => {
+      // occurredAt ties are broken by createdAt, so the issue is replayed first and its cost is
+      // known when the return arrives -- even with a receipt entered between the two.
+      const sameDay = day(2);
+      const later = (ms: number) => new Date(sameDay.getTime() + ms);
+      const result = replay([
+        inbound('r1', 'RECEIPT', { qty: '100', unitPrice: '800', occurredAt: day(1) }),
+        outbound('i1', 'ISSUE', { qty: '60', occurredAt: sameDay, createdAt: sameDay }),
+        inbound('r2', 'RECEIPT', { qty: '50', unitPrice: '1000', occurredAt: sameDay, createdAt: later(500) }),
+        inbound('ret', 'RETURN_FROM_SITE', {
+          qty: '10',
+          sourceMovementId: 'i1',
+          occurredAt: sameDay,
+          createdAt: later(1000),
+        }),
+      ]);
+      expect(byId(result, 'r2').balanceAvgCost.toFixed(4)).toBe('911.1111');
+      expect(byId(result, 'ret').unitCost.toFixed(4)).toBe('800.0000');
+    });
+
+    it('a return dated before its issue falls back to the average', () => {
+      // The write path refuses this (D-019); the engine stays total and values it at the average
+      // of its own position, because the issue it names has not been replayed yet.
+      const result = replay([
+        inbound('r1', 'RECEIPT', { qty: '100', unitPrice: '800', occurredAt: day(1) }),
+        inbound('ret', 'RETURN_FROM_SITE', { qty: '10', sourceMovementId: 'i1', occurredAt: day(2) }),
+        inbound('r2', 'RECEIPT', { qty: '100', unitPrice: '1000', occurredAt: day(3) }),
+        outbound('i1', 'ISSUE', { qty: '60', occurredAt: day(4) }),
+      ]);
+      // The issue leaves at (110 x 800 + 100 x 1000) / 210; the return did not wait for it.
+      expect(byId(result, 'i1').unitCost.toFixed(4)).toBe('895.2381');
+      expect(byId(result, 'ret').unitCost.toFixed(4)).toBe('800.0000');
+    });
+
+    it("a voided return with its VOID row leaves the issue's cost and the average unchanged", () => {
+      const result = replay([
+        ...ledger().map((m) => (m.id === 'ret' ? { ...m, voided: true } : m)),
+        outbound('v', 'VOID', { qty: '10', voidsMovementId: 'ret', occurredAt: day(5) }),
+      ]);
+      // Exactly the ledger without the return: the pair cancels and neither row is valued.
+      expect(result.movements.map((m) => m.id)).toEqual(['r1', 'i1', 'r2']);
+      expect(byId(result, 'i1').unitCost.toFixed(4)).toBe('800.0000');
+      expect(result.qty.toFixed(3)).toBe('90.000');
+      expect(result.avgCost.toFixed(4)).toBe('911.1111');
+    });
+
+    it('a return with no source enters at the running average', () => {
+      const rows = ledger().map((m) => (m.id === 'ret' ? { ...m, sourceMovementId: null } : m));
+      const result = replay(rows);
+      // Q6 as ruled: untraceable stock enters at the average, which it therefore leaves alone.
+      expect(byId(result, 'ret').unitCost.toFixed(4)).toBe('911.1111');
+      expect(result.avgCost.toFixed(4)).toBe('911.1111');
+    });
   });
 
   it('excludes a voided movement and the VOID row that reverses it', () => {

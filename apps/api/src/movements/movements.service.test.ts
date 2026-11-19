@@ -6,6 +6,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import type { ReplayResult } from '../valuation/replay';
 import type { ValuationService } from '../valuation/valuation.service';
 import type { ProjectAccessService } from '../projects/project-access.service';
+import { DomainException } from '../common/errors/domain.exception';
 import { tenantStorage, type TenantContext } from '../tenancy/tenant-context';
 import { directionFor, isBeyondBackdateLimit, MovementsService } from './movements.service';
 
@@ -24,9 +25,7 @@ const emptyReplay = (negativeAt: string[] = []): ReplayResult => ({
   negativeAt,
 });
 
-function setup(
-  options: { available?: string; negativeAt?: string[]; negativeBefore?: string[]; active?: boolean } = {},
-) {
+function setup(options: { available?: string; addsNegative?: boolean; active?: boolean } = {}) {
   const calls: string[] = [];
   const stored = {
     id: MOVEMENT,
@@ -84,19 +83,25 @@ function setup(
     }),
   };
   const valuation = {
-    lockLedger: jest.fn(async () => {
+    lockLedgers: jest.fn(async (keys: { projectId: string; itemId: string }[]) => {
       calls.push('lock');
+      return new Map(keys.map((k) => [`${k.projectId}:${k.itemId}`, dec(options.available ?? '0')]));
+    }),
+    availableQty: jest.fn(async () => {
+      calls.push('available');
       return dec(options.available ?? '0');
+    }),
+    // The final-state guard: recomputes, then refuses a request that added a negative position
+    // (D-016). Its own verdict is ValuationService's to test; here it either passes or throws.
+    assertNoNewNegatives: jest.fn(async () => {
+      calls.push('guard');
+      if (options.addsNegative) {
+        throw DomainException.conflict(ERROR_CODES.INSUFFICIENT_STOCK, { addedAt: [MOVEMENT] });
+      }
     }),
     recompute: jest.fn(async () => {
       calls.push('recompute');
-      return emptyReplay(options.negativeAt);
-    }),
-    // The verdict the ledger gives without the row just inserted: what the replay reported
-    // before this movement existed. Only consulted when the replay reports a negative.
-    negativeWithout: jest.fn(async () => {
-      calls.push('negativeWithout');
-      return options.negativeBefore ?? [];
+      return emptyReplay();
     }),
   };
   const audit = {
@@ -133,19 +138,85 @@ function run<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 describe('MovementsService ordering', () => {
+  /**
+   * Scope and project state come before the lock, so a request that may not write here never
+   * takes the item-wide lock; `insertMovement` repeats them so no caller can skip them.
+   */
   it('scopes, then checks the project state, then locks before reading anything it decides on', async () => {
     const { service, calls } = setup();
     await run(() => service.createReceipt(receiptInput));
-    expect(calls).toEqual(['access', 'writable', 'lock', 'item', 'company', 'insert', 'recompute', 'read', 'audit']);
+    expect(calls).toEqual([
+      'access',
+      'writable',
+      'lock',
+      'access',
+      'writable',
+      'item',
+      'company',
+      'insert',
+      'recompute',
+      'read',
+      'audit',
+    ]);
+  });
+
+  it('takes no lock for a request refused for scope', async () => {
+    const { service, projects, valuation } = setup();
+    projects.assertCanAccess.mockRejectedValueOnce(DomainException.forbidden());
+    await expect(run(() => service.createIssue(issueInput))).rejects.toMatchObject({ code: ERROR_CODES.FORBIDDEN });
+    expect(valuation.lockLedgers).not.toHaveBeenCalled();
+  });
+
+  /**
+   * D-016's cheap half: an inbound row only raises the running balance from its own position
+   * onward, so it cannot add a negative position and is not judged at all.
+   */
+  it('recomputes an inbound-only request without judging it', async () => {
+    const { service, valuation } = setup();
+    await run(() => service.createReceipt(receiptInput));
+    expect(valuation.assertNoNewNegatives).not.toHaveBeenCalled();
+    expect(valuation.recompute).toHaveBeenCalledTimes(1);
+  });
+
+  /**
+   * The quantity `lockLedgers` returned is the one compared: no second balance read. The guard
+   * recomputes the ledger it judges, so the write path does not recompute twice, and it is told
+   * exactly what this request changed.
+   */
+  it('compares an outbound against the locked quantity and guards the final state with its delta', async () => {
+    const { service, calls, valuation } = setup({ available: '10' });
+    await run(() => service.createIssue(issueInput));
+    expect(calls).toEqual([
+      'access',
+      'writable',
+      'lock',
+      'access',
+      'writable',
+      'item',
+      'company',
+      'insert',
+      'guard',
+      'read',
+      'audit',
+    ]);
+    expect(valuation.availableQty).not.toHaveBeenCalled();
+    expect(valuation.recompute).not.toHaveBeenCalled();
+    expect(valuation.assertNoNewNegatives).toHaveBeenCalledWith({
+      keys: [{ projectId: PROJECT, itemId: ITEM }],
+      insertedIds: [MOVEMENT],
+      voidedIds: [],
+    });
   });
 
   it('refuses an issue short of the balance without inserting, recomputing or auditing', async () => {
     const { service, db, valuation, audit } = setup({ available: '0.5' });
     await expect(run(() => service.createIssue(issueInput))).rejects.toMatchObject({
       code: ERROR_CODES.INSUFFICIENT_STOCK,
+      details: { available: '0.5', requested: '1' },
     });
     expect(db.movement.create).not.toHaveBeenCalled();
     expect(valuation.recompute).not.toHaveBeenCalled();
+    expect(valuation.assertNoNewNegatives).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
 
@@ -156,71 +227,18 @@ describe('MovementsService ordering', () => {
   });
 
   /**
-   * A back-dated outbound can pass the balance compare and still drive the running
-   * balance below zero at its own date. The replay reports it; the write path refuses
-   * it, and the audit row must not be written for a movement that is rolled back.
-   *
-   * The position is new -- the ledger without this row has none -- so it is this movement's
-   * doing (D-016).
+   * A back-dated outbound can pass the balance compare and still drive the running balance
+   * below zero at its own date. The final-state guard refuses it (D-016); the audit row must
+   * not be written for a movement that is rolled back.
    */
-  it('refuses a movement whose replay adds a negative position, after recomputing and before auditing', async () => {
-    const { service, calls, audit } = setup({ available: '100', negativeAt: [MOVEMENT] });
+  it('refuses a movement the final-state guard rejects, after inserting and before auditing', async () => {
+    const { service, calls, audit } = setup({ available: '100', addsNegative: true });
     await expect(run(() => service.createIssue(issueInput))).rejects.toMatchObject({
       code: ERROR_CODES.INSUFFICIENT_STOCK,
-      details: { negativeAt: [MOVEMENT], addedAt: [MOVEMENT] },
+      details: { addedAt: [MOVEMENT] },
     });
-    expect(calls).toEqual([
-      'access',
-      'writable',
-      'lock',
-      'item',
-      'company',
-      'insert',
-      'recompute',
-      'negativeWithout',
-    ]);
+    expect(calls.slice(-2)).toEqual(['insert', 'guard']);
     expect(audit.record).not.toHaveBeenCalled();
-  });
-
-  /**
-   * The same verdict, where the ledger already read negative at exactly that position before
-   * the movement was inserted: the movement added nothing, so it stands (D-016). This is the
-   * imported ledger of HANDOVER section 14 -- reported, and still issuable from.
-   */
-  it('allows an outbound movement whose replay adds no negative position the ledger lacked', async () => {
-    const { service, calls, audit } = setup({
-      available: '100',
-      negativeAt: [MOVEMENT],
-      negativeBefore: [MOVEMENT],
-    });
-    await run(() => service.createIssue(issueInput));
-    expect(calls).toEqual([
-      'access',
-      'writable',
-      'lock',
-      'item',
-      'company',
-      'insert',
-      'recompute',
-      'negativeWithout',
-      'read',
-      'audit',
-    ]);
-    expect(audit.record).toHaveBeenCalledTimes(1);
-  });
-
-  /**
-   * The same replay verdict on an INBOUND movement is not a refusal (D-016). A receipt only
-   * raises the running balance from its own position onward, so a non-empty `negativeAt` after
-   * one says the ledger was already negative -- and the receipt is what repairs it.
-   */
-  it('accepts an inbound movement whose replay reports an already-negative ledger', async () => {
-    const { service, calls, audit } = setup({ negativeAt: [MOVEMENT] });
-    await run(() => service.createReceipt(receiptInput));
-    // No `negativeWithout` in the calls: an inbound movement cannot add a negative position,
-    // so it is not made to prove it with a second replay.
-    expect(calls).toEqual(['access', 'writable', 'lock', 'item', 'company', 'insert', 'recompute', 'read', 'audit']);
-    expect(audit.record).toHaveBeenCalledTimes(1);
   });
 
   it('refuses an inbound movement for a deactivated item and allows an outbound one', async () => {
@@ -233,6 +251,87 @@ describe('MovementsService ordering', () => {
     const outbound = setup({ active: false, available: '10' });
     await run(() => outbound.service.createIssue(issueInput));
     expect(outbound.db.movement.create).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * The insert half of `create`, for the M2 flows that write several rows before one guard.
+ * It neither locks nor recomputes: its caller holds the locks and judges the final state.
+ */
+describe('MovementsService.insertMovement', () => {
+  const { IN, OUT } = MovementDirection;
+
+  it('takes no lock and recomputes nothing', async () => {
+    const { service, calls, valuation } = setup({ available: '10' });
+    await run(() => service.insertMovement(MovementType.ISSUE, OUT, issueInput, {}));
+    expect(calls).toEqual(['access', 'writable', 'item', 'company', 'available', 'insert']);
+    expect(valuation.lockLedgers).not.toHaveBeenCalled();
+    expect(valuation.recompute).not.toHaveBeenCalled();
+    expect(valuation.assertNoNewNegatives).not.toHaveBeenCalled();
+  });
+
+  /**
+   * Controller ruling R1: a correction voids a row and inserts its replacement in one request,
+   * and the replacement may use stock only the void restores -- which the balance row does not
+   * show until the request recomputes. The final-state guard still judges the outcome.
+   */
+  it('skipBalanceGuard skips only the pre-insert balance compare for an outbound row', async () => {
+    const { service, db, valuation } = setup({ available: '0' });
+    await run(() => service.insertMovement(MovementType.ISSUE, OUT, issueInput, {}, { skipBalanceGuard: true }));
+    expect(db.movement.create).toHaveBeenCalledTimes(1);
+    expect(valuation.availableQty).not.toHaveBeenCalled();
+
+    const guarded = setup({ available: '0' });
+    await expect(
+      run(() => guarded.service.insertMovement(MovementType.ISSUE, OUT, issueInput, {})),
+    ).rejects.toMatchObject({ code: ERROR_CODES.INSUFFICIENT_STOCK });
+  });
+
+  it('skipBalanceGuard leaves the project, inactive-item and back-date checks in force', async () => {
+    const archived = setup();
+    archived.projects.assertWritable.mockRejectedValueOnce(DomainException.notFound('project'));
+    await expect(
+      run(() => archived.service.insertMovement(MovementType.ISSUE, OUT, issueInput, {}, { skipBalanceGuard: true })),
+    ).rejects.toMatchObject({ code: ERROR_CODES.NOT_FOUND });
+
+    const inactive = setup({ active: false });
+    await expect(
+      run(() => inactive.service.insertMovement(MovementType.RECEIPT, IN, receiptInput, {}, { skipBalanceGuard: true })),
+    ).rejects.toMatchObject({ code: ERROR_CODES.ITEM_INACTIVE });
+
+    const backdated = setup();
+    const old = { ...issueInput, occurredAt: new Date(Date.now() - 30 * 86_400_000) };
+    await expect(
+      run(() => backdated.service.insertMovement(MovementType.ISSUE, OUT, old, {}, { skipBalanceGuard: true })),
+    ).rejects.toMatchObject({ code: ERROR_CODES.BACKDATE_NOT_ALLOWED });
+  });
+
+  /** A transfer's receiving side lands stock that already exists, whatever the item's flag (Task 7). */
+  it('skipActiveCheck lets an inbound row in for a deactivated item', async () => {
+    const { service, db } = setup({ active: false });
+    await run(() => service.insertMovement(MovementType.RECEIPT, IN, receiptInput, {}, { skipActiveCheck: true }));
+    expect(db.movement.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('compares against a passed available quantity instead of reading it again', async () => {
+    const { service, valuation } = setup({ available: '100' });
+    await expect(
+      run(() => service.insertMovement(MovementType.ISSUE, OUT, issueInput, {}, { available: dec('0.5') })),
+    ).rejects.toMatchObject({ code: ERROR_CODES.INSUFFICIENT_STOCK, details: { available: '0.5' } });
+    expect(valuation.availableQty).not.toHaveBeenCalled();
+  });
+
+  it('returns the inserted id and stores the rounded quantity with the actor', async () => {
+    const { service, db } = setup();
+    const created = await run(() =>
+      service.insertMovement(MovementType.RECEIPT, IN, { ...receiptInput, qty: '1.0004' }, { unitPrice: '5' }),
+    );
+    expect(created).toEqual({ id: MOVEMENT });
+    expect(db.movement.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ type: 'RECEIPT', direction: 'IN', qty: '1', unitPrice: '5', createdById: USER }),
+      }),
+    );
   });
 });
 

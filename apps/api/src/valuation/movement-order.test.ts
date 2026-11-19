@@ -29,6 +29,7 @@ function mk(id: string, options: RowOptions): LedgerMovement {
     createdAt: options.createdAt,
     voided: false,
     voidsMovementId: null,
+    sourceMovementId: null,
   };
 }
 

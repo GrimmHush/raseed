@@ -239,6 +239,8 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
               // resolves, and an unnameable one is the server's business, not the reader's.
               projectName={projectId === '' ? (id) => projects.find((p) => p.id === id)?.name ?? DASH : undefined}
               canEnterPrice={canEnterPrice}
+              itemId={item.id}
+              onVoided={() => void load()}
               // The server replayed the ledger from the priced receipt forward, so the card is read
               // again rather than patched: the balance, every later row's value and the pending
               // count all moved (section 13).

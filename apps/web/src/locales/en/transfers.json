@@ -1,0 +1,94 @@
+{
+  "title": "Transfers",
+  "newTransfer": "New transfer",
+  "tabs": { "label": "Transfer direction", "all": "All", "incoming": "Incoming", "outgoing": "Outgoing" },
+  "filter": { "project": "Project", "allProjects": "All projects" },
+  "list": {
+    "empty": "No transfers here yet.",
+    "more": "Load more",
+    "route": "{{from}} to {{to}}",
+    "lines_one": "{{count}} line",
+    "lines_other": "{{count}} lines"
+  },
+  "status": {
+    "DISPATCHED": "In transit",
+    "RECEIVED": "Received",
+    "PARTIALLY_RECEIVED": "Short",
+    "CANCELLED": "Cancelled",
+    "shortValue": "Short {{value}}"
+  },
+  "new": {
+    "title": "Dispatch a transfer",
+    "source": "From project",
+    "sourcePlaceholder": "Choose the source project",
+    "destination": "To project",
+    "destinationPlaceholder": "Choose the destination project",
+    "noDestinations": "There is no other active project to send to.",
+    "date": "Date",
+    "docNo": "Document number (optional)",
+    "note": "Note (optional)",
+    "lines": "Items",
+    "line": "Line {{n}}",
+    "qty": "Quantity",
+    "available": "Available: {{qty}} {{name}}",
+    "addLine": "Add item",
+    "removeLine": "Remove line {{n}}",
+    "submit": "Dispatch",
+    "errors": {
+      "fromProjectId": "Choose the source project.",
+      "toProjectId": "Choose a different destination project.",
+      "occurredAt": "Choose a date that is not in the future.",
+      "item": "Choose an item.",
+      "qty": "Enter a quantity greater than zero.",
+      "lines": "Each item may appear only once.",
+      "noLines": "Add at least one item.",
+      "docNo": "The document number is too long.",
+      "note": "The note is too long."
+    }
+  },
+  "detail": {
+    "back": "All transfers",
+    "title": "Transfer",
+    "from": "From",
+    "to": "To",
+    "date": "Dispatched",
+    "docNo": "Document number",
+    "note": "Note",
+    "dispatchedBy": "Dispatched by",
+    "receivedAt": "Received",
+    "receivedBy": "Received by",
+    "cancelledAt": "Cancelled",
+    "cancelReason": "Reason",
+    "discrepancy": "Total shortfall value",
+    "lines": "Lines",
+    "item": "Item",
+    "sent": "Sent",
+    "received": "Received",
+    "short": "Short",
+    "shortValue": "Short value",
+    "notYet": "Not received yet"
+  },
+  "receive": {
+    "title": "Receive this transfer",
+    "hint": "Confirm what arrived. A line below the sent quantity is recorded as short.",
+    "date": "Date received",
+    "qty": "Received quantity for {{name}}",
+    "belowSent": "Less than sent",
+    "confirm": "Confirm receipt",
+    "done": "Transfer received.",
+    "errors": {
+      "occurredAt": "Choose a date that is not in the future.",
+      "receivedQty": "Enter a quantity, no more than was sent."
+    }
+  },
+  "cancel": {
+    "open": "Cancel transfer",
+    "title": "Cancel this transfer",
+    "body": "The stock goes back to the sending project. This cannot be undone.",
+    "reason": "Reason",
+    "reasonInvalid": "Give a reason.",
+    "confirm": "Cancel transfer",
+    "keep": "Keep transfer"
+  },
+  "loadFailed": "The transfer could not be loaded."
+}

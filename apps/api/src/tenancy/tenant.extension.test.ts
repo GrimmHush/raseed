@@ -86,6 +86,16 @@ describe('TENANT_MODELS registry', () => {
     expect(missing).toEqual([]);
   });
 
+  it('registers the M2 tables on companyId', () => {
+    // The guard above only proves no companyId model is missing; this pins that the M2
+    // models exist in the generated client at all and are keyed the usual way.
+    const models = Prisma.dmmf.datamodel.models.map((m) => m.name);
+    for (const name of ['Transfer', 'TransferLine', 'EditRequest']) {
+      expect(models).toContain(name);
+      expect(TENANT_MODELS[name]).toBe('companyId');
+    }
+  });
+
   it('accounts for every Prisma model as either tenant-scoped or explicitly global', () => {
     const unaccounted = Prisma.dmmf.datamodel.models
       .map((m) => m.name)

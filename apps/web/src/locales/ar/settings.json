@@ -67,5 +67,57 @@
     "editFor": "تعديل {{name}}",
     "deactivateFor": "إيقاف {{name}}",
     "reactivateFor": "إعادة تفعيل {{name}}"
+  },
+  "audit": {
+    "title": "سجل التدقيق",
+    "empty": "لا توجد سجلات مطابقة.",
+    "more": "تحميل المزيد",
+    "filter": {
+      "entity": "الكيان",
+      "from": "من",
+      "to": "إلى"
+    },
+    "col": {
+      "time": "الوقت",
+      "actor": "المنفّذ",
+      "action": "الإجراء",
+      "entity": "الكيان",
+      "details": "التفاصيل"
+    },
+    "system": "النظام",
+    "show": "عرض التغييرات",
+    "hide": "إخفاء التغييرات",
+    "before": "قبل",
+    "after": "بعد",
+    "none": "لا شيء",
+    "actions": {
+      "CATEGORY_CREATED": "إنشاء فئة",
+      "CATEGORY_UPDATED": "تعديل فئة",
+      "COMPANY_CREATED": "إنشاء شركة",
+      "EDIT_REQUEST_CREATED": "إنشاء طلب تعديل",
+      "EDIT_REQUEST_APPROVED": "الموافقة على طلب تعديل",
+      "EDIT_REQUEST_REJECTED": "رفض طلب تعديل",
+      "EDIT_REQUEST_CANCELLED": "إلغاء طلب تعديل",
+      "ITEM_CREATED": "إنشاء صنف",
+      "ITEM_UPDATED": "تعديل صنف",
+      "MOVEMENT_CREATED": "تسجيل حركة",
+      "MOVEMENT_PRICE_SET": "تحديد سعر",
+      "MOVEMENT_VOIDED": "إلغاء حركة",
+      "MOVEMENT_CORRECTED": "تصحيح حركة",
+      "PROJECT_CREATED": "إنشاء مشروع",
+      "PROJECT_UPDATED": "تعديل مشروع",
+      "PROJECT_ARCHIVED": "أرشفة مشروع",
+      "TRANSFER_DISPATCHED": "إرسال تحويل",
+      "TRANSFER_RECEIVED": "استلام تحويل",
+      "TRANSFER_CANCELLED": "إلغاء تحويل",
+      "USER_CREATED": "إنشاء مستخدم",
+      "USER_DEACTIVATED": "تعطيل مستخدم",
+      "USER_REACTIVATED": "إعادة تفعيل مستخدم",
+      "USER_UPDATED": "تعديل مستخدم",
+      "USER_HOME_PROJECT_ASSIGNED": "تعيين المشروع الرئيسي",
+      "USER_LOCALE_CHANGED": "تغيير اللغة",
+      "USER_LOGGED_IN": "تسجيل الدخول",
+      "USER_LOGGED_OUT": "تسجيل الخروج"
+    }
   }
 }

@@ -5,12 +5,14 @@ import { ValuationModule } from '../valuation/valuation.module';
 import { ItemCardController } from './item-card.controller';
 import { ItemCardService } from './item-card.service';
 import { MovementsController } from './movements.controller';
+import { CorrectionsService } from './corrections.service';
 import { MovementsService } from './movements.service';
 
 /** AuditModule and PrismaModule are global, so they are not imported here. */
 @Module({
   imports: [ProjectsModule, CatalogModule, ValuationModule],
   controllers: [MovementsController, ItemCardController],
-  providers: [MovementsService, ItemCardService],
+  providers: [MovementsService, ItemCardService, CorrectionsService],
+  exports: [CorrectionsService, MovementsService],
 })
 export class MovementsModule {}

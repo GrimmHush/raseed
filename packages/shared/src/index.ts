@@ -7,4 +7,7 @@ export * from './format';
 export * from './schemas/catalog';
 export * from './schemas/decimal';
 export * from './schemas/movement';
+export * from './schemas/edit-request';
+export * from './schemas/transfer';
+export * from './schemas/audit';
 export * from './schemas/project';

@@ -5,6 +5,7 @@ import type {
   CreateProjectInput,
   CreateUserInput,
   ProjectStatusValue,
+  TransferStatusValue,
   RoleValue,
   SetReceiptPriceInput,
   UpdateItemInput,
@@ -172,6 +173,66 @@ interface MovementBody {
 export type ReceiptBody = MovementBody & { unitPrice?: string };
 export type IssueBody = MovementBody;
 export type OpeningBalanceBody = MovementBody & { unitCost: string };
+export type ReturnFromSiteBody = MovementBody & { returnReason: string; returnNote?: string; sourceMovementId?: string };
+export type ReturnToSupplierBody = MovementBody & { returnReason: string; returnNote?: string };
+export type AdjustmentBody = MovementBody & { direction: 'IN' | 'OUT'; reason: string; unitCost?: string };
+/** Any entry body; it is also the `replacement` of a correction or edit request. */
+export type EntryBody = ReceiptBody | IssueBody | OpeningBalanceBody | ReturnFromSiteBody | ReturnToSupplierBody | AdjustmentBody;
+
+/** An issue a return from site may be charged against. Quantities are decimal strings. */
+export interface ReturnableIssue {
+  id: string;
+  occurredAt: string;
+  qty: string;
+  returnedQty: string;
+  returnableQty: string;
+  block: string | null;
+  element: string | null;
+}
+
+export interface CorrectionResult {
+  void: Movement;
+  replacement: Movement;
+}
+
+export interface EditRequestMovement {
+  id: string;
+  type: string;
+  direction: 'IN' | 'OUT';
+  projectId: string;
+  itemId: string;
+  qty: string;
+  unitPrice: string | null;
+  occurredAt: string;
+  createdAt: string;
+  voided: boolean;
+  docNo: string | null;
+  item: { id: string; code: string; nameEn: string | null; nameAr: string | null };
+}
+
+/** One edit request as GET /edit-requests answers. `proposed` is the replacement body of a CORRECT (any shape the movement's type takes), null for a VOID. */
+export interface EditRequestView {
+  id: string;
+  kind: 'VOID' | 'CORRECT';
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+  reason: string;
+  createdAt: string;
+  proposed: Record<string, unknown> | null;
+  requestedBy: { id: string; name: string };
+  decidedBy?: { id: string; name: string };
+  decidedAt?: string;
+  decisionNote?: string;
+  movement: EditRequestMovement;
+}
+
+export interface EditRequestPage {
+  items: EditRequestView[];
+  nextCursor: string | null;
+}
+
+export type EditRequestBody =
+  | { kind: 'VOID'; movementId: string; reason: string }
+  | { kind: 'CORRECT'; movementId: string; reason: string; replacement: EntryBody };
 
 /** The movement as the API echoes it back. Only what a caller reads is typed. */
 export interface Movement {
@@ -209,6 +270,21 @@ export interface CardRow {
   /** The running balance went below zero here. Reported, never an error (section 14). */
   negative: boolean;
   runningBalance: { qty: string; avgCost: string; value: string } | null;
+  /** The server's verdict on what this reader may do to the row (actionsFor). The UI offers exactly these and decides nothing. */
+  actions: CardRowActions;
+  /** Why a voided row was voided. */
+  voidReason: string | null;
+  /** The movement that replaced this one in a correction. */
+  replacedBy: string | null;
+  /** Set when the row is one side of a transfer. */
+  transferId: string | null;
+  createdById: string;
+}
+
+export interface CardRowActions {
+  void: boolean;
+  correct: boolean;
+  requestEdit: boolean;
 }
 
 export interface ItemCard {
@@ -235,6 +311,105 @@ export interface Me {
   company: { backdateLimitDays: number };
 }
 
+export interface AuditRow {
+  id: string;
+  at: string;
+  action: string;
+  entity: string;
+  entityId: string;
+  actor: { id: string; name: string } | null;
+  before: unknown;
+  after: unknown;
+  ip: string | null;
+  deviceId: string | null;
+}
+
+export interface AuditPage {
+  rows: AuditRow[];
+  nextCursor: string | null;
+}
+
+export interface AuditListParams {
+  entity?: string;
+  from?: string;
+  to?: string;
+  cursor?: string;
+}
+
+export interface TransferProjectRef { id: string; name: string }
+
+/** One row of GET /transfers. `discrepancyValue` is the server's sum; the client only displays it. */
+export interface TransferListItem {
+  id: string;
+  status: TransferStatusValue;
+  from: TransferProjectRef;
+  to: TransferProjectRef;
+  occurredAt: string;
+  receivedAt: string | null;
+  lineCount: number;
+  hasDiscrepancy: boolean;
+  discrepancyValue: string;
+}
+
+export interface TransferPage {
+  items: TransferListItem[];
+  nextCursor: string | null;
+}
+
+export interface TransferListParams {
+  direction?: 'incoming' | 'outgoing';
+  status?: TransferStatusValue;
+  projectId?: string;
+  cursor?: string;
+}
+
+export interface TransferLineView {
+  id: string;
+  item: { id: string; code: string; nameEn: string | null; nameAr: string | null; unit: string };
+  sentQty: string;
+  receivedQty: string | null;
+  unitCost: string | null;
+  shortQty: string | null;
+  shortValue: string | null;
+}
+
+/** GET /transfers/:id, and what dispatch, receive and cancel answer. `canReceive` and `canCancel` are the server's verdicts. */
+export interface TransferView {
+  id: string;
+  status: TransferStatusValue;
+  from: TransferProjectRef;
+  to: TransferProjectRef;
+  occurredAt: string;
+  docNo: string | null;
+  note: string | null;
+  dispatchedBy: { id: string; name: string };
+  receivedAt: string | null;
+  receivedBy: { id: string; name: string } | null;
+  cancelledAt: string | null;
+  cancelledBy: { id: string; name: string } | null;
+  cancelReason: string | null;
+  createdAt: string;
+  hasDiscrepancy: boolean;
+  discrepancyValue: string;
+  canReceive: boolean;
+  canCancel: boolean;
+  lines: TransferLineView[];
+}
+
+/** Wire shapes: instants are ISO strings (the shared schema parses them). */
+export interface DispatchTransferBody {
+  fromProjectId: string;
+  toProjectId: string;
+  occurredAt: string;
+  docNo?: string;
+  note?: string;
+  lines: { itemId: string; qty: string }[];
+}
+export interface ReceiveTransferBody {
+  occurredAt: string;
+  lines: { lineId: string; receivedQty: string }[];
+}
+
 export function createApi(fetcher: Fetcher) {
   return {
     me: () => fetcher<Me>('/me'),
@@ -256,6 +431,22 @@ export function createApi(fetcher: Fetcher) {
     createReceipt: (input: ReceiptBody) => fetcher<Movement>('/movements/receipt', json('POST', input)),
     createIssue: (input: IssueBody) => fetcher<Movement>('/movements/issue', json('POST', input)),
     createOpeningBalance: (input: OpeningBalanceBody) => fetcher<Movement>('/movements/opening-balance', json('POST', input)),
+    createReturnFromSite: (input: ReturnFromSiteBody) => fetcher<Movement>('/movements/return-from-site', json('POST', input)),
+    createReturnToSupplier: (input: ReturnToSupplierBody) => fetcher<Movement>('/movements/return-to-supplier', json('POST', input)),
+    createAdjustment: (input: AdjustmentBody) => fetcher<Movement>('/movements/adjustment', json('POST', input)),
+    returnableIssues: (projectId: string, itemId: string) =>
+      fetcher<ReturnableIssue[]>(`/movements/returnable-issues${qs({ projectId, itemId })}`),
+    /** Void plus replacement in one step. The API has no single-movement GET, so a caller prefills from the row it already holds. */
+    correctMovement: (id: string, input: { reason: string; replacement: EntryBody }) =>
+      fetcher<CorrectionResult>(`/movements/${id}/correct`, json('POST', input)),
+    voidMovement: (id: string, input: { reason: string }) => fetcher<unknown>(`/movements/${id}/void`, json('POST', input)),
+    listEditRequests: (params: { status?: string; cursor?: string; limit?: number } = {}) =>
+      fetcher<EditRequestPage>(`/edit-requests${qs({ ...params })}`),
+    editRequestPendingCount: () => fetcher<{ count: number }>('/edit-requests/pending-count'),
+    approveEditRequest: (id: string, input: { note?: string }) => fetcher<EditRequestView>(`/edit-requests/${id}/approve`, json('POST', input)),
+    rejectEditRequest: (id: string, input: { note?: string }) => fetcher<EditRequestView>(`/edit-requests/${id}/reject`, json('POST', input)),
+    cancelEditRequest: (id: string) => fetcher<EditRequestView>(`/edit-requests/${id}/cancel`, { method: 'POST' }),
+    createEditRequest: (input: EditRequestBody) => fetcher<{ id: string; status: string }>('/edit-requests', json('POST', input)),
     /**
      * The late price entry of section 7.3. The server replays the item's ledger from this receipt
      * forward, so the echoed movement is NOT the whole change: every later row's `unitCost` and
@@ -265,6 +456,15 @@ export function createApi(fetcher: Fetcher) {
     setPrice: (id: string, input: SetReceiptPriceInput) => fetcher<Movement>(`/movements/${id}/price`, json('PATCH', input)),
     /** The cached balance behind the over-issue warning. Early warning only: the server decides (section 7.2). */
     stockBalance: (itemId: string, projectId: string) => fetcher<StockBalance>(`/stock/balance${qs({ itemId, projectId })}`),
+    /** MANAGEMENT only (D-023). */
+    listAuditLogs: (params: AuditListParams = {}) => fetcher<AuditPage>(`/audit-logs${qs({ ...params })}`),
+    listTransfers: (params: TransferListParams = {}) => fetcher<TransferPage>(`/transfers${qs({ ...params })}`),
+    /** The active projects a transfer from `fromProjectId` may go to: id and name only, and the only list a storekeeper can read. */
+    transferDestinations: (fromProjectId: string) => fetcher<TransferProjectRef[]>(`/transfers/destinations${qs({ fromProjectId })}`),
+    getTransfer: (id: string) => fetcher<TransferView>(`/transfers/${id}`),
+    dispatchTransfer: (input: DispatchTransferBody) => fetcher<TransferView>('/transfers', json('POST', input)),
+    receiveTransfer: (id: string, input: ReceiveTransferBody) => fetcher<TransferView>(`/transfers/${id}/receive`, json('POST', input)),
+    cancelTransfer: (id: string, input: { reason: string }) => fetcher<TransferView>(`/transfers/${id}/cancel`, json('POST', input)),
     itemCard: (itemId: string, params: ItemCardParams = {}) => fetcher<ItemCard>(`/items/${itemId}/card${qs({ ...params })}`),
   };
 }

@@ -61,6 +61,12 @@ const CROSS_TENANT_CLIENT = [
     selector: "ObjectPattern > Property[key.value='unsafeCrossTenantAuth']",
     message: CROSS_TENANT_MESSAGE,
   },
+  {
+    // `const { [`unsafeCrossTenantAuth`]: db } = ...` -- a computed template-literal key.
+    selector:
+      "ObjectPattern > Property[computed=true] > TemplateLiteral > TemplateElement[value.raw='unsafeCrossTenantAuth']",
+    message: CROSS_TENANT_MESSAGE,
+  },
 ];
 
 module.exports = {

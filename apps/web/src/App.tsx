@@ -3,14 +3,19 @@ import { COMPANY_WIDE_ROLES, Role } from '@raseed/shared';
 import { AuthProvider } from './auth/AuthProvider';
 import { RequireAuth } from './auth/RequireAuth';
 import { RequireRole } from './auth/RequireRole';
+import { AuditLog } from './routes/AuditLog';
 import { Catalog } from './routes/Catalog';
 import { Dashboard } from './routes/Dashboard';
+import { EditRequests } from './routes/EditRequests';
 import { ItemCard } from './routes/ItemCard';
 import { ItemForm } from './routes/ItemForm';
 import { Login } from './routes/Login';
 import { MovementEntry } from './routes/MovementEntry';
 import { Projects } from './routes/Projects';
 import { Signup } from './routes/Signup';
+import { TransferDetail } from './routes/TransferDetail';
+import { TransferNew } from './routes/TransferNew';
+import { Transfers } from './routes/Transfers';
 import { Users } from './routes/Users';
 
 /**
@@ -29,6 +34,11 @@ export const appRoutes: RouteObject[] = [
     path: '/settings/users',
     element: <RequireAuth><RequireRole roles={COMPANY_WIDE_ROLES}><Users /></RequireRole></RequireAuth>,
   },
+  // The trail exposes users, settings and billing, so it is management's alone (D-023).
+  {
+    path: '/settings/audit',
+    element: <RequireAuth><RequireRole roles={[Role.MANAGEMENT]}><AuditLog /></RequireRole></RequireAuth>,
+  },
   // Every role reads the catalog; only the stores manager writes it (section 4), so the write screens are guarded.
   { path: '/items', element: <RequireAuth><Catalog /></RequireAuth> },
   { path: '/items/new', element: <RequireAuth><RequireRole roles={[Role.STORES_MANAGER]}><ItemForm /></RequireRole></RequireAuth> },
@@ -43,6 +53,27 @@ export const appRoutes: RouteObject[] = [
     path: '/movements/new',
     element: <RequireAuth><RequireRole roles={[Role.STOREKEEPER, Role.STORES_MANAGER]}><MovementEntry /></RequireRole></RequireAuth>,
   },
+  // Correct is the entry roles' (MANAGEMENT does not correct, ruling R3); a request is the storekeeper's, who lacks the direct right.
+  {
+    path: '/movements/:id/correct',
+    element: <RequireAuth><RequireRole roles={[Role.STOREKEEPER, Role.STORES_MANAGER]}><MovementEntry mode="correct" /></RequireRole></RequireAuth>,
+  },
+  {
+    path: '/movements/:id/request-edit',
+    element: <RequireAuth><RequireRole roles={[Role.STOREKEEPER]}><MovementEntry mode="request" /></RequireRole></RequireAuth>,
+  },
+  // The manager decides, the storekeeper follows their own (section 7.4); the API scopes the list by role.
+  {
+    path: '/edit-requests',
+    element: <RequireAuth><RequireRole roles={[Role.STOREKEEPER, Role.STORES_MANAGER]}><EditRequests /></RequireRole></RequireAuth>,
+  },
+  // Every role reads transfers (the API scopes the list); dispatching is the storekeeper's and the stores manager's.
+  { path: '/transfers', element: <RequireAuth><Transfers /></RequireAuth> },
+  {
+    path: '/transfers/new',
+    element: <RequireAuth><RequireRole roles={[Role.STOREKEEPER, Role.STORES_MANAGER]}><TransferNew /></RequireRole></RequireAuth>,
+  },
+  { path: '/transfers/:id', element: <RequireAuth><TransferDetail /></RequireAuth> },
   { path: '*', element: <Navigate to="/" replace /> },
 ];
 

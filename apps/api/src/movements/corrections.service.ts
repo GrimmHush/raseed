@@ -1,0 +1,338 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import {
+  CORRECTABLE_TYPES,
+  ERROR_CODES,
+  MovementDirection,
+  MovementType,
+  movementInputByType,
+  type MovementTypeValue,
+} from '@raseed/shared';
+import { ZodError } from 'zod';
+import { AuditService } from '../audit/audit.service';
+import { DomainException } from '../common/errors/domain.exception';
+import { PrismaService } from '../prisma/prisma.service';
+import { ProjectAccessService } from '../projects/project-access.service';
+import { currentTenant } from '../tenancy/tenant-context';
+import { tenantCreate } from '../tenancy/tenant-create';
+import { ValuationService, type LedgerKey } from '../valuation/valuation.service';
+import { actionsFor } from './movement-actions';
+import { MovementsService, entryFor, type EntryInput } from './movements.service';
+
+/** Everything the void path decides on, read under the ledger lock. */
+const TARGET_SELECT = {
+  id: true,
+  type: true,
+  direction: true,
+  projectId: true,
+  itemId: true,
+  qty: true,
+  unitPrice: true,
+  occurredAt: true,
+  createdAt: true,
+  editWindowFrom: true,
+  createdById: true,
+  voided: true,
+  transferLineId: true,
+} satisfies Prisma.MovementSelect;
+
+type Target = Prisma.MovementGetPayload<{ select: typeof TARGET_SELECT }>;
+
+/** Approval (Task 6) passes the request it executes; both rows then carry its id. */
+export interface CorrectionContext {
+  editRequestId?: string;
+}
+
+/**
+ * Voids and corrections (HANDOVER section 7.4, D-020). The ledger stays append-only: a void is a
+ * VOID row plus the target's `voided` flag, and a correction is a void plus a replacement row,
+ * judged together on the request's final ledger.
+ *
+ * Every method runs inside the request transaction, so the rows, the recomputed valuations and
+ * the audit row commit together or not at all. Task 6's approval calls the same two methods with
+ * `ctx.editRequestId`, inside its own request transaction, after locking the edit request.
+ */
+@Injectable()
+export class CorrectionsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly projects: ProjectAccessService,
+    private readonly valuation: ValuationService,
+    private readonly movements: MovementsService,
+    private readonly audit: AuditService,
+  ) {}
+
+  /**
+   *  1. read the target (NOT_FOUND) -- only its project and item, to know what to check and lock;
+   *  2. scope and project state, before any lock;
+   *  3. the ledger lock, then the target re-read under it: everything decided on comes from here;
+   *  4. the refusals (already voided, not voidable, has dependents, not permitted);
+   *  5. the VOID row and the target's flag;
+   *  6. the final-state guard, told about both;
+   *  7. the audit row.
+   */
+  async voidMovement(id: string, reason: string, ctx: CorrectionContext = {}): Promise<{ voidMovementId: string }> {
+    const { projectId, itemId } = await this.locate(id);
+    await this.projects.assertCanAccess(projectId);
+    await this.projects.assertWritable(projectId);
+
+    const keys: LedgerKey[] = [{ projectId, itemId }];
+    await this.valuation.lockLedgers(keys);
+    const target = await this.readLocked(id);
+    await this.assertVoidable(target);
+    this.assertPermitted(target, 'void');
+
+    const voidMovementId = await this.writeVoid(target, reason, ctx);
+    await this.valuation.assertNoNewNegatives({ keys, insertedIds: [voidMovementId], voidedIds: [target.id] });
+
+    await this.audit.record({
+      action: 'MOVEMENT_VOIDED',
+      entity: 'Movement',
+      entityId: target.id,
+      before: summary(target),
+      after: { voidMovementId, reason, ...(ctx.editRequestId ? { editRequestId: ctx.editRequestId } : {}) },
+    });
+    return { voidMovementId };
+  }
+
+  /**
+   * The void above plus a replacement of the same type in the same project, judged once on the
+   * final state of both ledgers (D-016 generalised): correcting a receipt of 100 to 95 after 90
+   * were issued passes, though the void alone would leave the issue uncovered.
+   *
+   * The replacement goes through `insertMovement`, so it passes every create check -- scope,
+   * inactive item, back-date limit by the actor's role -- except the per-row balance compare
+   * (ruling R1: the void restores stock the replacement may use, which the balance row does not
+   * show until the recompute). A replacement return also passes the return-source rules, after
+   * the original's flag is flipped so its own quantity reads as returnable again.
+   *
+   * The replacement's `editWindowFrom` is the target's `editWindowFrom ?? createdAt` (ruling R7):
+   * the 24h window keeps running from the movement's first entry.
+   */
+  async correctMovement(
+    id: string,
+    reason: string,
+    replacement: unknown,
+    ctx: CorrectionContext = {},
+  ): Promise<{ voidMovementId: string; replacementMovementId: string }> {
+    const located = await this.locate(id);
+    await this.projects.assertCanAccess(located.projectId);
+    await this.projects.assertWritable(located.projectId);
+
+    // The type never changes on a row, so reading it before the lock is safe; validating
+    // before the lock keeps a malformed body from ever taking one.
+    if (!CORRECTABLE_TYPES.includes(located.type)) {
+      throw DomainException.conflict(ERROR_CODES.MOVEMENT_NOT_VOIDABLE, { movementId: id });
+    }
+    const entry = parseReplacementFor(located, replacement);
+
+    const keys: LedgerKey[] = [
+      { projectId: located.projectId, itemId: located.itemId },
+      { projectId: entry.input.projectId, itemId: entry.input.itemId },
+    ];
+    await this.valuation.lockLedgers(keys);
+    const target = await this.readLocked(id);
+    await this.assertVoidable(target);
+    this.assertPermitted(target, 'correct');
+
+    const voidMovementId = await this.writeVoid(target, reason, ctx);
+    if (entry.type === MovementType.RETURN_FROM_SITE) await this.movements.assertReturnable(entry.input);
+
+    const { direction, specific } = entryFor(entry);
+    const created = await this.movements.insertMovement(
+      entry.type,
+      direction,
+      entry.input,
+      {
+        ...specific,
+        replacesMovementId: target.id,
+        editRequestId: ctx.editRequestId ?? null,
+        // Ruling R7: the replacement inherits the window of the movement's first entry, so a
+        // correction never restarts it (direct or approved alike: both come through here).
+        editWindowFrom: target.editWindowFrom ?? target.createdAt,
+      },
+      { skipBalanceGuard: true },
+    );
+    await this.valuation.assertNoNewNegatives({
+      keys,
+      insertedIds: [voidMovementId, created.id],
+      voidedIds: [target.id],
+    });
+
+    const replacementRow = await this.movements.read(created.id);
+    await this.audit.record({
+      action: 'MOVEMENT_CORRECTED',
+      entity: 'Movement',
+      entityId: target.id,
+      before: summary(target),
+      after: {
+        voidMovementId,
+        replacementMovementId: created.id,
+        reason,
+        ...(ctx.editRequestId ? { editRequestId: ctx.editRequestId } : {}),
+        replacement: {
+          projectId: replacementRow.projectId,
+          itemId: replacementRow.itemId,
+          qty: replacementRow.qty,
+          direction: replacementRow.direction,
+          unitPrice: replacementRow.unitPrice,
+          unitCost: replacementRow.unitCost,
+          totalValue: replacementRow.totalValue,
+          occurredAt: replacementRow.occurredAt,
+        },
+      },
+    });
+    return { voidMovementId, replacementMovementId: created.id };
+  }
+
+  /**
+   * A transfer cancel's reversal of one TRANSFER_OUT (HANDOVER section 7.5 point 4): the same VOID
+   * row and flag `voidMovement` writes, WITHOUT its voidable check -- a transfer row is not
+   * user-voidable (`assertVoidableState` refuses it, which keeps /movements/:id/void refusing it),
+   * because the transfer moves both sides as a unit, and the cancel is that unit's own reversal.
+   *
+   * Narrow on purpose: only a live TRANSFER_OUT on a transfer line passes; anything else is a
+   * caller bug and fails loudly. PRECONDITION: the caller holds the transfer row lock and the
+   * ledger lock, has checked the transfer is DISPATCHED and the actor's scope, and judges the
+   * final state (`assertNoNewNegatives`) with this id inserted and the target flipped. No audit
+   * row here: the cancel audits the transfer as a whole.
+   */
+  async voidTransferMovement(id: string, reason: string): Promise<string> {
+    const target = await this.readLocked(id);
+    if (target.type !== MovementType.TRANSFER_OUT || target.transferLineId === null || target.voided) {
+      throw new Error(`movement ${id} is not a live TRANSFER_OUT and cannot be reversed by a transfer cancel`);
+    }
+    return this.writeVoid(target, reason, {});
+  }
+
+  /** RLS hides other companies' rows, so a foreign id is NOT_FOUND, never FORBIDDEN. */
+  private async locate(id: string) {
+    const row = await this.prisma.db.movement.findFirst({
+      where: { id },
+      select: { projectId: true, itemId: true, type: true },
+    });
+    if (!row) throw DomainException.notFound('movement');
+    return row;
+  }
+
+  private readLocked(id: string): Promise<Target> {
+    return this.prisma.db.movement.findUniqueOrThrow({ where: { id }, select: TARGET_SELECT });
+  }
+
+  /**
+   * The ledger-state refusals, in the order the brief fixes. Run under the lock: a concurrent
+   * void of the same row is what the first one catches, and a concurrent return naming an issue
+   * takes the same item lock, so the dependents read cannot go stale either.
+   */
+  private assertVoidable(target: Target): Promise<void> {
+    return assertVoidableState(this.prisma, target);
+  }
+
+  /** D-020's table, from `actionsFor`. A creator whose window has closed is told so, not just refused. */
+  private assertPermitted(target: Target, action: 'void' | 'correct'): void {
+    const { userId, role } = currentTenant();
+    const allowed = actionsFor(target, { userId, role }, new Date());
+    if (allowed[action]) return;
+    if (allowed.requestEdit) {
+      throw new DomainException(ERROR_CODES.EDIT_WINDOW_CLOSED, HttpStatus.FORBIDDEN, { movementId: target.id });
+    }
+    throw DomainException.forbidden();
+  }
+
+  /**
+   * Ruling R2: inserted here, not through `insertMovement`. A VOID reverses a row at that row's
+   * own date, so the back-date limit does not apply, and it lands no new stock, so neither does
+   * the inactive-item check. Opposite direction, same quantity, the target's `occurredAt`: the
+   * pair cancels in place. `voidsMovementId` is unique, so a second VOID of one row cannot exist
+   * even if a future path forgot the lock.
+   */
+  private async writeVoid(target: Target, reason: string, ctx: CorrectionContext): Promise<string> {
+    const { userId } = currentTenant();
+    const { id } = await this.prisma.db.movement.create({
+      data: tenantCreate<Prisma.MovementUncheckedCreateInput>({
+        projectId: target.projectId,
+        itemId: target.itemId,
+        type: MovementType.VOID,
+        direction: target.direction === MovementDirection.IN ? MovementDirection.OUT : MovementDirection.IN,
+        qty: target.qty.toString(),
+        occurredAt: target.occurredAt,
+        voidsMovementId: target.id,
+        reason,
+        createdById: userId,
+        editRequestId: ctx.editRequestId ?? null,
+      }),
+      select: { id: true },
+    });
+    await this.prisma.db.movement.update({ where: { id: target.id }, data: { voided: true } });
+    return id;
+  }
+}
+
+/**
+ * D-020's ledger-state refusals, in the order the brief fixes: already voided, not voidable
+ * (a VOID, a transfer row, a non-correctable type), and an ISSUE that live returns name. The one
+ * copy, shared by the void/correct paths (which run it under the ledger lock) and by an edit
+ * request at submit time, so the two cannot drift. At submit no lock is needed: the request is
+ * only a proposal, and approval re-checks under the lock.
+ */
+export async function assertVoidableState(
+  prisma: PrismaService,
+  target: { id: string; type: MovementTypeValue; voided: boolean; transferLineId: string | null },
+): Promise<void> {
+  if (target.voided) throw DomainException.conflict(ERROR_CODES.MOVEMENT_ALREADY_VOIDED, { movementId: target.id });
+  if (
+    target.type === MovementType.VOID ||
+    target.transferLineId !== null ||
+    !CORRECTABLE_TYPES.includes(target.type)
+  ) {
+    throw DomainException.conflict(ERROR_CODES.MOVEMENT_NOT_VOIDABLE, { movementId: target.id });
+  }
+  if (target.type === MovementType.ISSUE) {
+    const returns = await prisma.db.movement.count({
+      where: { sourceMovementId: target.id, type: MovementType.RETURN_FROM_SITE, voided: false },
+    });
+    // D-019: those returns are valued at this issue's cost; void them first.
+    if (returns > 0) throw DomainException.conflict(ERROR_CODES.MOVEMENT_HAS_DEPENDENTS, { movementId: target.id, returns });
+  }
+}
+
+/**
+ * The replacement's shape and its project, checked against the stored row. Shared by a direct
+ * correction and by an edit request at submit time (Task 6), so the two cannot drift.
+ */
+export function parseReplacementFor(target: { type: MovementTypeValue; projectId: string }, replacement: unknown): EntryInput {
+  const entry = parseReplacement(target.type, replacement);
+  if (entry.input.projectId !== target.projectId) {
+    throw new DomainException(ERROR_CODES.VALIDATION_FAILED, HttpStatus.UNPROCESSABLE_ENTITY, {
+      fields: [{ path: 'replacement.projectId', code: 'custom' }],
+    });
+  }
+  return entry;
+}
+
+/**
+ * The replacement, parsed by the schema of the STORED row's type -- never anything in the body.
+ * A ZodError is rethrown with every path under `replacement.`, so AllExceptionsFilter renders the
+ * same VALIDATION_FAILED a route-level schema would, pointing at the field the client sent.
+ */
+function parseReplacement(type: MovementTypeValue, replacement: unknown): EntryInput {
+  const schema = movementInputByType[type as keyof typeof movementInputByType];
+  const parsed = schema.safeParse(replacement);
+  if (!parsed.success) {
+    throw new ZodError(parsed.error.issues.map((issue) => ({ ...issue, path: ['replacement', ...issue.path] })));
+  }
+  return { type, input: parsed.data } as EntryInput;
+}
+
+function summary(target: Target) {
+  return {
+    type: target.type,
+    direction: target.direction,
+    projectId: target.projectId,
+    itemId: target.itemId,
+    qty: target.qty.toString(),
+    unitPrice: target.unitPrice === null ? null : target.unitPrice.toString(),
+    occurredAt: target.occurredAt.toISOString(),
+    createdById: target.createdById,
+  };
+}
