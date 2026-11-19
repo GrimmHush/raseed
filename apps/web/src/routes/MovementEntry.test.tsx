@@ -544,6 +544,7 @@ describe('MovementEntry', () => {
       expect(await screen.findByLabelText('Quantity')).toHaveValue('8');
       expect(screen.getByLabelText('Movement type')).toBeDisabled();
       expect(screen.getByLabelText('Movement type')).toHaveValue('RECEIPT');
+      expect(screen.getByLabelText('Project')).toBeDisabled();
       await screen.findByText(/CEM-01/);
       setQty('9');
       // A correction without a reason is refused before anything is sent.
@@ -556,10 +557,17 @@ describe('MovementEntry', () => {
       const body = bodyOf(posts(mock, '/movements/m1/correct')[0]);
       expect(body.reason).toBe('Miscounted');
       expect(body.replacement).toMatchObject({ projectId: P1, itemId: I1, qty: '9', unitPrice: '12' });
+      expect((body.replacement as { projectId: string }).projectId).toBe(movement.projectId);
     });
 
     it('shows an error instead of a blank form when the correct screen is opened without the movement', async () => {
       open('STOREKEEPER', {}, { path: '/movements/:id/correct', to: '/movements/m1/correct', mode: 'correct' });
+      expect(await screen.findByText(/open the movement from its item card/i)).toBeInTheDocument();
+      expect(screen.queryByLabelText('Quantity')).not.toBeInTheDocument();
+    });
+
+    it('shows the missing-movement error when the prefilled type cannot be recorded here', async () => {
+      open('STOREKEEPER', editable, { path: '/movements/:id/correct', to: '/movements/m1/correct', state: { movement: { ...movement, type: 'TRANSFER_OUT' } }, mode: 'correct' });
       expect(await screen.findByText(/open the movement from its item card/i)).toBeInTheDocument();
       expect(screen.queryByLabelText('Quantity')).not.toBeInTheDocument();
     });
