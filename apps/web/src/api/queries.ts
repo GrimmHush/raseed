@@ -391,6 +391,29 @@ export interface ItemProjectMin {
 }
 
 /** One asset as GET /assets answers (D-028). Quantities are whole numbers; price and value are decimal strings. Every figure is the server's. */
+/** One derived alert (D-027). `type` is a string, not the enum: a newer server may send a type this build does not know. */
+export interface AlertRow {
+  type: string;
+  projectId: string | null;
+  projectName: string | null;
+  itemId?: string;
+  itemCode?: string;
+  itemNameEn?: string | null;
+  itemNameAr?: string | null;
+  transferId?: string;
+  movementId?: string;
+  planLineId?: string;
+  qty?: string;
+  threshold?: string;
+  /** A calendar day (YYYY-MM-DD) already in the company zone; shown as given. */
+  date?: string;
+  value?: string;
+}
+export interface AlertsResult {
+  alerts: AlertRow[];
+  counts: Record<string, number>;
+}
+
 export interface Asset {
   id: string;
   name: string;
@@ -575,6 +598,7 @@ export function createApi(fetcher: Fetcher) {
     approveEditRequest: (id: string, input: { note?: string }) => fetcher<EditRequestView>(`/edit-requests/${id}/approve`, json('POST', input)),
     rejectEditRequest: (id: string, input: { note?: string }) => fetcher<EditRequestView>(`/edit-requests/${id}/reject`, json('POST', input)),
     cancelEditRequest: (id: string) => fetcher<EditRequestView>(`/edit-requests/${id}/cancel`, { method: 'POST' }),
+    listAlerts: () => fetcher<AlertsResult>('/alerts'),
     listAssets: () => fetcher<Asset[]>('/assets'),
     getAsset: (id: string) => fetcher<AssetDetail>(`/assets/${id}`),
     createAsset: (input: CreateAssetInput) => fetcher<Asset>('/assets', json('POST', input)),

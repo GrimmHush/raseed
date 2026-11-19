@@ -11,6 +11,8 @@ import enMovements from '../locales/en/movements.json';
 import enTransfers from '../locales/en/transfers.json';
 import enPlan from '../locales/en/plan.json';
 import enAssets from '../locales/en/assets.json';
+import enAlerts from '../locales/en/alerts.json';
+import arAlerts from '../locales/ar/alerts.json';
 import arAssets from '../locales/ar/assets.json';
 import arCommon from '../locales/ar/common.json';
 import arAuth from '../locales/ar/auth.json';
@@ -26,8 +28,8 @@ export const LOCALE_STORAGE_KEY = 'raseed.locale';
 const STORAGE_KEY = LOCALE_STORAGE_KEY;
 
 const resources = {
-  en: { common: enCommon, auth: enAuth, errors: enErrors, settings: enSettings, catalog: enCatalog, movements: enMovements, transfers: enTransfers, plan: enPlan, assets: enAssets },
-  ar: { common: arCommon, auth: arAuth, errors: arErrors, settings: arSettings, catalog: arCatalog, movements: arMovements, transfers: arTransfers, plan: arPlan, assets: arAssets },
+  en: { common: enCommon, auth: enAuth, errors: enErrors, settings: enSettings, catalog: enCatalog, movements: enMovements, transfers: enTransfers, plan: enPlan, assets: enAssets, alerts: enAlerts },
+  ar: { common: arCommon, auth: arAuth, errors: arErrors, settings: arSettings, catalog: arCatalog, movements: arMovements, transfers: arTransfers, plan: arPlan, assets: arAssets, alerts: arAlerts },
 } as const;
 
 function isLocale(value: unknown): value is LocaleValue {
@@ -59,7 +61,7 @@ export async function initI18n(): Promise<i18n> {
       lng,
       fallbackLng: Locale.AR,
       defaultNS: 'common',
-      ns: ['common', 'auth', 'errors', 'settings', 'catalog', 'movements', 'transfers', 'plan', 'assets'],
+      ns: ['common', 'auth', 'errors', 'settings', 'catalog', 'movements', 'transfers', 'plan', 'assets', 'alerts'],
       interpolation: { escapeValue: false },
       returnNull: false,
     });
