@@ -668,11 +668,12 @@ only one fail the build:
    call expression with no `name` or `property.name` at all. That is the shape a test or a
    probe module reaches for first, so it was the likeliest of the three to appear.
 
-**Nothing can avoid naming the property**, so the name is what is restricted. Four
+**Nothing can avoid naming the property**, so the name is what is restricted. Six
 selectors cover it: a member read in any shape, a computed read with a string literal, a
 computed read with a single-part template literal (whose `quasis` match neither `name` nor
-`value`), and an `ObjectPattern` key in either plain or renaming form (a pattern is not a
-member expression, so it needs its own). **All five shapes were run against the rule in
+`value`), and three `ObjectPattern` selectors: a plain or renaming identifier key, a
+string-literal key, and a computed template-literal key (a pattern is not a member
+expression, so it needs its own). **All five shapes were run against the rule in
 `apps/api`, `apps/web` and `e2e` — three scopes, five errors each — and each fails
 `pnpm lint` with its own error.** That is the evidence for the claim in this paragraph; it
 is not inferred from the selectors, and the scopes are listed because the first version of
