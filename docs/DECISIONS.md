@@ -113,10 +113,10 @@ whenever this item was ever negative") rather than as an oversight.
 **Decision.** Refuse a movement for the negative positions it ADDS, and nothing else. After the
 replay, the ledger is replayed again WITHOUT the row just inserted
 (`ValuationService.negativeWithout`), and only a position in the new verdict that is absent
-from the old one is a refusal. *(Amended 2026-11-19, M2: the old verdict is now a snapshot taken
-before the request's inserts -- `snapshotNegatives`, then `assertNoNewNegatives` after them --
-and `negativeWithout` is removed. See the last consequence.)* The response carries both: `addedAt` is why the movement was
-refused, `negativeAt` is every position the reader still has to fix.
+from the old one is a refusal. *(Amended 2026-11-19, M2: `negativeWithout` is replaced by
+`assertNoNewNegatives`, which rebuilds the old verdict from the request's whole delta -- inserts
+and void-flag flips -- and only when the new one is non-empty. See the last consequence.)* The
+response carries both: `addedAt` is why the movement was refused, `negativeAt` is every position the reader still has to fix.
 
 The direction check stays as the outer condition. It is the cheap half of the same rule -- an
 inbound movement cannot add a negative position, so it is not made to prove it with a second
@@ -141,15 +141,27 @@ the rows after a legitimate receipt are still negative, and legitimate.
 - A genuine over-issue is still refused before any row is written, by the available-quantity
   compare. That check and this one are independent: `movements.e2e-spec.ts` keeps both controls,
   because a refusal test satisfied by the compare proves nothing about the replay gate.
-- **Amended 2026-11-19 (M2 Task 3).** "The rows now, minus mine" stops being the ledger as it was
-  once a request can void: a void flips the target's `voided` flag, which filtering the VOID row
-  out does not undo. So the rule is now judged on a request's FINAL state: `create` (and every M2
-  flow after it) takes the ledgers' negative positions under the lock BEFORE inserting
-  (`ValuationService.snapshotNegatives`) and recomputes and diffs them AFTER
-  (`assertNoNewNegatives`), once per request however many rows it writes. The rule itself is
-  unchanged, and so is the inbound exemption: an inbound-only request takes no snapshot. The cost
-  moves: every outbound request now pays one read-only replay of its ledger, where it used to be
-  paid only by an outbound on a ledger already negative somewhere.
+- **Amended 2026-11-19 (M2 Task 3).** The rule is now judged on a request's FINAL state, once,
+  however many rows the request writes: `ValuationService.assertNoNewNegatives({ keys,
+  insertedIds, voidedIds })` recomputes each ledger and diffs it against the ledger as it was.
+  - **Healthy path: one replay.** A ledger that reads no negative position after the write cannot
+    have gained one, so it passes on the recompute's own read and replay -- an outbound save costs
+    what it cost in M1. The inbound exemption is unchanged: an inbound-only request is recomputed
+    and not judged at all.
+  - **Reconstruction only on a ledger that reads negative after the write.** The pre-request
+    ledger is then rebuilt in memory from the same rows the recompute read: the request's inserted
+    rows dropped, and the rows whose `voided` flag it flipped read as live again. No second read.
+  - **Why it is exact.** The caller holds the item lock (`lockLedgers`) from before its first
+    write to after the guard, so its own inserts and void-flag flips are the only changes those
+    ledgers have seen. The other columns a request may update -- `unitPrice`, `pricePending`,
+    `unitCost`, `totalValue`, `sourceUnitCost` -- never move a quantity, so they cannot change a
+    negative position.
+  - **Why the delta is required.** `negativeWithout` dropped the inserted row only, which stops
+    being the old ledger once a request can void: a void flips its target's `voided` flag, and a
+    ledger with the VOID row filtered out still reads the target as voided. Both arrays are
+    therefore mandatory, and a caller with nothing to report passes `[]`. A void path that forgot
+    its `voidedIds` would rebuild a "before" with the void already applied and could pass a
+    request that created a negative, so the omission has to be visible at the call site.
 
 ---
 

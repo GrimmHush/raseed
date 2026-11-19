@@ -38,6 +38,12 @@ export function ledgerKey({ projectId, itemId }: LedgerKey): string {
   return `${projectId}:${itemId}`;
 }
 
+/** The inverse of `ledgerKey`. UUIDs contain no colon, so the first one is the separator. */
+export function parseLedgerKey(key: string): LedgerKey {
+  const separator = key.indexOf(':');
+  return { projectId: key.slice(0, separator), itemId: key.slice(separator + 1) };
+}
+
 /** Each key once, first occurrence first: a request may name the same ledger twice. */
 function distinct(keys: readonly LedgerKey[]): LedgerKey[] {
   const seen = new Map<string, LedgerKey>();
@@ -130,9 +136,9 @@ export class ValuationService {
    * Precondition: the caller holds that item's ledger lock (`lockLedgers`), taken earlier in
    * this transaction. Read without it, the number can be changed by a concurrent writer before
    * anything decided on it commits. `MovementsService.insertMovement` is the reason this is
-   * public: it compares an outbound quantity against this number under the lock its caller
-   * took, and must not take locks itself (a multi-ledger caller locks every item once, in
-   * order, before its first insert).
+   * public: when its caller does not pass the quantity `lockLedgers` already returned, it reads
+   * it here under the lock its caller took, and must not take locks itself (a multi-ledger
+   * caller locks every item once, in order, before its first insert).
    *
    * It is the balance as of the last `recompute`, so a request that has inserted rows into this
    * ledger and not yet recomputed it sees the balance from before those rows.
@@ -166,49 +172,57 @@ export class ValuationService {
   }
 
   /**
-   * The negative positions each ledger reads BEFORE a request writes to it: a read-only replay
-   * per ledger, keyed by `ledgerKey`. The half of D-016's rule taken before the inserts;
-   * `assertNoNewNegatives` is the half taken after.
+   * Recomputes every ledger a request wrote and refuses the request (INSUFFICIENT_STOCK) if any
+   * now reads negative at a position it did not read negative at before the request (D-016).
+   * The FINAL state of the request is what is judged, not each write in turn: a correction that
+   * voids a row and inserts its replacement is refused only if the two together leave a new
+   * negative behind.
    *
-   * Taken before rather than recovered afterwards by replaying the ledger minus the request's
-   * own rows, because that recovery is only exact for a request that adds rows. A void flips
-   * the `voided` flag on the row it reverses, and a ledger with the VOID filtered out still
-   * reads that row as voided -- so "now, minus mine" is not the ledger as it was once a
-   * request can void. A snapshot is the ledger as it was, whatever the request then does.
+   * The "before" verdict is reconstructed, not snapshotted, and only when it is needed:
    *
-   * The caller must already hold the ledger locks (`lockLedgers`), or the snapshot can be
-   * overtaken by a concurrent commit before the request's own writes land.
+   *  - A ledger that reads no negative position after the write cannot have gained one, so it
+   *    passes on the recompute alone. That is the healthy save, outbound included: one read and
+   *    one replay, which is all M1 paid.
+   *  - Otherwise the pre-request ledger is rebuilt in memory from the SAME rows the recompute
+   *    read -- the rows in `insertedIds` dropped, the rows in `voidedIds` read as not voided --
+   *    and replayed. That is exact because the caller holds the item lock (`lockLedgers`) for the
+   *    whole request, so the request's own inserts and void-flag flips are the only changes this
+   *    ledger has seen since it was locked; the other writable columns (prices, computed costs)
+   *    never move a quantity, so they cannot change a negative position.
+   *
+   * Both arrays are required, and a caller with nothing to report passes `[]`. A void path that
+   * forgot its `voidedIds` would rebuild a "before" that already had the void applied, and could
+   * pass a request that created a negative -- so the omission has to be a visible `[]` at the call
+   * site, never a defaulted parameter.
+   *
+   * Throws for the first ledger, in `keys` order, with an added position. Throwing rolls the
+   * whole request back, recomputed valuations included. The details carry every negative
+   * position, not only the added ones: `addedAt` is why the request was refused, `negativeAt` is
+   * what the reader has to fix.
    */
-  async snapshotNegatives(keys: readonly LedgerKey[]): Promise<Map<string, string[]>> {
-    const before = new Map<string, string[]>();
-    for (const key of distinct(keys)) {
-      const rows = await this.readLedger(key.projectId, key.itemId);
-      before.set(ledgerKey(key), replay(toEngine(rows)).negativeAt);
-    }
-    return before;
-  }
+  async assertNoNewNegatives(delta: {
+    keys: readonly LedgerKey[];
+    insertedIds: readonly string[];
+    voidedIds: readonly string[];
+  }): Promise<void> {
+    const inserted = new Set(delta.insertedIds);
+    const voided = new Set(delta.voidedIds);
+    for (const { projectId, itemId } of distinct(delta.keys)) {
+      const { result, rows } = await this.recomputeLedger(projectId, itemId);
+      if (result.negativeAt.length === 0) continue;
 
-  /**
-   * Recomputes every ledger in `before` and refuses the request (INSUFFICIENT_STOCK) if any
-   * now reads negative at a position its snapshot did not (D-016). The final state of the
-   * request is what is judged, not each write in turn: a correction that voids a row and
-   * inserts its replacement is refused only if the two together leave a new negative behind.
-   *
-   * Throws for the first ledger, in `before`'s order, with an added position. Throwing rolls
-   * the whole request back, recomputed valuations included. The details carry every negative
-   * position, not only the added ones: `addedAt` is why the request was refused, `negativeAt`
-   * is what the reader has to fix.
-   */
-  async assertNoNewNegatives(before: ReadonlyMap<string, readonly string[]>): Promise<void> {
-    for (const [key, earlier] of before) {
-      const separator = key.indexOf(':');
-      const projectId = key.slice(0, separator);
-      const itemId = key.slice(separator + 1);
-      const { negativeAt } = await this.recompute(projectId, itemId);
-      const known = new Set(earlier);
-      const addedAt = negativeAt.filter((id) => !known.has(id));
+      const beforeRows = rows
+        .filter((row) => !inserted.has(row.id))
+        .map((row) => (voided.has(row.id) ? { ...row, voided: false } : row));
+      const known = new Set(replay(toEngine(beforeRows)).negativeAt);
+      const addedAt = result.negativeAt.filter((id) => !known.has(id));
       if (addedAt.length > 0) {
-        throw DomainException.conflict(ERROR_CODES.INSUFFICIENT_STOCK, { projectId, itemId, negativeAt, addedAt });
+        throw DomainException.conflict(ERROR_CODES.INSUFFICIENT_STOCK, {
+          projectId,
+          itemId,
+          negativeAt: result.negativeAt,
+          addedAt,
+        });
       }
     }
   }
@@ -232,6 +246,17 @@ export class ValuationService {
    * `itemId` fails loudly at the database rather than quietly rewriting history.
    */
   async recompute(projectId: string, itemId: string): Promise<ReplayResult> {
+    return (await this.recomputeLedger(projectId, itemId)).result;
+  }
+
+  /**
+   * `recompute`, returning the rows it replayed as well, so `assertNoNewNegatives` can rebuild
+   * the pre-request ledger from the very rows that were valued instead of reading them again.
+   */
+  private async recomputeLedger(
+    projectId: string,
+    itemId: string,
+  ): Promise<{ result: ReplayResult; rows: readonly LedgerRow[] }> {
     await this.takeLock(itemId);
     const rows = await this.readLedger(projectId, itemId);
     const result = replay(toEngine(rows));
@@ -275,7 +300,7 @@ export class ValuationService {
       },
     });
 
-    return result;
+    return { result, rows };
   }
 
   /**

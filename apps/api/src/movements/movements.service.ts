@@ -25,7 +25,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
-import { ValuationService } from '../valuation/valuation.service';
+import { ValuationService, ledgerKey } from '../valuation/valuation.service';
 
 const MS_PER_DAY = 86_400_000;
 
@@ -206,58 +206,50 @@ export class MovementsService {
    * argument. It is also the reference caller of `insertMovement`, which the M2 flows that write
    * several rows (returns, corrections, transfers) follow in the same shape:
    *
-   *  1. the ledger write lock (`lockLedgers`) -- before anything this method decides on is read;
-   *  2. for an outbound request, the negative positions the ledger reads now (`snapshotNegatives`);
-   *  3. `insertMovement`: scope (FORBIDDEN), project state (NOT_FOUND / PROJECT_ARCHIVED), the
-   *     inactive item for an inbound row (HANDOVER section 7.1 lets an item with movements be
-   *     deactivated, and stock on hand must stay issuable), the back-date limit, the available
-   *     balance for an outbound row, then the insert;
-   *  4. the replay, and for an outbound request its verdict against the snapshot
+   *  1. scope (FORBIDDEN), then project state (NOT_FOUND / PROJECT_ARCHIVED) -- before any lock,
+   *     so a request that may not write here never takes the item-wide lock (which serialises
+   *     every project's ledger of that item) or replays a ledger it cannot see;
+   *  2. the ledger write lock (`lockLedgers`) -- before anything this method decides on is read;
+   *  3. `insertMovement`: the same scope and project checks again (they are cheap, and no caller
+   *     can skip them by going straight to it), the inactive item for an inbound row (HANDOVER
+   *     section 7.1 lets an item with movements be deactivated, and stock on hand must stay
+   *     issuable), the back-date limit, the available balance for an outbound row, the insert;
+   *  4. the replay, and for an outbound request its verdict on the final state
    *     (`assertNoNewNegatives`, D-016);
    *  5. the audit row, written only for a movement that survived every check.
-   *
-   * The lock now precedes the scope check, where M1 checked scope first, because a multi-ledger
-   * caller must take every lock in one ordered call before its first insert, and `insertMovement`
-   * carries the scope check so no caller can skip it. Holding a lock a moment longer on a request
-   * that is then refused costs nothing: the transaction rolls back and releases it.
    */
   private async create(type: MovementTypeValue, input: MovementInput, specific: TypeSpecific) {
     const { projectId, itemId } = input;
     // Pure, so it is decided before anything is read or locked: an unsupported type must
     // fail without side effects.
     const direction = directionFor(type);
-    const ledger = [{ projectId, itemId }];
+    await this.projects.assertCanAccess(projectId);
+    await this.projects.assertWritable(projectId);
 
-    await this.valuation.lockLedgers(ledger);
+    const keys = [{ projectId, itemId }];
+    const available = await this.valuation.lockLedgers(keys);
 
-    // The outbound compare inside `insertMovement` is against the CURRENT balance, which a
-    // back-dated outbound can satisfy while still driving the running balance below zero at its
-    // own date -- a physically impossible ledger. The engine reports every such position instead
-    // of throwing, precisely so the write path can refuse it while the item card renders it.
-    //
-    // What is refused is a request that ADDS a negative position, not a movement made against a
-    // ledger that has one (docs/DECISIONS.md D-016). An already-negative ledger is what HANDOVER
-    // section 14 has M4 import and REPORT rather than silently fix, and a rule that refused every
-    // movement touching such an item would make the pilot's own data unusable: 20 received
-    // against 10 historically over-issued is 10 on hand, and those 10 must be issuable. So the
-    // ledger's negative positions are taken before the insert and compared with the replay's
-    // after it, and only a position that is new is a refusal.
-    //
-    // The direction check is the cheap half of the same rule, kept as the outer condition: an
-    // inbound movement raises the running balance from its own position onward and leaves every
-    // earlier row untouched, so it can never add a negative position and needs no snapshot replay
-    // to prove it. `setPrice` exempts itself on the same argument. So the healthy receipt pays
-    // one replay, as it always has.
-    const before = direction === MovementDirection.OUT ? await this.valuation.snapshotNegatives(ledger) : null;
+    const created = await this.insertMovement(type, direction, input, specific, {
+      available: available.get(ledgerKey({ projectId, itemId })),
+    });
 
-    const created = await this.insertMovement(type, direction, input, specific);
-
-    if (before === null) {
+    if (direction === MovementDirection.IN) {
+      // D-016's cheap half: an inbound movement raises the running balance from its own position
+      // onward and leaves every earlier row untouched, so it can never add a negative position
+      // and is not judged at all. `setPrice` exempts itself on the same argument. A non-empty
+      // `negativeAt` here says the ledger was already negative, and this receipt is what repairs
+      // it (HANDOVER section 14's imported ledger: reported, not refused).
       await this.valuation.recompute(projectId, itemId);
     } else {
-      // Recomputes the ledger and throws INSUFFICIENT_STOCK for an added position, which rolls
-      // the whole request back, insert included.
-      await this.valuation.assertNoNewNegatives(before);
+      // The authoritative outbound check. The compare inside `insertMovement` is against the
+      // CURRENT balance, which a back-dated outbound can satisfy while still driving the running
+      // balance below zero at its own date -- a physically impossible ledger. What is refused is
+      // a request that ADDS a negative position, not a movement made against a ledger that has
+      // one (docs/DECISIONS.md D-016): 20 received against 10 historically over-issued is 10 on
+      // hand, and those 10 must be issuable. The guard recomputes, and on the healthy ledger
+      // stops there; only a ledger that reads negative after the write pays for rebuilding the
+      // one before it. Throwing rolls the whole request back, insert included.
+      await this.valuation.assertNoNewNegatives({ keys, insertedIds: [created.id], voidedIds: [] });
     }
 
     const movement = await this.read(created.id);
@@ -297,9 +289,15 @@ export class MovementsService {
    * order every request shares, or two requests can deadlock; and the item-active flag and the
    * balance it reads are only stable under that lock.
    *
-   * It does not recompute, either: the caller judges the request's FINAL state, once, with
-   * `snapshotNegatives` before its inserts and `assertNoNewNegatives` after them (or a plain
-   * `recompute` for an inbound-only request). `create` is the reference caller.
+   * It does not recompute, either: the caller judges the request's FINAL state, once, after all
+   * its inserts, with `assertNoNewNegatives` -- passing every id it inserted and every row whose
+   * `voided` flag it flipped -- or a plain `recompute` for an inbound-only request. `create` is
+   * the reference caller.
+   *
+   * `available` is this ledger's quantity as `lockLedgers` returned it, so the caller's locked
+   * read is not repeated. It must come from the lock taken in THIS request and must not be reused
+   * after an earlier insert into the same ledger, whose effect it does not include; omitted, the
+   * balance is read here (under the caller's lock, per the precondition above).
    *
    * `skipBalanceGuard` skips ONLY step 4 (controller ruling R1). It exists for a correction that
    * voids a row and inserts its replacement in one request: the replacement may use stock the
@@ -312,7 +310,7 @@ export class MovementsService {
     direction: MovementDirectionValue,
     input: MovementInput,
     specific: TypeSpecific,
-    opts: { skipActiveCheck?: boolean; skipBalanceGuard?: boolean } = {},
+    opts: { skipActiveCheck?: boolean; skipBalanceGuard?: boolean; available?: Decimal } = {},
   ): Promise<{ id: string }> {
     const { projectId, itemId } = input;
     await this.projects.assertCanAccess(projectId);
@@ -338,7 +336,7 @@ export class MovementsService {
     // cannot silently truncate a value the user was allowed to send.
     const qty = roundQty(input.qty);
     if (direction === MovementDirection.OUT && !opts.skipBalanceGuard) {
-      const available = await this.valuation.availableQty(projectId, itemId);
+      const available = opts.available ?? (await this.valuation.availableQty(projectId, itemId));
       if (available.lessThan(qty)) {
         throw DomainException.conflict(ERROR_CODES.INSUFFICIENT_STOCK, {
           projectId,

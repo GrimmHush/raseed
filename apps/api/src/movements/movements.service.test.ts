@@ -91,10 +91,6 @@ function setup(options: { available?: string; addsNegative?: boolean; active?: b
       calls.push('available');
       return dec(options.available ?? '0');
     }),
-    snapshotNegatives: jest.fn(async (keys: { projectId: string; itemId: string }[]) => {
-      calls.push('snapshot');
-      return new Map(keys.map((k) => [`${k.projectId}:${k.itemId}`, [] as string[]]));
-    }),
     // The final-state guard: recomputes, then refuses a request that added a negative position
     // (D-016). Its own verdict is ValuationService's to test; here it either passes or throws.
     assertNoNewNegatives: jest.fn(async () => {
@@ -143,48 +139,73 @@ function run<T>(fn: () => Promise<T>): Promise<T> {
 
 describe('MovementsService ordering', () => {
   /**
-   * The lock comes first so every later check reads what no concurrent writer can still change;
-   * scope and project state follow it inside `insertMovement`, which a multi-ledger caller runs
-   * once per row after taking all of its locks in one ordered call.
+   * Scope and project state come before the lock, so a request that may not write here never
+   * takes the item-wide lock; `insertMovement` repeats them so no caller can skip them.
    */
-  it('locks, then scopes and checks the project state, then reads what it decides on', async () => {
+  it('scopes, then checks the project state, then locks before reading anything it decides on', async () => {
     const { service, calls } = setup();
     await run(() => service.createReceipt(receiptInput));
-    expect(calls).toEqual(['lock', 'access', 'writable', 'item', 'company', 'insert', 'recompute', 'read', 'audit']);
-  });
-
-  /**
-   * D-016's cheap half: an inbound row only raises the running balance from its own position
-   * onward, so it cannot add a negative position and is not made to prove it with a snapshot
-   * replay. The healthy receipt pays one replay, as before.
-   */
-  it('takes no negative snapshot for an inbound-only request', async () => {
-    const { service, valuation } = setup();
-    await run(() => service.createReceipt(receiptInput));
-    expect(valuation.snapshotNegatives).not.toHaveBeenCalled();
-    expect(valuation.assertNoNewNegatives).not.toHaveBeenCalled();
-    expect(valuation.recompute).toHaveBeenCalledTimes(1);
-  });
-
-  it('snapshots an outbound ledger after the lock and before the insert, and guards after it', async () => {
-    const { service, calls, valuation } = setup({ available: '10' });
-    await run(() => service.createIssue(issueInput));
     expect(calls).toEqual([
+      'access',
+      'writable',
       'lock',
-      'snapshot',
       'access',
       'writable',
       'item',
       'company',
-      'available',
+      'insert',
+      'recompute',
+      'read',
+      'audit',
+    ]);
+  });
+
+  it('takes no lock for a request refused for scope', async () => {
+    const { service, projects, valuation } = setup();
+    projects.assertCanAccess.mockRejectedValueOnce(DomainException.forbidden());
+    await expect(run(() => service.createIssue(issueInput))).rejects.toMatchObject({ code: ERROR_CODES.FORBIDDEN });
+    expect(valuation.lockLedgers).not.toHaveBeenCalled();
+  });
+
+  /**
+   * D-016's cheap half: an inbound row only raises the running balance from its own position
+   * onward, so it cannot add a negative position and is not judged at all.
+   */
+  it('recomputes an inbound-only request without judging it', async () => {
+    const { service, valuation } = setup();
+    await run(() => service.createReceipt(receiptInput));
+    expect(valuation.assertNoNewNegatives).not.toHaveBeenCalled();
+    expect(valuation.recompute).toHaveBeenCalledTimes(1);
+  });
+
+  /**
+   * The quantity `lockLedgers` returned is the one compared: no second balance read. The guard
+   * recomputes the ledger it judges, so the write path does not recompute twice, and it is told
+   * exactly what this request changed.
+   */
+  it('compares an outbound against the locked quantity and guards the final state with its delta', async () => {
+    const { service, calls, valuation } = setup({ available: '10' });
+    await run(() => service.createIssue(issueInput));
+    expect(calls).toEqual([
+      'access',
+      'writable',
+      'lock',
+      'access',
+      'writable',
+      'item',
+      'company',
       'insert',
       'guard',
       'read',
       'audit',
     ]);
-    // The guard recomputes the ledgers it judges, so the write path does not recompute twice.
+    expect(valuation.availableQty).not.toHaveBeenCalled();
     expect(valuation.recompute).not.toHaveBeenCalled();
-    expect(valuation.assertNoNewNegatives).toHaveBeenCalledWith(new Map([[`${PROJECT}:${ITEM}`, []]]));
+    expect(valuation.assertNoNewNegatives).toHaveBeenCalledWith({
+      keys: [{ projectId: PROJECT, itemId: ITEM }],
+      insertedIds: [MOVEMENT],
+      voidedIds: [],
+    });
   });
 
   it('refuses an issue short of the balance without inserting, recomputing or auditing', async () => {
@@ -290,6 +311,14 @@ describe('MovementsService.insertMovement', () => {
     const { service, db } = setup({ active: false });
     await run(() => service.insertMovement(MovementType.RECEIPT, IN, receiptInput, {}, { skipActiveCheck: true }));
     expect(db.movement.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('compares against a passed available quantity instead of reading it again', async () => {
+    const { service, valuation } = setup({ available: '100' });
+    await expect(
+      run(() => service.insertMovement(MovementType.ISSUE, OUT, issueInput, {}, { available: dec('0.5') })),
+    ).rejects.toMatchObject({ code: ERROR_CODES.INSUFFICIENT_STOCK, details: { available: '0.5' } });
+    expect(valuation.availableQty).not.toHaveBeenCalled();
   });
 
   it('returns the inserted id and stores the rounded quantity with the actor', async () => {
