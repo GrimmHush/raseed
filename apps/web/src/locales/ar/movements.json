@@ -126,6 +126,38 @@
     "pricePending": "السعر معلق",
     "empty": "لا توجد حركات في هذه الفترة.",
     "noProject": "لا يوجد مشروع لعرض هذه البطاقة له. اطلب من المدير إسنادك إلى مشروع.",
-    "loadMore": "عرض المزيد"
+    "loadMore": "عرض المزيد",
+    "voidReason": "السبب",
+    "viewTransfer": "عرض التحويل",
+    "rowActions": { "void": "إلغاء", "correct": "تصحيح", "requestEdit": "طلب تعديل" }
+  },
+  "void": {
+    "title": "إلغاء هذه الحركة",
+    "body": "تبقى الحركة في البطاقة مشطوبة ويُعكس أثرها على الرصيد.",
+    "reason": "السبب",
+    "reasonInvalid": "اكتب سبباً من 3 أحرف على الأقل.",
+    "confirm": "إلغاء الحركة"
+  },
+  "editRequests": {
+    "title": "طلبات التعديل",
+    "managerHint": "طلبات تنتظر قرارك.",
+    "ownHint": "التعديلات التي طلبت من المدير إجراءها.",
+    "emptyQueue": "لا توجد طلبات بانتظار القرار.",
+    "emptyOwn": "لم تقدّم أي طلبات.",
+    "requestedBy": "مقدّم الطلب",
+    "kindVoid": "إلغاء",
+    "kindCorrect": "تصحيح",
+    "voidProposal": "إلغاء هذه الحركة.",
+    "field": "الحقل",
+    "original": "الأصلي",
+    "proposed": "المقترح",
+    "fields": { "qty": "الكمية", "unitPrice": "سعر الوحدة", "date": "التاريخ", "direction": "الاتجاه" },
+    "direction": { "IN": "وارد", "OUT": "صادر" },
+    "note": "ملاحظة (اختيارية)",
+    "approve": "موافقة",
+    "reject": "رفض",
+    "cancel": "سحب الطلب",
+    "decisionNote": "ملاحظة",
+    "status": { "PENDING": "معلق", "APPROVED": "تمت الموافقة", "REJECTED": "مرفوض", "CANCELLED": "ملغى" }
   }
 }

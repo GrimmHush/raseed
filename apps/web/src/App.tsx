@@ -5,6 +5,7 @@ import { RequireAuth } from './auth/RequireAuth';
 import { RequireRole } from './auth/RequireRole';
 import { Catalog } from './routes/Catalog';
 import { Dashboard } from './routes/Dashboard';
+import { EditRequests } from './routes/EditRequests';
 import { ItemCard } from './routes/ItemCard';
 import { ItemForm } from './routes/ItemForm';
 import { Login } from './routes/Login';
@@ -51,6 +52,11 @@ export const appRoutes: RouteObject[] = [
   {
     path: '/movements/:id/request-edit',
     element: <RequireAuth><RequireRole roles={[Role.STOREKEEPER]}><MovementEntry mode="request" /></RequireRole></RequireAuth>,
+  },
+  // The manager decides, the storekeeper follows their own (section 7.4); the API scopes the list by role.
+  {
+    path: '/edit-requests',
+    element: <RequireAuth><RequireRole roles={[Role.STOREKEEPER, Role.STORES_MANAGER]}><EditRequests /></RequireRole></RequireAuth>,
   },
   { path: '*', element: <Navigate to="/" replace /> },
 ];

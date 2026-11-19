@@ -1,5 +1,10 @@
-import { render, screen, within } from '@testing-library/react';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { render as rtlRender, screen, within, fireEvent, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { vi } from 'vitest';
+import type { ReactElement } from 'react';
+import { AuthProvider } from '../auth/AuthProvider';
+import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { CardRow } from '../api/queries';
 import { initI18n, setLocale } from '../i18n';
 import { CardTable, FIRST_PENDING_ROW_ID } from './CardTable';
@@ -9,6 +14,10 @@ const P2 = '22222222-2222-4222-8222-222222222222';
 const NAMES: Record<string, string> = { [P1]: 'Westlands', [P2]: 'Karen' };
 
 const DASH = '—';
+const ITEM = '33333333-3333-4333-8333-333333333333';
+const NONE = { void: false, correct: false, requestEdit: false };
+
+const render = (ui: ReactElement) => rtlRender(<MemoryRouter>{ui}</MemoryRouter>);
 
 const row = (id: string, over: Partial<CardRow> = {}): CardRow => ({
   id,
@@ -25,6 +34,11 @@ const row = (id: string, over: Partial<CardRow> = {}): CardRow => ({
   inBalance: true,
   negative: false,
   runningBalance: { qty: '100', avgCost: '700', value: '70000' },
+  actions: NONE,
+  voidReason: null,
+  replacedBy: null,
+  transferId: null,
+  createdById: 'u1',
   ...over,
 });
 
@@ -57,13 +71,13 @@ describe('CardTable project attribution', () => {
    * running balance. Without attribution a MANAGEMENT user sees three sites' rows as one site's.
    */
   it('names the project of every row when the scope is consolidated', () => {
-    render(<CardTable rows={mixed} locale="en" projectName={(id) => NAMES[id] ?? '?'} />);
+    render(<CardTable itemId={ITEM} rows={mixed} locale="en" projectName={(id) => NAMES[id] ?? '?'} />);
     expect(headers()).toContain('Project');
     expect(bodyCells().map((cells) => cells[1])).toEqual(['Westlands', 'Karen']);
   });
 
   it('leaves the column out when the card is scoped to one project, where it would say nothing', () => {
-    render(<CardTable rows={mixed} locale="en" />);
+    render(<CardTable itemId={ITEM} rows={mixed} locale="en" />);
     expect(headers()).not.toContain('Project');
     // Date, type, in, out, unit cost, value, running qty, running value: the project column is gone,
     // not merely blank.
@@ -71,7 +85,7 @@ describe('CardTable project attribution', () => {
   });
 
   it('shows a dash for a project it has no name for, rather than an id', () => {
-    render(<CardTable rows={[row('m1', { projectId: P1 })]} locale="en" projectName={() => DASH} />);
+    render(<CardTable itemId={ITEM} rows={[row('m1', { projectId: P1 })]} locale="en" projectName={() => DASH} />);
     expect(bodyCells()[0]![1]).toBe(DASH);
     expect(bodyCells()[0]![1]).not.toContain(P1);
   });
@@ -92,7 +106,7 @@ describe('CardTable price entry', () => {
   const control = () => screen.queryAllByRole('button', { name: 'Enter price' });
 
   it('offers price entry on every pending receipt, and on no other row, to a user who may enter it', () => {
-    render(<CardTable rows={rows} locale="en" canEnterPrice={() => true} onPriceSettled={settled} />);
+    render(<CardTable itemId={ITEM} rows={rows} locale="en" canEnterPrice={() => true} onPriceSettled={settled} />);
     expect(headers()).toContain('Actions');
     expect(control()).toHaveLength(2);
     // The priced row's action cell is empty: the control follows the pending flag, not the column.
@@ -101,25 +115,25 @@ describe('CardTable price entry', () => {
 
   /** "The UI hiding a button is not security" (section 4) -- but it must still hide it. */
   it('offers nothing, not a disabled control and not an empty column, when the user may not price the row', () => {
-    render(<CardTable rows={rows} locale="en" canEnterPrice={() => false} onPriceSettled={settled} />);
+    render(<CardTable itemId={ITEM} rows={rows} locale="en" canEnterPrice={() => false} onPriceSettled={settled} />);
     expect(control()).toHaveLength(0);
     expect(headers()).not.toContain('Actions');
   });
 
   it('offers nothing when the caller passes no permission rule at all', () => {
-    render(<CardTable rows={rows} locale="en" onPriceSettled={settled} />);
+    render(<CardTable itemId={ITEM} rows={rows} locale="en" onPriceSettled={settled} />);
     expect(control()).toHaveLength(0);
   });
 
   it('does not invite a price onto a voided receipt, which the balance does not count', () => {
     const voided = [row('v', { pricePending: true, unitPrice: null, voided: true, inBalance: false, runningBalance: null })];
-    render(<CardTable rows={voided} locale="en" canEnterPrice={() => true} onPriceSettled={settled} />);
+    render(<CardTable itemId={ITEM} rows={voided} locale="en" canEnterPrice={() => true} onPriceSettled={settled} />);
     expect(control()).toHaveLength(0);
   });
 
   it('anchors the first pending row for the notice to send the reader to, whoever is reading', () => {
     // No permission rule: a reader who cannot price still has to be able to find the row.
-    render(<CardTable rows={rows} locale="en" />);
+    render(<CardTable itemId={ITEM} rows={rows} locale="en" />);
     const anchored = document.getElementById(FIRST_PENDING_ROW_ID);
     expect(anchored).not.toBeNull();
     expect(anchored).toBe(screen.getAllByRole('row')[2]);
@@ -129,7 +143,7 @@ describe('CardTable price entry', () => {
   });
 
   it('anchors nothing when no row is waiting for a price', () => {
-    render(<CardTable rows={[row('priced')]} locale="en" />);
+    render(<CardTable itemId={ITEM} rows={[row('priced')]} locale="en" />);
     expect(document.getElementById(FIRST_PENDING_ROW_ID)).toBeNull();
   });
 });
@@ -160,22 +174,106 @@ describe('CardTable dates', () => {
    * the ISO string dates their own entry yesterday.
    */
   it("dates today's entry by the user's calendar day, not by the UTC day of the instant", () => {
-    render(<CardTable rows={[row('m1', { occurredAt: '2026-11-03T22:00:00.000Z' })]} locale="en" />);
+    render(<CardTable itemId={ITEM} rows={[row('m1', { occurredAt: '2026-11-03T22:00:00.000Z' })]} locale="en" />);
     expect(dates()).toEqual(['2026-11-04']);
   });
 
   /** The other shape: a back-dated row is sent as noon UTC, the same calendar day everywhere. */
   it('dates a back-dated noon-UTC row as that same calendar day', () => {
-    render(<CardTable rows={[row('m1', { occurredAt: '2026-11-03T12:00:00.000Z' })]} locale="en" />);
+    render(<CardTable itemId={ITEM} rows={[row('m1', { occurredAt: '2026-11-03T12:00:00.000Z' })]} locale="en" />);
     expect(dates()).toEqual(['2026-11-03']);
   });
 
   it('writes the day in Western digits and ISO order in Arabic (section 12)', async () => {
     await setLocale('ar');
-    render(<CardTable rows={[row('m1', { occurredAt: '2026-11-03T22:00:00.000Z' })]} locale="ar" />);
+    render(<CardTable itemId={ITEM} rows={[row('m1', { occurredAt: '2026-11-03T22:00:00.000Z' })]} locale="ar" />);
     // Not toLocaleDateString: an Arabic locale renders Eastern Arabic-Indic digits, and
     // section 12 requires Western digits in both languages.
     expect(dates()).toEqual(['2026-11-04']);
     expect(dates()[0]).not.toMatch(/[٠-٩۰-۹]/);
+  });
+});
+
+describe('CardTable row actions', () => {
+  beforeEach(async () => {
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('a row with actions.void shows Void; without, nothing', () => {
+    render(<CardTable itemId={ITEM} rows={[row('a', { actions: { ...NONE, void: true } }), row('b')]} locale="en" />);
+    expect(screen.getAllByRole('button', { name: 'Void' })).toHaveLength(1);
+    expect(screen.queryByRole('link', { name: 'Correct' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Request change' })).not.toBeInTheDocument();
+    // Nothing offered anywhere: no actions column either.
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toContain('Actions');
+  });
+
+  it('offers no actions column when no row has an action', () => {
+    render(<CardTable itemId={ITEM} rows={[row('a')]} locale="en" />);
+    expect(screen.queryByRole('columnheader', { name: 'Actions' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Void' })).not.toBeInTheDocument();
+  });
+
+  it('a voided row is struck through and shows its reason', () => {
+    render(<CardTable itemId={ITEM} rows={[row('v', { voided: true, voidReason: 'Wrong item' })]} locale="en" />);
+    const tr = screen.getAllByRole('row')[1]!;
+    expect(tr.className).toContain('line-through');
+    expect(within(tr).getByText('Voided')).toBeInTheDocument();
+    expect(within(tr).getByText('Wrong item')).toBeInTheDocument();
+  });
+
+  it('a transfer row links to its transfer', () => {
+    render(<CardTable itemId={ITEM} rows={[row('t', { transferId: 'tr-1' })]} locale="en" />);
+    expect(screen.getByRole('link', { name: 'View transfer' })).toHaveAttribute('href', '/transfers/tr-1');
+  });
+
+  it('Correct and Request change link to their screens carrying the movement as router state', () => {
+    function Probe() {
+      const location = useLocation();
+      return <pre data-testid="probe">{location.pathname + JSON.stringify(location.state)}</pre>;
+    }
+    rtlRender(
+      <MemoryRouter>
+        <Routes>
+          <Route path="/" element={<CardTable itemId={ITEM} rows={[row('m9', { actions: { void: false, correct: true, requestEdit: true } })]} locale="en" />} />
+          <Route path="*" element={<Probe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('link', { name: 'Correct' })).toHaveAttribute('href', '/movements/m9/correct');
+    expect(screen.getByRole('link', { name: 'Request change' })).toHaveAttribute('href', '/movements/m9/request-edit');
+    fireEvent.click(screen.getByRole('link', { name: 'Correct' }));
+    const shown = screen.getByTestId('probe').textContent ?? '';
+    expect(shown.startsWith('/movements/m9/correct')).toBe(true);
+    const state = JSON.parse(shown.slice('/movements/m9/correct'.length)) as { movement: Record<string, unknown> };
+    expect(state.movement).toMatchObject({ id: 'm9', type: 'RECEIPT', projectId: P1, itemId: ITEM, qty: '100', unitPrice: '700', direction: 'IN' });
+  });
+
+  it('Void opens the dialog, posts the reason and tells the caller', async () => {
+    const mock = stubApi({
+      '/auth/refresh': reply(200, {
+        accessToken: 't',
+        user: { id: 'u', name: 'S', role: 'STORES_MANAGER', locale: 'en', homeProjectId: null },
+        company: { id: 'c', name: 'Co', defaultLocale: 'en' },
+      }),
+      '/movements/a/void': reply(201, {}),
+    });
+    const voided = vi.fn();
+    rtlRender(
+      <AuthProvider>
+        <MemoryRouter>
+          <CardTable itemId={ITEM} rows={[row('a', { actions: { ...NONE, void: true } })]} locale="en" onVoided={voided} />
+        </MemoryRouter>
+      </AuthProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Void' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Reason'), { target: { value: 'Entered twice' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Void movement' }));
+    await waitFor(() => expect(voided).toHaveBeenCalled());
+    expect(bodyOf(callsTo(mock, '/movements/a/void')[0])).toEqual({ reason: 'Entered twice' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
