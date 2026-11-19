@@ -4,6 +4,7 @@ import {
 import { DEFAULT_TIMEZONE, ERROR_CODES, type LoginInput, type SignupInput } from '@raseed/shared';
 import { ApiError, apiFetch } from '../api/client';
 import { setLocale } from '../i18n';
+import { clearKnown, ownerKey } from './alertStore';
 import { getDeviceId } from './deviceId';
 
 interface SessionUser {
@@ -68,6 +69,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [restoring, setRestoring] = useState(true);
   const [notice, setNotice] = useState<SignedOutNotice | null>(null);
   const token = session?.accessToken;
+  // The alert total is one user's: drop it whenever the session ends or another user is adopted.
+  const owner = ownerKey(session);
+  useEffect(() => { clearKnown(); }, [owner]);
 
   // Single flight: StrictMode's double mount, or several calls expiring at once,
   // share one /auth/refresh request instead of racing the rotating cookie.

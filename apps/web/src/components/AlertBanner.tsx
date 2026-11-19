@@ -2,26 +2,12 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { useApi } from '../api/queries';
+import { clearKnown, ownerKey, readKnown, subscribeKnown, writeKnown } from '../auth/alertStore';
 import { useAuth } from '../auth/AuthProvider';
 
-/**
- * Last known total, shared by every banner instance: each screen renders its own AppHeader, so the
- * banner remounts on every navigation and must start from what the previous one knew (no flicker).
- * null means no read has succeeded yet.
- */
-let known: number | null = null;
-const listeners = new Set<() => void>();
-function setKnown(next: number | null) {
-  known = next;
-  listeners.forEach((l) => l());
-}
-/** For tests and sign-out: forget the last known total. */
+/** For tests: forget the last known total. */
 export function resetAlertBannerStore() {
-  setKnown(null);
-}
-function subscribe(l: () => void) {
-  listeners.add(l);
-  return () => { listeners.delete(l); };
+  clearKnown();
 }
 
 /**
@@ -35,16 +21,14 @@ export function AlertBanner() {
   const { session } = useAuth();
   const api = useApi();
   const { pathname } = useLocation();
-  const total = useSyncExternalStore(subscribe, () => known);
+  const owner = ownerKey(session);
+  const total = useSyncExternalStore(subscribeKnown, () => readKnown(owner));
   const [failed, setFailed] = useState(false);
   const latest = useRef(0);
-  const signedIn = session !== null;
+  const signedIn = owner !== null;
 
   useEffect(() => {
-    if (!signedIn) {
-      setKnown(null);
-      return;
-    }
+    if (owner === null) return;
     const mine = ++latest.current;
     let stale = false;
     void (async () => {
@@ -52,7 +36,7 @@ export function AlertBanner() {
         const result = await api.listAlerts();
         if (stale || mine !== latest.current) return;
         setFailed(false);
-        setKnown(Array.isArray(result?.alerts) ? result.alerts.length : 0);
+        writeKnown(owner, Array.isArray(result?.alerts) ? result.alerts.length : 0);
       } catch {
         if (stale || mine !== latest.current) return;
         setFailed(true);
@@ -62,7 +46,7 @@ export function AlertBanner() {
       // Unmount or the next navigation: whatever is still in flight is stale.
       stale = true;
     };
-  }, [api, signedIn, pathname]);
+  }, [api, owner, pathname]);
 
   if (!signedIn || total === 0) return null;
   if (total === null) {
