@@ -3,8 +3,10 @@ import { randomUUID } from 'node:crypto';
 import {
   deleteLedgerFixture,
   insertLedgerFixture,
+  insertM3aFixture,
   insertTransferFixture,
   type LedgerFixture,
+  type M3aFixture,
   type TransferFixture,
 } from './helpers/ledger-fixture';
 import { pgRejection } from './helpers/pg-error';
@@ -131,6 +133,67 @@ describe('cross-tenant references are refused by the database', () => {
       expect((await pgRejection(insertLinked('transferLineId', tb.transferLineId))).code).toBe('23503');
       expect((await pgRejection(insertLinked('editRequestId', tb.editRequestId))).code).toBe('23503');
       expect((await pgRejection(insertLinked('replacesMovementId', b.movementId))).code).toBe('23503');
+    });
+  });
+
+  // M3a. Each refusal differs from its same-tenant control by exactly one id.
+  describe('M3a project lists, plan lines, per-project minimums, assets and assignments', () => {
+    let ma: M3aFixture;
+    let mb: M3aFixture;
+    beforeAll(async () => {
+      ma = await insertM3aFixture(admin, a);
+      mb = await insertM3aFixture(admin, b);
+    });
+    // A fresh item per control: plan lines and minimums are unique per (project, item, ...).
+    const freshItem = async () => {
+      const id = randomUUID();
+      await admin.$executeRaw`INSERT INTO items (id, "companyId", code, "nameEn", "categoryId", unit, "createdAt", "updatedAt")
+        VALUES (${id}::uuid, ${a.companyId}::uuid, ${`M-${id.slice(0, 8)}`}, 'Rebar', ${a.categoryId}::uuid, 'pc', now(), now())`;
+      return id;
+    };
+
+    it('project_list_entries: refuses another company project, accepts its own', async () => {
+      const insert = (projectId: string) =>
+        admin.$executeRaw`INSERT INTO project_list_entries (id, "companyId", "projectId", kind, value)
+          VALUES (${randomUUID()}::uuid, ${a.companyId}::uuid, ${projectId}::uuid, 'ELEMENT', ${`E-${randomUUID().slice(0, 8)}`})`;
+      await expect(insert(a.projectId)).resolves.toBe(1);
+      expect((await pgRejection(insert(b.projectId))).code).toBe('23503');
+    });
+
+    it('plan_lines: refuses another company project or item, accepts its own', async () => {
+      const insert = (projectId: string, itemId: string) =>
+        admin.$executeRaw`INSERT INTO plan_lines (id, "companyId", "projectId", "itemId", "plannedQty", "updatedAt")
+          VALUES (${randomUUID()}::uuid, ${a.companyId}::uuid, ${projectId}::uuid, ${itemId}::uuid, 1, now())`;
+      await expect(insert(a.projectId, await freshItem())).resolves.toBe(1);
+      expect((await pgRejection(insert(b.projectId, await freshItem()))).code).toBe('23503');
+      expect((await pgRejection(insert(a.projectId, b.itemId))).code).toBe('23503');
+    });
+
+    it('project_item_settings: refuses another company project or item, accepts its own', async () => {
+      const insert = (projectId: string, itemId: string) =>
+        admin.$executeRaw`INSERT INTO project_item_settings ("companyId", "projectId", "itemId", "minQty")
+          VALUES (${a.companyId}::uuid, ${projectId}::uuid, ${itemId}::uuid, 1)`;
+      await expect(insert(a.projectId, await freshItem())).resolves.toBe(1);
+      expect((await pgRejection(insert(b.projectId, await freshItem()))).code).toBe('23503');
+      expect((await pgRejection(insert(a.projectId, b.itemId))).code).toBe('23503');
+    });
+
+    it('asset_assignments: refuses another company asset, project, issuer or returner, accepts its own', async () => {
+      const insert = (over: Partial<{ assetId: string; projectId: string; issuedById: string; returnedById: string }> = {}) =>
+        admin.$executeRawUnsafe(
+          `INSERT INTO asset_assignments (id, "companyId", "assetId", qty, "projectId", "issuedAt", "issuedById",
+             "returnedAt", condition, "returnedById")
+           VALUES (gen_random_uuid(), $1::uuid, $2::uuid, 1, $3::uuid, now(), $4::uuid,
+             CASE WHEN $5::uuid IS NULL THEN NULL ELSE now() END,
+             CASE WHEN $5::uuid IS NULL THEN NULL ELSE 'GOOD'::"AssetCondition" END, $5::uuid)`,
+          a.companyId, over.assetId ?? ma.assetId, over.projectId ?? a.projectId, over.issuedById ?? a.userId, over.returnedById ?? null,
+        );
+      await expect(insert()).resolves.toBe(1);
+      await expect(insert({ returnedById: a.userId })).resolves.toBe(1);
+      expect((await pgRejection(insert({ assetId: mb.assetId }))).code).toBe('23503');
+      expect((await pgRejection(insert({ projectId: b.projectId }))).code).toBe('23503');
+      expect((await pgRejection(insert({ issuedById: b.userId }))).code).toBe('23503');
+      expect((await pgRejection(insert({ returnedById: b.userId }))).code).toBe('23503');
     });
   });
 

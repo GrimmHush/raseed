@@ -3,8 +3,10 @@ import { randomUUID } from 'node:crypto';
 import {
   deleteLedgerFixture,
   insertLedgerFixture,
+  insertM3aFixture,
   insertTransferFixture,
   type LedgerFixture,
+  type M3aFixture,
   type TransferFixture,
 } from './helpers/ledger-fixture';
 import { pgRejection } from './helpers/pg-error';
@@ -261,6 +263,91 @@ describe('Postgres Row Level Security', () => {
           `INSERT INTO "edit_requests" (id, "companyId", "projectId", "movementId", kind, reason, "requestedById", status, "updatedAt")
            VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, 'VOID', 'x', $4::uuid, 'CANCELLED', now())`,
           a.companyId, a.projectId, a.movementId, a.userId,
+        ],
+      ],
+    ])('refuses an insert into %s that names another company', async (_table, args) => {
+      const [sql, ...params] = args() as [string, ...string[]];
+      const refusal = await pgRejection(inTenant(b.companyId, (tx) => tx.$executeRawUnsafe(sql, ...params)));
+      expect(refusal.code).toBe('42501');
+      expect(refusal.message).toMatch(/row-level security/i);
+    });
+  });
+
+  // M3a: the same probes, one fixture row per table in company A.
+  describe('M3a tables: project_list_entries, plan_lines, project_item_settings, assets, asset_assignments', () => {
+    let a: LedgerFixture;
+    let ma: M3aFixture;
+    let b: LedgerFixture;
+    const tables = ['project_list_entries', 'plan_lines', 'project_item_settings', 'assets', 'asset_assignments'] as const;
+    const inTenant = <T>(companyId: string, fn: (tx: Prisma.TransactionClient) => Promise<T>) =>
+      app.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('app.current_company_id', ${companyId}, true)`;
+        return fn(tx);
+      });
+
+    beforeAll(async () => {
+      a = await insertLedgerFixture(admin);
+      ma = await insertM3aFixture(admin, a);
+      b = await insertLedgerFixture(admin);
+    });
+    afterAll(async () => {
+      await deleteLedgerFixture(admin, a);
+      await deleteLedgerFixture(admin, b);
+    });
+
+    it.each(tables)('company B reads none of company A rows from %s, while A reads its own', async (table) => {
+      const [owned] = await admin.$queryRawUnsafe<{ n: number }[]>(
+        `SELECT count(*)::int AS n FROM "${table}" WHERE "companyId" = $1::uuid`,
+        a.companyId,
+      );
+      expect(owned?.n).toBe(1);
+      const seenByB = await inTenant(b.companyId, (tx) => tx.$queryRawUnsafe<unknown[]>(`SELECT "companyId" FROM "${table}"`));
+      expect(seenByB).toHaveLength(0);
+      const seenByA = await inTenant(a.companyId, (tx) => tx.$queryRawUnsafe<unknown[]>(`SELECT "companyId" FROM "${table}"`));
+      expect(seenByA).toHaveLength(1);
+    });
+
+    it.each([
+      [
+        'project_list_entries',
+        () => [
+          `INSERT INTO "project_list_entries" (id, "companyId", "projectId", kind, value)
+           VALUES (gen_random_uuid(), $1::uuid, $2::uuid, 'FLOOR', 'Smuggled')`,
+          a.companyId, a.projectId,
+        ],
+      ],
+      [
+        'plan_lines',
+        () => [
+          `INSERT INTO "plan_lines" (id, "companyId", "projectId", "itemId", element, "plannedQty", "updatedAt")
+           VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, 'Smuggled', 1, now())`,
+          a.companyId, a.projectId, a.itemId,
+        ],
+      ],
+      [
+        'project_item_settings',
+        () => [
+          // A's fixture already holds (projectId, itemId); a fresh project id would fail the FK, so
+          // this one names A's pair and must be refused by the policy before the key is checked.
+          `INSERT INTO "project_item_settings" ("companyId", "projectId", "itemId", "minQty")
+           VALUES ($1::uuid, $2::uuid, $3::uuid, 1)`,
+          a.companyId, a.projectId, a.itemId,
+        ],
+      ],
+      [
+        'assets',
+        () => [
+          `INSERT INTO "assets" (id, "companyId", name, "unitPrice", "totalQty", "updatedAt")
+           VALUES (gen_random_uuid(), $1::uuid, 'Smuggled', 1, 1, now())`,
+          a.companyId,
+        ],
+      ],
+      [
+        'asset_assignments',
+        () => [
+          `INSERT INTO "asset_assignments" (id, "companyId", "assetId", qty, "personName", "issuedAt", "issuedById")
+           VALUES (gen_random_uuid(), $1::uuid, $2::uuid, 1, 'Smuggled', now(), $3::uuid)`,
+          a.companyId, ma.assetId, a.userId,
         ],
       ],
     ])('refuses an insert into %s that names another company', async (_table, args) => {

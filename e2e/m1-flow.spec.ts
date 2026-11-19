@@ -220,11 +220,9 @@ test('a company can go from signup to a valued item card in Arabic', async ({ pa
     await expect(table.getByRole('columnheader', { name: arMovements.card.project })).toBeVisible();
     await expect(table).toContainText(PROJECT);
 
-    // The day is the reader's, formatted from local components. The browser and this process share
-    // the machine's timezone, so the expected day is computed the same way the screen must.
-    const now = new Date();
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    // The day is the company's (D-024): a new company's zone is Africa/Nairobi, whatever the
+    // machine's. en-CA formats as YYYY-MM-DD.
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
     await expect(page.getByRole('row').nth(1).getByRole('cell').first()).toHaveText(today);
   });
 

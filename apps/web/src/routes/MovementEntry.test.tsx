@@ -4,7 +4,9 @@ import { MemoryRouter, Route, Routes, type To } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
+import { addDays, dayInZone } from '@raseed/shared';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { COMPANY_ZONE, LATE, NAIROBI_DAY, pinProcessTimeZone } from '../test/timeZone';
 import { MovementEntry } from './MovementEntry';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
@@ -25,13 +27,16 @@ const cement = {
 const found = reply(200, { items: [cement], nextCursor: null });
 const stock = (qty: string) => reply(200, { qty, avgCost: '10', value: '0', provisional: false });
 const BALANCE = `/stock/balance?itemId=${I1}&projectId=${P1}`;
+const LISTS = `/projects/${P1}/lists`;
+const noLists = reply(200, { BLOCK: [], FLOOR: [], ELEMENT: [] });
+const blockList = reply(200, { BLOCK: [{ id: 'b1', value: 'Block A' }, { id: 'b2', value: 'Block B' }], FLOOR: [], ELEMENT: [] });
 const created = (type: string) => reply(201, { id: 'm1', type, projectId: P1, itemId: I1, qty: '8', pricePending: false });
 
 const sessionAs = (role: string) =>
   reply(200, {
     accessToken: 't',
     user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId: P1 },
-    company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en' },
+    company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: COMPANY_ZONE },
   });
 
 function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}, at: { path: string; to: To; state?: unknown; mode?: 'correct' | 'request' } | null = null) {
@@ -39,6 +44,7 @@ function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}, at: { 
     '/auth/refresh': sessionAs(role),
     '/projects': projects(project(P1, 'Westlands')),
     '/me': reply(200, { company: { backdateLimitDays: 7 } }),
+    [LISTS]: noLists,
     '/catalog/items?q=ce': found,
     [BALANCE]: stock('5'),
     ...handlers,
@@ -62,11 +68,8 @@ async function pickCement(u: ReturnType<typeof userEvent.setup>) {
   await u.click(await screen.findByRole('button', { name: /CEM-01/ }));
 }
 
-const localDate = (offsetDays = 0) => {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
+/** A day relative to the company's today (D-024): the day the date input offers and the server counts. */
+const localDate = (offsetDays = 0) => addDays(dayInZone(new Date(), COMPANY_ZONE), offsetDays);
 const setQty = (value: string) => fireEvent.change(screen.getByLabelText('Quantity'), { target: { value } });
 const submit = (u: ReturnType<typeof userEvent.setup>) => u.click(screen.getByRole('button', { name: 'Record movement' }));
 const posts = (mock: ReturnType<typeof stubApi>, path: string) => callsTo(mock, path).filter(([, init]) => init?.method === 'POST');
@@ -221,6 +224,37 @@ describe('MovementEntry', () => {
     expect(screen.getByLabelText('Quantity')).toHaveValue('');
   });
 
+  it('an over-plan issue offers Request approval, which posts kind ISSUE with the same body', async () => {
+    const lines = [{ planLineId: 'L1', planned: '10', actual: '8', requested: '4' }];
+    const mock = open('STOREKEEPER', {
+      '/movements/issue': reply(409, { code: 'PLAN_APPROVAL_REQUIRED', details: { lines } }),
+      '/edit-requests': reply(201, { id: 'r1', status: 'PENDING' }),
+    });
+    const u = userEvent.setup();
+    await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+    await pickCement(u);
+    await screen.findByText(para('Available: 5 bag'));
+    setQty('4');
+    await submit(u);
+
+    // The server's figures are shown as given, and nothing is recorded.
+    const shown = await screen.findByTestId('over-plan-lines');
+    expect(shown).toHaveTextContent('Planned 10, issued so far 8, this issue 4');
+    expect(screen.queryByText('Movement recorded.')).not.toBeInTheDocument();
+    const refused = bodyOf(posts(mock, '/movements/issue')[0]);
+
+    // A reason is asked for first.
+    await u.click(screen.getByRole('button', { name: 'Request approval' }));
+    expect(posts(mock, '/edit-requests')).toHaveLength(0);
+    await u.type(screen.getByLabelText('Why is this issue needed beyond the plan?'), 'Slab pour moved up');
+    await u.click(screen.getByRole('button', { name: 'Request approval' }));
+
+    expect(await screen.findByText('Edit request sent for approval.')).toBeInTheDocument();
+    const request = bodyOf(posts(mock, '/edit-requests')[0]);
+    expect(request).toEqual({ kind: 'ISSUE', reason: 'Slab pour moved up', proposed: refused });
+    expect(posts(mock, '/movements/issue')).toHaveLength(1);
+  });
+
   describe('the unit price', () => {
     it('is hidden for a STOREKEEPER when the project forbids it, and never sent', async () => {
       const mock = open('STOREKEEPER', { '/movements/receipt': created('RECEIPT') });
@@ -287,10 +321,25 @@ describe('MovementEntry', () => {
   });
 
   describe('the date', () => {
-    const utcDay = (offsetDays: number) => {
-      const d = new Date();
-      return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + offsetDays)).toISOString().slice(0, 10);
-    };
+    const utcDay = localDate;
+
+    describe('with the device behind the company zone (D-024)', () => {
+      pinProcessTimeZone('UTC');
+      afterEach(() => vi.useRealTimers());
+
+      // 22:30Z on the 18th: the device (UTC) says the 18th, the company (Nairobi) the 19th. Under a
+      // limit of 0 the earliest day is the company's today, so `max` must be too, or min > max and
+      // no day can be picked.
+      it("bounds both ends at the company's today, and defaults to it", async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date(LATE));
+        open('STOREKEEPER', { '/me': reply(200, { company: { backdateLimitDays: 0 } }) });
+        const date = await screen.findByLabelText('Date');
+        await waitFor(() => expect(date).toHaveAttribute('min', NAIROBI_DAY));
+        expect(date).toHaveAttribute('max', NAIROBI_DAY);
+        expect(date).toHaveValue(NAIROBI_DAY);
+      });
+    });
 
     it('bounds the date input at the back-dating limit for a STOREKEEPER, so a too-old day cannot be picked', async () => {
       open('STOREKEEPER');
@@ -562,6 +611,23 @@ describe('MovementEntry', () => {
       expect((body.replacement as { occurredAt: string }).occurredAt).toBe(movement.occurredAt);
     });
 
+    it('correcting a tracked receipt keeps its expiry date, prefilled and sent in the replacement', async () => {
+      const tracked = { ...movement, expiryDate: '2027-03-01' };
+      const mock = open(
+        'STOREKEEPER',
+        { ['/catalog/items/' + I1]: reply(200, { ...cement, tracksExpiry: true }), '/movements/m1/correct': reply(201, { void: {}, replacement: {} }) },
+        { path: '/movements/:id/correct', to: '/movements/m1/correct', state: { movement: tracked }, mode: 'correct' },
+      );
+      const u = userEvent.setup();
+      expect(await screen.findByLabelText('Expiry date')).toHaveValue('2027-03-01');
+      setQty('9');
+      await u.type(screen.getByLabelText('Reason for the change'), 'Miscounted');
+      await u.click(screen.getByRole('button', { name: 'Submit correction' }));
+      await waitFor(() => expect(posts(mock, '/movements/m1/correct')).toHaveLength(1));
+      const body = bodyOf(posts(mock, '/movements/m1/correct')[0]);
+      expect(body.replacement).toMatchObject({ qty: '9', expiryDate: '2027-03-01' });
+    });
+
     it("the correct mode keeps the original's instant for a movement dated today, and converts a changed date", async () => {
       const earlier = new Date(Date.now() - 60_000).toISOString();
       const today = { ...movement, occurredAt: earlier };
@@ -635,6 +701,171 @@ describe('MovementEntry', () => {
       await waitFor(() => expect(posts(mock, '/edit-requests')).toHaveLength(1));
       const body = bodyOf(posts(mock, '/edit-requests')[0]);
       expect(body).toEqual({ kind: 'VOID', movementId: 'm1', reason: 'Entered twice' });
+    });
+  });
+
+  describe('expiry date', () => {
+    const milk = { ...cement, tracksExpiry: true };
+    const tracked = { '/catalog/items?q=ce': reply(200, { items: [milk], nextCursor: null }), '/movements/receipt': created('RECEIPT') };
+
+    it('the expiry field appears only for a tracksExpiry item and is posted as YYYY-MM-DD', async () => {
+      const mock = open('STOREKEEPER', tracked);
+      const u = userEvent.setup();
+      expect(screen.queryByLabelText('Expiry date')).not.toBeInTheDocument();
+      await pickCement(u);
+      const expiry = await screen.findByLabelText('Expiry date');
+      setQty('8');
+      fireEvent.change(expiry, { target: { value: '2027-03-01' } });
+      await submit(u);
+      await waitFor(() => expect(posts(mock, '/movements/receipt')).toHaveLength(1));
+      expect(bodyOf(posts(mock, '/movements/receipt')[0])).toMatchObject({ expiryDate: '2027-03-01' });
+    });
+
+    it('does not offer the field for an item that does not track expiry', async () => {
+      open('STOREKEEPER');
+      const u = userEvent.setup();
+      await pickCement(u);
+      expect(screen.queryByLabelText('Expiry date')).not.toBeInTheDocument();
+    });
+
+    it('leaves expiryDate out when blank', async () => {
+      const mock = open('STOREKEEPER', tracked);
+      const u = userEvent.setup();
+      await pickCement(u);
+      await screen.findByLabelText('Expiry date');
+      setQty('8');
+      await submit(u);
+      await waitFor(() => expect(posts(mock, '/movements/receipt')).toHaveLength(1));
+      expect(bodyOf(posts(mock, '/movements/receipt')[0])).not.toHaveProperty('expiryDate');
+    });
+
+    it('hides the field for an issue while the tracked item is still selected', async () => {
+      open('STOREKEEPER', tracked);
+      const u = userEvent.setup();
+      await pickCement(u);
+      expect(await screen.findByLabelText('Expiry date')).toBeInTheDocument();
+      await u.selectOptions(screen.getByLabelText('Movement type'), 'ISSUE');
+      // The item is still chosen (its name is shown), so the field is gone because of the type alone.
+      expect(screen.getByText(/CEM-01/)).toBeInTheDocument();
+      expect(screen.queryByLabelText('Expiry date')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('issue tags from the project lists (D-025)', () => {
+    const issueTarget = (extra: Record<string, unknown> = {}) => ({ '/movements/issue': created('ISSUE'), ...extra });
+    async function toIssue(u: ReturnType<typeof userEvent.setup>) {
+      await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+    }
+
+    it('with a BLOCK list the issue form offers a select, without one a text field', async () => {
+      open('STOREKEEPER', { [LISTS]: blockList });
+      const u = userEvent.setup();
+      await toIssue(u);
+      const block = await screen.findByLabelText('Block');
+      expect(block.tagName).toBe('SELECT');
+      expect(optionsOf(block)).toEqual(['Not specified', 'Block A', 'Block B']);
+      // The kinds without entries stay free text, and apartment always is.
+      expect(screen.getByLabelText('Floor').tagName).toBe('INPUT');
+      expect(screen.getByLabelText('Element').tagName).toBe('INPUT');
+      expect(screen.getByLabelText('Apartment').tagName).toBe('INPUT');
+    });
+
+    it('offers free text for every tag while the lists are empty, and only for an issue', async () => {
+      open('STOREKEEPER');
+      const u = userEvent.setup();
+      await toIssue(u);
+      expect((await screen.findByLabelText('Block')).tagName).toBe('INPUT');
+      await u.selectOptions(screen.getByLabelText('Movement type'), 'RECEIPT');
+      expect(screen.queryByLabelText('Block')).not.toBeInTheDocument();
+    });
+
+    it('never sends a blank block, floor, apartment or element', async () => {
+      const mock = open('STOREKEEPER', issueTarget({ [LISTS]: blockList }));
+      const u = userEvent.setup();
+      await toIssue(u);
+      await screen.findByLabelText('Block');
+      await pickCement(u);
+      setQty('4');
+      // Whitespace-only free text counts as blank.
+      fireEvent.change(screen.getByLabelText('Apartment'), { target: { value: '   ' } });
+      await submit(u);
+      await waitFor(() => expect(posts(mock, '/movements/issue')).toHaveLength(1));
+      const body = bodyOf(posts(mock, '/movements/issue')[0]);
+      for (const key of ['block', 'floor', 'apartment', 'element']) expect(body).not.toHaveProperty(key);
+    });
+
+    it('sends the chosen list value and the typed tags', async () => {
+      const mock = open('STOREKEEPER', issueTarget({ [LISTS]: blockList }));
+      const u = userEvent.setup();
+      await toIssue(u);
+      await u.selectOptions(await screen.findByLabelText('Block'), 'Block B');
+      fireEvent.change(screen.getByLabelText('Floor'), { target: { value: ' 3 ' } });
+      fireEvent.change(screen.getByLabelText('Apartment'), { target: { value: '12' } });
+      await pickCement(u);
+      setQty('4');
+      await submit(u);
+      await waitFor(() => expect(posts(mock, '/movements/issue')).toHaveLength(1));
+      expect(bodyOf(posts(mock, '/movements/issue')[0])).toMatchObject({ block: 'Block B', floor: '3', apartment: '12' });
+    });
+
+    it('re-reads the lists when the project changes and clears the tags', async () => {
+      const LISTS_P2 = `/projects/${P2}/lists`;
+      const mock = open('STORES_MANAGER', {
+        '/projects': projects(project(P1, 'Westlands'), project(P2, 'Karen')),
+        [LISTS]: blockList,
+        [LISTS_P2]: reply(200, { BLOCK: [], FLOOR: [{ id: 'f1', value: 'Ground' }], ELEMENT: [] }),
+      });
+      const u = userEvent.setup();
+      await toIssue(u);
+      await waitFor(() => expect(optionsOf(screen.getByLabelText('Project'))).toContain('Karen'));
+      await u.selectOptions(screen.getByLabelText('Project'), P1);
+      await u.selectOptions(await screen.findByLabelText('Block'), 'Block A');
+      await u.selectOptions(screen.getByLabelText('Project'), P2);
+      await waitFor(() => expect(screen.getByLabelText('Floor').tagName).toBe('SELECT'));
+      expect(screen.getByLabelText('Block').tagName).toBe('INPUT');
+      expect(screen.getByLabelText('Block')).toHaveValue('');
+      expect(callsTo(mock, LISTS_P2)).toHaveLength(1);
+    });
+
+    it('shows TAG_NOT_IN_PROJECT_LIST against the field the server named', async () => {
+      open('STOREKEEPER', issueTarget({
+        [LISTS]: blockList,
+        '/movements/issue': reply(422, { code: 'TAG_NOT_IN_PROJECT_LIST', details: { field: 'block', value: 'Block Z' } }),
+      }));
+      const u = userEvent.setup();
+      await toIssue(u);
+      await u.selectOptions(await screen.findByLabelText('Block'), 'Block A');
+      await pickCement(u);
+      setQty('4');
+      await submit(u);
+      expect(await screen.findByText("That value is not in this project's list.")).toBeInTheDocument();
+      expect(screen.getByLabelText('Block')).toHaveAttribute('aria-describedby');
+    });
+
+    describe('in the correct mode', () => {
+      const issue = { id: 'm9', type: 'ISSUE', projectId: P1, itemId: I1, qty: '2', direction: 'OUT' as const, occurredAt: '2026-11-05T09:00:00.000Z', block: 'Block Q', floor: '3', apartment: '7', element: 'slab' };
+      const at = { path: '/movements/:id/correct', to: '/movements/m9/correct', state: { movement: issue }, mode: 'correct' as const };
+      const editable = { ['/catalog/items/' + I1]: reply(200, cement) };
+
+      it('keeps a prefilled value that is not in the list, selected, with the hint', async () => {
+        open('STOREKEEPER', { ...editable, [LISTS]: blockList }, at);
+        const block = await screen.findByLabelText('Block');
+        expect(block.tagName).toBe('SELECT');
+        expect(block).toHaveValue('Block Q');
+        expect(optionsOf(block)).toContain('Block Q');
+        expect(screen.getByText("That value is not in this project's list.")).toBeInTheDocument();
+        // Free-text kinds keep their prefilled text.
+        expect(screen.getByLabelText('Floor')).toHaveValue('3');
+        expect(screen.getByLabelText('Apartment')).toHaveValue('7');
+      });
+
+      it('selects the canonical spelling when the prefill differs only by case', async () => {
+        const slab = reply(200, { BLOCK: [], FLOOR: [], ELEMENT: [{ id: 'e1', value: 'Slab' }] });
+        open('STOREKEEPER', { ...editable, [LISTS]: slab }, at);
+        const element = await screen.findByLabelText('Element');
+        expect(element).toHaveValue('Slab');
+        expect(screen.queryByText("That value is not in this project's list.")).not.toBeInTheDocument();
+      });
     });
   });
 });

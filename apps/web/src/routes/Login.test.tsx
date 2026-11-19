@@ -130,7 +130,7 @@ describe('Login', () => {
     await setLocale('en');
     vi.spyOn(auth, 'useAuth').mockReturnValue({
       session: null, loading: false, restoring: false, notice,
-      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(),
+      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(),
     });
     renderLogin();
     expect(await screen.findByRole('alert')).toHaveTextContent(text);

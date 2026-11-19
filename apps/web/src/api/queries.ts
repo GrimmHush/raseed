@@ -1,13 +1,21 @@
 import { useMemo, useRef } from 'react';
 import type {
+  AssetConditionValue,
+  AssignAssetInput,
+  CreateAssetInput,
+  UpdateAssetInput,
+  ReturnAssetInput,
   CreateCategoryInput,
   CreateItemInput,
   CreateProjectInput,
+  UpdateProjectInput,
   CreateUserInput,
+  ProjectListKindValue,
   ProjectStatusValue,
   TransferStatusValue,
   RoleValue,
   SetReceiptPriceInput,
+  UpdateCompanyInput,
   UpdateItemInput,
   UpdateUserInput,
 } from '@raseed/shared';
@@ -28,7 +36,7 @@ import { useAuth } from '../auth/AuthProvider';
  */
 export type Fetcher = <T>(path: string, init?: RequestInit) => Promise<T>;
 
-const json = (method: 'POST' | 'PATCH', body: unknown): RequestInit => ({
+const json = (method: 'POST' | 'PATCH' | 'PUT', body: unknown): RequestInit => ({
   method,
   body: JSON.stringify(body),
 });
@@ -72,6 +80,13 @@ export interface ProjectList {
   /** Present only for company-wide roles; the plan limit is not a STOREKEEPER's or ACCOUNTANT's business (section 4). */
   usage?: ProjectUsage;
 }
+
+/** One value of a project's block, floor or element list (D-025). */
+export interface ProjectListEntry {
+  id: string;
+  value: string;
+}
+export type ProjectLists = Record<ProjectListKindValue, ProjectListEntry[]>;
 
 /** Never carries a password hash, session version or device id: the API does not select them. */
 export interface User {
@@ -170,8 +185,9 @@ interface MovementBody {
   qty: string;
   occurredAt: string;
 }
-export type ReceiptBody = MovementBody & { unitPrice?: string };
-export type IssueBody = MovementBody;
+export type ReceiptBody = MovementBody & { unitPrice?: string; expiryDate?: string };
+/** The tags are left out when blank: the server treats "" as a real value (422 against a non-empty list). */
+export type IssueBody = MovementBody & { block?: string; floor?: string; apartment?: string; element?: string };
 export type OpeningBalanceBody = MovementBody & { unitCost: string };
 export type ReturnFromSiteBody = MovementBody & { returnReason: string; returnNote?: string; sourceMovementId?: string };
 export type ReturnToSupplierBody = MovementBody & { returnReason: string; returnNote?: string };
@@ -210,19 +226,24 @@ export interface EditRequestMovement {
   item: { id: string; code: string; nameEn: string | null; nameAr: string | null };
 }
 
-/** One edit request as GET /edit-requests answers. `proposed` is the replacement body of a CORRECT (any shape the movement's type takes), null for a VOID. */
+/**
+ * One edit request as GET /edit-requests answers. `proposed` is the replacement body of a CORRECT (any shape the
+ * movement's type takes), the issue body of an ISSUE (D-026), null for a VOID. `movement` is null on an ISSUE.
+ */
 export interface EditRequestView {
   id: string;
-  kind: 'VOID' | 'CORRECT';
+  kind: 'VOID' | 'CORRECT' | 'ISSUE';
   status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
   reason: string;
   createdAt: string;
   proposed: Record<string, unknown> | null;
   requestedBy: { id: string; name: string };
+  /** The request's own project: the only place an ISSUE request names it. */
+  project: { id: string; name: string };
   decidedBy?: { id: string; name: string };
   decidedAt?: string;
   decisionNote?: string;
-  movement: EditRequestMovement;
+  movement: EditRequestMovement | null;
 }
 
 export interface EditRequestPage {
@@ -232,7 +253,44 @@ export interface EditRequestPage {
 
 export type EditRequestBody =
   | { kind: 'VOID'; movementId: string; reason: string }
-  | { kind: 'CORRECT'; movementId: string; reason: string; replacement: EntryBody };
+  | { kind: 'CORRECT'; movementId: string; reason: string; replacement: EntryBody }
+  /** An over-plan issue held for a manager (D-026): `proposed` is the exact issue body the server refused. */
+  | { kind: 'ISSUE'; reason: string; proposed: IssueBody };
+
+/** One plan line as GET /plans answers (D-026). `plannedQty` is a decimal string. */
+export interface PlanLine {
+  id: string;
+  projectId: string;
+  itemId: string;
+  block: string | null;
+  element: string | null;
+  plannedQty: string;
+  item: { id: string; code: string; nameEn: string | null; nameAr: string | null; unit: string };
+}
+
+/** One row of plan vs actual. Every figure is the server's: the screen does no arithmetic on them. */
+export interface PlanVsActualRow {
+  planLineId: string;
+  item: { id: string; code: string; nameEn: string | null; nameAr: string | null; unit: string };
+  block: string | null;
+  element: string | null;
+  planned: string;
+  issued: string;
+  returned: string;
+  actual: string;
+  remaining: string;
+  /** Percent to one decimal place, as a string. */
+  pctUsed: string;
+  overrun: boolean;
+}
+
+/** One line the over-plan refusal names (PLAN_APPROVAL_REQUIRED details). */
+export interface OverPlanLine {
+  planLineId: string;
+  planned: string;
+  actual: string;
+  requested: string;
+}
 
 /** The movement as the API echoes it back. Only what a caller reads is typed. */
 export interface Movement {
@@ -263,8 +321,15 @@ export interface CardRow {
   totalValue: string | null;
   pricePending: boolean;
   occurredAt: string;
+  /** A receipt's expiry day, YYYY-MM-DD; null when it has none. */
+  expiryDate?: string | null;
   /** Reversed by a VOID (section 7.4): shown struck through, not hidden. */
   voided: boolean;
+  /** An issue's tags; null when it carries none. */
+  block?: string | null;
+  floor?: string | null;
+  apartment?: string | null;
+  element?: string | null;
   /** False for a row the replay left out. `runningBalance` is null for exactly those rows. */
   inBalance: boolean;
   /** The running balance went below zero here. Reported, never an error (section 14). */
@@ -301,6 +366,7 @@ export interface ItemCard {
 export interface ItemCardParams {
   /** Absent asks for the consolidated view, which the API refuses to a STOREKEEPER or ACCOUNTANT. */
   projectId?: string;
+  /** Company-zone days, YYYY-MM-DD, inclusive (D-024); the API turns them into instants. */
   from?: string;
   to?: string;
   cursor?: string;
@@ -309,6 +375,85 @@ export interface ItemCardParams {
 /** The part of GET /me a screen reads. The back-dating limit lets a date input bound itself; the server's refusal stays the guarantee. */
 export interface Me {
   company: { backdateLimitDays: number };
+}
+
+/** GET and PATCH /company: the name and the settings every day computation reads. */
+export interface CompanySettings {
+  name: string;
+  timezone: string;
+  backdateLimitDays: number;
+  expiryAlertDays: number;
+  transferOverdueDays: number;
+}
+
+/** One active project with the item's own minimum there (null: the item's general minimum applies). */
+export interface ItemProjectMin {
+  projectId: string;
+  projectName: string;
+  minQty: string | null;
+}
+
+/** One asset as GET /assets answers (D-028). Quantities are whole numbers; price and value are decimal strings. Every figure is the server's. */
+/** One derived alert (D-027). `type` is a string, not the enum: a newer server may send a type this build does not know. */
+export interface AlertRow {
+  type: string;
+  projectId: string | null;
+  projectName: string | null;
+  itemId?: string;
+  itemCode?: string;
+  itemNameEn?: string | null;
+  itemNameAr?: string | null;
+  transferId?: string;
+  movementId?: string;
+  planLineId?: string;
+  qty?: string;
+  threshold?: string;
+  /** A calendar day (YYYY-MM-DD) already in the company zone; shown as given. */
+  date?: string;
+  value?: string;
+}
+export interface AlertsResult {
+  alerts: AlertRow[];
+  counts: Record<string, number>;
+}
+
+export interface Asset {
+  id: string;
+  name: string;
+  category: string | null;
+  unitPrice: string;
+  totalQty: number;
+  outstandingQty: number;
+  lostQty: number;
+  availableQty: number;
+  value: string;
+  active: boolean;
+}
+
+export interface AssetAssignment {
+  id: string;
+  qty: number;
+  projectId: string | null;
+  projectName: string | null;
+  personName: string | null;
+  issuedAt: string;
+  /** A date-only YYYY-MM-DD, shown as it is. */
+  expectedReturn: string | null;
+  returnedAt: string | null;
+  condition: AssetConditionValue | null;
+  notes: string | null;
+  issuedById: string;
+  issuedByName: string;
+  returnedById: string | null;
+  returnedByName: string | null;
+}
+
+/** GET /assets/:id: the asset, its count per return condition, and every assignment newest first. */
+export interface AssetDetail extends Asset {
+  notes: string | null;
+  serialNumbers: string[];
+  byCondition: Record<AssetConditionValue, number>;
+  assignments: AssetAssignment[];
 }
 
 export interface AuditRow {
@@ -413,8 +558,19 @@ export interface ReceiveTransferBody {
 export function createApi(fetcher: Fetcher) {
   return {
     me: () => fetcher<Me>('/me'),
+    getCompany: () => fetcher<CompanySettings>('/company'),
+    updateCompany: (input: UpdateCompanyInput) => fetcher<CompanySettings>('/company', json('PATCH', input)),
+    listItemProjectMins: (itemId: string) => fetcher<ItemProjectMin[]>(`/items/${itemId}/project-settings`),
+    setItemProjectMin: (itemId: string, input: { projectId: string; minQty: string | null }) =>
+      fetcher<{ projectId: string; itemId: string; minQty: string | null }>(`/items/${itemId}/project-settings`, json('PUT', input)),
     listProjects: () => fetcher<ProjectList>('/projects'),
+    getProjectLists: (projectId: string) => fetcher<ProjectLists>(`/projects/${projectId}/lists`),
+    addProjectListEntry: (projectId: string, input: { kind: ProjectListKindValue; value: string }) =>
+      fetcher<ProjectListEntry & { kind: ProjectListKindValue }>(`/projects/${projectId}/lists`, json('POST', input)),
+    removeProjectListEntry: (projectId: string, id: string) =>
+      fetcher<void>(`/projects/${projectId}/lists/${id}`, { method: 'DELETE' }),
     createProject: (input: CreateProjectInput) => fetcher<Project>('/projects', json('POST', input)),
+    updateProject: (id: string, input: UpdateProjectInput) => fetcher<Project>(`/projects/${id}`, json('PATCH', input)),
     listUsers: (projectId?: string) => fetcher<UserList>(`/users${qs({ projectId })}`),
     createUser: (input: CreateUserInput) => fetcher<CreatedUser>('/users', json('POST', input)),
     updateUser: (id: string, input: UpdateUserInput) => fetcher<UserChange>(`/users/${id}`, json('PATCH', input)),
@@ -446,6 +602,19 @@ export function createApi(fetcher: Fetcher) {
     approveEditRequest: (id: string, input: { note?: string }) => fetcher<EditRequestView>(`/edit-requests/${id}/approve`, json('POST', input)),
     rejectEditRequest: (id: string, input: { note?: string }) => fetcher<EditRequestView>(`/edit-requests/${id}/reject`, json('POST', input)),
     cancelEditRequest: (id: string) => fetcher<EditRequestView>(`/edit-requests/${id}/cancel`, { method: 'POST' }),
+    listAlerts: () => fetcher<AlertsResult>('/alerts'),
+    listAssets: () => fetcher<Asset[]>('/assets'),
+    getAsset: (id: string) => fetcher<AssetDetail>(`/assets/${id}`),
+    createAsset: (input: CreateAssetInput) => fetcher<Asset>('/assets', json('POST', input)),
+    updateAsset: (id: string, input: UpdateAssetInput) => fetcher<Asset>(`/assets/${id}`, json('PATCH', input)),
+    assignAsset: (id: string, input: AssignAssetInput) => fetcher<AssetAssignment>(`/assets/${id}/assign`, json('POST', input)),
+    returnAssignment: (id: string, input: ReturnAssetInput) =>
+      fetcher<AssetAssignment>(`/assets/assignments/${id}/return`, json('POST', input)),
+    planVsActual: (projectId: string) => fetcher<{ rows: PlanVsActualRow[] }>(`/plans/vs-actual${qs({ projectId })}`),
+    createPlanLine: (input: { projectId: string; itemId: string; block?: string; element?: string; plannedQty: string }) =>
+      fetcher<PlanLine>('/plans', json('POST', input)),
+    updatePlanLine: (id: string, input: { plannedQty: string }) => fetcher<PlanLine>(`/plans/${id}`, json('PATCH', input)),
+    deletePlanLine: (id: string) => fetcher<void>(`/plans/${id}`, { method: 'DELETE' }),
     createEditRequest: (input: EditRequestBody) => fetcher<{ id: string; status: string }>('/edit-requests', json('POST', input)),
     /**
      * The late price entry of section 7.3. The server replays the item's ledger from this receipt

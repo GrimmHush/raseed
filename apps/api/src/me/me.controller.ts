@@ -34,6 +34,8 @@ export class MeController {
             defaultLocale: true,
             // The back-dating limit, so a date input can bound itself. A courtesy: the movement service still refuses (section 4).
             backdateLimitDays: true,
+            // D-024: the zone the server counts days in, so the web card dates rows the way the API filters them.
+            timezone: true,
             subscription: {
               select: { status: true, planId: true, trialEndsAt: true, periodEndsAt: true },
             },

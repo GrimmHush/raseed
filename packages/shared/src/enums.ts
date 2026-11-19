@@ -124,7 +124,11 @@ export const TransferStatus = {
 } as const;
 export type TransferStatusValue = (typeof TransferStatus)[keyof typeof TransferStatus];
 
-export const EditRequestKind = { VOID: 'VOID', CORRECT: 'CORRECT' } as const;
+/**
+ * ISSUE (M3a): a storekeeper's over-plan issue, held for a manager's approval. It names no
+ * movement yet -- the issue is written on approval -- so its `movementId` is null.
+ */
+export const EditRequestKind = { VOID: 'VOID', CORRECT: 'CORRECT', ISSUE: 'ISSUE' } as const;
 export type EditRequestKindValue = (typeof EditRequestKind)[keyof typeof EditRequestKind];
 
 export const EditRequestStatus = {
@@ -134,3 +138,36 @@ export const EditRequestStatus = {
   CANCELLED: 'CANCELLED',
 } as const;
 export type EditRequestStatusValue = (typeof EditRequestStatus)[keyof typeof EditRequestStatus];
+
+export const ProjectListKind = { BLOCK: 'BLOCK', FLOOR: 'FLOOR', ELEMENT: 'ELEMENT' } as const;
+export type ProjectListKindValue = (typeof ProjectListKind)[keyof typeof ProjectListKind];
+
+export const AssetCondition = {
+  GOOD: 'GOOD',
+  NEEDS_MAINTENANCE: 'NEEDS_MAINTENANCE',
+  DAMAGED: 'DAMAGED',
+  LOST: 'LOST',
+} as const;
+export type AssetConditionValue = (typeof AssetCondition)[keyof typeof AssetCondition];
+
+export const AlertType = {
+  MIN_QTY: 'MIN_QTY',
+  EXPIRY_SOON: 'EXPIRY_SOON',
+  EXPIRED: 'EXPIRED',
+  PLAN_REACHED: 'PLAN_REACHED',
+  PLAN_EXCEEDED: 'PLAN_EXCEEDED',
+  TRANSFER_OVERDUE: 'TRANSFER_OVERDUE',
+  TRANSFER_SHORT: 'TRANSFER_SHORT',
+  PRICE_PENDING: 'PRICE_PENDING',
+  EDIT_REQUESTS_PENDING: 'EDIT_REQUESTS_PENDING',
+} as const;
+export type AlertTypeValue = (typeof AlertType)[keyof typeof AlertType];
+
+/** Days a short-received transfer keeps raising TRANSFER_SHORT. */
+export const TRANSFER_SHORT_ALERT_DAYS = 30;
+/** Company default for how far ahead EXPIRY_SOON looks. */
+export const DEFAULT_EXPIRY_ALERT_DAYS = 30;
+/** Company default for how long a DISPATCHED transfer may sit before TRANSFER_OVERDUE. */
+export const DEFAULT_TRANSFER_OVERDUE_DAYS = 3;
+/** Company timezone assigned until a company sets its own. */
+export const DEFAULT_TIMEZONE = 'Africa/Nairobi';

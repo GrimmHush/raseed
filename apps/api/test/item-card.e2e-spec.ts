@@ -74,6 +74,11 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
 
   /** `days` days ago at a fixed time of day, so a window boundary can name a row exactly. */
   const daysAgo = (days: number) => new Date(Math.floor(Date.now() / DAY) * DAY - days * DAY + 9 * 3_600_000).toISOString();
+  /**
+   * The company-zone day of `daysAgo(days)`, as the card's `from`/`to` take it (D-024). 09:00Z is
+   * 12:00 in Nairobi, the default company zone, so the day is the same as the UTC one.
+   */
+  const dayAgo = (days: number) => daysAgo(days).slice(0, 10);
 
   const receipt = (days: number, qty: string, unitPrice?: string, project = projectId) =>
     post('/movements/receipt', { projectId: project, itemId, qty, occurredAt: daysAgo(days), ...(unitPrice ? { unitPrice } : {}) }).expect(201);
@@ -142,6 +147,15 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
       expect(row).toMatchObject({ type: 'OPENING_BALANCE', unitPrice: '100', unitCost: '100', totalValue: '1000' });
     });
 
+    it('carries the expiryDate of a receipt as its calendar day, and null where there is none', async () => {
+      await raw({ expiryDate: new Date('2030-01-10T00:00:00Z'), occurredAt: new Date(daysAgo(3)) });
+      await raw({ occurredAt: new Date(daysAgo(2)) });
+
+      const rows = (await card(`?projectId=${projectId}`).expect(200)).body.rows as (CardRow & { expiryDate: string | null })[];
+
+      expect(rows.map((r) => r.expiryDate)).toEqual(['2030-01-10', null]);
+    });
+
     it('is not a write: stored valuation is neither refreshed nor repaired by reading', async () => {
       await receipt(5, '10', '100');
       // Make the stored numbers disagree with the ledger. A read that recomputed would repair them.
@@ -199,7 +213,7 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
       await receipt(6, '20', '900'); // 90 @ (56000 + 18000) / 90
       await issue(4, '10'); // 80
 
-      const mid = (await card(`?projectId=${projectId}&from=${encodeURIComponent(daysAgo(7))}&to=${encodeURIComponent(daysAgo(5))}`).expect(200)).body;
+      const mid = (await card(`?projectId=${projectId}&from=${dayAgo(7)}&to=${dayAgo(5)}`).expect(200)).body;
 
       expect(mid.rows).toHaveLength(1);
       expect(mid.openingBalance).toEqual({ qty: '70', avgCost: '800', value: '56000' });
@@ -215,15 +229,34 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
       await issue(8, '30');
       await receipt(6, '20', '900');
 
-      const edge = (await card(`?projectId=${projectId}&from=${encodeURIComponent(daysAgo(8))}&to=${encodeURIComponent(daysAgo(8))}`).expect(200)).body;
+      const edge = (await card(`?projectId=${projectId}&from=${dayAgo(8)}&to=${dayAgo(8)}`).expect(200)).body;
       expect(edge.rows.map((r: CardRow) => r.type)).toEqual(['ISSUE']);
       expect(edge.openingBalance.qty).toBe('100');
       expect(edge.balance.qty).toBe('70');
 
-      const after = (await card(`?projectId=${projectId}&from=${encodeURIComponent(daysAgo(1))}`).expect(200)).body;
+      const after = (await card(`?projectId=${projectId}&from=${dayAgo(1)}`).expect(200)).body;
       expect(after.rows).toEqual([]);
       expect(after.openingBalance.qty).toBe('90');
       expect(after.balance.qty).toBe('90');
+    });
+  });
+
+  // D-024: the window's days are the company's, resolved on the server in its timezone.
+  describe('the window is counted in the company timezone', () => {
+    // 22:30Z on the 18th is 01:30 on the 19th in Nairobi (UTC+3), and still the 18th in UTC.
+    const lateEvening = new Date('2026-11-18T22:30:00Z');
+    const windowRows = async () =>
+      ((await card(`?projectId=${projectId}&from=2026-11-19&to=2026-11-19`).expect(200)).body.rows as CardRow[]).map((r) => r.id);
+
+    it('includes a row in the Nairobi day it falls on, and excludes it for a UTC company', async () => {
+      const row = await raw({ occurredAt: lateEvening, unitPrice: '10' });
+      expect((await ctx.owner.company.findUniqueOrThrow({ where: { id: companyId } })).timezone).toBe('Africa/Nairobi');
+      expect(await windowRows()).toEqual([row.id]);
+
+      await ctx.owner.company.update({ where: { id: companyId }, data: { timezone: 'UTC' } });
+      expect(await windowRows()).toEqual([]);
+      const utcDay = (await card(`?projectId=${projectId}&from=2026-11-18&to=2026-11-18`).expect(200)).body.rows as CardRow[];
+      expect(utcDay.map((r) => r.id)).toEqual([row.id]);
     });
   });
 
@@ -386,7 +419,9 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
 
   describe('validation', () => {
     it.each([
-      ['a window that ends before it starts', () => `?from=${encodeURIComponent(daysAgo(1))}&to=${encodeURIComponent(daysAgo(5))}`],
+      ['a window that ends before it starts', () => `?from=${dayAgo(1)}&to=${dayAgo(5)}`],
+      // D-024: the client sends days; where a day starts is the company's timezone, not the client's.
+      ['an ISO instant instead of a day', () => `?from=${encodeURIComponent(daysAgo(1))}`],
       ['a cursor that is not one the card issued', () => '?cursor=not-a-cursor'],
       ['a limit of zero', () => '?limit=0'],
       ['a limit over the cap', () => '?limit=201'],

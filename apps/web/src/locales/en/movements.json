@@ -21,6 +21,8 @@
     "price": "Unit price (KES)",
     "priceHint": "Leave blank if you do not know it yet. The receipt will wait for a price.",
     "cost": "Unit cost (KES)",
+    "expiry": "Expiry date",
+    "expiryHint": "Optional. Leave blank if this delivery has no expiry date.",
     "available": "Available: {{qty}} {{name}}",
     "overIssue": "This is more than the {{qty}} {{name}} available here. The server checks again when you record it.",
     "submit": "Record movement",
@@ -32,11 +34,19 @@
       "price": "Enter a valid price.",
       "date": "Choose a valid date.",
       "future": "The date cannot be in the future.",
+      "expiry": "Choose a valid expiry date.",
       "returnReason": "Choose a reason.",
       "returnNote": "A note is required when the reason is Other.",
       "direction": "Choose a direction.",
       "reason": "Enter a reason of at least 3 characters.",
       "changeReason": "Enter a reason of at least 3 characters."
+    },
+    "tags": {
+      "block": "Block",
+      "floor": "Floor",
+      "apartment": "Apartment",
+      "element": "Element",
+      "none": "Not specified"
     },
     "transfer": "Transfer",
     "returnReason": "Reason",
@@ -59,6 +69,13 @@
       "OUT": "Out (removes stock)"
     },
     "adjustmentReason": "Reason",
+    "overPlan": {
+      "title": "This issue goes beyond the plan",
+      "intro": "A stores manager has to approve it. These plan lines would be exceeded:",
+      "line": "Planned {{planned}}, issued so far {{actual}}, this issue {{requested}}",
+      "request": "Request approval",
+      "reason": "Why is this issue needed beyond the plan?"
+    },
     "mode": {
       "correctTitle": "Correct movement",
       "requestTitle": "Request an edit",
@@ -143,6 +160,10 @@
     "requestedBy": "Requested by",
     "kindVoid": "Void",
     "kindCorrect": "Correction",
+    "kindIssue": "New issue",
+    "reasonLabel": "Reason",
+    "projectLabel": "Project",
+    "itemUnavailable": "Item unavailable, so this cannot be approved yet. Item id:",
     "voidProposal": "Void this movement.",
     "field": "Field",
     "original": "Original",

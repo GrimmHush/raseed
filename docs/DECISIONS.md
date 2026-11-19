@@ -7,6 +7,235 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-028 — Assets: whole-number units, whole-assignment returns, and what LOST means
+
+**Date:** 2026-11-20
+**Status:** Accepted for M3a.
+
+**Context.** HANDOVER 7.7 lists `Asset` and `AssetAssignment` and the derived figures (available,
+assigned out, value, history) without saying what the quantities are, whether an assignment can be
+returned in part, or what each condition does to the numbers.
+
+**Decision.** Assets. Quantities are whole numbers (Int). Assets are company-wide stock, not per
+project. An assignment goes to a project and/or a named person. Returning is whole-assignment only;
+a partial return is a return plus a new assignment. Condition on return is GOOD, NEEDS_MAINTENANCE,
+DAMAGED or LOST. LOST quantity never comes back to available; NEEDS_MAINTENANCE and DAMAGED come
+back and are counted per condition. available = totalQty − outstanding − lost, and
+value = (totalQty − lost) × unitPrice. Only STORES_MANAGER writes (§4). Every role reads.
+- Outstanding (assignments with no return) and lost are derived on read from the assignment rows
+  and never stored. Every write that depends on them (assign, edit, return) first takes the asset
+  row `FOR UPDATE`, with an explicit `companyId` as well as RLS. Return locks the asset, then the
+  assignment, so two requests cannot take them in opposite orders.
+- An assignment to a project requires an active project (`assertWritable`). A refused assign is
+  `ASSET_INSUFFICIENT_QTY` with `{ available }`. Lowering `totalQty` below outstanding + lost is
+  `ASSET_QTY_BELOW_ASSIGNED`. A second return is `ASSET_ASSIGNMENT_RETURNED`.
+- Value is rounded with the shared money rounding (`roundMoney`).
+
+**Consequences.** Figures never drift from the history: an assignment is closed once, by its
+return. A partly returned batch is two rows, which the history shows. The `active` flag on an
+asset hides nothing and blocks nothing in the API yet.
+
+---
+
+## D-027 — Alert rules
+
+**Date:** 2026-11-20
+**Status:** Accepted for M3a.
+
+**Context.** HANDOVER 7.8 lists the alerts (min qty, expiry, plan fully issued or exceeded,
+transfers not received or received short, price pending, edit requests awaiting approval) without
+exact conditions, settings or who sees which. The global constraint says alerts are derived, never
+stored: there is no alerts table and no acknowledge state.
+
+**Decision.** Alert rules. The alert types and exact conditions are below. "Today" is
+`dayInZone(now, Company.timezone)` (D-024).
+- `MIN_QTY`: an `item_balances` row whose qty ≤ the effective minimum (`EFFECTIVE_MIN_QTY_SQL`: the
+  project override, else `Item.minQty`), for active items that have one. `qty` = balance,
+  `threshold` = minimum. A (project, item) with no balance row raises nothing.
+- `EXPIRY_SOON` / `EXPIRED`: a live (not voided) RECEIPT of an item with `tracksExpiry`, whose
+  `expiryDate` ≤ today + `expiryAlertDays`, while some of the receipt may still be on hand: the
+  project's balance of the item exceeds the summed quantity of the live RECEIPT rows of that
+  project and item that come after it in the ledger order (occurredAt, then createdAt, then id).
+  A FIFO approximation (ruling M3a-R11, amended 2026-11-20; it was "balance > 0", so an alert could
+  never clear while the item was stocked at all, and an alert that can never clear gets ignored).
+  Lots are not modelled: a site that does not issue FIFO can see the alert drop while old stock is
+  physically still there. EXPIRED when `expiryDate` < today, otherwise SOON, so a date equal to today is SOON. One alert per
+  receipt; `date` = expiryDate, `qty` = the receipt's quantity.
+- `PLAN_REACHED` / `PLAN_EXCEEDED`: a plan line whose actual ≥ planned, from the same query plan vs
+  actual reads (`PlansService.linesWithActuals`, D-026). EXCEEDED when actual > planned. `qty` =
+  actual, `threshold` = planned.
+- `TRANSFER_OVERDUE`: a DISPATCHED transfer whose dispatch day (`dayInZone(occurredAt)`) ≤ today −
+  `transferOverdueDays`. `date` = dispatch day.
+- `TRANSFER_SHORT`: a RECEIVED or PARTIALLY_RECEIVED transfer with any short line, received on or
+  after today − 30 days. `value` = the transfer's discrepancy value from the transfer read model
+  (`discrepancy`, D-022); `date` = receipt day.
+- `PRICE_PENDING`: one alert per live RECEIPT still pending its price. `date` = its business day.
+- `EDIT_REQUESTS_PENDING`: one alert, `qty` = the count of PENDING edit requests, when any exist.
+
+Settings: Company.expiryAlertDays (default 30) and Company.transferOverdueDays (default 3).
+TRANSFER_SHORT shows for 30 days after receipt (TRANSFER_SHORT_ALERT_DAYS = 30, a constant, not a
+setting). Scope: a scoped role sees only its home project's alerts. Company-wide roles see all
+projects. EDIT_REQUESTS_PENDING goes to STORES_MANAGER only.
+- `GET /alerts` (every role) returns `{ alerts, counts }`, `counts` holding every type (zero
+  included). Alerts sort by type in the order above, then project name, then item code.
+- Archived projects (ruling M3a-R5): MIN_QTY, EXPIRY_SOON/EXPIRED, PLAN_REACHED/PLAN_EXCEEDED and
+  PRICE_PENDING read ACTIVE projects only. An archived project refuses receipts, issues and price
+  entry (`PROJECT_ARCHIVED`), so those alerts could never clear. TRANSFER_OVERDUE and
+  TRANSFER_SHORT are unaffected: archiving is refused while a transfer is in transit, and a short
+  receipt's alert ends after its 30 days anyway. Plan vs actual of an archived project still reads.
+- Each rule is one query through `ProjectAccessService.scopeFilter()`. Transfer alerts reach a
+  scoped role from either end (source or destination), as the transfers list does, and name the
+  destination as their project.
+- The clock is `AlertsClock.now()`, an injectable, so the boundaries are tested at fixed instants
+  (00:30 in Nairobi is the next company day while UTC is still on the previous one).
+
+**Consequences.** An alert disappears when its cause does: a top-up, a void, a price set, a
+receipt, a decision, or a setting change. Nothing is acknowledged or snoozed. Every request
+recomputes every rule, which is cheap at pilot scale; a slow tenant would get indexes or a cache
+before any stored alert state.
+
+---
+
+## D-026 — Plan matching and the over-plan approval
+
+**Date:** 2026-11-20
+**Status:** Accepted for M3a.
+
+**Context.** HANDOVER 7.6 defines a `PlanLine(projectId, itemId, block?, element?, plannedQty)` and
+an actual of "net issued (issues minus returns-from-site) matching the same project/item and, when
+set on the plan line, the same block/element". It leaves open how a return, which carries no tags,
+is matched, and it offers a project setting to require STORES_MANAGER approval for issues beyond
+plan without saying who is held to it or how the held issue reaches the manager.
+
+**Decision.** Plan matching and the over-plan approval. A plan line (item, block?, element?) matches
+an issue for the same project and item when each field the line sets is equal. A line with no block
+counts every block. A return from site counts against a line only through the issue it names: it
+inherits that issue's block and element. A return with no source counts only against lines that set
+neither field. Actual = issued − returned, live rows only. With `Project.requireApprovalOverPlan`, a
+STOREKEEPER's issue that would push any matching line's actual above its plan is refused with
+`PLAN_APPROVAL_REQUIRED`. The details name the lines, and the UI offers "request approval", which
+files an `EditRequest` of the new kind `ISSUE` (`movementId` null, `proposed` = the issue body). A
+stores manager's approval creates the issue as the approver, re-checking stock. STORES_MANAGER
+issues are never blocked. They are the approvers.
+- `planLineMatches` (pure) and `PlansService.actuals` (SQL, a LEFT JOIN from each return to its
+  source issue) state the one predicate. Plan-line block and element go through
+  `ProjectListsService.normaliseIssueTags`, as issues do (D-025), so with lists both hold the
+  list's canonical spelling. Tags compare case-insensitively, lower() on both sides in SQL and
+  `toLowerCase` in the pure matcher (ruling M3a-R14, amended 2026-11-20): with a project's lists
+  empty, issues keep free-text spellings, and "Block A" and "block a" name one block. `plan_lines_unique` on (project, item, block, element) surfaces as 409
+  `PLAN_LINE_TAKEN`.
+- `PlansService.assertWithinPlan` runs in `MovementsService.createIssue`'s `afterInsert` hook: after
+  the issue row is inserted and the final-state stock guard has passed, still under the item's
+  ledger lock that every issue of the item takes (ruling M3a-R13, amended 2026-11-20; it first ran
+  before the insert, so an over-plan issue that was also short of stock or back-dated beyond the
+  limit was told PLAN_APPROVAL_REQUIRED, and the approval then failed on the real refusal). The
+  actual it reads counts the new row, and a line refuses when actual > planned; throwing rolls the
+  insert back. Two concurrent issues each within plan alone therefore serialise, and the second
+  reads the first's quantity and is refused. Reaching the plan exactly is within it; only exceeding
+  it is refused.
+- New issues are checked, and so is a STOREKEEPER's direct correction of an issue (ruling M3a-R10,
+  amended 2026-11-20). `CorrectionsService.correctMovement` runs `assertWithinPlan` on the ISSUE
+  replacement after the original is voided and the replacement inserted, so the actual excludes
+  the one and counts the other; without it, issuing within plan and correcting upward was a
+  two-step bypass of the rule. An approved CORRECT request (`ctx.editRequestId`) does not run it,
+  and a STORES_MANAGER's correction passes it: both are the approver's act.
+- An ISSUE request is filed by a STOREKEEPER for their own project (checked through
+  `ProjectAccessService`), with `proposed` parsed by `createIssueSchema`. Approval locks the request
+  row, then calls `createIssue(proposed)` as the approver, linking the row (`editRequestId`) and
+  recording it as the request's `replacementMovementId`. Stock, project-list and back-date checks
+  apply at the approver's role (D-021); any refusal leaves the request PENDING.
+
+**Consequences.** Plan vs actual is computed on read and never stored, so voiding an issue or a
+return moves the figures at once. Several ISSUE requests may be pending at once (the one-pending
+index ignores null movement ids), and each is judged against the ledger at its own approval. A
+manager approving an over-plan issue knowingly overruns the plan; the PLAN_EXCEEDED alert (D-027)
+reports it.
+
+---
+
+## D-025 — Project lists constrain issues once they exist
+
+**Date:** 2026-11-20
+**Status:** Accepted for M3a.
+
+**Context.** HANDOVER 8.4 names block, floor and element as the issue tags a project standardises,
+and M1 let an issue carry any text for them, so the pilot's data and spreadsheets hold free spelling
+(slab, Slab, SLAB). Making the lists mandatory at once would break every project that has none, and
+leaving them advisory would never fix the spelling (section 14).
+
+**Decision.** Project lists constrain issues once they exist. A project has optional lists of BLOCK,
+FLOOR and ELEMENT values. While a kind's list is empty, an issue accepts free text for it, as in M1,
+so the pilot's data and spreadsheets keep working. Once a list has entries, the server accepts only
+listed values, matched case-insensitively and stored in the list's canonical spelling. That
+normalises slab/Slab (section 14). Apartment stays free text, since section 8.4 names only block,
+floor and element.
+- `ProjectListsService.normaliseIssueTags` is the one rule. A miss is 422 `TAG_NOT_IN_PROJECT_LIST`
+  `{ field, value }`; an absent tag stays absent.
+- It runs after the scope check and before the pure `entryFor`, through
+  `MovementsService.normaliseEntry`, which both a direct issue and a correction's replacement
+  (so an approved edit request too) call. A foreign project is FORBIDDEN, not a tag error.
+- Entries are added or removed, never renamed (no UPDATE grant), by STORES_MANAGER, audited as
+  `PROJECT_LIST_ADDED` / `PROJECT_LIST_REMOVED`. Uniqueness is per (project, kind), ignoring case.
+
+**Consequences.** Removing every entry of a kind returns that kind to free text. Removing an entry
+never touches movements that used it: history keeps the spelling it was stored with, and a
+correction of such a movement must pick a currently listed value. Returns and other types carry no
+tags, so they are unaffected.
+
+---
+
+## D-024 — Every server-computed day is a day in the company's timezone
+
+**Date:** 2026-11-19
+**Status:** Accepted for M3a. Supersedes D-017.
+
+**Context.** D-017 left the product with two clocks: the item card displayed the reader's local day
+while the window and the back-dating limit counted whole UTC days, so at 01:00 in Nairobi a
+storekeeper's own entry was dated the 4th and fell outside a `from=` window of the 4th. D-017 named
+the fix (a company timezone) and the list of what it would change. M3a's alerts need it too:
+"expires within 30 days" and "dispatched more than 3 days ago" are day counts somebody reads, and
+a day that starts at 03:00 local time is the wrong day for half the morning shift.
+
+**Decision.**
+- `Company.timezone` is an IANA zone name, `VarChar(64)`, default `Africa/Nairobi`. It is read
+  through `GET /company` (every role) and changed through `PATCH /company` (MANAGEMENT, audited
+  `COMPANY_UPDATED`). A name the runtime's zone database does not know (`isValidTimeZone` in
+  `packages/shared/src/time.ts`) is refused with 422 `INVALID_TIMEZONE`. `GET /me` and the session
+  a login, signup or refresh returns carry `company.timezone`.
+- Every day the server computes is a day on the company's wall clock, through the shared helpers
+  (`dayInZone`, `addDays`, `zonedDayBounds`), never through UTC truncation:
+  - `isBeyondBackdateLimit(occurredAt, limitDays, tz, now)` compares `dayInZone(occurredAt, tz)`
+    with `addDays(dayInZone(now, tz), -limitDays)`.
+  - The item card's `from`/`to` are `YYYY-MM-DD` days (`itemCardQuerySchema`; an ISO instant is
+    refused). The service turns them into `zonedDayBounds(from, tz).start` and
+    `zonedDayBounds(to, tz).end`, so a DST day keeps its true length.
+  - M3a's alert windows (expiry, overdue transfers) use the same helpers.
+- The web reads the zone through one hook, `useCompanyTimeZone()` (the session's
+  `company.timezone`), and shows every instant as a day through one helper,
+  `dayInZone(instant, timeZone)`. That covers the item card, the transfers list and detail, the
+  return-source picker, edit requests and the audit log. No code path slices an ISO string or reads
+  the device's calendar to get a day. The card sends its date inputs' days as they are, and the
+  audit log turns its filter days into `zonedDayBounds` instants.
+- Date inputs offer company days. A form defaults to the company's today, and its `max` is the
+  company's today. On the movement and dispatch forms, the back-dating lower bound
+  (`earliestAllowedDay`) counts from the company's today, so `min <= max` whatever zone the device
+  is in. `instantFor(day, now, timeZone)` sends the moment of entry for the company's today and
+  noon UTC for any other day. Noon UTC is the same calendar day in every zone from UTC-11 to
+  UTC+11, which covers every market this is sold in.
+
+**Consequences.**
+- The card's display and its window agree by construction, whatever zone the reader's device is in.
+  D-017's one-day disagreement at the boundary is gone.
+- A reader travelling outside the company's zone sees company days, not their own. Accepted: the
+  ledger is the company's record, and two readers must never date one row differently.
+- Changing the timezone re-dates nothing stored (instants are instants) but moves every day
+  boundary from then on, including which rows a saved window covers. It is audited for that reason.
+- Every day the web displays is a company-zone day. No screen is deferred.
+- Tested with the process zone pinned to UTC (web) and with explicit instants on either side of
+  midnight in Nairobi (API), so a pass cannot come from the machine's own zone.
+
+---
+
 ## D-023 — The audit log reader is MANAGEMENT only
 
 **Date:** 2026-11-19
@@ -236,7 +465,7 @@ item has live transfer lines, plus one, throws INTERNAL as a safety net, never a
 ## D-017 — A movement is DISPLAYED in the reader's local day and FILTERED by whole UTC days
 
 **Date:** 2026-11-12
-**Status:** Accepted for M1; the window half is M3's
+**Status:** Superseded by D-024
 
 **Context.** `occurredAt` is not one shape. `movementBody.instantFor` sends a back-dated movement
 as noon UTC -- the same calendar day in every timezone this product is sold in -- and today's

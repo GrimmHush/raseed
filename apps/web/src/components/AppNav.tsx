@@ -21,9 +21,13 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
   { to: '/items', labelKey: 'nav.items' },
   { to: '/movements/new', labelKey: 'nav.movements', roles: [Role.STOREKEEPER, Role.STORES_MANAGER] },
   { to: '/transfers', labelKey: 'nav.transfers' },
+  { to: '/plan', labelKey: 'nav.plan' },
+  { to: '/assets', labelKey: 'nav.assets' },
+  { to: '/alerts', labelKey: 'nav.alerts' },
   { to: '/edit-requests', labelKey: 'nav.editRequests', roles: [Role.STOREKEEPER, Role.STORES_MANAGER] },
   { to: '/settings/users', labelKey: 'nav.users', roles: COMPANY_WIDE_ROLES },
   { to: '/settings/projects', labelKey: 'nav.projects', roles: COMPANY_WIDE_ROLES },
+  { to: '/settings/company', labelKey: 'nav.company', roles: [Role.MANAGEMENT] },
   { to: '/settings/audit', labelKey: 'nav.audit', roles: [Role.MANAGEMENT] },
 ];
 

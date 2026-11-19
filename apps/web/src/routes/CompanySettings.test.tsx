@@ -1,0 +1,97 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthProvider, useCompanyTimeZone } from '../auth/AuthProvider';
+import { initI18n, setLocale } from '../i18n';
+import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { CompanySettings } from './CompanySettings';
+
+const session = reply(200, {
+  accessToken: 't',
+  user: { id: 'u', name: 'Saif', role: 'MANAGEMENT', locale: 'en', homeProjectId: null },
+  company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
+});
+const company = (over: Record<string, unknown> = {}) => ({
+  name: 'Nairobi Contractors Ltd', timezone: 'Africa/Nairobi', backdateLimitDays: 7, expiryAlertDays: 30, transferOverdueDays: 7, ...over,
+});
+
+/** Shows the zone the session carries, so a test can see it change without a reload. */
+function ZoneProbe() {
+  return <p data-testid="zone">{useCompanyTimeZone()}</p>;
+}
+
+function open(handlers: Parameters<typeof stubApi>[0]) {
+  const mock = stubApi({ '/auth/refresh': session, ...handlers });
+  render(
+    <AuthProvider>
+      <MemoryRouter><CompanySettings /><ZoneProbe /></MemoryRouter>
+    </AuthProvider>,
+  );
+  return mock;
+}
+const patches = (mock: ReturnType<typeof stubApi>) => callsTo(mock, '/company').filter(([, init]) => init?.method === 'PATCH');
+
+describe('CompanySettings', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it('management saves a timezone and the session takes it at once', async () => {
+    const mock = open({
+      '/company': (init) => (init.method === 'PATCH' ? reply(200, company({ timezone: 'Asia/Dubai' })) : reply(200, company())),
+    });
+    const u = userEvent.setup();
+    const zone = await screen.findByLabelText('Timezone');
+    expect(zone).toHaveValue('Africa/Nairobi');
+    await u.clear(zone);
+    await u.type(zone, 'Asia/Dubai');
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
+    expect(bodyOf(patches(mock)[0])).toMatchObject({ timezone: 'Asia/Dubai', backdateLimitDays: 7, expiryAlertDays: 30, transferOverdueDays: 7 });
+    await waitFor(() => expect(screen.getByTestId('zone')).toHaveTextContent('Asia/Dubai'));
+  });
+
+  it('an invalid timezone shows INVALID_TIMEZONE translated and keeps the old zone', async () => {
+    const mock = open({
+      '/company': (init) => (init.method === 'PATCH' ? reply(422, { code: 'INVALID_TIMEZONE' }) : reply(200, company())),
+    });
+    const u = userEvent.setup();
+    const zone = await screen.findByLabelText('Timezone');
+    await u.clear(zone);
+    await u.type(zone, 'Mars/Base');
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('That timezone is not recognised.')).toBeInTheDocument();
+    expect(screen.getByTestId('zone')).toHaveTextContent('Africa/Nairobi');
+    // The shared schema refuses it before it is sent, or the server does: never saved either way.
+    expect(patches(mock).length).toBeLessThanOrEqual(1);
+  });
+
+  it('shows the server refusal against the timezone field', async () => {
+    // A zone this runtime accepts but the server refuses: the server's answer is the one shown.
+    open({
+      '/company': (init) => (init.method === 'PATCH' ? reply(422, { code: 'INVALID_TIMEZONE' }) : reply(200, company())),
+    });
+    const u = userEvent.setup();
+    const zone = await screen.findByLabelText('Timezone');
+    await u.clear(zone);
+    await u.type(zone, 'Asia/Dubai');
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('That timezone is not recognised.')).toBeInTheDocument();
+    expect(screen.getByTestId('zone')).toHaveTextContent('Africa/Nairobi');
+  });
+
+  it('refuses an out-of-range day count without calling the server', async () => {
+    const mock = open({ '/company': reply(200, company()) });
+    const u = userEvent.setup();
+    const alert = await screen.findByLabelText('Expiry alert (days before)');
+    await u.clear(alert);
+    await u.type(alert, '0');
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Enter a whole number within the allowed range.')).toBeInTheDocument();
+    expect(patches(mock)).toHaveLength(0);
+  });
+});

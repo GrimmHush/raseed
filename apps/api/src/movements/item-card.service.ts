@@ -7,6 +7,7 @@ import {
   TransferStatus,
   UNIT_COST_DP,
   dec,
+  zonedDayBounds,
   type Decimal,
   type ItemCardQuery,
   type StockBalanceQuery,
@@ -47,6 +48,7 @@ const PAGE_SELECT = {
   editWindowFrom: true,
   docNo: true,
   supplier: true,
+  expiryDate: true,
   block: true,
   floor: true,
   apartment: true,
@@ -142,6 +144,13 @@ export class ItemCardService {
     }
     walk.sort(compareMovements);
 
+    // The window's days are the company's (D-024): `from` opens at the first instant of that day on
+    // its wall clock and `to` closes at the last millisecond of its own day, so a DST day keeps its
+    // true length.
+    const { timezone } = await this.prisma.db.company.findFirstOrThrow({ select: { timezone: true } });
+    const windowStart = query.from ? zonedDayBounds(query.from, timezone).start : null;
+    const windowEnd = query.to ? zonedDayBounds(query.to, timezone).end : null;
+
     // A live VOID row reverses its target even if the target's own flag was never set; the
     // engine takes the union of the two, so the card does too.
     const voidTargets = new Set(
@@ -157,7 +166,7 @@ export class ItemCardService {
 
     for (const row of walk) {
       // Ordered by occurredAt, so the first row past the window ends the walk and `state` is the closing balance.
-      if (query.to && row.occurredAt > query.to) break;
+      if (windowEnd && row.occurredAt > windowEnd) break;
       const v = valued.get(row.id);
       if (v) {
         if (row.pricePending) pricePendingCount += 1;
@@ -165,7 +174,7 @@ export class ItemCardService {
         state = combine([...perProject.values()]);
         running.set(row.id, state);
       }
-      if (query.from && row.occurredAt < query.from) opening = state;
+      if (windowStart && row.occurredAt < windowStart) opening = state;
       else inWindow.push(row);
     }
 
@@ -204,6 +213,8 @@ export class ItemCardService {
         createdAt: m.createdAt.toISOString(),
         docNo: m.docNo,
         supplier: m.supplier,
+        // A @db.Date column: read back as UTC midnight, so its day is the first 10 characters, with no zone conversion.
+        expiryDate: m.expiryDate === null ? null : m.expiryDate.toISOString().slice(0, 10),
         block: m.block,
         floor: m.floor,
         apartment: m.apartment,

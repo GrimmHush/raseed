@@ -130,7 +130,13 @@ describe('edit requests', () => {
     // The window is closed: the direct route refuses, the request is accepted.
     await post(`/movements/${issued.id}/correct`, { reason: 'wrong quantity', replacement: issueBody({ qty: '4' }) }, sk.token).expect(403);
     const created = await requestCorrect(issued.id, issueBody({ qty: '4', occurredAt: issued.occurredAt })).expect(201);
-    expect(created.body).toMatchObject({ kind: 'CORRECT', status: 'PENDING', reason: 'wrong quantity', requestedBy: { id: sk.id } });
+    expect(created.body).toMatchObject({
+      kind: 'CORRECT',
+      status: 'PENDING',
+      reason: 'wrong quantity',
+      requestedBy: { id: sk.id },
+      project: { id: projectId, name: 'Site A' },
+    });
     expect(created.body.movement).toMatchObject({ id: issued.id, item: { code: 'CEM-01' } });
     expect(await auditCount('EDIT_REQUEST_CREATED')).toBe(1);
 

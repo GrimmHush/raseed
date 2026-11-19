@@ -117,7 +117,7 @@ describe('AuthService.signup unique-violation mapping (meta.target is null)', ()
  * thing a later refactor "fixes" back into a hard failure.
  */
 describe('AuthService auth-event auditing (D-009)', () => {
-  const company = { id: 'c0000000-0000-0000-0000-000000000001', name: 'C', defaultLocale: 'en' };
+  const company = { id: 'c0000000-0000-0000-0000-000000000001', name: 'C', defaultLocale: 'en', timezone: 'Africa/Nairobi' };
   const user = {
     id: 'u0000000-0000-0000-0000-000000000001',
     companyId: company.id,

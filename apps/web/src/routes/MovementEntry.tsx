@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, MovementType, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
+import { dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, MovementType, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import {
   useApi,
@@ -9,17 +9,20 @@ import {
   type IssueBody,
   type Item,
   type OpeningBalanceBody,
+  type OverPlanLine,
   type Project,
+  type ProjectLists,
   type ReceiptBody,
   type ReturnFromSiteBody,
   type ReturnToSupplierBody,
 } from '../api/queries';
-import { useAuth } from '../auth/AuthProvider';
+import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { serverFields, useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
 import { isolateName } from '../components/isolateName';
 import { ItemPicker } from '../components/ItemPicker';
 import { AdjustmentFields } from '../components/movement-fields/AdjustmentFields';
+import { IssueFields, NO_TAGS, resolveTags, type TagField, type Tags } from '../components/movement-fields/IssueFields';
 import { ReturnFields } from '../components/movement-fields/ReturnFields';
 import { ReturnSourcePicker } from '../components/ReturnSourcePicker';
 import { westernDigits } from '../components/westernDigits';
@@ -28,7 +31,6 @@ import {
   exceedsAvailable,
   earliestAllowedDay,
   isValidReason,
-  localDay,
   movementFieldErrors,
   type EntryErrors,
   type EntryType,
@@ -150,7 +152,9 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
   const [projectId, setProjectId] = useState(prefill?.projectId ?? (projects.length === 1 ? projects[0]!.id : ''));
   const [item, setItem] = useState<Item | null>(initialItem);
   const [qty, setQty] = useState(prefill?.qty ?? '');
-  const [date, setDate] = useState(() => localDay(prefill ? new Date(prefill.occurredAt) : new Date()));
+  const timeZone = useCompanyTimeZone();
+  const [date, setDate] = useState(() => dayInZone(prefill ? prefill.occurredAt : new Date(), timeZone));
+  const [expiryDate, setExpiryDate] = useState(prefill?.expiryDate ?? '');
   const [price, setPrice] = useState(prefill?.unitPrice ?? prefill?.unitCost ?? '');
   // What a movement row does not carry (why it was returned, why it was adjusted) is asked for again.
   const [returnReason, setReturnReason] = useState('');
@@ -160,6 +164,16 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
   const [adjustReason, setAdjustReason] = useState('');
   const [changeReason, setChangeReason] = useState('');
   const [kind, setKind] = useState<'CORRECT' | 'VOID'>('CORRECT');
+  const [tags, setTags] = useState<Tags>({
+    block: prefill?.block ?? '',
+    floor: prefill?.floor ?? '',
+    apartment: prefill?.apartment ?? '',
+    element: prefill?.element ?? '',
+  });
+  // The server refused these tags as not in the project's list (a list that changed since it was read).
+  const [refusedTags, setRefusedTags] = useState<Partial<Record<TagField, true>>>({});
+  // The lists read for one project: a different project's lists are never shown for this one.
+  const [listed, setListed] = useState<{ projectId: string; lists: ProjectLists } | null>(null);
   const [errors, setErrors] = useState<EntryErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -167,21 +181,42 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
   const [saving, setSaving] = useState(false);
   const [cached, setCached] = useState<Cached | null>(null);
   const latest = useRef(0);
+  // D-026: the server held this issue for approval. Keeps the exact body it refused so the request carries it unchanged.
+  const [overPlan, setOverPlan] = useState<{ lines: OverPlanLine[]; body: IssueBody } | null>(null);
+  const [approvalReason, setApprovalReason] = useState('');
+  const [approvalReasonError, setApprovalReasonError] = useState(false);
+  const attempted = useRef<IssueBody | null>(null);
 
   const project = projects.find((p) => p.id === projectId);
   // The service enforces this per project (section 4); the field is hidden to match, not to protect.
   const canEnterPrices = role !== Role.STOREKEEPER || Boolean(project?.storekeeperCanEnterPrices);
   // A stores manager may back-date past the limit, so their input is not bounded; everyone else's is, up front.
   // A correction keeps the original's date, so it is not bounded here either: the server decides.
-  const earliest = mode === 'create' && role !== Role.STORES_MANAGER && backdateLimitDays !== null ? earliestAllowedDay(new Date(), backdateLimitDays) : undefined;
+  const earliest = mode === 'create' && role !== Role.STORES_MANAGER && backdateLimitDays !== null ? earliestAllowedDay(new Date(), backdateLimitDays, timeZone) : undefined;
   const priceOffered =
     type === MovementType.OPENING_BALANCE ||
     (type === MovementType.RECEIPT && canEnterPrices) ||
     (type === MovementType.ADJUSTMENT && direction === 'IN');
+  // Only a receipt of an item that tracks expiry asks for one; the field is optional.
+  const expiryOffered = type === MovementType.RECEIPT && Boolean(item?.tracksExpiry);
   // A request to void replaces nothing, so it needs no replacement fields.
   const editing = mode !== 'request' || kind === 'CORRECT';
   const leavesStock =
     type === MovementType.ISSUE || type === MovementType.RETURN_TO_SUPPLIER || (type === MovementType.ADJUSTMENT && direction === 'OUT');
+
+  // Only an issue carries tags, so only an issue reads the lists. A failed read leaves the tags free text: the
+  // server's check (TAG_NOT_IN_PROJECT_LIST) is the one that constrains them, and it still runs.
+  const wantsLists = type === MovementType.ISSUE && editing && projectId !== '';
+  useEffect(() => {
+    if (!wantsLists) return;
+    let live = true;
+    api.getProjectLists(projectId).then(
+      (lists) => { if (live) setListed({ projectId, lists }); },
+      () => { if (live) setListed({ projectId, lists: { BLOCK: [], FLOOR: [], ELEMENT: [] } }); },
+    );
+    return () => { live = false; };
+  }, [api, wantsLists, projectId]);
+  const projectLists = listed?.projectId === projectId ? listed.lists : null;
 
   const itemId = item?.id;
   const loadBalance = useCallback(async () => {
@@ -207,6 +242,8 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
   function edited() {
     setSaved(false);
     setFormError(null);
+    // An edited form is a different issue from the one that was refused.
+    setOverPlan(null);
   }
 
   /** Runs the request, then marks the form saved; a refusal is shown against its field, or as a message. */
@@ -216,6 +253,20 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
       await request();
       return true;
     } catch (failure) {
+      if (failure instanceof ApiError && failure.code === ERROR_CODES.TAG_NOT_IN_PROJECT_LIST) {
+        const field = (failure.details as { field?: string } | undefined)?.field;
+        if (field === 'block' || field === 'floor' || field === 'element') {
+          setRefusedTags({ [field]: true });
+          return false;
+        }
+      }
+      if (failure instanceof ApiError && failure.code === ERROR_CODES.PLAN_APPROVAL_REQUIRED && attempted.current) {
+        const lines = (failure.details as { lines?: OverPlanLine[] } | undefined)?.lines;
+        setOverPlan({ lines: Array.isArray(lines) ? lines : [], body: attempted.current });
+        setApprovalReason('');
+        setApprovalReasonError(false);
+        return false;
+      }
       const mapped = movementFieldErrors(serverFields(failure), mode !== 'create');
       if (Object.keys(mapped).length > 0) setErrors(mapped);
       else setFormError(forError(failure));
@@ -230,8 +281,10 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrors({});
+    setRefusedTags({});
     setFormError(null);
     setSaved(false);
+    setOverPlan(null);
 
     if (mode === 'request' && kind === 'VOID') {
       if (!isValidReason(changeReason)) {
@@ -244,11 +297,13 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
 
     const built = buildEntry(
       {
-        type, projectId, itemId: item?.id ?? '', qty, date, price, priceOffered,
+        type, projectId, itemId: item?.id ?? '', qty, date, price, priceOffered, expiryDate, expiryOffered,
+        tags: resolveTags(tags, projectLists),
         returnReason, returnNote, sourceMovementId: sourceId, direction, reason: adjustReason,
         ...(mode === 'create' ? {} : { changeReason, originalOccurredAt: prefill?.occurredAt }),
       },
       new Date(),
+      timeZone,
     );
     if (!built.ok) {
       setErrors(built.errors);
@@ -261,6 +316,7 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
       const request = { kind: 'CORRECT' as const, movementId: prefill!.id, reason: built.changeReason!, replacement: built.body };
       if (await send(() => api.createEditRequest(request))) setDone(true);
     } else {
+      attempted.current = built.type === MovementType.ISSUE ? (built.body as IssueBody) : null;
       const ok = await send(() => {
         switch (built.type) {
           case MovementType.ISSUE: return api.createIssue(built.body as IssueBody);
@@ -278,10 +334,22 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
       setItem(null);
       setQty('');
       setPrice('');
+      setExpiryDate('');
       setReturnNote('');
       setSourceId('');
       setAdjustReason('');
     }
+  }
+
+  /** Files the refused issue, unchanged, as an ISSUE edit request with the storekeeper's reason (D-026). */
+  async function requestApproval() {
+    if (!overPlan) return;
+    if (!isValidReason(approvalReason)) {
+      setApprovalReasonError(true);
+      return;
+    }
+    setApprovalReasonError(false);
+    if (await send(() => api.createEditRequest({ kind: 'ISSUE', reason: approvalReason.trim(), proposed: overPlan.body }))) setDone(true);
   }
 
   const errorText = (key: keyof EntryErrors) => (errors[key] ? t(`movements:entry.errors.${key}`) : undefined);
@@ -357,18 +425,27 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
             value={projectId}
             // A correction stays in its movement's project; the server refuses a replacement that moves it.
             disabled={Boolean(prefill)}
-            onChange={(event) => { setProjectId(event.target.value); setSourceId(''); edited(); }}
+            onChange={(event) => { setProjectId(event.target.value); setSourceId(''); setTags(NO_TAGS); setRefusedTags({}); edited(); }}
           >
             <option value="">{t('movements:entry.projectPlaceholder')}</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </SelectField>
           {errors.project && <p role="alert" className="text-xs font-medium text-red-700">{errorText('project')}</p>}
 
-          <ItemPicker selected={item} onSelect={(picked) => { setItem(picked); setSourceId(''); edited(); }} onClear={() => { setItem(null); setSourceId(''); }} error={errorText('item')} />
+          <ItemPicker selected={item} onSelect={(picked) => { setItem(picked); setExpiryDate(''); setSourceId(''); edited(); }} onClear={() => { setItem(null); setExpiryDate(''); setSourceId(''); }} error={errorText('item')} />
           {item && available !== null && (
             <p className="text-sm font-semibold text-slate-700">
               {isolateName(t, 'movements:entry.available', item.unit, { qty: formatQty(available, locale) })}
             </p>
+          )}
+
+          {type === MovementType.ISSUE && projectLists && (
+            <IssueFields
+              lists={projectLists}
+              tags={tags}
+              onChange={(field, value) => { setTags((current) => ({ ...current, [field]: value })); setRefusedTags({}); edited(); }}
+              refused={refusedTags}
+            />
           )}
 
           {type === MovementType.RETURN_FROM_SITE && item && projectId && (
@@ -384,6 +461,27 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
           >
             <Input ltr className="min-h-11" inputMode="decimal" value={qty} onChange={(event) => { setQty(westernDigits(event.target.value)); edited(); }} />
           </Field>
+          {overPlan && (
+            <section aria-labelledby="over-plan-title" className="space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+              <h2 id="over-plan-title" className="font-semibold">{t('movements:entry.overPlan.title')}</h2>
+              <p>{t('movements:entry.overPlan.intro')}</p>
+              <ul className="list-disc space-y-1 ps-5" data-testid="over-plan-lines">
+                {overPlan.lines.map((line) => (
+                  <li key={line.planLineId}>
+                    {t('movements:entry.overPlan.line', {
+                      planned: formatQty(line.planned, locale),
+                      actual: formatQty(line.actual, locale),
+                      requested: formatQty(line.requested, locale),
+                    })}
+                  </li>
+                ))}
+              </ul>
+              <Field id="approval-reason" label={t('movements:entry.overPlan.reason')} error={approvalReasonError ? t('movements:entry.errors.changeReason') : undefined}>
+                <Input className="min-h-11" value={approvalReason} onChange={(event) => { setApprovalReason(event.target.value); setApprovalReasonError(false); }} />
+              </Field>
+              <Button loading={saving} className="min-h-11" onClick={() => void requestApproval()}>{t('movements:entry.overPlan.request')}</Button>
+            </section>
+          )}
           {overIssue && item && available !== null && (
             <p id={warningId} role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
               {isolateName(t, 'movements:entry.overIssue', item.unit, { qty: formatQty(available, locale) })}
@@ -422,8 +520,14 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
             </Field>
           )}
 
+          {expiryOffered && (
+            <Field id="movement-expiry" label={t('movements:entry.expiry')} hint={t('movements:entry.expiryHint')} error={errorText('expiry')}>
+              <Input ltr type="date" className="min-h-11" value={expiryDate} onChange={(event) => { setExpiryDate(event.target.value); edited(); }} />
+            </Field>
+          )}
+
           <Field id="movement-date" label={t('movements:entry.date')} error={errorText('future') ?? errorText('date')}>
-            <Input ltr type="date" className="min-h-11" value={date} min={earliest} max={localDay(new Date())} onChange={(event) => { setDate(event.target.value); edited(); }} />
+            <Input ltr type="date" className="min-h-11" value={date} min={earliest} max={dayInZone(new Date(), timeZone)} onChange={(event) => { setDate(event.target.value); edited(); }} />
           </Field>
         </>
       )}

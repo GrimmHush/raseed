@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
 import { COMPANY_WIDE_ROLES, formatInt, formatMoney, formatQty, Role, type LocaleValue } from '@raseed/shared';
 import { useApi, type CardRow, type ItemCard as ItemCardData, type ItemDetail, type Project } from '../api/queries';
-import { useAuth } from '../auth/AuthProvider';
+import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
 import { CardTable, FIRST_PENDING_ROW_ID } from '../components/CardTable';
@@ -16,10 +16,6 @@ import { SelectField } from '../components/ui/SelectField';
 
 /** What an absent figure reads as, as in the ledger itself. */
 const DASH = '—';
-
-/** A calendar day as the whole UTC day the API counts in. */
-const startOfDay = (day: string) => (day ? `${day}T00:00:00.000Z` : undefined);
-const endOfDay = (day: string) => (day ? `${day}T23:59:59.999Z` : undefined);
 
 /** The stock ledger of one item (section 8.5), at /items/:id/card. Every role may open it; which scope it may ask for depends on the role. */
 export function ItemCard() {
@@ -78,6 +74,7 @@ export function ItemCard() {
 function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] }) {
   const { t, i18n } = useTranslation('movements');
   const { session } = useAuth();
+  const timeZone = useCompanyTimeZone();
   const api = useApi();
   const { forError } = useErrorText();
   const locale = i18n.language as LocaleValue;
@@ -115,7 +112,8 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
   );
 
   const canAsk = companyWide || projectId !== '';
-  const params = { projectId: projectId || undefined, from: startOfDay(from), to: endOfDay(to) };
+  // Days, as the date inputs hold them: the API resolves them in the company's timezone (D-024).
+  const params = { projectId: projectId || undefined, from: from || undefined, to: to || undefined };
   const { projectId: pid, from: pFrom, to: pTo } = params;
 
   const load = useCallback(async () => {
@@ -233,6 +231,7 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
             <CardTable
               rows={data.rows}
               locale={locale}
+              timeZone={timeZone}
               // Only the consolidated card interleaves projects, and only then does the column
               // carry information. A project the list does not name reads as a dash rather than
               // as a raw id: /projects returns archived projects too, so a historical row still

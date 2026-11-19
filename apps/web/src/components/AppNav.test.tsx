@@ -10,10 +10,10 @@ function signInAs(role: string, authedFetch: ReturnType<typeof vi.fn> = vi.fn())
     session: {
       accessToken: 't',
       user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId: null },
-      company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en' },
+      company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
     },
     loading: false, restoring: false, notice: null,
-    signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch,
+    signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch, updateSessionCompany: vi.fn(),
   });
 }
 
@@ -33,10 +33,10 @@ describe('AppNav', () => {
   // HANDOVER section 4. Each row is the whole list, so a link a role should not
   // have fails here as surely as a missing one.
   it.each([
-    ['STOREKEEPER', ['Dashboard', 'Items', 'Record movement', 'Transfers', 'Edit requests']],
-    ['ACCOUNTANT', ['Dashboard', 'Items', 'Transfers']],
-    ['STORES_MANAGER', ['Dashboard', 'Items', 'Record movement', 'Transfers', 'Edit requests', 'Users', 'Projects']],
-    ['MANAGEMENT', ['Dashboard', 'Items', 'Transfers', 'Users', 'Projects', 'Audit log']],
+    ['STOREKEEPER', ['Dashboard', 'Items', 'Record movement', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Edit requests']],
+    ['ACCOUNTANT', ['Dashboard', 'Items', 'Transfers', 'Plan', 'Assets', 'Alerts']],
+    ['STORES_MANAGER', ['Dashboard', 'Items', 'Record movement', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Edit requests', 'Users', 'Projects']],
+    ['MANAGEMENT', ['Dashboard', 'Items', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Users', 'Projects', 'Company', 'Audit log']],
   ])('shows only the links %s may use', (role, expected) => {
     signInAs(role!);
     render(<MemoryRouter><AppNav /></MemoryRouter>);
@@ -70,6 +70,9 @@ describe('AppNav', () => {
       Items: '/items',
       'Record movement': '/movements/new',
       Transfers: '/transfers',
+      Plan: '/plan',
+      Assets: '/assets',
+      Alerts: '/alerts',
       'Edit requests': '/edit-requests',
       Users: '/settings/users',
       Projects: '/settings/projects',
@@ -87,13 +90,13 @@ describe('AppNav', () => {
   it('grants a role it does not know only what every role has, not the restricted links', () => {
     signInAs('SOMETHING_ELSE');
     render(<MemoryRouter><AppNav /></MemoryRouter>);
-    expect(linkNames()).toEqual(['Dashboard', 'Items', 'Transfers']);
+    expect(linkNames()).toEqual(['Dashboard', 'Items', 'Transfers', 'Plan', 'Assets', 'Alerts']);
   });
 
   it('labels the links in Arabic', async () => {
     await setLocale('ar');
     signInAs('STOREKEEPER');
     render(<MemoryRouter><AppNav /></MemoryRouter>);
-    expect(linkNames()).toEqual(['لوحة المعلومات', 'الأصناف', 'تسجيل حركة', 'التحويلات', 'طلبات التعديل']);
+    expect(linkNames()).toEqual(['لوحة المعلومات', 'الأصناف', 'تسجيل حركة', 'التحويلات', 'الخطة', 'الأصول', 'التنبيهات', 'طلبات التعديل']);
   });
 });

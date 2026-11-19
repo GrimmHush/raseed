@@ -32,6 +32,9 @@ describe('navigation targets', () => {
   it('tells a registered route from a missing one', () => {
     // Controls: without these the test above passes if isRealRoute is always true or always false.
     expect(isRealRoute('/settings/projects')).toBe(true);
+    expect(isRealRoute('/plan')).toBe(true);
+    expect(isRealRoute('/assets')).toBe(true);
+    expect(isRealRoute('/assets/a1')).toBe(true);
     expect(isRealRoute('/no/such/page')).toBe(false);
   });
 });
@@ -72,6 +75,31 @@ describe('route guards', () => {
   it.each(['MANAGEMENT', 'STORES_MANAGER'])('lets %s open the projects settings', async (role) => {
     open(role);
     expect(await screen.findByRole('heading', { name: 'Projects', level: 1 })).toBeInTheDocument();
+  });
+
+  const LISTS_PATH = '/settings/projects/11111111-1111-4111-8111-111111111111/lists';
+  const openLists = (role: string) => {
+    stubApi({
+      '/auth/refresh': session(role),
+      '/projects': reply(200, { projects: [{ id: '11111111-1111-4111-8111-111111111111', name: 'Westlands Tower', status: 'ACTIVE' }] }),
+      [LISTS_PATH.replace('/settings', '')]: reply(200, { BLOCK: [], FLOOR: [], ELEMENT: [] }),
+    });
+    return render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={[LISTS_PATH]}><AppRoutes /></MemoryRouter>
+      </AuthProvider>,
+    );
+  };
+
+  it.each(['STOREKEEPER', 'ACCOUNTANT', 'MANAGEMENT'])('storekeeper sees no list management: %s is sent to the dashboard', async (role) => {
+    openLists(role);
+    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Westlands Tower/ })).not.toBeInTheDocument();
+  });
+
+  it("lets a STORES_MANAGER open a project's lists", async () => {
+    openLists('STORES_MANAGER');
+    expect(await screen.findByRole('heading', { name: /Westlands Tower/, level: 1 })).toBeInTheDocument();
   });
 
   const openUsers = (role: string) => {

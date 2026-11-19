@@ -1,12 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { createItemSchema, ERROR_CODES, updateItemSchema, type LocaleValue } from '@raseed/shared';
+import { createItemSchema, ERROR_CODES, Role, updateItemSchema, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useApi, type Category, type Item, type ItemDetail } from '../api/queries';
 import { itemFieldErrors, serverFields, useErrorText, type FieldErrors } from '../auth/formErrors';
+import { useAuth } from '../auth/AuthProvider';
 import { AppHeader } from '../components/AppHeader';
 import { displayName } from '../components/itemName';
+import { ProjectMinTable } from '../components/ProjectMinTable';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -21,10 +23,11 @@ interface Values {
   categoryId: string;
   unit: string;
   minQty: string;
+  tracksExpiry: boolean;
   active: boolean;
 }
 
-const BLANK: Values = { code: '', nameEn: '', nameAr: '', categoryId: '', unit: '', minQty: '', active: true };
+const BLANK: Values = { code: '', nameEn: '', nameAr: '', categoryId: '', unit: '', minQty: '', tracksExpiry: false, active: true };
 
 const fromItem = (item: Item): Values => ({
   code: item.code,
@@ -33,6 +36,7 @@ const fromItem = (item: Item): Values => ({
   categoryId: item.categoryId,
   unit: item.unit,
   minQty: item.minQty ?? '',
+  tracksExpiry: item.tracksExpiry,
   active: item.active,
 });
 
@@ -108,6 +112,7 @@ function ItemEditor({ itemId, categories, initial, codeLockedAtStart }: ItemEdit
   const navigate = useNavigate();
   const { forCode, forError } = useErrorText();
   const locale = i18n.language as LocaleValue;
+  const { session } = useAuth();
 
   const [values, setValues] = useState(initial);
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -139,6 +144,8 @@ function ItemEditor({ itemId, categories, initial, codeLockedAtStart }: ItemEdit
       // Blank clears the minimum on an edit (null), where an omitted field would leave the old one in place.
       // A create has nothing to clear, so it simply leaves the field out.
       ...(values.minQty.trim() ? { minQty: values.minQty.trim() } : itemId ? { minQty: null } : {}),
+      // An edit always says it, so the box can be unticked; a create leaves the default (off) unsent.
+      ...(itemId || values.tracksExpiry ? { tracksExpiry: values.tracksExpiry } : {}),
     };
     const parsed = itemId
       ? updateItemSchema.safeParse({ ...body, active: values.active, ...(codeLocked ? {} : { code: values.code }) })
@@ -179,6 +186,7 @@ function ItemEditor({ itemId, categories, initial, codeLockedAtStart }: ItemEdit
   const categoryHint = errors.categoryId ?? (categories.length === 0 ? t('catalog:form.noCategories') : undefined);
 
   return (
+    <div className="space-y-8">
     <form onSubmit={(event) => void onSubmit(event)} noValidate className="space-y-4">
       {formError && <Alert>{formError}</Alert>}
       <Field
@@ -228,6 +236,20 @@ function ItemEditor({ itemId, categories, initial, codeLockedAtStart }: ItemEdit
         <Input ltr inputMode="decimal" value={values.minQty} onChange={(event) => set('minQty', westernDigits(event.target.value))} />
       </Field>
 
+      <div>
+        <label className="flex min-h-11 items-center gap-3 text-sm font-semibold text-slate-700">
+          <input
+            type="checkbox"
+            checked={values.tracksExpiry}
+            aria-describedby="item-expiry-hint"
+            onChange={(event) => set('tracksExpiry', event.target.checked)}
+            className="size-5"
+          />
+          {t('catalog:form.tracksExpiry')}
+        </label>
+        <p id="item-expiry-hint" className="text-xs text-slate-500">{t('catalog:form.tracksExpiryHint')}</p>
+      </div>
+
       {itemId && (
         <div>
           <label className="flex min-h-11 items-center gap-3 text-sm font-semibold text-slate-700">
@@ -251,5 +273,8 @@ function ItemEditor({ itemId, categories, initial, codeLockedAtStart }: ItemEdit
         </Link>
       </div>
     </form>
+    {/* Outside the form: each row saves itself, and Enter in a row must not submit the item. */}
+    {itemId && session?.user.role === Role.STORES_MANAGER && <ProjectMinTable itemId={itemId} />}
+    </div>
   );
 }
