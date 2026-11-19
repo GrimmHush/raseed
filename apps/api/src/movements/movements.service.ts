@@ -30,6 +30,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
+import { ProjectListsService } from '../project-lists/project-lists.service';
 import { ValuationService, ledgerKey } from '../valuation/valuation.service';
 
 /** Everything a movement response carries. The valuation columns are read back after replay. */
@@ -171,6 +172,7 @@ export class MovementsService {
     private readonly items: ItemsService,
     private readonly valuation: ValuationService,
     private readonly audit: AuditService,
+    private readonly lists: ProjectListsService,
   ) {}
 
   createOpeningBalance(input: CreateOpeningBalanceInput) {
@@ -181,8 +183,26 @@ export class MovementsService {
     return this.create(MovementType.RECEIPT, input, entryFor({ type: MovementType.RECEIPT, input }));
   }
 
-  createIssue(input: CreateIssueInput) {
-    return this.create(MovementType.ISSUE, input, entryFor({ type: MovementType.ISSUE, input }));
+  async createIssue(input: CreateIssueInput) {
+    // After the scope check, so a foreign project is FORBIDDEN rather than a tag error.
+    await this.projects.assertCanAccess(input.projectId);
+    const entry = await this.normaliseEntry({ type: MovementType.ISSUE, input });
+    return this.create(MovementType.ISSUE, entry.input as CreateIssueInput, entryFor(entry));
+  }
+
+  /**
+   * The one place an ISSUE entry is held to the project's lists (D-025), shared by a direct issue
+   * and a correction's replacement so the two cannot drift. `entryFor` stays pure: this runs first.
+   * The caller has already passed the scope check. Other types pass through untouched.
+   */
+  async normaliseEntry(entry: EntryInput): Promise<EntryInput> {
+    if (entry.type !== MovementType.ISSUE) return entry;
+    const tags = await this.lists.normaliseIssueTags(entry.input.projectId, {
+      block: entry.input.block,
+      floor: entry.input.floor,
+      element: entry.input.element,
+    });
+    return { type: entry.type, input: { ...entry.input, ...tags } };
   }
 
   createReturnFromSite(input: CreateReturnFromSiteInput) {

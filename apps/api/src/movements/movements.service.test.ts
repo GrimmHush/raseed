@@ -5,6 +5,7 @@ import type { ItemsService } from '../catalog/items.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { ReplayResult } from '../valuation/replay';
 import type { ValuationService } from '../valuation/valuation.service';
+import type { ProjectListsService } from '../project-lists/project-lists.service';
 import type { ProjectAccessService } from '../projects/project-access.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { tenantStorage, type TenantContext } from '../tenancy/tenant-context';
@@ -115,6 +116,7 @@ function setup(options: { available?: string; addsNegative?: boolean; active?: b
     items as unknown as ItemsService,
     valuation as unknown as ValuationService,
     audit as unknown as AuditService,
+    { normaliseIssueTags: jest.fn(async (_p: string, tags: object) => tags) } as unknown as ProjectListsService,
   );
   return { service, db, projects, items, valuation, audit, calls };
 }
@@ -187,6 +189,7 @@ describe('MovementsService ordering', () => {
     const { service, calls, valuation } = setup({ available: '10' });
     await run(() => service.createIssue(issueInput));
     expect(calls).toEqual([
+      'access', // createIssue: the scope check ahead of the project lists (D-025)
       'access',
       'writable',
       'lock',

@@ -7,6 +7,37 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-025 — Project lists constrain issues once they exist
+
+**Date:** 2026-11-20
+**Status:** Accepted for M3a.
+
+**Context.** HANDOVER 8.4 names block, floor and element as the issue tags a project standardises,
+and M1 let an issue carry any text for them, so the pilot's data and spreadsheets hold free spelling
+(slab, Slab, SLAB). Making the lists mandatory at once would break every project that has none, and
+leaving them advisory would never fix the spelling (section 14).
+
+**Decision.** Project lists constrain issues once they exist. A project has optional lists of BLOCK,
+FLOOR and ELEMENT values. While a kind's list is empty, an issue accepts free text for it, as in M1,
+so the pilot's data and spreadsheets keep working. Once a list has entries, the server accepts only
+listed values, matched case-insensitively and stored in the list's canonical spelling. That
+normalises slab/Slab (section 14). Apartment stays free text, since section 8.4 names only block,
+floor and element.
+- `ProjectListsService.normaliseIssueTags` is the one rule. A miss is 422 `TAG_NOT_IN_PROJECT_LIST`
+  `{ field, value }`; an absent tag stays absent.
+- It runs after the scope check and before the pure `entryFor`, through
+  `MovementsService.normaliseEntry`, which both a direct issue and a correction's replacement
+  (so an approved edit request too) call. A foreign project is FORBIDDEN, not a tag error.
+- Entries are added or removed, never renamed (no UPDATE grant), by STORES_MANAGER, audited as
+  `PROJECT_LIST_ADDED` / `PROJECT_LIST_REMOVED`. Uniqueness is per (project, kind), ignoring case.
+
+**Consequences.** Removing every entry of a kind returns that kind to free text. Removing an entry
+never touches movements that used it: history keeps the spelling it was stored with, and a
+correction of such a movement must pick a currently listed value. Returns and other types carry no
+tags, so they are unaffected.
+
+---
+
 ## D-024 — Every server-computed day is a day in the company's timezone
 
 **Date:** 2026-11-19

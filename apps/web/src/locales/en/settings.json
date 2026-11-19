@@ -93,6 +93,8 @@
       "MOVEMENT_PRICE_SET": "Price set",
       "MOVEMENT_VOIDED": "Movement voided",
       "MOVEMENT_CORRECTED": "Movement corrected",
+      "PROJECT_LIST_ADDED": "Project list value added",
+      "PROJECT_LIST_REMOVED": "Project list value removed",
       "PROJECT_CREATED": "Project created",
       "PROJECT_UPDATED": "Project updated",
       "PROJECT_ARCHIVED": "Project archived",
