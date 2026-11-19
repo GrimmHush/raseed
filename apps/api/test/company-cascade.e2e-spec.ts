@@ -1,5 +1,5 @@
 import { PrismaClient } from '@prisma/client';
-import { insertLedgerFixture } from './helpers/ledger-fixture';
+import { insertLedgerFixture, insertTransferFixture } from './helpers/ledger-fixture';
 
 // The composite foreign keys are ON DELETE NO ACTION (not RESTRICT) so that deleting
 // a company can cascade through tables that also reference each other. This proves
@@ -21,9 +21,17 @@ describe('deleting a company cascades through the catalog and ledger', () => {
       VALUES (${f.projectId}::uuid, ${f.itemId}::uuid, ${f.companyId}::uuid, 100, 800, 80000, now())`;
     // A void and a source reference make movements point at each other.
     await admin.$executeRaw`INSERT INTO movements (id, "companyId", "projectId", "itemId", type, direction, qty,
-        "occurredAt", "createdById", "voidsMovementId", "sourceMovementId")
+        "occurredAt", "createdById", "voidsMovementId", "sourceMovementId", reason)
       VALUES (gen_random_uuid(), ${f.companyId}::uuid, ${f.projectId}::uuid, ${f.itemId}::uuid, 'VOID', 'OUT', 100,
-        now(), ${f.userId}::uuid, ${f.movementId}::uuid, ${f.movementId}::uuid)`;
+        now(), ${f.userId}::uuid, ${f.movementId}::uuid, ${f.movementId}::uuid, 'Entered twice')`;
+
+    // M2: a transfer with a line, an edit request on the receipt, and a movement pointing back
+    // at both, so movements and edit_requests reference each other in a cycle.
+    const t = await insertTransferFixture(admin, f);
+    await admin.$executeRaw`INSERT INTO movements (id, "companyId", "projectId", "itemId", type, direction, qty,
+        "occurredAt", "createdById", "transferLineId", "editRequestId", "replacesMovementId")
+      VALUES (gen_random_uuid(), ${f.companyId}::uuid, ${f.projectId}::uuid, ${f.itemId}::uuid, 'TRANSFER_OUT', 'OUT', 10,
+        now(), ${f.userId}::uuid, ${t.transferLineId}::uuid, ${t.editRequestId}::uuid, ${f.movementId}::uuid)`;
 
     const [before] = await admin.$queryRaw<{ users: number }[]>`
       SELECT count(*)::int AS users FROM users WHERE "companyId" = ${f.companyId}::uuid AND "homeProjectId" IS NOT NULL`;
@@ -34,6 +42,9 @@ describe('deleting a company cascades through the catalog and ledger', () => {
     const [left] = await admin.$queryRaw<{ n: number }[]>`
       SELECT (
         (SELECT count(*) FROM movements WHERE "companyId" = ${f.companyId}::uuid) +
+        (SELECT count(*) FROM edit_requests WHERE "companyId" = ${f.companyId}::uuid) +
+        (SELECT count(*) FROM transfer_lines WHERE "companyId" = ${f.companyId}::uuid) +
+        (SELECT count(*) FROM transfers WHERE "companyId" = ${f.companyId}::uuid) +
         (SELECT count(*) FROM item_balances WHERE "companyId" = ${f.companyId}::uuid) +
         (SELECT count(*) FROM items WHERE "companyId" = ${f.companyId}::uuid) +
         (SELECT count(*) FROM categories WHERE "companyId" = ${f.companyId}::uuid) +
