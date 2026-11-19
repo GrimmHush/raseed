@@ -143,6 +143,21 @@ describe('plans', () => {
     });
   });
 
+  it('matches block case-insensitively (ruling M3a-R14): line "Block A" counts an issue tagged "block a" while the lists are empty', async () => {
+    const line = (await addLine({ block: 'Block A', plannedQty: '10' }).expect(201)).body.id;
+    const tagged = (await issue({ qty: '4', block: 'block a' }).expect(201)).body;
+    expect(tagged.block).toBe('block a');
+    await issue({ qty: '1', block: 'Block B' }).expect(201);
+    expect((await vsActual()).find((r) => r.planLineId === line)).toMatchObject({ issued: '4', actual: '4' });
+    // A return counts through the source issue's tags, compared the same way.
+    await returnFromSite({ qty: '1', sourceMovementId: tagged.id }).expect(201);
+    expect((await vsActual()).find((r) => r.planLineId === line)).toMatchObject({ issued: '4', returned: '1', actual: '3' });
+    // The over-plan check reads the same actuals.
+    await requireApproval();
+    const refused = await issue({ qty: '8', block: 'BLOCK A' }).expect(409);
+    expect(refused.body.code).toBe(ERROR_CODES.PLAN_APPROVAL_REQUIRED);
+  });
+
   it('overrun flagged when actual > planned', async () => {
     const line = (await addLine({ plannedQty: '10' }).expect(201)).body.id;
     await issue({ qty: '10' }).expect(201);

@@ -30,7 +30,10 @@ describe('planLineMatches', () => {
     expect(planLineMatches(line('Block A', 'slab'), tags('Block A', null))).toBe(false);
   });
 
-  it('compares the canonical spellings exactly: normalising them is the project lists rule (D-025)', () => {
-    expect(planLineMatches(line('Block A', null), tags('block a', null))).toBe(false);
+  it('compares block and element case-insensitively (ruling M3a-R14): with empty lists, issues keep free-text spellings', () => {
+    expect(planLineMatches(line('Block A', null), tags('block a', null))).toBe(true);
+    expect(planLineMatches(line(null, 'Slab'), tags('Block A', 'SLAB'))).toBe(true);
+    expect(planLineMatches(line('Block A', 'slab'), tags('BLOCK A', 'columns'))).toBe(false);
+    expect(planLineMatches(line('Block A', null), tags('Block B', null))).toBe(false);
   });
 });

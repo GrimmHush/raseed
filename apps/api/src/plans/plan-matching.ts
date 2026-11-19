@@ -6,10 +6,15 @@ export interface PlanTags {
 
 /**
  * D-026: a plan line matches an issue of the same project and item when each field the line sets
- * is equal. A line with no block counts every block; one with no element, every element. Pure, and
- * exact: both sides are already in the project list's canonical spelling (D-025), so normalising
- * here would be a second rule. `PlansService`'s SQL states the same predicate over rows.
+ * is equal, compared case-insensitively (ruling M3a-R14: with a project's lists empty, issues keep
+ * their free-text spellings, and "Block A" and "block a" name one block). A line with no block
+ * counts every block; one with no element, every element. Pure; `PlansService`'s SQL states the
+ * same predicate over rows, with lower() on both sides.
  */
 export function planLineMatches(line: PlanTags, tags: PlanTags): boolean {
-  return (line.block === null || line.block === tags.block) && (line.element === null || line.element === tags.element);
+  return fieldMatches(line.block, tags.block) && fieldMatches(line.element, tags.element);
+}
+
+function fieldMatches(lineValue: string | null, tagValue: string | null): boolean {
+  return lineValue === null || (tagValue !== null && lineValue.toLowerCase() === tagValue.toLowerCase());
 }
