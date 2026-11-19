@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'vitest';
+import {
+  createAdjustmentSchema,
+  createEditRequestSchema,
+  createReturnFromSiteSchema,
+  dispatchTransferSchema,
+  receiveTransferSchema,
+} from '../index';
+
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const base = { projectId: id(1), itemId: id(2), qty: '1', occurredAt: '2026-01-01T00:00:00Z' };
+const paths = (r: { success: boolean; error?: { issues: { path: PropertyKey[] }[] } }) =>
+  r.error?.issues.map((i) => i.path) ?? [];
+
+describe('createAdjustmentSchema', () => {
+  it('rejects a missing reason', () => {
+    expect(createAdjustmentSchema.safeParse({ ...base, direction: 'IN' }).success).toBe(false);
+  });
+  it('rejects unitCost on an OUT adjustment at path unitCost', () => {
+    const r = createAdjustmentSchema.safeParse({
+      ...base,
+      direction: 'OUT',
+      reason: 'stock count',
+      unitCost: '1',
+    });
+    expect(r.success).toBe(false);
+    expect(paths(r)).toContainEqual(['unitCost']);
+  });
+  it('accepts an IN adjustment without unitCost', () => {
+    expect(
+      createAdjustmentSchema.safeParse({ ...base, direction: 'IN', reason: 'stock count' }).success,
+    ).toBe(true);
+  });
+});
+
+describe('createReturnFromSiteSchema', () => {
+  it('rejects OTHER with no note at path returnNote', () => {
+    const r = createReturnFromSiteSchema.safeParse({ ...base, returnReason: 'OTHER' });
+    expect(r.success).toBe(false);
+    expect(paths(r)).toContainEqual(['returnNote']);
+  });
+  it('accepts a reason other than OTHER without a note', () => {
+    expect(createReturnFromSiteSchema.safeParse({ ...base, returnReason: 'EXCESS' }).success).toBe(
+      true,
+    );
+  });
+});
+
+describe('dispatchTransferSchema', () => {
+  const ok = {
+    fromProjectId: id(1),
+    toProjectId: id(3),
+    occurredAt: '2026-01-01T00:00:00Z',
+    lines: [{ itemId: id(2), qty: '1' }],
+  };
+  it('accepts a valid dispatch', () => {
+    expect(dispatchTransferSchema.safeParse(ok).success).toBe(true);
+  });
+  it('rejects from === to at path toProjectId', () => {
+    const r = dispatchTransferSchema.safeParse({ ...ok, toProjectId: id(1) });
+    expect(paths(r)).toContainEqual(['toProjectId']);
+  });
+  it('rejects a duplicate itemId at path lines', () => {
+    const r = dispatchTransferSchema.safeParse({ ...ok, lines: [ok.lines[0], ok.lines[0]] });
+    expect(paths(r)).toContainEqual(['lines']);
+  });
+  it('rejects zero lines and 101 lines', () => {
+    expect(dispatchTransferSchema.safeParse({ ...ok, lines: [] }).success).toBe(false);
+    const many = Array.from({ length: 101 }, (_, i) => ({ itemId: id(100 + i), qty: '1' }));
+    expect(dispatchTransferSchema.safeParse({ ...ok, lines: many }).success).toBe(false);
+  });
+});
+
+describe('receiveTransferSchema', () => {
+  const withQty = (receivedQty: string) => ({
+    occurredAt: '2026-01-01T00:00:00Z',
+    lines: [{ lineId: id(5), receivedQty }],
+  });
+  it('accepts zero', () => {
+    expect(receiveTransferSchema.safeParse(withQty('0')).success).toBe(true);
+  });
+  it('rejects negative and over-scale quantities', () => {
+    expect(receiveTransferSchema.safeParse(withQty('-1')).success).toBe(false);
+    expect(receiveTransferSchema.safeParse(withQty('1.0001')).success).toBe(false);
+  });
+});
+
+describe('createEditRequestSchema', () => {
+  it('rejects CORRECT without a replacement', () => {
+    const r = createEditRequestSchema.safeParse({
+      kind: 'CORRECT',
+      movementId: id(1),
+      reason: 'wrong qty',
+    });
+    expect(r.success).toBe(false);
+  });
+  it('accepts VOID without a replacement', () => {
+    expect(
+      createEditRequestSchema.safeParse({ kind: 'VOID', movementId: id(1), reason: 'duplicate' })
+        .success,
+    ).toBe(true);
+  });
+});

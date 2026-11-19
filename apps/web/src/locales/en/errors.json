@@ -26,5 +26,17 @@
   "PROJECT_NAME_TAKEN": "A project with that name already exists.",
   "CATEGORY_NAME_TAKEN": "A category with that name already exists.",
   "HOME_PROJECT_REQUIRED": "Choose the project this user will work on.",
+  "MOVEMENT_ALREADY_VOIDED": "This movement has already been voided.",
+  "MOVEMENT_NOT_VOIDABLE": "This kind of movement cannot be voided or corrected.",
+  "MOVEMENT_HAS_DEPENDENTS": "Other records depend on this movement, so it cannot be changed.",
+  "EDIT_WINDOW_CLOSED": "The 24-hour edit window has closed. Submit an edit request instead.",
+  "RETURN_SOURCE_INVALID": "The selected issue does not match this item and project.",
+  "RETURN_EXCEEDS_ISSUED": "The returned quantity is more than was issued.",
+  "EDIT_REQUEST_PENDING": "This movement already has a pending edit request.",
+  "EDIT_REQUEST_NOT_PENDING": "This edit request has already been decided.",
+  "TRANSFER_SAME_PROJECT": "Choose two different projects for a transfer.",
+  "TRANSFER_NOT_IN_TRANSIT": "This transfer is no longer in transit.",
+  "TRANSFER_LINES_MISMATCH": "The received lines do not match the dispatched lines.",
+  "PROJECT_HAS_TRANSFERS_IN_TRANSIT": "This project has transfers in transit. Receive or cancel them first.",
   "NETWORK": "No connection. Check your network and try again."
 }
