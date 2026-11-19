@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { Decimal, ERROR_CODES, MovementType, dec } from '@raseed/shared';
+import { Decimal, ERROR_CODES, MovementType, TransferStatus, dec } from '@raseed/shared';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
@@ -50,13 +50,6 @@ function distinct(keys: readonly LedgerKey[]): LedgerKey[] {
   for (const key of keys) if (!seen.has(ledgerKey(key))) seen.set(ledgerKey(key), key);
   return [...seen.values()];
 }
-
-/**
- * D-018's safety net: the most ledgers one request may recompute through transfer-cost
- * propagation, the first included. Never a business answer -- a receipt is dated no earlier than
- * its dispatch, so cost only flows forward in time and propagation reaches a fixpoint long before.
- */
-export const MAX_PROPAGATED_LEDGERS = 100;
 
 /** A TRANSFER_OUT whose replayed unit cost differs from what was stored, with the new cost. */
 interface ChangedTransferOut {
@@ -268,15 +261,19 @@ export class ValuationService {
    *
    * Both of them come through here, so every write path -- a create, a late price, a void, a
    * correction, a transfer -- carries transfer costs across ledgers (D-018): see `propagate`. The
-   * first ledger's own result and rows are what is returned; the ledgers propagation reaches only
-   * change cost, never quantity, so they cannot change what the caller judges.
+   * first ledger's own result and rows are what is returned, as read by its FIRST replay. The
+   * ledgers propagation reaches change cost, never quantity, so the quantities and negative
+   * positions the caller judges are exact. Its cost figures are not, after a cycle: if a transfer
+   * chain comes back into this ledger (A to B and back to A), the later replay of A rewrites
+   * A's stored costs and balance, and the returned result still carries the costs of the first
+   * replay. No caller reads cost from it today; one that needs final costs reads the stored rows.
    */
   private async recomputeLedger(
     projectId: string,
     itemId: string,
   ): Promise<{ result: ReplayResult; rows: readonly LedgerRow[] }> {
     const first = await this.recomputeOne(projectId, itemId);
-    await this.propagate(itemId, first.changedTransferOuts);
+    await this.propagate(projectId, itemId, first.changedTransferOuts);
     return { result: first.result, rows: first.rows };
   }
 
@@ -288,33 +285,50 @@ export class ValuationService {
    * -- which may move a TRANSFER_OUT of its own, and so on, as a worklist.
    *
    * Termination: a receipt's `occurredAt` is never before its dispatch's, and its `createdAt` is
-   * always after, so cost only flows forward through the ledgers' order and a cycle of transfers
-   * (A to B and back) settles once each later position has been rewritten. The cap is a safety
-   * net that throws INTERNAL, rolling the whole request back, never a business answer.
+   * always after, so cost only flows forward in time. Each round therefore settles at least the
+   * earliest transfer hop still stale, and no ledger needs more replays than the item has live
+   * transfer lines, plus one. The work is quadratic in an item's transfer lines at worst (two
+   * sites shuttling an item k times take about 2k replays): acceptable at pilot scale, to revisit
+   * with M4's import volumes.
+   *
+   * The bound is therefore PER LEDGER, not a flat count: a ledger replayed more often than that
+   * within one propagation is a true cycle the forward-in-time argument says cannot exist, and it
+   * throws INTERNAL, rolling the whole request back -- never a business answer. A flat cap would
+   * turn ordinary long transfer histories into a 500.
    *
    * No new lock: the ledger lock is the ITEM row, which already covers that item's ledger in
    * every project, and propagation never leaves the item.
    */
-  private async propagate(itemId: string, changed: readonly ChangedTransferOut[]): Promise<void> {
+  private async propagate(projectId: string, itemId: string, changed: readonly ChangedTransferOut[]): Promise<void> {
     const pending: string[] = [];
     const enqueue = (projectIds: readonly string[]) => {
-      for (const projectId of projectIds) if (!pending.includes(projectId)) pending.push(projectId);
+      for (const id of projectIds) if (!pending.includes(id)) pending.push(id);
     };
     enqueue(await this.carryTransferCosts(changed));
+    if (pending.length === 0) return;
 
-    let recomputed = 1;
+    // Read once, only when propagation has somewhere to go: a save that moves no transfer cost
+    // pays nothing for the bound.
+    const bound =
+      (await this.prisma.db.transferLine.count({
+        where: { itemId, transfer: { status: { not: TransferStatus.CANCELLED } } },
+      })) + 1;
+    const replays = new Map<string, number>([[projectId, 1]]);
     while (pending.length > 0) {
-      if (recomputed >= MAX_PROPAGATED_LEDGERS) {
+      const next = pending.shift()!;
+      const count = (replays.get(next) ?? 0) + 1;
+      if (count > bound) {
         throw new DomainException(ERROR_CODES.INTERNAL, HttpStatus.INTERNAL_SERVER_ERROR, {
           reason: 'transfer cost propagation did not converge',
           itemId,
-          ledgers: recomputed,
+          projectId: next,
+          replays: count,
+          bound,
         });
       }
-      const projectId = pending.shift()!;
-      recomputed += 1;
-      const next = await this.recomputeOne(projectId, itemId);
-      enqueue(await this.carryTransferCosts(next.changedTransferOuts));
+      replays.set(next, count);
+      const replayed = await this.recomputeOne(next, itemId);
+      enqueue(await this.carryTransferCosts(replayed.changedTransferOuts));
     }
   }
 

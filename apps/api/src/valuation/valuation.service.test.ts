@@ -357,17 +357,20 @@ describe('ValuationService cross-ledger propagation (D-018)', () => {
    * sent back to A on day 4. Cost flows A -> B -> A, and every receipt is dated after its dispatch.
    */
   function world() {
-    const rows: Row[] = [
+    return stub([
       row(P_A, 'a-receipt', { type: 'RECEIPT', qty: new Prisma.Decimal(100), unitPrice: new Prisma.Decimal(10) }, 1),
       row(P_A, 'a-out', { type: 'TRANSFER_OUT', direction: 'OUT', qty: new Prisma.Decimal(40), transferLineId: LINE_AB }, 2),
       row(P_B, 'b-in', { type: 'TRANSFER_IN', qty: new Prisma.Decimal(40), sourceUnitCost: new Prisma.Decimal(0), transferLineId: LINE_AB }, 3),
       row(P_B, 'b-out', { type: 'TRANSFER_OUT', direction: 'OUT', qty: new Prisma.Decimal(10), transferLineId: LINE_BA }, 4),
       row(P_A, 'a-in', { type: 'TRANSFER_IN', qty: new Prisma.Decimal(10), sourceUnitCost: new Prisma.Decimal(0), transferLineId: LINE_BA }, 5),
-    ];
-    const lines = new Map<string, string | null>([
-      [LINE_AB, '0'],
-      [LINE_BA, '0'],
     ]);
+  }
+
+  /** An in-memory database over `rows`: just the queries the recompute and propagation make. */
+  function stub(rows: Row[]) {
+    const lines = new Map<string, string | null>(
+      [...new Set(rows.map((r) => r.transferLineId).filter((id): id is string => id !== null))].map((id) => [id, '0']),
+    );
     const reads: string[] = [];
     type Where = Record<string, unknown>;
     const db = {
@@ -397,6 +400,7 @@ describe('ValuationService cross-ledger propagation (D-018)', () => {
           lines.set(where.id, data.unitCost);
           return { count: 1 };
         }),
+        count: jest.fn(async () => lines.size),
       },
       itemBalance: { upsert: jest.fn(async () => undefined) },
     };
@@ -435,7 +439,38 @@ describe('ValuationService cross-ledger propagation (D-018)', () => {
     expect(db.movement.findFirst).not.toHaveBeenCalled();
   });
 
-  it('throws INTERNAL when propagation passes the 100-ledger cap', async () => {
+  /**
+   * Review ruling R5: two sites shuttling their whole stock 60 times, the worst case. Every
+   * dispatch empties its site, so its cost is exactly the previous hop's, and each round of the
+   * worklist settles exactly one more hop, so this takes about 60 replays in all -- far past any flat cap -- yet no ledger
+   * is replayed more than the item's transfer lines + 1, and the late price reaches the end.
+   */
+  it('a late price on the first receipt propagates through 60 A<->B alternations', async () => {
+    const HOPS = 60;
+    const rows: Row[] = [
+      row(P_A, 'receipt', { type: 'RECEIPT', qty: new Prisma.Decimal(1000), unitPrice: new Prisma.Decimal(10) }, 1),
+    ];
+    for (let i = 0; i < HOPS; i += 1) {
+      const [from, to] = i % 2 === 0 ? [P_A, P_B] : [P_B, P_A];
+      const line = `line-${i}`;
+      rows.push(row(from, `out-${i}`, { type: 'TRANSFER_OUT', direction: 'OUT', qty: new Prisma.Decimal(1000), transferLineId: line }, 10 + 2 * i));
+      rows.push(
+        row(to, `in-${i}`, { type: 'TRANSFER_IN', qty: new Prisma.Decimal(1000), sourceUnitCost: new Prisma.Decimal(0), transferLineId: line }, 11 + 2 * i),
+      );
+    }
+    const { service, lines, reads } = stub(rows);
+    await run(() => service.recompute(P_A, ITEM));
+
+    const last = rows.find((r) => r.id === `in-${HOPS - 1}`)!;
+    expect(last.sourceUnitCost!.toString()).toBe('10');
+    expect(last.unitCost!.toString()).toBe('10');
+    expect(lines.get(`line-${HOPS - 1}`)).toBe('10');
+    expect(rows.filter((r) => r.type.startsWith('TRANSFER')).every((r) => r.unitCost!.toString() === '10')).toBe(true);
+    expect(reads.length).toBeGreaterThan(50);
+    for (const p of [P_A, P_B]) expect(reads.filter((r) => r === p).length).toBeLessThanOrEqual(HOPS + 1);
+  });
+
+  it('throws INTERNAL when one ledger is replayed more often than the per-ledger bound', async () => {
     const { service, db } = world();
     // A ledger whose TRANSFER_OUT reads as changed on every replay never reaches a fixpoint.
     let flip = 0;
@@ -450,7 +485,13 @@ describe('ValuationService cross-ledger propagation (D-018)', () => {
       return (where.id as { in: string[] }).in.map((id) => ({ id, transferLineId: LINE_AB }));
     }) as never);
     db.movement.findFirst.mockImplementation((async () => ({ id: 'in', projectId: P_B, sourceUnitCost: new Prisma.Decimal(-1) })) as never);
-    await expect(run(() => service.recompute(P_A, ITEM))).rejects.toMatchObject({ code: ERROR_CODES.INTERNAL });
+    // Two live lines: no ledger may be replayed more than 3 times.
+    await expect(run(() => service.recompute(P_A, ITEM))).rejects.toMatchObject({
+      code: ERROR_CODES.INTERNAL,
+      details: { projectId: P_B, replays: 4, bound: 3 },
+    });
+    // A, then B three times; the fourth replay of B is refused before it runs.
+    expect(flip).toBe(4);
   });
 });
 

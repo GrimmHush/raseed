@@ -40,7 +40,9 @@ has no second receipt, and a later correction is an ADJUSTMENT. Inactive items m
 and received, because the stock physically exists and refusing it would strand goods in transit.
 A project with a DISPATCHED transfer in either direction cannot be archived
 (`PROJECT_HAS_TRANSFERS_IN_TRANSIT`). The discrepancy ((sentQty − receivedQty) × line unitCost) is
-stored and listed. The red alert surface that section 7.5 point 3 asks for is M3's alerts engine,
+listed with every transfer. It is computed when read, from the stored received quantity and the
+line's current unitCost, so it follows a revaluation of the source (D-018); only the
+TRANSFER_RECEIVED audit row's `discrepancies` is a frozen snapshot of the value at receipt. The red alert surface that section 7.5 point 3 asks for is M3's alerts engine,
 which reads the same records.
 
 **Consequences.**
@@ -191,8 +193,8 @@ copy that is not kept in step goes stale silently.
 TransferLine.unitCost columns are kept equal to the source TRANSFER_OUT's replayed unitCost. This
 happens inside recompute, so a late price, a back-dated movement or a void at the source revalues
 the destination too. Termination: a receipt's occurredAt must be ≥ its dispatch's occurredAt, so
-cost only flows forward in time. A cap of 100 ledgers per request throws INTERNAL as a safety net,
-never a business answer.
+cost only flows forward in time. A ledger replayed more often within one propagation than the
+item has live transfer lines, plus one, throws INTERNAL as a safety net, never a business answer.
 
 **Consequences.**
 - It lives in `ValuationService`'s private per-ledger recompute, which both `recompute` and
@@ -203,10 +205,19 @@ never a business answer.
   extra reads. A line still in transit has no TRANSFER_IN, so only its `unitCost` moves.
 - No new lock: the ledger lock is the item row, which covers that item's ledger in every project.
 - The ledgers propagation reaches change cost, never quantity, so they cannot add a negative
-  position; the caller still judges only the ledgers it wrote, on the first ledger's result.
-- A cycle (A to B, then B to A) settles: each step only rewrites positions later than the one that
-  moved, and a receipt's `createdAt` is after its dispatch's, so a ledger is replayed again only
-  when an earlier ledger's change reaches it.
+  position; the caller still judges only the ledgers it wrote, on the first ledger's result. That
+  result's cost figures can be stale after a cycle (a chain that comes back into the first ledger
+  rewrites it later); no caller reads cost from it.
+- The bound is per ledger, not a flat count (review ruling R5). The worklist converges one
+  transfer hop per round at worst: each replay of a ledger revalues its outgoing transfers from
+  TRANSFER_IN costs that are only one hop fresh. Because cost flows forward in time, each round
+  settles at least the earliest stale hop, so no ledger needs more replays than the item has live
+  (not cancelled) transfer lines, plus one; exceeding that is a true cycle, which the
+  forward-in-time argument says cannot exist. A flat cap would have turned ordinary data -- two
+  sites shuttling an item weekly for a year -- into a 500 on a legitimate late price or void.
+- The worst case is quadratic in an item's transfer lines (k alternations between two sites take
+  about 2k replays, each reading a ledger). Acceptable at pilot scale; revisit with M4's import
+  volumes, measuring first.
 
 ---
 
