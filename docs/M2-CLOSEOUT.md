@@ -1,28 +1,28 @@
 # M2 close-out — corrections, edit requests, transfers
 
 Written at the end of the M2 session so the next one can start from this file rather than from
-the ledger. Branch `m2-corrections-transfers`, off `master` at the M1 merge `219a1be`; 27 commits
-including the two that close it out.
+the ledger. Branch `m2-corrections-transfers`, off `master` at the M1 merge `219a1be`; 33 commits
+including the close-out and the fixes from the final whole-branch review.
 
 The binding spec is still `HANDOVER.md`. Where this file disagrees with it, HANDOVER wins.
 
 ## State of the suites
 
-All run once, in one chain, on `389686b` plus this commit's `e2e/m2-flow.spec.ts`:
+All run once, in one chain, on `ebd66df` (the last of the final-review fixes; this file's update is docs only):
 `pnpm lint && pnpm typecheck && pnpm build && pnpm test && pnpm --filter @raseed/api test:e2e && pnpm test:e2e:guard && pnpm test:e2e:browser`.
 
 | suite | count | command |
 |---|---|---|
 | shared | 73 across 8 files | `pnpm --filter @raseed/shared test` |
-| api unit | 207 across 19 suites | `pnpm --filter @raseed/api test` |
-| web | 429 across 35 files | `pnpm --filter @raseed/web test` |
-| api e2e | 536 across 28 suites | `pnpm --filter @raseed/api test:e2e` |
+| api unit | 209 across 19 suites | `pnpm --filter @raseed/api test` |
+| web | 433 across 35 files | `pnpm --filter @raseed/web test` |
+| api e2e | 541 across 28 suites | `pnpm --filter @raseed/api test:e2e` |
 | RTL gate | clean (`logical-css: ok`) | `pnpm lint:rtl` (inside `pnpm lint`) |
 | database guard | 5 | `pnpm test:e2e:guard` |
 | browser | 6 (the 4 from M0–M1, plus 2 in `e2e/m2-flow.spec.ts`) | `pnpm test:e2e:browser` |
 
 `pnpm lint` (which includes `lint:rtl` and `lint:root`), `pnpm typecheck` and `pnpm build` are
-clean. ~1,256 tests, from ~1,016 at the end of M1.
+clean. 1,267 tests, from ~1,016 at the end of M1.
 
 **Never run `pnpm dev` or any API watcher.** It locks the Prisma engine DLL
 (`query_engine-windows.dll.node`) and every later `prisma generate` fails with `EPERM`.
@@ -35,7 +35,8 @@ clean. ~1,256 tests, from ~1,016 at the end of M1.
   stock adjustments in either direction, with a reason, for the stores manager.
 - **Voids and corrections under the 24h window.** A void is a reversal row at the target's date;
   a correction is a void plus a replacement, judged together on the request's final ledgers
-  (D-016, D-020). The creator acts directly inside 24h of `createdAt`; the stores manager and
+  (D-016, D-020). The creator acts directly inside 24h of the movement's first entry (ruling R7:
+  a replacement keeps the original's `editWindowFrom`); the stores manager and
   management void any movement, and the stores manager corrects any movement.
 - **Edit requests.** Past the window the creator files one; the stores manager approves or
   rejects it from `/edit-requests`; approval executes the same void and correct paths, both rows
@@ -102,13 +103,14 @@ and so does in-transit reporting beyond the list and the balance.
 3. **D-022, "a shortfall is final": a client question.** A short receipt cannot be topped up when
    the rest arrives; the fix is an ADJUSTMENT with a reason. Section 7.5 has no second receipt, but
    a site that routinely receives in two trucks will feel this.
-4. **The controller's rulings, for you to check.** Each is quoted in full from the session ledger, with what it costs if it is wrong:
+4. **The controller's rulings, for you to check.** They were made during execution and are recorded here in full, each with what it costs if it is wrong:
    - **R1:** insertMovement's skipBalanceGuard skips ONLY the pre-insert "current balance >= qty" compare; used by Task 5 correct (the void restores qty in the same request) — the final-state assertNoNewNegatives stays authoritative — cost if wrong: a correction refused that should pass, visible in Task 5 tests.
    - **R2:** a VOID row is inserted directly by CorrectionsService (not via insertMovement): no back-date check, no active-item check, direction = opposite of target; scope/writable/lock done by the void path itself — cost if wrong: duplicated insert code, small.
    - **R3:** MANAGEMENT gets void only (actionsFor correct=false, requestEdit=false); /movements/:id/correct roles = STOREKEEPER, STORES_MANAGER — spec 7.4 names MANAGEMENT for direct void only and M1 gives MANAGEMENT no movement-entry route — cost if wrong: management must void + ask the stores manager to re-enter.
    - **R4:** replace snapshot-before with delta reconstruction — assertNoNewNegatives({ keys, insertedIds, voidedIds }) recomputes each ledger; if its negativeAt is empty it passes (no new position possible); only otherwise it rebuilds the pre-write ledger in memory from the same rows (drop insertedIds, treat voidedIds as not voided) and replays for `before`. Exact because under the item lock the request's own inserts and void flips are the only changes; price/cost updates never change negatives. Healthy path = one replay, as M1. snapshotNegatives removed — the plan's "snapshot before writing" constraint is superseded by this ruling — cost if wrong: a delta a later caller forgets to report (e.g. a new void path) makes before==after, so a new negative could pass; mitigated by making voidedIds/insertedIds required params and a unit test per caller shape.
    - **R5:** drop the flat 100 cap; bound non-convergence per ledger — a ledger replayed more than (live transfer lines of that item + 1) times in one propagation means a cycle the time-ordering argument says cannot exist → INTERNAL. Convergence argument: cost flows forward in time and each round settles at least the earliest stale transfer hop, so no ledger needs more replays than the item has transfer lines + 1. Add a test with >= 60 A<->B alternations that propagates successfully; rewrite D-018's termination paragraph and the valuation comment accordingly (worst case quadratic in transfer lines per item; acceptable at pilot scale, revisit with M4 import volumes) — cost if wrong: a pathological history becomes slow rather than failing; detector still catches a true loop.
    - **R6:** add GET /transfers/destinations (@Roles STOREKEEPER, STORES_MANAGER) returning { id, name }[] of ACTIVE projects in the company excluding the caller's source when a fromProjectId query is given; the dispatch form uses it instead of GET /projects. Plan defect: §7.5 requires a storekeeper to address a transfer to another project, but no API exposed other projects to a scoped role. Discloses only id+name of active projects — the minimum §7.5 needs — cost if wrong: a storekeeper sees sibling project names (no stock data).
+   - **R7:** Ruling R7: the 24h window runs from the ORIGINAL entry — add nullable movements."editWindowFrom" (additive migration; insert-only, in no UPDATE grant); a correction's replacement (direct or approved) gets editWindowFrom = replaced row's (editWindowFrom ?? createdAt); actionsFor measures from editWindowFrom ?? createdAt; D-020 amended. §4 forbids editing "a movement older than 24h without approval", and the movement's age is its first entry — cost if wrong: a storekeeper who corrects at hour 23 cannot correct the correction an hour later without approval.
    - **Task 2 ruling (migration comment):** migration.sql comment (L255-256, same RETURN_FROM_SITE claim) is left as applied — editing an applied migration changes its checksum on the dev/test DBs and needs a manual resolve for a comment-only gain — cost if wrong: a misleading SQL comment; DECISIONS D-019 is the authority
 5. **The deployment items carried from M1, all still open** (none of them code):
    - The throttle store is per-process, so the first horizontal scale-up multiplies every rate
@@ -121,9 +123,12 @@ and so does in-transit reporting beyond the list and the balance.
 
 ## Known gaps in the record itself
 
-- **No e2e pins R1.** Correcting an issue of 100 to 90 after all 100 were issued on the same item
-  is the case the skipped pre-insert compare exists for; unit tests cover the guard, but no API
-  or browser test walks that exact sequence.
+- **A correction landing inside an already-negative stretch is always refused** (replacement rows
+  count as new positions in `assertNoNewNegatives`) — unreachable in M2, which cannot produce
+  negative ledgers; revisit for M4's import (§14).
+- **A storekeeper's own movement dated exactly at the back-date limit can be voided but not
+  corrected the next day** (`BACKDATE_NOT_ALLOWED` on the replacement), and request-edit is not
+  offered inside the window — the remedy is a stores manager.
 - **`returnable-issues` is N+1**: one returned-quantity read per candidate issue. Fine at pilot
   volumes, worth a single grouped query before M4's imports.
 - **The card's row actions ignore archived projects**: Void, Correct and Request change are
@@ -156,7 +161,7 @@ pnpm install
 pnpm lint && pnpm typecheck && pnpm test     # expect the table above
 ```
 
-The session ledger, with every task brief, report and review round, is at
-`.superpowers/sdd/2026-11-19-m2-corrections-transfers/`. That directory is git-ignored scratch
-and was kept on purpose: it is the only record of why several of these rulings went the way they
-did.
+The working notes, with every task brief, report and review round, are at
+`.superpowers/sdd/2026-11-19-m2-corrections-transfers/`. That directory is git-ignored scratch,
+so it is not part of the record: the rulings above are quoted in full here, and D-016 to D-023
+carry the decisions.
