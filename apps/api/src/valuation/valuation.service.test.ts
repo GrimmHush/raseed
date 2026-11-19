@@ -323,6 +323,137 @@ describe('ValuationService.assertNoNewNegatives', () => {
   });
 });
 
+describe('ValuationService cross-ledger propagation (D-018)', () => {
+  const P_A = 'a0000000-0000-4000-8000-000000000000';
+  const P_B = 'b0000000-0000-4000-8000-000000000000';
+  const LINE_AB = 'a1000000-0000-4000-8000-000000000000';
+  const LINE_BA = 'b1000000-0000-4000-8000-000000000000';
+
+  type Row = Omit<ReturnType<typeof ledgerRow>, 'unitPrice' | 'sourceUnitCost' | 'unitCost' | 'totalValue'> & {
+    projectId: string;
+    transferLineId: string | null;
+    unitPrice: Prisma.Decimal | null;
+    sourceUnitCost: Prisma.Decimal | null;
+    unitCost: Prisma.Decimal | null;
+    totalValue: Prisma.Decimal | null;
+  };
+
+  function row(projectId: string, id: string, fields: Partial<Row>, day: number): Row {
+    return {
+      ...ledgerRow(id, 'IN', '1', day),
+      projectId,
+      transferLineId: null,
+      unitPrice: null,
+      // Every stored figure is the stale zero a pending receipt left behind.
+      unitCost: new Prisma.Decimal(0),
+      totalValue: new Prisma.Decimal(0),
+      ...fields,
+    } as Row;
+  }
+
+  /**
+   * A: a receipt of 100 just priced at 10 (its stored cost still the provisional 0), then 40 sent
+   * to B on day 2, and on day 5 the 10 that B sent back. B: the 40 received on day 3, 10 of it
+   * sent back to A on day 4. Cost flows A -> B -> A, and every receipt is dated after its dispatch.
+   */
+  function world() {
+    const rows: Row[] = [
+      row(P_A, 'a-receipt', { type: 'RECEIPT', qty: new Prisma.Decimal(100), unitPrice: new Prisma.Decimal(10) }, 1),
+      row(P_A, 'a-out', { type: 'TRANSFER_OUT', direction: 'OUT', qty: new Prisma.Decimal(40), transferLineId: LINE_AB }, 2),
+      row(P_B, 'b-in', { type: 'TRANSFER_IN', qty: new Prisma.Decimal(40), sourceUnitCost: new Prisma.Decimal(0), transferLineId: LINE_AB }, 3),
+      row(P_B, 'b-out', { type: 'TRANSFER_OUT', direction: 'OUT', qty: new Prisma.Decimal(10), transferLineId: LINE_BA }, 4),
+      row(P_A, 'a-in', { type: 'TRANSFER_IN', qty: new Prisma.Decimal(10), sourceUnitCost: new Prisma.Decimal(0), transferLineId: LINE_BA }, 5),
+    ];
+    const lines = new Map<string, string | null>([
+      [LINE_AB, '0'],
+      [LINE_BA, '0'],
+    ]);
+    const reads: string[] = [];
+    type Where = Record<string, unknown>;
+    const db = {
+      $queryRaw: jest.fn(async () => [{ id: ITEM, qty: '0' }]),
+      movement: {
+        findMany: jest.fn(async ({ where }: { where: Where }) => {
+          if (typeof where.projectId === 'string') {
+            reads.push(where.projectId);
+            return rows.filter((r) => r.projectId === where.projectId).map((r) => ({ ...r }));
+          }
+          const ids = (where.id as { in: string[] }).in;
+          return rows.filter((r) => ids.includes(r.id) && r.transferLineId !== null).map((r) => ({ id: r.id, transferLineId: r.transferLineId }));
+        }),
+        findFirst: jest.fn(async ({ where }: { where: Where }) => {
+          const hit = rows.find((r) => r.transferLineId === where.transferLineId && r.type === where.type && !r.voided);
+          return hit ? { id: hit.id, projectId: hit.projectId, sourceUnitCost: hit.sourceUnitCost } : null;
+        }),
+        updateMany: jest.fn(async ({ where, data }: { where: { id: string }; data: Record<string, string> }) => {
+          const target = rows.find((r) => r.id === where.id);
+          if (!target) return { count: 0 };
+          for (const [key, value] of Object.entries(data)) (target as Record<string, unknown>)[key] = new Prisma.Decimal(value);
+          return { count: 1 };
+        }),
+      },
+      transferLine: {
+        updateMany: jest.fn(async ({ where, data }: { where: { id: string }; data: { unitCost: string } }) => {
+          lines.set(where.id, data.unitCost);
+          return { count: 1 };
+        }),
+      },
+      itemBalance: { upsert: jest.fn(async () => undefined) },
+    };
+    return { rows, lines, reads, db, service: new ValuationService({ db } as unknown as PrismaService) };
+  }
+
+  const cost = (rows: Row[], id: string) => rows.find((r) => r.id === id)!.unitCost!.toString();
+
+  it('propagation stops at a fixpoint across A->B then B->A', async () => {
+    const { service, rows, lines, reads } = world();
+    const result = await run(() => service.recompute(P_A, ITEM));
+
+    // A, then B (its TRANSFER_IN re-sourced), then A again (B's dispatch back changed) -- and stop.
+    expect(reads).toEqual([P_A, P_B, P_A]);
+    for (const p of [P_A, P_B]) expect(reads.filter((r) => r === p).length).toBeLessThanOrEqual(2);
+
+    expect(cost(rows, 'a-out')).toBe('10');
+    expect(lines.get(LINE_AB)).toBe('10');
+    expect(rows.find((r) => r.id === 'b-in')!.sourceUnitCost!.toString()).toBe('10');
+    expect(cost(rows, 'b-in')).toBe('10');
+    expect(cost(rows, 'b-out')).toBe('10');
+    expect(lines.get(LINE_BA)).toBe('10');
+    expect(rows.find((r) => r.id === 'a-in')!.sourceUnitCost!.toString()).toBe('10');
+    expect(cost(rows, 'a-in')).toBe('10');
+    // The first ledger's result, as before propagation existed: 100 - 40 + 10.
+    expect(result.qty.toFixed(0)).toBe('70');
+  });
+
+  it('does no propagation work when no TRANSFER_OUT changed', async () => {
+    const { service, db, reads } = world();
+    await run(() => service.recompute(P_A, ITEM));
+    db.movement.findFirst.mockClear();
+    reads.length = 0;
+    await run(() => service.recompute(P_A, ITEM));
+    expect(reads).toEqual([P_A]);
+    expect(db.movement.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('throws INTERNAL when propagation passes the 100-ledger cap', async () => {
+    const { service, db } = world();
+    // A ledger whose TRANSFER_OUT reads as changed on every replay never reaches a fixpoint.
+    let flip = 0;
+    db.movement.findMany.mockImplementation((async ({ where }: { where: Record<string, unknown> }) => {
+      if (typeof where.projectId === 'string') {
+        flip += 1;
+        return [
+          row(String(where.projectId), `r${flip}`, { type: 'RECEIPT', qty: new Prisma.Decimal(10), unitPrice: new Prisma.Decimal(flip) }, 1),
+          row(String(where.projectId), `o${flip}`, { type: 'TRANSFER_OUT', direction: 'OUT', qty: new Prisma.Decimal(1), transferLineId: LINE_AB }, 2),
+        ];
+      }
+      return (where.id as { in: string[] }).in.map((id) => ({ id, transferLineId: LINE_AB }));
+    }) as never);
+    db.movement.findFirst.mockImplementation((async () => ({ id: 'in', projectId: P_B, sourceUnitCost: new Prisma.Decimal(-1) })) as never);
+    await expect(run(() => service.recompute(P_A, ITEM))).rejects.toMatchObject({ code: ERROR_CODES.INTERNAL });
+  });
+});
+
 describe('ledgerKey / parseLedgerKey', () => {
   it('round-trips a ledger key', () => {
     expect(parseLedgerKey(ledgerKey({ projectId: PROJECT, itemId: ITEM }))).toEqual({ projectId: PROJECT, itemId: ITEM });

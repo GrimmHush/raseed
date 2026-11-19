@@ -5,6 +5,7 @@ import {
   ERROR_CODES,
   ProjectStatus,
   Role,
+  TransferStatus,
   type CreateProjectInput,
   type UpdateProjectInput,
 } from '@raseed/shared';
@@ -159,9 +160,25 @@ export class ProjectsService {
 
   /** Archives, never deletes (HANDOVER section 5.5/5.6): the slot frees, the data stays read-only. */
   async archive(id: string) {
+    await this.find(id);
+    // FOR UPDATE, not the FOR NO KEY UPDATE the status UPDATE would take: it is the mode that
+    // conflicts with the FOR KEY SHARE a transfer dispatch takes on both its projects, so a
+    // dispatch in flight finishes before the count below runs (and is counted), and a dispatch
+    // that starts now waits and then reads the project as archived. Everything decided on is
+    // read after it.
+    const { companyId } = currentTenant();
+    await this.prisma.db.$queryRaw`
+      SELECT "id" FROM "projects" WHERE "companyId" = ${companyId}::uuid AND "id" = ${id}::uuid FOR UPDATE`;
     const before = await this.find(id);
     if (before.status === ProjectStatus.ARCHIVED) {
       throw DomainException.conflict(ERROR_CODES.PROJECT_ARCHIVED, { projectId: id });
+    }
+    // D-022: goods in transit would be stranded -- neither side could receive or cancel them.
+    const inTransit = await this.prisma.db.transfer.count({
+      where: { status: TransferStatus.DISPATCHED, OR: [{ fromProjectId: id }, { toProjectId: id }] },
+    });
+    if (inTransit > 0) {
+      throw DomainException.conflict(ERROR_CODES.PROJECT_HAS_TRANSFERS_IN_TRANSIT, { projectId: id, transfers: inTransit });
     }
     const after = await this.prisma.db.project.update({
       where: { id },
