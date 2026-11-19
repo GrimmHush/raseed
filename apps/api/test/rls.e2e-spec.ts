@@ -1,5 +1,13 @@
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import {
+  deleteLedgerFixture,
+  insertLedgerFixture,
+  insertTransferFixture,
+  type LedgerFixture,
+  type TransferFixture,
+} from './helpers/ledger-fixture';
+import { pgRejection } from './helpers/pg-error';
 
 // Superuser: arranges fixtures and inspects the catalog across tenants. Never
 // application traffic. The schema owner (raseed_owner) is tested separately.
@@ -191,6 +199,76 @@ describe('Postgres Row Level Security', () => {
     // Scoped to this test's own company so other suites' audit rows cannot affect it.
     const [count] = await admin.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM audit_logs WHERE "companyId" = ${companyA}::uuid`;
     expect(count?.n).toBe(0);
+  });
+
+  // The M2 tables, probed with real rows in company A: a zero-row read from B proves
+  // isolation only because the rows exist (the admin count is the control).
+  describe('M2 tables: transfers, transfer_lines, edit_requests', () => {
+    let a: LedgerFixture;
+    let ta: TransferFixture;
+    let b: LedgerFixture;
+    const tables = ['transfers', 'transfer_lines', 'edit_requests'] as const;
+    const inTenant = <T>(companyId: string, fn: (tx: Prisma.TransactionClient) => Promise<T>) =>
+      app.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('app.current_company_id', ${companyId}, true)`;
+        return fn(tx);
+      });
+
+    beforeAll(async () => {
+      a = await insertLedgerFixture(admin);
+      ta = await insertTransferFixture(admin, a);
+      b = await insertLedgerFixture(admin);
+    });
+    afterAll(async () => {
+      await deleteLedgerFixture(admin, a);
+      await deleteLedgerFixture(admin, b);
+    });
+
+    it.each(tables)('company B reads none of company A rows from %s, while A reads its own', async (table) => {
+      const [owned] = await admin.$queryRawUnsafe<{ n: number }[]>(
+        `SELECT count(*)::int AS n FROM "${table}" WHERE "companyId" = $1::uuid`,
+        a.companyId,
+      );
+      expect(owned?.n).toBe(1);
+      const seenByB = await inTenant(b.companyId, (tx) => tx.$queryRawUnsafe<unknown[]>(`SELECT id FROM "${table}"`));
+      expect(seenByB).toHaveLength(0);
+      const seenByA = await inTenant(a.companyId, (tx) => tx.$queryRawUnsafe<unknown[]>(`SELECT id FROM "${table}"`));
+      expect(seenByA).toHaveLength(1);
+    });
+
+    // Company B inserts rows that name company A, with references that are all A's own, so
+    // the only thing wrong with each row is its companyId: only the policy can refuse it.
+    it.each([
+      [
+        'transfers',
+        () => [
+          `INSERT INTO "transfers" (id, "companyId", "fromProjectId", "toProjectId", "occurredAt", "dispatchedById", "updatedAt")
+           VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, now(), $4::uuid, now())`,
+          a.companyId, a.projectId, ta.toProjectId, a.userId,
+        ],
+      ],
+      [
+        'transfer_lines',
+        () => [
+          `INSERT INTO "transfer_lines" (id, "companyId", "transferId", "itemId", "sentQty")
+           VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, 1)`,
+          a.companyId, ta.transferId, a.itemId,
+        ],
+      ],
+      [
+        'edit_requests',
+        () => [
+          `INSERT INTO "edit_requests" (id, "companyId", "projectId", "movementId", kind, reason, "requestedById", status, "updatedAt")
+           VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, 'VOID', 'x', $4::uuid, 'CANCELLED', now())`,
+          a.companyId, a.projectId, a.movementId, a.userId,
+        ],
+      ],
+    ])('refuses an insert into %s that names another company', async (_table, args) => {
+      const [sql, ...params] = args() as [string, ...string[]];
+      const refusal = await pgRejection(inTenant(b.companyId, (tx) => tx.$executeRawUnsafe(sql, ...params)));
+      expect(refusal.code).toBe('42501');
+      expect(refusal.message).toMatch(/row-level security/i);
+    });
   });
 
   describe('coverage guard: every tenant table must be protected', () => {

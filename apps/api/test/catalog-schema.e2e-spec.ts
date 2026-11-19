@@ -8,8 +8,13 @@ import {
   createIssueSchema,
   createItemSchema,
   createReceiptSchema,
+  cancelTransferSchema,
+  decideEditRequestSchema,
   decimalString,
+  dispatchTransferSchema,
+  reasonText,
   returnDetailsSchema,
+  voidMovementSchema,
 } from '@raseed/shared';
 import type { ZodTypeAny } from 'zod';
 
@@ -19,7 +24,7 @@ import type { ZodTypeAny } from 'zod';
 // (22001 / numeric overflow); a column wider is safe but is reported where it is
 // not deliberate. The tables are enumerated from the catalog, so a column added
 // or renamed by a later migration fails here until it is accounted for.
-const TABLES = ['categories', 'items', 'movements', 'item_balances'];
+const TABLES = ['categories', 'items', 'movements', 'item_balances', 'transfers', 'transfer_lines', 'edit_requests'];
 
 const DECIMAL_COLUMNS: { table: string; column: string; dp: number }[] = [
   { table: 'movements', column: 'qty', dp: QTY_DP },
@@ -32,6 +37,9 @@ const DECIMAL_COLUMNS: { table: string; column: string; dp: number }[] = [
   { table: 'item_balances', column: 'value', dp: MONEY_DP },
   { table: 'items', column: 'minQty', dp: QTY_DP },
   { table: 'items', column: 'm2PerBox', dp: QTY_DP },
+  { table: 'transfer_lines', column: 'sentQty', dp: QTY_DP },
+  { table: 'transfer_lines', column: 'receivedQty', dp: QTY_DP },
+  { table: 'transfer_lines', column: 'unitCost', dp: UNIT_COST_DP },
 ];
 
 /** The max() of a string field, looking through optional / transform / refine wrappers. */
@@ -60,6 +68,7 @@ const category = shapeOf(createCategorySchema);
 const receipt = shapeOf(createReceiptSchema);
 const issue = shapeOf(createIssueSchema);
 const returns = shapeOf(returnDetailsSchema);
+const dispatch = shapeOf(dispatchTransferSchema);
 
 // exact: the column must equal the validator. Not exact: it may be wider (returnNote
 // is deliberately wider than the 500 the validator allows).
@@ -81,6 +90,14 @@ const TEXT_COLUMNS: { table: string; column: string; schema: ZodTypeAny; exact: 
   { table: 'movements', column: 'element', schema: issue.element!, exact: true },
   { table: 'movements', column: 'supervisor', schema: issue.supervisor!, exact: true },
   { table: 'movements', column: 'returnNote', schema: returns.returnNote!, exact: false },
+  // M2. The void, adjustment, cancellation and edit-request reasons all share reasonText.
+  { table: 'movements', column: 'reason', schema: voidMovementSchema.shape.reason, exact: true },
+  { table: 'transfers', column: 'docNo', schema: dispatch.docNo!, exact: true },
+  // Deliberately wider than the 500 dispatch accepts, like returnNote.
+  { table: 'transfers', column: 'note', schema: dispatch.note!, exact: false },
+  { table: 'transfers', column: 'cancelReason', schema: cancelTransferSchema.shape.reason, exact: true },
+  { table: 'edit_requests', column: 'reason', schema: reasonText, exact: true },
+  { table: 'edit_requests', column: 'decisionNote', schema: decideEditRequestSchema.shape.note, exact: true },
 ];
 // Text columns with no shared validator yet. M5 must validate clientCommandId at 64.
 const UNVALIDATED_TEXT = [{ table: 'movements', column: 'clientCommandId', length: 64 }];

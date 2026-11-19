@@ -1,5 +1,5 @@
-// M0 + M1 subset. Later milestones add Transfer, TransferLine, PlanLine, Asset, AssetAssignment, EditRequest,
-// FieldDefinition, Invoice and ImportJob (HANDOVER section 15).
+// M0 + M1 + M2 subset. Later milestones add PlanLine, Asset, AssetAssignment, FieldDefinition, Invoice and
+// ImportJob (HANDOVER section 15).
 //
 // url       = the raseed_app role. Row Level Security applies. Serves requests.
 // directUrl = the raseed owner role. Used by Migrate and seed only.
@@ -64,6 +64,27 @@ enum ReturnReason {
   OTHER
 }
 
+// The three enums below mirror packages/shared/src/enums.ts value for value.
+// A drift is a runtime error nothing catches at compile time; src/prisma/enums-mirror.test.ts pins it.
+enum TransferStatus {
+  DISPATCHED
+  RECEIVED
+  PARTIALLY_RECEIVED
+  CANCELLED
+}
+
+enum EditRequestKind {
+  VOID
+  CORRECT
+}
+
+enum EditRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
 /// A subscribing organisation. The tenant root: its own key is `id`, every
 /// other tenant table keys on `companyId`.
 model Company {
@@ -75,14 +96,17 @@ model Company {
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
-  subscription Subscription?
-  projects     Project[]
-  users        User[]
-  auditLogs    AuditLog[]
-  categories   Category[]
-  items        Item[]
-  movements    Movement[]
-  itemBalances ItemBalance[]
+  subscription  Subscription?
+  projects      Project[]
+  users         User[]
+  auditLogs     AuditLog[]
+  categories    Category[]
+  items         Item[]
+  movements     Movement[]
+  itemBalances  ItemBalance[]
+  transfers     Transfer[]
+  transferLines TransferLine[]
+  editRequests  EditRequest[]
 
   @@map("companies")
 }
@@ -140,6 +164,9 @@ model Project {
   users        User[]
   movements    Movement[]
   itemBalances ItemBalance[]
+  transfersOut Transfer[]    @relation("TransferFrom")
+  transfersIn  Transfer[]    @relation("TransferTo")
+  editRequests EditRequest[]
 
   @@unique([companyId, name])
   // Target of the composite (companyId, id) foreign keys that stop a cross-tenant reference.
@@ -173,9 +200,14 @@ model User {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
-  company     Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  homeProject Project?   @relation(fields: [companyId, homeProjectId], references: [companyId, id], onDelete: NoAction)
-  movements   Movement[]
+  company             Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  homeProject         Project?      @relation(fields: [companyId, homeProjectId], references: [companyId, id], onDelete: NoAction)
+  movements           Movement[]
+  transfersDispatched Transfer[]    @relation("TransferDispatchedBy")
+  transfersReceived   Transfer[]    @relation("TransferReceivedBy")
+  transfersCancelled  Transfer[]    @relation("TransferCancelledBy")
+  editRequestsMade    EditRequest[] @relation("EditRequestRequestedBy")
+  editRequestsDecided EditRequest[] @relation("EditRequestDecidedBy")
 
   @@unique([companyId, id])
   @@index([companyId, active])
@@ -245,10 +277,11 @@ model Item {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  company      Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  category     Category      @relation(fields: [companyId, categoryId], references: [companyId, id], onDelete: NoAction)
-  movements    Movement[]
-  itemBalances ItemBalance[]
+  company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  category      Category       @relation(fields: [companyId, categoryId], references: [companyId, id], onDelete: NoAction)
+  movements     Movement[]
+  itemBalances  ItemBalance[]
+  transferLines TransferLine[]
 
   @@unique([companyId, code])
   @@unique([companyId, id])
@@ -257,65 +290,86 @@ model Item {
 }
 
 /// The append-only ledger (HANDOVER 7.2). The app role may INSERT and SELECT, and
-/// UPDATE only the valuation columns; see the m1_catalog_movements migration.
+/// UPDATE only the valuation columns; see the m1_catalog_movements and
+/// m2_corrections_transfers migrations.
 model Movement {
-  id               String            @id @default(uuid()) @db.Uuid
-  companyId        String            @db.Uuid
-  projectId        String            @db.Uuid
-  itemId           String            @db.Uuid
-  type             MovementType
+  id                 String            @id @default(uuid()) @db.Uuid
+  companyId          String            @db.Uuid
+  projectId          String            @db.Uuid
+  itemId             String            @db.Uuid
+  type               MovementType
   /// D-010: ADJUSTMENT and VOID are not fixed by type, so direction is stored per row.
-  direction        MovementDirection
+  direction          MovementDirection
   /// Always positive; `direction` carries the sign.
-  qty              Decimal           @db.Decimal(18, 3)
+  qty                Decimal           @db.Decimal(18, 3)
   /// Entered price. Scale 4: spreadsheet prices derived from a bulk total are real input.
-  unitPrice        Decimal?          @db.Decimal(18, 4)
-  pricePending     Boolean           @default(false)
+  unitPrice          Decimal?          @db.Decimal(18, 4)
+  pricePending       Boolean           @default(false)
   /// Computed by valuation (replay owns it).
-  unitCost         Decimal?          @db.Decimal(18, 4)
-  totalValue       Decimal?          @db.Decimal(18, 2)
+  unitCost           Decimal?          @db.Decimal(18, 4)
+  totalValue         Decimal?          @db.Decimal(18, 2)
   /// Cost established elsewhere: a TRANSFER_IN enters at the source average,
   /// a RETURN_FROM_SITE at its issue cost (HANDOVER 7.3).
-  sourceUnitCost   Decimal?          @db.Decimal(18, 4)
+  sourceUnitCost     Decimal?          @db.Decimal(18, 4)
   /// The movement that cost came from. M1 writes neither this nor sourceUnitCost.
-  sourceMovementId String?           @db.Uuid
-  occurredAt       DateTime
-  createdAt        DateTime          @default(now())
-  createdById      String            @db.Uuid
-  docNo            String?           @db.VarChar(100)
-  supplier         String?           @db.VarChar(200)
-  block            String?           @db.VarChar(100)
-  floor            String?           @db.VarChar(100)
-  apartment        String?           @db.VarChar(100)
-  element          String?           @db.VarChar(100)
-  supervisor       String?           @db.VarChar(200)
-  expiryDate       DateTime?         @db.Date
-  returnReason     ReturnReason?
-  returnNote       String?           @db.VarChar(1000)
-  /// Plain column until the Transfer table lands in M2.
-  transferLineId   String?           @db.Uuid
-  voidsMovementId  String?           @unique @db.Uuid
-  voided           Boolean           @default(false)
+  sourceMovementId   String?           @db.Uuid
+  /// Why an ADJUSTMENT or VOID was recorded. The movements_reason_required CHECK makes it
+  /// mandatory for those two types. Written once, never updated.
+  reason             String?           @db.VarChar(1000)
+  /// On a correction's new row: the movement it replaces (whose VOID is recorded alongside).
+  replacesMovementId String?           @unique @db.Uuid
+  /// The approved edit request this row was written for, if any.
+  editRequestId      String?           @db.Uuid
+  occurredAt         DateTime
+  createdAt          DateTime          @default(now())
+  createdById        String            @db.Uuid
+  docNo              String?           @db.VarChar(100)
+  supplier           String?           @db.VarChar(200)
+  block              String?           @db.VarChar(100)
+  floor              String?           @db.VarChar(100)
+  apartment          String?           @db.VarChar(100)
+  element            String?           @db.VarChar(100)
+  supervisor         String?           @db.VarChar(200)
+  expiryDate         DateTime?         @db.Date
+  returnReason       ReturnReason?
+  returnNote         String?           @db.VarChar(1000)
+  /// The transfer line a TRANSFER_OUT / TRANSFER_IN belongs to. The link runs this way only:
+  /// a line's movements are found by (transferLineId, type), so neither row needs the other first.
+  transferLineId     String?           @db.Uuid
+  voidsMovementId    String?           @unique @db.Uuid
+  voided             Boolean           @default(false)
   /// Offline idempotency (M5).
-  clientCommandId  String?           @unique @db.VarChar(64)
-  customFields     Json?
+  clientCommandId    String?           @unique @db.VarChar(64)
+  customFields       Json?
 
-  company          Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  project          Project    @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: NoAction)
-  item             Item       @relation(fields: [companyId, itemId], references: [companyId, id], onDelete: NoAction)
-  createdBy        User       @relation(fields: [companyId, createdById], references: [companyId, id], onDelete: NoAction)
-  voidsMovement    Movement?  @relation("MovementVoid", fields: [companyId, voidsMovementId], references: [companyId, id], onDelete: NoAction)
+  company                Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  project                Project       @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: NoAction)
+  item                   Item          @relation(fields: [companyId, itemId], references: [companyId, id], onDelete: NoAction)
+  createdBy              User          @relation(fields: [companyId, createdById], references: [companyId, id], onDelete: NoAction)
+  voidsMovement          Movement?     @relation("MovementVoid", fields: [companyId, voidsMovementId], references: [companyId, id], onDelete: NoAction)
   // Modelled as a list only because a composite (companyId, voidsMovementId) relation must be
   // non-unique to Prisma; voidsMovementId @unique above still allows at most one void per movement.
-  voidedBy         Movement[] @relation("MovementVoid")
-  sourceMovement   Movement?  @relation("MovementSource", fields: [companyId, sourceMovementId], references: [companyId, id], onDelete: NoAction)
-  derivedMovements Movement[] @relation("MovementSource")
+  voidedBy               Movement[]    @relation("MovementVoid")
+  sourceMovement         Movement?     @relation("MovementSource", fields: [companyId, sourceMovementId], references: [companyId, id], onDelete: NoAction)
+  derivedMovements       Movement[]    @relation("MovementSource")
+  replacesMovement       Movement?     @relation("MovementReplacement", fields: [companyId, replacesMovementId], references: [companyId, id], onDelete: NoAction)
+  // A list for the same reason as voidedBy: replacesMovementId @unique still allows at most one.
+  replacedBy             Movement[]    @relation("MovementReplacement")
+  transferLine           TransferLine? @relation(fields: [companyId, transferLineId], references: [companyId, id], onDelete: NoAction)
+  editRequest            EditRequest?  @relation("EditRequestMovements", fields: [companyId, editRequestId], references: [companyId, id], onDelete: NoAction)
+  editRequests           EditRequest[] @relation("EditRequestTarget")
+  voidForRequests        EditRequest[] @relation("EditRequestVoid")
+  replacementForRequests EditRequest[] @relation("EditRequestReplacement")
 
   @@unique([companyId, id])
   // The replay read order, so a 10k-movement item card needs no sort.
   @@index([companyId, projectId, itemId, occurredAt, createdAt, id])
   // The price-pending alert (HANDOVER 7.8).
   @@index([companyId, projectId, pricePending])
+  // "Which rows took their cost from this one": re-deriving sourceUnitCost (D-018).
+  @@index([companyId, sourceMovementId])
+  // A transfer line's out/in pair.
+  @@index([companyId, transferLineId])
   @@map("movements")
 }
 
@@ -336,4 +390,104 @@ model ItemBalance {
   @@id([projectId, itemId])
   @@index([companyId])
   @@map("item_balances")
+}
+
+/// Stock moved between two projects of one company (HANDOVER 7.4). Dispatch writes the
+/// TRANSFER_OUT rows, receipt the TRANSFER_IN rows. The app role may INSERT and SELECT, and
+/// UPDATE only the lifecycle columns; see the m2_corrections_transfers migration.
+model Transfer {
+  id             String         @id @default(uuid()) @db.Uuid
+  companyId      String         @db.Uuid
+  fromProjectId  String         @db.Uuid
+  toProjectId    String         @db.Uuid
+  status         TransferStatus @default(DISPATCHED)
+  /// Dispatch business date.
+  occurredAt     DateTime
+  dispatchedById String         @db.Uuid
+  docNo          String?        @db.VarChar(100)
+  note           String?        @db.VarChar(1000)
+  /// Receipt business date.
+  receivedAt     DateTime?
+  receivedById   String?        @db.Uuid
+  cancelledAt    DateTime?
+  cancelledById  String?        @db.Uuid
+  cancelReason   String?        @db.VarChar(1000)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  company      Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fromProject  Project        @relation("TransferFrom", fields: [companyId, fromProjectId], references: [companyId, id], onDelete: NoAction)
+  toProject    Project        @relation("TransferTo", fields: [companyId, toProjectId], references: [companyId, id], onDelete: NoAction)
+  dispatchedBy User           @relation("TransferDispatchedBy", fields: [companyId, dispatchedById], references: [companyId, id], onDelete: NoAction)
+  receivedBy   User?          @relation("TransferReceivedBy", fields: [companyId, receivedById], references: [companyId, id], onDelete: NoAction)
+  cancelledBy  User?          @relation("TransferCancelledBy", fields: [companyId, cancelledById], references: [companyId, id], onDelete: NoAction)
+  lines        TransferLine[]
+
+  @@unique([companyId, id])
+  @@index([companyId, status])
+  @@index([companyId, toProjectId, status])
+  @@index([companyId, fromProjectId, status])
+  @@map("transfers")
+}
+
+/// One item on a transfer. Holds no movement ids: movements.transferLineId points here, and
+/// a two-way link would make the first insert of either row impossible without a DEFERRABLE
+/// constraint, which Prisma cannot model.
+model TransferLine {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @db.Uuid
+  transferId  String   @db.Uuid
+  itemId      String   @db.Uuid
+  sentQty     Decimal  @db.Decimal(18, 3)
+  receivedQty Decimal? @db.Decimal(18, 3)
+  unitCost    Decimal? @db.Decimal(18, 4)
+
+  company   Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  transfer  Transfer   @relation(fields: [companyId, transferId], references: [companyId, id], onDelete: NoAction)
+  item      Item       @relation(fields: [companyId, itemId], references: [companyId, id], onDelete: NoAction)
+  movements Movement[]
+
+  @@unique([transferId, itemId])
+  // Target of movements' composite (companyId, transferLineId) foreign key.
+  @@unique([companyId, id])
+  @@map("transfer_lines")
+}
+
+/// A request to void or correct a movement. At most one PENDING request per movement: the
+/// edit_requests_one_pending partial unique index, which Prisma cannot express, lives in the
+/// m2_corrections_transfers migration.
+model EditRequest {
+  id                    String            @id @default(uuid()) @db.Uuid
+  companyId             String            @db.Uuid
+  projectId             String            @db.Uuid
+  movementId            String            @db.Uuid
+  kind                  EditRequestKind
+  status                EditRequestStatus @default(PENDING)
+  /// CORRECT only: the proposed replacement values.
+  proposed              Json?
+  reason                String            @db.VarChar(1000)
+  requestedById         String            @db.Uuid
+  decidedById           String?           @db.Uuid
+  decidedAt             DateTime?
+  decisionNote          String?           @db.VarChar(1000)
+  /// Set on approval: the VOID row written.
+  voidMovementId        String?           @db.Uuid
+  /// Set on approval of a CORRECT: the replacement row written.
+  replacementMovementId String?           @db.Uuid
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+
+  company             Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  project             Project    @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: NoAction)
+  movement            Movement   @relation("EditRequestTarget", fields: [companyId, movementId], references: [companyId, id], onDelete: NoAction)
+  requestedBy         User       @relation("EditRequestRequestedBy", fields: [companyId, requestedById], references: [companyId, id], onDelete: NoAction)
+  decidedBy           User?      @relation("EditRequestDecidedBy", fields: [companyId, decidedById], references: [companyId, id], onDelete: NoAction)
+  voidMovement        Movement?  @relation("EditRequestVoid", fields: [companyId, voidMovementId], references: [companyId, id], onDelete: NoAction)
+  replacementMovement Movement?  @relation("EditRequestReplacement", fields: [companyId, replacementMovementId], references: [companyId, id], onDelete: NoAction)
+  resultingMovements  Movement[] @relation("EditRequestMovements")
+
+  // Target of movements' composite (companyId, editRequestId) foreign key.
+  @@unique([companyId, id])
+  @@index([companyId, status, createdAt])
+  @@map("edit_requests")
 }

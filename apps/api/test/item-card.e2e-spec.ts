@@ -267,7 +267,7 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
     it('keeps voided movements and their VOID rows visible, struck through, and out of the balance', async () => {
       await raw({ type: 'RECEIPT', direction: 'IN', qty: '10', unitPrice: '100', occurredAt: new Date(daysAgo(4)) });
       const wrong = await raw({ type: 'RECEIPT', direction: 'IN', qty: '5', unitPrice: '100', occurredAt: new Date(daysAgo(3)), voided: true });
-      const reversal = await raw({ type: 'VOID', direction: 'OUT', qty: '5', voidsMovementId: wrong.id, occurredAt: new Date(daysAgo(2)) });
+      const reversal = await raw({ type: 'VOID', direction: 'OUT', qty: '5', reason: 'Entered against the wrong item', voidsMovementId: wrong.id, occurredAt: new Date(daysAgo(2)) });
       await raw({ type: 'RECEIPT', direction: 'IN', qty: '2', unitPrice: '100', occurredAt: new Date(daysAgo(1)) });
 
       const res = await card(`?projectId=${projectId}`).expect(200);
@@ -286,7 +286,7 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
     it('treats a movement targeted by a live VOID as voided even if its own flag was never set', async () => {
       await raw({ type: 'RECEIPT', direction: 'IN', qty: '10', unitPrice: '100', occurredAt: new Date(daysAgo(4)) });
       const target = await raw({ type: 'RECEIPT', direction: 'IN', qty: '5', unitPrice: '100', occurredAt: new Date(daysAgo(3)) });
-      await raw({ type: 'VOID', direction: 'OUT', qty: '5', voidsMovementId: target.id, occurredAt: new Date(daysAgo(2)) });
+      await raw({ type: 'VOID', direction: 'OUT', qty: '5', reason: 'Entered twice', voidsMovementId: target.id, occurredAt: new Date(daysAgo(2)) });
 
       const res = await card(`?projectId=${projectId}`).expect(200);
 

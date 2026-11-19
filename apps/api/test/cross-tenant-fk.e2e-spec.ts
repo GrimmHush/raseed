@@ -1,6 +1,13 @@
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
-import { deleteLedgerFixture, insertLedgerFixture, type LedgerFixture } from './helpers/ledger-fixture';
+import {
+  deleteLedgerFixture,
+  insertLedgerFixture,
+  insertTransferFixture,
+  type LedgerFixture,
+  type TransferFixture,
+} from './helpers/ledger-fixture';
+import { pgRejection } from './helpers/pg-error';
 
 // Foreign keys are not subject to Row Level Security, so only a composite
 // (companyId, id) constraint can stop a row in one company referencing another
@@ -56,6 +63,74 @@ describe('cross-tenant references are refused by the database', () => {
     });
     it('refuses another company movement as the cost source', async () => {
       await expect(insertMovement({ source: b.movementId })).rejects.toThrow(FK);
+    });
+  });
+
+  // M2. A shares one fixture transfer, so each refusal below differs from its control by one id.
+  describe('M2 transfers, transfer lines, edit requests and the new movement references', () => {
+    let ta: TransferFixture;
+    let tb: TransferFixture;
+    beforeAll(async () => {
+      ta = await insertTransferFixture(admin, a);
+      tb = await insertTransferFixture(admin, b);
+    });
+
+    const insertLine = (over: Partial<{ transferId: string; itemId: string }> = {}) =>
+      admin.$executeRaw`INSERT INTO transfer_lines (id, "companyId", "transferId", "itemId", "sentQty")
+        VALUES (${randomUUID()}::uuid, ${a.companyId}::uuid, ${over.transferId ?? ta.transferId}::uuid,
+          ${over.itemId ?? a.itemId}::uuid, 1)`;
+    // A second item for the controls: (transferId, itemId) is unique, and the fixture line holds a.itemId.
+    const secondItem = async () => {
+      const id = randomUUID();
+      await admin.$executeRaw`INSERT INTO items (id, "companyId", code, "nameEn", "categoryId", unit, "createdAt", "updatedAt")
+        VALUES (${id}::uuid, ${a.companyId}::uuid, ${`T-${id.slice(0, 8)}`}, 'Tile', ${a.categoryId}::uuid, 'box', now(), now())`;
+      return id;
+    };
+
+    it('transfer_lines: refuses another company item with 23503, accepts its own', async () => {
+      const refusal = await pgRejection(insertLine({ itemId: b.itemId }));
+      expect(refusal.code).toBe('23503');
+      await expect(insertLine({ itemId: await secondItem() })).resolves.toBe(1);
+    });
+    it('transfer_lines: refuses another company transfer', async () => {
+      expect((await pgRejection(insertLine({ transferId: tb.transferId, itemId: await secondItem() }))).code).toBe('23503');
+    });
+
+    const insertTransfer = (over: Partial<{ from: string; to: string; by: string }> = {}) =>
+      admin.$executeRaw`INSERT INTO transfers (id, "companyId", "fromProjectId", "toProjectId", "occurredAt", "dispatchedById", "updatedAt")
+        VALUES (${randomUUID()}::uuid, ${a.companyId}::uuid, ${over.from ?? a.projectId}::uuid, ${over.to ?? ta.toProjectId}::uuid,
+          now(), ${over.by ?? a.userId}::uuid, now())`;
+    it('transfers: refuses another company project at either end or as dispatcher, accepts its own', async () => {
+      await expect(insertTransfer()).resolves.toBe(1);
+      expect((await pgRejection(insertTransfer({ from: b.projectId }))).code).toBe('23503');
+      expect((await pgRejection(insertTransfer({ to: b.projectId }))).code).toBe('23503');
+      expect((await pgRejection(insertTransfer({ by: b.userId }))).code).toBe('23503');
+    });
+
+    const insertRequest = (over: Partial<{ projectId: string; movementId: string; by: string }> = {}) =>
+      admin.$executeRaw`INSERT INTO edit_requests (id, "companyId", "projectId", "movementId", kind, reason, "requestedById", status, "updatedAt")
+        VALUES (${randomUUID()}::uuid, ${a.companyId}::uuid, ${over.projectId ?? a.projectId}::uuid,
+          ${over.movementId ?? a.movementId}::uuid, 'VOID', 'x', ${over.by ?? a.userId}::uuid, 'CANCELLED', now())`;
+    it('edit_requests: refuses another company project, movement or requester, accepts its own', async () => {
+      await expect(insertRequest()).resolves.toBe(1);
+      expect((await pgRejection(insertRequest({ projectId: b.projectId }))).code).toBe('23503');
+      expect((await pgRejection(insertRequest({ movementId: b.movementId }))).code).toBe('23503');
+      expect((await pgRejection(insertRequest({ by: b.userId }))).code).toBe('23503');
+    });
+
+    const insertLinked = (col: 'transferLineId' | 'editRequestId' | 'replacesMovementId', value: string) =>
+      admin.$executeRawUnsafe(
+        `INSERT INTO movements (id, "companyId", "projectId", "itemId", type, direction, qty, "occurredAt", "createdById", "${col}")
+         VALUES (gen_random_uuid(), $1::uuid, $2::uuid, $3::uuid, 'ISSUE', 'OUT', 1, now(), $4::uuid, $5::uuid)`,
+        a.companyId, a.projectId, a.itemId, a.userId, value,
+      );
+    it('movements: refuses another company transfer line, edit request or replaced movement, accepts its own', async () => {
+      await expect(insertLinked('transferLineId', ta.transferLineId)).resolves.toBe(1);
+      await expect(insertLinked('editRequestId', ta.editRequestId)).resolves.toBe(1);
+      await expect(insertLinked('replacesMovementId', a.movementId)).resolves.toBe(1);
+      expect((await pgRejection(insertLinked('transferLineId', tb.transferLineId))).code).toBe('23503');
+      expect((await pgRejection(insertLinked('editRequestId', tb.editRequestId))).code).toBe('23503');
+      expect((await pgRejection(insertLinked('replacesMovementId', b.movementId))).code).toBe('23503');
     });
   });
 
