@@ -57,5 +57,19 @@
     "notes": "Notes (optional)",
     "confirm": "Record return",
     "invalid": "Check this value."
+  },
+  "form": {
+    "newTitle": "New asset",
+    "editTitle": "Edit asset",
+    "name": "Name",
+    "category": "Category (optional)",
+    "unitPrice": "Unit price",
+    "totalQty": "Total units",
+    "notes": "Notes (optional)",
+    "serials": "Serial numbers (optional)",
+    "serialsHint": "One per line.",
+    "save": "Save",
+    "new": "New asset",
+    "edit": "Edit"
   }
 }

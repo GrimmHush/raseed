@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import {
   AssetCondition,
   assignAssetSchema,
+  createAssetSchema,
+  updateAssetSchema,
   dayInZone,
   ERROR_CODES,
   formatInt,
@@ -12,9 +14,9 @@ import {
   type LocaleValue,
 } from '@raseed/shared';
 import { ApiError } from '../api/client';
-import { useApi, type Project } from '../api/queries';
+import { useApi, type Asset, type Project } from '../api/queries';
 import { useCompanyTimeZone } from '../auth/AuthProvider';
-import { useErrorText } from '../auth/formErrors';
+import { serverFields, useErrorText } from '../auth/formErrors';
 import { instantFor } from './movementBody';
 import { westernDigits } from './westernDigits';
 import { Alert } from './ui/Alert';
@@ -28,7 +30,7 @@ import { SelectField } from './ui/SelectField';
  * no close() in its cleanup, because unmounting removes the element and a close() there would fire
  * `close` after StrictMode re-opens it. Mounted only while wanted, so each opening starts empty.
  */
-function Modal({ titleId, title, onClose, onSubmit, children, confirm, saving }: {
+export function Modal({ titleId, title, onClose, onSubmit, children, confirm, saving }: {
   titleId: string;
   title: string;
   onClose: () => void;
@@ -111,6 +113,13 @@ export function AssignDialog({ assetId, assetName, projects, onClose, onDone }: 
       await api.assignAsset(assetId, parsed.data);
       onDone();
     } catch (error) {
+      // A server 422 naming the project or the person marks those fields, as the client-side refine does.
+      const named = serverFields(error).map((f) => f.path.split('.')[0]);
+      if (named.includes('projectId') || named.includes('personName')) {
+        setErrors({ projectId: t('assign.needsTarget') });
+        setSaving(false);
+        return;
+      }
       const available = error instanceof ApiError ? error.details?.available : undefined;
       setFailure(
         error instanceof ApiError && error.code === ERROR_CODES.ASSET_INSUFFICIENT_QTY && typeof available === 'number'
@@ -128,11 +137,22 @@ export function AssignDialog({ assetId, assetName, projects, onClose, onDone }: 
       <Field id="assign-qty" label={t('assign.qty')} error={errors.qty ? t('assign.invalid') : undefined}>
         <Input ltr className="min-h-11" inputMode="numeric" value={qty} onChange={(e) => setQty(westernDigits(e.target.value))} />
       </Field>
-      <SelectField id="assign-project" label={t('assign.project')} className="min-h-11" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-        <option value="">{t('assign.noProject')}</option>
-        {active.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-      </SelectField>
-      <Field id="assign-person" label={t('assign.person')} error={errors.projectId}>
+      <div className="space-y-1.5">
+        <SelectField
+          id="assign-project"
+          label={t('assign.project')}
+          className="min-h-11"
+          value={projectId}
+          onChange={(e) => setProjectId(e.target.value)}
+          aria-invalid={errors.projectId ? true : undefined}
+          aria-describedby={errors.projectId ? 'assign-project-error' : undefined}
+        >
+          <option value="">{t('assign.noProject')}</option>
+          {active.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </SelectField>
+        {errors.projectId && <p id="assign-project-error" className="text-sm text-red-700">{errors.projectId}</p>}
+      </div>
+      <Field id="assign-person" label={t('assign.person')} error={errors.personName ?? errors.projectId}>
         <Input className="min-h-11" value={person} onChange={(e) => setPerson(e.target.value)} />
       </Field>
       <Field id="assign-issued" label={t('assign.issuedAt')} error={errors.issuedAt ? t('assign.invalid') : undefined}>
@@ -203,6 +223,90 @@ export function ReturnDialog({ assignmentId, qty, onClose, onDone }: {
       <Field id="return-notes" label={t('return.notes')} error={errors.notes ? t('return.invalid') : undefined}>
         <Input className="min-h-11" value={notes} onChange={(e) => setNotes(e.target.value)} />
       </Field>
+    </Modal>
+  );
+}
+
+const TEXTAREA = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-start text-base outline-none transition focus:ring-2 focus:ring-brand-500/40';
+
+/**
+ * Creates an asset, or edits one when `asset` is given (D-028). The shared schemas decide what is valid;
+ * a total below what is assigned is the server's refusal, shown translated. The figures shown afterwards
+ * are re-read from the server by the caller.
+ */
+export function AssetFormDialog({ asset, details, onClose, onDone }: {
+  asset?: Asset;
+  details?: { notes: string | null; serialNumbers: string[] };
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const { t } = useTranslation('assets');
+  const api = useApi();
+  const { forError, forIssues } = useErrorText();
+  const [name, setName] = useState(asset?.name ?? '');
+  const [category, setCategory] = useState(asset?.category ?? '');
+  const [unitPrice, setUnitPrice] = useState(asset?.unitPrice ?? '');
+  const [totalQty, setTotalQty] = useState(asset ? String(asset.totalQty) : '');
+  const [notes, setNotes] = useState(details?.notes ?? '');
+  const [serials, setSerials] = useState((details?.serialNumbers ?? []).join('\n'));
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [failure, setFailure] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFailure(null);
+    const qtyText = westernDigits(totalQty).trim();
+    const body = {
+      name: name.trim(),
+      // On edit an emptied optional field is sent empty, which clears it; on create it is left out.
+      ...(category.trim() || asset ? { category: category.trim() } : {}),
+      unitPrice: westernDigits(unitPrice).trim(),
+      totalQty: /^\d+$/.test(qtyText) ? Number(qtyText) : Number.NaN,
+      ...(notes.trim() || asset ? { notes: notes.trim() } : {}),
+      serialNumbers: serials.split('\n').map((x) => x.trim()).filter(Boolean),
+    };
+    const parsed = (asset ? updateAssetSchema : createAssetSchema).safeParse(body);
+    if (!parsed.success) {
+      setErrors(forIssues(parsed.error.issues));
+      return;
+    }
+    setErrors({});
+    setSaving(true);
+    try {
+      if (asset) await api.updateAsset(asset.id, parsed.data);
+      else await api.createAsset(createAssetSchema.parse(body));
+      onDone();
+    } catch (error) {
+      setFailure(forError(error));
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal titleId="asset-form-title" title={asset ? t('form.editTitle') : t('form.newTitle')} onClose={onClose} onSubmit={(e) => void submit(e)} confirm={t('form.save')} saving={saving}>
+      {failure && <Alert>{failure}</Alert>}
+      <Field id="asset-name" label={t('form.name')} error={errors.name}>
+        <Input className="min-h-11" value={name} onChange={(e) => setName(e.target.value)} />
+      </Field>
+      <Field id="asset-category" label={t('form.category')} error={errors.category}>
+        <Input className="min-h-11" value={category} onChange={(e) => setCategory(e.target.value)} />
+      </Field>
+      <Field id="asset-price" label={t('form.unitPrice')} error={errors.unitPrice}>
+        <Input ltr className="min-h-11" inputMode="decimal" value={unitPrice} onChange={(e) => setUnitPrice(westernDigits(e.target.value))} />
+      </Field>
+      <Field id="asset-total" label={t('form.totalQty')} error={errors.totalQty}>
+        <Input ltr className="min-h-11" inputMode="numeric" value={totalQty} onChange={(e) => setTotalQty(westernDigits(e.target.value))} />
+      </Field>
+      <Field id="asset-notes" label={t('form.notes')} error={errors.notes}>
+        <Input className="min-h-11" value={notes} onChange={(e) => setNotes(e.target.value)} />
+      </Field>
+      <div className="space-y-1.5">
+        <label htmlFor="asset-serials" className="block text-sm font-semibold text-slate-700">{t('form.serials')}</label>
+        <textarea id="asset-serials" dir="ltr" /* logical-css-ignore: serial numbers are direction-fixed content */ rows={4} className={TEXTAREA} value={serials} onChange={(e) => setSerials(e.target.value)} aria-describedby="asset-serials-hint" />
+        <p id="asset-serials-hint" className="text-xs text-slate-500">{t('form.serialsHint')}</p>
+        {errors.serialNumbers && <p className="text-sm text-red-700">{errors.serialNumbers}</p>}
+      </div>
     </Modal>
   );
 }

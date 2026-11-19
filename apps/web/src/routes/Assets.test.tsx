@@ -1,10 +1,10 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
-import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { bodyOf, callsTo, reply, stubApi, type Reply } from '../test/stubApi';
 import { COMPANY_ZONE, LATE, NAIROBI_DAY } from '../test/timeZone';
 import { AssetDetail } from './AssetDetail';
 import { Assets } from './Assets';
@@ -94,7 +94,7 @@ describe('Assets', () => {
     // The archived project is not offered.
     expect(within(dialog).queryByRole('option', { name: 'Old site' })).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Assign' }));
-    expect(within(dialog).getByText('Choose a project or enter a person.')).toBeInTheDocument();
+    expect(within(dialog).getAllByText('Choose a project or enter a person.')).toHaveLength(2);
     expect(callsTo(mock, '/assign')).toHaveLength(0);
 
     await user.selectOptions(within(dialog).getByLabelText('Project'), P1);
@@ -149,5 +149,100 @@ describe('Assets', () => {
     expect(rows[0]!.textContent).toContain('Zed Newest');
     expect(rows[1]!.textContent).toContain('Amy Oldest');
     expect(screen.getByTestId('fig-available').textContent).toBe('10,342');
+  });
+  it('a slow response for the previous asset never replaces the one on screen', async () => {
+    const B1 = '66666666-6666-4666-8666-666666666666';
+    let releaseA: (r: Reply) => void = () => undefined;
+    const slowA = new Promise<Reply>((resolve) => { releaseA = resolve; });
+    function Go() {
+      const navigate = useNavigate();
+      return <button onClick={() => void navigate(`/assets/${B1}`)}>go to B</button>;
+    }
+    stubApi({
+      '/auth/refresh': sessionAs('STORES_MANAGER'),
+      '/projects': reply(200, { projects: [project(P1, 'Westlands')] }),
+      [`/assets/${A1}`]: (() => slowA) as unknown as Reply,
+      [`/assets/${B1}`]: reply(200, detail([], { id: B1, name: 'Scaffold set' })),
+    });
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={[`/assets/${A1}`]}>
+          <Go />
+          <Routes><Route path="/assets/:id" element={<AssetDetail />} /></Routes>
+        </MemoryRouter>
+      </AuthProvider>,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'go to B' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Scaffold set' })).toBeInTheDocument();
+    releaseA(reply(200, detail([], { name: 'Concrete mixer' })));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Scaffold set');
+  });
+
+  it('SM creates an asset and sees it listed with the server figures', async () => {
+    let created = false;
+    const mock = openList('STORES_MANAGER', {
+      '/assets': (init) => {
+        if (init.method === 'POST') {
+          created = true;
+          return reply(201, asset());
+        }
+        return reply(200, created ? [asset({ totalQty: 7, outstandingQty: 0, lostQty: 0, availableQty: 7, value: '10503.50' })] : []);
+      },
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'New asset' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(callsTo(mock, '/assets').filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toHaveLength(0);
+    await user.type(within(dialog).getByLabelText('Name'), 'Concrete mixer');
+    await user.type(within(dialog).getByLabelText('Unit price'), '1500.5');
+    await user.type(within(dialog).getByLabelText('Total units'), '7');
+    await user.type(within(dialog).getByLabelText('Serial numbers (optional)'), 'S1{Enter}{Enter}S2');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    const row = await screen.findByTestId('asset-row');
+    expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual(['Machinery', '7', '0', '0', '7', '1,500.50', '10,503.50']);
+    const post = callsTo(mock, '/assets').find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
+    expect(bodyOf(post)).toEqual({ name: 'Concrete mixer', unitPrice: '1500.5', totalQty: 7, serialNumbers: ['S1', 'S2'] });
+  });
+
+  it('lowering totalQty below assigned shows the translated error', async () => {
+    const mock = openDetail('STORES_MANAGER', {
+      [`/assets/${A1}`]: (init) => (init.method === 'PATCH'
+        ? reply(409, { code: 'ASSET_QTY_BELOW_ASSIGNED', details: { outstanding: 2000, lost: 3 } })
+        : reply(200, detail([]))),
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText('Name')).toHaveValue('Concrete mixer');
+    await user.clear(within(dialog).getByLabelText('Total units'));
+    await user.type(within(dialog).getByLabelText('Total units'), '5');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByText('The total cannot be lower than the units currently assigned.')).toBeInTheDocument();
+    const patch = callsTo(mock, `/assets/${A1}`).find(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH');
+    expect(bodyOf(patch)).toMatchObject({ totalQty: 5 });
+  });
+
+  it('storekeeper sees neither New asset nor Edit', async () => {
+    openList('STOREKEEPER', { '/assets': reply(200, [asset()]) });
+    await screen.findByTestId('asset-row');
+    expect(screen.queryByRole('button', { name: 'New asset' })).not.toBeInTheDocument();
+  });
+
+  it('storekeeper sees no Edit on the detail', async () => {
+    openDetail('STOREKEEPER', { [`/assets/${A1}`]: reply(200, detail([])) });
+    await screen.findByTestId('fig-available');
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+  });
+
+  it('the project-or-person error shows on both fields', async () => {
+    openDetail('STORES_MANAGER', { [`/assets/${A1}`]: reply(200, detail([])) });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Assign' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Assign' }));
+    expect(within(dialog).getAllByText('Choose a project or enter a person.')).toHaveLength(2);
   });
 });
