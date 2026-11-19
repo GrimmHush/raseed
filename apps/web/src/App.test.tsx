@@ -32,6 +32,7 @@ describe('navigation targets', () => {
   it('tells a registered route from a missing one', () => {
     // Controls: without these the test above passes if isRealRoute is always true or always false.
     expect(isRealRoute('/settings/projects')).toBe(true);
+    expect(isRealRoute('/plan')).toBe(true);
     expect(isRealRoute('/no/such/page')).toBe(false);
   });
 });

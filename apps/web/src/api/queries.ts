@@ -245,7 +245,44 @@ export interface EditRequestPage {
 
 export type EditRequestBody =
   | { kind: 'VOID'; movementId: string; reason: string }
-  | { kind: 'CORRECT'; movementId: string; reason: string; replacement: EntryBody };
+  | { kind: 'CORRECT'; movementId: string; reason: string; replacement: EntryBody }
+  /** An over-plan issue held for a manager (D-026): `proposed` is the exact issue body the server refused. */
+  | { kind: 'ISSUE'; reason: string; proposed: IssueBody };
+
+/** One plan line as GET /plans answers (D-026). `plannedQty` is a decimal string. */
+export interface PlanLine {
+  id: string;
+  projectId: string;
+  itemId: string;
+  block: string | null;
+  element: string | null;
+  plannedQty: string;
+  item: { id: string; code: string; nameEn: string | null; nameAr: string | null; unit: string };
+}
+
+/** One row of plan vs actual. Every figure is the server's: the screen does no arithmetic on them. */
+export interface PlanVsActualRow {
+  planLineId: string;
+  item: { id: string; code: string; nameEn: string | null; nameAr: string | null; unit: string };
+  block: string | null;
+  element: string | null;
+  planned: string;
+  issued: string;
+  returned: string;
+  actual: string;
+  remaining: string;
+  /** Percent to one decimal place, as a string. */
+  pctUsed: string;
+  overrun: boolean;
+}
+
+/** One line the over-plan refusal names (PLAN_APPROVAL_REQUIRED details). */
+export interface OverPlanLine {
+  planLineId: string;
+  planned: string;
+  actual: string;
+  requested: string;
+}
 
 /** The movement as the API echoes it back. Only what a caller reads is typed. */
 export interface Movement {
@@ -493,6 +530,11 @@ export function createApi(fetcher: Fetcher) {
     approveEditRequest: (id: string, input: { note?: string }) => fetcher<EditRequestView>(`/edit-requests/${id}/approve`, json('POST', input)),
     rejectEditRequest: (id: string, input: { note?: string }) => fetcher<EditRequestView>(`/edit-requests/${id}/reject`, json('POST', input)),
     cancelEditRequest: (id: string) => fetcher<EditRequestView>(`/edit-requests/${id}/cancel`, { method: 'POST' }),
+    planVsActual: (projectId: string) => fetcher<{ rows: PlanVsActualRow[] }>(`/plans/vs-actual${qs({ projectId })}`),
+    createPlanLine: (input: { projectId: string; itemId: string; block?: string; element?: string; plannedQty: string }) =>
+      fetcher<PlanLine>('/plans', json('POST', input)),
+    updatePlanLine: (id: string, input: { plannedQty: string }) => fetcher<PlanLine>(`/plans/${id}`, json('PATCH', input)),
+    deletePlanLine: (id: string) => fetcher<void>(`/plans/${id}`, { method: 'DELETE' }),
     createEditRequest: (input: EditRequestBody) => fetcher<{ id: string; status: string }>('/edit-requests', json('POST', input)),
     /**
      * The late price entry of section 7.3. The server replays the item's ledger from this receipt

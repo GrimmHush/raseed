@@ -1,0 +1,298 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
+import { createPlanLineSchema, formatQty, Role, updatePlanLineSchema, type LocaleValue } from '@raseed/shared';
+import { useApi, type Item, type PlanVsActualRow, type Project, type ProjectLists } from '../api/queries';
+import { useAuth } from '../auth/AuthProvider';
+import { useErrorText } from '../auth/formErrors';
+import { AppHeader } from '../components/AppHeader';
+import { displayName } from '../components/itemName';
+import { ItemPicker } from '../components/ItemPicker';
+import { IssueFields, NO_TAGS, type TagField, type Tags } from '../components/movement-fields/IssueFields';
+import { Alert } from '../components/ui/Alert';
+import { Button } from '../components/ui/Button';
+import { Field } from '../components/ui/Field';
+import { Input } from '../components/ui/Input';
+import { SelectField } from '../components/ui/SelectField';
+import { westernDigits } from '../components/westernDigits';
+
+const PLAN_TAGS: readonly TagField[] = ['block', 'element'];
+const EMPTY_LISTS: ProjectLists = { BLOCK: [], FLOOR: [], ELEMENT: [] };
+
+/** One row's controls for a stores manager: change the planned quantity, or delete the line. */
+function LineActions({ row, onChanged }: { row: PlanVsActualRow; onChanged: () => Promise<void> }) {
+  const { t } = useTranslation('plan');
+  const api = useApi();
+  const { forError, forIssues } = useErrorText();
+  const [editing, setEditing] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [qty, setQty] = useState(row.planned);
+  const [qtyError, setQtyError] = useState<string | undefined>();
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function run(action: () => Promise<unknown>): Promise<boolean> {
+    setError(null);
+    setBusy(true);
+    try {
+      await action();
+      await onChanged();
+      return true;
+    } catch (failure) {
+      setError(forError(failure));
+      setBusy(false);
+      return false;
+    }
+  }
+
+  async function onSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const parsed = updatePlanLineSchema.safeParse({ plannedQty: westernDigits(qty).trim() });
+    if (!parsed.success) {
+      setQtyError(forIssues(parsed.error.issues).plannedQty);
+      return;
+    }
+    setQtyError(undefined);
+    // On success the table reloads and this row is rebuilt from the server's figures.
+    await run(() => api.updatePlanLine(row.planLineId, parsed.data));
+  }
+
+  if (editing) {
+    return (
+      <form onSubmit={(event) => void onSave(event)} noValidate className="flex flex-wrap items-start gap-2">
+        {error && <Alert>{error}</Alert>}
+        <div className="w-28">
+          <Field id={`planned-${row.planLineId}`} label={t('planned')} error={qtyError}>
+            <Input ltr className="min-h-11" inputMode="decimal" value={qty} onChange={(event) => setQty(westernDigits(event.target.value))} />
+          </Field>
+        </div>
+        <Button type="submit" loading={busy} className="mt-7 min-h-11">{t('save')}</Button>
+        <Button variant="ghost" disabled={busy} className="mt-7 min-h-11" onClick={() => { setEditing(false); setQty(row.planned); setQtyError(undefined); setError(null); }}>
+          {t('cancel')}
+        </Button>
+      </form>
+    );
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      {error && <Alert>{error}</Alert>}
+      <Button variant="ghost" className="min-h-11" onClick={() => setEditing(true)}>{t('edit')}</Button>
+      {confirming ? (
+        <>
+          <Button className="min-h-11" loading={busy} onClick={() => void run(() => api.deletePlanLine(row.planLineId))}>{t('confirmDelete')}</Button>
+          <Button variant="ghost" disabled={busy} className="min-h-11" onClick={() => setConfirming(false)}>{t('cancel')}</Button>
+        </>
+      ) : (
+        <Button variant="ghost" className="min-h-11" onClick={() => setConfirming(true)}>{t('delete')}</Button>
+      )}
+    </div>
+  );
+}
+
+/** The stores manager's form for a new plan line: an item, optionally a block and element, and the planned quantity. */
+function AddLine({ projectId, onAdded }: { projectId: string; onAdded: () => Promise<void> }) {
+  const { t } = useTranslation('plan');
+  const api = useApi();
+  const { forError, forIssues } = useErrorText();
+  const [item, setItem] = useState<Item | null>(null);
+  const [tags, setTags] = useState<Tags>(NO_TAGS);
+  const [qty, setQty] = useState('');
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  // The lists read for one project: a different project's lists are never offered for this one.
+  const [listed, setListed] = useState<{ projectId: string; lists: ProjectLists } | null>(null);
+
+  // The same lists the issue form offers (D-025). A failed read leaves block and element free text:
+  // the server's tag check is the one that constrains them.
+  useEffect(() => {
+    let live = true;
+    api.getProjectLists(projectId).then(
+      (lists) => { if (live) setListed({ projectId, lists }); },
+      () => { if (live) setListed({ projectId, lists: EMPTY_LISTS }); },
+    );
+    return () => { live = false; };
+  }, [api, projectId]);
+  const lists = listed?.projectId === projectId ? listed.lists : null;
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    const block = tags.block.trim();
+    const element = tags.element.trim();
+    const parsed = createPlanLineSchema.safeParse({
+      projectId,
+      itemId: item?.id ?? '',
+      ...(block ? { block } : {}),
+      ...(element ? { element } : {}),
+      plannedQty: westernDigits(qty).trim(),
+    });
+    if (!parsed.success) {
+      setErrors(forIssues(parsed.error.issues));
+      return;
+    }
+    setErrors({});
+    setSaving(true);
+    try {
+      await api.createPlanLine(parsed.data);
+      setItem(null);
+      setTags(NO_TAGS);
+      setQty('');
+      await onAdded();
+    } catch (failure) {
+      setError(forError(failure));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form onSubmit={(event) => void onSubmit(event)} noValidate className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
+      <h2 className="text-lg font-semibold text-slate-900">{t('addTitle')}</h2>
+      {error && <Alert>{error}</Alert>}
+      <ItemPicker selected={item} onSelect={setItem} onClear={() => setItem(null)} error={errors.itemId} />
+      {lists && (
+        <IssueFields
+          fields={PLAN_TAGS}
+          lists={lists}
+          tags={tags}
+          onChange={(field, value) => setTags((current) => ({ ...current, [field]: value }))}
+          refused={{}}
+        />
+      )}
+      <p className="text-xs text-slate-500">{t('tagsHint')}</p>
+      <Field id="plan-qty" label={t('planned')} error={errors.plannedQty}>
+        <Input ltr className="min-h-11" inputMode="decimal" value={qty} onChange={(event) => setQty(westernDigits(event.target.value))} />
+      </Field>
+      <Button type="submit" loading={saving} className="min-h-11">{t('add')}</Button>
+    </form>
+  );
+}
+
+/**
+ * Plan vs actual (HANDOVER 7.6, D-026). Every figure is the server's and shown as given: planned,
+ * issued, returned, actual, remaining and the percentage used are never recomputed here, so the screen
+ * cannot disagree with the alert or the over-plan check. A line past its plan is red. Every role reads;
+ * the stores manager alone adds, edits and deletes lines (the API refuses anyone else).
+ */
+export function Plan() {
+  const { t, i18n } = useTranslation(['plan', 'common']);
+  const { session } = useAuth();
+  const api = useApi();
+  const { forError } = useErrorText();
+  const locale = i18n.language as LocaleValue;
+  const canEdit = session?.user.role === Role.STORES_MANAGER;
+  const [projects, setProjects] = useState<Project[] | null>(null);
+  const [projectId, setProjectId] = useState('');
+  const [rows, setRows] = useState<PlanVsActualRow[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const signedIn = session !== null;
+  useEffect(() => {
+    if (!signedIn) return;
+    let live = true;
+    api.listProjects().then(
+      ({ projects: list }) => {
+        if (!live) return;
+        setProjects(list);
+        // A scoped role has one project; asking it to pick it would be a pointless step.
+        if (list.length === 1) setProjectId(list[0]!.id);
+      },
+      (failure) => { if (live) setLoadError(forError(failure)); },
+    );
+    return () => { live = false; };
+  }, [api, forError, signedIn]);
+
+  const load = useCallback(async () => {
+    if (!projectId) {
+      setRows(null);
+      return;
+    }
+    try {
+      const result = await api.planVsActual(projectId);
+      setRows(result.rows);
+      setLoadError(null);
+    } catch (failure) {
+      setRows(null);
+      setLoadError(forError(failure));
+    }
+  }, [api, forError, projectId]);
+  useEffect(() => { void load(); }, [load]);
+
+  if (!session) return null;
+
+  const th = 'px-3 py-2 text-start text-xs font-semibold text-slate-600';
+  const td = 'px-3 py-2 text-start align-top tabular-nums';
+  return (
+    <div className="min-h-dvh">
+      <AppHeader />
+      <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+        <h1 className="text-2xl font-bold text-slate-900">{t('plan:title')}</h1>
+        <p className="text-sm text-slate-600">{t('plan:intro')}</p>
+
+        {projects && projects.length === 0 && <p className="text-slate-600">{t('plan:noProjects')}</p>}
+        {projects && projects.length > 1 && (
+          <SelectField id="plan-project" label={t('plan:project')} className="min-h-11" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
+            <option value="">{t('plan:projectPlaceholder')}</option>
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </SelectField>
+        )}
+
+        {loadError && (
+          <div className="space-y-2">
+            <Alert>{loadError}</Alert>
+            <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
+          </div>
+        )}
+
+        {rows && rows.length === 0 && <p className="text-slate-600">{t('plan:empty')}</p>}
+        {rows && rows.length > 0 && (
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+            <table className="w-full text-sm">
+              <thead>
+                <tr>
+                  <th scope="col" className={th}>{t('plan:item')}</th>
+                  <th scope="col" className={th}>{t('plan:block')}</th>
+                  <th scope="col" className={th}>{t('plan:element')}</th>
+                  <th scope="col" className={th}>{t('plan:planned')}</th>
+                  <th scope="col" className={th}>{t('plan:issued')}</th>
+                  <th scope="col" className={th}>{t('plan:returned')}</th>
+                  <th scope="col" className={th}>{t('plan:actual')}</th>
+                  <th scope="col" className={th}>{t('plan:remaining')}</th>
+                  <th scope="col" className={th}>{t('plan:pctUsed')}</th>
+                  {canEdit && <th scope="col" className={th}><span className="sr-only">{t('plan:actions')}</span></th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {rows.map((row) => (
+                  <tr
+                    key={row.planLineId}
+                    data-testid="plan-row"
+                    data-overrun={row.overrun ? 'true' : 'false'}
+                    className={row.overrun ? 'bg-red-50 font-semibold text-red-800' : 'text-slate-900'}
+                  >
+                    <th scope="row" className={`${td} font-medium`}>
+                      <bdi className="font-mono">{row.item.code}</bdi> <bdi>{displayName(row.item, locale)}</bdi>
+                      {row.overrun && <span className="ms-2 rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold">{t('plan:overrun')}</span>}
+                    </th>
+                    <td className={td}>{row.block ? <bdi>{row.block}</bdi> : t('plan:any')}</td>
+                    <td className={td}>{row.element ? <bdi>{row.element}</bdi> : t('plan:any')}</td>
+                    <td className={td}>{formatQty(row.planned, locale)} <bdi>{row.item.unit}</bdi></td>
+                    <td className={td}>{formatQty(row.issued, locale)}</td>
+                    <td className={td}>{formatQty(row.returned, locale)}</td>
+                    <td className={td}>{formatQty(row.actual, locale)}</td>
+                    <td className={td}>{formatQty(row.remaining, locale)}</td>
+                    <td className={td}>{t('plan:percent', { value: formatQty(row.pctUsed, locale) })}</td>
+                    {canEdit && <td className={td}><LineActions row={row} onChanged={load} /></td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {canEdit && projectId && <AddLine projectId={projectId} onAdded={load} />}
+      </main>
+    </div>
+  );
+}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dayInZone, dec, EditRequestStatus, formatMoney, formatQty, Role, type LocaleValue } from '@raseed/shared';
-import { useApi, type EditRequestMovement, type EditRequestView } from '../api/queries';
+import { useApi, type EditRequestMovement, type EditRequestView, type Item } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
@@ -106,28 +106,50 @@ const STATUS_TONE: Record<string, string> = {
 };
 
 /**
- * An ISSUE request (D-026): an over-plan issue waiting for approval. It names no movement, so only
- * the proposed body is shown, minimally; the full view is Task 10's.
+ * An ISSUE request (D-026): an over-plan issue waiting for approval. It names no movement and `proposed`
+ * carries only the item's id, so the item is read to show its code and name; until it arrives (or if
+ * it cannot be read) the rest of the issue is still shown. The requester's reason is the point of the
+ * request, so it is shown whole.
  */
 function ProposedIssueSummary({ request, locale }: { request: EditRequestView; locale: LocaleValue }) {
   const { t } = useTranslation('movements');
   const timeZone = useCompanyTimeZone();
+  const api = useApi();
   const proposed = request.proposed ?? {};
   const text = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
+  const itemId = text(proposed.itemId);
+  const [item, setItem] = useState<Item | null>(null);
+  useEffect(() => {
+    if (!itemId) return;
+    let live = true;
+    api.getItem(itemId).then(
+      (found) => { if (live) setItem(found); },
+      () => undefined,
+    );
+    return () => { live = false; };
+  }, [api, itemId]);
   const qty = text(proposed.qty);
   const at = text(proposed.occurredAt);
   const day = at && !Number.isNaN(new Date(at).getTime()) ? dayInZone(at, timeZone) : null;
   const tags = [text(proposed.block), text(proposed.element)].filter((v): v is string => v !== null);
   return (
     <div className="space-y-1">
-      <p className="font-semibold text-slate-900">{t('editRequests.kindIssue')}</p>
+      <p className="font-semibold text-slate-900">
+        {t('editRequests.kindIssue')}
+        {item && (
+          <>
+            {': '}<bdi className="font-mono">{item.code}</bdi> <bdi>{displayName(item, locale)}</bdi>
+          </>
+        )}
+      </p>
       <p className="text-sm text-slate-600">
-        {qty === null ? DASH : formatQty(qty, locale)} · {day ?? DASH}
+        {qty === null ? DASH : formatQty(qty, locale)}
+        {item && <> <bdi>{item.unit}</bdi></>} · {day ?? DASH}
         {tags.map((tag) => (
           <span key={tag}> · <bdi>{tag}</bdi></span>
         ))}
       </p>
-      <p className="text-sm text-slate-700"><bdi>{request.reason}</bdi></p>
+      <p className="text-sm text-slate-700">{t('editRequests.reasonLabel')}: <bdi>{request.reason}</bdi></p>
     </div>
   );
 }

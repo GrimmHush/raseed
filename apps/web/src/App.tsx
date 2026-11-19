@@ -12,6 +12,7 @@ import { ItemCard } from './routes/ItemCard';
 import { ItemForm } from './routes/ItemForm';
 import { Login } from './routes/Login';
 import { MovementEntry } from './routes/MovementEntry';
+import { Plan } from './routes/Plan';
 import { Projects } from './routes/Projects';
 import { ProjectLists } from './routes/ProjectLists';
 import { Signup } from './routes/Signup';
@@ -85,6 +86,8 @@ export const appRoutes: RouteObject[] = [
     path: '/transfers/new',
     element: <RequireAuth><RequireRole roles={[Role.STOREKEEPER, Role.STORES_MANAGER]}><TransferNew /></RequireRole></RequireAuth>,
   },
+  // Every role reads the plan (the API scopes it by project); only the stores manager edits it (section 4).
+  { path: '/plan', element: <RequireAuth><Plan /></RequireAuth> },
   { path: '/transfers/:id', element: <RequireAuth><TransferDetail /></RequireAuth> },
   { path: '*', element: <Navigate to="/" replace /> },
 ];

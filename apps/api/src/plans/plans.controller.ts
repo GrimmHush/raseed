@@ -1,9 +1,11 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import {
   createPlanLineSchema,
+  planProjectQuerySchema,
   Role,
   updatePlanLineSchema,
   type CreatePlanLineInput,
+  type PlanProjectQuery,
   type UpdatePlanLineInput,
 } from '@raseed/shared';
 import { z } from 'zod';
@@ -12,7 +14,7 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { PlansService } from './plans.service';
 
 const idParam = new ZodValidationPipe(z.string().uuid());
-const projectQuery = new ZodValidationPipe(z.object({ projectId: z.string().uuid() }));
+const projectQuery = new ZodValidationPipe(planProjectQuerySchema);
 
 /** HANDOVER 7.6: the stores manager plans; every role reads, scoped in the service by the project asked for. */
 @Controller('plans')
@@ -20,12 +22,12 @@ export class PlansController {
   constructor(private readonly plans: PlansService) {}
 
   @Get()
-  list(@Query(projectQuery) query: { projectId: string }) {
+  list(@Query(projectQuery) query: PlanProjectQuery) {
     return this.plans.list(query.projectId);
   }
 
   @Get('vs-actual')
-  vsActual(@Query(projectQuery) query: { projectId: string }) {
+  vsActual(@Query(projectQuery) query: PlanProjectQuery) {
     return this.plans.vsActual(query.projectId);
   }
 

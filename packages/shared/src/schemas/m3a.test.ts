@@ -3,6 +3,7 @@ import {
   assignAssetSchema,
   createAssetSchema,
   createPlanLineSchema,
+  planProjectQuerySchema,
   updateCompanySchema,
   upsertItemMinSchema,
 } from '../index';
@@ -32,5 +33,10 @@ describe('M3a schemas', () => {
   it('createAssetSchema validates', () => {
     expect(createAssetSchema.safeParse({ name: 'Drill', unitPrice: '10', totalQty: 2 }).success).toBe(true);
     expect(createAssetSchema.safeParse({ name: 'Drill', unitPrice: '10', totalQty: -1 }).success).toBe(false);
+  });
+  it('planProjectQuerySchema needs a project uuid', () => {
+    expect(planProjectQuerySchema.safeParse({ projectId: id }).success).toBe(true);
+    expect(planProjectQuerySchema.safeParse({ projectId: 'nope' }).success).toBe(false);
+    expect(planProjectQuerySchema.safeParse({}).success).toBe(false);
   });
 });

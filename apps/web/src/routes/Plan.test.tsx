@@ -1,0 +1,122 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthProvider } from '../auth/AuthProvider';
+import { initI18n, setLocale } from '../i18n';
+import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { COMPANY_ZONE } from '../test/timeZone';
+import { Plan } from './Plan';
+
+const P1 = '11111111-1111-4111-8111-111111111111';
+const I1 = '33333333-3333-4333-8333-333333333333';
+const VS = `/plans/vs-actual?projectId=${P1}`;
+const LISTS = `/projects/${P1}/lists`;
+
+const sessionAs = (role: string) =>
+  reply(200, {
+    accessToken: 't',
+    user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId: P1 },
+    company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: COMPANY_ZONE },
+  });
+
+const project = { id: P1, name: 'Westlands', status: 'ACTIVE', extraSeats: 0, storekeeperCanEnterPrices: false, requireApprovalOverPlan: true, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z' };
+const cement = {
+  id: I1, code: 'CEM-01', nameEn: 'Cement', nameAr: 'أسمنت', categoryId: 'c', unit: 'bag', minQty: null,
+  tracksExpiry: false, dimensions: null, pcsPerBox: null, m2PerBox: null, imageUrl: null, notes: null,
+  customFields: null, active: true, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z',
+};
+const row = (over: Record<string, unknown> = {}) => ({
+  planLineId: 'L1', item: { id: I1, code: 'CEM-01', nameEn: 'Cement', nameAr: 'أسمنت', unit: 'bag' }, block: null, element: null,
+  planned: '100', issued: '40', returned: '5', actual: '35', remaining: '65', pctUsed: '35.0', overrun: false, ...over,
+});
+
+function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}) {
+  const mock = stubApi({
+    '/auth/refresh': sessionAs(role),
+    '/projects': reply(200, { projects: [project] }),
+    [LISTS]: reply(200, { BLOCK: [], FLOOR: [], ELEMENT: [] }),
+    ...handlers,
+  });
+  render(
+    <AuthProvider>
+      <MemoryRouter><Plan /></MemoryRouter>
+    </AuthProvider>,
+  );
+  return mock;
+}
+
+describe('Plan', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('plan table shows planned/actual/remaining/% from the server; overrun rows red; no client arithmetic', async () => {
+    // The figures are deliberately not self-consistent (remaining is not planned - actual): whatever the
+    // server says is what is shown, and a client that calculated anything would show something else.
+    open('ACCOUNTANT', {
+      [VS]: reply(200, {
+        rows: [
+          row(),
+          row({ planLineId: 'L2', block: 'Block A', planned: '10', issued: '14', returned: '1', actual: '13', remaining: '-3', pctUsed: '130.0', overrun: true }),
+          row({ planLineId: 'L3', planned: '50', issued: '1', returned: '0', actual: '1', remaining: '77', pctUsed: '9.5' }),
+        ],
+      }),
+    });
+    const rows = await screen.findAllByTestId('plan-row');
+    expect(rows).toHaveLength(3);
+    const cells = (r: HTMLElement) => within(r).getAllByRole('cell').map((c) => c.textContent);
+    expect(cells(rows[0]!)).toEqual(['All', 'All', '100 bag', '40', '5', '35', '65', '35%']);
+    expect(cells(rows[1]!)).toEqual(['Block A', 'All', '10 bag', '14', '1', '13', '-3', '130%']);
+    expect(cells(rows[2]!)).toEqual(['All', 'All', '50 bag', '1', '0', '1', '77', '9.5%']);
+    expect(rows[1]).toHaveAttribute('data-overrun', 'true');
+    expect(rows[1]!.className).toContain('text-red-800');
+    expect(rows[0]).toHaveAttribute('data-overrun', 'false');
+    expect(rows[0]!.className).not.toContain('red');
+    expect(within(rows[1]!).getByText('Over plan')).toBeInTheDocument();
+    // Reading only: no controls for a role that may not edit.
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add line' })).not.toBeInTheDocument();
+  });
+
+  it('SM adds and edits a line; PLAN_LINE_TAKEN translated', async () => {
+    let created = false;
+    const mock = open('STORES_MANAGER', {
+      [VS]: () => reply(200, { rows: [row()] }),
+      '/catalog/items?q=ce': reply(200, { items: [cement], nextCursor: null }),
+      '/plans': (init) => (init.method === 'POST'
+        ? (created ? reply(201, {}) : ((created = true), reply(409, { code: 'PLAN_LINE_TAKEN' })))
+        : reply(200, [])),
+      '/plans/L1': reply(200, {}),
+    });
+    const u = userEvent.setup();
+    await screen.findByTestId('plan-row');
+
+    // Add: the first attempt names a taken line, the second succeeds.
+    await u.type(screen.getByRole('searchbox', { name: 'Find an item' }), 'ce');
+    await u.click(await screen.findByRole('button', { name: /CEM-01/ }));
+    await u.type(screen.getByLabelText('Planned'), '25');
+    await u.click(screen.getByRole('button', { name: 'Add line' }));
+    expect(await screen.findByText('This item already has a plan line for that block and element.')).toBeInTheDocument();
+    const posts = () => callsTo(mock, '/plans').filter(([, init]) => init?.method === 'POST');
+    expect(bodyOf(posts()[0])).toEqual({ projectId: P1, itemId: I1, plannedQty: '25' });
+    await u.click(screen.getByRole('button', { name: 'Add line' }));
+    await waitFor(() => expect(posts()).toHaveLength(2));
+    // The table is read again after a write.
+    await waitFor(() => expect(callsTo(mock, VS).length).toBeGreaterThanOrEqual(2));
+
+    // Edit: only the planned quantity changes.
+    await u.click(screen.getByRole('button', { name: 'Edit' }));
+    const input = screen.getAllByLabelText('Planned').find((el) => (el as HTMLInputElement).value === '100')!;
+    await u.clear(input);
+    await u.type(input, '120');
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(callsTo(mock, '/plans/L1')).toHaveLength(1));
+    const patch = callsTo(mock, '/plans/L1')[0]!;
+    expect(patch[1]?.method).toBe('PATCH');
+    expect(bodyOf(patch)).toEqual({ plannedQty: '120' });
+  });
+});
