@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildEntry, earliestAllowedDay, exceedsAvailable, instantFor, localDay, movementFieldErrors, type EntryValues } from './movementBody';
+import { dayInZone } from '@raseed/shared';
+import { buildEntry, earliestAllowedDay, exceedsAvailable, instantFor, movementFieldErrors, type EntryValues } from './movementBody';
+
+/** The company zone for the arithmetic cases below. */
+const TZ = 'UTC';
+const localDay = (at: Date) => dayInZone(at, TZ);
 
 const U = '11111111-1111-4111-8111-111111111111';
 const NOW = new Date('2026-11-11T08:30:00.000Z');
@@ -22,8 +27,16 @@ describe('exceedsAvailable', () => {
 
 describe('instantFor', () => {
   it('is the moment of entry for today and noon UTC for any other day', () => {
-    expect(instantFor(localDay(NOW), NOW)).toBe(NOW.toISOString());
-    expect(instantFor('2026-11-04', NOW)).toBe('2026-11-04T12:00:00.000Z');
+    expect(instantFor(localDay(NOW), NOW, TZ)).toBe(NOW.toISOString());
+    expect(instantFor('2026-11-04', NOW, TZ)).toBe('2026-11-04T12:00:00.000Z');
+  });
+
+  // D-024: "today" is the company's. 22:30Z on the 18th is the 19th in Nairobi, so the 19th is
+  // today there (the moment of entry, never a future noon UTC) and the 18th is a past day.
+  it("treats the company's today as today, even when the device's day differs", () => {
+    const late = new Date('2026-11-18T22:30:00.000Z');
+    expect(instantFor('2026-11-19', late, 'Africa/Nairobi')).toBe(late.toISOString());
+    expect(instantFor('2026-11-18', late, 'Africa/Nairobi')).toBe('2026-11-18T12:00:00.000Z');
   });
 });
 
@@ -58,38 +71,38 @@ describe('buildEntry', () => {
   const base: EntryValues = { type: 'RECEIPT', projectId: U, itemId: U, qty: '8', date: localDay(NOW), price: '', priceOffered: true };
 
   it('builds a receipt without a price when none was typed', () => {
-    const built = buildEntry(base, NOW);
+    const built = buildEntry(base, NOW, TZ);
     expect(built.ok && built.body).not.toHaveProperty('unitPrice');
   });
 
   it('drops a price that was not on offer, whatever the field still holds', () => {
-    const built = buildEntry({ ...base, price: '10', priceOffered: false }, NOW);
+    const built = buildEntry({ ...base, price: '10', priceOffered: false }, NOW, TZ);
     expect(built.ok && built.body).not.toHaveProperty('unitPrice');
   });
 
   it('accepts a free delivery priced at zero, which is not the same as no price', () => {
-    const built = buildEntry({ ...base, price: '0' }, NOW);
+    const built = buildEntry({ ...base, price: '0' }, NOW, TZ);
     expect(built.ok && (built.body as { unitPrice?: string }).unitPrice).toBe('0');
   });
 
   it('refuses a future day with the future-date message, not a generic one', () => {
-    expect(buildEntry({ ...base, date: '2026-11-13' }, NOW)).toEqual({ ok: false, errors: { future: true } });
+    expect(buildEntry({ ...base, date: '2026-11-13' }, NOW, TZ)).toEqual({ ok: false, errors: { future: true } });
   });
 
   it('reads Arabic-Indic and Eastern Arabic-Indic digits in the quantity and the price, whoever called it', () => {
-    const arabic = buildEntry({ ...base, qty: '١٢٫٥', price: '٧٢٥' }, NOW);
+    const arabic = buildEntry({ ...base, qty: '١٢٫٥', price: '٧٢٥' }, NOW, TZ);
     expect(arabic.ok && arabic.body).toMatchObject({ qty: '12.5', unitPrice: '725' });
-    const eastern = buildEntry({ ...base, qty: '۸', price: '۷۲۵' }, NOW);
+    const eastern = buildEntry({ ...base, qty: '۸', price: '۷۲۵' }, NOW, TZ);
     expect(eastern.ok && eastern.body).toMatchObject({ qty: '8', unitPrice: '725' });
   });
 
   it('reads an Arabic-digit unit cost on an opening balance', () => {
-    const built = buildEntry({ ...base, type: 'OPENING_BALANCE', price: '٧٠٠' }, NOW);
+    const built = buildEntry({ ...base, type: 'OPENING_BALANCE', price: '٧٠٠' }, NOW, TZ);
     expect(built.ok && built.body).toMatchObject({ unitCost: '700' });
   });
 
   it('refuses zero, which the API refuses too', () => {
-    expect(buildEntry({ ...base, qty: '0' }, NOW)).toEqual({ ok: false, errors: { qty: true } });
+    expect(buildEntry({ ...base, qty: '0' }, NOW, TZ)).toEqual({ ok: false, errors: { qty: true } });
   });
 
   describe('a correction or edit request (originalOccurredAt given)', () => {
@@ -97,20 +110,20 @@ describe('buildEntry', () => {
 
     it("sends the original's instant verbatim when the date is untouched today, not the moment of entry", () => {
       const original = '2026-11-11T06:00:00.000Z';
-      const built = buildEntry({ ...base, date: localDay(new Date(original)), originalOccurredAt: original }, NOW);
+      const built = buildEntry({ ...base, date: localDay(new Date(original)), originalOccurredAt: original }, NOW, TZ);
       expect(occurredOf(built)).toBe(original);
     });
 
     it("sends the original's instant verbatim when the date is an untouched past day, not noon UTC", () => {
       const original = '2026-11-05T15:00:00.000Z';
-      const built = buildEntry({ ...base, date: localDay(new Date(original)), originalOccurredAt: original }, NOW);
+      const built = buildEntry({ ...base, date: localDay(new Date(original)), originalOccurredAt: original }, NOW, TZ);
       expect(occurredOf(built)).toBe(original);
     });
 
     it('still converts a date the user changed', () => {
       const original = '2026-11-05T15:00:00.000Z';
-      expect(occurredOf(buildEntry({ ...base, date: '2026-11-06', originalOccurredAt: original }, NOW))).toBe('2026-11-06T12:00:00.000Z');
-      expect(occurredOf(buildEntry({ ...base, date: localDay(NOW), originalOccurredAt: original }, NOW))).toBe(NOW.toISOString());
+      expect(occurredOf(buildEntry({ ...base, date: '2026-11-06', originalOccurredAt: original }, NOW, TZ))).toBe('2026-11-06T12:00:00.000Z');
+      expect(occurredOf(buildEntry({ ...base, date: localDay(NOW), originalOccurredAt: original }, NOW, TZ))).toBe(NOW.toISOString());
     });
   });
 });
@@ -127,20 +140,20 @@ describe('movementFieldErrors', () => {
 
   it('requires a note for OTHER, and sends the source only when one was chosen', () => {
     const ret: EntryValues = { ...base, type: 'RETURN_FROM_SITE', priceOffered: false, returnReason: 'OTHER' };
-    const bad = buildEntry(ret, NOW);
+    const bad = buildEntry(ret, NOW, TZ);
     expect(!bad.ok && bad.errors).toEqual({ returnNote: true });
-    const good = buildEntry({ ...ret, returnReason: 'DAMAGED', sourceMovementId: '' }, NOW);
+    const good = buildEntry({ ...ret, returnReason: 'DAMAGED', sourceMovementId: '' }, NOW, TZ);
     expect(good.ok && good.body).toMatchObject({ returnReason: 'DAMAGED' });
     expect(good.ok && good.body).not.toHaveProperty('sourceMovementId');
   });
 
   it('sends an adjustment cost for IN only and a change reason when one is asked for', () => {
     const adj: EntryValues = { ...base, type: 'ADJUSTMENT', direction: 'OUT', reason: 'Count', price: '5', changeReason: 'ab' };
-    const refused = buildEntry(adj, NOW);
+    const refused = buildEntry(adj, NOW, TZ);
     expect(!refused.ok && refused.errors).toEqual({ changeReason: true });
-    const out = buildEntry({ ...adj, changeReason: 'Miscounted' }, NOW);
+    const out = buildEntry({ ...adj, changeReason: 'Miscounted' }, NOW, TZ);
     expect(out.ok && out.body).not.toHaveProperty('unitCost');
     expect(out.ok && out.changeReason).toBe('Miscounted');
-    expect(buildEntry({ ...adj, direction: 'IN', changeReason: undefined }, NOW)).toMatchObject({ ok: true, body: { unitCost: '5' } });
+    expect(buildEntry({ ...adj, direction: 'IN', changeReason: undefined }, NOW, TZ)).toMatchObject({ ok: true, body: { unitCost: '5' } });
   });
 });

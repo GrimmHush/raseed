@@ -1,22 +1,23 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { dayInZone, zonedDayBounds } from '@raseed/shared';
 import { useApi, type AuditRow } from '../api/queries';
 import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
-import { localDay } from '../components/movementBody';
+import { useCompanyTimeZone } from '../auth/AuthProvider';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 
-/** A date input's day, as the start (or end) of that day on the reader's own calendar, in UTC for the API. */
-const dayStart = (day: string) => new Date(`${day}T00:00:00`).toISOString();
-const dayEnd = (day: string) => new Date(`${day}T23:59:59.999`).toISOString();
+/** A date input's day, as the first instant (or last millisecond) of that day in the company's zone (D-024). */
+const dayStart = (day: string, timeZone: string) => zonedDayBounds(day, timeZone).start.toISOString();
+const dayEnd = (day: string, timeZone: string) => zonedDayBounds(day, timeZone).end.toISOString();
 
 const json = (value: unknown) => (value === null || value === undefined ? '' : JSON.stringify(value, null, 2));
 
 /**
- * Management's audit trail (D-023). The time is the reader's local day (D-017), in Western digits, never
+ * Management's audit trail (D-023). The time is the company-zone day (D-024), in Western digits, never
  * `toLocaleDateString`. An action code with no label is shown as the code itself, so a newer API never
  * leaves a blank cell.
  */
@@ -24,6 +25,7 @@ export function AuditLog() {
   const { t } = useTranslation(['settings', 'common']);
   const api = useApi();
   const { forError } = useErrorText();
+  const timeZone = useCompanyTimeZone();
   const [entity, setEntity] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -40,8 +42,8 @@ export function AuditLog() {
     try {
       const page = await api.listAuditLogs({
         ...(entity.trim() ? { entity: entity.trim() } : {}),
-        ...(from ? { from: dayStart(from) } : {}),
-        ...(to ? { to: dayEnd(to) } : {}),
+        ...(from ? { from: dayStart(from, timeZone) } : {}),
+        ...(to ? { to: dayEnd(to, timeZone) } : {}),
         ...(after ? { cursor: after } : {}),
       });
       if (mine !== latest.current) return;
@@ -52,7 +54,7 @@ export function AuditLog() {
       if (mine !== latest.current) return;
       setError(forError(failure));
     }
-  }, [api, forError, entity, from, to]);
+  }, [api, forError, entity, from, to, timeZone]);
 
   useEffect(() => {
     setRows(null);
@@ -113,7 +115,7 @@ export function AuditLog() {
                   return (
                     <Fragment key={row.id}>
                       <tr>
-                        <td className={td}><bdi>{localDay(new Date(row.at))}</bdi></td>
+                        <td className={td}><bdi>{dayInZone(row.at, timeZone)}</bdi></td>
                         <td className={td}>{row.actor ? <bdi>{row.actor.name}</bdi> : t('settings:audit.system')}</td>
                         <td className={td}>{t(`settings:audit.actions.${row.action}`, { defaultValue: row.action })}</td>
                         <td className={td}><bdi>{row.entity}</bdi></td>

@@ -33,12 +33,18 @@ a day that starts at 03:00 local time is the wrong day for half the morning shif
     refused). The service turns them into `zonedDayBounds(from, tz).start` and
     `zonedDayBounds(to, tz).end`, so a DST day keeps its true length.
   - M3a's alert windows (expiry, overdue transfers) use the same helpers.
-- The web card sends the date inputs' days as they are and dates every row with
-  `dayInZone(row.occurredAt, session.company.timezone)`: the day the API counts the row in. The
-  back-dating input's lower bound (`earliestAllowedDay`) counts from the company's today too.
-- Entry is unchanged: `movementBody.localDay`/`instantFor` still pick the day on the reader's own
-  device and send an instant (today's actual instant, any other day as noon UTC). Noon UTC is the
-  same calendar day in every zone from UTC-11 to UTC+11, which covers every market this is sold in.
+- The web reads the zone through one hook, `useCompanyTimeZone()` (the session's
+  `company.timezone`), and shows every instant as a day through one helper,
+  `dayInZone(instant, timeZone)`. That covers the item card, the transfers list and detail, the
+  return-source picker, edit requests and the audit log. No code path slices an ISO string or reads
+  the device's calendar to get a day. The card sends its date inputs' days as they are, and the
+  audit log turns its filter days into `zonedDayBounds` instants.
+- Date inputs offer company days. A form defaults to the company's today, and its `max` is the
+  company's today. On the movement and dispatch forms, the back-dating lower bound
+  (`earliestAllowedDay`) counts from the company's today, so `min <= max` whatever zone the device
+  is in. `instantFor(day, now, timeZone)` sends the moment of entry for the company's today and
+  noon UTC for any other day. Noon UTC is the same calendar day in every zone from UTC-11 to
+  UTC+11, which covers every market this is sold in.
 
 **Consequences.**
 - The card's display and its window agree by construction, whatever zone the reader's device is in.
@@ -47,9 +53,7 @@ a day that starts at 03:00 local time is the wrong day for half the morning shif
   ledger is the company's record, and two readers must never date one row differently.
 - Changing the timezone re-dates nothing stored (instants are instants) but moves every day
   boundary from then on, including which rows a saved window covers. It is audited for that reason.
-- Other screens that print a day (audit log, edit requests, transfers) still use the reader's local
-  day or the UTC slice. They filter nothing on the server by day, so they cannot disagree with a
-  window; moving them onto the company day is a display follow-up, not a correctness fix.
+- Every day the web displays is a company-zone day. No screen is deferred.
 - Tested with the process zone pinned to UTC (web) and with explicit instants on either side of
   midnight in Nairobi (API), so a pass cannot come from the machine's own zone.
 

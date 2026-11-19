@@ -1,7 +1,7 @@
 import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode,
 } from 'react';
-import { ERROR_CODES, type LoginInput, type SignupInput } from '@raseed/shared';
+import { DEFAULT_TIMEZONE, ERROR_CODES, type LoginInput, type SignupInput } from '@raseed/shared';
 import { ApiError, apiFetch } from '../api/client';
 import { setLocale } from '../i18n';
 import { getDeviceId } from './deviceId';
@@ -181,4 +181,13 @@ export function useAuth(): AuthValue {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
   return ctx;
+}
+
+/**
+ * D-024: the company's IANA zone. Every day the web shows (`dayInZone`) and every day a date input
+ * offers or sends is read in it, never in the device's zone and never by slicing an ISO string.
+ * Falls back to the default zone only while no session is loaded, when nothing is shown.
+ */
+export function useCompanyTimeZone(): string {
+  return useAuth().session?.company.timezone ?? DEFAULT_TIMEZONE;
 }

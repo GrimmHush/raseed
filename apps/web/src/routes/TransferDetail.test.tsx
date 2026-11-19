@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { COMPANY_ZONE, LATE, NAIROBI_DAY, pinProcessTimeZone } from '../test/timeZone';
 import { TransferDetail } from './TransferDetail';
 
 const L1 = '55555555-5555-4555-8555-555555555555';
@@ -28,7 +29,7 @@ const received = view({
 const session = reply(200, {
   accessToken: 't',
   user: { id: 'u', name: 'Saif', role: 'STORES_MANAGER', locale: 'en', homeProjectId: 'p2' },
-  company: { id: 'c', name: 'Co', defaultLocale: 'en' },
+  company: { id: 'c', name: 'Co', defaultLocale: 'en', timezone: COMPANY_ZONE },
 });
 
 function open(handlers: Parameters<typeof stubApi>[0]) {
@@ -122,5 +123,39 @@ describe('TransferDetail', () => {
     open({ '/transfers/t1': get(view({ canCancel: false })) });
     await screen.findByText('CEM-01');
     expect(screen.queryByRole('button', { name: 'Cancel transfer' })).not.toBeInTheDocument();
+  });
+});
+
+describe('TransferDetail dates (D-024)', () => {
+  pinProcessTimeZone('UTC');
+  beforeEach(async () => {
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("dates dispatch, receipt and cancellation in the company's zone", async () => {
+    open({
+      '/transfers/t1': get(view({
+        status: 'CANCELLED', canReceive: false, canCancel: false,
+        occurredAt: LATE, receivedAt: LATE, cancelledAt: LATE, cancelledBy: { id: 'u', name: 'Saif' }, cancelReason: 'Wrong site',
+      })),
+    });
+    await screen.findByText('Wrong site');
+    expect(screen.getAllByText(NAIROBI_DAY)).toHaveLength(3);
+    expect(screen.queryByText('2026-11-18')).not.toBeInTheDocument();
+  });
+
+  it("offers the company's today as the latest receipt day", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(LATE));
+    try {
+      open({ '/transfers/t1': get(view()) });
+      const date = await screen.findByLabelText('Date received');
+      expect(date).toHaveValue(NAIROBI_DAY);
+      expect(date).toHaveAttribute('max', NAIROBI_DAY);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

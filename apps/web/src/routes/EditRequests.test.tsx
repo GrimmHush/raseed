@@ -4,13 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { COMPANY_ZONE, LATE, NAIROBI_DAY, pinProcessTimeZone } from '../test/timeZone';
 import { EditRequests } from './EditRequests';
 
 const sessionAs = (role: string) =>
   reply(200, {
     accessToken: 't',
     user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId: null },
-    company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en' },
+    company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: COMPANY_ZONE },
   });
 
 const movement = {
@@ -142,5 +143,38 @@ describe('EditRequests as a storekeeper', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel request' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel request' })).not.toBeInTheDocument());
     expect(within(screen.getAllByTestId('edit-request')[0]!).getByText('Cancelled')).toBeInTheDocument();
+  });
+});
+
+describe('EditRequests dates (D-024)', () => {
+  pinProcessTimeZone('UTC');
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const late = request('r1', {
+    createdAt: LATE,
+    movement: { ...movement, occurredAt: LATE },
+    proposed: { qty: '90', unitPrice: '700', occurredAt: LATE },
+  });
+
+  it("dates the request, the movement and the comparison in the company's zone (queue)", async () => {
+    open('STORES_MANAGER', { '/edit-requests?status=PENDING': reply(200, { items: [late], nextCursor: null }) });
+    const row = await screen.findByTestId('edit-request');
+    expect(row.textContent).toContain(`Karim · ${NAIROBI_DAY}`);
+    const date = row.querySelector('[data-field="date"]')!;
+    expect(date).toHaveTextContent(NAIROBI_DAY);
+    expect(date).toHaveAttribute('data-changed', 'false');
+    expect(row.textContent).not.toContain('2026-11-18');
+  });
+
+  it("dates a storekeeper's own request in the company's zone", async () => {
+    open('STOREKEEPER', { '/edit-requests': reply(200, { items: [late], nextCursor: null }) });
+    await screen.findByText('Cement');
+    expect(document.body.textContent).toContain(NAIROBI_DAY);
+    expect(document.body.textContent).not.toContain('2026-11-18');
   });
 });

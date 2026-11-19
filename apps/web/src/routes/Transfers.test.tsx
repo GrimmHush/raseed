@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
 import { callsTo, reply, stubApi } from '../test/stubApi';
+import { COMPANY_ZONE, LATE, NAIROBI_DAY, pinProcessTimeZone } from '../test/timeZone';
 import { Transfers } from './Transfers';
 
 const row = (over: Record<string, unknown> = {}) => ({
@@ -16,7 +17,7 @@ const session = (role: string) =>
   reply(200, {
     accessToken: 't',
     user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId: 'p1' },
-    company: { id: 'c', name: 'Co', defaultLocale: 'en' },
+    company: { id: 'c', name: 'Co', defaultLocale: 'en', timezone: COMPANY_ZONE },
   });
 
 function open(role: string, handlers: Parameters<typeof stubApi>[0]) {
@@ -71,5 +72,20 @@ describe('Transfers list', () => {
     await waitFor(() => expect(screen.getByText('In transit').className).toContain('amber'));
     expect(screen.getByText('Received').className).toContain('emerald');
     expect(screen.getByText('Cancelled').className).toContain('slate');
+  });
+});
+
+describe('Transfers list dates (D-024)', () => {
+  pinProcessTimeZone('UTC');
+  beforeEach(async () => {
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("dates a transfer in the company's zone, not by slicing the instant", async () => {
+    open('MANAGEMENT', { '/transfers': page(row({ occurredAt: LATE })) });
+    expect(await screen.findByText(NAIROBI_DAY)).toBeInTheDocument();
+    expect(screen.queryByText('2026-11-18')).not.toBeInTheDocument();
   });
 });

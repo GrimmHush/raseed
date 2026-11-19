@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
-import { dec, ERROR_CODES, formatMoney, formatQty, receiveTransferSchema, type LocaleValue } from '@raseed/shared';
+import { dayInZone, dec, ERROR_CODES, formatMoney, formatQty, receiveTransferSchema, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useApi, type TransferLineView, type TransferView } from '../api/queries';
+import { useCompanyTimeZone } from '../auth/AuthProvider';
 import { serverFields, useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
 import { displayName } from '../components/itemName';
-import { instantFor, isValidReason, localDay } from '../components/movementBody';
+import { instantFor, isValidReason } from '../components/movementBody';
 import { TransferStatusBadge } from '../components/TransferStatusBadge';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
@@ -94,6 +95,7 @@ export function TransferDetail() {
 
 function Header({ view, locale }: { view: TransferView; locale: LocaleValue }) {
   const { t } = useTranslation('transfers');
+  const timeZone = useCompanyTimeZone();
   const row = (label: string, value: string | null) =>
     value ? (
       <div className="flex flex-wrap gap-x-2">
@@ -110,13 +112,13 @@ function Header({ view, locale }: { view: TransferView; locale: LocaleValue }) {
       <dl className="space-y-1 text-sm">
         {row(t('detail.from'), view.from.name)}
         {row(t('detail.to'), view.to.name)}
-        {row(t('detail.date'), view.occurredAt.slice(0, 10))}
+        {row(t('detail.date'), dayInZone(view.occurredAt, timeZone))}
         {row(t('detail.docNo'), view.docNo)}
         {row(t('detail.note'), view.note)}
         {row(t('detail.dispatchedBy'), view.dispatchedBy.name)}
-        {row(t('detail.receivedAt'), view.receivedAt?.slice(0, 10) ?? null)}
+        {row(t('detail.receivedAt'), view.receivedAt ? dayInZone(view.receivedAt, timeZone) : null)}
         {row(t('detail.receivedBy'), view.receivedBy?.name ?? null)}
-        {row(t('detail.cancelledAt'), view.cancelledAt?.slice(0, 10) ?? null)}
+        {row(t('detail.cancelledAt'), view.cancelledAt ? dayInZone(view.cancelledAt, timeZone) : null)}
         {row(t('detail.cancelReason'), view.cancelReason)}
         {view.hasDiscrepancy && row(t('detail.discrepancy'), formatMoney(view.discrepancyValue, locale))}
       </dl>
@@ -177,7 +179,8 @@ function ReceiveForm({ view, onReceived, onStale }: {
   const { forError } = useErrorText();
   const locale = i18n.language as LocaleValue;
   const [qtys, setQtys] = useState<Record<string, string>>(() => Object.fromEntries(view.lines.map((l) => [l.id, l.sentQty])));
-  const [date, setDate] = useState(() => localDay(new Date()));
+  const timeZone = useCompanyTimeZone();
+  const [date, setDate] = useState(() => dayInZone(new Date(), timeZone));
   const [bad, setBad] = useState<Set<string>>(new Set());
   const [dateBad, setDateBad] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -188,7 +191,7 @@ function ReceiveForm({ view, onReceived, onStale }: {
     setFailure(null);
     setDateBad(false);
     const body = {
-      occurredAt: instantFor(date, new Date()),
+      occurredAt: instantFor(date, new Date(), timeZone),
       lines: view.lines.map((l) => ({ lineId: l.id, receivedQty: (qtys[l.id] ?? '').trim() })),
     };
     const parsed = receiveTransferSchema.safeParse(body);
@@ -253,7 +256,7 @@ function ReceiveForm({ view, onReceived, onStale }: {
         );
       })}
       <Field id="receive-date" label={t('transfers:receive.date')} error={dateBad ? t('transfers:receive.errors.occurredAt') : undefined}>
-        <Input ltr type="date" className="min-h-11" value={date} max={localDay(new Date())} onChange={(event) => setDate(event.target.value)} />
+        <Input ltr type="date" className="min-h-11" value={date} max={dayInZone(new Date(), timeZone)} onChange={(event) => setDate(event.target.value)} />
       </Field>
       <Button type="submit" loading={saving} className="min-h-11 w-full">{t('transfers:receive.confirm')}</Button>
     </form>

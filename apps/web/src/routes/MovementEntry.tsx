@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { DEFAULT_TIMEZONE, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, MovementType, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
+import { dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, MovementType, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import {
   useApi,
@@ -14,7 +14,7 @@ import {
   type ReturnFromSiteBody,
   type ReturnToSupplierBody,
 } from '../api/queries';
-import { useAuth } from '../auth/AuthProvider';
+import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { serverFields, useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
 import { isolateName } from '../components/isolateName';
@@ -28,7 +28,6 @@ import {
   exceedsAvailable,
   earliestAllowedDay,
   isValidReason,
-  localDay,
   movementFieldErrors,
   type EntryErrors,
   type EntryType,
@@ -150,7 +149,8 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
   const [projectId, setProjectId] = useState(prefill?.projectId ?? (projects.length === 1 ? projects[0]!.id : ''));
   const [item, setItem] = useState<Item | null>(initialItem);
   const [qty, setQty] = useState(prefill?.qty ?? '');
-  const [date, setDate] = useState(() => localDay(prefill ? new Date(prefill.occurredAt) : new Date()));
+  const timeZone = useCompanyTimeZone();
+  const [date, setDate] = useState(() => dayInZone(prefill ? prefill.occurredAt : new Date(), timeZone));
   const [price, setPrice] = useState(prefill?.unitPrice ?? prefill?.unitCost ?? '');
   // What a movement row does not carry (why it was returned, why it was adjusted) is asked for again.
   const [returnReason, setReturnReason] = useState('');
@@ -173,7 +173,7 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
   const canEnterPrices = role !== Role.STOREKEEPER || Boolean(project?.storekeeperCanEnterPrices);
   // A stores manager may back-date past the limit, so their input is not bounded; everyone else's is, up front.
   // A correction keeps the original's date, so it is not bounded here either: the server decides.
-  const earliest = mode === 'create' && role !== Role.STORES_MANAGER && backdateLimitDays !== null ? earliestAllowedDay(new Date(), backdateLimitDays, session?.company.timezone ?? DEFAULT_TIMEZONE) : undefined;
+  const earliest = mode === 'create' && role !== Role.STORES_MANAGER && backdateLimitDays !== null ? earliestAllowedDay(new Date(), backdateLimitDays, timeZone) : undefined;
   const priceOffered =
     type === MovementType.OPENING_BALANCE ||
     (type === MovementType.RECEIPT && canEnterPrices) ||
@@ -249,6 +249,7 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
         ...(mode === 'create' ? {} : { changeReason, originalOccurredAt: prefill?.occurredAt }),
       },
       new Date(),
+      timeZone,
     );
     if (!built.ok) {
       setErrors(built.errors);
@@ -423,7 +424,7 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
           )}
 
           <Field id="movement-date" label={t('movements:entry.date')} error={errorText('future') ?? errorText('date')}>
-            <Input ltr type="date" className="min-h-11" value={date} min={earliest} max={localDay(new Date())} onChange={(event) => { setDate(event.target.value); edited(); }} />
+            <Input ltr type="date" className="min-h-11" value={date} min={earliest} max={dayInZone(new Date(), timeZone)} onChange={(event) => { setDate(event.target.value); edited(); }} />
           </Field>
         </>
       )}

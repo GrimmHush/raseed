@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { DEFAULT_TIMEZONE, dispatchTransferSchema, formatQty, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
+import { dayInZone, dispatchTransferSchema, formatQty, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
 import { useApi, type Item, type Project, type TransferProjectRef } from '../api/queries';
-import { useAuth } from '../auth/AuthProvider';
+import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { serverFields, useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
 import { isolateName } from '../components/isolateName';
 import { ItemPicker } from '../components/ItemPicker';
-import { earliestAllowedDay, instantFor, localDay } from '../components/movementBody';
+import { earliestAllowedDay, instantFor } from '../components/movementBody';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -106,7 +106,8 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
 
   const [fromId, setFromId] = useState(fixedSource ? home : projects.length === 1 ? projects[0]!.id : '');
   const [toId, setToId] = useState('');
-  const [date, setDate] = useState(() => localDay(new Date()));
+  const timeZone = useCompanyTimeZone();
+  const [date, setDate] = useState(() => dayInZone(new Date(), timeZone));
   const [docNo, setDocNo] = useState('');
   const [note, setNote] = useState('');
   const [lines, setLines] = useState<Line[]>(() => [emptyLine()]);
@@ -130,7 +131,7 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
   }, [api, forError, fromId]);
 
   const source = projects.find((p) => p.id === fromId);
-  const earliest = role !== Role.STORES_MANAGER && backdateLimitDays !== null ? earliestAllowedDay(new Date(), backdateLimitDays, session?.company.timezone ?? DEFAULT_TIMEZONE) : undefined;
+  const earliest = role !== Role.STORES_MANAGER && backdateLimitDays !== null ? earliestAllowedDay(new Date(), backdateLimitDays, timeZone) : undefined;
   // One empty line at a time: its picker is the only search box on the page.
   const canAdd = lines.every((l) => l.item !== null);
 
@@ -150,7 +151,7 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
     const parsed = dispatchTransferSchema.safeParse({
       fromProjectId: fromId,
       toProjectId: toId,
-      occurredAt: instantFor(date, new Date()),
+      occurredAt: instantFor(date, new Date(), timeZone),
       docNo: docNo.trim() || undefined,
       note: note.trim() || undefined,
       lines: lines.map((l) => ({ itemId: l.item!.id, qty: l.qty.trim() })),
@@ -165,7 +166,7 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
       const created = await api.dispatchTransfer({
         fromProjectId: fromId,
         toProjectId: toId,
-        occurredAt: instantFor(date, new Date()),
+        occurredAt: instantFor(date, new Date(), timeZone),
         ...(docNo.trim() ? { docNo: docNo.trim() } : {}),
         ...(note.trim() ? { note: note.trim() } : {}),
         lines: lines.map((l) => ({ itemId: l.item!.id, qty: l.qty.trim() })),
@@ -220,7 +221,7 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
       {destinationsLoaded && destinations.length === 0 && <p className="text-sm text-slate-600">{t('transfers:new.noDestinations')}</p>}
 
       <Field id="transfer-date" label={t('transfers:new.date')} error={fieldError('occurredAt')}>
-        <Input ltr type="date" className="min-h-11" value={date} min={earliest} max={localDay(new Date())} onChange={(event) => { setDate(event.target.value); touch(); }} />
+        <Input ltr type="date" className="min-h-11" value={date} min={earliest} max={dayInZone(new Date(), timeZone)} onChange={(event) => { setDate(event.target.value); touch(); }} />
       </Field>
       <Field id="transfer-docno" label={t('transfers:new.docNo')} error={fieldError('docNo')}>
         <Input className="min-h-11" value={docNo} onChange={(event) => { setDocNo(event.target.value); touch(); }} />
