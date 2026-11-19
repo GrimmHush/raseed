@@ -4,6 +4,7 @@
   "empty": "There are no alerts.",
   "banner_one": "{{count}} alert needs attention",
   "banner_other": "{{count}} alerts need attention",
+  "unknown": "Could not check alerts. Open the alerts page.",
   "view": "View alerts",
   "types": {
     "MIN_QTY": "Below minimum quantity",

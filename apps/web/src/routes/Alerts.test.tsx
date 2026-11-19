@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
-import { AlertBanner } from '../components/AlertBanner';
+import { AlertBanner, resetAlertBannerStore } from '../components/AlertBanner';
 import { initI18n, setLocale } from '../i18n';
 import { callsTo, reply, stubApi } from '../test/stubApi';
 import { COMPANY_ZONE } from '../test/timeZone';
@@ -27,6 +27,7 @@ const body = (alerts: unknown[]) => reply(200, { alerts, counts: {} });
 describe('alerts', () => {
   beforeEach(async () => {
     localStorage.clear();
+    resetAlertBannerStore();
     await initI18n();
     await setLocale('en');
   });
@@ -67,6 +68,55 @@ describe('alerts', () => {
     resolvers.forEach((r) => r());
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.getByTestId('alert-banner')).toHaveTextContent('1 alert needs attention');
+  });
+
+  it('a failed refetch keeps the last known count; a first-load failure shows a muted marker', async () => {
+    let fail = false;
+    const mock = stubApi({
+      '/auth/refresh': session,
+      '/alerts': () => (fail ? reply(500, { code: 'INTERNAL' }) : body([ALERTS[0]!, ALERTS[1]!, ALERTS[2]!])),
+    });
+    function Go() { const nav = useNavigate(); return <button onClick={() => void nav('/x')}>go</button>; }
+    render(<AuthProvider><MemoryRouter><AlertBanner /><Go /></MemoryRouter></AuthProvider>);
+    expect(await screen.findByTestId('alert-banner')).toHaveTextContent('3 alerts');
+    fail = true;
+    await userEvent.click(screen.getByText('go'));
+    await waitFor(() => expect(callsTo(mock, '/alerts')).toHaveLength(2));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByTestId('alert-banner')).toHaveTextContent('3 alerts');
+  });
+
+  it('first-load failure shows a muted could-not-check marker', async () => {
+    stubApi({ '/auth/refresh': session, '/alerts': reply(500, { code: 'INTERNAL' }) });
+    render(<AuthProvider><MemoryRouter><AlertBanner /></MemoryRouter></AuthProvider>);
+    const marker = await screen.findByTestId('alert-banner-unknown');
+    expect(marker).toHaveAttribute('href', '/alerts');
+    expect(marker.className).not.toContain('red');
+    expect(screen.queryByTestId('alert-banner')).not.toBeInTheDocument();
+  });
+
+  it('a remounted banner starts from the last known total', async () => {
+    let n = 0;
+    stubApi({
+      '/auth/refresh': session,
+      '/alerts': () => (++n === 1 ? body(ALERTS) : (new Promise(() => {}) as never)),
+    });
+    function Go() { const nav = useNavigate(); return <button onClick={() => void nav('/b')}>go</button>; }
+    // Two routes, two header instances: navigating remounts the banner, as every screen's AppHeader does.
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/a']}>
+          <Routes>
+            <Route path="/a" element={<><AlertBanner /><Go /></>} />
+            <Route path="/b" element={<AlertBanner />} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>,
+    );
+    await screen.findByTestId('alert-banner');
+    await userEvent.click(screen.getByText('go'));
+    // The second read never settles, so the count shown is the carried-over one.
+    expect(screen.getByTestId('alert-banner')).toHaveTextContent('5 alerts');
   });
 
   function openPage(alerts: unknown[]) {
