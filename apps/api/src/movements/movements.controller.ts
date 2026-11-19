@@ -1,10 +1,16 @@
-import { Body, Controller, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import {
+  createAdjustmentSchema,
+  createReturnFromSiteSchema,
+  createReturnToSupplierSchema,
   createIssueSchema,
   createOpeningBalanceSchema,
   createReceiptSchema,
   Role,
   setReceiptPriceSchema,
+  type CreateAdjustmentInput,
+  type CreateReturnFromSiteInput,
+  type CreateReturnToSupplierInput,
   type CreateIssueInput,
   type CreateOpeningBalanceInput,
   type CreateReceiptInput,
@@ -15,6 +21,9 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { MovementsService } from './movements.service';
 
+const returnableQuery = new ZodValidationPipe(
+  z.object({ projectId: z.string().uuid(), itemId: z.string().uuid() }),
+);
 const idParam = new ZodValidationPipe(z.string().uuid());
 
 /**
@@ -45,6 +54,31 @@ export class MovementsController {
   @Roles(Role.STOREKEEPER, Role.STORES_MANAGER)
   issue(@Body(new ZodValidationPipe(createIssueSchema)) body: CreateIssueInput) {
     return this.movements.createIssue(body);
+  }
+
+  @Post('return-from-site')
+  @Roles(Role.STOREKEEPER, Role.STORES_MANAGER)
+  returnFromSite(@Body(new ZodValidationPipe(createReturnFromSiteSchema)) body: CreateReturnFromSiteInput) {
+    return this.movements.createReturnFromSite(body);
+  }
+
+  @Post('return-to-supplier')
+  @Roles(Role.STOREKEEPER, Role.STORES_MANAGER)
+  returnToSupplier(@Body(new ZodValidationPipe(createReturnToSupplierSchema)) body: CreateReturnToSupplierInput) {
+    return this.movements.createReturnToSupplier(body);
+  }
+
+  /** A stock-count correction changes the ledger without a document, so it is the manager's. */
+  @Post('adjustment')
+  @Roles(Role.STORES_MANAGER)
+  adjustment(@Body(new ZodValidationPipe(createAdjustmentSchema)) body: CreateAdjustmentInput) {
+    return this.movements.createAdjustment(body);
+  }
+
+  @Get('returnable-issues')
+  @Roles(Role.STOREKEEPER, Role.STORES_MANAGER)
+  returnableIssues(@Query(returnableQuery) q: { projectId: string; itemId: string }) {
+    return this.movements.returnableIssues(q.projectId, q.itemId);
   }
 
   /**
