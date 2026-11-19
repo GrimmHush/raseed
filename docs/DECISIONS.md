@@ -126,8 +126,12 @@ issues are never blocked. They are the approvers.
   insert back. Two concurrent issues each within plan alone therefore serialise, and the second
   reads the first's quantity and is refused. Reaching the plan exactly is within it; only exceeding
   it is refused.
-- Only new issues are checked. A correction's replacement (and so an approved CORRECT request) does
-  not run it: it re-enters an existing issue rather than adding one.
+- New issues are checked, and so is a STOREKEEPER's direct correction of an issue (ruling M3a-R10,
+  amended 2026-11-20). `CorrectionsService.correctMovement` runs `assertWithinPlan` on the ISSUE
+  replacement after the original is voided and the replacement inserted, so the actual excludes
+  the one and counts the other; without it, issuing within plan and correcting upward was a
+  two-step bypass of the rule. An approved CORRECT request (`ctx.editRequestId`) does not run it,
+  and a STORES_MANAGER's correction passes it: both are the approver's act.
 - An ISSUE request is filed by a STOREKEEPER for their own project (checked through
   `ProjectAccessService`), with `proposed` parsed by `createIssueSchema`. Approval locks the request
   row, then calls `createIssue(proposed)` as the approver, linking the row (`editRequestId`) and

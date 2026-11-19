@@ -245,6 +245,51 @@ describe('plans', () => {
     });
   });
 
+  describe('direct corrections (ruling M3a-R10)', () => {
+    const correct = (id: string, replacement: Record<string, unknown>, t = sk.token) =>
+      post(`/movements/${id}/correct`, { reason: 'wrong quantity', replacement: issueBody(replacement) }, t);
+    const ledgerSize = () => ctx.owner.movement.count({ where: { companyId } });
+
+    it("a storekeeper's correction of an issue beyond plan is 409 PLAN_APPROVAL_REQUIRED and writes nothing; a stores manager's succeeds", async () => {
+      const line = (await addLine({ plannedQty: '10' }).expect(201)).body.id;
+      await requireApproval();
+      await issue({ qty: '9' }).expect(201);
+      const one = (await issue({ qty: '1' }).expect(201)).body;
+      const before = await ledgerSize();
+
+      const refused = await correct(one.id, { qty: '500' }).expect(409);
+      expect(refused.body.code).toBe(ERROR_CODES.PLAN_APPROVAL_REQUIRED);
+      // The original is voided before the check, so the actual it reports excludes it.
+      expect(refused.body.details).toEqual({ lines: [{ planLineId: line, planned: '10', actual: '9', requested: '500' }] });
+      expect(await ledgerSize()).toBe(before);
+      expect((await ctx.owner.movement.findUniqueOrThrow({ where: { id: one.id } })).voided).toBe(false);
+      expect(await balanceOf()).toBe('990');
+
+      // Within plan after the void (9 + 1 = 10): a direct correction still passes.
+      await correct(one.id, { qty: '1' }).expect(201);
+      const latest = await ctx.owner.movement.findFirstOrThrow({ where: { companyId, replacesMovementId: one.id } });
+      // The stores manager is the approver: their identical correction is never held to the plan.
+      await correct(latest.id, { qty: '500' }, sm.token).expect(201);
+      expect(await balanceOf()).toBe('491');
+    });
+
+    it("a storekeeper's correction to another item already over plan is 409 PLAN_APPROVAL_REQUIRED", async () => {
+      const categoryId = (await post('/catalog/categories', { nameEn: 'Paint' }, sm.token).expect(201)).body.id;
+      const otherItem = (await post('/catalog/items', { code: 'PNT-01', nameEn: 'Paint', categoryId, unit: 'l' }, sm.token).expect(201)).body.id;
+      await post('/movements/receipt', { projectId, itemId: otherItem, qty: '100', unitPrice: '5', occurredAt: ago(10 * HOUR) }, sk.token).expect(201);
+      await post('/plans', { projectId, itemId: otherItem, plannedQty: '1' }, sm.token).expect(201);
+      await requireApproval();
+      // A manager's issue takes the other item's line over its plan.
+      await issue({ itemId: otherItem, qty: '2' }, sm.token).expect(201);
+      const mine = (await issue({ qty: '1' }).expect(201)).body;
+      const before = await ledgerSize();
+
+      const refused = await correct(mine.id, { itemId: otherItem, qty: '1' }).expect(409);
+      expect(refused.body.code).toBe(ERROR_CODES.PLAN_APPROVAL_REQUIRED);
+      expect(await ledgerSize()).toBe(before);
+    });
+  });
+
   describe('ISSUE edit requests', () => {
     const fileIssue = (proposed: Record<string, unknown>, t = sk.token) =>
       post('/edit-requests', { kind: 'ISSUE', reason: 'slab pour needs more', proposed: issueBody(proposed) }, t);
