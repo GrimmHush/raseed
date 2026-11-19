@@ -94,4 +94,25 @@ describe('movementFieldErrors', () => {
       item: true,
     });
   });
+
+  const base: EntryValues = { type: 'RECEIPT', projectId: U, itemId: U, qty: '8', date: '2026-11-11', price: '', priceOffered: true };
+
+  it('requires a note for OTHER, and sends the source only when one was chosen', () => {
+    const ret: EntryValues = { ...base, type: 'RETURN_FROM_SITE', priceOffered: false, returnReason: 'OTHER' };
+    const bad = buildEntry(ret, NOW);
+    expect(!bad.ok && bad.errors).toEqual({ returnNote: true });
+    const good = buildEntry({ ...ret, returnReason: 'DAMAGED', sourceMovementId: '' }, NOW);
+    expect(good.ok && good.body).toMatchObject({ returnReason: 'DAMAGED' });
+    expect(good.ok && good.body).not.toHaveProperty('sourceMovementId');
+  });
+
+  it('sends an adjustment cost for IN only and a change reason when one is asked for', () => {
+    const adj: EntryValues = { ...base, type: 'ADJUSTMENT', direction: 'OUT', reason: 'Count', price: '5', changeReason: 'ab' };
+    const refused = buildEntry(adj, NOW);
+    expect(!refused.ok && refused.errors).toEqual({ changeReason: true });
+    const out = buildEntry({ ...adj, changeReason: 'Miscounted' }, NOW);
+    expect(out.ok && out.body).not.toHaveProperty('unitCost');
+    expect(out.ok && out.changeReason).toBe('Miscounted');
+    expect(buildEntry({ ...adj, direction: 'IN', changeReason: undefined }, NOW)).toMatchObject({ ok: true, body: { unitCost: '5' } });
+  });
 });

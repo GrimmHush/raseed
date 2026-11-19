@@ -1,18 +1,20 @@
-import {
-  createIssueSchema,
-  createOpeningBalanceSchema,
-  createReceiptSchema,
-  dec,
-  MovementType,
-} from '@raseed/shared';
-import type { IssueBody, OpeningBalanceBody, ReceiptBody } from '../api/queries';
+import { dec, movementInputByType, MovementType, reasonText } from '@raseed/shared';
+import type { EntryBody } from '../api/queries';
 import { westernDigits } from './westernDigits';
 
-/** The three types M1 exposes over HTTP. */
-export type EntryType = typeof MovementType.RECEIPT | typeof MovementType.ISSUE | typeof MovementType.OPENING_BALANCE;
+/** The types the entry screen records (a transfer has its own screen). */
+export type EntryType =
+  | typeof MovementType.RECEIPT
+  | typeof MovementType.ISSUE
+  | typeof MovementType.OPENING_BALANCE
+  | typeof MovementType.RETURN_FROM_SITE
+  | typeof MovementType.RETURN_TO_SUPPLIER
+  | typeof MovementType.ADJUSTMENT;
 
 /** Where an entry error can be shown. Each is a key under `movements:entry.errors`. */
-export type EntryField = 'item' | 'project' | 'qty' | 'price' | 'date' | 'future';
+export type EntryField =
+  | 'item' | 'project' | 'qty' | 'price' | 'date' | 'future'
+  | 'returnReason' | 'returnNote' | 'direction' | 'reason' | 'changeReason';
 export type EntryErrors = Partial<Record<EntryField, true>>;
 
 export interface EntryValues {
@@ -25,11 +27,38 @@ export interface EntryValues {
   price: string;
   /** Whether the price field was on offer; when it was not, nothing is sent however the state looks. */
   priceOffered: boolean;
+  returnReason?: string;
+  returnNote?: string;
+  /** A return from site only; blank means "not from a specific issue". */
+  sourceMovementId?: string;
+  direction?: 'IN' | 'OUT';
+  /** An adjustment's own reason. */
+  reason?: string;
+  /** The reason for a correction or an edit request. Undefined when the screen is not in one of those modes. */
+  changeReason?: string;
 }
 
 export type BuiltEntry =
-  | { ok: true; type: EntryType; body: ReceiptBody | IssueBody | OpeningBalanceBody }
+  | { ok: true; type: EntryType; body: EntryBody; changeReason?: string }
   | { ok: false; errors: EntryErrors };
+
+/** The movement a correction or edit request starts from. Passed as router state by whoever links to those screens (the API has no single-movement read). */
+export interface MovementPrefill {
+  id: string;
+  type: string;
+  projectId: string;
+  itemId: string;
+  qty: string;
+  unitPrice?: string | null;
+  unitCost?: string | null;
+  direction?: 'IN' | 'OUT';
+  occurredAt: string;
+}
+
+/** Whether `text` is an acceptable reason for a void, correction or adjustment: the shared rule, not a copy of it. */
+export function isValidReason(text: string): boolean {
+  return reasonText.safeParse(text).success;
+}
 
 /** Today as the user's calendar knows it (a date input's value). */
 export function localDay(now: Date): string {
@@ -56,11 +85,18 @@ export function instantFor(date: string, now: Date): string {
 }
 
 /** Zod issue paths and the paths of a server 422 are the same thing; both end up against these fields. */
-export function movementFieldErrors(fields: { path: string; code: string }[]): EntryErrors {
+export function movementFieldErrors(fields: { path: string; code: string }[], changeMode = false): EntryErrors {
   const out: EntryErrors = {};
-  for (const { path, code } of fields) {
+  for (const { path: raw, code } of fields) {
+    // A correction's replacement is validated by the server under `replacement.`; its own top-level `reason` is the change's.
+    const nested = raw.startsWith('replacement.');
+    const path = nested ? raw.slice('replacement.'.length) : raw;
     const head = path.split('.')[0];
-    if (head === 'qty') out.qty = true;
+    if (head === 'reason') out[changeMode && !nested ? 'changeReason' : 'reason'] = true;
+    else if (head === 'returnReason') out.returnReason = true;
+    else if (head === 'returnNote') out.returnNote = true;
+    else if (head === 'direction') out.direction = true;
+    else if (head === 'qty') out.qty = true;
     else if (head === 'unitPrice' || head === 'unitCost') out.price = true;
     else if (head === 'projectId') out.project = true;
     else if (head === 'itemId') out.item = true;
@@ -75,29 +111,59 @@ export function movementFieldErrors(fields: { path: string; code: string }[]): E
  * A future day needs no check of its own: the schema refuses the instant it becomes, and that issue maps to `future`.
  */
 export function buildEntry(values: EntryValues, now: Date): BuiltEntry {
-  if (!values.date) return { ok: false, errors: { date: true } };
+  const errors: EntryErrors = {};
+  const changeReason = values.changeReason === undefined ? undefined : values.changeReason.trim();
+  if (changeReason !== undefined && !isValidReason(changeReason)) errors.changeReason = true;
+  if (!values.date) return { ok: false, errors: { ...errors, date: true } };
 
   // Normalised here as well as in the inputs: this is the boundary that validates, and it is exported, so it must not
   // depend on every caller having cleaned the text first. Idempotent.
   const price = westernDigits(values.price).trim();
   const base = { projectId: values.projectId, itemId: values.itemId, qty: westernDigits(values.qty).trim(), occurredAt: instantFor(values.date, now) };
-  let body: ReceiptBody | IssueBody | OpeningBalanceBody;
-  let parsed;
-  if (values.type === MovementType.OPENING_BALANCE) {
-    body = { ...base, unitCost: price };
-    parsed = createOpeningBalanceSchema.safeParse(body);
-  } else if (values.type === MovementType.RECEIPT) {
-    // Blank means "price pending", which is its own state on the server, so the field is left out rather than sent empty.
-    body = values.priceOffered && price ? { ...base, unitPrice: price } : base;
-    parsed = createReceiptSchema.safeParse(body);
-  } else {
-    body = base;
-    parsed = createIssueSchema.safeParse(body);
+  const note = values.returnNote?.trim();
+  let body: EntryBody;
+  switch (values.type) {
+    case MovementType.OPENING_BALANCE:
+      body = { ...base, unitCost: price };
+      break;
+    case MovementType.RECEIPT:
+      // Blank means "price pending", which is its own state on the server, so the field is left out rather than sent empty.
+      body = values.priceOffered && price ? { ...base, unitPrice: price } : base;
+      break;
+    case MovementType.ISSUE:
+      body = base;
+      break;
+    case MovementType.RETURN_FROM_SITE:
+      body = {
+        ...base,
+        returnReason: values.returnReason ?? '',
+        ...(note ? { returnNote: note } : {}),
+        ...(values.sourceMovementId ? { sourceMovementId: values.sourceMovementId } : {}),
+      };
+      break;
+    case MovementType.RETURN_TO_SUPPLIER:
+      body = { ...base, returnReason: values.returnReason ?? '', ...(note ? { returnNote: note } : {}) };
+      break;
+    default: {
+      const direction = values.direction ?? 'IN';
+      body = {
+        ...base,
+        direction,
+        reason: values.reason?.trim() ?? '',
+        // An OUT leaves at the current average cost; the schema refuses a cost on it, so none is sent.
+        ...(direction === 'IN' && values.priceOffered && price ? { unitCost: price } : {}),
+      };
+    }
   }
+  const schema = movementInputByType[values.type] as unknown as {
+    safeParse(v: unknown): { success: boolean; error?: { issues: { path: PropertyKey[]; code: string }[] } };
+  };
+  const parsed = schema.safeParse(body);
   if (!parsed.success) {
-    return { ok: false, errors: movementFieldErrors(parsed.error.issues.map((i) => ({ path: String(i.path[0] ?? ''), code: i.code }))) };
+    Object.assign(errors, movementFieldErrors((parsed.error?.issues ?? []).map((i) => ({ path: String(i.path[0] ?? ''), code: i.code }))));
   }
-  return { ok: true, type: values.type, body };
+  if (!parsed.success || errors.changeReason) return { ok: false, errors };
+  return { ok: true, type: values.type, body, ...(changeReason !== undefined ? { changeReason } : {}) };
 }
 
 /**

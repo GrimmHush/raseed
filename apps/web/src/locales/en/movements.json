@@ -31,7 +31,47 @@
       "qty": "Enter a quantity greater than zero.",
       "price": "Enter a valid price.",
       "date": "Choose a valid date.",
-      "future": "The date cannot be in the future."
+      "future": "The date cannot be in the future.",
+      "returnReason": "Choose a reason.",
+      "returnNote": "A note is required when the reason is Other.",
+      "direction": "Choose a direction.",
+      "reason": "Enter a reason of at least 3 characters.",
+      "changeReason": "Enter a reason of at least 3 characters."
+    },
+    "transfer": "Transfer",
+    "returnReason": "Reason",
+    "returnReasonPlaceholder": "Choose a reason",
+    "returnReasons": {
+      "EXCESS": "Excess",
+      "DAMAGED": "Damaged",
+      "NOT_MATCHING_SPEC": "Not matching specification",
+      "OTHER": "Other"
+    },
+    "returnNote": "Note",
+    "source": {
+      "label": "Returning from",
+      "none": "Not from a specific issue",
+      "returnable": "Returnable from this issue: {{qty}} {{name}}"
+    },
+    "direction": "Direction",
+    "directions": {
+      "IN": "In (adds stock)",
+      "OUT": "Out (removes stock)"
+    },
+    "adjustmentReason": "Reason",
+    "mode": {
+      "correctTitle": "Correct movement",
+      "requestTitle": "Request an edit",
+      "changeReason": "Reason for the change",
+      "submitCorrection": "Submit correction",
+      "submitRequest": "Send request",
+      "kind": "What should happen?",
+      "kindCorrect": "Correct it",
+      "kindVoid": "Void it",
+      "correctSaved": "Correction recorded. The original was voided and replaced.",
+      "requestSaved": "Edit request sent for approval.",
+      "prefillMissing": "Open the movement from its item card to change it.",
+      "back": "Back to the item card"
     }
   },
   "picker": {

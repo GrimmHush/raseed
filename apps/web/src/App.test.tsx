@@ -24,6 +24,11 @@ describe('navigation targets', () => {
     expect(unregistered.sort()).toEqual([...KNOWN_PENDING].sort());
   });
 
+  it('registers the correct and request-edit screens', () => {
+    expect(isRealRoute('/movements/m1/correct')).toBe(true);
+    expect(isRealRoute('/movements/m1/request-edit')).toBe(true);
+  });
+
   it('tells a registered route from a missing one', () => {
     // Controls: without these the test above passes if isRealRoute is always true or always false.
     expect(isRealRoute('/settings/projects')).toBe(true);

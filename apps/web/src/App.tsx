@@ -43,6 +43,15 @@ export const appRoutes: RouteObject[] = [
     path: '/movements/new',
     element: <RequireAuth><RequireRole roles={[Role.STOREKEEPER, Role.STORES_MANAGER]}><MovementEntry /></RequireRole></RequireAuth>,
   },
+  // Correct is the entry roles' (MANAGEMENT does not correct, ruling R3); a request is the storekeeper's, who lacks the direct right.
+  {
+    path: '/movements/:id/correct',
+    element: <RequireAuth><RequireRole roles={[Role.STOREKEEPER, Role.STORES_MANAGER]}><MovementEntry mode="correct" /></RequireRole></RequireAuth>,
+  },
+  {
+    path: '/movements/:id/request-edit',
+    element: <RequireAuth><RequireRole roles={[Role.STOREKEEPER]}><MovementEntry mode="request" /></RequireRole></RequireAuth>,
+  },
   { path: '*', element: <Navigate to="/" replace /> },
 ];
 
