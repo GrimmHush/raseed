@@ -470,16 +470,16 @@ Each milestone ends with passing tests, a short demo note, and a commit. Do i18n
 - [x] Per-item movement ledger with running balance
 - [x] Error-reducing entry screen (pickers, over-issue blocked)
 - [ ] Tools and assets with price, qty, available, history
-- [ ] Inter-project transfers with in-transit state
+- [x] Inter-project transfers with in-transit state
 - [ ] Item filter with in/out/dates and PDF print
 - [ ] Red alerts: min qty, expiry, planned qty fully issued, general
 - [ ] Reports: qty available, fast/slow movers, stock value, plan vs actual
 - [x] Four roles with clear permissions
 - [x] Project without accountant: storekeeper may enter prices
-- [ ] Returns with reason
+- [x] Returns with reason
 - [ ] Add/hide fields without affecting results
 - [x] Weighted average valuation
-- [ ] 24h lock with manager approval
+- [x] 24h lock with manager approval
 - [ ] Excel import from previous systems + in-app guide
 - [ ] No copyable file (SaaS)
 - [ ] Master view for management only
@@ -493,6 +493,19 @@ and a server-side over-issue refusal; section 8.4's block/floor/element pickers 
 until M3 brings plan lines, and Return/Transfer join the type selector in M2.
 **Plans, seat limits** enforces three seats per project and the paid-extras arithmetic on top
 of them; buying extras needs billing, which is M6.
+
+The three M2 ticks carry theirs in the same way. **Inter-project transfers with in-transit
+state** ships two-step dispatch and receive, the in-transit quantity on the stock balance, the
+transfer list with a red shortfall badge, and the discrepancy stored per line and per transfer
+(short quantity and value at the sender's cost, D-018, D-022); the red discrepancy alert and the
+"not received after N days" alert (section 7.8) wait for M3's alerts engine, and so does
+in-transit reporting beyond the list and the balance. **Returns with reason** ships both return
+types with the reason list and a required note for Other (D-019); nothing is missing at this
+milestone, though the wording awaits the Arabic review. **24h lock with manager approval** ships
+voids and corrections inside the window, edit requests outside it, and the stores manager's queue
+(D-020, D-021); the pending-approval red alert is M3's, and the "approval for issues beyond plan"
+in section 7.6 waits for M3's plan lines. The entry screen's Return and Transfer types, named
+above as M2 work, are in.
 
 ---
 
