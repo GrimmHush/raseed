@@ -14,6 +14,9 @@ import type {
   ProjectListKindValue,
   ProjectStatusValue,
   TransferStatusValue,
+  LocaleValue,
+  ReportIdValue,
+  ReportQuery,
   RoleValue,
   SetReceiptPriceInput,
   UpdateCompanyInput,
@@ -21,6 +24,25 @@ import type {
   UpdateUserInput,
 } from '@raseed/shared';
 import { useAuth } from '../auth/AuthProvider';
+import type { DownloadedFile } from './client';
+
+/** How a column's values are shown (D-030). The web formats; it never computes. */
+export type ReportColumnKind = 'text' | 'qty' | 'money' | 'percent' | 'date' | 'datetime' | 'int';
+export interface ReportColumn { key: string; label: string; kind: ReportColumnKind }
+/** GET /reports/:id (D-030, written out from the API's report.types.ts). */
+export interface ReportResult {
+  id: ReportIdValue;
+  title: string;
+  filters: { from: string | null; to: string | null; projectId: string | null; projectName: string | null };
+  generatedAt: string;
+  locale: LocaleValue;
+  columns: ReportColumn[];
+  rows: Record<string, string | null>[];
+  totals?: Record<string, string>;
+  provisional: boolean;
+  notes?: string[];
+  sections?: { key: string; label: string }[];
+}
 
 /**
  * The one typed layer over the API. A component never calls `authedFetch` itself:
@@ -639,6 +661,14 @@ export function createApi(fetcher: Fetcher) {
     dispatchTransfer: (input: DispatchTransferBody) => fetcher<TransferView>('/transfers', json('POST', input)),
     receiveTransfer: (id: string, input: ReceiveTransferBody) => fetcher<TransferView>(`/transfers/${id}/receive`, json('POST', input)),
     cancelTransfer: (id: string, input: { reason: string }) => fetcher<TransferView>(`/transfers/${id}/cancel`, json('POST', input)),
+    /** JSON `ReportResult` (D-030). Period reports need `from`/`to` company days. */
+    getReport: (id: ReportIdValue, params: ReportQuery = {}) => fetcher<ReportResult>(`/reports/${id}${qs({ ...params })}`),
+    /** The same report as a file; the server names it (Content-Disposition). */
+    downloadReport: (id: ReportIdValue, format: 'pdf' | 'xlsx', params: ReportQuery = {}) =>
+      fetcher<DownloadedFile>(`/reports/${id}.${format}${qs({ ...params })}`),
+    /** The item card as a PDF with the card's filters (D-033). No cursor: the PDF is the window. */
+    downloadItemCardPdf: (itemId: string, params: Omit<ItemCardParams, 'cursor'> = {}) =>
+      fetcher<DownloadedFile>(`/items/${itemId}/card.pdf${qs({ ...params })}`),
     itemCard: (itemId: string, params: ItemCardParams = {}) => fetcher<ItemCard>(`/items/${itemId}/card${qs({ ...params })}`),
   };
 }

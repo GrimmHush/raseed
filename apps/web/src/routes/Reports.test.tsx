@@ -1,0 +1,236 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthProvider } from '../auth/AuthProvider';
+import { initI18n, setLocale } from '../i18n';
+import { callsTo, fileReply, reply, stubApi } from '../test/stubApi';
+import { Reports } from './Reports';
+
+const P1 = '11111111-1111-4111-8111-111111111111';
+const P2 = '22222222-2222-4222-8222-222222222222';
+
+const project = (id: string, name: string) => ({
+  id, name, status: 'ACTIVE', extraSeats: 0, storekeeperCanEnterPrices: false, requireApprovalOverPlan: false,
+  createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z',
+});
+
+const sessionAs = (role: string, homeProjectId: string | null = null) =>
+  reply(200, {
+    accessToken: 't',
+    user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId },
+    company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
+  });
+
+const result = (over: Record<string, unknown> = {}) => ({
+  id: 'STOCK_ON_HAND',
+  title: 'Stock on hand',
+  filters: { from: null, to: null, projectId: null, projectName: null },
+  generatedAt: '2026-11-20T09:00:00.000Z',
+  locale: 'en',
+  columns: [
+    { key: 'code', label: 'Code', kind: 'text' },
+    { key: 'name', label: 'Item', kind: 'text' },
+    { key: 'qty', label: 'Quantity', kind: 'qty' },
+    { key: 'value', label: 'Value', kind: 'money' },
+    { key: 'share', label: 'Share', kind: 'percent' },
+    { key: 'day', label: 'Day', kind: 'date' },
+  ],
+  rows: [
+    { rowKind: 'ITEM', code: 'CEM-01', name: 'Cement', nameEn: 'Cement', nameAr: 'أسمنت', qty: '1234.5', value: '864150', share: '12.5', day: '2026-11-03' },
+    { rowKind: 'SUBTOTAL', code: null, name: 'Subtotal', nameEn: null, nameAr: null, qty: null, value: '864150', share: null, day: null },
+  ],
+  totals: { value: '864150' },
+  provisional: false,
+  ...over,
+});
+
+/** Returns the stub so a test can read the calls; the path match is `endsWith`, so queries are part of the key. */
+function open(role: string, home: string | null, handlers: Parameters<typeof stubApi>[0] = {}) {
+  const mock = stubApi({
+    '/auth/refresh': sessionAs(role, home),
+    '/projects': reply(200, { projects: [project(P1, 'Westlands'), project(P2, 'Karen')] }),
+    ...handlers,
+  });
+  render(
+    <AuthProvider>
+      <MemoryRouter><Reports /></MemoryRouter>
+    </AuthProvider>,
+  );
+  return mock;
+}
+
+const optionNames = () => within(screen.getByLabelText('Report')).getAllByRole('option').map((o) => o.textContent);
+
+describe('Reports', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
+
+  it('lists only the reports the role may run: no audit log for the stores manager', async () => {
+    open('STORES_MANAGER', null, { '/reports/STOCK_ON_HAND': reply(200, result()) });
+    await screen.findByLabelText('Report');
+    expect(optionNames()).toEqual(['Stock on hand', 'Stock valuation', 'Fast and slow movers', 'Consumption', 'Plan vs actual', 'Transfers', 'Returns']);
+  });
+
+  it('lists the audit log for management, and valuation and movers not for a storekeeper', async () => {
+    open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, result()) });
+    await screen.findByLabelText('Report');
+    expect(optionNames()).toContain('Audit log');
+  });
+
+  it('shows a storekeeper only the four reports of their role', async () => {
+    open('STOREKEEPER', P1, { ['/reports/STOCK_ON_HAND?projectId=' + P1]: reply(200, result()) });
+    await screen.findByLabelText('Report');
+    expect(optionNames()).toEqual(['Stock on hand', 'Plan vs actual', 'Transfers', 'Returns']);
+  });
+
+  it('always sends a scoped role its home project and offers no project choice', async () => {
+    const mock = open('ACCOUNTANT', P1, { ['/reports/STOCK_ON_HAND?projectId=' + P1]: reply(200, result()) });
+    await screen.findByText('CEM-01');
+    expect(screen.queryByLabelText('Project')).not.toBeInTheDocument();
+    expect(callsTo(mock, '/projects')).toHaveLength(0);
+    expect(String(mock.mock.calls.find(([u]) => String(u).includes('/reports/'))?.[0])).toBe(`/api/reports/STOCK_ON_HAND?projectId=${P1}`);
+  });
+
+  it('offers a company-wide role a consolidated option that sends no projectId, and a project that does', async () => {
+    const mock = open('STORES_MANAGER', null, {
+      '/reports/STOCK_ON_HAND': reply(200, result()),
+      ['/reports/STOCK_ON_HAND?projectId=' + P2]: reply(200, result({ title: 'Stock on hand · Karen' })),
+    });
+    await screen.findByText('CEM-01');
+    expect(String(mock.mock.calls.find(([u]) => String(u).includes('/reports/'))?.[0])).toBe('/api/reports/STOCK_ON_HAND');
+    const project = screen.getByLabelText('Project');
+    expect(within(project).getByRole('option', { name: 'All projects (consolidated)' })).toBeInTheDocument();
+    await userEvent.setup().selectOptions(project, P2);
+    expect(await screen.findByRole('region', { name: 'Stock on hand · Karen' })).toBeInTheDocument();
+  });
+
+  it('builds the period query from company days, only for a period report', async () => {
+    // 2026-11-20 23:30 UTC is already 21 Nov in Nairobi: the default "to" is the company day, not the device day.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-20T23:30:00.000Z'));
+    const mock = open('MANAGEMENT', null, {
+      '/reports/STOCK_ON_HAND': reply(200, result()),
+      '/reports/RETURNS?from=2026-10-23&to=2026-11-21': reply(200, result({ id: 'RETURNS', title: 'Returns' })),
+    });
+    await screen.findByText('CEM-01');
+    // No period inputs on an as-of-now report, and none sent.
+    expect(screen.queryByLabelText('From')).not.toBeInTheDocument();
+    expect(mock.mock.calls.some(([u]) => String(u).includes('from='))).toBe(false);
+
+    await userEvent.setup().selectOptions(screen.getByLabelText('Report'), 'RETURNS');
+    expect(await screen.findByRole('region', { name: 'Returns' })).toBeInTheDocument();
+    expect(screen.getByLabelText('From')).toHaveValue('2026-10-23');
+    expect(screen.getByLabelText('To')).toHaveValue('2026-11-21');
+  });
+
+  it('does not ask while the period is invalid (from after to)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-20T23:30:00.000Z'));
+    const mock = open('MANAGEMENT', null, {
+      '/reports/STOCK_ON_HAND': reply(200, result()),
+      '/reports/RETURNS?from=2026-10-23&to=2026-11-21': reply(200, result({ id: 'RETURNS', title: 'Returns' })),
+    });
+    await screen.findByText('CEM-01');
+    await userEvent.setup().selectOptions(screen.getByLabelText('Report'), 'RETURNS');
+    await screen.findByRole('region', { name: 'Returns' });
+    const before = mock.mock.calls.length;
+    // The browser refuses to type it, so the state is set directly.
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2099-01-01' } });
+    expect(await screen.findByText(/Choose a valid period/)).toBeInTheDocument();
+    expect(mock.mock.calls.length).toBe(before);
+    expect(screen.queryByRole('region', { name: 'Returns' })).not.toBeInTheDocument();
+  });
+
+  it('shows the server values untouched: formatted by kind, subtotal bold, totals row, notes, provisional', async () => {
+    open('MANAGEMENT', null, {
+      '/reports/STOCK_ON_HAND': reply(200, result({ provisional: true, notes: ['Cumulative to date.'] })),
+    });
+    const table = await screen.findByRole('table');
+    const rows = within(table).getAllByRole('row');
+    expect(within(rows[1]!).getByText('1,234.5')).toBeInTheDocument();
+    expect(within(rows[1]!).getAllByText('864,150.00')).toHaveLength(1);
+    expect(within(rows[1]!).getByText('12.5%')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('2026-11-03')).toBeInTheDocument();
+    expect(rows[2]).toHaveAttribute('data-row-kind', 'SUBTOTAL');
+    expect(rows[2]!.className).toContain('font-bold');
+    expect(rows[1]!.className).not.toContain('font-bold');
+    const totals = screen.getByTestId('totals-row');
+    expect(within(totals).getByText('Total')).toBeInTheDocument();
+    expect(within(totals).getByText('864,150.00')).toBeInTheDocument();
+    expect(screen.getByTestId('provisional-badge')).toBeInTheDocument();
+    expect(screen.getByText('Cumulative to date.')).toBeInTheDocument();
+  });
+
+  it('names the item in the viewer\'s language', async () => {
+    await setLocale('ar');
+    open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, result()) });
+    await screen.findByRole('table');
+    expect(screen.getByText('أسمنت')).toBeInTheDocument();
+    expect(screen.queryByText('Cement')).not.toBeInTheDocument();
+  });
+
+  it('renders sections as separate tables under their headings', async () => {
+    open('MANAGEMENT', null, {
+      '/reports/STOCK_ON_HAND': reply(200, result({
+        sections: [{ key: 'FAST', label: 'Fast movers' }, { key: 'SLOW', label: 'Slow movers' }],
+        rows: [
+          { rowKind: 'ITEM', section: 'FAST', code: 'A', name: 'Alpha', qty: '1', value: '1', share: '1', day: null },
+          { rowKind: 'ITEM', section: 'SLOW', code: 'B', name: 'Beta', qty: '2', value: '2', share: '2', day: null },
+        ],
+      })),
+    });
+    await screen.findByRole('heading', { name: 'Fast movers' });
+    expect(screen.getByRole('heading', { name: 'Slow movers' })).toBeInTheDocument();
+    expect(screen.getAllByRole('table')).toHaveLength(2);
+  });
+
+  describe('downloads', () => {
+    const stubSave = () => {
+      vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() }));
+      const names: string[] = [];
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });
+      return names;
+    };
+
+    it('saves the file under the server\'s filename, with the report\'s filters', async () => {
+      const names = stubSave();
+      const mock = open('MANAGEMENT', null, {
+        '/reports/STOCK_ON_HAND': reply(200, result()),
+        '/reports/STOCK_ON_HAND.xlsx': fileReply('stock-on-hand-2026-11-20.xlsx', 'application/vnd.ms-excel'),
+        '/reports/STOCK_ON_HAND.pdf': fileReply('stock-on-hand-2026-11-20.pdf'),
+      });
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('button', { name: 'Download Excel' }));
+      await waitFor(() => expect(names).toEqual(['stock-on-hand-2026-11-20.xlsx']));
+      await u.click(screen.getByRole('button', { name: 'Download PDF' }));
+      await waitFor(() => expect(names).toEqual(['stock-on-hand-2026-11-20.xlsx', 'stock-on-hand-2026-11-20.pdf']));
+      const sent = callsTo(mock, '/reports/STOCK_ON_HAND.pdf')[0]!;
+      expect((sent[1] as RequestInit).headers).toMatchObject({ authorization: 'Bearer t' });
+    });
+
+    it('translates REPORT_TOO_LARGE with its count', async () => {
+      stubSave();
+      open('MANAGEMENT', null, {
+        '/reports/STOCK_ON_HAND': reply(200, result()),
+        '/reports/STOCK_ON_HAND.pdf': reply(422, { code: 'REPORT_TOO_LARGE', details: { count: 12345, limit: 5000 } }),
+      });
+      await userEvent.setup().click(await screen.findByRole('button', { name: 'Download PDF' }));
+      expect(await screen.findByText(/This report has 12,345 rows/)).toBeInTheDocument();
+    });
+
+    it('translates EXPORT_FAILED arriving as a coded 503', async () => {
+      stubSave();
+      open('MANAGEMENT', null, {
+        '/reports/STOCK_ON_HAND': reply(200, result()),
+        '/reports/STOCK_ON_HAND.pdf': reply(503, { code: 'EXPORT_FAILED' }),
+      });
+      await userEvent.setup().click(await screen.findByRole('button', { name: 'Download PDF' }));
+      expect(await screen.findByText('The export could not be produced. Try again.')).toBeInTheDocument();
+    });
+  });
+});
