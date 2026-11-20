@@ -1,0 +1,126 @@
+import { formatMoney, formatQty } from '@raseed/shared';
+import type { ReportResult } from '../report.types';
+import { isLandscape, renderReportHtml } from './report.template';
+
+const EASTERN_DIGITS = /[\u0660-\u0669\u06F0-\u06F9]/;
+
+function fixture(overrides: Partial<ReportResult> = {}): ReportResult {
+  return {
+    id: 'STOCK_VALUATION',
+    title: 'تقييم المخزون',
+    filters: { from: null, to: null, projectId: 'p1', projectName: 'موقع <أ>' },
+    generatedAt: '2026-11-19T22:30:00.000Z',
+    locale: 'ar',
+    columns: [
+      { key: 'code', label: 'الكود', kind: 'text' },
+      { key: 'name', label: 'الصنف', kind: 'text' },
+      { key: 'qty', label: 'الكمية', kind: 'qty' },
+      { key: 'value', label: 'القيمة', kind: 'money' },
+    ],
+    rows: [
+      { code: 'TIL-01', name: 'بلاط <script>alert(1)</script> & "x"', qty: '1234.5', value: '12345.678', nameEn: 'Floor tile', nameAr: 'بلاط' },
+      { code: null, name: 'المجموع الفرعي', qty: null, value: '12345.68', rowKind: 'SUBTOTAL' },
+    ],
+    totals: { value: '1234567.891' },
+    provisional: true,
+    notes: ['ملاحظة <b>مهمة</b>'],
+    ...overrides,
+  };
+}
+
+const ctx = { companyName: 'شركة & أبناؤه', timezone: 'Africa/Nairobi' };
+
+describe('PDF report template (D-033)', () => {
+  it('Arabic: dir="rtl", lang="ar", the embedded font as a data URL, and no remote URL', () => {
+    const html = renderReportHtml(fixture(), ctx);
+    expect(html).toMatch(/<html[^>]*\sdir="rtl"/);
+    expect(html).toMatch(/<html[^>]*\slang="ar"/);
+    expect(html).toContain("font-family: 'IBM Plex Sans Arabic'");
+    expect(html).toMatch(/src: url\(data:font\/woff2;base64,[A-Za-z0-9+/]{1000,}/);
+    expect(html).not.toMatch(/(src|href)=["']?https?:/i);
+    expect(html).not.toMatch(/url\(["']?https?:/i);
+  });
+
+  it('English: dir="ltr", lang="en"', () => {
+    const html = renderReportHtml(fixture({ locale: 'en', title: 'Stock valuation' }), ctx);
+    expect(html).toMatch(/<html[^>]*\sdir="ltr"/);
+    expect(html).toMatch(/<html[^>]*\slang="en"/);
+  });
+
+  it('escapes every value: names, notes, the company and the filters', () => {
+    const html = renderReportHtml(fixture(), ctx);
+    expect(html).not.toContain('<script>');
+    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;x&quot;');
+    expect(html).toContain('ملاحظة &lt;b&gt;مهمة&lt;/b&gt;');
+    expect(html).toContain('شركة &amp; أبناؤه');
+    expect(html).toContain('موقع &lt;أ&gt;');
+  });
+
+  it('isolates names with <bdi>', () => {
+    const html = renderReportHtml(fixture(), ctx);
+    expect(html).toContain('<bdi>بلاط &lt;script&gt;');
+    expect(html).toContain('<bdi>شركة &amp; أبناؤه</bdi>');
+    expect(html).toContain('<bdi>موقع &lt;أ&gt;</bdi>');
+  });
+
+  it('Western digits with thousands separators, in Arabic too: the shared formatters', () => {
+    const html = renderReportHtml(fixture(), ctx);
+    expect(html).not.toMatch(EASTERN_DIGITS);
+    expect(html).toContain(formatQty('1234.5', 'ar'));
+    expect(html).toContain('1,234.5');
+    expect(html).toContain(formatMoney('12345.678', 'ar'));
+    expect(html).toContain('12,345.68');
+    // The totals row is the server's total, formatted, never summed here.
+    expect(html).toContain('1,234,567.89');
+  });
+
+  it('header: company, title, filters in words, generation time in the company zone', () => {
+    const html = renderReportHtml(fixture(), ctx);
+    expect(html).toContain('تقييم المخزون');
+    expect(html).toContain('المشروع');
+    // 22:30Z on the 19th is 01:30 on the 20th in Nairobi.
+    expect(html).toContain('2026-11-20 01:30');
+    const all = renderReportHtml(fixture({ filters: { from: '2026-11-01', to: '2026-11-19', projectId: null, projectName: null } }), ctx);
+    expect(all).toContain('كل المشاريع');
+    expect(all).toContain('2026-11-01');
+    expect(all).toContain('2026-11-19');
+  });
+
+  it('SUBTOTAL rows are bold, the totals row is labelled, provisional and notes are printed', () => {
+    const html = renderReportHtml(fixture(), ctx);
+    expect(html).toMatch(/<tr class="subtotal">/);
+    expect(html).toMatch(/<tr class="total">[\s\S]*الإجمالي/);
+    expect(html).toContain('مؤقت');
+    expect(html).toContain('ملاحظة');
+  });
+
+  it('number columns align to the end edge (logical alignment)', () => {
+    const html = renderReportHtml(fixture(), ctx);
+    expect(html).toMatch(/\.num\s*\{[^}]*text-align:\s*end/);
+    expect(html).not.toMatch(/text-align:\s*(left|right)/);
+  });
+
+  it('sections: one table per section, each with its label', () => {
+    const html = renderReportHtml(
+      fixture({
+        sections: [
+          { key: 'FAST', label: 'سريعة' },
+          { key: 'SLOW', label: 'بطيئة' },
+        ],
+        rows: [
+          { code: 'A', name: 'أ', qty: '1', value: '1', section: 'FAST' },
+          { code: 'B', name: 'ب', qty: '2', value: '2', section: 'SLOW' },
+        ],
+      }),
+      ctx,
+    );
+    expect(html.match(/<table/g)).toHaveLength(2);
+    expect(html.indexOf('سريعة')).toBeLessThan(html.indexOf('بطيئة'));
+  });
+
+  it('landscape when more than 6 columns', () => {
+    expect(isLandscape(fixture())).toBe(false);
+    const cols = Array.from({ length: 7 }, (_, i) => ({ key: `c${i}`, label: `c${i}`, kind: 'text' as const }));
+    expect(isLandscape(fixture({ columns: cols }))).toBe(true);
+  });
+});

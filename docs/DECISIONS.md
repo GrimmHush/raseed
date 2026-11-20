@@ -38,15 +38,16 @@ nothing on it is project-scoped), returns `DashboardResponse`:
 
 ---
 
-## D-033 — Excel exports (the PDF half follows with Task 5)
+## D-033 — PDF and Excel exports
 
 **Date:** 2026-11-20
-**Status:** Accepted (M3b plan decision, Task 4).
+**Status:** Accepted (M3b plan decision; Task 4 the Excel half, Task 5 the PDF half).
 
-**Context.** HANDOVER §2 names exceljs and §12 makes exports follow the user's language. An export
-that recomputed figures would drift from the screen (D-030).
+**Context.** HANDOVER §2 names exceljs, and server-side HTML printed by Chromium (Playwright) for PDFs,
+never pdfkit or jsPDF; §12 makes exports follow the user's language. An export that recomputed
+figures would drift from the screen (D-030).
 
-**Decision.**
+**Decision (Excel, Task 4).**
 - `GET /reports/:id.xlsx` (same query schema, same `ReportsService.run`, so the same roles and the
   same 403s as the JSON route, D-031) returns `renderExcel(result)` from `excel.renderer.ts`. The
   route is declared before `:id` so the suffix is never read as part of an id. The renderer formats,
@@ -69,8 +70,67 @@ that recomputed figures would drift from the screen (D-030).
   from `generatedAt` in the company zone (`ReportsService.companyDay`). `Cache-Control: no-store`.
 - Dependency: `exceljs` 4.4.0 (MIT), pinned exactly (M3b-R1).
 
+**Decision (PDF, Task 5).**
+- `GET /reports/:id.pdf` (declared before `:id`, like `.xlsx`; same query schema, same `run`, so the
+  same roles and 403s) and `GET /items/:itemId/card.pdf` (the card's query schema and its scope rule,
+  `resolveReadScope`). Answer: `application/pdf`, `attachment; filename="<report>-<company-day>.pdf"`
+  or `item-card-<code>-<company-day>.pdf` (ASCII only: anything else in the code is dropped),
+  `Cache-Control: no-store`.
+- Template (`reports/pdf/report.template.ts`): one self-contained HTML document rendered from the
+  `ReportResult` alone; it formats, never computes, filters or reorders. `<html lang dir>` from the
+  user's locale (`rtl` for Arabic). Header: company name, title, filters in words (project or "All
+  projects", from, to, catalogue words) and the generation time in the company zone
+  (`zonedStamp`). One table per section (`sections`, rows by `row.section`), else one table; the
+  header row repeats on each page. Number columns align to the end edge (`text-align: end`, logical).
+  `SUBTOTAL` rows bold. The server's `totals` in a bold last row labelled with the catalogue word
+  `total` (in the first text column the totals leave empty, as in the workbook); for a sectioned
+  report it closes the last table. Then the provisional note and `notes`. Page "n / N" is Chromium's
+  footer. Every value is HTML-escaped; every text cell, the company and the project name are isolated
+  in `<bdi>`; numbers, days and times in `<bdi dir="ltr">`. Numbers go through the shared
+  `formatQty` / `formatMoney` / `formatInt` (Western digits with thousands separators in both
+  languages); a percent is `formatQty` plus `%`, as on the plan screen.
+- A4; landscape when the table has more than 6 columns.
+- Font: IBM Plex Sans Arabic 1.1.0 (regular and bold, the complete woff2 files from IBM's
+  `@ibm/plex-sans-arabic`, SIL OFL 1.1, licence beside them in `reports/pdf/fonts/OFL.txt`), embedded
+  as base64 `@font-face` data URLs; `nest-cli.json` copies the folder into `dist`. Chosen over Noto
+  Naskh Arabic (HANDOVER names both): Naskh draws dots as separate glyphs that map to no character in
+  the PDF's ToUnicode table, so readers that ignore ActualText copy and search the Arabic with holes;
+  Plex keeps one glyph per letter form, and one file covers Arabic and Latin, so a run of Arabic words
+  is not split by a font switch at each space.
+- Item card PDF: `ItemCardService.printable` reads `card()` for the whole window from its start
+  (`cursor` and `limit` are not read; the PDF is the window), refuses more than the D-030 cap with
+  REPORT_TOO_LARGE (`count` is then a lower bound, cap + 1: the card is read only one row past it),
+  and `itemCardReport` maps the card's own rows to columns (date in the company zone, project on the
+  consolidated card only, type, In/Out by direction, unit cost, value, running qty and value, and a
+  notes column for voided / not counted / below zero / price pending, all with the web card's words).
+  Totals are the card's closing balance, labelled "Closing balance"; the opening balance is a note.
+  No new figure.
+- `BrowserPool` (`reports/pdf/browser-pool.ts`): one `chromium.launch()` per process
+  (playwright-core 1.61.0, matching the root @playwright/test), launched on first use, closed on
+  module destroy, relaunched after a failed launch or a disconnect. A semaphore admits 2 renders at
+  once; the rest queue. Each render: a fresh context (JavaScript disabled) and page, every request that
+  is not a `data:` URL aborted by `page.route('**/*')`, `setContent`, wait for `document.fonts.ready`,
+  `page.pdf`; the context is closed in `finally`. A render that throws or exceeds 20 s is refused with
+  **503** `EXPORT_FAILED` (a server-side failure the client may retry, not a fault in the request); a
+  context that opens after the timeout has fired is closed at once. The launcher and the limits are
+  providers (`BrowserLauncher`, `PdfLimits`) so tests force failures; `inFlight` / `peakInFlight`
+  are the concurrency gauge.
+- Render after commit: the handlers read everything inside the request's tenant transaction and
+  return a `DeferredFile`; `AfterCommitInterceptor`, registered before `TenantTransactionInterceptor`
+  and so wrapping it, runs the render only after the transaction has committed, and sets the PDF
+  headers only once the file exists (a failure is answered as JSON). A render therefore never holds a
+  pooled connection or runs into the transaction's 15 s timeout (the warning on
+  `PrismaService.runInTenant`).
+- Dependency: `playwright-core` 1.61.0 pinned exactly (M3b-R1). CI installs the API's Chromium
+  before the API e2e job.
+
 **Consequences.** Excel and screen cannot disagree: the e2e parses the workbook back and compares
-every value and the total with the JSON. The PDF half of D-033 (Task 5) is added when it lands.
+every value and the total with the JSON. The PDF e2e reads the PDF's text back
+(`test/helpers/pdf-text.ts`, which follows the PDF's `/ReversedChars` and `/ActualText` marks) and
+finds the JSON total, the Arabic names as right-to-left runs in reading order and the joined letter
+forms. pdf.js (pdf-parse, named in M3b-R1) reads neither mark and returns Chromium's Arabic in visual
+order as presentation forms, and poppler reverses the characters inside an ActualText span, so neither
+can tell a correct Arabic PDF from a broken one; pdf-parse is therefore not added.
 
 ---
 

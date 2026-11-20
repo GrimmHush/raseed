@@ -3,6 +3,7 @@ import { CatalogModule } from '../catalog/catalog.module';
 import { PlansModule } from '../plans/plans.module';
 import { ProjectListsModule } from '../project-lists/project-lists.module';
 import { ProjectsModule } from '../projects/projects.module';
+import { PdfModule } from '../reports/pdf/pdf.module';
 import { ValuationModule } from '../valuation/valuation.module';
 import { ItemCardController } from './item-card.controller';
 import { ItemCardService } from './item-card.service';
@@ -12,7 +13,7 @@ import { MovementsService } from './movements.service';
 
 /** AuditModule and PrismaModule are global, so they are not imported here. */
 @Module({
-  imports: [ProjectsModule, ProjectListsModule, PlansModule, CatalogModule, ValuationModule],
+  imports: [ProjectsModule, ProjectListsModule, PlansModule, CatalogModule, ValuationModule, PdfModule],
   controllers: [MovementsController, ItemCardController],
   providers: [MovementsService, ItemCardService, CorrectionsService],
   exports: [CorrectionsService, MovementsService],

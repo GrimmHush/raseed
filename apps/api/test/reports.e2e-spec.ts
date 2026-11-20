@@ -1,13 +1,17 @@
 import ExcelJS from 'exceljs';
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
-import { UNIT_COST_DP, dayInZone, dec, type RoleValue } from '@raseed/shared';
+import { UNIT_COST_DP, dayInZone, dec, formatMoney, type RoleValue } from '@raseed/shared';
 import { AuditService } from '../src/audit/audit.service';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { BrowserLauncher, BrowserPool } from '../src/reports/pdf/browser-pool';
 import { ReportLimits } from '../src/reports/report-limits';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
+import { readPdfText } from './helpers/pdf-text';
 import { forgeAccess } from './helpers/tenants';
 
 const PASSWORD = 'correct horse battery';
+const EASTERN_DIGITS = new RegExp('[\u0660-\u0669\u06F0-\u06F9]');
 const HOUR = 3_600_000;
 
 interface Column {
@@ -834,6 +838,146 @@ describe('reports', () => {
       expect(res.body.code).toBe('FORBIDDEN');
       await get(`/reports/AUDIT_LOG.xlsx?${new URLSearchParams(period).toString()}`, sm.token).expect(403);
       await xlsx('STOCK_ON_HAND', { projectId: projectA }, skA.token);
+    });
+  });
+
+  // D-033 (PDF): printed by Chromium from the same ReportResult the JSON route returns.
+  describe('pdf exports', () => {
+    const period = { from: '2026-01-01', to: '2036-01-01' };
+    const binary = (r: request.Test) =>
+      r.buffer(true).parse((res, cb) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => cb(null, Buffer.concat(chunks)));
+      });
+    const pdf = async (path: string, t: string) => {
+      const res = await binary(get(path, t)).expect(200);
+      return { res, body: res.body as Buffer };
+    };
+    const textOf = (file: Buffer) => readPdfText(file).text;
+
+    it('serves application/pdf starting %PDF, an ASCII filename and no-store; totals equal the JSON', async () => {
+      await stockFixture();
+      const json = await report('STOCK_ON_HAND', { projectId: projectA }, sm.token);
+      const { res, body } = await pdf(`/reports/STOCK_ON_HAND.pdf?projectId=${projectA}`, sm.token);
+      expect(res.headers['content-type']).toBe('application/pdf');
+      expect(res.headers['content-disposition']).toMatch(/^attachment; filename="stock-on-hand-\d{4}-\d{2}-\d{2}\.pdf"$/);
+      expect(res.headers['cache-control']).toBe('no-store');
+      expect(body.subarray(0, 4).toString('latin1')).toBe('%PDF');
+      const text = textOf(body);
+      expect(text).toContain('Stock on hand');
+      expect(text).toContain('Floor tile');
+      expect(text).toContain('Site A');
+      // Review Focus 2: the totals row prints the JSON total, to the cent.
+      expect(text).toContain('Total');
+      expect(text).toContain(formatMoney(json.totals!.value!, 'en'));
+      // Page "n / N" from Chromium's footer.
+      expect(text).toMatch(/1\s*\/\s*1/);
+    });
+
+    // Review Focus 1: joined Arabic in logical order, not isolated letters or reversed text.
+    it('arabic user: the Arabic title and item names extract as contiguous strings; totals equal the JSON', async () => {
+      await stockFixture();
+      await ctx.owner.user.update({ where: { id: founder.id }, data: { locale: 'ar' } });
+      const json = await report('STOCK_VALUATION', { projectId: projectA }, founder.token);
+      const { body } = await pdf(`/reports/STOCK_VALUATION.pdf?projectId=${projectA}`, founder.token);
+      const { text, glyphChars, rtlRuns } = readPdfText(body);
+      // Logical order: right-to-left runs read back in reading order, as whole strings.
+      expect(text).toContain('تقييم المخزون');
+      expect(text).toContain('بلاط أرضي');
+      expect(text).toContain('كيس أسمنت');
+      expect(text).toContain('المجموع الفرعي');
+      expect(text).toContain('الإجمالي');
+      expect(text).toContain(formatMoney(json.totals!.value!, 'ar'));
+      expect(text).not.toMatch(EASTERN_DIGITS);
+      // Right to left: the names are laid out as right-to-left runs.
+      expect(rtlRuns).toContain('بلاط أرضي');
+      expect(rtlRuns).toContain('كيس أسمنت');
+      // Joined: letters drawn in their connected forms (initial beh of the tile, initial kaf and
+      // medial yeh of the cement bag), not as isolated letters.
+      for (const form of [0xfe91, 0xfedb, 0xfef4]) expect(glyphChars).toContain(String.fromCharCode(form));
+    });
+
+    // The direction check is not lenient: the same name forced left to right is not a right-to-left run.
+    it('control: Arabic forced left to right is not read as a right-to-left run', async () => {
+      const file = await app.get(BrowserPool).render(
+        '<!doctype html><html lang="ar" dir="rtl"><body><p><bdo dir="ltr">كيس أسمنت</bdo></p><p>بلاط أرضي</p></body></html>',
+        { landscape: false },
+      );
+      const { rtlRuns } = readPdfText(file);
+      expect(rtlRuns).toContain('بلاط أرضي');
+      expect(rtlRuns).not.toContain('كيس أسمنت');
+    });
+
+    it('routes .pdf for every report id and never lets :id swallow it', async () => {
+      await stockFixture();
+      for (const id of ['STOCK_ON_HAND', 'STOCK_VALUATION', 'MOVERS', 'CONSUMPTION', 'PLAN_VS_ACTUAL', 'TRANSFERS', 'RETURNS', 'AUDIT_LOG']) {
+        const { res, body } = await pdf(`/reports/${id}.pdf?${new URLSearchParams(period).toString()}`, founder.token);
+        expect(res.headers['content-disposition']).toContain(`filename="${id.toLowerCase().replace(/_/g, '-')}-`);
+        expect(body.subarray(0, 4).toString('latin1')).toBe('%PDF');
+      }
+    });
+
+    // Review Focus 3: the pdf route calls the same run, so it inherits every 403, answered as JSON.
+    it('keeps the scope rules: 403 for the consolidated view, other projects, the wrong role and the audit log', async () => {
+      const refused = await get('/reports/STOCK_ON_HAND.pdf', skA.token).expect(403);
+      expect(refused.headers['content-type']).toMatch(/application\/json/);
+      expect(refused.headers['content-disposition']).toBeUndefined();
+      await get(`/reports/STOCK_ON_HAND.pdf?projectId=${projectB}`, skA.token).expect(403);
+      await get(`/reports/STOCK_ON_HAND.pdf?projectId=${projectB}`, accA.token).expect(403);
+      expect((await get(`/reports/STOCK_VALUATION.pdf?projectId=${projectA}`, skA.token).expect(403)).body.code).toBe('FORBIDDEN');
+      await get(`/reports/AUDIT_LOG.pdf?${new URLSearchParams(period).toString()}`, sm.token).expect(403);
+      await get(`/reports/AUDIT_LOG.pdf?${new URLSearchParams(period).toString()}`, accA.token).expect(403);
+      await pdf(`/reports/STOCK_ON_HAND.pdf?projectId=${projectA}`, skA.token);
+    });
+
+    it('renders only after the request transaction has committed', async () => {
+      await stockFixture();
+      const order: string[] = [];
+      const prisma = app.get(PrismaService);
+      const runInTenant = prisma.runInTenant.bind(prisma);
+      jest.spyOn(prisma, 'runInTenant').mockImplementation(async (partial, fn) => {
+        const out = await runInTenant(partial, fn);
+        order.push('committed');
+        return out;
+      });
+      const pool = app.get(BrowserPool);
+      const render = pool.render.bind(pool);
+      jest.spyOn(pool, 'render').mockImplementation(async (html, opts) => {
+        order.push('render');
+        return render(html, opts);
+      });
+      await pdf(`/reports/STOCK_ON_HAND.pdf?projectId=${projectA}`, sm.token);
+      expect(order).toEqual(['committed', 'render']);
+    });
+
+    // Review Focus 5.
+    it('a failing Chromium answers EXPORT_FAILED as JSON; the next request renders again', async () => {
+      const pool = app.get(BrowserPool);
+      await pool.onModuleDestroy();
+      jest.spyOn(app.get(BrowserLauncher), 'launch').mockRejectedValueOnce(new Error('chromium missing'));
+      const res = await get(`/reports/STOCK_ON_HAND.pdf?projectId=${projectA}`, sm.token).expect(503);
+      expect(res.body.code).toBe('EXPORT_FAILED');
+      expect(res.headers['content-type']).toMatch(/application\/json/);
+      expect(res.headers['content-disposition']).toBeUndefined();
+      expect(pool.inFlight).toBe(0);
+      await pdf(`/reports/STOCK_ON_HAND.pdf?projectId=${projectA}`, sm.token);
+    });
+
+    it('five concurrent requests all succeed with at most 2 renders at once', async () => {
+      await stockFixture();
+      const pool = app.get(BrowserPool);
+      pool.resetPeak();
+      const results = await Promise.all(
+        Array.from({ length: 5 }, () => binary(get(`/reports/STOCK_ON_HAND.pdf?projectId=${projectA}`, sm.token))),
+      );
+      for (const r of results) {
+        expect(r.status).toBe(200);
+        expect((r.body as Buffer).subarray(0, 4).toString('latin1')).toBe('%PDF');
+      }
+      expect(pool.peakInFlight).toBeGreaterThanOrEqual(1);
+      expect(pool.peakInFlight).toBeLessThanOrEqual(2);
+      expect(pool.inFlight).toBe(0);
     });
   });
 

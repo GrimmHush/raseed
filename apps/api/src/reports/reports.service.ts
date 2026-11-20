@@ -24,8 +24,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import { discrepancy, shortfall } from '../transfers/transfers.service';
-import { auditActionLabel, localName, reportLabels, toLocale, type ColumnKey, type ReportLabels } from './report-labels';
+import { auditActionLabel, localName, reportLabels, type ColumnKey, type ReportLabels } from './report-labels';
+import { callerLocale } from './caller-locale';
 import { ReportLimits } from './report-limits';
+import { zonedStamp } from './zoned-stamp';
 import type { ReportColumn, ReportColumnKind, ReportFilters, ReportIdValue, ReportResult } from './report.types';
 
 const ALL_ROLES: readonly RoleValue[] = [Role.STOREKEEPER, Role.ACCOUNTANT, Role.STORES_MANAGER, Role.MANAGEMENT];
@@ -190,13 +192,8 @@ export class ReportsService {
   ) {}
 
   /** The requesting user's stored language (HANDOVER section 12: exports follow it). */
-  async callerLocale(): Promise<LocaleValue> {
-    const { userId } = currentTenant();
-    const user = await this.prisma.db.user.findFirst({
-      where: { id: userId },
-      select: { locale: true },
-    });
-    return toLocale(user?.locale);
+  callerLocale(): Promise<LocaleValue> {
+    return callerLocale(this.prisma);
   }
 
   /** The company day an instant falls on, for export filenames (D-033). */
@@ -966,18 +963,3 @@ const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 /** `compare` with blank (null) first, as a missing block or element is listed before the named ones. */
 const compareBlank = (a: string | null, b: string | null) => (a === b ? 0 : a === null ? -1 : b === null ? 1 : compare(a, b));
 const sum = (values: readonly Decimal[]) => values.reduce((s, v) => s.plus(v), dec(0));
-
-/** An instant as `YYYY-MM-DD HH:mm` in the company zone, Western digits, sortable as text (the 'datetime' kind). */
-function zonedStamp(instant: Date, tz: string): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: tz,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(instant);
-  const p = (type: string) => parts.find((x) => x.type === type)!.value;
-  return `${p('year')}-${p('month')}-${p('day')} ${p('hour')}:${p('minute')}`;
-}

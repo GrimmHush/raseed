@@ -1,5 +1,6 @@
 import { Controller, Get, Param, Query } from '@nestjs/common';
 import {
+  dayInZone,
   itemCardQuerySchema,
   stockBalanceQuerySchema,
   type ItemCardQuery,
@@ -7,6 +8,11 @@ import {
 } from '@raseed/shared';
 import { z } from 'zod';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { PrismaService } from '../prisma/prisma.service';
+import { callerLocale } from '../reports/caller-locale';
+import type { DeferredFile } from '../reports/pdf/after-commit';
+import { PdfRenderer, asciiPart } from '../reports/pdf.renderer';
+import { ReportLimits } from '../reports/report-limits';
 import { ItemCardService } from './item-card.service';
 
 const idParam = new ZodValidationPipe(z.string().uuid());
@@ -17,7 +23,27 @@ const idParam = new ZodValidationPipe(z.string().uuid());
  */
 @Controller()
 export class ItemCardController {
-  constructor(private readonly card: ItemCardService) {}
+  constructor(
+    private readonly card: ItemCardService,
+    private readonly pdf: PdfRenderer,
+    private readonly limits: ReportLimits,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  /**
+   * D-033: the item card as a PDF, with the card's query and the card's scope rule (D-031). Read in
+   * the request transaction, rendered after it commits. Filename `item-card-<code>-<company-day>.pdf`,
+   * ASCII only.
+   */
+  @Get('items/:itemId/card.pdf')
+  async itemCardPdf(
+    @Param('itemId', idParam) itemId: string,
+    @Query(new ZodValidationPipe(itemCardQuerySchema)) query: ItemCardQuery,
+  ): Promise<DeferredFile> {
+    const { report, itemCode } = await this.card.printable(itemId, query, await callerLocale(this.prisma), this.limits.maxRows());
+    const { timezone } = await this.prisma.db.company.findFirstOrThrow({ select: { timezone: true } });
+    return this.pdf.prepare(report, `item-card-${asciiPart(itemCode, 'item')}-${dayInZone(report.generatedAt, timezone)}.pdf`);
+  }
 
   @Get('items/:itemId/card')
   itemCard(

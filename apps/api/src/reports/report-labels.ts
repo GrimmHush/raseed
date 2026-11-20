@@ -1,4 +1,12 @@
-import { Locale, ReportId, type LocaleValue, type ReportIdValue, type ReturnReasonValue, type TransferStatusValue } from '@raseed/shared';
+import {
+  Locale,
+  ReportId,
+  type LocaleValue,
+  type MovementTypeValue,
+  type ReportIdValue,
+  type ReturnReasonValue,
+  type TransferStatusValue,
+} from '@raseed/shared';
 
 /**
  * The API-side label catalogue for reports (D-030): titles, column labels and the few words a
@@ -76,6 +84,9 @@ const en = {
     slow: 'Slow movers',
     overPlan: 'Over plan',
     planNote: 'Plan vs actual is cumulative to date; it does not depend on a period.',
+    allProjects: 'All projects',
+    generated: 'Generated',
+    noRows: 'No rows for these filters.',
     transferStatus: {
       DISPATCHED: 'In transit',
       RECEIVED: 'Received',
@@ -92,6 +103,39 @@ const en = {
       NOT_MATCHING_SPEC: 'Not matching specification',
       OTHER: 'Other',
     } satisfies Record<ReturnReasonValue, string>,
+  },
+  /** The item card PDF (D-033): the same words as the web's item card. */
+  card: {
+    title: 'Item card',
+    opening: 'Opening balance',
+    closing: 'Closing balance',
+    voided: 'Voided',
+    notCounted: 'Not counted in the balance',
+    negative: 'Below zero here',
+    pricePending: 'Price pending',
+    columns: {
+      date: 'Date',
+      project: 'Project',
+      type: 'Type',
+      in: 'In',
+      out: 'Out',
+      unitCost: 'Unit cost',
+      value: 'Value',
+      runningQty: 'Balance quantity',
+      runningValue: 'Balance value',
+      flags: 'Notes',
+    },
+    types: {
+      OPENING_BALANCE: 'Opening balance',
+      RECEIPT: 'Receipt',
+      ISSUE: 'Issue',
+      RETURN_FROM_SITE: 'Return from site',
+      RETURN_TO_SUPPLIER: 'Return to supplier',
+      TRANSFER_OUT: 'Transfer out',
+      TRANSFER_IN: 'Transfer in',
+      ADJUSTMENT: 'Adjustment',
+      VOID: 'Void',
+    } satisfies Record<MovementTypeValue, string>,
   },
   /** The audit log's action labels (same words as the web's audit screen); an unknown code is shown as is. */
   auditActions: {
@@ -209,6 +253,9 @@ const ar: ReportLabels = {
     slow: 'الأصناف بطيئة الحركة',
     overPlan: 'تجاوز الخطة',
     planNote: 'المخطط مقابل الفعلي تراكمي حتى اليوم ولا يعتمد على فترة.',
+    allProjects: 'كل المشاريع',
+    generated: 'تاريخ الإنشاء',
+    noRows: 'لا توجد بيانات لهذه المرشحات.',
     transferStatus: {
       DISPATCHED: 'قيد النقل',
       RECEIVED: 'تم الاستلام',
@@ -224,6 +271,38 @@ const ar: ReportLabels = {
       DAMAGED: 'تالف',
       NOT_MATCHING_SPEC: 'غير مطابق للمواصفات',
       OTHER: 'أخرى',
+    },
+  },
+  card: {
+    title: 'بطاقة الصنف',
+    opening: 'الرصيد الافتتاحي',
+    closing: 'الرصيد الختامي',
+    voided: 'ملغاة',
+    notCounted: 'غير محسوبة في الرصيد',
+    negative: 'تحت الصفر هنا',
+    pricePending: 'السعر معلق',
+    columns: {
+      date: 'التاريخ',
+      project: 'المشروع',
+      type: 'النوع',
+      in: 'وارد',
+      out: 'صادر',
+      unitCost: 'تكلفة الوحدة',
+      value: 'القيمة',
+      runningQty: 'كمية الرصيد',
+      runningValue: 'قيمة الرصيد',
+      flags: 'ملاحظات',
+    },
+    types: {
+      OPENING_BALANCE: 'رصيد افتتاحي',
+      RECEIPT: 'استلام',
+      ISSUE: 'صرف',
+      RETURN_FROM_SITE: 'مرتجع من الموقع',
+      RETURN_TO_SUPPLIER: 'مرتجع إلى المورد',
+      TRANSFER_OUT: 'تحويل صادر',
+      TRANSFER_IN: 'تحويل وارد',
+      ADJUSTMENT: 'تسوية',
+      VOID: 'إلغاء',
     },
   },
   auditActions: {

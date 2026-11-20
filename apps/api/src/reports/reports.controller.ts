@@ -3,6 +3,8 @@ import type { Response } from 'express';
 import { reportIdSchema, reportQuerySchemaFor, type ReportIdValue } from '@raseed/shared';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { renderExcel } from './excel.renderer';
+import { PdfRenderer } from './pdf.renderer';
+import type { DeferredFile } from './pdf/after-commit';
 import { ReportsService } from './reports.service';
 import type { ReportResult } from './report.types';
 
@@ -14,7 +16,26 @@ import type { ReportResult } from './report.types';
  */
 @Controller('reports')
 export class ReportsController {
-  constructor(private readonly reports: ReportsService) {}
+  constructor(
+    private readonly reports: ReportsService,
+    private readonly pdf: PdfRenderer,
+  ) {}
+
+  /**
+   * D-033: the same report as a PDF, printed by Chromium from the same `ReportResult`. Declared before
+   * `:id`, like `.xlsx`; the same `run`, so the same roles and 403s. The report is read inside the
+   * request transaction and rendered after it commits (`DeferredFile`).
+   */
+  @Get(':id.pdf')
+  async pdfFile(
+    @Param('id', new ZodValidationPipe(reportIdSchema)) id: ReportIdValue,
+    @Query() raw: unknown,
+  ): Promise<DeferredFile> {
+    const query = new ZodValidationPipe(reportQuerySchemaFor(id)).transform(raw);
+    const result = await this.reports.run(id, query, await this.reports.callerLocale());
+    const day = await this.reports.companyDay(result.generatedAt);
+    return this.pdf.prepare(result, `${id.toLowerCase().replace(/_/g, '-')}-${day}.pdf`);
+  }
 
   /**
    * D-033: the same report as an Excel workbook. Declared before `:id` so the `.xlsx` suffix is never

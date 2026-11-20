@@ -8,12 +8,16 @@ import {
   zonedDayBounds,
   type Decimal,
   type ItemCardQuery,
+  type LocaleValue,
   type StockBalanceQuery,
 } from '@raseed/shared';
 import { ItemsService } from '../catalog/items.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
+import { itemCardReport } from '../reports/pdf/item-card.view';
+import type { PrintableReport } from '../reports/pdf/report.template';
+import { assertWithinLimit } from '../reports/reports.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import { compareMovements, type MovementOrderKey } from '../valuation/movement-order';
 import type { ValuedMovement } from '../valuation/replay';
@@ -256,6 +260,38 @@ export class ItemCardService {
       pricePendingCount,
       nextCursor,
     };
+  }
+
+  /**
+   * The item card as the PDF prints it (D-033): the same scope, window and figures as `card`, every
+   * row of the window from its start (the PDF is the whole window, so `cursor` and `limit` are not
+   * read), refused with REPORT_TOO_LARGE above the report row cap (D-030). When refused, `count` is
+   * a lower bound: the card is read only one row past the cap.
+   */
+  async printable(itemId: string, query: ItemCardQuery, locale: LocaleValue, maxRows: number): Promise<{ report: PrintableReport; itemCode: string }> {
+    const { projectId, projectName } = await this.projects.resolveReadScope(query.projectId);
+    const card = await this.card(itemId, { ...query, cursor: undefined, limit: maxRows + 1 });
+    assertWithinLimit(card.rows.length, maxRows);
+    const item = await this.items.get(itemId);
+    const { timezone } = await this.prisma.db.company.findFirstOrThrow({ select: { timezone: true } });
+    const projectNames = new Map(
+      (
+        await this.prisma.db.project.findMany({
+          where: { id: { in: [...new Set(card.rows.map((r) => r.projectId))] } },
+          select: { id: true, name: true },
+        })
+      ).map((p) => [p.id, p.name]),
+    );
+    const report = itemCardReport({
+      card,
+      item,
+      filters: { from: query.from ?? null, to: query.to ?? null, projectId, projectName },
+      projectNames,
+      locale,
+      timezone,
+      generatedAt: new Date().toISOString(),
+    });
+    return { report, itemCode: item.code };
   }
 
   async balance(query: StockBalanceQuery) {
