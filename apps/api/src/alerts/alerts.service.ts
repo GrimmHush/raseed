@@ -184,7 +184,10 @@ export class AlertsService {
     return { alerts, counts };
   }
 
-  /** Balance at or below the effective minimum, for active items that have one, in ACTIVE projects. */
+  /**
+   * Balance at or below the effective minimum, for active items whose minimum is above 0 (ruling H-R2: a
+   * minimum of 0 means no minimum alert; NULL > 0 is not true, so no minimum raises nothing either).
+   */
   private minQty(projectId: string | undefined): Promise<MinQtyRow[]> {
     const { companyId } = currentTenant();
     const forProject = projectId === undefined ? Prisma.empty : Prisma.sql`AND b."projectId" = ${projectId}::uuid`;
@@ -197,7 +200,7 @@ export class AlertsService {
         ON pis."companyId" = b."companyId" AND pis."projectId" = b."projectId" AND pis."itemId" = b."itemId"
       WHERE b."companyId" = ${companyId}::uuid ${forProject}
         AND i."active" = true
-        AND ${EFFECTIVE_MIN_QTY_SQL} IS NOT NULL
+        AND ${EFFECTIVE_MIN_QTY_SQL} > 0
         AND b."qty" <= ${EFFECTIVE_MIN_QTY_SQL}`;
   }
 
