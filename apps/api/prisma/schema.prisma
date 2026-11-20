@@ -632,6 +632,8 @@ model AssetAssignment {
   returnedAt     DateTime?
   condition      AssetCondition?
   notes          String?         @db.VarChar(1000)
+  /// Written by the return; the issue's notes are never overwritten (D-028).
+  returnNotes    String?         @db.VarChar(1000)
   issuedById     String          @db.Uuid
   returnedById   String?         @db.Uuid
   createdAt      DateTime        @default(now())

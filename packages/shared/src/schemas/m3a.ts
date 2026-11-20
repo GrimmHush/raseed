@@ -64,7 +64,8 @@ const assetFields = {
 export const createAssetSchema = z.object(assetFields);
 export type CreateAssetInput = z.infer<typeof createAssetSchema>;
 
-export const updateAssetSchema = z.object(assetFields).partial();
+/** `active: false` deactivates: the asset still lists, reads and takes returns, but refuses new assignments. */
+export const updateAssetSchema = z.object(assetFields).partial().extend({ active: z.boolean().optional() });
 export type UpdateAssetInput = z.infer<typeof updateAssetSchema>;
 
 export const assignAssetSchema = z
@@ -86,6 +87,7 @@ export type AssignAssetInput = z.infer<typeof assignAssetSchema>;
 export const returnAssetSchema = z.object({
   returnedAt: occurredAt,
   condition: z.enum(Object.values(AssetCondition) as [AssetConditionValue, ...AssetConditionValue[]]),
+  /** Stored as the assignment's returnNotes; the issue's notes are kept. */
   notes: z.string().trim().max(1000).optional(),
 });
 export type ReturnAssetInput = z.infer<typeof returnAssetSchema>;

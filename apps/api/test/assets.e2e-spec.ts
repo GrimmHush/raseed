@@ -186,6 +186,50 @@ describe('assets', () => {
     expect(a.qty).toBe(3);
   });
 
+  it('an inactive asset refuses a new assignment (409 ASSET_INACTIVE) but still returns and lists', async () => {
+    const asset = await makeAsset();
+    const a = (await assign(asset.id, { qty: 2 }).expect(201)).body;
+    const off = (await patch(`/assets/${asset.id}`, { active: false }, sm.token).expect(200)).body;
+    expect(off.active).toBe(false);
+
+    const refused = await assign(asset.id, { qty: 1 }).expect(409);
+    expect(refused.body.code).toBe(ERROR_CODES.ASSET_INACTIVE);
+    expect(await ctx.owner.assetAssignment.count({ where: { assetId: asset.id } })).toBe(1);
+
+    await giveBack(a.id).expect(201);
+    expect(await one(asset.id)).toMatchObject({ active: false, outstandingQty: 0, availableQty: 5 });
+    const list = (await get('/assets', sk.token).expect(200)).body;
+    expect(list).toEqual([expect.objectContaining({ id: asset.id, active: false })]);
+
+    // Reactivating lets it be assigned again.
+    await patch(`/assets/${asset.id}`, { active: true }, sm.token).expect(200);
+    await assign(asset.id, { qty: 1 }).expect(201);
+  });
+
+  it('a return stores its own notes and keeps the issue notes', async () => {
+    const asset = await makeAsset();
+    const a = (await assign(asset.id, { notes: 'For the east wing' }).expect(201)).body;
+    expect(a).toMatchObject({ notes: 'For the east wing', returnNotes: null });
+    const back = (await giveBack(a.id, { condition: 'DAMAGED', notes: 'Chuck cracked' }).expect(201)).body;
+    expect(back).toMatchObject({ notes: 'For the east wing', returnNotes: 'Chuck cracked' });
+    const row = await ctx.owner.assetAssignment.findUniqueOrThrow({ where: { id: a.id } });
+    expect(row).toMatchObject({ notes: 'For the east wing', returnNotes: 'Chuck cracked' });
+    expect((await one(asset.id)).assignments[0]).toMatchObject({ notes: 'For the east wing', returnNotes: 'Chuck cracked' });
+  });
+
+  it('a blank category or notes is stored as null on create and update', async () => {
+    const asset = await makeAsset({ category: '   ', notes: '' });
+    expect(asset.category).toBeNull();
+    let row = await ctx.owner.asset.findUniqueOrThrow({ where: { id: asset.id } });
+    expect(row).toMatchObject({ category: null, notes: null });
+
+    await patch(`/assets/${asset.id}`, { category: 'Power tools', notes: 'serviced' }, sm.token).expect(200);
+    const cleared = (await patch(`/assets/${asset.id}`, { category: '', notes: '  ' }, sm.token).expect(200)).body;
+    expect(cleared.category).toBeNull();
+    row = await ctx.owner.asset.findUniqueOrThrow({ where: { id: asset.id } });
+    expect(row).toMatchObject({ category: null, notes: null });
+  });
+
   it('storekeeper reads but cannot write', async () => {
     const asset = await makeAsset();
     const a = (await assign(asset.id).expect(201)).body;
@@ -193,6 +237,7 @@ describe('assets', () => {
     await get(`/assets/${asset.id}`, sk.token).expect(200);
     await post('/assets', { name: 'X', unitPrice: '1', totalQty: 1 }, sk.token).expect(403);
     await patch(`/assets/${asset.id}`, { name: 'Y' }, sk.token).expect(403);
+    await patch(`/assets/${asset.id}`, { active: false }, sk.token).expect(403);
     await assign(asset.id, {}, sk.token).expect(403);
     await giveBack(a.id, {}, sk.token).expect(403);
   });
