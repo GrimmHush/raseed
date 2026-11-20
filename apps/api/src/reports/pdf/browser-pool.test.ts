@@ -1,18 +1,27 @@
 import type { Browser } from 'playwright-core';
 import { BrowserLauncher, BrowserPool, PdfLimits } from './browser-pool';
 
-/** A stand-in Chromium: each page's setContent runs `behave`, so a test makes a render pass, throw or hang. */
-function fakeBrowser(behave: () => Promise<void>) {
+/**
+ * A stand-in Chromium: each page's setContent runs `behave`, so a test makes a render pass, throw or
+ * hang; `closeContext` does the same for a context's close. `emit` fires a browser event.
+ */
+function fakeBrowser(behave: () => Promise<void>, closeContext: () => Promise<void> = async () => {}) {
   const contexts: { closed: boolean }[] = [];
+  const handlers: Record<string, (() => void)[]> = {};
+  const kill = jest.fn();
   const routes: ((route: { request(): { url(): string }; abort(): Promise<void>; continue(): Promise<void> }) => unknown)[] = [];
   const browser = {
-    on: jest.fn(),
+    on: jest.fn((event: string, fn: () => void) => {
+      (handlers[event] ??= []).push(fn);
+    }),
     close: jest.fn(async () => {}),
+    process: jest.fn(() => ({ kill })),
     newContext: jest.fn(async () => {
       const ctx = { closed: false };
       contexts.push(ctx);
       return {
         close: async () => {
+          await closeContext();
           ctx.closed = true;
         },
         newPage: async () => ({
@@ -26,16 +35,21 @@ function fakeBrowser(behave: () => Promise<void>) {
       };
     }),
   };
-  return { browser: browser as unknown as Browser, contexts, routes, raw: browser };
+  const emit = (event: string) => (handlers[event] ?? []).forEach((fn) => fn());
+  return { browser: browser as unknown as Browser, contexts, routes, raw: browser, kill, emit };
 }
 
-function poolWith(browser: Browser, timeoutMs = 200) {
+function poolWith(browser: Browser, timeoutMs = 200, more: { closeMs?: number; queueMs?: number } = {}) {
   const launcher = new BrowserLauncher();
   const launch = jest.spyOn(launcher, 'launch').mockResolvedValue(browser);
   const limits = new PdfLimits();
   jest.spyOn(limits, 'timeoutMs').mockReturnValue(timeoutMs);
+  jest.spyOn(limits, 'closeTimeoutMs').mockReturnValue(more.closeMs ?? 100);
+  jest.spyOn(limits, 'queueTimeoutMs').mockReturnValue(more.queueMs ?? timeoutMs);
   return { pool: new BrowserPool(launcher, limits), launch };
 }
+
+const tick = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const html = '<!doctype html><p>x</p>';
 
@@ -118,5 +132,67 @@ describe('BrowserPool (D-033)', () => {
     expect(out).toHaveLength(5);
     expect(pool.peakInFlight).toBe(2);
     expect(pool.inFlight).toBe(0);
+  });
+
+  // A hung Chromium must not stall exports: a close that never returns is cut off and the browser discarded.
+  it('a context close that hangs releases the slot and the next render relaunches the browser', async () => {
+    const hung = fakeBrowser(async () => {}, () => new Promise<void>(() => {}));
+    const fresh = fakeBrowser(async () => {});
+    const { pool, launch } = poolWith(hung.browser, 5_000, { closeMs: 100 });
+    launch.mockResolvedValueOnce(hung.browser).mockResolvedValueOnce(fresh.browser);
+    const started = Date.now();
+    await expect(pool.render(html, { landscape: false })).resolves.toBeInstanceOf(Buffer);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(pool.inFlight).toBe(0);
+    await pool.render(html, { landscape: false });
+    expect(launch).toHaveBeenCalledTimes(2);
+    expect(fresh.raw.newContext).toHaveBeenCalledTimes(1);
+    await tick(150);
+    expect(hung.raw.close).toHaveBeenCalled();
+    expect(hung.kill).toHaveBeenCalledWith('SIGKILL');
+  });
+
+  it('after a render timeout the wedged browser is discarded: the next render uses a new one', async () => {
+    const wedged = fakeBrowser(() => new Promise<void>(() => {}));
+    const fresh = fakeBrowser(async () => {});
+    const { pool, launch } = poolWith(wedged.browser, 100);
+    launch.mockResolvedValueOnce(wedged.browser).mockResolvedValueOnce(fresh.browser);
+    await expect(pool.render(html, { landscape: false })).rejects.toMatchObject({ code: 'EXPORT_FAILED' });
+    await expect(pool.render(html, { landscape: false })).resolves.toBeInstanceOf(Buffer);
+    expect(launch).toHaveBeenCalledTimes(2);
+    expect(wedged.raw.newContext).toHaveBeenCalledTimes(1);
+    expect(fresh.raw.newContext).toHaveBeenCalledTimes(1);
+    expect(wedged.raw.close).toHaveBeenCalled();
+    expect(wedged.kill).toHaveBeenCalledWith('SIGKILL');
+  });
+
+  it('a browser that disconnects is relaunched on the next render', async () => {
+    const first = fakeBrowser(async () => {});
+    const second = fakeBrowser(async () => {});
+    const { pool, launch } = poolWith(first.browser);
+    launch.mockResolvedValueOnce(first.browser).mockResolvedValueOnce(second.browser);
+    await pool.render(html, { landscape: false });
+    first.emit('disconnected');
+    await pool.render(html, { landscape: false });
+    expect(launch).toHaveBeenCalledTimes(2);
+    expect(second.raw.newContext).toHaveBeenCalledTimes(1);
+  });
+
+  it('a request that waits past the queue limit is EXPORT_FAILED and leaves the queue', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const fake = fakeBrowser(() => gate);
+    const { pool } = poolWith(fake.browser, 5_000, { queueMs: 100 });
+    const running = [pool.render(html, { landscape: false }), pool.render(html, { landscape: false })];
+    const started = Date.now();
+    await expect(pool.render(html, { landscape: false })).rejects.toMatchObject({ code: 'EXPORT_FAILED' });
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(pool.queued).toBe(0);
+    expect(fake.raw.newContext).toHaveBeenCalledTimes(2);
+    release();
+    await Promise.all(running);
+    expect(pool.inFlight).toBe(0);
+    // The slots it never took are all free again.
+    await expect(Promise.all([pool.render(html, { landscape: false }), pool.render(html, { landscape: false })])).resolves.toHaveLength(2);
   });
 });

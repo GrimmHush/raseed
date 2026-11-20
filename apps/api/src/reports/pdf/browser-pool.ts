@@ -6,6 +6,8 @@ import { DomainException } from '../../common/errors/domain.exception';
 /** D-033 / Global Constraints: at most 2 renders at once, 20 seconds each. */
 export const PDF_CONCURRENCY = 2;
 export const PDF_TIMEOUT_MS = 20_000;
+/** A context or browser close that takes longer than this is treated as a wedged Chromium. */
+export const PDF_CLOSE_TIMEOUT_MS = 5_000;
 
 /** Starts Chromium. A provider, so a test can make the launch, or the browser it returns, fail or hang. */
 @Injectable()
@@ -15,7 +17,7 @@ export class BrowserLauncher {
   }
 }
 
-/** The render limits as a provider, so a test can shorten the timeout. Production never overrides them. */
+/** The render limits as a provider, so a test can shorten them. Production never overrides them. */
 @Injectable()
 export class PdfLimits {
   concurrency(): number {
@@ -23,6 +25,13 @@ export class PdfLimits {
   }
   timeoutMs(): number {
     return PDF_TIMEOUT_MS;
+  }
+  /** How long a request may wait for a free slot: its own limit, the render budget again, so no request waits forever. */
+  queueTimeoutMs(): number {
+    return PDF_TIMEOUT_MS;
+  }
+  closeTimeoutMs(): number {
+    return PDF_CLOSE_TIMEOUT_MS;
   }
 }
 
@@ -33,13 +42,39 @@ function exportFailed(): DomainException {
   return new DomainException(ERROR_CODES.EXPORT_FAILED, HttpStatus.SERVICE_UNAVAILABLE);
 }
 
+/** Resolves true when `work` settles within `ms`, false when the timer wins. Never rejects. */
+async function within(work: Promise<unknown>, ms: number): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+  });
+  try {
+    return await Promise.race([work.then(() => true as const, () => true as const), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+interface RenderState {
+  /** The launch this render used: the browser to discard if it wedges. */
+  launching: Promise<Browser> | null;
+  context: BrowserContext | null;
+  /** Lets a render that is still starting close what it opens after the timeout fired. */
+  abandoned: boolean;
+}
+
 /**
  * The one Chromium of this process (D-033). Launched on the first render and closed when the module
  * is destroyed; relaunched if it fails to start or disconnects. A semaphore keeps at most
- * `concurrency()` renders running; the others wait their turn. Every render gets a fresh context
- * and page, with JavaScript off and every request that is not a `data:` URL aborted, and the context
- * is closed whatever happens. A render that throws or outlives `timeoutMs()` is refused with
- * 503 EXPORT_FAILED.
+ * `concurrency()` renders running; the others wait their turn, but no longer than
+ * `queueTimeoutMs()`: a request that cannot get a slot in time leaves the queue with 503
+ * EXPORT_FAILED. Every render gets a fresh context and page, with JavaScript off and every request
+ * that is not a `data:` URL aborted, and the context is closed whatever happens. A render that throws
+ * or outlives `timeoutMs()` is refused with 503 EXPORT_FAILED.
+ *
+ * A hung Chromium never stalls exports: the context close is cut off after `closeTimeoutMs()`, and
+ * after a render timeout or a close timeout the browser is discarded (a bounded `close()`, then
+ * SIGKILL of its process) so the next render launches a new one.
  */
 @Injectable()
 export class BrowserPool implements OnModuleDestroy {
@@ -58,23 +93,36 @@ export class BrowserPool implements OnModuleDestroy {
     private readonly limits: PdfLimits,
   ) {}
 
+  /** Requests waiting for a slot. */
+  get queued(): number {
+    return this.waiting.length;
+  }
+
   resetPeak(): void {
     this.peakInFlight = this.inFlight;
   }
 
   async render(html: string, opts: { landscape: boolean }): Promise<Buffer> {
-    await this.acquire();
+    try {
+      await this.acquire();
+    } catch (error) {
+      this.logger.warn(`PDF render failed: ${error instanceof Error ? error.message : String(error)}`);
+      throw exportFailed();
+    }
     this.inFlight += 1;
     this.peakInFlight = Math.max(this.peakInFlight, this.inFlight);
-    // `abandoned` lets a render that is still starting close what it opens after the timeout fired.
-    const state: { context: BrowserContext | null; abandoned: boolean } = { context: null, abandoned: false };
+    const state: RenderState = { launching: null, context: null, abandoned: false };
     let timer: NodeJS.Timeout | undefined;
+    let timedOut = false;
     try {
       const work = this.print(html, opts, state);
       // Never an unhandled rejection: once the timeout wins, the work's own failure is dropped.
       work.catch(() => undefined);
       const timeout = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`PDF render exceeded ${this.limits.timeoutMs()} ms`)), this.limits.timeoutMs());
+        timer = setTimeout(() => {
+          timedOut = true;
+          reject(new Error(`PDF render exceeded ${this.limits.timeoutMs()} ms`));
+        }, this.limits.timeoutMs());
       });
       return await Promise.race([work, timeout]);
     } catch (error) {
@@ -83,7 +131,9 @@ export class BrowserPool implements OnModuleDestroy {
     } finally {
       clearTimeout(timer);
       state.abandoned = true;
-      await state.context?.close().catch(() => undefined);
+      const closed = state.context ? await within(state.context.close(), this.limits.closeTimeoutMs()) : true;
+      if (!closed) this.logger.warn(`PDF context close exceeded ${this.limits.closeTimeoutMs()} ms`);
+      if ((timedOut || !closed) && state.launching) this.discard(state.launching);
       this.inFlight -= 1;
       this.release();
     }
@@ -92,14 +142,15 @@ export class BrowserPool implements OnModuleDestroy {
   async onModuleDestroy(): Promise<void> {
     const pending = this.browser;
     this.browser = null;
-    if (pending) await (await pending.catch(() => null))?.close().catch(() => undefined);
+    if (pending) await this.shutDown(pending);
   }
 
-  private async print(html: string, opts: { landscape: boolean }, state: { context: BrowserContext | null; abandoned: boolean }): Promise<Buffer> {
-    const browser = await this.shared();
+  private async print(html: string, opts: { landscape: boolean }, state: RenderState): Promise<Buffer> {
+    state.launching = this.shared();
+    const browser = await state.launching;
     const context = await browser.newContext({ javaScriptEnabled: false });
     if (state.abandoned) {
-      await context.close().catch(() => undefined);
+      void within(context.close(), this.limits.closeTimeoutMs());
       throw new Error('PDF render abandoned');
     }
     state.context = context;
@@ -136,13 +187,48 @@ export class BrowserPool implements OnModuleDestroy {
     return this.browser;
   }
 
-  /** Takes a slot synchronously when one is free, so callers in the same tick cannot all get in. */
+  /** Forgets a wedged browser so the next render relaunches, and shuts it down in the background. */
+  private discard(launching: Promise<Browser>): void {
+    if (this.browser === launching) this.browser = null;
+    this.logger.warn('Discarding a wedged Chromium; the next render launches a new one');
+    void this.shutDown(launching);
+  }
+
+  /** A bounded close, then SIGKILL of the process if there is one: a hung Chromium cannot block it. */
+  private async shutDown(launching: Promise<Browser>): Promise<void> {
+    const browser = await launching.catch(() => null);
+    if (!browser) return;
+    await within(browser.close(), this.limits.closeTimeoutMs());
+    try {
+      // playwright-core's Browser does not type a process handle; a launcher that exposes one gets it killed.
+      (browser as Browser & { process?: () => { kill(signal: string): unknown } | null }).process?.()?.kill('SIGKILL');
+    } catch {
+      // Already gone.
+    }
+  }
+
+  /**
+   * Takes a slot synchronously when one is free, so callers in the same tick cannot all get in.
+   * Otherwise waits, at most `queueTimeoutMs()`; a waiter that times out leaves the queue.
+   */
   private acquire(): Promise<void> {
     if (this.held < this.limits.concurrency()) {
       this.held += 1;
       return Promise.resolve();
     }
-    return new Promise((resolve) => this.waiting.push(resolve));
+    return new Promise((resolve, reject) => {
+      const limit = this.limits.queueTimeoutMs();
+      const grant = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        const at = this.waiting.indexOf(grant);
+        if (at >= 0) this.waiting.splice(at, 1);
+        reject(new Error(`PDF render waited more than ${limit} ms for a slot`));
+      }, limit);
+      this.waiting.push(grant);
+    });
   }
 
   /** Hands the slot straight to the next waiter, or frees it. */
