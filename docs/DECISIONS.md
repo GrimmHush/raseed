@@ -39,9 +39,13 @@ period `from`/`to` (company days, D-024, resolved with `zonedDayBounds`, both en
   live returns from site in the period (each by its own `occurredAt`). A return takes its source
   issue's block and element through the same LEFT JOIN as plan actuals (D-026); an unsourced return
   carries none. Grouped by the stored canonical tags. Values: the issue's `totalValue`, less the
-  return's own. Sorted by project name, block and element (blank first), then item code; totals:
-  issued, returned and net value. The item is part of the grouping so that quantities never sum
-  across units.
+  return's own. Sorted by project name, block and element (blank first), then item code. Each
+  (project, block, element) run closes with a value-only `rowKind: 'SUBTOTAL'` row (issued,
+  returned and net value; quantities null), which is the figure at the grain this report names;
+  totals: issued, returned and net value. The item is part of the row grouping so that quantities
+  never sum across units.
+- **Ordering**: every sort is applied in the API with one code-point comparator, never by the
+  database collation, so the same codes and names order identically in every report and view.
 - **Provisional**: every report is flagged while a live, non-voided RECEIPT in scope is
   price-pending (the PRICE_PENDING alert's read without its ACTIVE-project filter: an archived
   project's pending price still leaves its values provisional).
@@ -75,8 +79,9 @@ that (Review Focus 3).
 | Item card PDF | as for the item card | as for the item card | as for the item card | as for the item card |
 
 - The role column is `REPORT_ROLES` in `reports.service.ts`; a role outside it gets 403 FORBIDDEN.
-- The project rule is the item card's: a named project must pass `ProjectAccessService.assertCanAccess`
-  (403 otherwise) and exist (404 otherwise). No `projectId` means every project, which only a
+- The project rule is written once, `ProjectAccessService.resolveReadScope`, and the item card, the
+  stock balance and every report call it: a named project must pass `assertCanAccess` (403
+  otherwise) and exist (404 otherwise); it returns the project's name for the report header. No `projectId` means every project, which only a
   company-wide role may ask for: a STOREKEEPER or ACCOUNTANT gets 403 rather than being silently
   narrowed to their home project, because a result labelled "all projects" that is one site's is a
   wrong number.

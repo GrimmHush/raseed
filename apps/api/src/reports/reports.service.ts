@@ -1,7 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
-  COMPANY_WIDE_ROLES,
   ERROR_CODES,
   MovementType,
   ReportId,
@@ -28,7 +27,7 @@ const FINANCIAL: readonly RoleValue[] = [Role.ACCOUNTANT, Role.STORES_MANAGER, R
 
 /**
  * D-031: which roles may run each report at all. WHICH projects they see is the scope rule
- * (`resolveScope`): a scoped role names its home project; only a company-wide role may ask for
+ * (`ProjectAccessService.resolveReadScope`): a scoped role names its home project; only a company-wide role may ask for
  * every project at once.
  */
 export const REPORT_ROLES: Record<ReportIdValue, readonly RoleValue[]> = {
@@ -79,30 +78,42 @@ export function rankMovers<T extends MoverInput>(rows: readonly T[]): (T & { ran
 }
 
 /**
- * Closes each run of one category with a subtotal row (rows arrive sorted by category) and
- * returns the grand total, so a renderer never sums (D-030).
+ * Closes each run of rows sharing `keyOf` with the row `subtotal` builds from that run (rows
+ * arrive sorted by the key), so a renderer never sums (D-030).
  */
+export function withRunSubtotals<T, S>(
+  rows: readonly T[],
+  keyOf: (row: T) => string,
+  item: (row: T) => S,
+  subtotal: (run: readonly T[]) => S,
+): S[] {
+  const out: S[] = [];
+  let run: T[] = [];
+  for (const r of rows) {
+    if (run.length > 0 && keyOf(run[0]!) !== keyOf(r)) {
+      out.push(subtotal(run));
+      run = [];
+    }
+    run.push(r);
+    out.push(item(r));
+  }
+  if (run.length > 0) out.push(subtotal(run));
+  return out;
+}
+
+/** Valuation's form of `withRunSubtotals`: a value subtotal per category, plus the grand total. */
 export function withCategorySubtotals<T extends { categoryId: string; category: string | null; value: Decimal }, S>(
   rows: readonly T[],
   item: (row: T) => S,
   subtotal: (category: string | null, categoryId: string, value: Decimal) => S,
 ): { rows: S[]; total: Decimal } {
-  const out: S[] = [];
-  let total = dec(0);
-  let run: {
-    categoryId: string;
-    category: string | null;
-    value: Decimal;
-  } | null = null;
-  for (const r of rows) {
-    if (run && run.categoryId !== r.categoryId) out.push(subtotal(run.category, run.categoryId, run.value));
-    if (!run || run.categoryId !== r.categoryId) run = { categoryId: r.categoryId, category: r.category, value: dec(0) };
-    run.value = run.value.plus(r.value);
-    total = total.plus(r.value);
-    out.push(item(r));
-  }
-  if (run) out.push(subtotal(run.category, run.categoryId, run.value));
-  return { rows: out, total };
+  const out = withRunSubtotals(
+    rows,
+    (r) => r.categoryId,
+    item,
+    (run) => subtotal(run[0]!.category, run[0]!.categoryId, sum(run.map((r) => r.value))),
+  );
+  return { rows: out, total: sum(rows.map((r) => r.value)) };
 }
 
 interface BalanceRow {
@@ -181,15 +192,7 @@ export class ReportsService {
   async run(id: ReportIdValue, query: ReportQuery, locale: LocaleValue): Promise<ReportResult> {
     const { role } = currentTenant();
     if (role === null || !REPORT_ROLES[id].includes(role)) throw DomainException.forbidden();
-    const scope = await this.resolveScope(query.projectId);
-    const projectName = scope
-      ? (
-          await this.prisma.db.project.findFirstOrThrow({
-            where: { id: scope },
-            select: { name: true },
-          })
-        ).name
-      : null;
+    const { projectId: scope, projectName } = await this.projects.resolveReadScope(query.projectId);
     let period: Ctx['period'] = null;
     if (query.from && query.to) {
       const { timezone } = await this.prisma.db.company.findFirstOrThrow({
@@ -436,7 +439,8 @@ export class ReportsService {
    * in the period, per project, block, element and item. A return takes its source issue's block
    * and element through the same LEFT JOIN as plan actuals (D-026), so an unsourced return carries
    * none. Grouped by the stored canonical tags. Values: the issue's totalValue, less the return's own.
-   * Sorted by project name, block and element (blank first), then item code.
+   * Sorted by project name, block and element (blank first), then item code; each
+   * (project, block, element) closes with a value-only `rowKind: 'SUBTOTAL'` row.
    */
   private async consumption(ctx: Ctx) {
     const { companyId } = currentTenant();
@@ -445,6 +449,7 @@ export class ReportsService {
     const returnProject = ctx.scope ? Prisma.sql`AND r."projectId" = ${ctx.scope}::uuid` : Prisma.empty;
     const rows = await this.prisma.db.$queryRaw<
       {
+        projectId: string;
         projectName: string;
         block: string | null;
         element: string | null;
@@ -459,7 +464,7 @@ export class ReportsService {
         returnedValue: Prisma.Decimal;
       }[]
     >`
-      SELECT p."name" AS "projectName", x."block", x."element", x."itemId", i."code", i."nameEn", i."nameAr", i."unit",
+      SELECT x."projectId", p."name" AS "projectName", x."block", x."element", x."itemId", i."code", i."nameEn", i."nameAr", i."unit",
         sum(x."issuedQty") AS "issuedQty", sum(x."returnedQty") AS "returnedQty",
         sum(x."issuedValue") AS "issuedValue", sum(x."returnedValue") AS "returnedValue"
       FROM (
@@ -480,31 +485,71 @@ export class ReportsService {
       ) x
       JOIN "projects" p ON p."companyId" = x."companyId" AND p."id" = x."projectId"
       JOIN "items" i ON i."companyId" = x."companyId" AND i."id" = x."itemId"
-      GROUP BY x."projectId", p."name", x."block", x."element", x."itemId", i."code", i."nameEn", i."nameAr", i."unit"
-      ORDER BY p."name", x."projectId", x."block" NULLS FIRST, x."element" NULLS FIRST, i."code", x."itemId"`;
+      GROUP BY x."projectId", p."name", x."block", x."element", x."itemId", i."code", i."nameEn", i."nameAr", i."unit"`;
 
-    let issuedTotal = dec(0);
-    let returnedTotal = dec(0);
-    const out = rows.map((r) => {
-      const issuedQty = toDec(r.issuedQty);
-      const returnedQty = toDec(r.returnedQty);
-      const issuedValue = toDec(r.issuedValue);
-      const returnedValue = toDec(r.returnedValue);
-      issuedTotal = issuedTotal.plus(issuedValue);
-      returnedTotal = returnedTotal.plus(returnedValue);
-      return {
-        project: r.projectName,
-        block: r.block,
-        element: r.element,
-        ...this.itemCells(ctx, r),
-        issuedQty: str(issuedQty),
-        returnedQty: str(returnedQty),
-        netQty: str(issuedQty.minus(returnedQty)),
-        issuedValue: str(issuedValue),
-        returnedValue: str(returnedValue),
-        netValue: str(issuedValue.minus(returnedValue)),
-      };
-    });
+    const lines = rows
+      .map((r) => ({
+        ...r,
+        issuedQty: toDec(r.issuedQty),
+        returnedQty: toDec(r.returnedQty),
+        issuedValue: toDec(r.issuedValue),
+        returnedValue: toDec(r.returnedValue),
+      }))
+      .sort(
+        (a, b) =>
+          compare(a.projectName, b.projectName) ||
+          compare(a.projectId, b.projectId) ||
+          compareBlank(a.block, b.block) ||
+          compareBlank(a.element, b.element) ||
+          compare(a.code, b.code) ||
+          compare(a.itemId, b.itemId),
+      );
+    const issuedTotal = sum(lines.map((l) => l.issuedValue));
+    const returnedTotal = sum(lines.map((l) => l.returnedValue));
+    // Each (project, block, element) closes with a value-only subtotal: the grain D-032 names.
+    // Quantities stay per item, so units never add up across items.
+    const out = withRunSubtotals<(typeof lines)[number], Row>(
+      lines,
+      (l) => JSON.stringify([l.projectId, l.block, l.element]),
+      (l) => ({
+        rowKind: 'ITEM',
+        projectId: l.projectId,
+        project: l.projectName,
+        block: l.block,
+        element: l.element,
+        ...this.itemCells(ctx, l),
+        issuedQty: str(l.issuedQty),
+        returnedQty: str(l.returnedQty),
+        netQty: str(l.issuedQty.minus(l.returnedQty)),
+        issuedValue: str(l.issuedValue),
+        returnedValue: str(l.returnedValue),
+        netValue: str(l.issuedValue.minus(l.returnedValue)),
+      }),
+      (run) => {
+        const first = run[0]!;
+        const issued = sum(run.map((l) => l.issuedValue));
+        const returned = sum(run.map((l) => l.returnedValue));
+        return {
+          rowKind: 'SUBTOTAL',
+          projectId: first.projectId,
+          project: first.projectName,
+          block: first.block,
+          element: first.element,
+          itemId: null,
+          code: null,
+          name: ctx.labels.words.subtotal,
+          nameEn: null,
+          nameAr: null,
+          unit: null,
+          issuedQty: null,
+          returnedQty: null,
+          netQty: null,
+          issuedValue: str(issued),
+          returnedValue: str(returned),
+          netValue: str(issued.minus(returned)),
+        };
+      },
+    );
     return {
       columns: this.columns(ctx, [
         ['project', 'text'],
@@ -550,40 +595,41 @@ export class ReportsService {
       LEFT JOIN "project_item_settings" pis
         ON pis."companyId" = b."companyId" AND pis."projectId" = b."projectId" AND pis."itemId" = b."itemId"
       WHERE b."companyId" = ${companyId}::uuid ${forProject}
-        AND (b."qty" <> 0 OR b."value" <> 0)
-      ORDER BY i."code", b."itemId", b."projectId"`;
+        AND (b."qty" <> 0 OR b."value" <> 0)`;
 
-    // Rows arrive grouped by item; a consolidated line folds the item's projects together.
+    // A consolidated line folds the item's projects together; order is applied after, in JS, as everywhere.
     const groups = new Map<string, BalanceRow[]>();
     for (const r of rows) {
       const key = scope ? `${r.itemId}:${r.projectId}` : r.itemId;
       groups.set(key, [...(groups.get(key) ?? []), r]);
     }
-    return [...groups.values()].map((group) => {
-      const r = group[0]!;
-      return {
-        itemId: r.itemId,
-        code: r.code,
-        nameEn: r.nameEn,
-        nameAr: r.nameAr,
-        unit: r.unit,
-        categoryId: r.categoryId,
-        categoryNameEn: r.categoryNameEn,
-        categoryNameAr: r.categoryNameAr,
-        ...combineBalances(
-          group.map((g) => ({
-            qty: toDec(g.qty),
-            avgCost: toDec(g.avgCost),
-            value: toDec(g.value),
-          })),
-        ),
-        minQty: scope && r.minQty !== null ? toDec(r.minQty) : null,
-        belowMin: scope ? r.belowMin : false,
-      };
-    });
+    return [...groups.values()]
+      .map((group) => {
+        const r = group[0]!;
+        return {
+          itemId: r.itemId,
+          code: r.code,
+          nameEn: r.nameEn,
+          nameAr: r.nameAr,
+          unit: r.unit,
+          categoryId: r.categoryId,
+          categoryNameEn: r.categoryNameEn,
+          categoryNameAr: r.categoryNameAr,
+          ...combineBalances(
+            group.map((g) => ({
+              qty: toDec(g.qty),
+              avgCost: toDec(g.avgCost),
+              value: toDec(g.value),
+            })),
+          ),
+          minQty: scope && r.minQty !== null ? toDec(r.minQty) : null,
+          belowMin: scope ? r.belowMin : false,
+        };
+      })
+      .sort((a, b) => compare(a.code, b.code) || compare(a.itemId, b.itemId));
   }
 
-  /** Item and category fields for items with no balance row in scope, sorted by code. */
+  /** Item and category fields by id, unordered: every caller sorts with `compare`. */
   private async itemInfo(ids: string[]) {
     if (ids.length === 0) return [];
     const items = await this.prisma.db.item.findMany({
@@ -597,7 +643,6 @@ export class ReportsService {
         categoryId: true,
         category: { select: { nameEn: true, nameAr: true } },
       },
-      orderBy: [{ code: 'asc' }, { id: 'asc' }],
     });
     return items.map((i) => ({
       itemId: i.id,
@@ -656,29 +701,13 @@ export class ReportsService {
     });
     return pending > 0;
   }
-
-  /**
-   * D-031's scope, as the item card reads it. A named project must be reachable by the caller
-   * (FORBIDDEN otherwise) and exist in their company (NOT_FOUND otherwise: RLS hides other
-   * tenants' rows). No project means every project, which only a company-wide role may ask for: a
-   * scoped role is refused rather than silently narrowed, because a report labelled "all projects"
-   * that is really one site's would be a wrong number.
-   */
-  private async resolveScope(projectId: string | undefined): Promise<string | null> {
-    if (projectId === undefined) {
-      const { role } = currentTenant();
-      if (role === null || !COMPANY_WIDE_ROLES.includes(role)) throw DomainException.forbidden();
-      return null;
-    }
-    await this.projects.assertCanAccess(projectId);
-    const project = await this.prisma.db.project.findFirst({
-      where: { id: projectId },
-      select: { id: true },
-    });
-    if (!project) throw DomainException.notFound('project');
-    return projectId;
-  }
 }
 
+/**
+ * THE ordering of every report: code-point order (not the database collation), so the same codes
+ * and names order identically in every view, whichever side sorted them.
+ */
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+/** `compare` with blank (null) first, as a missing block or element is listed before the named ones. */
+const compareBlank = (a: string | null, b: string | null) => (a === b ? 0 : a === null ? -1 : b === null ? 1 : compare(a, b));
 const sum = (values: readonly Decimal[]) => values.reduce((s, v) => s.plus(v), dec(0));

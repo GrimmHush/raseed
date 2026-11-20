@@ -436,6 +436,10 @@ describe('reports', () => {
         sm.token,
       ).expect(201);
 
+      // A second item on B1/Slab, so that grain's subtotal adds two items' values: 2 bags at 500.
+      await receipt({ itemId: cem, qty: '10', unitPrice: '500' });
+      await issue({ itemId: cem, qty: '2', block: 'B1', element: 'Slab' });
+
       const period = {
         from: '2026-01-01',
         to: dayInZone(new Date(), 'Africa/Nairobi'),
@@ -455,23 +459,39 @@ describe('reports', () => {
         'returnedValue',
         'netValue',
       ]);
-      expect(r.rows.map((x) => [x.project, x.block, x.element, x.code, x.issuedQty, x.returnedQty, x.netQty, x.netValue])).toEqual([
-        ['Site A', null, null, 'TIL-01', '0', '2', '-2', '-20'],
-        ['Site A', 'B1', 'Slab', 'TIL-01', '10', '3', '7', '70'],
-        ['Site A', 'B2', null, 'TIL-01', '5', '0', '5', '50'],
+      expect(r.rows.map((x) => [x.rowKind, x.project, x.block, x.element, x.code, x.issuedQty, x.returnedQty, x.netQty, x.netValue])).toEqual([
+        ['ITEM', 'Site A', null, null, 'TIL-01', '0', '2', '-2', '-20'],
+        ['SUBTOTAL', 'Site A', null, null, null, null, null, null, '-20'],
+        ['ITEM', 'Site A', 'B1', 'Slab', 'CEM-01', '2', '0', '2', '1000'],
+        ['ITEM', 'Site A', 'B1', 'Slab', 'TIL-01', '10', '3', '7', '70'],
+        ['SUBTOTAL', 'Site A', 'B1', 'Slab', null, null, null, null, '1070'],
+        ['ITEM', 'Site A', 'B2', null, 'TIL-01', '5', '0', '5', '50'],
+        ['SUBTOTAL', 'Site A', 'B2', null, null, null, null, null, '50'],
       ]);
+      // B1/Slab by hand: tile 10 issued at 10 less 3 returned at the issue's cost, plus 2 bags at 500.
+      const slabSub = r.rows.find((x) => x.rowKind === 'SUBTOTAL' && x.block === 'B1')!;
+      expect(slabSub).toMatchObject({ issuedValue: '1100', returnedValue: '30', netValue: '1070', name: 'Subtotal' });
       expect(r.totals).toEqual({
-        issuedValue: '150',
+        issuedValue: '1150',
         returnedValue: '50',
-        netValue: '100',
+        netValue: '1100',
       });
+      const subtotals = r.rows.filter((x) => x.rowKind === 'SUBTOTAL');
+      for (const k of ['issuedValue', 'returnedValue', 'netValue'] as const) {
+        expect(subtotals.reduce((s, x) => s.plus(x[k]!), dec(0)).toString()).toBe(r.totals![k]);
+      }
 
       const all = await report('CONSUMPTION', period, founder.token);
-      expect(all.rows.map((x) => [x.project, x.block, x.netQty])).toEqual([
-        ['Site A', null, '-2'],
-        ['Site A', 'B1', '7'],
-        ['Site A', 'B2', '5'],
-        ['Site B', 'B1', '9'],
+      expect(all.rows.map((x) => [x.rowKind, x.project, x.block, x.code, x.netQty, x.netValue])).toEqual([
+        ['ITEM', 'Site A', null, 'TIL-01', '-2', '-20'],
+        ['SUBTOTAL', 'Site A', null, null, null, '-20'],
+        ['ITEM', 'Site A', 'B1', 'CEM-01', '2', '1000'],
+        ['ITEM', 'Site A', 'B1', 'TIL-01', '7', '70'],
+        ['SUBTOTAL', 'Site A', 'B1', null, null, '1070'],
+        ['ITEM', 'Site A', 'B2', 'TIL-01', '5', '50'],
+        ['SUBTOTAL', 'Site A', 'B2', null, null, '50'],
+        ['ITEM', 'Site B', 'B1', 'TIL-01', '9', '90'],
+        ['SUBTOTAL', 'Site B', 'B1', null, null, '90'],
       ]);
     });
   });
@@ -495,7 +515,7 @@ describe('reports', () => {
     const on18 = { projectId: projectA, from: '2026-11-18', to: '2026-11-18' };
     expect(one((await report('MOVERS', on19, sm.token)).rows, 'TIL-01')).toMatchObject({ issues: '1', issuedQty: '4' });
     expect(one((await report('MOVERS', on18, sm.token)).rows, 'TIL-01')).toMatchObject({ issues: '0', issuedQty: '0' });
-    expect((await report('CONSUMPTION', on19, sm.token)).rows.map((x) => x.netQty)).toEqual(['3']);
+    expect((await report('CONSUMPTION', on19, sm.token)).rows.filter((x) => x.rowKind === 'ITEM').map((x) => x.netQty)).toEqual(['3']);
     expect((await report('CONSUMPTION', on18, sm.token)).rows).toEqual([]);
   });
 
