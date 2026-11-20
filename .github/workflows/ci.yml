@@ -147,6 +147,12 @@ jobs:
               END IF;
             END \$\$;"
 
+      # The PDF exports (D-033) print with Chromium through playwright-core; the
+      # e2e suite renders real PDFs, so the API's Chromium and its system
+      # libraries must be installed before it runs.
+      - name: Install Chromium for the API
+        run: pnpm --filter @raseed/api exec playwright install --with-deps chromium
+
       # No inline env block: the suite reads the .env written above via
       # test/setup-env.ts. Duplicating the URLs here would let the two drift,
       # and the value that drifts is which database role connects.

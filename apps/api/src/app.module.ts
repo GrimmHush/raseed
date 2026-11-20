@@ -23,6 +23,7 @@ import { EditRequestsModule } from './edit-requests/edit-requests.module';
 import { TransfersModule } from './transfers/transfers.module';
 import { MovementsModule } from './movements/movements.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { AfterCommitInterceptor } from './reports/pdf/after-commit';
 import { TenantTransactionInterceptor } from './tenancy/tenant-transaction.interceptor';
 
 @Module({
@@ -32,6 +33,9 @@ import { TenantTransactionInterceptor } from './tenancy/tenant-transaction.inter
     // default would make every new endpoint a potential leak.
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
+    // Outermost interceptor: it produces a DeferredFile (a PDF render) only after the tenant
+    // transaction below it has committed, so a render never holds a pooled connection (D-033).
+    { provide: APP_INTERCEPTOR, useClass: AfterCommitInterceptor },
     { provide: APP_INTERCEPTOR, useClass: TenantTransactionInterceptor },
   ],
 })

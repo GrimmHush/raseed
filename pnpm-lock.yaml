@@ -68,6 +68,9 @@ importers:
       helmet:
         specifier: 8.0.0
         version: 8.0.0
+      playwright-core:
+        specifier: 1.61.0
+        version: 1.61.0
       reflect-metadata:
         specifier: 0.2.2
         version: 0.2.2
