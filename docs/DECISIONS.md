@@ -58,7 +58,10 @@ that recomputed figures would drift from the screen (D-030).
 - Cells: `qty` `#,##0.000`, `money` `#,##0.00`, `percent` `0.0"%"`, `int` `#,##0`. A Decimal string
   becomes a JS number only here, at the display boundary. `date` cells are real Excel dates built with
   `Date.UTC` from the company day (no timezone shift), formatted `yyyy-mm-dd`. Text is always written
-  as a string, never as a formula.
+  as a string, never as a formula. `datetime` cells are real date-times built with `Date.UTC` from the
+  components of the company-zone string (no timezone shift), formatted `yyyy-mm-dd hh:mm`.
+- `notes` are printed in italics at the bottom of the first sheet, after the totals and the
+  provisional note, so the frozen header and the autofilter range stay as they are.
 - The server's `totals` go in a bold row after one blank row, outside the autofilter, labelled with the
   catalogue word `total`; when `provisional`, a note (catalogue word) follows. For sectioned reports
   both are on the first sheet only, so a sum over the workbook never counts them twice.
@@ -109,14 +112,18 @@ period `from`/`to` (company days, D-024, resolved with `zonedDayBounds`, both en
   totals: issued, returned and net value. The item is part of the row grouping so that quantities
   never sum across units.
 - **Plan vs actual** (Task 3), not period-based: `PlansService.vsActual` rows unchanged, for the one
-  project in scope or one block per project when consolidated. Sorted by project name, item code,
+  project in scope or, when consolidated, rows grouped by project. Sorted by project name, item code,
   block and element (blank first), plan line id. `overrun` carries the localised "Over plan" or null;
-  `pctUsed` is the percent column.
-- **Transfers** (Task 3): every transfer dispatched in the period (company days, any status), one row
-  each, a scoped role or a named project seeing those that leave or enter it. Date is the dispatch
-  day; sent and received are the line quantities summed (received blank until something arrives);
-  short value is `discrepancy().discrepancyValue` and short qty the sum of `shortfall().qty`, so both
-  equal the transfer detail's. Sorted by dispatch time then id; total: short value.
+  `pctUsed` is the percent column. The result carries `notes` (localised): plan vs actual is
+  cumulative, not period-based (ruling M3b-R3).
+- **Transfers** (Task 3, ruling M3b-R2): every transfer dispatched in the period (company days, any
+  status), one row per LINE (transfer ref, dispatch day, status, from, to, item code and both names,
+  unit, sent, received, short qty, short value) so quantities never add across units. Each transfer
+  closes with a value-only `rowKind: 'SUBTOTAL'` row (quantities null) holding
+  `discrepancy().discrepancyValue`, the transfer detail's figure. A line's short qty and value are
+  `shortfall`'s, blank until the line is received. A scoped role or a named project sees the transfers
+  that leave or enter it. Sorted by dispatch time then id, lines by item code then id; total: short
+  value (the sum of the subtotals).
 - **Returns** (Task 3): live RETURN_FROM_SITE and RETURN_TO_SUPPLIER rows in the period with type,
   project, item, qty, value (`totalValue`), the reason in the reader's language (`reasonCode` keeps
   the code) and the note. Sorted by time then id; total: value.
@@ -185,9 +192,13 @@ implementations of each report would drift.
 **Decision.**
 - One service method per report returns a `ReportResult` (`apps/api/src/reports/report.types.ts`):
   `{ id, title, filters, generatedAt, locale, columns: {key, label, kind}[], rows, totals?,
-  provisional, sections? }`, with `kind` one of `text | qty | money | percent | date | int`. The
+  provisional, sections? }`, with `kind` one of `text | qty | money | percent | date | datetime | int`, and optional `notes: string[]`
+  (sentences a renderer prints with the report). The
   screen, Excel and PDF render it unchanged; a renderer formats, never computes, filters or reorders.
-- Values cross as strings: Decimals in their string form, dates as `YYYY-MM-DD` company days.
+- Values cross as strings: Decimals in their string form, dates as `YYYY-MM-DD` company days, a
+  `datetime` as the company-zone `YYYY-MM-DD HH:mm` (the audit log's time).
+- `filters` shows `from`/`to` only for a period-based report; STOCK_ON_HAND, STOCK_VALUATION and
+  PLAN_VS_ACTUAL drop them even when the caller sent them (ruling M3b-R3).
   `generatedAt` is an ISO instant. Rows may carry non-column keys: ids, both item names (`nameEn`,
   `nameAr`, so the web can pick by locale, §12), `name` already resolved for the requesting user,
   `rowKind`, `section`.

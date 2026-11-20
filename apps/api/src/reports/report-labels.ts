@@ -41,6 +41,7 @@ const en = {
     returnedValue: 'Returned value',
     netValue: 'Net value',
     date: 'Date',
+    ref: 'Transfer',
     status: 'Status',
     from: 'From',
     to: 'To',
@@ -74,6 +75,7 @@ const en = {
     fast: 'Fast movers',
     slow: 'Slow movers',
     overPlan: 'Over plan',
+    planNote: 'Plan vs actual is cumulative to date; it does not depend on a period.',
     transferStatus: {
       DISPATCHED: 'In transit',
       RECEIVED: 'Received',
@@ -83,7 +85,7 @@ const en = {
     returnType: {
       RETURN_FROM_SITE: 'Return from site',
       RETURN_TO_SUPPLIER: 'Return to supplier',
-    },
+    } satisfies Record<'RETURN_FROM_SITE' | 'RETURN_TO_SUPPLIER', string>,
     returnReason: {
       EXCESS: 'Excess',
       DAMAGED: 'Damaged',
@@ -172,6 +174,7 @@ const ar: ReportLabels = {
     returnedValue: 'قيمة المرتجع',
     netValue: 'صافي القيمة',
     date: 'التاريخ',
+    ref: 'التحويل',
     status: 'الحالة',
     from: 'من',
     to: 'إلى',
@@ -205,6 +208,7 @@ const ar: ReportLabels = {
     fast: 'الأصناف سريعة الحركة',
     slow: 'الأصناف بطيئة الحركة',
     overPlan: 'تجاوز الخطة',
+    planNote: 'المخطط مقابل الفعلي تراكمي حتى اليوم ولا يعتمد على فترة.',
     transferStatus: {
       DISPATCHED: 'قيد النقل',
       RECEIVED: 'تم الاستلام',

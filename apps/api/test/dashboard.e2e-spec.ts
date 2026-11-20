@@ -147,6 +147,17 @@ describe('dashboard', () => {
     expect(d.bottomMovers[1]).toMatchObject({ issuedQty: '1' });
   });
 
+  it('bottom movers never repeat a top mover: three stocked items all in the top leave the bottom empty', async () => {
+    for (const [i, code] of ['X-1', 'X-2', 'X-3'].entries()) {
+      const id = await newItem(code, code, code);
+      await receipt(projectA, id, '50', '1');
+      await issue(projectA, id, String(i + 1));
+    }
+    const d = await dash();
+    expect(d.topMovers.map((m) => m.code)).toEqual(['X-3', 'X-2', 'X-1']);
+    expect(d.bottomMovers).toEqual([]);
+  });
+
   it('open alerts equal the /alerts counts total', async () => {
     const a = await newItem('A-1', 'Alpha', 'ألفا');
     await receipt(projectA, a, '10', undefined); // price pending

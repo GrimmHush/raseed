@@ -3,13 +3,14 @@ import { reportLabels } from './report-labels';
 import type { ReportColumn, ReportColumnKind, ReportResult } from './report.types';
 
 /** D-033: the number format of each column kind. Text and date are handled apart. */
-export const NUM_FMT: Record<Exclude<ReportColumnKind, 'text' | 'date'>, string> = {
+export const NUM_FMT: Record<Exclude<ReportColumnKind, 'text' | 'date' | 'datetime'>, string> = {
   qty: '#,##0.000',
   money: '#,##0.00',
   percent: '0.0"%"',
   int: '#,##0',
 };
 export const DATE_FMT = 'yyyy-mm-dd';
+export const DATETIME_FMT = 'yyyy-mm-dd hh:mm';
 
 const SHEET_NAME_MAX = 31;
 
@@ -37,13 +38,18 @@ function cellValue(kind: ReportColumnKind, raw: string | null | undefined): Exce
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
     return m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) : raw;
   }
+  if (kind === 'datetime') {
+    // A company-zone 'YYYY-MM-DD HH:mm' becomes a date-time built from its components in UTC: no zone shift.
+    const m = /^([0-9]{4})-([0-9]{2})-([0-9]{2}) ([0-9]{2}):([0-9]{2})$/.exec(raw);
+    return m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]))) : raw;
+  }
   const n = Number(raw);
   return Number.isFinite(n) ? n : raw;
 }
 
 function format(cell: ExcelJS.Cell, kind: ReportColumnKind): void {
   if (kind === 'text') return;
-  cell.numFmt = kind === 'date' ? DATE_FMT : NUM_FMT[kind];
+  cell.numFmt = kind === 'date' ? DATE_FMT : kind === 'datetime' ? DATETIME_FMT : NUM_FMT[kind];
 }
 
 function writeSheet(wb: ExcelJS.Workbook, name: string, result: ReportResult, rows: ReportResult['rows'], withTotals: boolean): void {
@@ -83,6 +89,11 @@ function writeSheet(wb: ExcelJS.Workbook, name: string, result: ReportResult, ro
   if (withTotals && result.provisional) {
     ws.addRow([]);
     ws.addRow([reportLabels(result.locale).words.provisional]).font = { italic: true };
+  }
+  // Notes go last, below the data, so the frozen header and the autofilter range stay as they are.
+  if (withTotals && result.notes?.length) {
+    ws.addRow([]);
+    for (const note of result.notes) ws.addRow([note]).font = { italic: true };
   }
 }
 
