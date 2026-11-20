@@ -102,6 +102,7 @@
     "inactive": "Inactive"
   },
   "card": {
+    "pdf": "PDF",
     "title": "Item card",
     "back": "Back to items",
     "project": "Project",

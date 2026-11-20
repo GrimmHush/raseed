@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ReportId, type ReportIdValue } from '../enums';
+import { ReportId, Role, type ReportIdValue, type RoleValue } from '../enums';
 import { calendarDay } from './movement';
 
 /** Reports that take a period; the others are "as of now" or plan-based (D-032). */
@@ -13,6 +13,29 @@ export const PERIOD_REPORTS: ReadonlySet<ReportIdValue> = new Set<ReportIdValue>
 
 export function isPeriodReport(id: ReportIdValue): boolean {
   return PERIOD_REPORTS.has(id);
+}
+
+const ALL_ROLES: readonly RoleValue[] = [Role.STOREKEEPER, Role.ACCOUNTANT, Role.STORES_MANAGER, Role.MANAGEMENT];
+const FINANCIAL: readonly RoleValue[] = [Role.ACCOUNTANT, Role.STORES_MANAGER, Role.MANAGEMENT];
+
+/**
+ * D-031: which roles may run each report at all. The API enforces it (and the scope rule on top); the
+ * web picker lists only what the role may run. One table, so the two cannot drift.
+ */
+export const REPORT_ROLES: Record<ReportIdValue, readonly RoleValue[]> = {
+  [ReportId.STOCK_ON_HAND]: ALL_ROLES,
+  [ReportId.STOCK_VALUATION]: FINANCIAL,
+  [ReportId.MOVERS]: FINANCIAL,
+  [ReportId.CONSUMPTION]: FINANCIAL,
+  [ReportId.PLAN_VS_ACTUAL]: ALL_ROLES,
+  [ReportId.TRANSFERS]: ALL_ROLES,
+  [ReportId.RETURNS]: ALL_ROLES,
+  [ReportId.AUDIT_LOG]: [Role.MANAGEMENT],
+};
+
+/** The reports a role may run, in the table's order. */
+export function reportsFor(role: RoleValue): ReportIdValue[] {
+  return (Object.keys(REPORT_ROLES) as ReportIdValue[]).filter((id) => REPORT_ROLES[id].includes(role));
 }
 
 export const reportIdSchema = z.enum(Object.values(ReportId) as [ReportIdValue, ...ReportIdValue[]]);

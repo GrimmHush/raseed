@@ -16,6 +16,7 @@ import { ItemForm } from './routes/ItemForm';
 import { Login } from './routes/Login';
 import { MovementEntry } from './routes/MovementEntry';
 import { Plan } from './routes/Plan';
+import { Reports } from './routes/Reports';
 import { Projects } from './routes/Projects';
 import { ProjectLists } from './routes/ProjectLists';
 import { Signup } from './routes/Signup';
@@ -94,6 +95,8 @@ export const appRoutes: RouteObject[] = [
   // Every role reads assets (company-wide, D-028); the write actions inside are the stores manager's.
   // Every role sees the alerts the API derives for it (D-027).
   { path: '/alerts', element: <RequireAuth><Alerts /></RequireAuth> },
+  // Every role runs at least one report (D-031); the API scopes and refuses the rest.
+  { path: '/reports', element: <RequireAuth><Reports /></RequireAuth> },
   { path: '/assets', element: <RequireAuth><Assets /></RequireAuth> },
   { path: '/assets/:id', element: <RequireAuth><AssetDetail /></RequireAuth> },
   { path: '/transfers/:id', element: <RequireAuth><TransferDetail /></RequireAuth> },

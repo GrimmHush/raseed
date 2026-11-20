@@ -14,6 +14,15 @@ export const reply = (status: number, body?: unknown): Reply => ({
   headers: new Headers(),
 });
 
+/** A 200 file attachment, as the report and card PDF routes answer. */
+export const fileReply = (filename: string, type = 'application/pdf'): Reply & { blob: () => Promise<Blob> } => ({
+  ok: true,
+  status: 200,
+  json: async () => { throw new Error('not json'); },
+  blob: async () => new Blob(['x'], { type }),
+  headers: new Headers({ 'content-disposition': `attachment; filename="${filename}"`, 'content-type': type }),
+});
+
 type Handler = Reply | ((init: RequestInit) => Reply);
 
 /**

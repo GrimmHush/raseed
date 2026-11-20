@@ -3,8 +3,8 @@ import { Prisma } from '@prisma/client';
 import {
   ERROR_CODES,
   MovementType,
+  REPORT_ROLES,
   ReportId,
-  Role,
   dayInZone,
   dec,
   isPeriodReport,
@@ -13,7 +13,6 @@ import {
   type Decimal,
   type LocaleValue,
   type ReportQuery,
-  type RoleValue,
 } from '@raseed/shared';
 import { AuditService } from '../audit/audit.service';
 import { DomainException } from '../common/errors/domain.exception';
@@ -30,24 +29,7 @@ import { ReportLimits } from './report-limits';
 import { zonedStamp } from './zoned-stamp';
 import type { ReportColumn, ReportColumnKind, ReportFilters, ReportIdValue, ReportResult } from './report.types';
 
-const ALL_ROLES: readonly RoleValue[] = [Role.STOREKEEPER, Role.ACCOUNTANT, Role.STORES_MANAGER, Role.MANAGEMENT];
-const FINANCIAL: readonly RoleValue[] = [Role.ACCOUNTANT, Role.STORES_MANAGER, Role.MANAGEMENT];
-
-/**
- * D-031: which roles may run each report at all. WHICH projects they see is the scope rule
- * (`ProjectAccessService.resolveReadScope`): a scoped role names its home project; only a company-wide role may ask for
- * every project at once.
- */
-export const REPORT_ROLES: Record<ReportIdValue, readonly RoleValue[]> = {
-  [ReportId.STOCK_ON_HAND]: ALL_ROLES,
-  [ReportId.STOCK_VALUATION]: FINANCIAL,
-  [ReportId.MOVERS]: FINANCIAL,
-  [ReportId.CONSUMPTION]: FINANCIAL,
-  [ReportId.PLAN_VS_ACTUAL]: ALL_ROLES,
-  [ReportId.TRANSFERS]: ALL_ROLES,
-  [ReportId.RETURNS]: ALL_ROLES,
-  [ReportId.AUDIT_LOG]: [Role.MANAGEMENT],
-};
+export { REPORT_ROLES };
 
 type Row = Record<string, string | null>;
 

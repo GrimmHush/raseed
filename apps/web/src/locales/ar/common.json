@@ -1,6 +1,6 @@
 {
   "app": { "name": "رصيد", "tagline": "إدارة المخازن والمشاريع" },
-  "nav": { "transfers": "التحويلات", "plan": "الخطة", "alerts": "التنبيهات", "assets": "الأصول", "label": "التنقل الرئيسي", "dashboard": "لوحة المعلومات", "items": "الأصناف", "movements": "تسجيل حركة", "users": "المستخدمون", "editRequests": "طلبات التعديل", "pendingCount": "{{n}} معلق", "projects": "المشاريع", "audit": "سجل التدقيق", "company": "الشركة", "logout": "تسجيل الخروج" },
+  "nav": { "transfers": "التحويلات", "plan": "الخطة", "reports": "التقارير", "alerts": "التنبيهات", "assets": "الأصول", "label": "التنقل الرئيسي", "dashboard": "لوحة المعلومات", "items": "الأصناف", "movements": "تسجيل حركة", "users": "المستخدمون", "editRequests": "طلبات التعديل", "pendingCount": "{{n}} معلق", "projects": "المشاريع", "audit": "سجل التدقيق", "company": "الشركة", "logout": "تسجيل الخروج" },
   "language": { "label": "اللغة", "en": "English", "ar": "العربية", "switchTo": "التبديل إلى {{language}}" },
   "dashboard": {
     "title": "لوحة المعلومات",

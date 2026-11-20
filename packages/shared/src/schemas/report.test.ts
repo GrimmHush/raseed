@@ -7,6 +7,7 @@ import {
   ReportId,
   reportQuerySchemaFor,
   isPeriodReport,
+  reportsFor,
 } from '../index';
 
 const id = '11111111-1111-4111-8111-111111111111';
@@ -57,5 +58,13 @@ describe('report query schema', () => {
   it('declares the error codes', () => {
     expect(ERROR_CODES.REPORT_TOO_LARGE).toBe('REPORT_TOO_LARGE');
     expect(ERROR_CODES.EXPORT_FAILED).toBe('EXPORT_FAILED');
+  });
+});
+
+describe('REPORT_ROLES (D-031)', () => {
+  it('hides the audit log from everyone but management, and valuation from storekeepers', () => {
+    expect(reportsFor('STOREKEEPER')).toEqual(['STOCK_ON_HAND', 'PLAN_VS_ACTUAL', 'TRANSFERS', 'RETURNS']);
+    expect(reportsFor('STORES_MANAGER')).not.toContain('AUDIT_LOG');
+    expect(reportsFor('MANAGEMENT')).toContain('AUDIT_LOG');
   });
 });
