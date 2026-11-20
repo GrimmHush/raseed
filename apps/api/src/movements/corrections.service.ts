@@ -27,6 +27,8 @@ const TARGET_SELECT = {
   direction: true,
   projectId: true,
   itemId: true,
+  block: true,
+  element: true,
   qty: true,
   unitPrice: true,
   occurredAt: true,
@@ -161,17 +163,20 @@ export class CorrectionsService {
       insertedIds: [voidMovementId, created.id],
       voidedIds: [target.id],
     });
-    // Ruling M3a-R10: a storekeeper's DIRECT correction of an issue is held to the plan like a new
-    // issue, or issuing within plan and correcting upward would bypass the approval. The original
-    // is voided and the replacement inserted by now, so the actuals exclude one and count the
-    // other (ruling M3a-R13), under the ledger locks of both items. An approval (editRequestId)
-    // is the approver's act and skips it; `assertWithinPlan` itself passes every role but STOREKEEPER.
+    // Rulings M3a-R10 and H-R1: a storekeeper's DIRECT correction of an issue is held to the plan
+    // only when it raises the actual of a line that ends over plan (lowering, or changing only tags
+    // or date, is allowed). The original is voided and the replacement inserted by now (ruling
+    // M3a-R13), under the ledger locks of both items. An approval (editRequestId) is the
+    // approver's act and skips it; `assertCorrectionWithinPlan` itself passes every role but STOREKEEPER.
     if (entry.type === MovementType.ISSUE && ctx.editRequestId === undefined) {
-      await this.plans.assertWithinPlan(
+      await this.plans.assertCorrectionWithinPlan(
         entry.input.projectId,
-        entry.input.itemId,
-        { block: entry.input.block ?? null, element: entry.input.element ?? null },
-        entry.input.qty,
+        { itemId: target.itemId, tags: { block: target.block, element: target.element }, qty: target.qty },
+        {
+          itemId: entry.input.itemId,
+          tags: { block: entry.input.block ?? null, element: entry.input.element ?? null },
+          qty: entry.input.qty,
+        },
       );
     }
 

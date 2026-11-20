@@ -611,6 +611,32 @@ describe('MovementEntry', () => {
       expect((body.replacement as { occurredAt: string }).occurredAt).toBe(movement.occurredAt);
     });
 
+    it('an over-plan correction of an issue offers Request approval, which posts kind CORRECT with the refused body', async () => {
+      const issue = { ...movement, type: 'ISSUE', direction: 'OUT', unitPrice: null, unitCost: '12' };
+      const lines = [{ planLineId: 'L1', planned: '10', actual: '8', requested: '4' }];
+      const mock = open(
+        'STOREKEEPER',
+        {
+          ...editable,
+          '/movements/m1/correct': reply(409, { code: 'PLAN_APPROVAL_REQUIRED', details: { lines } }),
+          '/edit-requests': reply(201, { id: 'r1', status: 'PENDING' }),
+        },
+        { path: '/movements/:id/correct', to: '/movements/m1/correct', state: { movement: issue }, mode: 'correct' },
+      );
+      const u = userEvent.setup();
+      expect(await screen.findByLabelText('Quantity')).toHaveValue('8');
+      await screen.findByText(/CEM-01/);
+      setQty('12');
+      await u.type(screen.getByLabelText('Reason for the change'), 'Miscounted');
+      await u.click(screen.getByRole('button', { name: 'Submit correction' }));
+      expect(await screen.findByTestId('over-plan-lines')).toBeInTheDocument();
+      const refused = bodyOf(posts(mock, '/movements/m1/correct')[0]).replacement;
+      await u.click(screen.getByRole('button', { name: 'Request approval' }));
+      await waitFor(() => expect(posts(mock, '/edit-requests')).toHaveLength(1));
+      expect(bodyOf(posts(mock, '/edit-requests')[0])).toEqual({ kind: 'CORRECT', movementId: 'm1', reason: 'Miscounted', replacement: refused });
+      expect(posts(mock, '/movements/m1/correct')).toHaveLength(1);
+    });
+
     it('correcting a tracked receipt keeps its expiry date, prefilled and sent in the replacement', async () => {
       const tracked = { ...movement, expiryDate: '2027-03-01' };
       const mock = open(

@@ -194,6 +194,14 @@ issues are never blocked. They are the approvers.
   the one and counts the other; without it, issuing within plan and correcting upward was a
   two-step bypass of the rule. An approved CORRECT request (`ctx.editRequestId`) does not run it,
   and a STORES_MANAGER's correction passes it: both are the approver's act.
+- H-R1 (amended 2026-11-20, M3a hardening) refines M3a-R10: the correction is held only when it
+  raises the actual of a line that ends over plan. `PlansService.assertCorrectionWithinPlan` reads
+  the same actuals query after the void and replacement, derives each line's actual before (the
+  original put back, the replacement taken out, through `planLineMatches`), and refuses a line only
+  when its actual after is above both its plan and its actual before. Lowering, keeping, or changing
+  only tags or date is allowed. In correct mode the web offers "Request approval" on the refusal,
+  which files a CORRECT edit request carrying the refused replacement; the API accepts it at any
+  age (D-021).
 - An ISSUE request is filed by a STOREKEEPER for their own project (checked through
   `ProjectAccessService`), with `proposed` parsed by `createIssueSchema`. Approval locks the request
   row, then calls `createIssue(proposed)` as the approver, linking the row (`editRequestId`) and

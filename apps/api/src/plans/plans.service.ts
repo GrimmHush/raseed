@@ -242,6 +242,50 @@ export class PlansService {
   }
 
   /**
+   * H-R1 (refines M3a-R10): a STOREKEEPER's direct correction of an issue is refused
+   * PLAN_APPROVAL_REQUIRED only for a line whose actual after the correction is above both its plan
+   * and its own actual before. Lowering, keeping, or changing only tags or date is allowed.
+   *
+   * Call it after the original is voided and the replacement inserted (as `assertWithinPlan`), so
+   * the one shared actuals read is the "after". The "before" is that read with the original put back
+   * and the replacement taken out, through the same `planLineMatches` predicate, so no second plan
+   * SQL exists. `before` and `after` are the original's and the replacement's item, canonical
+   * tags and quantity.
+   */
+  async assertCorrectionWithinPlan(
+    projectId: string,
+    before: { itemId: string; tags: PlanTags; qty: Decimal | string },
+    after: { itemId: string; tags: PlanTags; qty: Decimal | string },
+  ): Promise<void> {
+    if (currentTenant().role !== Role.STOREKEEPER) return;
+    const project = await this.prisma.db.project.findFirst({
+      where: { id: projectId },
+      select: { requireApprovalOverPlan: true },
+    });
+    if (!project?.requireApprovalOverPlan) return;
+    const beforeQty = roundQty(before.qty);
+    const afterQty = roundQty(after.qty);
+    const over = (await this.actuals(projectId))
+      .map((line) => {
+        const f = figures(line);
+        const counted = line.itemId === before.itemId && planLineMatches(line, before.tags) ? beforeQty : dec(0);
+        const replaced = line.itemId === after.itemId && planLineMatches(line, after.tags) ? afterQty : dec(0);
+        return { planLineId: line.planLineId, planned: f.planned, actual: f.actual, replaced, actualBefore: f.actual.plus(counted).minus(replaced) };
+      })
+      .filter((line) => line.actual.greaterThan(line.planned) && line.actual.greaterThan(line.actualBefore));
+    if (over.length === 0) return;
+    throw new DomainException(ERROR_CODES.PLAN_APPROVAL_REQUIRED, HttpStatus.CONFLICT, {
+      lines: over.map((line) => ({
+        planLineId: line.planLineId,
+        planned: line.planned.toString(),
+        // As assertWithinPlan reports: the actual without the replacement, beside what it asks for.
+        actual: line.actual.minus(line.replaced).toString(),
+        requested: line.replaced.toString(),
+      })),
+    });
+  }
+
+  /**
    * The one statement of D-026's matching over rows (`planLineMatches` is the same predicate, pure).
    * Block and element compare case-insensitively, lower() on both sides (ruling M3a-R14).
    * Issues match on their own block and element; a return from site on its source issue's, through
