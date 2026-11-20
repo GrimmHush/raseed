@@ -166,13 +166,39 @@ describe('Reports', () => {
     expect(screen.getByText('Cumulative to date.')).toBeInTheDocument();
   });
 
-  it('names the item in the viewer\'s language', async () => {
-    await setLocale('ar');
-    // The names follow the report's own language (result.locale), as its title and labels do.
+  it('follows the report\'s language (result.locale), not the UI\'s: item names and the totals label', async () => {
+    // The UI is English; the report came back in Arabic, so names and the totals label are Arabic.
     open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, result({ locale: 'ar' })) });
     await screen.findByRole('table');
     expect(screen.getByText('أسمنت')).toBeInTheDocument();
     expect(screen.queryByText('Cement')).not.toBeInTheDocument();
+    const totals = screen.getByTestId('totals-row');
+    expect(within(totals).getByText('الإجمالي')).toBeInTheDocument();
+    expect(within(totals).queryByText('Total')).not.toBeInTheDocument();
+  });
+
+  // Ruling M3b-R7: the audit log is company-wide only.
+  it('offers no project picker for the audit log and sends it no projectId', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-20T09:00:00.000Z'));
+    const audit = '/reports/AUDIT_LOG?from=2026-10-22&to=2026-11-20';
+    const mock = open('MANAGEMENT', null, {
+      '/reports/STOCK_ON_HAND': reply(200, result()),
+      ['/reports/STOCK_ON_HAND?projectId=' + P2]: reply(200, result({ title: 'Stock on hand · Karen' })),
+      [audit]: reply(200, result({ id: 'AUDIT_LOG', title: 'Audit log', totals: undefined })),
+      [audit + '&projectId=' + P2]: reply(200, result({ id: 'AUDIT_LOG', title: 'Audit log · Karen', totals: undefined })),
+    });
+    const u = userEvent.setup();
+    const project = await screen.findByLabelText('Project');
+    await waitFor(() => expect(within(project).getByRole('option', { name: 'Karen' })).toBeInTheDocument());
+    await u.selectOptions(project, P2);
+    await screen.findByRole('region', { name: 'Stock on hand · Karen' });
+
+    await u.selectOptions(screen.getByLabelText('Report'), 'AUDIT_LOG');
+    expect(await screen.findByRole('region', { name: 'Audit log' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Project')).not.toBeInTheDocument();
+    const asked = mock.mock.calls.map(([url]) => String(url)).filter((url) => url.includes('/reports/AUDIT_LOG'));
+    expect(asked).toEqual(['/api' + audit]);
   });
 
   it('renders sections as separate tables under their headings', async () => {
@@ -205,7 +231,7 @@ describe('Reports', () => {
       await waitFor(() => expect(names).toEqual(['stock-on-hand-2026-11-20.xlsx']));
       await u.click(screen.getByRole('button', { name: 'Download PDF' }));
       await waitFor(() => expect(names).toEqual(['stock-on-hand-2026-11-20.xlsx', 'stock-on-hand-2026-11-20.pdf']));
-      expect(revoke).toHaveBeenCalledWith('blob:x');
+      await waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:x'));
       const sent = callsTo(mock, '/reports/STOCK_ON_HAND.pdf')[0]!;
       expect((sent[1] as RequestInit).headers).toMatchObject({ authorization: 'Bearer t' });
     });
