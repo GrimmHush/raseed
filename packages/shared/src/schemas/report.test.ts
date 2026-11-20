@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DASHBOARD_MOVER_DAYS,
   ERROR_CODES,
+  reportQuerySchema,
   PERIOD_REPORTS,
   ReportId,
   reportQuerySchemaFor,
@@ -30,6 +32,20 @@ describe('report query schema', () => {
   it('refuses from after to', () => {
     const r = reportQuerySchemaFor(ReportId.STOCK_VALUATION).safeParse({ from: '2026-02-01', to: '2026-01-01' });
     expect(r.success).toBe(false);
+  });
+  it('requires from and to for every period report', () => {
+    for (const r of PERIOD_REPORTS) {
+      const sch = reportQuerySchemaFor(r);
+      expect(sch.safeParse({}).success).toBe(false);
+      expect(sch.safeParse({ from: '2026-01-01' }).success).toBe(false);
+      expect(sch.safeParse({ to: '2026-01-01' }).success).toBe(false);
+      expect(sch.safeParse({ from: '2026-01-01', to: '2026-01-02' }).success).toBe(true);
+      expect(sch.safeParse({ from: '2026-02-01', to: '2026-01-01' }).success).toBe(false);
+    }
+  });
+  it('refuses from after to without a report id, and names the window', () => {
+    expect(reportQuerySchema.safeParse({ from: '2026-02-01', to: '2026-01-01' }).success).toBe(false);
+    expect(DASHBOARD_MOVER_DAYS).toBe(30);
   });
   it('refuses an impossible day', () => {
     expect(reportQuerySchemaFor(ReportId.STOCK_VALUATION).safeParse({ from: '2026-02-30' }).success).toBe(false);
