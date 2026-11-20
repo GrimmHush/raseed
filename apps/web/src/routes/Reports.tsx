@@ -7,6 +7,7 @@ import {
   formatInt,
   formatMoney,
   formatQty,
+  isCompanyWideReport,
   isPeriodReport,
   reportQuerySchemaFor,
   reportsFor,
@@ -35,7 +36,8 @@ const isNumeric = (kind: ReportColumn['kind']) => kind === 'qty' || kind === 'mo
 /**
  * One cell, formatted and never computed (D-030): Decimal strings go through the shared formatters
  * (Western digits in both languages), days and times show as the server sent them. The item `name`
- * follows the viewer's language when the row carries both names, as everywhere else in the app.
+ * follows the report's own language (`locale` is `result.locale`, the caller's stored language), like
+ * the title and column labels the server sent, when the row carries both names.
  */
 export function cellText(column: ReportColumn, row: Record<string, string | null>, locale: LocaleValue): string {
   if (column.key === 'name' && row.rowKind !== 'SUBTOTAL' && (row.nameEn || row.nameAr)) {
@@ -72,8 +74,7 @@ export function Reports() {
 }
 
 function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: string | null }) {
-  const { t, i18n } = useTranslation(['reports', 'common']);
-  const locale = i18n.language as LocaleValue;
+  const { t } = useTranslation(['reports', 'common']);
   const api = useApi();
   const { forError } = useErrorText();
   const timeZone = useCompanyTimeZone();
@@ -95,9 +96,11 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
   const [attempt, setAttempt] = useState(0);
 
   // A scoped role always names its home project and is offered no other choice: the API answers a
-  // scoped role's projectless request with 403 by design (D-031).
-  const projectId = companyWide ? chosenProject : (homeProjectId ?? '');
-  const canAsk = companyWide || projectId !== '';
+  // scoped role's projectless request with 403 by design (D-031). A company-wide report (the audit
+  // log, Ruling M3b-R7) never takes a project: no picker, no projectId.
+  const wholeCompany = isCompanyWideReport(id);
+  const projectId = wholeCompany ? '' : companyWide ? chosenProject : (homeProjectId ?? '');
+  const canAsk = companyWide || wholeCompany || projectId !== '';
 
   useEffect(() => {
     if (!companyWide) return;
@@ -152,7 +155,7 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
         <SelectField id="report-id" label={t('reports:picker')} className="min-h-11" value={id} onChange={(event) => setId(event.target.value as ReportIdValue)}>
           {available.map((rid) => <option key={rid} value={rid}>{t(`reports:names.${rid}`)}</option>)}
         </SelectField>
-        {companyWide && (
+        {companyWide && !wholeCompany && (
           <SelectField id="report-project" label={t('reports:project')} className="min-h-11" value={chosenProject} onChange={(event) => setChosenProject(event.target.value)}>
             <option value="">{t('reports:allProjects')}</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -206,13 +209,12 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
                 <ReportTable
                   result={result}
                   rows={result.rows.filter((r) => r.section === section.key)}
-                  locale={locale}
                   withTotals={index === all.length - 1}
                 />
               </div>
             ))
           ) : (
-            <ReportTable result={result} rows={result.rows} locale={locale} withTotals />
+            <ReportTable result={result} rows={result.rows} withTotals />
           )}
 
           {result.notes?.map((note) => <p key={note} className="text-sm italic text-slate-600">{note}</p>)}
@@ -222,9 +224,11 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
   );
 }
 
-function ReportTable({ result, rows, locale, withTotals }: { result: ReportResult; rows: ReportResult['rows']; locale: LocaleValue; withTotals: boolean }) {
-  const { t } = useTranslation('reports');
-  const { columns, totals } = result;
+function ReportTable({ result, rows, withTotals }: { result: ReportResult; rows: ReportResult['rows']; withTotals: boolean }) {
+  const { t, i18n } = useTranslation('reports');
+  const { columns, totals, locale } = result;
+  // The totals label follows the report's language, like the column labels the server sent.
+  const totalLabel = useMemo(() => i18n.getFixedT(locale, 'reports')('total'), [i18n, locale]);
   // The label goes in the first text column the totals leave empty, as in the PDF and the workbook.
   const labelAt = totals ? columns.findIndex((c) => c.kind === 'text' && totals[c.key] === undefined) : -1;
   const align = (c: ReportColumn) => (isNumeric(c.kind) ? 'text-end tabular-nums' : 'text-start');
@@ -252,7 +256,7 @@ function ReportTable({ result, rows, locale, withTotals }: { result: ReportResul
             <tr data-testid="totals-row" className="border-t-2 border-slate-400 font-bold">
               {columns.map((c, i) => (
                 <td key={c.key} className={`px-3 py-2 ${align(c)}`}>
-                  {i === labelAt ? t('total') : <bdi dir="ltr" /* logical-css-ignore: figures and days are direction-fixed content */>{valueText(c.kind, totals[c.key], locale)}</bdi>}
+                  {i === labelAt ? totalLabel : <bdi dir="ltr" /* logical-css-ignore: figures and days are direction-fixed content */>{valueText(c.kind, totals[c.key], locale)}</bdi>}
                 </td>
               ))}
             </tr>
