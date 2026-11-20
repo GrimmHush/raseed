@@ -92,7 +92,7 @@ export function Dashboard() {
           })}
         </div>
 
-        {data ? (
+        {data && data.valueByProject.length > 0 ? (
           <>
             <section className={TILE}>
               <h2 className="text-lg font-semibold text-slate-800">{t('common:dashboard.valueByProject')}</h2>
@@ -115,7 +115,9 @@ export function Dashboard() {
               ))}
             </div>
           </>
-        ) : !companyWide ? (
+        ) : !companyWide || data ? (
+          // A scoped role is never served the figures; a company with no project yet has none to chart
+          // (HANDOVER section 16, M0: "empty dashboard"). The tiles above still carry the server's zeros.
           <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center">
             <h2 className="text-lg font-semibold text-slate-800">{t('common:dashboard.emptyTitle')}</h2>
             <p className="mx-auto mt-1 max-w-sm text-sm text-slate-600">{t('common:dashboard.emptyBody')}</p>

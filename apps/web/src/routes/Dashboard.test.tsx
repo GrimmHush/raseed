@@ -57,6 +57,18 @@ describe('Dashboard', () => {
     expect(fetcher.mock.calls.map((c) => c[0])).not.toContain('/dashboard');
   });
 
+  it('shows the empty state to management while the company has no project yet (HANDOVER section 16, M0)', async () => {
+    const empty = { totalStockValue: '0', valueByProject: [], topMovers: [], bottomMovers: [], openAlertsCount: 0, inTransitValue: '0', provisional: false };
+    fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard' ? empty : { alerts: [], counts: {} }));
+    signIn('MANAGEMENT');
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(await screen.findByRole('heading', { name: 'لا توجد بيانات بعد' })).toBeInTheDocument();
+    // The tiles still carry the server's zeros; only the empty lists give way to the empty state.
+    expect(screen.getAllByText('0.00')).toHaveLength(2);
+    expect(screen.queryByText('القيمة حسب المشروع')).toBeNull();
+    expect(screen.queryByText('الأصناف الأكثر طلباً')).toBeNull();
+  });
+
   it('renders in English after switching', async () => {
     await setLocale('en');
     signIn('STOREKEEPER', 'en');
