@@ -1,6 +1,6 @@
 import { Controller, Get, Param, Query, Res, StreamableFile } from '@nestjs/common';
 import type { Response } from 'express';
-import { reportIdSchema, reportQuerySchemaFor, type ReportIdValue } from '@raseed/shared';
+import { isCompanyWideReport, reportIdSchema, reportQuerySchemaFor, type ReportIdValue } from '@raseed/shared';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { renderExcel } from './excel.renderer';
 import { PdfRenderer } from './pdf.renderer';
@@ -34,7 +34,8 @@ export class ReportsController {
     const query = new ZodValidationPipe(reportQuerySchemaFor(id)).transform(raw);
     const result = await this.reports.run(id, query, await this.reports.callerLocale());
     const day = await this.reports.companyDay(result.generatedAt);
-    return this.pdf.prepare(result, `${id.toLowerCase().replace(/_/g, '-')}-${day}.pdf`);
+    // A company-wide report (the audit log, M3b-R7) prints no project in its header.
+    return this.pdf.prepare({ ...result, companyWide: isCompanyWideReport(id) }, `${id.toLowerCase().replace(/_/g, '-')}-${day}.pdf`);
   }
 
   /**

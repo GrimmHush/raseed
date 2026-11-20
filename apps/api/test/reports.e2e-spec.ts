@@ -931,6 +931,35 @@ describe('reports', () => {
       await pdf(`/reports/STOCK_ON_HAND.pdf?projectId=${projectA}`, skA.token);
     });
 
+    // Ruling M3b-R7: an audit document never carries a project label over company rows.
+    it('audit log is company-wide: a projectId is ignored, no project label in PDF or xlsx, never provisional', async () => {
+      await stockFixture();
+      // A price-pending receipt makes every money report provisional; the audit log has no money.
+      await post('/movements/receipt', { projectId: projectB, itemId: cem, qty: '1', occurredAt: ago(HOUR) }, sm.token).expect(201);
+      expect((await report('STOCK_ON_HAND', {}, sm.token)).provisional).toBe(true);
+      const all = await report('AUDIT_LOG', period, founder.token);
+      const scoped = await report('AUDIT_LOG', { ...period, projectId: projectA }, founder.token);
+      expect(scoped.filters.projectId).toBeNull();
+      expect(scoped.filters.projectName).toBeNull();
+      expect(scoped.rows.map((r) => r.id)).toEqual(all.rows.map((r) => r.id));
+      expect(all.provisional).toBe(false);
+      expect(scoped.provisional).toBe(false);
+
+      const qs = new URLSearchParams({ ...period, projectId: projectA }).toString();
+      const text = textOf((await pdf(`/reports/AUDIT_LOG.pdf?${qs}`, founder.token)).body);
+      expect(text).toContain('Audit log');
+      for (const label of ['Site A', 'All projects', 'Project:']) expect(text).not.toContain(label);
+
+      const res = await binary(get(`/reports/AUDIT_LOG.xlsx?${qs}`, founder.token)).expect(200);
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(res.body as ArrayBuffer);
+      const cells: string[] = [];
+      wb.eachSheet((ws) => ws.eachRow((row) => row.eachCell((c) => cells.push(String(c.value)))));
+      expect(cells.some((c) => c.includes('Site A') || c.includes('All projects'))).toBe(false);
+      expect(cells.some((c) => c.startsWith('Provisional'))).toBe(false);
+      expect(text).not.toContain('Provisional');
+    });
+
     it('renders only after the request transaction has committed', async () => {
       await stockFixture();
       const order: string[] = [];

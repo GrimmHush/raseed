@@ -7,9 +7,10 @@ import { FONT_STACK, fontFaceCss } from './fonts';
 /**
  * What the PDF template prints: a `ReportResult` (D-030) without its id, so the item card can be
  * printed through the same template. `subtitle` and `totalLabel` are print-only captions (the card's
- * item, and "Closing balance" in place of "Total"); neither carries a figure.
+ * item, and "Closing balance" in place of "Total"); neither carries a figure. `companyWide` marks a
+ * report that never takes a project (the audit log, Ruling M3b-R7): its header names no project.
  */
-export type PrintableReport = Omit<ReportResult, 'id'> & { subtitle?: string; totalLabel?: string };
+export type PrintableReport = Omit<ReportResult, 'id'> & { subtitle?: string; totalLabel?: string; companyWide?: boolean };
 
 /** What the header needs beyond the report: who it is for and the zone its time is read in. */
 export interface PrintContext {
@@ -85,7 +86,9 @@ function table(report: PrintableReport, rows: PrintableReport['rows'], withTotal
 function filtersInWords(report: PrintableReport, ctx: PrintContext): string {
   const labels = reportLabels(report.locale);
   const f = report.filters;
-  const parts = [`${escapeHtml(labels.columns.project)}: ${f.projectName === null ? escapeHtml(labels.words.allProjects) : text(f.projectName)}`];
+  const parts = report.companyWide
+    ? []
+    : [`${escapeHtml(labels.columns.project)}: ${f.projectName === null ? escapeHtml(labels.words.allProjects) : text(f.projectName)}`];
   if (f.from) parts.push(`${escapeHtml(labels.columns.from)}: ${ltr(f.from)}`);
   if (f.to) parts.push(`${escapeHtml(labels.columns.to)}: ${ltr(f.to)}`);
   parts.push(`${escapeHtml(labels.words.generated)}: ${ltr(zonedStamp(new Date(report.generatedAt), ctx.timezone))}`);
