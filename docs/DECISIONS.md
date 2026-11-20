@@ -201,7 +201,7 @@ issues are never blocked. They are the approvers.
   the same actuals query after the void and replacement, derives each line's actual before (the
   original put back, the replacement taken out, through `planLineMatches`), and refuses a line only
   when its actual after is above both its plan and its actual before. Lowering, keeping, or changing
-  only tags or date is allowed. In correct mode the web offers "Request approval" on the refusal,
+  only tags or date is allowed, unless it moves quantity onto another line that ends over plan. In correct mode the web offers "Request approval" on the refusal,
   which files a CORRECT edit request carrying the refused replacement; the API accepts it at any
   age (D-021).
 - An ISSUE request is filed by a STOREKEEPER for their own project (checked through

@@ -309,6 +309,18 @@ describe('plans', () => {
     const correct = (id: string, replacement: Record<string, unknown>, t = sk.token) =>
       post(`/movements/${id}/correct`, { reason: 'wrong quantity', replacement: issueBody(replacement) }, t);
 
+    // Captures the ledger before a refused correction; the returned check asserts it rolled back.
+    const snapshot = async (id: string) => {
+      const size = () => ctx.owner.movement.count({ where: { companyId } });
+      const audits = () => ctx.owner.auditLog.count({ where: { companyId, action: 'MOVEMENT_CORRECTED' } });
+      const [n, a] = [await size(), await audits()];
+      return async () => {
+        expect(await size()).toBe(n);
+        expect(await audits()).toBe(a);
+        expect((await ctx.owner.movement.findUniqueOrThrow({ where: { id } })).voided).toBe(false);
+      };
+    };
+
     // A line planned at 10: the storekeeper issues 5 (within plan), then a manager 8: 13, over plan.
     const overPlan = async (extra: Record<string, unknown> = {}) => {
       await addLine({ plannedQty: '10', ...extra }).expect(201);
@@ -330,8 +342,23 @@ describe('plans', () => {
 
     it('raising an issue on an over-plan line is 409', async () => {
       const five = await overPlan();
+      const rolledBack = await snapshot(five.id);
       const refused = await correct(five.id, { qty: '6' }).expect(409);
       expect(refused.body.code).toBe(ERROR_CODES.PLAN_APPROVAL_REQUIRED);
+      await rolledBack();
+    });
+
+    it('a tag-only move onto a block that is already over plan is 409, naming that line', async () => {
+      await requireApproval();
+      await addLine({ block: 'Block A', plannedQty: '10' }).expect(201);
+      const lineB = (await addLine({ block: 'Block B', plannedQty: '5' }).expect(201)).body.id;
+      const mine = (await issue({ qty: '3', block: 'Block A' }).expect(201)).body;
+      await issue({ qty: '7', block: 'Block B' }, sm.token).expect(201);
+      const rolledBack = await snapshot(mine.id);
+      const refused = await correct(mine.id, { qty: '3', block: 'Block B' }).expect(409);
+      expect(refused.body.code).toBe(ERROR_CODES.PLAN_APPROVAL_REQUIRED);
+      expect(refused.body.details.lines.map((l: { planLineId: string }) => l.planLineId)).toEqual([lineB]);
+      await rolledBack();
     });
 
     it('moving an issue onto an item that is over plan is 409', async () => {
@@ -342,7 +369,9 @@ describe('plans', () => {
       await requireApproval();
       await issue({ itemId: otherItem, qty: '2' }, sm.token).expect(201);
       const mine = (await issue({ qty: '1' }).expect(201)).body;
+      const rolledBack = await snapshot(mine.id);
       await correct(mine.id, { itemId: otherItem, qty: '1' }).expect(409);
+      await rolledBack();
     });
   });
 
