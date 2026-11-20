@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
 import { FIRST_PENDING_ROW_ID } from '../components/CardTable';
-import { bodyOf, callsTo, fileReply, reply, stubApi } from '../test/stubApi';
+import { bodyOf, callsTo, fileReply, reply, spyOnSave, stubApi } from '../test/stubApi';
 import { ItemCard } from './ItemCard';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
@@ -469,11 +469,8 @@ describe('ItemCard', () => {
 
   /** D-033: the PDF is the card's own window, so it carries the card's current filters. */
   describe('PDF', () => {
-      it('downloads card.pdf with the project and days on screen, saved under the server filename', async () => {
-      const created = vi.fn(() => 'blob:x');
-      vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: created, revokeObjectURL: vi.fn() }));
-      const names: string[] = [];
-      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });
+    it('downloads card.pdf with the project and days on screen, saved under the server filename', async () => {
+      const { saved: names, revoke } = spyOnSave();
       const mock = open('STORES_MANAGER', {
         [CARD]: card([row('m1')]),
         [`${CARD}?projectId=${P1}&from=2026-11-01&to=2026-11-10`]: card([row('m1')]),
@@ -487,7 +484,7 @@ describe('ItemCard', () => {
       await u.click(await screen.findByRole('button', { name: 'PDF' }));
       await waitFor(() => expect(names).toEqual(['item-card-CEM-01-2026-11-20.pdf']));
       expect(callsTo(mock, `${CARD}.pdf?projectId=${P1}&from=2026-11-01&to=2026-11-10`)).toHaveLength(1);
-      click.mockRestore();
+      await waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:x'));
     });
   });
 

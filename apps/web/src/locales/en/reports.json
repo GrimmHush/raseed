@@ -23,6 +23,5 @@
   "total": "Total",
   "empty": "No rows for these filters.",
   "provisional": "Provisional: some receipts are still waiting for their price",
-  "generated": "Generated",
   "tooLarge": "This report has {{n}} rows, which is too many to produce. Narrow the filters (project or dates) and try again."
 }
