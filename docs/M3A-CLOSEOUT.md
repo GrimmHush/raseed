@@ -150,7 +150,8 @@ is closed.
    `transferOverdueDays` (default 3) after dispatch; a short receipt alerts for 30 days (a
    constant, not a setting); edit requests pending go to the stores manager only; a scoped role sees
    its home project only. Nothing is acknowledged or snoozed: an alert ends only when its cause
-   does. Confirm each with the client.
+   does. Confirm each with the client. Caveat (D-027): the transfer-overdue timing rule is still
+   open (a transfer is overdue from the start of its overdue day; whether that is right is not settled).
 4. **[Closed in m3a-hardening (D-029): M3a-R1 to M3a-R14 are accepted; M3a-R10 is refined by H-R1, 033cf8f.]** **The controller's rulings, for you to check.** They were made during execution and are recorded
    here in full, each with what it costs if it is wrong:
    - **Ruling M3a-R1:** the itemCardQuerySchema from/to change moves from Task 1 to Task 2, where the API and web card switch together — the shared schema is consumed by the web card and changing it alone breaks the app between tasks — cost if wrong: none beyond a moved hunk.
@@ -221,30 +222,35 @@ Eight commits on `m3a-hardening` off `master` at the M3a merge, code last at `f9
 (`008fe36`), H2 asset lifecycle and case-insensitive plan lines (`5fc3aa6`), H3 R10 refined
 (`033cf8f`, `51260e4`), H4 strict days, DST-gap day starts, zero minimum and the notes revoke
 (`8b56136`, `3515c4b`), H5 card tags, archived actions and the asset screen (`f9af428`), H6 this
-file. The full gate ran step by step on `f9af428`, each step green:
+file. The full gate ran step by step, each step green, first on `f9af428` and again after the final-review fixes (H-R4, H-R5, assignment notes; counts below are from that rerun):
 
 | suite | count | command |
 |---|---|---|
 | lint, typecheck, build | clean (`logical-css: ok`) | `pnpm lint`, `pnpm typecheck`, `pnpm build` |
-| shared | 97 across 10 files | `pnpm --filter @raseed/shared test` |
+| shared | 98 across 10 files | `pnpm --filter @raseed/shared test` |
 | api unit | 222 across 20 suites | `pnpm --filter @raseed/api test` |
-| web | 541 across 40 files | `pnpm --filter @raseed/web test -- --maxWorkers=2 --minWorkers=1` |
-| api e2e | 657 across 34 suites | `pnpm --filter @raseed/api test:e2e` |
+| web | 542 across 40 files | `pnpm --filter @raseed/web test -- --maxWorkers=2 --minWorkers=1` |
+| api e2e | 661 across 34 suites | `pnpm --filter @raseed/api test:e2e` |
 | database guard | 5 | `pnpm test:e2e:guard` |
 | browser | 7 | `pnpm test:e2e:browser` |
 
-1,529 tests, from 1,494 at the end of M3a. The rulings, quoted in full from
+1,535 tests, from 1,494 at the end of M3a. The rulings, quoted in full from
 `docs/superpowers/plans/2026-11-20-m3a-hardening.md`:
 
-- **H-R1: R10 refined.** A storekeeper's direct correction of an ISSUE is refused for the plan only when it **raises** the actual of a line that ends over plan. A correction that lowers or keeps a line's actual, or only changes tags or date, is allowed. On a `PLAN_APPROVAL_REQUIRED` refusal in correct mode, the web offers "Request approval". That files a CORRECT edit request, which the API accepts at any age (D-021).
+- **H-R1: R10 refined.** A storekeeper's direct correction of an ISSUE is refused for the plan only when it **raises** the actual of a line that ends over plan. A correction that lowers or keeps a line's actual, or only changes tags or date, is allowed, unless it moves quantity onto another line that ends over plan (amended in 51260e4, D-026). On a `PLAN_APPROVAL_REQUIRED` refusal in correct mode, the web offers "Request approval". That files a CORRECT edit request, which the API accepts at any age (D-021).
 - **H-R2: zero minimum.** A minimum of 0 means "no minimum alert". MIN_QTY fires only when the effective minimum is above 0 and the balance is at or below it.
 - **H-R3: archived projects in item-card actions.** `actionsFor` returns no actions for a row whose project is ARCHIVED. The service already refuses those writes, so the card now stops offering them.
+- **H-R4:** calendarDay accepts years 1000–9998 only (422 otherwise) — the day helpers' string compare and addDays need 4-digit years with headroom — cost if wrong: a user cannot type a date beyond 9998.
+- **H-R5:** H-R3 extends to the card's price control (hidden on archived projects; setPrice already refuses) and edit-request filing refuses PROJECT_ARCHIVED (assertWritable at submit) — offering an action the server must refuse is the H-R3 defect — cost if wrong: none.
 
 Still open, by design: a correction inside an already-negative stretch (M4 import); the N reads in
 returnable-issues and the edit-request queue (fine at pilot scale); other open sessions keep the
 old timezone until refresh; `instantFor` beyond UTC+-11 (D-024). Also still open and not in this
 pass: `isValidTimeZone` accepts non-canonical names, `returnedAt >= issuedAt` is not checked, and
-a transfer is overdue from the start of its overdue day.
+a transfer is overdue from the start of its overdue day. Two M2 gaps are also still open in
+`docs/M2-CLOSEOUT.md`: the back-date-limit correction gap (a storekeeper's movement dated exactly
+at the limit can be voided but not corrected the next day) and the M2 migration comment that
+misdescribes RETURN_FROM_SITE.
 
 ## What is deferred, and to where
 
