@@ -187,7 +187,8 @@ period `from`/`to` (company days, D-024, resolved with `zonedDayBounds`, both en
   unit, sent, received, short qty, short value) so quantities never add across units. Each transfer
   closes with a value-only `rowKind: 'SUBTOTAL'` row (quantities null) holding
   `discrepancy().discrepancyValue`, the transfer detail's figure. A line's short qty and value are
-  `shortfall`'s, blank until the line is received. A scoped role or a named project sees the transfers
+  `shortfall`'s, blank until the line is received. An in-transit transfer's SUBTOTAL therefore shows a
+  short value of 0.00 until it is received, as the transfer detail does. A scoped role or a named project sees the transfers
   that leave or enter it. Sorted by dispatch time then id, lines by item code then id; total: short
   value (the sum of the subtotals).
 - **Returns** (Task 3): live RETURN_FROM_SITE and RETURN_TO_SUPPLIER rows in the period with type,
@@ -197,12 +198,18 @@ period `from`/`to` (company days, D-024, resolved with `zonedDayBounds`, both en
   keyset order), with the action label (an API-side catalogue mirroring the web's, the code when
   unlabelled) and the time in the company zone. The matching rows are counted first
   (`AuditService.count`, same filters) and a result over the D-030 cap is refused REPORT_TOO_LARGE
-  before any page is read; otherwise every page (200 rows) is read by keyset.
+  before any page is read; otherwise every page (200 rows) is read by keyset. Company-wide only
+  (ruling M3b-R7, final fix wave): the API ignores a `projectId` for it (no scope is resolved,
+  `filters.projectId` and `filters.projectName` are null), its PDF header names no project, and the
+  web shows no project picker for it (`COMPANY_WIDE_REPORTS` in `@raseed/shared`), because an audit
+  document must not carry a project label over company rows.
 - **Ordering**: every sort is applied in the API with one code-point comparator, never by the
   database collation, so the same codes and names order identically in every report and view.
-- **Provisional**: every report is flagged while a live, non-voided RECEIPT in scope is
-  price-pending (the PRICE_PENDING alert's read without its ACTIVE-project filter: an archived
-  project's pending price still leaves its values provisional).
+- **Provisional**: every report with a money column is flagged while a live, non-voided RECEIPT in
+  scope is price-pending (the PRICE_PENDING alert's read without its ACTIVE-project filter: an archived
+  project's pending price still leaves its values provisional). A report with no money column (the
+  audit log; plan vs actual, whose figures are quantities) is never provisional (ruling M3b-R7, final
+  fix wave).
 
 **Consequences.** Renderers group and label from `rowKind`, `section` and `sections` without
 computing. Changing a definition changes all three formats at once.
@@ -232,7 +239,9 @@ that (Review Focus 3).
 | Audit log | – | – | – | all (D-023) |
 | Item card PDF | as for the item card | as for the item card | as for the item card | as for the item card |
 
-- The role column is `REPORT_ROLES` in `reports.service.ts`; a role outside it gets 403 FORBIDDEN.
+- The role column is `REPORT_ROLES` in `@raseed/shared` (`packages/shared/src/schemas/report.ts`),
+  re-exported by the API (`reports.service.ts`) and read by the web picker, so the two cannot drift; a role outside it gets
+  403 FORBIDDEN. The audit log takes no project at all (ruling M3b-R7, D-032).
 - The project rule is written once, `ProjectAccessService.resolveReadScope`, and the item card, the
   stock balance and every report call it: a named project must pass `assertCanAccess` (403
   otherwise) and exist (404 otherwise); it returns the project's name for the report header. No `projectId` means every project, which only a
@@ -272,7 +281,9 @@ implementations of each report would drift.
   ar (`report-labels.ts`), in the requesting user's stored `locale`.
 - Each report has a fixed sort, stated in D-032.
 - At most 5,000 rows per request (`ReportLimits`, a provider so tests can lower it). A larger result
-  is refused with 422 `REPORT_TOO_LARGE`, details `{ count, limit }`; nothing is truncated.
+  is refused with 422 `REPORT_TOO_LARGE`, details `{ count, limit }`; nothing is truncated. The count
+  is of the result's rows as rendered, so in the valuation (and every report with `SUBTOTAL` rows)
+  the subtotal rows count toward the cap.
 - `GET /reports/:id` validates the id with `reportIdSchema` and the query with
   `reportQuerySchemaFor(id)`.
 
