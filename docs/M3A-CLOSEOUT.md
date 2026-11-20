@@ -110,7 +110,7 @@ is closed.
 
 ## Owed to you, not to the code
 
-1. **A native Arabic speaker's review of every new M3a string.** 197 new keys in
+1. **[Closed in m3a-hardening (D-029): the Arabic copy is accepted as is; the review stays welcome.]** **A native Arabic speaker's review of every new M3a string.** 197 new keys in
    `apps/web/src/locales/ar/`:
    - `plan.json`, all of it (27 keys, a new file);
    - `assets.json`, all of it (65 keys, a new file);
@@ -130,7 +130,7 @@ is closed.
    alerts keep "الحد الأدنى"; "فئة" is used for an asset's category where
    `errors.json` says "تصنيف" for an item's; and "مفقود" serves both as the LOST condition and the
    lost column. M1's and M2's review items are still open beside these.
-2. **D-026, the over-plan approval: a client question.** Only a storekeeper is held; the stores
+2. **[Closed in m3a-hardening (D-029) and H-R1, 033cf8f: D-026 stays as implemented, refined so a correction is held only when it raises an over-plan line.]** **D-026, the over-plan approval: a client question.** Only a storekeeper is held; the stores
    manager's own issues past plan go through unasked (they are the approvers), and an approved
    issue is recorded as created by the manager, as D-021 does for approved corrections. New issues
    are checked, and so is a storekeeper's direct correction of an issue (ruling M3a-R10); an
@@ -141,7 +141,7 @@ is closed.
    off by default; MANAGEMENT and the stores manager set it on the projects screen (ruling M3a-R12).
    Plan lines match issues ignoring the case of block and element (ruling M3a-R14). Confirm all of
    this with the client.
-3. **D-027, the alert rules: a client question.** The thresholds chosen are: minimum quantity
+3. **[Closed in m3a-hardening (D-029): the thresholds stay as built; H-R2, 8b56136, since changed the zero minimum so it raises no alert.]** **D-027, the alert rules: a client question.** The thresholds chosen are: minimum quantity
    alerts at or below the minimum (so a minimum of 0 alerts at a zero balance); expiry within
    `expiryAlertDays` (default 30) while some of the receipt may still be on hand, read FIFO: the
    project's balance exceeds the receipts of the item entered after it in the ledger order (ruling
@@ -151,7 +151,7 @@ is closed.
    constant, not a setting); edit requests pending go to the stores manager only; a scoped role sees
    its home project only. Nothing is acknowledged or snoozed: an alert ends only when its cause
    does. Confirm each with the client.
-4. **The controller's rulings, for you to check.** They were made during execution and are recorded
+4. **[Closed in m3a-hardening (D-029): M3a-R1 to M3a-R14 are accepted; M3a-R10 is refined by H-R1, 033cf8f.]** **The controller's rulings, for you to check.** They were made during execution and are recorded
    here in full, each with what it costs if it is wrong:
    - **Ruling M3a-R1:** the itemCardQuerySchema from/to change moves from Task 1 to Task 2, where the API and web card switch together — the shared schema is consumed by the web card and changing it alone breaks the app between tasks — cost if wrong: none beyond a moved hunk.
    - **Ruling M3a-R2:** EditRequestKind.ISSUE is added to the shared enum in Task 2 together with the Prisma enum value (enums-mirror test stays green); the createEditRequestSchema ISSUE branch moves to Task 4, where ISSUE requests are implemented — cost if wrong: none beyond moved hunks.
@@ -167,7 +167,7 @@ is closed.
    - **Ruling M3a-R12:** the projects screen gets toggles for requireApprovalOverPlan and storekeeperCanEnterPrices (MANAGEMENT and STORES_MANAGER, §4) — both settings had no UI, making D-026 and §4's price exception unreachable without the raw API — cost if wrong: two checkboxes.
    - **Ruling M3a-R13:** the over-plan check moves after insertMovement (still under the item lock, counting the new row), so back-date and stock refusals come first — removes the over-plan+short-stock and back-date surprises — cost if wrong: none (same lock, same verdict).
    - **Ruling M3a-R14:** plan matching compares block/element case-insensitively (lower() in SQL and the pure matcher) — with empty lists, issues keep free-text spellings — cost if wrong: "Block A" and "block a" count as one block, which is the intent of D-025.
-5. **The deployment items carried from M1 and M2, all still open** (none of them code):
+5. **[Closed in m3a-hardening (D-029): recorded as M7 launch requirements; still not code, so not done.]** **The deployment items carried from M1 and M2, all still open** (none of them code):
    - The throttle store is per-process, so the first horizontal scale-up multiplies every rate
      limit by the instance count (D-008).
    - `TRUST_PROXY` must equal the real hop count: `0` behind a proxy turns the login limit into a
@@ -178,34 +178,34 @@ is closed.
 
 ## Known gaps in the record itself
 
-- **Plan lines are unique on their exact spelling** (`plan_lines_unique` compares block and
+- **Closed in m3a-hardening (H2, 5fc3aa6; unique index on the lower-cased block and element).** **Plan lines were unique on their exact spelling** (`plan_lines_unique` compares block and
   element as stored), while matching ignores case (ruling M3a-R14). With a project's lists empty, a
   line for "Block A" and another for "block a" can both exist, and each counts the same issues.
-- **`startOfDay` (inside `zonedDayBounds`, `packages/shared/src/time.ts`) is wrong for zones whose DST gap falls at local midnight** (Asia/Beirut,
+- **Closed in m3a-hardening (H4, 8b56136).** **`startOfDay` (inside `zonedDayBounds`, `packages/shared/src/time.ts`) is wrong for zones whose DST gap falls at local midnight** (Asia/Beirut,
   America/Havana): the day's first instant does not exist there, and the result is not clamped so
   that `dayInZone(start) === day`. No pilot zone is affected (Africa/Nairobi has no DST).
 - **`instantFor` sends a past day as noon UTC**, which is the right company day only for zones from
   UTC−11 to UTC+11 (documented in D-024). Zones beyond (Pacific/Kiritimati, Pacific/Tongatapu)
   would land a back-dated entry on the neighbouring day.
-- **`parseDay` accepts impossible days** (2026-02-30) and `addDays` rolls them over (the API's
+- **Partly closed in m3a-hardening (H4, 8b56136: `parseDay`, `addDays` and every shared day schema now refuse impossible days; `isValidTimeZone` still accepts non-canonical names, open).** **`parseDay` accepted impossible days** (2026-02-30) and `addDays` rolls them over (the API's
   day inputs, an asset's `expectedReturn` included, go through the real-date `calendarDay` schema);
   `isValidTimeZone` accepts non-canonical names (`utc`, `+03:00`) and stores them as given.
 - **Every other open session keeps the old timezone until its next refresh** after the company
   changes it; the settings screen updates only the session that saved it.
-- **A cleared asset category or notes is stored as `""`, not null** on edit. The display is the same.
-- **An asset return's notes overwrite the assignment's issue notes**: one `notes` column holds
+- **Closed in m3a-hardening (H2, 5fc3aa6; blank values are stored as null).** **A cleared asset category or notes was stored as `""`, not null** on edit. The display is the same.
+- **Closed in m3a-hardening for the notes (H2 5fc3aa6: a separate `returnNotes` column; H4 3515c4b: the app's UPDATE on `notes` revoked). `returnedAt >= issuedAt` is still not checked.** **An asset return's notes overwrote the assignment's issue notes**: one `notes` column holds
   whichever was written last. Nor is `returnedAt >= issuedAt` checked.
-- **An asset cannot be deactivated**: `Asset.active` exists and nothing sets or reads it.
-- **The item card shows no block, floor or element column**: the tags are on the card's rows (the
+- **Closed in m3a-hardening (H2 5fc3aa6 API; H5 f9af428 screen).** **An asset could not be deactivated**: `Asset.active` exists and nothing sets or reads it.
+- **Closed in m3a-hardening (H5, f9af428).** **The item card showed no block, floor or element column**: the tags are on the card's rows (the
   browser e2e reads the canonical "Block A" from the card's response) and in the correct and
   request-change forms, not in the table.
 - **The edit-request queue fetches each ISSUE request's item separately** (N reads); fine at
   pilot volumes.
-- **The minimum-quantity alert fires at a zero balance when the minimum is 0** ("at or below"),
+- **Closed in m3a-hardening for the zero minimum (H-R2, H4 8b56136); the transfer-overdue timing is unchanged and open.** **The minimum-quantity alert fired at a zero balance when the minimum is 0** ("at or below"),
   and a transfer is overdue from the start of its overdue day rather than after it.
-- **The apartment tag carries over between consecutive issues** on the entry screen (the other tags
+- **Closed in m3a-hardening (H5, f9af428).** **The apartment tag carried over between consecutive issues** on the entry screen (the other tags
   are lists and reset).
-- **Arabic copy is provisional** until the review in item 1 above.
+- **Arabic copy is provisional** until the review in item 1 above. Accepted as is by D-029; the review no longer blocks anything.
 - **`e2e/m3a-flow.spec.ts` does three steps through the API rather than a screen**:
   `requireApprovalOverPlan` is set with `PATCH /projects/:id` (the projects screen's toggle,
   ruling M3a-R12, came after it and is covered by the web tests);
@@ -214,6 +214,37 @@ is closed.
   the card screen's own `GET /items/:id/card` response (the card table has no tag column). It
   needs no admin database connection:
   one project fits BASIC and nothing is aged. Its single test is serial with its own company.
+
+## Hardening (m3a-hardening, closing the gaps above before M3b)
+
+Eight commits on `m3a-hardening` off `master` at the M3a merge, code last at `f9af428`: H1 D-029
+(`008fe36`), H2 asset lifecycle and case-insensitive plan lines (`5fc3aa6`), H3 R10 refined
+(`033cf8f`, `51260e4`), H4 strict days, DST-gap day starts, zero minimum and the notes revoke
+(`8b56136`, `3515c4b`), H5 card tags, archived actions and the asset screen (`f9af428`), H6 this
+file. The full gate ran step by step on `f9af428`, each step green:
+
+| suite | count | command |
+|---|---|---|
+| lint, typecheck, build | clean (`logical-css: ok`) | `pnpm lint`, `pnpm typecheck`, `pnpm build` |
+| shared | 97 across 10 files | `pnpm --filter @raseed/shared test` |
+| api unit | 222 across 20 suites | `pnpm --filter @raseed/api test` |
+| web | 541 across 40 files | `pnpm --filter @raseed/web test -- --maxWorkers=2 --minWorkers=1` |
+| api e2e | 657 across 34 suites | `pnpm --filter @raseed/api test:e2e` |
+| database guard | 5 | `pnpm test:e2e:guard` |
+| browser | 7 | `pnpm test:e2e:browser` |
+
+1,529 tests, from 1,494 at the end of M3a. The rulings, quoted in full from
+`docs/superpowers/plans/2026-11-20-m3a-hardening.md`:
+
+- **H-R1: R10 refined.** A storekeeper's direct correction of an ISSUE is refused for the plan only when it **raises** the actual of a line that ends over plan. A correction that lowers or keeps a line's actual, or only changes tags or date, is allowed. On a `PLAN_APPROVAL_REQUIRED` refusal in correct mode, the web offers "Request approval". That files a CORRECT edit request, which the API accepts at any age (D-021).
+- **H-R2: zero minimum.** A minimum of 0 means "no minimum alert". MIN_QTY fires only when the effective minimum is above 0 and the balance is at or below it.
+- **H-R3: archived projects in item-card actions.** `actionsFor` returns no actions for a row whose project is ARCHIVED. The service already refuses those writes, so the card now stops offering them.
+
+Still open, by design: a correction inside an already-negative stretch (M4 import); the N reads in
+returnable-issues and the edit-request queue (fine at pilot scale); other open sessions keep the
+old timezone until refresh; `instantFor` beyond UTC+-11 (D-024). Also still open and not in this
+pass: `isValidTimeZone` accepts non-canonical names, `returnedAt >= issuedAt` is not checked, and
+a transfer is overdue from the start of its overdue day.
 
 ## What is deferred, and to where
 
