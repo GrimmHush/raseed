@@ -31,17 +31,32 @@ export function isValidTimeZone(tz: string): boolean {
   }
 }
 
+/**
+ * One formatter per zone: constructing an Intl.DateTimeFormat is the expensive part, and the
+ * zonedDayBounds bisection calls `dayInZone` ~27 times per bound. An unknown zone throws at
+ * construction, before anything is cached.
+ */
+const dayFormatters = new Map<string, Intl.DateTimeFormat>();
+function dayFormatter(tz: string): Intl.DateTimeFormat {
+  let f = dayFormatters.get(tz);
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      numberingSystem: 'latn',
+      calendar: 'gregory',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    dayFormatters.set(tz, f);
+  }
+  return f;
+}
+
 /** The local calendar day (YYYY-MM-DD, Western digits) of an instant in a zone. */
 export function dayInZone(instant: Date | string, tz: string): string {
   const date = typeof instant === 'string' ? new Date(instant) : instant;
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: tz,
-    numberingSystem: 'latn',
-    calendar: 'gregory',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(date);
+  const parts = dayFormatter(tz).formatToParts(date);
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
   return `${get('year')}-${get('month')}-${get('day')}`;
 }

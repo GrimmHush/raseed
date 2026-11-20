@@ -331,10 +331,12 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
       });
       if (!ok) return;
       setSaved(true);
-      // Ready for the next one: the item and quantity are what change between entries, so they are
+      // Ready for the next one: the item, quantity and apartment are what change between entries, so they are
       // cleared (a stale item is how the wrong one gets issued); type, project and date carry over.
       setItem(null);
       setQty('');
+      // The apartment is specific to one entry; block, floor and element stay for the run of issues on that floor.
+      setTags((current) => ({ ...current, apartment: '' }));
       setPrice('');
       setExpiryDate('');
       setReturnNote('');

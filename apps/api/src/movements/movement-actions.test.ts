@@ -14,6 +14,7 @@ function row(overrides: Partial<Parameters<typeof actionsFor>[0]> = {}): Paramet
     editWindowFrom: null,
     voided: false,
     transferLineId: null,
+    projectArchived: false,
     ...overrides,
   };
 }
@@ -22,6 +23,11 @@ const actor = (role: RoleValue, userId = 'someone-else') => ({ userId, role });
 const NOTHING = { void: false, correct: false, requestEdit: false };
 
 describe('actionsFor (D-020)', () => {
+  // H-R3: the service refuses writes in an archived project, so the card stops offering them.
+  it.each([Role.STORES_MANAGER, Role.MANAGEMENT, Role.STOREKEEPER])('gives %s nothing on an archived project row', (role) => {
+    expect(actionsFor(row({ projectArchived: true }), actor(role, CREATOR), now)).toEqual(NOTHING);
+  });
+
   describe('the creator', () => {
     // occurredAt is not even an input: the window runs from createdAt alone (section 7.4), so a
     // movement back-dated a month is still the creator's to fix for 24h after they entered it.

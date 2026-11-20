@@ -439,6 +439,15 @@ added by an additive migration, and insert-only: it is in no UPDATE grant, so th
 cannot reopen a closed window. Cost if wrong: a storekeeper who corrects at hour 23 cannot correct
 the correction an hour later without approval.
 
+**Amendment (ruling H-R3, 2026-11-20): an archived project's rows carry no actions.** An archived
+project is read-only (section 5.6) and `assertWritable` already refuses a void or correction in it
+with `PROJECT_ARCHIVED`, but the card still offered the buttons. `actionsFor` now takes
+`projectArchived` and gives nothing, to anyone, for a row in an ARCHIVED project; the item card
+reads the status of the page's projects and passes it. The service's refusal is unchanged and
+remains the guarantee; the card merely stops offering what it would refuse. `CorrectionsService`
+passes `false`, having run `assertWritable` first, so an archived project still answers
+`PROJECT_ARCHIVED` rather than `FORBIDDEN`.
+
 **Consequences.**
 - A creator past the window is refused `EDIT_WINDOW_CLOSED` (403), not `FORBIDDEN`, so the
   client can offer the edit request instead.

@@ -32,6 +32,8 @@ const NOTHING: MovementActions = { void: false, correct: false, requestEdit: fal
  *    and afterwards may only request an edit. A correction's replacement carries the replaced
  *    row's start in `editWindowFrom` (ruling R7), so correcting at hour 23 does not reopen the
  *    window: the movement's age is its first entry, not its latest correction.
+ *  - A row in an ARCHIVED project gives nothing to anyone (H-R3, D-020): the project is read-only
+ *    and the service refuses the write (PROJECT_ARCHIVED), so the card stops offering it.
  *  - Anyone else, an ACCOUNTANT included, gets nothing (section 4: accountants change no quantity).
  *
  * What this cannot see -- an ISSUE that live returns name -- the service refuses separately
@@ -45,11 +47,13 @@ export function actionsFor(
     editWindowFrom: Date | null;
     voided: boolean;
     transferLineId: string | null;
+    /** The row's project is ARCHIVED (H-R3): read-only, so nothing is offered. */
+    projectArchived: boolean;
   },
   actor: { userId: string; role: RoleValue | null },
   now: Date,
 ): MovementActions {
-  if (row.voided || row.type === MovementType.VOID || row.transferLineId !== null) return NOTHING;
+  if (row.projectArchived || row.voided || row.type === MovementType.VOID || row.transferLineId !== null) return NOTHING;
   if (!CORRECTABLE_TYPES.includes(row.type)) return NOTHING;
 
   if (actor.role === Role.STORES_MANAGER) return { void: true, correct: true, requestEdit: false };
