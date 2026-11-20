@@ -391,6 +391,11 @@ the target movement, never from input. A CORRECT request's replacement is valida
 time by the same parser the direct correction uses, so the two cannot drift; it is validated
 again at approval against the then-current ledger.
 
+**Amendment (ruling H-R5, 2026-11-20): filing refuses an archived project.** `create` calls
+`ProjectAccessService.assertWritable` on the target's project (the movement's, for VOID and
+CORRECT; the proposed issue's, for ISSUE), so a request against an archived project is refused
+`PROJECT_ARCHIVED` at submit rather than filed and then refused at approval.
+
 ---
 
 ## D-020 — Who may void or correct a movement, and which movements cannot be
@@ -447,6 +452,10 @@ reads the status of the page's projects and passes it. The service's refusal is 
 remains the guarantee; the card merely stops offering what it would refuse. `CorrectionsService`
 passes `false`, having run `assertWritable` first, so an archived project still answers
 `PROJECT_ARCHIVED` rather than `FORBIDDEN`.
+
+The same ruling (H-R5) extends it to late price entry: the card's "enter price" control is hidden
+on a row of an archived project (`setPrice` already refuses `PROJECT_ARCHIVED`), and the row still
+reads "Price pending".
 
 **Consequences.**
 - A creator past the window is refused `EDIT_WINDOW_CLOSED` (403), not `FORBIDDEN`, so the
