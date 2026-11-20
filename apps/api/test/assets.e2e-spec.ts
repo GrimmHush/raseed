@@ -217,6 +217,15 @@ describe('assets', () => {
     expect((await one(asset.id)).assignments[0]).toMatchObject({ notes: 'For the east wing', returnNotes: 'Chuck cracked' });
   });
 
+  it('blank assignment notes are stored as null, as the asset fields and the return notes are', async () => {
+    const asset = await makeAsset();
+    for (const notes of ['', '   ']) {
+      const made = (await assign(asset.id, { qty: 1, notes }).expect(201)).body;
+      expect(made.notes).toBeNull();
+      expect((await ctx.owner.assetAssignment.findUniqueOrThrow({ where: { id: made.id } })).notes).toBeNull();
+    }
+  });
+
   it('a blank category or notes is stored as null on create and update', async () => {
     const asset = await makeAsset({ category: '   ', notes: '' });
     expect(asset.category).toBeNull();
