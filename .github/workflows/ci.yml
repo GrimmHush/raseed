@@ -279,6 +279,11 @@ jobs:
       # here keeps a compile error out of the Playwright timeout.
       - run: pnpm --filter @raseed/api build
       - run: npx playwright install --with-deps chromium
+      # The API that Playwright starts prints the PDF exports (D-033) with its own
+      # playwright-core; install its Chromium explicitly rather than rely on the
+      # root @playwright/test pinning the same browser revision.
+      - name: Install Chromium for the API
+        run: pnpm --filter @raseed/api exec playwright install chromium
       - name: browser e2e
         run: pnpm test:e2e:browser
       - name: Upload Playwright report
