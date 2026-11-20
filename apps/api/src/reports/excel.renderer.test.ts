@@ -90,8 +90,38 @@ describe('renderExcel', () => {
     expect(wb.worksheets.map((w) => w.name)).toEqual(['Fast movers', 'Slow  movers 2']);
     expect([2, 3].map((i) => wb.worksheets[0]!.getRow(i).getCell(1).value)).toEqual(['B', 'A']);
     expect(wb.worksheets[1]!.getRow(2).getCell(1).value).toBe('C');
-    expect(wb.worksheets[0]!.getRow(5).getCell(4).value).toBe(6);
-    expect(wb.worksheets[1]!.rowCount).toBe(2);
+    // End-of-report material goes on the LAST section's sheet, as in the PDF and on screen.
+    expect(wb.worksheets[0]!.rowCount).toBe(3);
+    expect(wb.worksheets[1]!.getRow(4).getCell(4).value).toBe(6);
+  });
+
+  it('a sectioned report (movers) prints totals, the provisional note and notes on the last (SLOW) sheet only', async () => {
+    const r: ReportResult = {
+      ...base,
+      id: 'MOVERS',
+      title: 'Fast and slow movers',
+      sections: [
+        { key: 'FAST', label: 'Fast movers' },
+        { key: 'SLOW', label: 'Slow movers' },
+      ],
+      rows: [
+        { section: 'FAST', name: 'A', value: '1' },
+        { section: 'SLOW', name: 'C', value: '3' },
+      ],
+      totals: { value: '4' },
+      provisional: true,
+      notes: ['A movers note'],
+    };
+    const wb = await load(r);
+    const texts = (ws: ExcelJS.Worksheet) => {
+      const out: unknown[] = [];
+      ws.eachRow((row) => row.eachCell((c) => out.push(c.value)));
+      return out;
+    };
+    const [fast, slow] = wb.worksheets;
+    expect(texts(fast!)).toEqual(['Item', 'Date', 'Qty', 'Value', 'Used', 'Count', 'A', 1]);
+    expect(texts(slow!)).toEqual(expect.arrayContaining(['C', 'Total', 4, 'A movers note']));
+    expect(texts(slow!).some((v) => typeof v === 'string' && v.startsWith('Provisional'))).toBe(true);
   });
 
   it('writes text that looks like a formula as a plain string', async () => {
