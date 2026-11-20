@@ -25,6 +25,12 @@ import { Field } from './ui/Field';
 import { Input } from './ui/Input';
 import { SelectField } from './ui/SelectField';
 
+/** Marks a deactivated asset: it still lists, reads and takes returns, but cannot be assigned. */
+export function InactiveBadge() {
+  const { t } = useTranslation('assets');
+  return <span className="inline-block whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">{t('inactive')}</span>;
+}
+
 /**
  * The native modal shell both asset dialogs share (the VoidDialog pattern): showModal in an effect and
  * no close() in its cleanup, because unmounting removes the element and a close() there would fire

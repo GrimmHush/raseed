@@ -305,6 +305,76 @@ describe('plans', () => {
     });
   });
 
+  describe('a correction is held only when it raises an over-plan line (H-R1)', () => {
+    const correct = (id: string, replacement: Record<string, unknown>, t = sk.token) =>
+      post(`/movements/${id}/correct`, { reason: 'wrong quantity', replacement: issueBody(replacement) }, t);
+
+    // Captures the ledger before a refused correction; the returned check asserts it rolled back.
+    const snapshot = async (id: string) => {
+      const size = () => ctx.owner.movement.count({ where: { companyId } });
+      const audits = () => ctx.owner.auditLog.count({ where: { companyId, action: 'MOVEMENT_CORRECTED' } });
+      const [n, a] = [await size(), await audits()];
+      return async () => {
+        expect(await size()).toBe(n);
+        expect(await audits()).toBe(a);
+        expect((await ctx.owner.movement.findUniqueOrThrow({ where: { id } })).voided).toBe(false);
+      };
+    };
+
+    // A line planned at 10: the storekeeper issues 5 (within plan), then a manager 8: 13, over plan.
+    const overPlan = async (extra: Record<string, unknown> = {}) => {
+      await addLine({ plannedQty: '10', ...extra }).expect(201);
+      await requireApproval();
+      const mine = (await issue({ qty: '5', ...extra }).expect(201)).body;
+      await issue({ qty: '8', ...extra }, sm.token).expect(201);
+      return mine;
+    };
+
+    it('lowering an issue on an over-plan line is allowed', async () => {
+      const five = await overPlan();
+      await correct(five.id, { qty: '3' }).expect(201);
+    });
+
+    it('a tag-only change on an over-plan line is allowed', async () => {
+      const five = await overPlan();
+      await correct(five.id, { qty: '5', block: 'Block B' }).expect(201);
+    });
+
+    it('raising an issue on an over-plan line is 409', async () => {
+      const five = await overPlan();
+      const rolledBack = await snapshot(five.id);
+      const refused = await correct(five.id, { qty: '6' }).expect(409);
+      expect(refused.body.code).toBe(ERROR_CODES.PLAN_APPROVAL_REQUIRED);
+      await rolledBack();
+    });
+
+    it('a tag-only move onto a block that is already over plan is 409, naming that line', async () => {
+      await requireApproval();
+      await addLine({ block: 'Block A', plannedQty: '10' }).expect(201);
+      const lineB = (await addLine({ block: 'Block B', plannedQty: '5' }).expect(201)).body.id;
+      const mine = (await issue({ qty: '3', block: 'Block A' }).expect(201)).body;
+      await issue({ qty: '7', block: 'Block B' }, sm.token).expect(201);
+      const rolledBack = await snapshot(mine.id);
+      const refused = await correct(mine.id, { qty: '3', block: 'Block B' }).expect(409);
+      expect(refused.body.code).toBe(ERROR_CODES.PLAN_APPROVAL_REQUIRED);
+      expect(refused.body.details.lines.map((l: { planLineId: string }) => l.planLineId)).toEqual([lineB]);
+      await rolledBack();
+    });
+
+    it('moving an issue onto an item that is over plan is 409', async () => {
+      const categoryId = (await post('/catalog/categories', { nameEn: 'Paint' }, sm.token).expect(201)).body.id;
+      const otherItem = (await post('/catalog/items', { code: 'PNT-02', nameEn: 'Paint', categoryId, unit: 'l' }, sm.token).expect(201)).body.id;
+      await post('/movements/receipt', { projectId, itemId: otherItem, qty: '100', unitPrice: '5', occurredAt: ago(10 * HOUR) }, sk.token).expect(201);
+      await post('/plans', { projectId, itemId: otherItem, plannedQty: '1' }, sm.token).expect(201);
+      await requireApproval();
+      await issue({ itemId: otherItem, qty: '2' }, sm.token).expect(201);
+      const mine = (await issue({ qty: '1' }).expect(201)).body;
+      const rolledBack = await snapshot(mine.id);
+      await correct(mine.id, { itemId: otherItem, qty: '1' }).expect(409);
+      await rolledBack();
+    });
+  });
+
   describe('ISSUE edit requests', () => {
     const fileIssue = (proposed: Record<string, unknown>, t = sk.token) =>
       post('/edit-requests', { kind: 'ISSUE', reason: 'slab pour needs more', proposed: issueBody(proposed) }, t);
@@ -367,6 +437,15 @@ describe('plans', () => {
       expect((await addLine({ plannedQty: '6' }).expect(409)).body.code).toBe(ERROR_CODES.PLAN_LINE_TAKEN);
       // A block missing from a non-empty list is the lists' own refusal.
       expect((await addLine({ block: 'Block Z', plannedQty: '1' }).expect(422)).body.code).toBe(ERROR_CODES.TAG_NOT_IN_PROJECT_LIST);
+    });
+
+    it('with no project list, "Block A" then "block a" on one item is 409 PLAN_LINE_TAKEN', async () => {
+      await addLine({ block: 'Block A', element: 'Slab', plannedQty: '5' }).expect(201);
+      const dup = await addLine({ block: 'block a', element: 'SLAB', plannedQty: '9' }).expect(409);
+      expect(dup.body.code).toBe(ERROR_CODES.PLAN_LINE_TAKEN);
+      expect(await ctx.owner.planLine.count({ where: { companyId } })).toBe(1);
+      // A different element is a different line.
+      await addLine({ block: 'block a', element: 'Column', plannedQty: '2' }).expect(201);
     });
 
     it('storekeeper cannot write plan lines (403)', async () => {

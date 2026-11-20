@@ -144,6 +144,16 @@ describe('alerts', () => {
     ]);
   });
 
+  it('MIN_QTY: a minimum of 0 raises no alert, even at a balance of 0 (ruling H-R2)', async () => {
+    const zero = await newItem({ code: 'ZER-01', minQty: '0' });
+    await receipt({ itemId: zero, qty: '5' }).expect(201);
+    await issue({ itemId: zero, qty: '5' }).expect(201); // balance row at exactly 0
+    const override = await newItem({ code: 'ZER-02', minQty: '10' });
+    await receipt({ itemId: override, qty: '3' }).expect(201); // default 10 would alert ...
+    await put(`/items/${override}/project-settings`, { projectId: projectA, minQty: '0' }, sm.token).expect(200); // ... override 0 silences
+    expect(ofType(await alertsOf(sm.token), AlertType.MIN_QTY)).toEqual([]);
+  });
+
   it('EXPIRY_SOON / EXPIRED in the company day at 00:30 Nairobi; a voided receipt or a zero balance raises none (Review Focus 1, 4)', async () => {
     const milk = await newItem({ code: 'MLK-01', tracksExpiry: true });
     const glue = await newItem({ code: 'GLU-01', tracksExpiry: true });

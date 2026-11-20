@@ -6,7 +6,7 @@ import { useApi, type Asset } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
-import { AssetFormDialog } from '../components/AssetDialogs';
+import { AssetFormDialog, InactiveBadge } from '../components/AssetDialogs';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 
@@ -81,6 +81,7 @@ export function Assets() {
                   <tr key={a.id} data-testid="asset-row" className="text-slate-900">
                     <th scope="row" className={`${td} font-medium`}>
                       <Link className="text-brand-700 underline" to={`/assets/${a.id}`}><bdi>{a.name}</bdi></Link>
+                      {!a.active && <> <InactiveBadge /></>}
                     </th>
                     <td className={td}>{a.category ? <bdi>{a.category}</bdi> : ''}</td>
                     <td className={td}>{formatInt(a.totalQty, locale)}</td>

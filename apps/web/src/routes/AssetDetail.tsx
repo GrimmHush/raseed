@@ -6,7 +6,7 @@ import { useApi, type AssetDetail as AssetDetailData, type Project } from '../ap
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
-import { AssetFormDialog, AssignDialog, ReturnDialog } from '../components/AssetDialogs';
+import { AssetFormDialog, AssignDialog, InactiveBadge, ReturnDialog } from '../components/AssetDialogs';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 
@@ -30,6 +30,8 @@ export function AssetDetail() {
   const [returning, setReturning] = useState<{ id: string; qty: number } | null>(null);
 
   const [editing, setEditing] = useState(false);
+  const [toggling, setToggling] = useState(false);
+  const [toggleError, setToggleError] = useState<string | null>(null);
   // Only the latest read may set state: navigating from one asset to another must not let the first,
   // slower response replace the second (Assign and Return act on the asset on screen).
   const latest = useRef(0);
@@ -55,6 +57,8 @@ export function AssetDetail() {
     setAssigning(false);
     setReturning(null);
     setEditing(false);
+    setToggling(false);
+    setToggleError(null);
   }, [id]);
   useEffect(() => { if (signedIn) void load(); }, [load, signedIn]);
 
@@ -65,6 +69,21 @@ export function AssetDetail() {
     api.listProjects().then(({ projects: list }) => { if (live) setProjects(list); }, () => undefined);
     return () => { live = false; };
   }, [api, signedIn, canWrite]);
+
+  /** Deactivate or reactivate. The asset on screen stays as it was until the server has answered and the re-read lands. */
+  const setActive = async (active: boolean) => {
+    if (!asset) return;
+    setToggling(true);
+    setToggleError(null);
+    try {
+      await api.updateAsset(asset.id, { active });
+      await load();
+    } catch (failure) {
+      setToggleError(forError(failure));
+    } finally {
+      setToggling(false);
+    }
+  };
 
   if (!session) return null;
   const day = (iso: string) => dayInZone(iso, timeZone);
@@ -84,14 +103,22 @@ export function AssetDetail() {
         {asset && (
           <>
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h1 className="text-2xl font-bold text-slate-900"><bdi>{asset.name}</bdi></h1>
+              <h1 className="flex flex-wrap items-center gap-2 text-2xl font-bold text-slate-900">
+                <bdi>{asset.name}</bdi>
+                {!asset.active && <InactiveBadge />}
+              </h1>
               {canWrite && (
                 <div className="flex gap-2">
                   <Button variant="ghost" className="min-h-11" onClick={() => setEditing(true)}>{t('assets:form.edit')}</Button>
-                  <Button className="min-h-11" onClick={() => setAssigning(true)}>{t('assets:assign.open')}</Button>
+                  <Button variant="ghost" className="min-h-11" loading={toggling} onClick={() => void setActive(!asset.active)}>
+                    {t(asset.active ? 'assets:deactivate' : 'assets:reactivate')}
+                  </Button>
+                  {/* A deactivated asset refuses new assignments (ASSET_INACTIVE); it can still be returned and read. */}
+                  {asset.active && <Button className="min-h-11" onClick={() => setAssigning(true)}>{t('assets:assign.open')}</Button>}
                 </div>
               )}
             </div>
+            {toggleError && <Alert>{toggleError}</Alert>}
             {asset.category && <p className="text-sm text-slate-600"><bdi>{asset.category}</bdi></p>}
             <dl className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-white p-4 text-sm sm:grid-cols-3">
               {([
@@ -138,6 +165,8 @@ export function AssetDetail() {
                       <th scope="col" className={th}>{t('assets:expectedReturn')}</th>
                       <th scope="col" className={th}>{t('assets:returned')}</th>
                       <th scope="col" className={th}>{t('assets:condition')}</th>
+                      <th scope="col" className={th}>{t('assets:issueNotes')}</th>
+                      <th scope="col" className={th}>{t('assets:returnNotes')}</th>
                       {canWrite && <th scope="col" className={th}><span className="sr-only">{t('assets:actions')}</span></th>}
                     </tr>
                   </thead>
@@ -157,6 +186,8 @@ export function AssetDetail() {
                           ) : t('assets:outstanding')}
                         </td>
                         <td className={td}>{a.condition ? t(`assets:conditions.${a.condition}`) : ''}</td>
+                        <td className={td} data-testid="issue-notes">{a.notes && <bdi>{a.notes}</bdi>}</td>
+                        <td className={td} data-testid="return-notes">{a.returnNotes && <bdi>{a.returnNotes}</bdi>}</td>
                         {canWrite && (
                           <td className={td}>
                             {!a.returnedAt && (

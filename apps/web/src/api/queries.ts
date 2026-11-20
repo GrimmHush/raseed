@@ -441,7 +441,10 @@ export interface AssetAssignment {
   expectedReturn: string | null;
   returnedAt: string | null;
   condition: AssetConditionValue | null;
+  /** The notes written when the units were issued. */
   notes: string | null;
+  /** The notes written when they came back: kept apart from the issue's own. */
+  returnNotes: string | null;
   issuedById: string;
   issuedByName: string;
   returnedById: string | null;

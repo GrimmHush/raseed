@@ -60,6 +60,38 @@ const bodyCells = () =>
 
 const headers = () => screen.getAllByRole('columnheader').map((h) => h.textContent ?? '');
 
+describe('CardTable block / floor / element column', () => {
+  beforeEach(async () => {
+    await initI18n();
+    await setLocale('en');
+  });
+
+  it('shows "Block A / 3 / slab" for a tagged row and nothing for an untagged one', () => {
+    render(
+      <CardTable
+        rows={[row('t1', { block: 'Block A', floor: '3', element: 'slab' }), row('t2')]}
+        locale="en"
+        timeZone={ZONE}
+        itemId={ITEM}
+      />,
+    );
+    expect(headers()).toContain('Location');
+    const cells = bodyCells();
+    expect(cells[0]).toContain('Block A / 3 / slab');
+    expect(cells[1]).not.toContain('Block A / 3 / slab');
+  });
+
+  it('leaves out absent parts without stray separators', () => {
+    render(<CardTable rows={[row('t1', { block: 'Block A', element: 'slab' })]} locale="en" timeZone={ZONE} itemId={ITEM} />);
+    expect(bodyCells()[0]).toContain('Block A / slab');
+  });
+
+  it('has no column when no row carries a tag', () => {
+    render(<CardTable rows={[row('t1'), row('t2', { block: null, floor: null, element: null, apartment: '12' })]} locale="en" timeZone={ZONE} itemId={ITEM} />);
+    expect(headers()).not.toContain('Location');
+  });
+});
+
 describe('CardTable project attribution', () => {
   beforeEach(async () => {
     await initI18n();

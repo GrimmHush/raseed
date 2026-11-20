@@ -321,7 +321,7 @@ const M3A_GRANTS: Record<string, { update: string[]; delete: boolean }> = {
     update: ['active', 'category', 'createdAt', 'name', 'notes', 'serialNumbers', 'totalQty', 'unitPrice', 'updatedAt'],
     delete: false,
   },
-  asset_assignments: { update: ['condition', 'notes', 'returnedAt', 'returnedById'], delete: false },
+  asset_assignments: { update: ['condition', 'returnNotes', 'returnedAt', 'returnedById'], delete: false },
 };
 
 describe('M3a tables carry least-privilege grants for the application role', () => {
@@ -382,6 +382,8 @@ describe('M3a tables carry least-privilege grants for the application role', () 
     ['plan_lines.block', `UPDATE "plan_lines" SET "block" = 'Block B' WHERE "id" = $1::uuid`, () => m.planLineId],
     ['assets.companyId', `UPDATE "assets" SET "companyId" = "companyId" WHERE "id" = $1::uuid`, () => m.assetId],
     ['asset_assignments.qty', `UPDATE "asset_assignments" SET "qty" = 1 WHERE "id" = $1::uuid`, () => m.assetAssignmentId],
+    // D-028: a return writes returnNotes; the issue's own notes are never overwritten.
+    ['asset_assignments.notes', `UPDATE "asset_assignments" SET "notes" = 'rewritten' WHERE "id" = $1::uuid`, () => m.assetAssignmentId],
     ['asset_assignments.assetId', `UPDATE "asset_assignments" SET "assetId" = "assetId" WHERE "id" = $1::uuid`, () => m.assetAssignmentId],
   ])('refuses to rewrite %s, even to its own value', async (_column, sql, id) => {
     const refusal = await pgRejection(asApp(sql, id()));
@@ -396,7 +398,7 @@ describe('M3a tables carry least-privilege grants for the application role', () 
     await expect(asApp(`UPDATE "assets" SET "active" = false, "name" = 'Scaffold set', "updatedAt" = now() WHERE "id" = $1::uuid`, m.assetId)).resolves.toBe(1);
     await expect(
       asApp(
-        `UPDATE "asset_assignments" SET "returnedAt" = now(), "condition" = 'GOOD', "returnedById" = $2::uuid, "notes" = 'ok'
+        `UPDATE "asset_assignments" SET "returnedAt" = now(), "condition" = 'GOOD', "returnedById" = $2::uuid, "returnNotes" = 'ok'
          WHERE "id" = $1::uuid`,
         m.assetAssignmentId,
         f.userId,

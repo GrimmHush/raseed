@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
-import { COMPANY_WIDE_ROLES, formatInt, formatMoney, formatQty, Role, type LocaleValue } from '@raseed/shared';
+import { COMPANY_WIDE_ROLES, formatInt, formatMoney, formatQty, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
 import { useApi, type CardRow, type ItemCard as ItemCardData, type ItemDetail, type Project } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
@@ -97,17 +97,16 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
    * only where the project says so, every other role always. On the consolidated card each row may
    * answer differently, which is why it is asked per row and not once per screen.
    *
-   * An ARCHIVED project is deliberately not excluded here, where `MovementEntry` does exclude it,
-   * and the difference is the point: that screen CREATES data, and creating a movement in an
-   * archived project is never valid, whereas pricing COMPLETES data that already exists and is
-   * legitimate in principle. So the control is offered and the server's translated
-   * PROJECT_ARCHIVED refusal explains itself, where a hidden control would leave a pending row
-   * looking actionable with no way for the reader to find out who may act on it.
+   * An ARCHIVED project offers no price control (H-R5), as `MovementEntry` and the row actions
+   * (H-R3) already do: the server refuses PROJECT_ARCHIVED, and a control it must refuse is a
+   * defect. The row still reads "Price pending", so the reader sees what is waiting.
    */
   const canEnterPrice = useCallback(
-    (cardRow: CardRow) =>
-      session?.user.role !== Role.STOREKEEPER ||
-      Boolean(projects.find((p) => p.id === cardRow.projectId)?.storekeeperCanEnterPrices),
+    (cardRow: CardRow) => {
+      const rowProject = projects.find((p) => p.id === cardRow.projectId);
+      if (rowProject?.status === ProjectStatus.ARCHIVED) return false;
+      return session?.user.role !== Role.STOREKEEPER || Boolean(rowProject?.storekeeperCanEnterPrices);
+    },
     [projects, session],
   );
 
