@@ -305,6 +305,47 @@ describe('plans', () => {
     });
   });
 
+  describe('a correction is held only when it raises an over-plan line (H-R1)', () => {
+    const correct = (id: string, replacement: Record<string, unknown>, t = sk.token) =>
+      post(`/movements/${id}/correct`, { reason: 'wrong quantity', replacement: issueBody(replacement) }, t);
+
+    // A line planned at 10: the storekeeper issues 5 (within plan), then a manager 8: 13, over plan.
+    const overPlan = async (extra: Record<string, unknown> = {}) => {
+      await addLine({ plannedQty: '10', ...extra }).expect(201);
+      await requireApproval();
+      const mine = (await issue({ qty: '5', ...extra }).expect(201)).body;
+      await issue({ qty: '8', ...extra }, sm.token).expect(201);
+      return mine;
+    };
+
+    it('lowering an issue on an over-plan line is allowed', async () => {
+      const five = await overPlan();
+      await correct(five.id, { qty: '3' }).expect(201);
+    });
+
+    it('a tag-only change on an over-plan line is allowed', async () => {
+      const five = await overPlan();
+      await correct(five.id, { qty: '5', block: 'Block B' }).expect(201);
+    });
+
+    it('raising an issue on an over-plan line is 409', async () => {
+      const five = await overPlan();
+      const refused = await correct(five.id, { qty: '6' }).expect(409);
+      expect(refused.body.code).toBe(ERROR_CODES.PLAN_APPROVAL_REQUIRED);
+    });
+
+    it('moving an issue onto an item that is over plan is 409', async () => {
+      const categoryId = (await post('/catalog/categories', { nameEn: 'Paint' }, sm.token).expect(201)).body.id;
+      const otherItem = (await post('/catalog/items', { code: 'PNT-02', nameEn: 'Paint', categoryId, unit: 'l' }, sm.token).expect(201)).body.id;
+      await post('/movements/receipt', { projectId, itemId: otherItem, qty: '100', unitPrice: '5', occurredAt: ago(10 * HOUR) }, sk.token).expect(201);
+      await post('/plans', { projectId, itemId: otherItem, plannedQty: '1' }, sm.token).expect(201);
+      await requireApproval();
+      await issue({ itemId: otherItem, qty: '2' }, sm.token).expect(201);
+      const mine = (await issue({ qty: '1' }).expect(201)).body;
+      await correct(mine.id, { itemId: otherItem, qty: '1' }).expect(409);
+    });
+  });
+
   describe('ISSUE edit requests', () => {
     const fileIssue = (proposed: Record<string, unknown>, t = sk.token) =>
       post('/edit-requests', { kind: 'ISSUE', reason: 'slab pour needs more', proposed: issueBody(proposed) }, t);
