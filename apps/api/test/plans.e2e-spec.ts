@@ -369,6 +369,15 @@ describe('plans', () => {
       expect((await addLine({ block: 'Block Z', plannedQty: '1' }).expect(422)).body.code).toBe(ERROR_CODES.TAG_NOT_IN_PROJECT_LIST);
     });
 
+    it('with no project list, "Block A" then "block a" on one item is 409 PLAN_LINE_TAKEN', async () => {
+      await addLine({ block: 'Block A', element: 'Slab', plannedQty: '5' }).expect(201);
+      const dup = await addLine({ block: 'block a', element: 'SLAB', plannedQty: '9' }).expect(409);
+      expect(dup.body.code).toBe(ERROR_CODES.PLAN_LINE_TAKEN);
+      expect(await ctx.owner.planLine.count({ where: { companyId } })).toBe(1);
+      // A different element is a different line.
+      await addLine({ block: 'block a', element: 'Column', plannedQty: '2' }).expect(201);
+    });
+
     it('storekeeper cannot write plan lines (403)', async () => {
       await addLine({ plannedQty: '5' }, sk.token).expect(403);
       const id = (await addLine({ plannedQty: '5' }).expect(201)).body.id;

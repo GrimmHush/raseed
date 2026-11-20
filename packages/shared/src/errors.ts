@@ -92,6 +92,8 @@ export const ERROR_CODES = {
   ASSET_ASSIGNMENT_RETURNED: 'ASSET_ASSIGNMENT_RETURNED',
   /** The asset's total quantity cannot drop below the units currently assigned. */
   ASSET_QTY_BELOW_ASSIGNED: 'ASSET_QTY_BELOW_ASSIGNED',
+  /** The asset is deactivated: it cannot be assigned until reactivated (returns still work). */
+  ASSET_INACTIVE: 'ASSET_INACTIVE',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

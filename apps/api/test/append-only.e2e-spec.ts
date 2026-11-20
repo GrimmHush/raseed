@@ -321,7 +321,7 @@ const M3A_GRANTS: Record<string, { update: string[]; delete: boolean }> = {
     update: ['active', 'category', 'createdAt', 'name', 'notes', 'serialNumbers', 'totalQty', 'unitPrice', 'updatedAt'],
     delete: false,
   },
-  asset_assignments: { update: ['condition', 'notes', 'returnedAt', 'returnedById'], delete: false },
+  asset_assignments: { update: ['condition', 'notes', 'returnNotes', 'returnedAt', 'returnedById'], delete: false },
 };
 
 describe('M3a tables carry least-privilege grants for the application role', () => {
@@ -396,7 +396,7 @@ describe('M3a tables carry least-privilege grants for the application role', () 
     await expect(asApp(`UPDATE "assets" SET "active" = false, "name" = 'Scaffold set', "updatedAt" = now() WHERE "id" = $1::uuid`, m.assetId)).resolves.toBe(1);
     await expect(
       asApp(
-        `UPDATE "asset_assignments" SET "returnedAt" = now(), "condition" = 'GOOD', "returnedById" = $2::uuid, "notes" = 'ok'
+        `UPDATE "asset_assignments" SET "returnedAt" = now(), "condition" = 'GOOD', "returnedById" = $2::uuid, "returnNotes" = 'ok'
          WHERE "id" = $1::uuid`,
         m.assetAssignmentId,
         f.userId,

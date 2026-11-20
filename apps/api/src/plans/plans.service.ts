@@ -102,8 +102,9 @@ export class PlansService {
         select: LINE_SELECT,
       });
     } catch (error) {
-      // plan_lines_unique, on (projectId, itemId, coalesce(block, ''), coalesce(element, '')): an
-      // expression index Prisma cannot name, so any unique violation here is that one.
+      // plan_lines_unique, on (projectId, itemId, lower(coalesce(block, '')),
+      // lower(coalesce(element, ''))): an expression index Prisma cannot name, so any unique
+      // violation here is that one. "Block A" and "block a" collide, as they match alike (D-026).
       if (isUniqueViolation(error)) {
         throw DomainException.conflict(ERROR_CODES.PLAN_LINE_TAKEN, {
           itemId: input.itemId,

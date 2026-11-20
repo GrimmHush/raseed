@@ -73,10 +73,19 @@ value = (totalQty − lost) × unitPrice. Only STORES_MANAGER writes (§4). Ever
   `ASSET_INSUFFICIENT_QTY` with `{ available }`. Lowering `totalQty` below outstanding + lost is
   `ASSET_QTY_BELOW_ASSIGNED`. A second return is `ASSET_ASSIGNMENT_RETURNED`.
 - Value is rounded with the shared money rounding (`roundMoney`).
+- Deactivation (amended 2026-11-20, M3a hardening). A STORES_MANAGER sets `active` through
+  `PATCH /assets/:id`. An inactive asset refuses a new assignment with 409 `ASSET_INACTIVE`,
+  decided under the asset row lock, so a concurrent deactivation and assign serialise. It still
+  lists (`GET /assets`, `active: false`), reads, and takes returns of its open assignments:
+  deactivating stops new use, not the closing of old use. Reactivating lifts the refusal.
+- Return notes (amended 2026-11-20). A return's notes go in `asset_assignments."returnNotes"`;
+  the issue's `notes` are never overwritten. Detail and history carry both.
+- A blank `category` or `notes` on asset create or update is stored as null, normalised in the
+  service.
 
 **Consequences.** Figures never drift from the history: an assignment is closed once, by its
-return. A partly returned batch is two rows, which the history shows. The `active` flag on an
-asset hides nothing and blocks nothing in the API yet.
+return. A partly returned batch is two rows, which the history shows. A deactivated asset keeps
+its figures and history; it hides nothing.
 
 ---
 
@@ -165,8 +174,11 @@ issues are never blocked. They are the approvers.
   `ProjectListsService.normaliseIssueTags`, as issues do (D-025), so with lists both hold the
   list's canonical spelling. Tags compare case-insensitively, lower() on both sides in SQL and
   `toLowerCase` in the pure matcher (ruling M3a-R14, amended 2026-11-20): with a project's lists
-  empty, issues keep free-text spellings, and "Block A" and "block a" name one block. `plan_lines_unique` on (project, item, block, element) surfaces as 409
-  `PLAN_LINE_TAKEN`.
+  empty, issues keep free-text spellings, and "Block A" and "block a" name one block. `plan_lines_unique` on (project, item, lower(block),
+  lower(element)), a missing tag counting as '', surfaces as 409 `PLAN_LINE_TAKEN`, so two lines
+  that would match the same issues cannot both exist (amended 2026-11-20, M3a hardening; the
+  index first compared exact spellings). The migration that made it case-insensitive refuses to
+  deploy while case-duplicates exist and names them.
 - `PlansService.assertWithinPlan` runs in `MovementsService.createIssue`'s `afterInsert` hook: after
   the issue row is inserted and the final-state stock guard has passed, still under the item's
   ledger lock that every issue of the item takes (ruling M3a-R13, amended 2026-11-20; it first ran

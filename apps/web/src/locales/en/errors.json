@@ -46,5 +46,6 @@
   "ASSET_INSUFFICIENT_QTY": "Not enough unassigned units of this asset.",
   "ASSET_ASSIGNMENT_RETURNED": "This assignment has already been returned.",
   "ASSET_QTY_BELOW_ASSIGNED": "The total cannot be lower than the units currently assigned.",
+  "ASSET_INACTIVE": "This asset is deactivated. Reactivate it before assigning it.",
   "NETWORK": "No connection. Check your network and try again."
 }
