@@ -94,6 +94,10 @@ export const ERROR_CODES = {
   ASSET_QTY_BELOW_ASSIGNED: 'ASSET_QTY_BELOW_ASSIGNED',
   /** The asset is deactivated: it cannot be assigned until reactivated (returns still work). */
   ASSET_INACTIVE: 'ASSET_INACTIVE',
+  /** A report result exceeds the row cap (D-030). details: { count, limit }. The user narrows the filters. */
+  REPORT_TOO_LARGE: 'REPORT_TOO_LARGE',
+  /** A PDF or Excel export could not be produced. */
+  EXPORT_FAILED: 'EXPORT_FAILED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

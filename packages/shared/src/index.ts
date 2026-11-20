@@ -13,3 +13,4 @@ export * from './schemas/audit';
 export * from './schemas/project';
 export * from './time';
 export * from './schemas/m3a';
+export * from './schemas/report';
