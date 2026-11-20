@@ -102,7 +102,9 @@ stored: there is no alerts table and no acknowledge state.
 **Decision.** Alert rules. The alert types and exact conditions are below. "Today" is
 `dayInZone(now, Company.timezone)` (D-024).
 - `MIN_QTY`: an `item_balances` row whose qty ≤ the effective minimum (`EFFECTIVE_MIN_QTY_SQL`: the
-  project override, else `Item.minQty`), for active items that have one. `qty` = balance,
+  project override, else `Item.minQty`), for active items that have one **above 0** (amended
+  2026-11-20, ruling H-R2: a minimum of 0 means "no minimum alert"; before, a zero minimum alerted
+  at a balance of 0 and an override of 0 was the only way to silence the default). `qty` = balance,
   `threshold` = minimum. A (project, item) with no balance row raises nothing.
 - `EXPIRY_SOON` / `EXPIRED`: a live (not voided) RECEIPT of an item with `tracksExpiry`, whose
   `expiryDate` ≤ today + `expiryAlertDays`, while some of the receipt may still be on hand: the
@@ -273,6 +275,13 @@ a day that starts at 03:00 local time is the wrong day for half the morning shif
     refused). The service turns them into `zonedDayBounds(from, tz).start` and
     `zonedDayBounds(to, tz).end`, so a DST day keeps its true length.
   - M3a's alert windows (expiry, overdue transfers) use the same helpers.
+  - Amended 2026-11-20 (H4): days are strict. `parseDay` rejects a day that is not on the calendar,
+    so `addDays('2026-02-30', 0)` throws, and every day-string schema in `@raseed/shared` (item
+    card window, receipt `expiryDate`, asset `expectedReturn`) is the one `calendarDay`, which
+    answers 422. `zonedDayBounds(day, tz).start` is the first instant whose `dayInZone` is `day`:
+    where local midnight falls in a DST gap (Asia/Beirut, America/Havana) the day starts at the
+    first existing instant (01:00 local), not at a nonexistent midnight that resolved to the
+    previous day.
 - The web reads the zone through one hook, `useCompanyTimeZone()` (the session's
   `company.timezone`), and shows every instant as a day through one helper,
   `dayInZone(instant, timeZone)`. That covers the item card, the transfers list and detail, the

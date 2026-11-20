@@ -83,6 +83,13 @@ describe('itemCardQuerySchema', () => {
     expect(itemCardQuerySchema.safeParse({ from: '2026-13-01' }).success).toBe(false);
   });
 
+  it('the receipt expiry day is the same strict calendar day', () => {
+    const base = { projectId: '11111111-1111-4111-8111-111111111111', itemId: '22222222-2222-4222-8222-222222222222', qty: '1', occurredAt: '2026-11-19T10:00:00.000Z' };
+    expect(createReceiptSchema.safeParse({ ...base, expiryDate: '2026-02-28' }).success).toBe(true);
+    for (const bad of ['2026-02-30', '2026-04-31', '2026-13-01', '2026-2-1'])
+      expect(createReceiptSchema.safeParse({ ...base, expiryDate: bad }).success).toBe(false);
+  });
+
   it('accepts from equal to to and refuses from after to', () => {
     expect(itemCardQuerySchema.safeParse({ from: '2026-11-19', to: '2026-11-19' }).success).toBe(true);
     const later = itemCardQuerySchema.safeParse({ from: '2026-11-20', to: '2026-11-19' });
