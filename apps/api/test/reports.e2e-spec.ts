@@ -1,6 +1,7 @@
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
 import { UNIT_COST_DP, dayInZone, dec, type RoleValue } from '@raseed/shared';
+import { AuditService } from '../src/audit/audit.service';
 import { ReportLimits } from '../src/reports/report-limits';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { forgeAccess } from './helpers/tenants';
@@ -517,6 +518,162 @@ describe('reports', () => {
     expect(one((await report('MOVERS', on18, sm.token)).rows, 'TIL-01')).toMatchObject({ issues: '0', issuedQty: '0' });
     expect((await report('CONSUMPTION', on19, sm.token)).rows.filter((x) => x.rowKind === 'ITEM').map((x) => x.netQty)).toEqual(['3']);
     expect((await report('CONSUMPTION', on18, sm.token)).rows).toEqual([]);
+  });
+
+  const day = (ms: number) => dayInZone(new Date(Date.now() - ms), 'Africa/Nairobi');
+  const wide = () => ({ from: day(30 * 24 * HOUR), to: day(-24 * HOUR) });
+
+  describe('plan vs actual', () => {
+    it('is /plans/vs-actual row for row, per project, in one fixed order', async () => {
+      await stockFixture();
+      await post('/plans', { projectId: projectA, itemId: tile, plannedQty: '50', block: 'B1' }, sm.token).expect(201);
+      await post('/plans', { projectId: projectA, itemId: cem, plannedQty: '4' }, sm.token).expect(201);
+      await post('/plans', { projectId: projectB, itemId: tile, plannedQty: '10' }, sm.token).expect(201);
+      await issue({ itemId: cem, qty: '5' });
+      await issue({ itemId: tile, qty: '10', block: 'B1' });
+      await returnFromSite({ itemId: tile, qty: '2' });
+
+      const r = await report('PLAN_VS_ACTUAL', { projectId: projectA }, sm.token);
+      const direct = (await get(`/plans/vs-actual?projectId=${projectA}`, sm.token).expect(200)).body.rows as { planLineId: string; item: { code: string }; block: string | null; element: string | null; planned: string; issued: string; returned: string; actual: string; remaining: string; pctUsed: string; overrun: boolean }[];
+      expect(r.title).toBe('Plan vs actual');
+      expect(r.rows).toHaveLength(direct.length);
+      expect(r.rows.length).toBe(2);
+      for (const d of direct) {
+        const row = r.rows.find((x) => x.planLineId === d.planLineId)!;
+        expect(row).toMatchObject({
+          code: d.item.code,
+          block: d.block,
+          element: d.element,
+          planned: d.planned,
+          issued: d.issued,
+          returned: d.returned,
+          actual: d.actual,
+          remaining: d.remaining,
+          pctUsed: d.pctUsed,
+          overrun: d.overrun ? 'Over plan' : null,
+        });
+      }
+      expect(r.rows.map((x) => x.code)).toEqual(['CEM-01', 'TIL-01']);
+      expect(r.columns.map((c) => c.key)).toEqual([
+        'project', 'block', 'element', 'code', 'name', 'unit', 'planned', 'issued', 'returned', 'actual', 'remaining', 'pctUsed', 'overrun',
+      ]);
+      expect(r.columns.find((c) => c.key === 'pctUsed')!.kind).toBe('percent');
+
+      const all = await report('PLAN_VS_ACTUAL', {}, founder.token);
+      expect(all.rows.map((x) => x.project)).toEqual(['Site A', 'Site A', 'Site B']);
+      await get('/reports/PLAN_VS_ACTUAL', skA.token).expect(403);
+      await report('PLAN_VS_ACTUAL', { projectId: projectA }, skA.token);
+      await get(`/reports/PLAN_VS_ACTUAL?projectId=${projectB}`, skA.token).expect(403);
+    });
+  });
+
+  describe('transfers', () => {
+    it('short qty and value equal the transfer detail; scoped roles see own (from or to); statuses are labelled', async () => {
+      await stockFixture();
+      const list = (await get('/transfers', sm.token).expect(200)).body.items as { id: string }[];
+      const id = list[0]!.id;
+      const detail = (await get(`/transfers/${id}`, sm.token).expect(200)).body;
+      await post(
+        `/transfers/${id}/receive`,
+        { occurredAt: ago(30 * 60 * 1000), lines: [{ lineId: detail.lines[0].id, receivedQty: '1' }] },
+        sm.token,
+      ).expect(201);
+      const after = (await get(`/transfers/${id}`, sm.token).expect(200)).body;
+      expect(after.discrepancyValue).toBe('500');
+
+      const r = await report('TRANSFERS', wide(), sm.token);
+      expect(r.rows).toHaveLength(1);
+      expect(r.rows[0]).toMatchObject({
+        transferId: id,
+        from: 'Site A',
+        to: 'Site B',
+        status: 'Partially received',
+        lineCount: '1',
+        sentQty: '2',
+        receivedQty: '1',
+        shortQty: '1',
+        shortValue: after.discrepancyValue,
+      });
+      expect(r.totals).toEqual({ shortValue: '500' });
+      expect(r.columns.map((c) => c.key)).toEqual(['date', 'status', 'from', 'to', 'lineCount', 'sentQty', 'receivedQty', 'shortQty', 'shortValue']);
+
+      // Own (from or to); the consolidated view is refused.
+      expect((await report('TRANSFERS', { projectId: projectA, ...wide() }, skA.token)).rows).toHaveLength(1);
+      await get(`/reports/TRANSFERS?${new URLSearchParams(wide()).toString()}`, skA.token).expect(403);
+      expect((await report('TRANSFERS', { from: '2020-01-01', to: '2020-01-31' }, sm.token)).rows).toHaveLength(0);
+    });
+  });
+
+  describe('returns', () => {
+    it('lists both return types with reason, note, qty and value; reasons follow the language', async () => {
+      await stockFixture();
+      await returnFromSite({ itemId: tile, qty: '3', returnReason: 'DAMAGED', returnNote: 'cracked' });
+      await post(
+        '/movements/return-to-supplier',
+        { projectId: projectA, itemId: cem, qty: '1', occurredAt: ago(HOUR), returnReason: 'OTHER', returnNote: 'wrong brand' },
+        sm.token,
+      ).expect(201);
+
+      const r = await report('RETURNS', wide(), sm.token);
+      expect(r.rows).toHaveLength(2);
+      const t = one(r.rows, 'TIL-01');
+      expect(t).toMatchObject({ type: 'Return from site', reason: 'Damaged', reasonCode: 'DAMAGED', note: 'cracked', qty: '3', project: 'Site A' });
+      expect(dec(t.value!).toString()).toBe('30');
+      expect(one(r.rows, 'CEM-01')).toMatchObject({ type: 'Return to supplier', reason: 'Other', note: 'wrong brand' });
+      expect(r.totals).toEqual({ value: dec(t.value!).plus(one(r.rows, 'CEM-01').value!).toString() });
+      expect((await report('RETURNS', { projectId: projectA, ...wide() }, skA.token)).rows).toHaveLength(2);
+      expect((await report('RETURNS', { projectId: projectB, ...wide() }, sm.token)).rows).toHaveLength(0);
+
+      await ctx.owner.user.update({ where: { id: founder.id }, data: { locale: 'ar' } });
+      const ar = await report('RETURNS', wide(), founder.token);
+      expect(ar.title).toBe('المرتجعات');
+      expect(one(ar.rows, 'TIL-01')).toMatchObject({ reason: 'تالف', type: 'مرتجع من الموقع', name: 'بلاط أرضي' });
+      expect(one(ar.rows, 'CEM-01').reason).toBe('أخرى');
+    });
+  });
+
+  describe('audit log', () => {
+    it('is MANAGEMENT only, carries action labels, and refuses a large range before reading any page', async () => {
+      await stockFixture();
+      const qs = new URLSearchParams(wide()).toString();
+      await get(`/reports/AUDIT_LOG?${qs}`, sm.token).expect(403);
+      await get(`/reports/AUDIT_LOG?${qs}`, skA.token).expect(403);
+      const r = await report('AUDIT_LOG', wide(), founder.token);
+      const total = await ctx.owner.auditLog.count({ where: { companyId } });
+      expect(r.rows).toHaveLength(total);
+      expect(r.columns.map((c) => c.key)).toEqual(['at', 'actor', 'action', 'entity', 'entityId', 'ip']);
+      expect(r.rows.find((x) => x.actionCode === 'MOVEMENT_CREATED')!.action).toBe('Movement recorded');
+      const ats = r.rows.map((x) => x.at!);
+      expect([...ats].sort().reverse()).toEqual(ats);
+
+      const list = jest.spyOn(app.get(AuditService), 'list');
+      jest.spyOn(app.get(ReportLimits), 'maxRows').mockReturnValue(total - 1);
+      const res = await get(`/reports/AUDIT_LOG?${qs}`, founder.token).expect(422);
+      expect(res.body).toMatchObject({ code: 'REPORT_TOO_LARGE', details: { limit: total - 1 } });
+      expect(res.body.details.count).toBeGreaterThanOrEqual(total);
+      expect(list).not.toHaveBeenCalled();
+    });
+
+    it('reads every page by keyset: more rows than one page of 200 come back whole', async () => {
+      await stockFixture();
+      const base = await ctx.owner.auditLog.count({ where: { companyId } });
+      const need = 450 - base;
+      await ctx.owner.auditLog.createMany({
+        data: Array.from({ length: need }, (_, i) => ({
+          companyId,
+          action: 'USER_LOGGED_IN',
+          entity: 'User',
+          entityId: String(i),
+          at: new Date(Date.now() - (i + 1) * 1000),
+        })),
+      });
+      const list = jest.spyOn(app.get(AuditService), 'list');
+      const r = await report('AUDIT_LOG', wide(), founder.token);
+      const total = await ctx.owner.auditLog.count({ where: { companyId } });
+      expect(r.rows).toHaveLength(total);
+      expect(new Set(r.rows.map((x) => x.id)).size).toBe(total);
+      expect(list.mock.calls.length).toBe(Math.ceil(total / 200));
+    });
   });
 
   // Review Focus 3 and D-031.

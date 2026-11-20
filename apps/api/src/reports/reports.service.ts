@@ -5,20 +5,25 @@ import {
   MovementType,
   ReportId,
   Role,
+  dayInZone,
   dec,
   zonedDayBounds,
+  type AuditListQuery,
   type Decimal,
   type LocaleValue,
   type ReportQuery,
   type RoleValue,
 } from '@raseed/shared';
+import { AuditService } from '../audit/audit.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { EFFECTIVE_MIN_QTY_SQL } from '../item-settings/item-settings.service';
-import { combineBalances, inTransitQtyByItem, type Balance } from '../movements/stock-figures';
+import { combineBalances, inTransitQtyByItem, issuedByItem, pricesPending, type Balance } from '../movements/stock-figures';
+import { PlansService } from '../plans/plans.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { currentTenant } from '../tenancy/tenant-context';
-import { localName, reportLabels, toLocale, type ColumnKey, type ReportLabels } from './report-labels';
+import { discrepancy, shortfall } from '../transfers/transfers.service';
+import { auditActionLabel, localName, reportLabels, toLocale, type ColumnKey, type ReportLabels } from './report-labels';
 import { ReportLimits } from './report-limits';
 import type { ReportColumn, ReportColumnKind, ReportFilters, ReportIdValue, ReportResult } from './report.types';
 
@@ -153,6 +158,8 @@ interface Ctx {
   labels: ReportLabels;
   /** The one project in scope, or null for every project of the company. */
   scope: string | null;
+  /** The company's IANA zone: every day and time a report shows is read in it (D-024). */
+  timezone: string;
   filters: ReportFilters;
   /** The period's first and last instants in the company zone (D-024); null for an "as of now" report. */
   period: { start: Date; end: Date } | null;
@@ -177,6 +184,8 @@ export class ReportsService {
     private readonly prisma: PrismaService,
     private readonly projects: ProjectAccessService,
     private readonly limits: ReportLimits,
+    private readonly plans: PlansService,
+    private readonly audit: AuditService,
   ) {}
 
   /** The requesting user's stored language (HANDOVER section 12: exports follow it). */
@@ -193,11 +202,11 @@ export class ReportsService {
     const { role } = currentTenant();
     if (role === null || !REPORT_ROLES[id].includes(role)) throw DomainException.forbidden();
     const { projectId: scope, projectName } = await this.projects.resolveReadScope(query.projectId);
+    const { timezone } = await this.prisma.db.company.findFirstOrThrow({
+      select: { timezone: true },
+    });
     let period: Ctx['period'] = null;
     if (query.from && query.to) {
-      const { timezone } = await this.prisma.db.company.findFirstOrThrow({
-        select: { timezone: true },
-      });
       period = {
         start: zonedDayBounds(query.from, timezone).start,
         end: zonedDayBounds(query.to, timezone).end,
@@ -208,6 +217,7 @@ export class ReportsService {
       locale,
       labels: reportLabels(locale),
       scope,
+      timezone,
       period,
       filters: {
         from: query.from ?? null,
@@ -231,9 +241,18 @@ export class ReportsService {
       case ReportId.CONSUMPTION:
         body = await this.consumption(ctx);
         break;
-      default:
-        // PLAN_VS_ACTUAL, TRANSFERS, RETURNS and AUDIT_LOG arrive with M3b Task 3.
-        throw DomainException.notFound('report');
+      case ReportId.PLAN_VS_ACTUAL:
+        body = await this.planVsActual(ctx);
+        break;
+      case ReportId.TRANSFERS:
+        body = await this.transfers(ctx);
+        break;
+      case ReportId.RETURNS:
+        body = await this.returns(ctx);
+        break;
+      case ReportId.AUDIT_LOG:
+        body = await this.auditLog(ctx);
+        break;
     }
     assertWithinLimit(body.rows.length, this.limits.maxRows());
 
@@ -244,7 +263,7 @@ export class ReportsService {
       generatedAt: new Date().toISOString(),
       locale,
       ...body,
-      provisional: await this.provisional(scope),
+      provisional: await pricesPending(this.prisma.db, scope),
     };
   }
 
@@ -369,23 +388,8 @@ export class ReportsService {
    * value, ranked by `rankMovers`. Items with stock now and no issue in the period are listed too.
    */
   private async movers(ctx: Ctx) {
-    const { companyId } = currentTenant();
     const { start, end } = ctx.period!;
-    const forProject = ctx.scope ? Prisma.sql`AND m."projectId" = ${ctx.scope}::uuid` : Prisma.empty;
-    const issued = await this.prisma.db.$queryRaw<
-      {
-        itemId: string;
-        issues: number;
-        issuedQty: Prisma.Decimal;
-        issuedValue: Prisma.Decimal;
-      }[]
-    >`
-      SELECT m."itemId", count(*)::int AS issues, sum(m."qty") AS "issuedQty", COALESCE(sum(m."totalValue"), 0) AS "issuedValue"
-      FROM "movements" m
-      WHERE m."companyId" = ${companyId}::uuid ${forProject}
-        AND m."type" = 'ISSUE' AND m."voided" = false
-        AND m."occurredAt" >= ${start} AND m."occurredAt" <= ${end}
-      GROUP BY m."itemId"`;
+    const issued = await issuedByItem(this.prisma.db, ctx.scope, start, end);
     const stock = await this.prisma.db.itemBalance.groupBy({
       by: ['itemId'],
       where: ctx.scope ? { projectId: ctx.scope } : {},
@@ -575,6 +579,224 @@ export class ReportsService {
   }
 
   /**
+   * Plan vs actual (D-032): `PlansService.vsActual` rows, unchanged, for the project in scope or for
+   * every project of the company; not period-based. Sorted by project name, then item code, block
+   * and element (blank first) and the plan line id: the order of the plan screen.
+   */
+  private async planVsActual(ctx: Ctx) {
+    const projects = ctx.scope
+      ? [{ id: ctx.scope, name: ctx.filters.projectName ?? '' }]
+      : await this.prisma.db.project.findMany({ select: { id: true, name: true } });
+    const found: { name: string; projectId: string; row: Awaited<ReturnType<PlansService['vsActual']>>['rows'][number] }[] = [];
+    for (const p of projects) {
+      for (const row of (await this.plans.vsActual(p.id)).rows) found.push({ name: p.name, projectId: p.id, row });
+    }
+    found.sort(
+      (a, b) =>
+        compare(a.name, b.name) ||
+        compare(a.projectId, b.projectId) ||
+        compare(a.row.item.code, b.row.item.code) ||
+        compareBlank(a.row.block, b.row.block) ||
+        compareBlank(a.row.element, b.row.element) ||
+        compare(a.row.planLineId, b.row.planLineId),
+    );
+    return {
+      columns: this.columns(ctx, [
+        ['project', 'text'],
+        ['block', 'text'],
+        ['element', 'text'],
+        ['code', 'text'],
+        ['name', 'text'],
+        ['unit', 'text'],
+        ['planned', 'qty'],
+        ['issued', 'qty'],
+        ['returned', 'qty'],
+        ['actual', 'qty'],
+        ['remaining', 'qty'],
+        ['pctUsed', 'percent'],
+        ['overrun', 'text'],
+      ]),
+      rows: found.map(
+        ({ name, projectId, row: r }): Row => ({
+          planLineId: r.planLineId,
+          projectId,
+          project: name,
+          block: r.block,
+          element: r.element,
+          ...this.itemCells(ctx, { itemId: r.item.id, ...r.item }),
+          planned: r.planned,
+          issued: r.issued,
+          returned: r.returned,
+          actual: r.actual,
+          remaining: r.remaining,
+          pctUsed: r.pctUsed,
+          overrun: r.overrun ? ctx.labels.words.overPlan : null,
+        }),
+      ),
+    };
+  }
+
+  /**
+   * Transfers (D-032): every transfer dispatched in the period (any status), one row each. A scoped
+   * role, or a named project, sees the transfers that leave or enter it. Short value is
+   * `discrepancy` and short quantity the sum of `shortfall`, the transfer detail's own figures; sent
+   * and received are the line quantities summed (received stays blank until something arrives).
+   * Sorted by dispatch time, then id. Total: short value.
+   */
+  private async transfers(ctx: Ctx) {
+    const { start, end } = ctx.period!;
+    const found = await this.prisma.db.transfer.findMany({
+      where: {
+        occurredAt: { gte: start, lte: end },
+        ...(ctx.scope ? { OR: [{ fromProjectId: ctx.scope }, { toProjectId: ctx.scope }] } : {}),
+      },
+      select: {
+        id: true,
+        status: true,
+        occurredAt: true,
+        fromProject: { select: { id: true, name: true } },
+        toProject: { select: { id: true, name: true } },
+        lines: { select: { sentQty: true, receivedQty: true, unitCost: true } },
+      },
+    });
+    found.sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime() || compare(a.id, b.id));
+    const rows = found.map((t): Row => {
+      const received = t.lines.filter((l) => l.receivedQty !== null);
+      return {
+        transferId: t.id,
+        date: dayInZone(t.occurredAt, ctx.timezone),
+        statusCode: t.status,
+        status: ctx.labels.words.transferStatus[t.status as keyof typeof ctx.labels.words.transferStatus] ?? t.status,
+        from: t.fromProject.name,
+        to: t.toProject.name,
+        fromProjectId: t.fromProject.id,
+        toProjectId: t.toProject.id,
+        lineCount: str(t.lines.length),
+        sentQty: str(sum(t.lines.map((l) => toDec(l.sentQty)))),
+        receivedQty: received.length === 0 ? null : str(sum(received.map((l) => toDec(l.receivedQty)))),
+        shortQty: str(sum(t.lines.map((l) => shortfall(l)?.qty ?? dec(0)))),
+        shortValue: discrepancy(t.lines).discrepancyValue,
+      };
+    });
+    return {
+      columns: this.columns(ctx, [
+        ['date', 'date'],
+        ['status', 'text'],
+        ['from', 'text'],
+        ['to', 'text'],
+        ['lineCount', 'int'],
+        ['sentQty', 'qty'],
+        ['receivedQty', 'qty'],
+        ['shortQty', 'qty'],
+        ['shortValue', 'money'],
+      ]),
+      rows,
+      totals: { shortValue: str(sum(rows.map((r) => dec(r.shortValue!)))) },
+    };
+  }
+
+  /**
+   * Returns (D-032): live RETURN_FROM_SITE and RETURN_TO_SUPPLIER rows in the period, with the
+   * reason (in the reader's language), the note, the quantity and the value. Sorted by time, then
+   * id. Total: value.
+   */
+  private async returns(ctx: Ctx) {
+    const { start, end } = ctx.period!;
+    const found = await this.prisma.db.movement.findMany({
+      where: {
+        type: { in: [MovementType.RETURN_FROM_SITE, MovementType.RETURN_TO_SUPPLIER] },
+        voided: false,
+        occurredAt: { gte: start, lte: end },
+        ...(ctx.scope ? { projectId: ctx.scope } : {}),
+      },
+      select: {
+        id: true,
+        type: true,
+        occurredAt: true,
+        qty: true,
+        totalValue: true,
+        returnReason: true,
+        returnNote: true,
+        project: { select: { id: true, name: true } },
+        item: { select: { id: true, code: true, nameEn: true, nameAr: true, unit: true } },
+      },
+    });
+    found.sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime() || compare(a.id, b.id));
+    const rows = found.map(
+      (m): Row => ({
+        movementId: m.id,
+        date: dayInZone(m.occurredAt, ctx.timezone),
+        typeCode: m.type,
+        type: ctx.labels.words.returnType[m.type as keyof typeof ctx.labels.words.returnType] ?? m.type,
+        projectId: m.project.id,
+        project: m.project.name,
+        ...this.itemCells(ctx, { itemId: m.item.id, ...m.item }),
+        qty: str(toDec(m.qty)),
+        value: str(toDec(m.totalValue)),
+        reasonCode: m.returnReason,
+        reason: m.returnReason ? ctx.labels.words.returnReason[m.returnReason] : null,
+        note: m.returnNote,
+      }),
+    );
+    return {
+      columns: this.columns(ctx, [
+        ['date', 'date'],
+        ['type', 'text'],
+        ['project', 'text'],
+        ['code', 'text'],
+        ['name', 'text'],
+        ['unit', 'text'],
+        ['qty', 'qty'],
+        ['value', 'money'],
+        ['reason', 'text'],
+        ['note', 'text'],
+      ]),
+      rows,
+      totals: { value: str(sum(rows.map((r) => dec(r.value!)))) },
+    };
+  }
+
+  /**
+   * Audit log (D-032, D-023): `AuditService.list` over the period, newest first, every page. The
+   * matching rows are COUNTed first and a result over the cap is refused REPORT_TOO_LARGE before any
+   * page is read (D-030), so a huge range is never loaded. Times are in the company zone.
+   */
+  private async auditLog(ctx: Ctx) {
+    const { start, end } = ctx.period!;
+    const query: AuditListQuery = { from: start, to: end, limit: 200 };
+    assertWithinLimit(await this.audit.count(query), this.limits.maxRows());
+    const rows: Row[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: Awaited<ReturnType<AuditService['list']>> = await this.audit.list(cursor ? { ...query, cursor } : query);
+      for (const r of page.rows) {
+        rows.push({
+          id: r.id,
+          at: zonedStamp(new Date(r.at), ctx.timezone),
+          actor: r.actor?.name ?? null,
+          actionCode: r.action,
+          action: auditActionLabel(ctx.labels, r.action),
+          entity: r.entity,
+          entityId: r.entityId,
+          ip: r.ip,
+        });
+      }
+      cursor = page.nextCursor;
+    } while (cursor !== null);
+    return {
+      columns: this.columns(ctx, [
+        ['at', 'text'],
+        ['actor', 'text'],
+        ['action', 'text'],
+        ['entity', 'text'],
+        ['entityId', 'text'],
+        ['ip', 'text'],
+      ]),
+      rows,
+    };
+  }
+
+  /**
    * Stock lines from `item_balances`, sorted by item code: one project's rows as stored, or every
    * project's combined per item by `combineBalances` (summed, average re-derived). A balance with
    * neither quantity nor value is not stock and is left out. The effective minimum and its flag
@@ -684,23 +906,6 @@ export class ReportsService {
       kind,
     }));
   }
-
-  /**
-   * D-032: values are provisional while a live receipt in scope waits for its price (the shape of
-   * the PRICE_PENDING alert's read, without its ACTIVE-project filter: an archived project's
-   * pending price still leaves its stock valued provisionally).
-   */
-  private async provisional(scope: string | null): Promise<boolean> {
-    const pending = await this.prisma.db.movement.count({
-      where: {
-        type: MovementType.RECEIPT,
-        pricePending: true,
-        voided: false,
-        ...(scope ? { projectId: scope } : {}),
-      },
-    });
-    return pending > 0;
-  }
 }
 
 /**
@@ -711,3 +916,19 @@ const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 /** `compare` with blank (null) first, as a missing block or element is listed before the named ones. */
 const compareBlank = (a: string | null, b: string | null) => (a === b ? 0 : a === null ? -1 : b === null ? 1 : compare(a, b));
 const sum = (values: readonly Decimal[]) => values.reduce((s, v) => s.plus(v), dec(0));
+
+/** An instant as `YYYY-MM-DD HH:mm:ss` in the company zone, Western digits, sortable as text. */
+function zonedStamp(instant: Date, tz: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(instant);
+  const p = (type: string) => parts.find((x) => x.type === type)!.value;
+  return `${p('year')}-${p('month')}-${p('day')} ${p('hour')}:${p('minute')}:${p('second')}`;
+}

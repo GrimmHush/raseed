@@ -69,21 +69,30 @@ export class AuditService {
     });
   }
 
+  /** The filters `list` and `count` share; the cursor is the list's alone. */
+  private filters(query: AuditListQuery): Prisma.AuditLogWhereInput {
+    return {
+      ...(query.entity ? { entity: query.entity } : {}),
+      ...(query.entityId ? { entityId: query.entityId } : {}),
+      ...(query.actorId ? { actorId: query.actorId } : {}),
+      ...(query.from || query.to
+        ? { at: { ...(query.from ? { gte: new Date(query.from) } : {}), ...(query.to ? { lte: new Date(query.to) } : {}) } }
+        : {}),
+    };
+  }
+
+  /** How many rows `list` walks through for these filters (cursor and limit ignored). */
+  count(query: AuditListQuery): Promise<number> {
+    return this.prisma.db.auditLog.count({ where: this.filters(query) });
+  }
+
   /** Newest first with an (at, id) keyset cursor. Tenancy extension + RLS scope the company. */
   async list(query: AuditListQuery) {
     const after = query.cursor ? decodeCursor(query.cursor) : null;
     const and: Prisma.AuditLogWhereInput[] = [];
     if (after) and.push({ OR: [{ at: { lt: after.at } }, { at: after.at, id: { lt: after.id } }] });
     const found = await this.prisma.db.auditLog.findMany({
-      where: {
-        ...(query.entity ? { entity: query.entity } : {}),
-        ...(query.entityId ? { entityId: query.entityId } : {}),
-        ...(query.actorId ? { actorId: query.actorId } : {}),
-        ...(query.from || query.to
-          ? { at: { ...(query.from ? { gte: new Date(query.from) } : {}), ...(query.to ? { lte: new Date(query.to) } : {}) } }
-          : {}),
-        AND: and,
-      },
+      where: { ...this.filters(query), AND: and },
       orderBy: [{ at: 'desc' }, { id: 'desc' }],
       take: query.limit + 1,
     });
