@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
-import { callsTo, fileReply, reply, stubApi } from '../test/stubApi';
+import { callsTo, deferred, fileReply, reply, spyOnSave, stubApi, type Reply } from '../test/stubApi';
 import { Reports } from './Reports';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
@@ -168,7 +168,8 @@ describe('Reports', () => {
 
   it('names the item in the viewer\'s language', async () => {
     await setLocale('ar');
-    open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, result()) });
+    // The names follow the report's own language (result.locale), as its title and labels do.
+    open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, result({ locale: 'ar' })) });
     await screen.findByRole('table');
     expect(screen.getByText('أسمنت')).toBeInTheDocument();
     expect(screen.queryByText('Cement')).not.toBeInTheDocument();
@@ -190,15 +191,10 @@ describe('Reports', () => {
   });
 
   describe('downloads', () => {
-    const stubSave = () => {
-      vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() }));
-      const names: string[] = [];
-      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });
-      return names;
-    };
+    const stubSave = () => spyOnSave();
 
     it('saves the file under the server\'s filename, with the report\'s filters', async () => {
-      const names = stubSave();
+      const { saved: names, revoke } = stubSave();
       const mock = open('MANAGEMENT', null, {
         '/reports/STOCK_ON_HAND': reply(200, result()),
         '/reports/STOCK_ON_HAND.xlsx': fileReply('stock-on-hand-2026-11-20.xlsx', 'application/vnd.ms-excel'),
@@ -209,6 +205,7 @@ describe('Reports', () => {
       await waitFor(() => expect(names).toEqual(['stock-on-hand-2026-11-20.xlsx']));
       await u.click(screen.getByRole('button', { name: 'Download PDF' }));
       await waitFor(() => expect(names).toEqual(['stock-on-hand-2026-11-20.xlsx', 'stock-on-hand-2026-11-20.pdf']));
+      expect(revoke).toHaveBeenCalledWith('blob:x');
       const sent = callsTo(mock, '/reports/STOCK_ON_HAND.pdf')[0]!;
       expect((sent[1] as RequestInit).headers).toMatchObject({ authorization: 'Bearer t' });
     });
@@ -231,6 +228,51 @@ describe('Reports', () => {
       });
       await userEvent.setup().click(await screen.findByRole('button', { name: 'Download PDF' }));
       expect(await screen.findByText('The export could not be produced. Try again.')).toBeInTheDocument();
+    });
+  });
+
+  describe('stale responses', () => {
+    const KAREN = '/reports/STOCK_ON_HAND?projectId=' + P2;
+
+    it('keeps the newer report on screen when the older request answers last', async () => {
+      const older = deferred<Reply>();
+      let first = true;
+      open('STORES_MANAGER', null, {
+        // The first (consolidated) read hangs; any later one is not asked for here.
+        '/reports/STOCK_ON_HAND': () => { if (first) { first = false; return older.promise; } return reply(200, result()); },
+        [KAREN]: reply(200, result({ title: 'Stock on hand · Karen' })),
+      });
+      const project = await screen.findByLabelText('Project');
+      await waitFor(() => expect(within(project).getByRole('option', { name: 'Karen' })).toBeInTheDocument());
+      await userEvent.setup().selectOptions(project, P2);
+      expect(await screen.findByRole('region', { name: 'Stock on hand · Karen' })).toBeInTheDocument();
+
+      older.resolve(reply(200, result({ title: 'Stock on hand · consolidated' })));
+      await new Promise((r) => setTimeout(r, 20));
+
+      expect(screen.getByRole('region', { name: 'Stock on hand · Karen' })).toBeInTheDocument();
+      expect(screen.queryByRole('region', { name: 'Stock on hand · consolidated' })).not.toBeInTheDocument();
+    });
+
+    it('does not save a file whose report was changed away from while it was being made', async () => {
+      const { saved, create } = spyOnSave();
+      const slow = deferred<Reply>();
+      open('STORES_MANAGER', null, {
+        '/reports/STOCK_ON_HAND': reply(200, result()),
+        '/reports/STOCK_ON_HAND.pdf': () => slow.promise,
+        [KAREN]: reply(200, result({ title: 'Stock on hand · Karen' })),
+      });
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('button', { name: 'Download PDF' }));
+      await u.selectOptions(screen.getByLabelText('Project'), P2);
+      expect(await screen.findByRole('region', { name: 'Stock on hand · Karen' })).toBeInTheDocument();
+
+      slow.resolve(fileReply('consolidated.pdf'));
+      await new Promise((r) => setTimeout(r, 20));
+
+      expect(saved).toEqual([]);
+      expect(create).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Download PDF' })).toBeEnabled();
     });
   });
 });

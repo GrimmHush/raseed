@@ -240,7 +240,7 @@ function ReportTable({ result, rows, locale, withTotals }: { result: ReportResul
             <tr key={index} data-row-kind={row.rowKind ?? undefined} className={`border-t border-slate-100 ${row.rowKind === 'SUBTOTAL' ? 'bg-slate-50 font-bold' : ''}`}>
               {columns.map((c) => (
                 <td key={c.key} className={`px-3 py-2 ${align(c)}`}>
-                  {ltr(c) ? <bdi dir="ltr" /* logical-css-ignore: figures and days are direction-fixed content */>{cellText(c, row, locale)}</bdi> : <bdi>{cellText(c, row, locale)}</bdi>}
+                  {ltr(c) ? <bdi dir="ltr" /* logical-css-ignore: figures and days are direction-fixed content */>{cellText(c, row, result.locale)}</bdi> : <bdi>{cellText(c, row, result.locale)}</bdi>}
                 </td>
               ))}
             </tr>
