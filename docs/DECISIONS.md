@@ -61,11 +61,17 @@ figures would drift from the screen (D-030).
   `Date.UTC` from the company day (no timezone shift), formatted `yyyy-mm-dd`. Text is always written
   as a string, never as a formula. `datetime` cells are real date-times built with `Date.UTC` from the
   components of the company-zone string (no timezone shift), formatted `yyyy-mm-dd hh:mm`.
-- `notes` are printed in italics at the bottom of the first sheet, after the totals and the
-  provisional note, so the frozen header and the autofilter range stay as they are.
+- `notes` are printed in italics at the bottom of the sheet that carries the end-of-report material,
+  after the totals and the provisional note, so the frozen header and the autofilter range stay as
+  they are.
 - The server's `totals` go in a bold row after one blank row, outside the autofilter, labelled with the
   catalogue word `total`; when `provisional`, a note (catalogue word) follows. For sectioned reports
-  both are on the first sheet only, so a sum over the workbook never counts them twice.
+  the totals, the provisional note and the notes are on the LAST section's sheet only (movers: the
+  SLOW sheet), matching the PDF (the totals close the last table) and the screen, so a sum over the
+  workbook never counts them twice. (Final fix wave: this was the first sheet before.)
+- Excel numbers are IEEE doubles: a Decimal string becomes `Number()` at this boundary, so a cell
+  above about 1e13 with cents (or qty with 3 decimals) can lose its last digits in the workbook; the
+  JSON, the screen and the PDF keep the exact Decimal string.
 - Filename `<report>-<company-day>.xlsx`, ASCII only (`stock-on-hand-2026-11-20.xlsx`); the day comes
   from `generatedAt` in the company zone (`ReportsService.companyDay`). `Cache-Control: no-store`.
 - Dependency: `exceljs` 4.4.0 (MIT), pinned exactly (M3b-R1).

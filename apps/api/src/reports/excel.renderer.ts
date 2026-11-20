@@ -99,8 +99,9 @@ function writeSheet(wb: ExcelJS.Workbook, name: string, result: ReportResult, ro
 
 /**
  * D-033: one sheet per section (one sheet for a report without sections), rendered unchanged from the
- * `ReportResult`: the renderer formats, never computes, filters or reorders. The totals and the
- * provisional note go on the first sheet only, so summing the workbook never counts them twice.
+ * `ReportResult`: the renderer formats, never computes, filters or reorders. The end-of-report
+ * material (totals, the provisional note, notes) goes on the LAST section's sheet only, as in the PDF
+ * and on screen, so summing the workbook never counts the totals twice.
  */
 export async function renderExcel(result: ReportResult): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
@@ -108,13 +109,13 @@ export async function renderExcel(result: ReportResult): Promise<Buffer> {
   wb.created = new Date(result.generatedAt);
   const taken = new Set<string>();
   if (result.sections?.length) {
-    result.sections.forEach((s, i) => {
+    result.sections.forEach((s, i, all) => {
       writeSheet(
         wb,
         sheetName(s.label, taken),
         result,
         result.rows.filter((r) => r.section === s.key),
-        i === 0,
+        i === all.length - 1,
       );
     });
   } else {
