@@ -7,26 +7,26 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
-## D-029 — Owner sign-off on the open client questions and the M7 deployment requirements
+## D-029 — Owner-delegated decisions on the open client questions, and M7 deployment requirements
 
 **Date:** 2026-11-20
 **Status:** Accepted. Settled by builder judgement at the owner's request; applies from the m3a-hardening pass.
 
 **Context.** The M1, M2 and M3a close-outs each ended with an "Owed to you" list of questions the
-client or owner had to confirm and three deployment items nothing in the repo can enforce. They
+client or owner had to confirm; M1 and M2 raised three deployment items nothing in the repo can
+enforce, and M3a carried them forward. They
 were still open when M3a merged. The owner asked the builder to settle them by judgement rather
 than carry them into M3b.
 
 **Decision.**
-- The Arabic copy is accepted as is. The native-speaker reviews listed in M1, M2 and M3a remain
-  welcome but no longer block anything.
+- The Arabic copy is accepted as is.
 - Each client question stays as implemented:
   - §4 catalog writes (M1 close-out item 2, where the role table says MANAGEMENT has "(none)" under
     Cannot but the catalog row names STORES_MANAGER "the ONLY role"): STORES_MANAGER only.
     MANAGEMENT gets a 403 on the catalog write routes.
   - D-015 (Q1): every user takes a seat in one home project, company-wide roles included.
   - D-021: the approver executes. Rows an approval writes are recorded as created by the approver.
-  - D-022: a shortfall is final. A short receipt is fixed with an ADJUSTMENT and a reason.
+  - D-022: a shortfall is final. A short receipt is fixed with an ADJUSTMENT.
   - D-026: only storekeepers are held for the over-plan approval, as refined by M3a-R10 and the
     hardening plan's H-R1.
   - D-027: the alert thresholds as built.
@@ -38,7 +38,7 @@ than carry them into M3b.
 the client later reverses one; each is a reversible choice. The deployment items are not code, so
 they are recorded as requirements M7 must meet before launch:
 1. **A shared rate-limit store**, Redis through the `@nestjs/throttler` storage option (D-008
-   residue 1, wired in `apps/api/src/auth/auth.throttle.ts`), in place before any second API
+   residue 1, to be wired in `apps/api/src/auth/auth.throttle.ts`), in place before any second API
    instance runs. Until then the deployment is one instance.
 2. **A deploy checklist line setting `TRUST_PROXY` to the platform's real hop count** (Railway: 1).
    Too low makes the login limit a platform-wide lockout; too high lets a forged `X-Forwarded-For`
