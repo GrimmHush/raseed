@@ -7,10 +7,41 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
-## D-032 — Report definitions: stock on hand, valuation, movers, consumption
+## D-034 — The dashboard
 
 **Date:** 2026-11-20
-**Status:** Accepted (M3b plan decision; Task 2 implements the four below, Task 3 the remaining four).
+**Status:** Accepted (M3b plan decision, Task 3).
+
+**Context.** HANDOVER §8.3 gives management one screen of company-wide figures. Each figure already
+has an owner (§13: no second formula), so the dashboard only composes them.
+
+**Decision.** `GET /dashboard`, MANAGEMENT and STORES_MANAGER only (403 for the others at the guard;
+nothing on it is project-scoped), returns `DashboardResponse`:
+- `totalStockValue` and `valueByProject`: sums of `item_balances.value`, the stock on hand report's
+  source, so they equal its totals. Projects are listed by name: every ACTIVE project, plus an
+  archived one that still holds stock.
+- `topMovers` / `bottomMovers`: over the last `DASHBOARD_MOVER_DAYS` (30) company days, today
+  included (`dayInZone`, `addDays`, `zonedDayBounds`, D-024), ranked by issued quantity from
+  `issuedByItem`, the same read as the movers report. Top: up to 10 items issued at all, most first.
+  Bottom: up to 10 items with stock now, least issued first (zero included), never an item already in
+  the top, so a small catalogue does not show one item in both lists. Ties break by item code. Each
+  mover carries both names (`nameEn`, `nameAr`), the unit and the issued quantity as a Decimal string.
+- `openAlertsCount`: the total of `AlertsService.list().counts`, the figure `/alerts` shows.
+- `inTransitValue`: `inTransitValue()` in `stock-figures.ts`, beside the in-transit quantity: the sum
+  over DISPATCHED transfer lines of sent qty x the line's unit cost, each line rounded to money as a
+  short value is (D-022), added in Decimal on the server. A line without a cost counts 0.
+- `provisional`: true while a live receipt anywhere waits for its price (`pricesPending`, shared with
+  the reports).
+
+**Consequences.** The three shared reads (`issuedByItem`, `inTransitValue`, `pricesPending`) live in
+`movements/stock-figures.ts`; reports and dashboard cannot drift apart.
+
+---
+
+## D-032 — Report definitions: stock on hand, valuation, movers, consumption, plan vs actual, transfers, returns, audit log
+
+**Date:** 2026-11-20
+**Status:** Accepted (M3b plan decision; Task 2 implemented the first four, Task 3 the remaining four, below).
 
 **Context.** HANDOVER §8.10 names the reports but not their columns, sort or edge cases. Every
 figure must come from what already computes it (§13: no second formula).
@@ -44,6 +75,23 @@ period `from`/`to` (company days, D-024, resolved with `zonedDayBounds`, both en
   returned and net value; quantities null), which is the figure at the grain this report names;
   totals: issued, returned and net value. The item is part of the row grouping so that quantities
   never sum across units.
+- **Plan vs actual** (Task 3), not period-based: `PlansService.vsActual` rows unchanged, for the one
+  project in scope or one block per project when consolidated. Sorted by project name, item code,
+  block and element (blank first), plan line id. `overrun` carries the localised "Over plan" or null;
+  `pctUsed` is the percent column.
+- **Transfers** (Task 3): every transfer dispatched in the period (company days, any status), one row
+  each, a scoped role or a named project seeing those that leave or enter it. Date is the dispatch
+  day; sent and received are the line quantities summed (received blank until something arrives);
+  short value is `discrepancy().discrepancyValue` and short qty the sum of `shortfall().qty`, so both
+  equal the transfer detail's. Sorted by dispatch time then id; total: short value.
+- **Returns** (Task 3): live RETURN_FROM_SITE and RETURN_TO_SUPPLIER rows in the period with type,
+  project, item, qty, value (`totalValue`), the reason in the reader's language (`reasonCode` keeps
+  the code) and the note. Sorted by time then id; total: value.
+- **Audit log** (Task 3), MANAGEMENT only: `AuditService.list` over the period, newest first (its
+  keyset order), with the action label (an API-side catalogue mirroring the web's, the code when
+  unlabelled) and the time in the company zone. The matching rows are counted first
+  (`AuditService.count`, same filters) and a result over the D-030 cap is refused REPORT_TOO_LARGE
+  before any page is read; otherwise every page (200 rows) is read by keyset.
 - **Ordering**: every sort is applied in the API with one code-point comparator, never by the
   database collation, so the same codes and names order identically in every report and view.
 - **Provisional**: every report is flagged while a live, non-voided RECEIPT in scope is

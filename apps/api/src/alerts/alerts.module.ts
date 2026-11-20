@@ -11,5 +11,6 @@ import { AlertsService } from './alerts.service';
   imports: [ProjectsModule, PlansModule, EditRequestsModule],
   controllers: [AlertsController],
   providers: [AlertsService, AlertsClock],
+  exports: [AlertsService],
 })
 export class AlertsModule {}
