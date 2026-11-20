@@ -10,7 +10,13 @@
     "stockValue": "Total stock value",
     "projects": "Projects",
     "openAlerts": "Open alerts",
-    "inTransit": "In transit"
+    "inTransit": "In transit",
+    "provisional": "Provisional",
+    "topMovers": "Most requested items",
+    "bottomMovers": "Least requested items (in stock)",
+    "moversCaption": "Issued in the last {{days}} days",
+    "noMovers": "No items to show",
+    "valueByProject": "Value by project"
   },
   "subscription": { "trialing": "Trial — {{days}} days left", "grace": "Payment overdue", "readOnly": "Read-only: subscription expired" },
   "actions": { "save": "Save", "cancel": "Cancel", "retry": "Retry" },
