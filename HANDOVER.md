@@ -512,7 +512,9 @@ history** ships the asset list and detail with total, assigned out, lost, availa
 and value, the full assignment history, and the stores manager's create, edit, assign and return
 (to a project and/or a person, with the condition on return; D-028: whole numbers,
 whole-assignment returns, LOST never comes back to available); an asset cannot yet be deactivated
-(the `active` flag hides and blocks nothing), and assets join the reports and exports with M3b.
+(the `active` flag hides and blocks nothing). Asset reports and exports did not land with M3b,
+whose reports and exports cover stock only; they are deferred to M4 or later (recorded in
+docs/M3B-CLOSEOUT.md, Known gaps).
 **Red alerts: min qty, expiry, planned qty fully issued, general** ships the red strip at the top
 of every signed-in screen and the alerts page, derived on every read and never stored (D-027):
 minimum quantity per project (with per-project overrides), expiry soon and expired, plan fully
