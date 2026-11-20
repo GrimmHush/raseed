@@ -1,0 +1,574 @@
+import request from 'supertest';
+import type { INestApplication } from '@nestjs/common';
+import { UNIT_COST_DP, dayInZone, dec, type RoleValue } from '@raseed/shared';
+import { ReportLimits } from '../src/reports/report-limits';
+import { createTestApp, resetDb, type TestApp } from './helpers/app';
+import { forgeAccess } from './helpers/tenants';
+
+const PASSWORD = 'correct horse battery';
+const HOUR = 3_600_000;
+
+interface Column {
+  key: string;
+  label: string;
+  kind: string;
+}
+type Row = Record<string, string | null>;
+interface Result {
+  id: string;
+  title: string;
+  locale: string;
+  generatedAt: string;
+  filters: Record<string, string | null>;
+  columns: Column[];
+  rows: Row[];
+  totals?: Record<string, string>;
+  provisional: boolean;
+  sections?: { key: string; label: string }[];
+}
+
+/** The report engine and its first four reports (D-030, D-031, D-032). */
+describe('reports', () => {
+  let app: INestApplication;
+  let ctx: TestApp;
+  let companyId: string;
+  let projectA: string;
+  let projectB: string;
+  let founder: { id: string; token: string };
+  let sm: { id: string; token: string };
+  let skA: { id: string; token: string };
+  let accA: { id: string; token: string };
+  let tiles: string;
+  let cement: string;
+  let tile: string;
+  let cem: string;
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    app = ctx.app;
+  });
+  afterAll(() => ctx.close());
+  afterEach(() => jest.restoreAllMocks());
+
+  const http = () => request(app.getHttpServer());
+  const post = (path: string, body: object, t: string) => http().post(path).set('authorization', `Bearer ${t}`).send(body);
+  const get = (path: string, t: string) => http().get(path).set('authorization', `Bearer ${t}`);
+  const report = async (id: string, query: Record<string, string>, t: string): Promise<Result> =>
+    (await get(`/reports/${id}?${new URLSearchParams(query).toString()}`, t).expect(200)).body as Result;
+
+  async function newUser(role: RoleValue, homeProjectId: string | null) {
+    const user = await ctx.owner.user.create({
+      data: {
+        companyId,
+        homeProjectId,
+        role,
+        name: `${role} user`,
+        email: `${role.toLowerCase()}-${Math.random().toString(36).slice(2)}@example.com`,
+        passwordHash: 'not-a-real-hash',
+        locale: 'en',
+        sessionVersion: 1,
+        activeDeviceId: 'device-x',
+      },
+    });
+    return {
+      id: user.id,
+      token: forgeAccess(founder.token, {
+        sub: user.id,
+        role,
+        hpid: homeProjectId,
+        sv: 1,
+        did: 'device-x',
+      }),
+    };
+  }
+
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+  const newItem = async (body: Record<string, unknown>) =>
+    (await post('/catalog/items', { unit: 'pcs', ...body }, sm.token).expect(201)).body.id as string;
+  const receipt = (body: Record<string, unknown>) =>
+    post(
+      '/movements/receipt',
+      {
+        projectId: projectA,
+        qty: '100',
+        unitPrice: '10',
+        occurredAt: ago(10 * HOUR),
+        ...body,
+      },
+      sm.token,
+    ).expect(201);
+  const issue = async (body: Record<string, unknown>) =>
+    (await post('/movements/issue', { projectId: projectA, qty: '1', occurredAt: ago(2 * HOUR), ...body }, sm.token).expect(201)).body
+      .id as string;
+  const returnFromSite = (body: Record<string, unknown>) =>
+    post(
+      '/movements/return-from-site',
+      {
+        projectId: projectA,
+        occurredAt: ago(HOUR),
+        returnReason: 'EXCESS',
+        ...body,
+      },
+      sm.token,
+    ).expect(201);
+  const byCode = (rows: Row[], code: string) => rows.filter((r) => r.code === code && r.rowKind !== 'SUBTOTAL');
+  const one = (rows: Row[], code: string) => {
+    const found = byCode(rows, code);
+    expect(found).toHaveLength(1);
+    return found[0]!;
+  };
+
+  beforeEach(async () => {
+    await resetDb(ctx);
+    const email = 'founder@example.com';
+    const signup = await http()
+      .post('/auth/signup')
+      .send({
+        companyName: 'Company',
+        name: 'Founder',
+        email,
+        password: PASSWORD,
+        locale: 'en',
+      })
+      .expect(201);
+    companyId = signup.body.company.id;
+    const login = await http()
+      .post('/auth/login')
+      .send({
+        identifier: email,
+        password: PASSWORD,
+        deviceId: 'device-founder',
+      })
+      .expect(200);
+    founder = { id: signup.body.user.id, token: login.body.accessToken };
+
+    projectA = (await ctx.owner.project.create({ data: { companyId, name: 'Site A' } })).id;
+    projectB = (await ctx.owner.project.create({ data: { companyId, name: 'Site B' } })).id;
+    sm = await newUser('STORES_MANAGER', projectA);
+    skA = await newUser('STOREKEEPER', projectA);
+    accA = await newUser('ACCOUNTANT', projectA);
+
+    tiles = (await post('/catalog/categories', { nameEn: 'Tiles', nameAr: 'بلاط' }, sm.token).expect(201)).body.id;
+    cement = (await post('/catalog/categories', { nameEn: 'Cement', nameAr: 'أسمنت' }, sm.token).expect(201)).body.id;
+    tile = await newItem({
+      code: 'TIL-01',
+      nameEn: 'Floor tile',
+      nameAr: 'بلاط أرضي',
+      categoryId: tiles,
+      minQty: '50',
+    });
+    cem = await newItem({
+      code: 'CEM-01',
+      nameEn: 'Cement bag',
+      nameAr: 'كيس أسمنت',
+      categoryId: cement,
+      unit: 'bag',
+    });
+  });
+
+  /** A: tile 100 @10 then 60 issued (40 left, at/below min 50); cement 10 @500, 2 dispatched to B. B: tile 20 @16. */
+  async function stockFixture() {
+    await receipt({ itemId: tile });
+    await receipt({ itemId: cem, qty: '10', unitPrice: '500' });
+    await post(
+      '/movements/receipt',
+      {
+        projectId: projectB,
+        itemId: tile,
+        qty: '20',
+        unitPrice: '16',
+        occurredAt: ago(10 * HOUR),
+      },
+      sm.token,
+    ).expect(201);
+    await issue({ itemId: tile, qty: '60' });
+    await post(
+      '/transfers',
+      {
+        fromProjectId: projectA,
+        toProjectId: projectB,
+        occurredAt: ago(HOUR),
+        lines: [{ itemId: cem, qty: '2' }],
+      },
+      sm.token,
+    ).expect(201);
+  }
+
+  const balanceOf = (projectId: string, itemId: string) =>
+    ctx.owner.itemBalance.findUniqueOrThrow({
+      where: { projectId_itemId: { projectId, itemId } },
+    });
+
+  describe('stock on hand', () => {
+    it('per project: the item balances row for row, the effective minimum and the below-min flag', async () => {
+      await stockFixture();
+      const r = await report('STOCK_ON_HAND', { projectId: projectA }, sm.token);
+      expect(r.id).toBe('STOCK_ON_HAND');
+      expect(r.locale).toBe('en');
+      expect(r.title).toBe('Stock on hand');
+      expect(r.filters).toMatchObject({
+        projectId: projectA,
+        projectName: 'Site A',
+      });
+      expect(r.columns.map((c) => c.key)).toEqual(['code', 'name', 'unit', 'qty', 'avgCost', 'value', 'minQty', 'belowMin']);
+      expect(r.columns.find((c) => c.key === 'value')).toEqual({
+        key: 'value',
+        label: 'Value',
+        kind: 'money',
+      });
+      // Fixed sort: item code.
+      expect(r.rows.map((x) => x.code)).toEqual(['CEM-01', 'TIL-01']);
+
+      for (const itemId of [tile, cem]) {
+        const b = await balanceOf(projectA, itemId);
+        const row = r.rows.find((x) => x.itemId === itemId)!;
+        expect(row).toMatchObject({
+          qty: b.qty.toString(),
+          avgCost: b.avgCost.toString(),
+          value: b.value.toString(),
+        });
+      }
+      const t = one(r.rows, 'TIL-01');
+      expect(t).toMatchObject({
+        qty: '40',
+        value: '400',
+        minQty: '50',
+        belowMin: 'Below minimum',
+        nameEn: 'Floor tile',
+        nameAr: 'بلاط أرضي',
+        name: 'Floor tile',
+      });
+      const c = one(r.rows, 'CEM-01');
+      expect(c).toMatchObject({
+        qty: '8',
+        minQty: null,
+        belowMin: null,
+        unit: 'bag',
+      });
+      expect(r.totals).toEqual({
+        value: dec(t.value!).plus(c.value!).toString(),
+      });
+      expect(r.provisional).toBe(false);
+    });
+
+    it('consolidated: summed qty and value, avg = value / qty, plus the quantity in transit', async () => {
+      await stockFixture();
+      const r = await report('STOCK_ON_HAND', {}, founder.token);
+      expect(r.filters).toMatchObject({ projectId: null, projectName: null });
+      expect(r.columns.map((c) => c.key)).toEqual(['code', 'name', 'unit', 'qty', 'avgCost', 'value', 'inTransitQty']);
+
+      const [ta, tb, ca] = await Promise.all([balanceOf(projectA, tile), balanceOf(projectB, tile), balanceOf(projectA, cem)]);
+      const qty = dec(ta.qty.toString()).plus(tb.qty.toString());
+      const value = dec(ta.value.toString()).plus(tb.value.toString());
+      expect(one(r.rows, 'TIL-01')).toMatchObject({
+        qty: qty.toString(),
+        value: value.toString(),
+        avgCost: value.dividedBy(qty).toDecimalPlaces(UNIT_COST_DP).toString(),
+        inTransitQty: '0',
+      });
+      expect(qty.toString()).toBe('60');
+      expect(value.toString()).toBe('720');
+      expect(one(r.rows, 'CEM-01')).toMatchObject({
+        qty: ca.qty.toString(),
+        value: ca.value.toString(),
+        avgCost: ca.avgCost.toString(),
+        inTransitQty: '2',
+      });
+      expect(r.totals).toEqual({
+        value: value.plus(ca.value.toString()).toString(),
+      });
+    });
+
+    it('is provisional while a receipt in scope is price-pending', async () => {
+      await stockFixture();
+      await post('/movements/receipt', { projectId: projectB, itemId: cem, qty: '1', occurredAt: ago(HOUR) }, sm.token).expect(201);
+      expect((await report('STOCK_ON_HAND', { projectId: projectA }, sm.token)).provisional).toBe(false);
+      expect((await report('STOCK_ON_HAND', { projectId: projectB }, sm.token)).provisional).toBe(true);
+      expect((await report('STOCK_ON_HAND', {}, sm.token)).provisional).toBe(true);
+    });
+  });
+
+  describe('stock valuation', () => {
+    it('groups by category: subtotals sum to the grand total, provisional when a receipt is price-pending', async () => {
+      await stockFixture();
+      const sand = await newItem({
+        code: 'SND-01',
+        nameEn: 'Sand',
+        categoryId: cement,
+        unit: 'm3',
+      });
+      await receipt({ itemId: sand, qty: '5', unitPrice: '30' });
+
+      const before = await report('STOCK_VALUATION', { projectId: projectA }, accA.token);
+      expect(before.provisional).toBe(false);
+      expect(before.columns.map((c) => c.key)).toEqual(['category', 'code', 'name', 'unit', 'qty', 'avgCost', 'value']);
+      // Categories in name order, each one's items by code, then its subtotal row.
+      expect(before.rows.map((x) => [x.rowKind, x.category, x.code])).toEqual([
+        ['ITEM', 'Cement', 'CEM-01'],
+        ['ITEM', 'Cement', 'SND-01'],
+        ['SUBTOTAL', 'Cement', null],
+        ['ITEM', 'Tiles', 'TIL-01'],
+        ['SUBTOTAL', 'Tiles', null],
+      ]);
+      const subtotals = before.rows.filter((x) => x.rowKind === 'SUBTOTAL');
+      expect(subtotals.map((x) => x.value)).toEqual(['4150', '400']);
+      expect(subtotals[0]!.name).toBe('Subtotal');
+      const grand = subtotals.reduce((s, x) => s.plus(x.value!), dec(0));
+      expect(before.totals).toEqual({ value: grand.toString() });
+      const items = before.rows.filter((x) => x.rowKind === 'ITEM').reduce((s, x) => s.plus(x.value!), dec(0));
+      expect(items.toString()).toBe(grand.toString());
+
+      // A receipt without a price makes the figures provisional (D-032).
+      await post('/movements/receipt', { projectId: projectA, itemId: sand, qty: '1', occurredAt: ago(HOUR) }, skA.token).expect(201);
+      expect((await report('STOCK_VALUATION', { projectId: projectA }, accA.token)).provisional).toBe(true);
+      expect((await report('STOCK_VALUATION', { projectId: projectB }, sm.token)).provisional).toBe(false);
+    });
+  });
+
+  describe('fast/slow movers', () => {
+    it('ranks by live issue count over the period; the slow end includes stocked items with zero issues', async () => {
+      const sand = await newItem({
+        code: 'SND-01',
+        nameEn: 'Sand',
+        categoryId: cement,
+      });
+      const gravel = await newItem({
+        code: 'GRV-01',
+        nameEn: 'Gravel',
+        categoryId: cement,
+      });
+      await receipt({ itemId: tile, occurredAt: '2026-11-01T08:00:00Z' });
+      await receipt({ itemId: cem, occurredAt: '2026-11-01T08:00:00Z' });
+      await receipt({
+        itemId: sand,
+        qty: '7',
+        occurredAt: '2026-11-01T08:00:00Z',
+      });
+      void gravel; // no stock, no issues: absent
+
+      await issue({
+        itemId: tile,
+        qty: '2',
+        occurredAt: '2026-11-10T08:00:00Z',
+      });
+      await issue({
+        itemId: tile,
+        qty: '3',
+        occurredAt: '2026-11-11T08:00:00Z',
+      });
+      await issue({
+        itemId: tile,
+        qty: '4',
+        occurredAt: '2026-11-12T08:00:00Z',
+      });
+      await issue({
+        itemId: cem,
+        qty: '20',
+        occurredAt: '2026-11-12T08:00:00Z',
+      });
+      // Outside the period, and a voided issue inside it: neither counts.
+      await issue({
+        itemId: cem,
+        qty: '1',
+        occurredAt: '2026-11-05T08:00:00Z',
+      });
+      const voided = await issue({
+        itemId: cem,
+        qty: '1',
+        occurredAt: '2026-11-12T09:00:00Z',
+      });
+      await post(`/movements/${voided}/void`, { reason: 'entered twice' }, sm.token).expect(201);
+
+      const r = await report('MOVERS', { projectId: projectA, from: '2026-11-08', to: '2026-11-15' }, sm.token);
+      expect(r.columns.map((c) => c.key)).toEqual(['rank', 'code', 'name', 'unit', 'issues', 'issuedQty', 'issuedValue', 'stockQty']);
+      expect(r.filters).toMatchObject({ from: '2026-11-08', to: '2026-11-15' });
+      expect(r.rows.map((x) => [x.rank, x.code, x.issues, x.issuedQty, x.issuedValue, x.section])).toEqual([
+        ['1', 'TIL-01', '3', '9', '90', 'FAST'],
+        ['2', 'CEM-01', '1', '20', '200', 'SLOW'],
+        ['3', 'SND-01', '0', '0', '0', 'SLOW'],
+      ]);
+      expect(one(r.rows, 'SND-01').stockQty).toBe('7');
+      expect(r.sections).toEqual([
+        { key: 'FAST', label: 'Fast movers' },
+        { key: 'SLOW', label: 'Slow movers' },
+      ]);
+    });
+
+    it('requires a period', async () => {
+      const res = await get(`/reports/MOVERS?projectId=${projectA}`, sm.token).expect(422);
+      expect(res.body.code).toBe('VALIDATION_FAILED');
+    });
+  });
+
+  describe('consumption by project/block/element', () => {
+    it('nets returns against issues; a sourced return takes its issue tags, an unsourced one none (D-026)', async () => {
+      await receipt({ itemId: tile });
+      const slab = await issue({
+        itemId: tile,
+        qty: '10',
+        block: 'B1',
+        element: 'Slab',
+      });
+      await issue({ itemId: tile, qty: '5', block: 'B2' });
+      await returnFromSite({ itemId: tile, qty: '3', sourceMovementId: slab });
+      await returnFromSite({ itemId: tile, qty: '2' });
+      // Another project's issue stays out of A's report.
+      await post(
+        '/movements/receipt',
+        {
+          projectId: projectB,
+          itemId: tile,
+          qty: '9',
+          unitPrice: '10',
+          occurredAt: ago(10 * HOUR),
+        },
+        sm.token,
+      ).expect(201);
+      await post(
+        '/movements/issue',
+        {
+          projectId: projectB,
+          itemId: tile,
+          qty: '9',
+          block: 'B1',
+          occurredAt: ago(HOUR),
+        },
+        sm.token,
+      ).expect(201);
+
+      const period = {
+        from: '2026-01-01',
+        to: dayInZone(new Date(), 'Africa/Nairobi'),
+      };
+      const r = await report('CONSUMPTION', { projectId: projectA, ...period }, sm.token);
+      expect(r.columns.map((c) => c.key)).toEqual([
+        'project',
+        'block',
+        'element',
+        'code',
+        'name',
+        'unit',
+        'issuedQty',
+        'returnedQty',
+        'netQty',
+        'issuedValue',
+        'returnedValue',
+        'netValue',
+      ]);
+      expect(r.rows.map((x) => [x.project, x.block, x.element, x.code, x.issuedQty, x.returnedQty, x.netQty, x.netValue])).toEqual([
+        ['Site A', null, null, 'TIL-01', '0', '2', '-2', '-20'],
+        ['Site A', 'B1', 'Slab', 'TIL-01', '10', '3', '7', '70'],
+        ['Site A', 'B2', null, 'TIL-01', '5', '0', '5', '50'],
+      ]);
+      expect(r.totals).toEqual({
+        issuedValue: '150',
+        returnedValue: '50',
+        netValue: '100',
+      });
+
+      const all = await report('CONSUMPTION', period, founder.token);
+      expect(all.rows.map((x) => [x.project, x.block, x.netQty])).toEqual([
+        ['Site A', null, '-2'],
+        ['Site A', 'B1', '7'],
+        ['Site A', 'B2', '5'],
+        ['Site B', 'B1', '9'],
+      ]);
+    });
+  });
+
+  // Review Focus 4: 22:30Z on the 18th is 01:30 on the 19th in Nairobi (the company default zone).
+  it('counts a movement by its company-zone day (Nairobi)', async () => {
+    await receipt({ itemId: tile, occurredAt: '2026-11-10T08:00:00Z' });
+    const id = await issue({
+      itemId: tile,
+      qty: '4',
+      occurredAt: '2026-11-18T22:30:00Z',
+    });
+    await returnFromSite({
+      itemId: tile,
+      qty: '1',
+      sourceMovementId: id,
+      occurredAt: '2026-11-18T22:45:00Z',
+    });
+
+    const on19 = { projectId: projectA, from: '2026-11-19', to: '2026-11-19' };
+    const on18 = { projectId: projectA, from: '2026-11-18', to: '2026-11-18' };
+    expect(one((await report('MOVERS', on19, sm.token)).rows, 'TIL-01')).toMatchObject({ issues: '1', issuedQty: '4' });
+    expect(one((await report('MOVERS', on18, sm.token)).rows, 'TIL-01')).toMatchObject({ issues: '0', issuedQty: '0' });
+    expect((await report('CONSUMPTION', on19, sm.token)).rows.map((x) => x.netQty)).toEqual(['3']);
+    expect((await report('CONSUMPTION', on18, sm.token)).rows).toEqual([]);
+  });
+
+  // Review Focus 3 and D-031.
+  describe('roles and scope', () => {
+    it('refuses the consolidated view and other projects to scoped roles, and the financial reports to a storekeeper', async () => {
+      const period = { from: '2026-11-01', to: '2026-11-30' };
+      // Storekeeper: own project's stock on hand only.
+      await report('STOCK_ON_HAND', { projectId: projectA }, skA.token);
+      await get('/reports/STOCK_ON_HAND', skA.token).expect(403);
+      await get(`/reports/STOCK_ON_HAND?projectId=${projectB}`, skA.token).expect(403);
+      for (const id of ['STOCK_VALUATION', 'MOVERS', 'CONSUMPTION']) {
+        const res = await get(`/reports/${id}?${new URLSearchParams({ projectId: projectA, ...period }).toString()}`, skA.token).expect(
+          403,
+        );
+        expect(res.body.code).toBe('FORBIDDEN');
+      }
+      // Accountant: own project only, every report of this task.
+      for (const id of ['STOCK_ON_HAND', 'STOCK_VALUATION', 'MOVERS', 'CONSUMPTION']) {
+        await report(id, { projectId: projectA, ...period }, accA.token);
+        await get(`/reports/${id}?${new URLSearchParams({ projectId: projectB, ...period }).toString()}`, accA.token).expect(403);
+        await get(`/reports/${id}?${new URLSearchParams(period).toString()}`, accA.token).expect(403);
+      }
+      // Company-wide roles: any project or all of them.
+      for (const t of [sm.token, founder.token]) {
+        for (const id of ['STOCK_ON_HAND', 'STOCK_VALUATION', 'MOVERS', 'CONSUMPTION']) {
+          await report(id, period, t);
+          await report(id, { projectId: projectB, ...period }, t);
+        }
+      }
+    });
+
+    it('answers NOT_FOUND for a project outside the company and VALIDATION_FAILED for an unknown report', async () => {
+      const res = await get('/reports/STOCK_ON_HAND?projectId=00000000-0000-4000-8000-000000000000', sm.token).expect(404);
+      expect(res.body.code).toBe('NOT_FOUND');
+      expect((await get('/reports/NOPE', sm.token).expect(422)).body.code).toBe('VALIDATION_FAILED');
+    });
+  });
+
+  it('refuses a result over the row limit with REPORT_TOO_LARGE and the count, never truncating', async () => {
+    await stockFixture();
+    jest.spyOn(app.get(ReportLimits), 'maxRows').mockReturnValue(1);
+    const res = await get(`/reports/STOCK_ON_HAND?projectId=${projectA}`, sm.token).expect(422);
+    expect(res.body).toMatchObject({
+      code: 'REPORT_TOO_LARGE',
+      details: { count: 2, limit: 1 },
+    });
+    jest.restoreAllMocks();
+    expect((await report('STOCK_ON_HAND', { projectId: projectA }, sm.token)).rows).toHaveLength(2);
+  });
+
+  it('labels follow the requesting user locale (ar), and names resolve to nameAr', async () => {
+    await stockFixture();
+    await ctx.owner.user.update({
+      where: { id: founder.id },
+      data: { locale: 'ar' },
+    });
+    const r = await report('STOCK_VALUATION', { projectId: projectA }, founder.token);
+    expect(r.locale).toBe('ar');
+    expect(r.title).toBe('تقييم المخزون');
+    expect(r.columns.find((c) => c.key === 'value')!.label).toBe('القيمة');
+    expect(one(r.rows, 'TIL-01')).toMatchObject({
+      name: 'بلاط أرضي',
+      category: 'بلاط',
+      nameEn: 'Floor tile',
+      nameAr: 'بلاط أرضي',
+    });
+    expect(r.rows.find((x) => x.rowKind === 'SUBTOTAL')!.name).toBe('المجموع الفرعي');
+
+    const soh = await report('STOCK_ON_HAND', { projectId: projectA }, founder.token);
+    expect(soh.title).toBe('المخزون الحالي');
+    expect(one(soh.rows, 'TIL-01').belowMin).toBe('أقل من الحد الأدنى');
+    // The English user, same data, same moment: English labels.
+    expect((await report('STOCK_VALUATION', { projectId: projectA }, sm.token)).title).toBe('Stock valuation');
+  });
+});

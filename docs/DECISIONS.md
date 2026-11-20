@@ -7,6 +7,118 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-032 — Report definitions: stock on hand, valuation, movers, consumption
+
+**Date:** 2026-11-20
+**Status:** Accepted (M3b plan decision; Task 2 implements the four below, Task 3 the remaining four).
+
+**Context.** HANDOVER §8.10 names the reports but not their columns, sort or edge cases. Every
+figure must come from what already computes it (§13: no second formula).
+
+**Decision.** Every report takes an optional `projectId`; MOVERS and CONSUMPTION also require the
+period `from`/`to` (company days, D-024, resolved with `zonedDayBounds`, both ends inclusive).
+- **Stock on hand**, as of now, from `item_balances` (never recomputed). A balance with neither
+  quantity nor value is left out.
+  - Per project: code, item, unit, qty, avg cost, value, effective minimum (`EFFECTIVE_MIN_QTY_SQL`)
+    and a below-min flag, set exactly as the MIN_QTY alert reads it (a minimum above 0 and qty at
+    or below it, H-R2). The flag cell carries the localised words, or null.
+  - Consolidated: per item the summed qty and value, avg = value / qty (`combineBalances`, the item
+    card's rule: one project's stored average is kept as is), plus the in-transit qty
+    (`inTransitQtyByItem`, factored out of the item card). An item whose only stock is on the road
+    is listed with qty 0.
+  - Sorted by item code; total: value.
+- **Stock valuation**: the same lines grouped by category (localised category name, then item
+  code), each category closed by a `rowKind: 'SUBTOTAL'` row, and the grand total in `totals.value`.
+  Without a project the lines are the consolidated ones.
+- **Fast/slow movers**: per item over the period, the count of live ISSUE rows, their qty and their
+  `totalValue`, plus the stock now. Ranked by issue count, then issued qty (both descending), then
+  code; items with stock now and no issue in the period follow by code with `issues: 0`. `section`
+  is FAST for the top half of the issued items (rounded up) and SLOW for the rest of the list, so
+  SLOW is "the bottom of the same list, plus the zero-issue items". The result carries `sections`.
+- **Consumption by project/block/element**: per project, block, element and item, live issues minus
+  live returns from site in the period (each by its own `occurredAt`). A return takes its source
+  issue's block and element through the same LEFT JOIN as plan actuals (D-026); an unsourced return
+  carries none. Grouped by the stored canonical tags. Values: the issue's `totalValue`, less the
+  return's own. Sorted by project name, block and element (blank first), then item code; totals:
+  issued, returned and net value. The item is part of the grouping so that quantities never sum
+  across units.
+- **Provisional**: every report is flagged while a live, non-voided RECEIPT in scope is
+  price-pending (the PRICE_PENDING alert's read without its ACTIVE-project filter: an archived
+  project's pending price still leaves its values provisional).
+
+**Consequences.** Renderers group and label from `rowKind`, `section` and `sections` without
+computing. Changing a definition changes all three formats at once.
+
+---
+
+## D-031 — Roles and scope per report
+
+**Date:** 2026-11-20
+**Status:** Accepted (M3b plan decision, Task 2).
+
+**Context.** HANDOVER §4 gives scoped roles their own project only and reserves the master
+consolidated view for MANAGEMENT and STORES_MANAGER. Reports and their exports must not leak around
+that (Review Focus 3).
+
+**Decision.**
+
+| Report | STOREKEEPER | ACCOUNTANT | STORES_MANAGER | MANAGEMENT |
+|---|---|---|---|---|
+| Stock on hand | own project | own project | any project or consolidated | any project or consolidated |
+| Stock valuation | – | own project | all | all |
+| Fast/slow movers | – | own project | all | all |
+| Consumption by project/block/element | – | own project | all | all |
+| Plan vs actual | own project | own project | all | all |
+| Transfers | own (from or to) | own (from or to) | all | all |
+| Returns | own project | own project | all | all |
+| Audit log | – | – | – | all (D-023) |
+| Item card PDF | as for the item card | as for the item card | as for the item card | as for the item card |
+
+- The role column is `REPORT_ROLES` in `reports.service.ts`; a role outside it gets 403 FORBIDDEN.
+- The project rule is the item card's: a named project must pass `ProjectAccessService.assertCanAccess`
+  (403 otherwise) and exist (404 otherwise). No `projectId` means every project, which only a
+  company-wide role may ask for: a STOREKEEPER or ACCOUNTANT gets 403 rather than being silently
+  narrowed to their home project, because a result labelled "all projects" that is one site's is a
+  wrong number.
+- The guard admits every authenticated role on `GET /reports/:id`; the service decides, because the
+  answer depends on the `projectId`.
+
+**Consequences.** The Excel and PDF routes (Tasks 4–5) call the same `run`, so they inherit the same
+403s. Task 3 applies the transfers "from or to" reach inside its own method.
+
+---
+
+## D-030 — The report engine
+
+**Date:** 2026-11-20
+**Status:** Accepted (M3b plan decision, Task 2).
+
+**Context.** Every §8.10 report is shown on screen and exported to PDF and Excel. Three
+implementations of each report would drift.
+
+**Decision.**
+- One service method per report returns a `ReportResult` (`apps/api/src/reports/report.types.ts`):
+  `{ id, title, filters, generatedAt, locale, columns: {key, label, kind}[], rows, totals?,
+  provisional, sections? }`, with `kind` one of `text | qty | money | percent | date | int`. The
+  screen, Excel and PDF render it unchanged; a renderer formats, never computes, filters or reorders.
+- Values cross as strings: Decimals in their string form, dates as `YYYY-MM-DD` company days.
+  `generatedAt` is an ISO instant. Rows may carry non-column keys: ids, both item names (`nameEn`,
+  `nameAr`, so the web can pick by locale, §12), `name` already resolved for the requesting user,
+  `rowKind`, `section`.
+- Titles, column labels and the few words a row carries come from an API-side catalogue for en and
+  ar (`report-labels.ts`), in the requesting user's stored `locale`.
+- Each report has a fixed sort, stated in D-032.
+- At most 5,000 rows per request (`ReportLimits`, a provider so tests can lower it). A larger result
+  is refused with 422 `REPORT_TOO_LARGE`, details `{ count, limit }`; nothing is truncated.
+- `GET /reports/:id` validates the id with `reportIdSchema` and the query with
+  `reportQuerySchemaFor(id)`.
+
+**Consequences.** `provisional` and `sections` were added to the plan's shape: valuation needs the
+flag (D-032) and movers renders in two sections without the renderer deciding where they split.
+Every export is a plain authenticated GET that M6's READ_ONLY guard will cover.
+
+---
+
 ## D-029 — Owner-delegated decisions on the open client questions, and M7 deployment requirements
 
 **Date:** 2026-11-20
