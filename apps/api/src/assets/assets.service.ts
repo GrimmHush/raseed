@@ -215,7 +215,7 @@ export class AssetsService {
         personName: input.personName ?? null,
         issuedAt: input.issuedAt,
         expectedReturn: input.expectedReturn ? new Date(`${input.expectedReturn}T00:00:00.000Z`) : null,
-        notes: input.notes ?? null,
+        notes: blankToNull(input.notes) ?? null,
         issuedById: userId,
       }),
       select: ASSIGNMENT_SELECT,
