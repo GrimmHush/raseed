@@ -436,6 +436,8 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
     it.each([
       ['an impossible calendar day in from', '?from=2026-02-30'],
       ['an impossible calendar day in to', '?to=2026-13-01'],
+      ['the last year the day helpers cannot step past (H-R4)', '?to=9999-12-31'],
+      ['a year below 1000 (H-R4)', '?from=0999-12-31'],
     ])('rejects %s with 422 VALIDATION_FAILED, never a 500', async (_name, query) => {
       const res = await card(query).expect(422);
       expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);

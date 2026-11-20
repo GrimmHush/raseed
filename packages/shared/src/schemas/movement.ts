@@ -32,6 +32,9 @@ export const movementBase = {
  * A calendar day, YYYY-MM-DD, that exists on the calendar (2026-02-30 does not). Which instants
  * it covers depends on a timezone, so the server resolves it in the company's zone (D-024).
  * Every day-string schema in this package uses this one.
+ *
+ * Years 1000-9998 only (H-R4): the day helpers compare strings and `addDays` needs a 4-digit year with
+ * headroom (9999-12-31 + 1 overflows to "+010000-01"; years below 1000 are not zero-padded).
  */
 export const calendarDay = z
   .string()
@@ -46,7 +49,8 @@ export const calendarDay = z
       }
     },
     { message: 'Not a calendar day' },
-  );
+  )
+  .refine((day) => day >= '1000-01-01' && day <= '9998-12-31', { message: 'Year must be 1000-9998' });
 
 export const createOpeningBalanceSchema = z.object({
   ...movementBase,
