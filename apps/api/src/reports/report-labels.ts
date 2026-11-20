@@ -69,6 +69,8 @@ const en = {
   words: {
     belowMin: 'Below minimum',
     subtotal: 'Subtotal',
+    total: 'Total',
+    provisional: 'Provisional: some receipts are still waiting for their price',
     fast: 'Fast movers',
     slow: 'Slow movers',
     overPlan: 'Over plan',
@@ -198,6 +200,8 @@ const ar: ReportLabels = {
   words: {
     belowMin: 'أقل من الحد الأدنى',
     subtotal: 'المجموع الفرعي',
+    total: 'الإجمالي',
+    provisional: 'مؤقت: بعض الاستلامات لا تزال بانتظار سعرها',
     fast: 'الأصناف سريعة الحركة',
     slow: 'الأصناف بطيئة الحركة',
     overPlan: 'تجاوز الخطة',

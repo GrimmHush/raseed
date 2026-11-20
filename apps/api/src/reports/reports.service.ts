@@ -198,6 +198,12 @@ export class ReportsService {
     return toLocale(user?.locale);
   }
 
+  /** The company day an instant falls on, for export filenames (D-033). */
+  async companyDay(instant: string): Promise<string> {
+    const { timezone } = await this.prisma.db.company.findFirstOrThrow({ select: { timezone: true } });
+    return dayInZone(instant, timezone);
+  }
+
   async run(id: ReportIdValue, query: ReportQuery, locale: LocaleValue): Promise<ReportResult> {
     const { role } = currentTenant();
     if (role === null || !REPORT_ROLES[id].includes(role)) throw DomainException.forbidden();
