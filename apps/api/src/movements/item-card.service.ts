@@ -1,7 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
-  COMPANY_WIDE_ROLES,
   ERROR_CODES,
   MovementType,
   ProjectStatus,
@@ -279,27 +278,8 @@ export class ItemCardService {
     return (await inTransitQtyByItem(this.prisma.db, projectId, itemId)).get(itemId) ?? dec(0);
   }
 
-  /**
-   * The project a read is limited to, or null for the consolidated view.
-   *
-   * A named project must be reachable by the caller (FORBIDDEN otherwise) and must exist in
-   * their company (NOT_FOUND otherwise: RLS hides other tenants' rows, so a foreign id is
-   * indistinguishable from a missing one).
-   *
-   * No project means "every project", which HANDOVER section 4 reserves for company-wide
-   * roles. A STOREKEEPER or ACCOUNTANT is refused rather than silently handed their home
-   * project: a figure labelled as the item's consolidated balance that is really one site's
-   * is a wrong number, and the client already knows the home project to ask for.
-   */
+  /** The project a read is limited to, or null for the consolidated view (`ProjectAccessService.resolveReadScope`, D-031). */
   private async resolveScope(projectId: string | undefined): Promise<string | null> {
-    if (projectId === undefined) {
-      const { role } = currentTenant();
-      if (role === null || !COMPANY_WIDE_ROLES.includes(role)) throw DomainException.forbidden();
-      return null;
-    }
-    await this.projects.assertCanAccess(projectId);
-    const project = await this.prisma.db.project.findFirst({ where: { id: projectId }, select: { id: true } });
-    if (!project) throw DomainException.notFound('project');
-    return projectId;
+    return (await this.projects.resolveReadScope(projectId)).projectId;
   }
 }

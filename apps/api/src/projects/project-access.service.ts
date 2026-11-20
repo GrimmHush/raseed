@@ -43,6 +43,32 @@ export class ProjectAccessService {
     return { projectId: homeProjectId };
   }
 
+  /**
+   * THE read-scope rule for a view that is either one project or the consolidated one (the item
+   * card, the stock balance and every report, D-031). Returns the project and its name, or nulls
+   * for the consolidated view.
+   *
+   * A named project must be reachable by the caller (FORBIDDEN otherwise) and must exist in their
+   * company (NOT_FOUND otherwise: RLS hides other tenants' rows, so a foreign id is
+   * indistinguishable from a missing one).
+   *
+   * No project means "every project", which HANDOVER section 4 reserves for company-wide roles. A
+   * STOREKEEPER or ACCOUNTANT is refused rather than silently handed their home project: a figure
+   * labelled consolidated that is really one site's is a wrong number, and the client already
+   * knows the home project to ask for.
+   */
+  async resolveReadScope(projectId: string | undefined): Promise<{ projectId: string | null; projectName: string | null }> {
+    if (projectId === undefined) {
+      const { role } = currentTenant();
+      if (role === null || !COMPANY_WIDE_ROLES.includes(role)) throw DomainException.forbidden();
+      return { projectId: null, projectName: null };
+    }
+    await this.assertCanAccess(projectId);
+    const project = await this.prisma.db.project.findFirst({ where: { id: projectId }, select: { name: true } });
+    if (!project) throw DomainException.notFound('project');
+    return { projectId, projectName: project.name };
+  }
+
   /** Throws NOT_FOUND for an unknown project, PROJECT_ARCHIVED for an archived one. Call before any write that targets a project. */
   async assertWritable(projectId: string): Promise<void> {
     const project = await this.prisma.db.project.findFirst({

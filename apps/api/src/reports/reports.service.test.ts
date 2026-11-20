@@ -1,6 +1,6 @@
 import { ERROR_CODES, dec } from '@raseed/shared';
 import { DomainException } from '../common/errors/domain.exception';
-import { assertWithinLimit, rankMovers, withCategorySubtotals } from './reports.service';
+import { assertWithinLimit, rankMovers, withCategorySubtotals, withRunSubtotals } from './reports.service';
 
 const mover = (code: string, issues: number, issuedQty = issues) => ({
   itemId: code,
@@ -65,6 +65,25 @@ describe('withCategorySubtotals', () => {
     );
     expect(rows).toEqual([]);
     expect(total.toString()).toBe('0');
+  });
+});
+
+describe('withRunSubtotals', () => {
+  it('closes every run of one key, including a final run, and a key that comes back starts a new run', () => {
+    const rows = [
+      { k: 'a', v: 1 },
+      { k: 'a', v: 2 },
+      { k: 'b', v: 3 },
+      { k: 'a', v: 4 },
+    ];
+    const out = withRunSubtotals(
+      rows,
+      (r) => r.k,
+      (r) => `${r.k}${r.v}`,
+      (run) => `sub ${run[0]!.k}=${run.reduce((s, r) => s + r.v, 0)}`,
+    );
+    expect(out).toEqual(['a1', 'a2', 'sub a=3', 'b3', 'sub b=3', 'a4', 'sub a=4']);
+    expect(withRunSubtotals([], String, String, () => 'x')).toEqual([]);
   });
 });
 
