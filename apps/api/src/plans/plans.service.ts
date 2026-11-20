@@ -244,7 +244,8 @@ export class PlansService {
   /**
    * H-R1 (refines M3a-R10): a STOREKEEPER's direct correction of an issue is refused
    * PLAN_APPROVAL_REQUIRED only for a line whose actual after the correction is above both its plan
-   * and its own actual before. Lowering, keeping, or changing only tags or date is allowed.
+   * and its own actual before. Lowering, keeping, or changing only tags or date is allowed, unless it moves quantity
+   * onto another line that ends over plan.
    *
    * Call it after the original is voided and the replacement inserted (as `assertWithinPlan`), so
    * the one shared actuals read is the "after". The "before" is that read with the original put back

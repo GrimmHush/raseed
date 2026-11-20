@@ -165,7 +165,7 @@ export class CorrectionsService {
     });
     // Rulings M3a-R10 and H-R1: a storekeeper's DIRECT correction of an issue is held to the plan
     // only when it raises the actual of a line that ends over plan (lowering, or changing only tags
-    // or date, is allowed). The original is voided and the replacement inserted by now (ruling
+    // or date, is allowed unless it moves quantity onto another line that ends over plan). The original is voided and the replacement inserted by now (ruling
     // M3a-R13), under the ledger locks of both items. An approval (editRequestId) is the
     // approver's act and skips it; `assertCorrectionWithinPlan` itself passes every role but STOREKEEPER.
     if (entry.type === MovementType.ISSUE && ctx.editRequestId === undefined) {
