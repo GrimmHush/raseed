@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { initI18n, setLocale } from '../i18n';
@@ -55,6 +55,36 @@ describe('Dashboard', () => {
     expect(await screen.findByText('لا توجد بيانات بعد')).toBeInTheDocument();
     expect(screen.getAllByText('—')).toHaveLength(4);
     expect(fetcher.mock.calls.map((c) => c[0])).not.toContain('/dashboard');
+  });
+
+  it('keeps an accountant on the empty state and never calls /dashboard (company-wide roles only)', async () => {
+    signIn('ACCOUNTANT');
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(await screen.findByText('لا توجد بيانات بعد')).toBeInTheDocument();
+    expect(screen.getAllByText('—')).toHaveLength(4);
+    expect(fetcher.mock.calls.map((c) => c[0])).not.toContain('/dashboard');
+  });
+
+  it('ignores an older /dashboard answer that arrives after a newer one (stale-response guard)', async () => {
+    await setLocale('en');
+    const pending: ((value: unknown) => void)[] = [];
+    fetcher.mockImplementation((path: string) =>
+      path === '/dashboard' ? new Promise((resolve) => pending.push(resolve)) : Promise.resolve({ alerts: [], counts: {} }),
+    );
+    signIn('MANAGEMENT', 'en');
+    const view = render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+    // Leaving the company-wide role and coming back starts a second load while the first is in flight.
+    signIn('STOREKEEPER', 'en');
+    view.rerender(<MemoryRouter><Dashboard /></MemoryRouter>);
+    signIn('MANAGEMENT', 'en');
+    view.rerender(<MemoryRouter><Dashboard /></MemoryRouter>);
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
+    await act(async () => { pending[1]!({ ...dashboard, totalStockValue: '222' }); });
+    expect(await screen.findByText('222.00')).toBeInTheDocument();
+    await act(async () => { pending[0]!({ ...dashboard, totalStockValue: '111' }); });
+    expect(screen.getByText('222.00')).toBeInTheDocument();
+    expect(screen.queryByText('111.00')).toBeNull();
   });
 
   it('shows the empty state to management while the company has no project yet (HANDOVER section 16, M0)', async () => {
