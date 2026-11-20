@@ -7,6 +7,49 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-029 — Owner sign-off on the open client questions and the M7 deployment requirements
+
+**Date:** 2026-11-20
+**Status:** Accepted. Settled by builder judgement at the owner's request; applies from the m3a-hardening pass.
+
+**Context.** The M1, M2 and M3a close-outs each ended with an "Owed to you" list of questions the
+client or owner had to confirm and three deployment items nothing in the repo can enforce. They
+were still open when M3a merged. The owner asked the builder to settle them by judgement rather
+than carry them into M3b.
+
+**Decision.**
+- The Arabic copy is accepted as is. The native-speaker reviews listed in M1, M2 and M3a remain
+  welcome but no longer block anything.
+- Each client question stays as implemented:
+  - §4 catalog writes (M1 close-out item 2, where the role table says MANAGEMENT has "(none)" under
+    Cannot but the catalog row names STORES_MANAGER "the ONLY role"): STORES_MANAGER only.
+    MANAGEMENT gets a 403 on the catalog write routes.
+  - D-015 (Q1): every user takes a seat in one home project, company-wide roles included.
+  - D-021: the approver executes. Rows an approval writes are recorded as created by the approver.
+  - D-022: a shortfall is final. A short receipt is fixed with an ADJUSTMENT and a reason.
+  - D-026: only storekeepers are held for the over-plan approval, as refined by M3a-R10 and the
+    hardening plan's H-R1.
+  - D-027: the alert thresholds as built.
+- The controller rulings recorded in the M2 close-out (R1 to R7 and the Task 2 migration-comment
+  ruling) and the M3a close-out (M3a-R1 to M3a-R14) are accepted.
+- The three deployment items carried from M1 and M2 become M7 requirements (see Consequences).
+
+**Consequences.** The client-question items stop being open and need no further confirmation unless
+the client later reverses one; each is a reversible choice. The deployment items are not code, so
+they are recorded as requirements M7 must meet before launch:
+1. **A shared rate-limit store**, Redis through the `@nestjs/throttler` storage option (D-008
+   residue 1, wired in `apps/api/src/auth/auth.throttle.ts`), in place before any second API
+   instance runs. Until then the deployment is one instance.
+2. **A deploy checklist line setting `TRUST_PROXY` to the platform's real hop count** (Railway: 1).
+   Too low makes the login limit a platform-wide lockout; too high lets a forged `X-Forwarded-For`
+   remove the throttle (D-007, D-008, `.env.example`).
+3. **A per-account failed-login counter**: one row per account, updated in place, with
+   `failedLoginCount` and `lastFailedLoginAt`. This answers "was this account attacked" (D-009
+   residue 4, D-008 residue 3) without a row per attempt, which would be a write-amplification
+   vector from an unauthenticated endpoint.
+
+---
+
 ## D-028 — Assets: whole-number units, whole-assignment returns, and what LOST means
 
 **Date:** 2026-11-20
@@ -1261,7 +1304,7 @@ assumption must reference the question id in a comment so it is findable later.
 
 | Id | Question | Working assumption | Blocks |
 |---|---|---|---|
-| Q1 | Do MANAGEMENT / STORES_MANAGER users consume one of a project's 3 seats? | Yes — every user consumes a seat in exactly one home project; company-wide roles still get cross-project visibility. (Stated in HANDOVER 18.) | M1 seat enforcement |
+| Q1 | Do MANAGEMENT / STORES_MANAGER users consume one of a project's 3 seats? | Yes — every user consumes a seat in exactly one home project; company-wide roles still get cross-project visibility. (Stated in HANDOVER 18.) **Owner sign-off: D-029 (D-015 stays).** | M1 seat enforcement |
 | Q2 | ACCOUNTANT scope: one project or all? | ACCOUNTANT is scoped to its `homeProjectId` in v1; no join table yet. A later `AccountantProject` table would be purely additive. (Revised in M1; previously an explicit join table.) | M1 roles |
 | Q3 | Multiple stores per project? | One store per project in v1. `Movement.projectId` is the store key; a future `storeId` would be an additive migration. | M1 ledger |
 | Q4 | Payment provider: Paystack, IntaSend or Pesapal? | Unresolved. `PaymentProvider` interface written first; no provider implemented until answered. | M6 |
