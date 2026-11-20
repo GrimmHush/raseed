@@ -7,6 +7,7 @@ import {
   Role,
   dayInZone,
   dec,
+  isPeriodReport,
   zonedDayBounds,
   type AuditListQuery,
   type Decimal,
@@ -226,14 +227,15 @@ export class ReportsService {
       timezone,
       period,
       filters: {
-        from: query.from ?? null,
-        to: query.to ?? null,
+        // A report that is not period-based shows no period, even if the caller sent one (D-030).
+        from: isPeriodReport(id) ? (query.from ?? null) : null,
+        to: isPeriodReport(id) ? (query.to ?? null) : null,
         projectId: scope,
         projectName,
       },
     };
 
-    let body: Pick<ReportResult, 'columns' | 'rows' | 'totals' | 'sections'>;
+    let body: Pick<ReportResult, 'columns' | 'rows' | 'totals' | 'sections' | 'notes'>;
     switch (id) {
       case ReportId.STOCK_ON_HAND:
         body = await this.stockOnHand(ctx);
@@ -622,6 +624,7 @@ export class ReportsService {
         ['pctUsed', 'percent'],
         ['overrun', 'text'],
       ]),
+      notes: [ctx.labels.words.planNote],
       rows: found.map(
         ({ name, projectId, row: r }): Row => ({
           planLineId: r.planLineId,
@@ -643,11 +646,12 @@ export class ReportsService {
   }
 
   /**
-   * Transfers (D-032): every transfer dispatched in the period (any status), one row each. A scoped
-   * role, or a named project, sees the transfers that leave or enter it. Short value is
-   * `discrepancy` and short quantity the sum of `shortfall`, the transfer detail's own figures; sent
-   * and received are the line quantities summed (received stays blank until something arrives).
-   * Sorted by dispatch time, then id. Total: short value.
+   * Transfers (D-032, ruling M3b-R2): every transfer dispatched in the period (any status), one row per
+   * LINE (so quantities are never added across units), each transfer closed by a value-only
+   * `rowKind: 'SUBTOTAL'` row (quantities null) carrying `discrepancy().discrepancyValue`. A line's
+   * short qty and value are `shortfall`, the transfer detail's own, blank until the line is received.
+   * A scoped role, or a named project, sees the transfers that leave or enter it. Sorted by dispatch
+   * time, then id; lines by item code, then line id. Total: short value.
    */
   private async transfers(ctx: Ctx) {
     const { start, end } = ctx.period!;
@@ -658,18 +662,29 @@ export class ReportsService {
       },
       select: {
         id: true,
+        docNo: true,
         status: true,
         occurredAt: true,
         fromProject: { select: { id: true, name: true } },
         toProject: { select: { id: true, name: true } },
-        lines: { select: { sentQty: true, receivedQty: true, unitCost: true } },
+        lines: {
+          select: {
+            id: true,
+            sentQty: true,
+            receivedQty: true,
+            unitCost: true,
+            item: { select: { id: true, code: true, nameEn: true, nameAr: true, unit: true } },
+          },
+        },
       },
     });
     found.sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime() || compare(a.id, b.id));
-    const rows = found.map((t): Row => {
-      const received = t.lines.filter((l) => l.receivedQty !== null);
-      return {
+    const rows: Row[] = [];
+    let shortTotal = dec(0);
+    for (const t of found) {
+      const head = {
         transferId: t.id,
+        ref: t.docNo ?? t.id.slice(0, 8),
         date: dayInZone(t.occurredAt, ctx.timezone),
         statusCode: t.status,
         status: ctx.labels.words.transferStatus[t.status as keyof typeof ctx.labels.words.transferStatus] ?? t.status,
@@ -677,27 +692,56 @@ export class ReportsService {
         to: t.toProject.name,
         fromProjectId: t.fromProject.id,
         toProjectId: t.toProject.id,
-        lineCount: str(t.lines.length),
-        sentQty: str(sum(t.lines.map((l) => toDec(l.sentQty)))),
-        receivedQty: received.length === 0 ? null : str(sum(received.map((l) => toDec(l.receivedQty)))),
-        shortQty: str(sum(t.lines.map((l) => shortfall(l)?.qty ?? dec(0)))),
-        shortValue: discrepancy(t.lines).discrepancyValue,
       };
-    });
+      const lines = [...t.lines].sort((a, b) => compare(a.item.code, b.item.code) || compare(a.id, b.id));
+      for (const l of lines) {
+        const short = shortfall(l);
+        rows.push({
+          rowKind: 'ITEM',
+          ...head,
+          lineId: l.id,
+          ...this.itemCells(ctx, { itemId: l.item.id, ...l.item }),
+          sentQty: str(toDec(l.sentQty)),
+          receivedQty: l.receivedQty === null ? null : str(toDec(l.receivedQty)),
+          shortQty: short ? str(short.qty) : null,
+          shortValue: short ? str(short.value) : null,
+        });
+      }
+      const value = discrepancy(t.lines).discrepancyValue;
+      shortTotal = shortTotal.plus(value);
+      rows.push({
+        rowKind: 'SUBTOTAL',
+        ...head,
+        lineId: null,
+        itemId: null,
+        code: null,
+        name: ctx.labels.words.subtotal,
+        nameEn: null,
+        nameAr: null,
+        unit: null,
+        sentQty: null,
+        receivedQty: null,
+        shortQty: null,
+        shortValue: value,
+      });
+    }
     return {
       columns: this.columns(ctx, [
+        ['ref', 'text'],
         ['date', 'date'],
         ['status', 'text'],
         ['from', 'text'],
         ['to', 'text'],
-        ['lineCount', 'int'],
+        ['code', 'text'],
+        ['name', 'text'],
+        ['unit', 'text'],
         ['sentQty', 'qty'],
         ['receivedQty', 'qty'],
         ['shortQty', 'qty'],
         ['shortValue', 'money'],
       ]),
       rows,
-      totals: { shortValue: str(sum(rows.map((r) => dec(r.shortValue!)))) },
+      totals: { shortValue: str(shortTotal) },
     };
   }
 
@@ -791,7 +835,7 @@ export class ReportsService {
     } while (cursor !== null);
     return {
       columns: this.columns(ctx, [
-        ['at', 'text'],
+        ['at', 'datetime'],
         ['actor', 'text'],
         ['action', 'text'],
         ['entity', 'text'],
@@ -923,7 +967,7 @@ const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const compareBlank = (a: string | null, b: string | null) => (a === b ? 0 : a === null ? -1 : b === null ? 1 : compare(a, b));
 const sum = (values: readonly Decimal[]) => values.reduce((s, v) => s.plus(v), dec(0));
 
-/** An instant as `YYYY-MM-DD HH:mm:ss` in the company zone, Western digits, sortable as text. */
+/** An instant as `YYYY-MM-DD HH:mm` in the company zone, Western digits, sortable as text (the 'datetime' kind). */
 function zonedStamp(instant: Date, tz: string): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: tz,
@@ -932,9 +976,8 @@ function zonedStamp(instant: Date, tz: string): string {
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
-    second: '2-digit',
     hourCycle: 'h23',
   }).formatToParts(instant);
   const p = (type: string) => parts.find((x) => x.type === type)!.value;
-  return `${p('year')}-${p('month')}-${p('day')} ${p('hour')}:${p('minute')}:${p('second')}`;
+  return `${p('year')}-${p('month')}-${p('day')} ${p('hour')}:${p('minute')}`;
 }

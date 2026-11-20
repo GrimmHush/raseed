@@ -27,6 +27,7 @@ interface Result {
   totals?: Record<string, string>;
   provisional: boolean;
   sections?: { key: string; label: string }[];
+  notes?: string[];
 }
 
 /** The report engine and its first four reports (D-030, D-031, D-032). */
@@ -537,6 +538,13 @@ describe('reports', () => {
       const r = await report('PLAN_VS_ACTUAL', { projectId: projectA }, sm.token);
       const direct = (await get(`/plans/vs-actual?projectId=${projectA}`, sm.token).expect(200)).body.rows as { planLineId: string; item: { code: string }; block: string | null; element: string | null; planned: string; issued: string; returned: string; actual: string; remaining: string; pctUsed: string; overrun: boolean }[];
       expect(r.title).toBe('Plan vs actual');
+      expect(r.notes).toEqual(['Plan vs actual is cumulative to date; it does not depend on a period.']);
+      // A period the caller sent is not part of a report that has none (ruling M3b-R3).
+      const sent = await report('PLAN_VS_ACTUAL', { projectId: projectA, ...wide() }, sm.token);
+      expect(sent.filters).toMatchObject({ from: null, to: null });
+      expect((await report('STOCK_ON_HAND', { projectId: projectA, ...wide() }, sm.token)).filters).toMatchObject({ from: null, to: null });
+      expect((await report('STOCK_VALUATION', { projectId: projectA, ...wide() }, sm.token)).filters).toMatchObject({ from: null, to: null });
+      expect((await report('RETURNS', { projectId: projectA, ...wide() }, sm.token)).filters.from).toBe(wide().from);
       expect(r.rows).toHaveLength(direct.length);
       expect(r.rows.length).toBe(2);
       for (const d of direct) {
@@ -583,23 +591,41 @@ describe('reports', () => {
       expect(after.discrepancyValue).toBe('500');
 
       const r = await report('TRANSFERS', wide(), sm.token);
-      expect(r.rows).toHaveLength(1);
+      // One line row and one value-only subtotal row for the transfer; quantities never add across units.
+      expect(r.rows).toHaveLength(2);
       expect(r.rows[0]).toMatchObject({
+        rowKind: 'ITEM',
         transferId: id,
         from: 'Site A',
         to: 'Site B',
         status: 'Partially received',
-        lineCount: '1',
+        code: 'CEM-01',
+        nameEn: 'Cement bag',
+        nameAr: 'كيس أسمنت',
+        unit: 'bag',
         sentQty: '2',
         receivedQty: '1',
         shortQty: '1',
+        shortValue: after.lines[0].shortValue,
+      });
+      expect(after.lines[0].shortQty).toBe('1');
+      expect(r.rows[1]).toMatchObject({
+        rowKind: 'SUBTOTAL',
+        transferId: id,
+        code: null,
+        unit: null,
+        sentQty: null,
+        receivedQty: null,
+        shortQty: null,
         shortValue: after.discrepancyValue,
       });
       expect(r.totals).toEqual({ shortValue: '500' });
-      expect(r.columns.map((c) => c.key)).toEqual(['date', 'status', 'from', 'to', 'lineCount', 'sentQty', 'receivedQty', 'shortQty', 'shortValue']);
+      expect(r.columns.map((c) => c.key)).toEqual([
+        'ref', 'date', 'status', 'from', 'to', 'code', 'name', 'unit', 'sentQty', 'receivedQty', 'shortQty', 'shortValue',
+      ]);
 
       // Own (from or to); the consolidated view is refused.
-      expect((await report('TRANSFERS', { projectId: projectA, ...wide() }, skA.token)).rows).toHaveLength(1);
+      expect((await report('TRANSFERS', { projectId: projectA, ...wide() }, skA.token)).rows).toHaveLength(2);
       await get(`/reports/TRANSFERS?${new URLSearchParams(wide()).toString()}`, skA.token).expect(403);
       expect((await report('TRANSFERS', { from: '2020-01-01', to: '2020-01-31' }, sm.token)).rows).toHaveLength(0);
     });
@@ -643,6 +669,8 @@ describe('reports', () => {
       const total = await ctx.owner.auditLog.count({ where: { companyId } });
       expect(r.rows).toHaveLength(total);
       expect(r.columns.map((c) => c.key)).toEqual(['at', 'actor', 'action', 'entity', 'entityId', 'ip']);
+      expect(r.columns[0]!.kind).toBe('datetime');
+      expect(r.rows[0]!.at).toMatch(/^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$/);
       expect(r.rows.find((x) => x.actionCode === 'MOVEMENT_CREATED')!.action).toBe('Movement recorded');
       const ats = r.rows.map((x) => x.at!);
       expect([...ats].sort().reverse()).toEqual(ats);

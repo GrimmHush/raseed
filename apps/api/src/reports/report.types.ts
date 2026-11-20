@@ -3,7 +3,7 @@ import type { LocaleValue, ReportIdValue } from '@raseed/shared';
 export type { ReportIdValue };
 
 /** How a renderer formats a column's values (D-030). It formats only; it never computes. */
-export type ReportColumnKind = 'text' | 'qty' | 'money' | 'percent' | 'date' | 'int';
+export type ReportColumnKind = 'text' | 'qty' | 'money' | 'percent' | 'date' | 'datetime' | 'int';
 
 export interface ReportColumn {
   key: string;
@@ -40,6 +40,8 @@ export interface ReportResult {
   totals?: Record<string, string>;
   /** True while a receipt in scope is price-pending, so values are provisional (D-032). */
   provisional: boolean;
+  /** Sentences a renderer prints with the report, already in the user's language (plan vs actual: not period-based, D-032). */
+  notes?: string[];
   /**
    * Reports rendered in more than one section (movers: FAST, SLOW). Each row names its section in
    * `row.section`; rows are already in section order.

@@ -98,4 +98,20 @@ describe('renderExcel', () => {
     const ws = (await load({ ...base, rows: [{ name: '=1+1', value: '1' }], totals: undefined })).worksheets[0]!;
     expect(ws.getRow(2).getCell(1).value).toBe('=1+1');
   });
+
+  it('writes a datetime as a real date-time cell without a zone shift, and notes below the data', async () => {
+    const ws = (
+      await load({
+        ...base,
+        columns: [{ key: 'at', label: 'Time', kind: 'datetime' }],
+        rows: [{ at: '2026-11-20 23:45' }],
+        totals: undefined,
+        notes: ['Not period based'],
+      })
+    ).worksheets[0]!;
+    const cell = ws.getRow(2).getCell(1);
+    expect(cell.value).toEqual(new Date(Date.UTC(2026, 10, 20, 23, 45)));
+    expect(cell.numFmt).toBe('yyyy-mm-dd hh:mm');
+    expect(ws.getRow(4).getCell(1).value).toBe('Not period based');
+  });
 });
