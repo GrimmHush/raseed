@@ -99,7 +99,7 @@ function str(value: Prisma.Decimal | null): string | null {
  * A line's shortfall once received: the quantity that never arrived, and its value at the line's
  * unit cost (D-022). Null while nothing has been received -- a line in transit is not short.
  */
-function shortfall(line: { sentQty: Prisma.Decimal; receivedQty: Prisma.Decimal | null; unitCost: Prisma.Decimal | null }) {
+export function shortfall(line: { sentQty: Prisma.Decimal; receivedQty: Prisma.Decimal | null; unitCost: Prisma.Decimal | null }) {
   if (line.receivedQty === null) return null;
   const qty = dec(line.sentQty.toString()).minus(line.receivedQty.toString());
   const value = roundMoney(qty.times(line.unitCost?.toString() ?? 0));

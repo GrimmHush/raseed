@@ -1,0 +1,101 @@
+import { z } from 'zod';
+import { ReportId, Role, type ReportIdValue, type RoleValue } from '../enums';
+import { calendarDay } from './movement';
+
+/** Reports that take a period; the others are "as of now" or plan-based (D-032). */
+export const PERIOD_REPORTS: ReadonlySet<ReportIdValue> = new Set<ReportIdValue>([
+  ReportId.MOVERS,
+  ReportId.CONSUMPTION,
+  ReportId.TRANSFERS,
+  ReportId.RETURNS,
+  ReportId.AUDIT_LOG,
+]);
+
+export function isPeriodReport(id: ReportIdValue): boolean {
+  return PERIOD_REPORTS.has(id);
+}
+
+/**
+ * Reports that always read the whole company and never take a project (Ruling M3b-R7): the API
+ * ignores a projectId for them and the web shows no project picker. Their roles are company-wide.
+ */
+export const COMPANY_WIDE_REPORTS: ReadonlySet<ReportIdValue> = new Set<ReportIdValue>([ReportId.AUDIT_LOG]);
+
+export function isCompanyWideReport(id: ReportIdValue): boolean {
+  return COMPANY_WIDE_REPORTS.has(id);
+}
+
+const ALL_ROLES: readonly RoleValue[] = [Role.STOREKEEPER, Role.ACCOUNTANT, Role.STORES_MANAGER, Role.MANAGEMENT];
+const FINANCIAL: readonly RoleValue[] = [Role.ACCOUNTANT, Role.STORES_MANAGER, Role.MANAGEMENT];
+
+/**
+ * D-031: which roles may run each report at all. The API enforces it (and the scope rule on top); the
+ * web picker lists only what the role may run. One table, so the two cannot drift.
+ */
+export const REPORT_ROLES: Record<ReportIdValue, readonly RoleValue[]> = {
+  [ReportId.STOCK_ON_HAND]: ALL_ROLES,
+  [ReportId.STOCK_VALUATION]: FINANCIAL,
+  [ReportId.MOVERS]: FINANCIAL,
+  [ReportId.CONSUMPTION]: FINANCIAL,
+  [ReportId.PLAN_VS_ACTUAL]: ALL_ROLES,
+  [ReportId.TRANSFERS]: ALL_ROLES,
+  [ReportId.RETURNS]: ALL_ROLES,
+  [ReportId.AUDIT_LOG]: [Role.MANAGEMENT],
+};
+
+/** The reports a role may run, in the table's order. */
+export function reportsFor(role: RoleValue): ReportIdValue[] {
+  return (Object.keys(REPORT_ROLES) as ReportIdValue[]).filter((id) => REPORT_ROLES[id].includes(role));
+}
+
+export const reportIdSchema = z.enum(Object.values(ReportId) as [ReportIdValue, ...ReportIdValue[]]);
+
+const reportQueryShape = z.object({
+  from: calendarDay.optional(),
+  to: calendarDay.optional(),
+  projectId: z.string().uuid().optional(),
+});
+export type ReportQuery = z.infer<typeof reportQueryShape>;
+
+const fromNotAfterTo = (v: { from?: string; to?: string }) => !v.from || !v.to || v.from <= v.to;
+const FROM_AFTER_TO = { message: 'from must not be after to', path: ['from'] };
+
+/** The query for one report: from <= to, and from/to required when the report is period-based. */
+export function reportQuerySchemaFor(id: ReportIdValue) {
+  const period = isPeriodReport(id);
+  return reportQueryShape
+    .superRefine((v, ctx) => {
+      if (!period) return;
+      if (!v.from) ctx.addIssue({ code: 'custom', path: ['from'], message: 'from is required for this report' });
+      if (!v.to) ctx.addIssue({ code: 'custom', path: ['to'], message: 'to is required for this report' });
+    })
+    .refine(fromNotAfterTo, FROM_AFTER_TO);
+}
+
+/** Without a report id only the shared shape and ordering rule apply. */
+export const reportQuerySchema = reportQueryShape.refine(fromNotAfterTo, FROM_AFTER_TO);
+
+/** The dashboard's movers window in company days (D-034). */
+export const DASHBOARD_MOVER_DAYS = 30;
+
+/** One ranked item on the dashboard. Quantities are Decimal strings. */
+export interface DashboardMover {
+  itemId: string;
+  code: string;
+  nameEn: string | null;
+  nameAr: string | null;
+  unit: string;
+  issuedQty: string;
+}
+
+/** GET /dashboard (D-034). Every money/qty figure is a Decimal string. */
+export interface DashboardResponse {
+  totalStockValue: string;
+  valueByProject: { projectId: string; name: string; value: string }[];
+  topMovers: DashboardMover[];
+  bottomMovers: DashboardMover[];
+  openAlertsCount: number;
+  inTransitValue: string;
+  /** True when a price is pending, so the figures are provisional. */
+  provisional: boolean;
+}

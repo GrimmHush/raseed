@@ -1,0 +1,268 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  addDays,
+  COMPANY_WIDE_ROLES,
+  dayInZone,
+  formatInt,
+  formatMoney,
+  formatQty,
+  isCompanyWideReport,
+  isPeriodReport,
+  reportQuerySchemaFor,
+  reportsFor,
+  type LocaleValue,
+  type ReportIdValue,
+  type ReportQuery,
+  type RoleValue,
+} from '@raseed/shared';
+import { useApi, type Project, type ReportColumn, type ReportResult } from '../api/queries';
+import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
+import { useErrorText } from '../auth/formErrors';
+import { AppHeader } from '../components/AppHeader';
+import { displayName } from '../components/itemName';
+import { useDownload } from '../components/useDownload';
+import { Alert } from '../components/ui/Alert';
+import { Button } from '../components/ui/Button';
+import { Field } from '../components/ui/Field';
+import { Input } from '../components/ui/Input';
+import { SelectField } from '../components/ui/SelectField';
+
+/** The default window of a period report: the last 30 company days, today included. */
+const DEFAULT_WINDOW_DAYS = 29;
+
+const isNumeric = (kind: ReportColumn['kind']) => kind === 'qty' || kind === 'money' || kind === 'percent' || kind === 'int';
+
+/**
+ * One cell, formatted and never computed (D-030): Decimal strings go through the shared formatters
+ * (Western digits in both languages), days and times show as the server sent them. The item `name`
+ * follows the report's own language (`locale` is `result.locale`, the caller's stored language), like
+ * the title and column labels the server sent, when the row carries both names.
+ */
+export function cellText(column: ReportColumn, row: Record<string, string | null>, locale: LocaleValue): string {
+  if (column.key === 'name' && row.rowKind !== 'SUBTOTAL' && (row.nameEn || row.nameAr)) {
+    return displayName({ nameEn: row.nameEn ?? null, nameAr: row.nameAr ?? null }, locale);
+  }
+  return valueText(column.kind, row[column.key], locale);
+}
+
+function valueText(kind: ReportColumn['kind'], raw: string | null | undefined, locale: LocaleValue): string {
+  if (raw === null || raw === undefined || raw === '') return '';
+  switch (kind) {
+    case 'qty': return formatQty(raw, locale);
+    case 'money': return formatMoney(raw, locale);
+    case 'percent': return `${formatQty(raw, locale)}%`;
+    case 'int': return formatInt(Number(raw), locale);
+    default: return raw;
+  }
+}
+
+/** Every role may open this page: each can run at least one report (D-031), and the API enforces scope. */
+export function Reports() {
+  const { t } = useTranslation('reports');
+  const { session } = useAuth();
+  const role = session?.user.role as RoleValue | undefined;
+  return (
+    <div className="min-h-dvh">
+      <AppHeader />
+      <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+        <h1 className="text-2xl font-bold text-slate-900">{t('title')}</h1>
+        {role && session && <ReportsBody role={role} homeProjectId={session.user.homeProjectId} />}
+      </main>
+    </div>
+  );
+}
+
+function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: string | null }) {
+  const { t } = useTranslation(['reports', 'common']);
+  const api = useApi();
+  const { forError } = useErrorText();
+  const timeZone = useCompanyTimeZone();
+  const download = useDownload();
+  const clearDownload = download.clear;
+
+  const available = useMemo(() => reportsFor(role), [role]);
+  const companyWide = (COMPANY_WIDE_ROLES as readonly string[]).includes(role);
+
+  const [id, setId] = useState<ReportIdValue>(available[0]!);
+  // Company days (D-024): today in the company's zone, not the device's.
+  const [to, setTo] = useState(() => dayInZone(new Date(), timeZone));
+  const [from, setFrom] = useState(() => addDays(dayInZone(new Date(), timeZone), -DEFAULT_WINDOW_DAYS));
+  const [chosenProject, setChosenProject] = useState('');
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [result, setResult] = useState<ReportResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  // A scoped role always names its home project and is offered no other choice: the API answers a
+  // scoped role's projectless request with 403 by design (D-031). A company-wide report (the audit
+  // log, Ruling M3b-R7) never takes a project: no picker, no projectId.
+  const wholeCompany = isCompanyWideReport(id);
+  const projectId = wholeCompany ? '' : companyWide ? chosenProject : (homeProjectId ?? '');
+  const canAsk = companyWide || wholeCompany || projectId !== '';
+
+  useEffect(() => {
+    if (!companyWide) return;
+    let live = true;
+    void (async () => {
+      try {
+        const list = await api.listProjects();
+        if (live) setProjects(list.projects);
+      } catch {
+        // The report still runs consolidated; the select then offers only that.
+      }
+    })();
+    return () => { live = false; };
+  }, [api, companyWide]);
+
+  const period = isPeriodReport(id);
+  const query = useMemo<ReportQuery>(
+    () => ({ ...(period ? { from, to } : {}), ...(projectId ? { projectId } : {}) }),
+    [period, from, to, projectId],
+  );
+  const valid = useMemo(() => reportQuerySchemaFor(id).safeParse(query).success, [id, query]);
+
+  useEffect(() => {
+    // Whatever was on screen belongs to the previous filters.
+    setResult(null);
+    setError(null);
+    clearDownload();
+    if (!canAsk || !valid) {
+      setLoading(false);
+      return;
+    }
+    let live = true;
+    setLoading(true);
+    void (async () => {
+      try {
+        const next = await api.getReport(id, query);
+        if (live) setResult(next);
+      } catch (failure) {
+        if (live) setError(forError(failure));
+      } finally {
+        if (live) setLoading(false);
+      }
+    })();
+    return () => { live = false; };
+  }, [api, forError, clearDownload, id, query, canAsk, valid, attempt]);
+
+  const file = (format: 'pdf' | 'xlsx') => void download.run(() => api.downloadReport(id, format, query));
+
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <SelectField id="report-id" label={t('reports:picker')} className="min-h-11" value={id} onChange={(event) => setId(event.target.value as ReportIdValue)}>
+          {available.map((rid) => <option key={rid} value={rid}>{t(`reports:names.${rid}`)}</option>)}
+        </SelectField>
+        {companyWide && !wholeCompany && (
+          <SelectField id="report-project" label={t('reports:project')} className="min-h-11" value={chosenProject} onChange={(event) => setChosenProject(event.target.value)}>
+            <option value="">{t('reports:allProjects')}</option>
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </SelectField>
+        )}
+        {period && (
+          <>
+            <Field id="report-from" label={t('reports:from')}>
+              <Input ltr type="date" className="min-h-11" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} />
+            </Field>
+            <Field id="report-to" label={t('reports:to')}>
+              <Input ltr type="date" className="min-h-11" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />
+            </Field>
+          </>
+        )}
+      </div>
+
+      {!canAsk && <p className="text-slate-600">{t('reports:noHomeProject')}</p>}
+      {canAsk && !valid && <p role="status" className="text-slate-600">{t('reports:invalidFilters')}</p>}
+
+      {error && (
+        <div className="space-y-2">
+          <Alert>{error}</Alert>
+          <Button variant="ghost" className="min-h-11" onClick={() => setAttempt((n) => n + 1)}>{t('common:actions.retry')}</Button>
+        </div>
+      )}
+
+      {loading && <p role="status" className="text-slate-600">{t('common:state.loading')}</p>}
+
+      {result && (
+        <section aria-label={result.title} className="space-y-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="text-lg font-bold text-slate-900">{result.title}</h2>
+            {result.provisional && (
+              <span data-testid="provisional-badge" className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
+                {t('reports:provisional')}
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <Button variant="ghost" className="min-h-11" disabled={download.busy} onClick={() => file('pdf')}>{t('reports:pdf')}</Button>
+            <Button variant="ghost" className="min-h-11" disabled={download.busy} onClick={() => file('xlsx')}>{t('reports:excel')}</Button>
+          </div>
+          {download.busy && <p role="status" className="text-sm text-slate-600">{t('reports:downloading')}</p>}
+          {download.error && <Alert>{download.error}</Alert>}
+
+          {result.sections?.length ? (
+            result.sections.map((section, index, all) => (
+              <div key={section.key} className="space-y-2">
+                <h3 className="text-base font-semibold text-slate-900">{section.label}</h3>
+                <ReportTable
+                  result={result}
+                  rows={result.rows.filter((r) => r.section === section.key)}
+                  withTotals={index === all.length - 1}
+                />
+              </div>
+            ))
+          ) : (
+            <ReportTable result={result} rows={result.rows} withTotals />
+          )}
+
+          {result.notes?.map((note) => <p key={note} className="text-sm italic text-slate-600">{note}</p>)}
+        </section>
+      )}
+    </div>
+  );
+}
+
+function ReportTable({ result, rows, withTotals }: { result: ReportResult; rows: ReportResult['rows']; withTotals: boolean }) {
+  const { t, i18n } = useTranslation('reports');
+  const { columns, totals, locale } = result;
+  // The totals label follows the report's language, like the column labels the server sent.
+  const totalLabel = useMemo(() => i18n.getFixedT(locale, 'reports')('total'), [i18n, locale]);
+  // The label goes in the first text column the totals leave empty, as in the PDF and the workbook.
+  const labelAt = totals ? columns.findIndex((c) => c.kind === 'text' && totals[c.key] === undefined) : -1;
+  const align = (c: ReportColumn) => (isNumeric(c.kind) ? 'text-end tabular-nums' : 'text-start');
+  const ltr = (c: ReportColumn) => isNumeric(c.kind) || c.kind === 'date' || c.kind === 'datetime';
+  return (
+    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+      <table className="w-full text-sm">
+        <thead className="bg-slate-50">
+          <tr>{columns.map((c) => <th key={c.key} scope="col" className={`px-3 py-2 font-semibold text-slate-700 ${align(c)}`}>{c.label}</th>)}</tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => (
+            <tr key={index} data-row-kind={row.rowKind ?? undefined} className={`border-t border-slate-100 ${row.rowKind === 'SUBTOTAL' ? 'bg-slate-50 font-bold' : ''}`}>
+              {columns.map((c) => (
+                <td key={c.key} className={`px-3 py-2 ${align(c)}`}>
+                  {ltr(c) ? <bdi dir="ltr" /* logical-css-ignore: figures and days are direction-fixed content */>{cellText(c, row, result.locale)}</bdi> : <bdi>{cellText(c, row, result.locale)}</bdi>}
+                </td>
+              ))}
+            </tr>
+          ))}
+          {rows.length === 0 && (
+            <tr><td colSpan={columns.length} className="px-3 py-4 text-center text-slate-600">{t('empty')}</td></tr>
+          )}
+          {withTotals && totals && (
+            <tr data-testid="totals-row" className="border-t-2 border-slate-400 font-bold">
+              {columns.map((c, i) => (
+                <td key={c.key} className={`px-3 py-2 ${align(c)}`}>
+                  {i === labelAt ? totalLabel : <bdi dir="ltr" /* logical-css-ignore: figures and days are direction-fixed content */>{valueText(c.kind, totals[c.key], locale)}</bdi>}
+                </td>
+              ))}
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}

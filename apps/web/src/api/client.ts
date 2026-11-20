@@ -19,6 +19,28 @@ export class ApiError extends Error {
   }
 }
 
+/** A file the server sent as an attachment (report PDF and Excel, the item card PDF). */
+export interface DownloadedFile {
+  blob: Blob;
+  /** The server's name for it, from Content-Disposition. */
+  filename: string;
+}
+
+/** `filename*=UTF-8''...` first, then `filename="..."`; null when the header names none. */
+export function filenameFrom(disposition: string | null): string | null {
+  if (!disposition) return null;
+  const star = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(disposition);
+  if (star?.[1]) {
+    try {
+      return decodeURIComponent(star[1].trim());
+    } catch {
+      // Fall through to the plain form.
+    }
+  }
+  const plain = /filename\s*=\s*"?([^";]+)"?/i.exec(disposition);
+  return plain?.[1]?.trim() ?? null;
+}
+
 export async function apiFetch<T>(path: string, init: RequestInit = {}, accessToken?: string): Promise<T> {
   let response: Response;
   try {
@@ -49,5 +71,10 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, accessTo
   }
 
   if (response.status === 204) return undefined as T;
+  // A server attachment is a file, not JSON: the caller asked for a download.
+  const disposition = response.headers.get('content-disposition');
+  if (disposition && /^\s*attachment/i.test(disposition)) {
+    return { blob: await response.blob(), filename: filenameFrom(disposition) ?? 'download' } as T;
+  }
   return (await response.json()) as T;
 }

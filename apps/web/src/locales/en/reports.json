@@ -1,0 +1,27 @@
+{
+  "title": "Reports",
+  "picker": "Report",
+  "names": {
+    "STOCK_ON_HAND": "Stock on hand",
+    "STOCK_VALUATION": "Stock valuation",
+    "MOVERS": "Fast and slow movers",
+    "CONSUMPTION": "Consumption",
+    "PLAN_VS_ACTUAL": "Plan vs actual",
+    "TRANSFERS": "Transfers",
+    "RETURNS": "Returns",
+    "AUDIT_LOG": "Audit log"
+  },
+  "project": "Project",
+  "allProjects": "All projects (consolidated)",
+  "from": "From",
+  "to": "To",
+  "invalidFilters": "Choose a valid period: both dates are needed and the start must not be after the end.",
+  "noHomeProject": "Your account has no project assigned, so no report can be run.",
+  "pdf": "Download PDF",
+  "excel": "Download Excel",
+  "downloading": "Preparing the file…",
+  "total": "Total",
+  "empty": "No rows for these filters.",
+  "provisional": "Provisional: some receipts are still waiting for their price",
+  "tooLarge": "This report has {{n}} rows, which is too many to produce. Narrow the filters (project or dates) and try again."
+}

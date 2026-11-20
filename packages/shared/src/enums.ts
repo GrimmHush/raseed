@@ -171,3 +171,16 @@ export const DEFAULT_EXPIRY_ALERT_DAYS = 30;
 export const DEFAULT_TRANSFER_OVERDUE_DAYS = 3;
 /** Company timezone assigned until a company sets its own. */
 export const DEFAULT_TIMEZONE = 'Africa/Nairobi';
+
+/** The eight M3b reports (D-030..D-032). */
+export const ReportId = {
+  STOCK_ON_HAND: 'STOCK_ON_HAND',
+  STOCK_VALUATION: 'STOCK_VALUATION',
+  MOVERS: 'MOVERS',
+  CONSUMPTION: 'CONSUMPTION',
+  PLAN_VS_ACTUAL: 'PLAN_VS_ACTUAL',
+  TRANSFERS: 'TRANSFERS',
+  RETURNS: 'RETURNS',
+  AUDIT_LOG: 'AUDIT_LOG',
+} as const;
+export type ReportIdValue = (typeof ReportId)[keyof typeof ReportId];

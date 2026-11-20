@@ -1,6 +1,6 @@
 {
   "app": { "name": "Raseed", "tagline": "Warehouse and projects inventory" },
-  "nav": { "transfers": "Transfers", "plan": "Plan", "alerts": "Alerts", "assets": "Assets", "label": "Main navigation", "dashboard": "Dashboard", "items": "Items", "movements": "Record movement", "users": "Users", "editRequests": "Edit requests", "pendingCount": "{{n}} pending", "projects": "Projects", "audit": "Audit log", "company": "Company", "logout": "Log out" },
+  "nav": { "transfers": "Transfers", "plan": "Plan", "reports": "Reports", "alerts": "Alerts", "assets": "Assets", "label": "Main navigation", "dashboard": "Dashboard", "items": "Items", "movements": "Record movement", "users": "Users", "editRequests": "Edit requests", "pendingCount": "{{n}} pending", "projects": "Projects", "audit": "Audit log", "company": "Company", "logout": "Log out" },
   "language": { "label": "Language", "en": "English", "ar": "العربية", "switchTo": "Switch to {{language}}" },
   "dashboard": {
     "title": "Dashboard",
@@ -10,7 +10,13 @@
     "stockValue": "Total stock value",
     "projects": "Projects",
     "openAlerts": "Open alerts",
-    "inTransit": "In transit"
+    "inTransit": "In transit",
+    "provisional": "Provisional",
+    "topMovers": "Most requested items",
+    "bottomMovers": "Least requested items (in stock)",
+    "moversCaption": "Issued in the last {{days}} days",
+    "noMovers": "No items to show",
+    "valueByProject": "Value by project"
   },
   "subscription": { "trialing": "Trial — {{days}} days left", "grace": "Payment overdue", "readOnly": "Read-only: subscription expired" },
   "actions": { "save": "Save", "cancel": "Cancel", "retry": "Retry" },
