@@ -465,15 +465,15 @@ Each milestone ends with passing tests, a short demo note, and a commit. Do i18n
 
 - [ ] Works online and offline
 - [ ] Calculations protected (server-side only)
-- [ ] Dashboard charts: stock value, most and least requested items
+- [x] Dashboard charts: stock value, most and least requested items
 - [x] Item catalog controlled by one role
 - [x] Per-item movement ledger with running balance
 - [x] Error-reducing entry screen (pickers, over-issue blocked)
 - [x] Tools and assets with price, qty, available, history
 - [x] Inter-project transfers with in-transit state
-- [ ] Item filter with in/out/dates and PDF print
+- [x] Item filter with in/out/dates and PDF print
 - [x] Red alerts: min qty, expiry, planned qty fully issued, general
-- [ ] Reports: qty available, fast/slow movers, stock value, plan vs actual
+- [x] Reports: qty available, fast/slow movers, stock value, plan vs actual
 - [x] Four roles with clear permissions
 - [x] Project without accountant: storekeeper may enter prices
 - [x] Returns with reason
@@ -482,8 +482,8 @@ Each milestone ends with passing tests, a short demo note, and a commit. Do i18n
 - [x] 24h lock with manager approval
 - [ ] Excel import from previous systems + in-app guide
 - [ ] No copyable file (SaaS)
-- [ ] Master view for management only
-- [ ] Arabic and English, user-switchable, full RTL
+- [x] Master view for management only
+- [x] Arabic and English, user-switchable, full RTL
 - [x] Plans, seat limits (3 per project + paid extras), single-device sessions
 - [ ] Trial 7d, grace 5d, read-only without download, cancellation one-time export
 
@@ -524,6 +524,29 @@ actual screen exists (section 7.6, D-026: planned, issued, returned, actual, rem
 overrun in red, and the optional stores-manager approval for issues beyond plan), but the report
 with its PDF and Excel exports is M3b's. M1's residue on the entry screen is closed: block, floor
 and element are pickers once a project keeps lists of them (D-025).
+
+The five M3b ticks carry theirs in the same way, and close M3. **Dashboard charts: stock value,
+most and least requested items** ships the management dashboard (D-034): total stock value and
+value by project (the stock on hand report's own source, so the two agree), open alerts, value in
+transit, and the most and least requested items over the last 30 company days as bar charts;
+it is MANAGEMENT's and the stores manager's (§8.3), the "Projects" tile counts every active project
+plus an archived one still holding stock, and the movers rank by issued quantity even across
+different units. **Item filter with in/out/dates and PDF print** ships the item card's project and
+date filters with In and Out columns, printed to PDF in the reader's language from the card's own
+rows (D-033). **Reports: qty available, fast/slow movers, stock value, plan vs actual** ships the
+eight reports of section 8.10 (stock on hand, valuation, fast and slow movers, consumption by
+project, block and element, plan vs actual, transfers, returns and the audit log, D-032), each on
+screen and as PDF and Excel from one definition (D-030); the reports refuse more than 5,000 rows
+rather than truncate, and nothing is scheduled or emailed (no spec line asks for it). **Master
+view for management only** ships the consolidated stock on hand, valuation and dashboard for
+MANAGEMENT and the stores manager (section 4's "for operations"), never for a storekeeper or an
+accountant, who get 403 rather than a silently narrowed "all projects" (D-031). **Arabic and
+English, user-switchable, full RTL** now reaches the exports: an Arabic user's PDF is
+right-to-left in a bundled Arabic font and an Arabic workbook's sheets are right-to-left, both with
+Western digits (section 12); the Arabic copy is accepted as is (D-029) and a native review is still
+welcome. Two residues belong to later milestones: exports are not yet blocked in READ_ONLY (M6,
+every export is a plain authenticated GET its guard will cover), and the PDF exports need Chromium
+in the deployed image (M7; the API refuses a PDF with `EXPORT_FAILED` where Chromium is missing).
 
 ---
 
