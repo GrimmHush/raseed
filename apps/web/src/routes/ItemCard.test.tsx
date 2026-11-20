@@ -393,6 +393,16 @@ describe('ItemCard', () => {
       expect(callsTo(mock, PRICE)).toHaveLength(0);
     });
 
+    /** H-R5: offering a control the server must refuse (PROJECT_ARCHIVED) is the H-R3 defect. */
+    it('offers no price entry on a row of an archived project, for any role', async () => {
+      const archived = reply(200, { projects: [{ ...project(P1, 'Westlands'), status: 'ARCHIVED' }] });
+      open('MANAGEMENT', { '/projects': archived, [CARD]: pendingCard(), [CARD_P1]: pendingCard() });
+      await screen.findByTestId('balance-qty');
+      expect(screen.queryByRole('button', { name: 'Enter price' })).not.toBeInTheDocument();
+      // The row still reads as waiting for a price.
+      expect(screen.getByText('Price pending')).toBeInTheDocument();
+    });
+
     /** The positive control: without it, the test above is satisfied by the feature being broken for everyone. */
     it('offers it to a STOREKEEPER on a project that does, and sends the price', async () => {
       const allowed = reply(200, { projects: [{ ...project(P1, 'Westlands'), storekeeperCanEnterPrices: true }] });

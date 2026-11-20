@@ -118,6 +118,9 @@ export class EditRequestsService {
     if (!target) throw DomainException.notFound('movement');
     await this.projects.assertCanAccess(target.projectId);
     if (target.createdById !== userId) throw DomainException.forbidden();
+    // An archived project refuses every ledger write (H-R5), so a request that could only be refused
+    // at approval is refused at submit instead.
+    await this.projects.assertWritable(target.projectId);
     // No ledger lock: a request only proposes. Approval re-checks under the lock, since returns
     // can appear or vanish after this read.
     await assertVoidableState(this.prisma, target);
