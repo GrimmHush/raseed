@@ -89,6 +89,9 @@ const prefillOf = (row: CardRow, itemId: string): MovementPrefill => ({
   element: row.element ?? null,
 });
 
+/** Block / floor / element of an issue, in that order, as one line; apartment is on the movement itself, not the card. */
+const placeOf = (row: CardRow): string => [row.block, row.floor, row.element].filter(Boolean).join(' / ');
+
 const actionsOffered = (row: CardRow): boolean => row.actions.void || row.actions.correct || row.actions.requestEdit;
 
 export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, onPriceSettled, itemId, onVoided }: CardTableProps) {
@@ -106,7 +109,9 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
   // No column at all when nothing in view can be acted on: an empty column of empty cells reads as
   // a feature that is broken rather than as one that does not apply.
   const actions = rows.some((row) => offersPrice(row) || actionsOffered(row));
-  const columns = 8 + (projectName ? 1 : 0) + (actions ? 1 : 0);
+  // The same rule for the tags: a column of empty cells says nothing, so it exists only when a row has one.
+  const tagged = rows.some((row) => placeOf(row) !== '');
+  const columns = 8 + (projectName ? 1 : 0) + (tagged ? 1 : 0) + (actions ? 1 : 0);
 
   return (
     <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
@@ -117,6 +122,7 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
             <th scope="col" className={th}>{t('card.date')}</th>
             {projectName && <th scope="col" className={th}>{t('card.project')}</th>}
             <th scope="col" className={th}>{t('card.type')}</th>
+            {tagged && <th scope="col" className={th}>{t('card.place')}</th>}
             <th scope="col" className={th}>{t('card.in')}</th>
             <th scope="col" className={th}>{t('card.out')}</th>
             <th scope="col" className={th}>{t('card.unitCost')}</th>
@@ -166,6 +172,8 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
                     )}
                   </div>
                 </td>
+                {/* Tags are user text of unknown direction: isolated like a project name. */}
+                {tagged && <td className={td}>{placeOf(row) && <bdi>{placeOf(row)}</bdi>}</td>}
                 <td className={td} data-cell={row.direction === 'IN' ? 'qty' : undefined}>{row.direction === 'IN' ? qty : ''}</td>
                 <td className={td} data-cell={row.direction === 'OUT' ? 'qty' : undefined}>{row.direction === 'OUT' ? qty : ''}</td>
                 <td className={td}>{row.unitCost === null ? DASH : formatMoney(row.unitCost, locale)}</td>

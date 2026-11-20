@@ -80,7 +80,7 @@ and so does in-transit reporting beyond the list and the balance.
 
 ## Owed to you, not to the code
 
-1. **A native Arabic speaker's review of every new M2 string.** 213 new keys in
+1. **[Closed in m3a-hardening (D-029): the Arabic copy is accepted as is; the review stays welcome.]** **A native Arabic speaker's review of every new M2 string.** 213 new keys in
    `apps/web/src/locales/ar/`:
    - `transfers.json`, all of it (84 keys, a new file);
    - `movements.json`, 69 keys: `entry.errors.{returnReason,returnNote,direction,reason,changeReason}`,
@@ -96,14 +96,14 @@ and so does in-transit reporting beyond the list and the balance.
    says "فئة" for a category where `errors.json` says "تصنيف", and "تعطيل مستخدم" where the users
    screen says "إيقاف"; "ناقص" alone as the PARTIALLY_RECEIVED status; and the `lines_*` plural
    forms in `transfers.json`. M1's review items are still open beside these.
-2. **D-021, "the approver executes": a client question.** The void and replacement rows an
+2. **[Closed in m3a-hardening (D-029): D-021 stays as implemented.]** **D-021, "the approver executes": a client question.** The void and replacement rows an
    approval writes are recorded as created by the stores manager who approved, not the storekeeper
    who asked (the request links them). It is why the approver's back-date limit applies, but a
    report of "who entered this" will name the manager. Confirm that is what the client wants.
-3. **D-022, "a shortfall is final": a client question.** A short receipt cannot be topped up when
+3. **[Closed in m3a-hardening (D-029): D-022 stays as implemented.]** **D-022, "a shortfall is final": a client question.** A short receipt cannot be topped up when
    the rest arrives; the fix is an ADJUSTMENT with a reason. Section 7.5 has no second receipt, but
    a site that routinely receives in two trucks will feel this.
-4. **The controller's rulings, for you to check.** They were made during execution and are recorded here in full, each with what it costs if it is wrong:
+4. **[Closed in m3a-hardening (D-029): R1 to R7 and the Task 2 migration-comment ruling are accepted.]** **The controller's rulings, for you to check.** They were made during execution and are recorded here in full, each with what it costs if it is wrong:
    - **R1:** insertMovement's skipBalanceGuard skips ONLY the pre-insert "current balance >= qty" compare; used by Task 5 correct (the void restores qty in the same request) — the final-state assertNoNewNegatives stays authoritative — cost if wrong: a correction refused that should pass, visible in Task 5 tests.
    - **R2:** a VOID row is inserted directly by CorrectionsService (not via insertMovement): no back-date check, no active-item check, direction = opposite of target; scope/writable/lock done by the void path itself — cost if wrong: duplicated insert code, small.
    - **R3:** MANAGEMENT gets void only (actionsFor correct=false, requestEdit=false); /movements/:id/correct roles = STOREKEEPER, STORES_MANAGER — spec 7.4 names MANAGEMENT for direct void only and M1 gives MANAGEMENT no movement-entry route — cost if wrong: management must void + ask the stores manager to re-enter.
@@ -112,7 +112,7 @@ and so does in-transit reporting beyond the list and the balance.
    - **R6:** add GET /transfers/destinations (@Roles STOREKEEPER, STORES_MANAGER) returning { id, name }[] of ACTIVE projects in the company excluding the caller's source when a fromProjectId query is given; the dispatch form uses it instead of GET /projects. Plan defect: §7.5 requires a storekeeper to address a transfer to another project, but no API exposed other projects to a scoped role. Discloses only id+name of active projects — the minimum §7.5 needs — cost if wrong: a storekeeper sees sibling project names (no stock data).
    - **R7:** Ruling R7: the 24h window runs from the ORIGINAL entry — add nullable movements."editWindowFrom" (additive migration; insert-only, in no UPDATE grant); a correction's replacement (direct or approved) gets editWindowFrom = replaced row's (editWindowFrom ?? createdAt); actionsFor measures from editWindowFrom ?? createdAt; D-020 amended. §4 forbids editing "a movement older than 24h without approval", and the movement's age is its first entry — cost if wrong: a storekeeper who corrects at hour 23 cannot correct the correction an hour later without approval.
    - **Task 2 ruling (migration comment):** migration.sql comment (L255-256, same RETURN_FROM_SITE claim) is left as applied — editing an applied migration changes its checksum on the dev/test DBs and needs a manual resolve for a comment-only gain — cost if wrong: a misleading SQL comment; DECISIONS D-019 is the authority
-5. **The deployment items carried from M1, all still open** (none of them code):
+5. **[Closed in m3a-hardening (D-029): recorded as M7 launch requirements; still not code, so not done.]** **The deployment items carried from M1, all still open** (none of them code):
    - The throttle store is per-process, so the first horizontal scale-up multiplies every rate
      limit by the instance count (D-008).
    - `TRUST_PROXY` must equal the real hop count: `0` behind a proxy turns the login limit into a
@@ -131,12 +131,12 @@ and so does in-transit reporting beyond the list and the balance.
   offered inside the window — the remedy is a stores manager.
 - **`returnable-issues` is N+1**: one returned-quantity read per candidate issue. Fine at pilot
   volumes, worth a single grouped query before M4's imports.
-- **The card's row actions ignore archived projects**: Void, Correct and Request change are
+- **Closed in m3a-hardening (H-R3, H5 f9af428).** **The card's row actions ignored archived projects**: Void, Correct and Request change are
   offered on an archived project's rows, and the server's refusal is what the reader sees.
 - **The M2 migration's comment says RETURN_FROM_SITE uses its stored `sourceUnitCost`.** The
   migration was left as applied rather than edited after the fact; D-019 (the replayed cost of the
   named issue) is authoritative.
-- **Arabic copy is provisional** until the review in item 1 above.
+- **Arabic copy is provisional** until the review in item 1 above. Accepted as is by D-029; the review no longer blocks anything.
 - **`e2e/m2-flow.spec.ts` writes to the database twice through the admin connection**: it moves
   the company to PROFESSIONAL (BASIC allows one project; billing is M6) and ages the issue's
   `createdAt`. Both are guarded to the test database by name. Its two tests are serial and share

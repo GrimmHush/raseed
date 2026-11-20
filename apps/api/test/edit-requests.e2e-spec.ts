@@ -123,6 +123,17 @@ describe('edit requests', () => {
       .body.id;
   });
 
+  it('refuses filing a request against a movement of an archived project, VOID and CORRECT alike (H-R5)', async () => {
+    const received = await oldReceipt();
+    await ctx.owner.project.update({ where: { id: projectId }, data: { status: 'ARCHIVED' } });
+
+    const voided = await requestVoid(received.id).expect(409);
+    expect(voided.body.code).toBe(ERROR_CODES.PROJECT_ARCHIVED);
+    const corrected = await requestCorrect(received.id, receiptBody({ qty: '90', occurredAt: received.occurredAt })).expect(409);
+    expect(corrected.body.code).toBe(ERROR_CODES.PROJECT_ARCHIVED);
+    expect(await ctx.owner.editRequest.count({ where: { companyId } })).toBe(0);
+  });
+
   it('full approval flow: storekeeper corrects a 2-day-old issue via request; manager approves; card shows the original struck through and the replacement; both rows carry editRequestId', async () => {
     const issued = await oldIssue();
     expect(await balanceOf()).toBe('90');

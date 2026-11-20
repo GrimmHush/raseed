@@ -28,6 +28,30 @@ export const movementBase = {
   occurredAt,
 };
 
+/**
+ * A calendar day, YYYY-MM-DD, that exists on the calendar (2026-02-30 does not). Which instants
+ * it covers depends on a timezone, so the server resolves it in the company's zone (D-024).
+ * Every day-string schema in this package uses this one.
+ *
+ * Years 1000-9998 only (H-R4): the day helpers compare strings and `addDays` needs a 4-digit year with
+ * headroom (9999-12-31 + 1 overflows to "+010000-01"; years below 1000 are not zero-padded).
+ */
+export const calendarDay = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD')
+  // Zod runs a refinement even after the regex fails; addDays throws on a day that does not exist.
+  .refine(
+    (day) => {
+      try {
+        return addDays(day, 0) === day;
+      } catch {
+        return false;
+      }
+    },
+    { message: 'Not a calendar day' },
+  )
+  .refine((day) => day >= '1000-01-01' && day <= '9998-12-31', { message: 'Year must be 1000-9998' });
+
 export const createOpeningBalanceSchema = z.object({
   ...movementBase,
   unitCost: decimalString(UNIT_COST_DP),
@@ -40,11 +64,7 @@ export const createReceiptSchema = z.object({
   unitPrice: decimalString(UNIT_COST_DP).optional(),
   supplier: optionalText(200),
   docNo: optionalText(100),
-  expiryDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)), { message: 'Not a real date' })
-    .optional(),
+  expiryDate: calendarDay.optional(),
   customFields: customFieldsSchema.optional(),
 });
 export type CreateReceiptInput = z.infer<typeof createReceiptSchema>;
@@ -84,16 +104,6 @@ export const returnDetailsSchema = z
   .object(returnDetailsShape)
   .refine(otherNeedsNote, otherNeedsNoteIssue);
 export type ReturnDetails = z.infer<typeof returnDetailsSchema>;
-
-/**
- * A calendar day, YYYY-MM-DD, that exists on the calendar (2026-02-30 does not). Which instants
- * it covers depends on a timezone, so the server resolves it in the company's zone (D-024).
- */
-export const calendarDay = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD')
-  // Zod runs a refinement even after the regex fails, and addDays throws on a malformed day.
-  .refine((day) => !/^\d{4}-\d{2}-\d{2}$/.test(day) || addDays(day, 0) === day, { message: 'Not a calendar day' });
 
 /**
  * `from` and `to` are company-zone days, inclusive (D-024). Days, not instants: where a day

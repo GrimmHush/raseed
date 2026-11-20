@@ -7,6 +7,49 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-029 — Owner-delegated decisions on the open client questions, and M7 deployment requirements
+
+**Date:** 2026-11-20
+**Status:** Accepted. Settled by builder judgement at the owner's request; applies from the m3a-hardening pass.
+
+**Context.** The M1, M2 and M3a close-outs each ended with an "Owed to you" list of questions the
+client or owner had to confirm; M1 and M2 raised three deployment items nothing in the repo can
+enforce, and M3a carried them forward. They
+were still open when M3a merged. The owner asked the builder to settle them by judgement rather
+than carry them into M3b.
+
+**Decision.**
+- The Arabic copy is accepted as is.
+- Each client question stays as implemented:
+  - §4 catalog writes (M1 close-out item 2, where the role table says MANAGEMENT has "(none)" under
+    Cannot but the catalog row names STORES_MANAGER "the ONLY role"): STORES_MANAGER only.
+    MANAGEMENT gets a 403 on the catalog write routes.
+  - D-015 (Q1): every user takes a seat in one home project, company-wide roles included.
+  - D-021: the approver executes. Rows an approval writes are recorded as created by the approver.
+  - D-022: a shortfall is final. A short receipt is fixed with an ADJUSTMENT.
+  - D-026: only storekeepers are held for the over-plan approval, as refined by M3a-R10 and the
+    hardening plan's H-R1.
+  - D-027: the alert thresholds as built.
+- The controller rulings recorded in the M2 close-out (R1 to R7 and the Task 2 migration-comment
+  ruling) and the M3a close-out (M3a-R1 to M3a-R14) are accepted.
+- The three deployment items carried from M1 and M2 become M7 requirements (see Consequences).
+
+**Consequences.** The client-question items stop being open and need no further confirmation unless
+the client later reverses one; each is a reversible choice. The deployment items are not code, so
+they are recorded as requirements M7 must meet before launch:
+1. **A shared rate-limit store**, Redis through the `@nestjs/throttler` storage option (D-008
+   residue 1, to be wired in `apps/api/src/auth/auth.throttle.ts`), in place before any second API
+   instance runs. Until then the deployment is one instance.
+2. **A deploy checklist line setting `TRUST_PROXY` to the platform's real hop count** (Railway: 1).
+   Too low makes the login limit a platform-wide lockout; too high lets a forged `X-Forwarded-For`
+   remove the throttle (D-007, D-008, `.env.example`).
+3. **A per-account failed-login counter**: one row per account, updated in place, with
+   `failedLoginCount` and `lastFailedLoginAt`. This answers "was this account attacked" (D-009
+   residue 4, D-008 residue 3) without a row per attempt, which would be a write-amplification
+   vector from an unauthenticated endpoint.
+
+---
+
 ## D-028 — Assets: whole-number units, whole-assignment returns, and what LOST means
 
 **Date:** 2026-11-20
@@ -30,10 +73,19 @@ value = (totalQty − lost) × unitPrice. Only STORES_MANAGER writes (§4). Ever
   `ASSET_INSUFFICIENT_QTY` with `{ available }`. Lowering `totalQty` below outstanding + lost is
   `ASSET_QTY_BELOW_ASSIGNED`. A second return is `ASSET_ASSIGNMENT_RETURNED`.
 - Value is rounded with the shared money rounding (`roundMoney`).
+- Deactivation (amended 2026-11-20, M3a hardening). A STORES_MANAGER sets `active` through
+  `PATCH /assets/:id`. An inactive asset refuses a new assignment with 409 `ASSET_INACTIVE`,
+  decided under the asset row lock, so a concurrent deactivation and assign serialise. It still
+  lists (`GET /assets`, `active: false`), reads, and takes returns of its open assignments:
+  deactivating stops new use, not the closing of old use. Reactivating lifts the refusal.
+- Return notes (amended 2026-11-20). A return's notes go in `asset_assignments."returnNotes"`;
+  the issue's `notes` are never overwritten. Detail and history carry both.
+- A blank `category` or `notes` on asset create or update is stored as null, normalised in the
+  service.
 
 **Consequences.** Figures never drift from the history: an assignment is closed once, by its
-return. A partly returned batch is two rows, which the history shows. The `active` flag on an
-asset hides nothing and blocks nothing in the API yet.
+return. A partly returned batch is two rows, which the history shows. A deactivated asset keeps
+its figures and history; it hides nothing.
 
 ---
 
@@ -50,7 +102,9 @@ stored: there is no alerts table and no acknowledge state.
 **Decision.** Alert rules. The alert types and exact conditions are below. "Today" is
 `dayInZone(now, Company.timezone)` (D-024).
 - `MIN_QTY`: an `item_balances` row whose qty ≤ the effective minimum (`EFFECTIVE_MIN_QTY_SQL`: the
-  project override, else `Item.minQty`), for active items that have one. `qty` = balance,
+  project override, else `Item.minQty`), for active items that have one **above 0** (amended
+  2026-11-20, ruling H-R2: a minimum of 0 means "no minimum alert"; before, a zero minimum alerted
+  at a balance of 0 and an override of 0 was the only way to silence the default). `qty` = balance,
   `threshold` = minimum. A (project, item) with no balance row raises nothing.
 - `EXPIRY_SOON` / `EXPIRED`: a live (not voided) RECEIPT of an item with `tracksExpiry`, whose
   `expiryDate` ≤ today + `expiryAlertDays`, while some of the receipt may still be on hand: the
@@ -122,8 +176,11 @@ issues are never blocked. They are the approvers.
   `ProjectListsService.normaliseIssueTags`, as issues do (D-025), so with lists both hold the
   list's canonical spelling. Tags compare case-insensitively, lower() on both sides in SQL and
   `toLowerCase` in the pure matcher (ruling M3a-R14, amended 2026-11-20): with a project's lists
-  empty, issues keep free-text spellings, and "Block A" and "block a" name one block. `plan_lines_unique` on (project, item, block, element) surfaces as 409
-  `PLAN_LINE_TAKEN`.
+  empty, issues keep free-text spellings, and "Block A" and "block a" name one block. `plan_lines_unique` on (project, item, lower(block),
+  lower(element)), a missing tag counting as '', surfaces as 409 `PLAN_LINE_TAKEN`, so two lines
+  that would match the same issues cannot both exist (amended 2026-11-20, M3a hardening; the
+  index first compared exact spellings). The migration that made it case-insensitive refuses to
+  deploy while case-duplicates exist and names them.
 - `PlansService.assertWithinPlan` runs in `MovementsService.createIssue`'s `afterInsert` hook: after
   the issue row is inserted and the final-state stock guard has passed, still under the item's
   ledger lock that every issue of the item takes (ruling M3a-R13, amended 2026-11-20; it first ran
@@ -139,6 +196,14 @@ issues are never blocked. They are the approvers.
   the one and counts the other; without it, issuing within plan and correcting upward was a
   two-step bypass of the rule. An approved CORRECT request (`ctx.editRequestId`) does not run it,
   and a STORES_MANAGER's correction passes it: both are the approver's act.
+- H-R1 (amended 2026-11-20, M3a hardening) refines M3a-R10: the correction is held only when it
+  raises the actual of a line that ends over plan. `PlansService.assertCorrectionWithinPlan` reads
+  the same actuals query after the void and replacement, derives each line's actual before (the
+  original put back, the replacement taken out, through `planLineMatches`), and refuses a line only
+  when its actual after is above both its plan and its actual before. Lowering, keeping, or changing
+  only tags or date is allowed, unless it moves quantity onto another line that ends over plan. In correct mode the web offers "Request approval" on the refusal,
+  which files a CORRECT edit request carrying the refused replacement; the API accepts it at any
+  age (D-021).
 - An ISSUE request is filed by a STOREKEEPER for their own project (checked through
   `ProjectAccessService`), with `proposed` parsed by `createIssueSchema`. Approval locks the request
   row, then calls `createIssue(proposed)` as the approver, linking the row (`editRequestId`) and
@@ -210,6 +275,13 @@ a day that starts at 03:00 local time is the wrong day for half the morning shif
     refused). The service turns them into `zonedDayBounds(from, tz).start` and
     `zonedDayBounds(to, tz).end`, so a DST day keeps its true length.
   - M3a's alert windows (expiry, overdue transfers) use the same helpers.
+  - Amended 2026-11-20 (H4): days are strict. `parseDay` rejects a day that is not on the calendar,
+    so `addDays('2026-02-30', 0)` throws, and every day-string schema in `@raseed/shared` (item
+    card window, receipt `expiryDate`, asset `expectedReturn`) is the one `calendarDay`, which
+    answers 422. `zonedDayBounds(day, tz).start` is the first instant whose `dayInZone` is `day`:
+    where local midnight falls in a DST gap (Asia/Beirut, America/Havana) the day starts at the
+    first existing instant (01:00 local), not at a nonexistent midnight that resolved to the
+    previous day.
 - The web reads the zone through one hook, `useCompanyTimeZone()` (the session's
   `company.timezone`), and shows every instant as a day through one helper,
   `dayInZone(instant, timeZone)`. That covers the item card, the transfers list and detail, the
@@ -319,6 +391,11 @@ the target movement, never from input. A CORRECT request's replacement is valida
 time by the same parser the direct correction uses, so the two cannot drift; it is validated
 again at approval against the then-current ledger.
 
+**Amendment (ruling H-R5, 2026-11-20): filing refuses an archived project.** `create` calls
+`ProjectAccessService.assertWritable` on the target's project (the movement's, for VOID and
+CORRECT; the proposed issue's, for ISSUE), so a request against an archived project is refused
+`PROJECT_ARCHIVED` at submit rather than filed and then refused at approval.
+
 ---
 
 ## D-020 — Who may void or correct a movement, and which movements cannot be
@@ -366,6 +443,19 @@ The column is nullable (rows entered directly keep NULL and their window runs fr
 added by an additive migration, and insert-only: it is in no UPDATE grant, so the application
 cannot reopen a closed window. Cost if wrong: a storekeeper who corrects at hour 23 cannot correct
 the correction an hour later without approval.
+
+**Amendment (ruling H-R3, 2026-11-20): an archived project's rows carry no actions.** An archived
+project is read-only (section 5.6) and `assertWritable` already refuses a void or correction in it
+with `PROJECT_ARCHIVED`, but the card still offered the buttons. `actionsFor` now takes
+`projectArchived` and gives nothing, to anyone, for a row in an ARCHIVED project; the item card
+reads the status of the page's projects and passes it. The service's refusal is unchanged and
+remains the guarantee; the card merely stops offering what it would refuse. `CorrectionsService`
+passes `false`, having run `assertWritable` first, so an archived project still answers
+`PROJECT_ARCHIVED` rather than `FORBIDDEN`.
+
+The same ruling (H-R5) extends it to late price entry: the card's "enter price" control is hidden
+on a row of an archived project (`setPrice` already refuses `PROJECT_ARCHIVED`), and the row still
+reads "Price pending".
 
 **Consequences.**
 - A creator past the window is refused `EDIT_WINDOW_CLOSED` (403), not `FORBIDDEN`, so the
@@ -1261,7 +1351,7 @@ assumption must reference the question id in a comment so it is findable later.
 
 | Id | Question | Working assumption | Blocks |
 |---|---|---|---|
-| Q1 | Do MANAGEMENT / STORES_MANAGER users consume one of a project's 3 seats? | Yes — every user consumes a seat in exactly one home project; company-wide roles still get cross-project visibility. (Stated in HANDOVER 18.) | M1 seat enforcement |
+| Q1 | Do MANAGEMENT / STORES_MANAGER users consume one of a project's 3 seats? | Yes — every user consumes a seat in exactly one home project; company-wide roles still get cross-project visibility. (Stated in HANDOVER 18.) **Owner sign-off: D-029 (D-015 stays).** | M1 seat enforcement |
 | Q2 | ACCOUNTANT scope: one project or all? | ACCOUNTANT is scoped to its `homeProjectId` in v1; no join table yet. A later `AccountantProject` table would be purely additive. (Revised in M1; previously an explicit join table.) | M1 roles |
 | Q3 | Multiple stores per project? | One store per project in v1. `Movement.projectId` is the store key; a future `storeId` would be an additive migration. | M1 ledger |
 | Q4 | Payment provider: Paystack, IntaSend or Pesapal? | Unresolved. `PaymentProvider` interface written first; no provider implemented until answered. | M6 |

@@ -4,6 +4,7 @@ import {
   COMPANY_WIDE_ROLES,
   ERROR_CODES,
   MovementType,
+  ProjectStatus,
   TransferStatus,
   UNIT_COST_DP,
   dec,
@@ -192,6 +193,15 @@ export class ItemCardService {
     const { userId, role } = currentTenant();
     const now = new Date();
 
+    const archived = new Set(
+      (
+        await this.prisma.db.project.findMany({
+          where: { id: { in: [...new Set(page.map((r) => r.projectId))] }, status: ProjectStatus.ARCHIVED },
+          select: { id: true },
+        })
+      ).map((p) => p.id),
+    );
+
     const rows = page.map((row) => {
       const m = detail.get(row.id)!;
       const v = valued.get(row.id);
@@ -239,6 +249,7 @@ export class ItemCardService {
             editWindowFrom: m.editWindowFrom,
             voided,
             transferLineId: m.transferLineId,
+            projectArchived: archived.has(m.projectId),
           },
           { userId, role },
           now,

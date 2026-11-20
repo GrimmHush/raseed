@@ -263,7 +263,7 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
       if (failure instanceof ApiError && failure.code === ERROR_CODES.PLAN_APPROVAL_REQUIRED && attempted.current) {
         const lines = (failure.details as { lines?: OverPlanLine[] } | undefined)?.lines;
         setOverPlan({ lines: Array.isArray(lines) ? lines : [], body: attempted.current });
-        setApprovalReason('');
+        setApprovalReason(mode === 'correct' ? changeReason.trim() : '');
         setApprovalReasonError(false);
         return false;
       }
@@ -311,6 +311,8 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
     }
 
     if (mode === 'correct') {
+      // H-R1: a storekeeper's raising correction can be held for the plan; keep the refused body for the request.
+      attempted.current = built.type === MovementType.ISSUE ? (built.body as IssueBody) : null;
       if (await send(() => api.correctMovement(prefill!.id, { reason: built.changeReason!, replacement: built.body }))) setDone(true);
     } else if (mode === 'request') {
       const request = { kind: 'CORRECT' as const, movementId: prefill!.id, reason: built.changeReason!, replacement: built.body };
@@ -329,10 +331,12 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
       });
       if (!ok) return;
       setSaved(true);
-      // Ready for the next one: the item and quantity are what change between entries, so they are
+      // Ready for the next one: the item, quantity and apartment are what change between entries, so they are
       // cleared (a stale item is how the wrong one gets issued); type, project and date carry over.
       setItem(null);
       setQty('');
+      // The apartment is specific to one entry; block, floor and element stay for the run of issues on that floor.
+      setTags((current) => ({ ...current, apartment: '' }));
       setPrice('');
       setExpiryDate('');
       setReturnNote('');
@@ -341,7 +345,7 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
     }
   }
 
-  /** Files the refused issue, unchanged, as an ISSUE edit request with the storekeeper's reason (D-026). */
+  /** Files the refused issue, unchanged, as an ISSUE edit request (a CORRECT one in correct mode) with the storekeeper's reason (D-026). */
   async function requestApproval() {
     if (!overPlan) return;
     if (!isValidReason(approvalReason)) {
@@ -349,7 +353,12 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
       return;
     }
     setApprovalReasonError(false);
-    if (await send(() => api.createEditRequest({ kind: 'ISSUE', reason: approvalReason.trim(), proposed: overPlan.body }))) setDone(true);
+    const reason = approvalReason.trim();
+    // In correct mode the refused body is the replacement of a CORRECT request on this movement (shared createEditRequestSchema).
+    const request = mode === 'correct'
+      ? { kind: 'CORRECT' as const, movementId: prefill!.id, reason, replacement: overPlan.body }
+      : { kind: 'ISSUE' as const, reason, proposed: overPlan.body };
+    if (await send(() => api.createEditRequest(request))) setDone(true);
   }
 
   const errorText = (key: keyof EntryErrors) => (errors[key] ? t(`movements:entry.errors.${key}`) : undefined);

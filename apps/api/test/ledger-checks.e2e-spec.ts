@@ -203,6 +203,13 @@ describe('ledger and catalog CHECK constraints', () => {
       await expect(admin.$executeRawUnsafe(planLineSql('Block A', 'Slab'))).resolves.toBe(1);
     });
 
+    it('plan_lines_unique: ignores case, so "block a" collides with the fixture "Block A" (D-026)', async () => {
+      await expectUnique(planLineSql('block a', null), 'plan_lines_unique');
+      await expectUnique(planLineSql('BLOCK A', null), 'plan_lines_unique');
+      await expect(admin.$executeRawUnsafe(planLineSql('Block C', 'Beam'))).resolves.toBe(1);
+      await expectUnique(planLineSql('block c', 'BEAM'), 'plan_lines_unique'); // the element is case-blind too
+    });
+
     const listSql = (kind: string, value: string) =>
       `INSERT INTO project_list_entries (id, "companyId", "projectId", kind, value)
        VALUES (gen_random_uuid(), '${f.companyId}', '${f.projectId}', '${kind}', '${value}')`;

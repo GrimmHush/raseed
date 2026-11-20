@@ -417,7 +417,32 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
     });
   });
 
+  describe('rows of an archived project carry no actions (H-R3)', () => {
+    it('offers a manager actions while the project is active, and none once it is archived', async () => {
+      await receipt(3, '10', '100');
+      const before = (await card(`?projectId=${projectId}`).expect(200)).body.rows[0];
+      expect(before.actions).toEqual({ void: true, correct: true, requestEdit: false });
+
+      await ctx.owner.project.update({ where: { id: projectId }, data: { status: 'ARCHIVED' } });
+      const after = (await card(`?projectId=${projectId}`).expect(200)).body.rows[0];
+      expect(after.actions).toEqual({ void: false, correct: false, requestEdit: false });
+      // The consolidated card is the same: the row's own project decides.
+      const consolidated = (await card().expect(200)).body.rows[0];
+      expect(consolidated.actions).toEqual({ void: false, correct: false, requestEdit: false });
+    });
+  });
+
   describe('validation', () => {
+    it.each([
+      ['an impossible calendar day in from', '?from=2026-02-30'],
+      ['an impossible calendar day in to', '?to=2026-13-01'],
+      ['the last year the day helpers cannot step past (H-R4)', '?to=9999-12-31'],
+      ['a year below 1000 (H-R4)', '?from=0999-12-31'],
+    ])('rejects %s with 422 VALIDATION_FAILED, never a 500', async (_name, query) => {
+      const res = await card(query).expect(422);
+      expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+    });
+
     it.each([
       ['a window that ends before it starts', () => `?from=${dayAgo(1)}&to=${dayAgo(5)}`],
       // D-024: the client sends days; where a day starts is the company's timezone, not the client's.

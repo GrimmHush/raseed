@@ -40,6 +40,7 @@ const ASSIGNMENT_SELECT = {
   returnedAt: true,
   condition: true,
   notes: true,
+  returnNotes: true,
   issuedById: true,
   returnedById: true,
   project: { select: { name: true } },
@@ -62,6 +63,12 @@ const emptyTally = (): Tally => ({
   byCondition: Object.fromEntries(Object.values(AssetCondition).map((c) => [c, 0])),
 });
 
+/** A blank optional text field is stored as null, never as '' (the schemas already trim). */
+function blankToNull(v: string | undefined): string | null | undefined {
+  if (v === undefined) return undefined;
+  return v.trim() === '' ? null : v;
+}
+
 function day(d: Date | null): string | null {
   return d ? d.toISOString().slice(0, 10) : null;
 }
@@ -78,6 +85,7 @@ function assignmentView(a: AssignmentRow) {
     returnedAt: a.returnedAt?.toISOString() ?? null,
     condition: a.condition,
     notes: a.notes,
+    returnNotes: a.returnNotes,
     issuedById: a.issuedById,
     issuedByName: a.issuedBy.name,
     returnedById: a.returnedById,
@@ -126,10 +134,10 @@ export class AssetsService {
     const row = await this.prisma.db.asset.create({
       data: tenantCreate<Prisma.AssetUncheckedCreateInput>({
         name: input.name,
-        category: input.category ?? null,
+        category: blankToNull(input.category) ?? null,
         unitPrice: input.unitPrice,
         totalQty: input.totalQty,
-        notes: input.notes ?? null,
+        notes: blankToNull(input.notes) ?? null,
         serialNumbers: input.serialNumbers ?? [],
       }),
       select: ASSET_SELECT,
@@ -159,11 +167,12 @@ export class AssetsService {
       where: { id },
       data: {
         ...(input.name !== undefined && { name: input.name }),
-        ...(input.category !== undefined && { category: input.category }),
+        ...(input.category !== undefined && { category: blankToNull(input.category) }),
         ...(input.unitPrice !== undefined && { unitPrice: input.unitPrice }),
         ...(input.totalQty !== undefined && { totalQty: input.totalQty }),
-        ...(input.notes !== undefined && { notes: input.notes }),
+        ...(input.notes !== undefined && { notes: blankToNull(input.notes) }),
         ...(input.serialNumbers !== undefined && { serialNumbers: input.serialNumbers }),
+        ...(input.active !== undefined && { active: input.active }),
       },
       select: ASSET_SELECT,
     });
@@ -172,8 +181,14 @@ export class AssetsService {
       action: 'ASSET_UPDATED',
       entity: 'Asset',
       entityId: id,
-      before: { name: before.name, category: before.category, unitPrice: before.unitPrice.toString(), totalQty: before.totalQty },
-      after: { name: row.name, category: row.category, unitPrice: view.unitPrice, totalQty: row.totalQty },
+      before: {
+        name: before.name,
+        category: before.category,
+        unitPrice: before.unitPrice.toString(),
+        totalQty: before.totalQty,
+        active: before.active,
+      },
+      after: { name: row.name, category: row.category, unitPrice: view.unitPrice, totalQty: row.totalQty, active: row.active },
     });
     return view;
   }
@@ -182,6 +197,8 @@ export class AssetsService {
     await this.lockAsset(assetId);
     const asset = await this.prisma.db.asset.findFirst({ where: { id: assetId }, select: ASSET_SELECT });
     if (!asset) throw DomainException.notFound('asset');
+    // Decided under the asset lock, so a concurrent deactivation cannot slip an assignment past it.
+    if (!asset.active) throw DomainException.conflict(ERROR_CODES.ASSET_INACTIVE, { assetId });
     if (input.projectId !== undefined) await this.projects.assertWritable(input.projectId);
 
     const tally = (await this.tallies([assetId])).get(assetId) ?? emptyTally();
@@ -198,7 +215,7 @@ export class AssetsService {
         personName: input.personName ?? null,
         issuedAt: input.issuedAt,
         expectedReturn: input.expectedReturn ? new Date(`${input.expectedReturn}T00:00:00.000Z`) : null,
-        notes: input.notes ?? null,
+        notes: blankToNull(input.notes) ?? null,
         issuedById: userId,
       }),
       select: ASSIGNMENT_SELECT,
@@ -212,7 +229,10 @@ export class AssetsService {
     return assignmentView(row);
   }
 
-  /** Lock order: the asset row, then the assignment (D-028). Whole-assignment only. */
+  /**
+   * Lock order: the asset row, then the assignment (D-028). Whole-assignment only. An inactive
+   * asset still takes returns: deactivation stops new assignments, not the closing of old ones.
+   */
   async returnAssignment(id: string, input: ReturnAssetInput) {
     const found = await this.prisma.db.assetAssignment.findFirst({ where: { id }, select: { assetId: true } });
     if (!found) throw DomainException.notFound('asset assignment');
@@ -231,7 +251,8 @@ export class AssetsService {
         returnedAt: input.returnedAt,
         condition: input.condition,
         returnedById: userId,
-        ...(input.notes !== undefined && { notes: input.notes }),
+        // The issue's notes stay as written; the return's go in their own column (D-028).
+        ...(input.notes !== undefined && { returnNotes: blankToNull(input.notes) }),
       },
       select: ASSIGNMENT_SELECT,
     });
