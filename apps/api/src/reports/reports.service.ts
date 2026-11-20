@@ -7,6 +7,7 @@ import {
   ReportId,
   dayInZone,
   dec,
+  isCompanyWideReport,
   isPeriodReport,
   zonedDayBounds,
   type AuditListQuery,
@@ -187,7 +188,11 @@ export class ReportsService {
   async run(id: ReportIdValue, query: ReportQuery, locale: LocaleValue): Promise<ReportResult> {
     const { role } = currentTenant();
     if (role === null || !REPORT_ROLES[id].includes(role)) throw DomainException.forbidden();
-    const { projectId: scope, projectName } = await this.projects.resolveReadScope(query.projectId);
+    // Ruling M3b-R7: the audit log is company-wide only, so a projectId is ignored for it; its roles are
+    // company-wide already (REPORT_ROLES), so nothing about who may run it changes.
+    const { projectId: scope, projectName } = isCompanyWideReport(id)
+      ? { projectId: null, projectName: null }
+      : await this.projects.resolveReadScope(query.projectId);
     const { timezone } = await this.prisma.db.company.findFirstOrThrow({
       select: { timezone: true },
     });
@@ -250,7 +255,8 @@ export class ReportsService {
       generatedAt: new Date().toISOString(),
       locale,
       ...body,
-      provisional: await pricesPending(this.prisma.db, scope),
+      // A report without a money column (the audit log) is never provisional (M3b-R7).
+      provisional: body.columns.some((c) => c.kind === 'money') ? await pricesPending(this.prisma.db, scope) : false,
     };
   }
 

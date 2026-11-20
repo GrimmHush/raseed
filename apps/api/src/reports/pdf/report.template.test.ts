@@ -1,10 +1,10 @@
 import { formatMoney, formatQty } from '@raseed/shared';
 import type { ReportResult } from '../report.types';
-import { isLandscape, renderReportHtml } from './report.template';
+import { isLandscape, renderReportHtml, type PrintableReport } from './report.template';
 
 const EASTERN_DIGITS = /[\u0660-\u0669\u06F0-\u06F9]/;
 
-function fixture(overrides: Partial<ReportResult> = {}): ReportResult {
+function fixture(overrides: Partial<ReportResult> & Pick<PrintableReport, 'companyWide'> = {}): ReportResult & PrintableReport {
   return {
     id: 'STOCK_VALUATION',
     title: 'تقييم المخزون',
@@ -84,6 +84,17 @@ describe('PDF report template (D-033)', () => {
     expect(all).toContain('كل المشاريع');
     expect(all).toContain('2026-11-01');
     expect(all).toContain('2026-11-19');
+  });
+
+  // Ruling M3b-R7: a company-wide report (the audit log) names no project, not even "all projects".
+  it('header: a company-wide report prints no project part', () => {
+    const html = renderReportHtml(
+      fixture({ companyWide: true, filters: { from: '2026-11-01', to: '2026-11-19', projectId: null, projectName: null } }),
+      ctx,
+    );
+    expect(html).not.toContain('المشروع');
+    expect(html).not.toContain('كل المشاريع');
+    expect(html).toContain('2026-11-01');
   });
 
   it('SUBTOTAL rows are bold, the totals row is labelled, provisional and notes are printed', () => {

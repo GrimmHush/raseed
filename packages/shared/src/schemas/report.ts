@@ -15,6 +15,16 @@ export function isPeriodReport(id: ReportIdValue): boolean {
   return PERIOD_REPORTS.has(id);
 }
 
+/**
+ * Reports that always read the whole company and never take a project (Ruling M3b-R7): the API
+ * ignores a projectId for them and the web shows no project picker. Their roles are company-wide.
+ */
+export const COMPANY_WIDE_REPORTS: ReadonlySet<ReportIdValue> = new Set<ReportIdValue>([ReportId.AUDIT_LOG]);
+
+export function isCompanyWideReport(id: ReportIdValue): boolean {
+  return COMPANY_WIDE_REPORTS.has(id);
+}
+
 const ALL_ROLES: readonly RoleValue[] = [Role.STOREKEEPER, Role.ACCOUNTANT, Role.STORES_MANAGER, Role.MANAGEMENT];
 const FINANCIAL: readonly RoleValue[] = [Role.ACCOUNTANT, Role.STORES_MANAGER, Role.MANAGEMENT];
 
