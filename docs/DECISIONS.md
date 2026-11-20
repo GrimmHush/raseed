@@ -7,6 +7,292 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-034 — The dashboard
+
+**Date:** 2026-11-20
+**Status:** Accepted (M3b plan decision, Task 3).
+
+**Context.** HANDOVER §8.3 gives management one screen of company-wide figures. Each figure already
+has an owner (§13: no second formula), so the dashboard only composes them.
+
+**Decision.** `GET /dashboard`, MANAGEMENT and STORES_MANAGER only (403 for the others at the guard;
+nothing on it is project-scoped), returns `DashboardResponse`:
+- `totalStockValue` and `valueByProject`: sums of `item_balances.value`, the stock on hand report's
+  source, so they equal its totals. Projects are listed by name: every ACTIVE project, plus an
+  archived one that still holds stock.
+- `topMovers` / `bottomMovers`: over the last `DASHBOARD_MOVER_DAYS` (30) company days, today
+  included (`dayInZone`, `addDays`, `zonedDayBounds`, D-024), ranked by issued quantity from
+  `issuedByItem`, the same read as the movers report. Top: up to 10 items issued at all, most first.
+  Bottom: up to 10 items with stock now, least issued first (zero included), never an item already in
+  the top, so a small catalogue does not show one item in both lists. Ties break by item code. Each
+  mover carries both names (`nameEn`, `nameAr`), the unit and the issued quantity as a Decimal string.
+- `openAlertsCount`: the total of `AlertsService.list().counts`, the figure `/alerts` shows.
+- `inTransitValue`: `inTransitValue()` in `stock-figures.ts`, beside the in-transit quantity: the sum
+  over DISPATCHED transfer lines of sent qty x the line's unit cost, each line rounded to money as a
+  short value is (D-022), added in Decimal on the server. A line without a cost counts 0.
+- `provisional`: true while a live receipt anywhere waits for its price (`pricesPending`, shared with
+  the reports).
+
+**Consequences.** The three shared reads (`issuedByItem`, `inTransitValue`, `pricesPending`) live in
+`movements/stock-figures.ts`; reports and dashboard cannot drift apart.
+
+---
+
+## D-033 — PDF and Excel exports
+
+**Date:** 2026-11-20
+**Status:** Accepted (M3b plan decision; Task 4 the Excel half, Task 5 the PDF half).
+
+**Context.** HANDOVER §2 names exceljs, and server-side HTML printed by Chromium (Playwright) for PDFs,
+never pdfkit or jsPDF; §12 makes exports follow the user's language. An export that recomputed
+figures would drift from the screen (D-030).
+
+**Decision (Excel, Task 4).**
+- `GET /reports/:id.xlsx` (same query schema, same `ReportsService.run`, so the same roles and the
+  same 403s as the JSON route, D-031) returns `renderExcel(result)` from `excel.renderer.ts`. The
+  route is declared before `:id` so the suffix is never read as part of an id. The renderer formats,
+  never computes, filters or reorders; it uses the server's `name` (already in the user's language).
+- One sheet per section (`sections`, in order; rows chosen by `row.section`), else one sheet named
+  for the title. Sheet names drop `[]:*?/\`, are cut to 31 characters and made unique.
+- Frozen header row, autofilter over the header and data rows, bold header; `SUBTOTAL` rows bold with
+  the server's values. Arabic sheets set `rightToLeft`.
+- Cells: `qty` `#,##0.000`, `money` `#,##0.00`, `percent` `0.0"%"`, `int` `#,##0`. A Decimal string
+  becomes a JS number only here, at the display boundary. `date` cells are real Excel dates built with
+  `Date.UTC` from the company day (no timezone shift), formatted `yyyy-mm-dd`. Text is always written
+  as a string, never as a formula. `datetime` cells are real date-times built with `Date.UTC` from the
+  components of the company-zone string (no timezone shift), formatted `yyyy-mm-dd hh:mm`.
+- `notes` are printed in italics at the bottom of the sheet that carries the end-of-report material,
+  after the totals and the provisional note, so the frozen header and the autofilter range stay as
+  they are.
+- The server's `totals` go in a bold row after one blank row, outside the autofilter, labelled with the
+  catalogue word `total`; when `provisional`, a note (catalogue word) follows. For sectioned reports
+  the totals, the provisional note and the notes are on the LAST section's sheet only (movers: the
+  SLOW sheet), matching the PDF (the totals close the last table) and the screen, so a sum over the
+  workbook never counts them twice. (Final fix wave: this was the first sheet before.)
+- Excel numbers are IEEE doubles: a Decimal string becomes `Number()` at this boundary, so a cell
+  above about 1e13 with cents (or qty with 3 decimals) can lose its last digits in the workbook; the
+  JSON, the screen and the PDF keep the exact Decimal string.
+- Filename `<report>-<company-day>.xlsx`, ASCII only (`stock-on-hand-2026-11-20.xlsx`); the day comes
+  from `generatedAt` in the company zone (`ReportsService.companyDay`). `Cache-Control: no-store`.
+- Dependency: `exceljs` 4.4.0 (MIT), pinned exactly (M3b-R1).
+
+**Decision (PDF, Task 5).**
+- `GET /reports/:id.pdf` (declared before `:id`, like `.xlsx`; same query schema, same `run`, so the
+  same roles and 403s) and `GET /items/:itemId/card.pdf` (the card's query schema and its scope rule,
+  `resolveReadScope`). Answer: `application/pdf`, `attachment; filename="<report>-<company-day>.pdf"`
+  or `item-card-<code>-<company-day>.pdf` (ASCII only: anything else in the code is dropped),
+  `Cache-Control: no-store`.
+- Template (`reports/pdf/report.template.ts`): one self-contained HTML document rendered from the
+  `ReportResult` alone; it formats, never computes, filters or reorders. `<html lang dir>` from the
+  user's locale (`rtl` for Arabic). Header: company name, title, filters in words (project or "All
+  projects", from, to, catalogue words) and the generation time in the company zone
+  (`zonedStamp`). One table per section (`sections`, rows by `row.section`), else one table; the
+  header row repeats on each page. Number columns align to the end edge (`text-align: end`, logical).
+  `SUBTOTAL` rows bold. The server's `totals` in a bold last row labelled with the catalogue word
+  `total` (in the first text column the totals leave empty, as in the workbook); for a sectioned
+  report it closes the last table. Then the provisional note and `notes`. Page "n / N" is Chromium's
+  footer. Every value is HTML-escaped; every text cell, the company and the project name are isolated
+  in `<bdi>`; numbers, days and times in `<bdi dir="ltr">`. Numbers go through the shared
+  `formatQty` / `formatMoney` / `formatInt` (Western digits with thousands separators in both
+  languages); a percent is `formatQty` plus `%`, as on the plan screen.
+- A4; landscape when the table has more than 6 columns.
+- Font: IBM Plex Sans Arabic 1.1.0 (regular and bold, the complete woff2 files from IBM's
+  `@ibm/plex-sans-arabic`, SIL OFL 1.1, licence beside them in `reports/pdf/fonts/OFL.txt`), embedded
+  as base64 `@font-face` data URLs; `nest-cli.json` copies the folder into `dist`. Chosen over Noto
+  Naskh Arabic (HANDOVER names both): Naskh draws dots as separate glyphs that map to no character in
+  the PDF's ToUnicode table, so readers that ignore ActualText copy and search the Arabic with holes;
+  Plex keeps one glyph per letter form, and one file covers Arabic and Latin, so a run of Arabic words
+  is not split by a font switch at each space.
+- Item card PDF: `ItemCardService.printable` reads `card()` for the whole window from its start
+  (`cursor` and `limit` are not read; the PDF is the window), refuses more than the D-030 cap with
+  REPORT_TOO_LARGE (`count` is then a lower bound, cap + 1: the card is read only one row past it),
+  and `itemCardReport` maps the card's own rows to columns (date in the company zone, project on the
+  consolidated card only, type, In/Out by direction, unit cost, value, running qty and value, and a
+  notes column for voided / not counted / below zero / price pending, all with the web card's words).
+  Totals are the card's closing balance, labelled "Closing balance"; the opening balance is a note.
+  No new figure.
+- `BrowserPool` (`reports/pdf/browser-pool.ts`): one `chromium.launch()` per process
+  (playwright-core 1.61.0, matching the root @playwright/test), launched on first use, closed on
+  module destroy, relaunched after a failed launch or a disconnect. A semaphore admits 2 renders at
+  once; the rest queue. Each render: a fresh context (JavaScript disabled) and page, every request that
+  is not a `data:` URL aborted by `page.route('**/*')`, `setContent`, wait for `document.fonts.ready`,
+  `page.pdf`; the context is closed in `finally`. A render that throws or exceeds 20 s is refused with
+  **503** `EXPORT_FAILED` (a server-side failure the client may retry, not a fault in the request); a
+  context that opens after the timeout has fired is closed at once. The launcher and the limits are
+  providers (`BrowserLauncher`, `PdfLimits`) so tests force failures; `inFlight` / `peakInFlight`
+  are the concurrency gauge.
+- Render after commit: the handlers read everything inside the request's tenant transaction and
+  return a `DeferredFile`; `AfterCommitInterceptor`, registered before `TenantTransactionInterceptor`
+  and so wrapping it, runs the render only after the transaction has committed, and sets the PDF
+  headers only once the file exists (a failure is answered as JSON). A render therefore never holds a
+  pooled connection or runs into the transaction's 15 s timeout (the warning on
+  `PrismaService.runInTenant`).
+- Dependency: `playwright-core` 1.61.0 pinned exactly (M3b-R1). CI installs the API's Chromium
+  before the API e2e job.
+
+**Consequences.** Excel and screen cannot disagree: the e2e parses the workbook back and compares
+every value and the total with the JSON. The PDF e2e reads the PDF's text back
+(`test/helpers/pdf-text.ts`, which follows the PDF's `/ReversedChars` and `/ActualText` marks) and
+finds the JSON total, the Arabic names as right-to-left runs in reading order and the joined letter
+forms. pdf.js (pdf-parse, named in M3b-R1) reads neither mark and returns Chromium's Arabic in visual
+order as presentation forms, and poppler reverses the characters inside an ActualText span, so neither
+can tell a correct Arabic PDF from a broken one; pdf-parse is therefore not added.
+
+---
+
+## D-032 — Report definitions: stock on hand, valuation, movers, consumption, plan vs actual, transfers, returns, audit log
+
+**Date:** 2026-11-20
+**Status:** Accepted (M3b plan decision; Task 2 implemented the first four, Task 3 the remaining four, below).
+
+**Context.** HANDOVER §8.10 names the reports but not their columns, sort or edge cases. Every
+figure must come from what already computes it (§13: no second formula).
+
+**Decision.** Every report takes an optional `projectId`; MOVERS and CONSUMPTION also require the
+period `from`/`to` (company days, D-024, resolved with `zonedDayBounds`, both ends inclusive).
+- **Stock on hand**, as of now, from `item_balances` (never recomputed). A balance with neither
+  quantity nor value is left out.
+  - Per project: code, item, unit, qty, avg cost, value, effective minimum (`EFFECTIVE_MIN_QTY_SQL`)
+    and a below-min flag, set exactly as the MIN_QTY alert reads it (a minimum above 0 and qty at
+    or below it, H-R2). The flag cell carries the localised words, or null.
+  - Consolidated: per item the summed qty and value, avg = value / qty (`combineBalances`, the item
+    card's rule: one project's stored average is kept as is), plus the in-transit qty
+    (`inTransitQtyByItem`, factored out of the item card). An item whose only stock is on the road
+    is listed with qty 0.
+  - Sorted by item code; total: value.
+- **Stock valuation**: the same lines grouped by category (localised category name, then item
+  code), each category closed by a `rowKind: 'SUBTOTAL'` row, and the grand total in `totals.value`.
+  Without a project the lines are the consolidated ones.
+- **Fast/slow movers**: per item over the period, the count of live ISSUE rows, their qty and their
+  `totalValue`, plus the stock now. Ranked by issue count, then issued qty (both descending), then
+  code; items with stock now and no issue in the period follow by code with `issues: 0`. `section`
+  is FAST for the top half of the issued items (rounded up) and SLOW for the rest of the list, so
+  SLOW is "the bottom of the same list, plus the zero-issue items". The result carries `sections`.
+- **Consumption by project/block/element**: per project, block, element and item, live issues minus
+  live returns from site in the period (each by its own `occurredAt`). A return takes its source
+  issue's block and element through the same LEFT JOIN as plan actuals (D-026); an unsourced return
+  carries none. Grouped by the stored canonical tags. Values: the issue's `totalValue`, less the
+  return's own. Sorted by project name, block and element (blank first), then item code. Each
+  (project, block, element) run closes with a value-only `rowKind: 'SUBTOTAL'` row (issued,
+  returned and net value; quantities null), which is the figure at the grain this report names;
+  totals: issued, returned and net value. The item is part of the row grouping so that quantities
+  never sum across units.
+- **Plan vs actual** (Task 3), not period-based: `PlansService.vsActual` rows unchanged, for the one
+  project in scope or, when consolidated, rows grouped by project. Sorted by project name, item code,
+  block and element (blank first), plan line id. `overrun` carries the localised "Over plan" or null;
+  `pctUsed` is the percent column. The result carries `notes` (localised): plan vs actual is
+  cumulative, not period-based (ruling M3b-R3).
+- **Transfers** (Task 3, ruling M3b-R2): every transfer dispatched in the period (company days, any
+  status), one row per LINE (transfer ref, dispatch day, status, from, to, item code and both names,
+  unit, sent, received, short qty, short value) so quantities never add across units. Each transfer
+  closes with a value-only `rowKind: 'SUBTOTAL'` row (quantities null) holding
+  `discrepancy().discrepancyValue`, the transfer detail's figure. A line's short qty and value are
+  `shortfall`'s, blank until the line is received. An in-transit transfer's SUBTOTAL therefore shows a
+  short value of 0.00 until it is received, as the transfer detail does. A scoped role or a named project sees the transfers
+  that leave or enter it. Sorted by dispatch time then id, lines by item code then id; total: short
+  value (the sum of the subtotals).
+- **Returns** (Task 3): live RETURN_FROM_SITE and RETURN_TO_SUPPLIER rows in the period with type,
+  project, item, qty, value (`totalValue`), the reason in the reader's language (`reasonCode` keeps
+  the code) and the note. Sorted by time then id; total: value.
+- **Audit log** (Task 3), MANAGEMENT only: `AuditService.list` over the period, newest first (its
+  keyset order), with the action label (an API-side catalogue mirroring the web's, the code when
+  unlabelled) and the time in the company zone. The matching rows are counted first
+  (`AuditService.count`, same filters) and a result over the D-030 cap is refused REPORT_TOO_LARGE
+  before any page is read; otherwise every page (200 rows) is read by keyset. Company-wide only
+  (ruling M3b-R7, final fix wave): the API ignores a `projectId` for it (no scope is resolved,
+  `filters.projectId` and `filters.projectName` are null), its PDF header names no project, and the
+  web shows no project picker for it (`COMPANY_WIDE_REPORTS` in `@raseed/shared`), because an audit
+  document must not carry a project label over company rows.
+- **Ordering**: every sort is applied in the API with one code-point comparator, never by the
+  database collation, so the same codes and names order identically in every report and view.
+- **Provisional**: every report with a money column is flagged while a live, non-voided RECEIPT in
+  scope is price-pending (the PRICE_PENDING alert's read without its ACTIVE-project filter: an archived
+  project's pending price still leaves its values provisional). A report with no money column (the
+  audit log; plan vs actual, whose figures are quantities) is never provisional (ruling M3b-R7, final
+  fix wave).
+
+**Consequences.** Renderers group and label from `rowKind`, `section` and `sections` without
+computing. Changing a definition changes all three formats at once.
+
+---
+
+## D-031 — Roles and scope per report
+
+**Date:** 2026-11-20
+**Status:** Accepted (M3b plan decision, Task 2).
+
+**Context.** HANDOVER §4 gives scoped roles their own project only and reserves the master
+consolidated view for MANAGEMENT and STORES_MANAGER. Reports and their exports must not leak around
+that (Review Focus 3).
+
+**Decision.**
+
+| Report | STOREKEEPER | ACCOUNTANT | STORES_MANAGER | MANAGEMENT |
+|---|---|---|---|---|
+| Stock on hand | own project | own project | any project or consolidated | any project or consolidated |
+| Stock valuation | – | own project | all | all |
+| Fast/slow movers | – | own project | all | all |
+| Consumption by project/block/element | – | own project | all | all |
+| Plan vs actual | own project | own project | all | all |
+| Transfers | own (from or to) | own (from or to) | all | all |
+| Returns | own project | own project | all | all |
+| Audit log | – | – | – | all (D-023) |
+| Item card PDF | as for the item card | as for the item card | as for the item card | as for the item card |
+
+- The role column is `REPORT_ROLES` in `@raseed/shared` (`packages/shared/src/schemas/report.ts`),
+  re-exported by the API (`reports.service.ts`) and read by the web picker, so the two cannot drift; a role outside it gets
+  403 FORBIDDEN. The audit log takes no project at all (ruling M3b-R7, D-032).
+- The project rule is written once, `ProjectAccessService.resolveReadScope`, and the item card, the
+  stock balance and every report call it: a named project must pass `assertCanAccess` (403
+  otherwise) and exist (404 otherwise); it returns the project's name for the report header. No `projectId` means every project, which only a
+  company-wide role may ask for: a STOREKEEPER or ACCOUNTANT gets 403 rather than being silently
+  narrowed to their home project, because a result labelled "all projects" that is one site's is a
+  wrong number.
+- The guard admits every authenticated role on `GET /reports/:id`; the service decides, because the
+  answer depends on the `projectId`.
+
+**Consequences.** The Excel and PDF routes (Tasks 4–5) call the same `run`, so they inherit the same
+403s. Task 3 applies the transfers "from or to" reach inside its own method.
+
+---
+
+## D-030 — The report engine
+
+**Date:** 2026-11-20
+**Status:** Accepted (M3b plan decision, Task 2).
+
+**Context.** Every §8.10 report is shown on screen and exported to PDF and Excel. Three
+implementations of each report would drift.
+
+**Decision.**
+- One service method per report returns a `ReportResult` (`apps/api/src/reports/report.types.ts`):
+  `{ id, title, filters, generatedAt, locale, columns: {key, label, kind}[], rows, totals?,
+  provisional, sections? }`, with `kind` one of `text | qty | money | percent | date | datetime | int`, and optional `notes: string[]`
+  (sentences a renderer prints with the report). The
+  screen, Excel and PDF render it unchanged; a renderer formats, never computes, filters or reorders.
+- Values cross as strings: Decimals in their string form, dates as `YYYY-MM-DD` company days, a
+  `datetime` as the company-zone `YYYY-MM-DD HH:mm` (the audit log's time).
+- `filters` shows `from`/`to` only for a period-based report; STOCK_ON_HAND, STOCK_VALUATION and
+  PLAN_VS_ACTUAL drop them even when the caller sent them (ruling M3b-R3).
+  `generatedAt` is an ISO instant. Rows may carry non-column keys: ids, both item names (`nameEn`,
+  `nameAr`, so the web can pick by locale, §12), `name` already resolved for the requesting user,
+  `rowKind`, `section`.
+- Titles, column labels and the few words a row carries come from an API-side catalogue for en and
+  ar (`report-labels.ts`), in the requesting user's stored `locale`.
+- Each report has a fixed sort, stated in D-032.
+- At most 5,000 rows per request (`ReportLimits`, a provider so tests can lower it). A larger result
+  is refused with 422 `REPORT_TOO_LARGE`, details `{ count, limit }`; nothing is truncated. The count
+  is of the result's rows as rendered, so in the valuation (and every report with `SUBTOTAL` rows)
+  the subtotal rows count toward the cap.
+- `GET /reports/:id` validates the id with `reportIdSchema` and the query with
+  `reportQuerySchemaFor(id)`.
+
+**Consequences.** `provisional` and `sections` were added to the plan's shape: valuation needs the
+flag (D-032) and movers renders in two sections without the renderer deciding where they split.
+Every export is a plain authenticated GET that M6's READ_ONLY guard will cover.
+
+---
+
 ## D-029 — Owner-delegated decisions on the open client questions, and M7 deployment requirements
 
 **Date:** 2026-11-20

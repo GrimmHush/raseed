@@ -24,6 +24,8 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
   { to: '/plan', labelKey: 'nav.plan' },
   { to: '/assets', labelKey: 'nav.assets' },
   { to: '/alerts', labelKey: 'nav.alerts' },
+  // Every role may run at least one report (D-031); the picker lists only theirs.
+  { to: '/reports', labelKey: 'nav.reports' },
   { to: '/edit-requests', labelKey: 'nav.editRequests', roles: [Role.STOREKEEPER, Role.STORES_MANAGER] },
   { to: '/settings/users', labelKey: 'nav.users', roles: COMPANY_WIDE_ROLES },
   { to: '/settings/projects', labelKey: 'nav.projects', roles: COMPANY_WIDE_ROLES },

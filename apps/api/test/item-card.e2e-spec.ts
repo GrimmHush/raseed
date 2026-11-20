@@ -1,7 +1,9 @@
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
-import { ERROR_CODES, type RoleValue } from '@raseed/shared';
+import { ERROR_CODES, formatMoney, formatQty, type RoleValue } from '@raseed/shared';
+import { ReportLimits } from '../src/reports/report-limits';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
+import { readPdfText } from './helpers/pdf-text';
 import { forgeAccess, makeTenant } from './helpers/tenants';
 
 const PASSWORD = 'correct horse battery';
@@ -396,6 +398,79 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
     it('returns 404 for a project that does not exist, to a company-wide role', async () => {
       const res = await card('?projectId=00000000-0000-4000-8000-000000000001').expect(404);
       expect(res.body.code).toBe(ERROR_CODES.NOT_FOUND);
+    });
+  });
+
+  // D-033: the item card as a PDF, from the card's own answer, with the card's query and scope.
+  describe('GET /items/:itemId/card.pdf', () => {
+    const cardPdf = async (query: string, t = smToken) => {
+      const res = await get(`/items/${itemId}/card.pdf${query}`, t)
+        .buffer(true)
+        .parse((r, cb) => {
+          const chunks: Buffer[] = [];
+          r.on('data', (c: Buffer) => chunks.push(c));
+          r.on('end', () => cb(null, Buffer.concat(chunks)));
+        })
+        .expect(200);
+      return { res, body: res.body as Buffer };
+    };
+
+    it('prints every movement with the running balance and the closing balance the card shows', async () => {
+      await receipt(5, '100', '800');
+      await issue(4, '30');
+      await receipt(3, '50', '900');
+      const json = (await card(`?projectId=${projectId}`).expect(200)).body as { balance: { qty: string; value: string } };
+
+      // The founder signed up in English.
+      const { res, body } = await cardPdf(`?projectId=${projectId}`, founderToken);
+      expect(res.headers['content-type']).toBe('application/pdf');
+      expect(res.headers['content-disposition']).toMatch(/^attachment; filename="item-card-CEM-01-\d{4}-\d{2}-\d{2}\.pdf"$/);
+      expect(res.headers['cache-control']).toBe('no-store');
+      expect(body.subarray(0, 4).toString('latin1')).toBe('%PDF');
+
+      const text = readPdfText(body).text;
+      expect(text).toContain('Item card');
+      expect(text).toContain('CEM-01');
+      expect(text).toContain('Cement 50kg');
+      expect(text).toContain('Site A');
+      for (const word of ['Receipt', 'Issue']) expect(text).toContain(word);
+      // Running balances, row by row, then the closing balance: the card's figures, formatted.
+      for (const v of ['80,000.00', '56,000.00', '101,000.00', '24,000.00', '45,000.00']) expect(text).toContain(v);
+      expect(text).toContain('Closing balance');
+      expect(text).toContain(formatQty(json.balance.qty, 'en'));
+      expect(text).toContain(formatMoney(json.balance.value, 'en'));
+    });
+
+    it('follows the reader language: Arabic labels and movement types', async () => {
+      await receipt(5, '10', '100');
+      await issue(4, '3');
+      await ctx.owner.user.update({ where: { id: smUserId }, data: { locale: 'ar' } });
+      const { rtlRuns, text } = readPdfText((await cardPdf(`?projectId=${projectId}`)).body);
+      expect(rtlRuns).toContain('بطاقة الصنف');
+      expect(rtlRuns).toContain('استلام');
+      expect(rtlRuns).toContain('صرف');
+      expect(rtlRuns).toContain('الرصيد الختامي');
+      expect(text).toContain('700.00');
+    });
+
+    it('keeps the card scope: 403 for a storekeeper on another project or the consolidated card', async () => {
+      await receipt(5, '10', '100');
+      await get(`/items/${itemId}/card.pdf?projectId=${otherProjectId}`, skToken).expect(403);
+      const refused = await get(`/items/${itemId}/card.pdf`, skToken).expect(403);
+      expect(refused.headers['content-type']).toMatch(/application\/json/);
+      await get(`/items/${itemId}/card.pdf`, accToken).expect(403);
+      await cardPdf(`?projectId=${projectId}`, skToken);
+      // The consolidated card names each row's project.
+      expect(readPdfText((await cardPdf('', founderToken)).body).text).toContain('Site A');
+    });
+
+    it('refuses a card over the report row cap with REPORT_TOO_LARGE', async () => {
+      await receipt(5, '10', '100');
+      await issue(4, '1');
+      jest.spyOn(app.get(ReportLimits), 'maxRows').mockReturnValue(1);
+      const res = await get(`/items/${itemId}/card.pdf?projectId=${projectId}`).expect(422);
+      expect(res.body).toMatchObject({ code: 'REPORT_TOO_LARGE', details: { limit: 1 } });
+      jest.restoreAllMocks();
     });
   });
 

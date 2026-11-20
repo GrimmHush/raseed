@@ -8,6 +8,7 @@ import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
 import { CardTable, FIRST_PENDING_ROW_ID } from '../components/CardTable';
 import { displayName } from '../components/itemName';
+import { useDownload } from '../components/useDownload';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
@@ -90,12 +91,16 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
   const [loadingMore, setLoadingMore] = useState(false);
   const [priceNotice, setPriceNotice] = useState<string | null>(null);
   const latest = useRef(0);
+  const pdf = useDownload();
+  const clearPdf = pdf.clear;
 
   /**
    * Whether this user may price a row, by the row's own project. The same rule as the entry
    * screen's `canEnterPrices` and the same rule the service enforces (section 4): a STOREKEEPER
    * only where the project says so, every other role always. On the consolidated card each row may
    * answer differently, which is why it is asked per row and not once per screen.
+   *
+   * A row whose project is missing from the loaded list offers none either (default-hide).
    *
    * An ARCHIVED project offers no price control (H-R5), as `MovementEntry` and the row actions
    * (H-R3) already do: the server refuses PROJECT_ARCHIVED, and a control it must refuse is a
@@ -104,8 +109,10 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
   const canEnterPrice = useCallback(
     (cardRow: CardRow) => {
       const rowProject = projects.find((p) => p.id === cardRow.projectId);
-      if (rowProject?.status === ProjectStatus.ARCHIVED) return false;
-      return session?.user.role !== Role.STOREKEEPER || Boolean(rowProject?.storekeeperCanEnterPrices);
+      // Default-hide: a row whose project the list does not name cannot be shown to be pricable,
+      // and the server would refuse what it cannot place. Archived projects offer no control (H-R5).
+      if (!rowProject || rowProject.status === ProjectStatus.ARCHIVED) return false;
+      return session?.user.role !== Role.STOREKEEPER || Boolean(rowProject.storekeeperCanEnterPrices);
     },
     [projects, session],
   );
@@ -135,7 +142,7 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
   useEffect(() => { void load(); }, [load]);
   // A price notice belongs to the scope it was earned in: "price saved" must not sit over another
   // project's or another window's ledger.
-  useEffect(() => { setPriceNotice(null); }, [pid, pFrom, pTo]);
+  useEffect(() => { setPriceNotice(null); clearPdf(); }, [pid, pFrom, pTo, clearPdf]);
 
   async function loadMore() {
     if (!data?.nextCursor) return;
@@ -174,6 +181,16 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
       </div>
 
       {!canAsk && <p className="text-slate-600">{t('card.noProject')}</p>}
+
+      {canAsk && (
+        <div className="space-y-2">
+          {/* The card's own filters, so the PDF is the window on screen (D-033). */}
+          <Button variant="ghost" className="min-h-11" disabled={pdf.busy} onClick={() => void pdf.run(() => api.downloadItemCardPdf(item.id, { projectId: pid, from: pFrom, to: pTo }))}>
+            {t('card.pdf')}
+          </Button>
+          {pdf.error && <Alert>{pdf.error}</Alert>}
+        </div>
+      )}
 
       {error && (
         <div className="space-y-2">

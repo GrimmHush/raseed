@@ -14,7 +14,16 @@ export const reply = (status: number, body?: unknown): Reply => ({
   headers: new Headers(),
 });
 
-type Handler = Reply | ((init: RequestInit) => Reply);
+/** A 200 file attachment, as the report and card PDF routes answer. */
+export const fileReply = (filename: string, type = 'application/pdf'): Reply & { blob: () => Promise<Blob> } => ({
+  ok: true,
+  status: 200,
+  json: async () => { throw new Error('not json'); },
+  blob: async () => new Blob(['x'], { type }),
+  headers: new Headers({ 'content-disposition': `attachment; filename="${filename}"`, 'content-type': type }),
+});
+
+type Handler = Reply | ((init: RequestInit) => Reply | Promise<Reply>);
 
 /**
  * Stubs fetch with per-path handlers. AuthProvider calls /auth/refresh at mount,
@@ -43,4 +52,26 @@ export function callsTo(mock: ReturnType<typeof stubApi>, path: string) {
 
 export function bodyOf(call: unknown[] | undefined): Record<string, unknown> {
   return JSON.parse(((call?.[1] ?? {}) as RequestInit).body as string) as Record<string, unknown>;
+}
+
+/** A promise a test settles by hand, to make one request overtake another. */
+export function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => { resolve = r; });
+  return { promise, resolve };
+}
+
+/**
+ * Spies on the browser's object-URL pair (jsdom has neither) and on the anchor click that saves the
+ * file; `vi.restoreAllMocks()` puts the spies back. `saved` lists the filenames handed to the browser.
+ */
+export function spyOnSave() {
+  const url = URL as unknown as Record<string, unknown>;
+  url.createObjectURL ??= () => '';
+  url.revokeObjectURL ??= () => undefined;
+  const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x');
+  const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+  const saved: string[] = [];
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.download); });
+  return { create, revoke, saved };
 }

@@ -1,27 +1,29 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
-  COMPANY_WIDE_ROLES,
   ERROR_CODES,
   MovementType,
   ProjectStatus,
-  TransferStatus,
-  UNIT_COST_DP,
   dec,
   zonedDayBounds,
   type Decimal,
   type ItemCardQuery,
+  type LocaleValue,
   type StockBalanceQuery,
 } from '@raseed/shared';
 import { ItemsService } from '../catalog/items.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
+import { itemCardReport } from '../reports/pdf/item-card.view';
+import type { PrintableReport } from '../reports/pdf/report.template';
+import { assertWithinLimit } from '../reports/reports.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import { compareMovements, type MovementOrderKey } from '../valuation/movement-order';
 import type { ValuedMovement } from '../valuation/replay';
 import { ValuationService, type ProjectedLedger } from '../valuation/valuation.service';
 import { actionsFor } from './movement-actions';
+import { ZERO_BALANCE as ZERO, combineBalances as combine, inTransitQtyByItem, type Balance } from './stock-figures';
 
 type LedgerRowShape = ProjectedLedger['rows'][number];
 
@@ -63,14 +65,6 @@ const PAGE_SELECT = {
   replacedBy: { select: { id: true } },
 } satisfies Prisma.MovementSelect;
 
-
-interface Balance {
-  qty: Decimal;
-  avgCost: Decimal;
-  value: Decimal;
-}
-
-const ZERO: Balance = { qty: dec(0), avgCost: dec(0), value: dec(0) };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -268,6 +262,38 @@ export class ItemCardService {
     };
   }
 
+  /**
+   * The item card as the PDF prints it (D-033): the same scope, window and figures as `card`, every
+   * row of the window from its start (the PDF is the whole window, so `cursor` and `limit` are not
+   * read), refused with REPORT_TOO_LARGE above the report row cap (D-030). When refused, `count` is
+   * a lower bound: the card is read only one row past the cap.
+   */
+  async printable(itemId: string, query: ItemCardQuery, locale: LocaleValue, maxRows: number): Promise<{ report: PrintableReport; itemCode: string }> {
+    const { projectId, projectName } = await this.projects.resolveReadScope(query.projectId);
+    const card = await this.card(itemId, { ...query, cursor: undefined, limit: maxRows + 1 });
+    assertWithinLimit(card.rows.length, maxRows);
+    const item = await this.items.get(itemId);
+    const { timezone } = await this.prisma.db.company.findFirstOrThrow({ select: { timezone: true } });
+    const projectNames = new Map(
+      (
+        await this.prisma.db.project.findMany({
+          where: { id: { in: [...new Set(card.rows.map((r) => r.projectId))] } },
+          select: { id: true, name: true },
+        })
+      ).map((p) => [p.id, p.name]),
+    );
+    const report = itemCardReport({
+      card,
+      item,
+      filters: { from: query.from ?? null, to: query.to ?? null, projectId, projectName },
+      projectNames,
+      locale,
+      timezone,
+      generatedAt: new Date().toISOString(),
+    });
+    return { report, itemCode: item.code };
+  }
+
   async balance(query: StockBalanceQuery) {
     const scope = await this.resolveScope(query.projectId);
     await this.items.get(query.itemId);
@@ -283,60 +309,13 @@ export class ItemCardService {
     return { ...balanceOut(total), provisional: pending > 0, inTransitQty: (await this.inTransitQty(query.itemId, scope)).toString() };
   }
 
-  /**
-   * HANDOVER section 7.5: stock in transit belongs to neither store until received, so it is
-   * reported beside `qty`, never inside it. It is the sent quantity of every DISPATCHED line of
-   * the item leaving or entering the project in scope (every project for the consolidated view).
-   * A line counts once even when both ends are in scope.
-   */
+  /** Section 7.5's in-transit quantity for one item (`inTransitQtyByItem` is the one definition). */
   private async inTransitQty(itemId: string, projectId: string | null): Promise<Decimal> {
-    const sum = await this.prisma.db.transferLine.aggregate({
-      where: {
-        itemId,
-        transfer: {
-          status: TransferStatus.DISPATCHED,
-          ...(projectId ? { OR: [{ fromProjectId: projectId }, { toProjectId: projectId }] } : {}),
-        },
-      },
-      _sum: { sentQty: true },
-    });
-    return dec(sum._sum.sentQty?.toString() ?? 0);
+    return (await inTransitQtyByItem(this.prisma.db, projectId, itemId)).get(itemId) ?? dec(0);
   }
 
-  /**
-   * The project a read is limited to, or null for the consolidated view.
-   *
-   * A named project must be reachable by the caller (FORBIDDEN otherwise) and must exist in
-   * their company (NOT_FOUND otherwise: RLS hides other tenants' rows, so a foreign id is
-   * indistinguishable from a missing one).
-   *
-   * No project means "every project", which HANDOVER section 4 reserves for company-wide
-   * roles. A STOREKEEPER or ACCOUNTANT is refused rather than silently handed their home
-   * project: a figure labelled as the item's consolidated balance that is really one site's
-   * is a wrong number, and the client already knows the home project to ask for.
-   */
+  /** The project a read is limited to, or null for the consolidated view (`ProjectAccessService.resolveReadScope`, D-031). */
   private async resolveScope(projectId: string | undefined): Promise<string | null> {
-    if (projectId === undefined) {
-      const { role } = currentTenant();
-      if (role === null || !COMPANY_WIDE_ROLES.includes(role)) throw DomainException.forbidden();
-      return null;
-    }
-    await this.projects.assertCanAccess(projectId);
-    const project = await this.prisma.db.project.findFirst({ where: { id: projectId }, select: { id: true } });
-    if (!project) throw DomainException.notFound('project');
-    return projectId;
+    return (await this.projects.resolveReadScope(projectId)).projectId;
   }
-}
-
-/**
- * The balance across projects. One project's balance is its own (so its stored average is
- * not re-derived); several are summed and the average re-derived from quantity and value.
- */
-function combine(balances: readonly Balance[]): Balance {
-  if (balances.length === 0) return ZERO;
-  if (balances.length === 1) return balances[0]!;
-  const qty = balances.reduce((sum, b) => sum.plus(b.qty), dec(0));
-  const value = balances.reduce((sum, b) => sum.plus(b.value), dec(0));
-  const avgCost = qty.greaterThan(0) ? value.dividedBy(qty).toDecimalPlaces(UNIT_COST_DP) : dec(0);
-  return { qty, avgCost, value };
 }

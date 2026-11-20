@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
 import { FIRST_PENDING_ROW_ID } from '../components/CardTable';
-import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { bodyOf, callsTo, fileReply, reply, spyOnSave, stubApi } from '../test/stubApi';
 import { ItemCard } from './ItemCard';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
@@ -465,5 +465,38 @@ describe('ItemCard', () => {
     expect(await screen.findByText('No movements in this period.')).toBeInTheDocument();
     expect(screen.getByText('CEM-01').closest('bdi')).not.toBeNull();
     expect(screen.getByTestId('balance-qty')).toHaveTextContent('0');
+  });
+
+  /** D-033: the PDF is the card's own window, so it carries the card's current filters. */
+  describe('PDF', () => {
+    it('downloads card.pdf with the project and days on screen, saved under the server filename', async () => {
+      const { saved: names, revoke } = spyOnSave();
+      const mock = open('STORES_MANAGER', {
+        [CARD]: card([row('m1')]),
+        [`${CARD}?projectId=${P1}&from=2026-11-01&to=2026-11-10`]: card([row('m1')]),
+        [`${CARD}.pdf?projectId=${P1}&from=2026-11-01&to=2026-11-10`]: fileReply('item-card-CEM-01-2026-11-20.pdf'),
+      });
+      const u = userEvent.setup();
+      await screen.findByTestId('balance-qty');
+      await u.selectOptions(screen.getByLabelText('Project'), P1);
+      fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-11-01' } });
+      fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-11-10' } });
+      await u.click(await screen.findByRole('button', { name: 'PDF' }));
+      await waitFor(() => expect(names).toEqual(['item-card-CEM-01-2026-11-20.pdf']));
+      expect(callsTo(mock, `${CARD}.pdf?projectId=${P1}&from=2026-11-01&to=2026-11-10`)).toHaveLength(1);
+      await waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:x'));
+    });
+  });
+
+  /** Default-hide: a project the loaded list does not name cannot be shown to allow pricing. */
+  it('offers no price entry on a row whose project is missing from the loaded list', async () => {
+    const pending = card([row('m9', { projectId: P2, pricePending: true, unitPrice: null })], { pricePendingCount: 1 });
+    open('MANAGEMENT', {
+      '/projects': reply(200, { projects: [project(P1, 'Westlands')] }),
+      [CARD]: pending,
+    });
+    await screen.findByTestId('balance-qty');
+    expect(screen.getByText('Price pending')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Enter price' })).not.toBeInTheDocument();
   });
 });
