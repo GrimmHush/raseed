@@ -5,6 +5,7 @@ import { UNIT_COST_DP, dayInZone, dec, formatMoney, type RoleValue } from '@rase
 import { AuditService } from '../src/audit/audit.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { BrowserLauncher, BrowserPool } from '../src/reports/pdf/browser-pool';
+import { FONT_STACK, fontFaceCss } from '../src/reports/pdf/fonts';
 import { ReportLimits } from '../src/reports/report-limits';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { readPdfText } from './helpers/pdf-text';
@@ -901,7 +902,9 @@ describe('reports', () => {
     // The direction check is not lenient: the same name forced left to right is not a right-to-left run.
     it('control: Arabic forced left to right is not read as a right-to-left run', async () => {
       const file = await app.get(BrowserPool).render(
-        '<!doctype html><html lang="ar" dir="rtl"><body><p><bdo dir="ltr">كيس أسمنت</bdo></p><p>بلاط أرضي</p></body></html>',
+        // The bundled font, as in the real template: a system fallback font (Linux CI) splits runs at spaces.
+        `<!doctype html><html lang="ar" dir="rtl"><head><style>${fontFaceCss()} body { font-family: ${FONT_STACK}; }</style></head>` +
+          '<body><p><bdo dir="ltr">كيس أسمنت</bdo></p><p>بلاط أرضي</p></body></html>',
         { landscape: false },
       );
       const { rtlRuns } = readPdfText(file);
