@@ -10,7 +10,13 @@
     "stockValue": "إجمالي قيمة المخزون",
     "projects": "المشاريع",
     "openAlerts": "التنبيهات المفتوحة",
-    "inTransit": "قيد النقل"
+    "inTransit": "قيد النقل",
+    "provisional": "مؤقت",
+    "topMovers": "الأصناف الأكثر طلباً",
+    "bottomMovers": "الأصناف الأقل طلباً (في المخزون)",
+    "moversCaption": "المصروف خلال آخر {{days}} يوماً",
+    "noMovers": "لا توجد أصناف للعرض",
+    "valueByProject": "القيمة حسب المشروع"
   },
   "subscription": { "trialing": "فترة تجريبية — تبقى {{days}} يوم", "grace": "الدفع متأخر", "readOnly": "للقراءة فقط: انتهى الاشتراك" },
   "actions": { "save": "حفظ", "cancel": "إلغاء", "retry": "إعادة المحاولة" },

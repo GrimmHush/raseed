@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { initI18n, setLocale } from '../i18n';
@@ -11,13 +11,32 @@ const session = {
   company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'ar', timezone: 'Africa/Nairobi' },
 };
 
+const mover = (n: string, q: string, nameEn: string | null, nameAr: string | null) => ({ itemId: n, code: n, nameEn, nameAr, unit: 'bag', issuedQty: q });
+const dashboard = {
+  totalStockValue: '1234567.5',
+  valueByProject: [{ projectId: 'p1', name: 'Site A', value: '1000.25' }, { projectId: 'p2', name: 'Site B', value: '5' }],
+  topMovers: [mover('i1', '120', 'Cement', 'إسمنت'), mover('i2', '30', 'Sand', null)],
+  bottomMovers: [mover('i3', '0', 'Nails', null)],
+  openAlertsCount: 7,
+  inTransitValue: '99.5',
+  provisional: true,
+};
+
 describe('Dashboard', () => {
+  let fetcher: ReturnType<typeof vi.fn<(path: string) => Promise<unknown>>>;
+  const signIn = (role: string, locale: 'ar' | 'en' = 'ar') => {
+    vi.mocked(auth.useAuth).mockReturnValue({
+      session: { ...session, user: { ...session.user, role, locale } } as never, loading: false, restoring: false, notice: null,
+      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: fetcher as never, updateSessionCompany: vi.fn(),
+    });
+  };
   beforeEach(async () => {
     localStorage.clear();
     await initI18n();
+    fetcher = vi.fn((path: string) => Promise.resolve(path === '/dashboard' ? dashboard : { alerts: [], counts: {} }));
     vi.spyOn(auth, 'useAuth').mockReturnValue({
       session, loading: false, restoring: false, notice: null,
-      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(),
+      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: fetcher as never, updateSessionCompany: vi.fn(),
     });
   });
   afterEach(() => vi.restoreAllMocks());
@@ -30,14 +49,17 @@ describe('Dashboard', () => {
     expect(greeting.querySelector('bdi')).toHaveTextContent('Saif');
   });
 
-  it('shows the empty state rather than fake numbers', async () => {
+  it('shows the empty state rather than fake numbers, and never calls /dashboard, for a storekeeper', async () => {
+    signIn('STOREKEEPER');
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
     expect(await screen.findByText('لا توجد بيانات بعد')).toBeInTheDocument();
     expect(screen.getAllByText('—')).toHaveLength(4);
+    expect(fetcher.mock.calls.map((c) => c[0])).not.toContain('/dashboard');
   });
 
   it('renders in English after switching', async () => {
     await setLocale('en');
+    signIn('STOREKEEPER', 'en');
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
     expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
     expect(screen.getByText('Nothing to show yet')).toBeInTheDocument();
@@ -47,5 +69,53 @@ describe('Dashboard', () => {
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
     expect(await screen.findByText('Nairobi Contractors Ltd')).toBeInTheDocument();
     expect(screen.getByText('Nairobi Contractors Ltd').tagName).toBe('BDI');
+  });
+
+  it('shows the server figures, a provisional badge and an alerts link', async () => {
+    await setLocale('en');
+    signIn('MANAGEMENT', 'en');
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(await screen.findByText('1,234,567.50')).toBeInTheDocument();
+    expect(fetcher.mock.calls.map((c) => c[0])).toContain('/dashboard');
+    expect(screen.getByText('99.50')).toBeInTheDocument();
+    expect(screen.getByText('7')).toBeInTheDocument();
+    expect(screen.getAllByTestId('provisional-badge').length).toBeGreaterThan(0);
+    expect(screen.getByText('Open alerts').closest('a')).toHaveAttribute('href', '/alerts');
+  });
+
+  it('has no provisional badge when not flagged', async () => {
+    fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard' ? { ...dashboard, provisional: false } : { alerts: [], counts: {} }));
+    signIn('STORES_MANAGER', 'en');
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    await screen.findByText('1,234,567.50');
+    expect(screen.queryByTestId('provisional-badge')).toBeNull();
+  });
+
+  it('draws one labelled bar per item, in the viewer language with fallback, Western digits', async () => {
+    signIn('MANAGEMENT', 'ar');
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    const bars = await screen.findAllByTestId('bar');
+    expect(bars).toHaveLength(3);
+    expect(screen.getByRole('img', { name: 'إسمنت: 120 bag' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Sand: 30 bag' })).toBeInTheDocument();
+    expect(screen.getByText('120 bag')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/[٠-٩]/);
+  });
+
+  it('starts bars at the inline start: left in English, right in Arabic', async () => {
+    signIn('MANAGEMENT', 'en');
+    const en = render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    let bars = await screen.findAllByTestId('bar');
+    expect(bars[0]).toHaveAttribute('x', '0%');
+    expect(bars[0]).toHaveAttribute('width', '100%');
+    expect(bars[1]).toHaveAttribute('width', '25%');
+    en.unmount();
+    signIn('MANAGEMENT', 'ar');
+    await setLocale('ar');
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    bars = await screen.findAllByTestId('bar');
+    expect(bars[0]).toHaveAttribute('x', '0%');
+    expect(bars[1]).toHaveAttribute('x', '75%');
+    expect(within(bars[1]!.closest('li')!).getByText('30 bag')).toBeInTheDocument();
   });
 });

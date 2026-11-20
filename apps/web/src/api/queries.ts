@@ -1,5 +1,6 @@
 import { useMemo, useRef } from 'react';
 import type {
+  DashboardResponse,
   AssetConditionValue,
   AssignAssetInput,
   CreateAssetInput,
@@ -605,6 +606,7 @@ export function createApi(fetcher: Fetcher) {
     approveEditRequest: (id: string, input: { note?: string }) => fetcher<EditRequestView>(`/edit-requests/${id}/approve`, json('POST', input)),
     rejectEditRequest: (id: string, input: { note?: string }) => fetcher<EditRequestView>(`/edit-requests/${id}/reject`, json('POST', input)),
     cancelEditRequest: (id: string) => fetcher<EditRequestView>(`/edit-requests/${id}/cancel`, { method: 'POST' }),
+    getDashboard: () => fetcher<DashboardResponse>('/dashboard'),
     listAlerts: () => fetcher<AlertsResult>('/alerts'),
     listAssets: () => fetcher<Asset[]>('/assets'),
     getAsset: (id: string) => fetcher<AssetDetail>(`/assets/${id}`),
