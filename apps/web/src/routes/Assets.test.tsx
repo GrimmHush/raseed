@@ -30,7 +30,7 @@ const asset = (over: Record<string, unknown> = {}) => ({
 });
 const assignment = (over: Record<string, unknown> = {}) => ({
   id: 'g1', qty: 2, projectId: P1, projectName: 'Westlands', personName: null, issuedAt: '2026-11-10T09:00:00.000Z',
-  expectedReturn: '2026-12-01', returnedAt: null, condition: null, notes: null, issuedById: 'u', issuedByName: 'Saif',
+  expectedReturn: '2026-12-01', returnedAt: null, condition: null, notes: null, returnNotes: null, issuedById: 'u', issuedByName: 'Saif',
   returnedById: null, returnedByName: null, ...over,
 });
 const detail = (assignments: unknown[], over: Record<string, unknown> = {}) => ({
@@ -129,6 +129,91 @@ describe('Assets', () => {
     const row = await screen.findByText('Lost', { selector: 'td' });
     expect(row.closest('tr')!.textContent).toContain(NAIROBI_DAY);
     expect(screen.queryByRole('button', { name: 'Return' })).not.toBeInTheDocument();
+  });
+
+  it('SM deactivates an asset: Assign goes, a badge and Reactivate appear', async () => {
+    let active = true;
+    const mock = openDetail('STORES_MANAGER', {
+      [`/assets/${A1}`]: (init) => {
+        if (init.method === 'PATCH') { active = false; return reply(200, asset({ active })); }
+        return reply(200, detail([], { active }));
+      },
+    });
+    const user = userEvent.setup();
+    expect(await screen.findByRole('button', { name: 'Assign' })).toBeInTheDocument();
+    expect(screen.queryByText('Inactive')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Deactivate' }));
+    expect(await screen.findByText('Inactive')).toBeInTheDocument();
+    const patch = callsTo(mock, `/assets/${A1}`).find(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH');
+    expect(bodyOf(patch)).toEqual({ active: false });
+    expect(screen.queryByRole('button', { name: 'Assign' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Deactivate' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reactivate' })).toBeInTheDocument();
+  });
+
+  it('a deactivated asset can still be returned and read, and Reactivate sends active: true', async () => {
+    let active = false;
+    const mock = openDetail('STORES_MANAGER', {
+      [`/assets/${A1}`]: (init) => {
+        if (init.method === 'PATCH') { active = true; return reply(200, asset({ active })); }
+        return reply(200, detail([assignment()], { active }));
+      },
+    });
+    const user = userEvent.setup();
+    expect(await screen.findByRole('button', { name: 'Return' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Reactivate' }));
+    expect(await screen.findByRole('button', { name: 'Assign' })).toBeInTheDocument();
+    const patch = callsTo(mock, `/assets/${A1}`).find(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH');
+    expect(bodyOf(patch)).toEqual({ active: true });
+    expect(screen.queryByText('Inactive')).not.toBeInTheDocument();
+  });
+
+  it('a storekeeper sees the Inactive badge but no Deactivate or Reactivate', async () => {
+    openDetail('STOREKEEPER', { [`/assets/${A1}`]: reply(200, detail([], { active: false })) });
+    expect(await screen.findByText('Inactive')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reactivate' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Deactivate' })).not.toBeInTheDocument();
+  });
+
+  it('ASSET_INACTIVE on assign is translated', async () => {
+    openDetail('STORES_MANAGER', {
+      [`/assets/${A1}`]: reply(200, detail([])),
+      [`/assets/${A1}/assign`]: reply(409, { code: 'ASSET_INACTIVE', details: { assetId: A1 } }),
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Assign' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.selectOptions(within(dialog).getByLabelText('Project'), P1);
+    await user.click(within(dialog).getByRole('button', { name: 'Assign' }));
+    expect(await within(dialog).findByText('This asset is deactivated. Reactivate it before assigning it.')).toBeInTheDocument();
+  });
+
+  it('a failed deactivation shows the server error and keeps the asset as it was', async () => {
+    openDetail('STORES_MANAGER', {
+      [`/assets/${A1}`]: (init) => (init.method === 'PATCH' ? reply(403, { code: 'FORBIDDEN' }) : reply(200, detail([]))),
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Deactivate' }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Assign' })).toBeInTheDocument();
+  });
+
+  it('history shows the issue notes and the return notes separately', async () => {
+    openDetail('ACCOUNTANT', {
+      [`/assets/${A1}`]: reply(200, detail([
+        assignment({ notes: 'for the slab pour', returnNotes: 'handle cracked', returnedAt: LATE, condition: 'DAMAGED', returnedByName: 'Saif' }),
+      ])),
+    });
+    const row = await screen.findByTestId('assignment-row');
+    expect(within(row).getByTestId('issue-notes').textContent).toBe('for the slab pour');
+    expect(within(row).getByTestId('return-notes').textContent).toBe('handle cracked');
+  });
+
+  it('the list marks a deactivated asset', async () => {
+    openList('ACCOUNTANT', { '/assets': reply(200, [asset({ active: false }), asset({ id: 'x2', name: 'Drill' })]) });
+    const rows = await screen.findAllByTestId('asset-row');
+    expect(within(rows[0]!).getByText('Inactive')).toBeInTheDocument();
+    expect(within(rows[1]!).queryByText('Inactive')).not.toBeInTheDocument();
   });
 
   it('storekeeper sees no write actions', async () => {

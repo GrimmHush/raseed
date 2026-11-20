@@ -834,6 +834,23 @@ describe('MovementEntry', () => {
       expect(bodyOf(posts(mock, '/movements/issue')[0])).toMatchObject({ block: 'Block B', floor: '3', apartment: '12' });
     });
 
+    it('clears the apartment after a save but keeps block, floor and element for the next entry', async () => {
+      const mock = open('STOREKEEPER', issueTarget({ [LISTS]: blockList }));
+      const u = userEvent.setup();
+      await toIssue(u);
+      await u.selectOptions(await screen.findByLabelText('Block'), 'Block B');
+      fireEvent.change(screen.getByLabelText('Floor'), { target: { value: '3' } });
+      fireEvent.change(screen.getByLabelText('Apartment'), { target: { value: '12' } });
+      await pickCement(u);
+      setQty('4');
+      await submit(u);
+      await waitFor(() => expect(posts(mock, '/movements/issue')).toHaveLength(1));
+      await screen.findByText('Movement recorded.');
+      expect(screen.getByLabelText('Apartment')).toHaveValue('');
+      expect(screen.getByLabelText('Block')).toHaveValue('Block B');
+      expect(screen.getByLabelText('Floor')).toHaveValue('3');
+    });
+
     it('re-reads the lists when the project changes and clears the tags', async () => {
       const LISTS_P2 = `/projects/${P2}/lists`;
       const mock = open('STORES_MANAGER', {

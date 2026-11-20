@@ -250,9 +250,10 @@ export class CorrectionsService {
   }
 
   /** D-020's table, from `actionsFor`. A creator whose window has closed is told so, not just refused. */
+  // `projectArchived: false`: both callers ran `assertWritable` first, which refuses an archived project (PROJECT_ARCHIVED) before this table is read.
   private assertPermitted(target: Target, action: 'void' | 'correct'): void {
     const { userId, role } = currentTenant();
-    const allowed = actionsFor(target, { userId, role }, new Date());
+    const allowed = actionsFor({ ...target, projectArchived: false }, { userId, role }, new Date());
     if (allowed[action]) return;
     if (allowed.requestEdit) {
       throw new DomainException(ERROR_CODES.EDIT_WINDOW_CLOSED, HttpStatus.FORBIDDEN, { movementId: target.id });
