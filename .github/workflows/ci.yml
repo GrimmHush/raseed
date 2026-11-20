@@ -149,9 +149,12 @@ jobs:
 
       # The PDF exports (D-033) print with Chromium through playwright-core; the
       # e2e suite renders real PDFs, so the API's Chromium and its system
-      # libraries must be installed before it runs.
+      # libraries must be installed before it runs. The api package depends on
+      # playwright-core only, so its CLI is `playwright-core` (there is no
+      # `playwright` binary there), which installs the browser revision that
+      # playwright-core version expects.
       - name: Install Chromium for the API
-        run: pnpm --filter @raseed/api exec playwright install --with-deps chromium
+        run: pnpm --filter @raseed/api exec playwright-core install --with-deps chromium
 
       # No inline env block: the suite reads the .env written above via
       # test/setup-env.ts. Duplicating the URLs here would let the two drift,
@@ -280,10 +283,11 @@ jobs:
       - run: pnpm --filter @raseed/api build
       - run: npx playwright install --with-deps chromium
       # The API that Playwright starts prints the PDF exports (D-033) with its own
-      # playwright-core; install its Chromium explicitly rather than rely on the
-      # root @playwright/test pinning the same browser revision.
+      # playwright-core; install its Chromium explicitly, with playwright-core's
+      # own CLI (the api package has no `playwright` binary), rather than rely on
+      # the root @playwright/test pinning the same browser revision.
       - name: Install Chromium for the API
-        run: pnpm --filter @raseed/api exec playwright install chromium
+        run: pnpm --filter @raseed/api exec playwright-core install --with-deps chromium
       - name: browser e2e
         run: pnpm test:e2e:browser
       - name: Upload Playwright report
