@@ -5,8 +5,6 @@ import {
   ERROR_CODES,
   MovementType,
   ProjectStatus,
-  TransferStatus,
-  UNIT_COST_DP,
   dec,
   zonedDayBounds,
   type Decimal,
@@ -22,6 +20,7 @@ import { compareMovements, type MovementOrderKey } from '../valuation/movement-o
 import type { ValuedMovement } from '../valuation/replay';
 import { ValuationService, type ProjectedLedger } from '../valuation/valuation.service';
 import { actionsFor } from './movement-actions';
+import { ZERO_BALANCE as ZERO, combineBalances as combine, inTransitQtyByItem, type Balance } from './stock-figures';
 
 type LedgerRowShape = ProjectedLedger['rows'][number];
 
@@ -63,14 +62,6 @@ const PAGE_SELECT = {
   replacedBy: { select: { id: true } },
 } satisfies Prisma.MovementSelect;
 
-
-interface Balance {
-  qty: Decimal;
-  avgCost: Decimal;
-  value: Decimal;
-}
-
-const ZERO: Balance = { qty: dec(0), avgCost: dec(0), value: dec(0) };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -283,24 +274,9 @@ export class ItemCardService {
     return { ...balanceOut(total), provisional: pending > 0, inTransitQty: (await this.inTransitQty(query.itemId, scope)).toString() };
   }
 
-  /**
-   * HANDOVER section 7.5: stock in transit belongs to neither store until received, so it is
-   * reported beside `qty`, never inside it. It is the sent quantity of every DISPATCHED line of
-   * the item leaving or entering the project in scope (every project for the consolidated view).
-   * A line counts once even when both ends are in scope.
-   */
+  /** Section 7.5's in-transit quantity for one item (`inTransitQtyByItem` is the one definition). */
   private async inTransitQty(itemId: string, projectId: string | null): Promise<Decimal> {
-    const sum = await this.prisma.db.transferLine.aggregate({
-      where: {
-        itemId,
-        transfer: {
-          status: TransferStatus.DISPATCHED,
-          ...(projectId ? { OR: [{ fromProjectId: projectId }, { toProjectId: projectId }] } : {}),
-        },
-      },
-      _sum: { sentQty: true },
-    });
-    return dec(sum._sum.sentQty?.toString() ?? 0);
+    return (await inTransitQtyByItem(this.prisma.db, projectId, itemId)).get(itemId) ?? dec(0);
   }
 
   /**
@@ -326,17 +302,4 @@ export class ItemCardService {
     if (!project) throw DomainException.notFound('project');
     return projectId;
   }
-}
-
-/**
- * The balance across projects. One project's balance is its own (so its stored average is
- * not re-derived); several are summed and the average re-derived from quantity and value.
- */
-function combine(balances: readonly Balance[]): Balance {
-  if (balances.length === 0) return ZERO;
-  if (balances.length === 1) return balances[0]!;
-  const qty = balances.reduce((sum, b) => sum.plus(b.qty), dec(0));
-  const value = balances.reduce((sum, b) => sum.plus(b.value), dec(0));
-  const avgCost = qty.greaterThan(0) ? value.dividedBy(qty).toDecimalPlaces(UNIT_COST_DP) : dec(0);
-  return { qty, avgCost, value };
 }
