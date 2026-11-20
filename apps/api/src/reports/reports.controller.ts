@@ -1,6 +1,8 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Controller, Get, Param, Query, Res, StreamableFile } from '@nestjs/common';
+import type { Response } from 'express';
 import { reportIdSchema, reportQuerySchemaFor, type ReportIdValue } from '@raseed/shared';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { renderExcel } from './excel.renderer';
 import { ReportsService } from './reports.service';
 import type { ReportResult } from './report.types';
 
@@ -13,6 +15,28 @@ import type { ReportResult } from './report.types';
 @Controller('reports')
 export class ReportsController {
   constructor(private readonly reports: ReportsService) {}
+
+  /**
+   * D-033: the same report as an Excel workbook. Declared before `:id` so the `.xlsx` suffix is never
+   * swallowed as part of an id; it goes through the same `run`, so scope and 403 are the JSON route's.
+   */
+  @Get(':id.xlsx')
+  async xlsx(
+    @Param('id', new ZodValidationPipe(reportIdSchema)) id: ReportIdValue,
+    @Query() raw: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
+    const query = new ZodValidationPipe(reportQuerySchemaFor(id)).transform(raw);
+    const result = await this.reports.run(id, query, await this.reports.callerLocale());
+    const file = await renderExcel(result);
+    const day = await this.reports.companyDay(result.generatedAt);
+    res.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="${id.toLowerCase().replace(/_/g, '-')}-${day}.xlsx"`,
+      'Cache-Control': 'no-store',
+    });
+    return new StreamableFile(file);
+  }
 
   @Get(':id')
   async json(@Param('id', new ZodValidationPipe(reportIdSchema)) id: ReportIdValue, @Query() raw: unknown): Promise<ReportResult> {

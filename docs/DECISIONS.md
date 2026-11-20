@@ -38,6 +38,39 @@ nothing on it is project-scoped), returns `DashboardResponse`:
 
 ---
 
+## D-033 — Excel exports (the PDF half follows with Task 5)
+
+**Date:** 2026-11-20
+**Status:** Accepted (M3b plan decision, Task 4).
+
+**Context.** HANDOVER §2 names exceljs and §12 makes exports follow the user's language. An export
+that recomputed figures would drift from the screen (D-030).
+
+**Decision.**
+- `GET /reports/:id.xlsx` (same query schema, same `ReportsService.run`, so the same roles and the
+  same 403s as the JSON route, D-031) returns `renderExcel(result)` from `excel.renderer.ts`. The
+  route is declared before `:id` so the suffix is never read as part of an id. The renderer formats,
+  never computes, filters or reorders; it uses the server's `name` (already in the user's language).
+- One sheet per section (`sections`, in order; rows chosen by `row.section`), else one sheet named
+  for the title. Sheet names drop `[]:*?/\`, are cut to 31 characters and made unique.
+- Frozen header row, autofilter over the header and data rows, bold header; `SUBTOTAL` rows bold with
+  the server's values. Arabic sheets set `rightToLeft`.
+- Cells: `qty` `#,##0.000`, `money` `#,##0.00`, `percent` `0.0"%"`, `int` `#,##0`. A Decimal string
+  becomes a JS number only here, at the display boundary. `date` cells are real Excel dates built with
+  `Date.UTC` from the company day (no timezone shift), formatted `yyyy-mm-dd`. Text is always written
+  as a string, never as a formula.
+- The server's `totals` go in a bold row after one blank row, outside the autofilter, labelled with the
+  catalogue word `total`; when `provisional`, a note (catalogue word) follows. For sectioned reports
+  both are on the first sheet only, so a sum over the workbook never counts them twice.
+- Filename `<report>-<company-day>.xlsx`, ASCII only (`stock-on-hand-2026-11-20.xlsx`); the day comes
+  from `generatedAt` in the company zone (`ReportsService.companyDay`). `Cache-Control: no-store`.
+- Dependency: `exceljs` 4.4.0 (MIT), pinned exactly (M3b-R1).
+
+**Consequences.** Excel and screen cannot disagree: the e2e parses the workbook back and compares
+every value and the total with the JSON. The PDF half of D-033 (Task 5) is added when it lands.
+
+---
+
 ## D-032 — Report definitions: stock on hand, valuation, movers, consumption, plan vs actual, transfers, returns, audit log
 
 **Date:** 2026-11-20

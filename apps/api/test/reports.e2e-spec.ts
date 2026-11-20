@@ -1,3 +1,4 @@
+import ExcelJS from 'exceljs';
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
 import { UNIT_COST_DP, dayInZone, dec, type RoleValue } from '@raseed/shared';
@@ -709,6 +710,102 @@ describe('reports', () => {
       const res = await get('/reports/STOCK_ON_HAND?projectId=00000000-0000-4000-8000-000000000000', sm.token).expect(404);
       expect(res.body.code).toBe('NOT_FOUND');
       expect((await get('/reports/NOPE', sm.token).expect(422)).body.code).toBe('VALIDATION_FAILED');
+    });
+  });
+
+  // D-033 (Excel): the workbook is rendered from the same ReportResult the JSON route returns.
+  describe('excel exports', () => {
+    const period = { from: '2026-01-01', to: '2036-01-01' };
+    const xlsx = async (id: string, query: Record<string, string>, t: string) => {
+      const res = await get(`/reports/${id}.xlsx?${new URLSearchParams(query).toString()}`, t)
+        .buffer(true)
+        .parse((r, cb) => {
+          const chunks: Buffer[] = [];
+          r.on('data', (c: Buffer) => chunks.push(c));
+          r.on('end', () => cb(null, Buffer.concat(chunks)));
+        })
+        .expect(200);
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(res.body as ArrayBuffer);
+      return { res, wb };
+    };
+
+    it('serves the workbook with the xlsx type and an ASCII filename; totals equal the JSON to the cent', async () => {
+      await stockFixture();
+      const q = { projectId: projectA };
+      const json = await report('STOCK_ON_HAND', q, sm.token);
+      const { res, wb } = await xlsx('STOCK_ON_HAND', q, sm.token);
+      expect(res.headers['content-type']).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      expect(res.headers['content-disposition']).toMatch(/^attachment; filename="stock-on-hand-\d{4}-\d{2}-\d{2}\.xlsx"$/);
+
+      const ws = wb.worksheets[0]!;
+      expect(ws.views[0]).toMatchObject({ state: 'frozen', ySplit: 1 });
+      const valueCol = json.columns.findIndex((c) => c.key === 'value') + 1;
+      const nameCol = json.columns.findIndex((c) => c.key === 'name') + 1;
+      expect(valueCol).toBeGreaterThan(0);
+      // Item rows, in the server's order, with the server's values.
+      json.rows.forEach((row, i) => {
+        expect(ws.getRow(i + 2).getCell(nameCol).value).toBe(row.name);
+        expect(ws.getRow(i + 2).getCell(valueCol).value).toBe(Number(row.value));
+      });
+      const totalRow = ws.getRow(json.rows.length + 3);
+      expect(totalRow.getCell(valueCol).value).toBe(Number(json.totals!.value));
+      expect(totalRow.getCell(valueCol).value).toBe(
+        json.rows.reduce((acc, r) => acc.plus(r.value!), dec(0)).toNumber(),
+      );
+    });
+
+    it('routes .xlsx for every report id and never lets :id swallow it', async () => {
+      await stockFixture();
+      for (const id of [
+        'STOCK_ON_HAND',
+        'STOCK_VALUATION',
+        'MOVERS',
+        'CONSUMPTION',
+        'PLAN_VS_ACTUAL',
+        'TRANSFERS',
+        'RETURNS',
+        'AUDIT_LOG',
+      ]) {
+        const { res, wb } = await xlsx(id, period, founder.token);
+        expect(res.headers['content-disposition']).toContain(`filename="${id.toLowerCase().replace(/_/g, '-')}-`);
+        expect(wb.worksheets.length).toBeGreaterThan(0);
+      }
+    });
+
+    it('arabic user: right-to-left sheet, Arabic labels, SUBTOTAL rows bold, totals equal the JSON', async () => {
+      await stockFixture();
+      await ctx.owner.user.update({ where: { id: founder.id }, data: { locale: 'ar' } });
+      const q = { projectId: projectA };
+      const json = await report('STOCK_VALUATION', q, founder.token);
+      const { wb } = await xlsx('STOCK_VALUATION', q, founder.token);
+      const ws = wb.worksheets[0]!;
+      expect(ws.views[0]!.rightToLeft).toBe(true);
+      expect(ws.getRow(1).getCell(1).value).toBe(json.columns[0]!.label);
+      const nameCol = json.columns.findIndex((c) => c.key === 'name') + 1;
+      const valueCol = json.columns.findIndex((c) => c.key === 'value') + 1;
+      const tile = json.rows.findIndex((r) => r.code === 'TIL-01');
+      expect(ws.getRow(tile + 2).getCell(nameCol).value).toBe('بلاط أرضي');
+      const sub = json.rows.findIndex((r) => r.rowKind === 'SUBTOTAL');
+      expect(ws.getRow(sub + 2).font?.bold).toBe(true);
+      expect(ws.getRow(json.rows.length + 3).getCell(valueCol).value).toBe(Number(json.totals!.value));
+    });
+
+    it('movers: one sheet per section', async () => {
+      await stockFixture();
+      const { wb } = await xlsx('MOVERS', { ...period, projectId: projectA }, sm.token);
+      expect(wb.worksheets.map((w) => w.name)).toEqual(['Fast movers', 'Slow movers']);
+    });
+
+    // Review Focus 3: the xlsx route calls the same run, so it inherits every 403.
+    it('keeps the scope rules: 403 for the consolidated view, other projects and the wrong role', async () => {
+      await get('/reports/STOCK_ON_HAND.xlsx', skA.token).expect(403);
+      await get(`/reports/STOCK_ON_HAND.xlsx?projectId=${projectB}`, skA.token).expect(403);
+      await get(`/reports/STOCK_ON_HAND.xlsx?projectId=${projectB}`, accA.token).expect(403);
+      const res = await get(`/reports/STOCK_VALUATION.xlsx?projectId=${projectA}`, skA.token).expect(403);
+      expect(res.body.code).toBe('FORBIDDEN');
+      await get(`/reports/AUDIT_LOG.xlsx?${new URLSearchParams(period).toString()}`, sm.token).expect(403);
+      await xlsx('STOCK_ON_HAND', { projectId: projectA }, skA.token);
     });
   });
 
