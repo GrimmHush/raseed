@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { formatInt, IMPORT_TEMPLATES, ImportKind, Role, type ImportKindValue, type LocaleValue } from '@raseed/shared';
+import { formatInt, IMPORT_MAX_FILE_BYTES, IMPORT_MAX_ROWS, IMPORT_TEMPLATES, ImportKind, Role, type ImportKindValue, type LocaleValue } from '@raseed/shared';
 import { useAuth } from '../auth/AuthProvider';
 import { AppHeader } from '../components/AppHeader';
 
@@ -25,6 +25,8 @@ export function ImportGuide() {
   const { session } = useAuth();
   const ar = locale === 'ar';
   const canImport = session?.user.role === Role.STORES_MANAGER;
+  // The caps come from the API's own constants (D-039), so the guide cannot state other ones.
+  const limits = { rows: formatInt(IMPORT_MAX_ROWS, locale), mb: formatInt(IMPORT_MAX_FILE_BYTES / (1024 * 1024), locale) };
 
   return (
     <div className="min-h-dvh">
@@ -48,7 +50,7 @@ export function ImportGuide() {
                 <p className="mt-2 text-slate-700">{t(`steps.${n}.body`)}</p>
                 {n === 3 && (
                   <ul className="mt-2 list-disc space-y-1 ps-6 text-sm text-slate-700">
-                    {RULES.map((rule) => <li key={rule}>{t(`steps.3.rules.${rule}`)}</li>)}
+                    {RULES.map((rule) => <li key={rule}>{t(`steps.3.rules.${rule}`, rule === 'formulas' ? limits : undefined)}</li>)}
                   </ul>
                 )}
                 <img
@@ -87,7 +89,7 @@ export function ImportGuide() {
                       {template.columns.map((c) => (
                         <tr key={c.key}>
                           <td className="px-3 py-2 align-top font-semibold text-slate-900">
-                            <span data-label>{ar ? c.labelAr : c.labelEn}</span>
+                            <span>{ar ? c.labelAr : c.labelEn}</span>
                             {c.required && <span aria-hidden="true" className="text-red-700"> *</span>}
                           </td>
                           <td className={`px-3 py-2 align-top ${c.required ? 'font-semibold text-red-800' : 'text-slate-600'}`}>
@@ -104,6 +106,14 @@ export function ImportGuide() {
               </div>
             );
           })}
+        </section>
+
+        <section aria-labelledby="guide-notes" className={`${SECTION} space-y-2`}>
+          <h2 id="guide-notes" className="text-xl font-bold text-slate-900">{t('notes.title')}</h2>
+          <ul className="list-disc space-y-1 ps-6 text-slate-700">
+            <li>{t('notes.openingDate')}</li>
+            <li>{t('notes.reimport')}</li>
+          </ul>
         </section>
 
         <section aria-labelledby="guide-order" className={`${SECTION} space-y-2`}>

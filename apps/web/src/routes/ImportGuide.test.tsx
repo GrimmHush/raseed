@@ -51,7 +51,13 @@ describe('ImportGuide', () => {
     const items = await screen.findByRole('table', { name: 'Items' });
     const rows = within(items).getAllByRole('row').slice(1);
     const columns = IMPORT_TEMPLATES[ImportKind.ITEMS].columns;
-    expect(rows.map((r) => within(r).getAllByRole('cell')[0]!.querySelector('[data-label]')!.textContent)).toEqual(columns.map((c) => c.labelEn));
+    rows.forEach((row, i) => {
+      // The label cell reads "<label>" or "<label> *" (the star is the required marker).
+      const first = within(row).getAllByRole('cell')[0]!;
+      expect(within(first).getByText(columns[i]!.labelEn, { exact: true })).toBeInTheDocument();
+      expect(first.textContent).toBe(columns[i]!.required ? `${columns[i]!.labelEn} *` : columns[i]!.labelEn);
+    });
+    expect(rows).toHaveLength(columns.length);
     rows.forEach((row, i) => {
       const cells = within(row).getAllByRole('cell');
       expect(cells[1]).toHaveTextContent(columns[i]!.required ? 'Required' : 'Optional');
@@ -72,6 +78,15 @@ describe('ImportGuide', () => {
     expect(order).toHaveTextContent('start of their day');
   });
 
+  it('states the file caps from the shared limits, and the notes on blank opening dates and re-imports', async () => {
+    open();
+    expect(await screen.findByText(/At most 5,000 rows and 5 MB per file\./)).toBeInTheDocument();
+    expect(screen.getByText(/negative balances must be acknowledged before you confirm/)).toBeInTheDocument();
+    const notes = screen.getByRole('region', { name: 'Good to know' });
+    expect(notes).toHaveTextContent('A blank date in an opening balances file means the day of the upload.');
+    expect(notes).toHaveTextContent('Uploading data that was already imported is refused.');
+  });
+
   it('renders in Arabic, rtl, with the Arabic labels and the Arabic screenshots', async () => {
     await setLocale('ar');
     open('STORES_MANAGER', 'ar');
@@ -82,8 +97,11 @@ describe('ImportGuide', () => {
       [1, 2, 3, 4, 5, 6].map((n) => `/guide/ar/step-${n}.png`),
     );
     const items = screen.getByRole('table', { name: 'الأصناف' });
-    const labels = within(items).getAllByRole('row').slice(1).map((r) => r.querySelector('[data-label]')!.textContent);
-    expect(labels).toEqual(IMPORT_TEMPLATES[ImportKind.ITEMS].columns.map((c) => c.labelAr));
+    const arRows = within(items).getAllByRole('row').slice(1);
+    expect(arRows).toHaveLength(IMPORT_TEMPLATES[ImportKind.ITEMS].columns.length);
+    IMPORT_TEMPLATES[ImportKind.ITEMS].columns.forEach((c, i) => {
+      expect(within(within(arRows[i]!).getAllByRole('cell')[0]!).getByText(c.labelAr, { exact: true })).toBeInTheDocument();
+    });
     expect(within(items).getAllByText('مطلوب').length).toBe(IMPORT_TEMPLATES[ImportKind.ITEMS].columns.filter((c) => c.required).length);
   });
 
