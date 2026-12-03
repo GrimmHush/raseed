@@ -1,8 +1,9 @@
-import { Body, Controller, HttpCode, HttpStatus, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
-import { ERROR_CODES, SYNC_BATCH_MAX, syncBatchSchema, type SyncResponse } from '@raseed/shared';
+import { ERROR_CODES, SYNC_BATCH_MAX, syncBatchSchema, type SyncReference, type SyncResponse } from '@raseed/shared';
 import { DomainException } from '../common/errors/domain.exception';
 import { ManualTenantTransaction } from '../tenancy/transaction-timeout.decorator';
+import { SyncReferenceService } from './sync-reference.service';
 import { SyncService } from './sync.service';
 
 /**
@@ -12,7 +13,20 @@ import { SyncService } from './sync.service';
  */
 @Controller('sync')
 export class SyncController {
-  constructor(private readonly sync: SyncService) {}
+  constructor(
+    private readonly sync: SyncService,
+    private readonly reference: SyncReferenceService,
+  ) {}
+
+  /**
+   * D-045: the read-only snapshot that fills the offline cache, for the caller's scope. Every role:
+   * each part holds only what that role can already read online. One request transaction (the
+   * interceptor's), so the parts agree with each other.
+   */
+  @Get('reference')
+  snapshot(): Promise<SyncReference> {
+    return this.reference.snapshot();
+  }
 
   /**
    * @ManualTenantTransaction: the global interceptor opens no transaction; the service opens one per
