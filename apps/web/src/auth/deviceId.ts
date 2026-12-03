@@ -58,7 +58,16 @@ function writeMirror(id: string): void {
  * The device id, reconciling the two stores. IndexedDB wins when they disagree, as the primary copy;
  * a localStorage-only id (every install before B5) is adopted, so existing sessions keep their device.
  */
-export async function resolveDeviceId(): Promise<string> {
+export function resolveDeviceId(): Promise<string> {
+  // Concurrent first calls (boot and the snapshot save, say) share one read, so they cannot each
+  // mint a different id when both stores are empty.
+  inflight ??= reconcile().finally(() => { inflight = null; });
+  return inflight;
+}
+
+let inflight: Promise<string> | null = null;
+
+async function reconcile(): Promise<string> {
   try {
     const stored = (await db.session.get(ROW))?.value;
     if (typeof stored === 'string' && stored) {

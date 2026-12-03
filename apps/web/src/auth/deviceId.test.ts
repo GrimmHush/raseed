@@ -77,6 +77,13 @@ describe('resolveDeviceId (B5: IndexedDB with a localStorage mirror)', () => {
     expect(await stored()).toBe(second);
   });
 
+  it('gives concurrent first calls one id, not one each', async () => {
+    const [a, b] = await Promise.all([resolveDeviceId(), resolveDeviceId()]);
+    expect(a).toBe(b);
+    expect(await stored()).toBe(a);
+    expect(localStorage.getItem('raseed.deviceId')).toBe(a);
+  });
+
   it('falls back to localStorage when IndexedDB fails', async () => {
     vi.spyOn(db.session, 'get').mockRejectedValue(new Error('idb blocked'));
     localStorage.setItem('raseed.deviceId', 'only-local');

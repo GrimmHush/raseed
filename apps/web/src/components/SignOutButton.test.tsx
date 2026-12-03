@@ -59,6 +59,7 @@ describe('SignOutButton', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Log out anyway' }));
     await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('out'));
+    expect(callsTo(api, '/auth/logout')).toHaveLength(1);
     await waitFor(async () => expect(await readSnapshot()).toBeNull());
     expect(await db.reference.count()).toBe(0);
     expect(await db.outbox.count()).toBe(2);

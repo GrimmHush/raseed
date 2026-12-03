@@ -4,7 +4,7 @@ import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initI18n, setLocale } from '../i18n';
 import { db } from '../offline/db';
-import { isLogoutPending, readSnapshot, readStoragePersisted } from '../offline/session';
+import { isLogoutPending, readSnapshot, readStoragePersisted, setLogoutPending, settled } from '../offline/session';
 import { callsTo, reply, stubApi } from '../test/stubApi';
 import { AuthProvider, useAuth } from './AuthProvider';
 
@@ -399,7 +399,69 @@ describe('AuthProvider', () => {
     it('signs in where the browser has no storage manager', async () => {
       stubApi({ '/auth/login': reply(200, session('tok1')) });
       await loginFirst();
+      await settled();
       expect(await readStoragePersisted()).toBeNull();
+    });
+
+    it('asks for persistent storage after a boot refresh too (T3-d)', async () => {
+      const persist = vi.fn().mockResolvedValue(true);
+      Object.defineProperty(navigator, 'storage', { value: { persist }, configurable: true });
+      try {
+        stubApi({ '/auth/refresh': reply(200, session('restored')) });
+        render(<AuthProvider><Probe /></AuthProvider>);
+        await waitFor(() => expect(state()).toHaveTextContent('in:restored'));
+        await waitFor(async () => expect(await readStoragePersisted()).toBe(true));
+        expect(persist).toHaveBeenCalledTimes(1);
+      } finally {
+        Reflect.deleteProperty(navigator, 'storage');
+      }
+    });
+
+    it('keeps an unfinished sign-out pending when the server answers the logout with an error', async () => {
+      await setLogoutPending(true);
+      const api = stubApi({ '/auth/refresh': reply(200, session('tok9')), '/auth/logout': reply(500, { code: 'INTERNAL' }) });
+      render(<AuthProvider><Probe /></AuthProvider>);
+      await waitFor(() => expect(callsTo(api, '/auth/logout')).toHaveLength(1));
+      await waitFor(() => expect(state()).toHaveTextContent('out'));
+      await settled();
+      expect(await isLogoutPending()).toBe(true);
+    });
+
+    it('drops the pending sign-out when the server refuses the session it would end', async () => {
+      await setLogoutPending(true);
+      const api = stubApi({ '/auth/refresh': reply(200, session('tok9')), '/auth/logout': reply(401, { code: 'SESSION_REPLACED' }) });
+      render(<AuthProvider><Probe /></AuthProvider>);
+      await waitFor(() => expect(callsTo(api, '/auth/logout')).toHaveLength(1));
+      await waitFor(async () => expect(await isLogoutPending()).toBe(false));
+    });
+
+    it('refuses offline mode while a sign-out is still pending', async () => {
+      await seed();
+      await setLogoutPending(true);
+      goOffline();
+      render(<AuthProvider><Probe /></AuthProvider>);
+      await waitFor(() => expect(state()).toHaveTextContent('out'));
+      expect(screen.getByTestId('mode')).toHaveTextContent('online');
+    });
+
+    it('does not reconnect again through an authedFetch captured while offline', async () => {
+      await seed();
+      goOffline();
+      let captured: ReturnType<typeof useAuth>['authedFetch'] | null = null;
+      function Capture() {
+        const { authedFetch, offline } = useAuth();
+        if (offline) captured ??= authedFetch;
+        return null;
+      }
+      render(<AuthProvider><Probe /><Capture /></AuthProvider>);
+      await waitFor(() => expect(screen.getByTestId('mode')).toHaveTextContent('offline'));
+
+      const api = stubApi({ '/auth/refresh': reply(200, session('tok2')), '/me/locale': reply(200, {}) });
+      window.dispatchEvent(new Event('online'));
+      await waitFor(() => expect(screen.getByTestId('mode')).toHaveTextContent('online'));
+      await captured!('/me/locale');
+      // The reconnect's refresh only: the stale callback must see that offline mode has ended.
+      expect(callsTo(api, '/auth/refresh')).toHaveLength(1);
     });
   });
 });

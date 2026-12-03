@@ -88,7 +88,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(false);
   const [restoring, setRestoring] = useState(true);
-  const [offline, setOffline] = useState(false);
+  const [offline, setOfflineState] = useState(false);
+  // Read by authedFetch, which a page may hold from an earlier render: a callback captured while
+  // offline must see the reconnect at once, not reconnect again with a stale flag.
+  const offlineRef = useRef(false);
+  const setOffline = useCallback((next: boolean) => {
+    offlineRef.current = next;
+    setOfflineState(next);
+  }, []);
   const [notice, setNotice] = useState<SignedOutNotice | null>(null);
   const token = session?.accessToken;
   // The alert total is one user's: drop it whenever the session ends or another user is adopted.
@@ -119,23 +126,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!active) return;
         if (await isLogoutPending()) {
           // A sign-out made offline: finish it now rather than restore the session it ended.
+          // Done only when the server ended the session or refused it; a network or server error
+          // leaves the cookie valid, so the next boot tries again.
           try {
             await apiFetch('/auth/logout', { method: 'POST' }, restored.accessToken);
             void setLogoutPending(false);
           } catch (error) {
-            if (!isNetwork(error)) void setLogoutPending(false);
+            if (isAuthRefusal(error)) void setLogoutPending(false);
           }
           return;
         }
         // Deliberately not `adopt`: that calls setLocale, which could undo a
         // language toggle that failed to persist to the server.
-        if (active) setSession(restored);
+        if (!active) return;
+        setSession(restored);
+        // B5 (T3-d): a user signed in before this shipped never passes through adopt.
+        void requestPersistentStorage();
       })
       .catch(async (error: unknown) => {
         if (isNetwork(error)) {
           // D-046 cold start offline: this device's snapshot, if there is one, opens offline mode.
-          const [snapshot, deviceId] = await Promise.all([readSnapshot(), resolveDeviceId()]);
-          if (active && snapshot && snapshot.deviceId === deviceId) {
+          // Not while a sign-out made offline is unfinished: that user asked to leave.
+          const [snapshot, deviceId, leaving] = await Promise.all([readSnapshot(), resolveDeviceId(), isLogoutPending()]);
+          if (active && !leaving && snapshot && snapshot.deviceId === deviceId) {
             setSession({ accessToken: '', user: snapshot.user, company: snapshot.company });
             setOffline(true);
           }
@@ -152,7 +165,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       .finally(() => { if (active) setRestoring(false); });
     return () => { active = false; };
-  }, [refreshSession]);
+  }, [refreshSession, setOffline]);
 
   /** B7: a replaced, inactive or expired session clears the snapshot and reference, keeping the outbox. */
   const endSession = useCallback((why: SignedOutNotice) => {
@@ -160,7 +173,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setOffline(false);
     setNotice(why);
     void clearSessionData();
-  }, []);
+  }, [setOffline]);
 
   /**
    * Leaves offline mode by refreshing. NETWORK (or a server error) keeps offline mode; a refused
@@ -176,7 +189,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (isAuthRefusal(error)) endSession(terminalNotice(error) ?? ERROR_CODES.UNAUTHENTICATED);
       throw error;
     }
-  }, [refreshSession, endSession]);
+  }, [refreshSession, endSession, setOffline]);
 
   useEffect(() => {
     if (!offline) return undefined;
@@ -194,7 +207,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await setLocale(next.user.locale);
     // B5: once per device, on the first sign-in; the answer is kept for the sync page.
     void requestPersistentStorage();
-  }, []);
+  }, [setOffline]);
 
   const signup = useCallback(async (input: SignupInput) => {
     setLoading(true);
@@ -217,7 +230,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const authedFetch = useCallback(
     async <T,>(path: string, init: RequestInit = {}): Promise<T> => {
-      if (offline) {
+      if (offlineRef.current) {
         // No token is held offline: the call first tries to get one. While there is still no
         // connection this throws NETWORK, which callers already treat as "no connection".
         const fresh = await reconnect();
@@ -263,7 +276,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [token, offline, reconnect, refreshSession, endSession],
+    [token, reconnect, refreshSession, endSession],
   );
 
   const logout = useCallback(async () => {
@@ -284,7 +297,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // A deliberate logout needs no "please log in" notice; a replaced session still does.
       setNotice((current) => (current === ERROR_CODES.UNAUTHENTICATED ? null : current));
     }
-  }, [authedFetch]);
+  }, [authedFetch, setOffline]);
 
   const updateSessionCompany = useCallback((patch: Partial<Pick<SessionCompany, 'name' | 'timezone'>>) => {
     setSession((current) => (current ? { ...current, company: { ...current.company, ...patch } } : current));
