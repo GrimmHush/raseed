@@ -5,6 +5,7 @@ import { AppNav } from './AppNav';
 import { LanguageToggle } from './LanguageToggle';
 import { SignOutButton } from './SignOutButton';
 import { SyncIndicator } from './SyncIndicator';
+import { UpdateBanner } from './UpdateBanner';
 
 export function AppHeader() {
   const { t } = useTranslation('common');
@@ -12,6 +13,7 @@ export function AppHeader() {
 
   return (
     <header className="border-b border-slate-200 bg-white">
+      <UpdateBanner />
       <AlertBanner />
       <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 p-4">
         <div className="flex items-baseline gap-2">

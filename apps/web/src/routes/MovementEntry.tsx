@@ -47,6 +47,7 @@ import { Input } from '../components/ui/Input';
 import { SelectField } from '../components/ui/SelectField';
 import { isNetworkFailure, projectFromCache, useCacheRead } from '../offline/cache';
 import { useOffline } from '../offline/OfflineProvider';
+import { useDirtyForm } from '../pwa/dirtyForm';
 import { earlyBalanceCheck } from '../offline/outbox';
 
 /** `create` records a new movement; `correct` voids one and enters its replacement; `request` asks a manager to do either. */
@@ -225,6 +226,7 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
   const [approvalReason, setApprovalReason] = useState('');
   const [approvalReasonError, setApprovalReasonError] = useState(false);
   const attempted = useRef<IssueBody | null>(null);
+  useDirtyForm(qty !== '' && !saved && !done && !queued);
 
   const project = projects.find((p) => p.id === projectId);
   // The service enforces this per project (section 4); the field is hidden to match, not to protect.

@@ -214,6 +214,9 @@ importers:
       vitest:
         specifier: 2.1.8
         version: 2.1.8(@types/node@22.10.2)(jsdom@25.0.1)(terser@5.51.2)
+      workbox-window:
+        specifier: 7.4.1
+        version: 7.4.1
 
   packages/shared:
     dependencies:
