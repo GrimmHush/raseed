@@ -3,7 +3,8 @@
 Written at the end of the M4b session so the next one can start from this file rather than from
 the ledger. Branch `m4b-import-centre`, off `master` at `3676056` (the M4a merge); its commits run
 from the plan (`67b2c1c`) through the pilot smoke and browser flow (`348942b`) and the swapped-date
-warning (`b7e6e7b`, Ruling T8-b, and its fixture fix `9fe417b`) to this close-out
+warning (`b7e6e7b`, Ruling T8-b, and its fixture fix `9fe417b`), the final review's fix wave
+(`a7072f7` to `705f1cd`, Rulings F-8 and F-9) and this close-out
 (`git log --oneline 3676056..m4b-import-centre` lists them). M4b is the second half of M4: the
 import centre, with its templates, validation preview, issue report, transactional commit and the
 in-app bilingual guide (HANDOVER sections 10 and 14).
@@ -12,9 +13,10 @@ The binding spec is still `HANDOVER.md`. Where this file disagrees with it, HAND
 
 ## State of the suites
 
-Run on `9fe417b`, the last code commit (this close-out and the HANDOVER tick are docs only). Each
-step was run separately to keep memory bounded, each green before the next: `pnpm lint`,
-`pnpm typecheck`, `pnpm build`, `pnpm --filter @raseed/shared test`, `pnpm --filter @raseed/api test`,
+Run on `705f1cd`, the last commit of the final review's fix wave (its last code commit is
+`14519b1`; `705f1cd` is DECISIONS only, and this close-out is docs only). Each step was run
+separately, in this order, each green before the next: `pnpm lint`, `pnpm typecheck`, `pnpm build`,
+`pnpm --filter @raseed/shared test`, `pnpm --filter @raseed/api test`,
 `pnpm --filter @raseed/web test -- --maxWorkers=2 --minWorkers=1`, `pnpm --filter @raseed/api test:e2e`,
 `pnpm test:e2e:guard`, `pnpm test:e2e:browser`. The chain form,
 `pnpm lint && pnpm typecheck && pnpm build && pnpm test && pnpm --filter @raseed/api test:e2e && pnpm test:e2e:guard && pnpm test:e2e:browser`,
@@ -24,13 +26,14 @@ runs the same suites.
 |---|---|---|
 | lint, typecheck, build | clean (`logical-css: ok`) | `pnpm lint`, `pnpm typecheck`, `pnpm build` |
 | shared | 229 across 18 files | `pnpm --filter @raseed/shared test` |
-| api unit | 378 across 37 suites | `pnpm --filter @raseed/api test` |
-| web | 642 across 48 files | `pnpm --filter @raseed/web test -- --maxWorkers=2 --minWorkers=1` |
-| api e2e | 798 across 43 suites (3 in the new `imports-pilot.e2e-spec.ts`, 2 for Ruling T8-b) | `pnpm --filter @raseed/api test:e2e` |
+| api unit | 385 across 37 suites | `pnpm --filter @raseed/api test` |
+| web | 645 across 48 files | `pnpm --filter @raseed/web test -- --maxWorkers=2 --minWorkers=1` |
+| api e2e | 800 across 43 suites (3 in `imports-pilot.e2e-spec.ts`, 2 for Ruling T8-b, 1 each for Rulings F-8 and F-9) | `pnpm --filter @raseed/api test:e2e` |
 | database guard | 5 | `pnpm test:e2e:guard` |
 | browser | 10 (the 9 from M0–M4a, plus 1 in `e2e/m4b-flow.spec.ts`) | `pnpm test:e2e:browser` |
 
-2,062 tests (229 + 378 + 642 + 798 + 5 + 10), from 1,726 at the end of M4a. The api e2e and browser suites were run on `9fe417b`; lint, typecheck, build, shared, web and the guard on `b7e6e7b`, whose code `9fe417b` changes only in one e2e fixture. Ruling T8-d's commit then narrowed the MOVEMENTS warning: api unit (378), api lint and typecheck and the five imports e2e suites (67, the pilot's counts unchanged) were re-run on it. The API e2e and the browser suite print real PDFs: both
+2,074 tests (229 + 385 + 645 + 800 + 5 + 10), from 1,726 at the end of M4a. All on `705f1cd`; the
+pilot's printed counts are unchanged by the fix wave (Ruling T8-c's clock now advances from its pin). The API e2e and the browser suite print real PDFs: both
 need the API's Chromium (`pnpm --filter @raseed/api exec playwright-core install chromium` locally;
 CI runs the same command with `--with-deps`).
 
@@ -73,8 +76,10 @@ binaries, and the first symptom is `prisma --version` failing with `E_CANNOT_RES
   OPENING_BALANCES and ASSETS. Measured: a 2,100-row MOVEMENTS file previews in under 1 s and
   commits in about 5 s locally (budgets 15 s and 60 s).
 - **Issue report.** `GET /imports/:id/issues.xlsx`: the uploaded rows as typed, with an issues
-  column in the reader's language and a sheet for file-level findings; fixed and re-uploaded, it
-  parses as the original did.
+  column in the reader's language and a `file issues` sheet for every finding with no stored row
+  (file-level ones, and the edited example row's, each with its row); each issue's detail is worded
+  as the preview words it (item and day of a negative, the type's label, category candidates, the
+  earlier import's file and day). Fixed and re-uploaded, it parses as the original did.
 - **Web.** The import centre at `/imports` (kind and project, template download, upload, preview
   with errors first, the issue report, the negative acknowledgement, confirm and summary, the
   history of jobs), and the six-step bilingual guide at `/imports/guide` with captured screenshots
@@ -83,6 +88,7 @@ binaries, and the first symptom is `prisma --version` failing with `E_CANNOT_RES
   OPENING_BALANCES, an Excel Date cell in a date column whose day is 12 or less and differs from its
   month is read as stored and reported as the WARNING `DATE_MAY_BE_SWAPPED` with both readings
   (`detail { asStored, ifSwapped }`), in the preview, the issue report and the guide's date rule.
+  MOVEMENT custom fields of type DATE get the same warning on RECEIPT and ISSUE rows (Ruling F-9).
   Text dates (day first by rule) and serial numbers are not flagged. It came out of the pilot data
   below.
 - **Pilot smoke** (`apps/api/test/imports-pilot.e2e-spec.ts`, with the test-only converter
@@ -107,7 +113,7 @@ Still open: works online and offline (M5), calculations protected (closes with M
 
 Measured by `apps/api/test/imports-pilot.e2e-spec.ts`, which prints them as `PILOT COUNTS`. Its
 clock is pinned to 2026-12-04T09:00Z (Ruling T8-c: only `Date` is faked, in the test process the
-app runs in), so the counts below do not move when real time passes a day in the logs.
+app runs in; it starts at the pin and advances with real time, `advanceTimers: true`), so the counts below do not move when real time passes a day in the logs.
 Without the pin, from 8 December 2026 the 41 future-dated SYMPHONY rows would import (a check with
 the pin at 2026-12-09 gives 1 `DATE_IN_FUTURE` and 98 negatives). The spec measures every expected count from the source workbooks itself and asserts
 the import reports exactly that; nothing below is hard-coded in it. The converter copies raw cells
@@ -329,15 +335,26 @@ converter.
    Two rulings of the Task 8 fix round:
    - **Ruling T8-b (product):** report plausibly swapped Excel dates, never change them. In the MOVEMENTS and OPENING_BALANCES pipelines, a date column cell of type `t:'d'` (Excel Date cell) whose day ≤ 12 and day ≠ month gets a WARNING `DATE_MAY_BE_SWAPPED` on that row/column with detail `{ asStored: 'YYYY-MM-DD', ifSwapped: 'YYYY-MM-DD' }`. Text dates (day-first by rule) and numeric serials are not flagged. (As built: the date columns the row's type stores, see T8-d; also on a cell then refused as `DATE_IN_FUTURE`; not on a cell its column already refused. D-040 amended.)
    - **Ruling T8-d:** limit DATE_MAY_BE_SWAPPED to date columns the row's type stores (an unstored expiry on a non-RECEIPT row already gets NOT_FOR_TYPE; one warning is enough). (As built: `storedColumns(type)` in `movements.pipeline.ts`; the pilot counts do not move, its logs have no expiry column.)
-   - **Ruling T8-c:** the pilot spec must not change outcome when the real date passes 2026-12-08 (41 future rows). (As built: the spec pins `Date` to 2026-12-04T09:00Z with Jest's fake timers, every other timer real; the browser spec reads no calendar day except the issue report's file name, which it matches by pattern.)
+   - **Ruling T8-c:** the pilot spec must not change outcome when the real date passes 2026-12-08 (41 future rows). (As built: the spec pins `Date` to 2026-12-04T09:00Z with Jest's fake timers, advancing from there with real time (`advanceTimers: true`, added in the final fix wave; the pilot counts did not change), every other timer real; the browser spec reads no calendar day except the issue report's file name, which it matches by pattern.)
 5. **Deployment items, still M7 launch requirements** (unchanged from M4a): the shared rate-limit
    store, `TRUST_PROXY` at the platform's hop count, a per-account failed-login counter, and Chromium
    in the API's Docker image.
 
+   Two rulings of the final whole-branch review:
+   - **Ruling F-8:** `ALREADY_IMPORTED` must not be defeated by a custom-field definition change. (As built: `rowsSha256` is `sheetRowsSha256` over the loaded sheet, header texts plus every non-blank column's cells in sheet order, blank and example rows skipped, row numbers out; `rows` unchanged. Deviation: the issue report's own `Issues / المشاكل` column is not hashed, or a re-uploaded report of a committed job would pass the guard. Jobs committed before it hold a hash of the old meaning: accepted pre-release, D-039.) Cost if wrong: one hash function.
+   - **Ruling F-9:** `DATE_MAY_BE_SWAPPED` also on MOVEMENT custom DATE fields on the rows that validate custom fields. (As built: `swappedCustomDateIssues`; ITEMS' custom DATE fields are not flagged, the ruling naming only the movement rows. D-040 amended.)
+
 ## Known gaps in the record itself
 
-- **No streaming reader.** exceljs builds the whole workbook before the rows are counted; the 5 MB
-  byte cap is what bounds memory (A2, D-039). A highly compressed file can still expand large.
+- **No streaming reader: the A2 zip-expansion memory gap.** exceljs inflates and builds the whole
+  workbook before the rows are counted; the 5 MB byte cap bounds the upload, not what it expands to
+  (A2, D-039). A highly compressed file (a zip bomb, or many formatted empty rows) can still expand
+  large in memory before `IMPORT_TOO_LARGE` can refuse it.
+- **The preview table is not paged.** A file with thousands of issues renders every one as a table
+  row in the preview; the issue report is the way through such a file, but the screen can be slow.
+- **`rowsSha256` changed meaning in the final fix wave** (Ruling F-8): a job committed before it
+  carries a hash of its rows, so a later upload of the same file is not matched. No production data
+  exists, so nothing is affected; noted in D-039.
 - **A unique-index race between re-validation and write rolls back as a 500** (Ruling T3-b): a
   manual create of the same item code or plan key inside the commit window hits the index, the job
   stays VALIDATED, and the retry reports `ALREADY_EXISTS`.
