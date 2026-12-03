@@ -24,7 +24,7 @@ import { Reports } from './routes/Reports';
 import { Projects } from './routes/Projects';
 import { ProjectLists } from './routes/ProjectLists';
 import { Signup } from './routes/Signup';
-import { Sync } from './routes/Sync';
+import { SyncIssues } from './routes/SyncIssues';
 import { TransferDetail } from './routes/TransferDetail';
 import { TransferNew } from './routes/TransferNew';
 import { Transfers } from './routes/Transfers';
@@ -123,7 +123,7 @@ export const appRoutes: RouteObject[] = [
   { path: '/transfers/:id', element: <RequireAuth offlineOk><TransferDetail /></RequireAuth> },
   // D-046: queued entries and sync issues. Open offline, like the two entry screens marked offlineOk;
   // every other screen shows "needs connection" in offline mode (RequireAuth).
-  { path: '/sync', element: <RequireAuth offlineOk><Sync /></RequireAuth> },
+  { path: '/sync', element: <RequireAuth offlineOk><SyncIssues /></RequireAuth> },
   { path: '*', element: <Navigate to="/" replace /> },
 ];
 

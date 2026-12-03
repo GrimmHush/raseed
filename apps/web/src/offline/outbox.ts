@@ -173,10 +173,10 @@ export async function listIssues(userId: string): Promise<SyncIssue[]> {
  * `occurredAt` untouched. The issue goes in the same transaction. `deviceId` is this device's now, so a
  * SYNC_WRONG_DEVICE issue can be retried.
  */
-export async function retryIssue(issueId: string, deviceId: string): Promise<OutboxCommand | null> {
+export async function retryIssue(issueId: string, deviceId: string, userId?: string): Promise<OutboxCommand | null> {
   const command = await db.transaction('rw', db.outbox, db.issues, async () => {
     const issue = await db.issues.get(issueId);
-    if (!issue) return null;
+    if (!issue || (userId !== undefined && issue.userId !== userId)) return null;
     const row: OutboxCommand = { ...issue.command, id: newId(), createdAt: await nextCreatedAt(), deviceId };
     await db.outbox.put(row);
     await db.issues.delete(issueId);
@@ -184,6 +184,46 @@ export async function retryIssue(issueId: string, deviceId: string): Promise<Out
   });
   if (command) notifyOutboxChange();
   return command;
+}
+
+/** The sync issue an Edit and retry was replacing is gone: retried, discarded or edited already (another tab). */
+export class IssueGoneError extends Error {
+  constructor(readonly issueId: string) {
+    super(`sync issue ${issueId} is no longer there`);
+    this.name = 'IssueGoneError';
+  }
+}
+
+/**
+ * B3 Edit and retry: queues the edited entry under a new id and deletes the issue it replaces, in one
+ * transaction. The issue is re-read inside it: if it is gone, or not this user's, nothing is queued and
+ * `IssueGoneError` is thrown, so Retry in one tab and Edit and retry in another cannot both queue it.
+ */
+export async function enqueueReplacingIssue(issueId: string, input: EnqueueInput): Promise<OutboxCommand> {
+  const command = await db.transaction('rw', db.outbox, db.issues, async () => {
+    const issue = await db.issues.get(issueId);
+    if (!issue || issue.userId !== input.userId) throw new IssueGoneError(issueId);
+    const row: OutboxCommand = {
+      id: input.id ?? newId(),
+      type: input.type,
+      payload: input.payload,
+      createdAt: await nextCreatedAt(),
+      userId: input.userId,
+      userName: input.userName,
+      deviceId: input.deviceId,
+    };
+    await db.outbox.put(row);
+    await db.issues.delete(issueId);
+    return row;
+  });
+  notifyOutboxChange();
+  return command;
+}
+
+/** The user's sync issue `issueId`, or null when it is gone or another user's. */
+export async function getIssue(userId: string, issueId: string): Promise<SyncIssue | null> {
+  const issue = await db.issues.get(issueId);
+  return issue && issue.userId === userId ? issue : null;
 }
 
 /** Only the user discards a refused entry (Global Constraints, "never drop"). */
