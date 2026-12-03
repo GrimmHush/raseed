@@ -7,7 +7,10 @@ import Dexie, { type Table } from 'dexie';
  * survives an app update (Review Focus 5). Never delete or renumber a version once it has shipped.
  */
 
-/** A key/value row. `session` holds `snapshot`, `deviceId`, `storagePersisted`, `logoutPending`. */
+/**
+ * A key/value row. `session` holds `snapshot`, `deviceId`, `storagePersisted`, `logoutPending` and
+ * `referenceGeneration` (the reference cache's stale counter, D-046).
+ */
 export interface KeyValueRow<T = unknown> {
   key: string;
   value: T;

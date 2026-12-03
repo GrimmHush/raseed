@@ -5,8 +5,8 @@ import { createApi } from '../api/queries';
 import { bodyOf, callsTo, deferred, reply, stubApi, type Reply } from '../test/stubApi';
 import { db } from './db';
 import { earlyBalanceCheck, enqueueCommand, hasPending, listIssues, listMine, outboxCounts, retryIssue } from './outbox';
-import { isReferenceStale, readReference, refreshReference } from './reference';
-import { saveSnapshot, settled } from './session';
+import { isReferenceStale, readGeneration, readReference, refreshReference } from './reference';
+import { clearSessionData, saveSnapshot, settled } from './session';
 import { createSyncEngine, withSyncLock, type SyncEngineDeps } from './sync';
 
 const P = '11111111-1111-4111-8111-111111111111';
@@ -470,6 +470,18 @@ describe('outbox and sync engine (D-046)', () => {
       expect(cached!.data.balances).toEqual([]);
       expect(await db.reference.where('key').equals('snapshot').count()).toBe(1);
       expect(await readReference(OTHER.id)).toBeNull();
+    });
+
+    it('keeps the stale counter going up across refreshes and sign-outs', async () => {
+      await signedInSnapshot();
+      const [receipt] = await queue(1, U, 'RECEIPT', '2');
+      stubApi({ '/sync/commands': reply(200, { results: [{ id: receipt!.id, status: 'APPLIED' }] }) });
+      await engine().syncNow();
+      expect(await readGeneration()).toBe(1);
+      await refreshReference(async () => reference(), U.id);
+      expect(await readGeneration()).toBe(1);
+      await clearSessionData();
+      expect(await readGeneration()).toBe(1);
     });
 
     it('writes nothing when the refresh lands after a sign-out', async () => {

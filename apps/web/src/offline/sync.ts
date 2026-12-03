@@ -70,7 +70,10 @@ export interface SyncEngine {
   syncNow(): Promise<RunOutcome>;
   readonly syncing: boolean;
   readonly stopped: boolean;
-  /** The last run's whole-request failure, cleared by a run that got every answer. */
+  /**
+   * The last run's whole-request failure (or a storage failure filing answers). Each run replaces it:
+   * null after any run whose requests were answered, even one the server cut short.
+   */
   readonly lastError: SyncFailure | null;
   dispose(): void;
 }
@@ -93,7 +96,7 @@ async function applyResults(batch: OutboxCommand[], results: SyncResult[]): Prom
   const answered = new Set<string>();
   let applied = false;
   const now = new Date().toISOString();
-  await db.transaction('rw', db.outbox, db.issues, db.reference, async () => {
+  await db.transaction('rw', db.outbox, db.issues, db.reference, db.session, async () => {
     for (const result of results) {
       const command = sent.get(result.id);
       if (!command || answered.has(result.id)) continue;

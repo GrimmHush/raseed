@@ -25,7 +25,8 @@ export interface OfflineValue {
   stopped: boolean;
   /**
    * Why the last sync left entries queued (a whole-request failure: NETWORK, a 5xx, or a 4xx such as
-   * SYNC_BATCH_TOO_LARGE); null after a sync that got every answer. For the sync page (Task 7).
+   * SYNC_BATCH_TOO_LARGE); null after any sync whose requests were answered, even in part. For the sync
+   * page (Task 7).
    */
   lastError: SyncFailure | null;
   /** "Sync now": runs at once, whatever the backoff. */
