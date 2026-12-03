@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   AssetCondition,
+  HIDEABLE_ISSUE_FIELDS,
   ProjectListKind,
   type AssetConditionValue,
   type ProjectListKindValue,
@@ -20,6 +21,11 @@ export const updateCompanySchema = z.object({
   backdateLimitDays: z.number().int().min(0).max(365).optional(),
   expiryAlertDays: z.number().int().min(1).max(365).optional(),
   transferOverdueDays: z.number().int().min(1).max(90).optional(),
+  hiddenIssueFields: z
+    .array(z.enum(HIDEABLE_ISSUE_FIELDS))
+    .max(5)
+    .transform((fields) => [...new Set(fields)])
+    .optional(),
 });
 export type UpdateCompanyInput = z.infer<typeof updateCompanySchema>;
 

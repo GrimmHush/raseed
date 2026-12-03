@@ -7,6 +7,31 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-036 — Hidden issue fields
+
+**Date:** 2026-12-03
+**Status:** Accepted (M4a plan decision, Task 3).
+
+**Context.** Not every company tracks apartment or supervisor on an issue; the entry screen should
+let management drop the fields it does not use without any ledger or report consequence.
+
+**Decision.**
+- `Company.hiddenIssueFields text[] NOT NULL DEFAULT '{}'`, a subset of `block`, `floor`, `apartment`,
+  `element`, `supervisor` (a CHECK pins the set). Set by MANAGEMENT through the existing
+  `PATCH /company` (a deduplicated set; unknown names are 422 `VALIDATION_FAILED`) and audited by the
+  existing `COMPANY_UPDATED`. `companies` has table-level grants for `raseed_app`, so no column grant.
+- It is presentation only:
+  - the issue entry screen and the correction dialog do not render a hidden field;
+  - the API still accepts the field from any client (M4b's imports, M5's queued commands written before the change);
+  - stored values keep printing on the item card and in the consumption report.
+- Plan lines keep their block and element whatever is hidden. A plan line is the BOQ, not an issue entry.
+- When a hidden tag still has project list entries (D-025), issues simply arrive without it. An absent tag stays absent and passes, so hiding never makes an issue impossible.
+- `supervisor` has never been rendered in the web, although the API accepts it. Task 4 adds it to the issue fields, and it is hideable like the others.
+
+**Consequences.** The company audit diff compares arrays by value, so re-sending the same set records nothing.
+
+---
+
 ## D-035 — Company-defined custom fields
 
 **Date:** 2026-12-03

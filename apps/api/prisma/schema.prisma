@@ -115,6 +115,8 @@ model Company {
   expiryAlertDays     Int      @default(30)
   /// How long a DISPATCHED transfer may sit before TRANSFER_OVERDUE.
   transferOverdueDays Int      @default(3)
+  /// D-036: built-in issue fields the entry screen does not render. Presentation only.
+  hiddenIssueFields   String[] @default([])
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
