@@ -23,6 +23,17 @@ const labelField = z
   .transform((v) => (v === '' ? undefined : v))
   .optional();
 
+/** On update a blank label clears it (null); absent leaves it alone. */
+const updateLabelField = z
+  .string()
+  .max(100)
+  .transform((v) => {
+    const t = v.trim();
+    return t === '' ? null : t;
+  })
+  .nullable()
+  .optional();
+
 const optionList = z.array(z.string().trim().min(1).max(100)).max(MAX_OPTIONS);
 
 /** A SELECT's options: 1 to 50 distinct (after trimming) values. Anything else carries none. */
@@ -58,8 +69,8 @@ export type CreateFieldDefinitionInput = z.infer<typeof createFieldDefinitionSch
  */
 export const updateFieldDefinitionSchema = z
   .object({
-    labelEn: labelField.nullable(),
-    labelAr: labelField.nullable(),
+    labelEn: updateLabelField,
+    labelAr: updateLabelField,
     required: z.boolean().optional(),
     options: optionList.optional(),
     active: z.boolean().optional(),
