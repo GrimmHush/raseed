@@ -24,8 +24,11 @@ describe('import issue schemas', () => {
       createdById: '8f6c1b0e-6a54-4c43-9b5f-0a6a3f3a9a12',
       committedAt: null,
       committedById: null,
+      negativeKey: null,
     };
     expect(importJobDtoSchema.safeParse(job).success).toBe(true);
+    expect(importJobDtoSchema.safeParse({ ...job, negativeKey: 'a'.repeat(64) }).success).toBe(true);
+    expect(importJobDtoSchema.safeParse({ ...job, negativeKey: undefined }).success).toBe(false);
     expect(importJobDtoSchema.safeParse({ ...job, status: 'DONE' }).success).toBe(false);
   });
 
@@ -37,6 +40,7 @@ describe('import issue schemas', () => {
     };
     expect(importJobListItemSchema.parse(item)).toEqual(item);
     expect(importJobListItemSchema.parse({ ...item, issues: [] })).not.toHaveProperty('issues');
+    expect(importJobListItemSchema.parse({ ...item, negativeKey: null })).not.toHaveProperty('negativeKey');
     expect(importJobListItemSchema.safeParse({ ...item, errorCount: -1 }).success).toBe(false);
   });
 
@@ -50,7 +54,12 @@ describe('import issue schemas', () => {
 
   it('reads the commit body', () => {
     expect(importCommitBodySchema.parse({})).toEqual({});
-    expect(importCommitBodySchema.parse({ acceptNegative: true })).toEqual({ acceptNegative: true });
+    const key = 'ab'.repeat(32);
+    expect(importCommitBodySchema.parse({ acceptNegative: true, negativeKey: key })).toEqual({ acceptNegative: true, negativeKey: key });
+    expect(importCommitBodySchema.parse({ acceptNegative: false })).toEqual({ acceptNegative: false });
+    // Ruling T6-c: an acknowledgement names the set it acknowledges.
+    expect(importCommitBodySchema.safeParse({ acceptNegative: true }).success).toBe(false);
+    expect(importCommitBodySchema.safeParse({ acceptNegative: true, negativeKey: 'nope' }).success).toBe(false);
     expect(importCommitBodySchema.safeParse({ acceptNegative: 'yes' }).success).toBe(false);
     expect(importCommitBodySchema.safeParse({ acceptNegative: true, force: true }).success).toBe(false);
   });

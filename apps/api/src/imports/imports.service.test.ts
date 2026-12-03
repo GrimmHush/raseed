@@ -4,7 +4,7 @@ import { DomainException } from '../common/errors/domain.exception';
 import type { CustomFieldsService } from '../custom-fields/custom-fields.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { ProjectAccessService } from '../projects/project-access.service';
-import { decodeFileName, ImportsService } from './imports.service';
+import { decodeFileName, ImportsService, negativeKeyOf } from './imports.service';
 import type { ImportPipelineRegistry } from './pipeline/registry';
 import { tenantStorage, type TenantContext } from '../tenancy/tenant-context';
 
@@ -139,8 +139,26 @@ describe('ImportsService.commit: lock, gate and archived project (D-042, D-043, 
 
   it('acknowledged warnings that are still the same commit', async () => {
     const { service, pipeline, run } = setup({ issues: [neg('-5')], stored: [neg('-5')] });
-    await run(() => service.commit(JOB, true)).catch(() => undefined); // the audit service is a stub
+    await run(() => service.commit(JOB, true, negativeKeyOf([neg('-5')])!)).catch(() => undefined); // the audit service is a stub
     expect(pipeline.commit).toHaveBeenCalledTimes(1);
+  });
+
+  it('Ruling T6-c: an acknowledgement with the key of another set writes nothing and returns the job VALIDATED', async () => {
+    const { service, pipeline, run } = setup({ issues: [neg('-5')], stored: [neg('-5')] });
+    const res = await run(() => service.commit(JOB, true, negativeKeyOf([neg('-2')])!));
+    expect(res.status).toBe('VALIDATED');
+    expect(res.negativeKey).toBe(negativeKeyOf([neg('-5')]));
+    expect(pipeline.commit).not.toHaveBeenCalled();
+  });
+
+  it('negativeKeyOf is null without negatives and ignores issue order and other codes', () => {
+    expect(negativeKeyOf([])).toBeNull();
+    const other: ImportIssue = { row: 2, column: 'unit', code: 'REQUIRED', severity: 'ERROR' };
+    expect(negativeKeyOf([other])).toBeNull();
+    const a = neg('-5');
+    const b = neg('-1', { movementId: 'm9' });
+    expect(negativeKeyOf([a, other, b])).toBe(negativeKeyOf([b, a]));
+    expect(negativeKeyOf([a])).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it.each([

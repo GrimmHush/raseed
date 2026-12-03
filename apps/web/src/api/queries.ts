@@ -701,8 +701,12 @@ export function createApi(fetcher: Fetcher) {
      * 200 with the job: COMMITTED, or INVALID / VALIDATED with refreshed issues when the data changed
      * since the upload (D-042, D-043). `acceptNegative` acknowledges the NEGATIVE_BALANCE warnings shown.
      */
-    commitImport: (id: string, acceptNegative: boolean) =>
-      fetcher<ImportJobDto>(`/imports/${id}/commit`, json('POST', { acceptNegative })),
+    commitImport: (id: string, acceptNegative: boolean, negativeKey: string | null) =>
+      fetcher<ImportJobDto>(
+        `/imports/${id}/commit`,
+        // Ruling T6-c: an acknowledgement carries the displayed job's negativeKey, the set it covers.
+        json('POST', acceptNegative && negativeKey ? { acceptNegative: true, negativeKey } : { acceptNegative: false }),
+      ),
     /** The job's rows with an Issues column; fixed, it uploads again. */
     downloadImportIssues: (id: string) => fetcher<DownloadedFile>(`/imports/${id}/issues.xlsx`),
   };

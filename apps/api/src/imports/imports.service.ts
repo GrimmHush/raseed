@@ -108,6 +108,16 @@ export function negativeSetKey(issues: readonly ImportIssue[]): string {
   );
 }
 
+/**
+ * Ruling T6-c: the sha256 of `negativeSetKey` over a job's NEGATIVE_BALANCE issues, null when there
+ * are none. The web sends back the key of the job it displayed with `acceptNegative`, so an
+ * acknowledgement covers exactly the set that user saw, even if another tab refreshed the job since.
+ */
+export function negativeKeyOf(issues: readonly ImportIssue[]): string | null {
+  const negatives = issues.filter((i) => i.code === ImportIssueCode.NEGATIVE_BALANCE);
+  return negatives.length === 0 ? null : sha256Hex(negativeSetKey(negatives));
+}
+
 function toDto(job: JobRow): ImportJobDto {
   return {
     id: job.id,
@@ -122,6 +132,7 @@ function toDto(job: JobRow): ImportJobDto {
     createdById: job.createdById,
     committedAt: job.committedAt?.toISOString() ?? null,
     committedById: job.committedById,
+    negativeKey: negativeKeyOf(job.issues as unknown as ImportIssue[]),
   };
 }
 
@@ -283,7 +294,7 @@ export class ImportsService {
       take: LIST_LIMIT,
     });
     return jobs.map((job) => {
-      const { issues, ...rest } = toDto(job);
+      const { issues, negativeKey: _negativeKey, ...rest } = toDto(job);
       return {
         ...rest,
         errorCount: issues.filter((i) => i.severity === 'ERROR').length,
@@ -329,7 +340,7 @@ export class ImportsService {
    * row is written. Any unexpected failure throws, and the whole transaction, job included, rolls
    * back: the job stays VALIDATED and can be retried.
    */
-  async commit(id: string, acceptNegative: boolean): Promise<ImportJobDto> {
+  async commit(id: string, acceptNegative: boolean, negativeKey?: string): Promise<ImportJobDto> {
     const db = this.prisma.db;
     const locked = await db.$queryRaw<{ id: string }[]>`SELECT "id" FROM "import_jobs" WHERE "id" = ${id}::uuid FOR UPDATE`;
     if (locked.length === 0) throw DomainException.notFound('importJob');
@@ -397,6 +408,15 @@ export class ImportsService {
     const negatives = all.filter((i) => i.code === ImportIssueCode.NEGATIVE_BALANCE);
     const shown = (job.issues as unknown as ImportIssue[]).filter((i) => i.code === ImportIssueCode.NEGATIVE_BALANCE);
     if (negativeSetKey(negatives) !== negativeSetKey(shown)) {
+      return toDto(
+        await db.importJob.update({ where: { id }, data: { issues: all as unknown as Prisma.InputJsonValue }, select: DTO_SELECT }),
+      );
+    }
+    // Ruling T6-c: an acknowledgement names the set it covers. A key other than the fresh set's (the
+    // caller displayed an older version of the job, e.g. in another tab) writes nothing: the refreshed
+    // issues are saved if they changed and the job is returned VALIDATED, as for a changed set.
+    if (acceptNegative && negativeKey !== negativeKeyOf(negatives)) {
+      if (canonicalJson(all) === canonicalJson(job.issues)) return toDto(job);
       return toDto(
         await db.importJob.update({ where: { id }, data: { issues: all as unknown as Prisma.InputJsonValue }, select: DTO_SELECT }),
       );

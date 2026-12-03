@@ -41,7 +41,7 @@ const isErrorFirst = (a: ImportIssue, b: ImportIssue) =>
   (a.severity === b.severity ? 0 : a.severity === 'ERROR' ? -1 : 1) || a.row - b.row;
 
 // Private-use marks that cannot occur in a translation, a code or a figure.
-const MARKS = { itemCode: '', balance: '', day: '' } as const;
+const MARKS = { itemCode: '\uE001', balance: '\uE002', day: '\uE003' } as const;
 
 /**
  * The negative-balance sentence with its item code, balance and day each isolated, so a leading
@@ -58,7 +58,7 @@ function negativeSentence(t: TFunction, d: Record<string, unknown>, locale: Loca
     [MARKS.day]: <bdi dir="ltr" /* logical-css-ignore: a day is direction-fixed content */>{typeof d.day === 'string' ? d.day : ''}</bdi>,
   };
   const text = t('imports:details.negative', { ...MARKS });
-  return text.split(/([-])/).map((piece, i) => <Fragment key={i}>{parts[piece] ?? piece}</Fragment>);
+  return text.split(/([\uE001-\uE003])/).map((piece, i) => <Fragment key={i}>{parts[piece] ?? piece}</Fragment>);
 }
 
 /** The details worth reading beside an issue's words; the shapes the API is known to send, nothing else. */
@@ -110,8 +110,9 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
   const [changed, setChanged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // The commit's own re-check found negatives the preview never showed (A3's backstop): no box can
-  // acknowledge them (D-042 covers only positions shown), so the way on is a fresh upload.
+  // The commit's own re-check found negatives the preview never showed (A3's backstop, `details.backstop`):
+  // no box can acknowledge them (D-042 covers only positions shown), so the way on is a fresh upload,
+  // and Confirm stays off until then.
   const [uploadAgain, setUploadAgain] = useState(false);
 
   const issues = useMemo(() => [...job.issues].sort(isErrorFirst), [job.issues]);
@@ -119,7 +120,7 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
   const warnings = issues.length - errors;
   const negatives = issues.some((i) => i.code === ImportIssueCode.NEGATIVE_BALANCE);
   const committed = job.status === ImportStatus.COMMITTED;
-  const canConfirm = job.status === ImportStatus.VALIDATED && errors === 0 && (!negatives || accepted) && !busy;
+  const canConfirm = job.status === ImportStatus.VALIDATED && errors === 0 && (!negatives || accepted) && !busy && !uploadAgain;
 
   const reload = async () => {
     try {
@@ -134,17 +135,21 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
     setError(null);
     setUploadAgain(false);
     try {
-      const next = await api.commitImport(job.id, negatives && accepted);
+      // An acknowledgement names the set this screen displayed (Ruling T6-c).
+      const next = await api.commitImport(job.id, negatives && accepted, job.negativeKey);
       setJob(next);
       setAccepted(false);
       // INVALID (new errors) or VALIDATED (the negative positions moved): the data changed since the upload.
       setChanged(next.status !== ImportStatus.COMMITTED);
       onSettled();
     } catch (failure) {
-      setError(forError(failure));
-      setAccepted(false);
       const code = failure instanceof ApiError ? failure.code : null;
-      if (code === ERROR_CODES.IMPORT_NEGATIVE_NOT_ACCEPTED) setUploadAgain(true);
+      const backstop = code === ERROR_CODES.IMPORT_NEGATIVE_NOT_ACCEPTED && failure instanceof ApiError && failure.details?.backstop === true;
+      setError(backstop ? t('preview.backstop') : forError(failure));
+      setUploadAgain(backstop);
+      setAccepted(false);
+      // The line belongs to a commit that returned a job; a refusal says its own thing.
+      setChanged(false);
       if (
         code === ERROR_CODES.IMPORT_NEGATIVE_NOT_ACCEPTED ||
         code === ERROR_CODES.IMPORT_HAS_ERRORS ||
@@ -187,7 +192,6 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
 
       {changed && <Alert tone="warning">{t('preview.dataChanged')}</Alert>}
       {error && <Alert>{error}</Alert>}
-      {uploadAgain && <p className="text-sm text-slate-700">{t('preview.uploadAgain')}</p>}
 
       {committed && job.summary && (
         <div role="status" className="space-y-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">
