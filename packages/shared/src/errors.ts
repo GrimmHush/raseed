@@ -129,6 +129,11 @@ export const ERROR_CODES = {
   SYNC_BATCH_TOO_LARGE: 'SYNC_BATCH_TOO_LARGE',
   /** An offline command's type is not one the server knows (D-044). The command is not applied. */
   SYNC_UNKNOWN_TYPE: 'SYNC_UNKNOWN_TYPE',
+  /**
+   * An offline command id is already recorded for another command type or another user (D-044, Ruling
+   * T1b-a). Not applied, and the recorded result is not disclosed. HTTP 409 online; REJECTED in a sync.
+   */
+  SYNC_ID_CONFLICT: 'SYNC_ID_CONFLICT',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
