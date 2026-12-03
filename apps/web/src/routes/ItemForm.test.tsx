@@ -391,3 +391,41 @@ describe('ItemForm', () => {
     });
   });
 });
+
+describe('ItemForm custom fields (D-035)', () => {
+  const FIELDS = reply(200, [
+    { id: 'f1', entity: 'ITEM', key: 'brand', labelEn: 'Brand', labelAr: null, type: 'TEXT', required: false, options: [], active: true, sortOrder: 0 },
+    { id: 'f2', entity: 'ITEM', key: 'retired', labelEn: 'Retired', labelAr: null, type: 'TEXT', required: false, options: [], active: false, sortOrder: 1 },
+  ]);
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it('an edit starts from the stored value, sends a cleared one as null, and never touches an inactive field', async () => {
+    const mock = await openEdit({ customFields: { brand: 'Bamburi', retired: 'x' } }, { '/custom-fields?entity=ITEM': FIELDS, '/catalog/items/i1': reply(200, item({ customFields: { brand: 'Bamburi', retired: 'x' } })) });
+    const u = userEvent.setup();
+    const brand = await screen.findByLabelText('Brand');
+    expect(brand).toHaveValue('Bamburi');
+    expect(screen.queryByLabelText('Retired')).not.toBeInTheDocument();
+    await u.clear(brand);
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patches(mock)).toHaveLength(1));
+    expect(bodyOf(patches(mock)[0]).customFields).toEqual({ brand: null });
+  });
+
+  it('shows a CUSTOM_FIELD_INVALID reason under the field', async () => {
+    await openEdit({}, {
+      '/custom-fields?entity=ITEM': FIELDS,
+      '/catalog/items/i1': (init) => (init.method === 'PATCH'
+        ? reply(422, { code: 'CUSTOM_FIELD_INVALID', details: { fields: [{ key: 'brand', reason: 'TYPE' }] } })
+        : reply(200, item())),
+    });
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText('Brand'), 'x');
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('This value is not the right kind for the field.')).toBeInTheDocument();
+  });
+});

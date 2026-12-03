@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
-import { COMPANY_WIDE_ROLES, formatInt, formatMoney, formatQty, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
+import { COMPANY_WIDE_ROLES, CustomFieldEntity, formatInt, formatMoney, formatQty, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
 import { useApi, type CardRow, type ItemCard as ItemCardData, type ItemDetail, type Project } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
 import { CardTable, FIRST_PENDING_ROW_ID } from '../components/CardTable';
+import { CustomFieldList } from '../components/CustomFieldInputs';
 import { displayName } from '../components/itemName';
 import { useDownload } from '../components/useDownload';
 import { Alert } from '../components/ui/Alert';
@@ -166,6 +167,8 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
         <bdi className="block font-mono text-sm font-semibold text-slate-900">{item.code}</bdi>
         <bdi className="block text-lg text-slate-700">{displayName(item, locale)}</bdi>
       </div>
+
+      <CustomFieldList entity={CustomFieldEntity.ITEM} values={item.customFields} />
 
       <div className="grid gap-3 sm:grid-cols-3">
         <SelectField id="card-project" label={t('card.project')} className="min-h-11" value={projectId} onChange={(event) => setProjectId(event.target.value)}>

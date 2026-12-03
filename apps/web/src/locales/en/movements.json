@@ -46,6 +46,7 @@
       "floor": "Floor",
       "apartment": "Apartment",
       "element": "Element",
+      "supervisor": "Supervisor",
       "none": "Not specified"
     },
     "transfer": "Transfer",

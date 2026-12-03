@@ -1,22 +1,22 @@
 import { useTranslation } from 'react-i18next';
-import { ProjectListKind, type ProjectListKindValue } from '@raseed/shared';
+import { ProjectListKind, type HideableIssueField, type ProjectListKindValue } from '@raseed/shared';
 import type { ProjectListEntry, ProjectLists } from '../../api/queries';
 import { useErrorText } from '../../auth/formErrors';
 import { Field } from '../ui/Field';
 import { Input } from '../ui/Input';
 import { SelectField } from '../ui/SelectField';
 
-export type TagField = 'block' | 'floor' | 'apartment' | 'element';
+export type TagField = 'block' | 'floor' | 'apartment' | 'element' | 'supervisor';
 export type Tags = Record<TagField, string>;
-export const NO_TAGS: Tags = { block: '', floor: '', apartment: '', element: '' };
+export const NO_TAGS: Tags = { block: '', floor: '', apartment: '', element: '', supervisor: '' };
 
-/** The kinds a project standardises (D-025). Apartment stays free text. */
+/** The kinds a project standardises (D-025). Apartment and supervisor stay free text. */
 const KIND_OF: Partial<Record<TagField, ProjectListKindValue>> = {
   block: ProjectListKind.BLOCK,
   floor: ProjectListKind.FLOOR,
   element: ProjectListKind.ELEMENT,
 };
-const ORDER: TagField[] = ['block', 'floor', 'apartment', 'element'];
+const ORDER: TagField[] = ['block', 'floor', 'apartment', 'element', 'supervisor'];
 
 /** The list's own spelling of `value`, matched the way the server matches it (ignoring case), or undefined. */
 export function listedSpelling(entries: ProjectListEntry[], value: string): string | undefined {
@@ -43,19 +43,21 @@ interface IssueFieldsProps {
   refused: Partial<Record<TagField, true>>;
   /** Which tags to offer, in order; the plan line asks for block and element only. */
   fields?: readonly TagField[];
+  /** Fields the company hides on the issue entry (D-036); they are not rendered. */
+  hiddenIssueFields?: readonly HideableIssueField[];
 }
 
 /**
- * Block, floor, apartment and element of an issue. A kind whose project list has entries is a select of them; while
+ * Block, floor, apartment, element and supervisor of an issue. A kind whose project list has entries is a select of them; while
  * the list is empty it is free text, as before lists existed (D-025). A value the list does not hold (a correction of
  * an older issue) stays selected and says so, rather than being dropped without a word.
  */
-export function IssueFields({ lists, tags, onChange, refused, fields = ORDER }: IssueFieldsProps) {
+export function IssueFields({ lists, tags, onChange, refused, fields = ORDER, hiddenIssueFields = [] }: IssueFieldsProps) {
   const { t } = useTranslation('movements');
   const { forCode } = useErrorText();
   return (
     <>
-      {fields.map((field) => {
+      {fields.filter((field) => !hiddenIssueFields.includes(field)).map((field) => {
         const id = `movement-${field}`;
         const label = t(`entry.tags.${field}`);
         const kind = KIND_OF[field];
@@ -63,7 +65,7 @@ export function IssueFields({ lists, tags, onChange, refused, fields = ORDER }: 
         if (entries.length === 0) {
           return (
             <Field key={field} id={id} label={label} error={refused[field] ? forCode('TAG_NOT_IN_PROJECT_LIST') : undefined}>
-              <Input className="min-h-11" value={tags[field]} onChange={(event) => onChange(field, event.target.value)} />
+              <Input className="min-h-11" maxLength={field === 'supervisor' ? 200 : undefined} value={tags[field]} onChange={(event) => onChange(field, event.target.value)} />
             </Field>
           );
         }

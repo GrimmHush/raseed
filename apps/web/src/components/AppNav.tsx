@@ -30,6 +30,7 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
   { to: '/settings/users', labelKey: 'nav.users', roles: COMPANY_WIDE_ROLES },
   { to: '/settings/projects', labelKey: 'nav.projects', roles: COMPANY_WIDE_ROLES },
   { to: '/settings/company', labelKey: 'nav.company', roles: [Role.MANAGEMENT] },
+  { to: '/settings/custom-fields', labelKey: 'nav.customFields', roles: [Role.MANAGEMENT] },
   { to: '/settings/audit', labelKey: 'nav.audit', roles: [Role.MANAGEMENT] },
 ];
 

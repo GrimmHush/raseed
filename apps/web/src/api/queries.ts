@@ -8,6 +8,10 @@ import type {
   UpdateAssetInput,
   ReturnAssetInput,
   CreateCategoryInput,
+  CreateFieldDefinitionInput,
+  CustomFieldEntityValue,
+  FieldDefinitionDto,
+  UpdateFieldDefinitionInput,
   CreateItemInput,
   CreateProjectInput,
   UpdateProjectInput,
@@ -209,9 +213,12 @@ interface MovementBody {
   qty: string;
   occurredAt: string;
 }
-export type ReceiptBody = MovementBody & { unitPrice?: string; expiryDate?: string };
+export type ReceiptBody = MovementBody & { unitPrice?: string; expiryDate?: string; customFields?: Record<string, string | null> };
 /** The tags are left out when blank: the server treats "" as a real value (422 against a non-empty list). */
-export type IssueBody = MovementBody & { block?: string; floor?: string; apartment?: string; element?: string };
+export type IssueBody = MovementBody & {
+  block?: string; floor?: string; apartment?: string; element?: string; supervisor?: string;
+  customFields?: Record<string, string | null>;
+};
 export type OpeningBalanceBody = MovementBody & { unitCost: string };
 export type ReturnFromSiteBody = MovementBody & { returnReason: string; returnNote?: string; sourceMovementId?: string };
 export type ReturnToSupplierBody = MovementBody & { returnReason: string; returnNote?: string };
@@ -354,6 +361,9 @@ export interface CardRow {
   floor?: string | null;
   apartment?: string | null;
   element?: string | null;
+  supervisor?: string | null;
+  /** The movement's custom field values by key, when the API sends them. */
+  customFields?: Record<string, string | null> | null;
   /** False for a row the replay left out. `runningBalance` is null for exactly those rows. */
   inBalance: boolean;
   /** The running balance went below zero here. Reported, never an error (section 14). */
@@ -588,6 +598,11 @@ export function createApi(fetcher: Fetcher) {
     me: () => fetcher<Me>('/me'),
     getCompany: () => fetcher<CompanySettings>('/company'),
     updateCompany: (input: UpdateCompanyInput) => fetcher<CompanySettings>('/company', json('PATCH', input)),
+    /** Active and inactive definitions: a form shows the active ones, the settings screen lists all. */
+    listCustomFields: (entity: CustomFieldEntityValue) => fetcher<FieldDefinitionDto[]>(`/custom-fields?entity=${entity}`),
+    createCustomField: (input: CreateFieldDefinitionInput) => fetcher<FieldDefinitionDto>('/custom-fields', json('POST', input)),
+    updateCustomField: (id: string, input: UpdateFieldDefinitionInput) =>
+      fetcher<FieldDefinitionDto>(`/custom-fields/${id}`, json('PATCH', input)),
     listItemProjectMins: (itemId: string) => fetcher<ItemProjectMin[]>(`/items/${itemId}/project-settings`),
     setItemProjectMin: (itemId: string, input: { projectId: string; minQty: string | null }) =>
       fetcher<{ projectId: string; itemId: string; minQty: string | null }>(`/items/${itemId}/project-settings`, json('PUT', input)),
