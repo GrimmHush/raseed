@@ -52,5 +52,12 @@
   "CUSTOM_FIELD_KEY_TAKEN": "A custom field with this key already exists.",
   "CUSTOM_FIELD_LIMIT": "You have reached the limit of 50 custom fields.",
   "CUSTOM_FIELD_INVALID": "Some custom field values are not valid. Check them and try again.",
+  "FILE_TOO_LARGE": "This file is larger than 5 MB. Split it and upload the parts.",
+  "IMPORT_FILE_INVALID": "This is not a readable Excel (.xlsx) file.",
+  "IMPORT_TEMPLATE_MISMATCH": "The file does not match the template: a required column is missing or a column appears twice.",
+  "IMPORT_TOO_LARGE": "This file has more than 5,000 rows. Split it and upload the parts.",
+  "IMPORT_HAS_ERRORS": "This import has errors. Fix the file and upload it again.",
+  "IMPORT_NEGATIVE_NOT_ACCEPTED": "This import takes some stock below zero. Confirm that you accept this to import it.",
+  "IMPORT_ALREADY_COMMITTED": "This import has already been committed.",
   "NETWORK": "No connection. Check your network and try again."
 }

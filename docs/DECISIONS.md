@@ -7,6 +7,31 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-040 — Import template format and strict cell parsing
+
+**Date:** 2026-12-03
+**Status:** Decided (M4b, Task 1; includes plan amendments A1 and A6 as built)
+
+**Context.** Bulk import (items, opening balances, movements, assets, plan lines) reads Excel files people typed or pasted by hand. HANDOVER section 14 says to report, never silently fix: a wrong date or number guessed into the ledger is worse than a refused row. The template the app writes, the parser that reads it and the guide that explains it must also not drift apart, and the reader (exceljs, Task 2) must hand the pipelines input that is identical at upload, at commit and when an issue report is re-uploaded.
+
+**Decision.**
+- **One definition.** `IMPORT_TEMPLATES` in `@raseed/shared` lists, per `ImportKind`, ordered columns `{ key, labelEn, labelAr, required, type, dp?, max?, enumValues?, helpEn, helpAr, example }` and `needsProject`. The workbook writer, the parser and the guide all read it. The column lists are D-041's.
+- **Cells are JSON-safe (A1).** The reader turns every cell into `ImportCell`: `{ t: 's', v }` text (rich text joined), `{ t: 'n', v }` number, `{ t: 'd', v: 'YYYY-MM-DD' }` a Date-typed cell as its UTC calendar day, `{ t: 'f' }` a formula (never trusted, never read for its cached result), or `null`. The reader, not shared, converts exceljs `Date` objects, so a Date cell typed in Nairobi is not shifted by the server's zone. `ImportJob.rows` and `ParsedRow.cells` hold only this shape.
+- **Headers.** Row 1 is `"<labelAr> / <labelEn>"`, with ` *` on required columns (`bilingualHeader`). A company custom field is `"<labelAr> / <labelEn> [<key>]"` (`bilingualCustomHeader`; a missing label falls back to the key). `matchHeader(text, template, customDefs)` is trimmed, case-insensitive and ignores a trailing `*`. A built-in column matches by its bilingual label, either label or its key, tried first. A custom field matches by the bracketed key, or by either label, its bilingual form or its key. Unknown headers are ignored with a file-level warning (`UNKNOWN_COLUMN`); duplicate-key and missing-column refusals (`IMPORT_TEMPLATE_MISMATCH`) are the reader's.
+- **Example row.** Its first cell is `EXAMPLE / مثال` (`EXAMPLE_MARKER`); such a row is skipped. If its other cells differ from the template's example values the reader adds a WARNING `EXAMPLE_ROW_EDITED`.
+- **Dates: `parseImportDate(cell, { date1904 })`.** Day first only, result a real calendar day from 2000 to 2099, no `Date` constructor fallback. `t:'d'` is already a day; `t:'n'` is an Excel serial (integer part 1 to 2958465, 1900 or 1904 system, time dropped); `t:'s'` is `YYYY-MM-DD` or `D<sep>M<sep>Y` (1 to 2 digit D and M, 2 or 4 digit Y, the same separator from `/ \ . -` twice, two-digit years are 20YY). `t:'f'`, blank and text with no digits are INVALID. Text of only digits and separators in any other shape (`21/8//26`, `18/8/8/26`, `21/8.26`, `2026-8-21`, a bare `45500`) is AMBIGUOUS. Impossible or out-of-range days are INVALID.
+- **Decimals: `parseImportDecimal(cell, dp)`.** A number cell is rounded to 15 significant digits first, so float noise (`0.1 + 0.2`) is not an error. Text may use Western or Eastern Arabic digits, an optional leading `-`, an optional `.` fraction, and commas only as proper thousands groups: `1,200.5` and `١٢٠٠` parse; `1,20`, `1.200,5`, `12a`, `1e3` and `+5` do not. More than `dp` decimals is refused, never rounded. The result is a canonical string (`1.2340` becomes `1.234`, `-0` becomes `0`).
+- **Booleans: `parseImportBool(cell)`.** `yes / no / true / false / 1 / 0 / نعم / لا`, case-insensitive; blank is false; anything else is null (an issue).
+- **Issues.** `ImportIssueCode` is D-041's list plus `ALREADY_IMPORTED` (row 0, ERROR: the same `rowsSha256` already committed for the kind and project), `EXAMPLE_ROW_EDITED` and `UNKNOWN_COLUMN`. `importIssueSchema` and `importJobDtoSchema` (a job without its rows) are in shared. New error codes, in en and ar: `FILE_TOO_LARGE`, `IMPORT_FILE_INVALID`, `IMPORT_TEMPLATE_MISMATCH`, `IMPORT_TOO_LARGE`, `IMPORT_HAS_ERRORS`, `IMPORT_NEGATIVE_NOT_ACCEPTED`, `IMPORT_ALREADY_COMMITTED`.
+
+**Consequences.**
+- A typo is a visible issue on its row; nothing is guessed. The price is that a day typed as `2026-8-21` or `21 Aug 2026` is refused rather than read.
+- The parsers take only `ImportCell`, so they are pure and run identically in the API, in tests and in the web guide.
+- Eastern digits are accepted in numbers but not in dates (a date typed in Eastern digits is INVALID); Excel stores real dates as serials, so this affects only hand-typed text.
+- The 15-significant-digit rounding means a number cell holding more precision than that is read at 15 digits; with the column scales used here (at most 4 decimals on 14 integer digits) nothing real is lost.
+
+---
+
 ## D-038 — Asset reports
 
 **Date:** 2026-12-03
