@@ -218,6 +218,16 @@ describe('offline mode routes (D-046)', () => {
     expect(screen.getByRole('link', { name: 'Record a movement' })).toHaveAttribute('href', '/movements/new');
   });
 
+  it.each(['ACCOUNTANT', 'MANAGEMENT'])('offers %s no movement link, which their role could not open (T3-e)', async (role) => {
+    const row = await db.session.get('snapshot');
+    const snapshot = row!.value as { user: Record<string, unknown> };
+    await db.session.put({ key: 'snapshot', value: { ...snapshot, user: { ...snapshot.user, role } } });
+    openOffline('/reports');
+    expect(await screen.findByRole('heading', { name: 'Needs a connection', level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Record a movement' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Waiting to sync' })).toHaveAttribute('href', '/sync');
+  });
+
   it('shows "needs connection" in Arabic too', async () => {
     await setLocale('ar');
     openOffline('/reports');
