@@ -55,6 +55,7 @@ function describe(issue: ImportIssue, locale: LocaleValue, columnLabel: (key: st
   if (typeof d['firstRow'] === 'number') parts.push(rtl ? `(أول ظهور في الصف ${d['firstRow']})` : `(first seen on row ${d['firstRow']})`);
   if (d['balance'] !== undefined) parts.push(rtl ? `(الرصيد ${String(d['balance'])})` : `(balance ${String(d['balance'])})`);
   if (typeof d['type'] === 'string') parts.push(`(${d['type']})`);
+  if (typeof d['ifSwapped'] === 'string') parts.push(rtl ? `(إن كان اليوم والشهر مقلوبين: ${d['ifSwapped']})` : `(if day and month were swapped: ${d['ifSwapped']})`);
   if (issue.value !== undefined && issue.value !== '') parts.push(`"${issue.value}"`);
   const col = issue.column ? `${columnLabel(issue.column)}: ` : '';
   return `${col}${parts.join(' ')}`;

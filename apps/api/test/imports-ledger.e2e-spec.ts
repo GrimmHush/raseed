@@ -281,6 +281,29 @@ describe('imports: MOVEMENTS, the negative warning and the commit path (D-041 to
     });
   });
 
+  describe('Ruling T8-b: Excel Date cells that may hold day and month swapped', () => {
+    it('warns on a Date cell whose day could be its month, never changes the day, and commits as stored', async () => {
+      const file = await workbook([
+        // Stored by Excel as 3 August 2026: could have been typed as 8 March.
+        row({ date: new Date(Date.UTC(2026, 7, 3)), type: 'RECEIPT', itemCode: 'CEM-001', qty: 10, unitPrice: '2' }),
+        // Not flagged: day over 12, day equal to month, day-first text, a serial.
+        row({ date: new Date(Date.UTC(2026, 7, 21)), type: 'ISSUE', itemCode: 'CEM-001', qty: 1 }),
+        row({ date: new Date(Date.UTC(2026, 7, 8)), type: 'ISSUE', itemCode: 'CEM-001', qty: 1 }),
+        row({ date: '10/8/2026', type: 'ISSUE', itemCode: 'CEM-001', qty: 1 }),
+        row({ date: serial('2026-08-10'), type: 'ISSUE', itemCode: 'CEM-001', qty: 1 }),
+      ]);
+      const up = await upload(file).expect(201);
+      expect(up.body.status).toBe('VALIDATED');
+      expect(up.body.issues).toEqual([
+        { row: 3, column: 'date', code: 'DATE_MAY_BE_SWAPPED', severity: 'WARNING', value: '2026-08-03', detail: { asStored: '2026-08-03', ifSwapped: '2026-03-08' } },
+      ]);
+      const done = await commit(up.body.id).expect(200);
+      expect(done.body.status).toBe('COMMITTED');
+      const rows = await movements(cem.id);
+      expect(rows[0]!.occurredAt.getTime()).toBe(startOf('2026-08-03') + 1);
+    });
+  });
+
   describe('Step 2: the negative warning (D-042, A3)', () => {
     it('warns, refuses the commit without acceptNegative, commits with it, and later issues still pass (D-016)', async () => {
       const res = await upload(
@@ -588,6 +611,18 @@ describe('imports: MOVEMENTS, the negative warning and the commit path (D-041 to
       const b = await ctx.owner.itemBalance.findFirstOrThrow({ where: { companyId: a.companyId, projectId: a.projectId, itemId: cem.id } });
       // 100 at 2.5 plus 5 at 4: 105 worth 270.
       expect([b.qty.toString(), b.value.toString()]).toEqual(['105', '270']);
+    });
+
+    it('warns on an Excel Date cell whose day could be its month (Ruling T8-b)', async () => {
+      const res = await uploadOb(
+        await obBook([
+          ['CEM-001', 5, 1, new Date(Date.UTC(2026, 1, 3))],
+          ['TIL-002', 5, 1, '3/2/2026'],
+        ]),
+      ).expect(201);
+      expect(res.body.status).toBe('VALIDATED');
+      expect(pick(res.body.issues)).toEqual([{ row: 2, column: 'date', code: 'DATE_MAY_BE_SWAPPED', severity: 'WARNING' }]);
+      expect(res.body.issues[0].detail).toEqual({ asStored: '2026-02-03', ifSwapped: '2026-03-02' });
     });
 
     it('a live opening balance, a repeat in the file, an unknown and an inactive item are each refused', async () => {

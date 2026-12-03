@@ -57,6 +57,7 @@
   },
   "details": {
     "negative": "رصيد {{itemCode}} يصبح {{balance}} في {{day}}",
+    "swapped": "قُرئ على أنه {{asStored}}؛ وإن كان اليوم والشهر مقلوبين: {{ifSwapped}}",
     "firstRow": "ظهر أولًا في الصف {{row}}",
     "existingName": "يوجد أصل بهذا الاسم مسبقًا",
     "candidates": "يطابق أكثر من فئة: {{names}}"
@@ -100,6 +101,7 @@
     "EXAMPLE_ROW_EDITED": "تم تعديل صف المثال ولن يُستورد",
     "UNKNOWN_COLUMN": "عمود غير معروف وتم تجاهله",
     "NOT_FOR_TYPE": "لا يُستخدم لهذا النوع من الحركات وتم تجاهله",
+    "DATE_MAY_BE_SWAPPED": "خزّن Excel هذا التاريخ بيوم وشهر قد يكونان مقلوبين: تحقّق منه",
     "PROJECT_ARCHIVED": "المشروع مؤرشف"
   }
 }

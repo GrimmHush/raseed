@@ -271,4 +271,14 @@ describe('ImportPreview', () => {
     expect(screen.getByText(/Matches more than one category/)).toHaveTextContent('Paint');
     expect(screen.getByText(/Matches more than one category/)).toHaveTextContent('دهان');
   });
+
+  it('names both readings of an Excel date that may be swapped (Ruling T8-b)', async () => {
+    const swapped: ImportIssue = {
+      row: 5, column: 'date', code: 'DATE_MAY_BE_SWAPPED', severity: 'WARNING', value: '2026-10-08', detail: { asStored: '2026-10-08', ifSwapped: '2026-08-10' },
+    };
+    open(job({ kind: 'MOVEMENTS', projectId: P1, issues: [swapped] }));
+    await screen.findByRole('table');
+    expect(bodyRows()[0]).toHaveTextContent('Excel stored this date with day and month that could be swapped: check it');
+    expect(screen.getByText(/Read as 2026-10-08/)).toHaveTextContent('Read as 2026-10-08; if day and month were swapped: 2026-08-10');
+  });
 });

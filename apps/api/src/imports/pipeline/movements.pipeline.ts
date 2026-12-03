@@ -26,7 +26,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { ValuationService, type LedgerKey } from '../../valuation/valuation.service';
 import { codeField, distinctKeys, itemCodesOf, lockFileLedgers, negativeIssues, writeImportedLedgers, type AcceptedRow } from './ledger-import';
 import { ImportPipelineRegistry } from './registry';
-import { cellText, issue, readCustomFields, readRow, zodIssues, type CellValue } from './row-schema';
+import { cellText, issue, readCustomFields, readRow, swappedDateIssues, zodIssues, type CellValue } from './row-schema';
 import type { ImportPipeline, ParsedRow, PipelineContext } from './types';
 
 const COLUMNS = IMPORT_TEMPLATES.MOVEMENTS.columns;
@@ -166,7 +166,8 @@ export class MovementsImportPipeline implements ImportPipeline, OnModuleInit {
 
     rows.forEach((parsed, index) => {
       const { values, issues: cellIssues, failed } = readRow(parsed, COLUMNS, ctx);
-      const rowIssues: ImportIssue[] = [...cellIssues];
+      // Ruling T8-b: a Date cell that may hold day and month swapped is read as stored and reported.
+      const rowIssues: ImportIssue[] = [...cellIssues, ...swappedDateIssues(parsed, COLUMNS, failed)];
       const at = (column: string | null, code: (typeof ImportIssueCode)[keyof typeof ImportIssueCode], extra: Parameters<typeof issue>[3] = {}) =>
         rowIssues.push(issue(parsed.row, column, code, extra));
 

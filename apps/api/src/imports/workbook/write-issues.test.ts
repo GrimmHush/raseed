@@ -131,6 +131,18 @@ describe('writeIssuesWorkbook (Task 5)', () => {
     expect(dflt.date1904).toBe(false);
   });
 
+  it('names both readings of a Date cell that may be swapped, in each language (Ruling T8-b)', async () => {
+    const swapped: ImportIssue[] = [
+      { row: 3, column: 'date', code: 'DATE_MAY_BE_SWAPPED', severity: 'WARNING', value: '2026-08-21', detail: { asStored: '2026-08-03', ifSwapped: '2026-03-08' } },
+    ];
+    const cellOf = async (locale: 'en' | 'ar') => {
+      const wb = await open(await writeIssuesWorkbook({ kind: 'OPENING_BALANCES', rows, issues: swapped }, OB, locale));
+      return String(wb.worksheets[0]!.getRow(3).getCell(OB.columns.length + 1).value);
+    };
+    expect(await cellOf('en')).toContain('could be swapped: check it (if day and month were swapped: 2026-03-08)');
+    expect(await cellOf('ar')).toContain('(إن كان اليوم والشهر مقلوبين: 2026-03-08)');
+  });
+
   it('names the file import-issues-<kind>-<company day>.xlsx', () => {
     expect(issuesFileName('ITEMS', '2026-12-03')).toBe('import-issues-items-2026-12-03.xlsx');
     expect(issuesFileName('OPENING_BALANCES', '2026-12-03')).toBe('import-issues-opening-balances-2026-12-03.xlsx');

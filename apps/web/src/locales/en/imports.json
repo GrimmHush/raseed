@@ -57,6 +57,7 @@
   },
   "details": {
     "negative": "{{itemCode}} goes to {{balance}} on {{day}}",
+    "swapped": "Read as {{asStored}}; if day and month were swapped: {{ifSwapped}}",
     "firstRow": "First seen in row {{row}}",
     "existingName": "An asset with this name already exists",
     "candidates": "Matches more than one category: {{names}}"
@@ -100,6 +101,7 @@
     "EXAMPLE_ROW_EDITED": "The example row was edited and is not imported",
     "UNKNOWN_COLUMN": "Column not recognised and ignored",
     "NOT_FOR_TYPE": "Not used for this movement type and ignored",
+    "DATE_MAY_BE_SWAPPED": "Excel stored this date with day and month that could be swapped: check it",
     "PROJECT_ARCHIVED": "The project is archived"
   }
 }

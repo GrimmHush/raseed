@@ -28,6 +28,10 @@ export const IMPORT_ISSUE_LABELS: Record<ImportIssueCodeValue, { en: string; ar:
   UNKNOWN_COLUMN: { en: 'Column not recognised and ignored', ar: 'عمود غير معروف وتم تجاهله' },
   NOT_FOR_TYPE: { en: 'Not used for this movement type and ignored', ar: 'لا يُستخدم لهذا النوع من الحركات وتم تجاهله' },
   PROJECT_ARCHIVED: { en: 'The project is archived', ar: 'المشروع مؤرشف' },
+  DATE_MAY_BE_SWAPPED: {
+    en: 'Excel stored this date with day and month that could be swapped: check it',
+    ar: 'خزّن Excel هذا التاريخ بيوم وشهر قد يكونان مقلوبين: تحقّق منه',
+  },
 };
 
 export const ISSUE_SEVERITY_WORDS: Record<'ERROR' | 'WARNING', { en: string; ar: string }> = {

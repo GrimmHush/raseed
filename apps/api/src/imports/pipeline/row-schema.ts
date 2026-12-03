@@ -131,6 +131,30 @@ export function readRow(
 }
 
 /**
+ * Ruling T8-b: an Excel Date cell (`t:'d'`) in a date column whose day is 12 or less and differs from
+ * its month may hold day and month swapped (text like `10/8/26` saved by an Excel set to month-first
+ * dates becomes 8 October). It is read as stored, never changed (D-040); this WARNING names both
+ * readings, `detail { asStored, ifSwapped }`. Text dates (day first by rule) and serial numbers are not
+ * flagged, nor a column whose cell already failed.
+ */
+export function swappedDateIssues(parsed: ParsedRow, columns: readonly ImportColumn[], failed: ReadonlySet<string>): ImportIssue[] {
+  const out: ImportIssue[] = [];
+  for (const column of columns) {
+    if (column.type !== 'date' || failed.has(column.key)) continue;
+    const cell = parsed.cells[column.key];
+    if (!cell || cell.t !== 'd') continue;
+    const [year, month, day] = cell.v.split('-');
+    if (Number(day) > 12 || day === month) continue;
+    out.push(issue(parsed.row, column.key, ImportIssueCode.DATE_MAY_BE_SWAPPED, {
+      severity: 'WARNING',
+      value: cell.v,
+      detail: { asStored: cell.v, ifSwapped: `${year}-${day}-${month}` },
+    }));
+  }
+  return out;
+}
+
+/**
  * A create schema's refusals as row issues (D-041): INVALID_VALUE on the column named by the issue's
  * first path segment (renamed through `columnOf`, e.g. `categoryId` to `category`), with zod's
  * first message and code in `detail` (one issue per column). Columns in `skip` already carry an issue from the cell reader and

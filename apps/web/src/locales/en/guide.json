@@ -18,7 +18,7 @@
       "title": "Fill it in",
       "body": "Fill one row per item or movement, starting under the grey example row, which is never imported. Leave the header row as it is and fill every column marked with a star. The file is read exactly as typed, so a value that could mean two things is flagged rather than guessed:",
       "rules": {
-        "dates": "Dates are day first: 21/8/2026, 21-8-26, 21.8.26 or 2026-08-21. A date typed as a date in Excel is read as it is. A shape like 21/8//26 is flagged as ambiguous.",
+        "dates": "Dates are day first: 21/8/2026, 21-8-26, 21.8.26 or 2026-08-21. A date typed as an Excel date is read as Excel stored it: check its day and month. The preview flags one that could be either. A shape like 21/8//26 is flagged as ambiguous.",
         "numbers": "Numbers may use Western or Arabic-Indic digits, a dot for decimals and commas between thousands, like 1,200.5. A comma as the decimal mark is refused, and extra decimals are refused, never rounded.",
         "booleans": "Yes or no columns take yes, no, true, false, 1 or 0, in Arabic or English. Blank means no.",
         "formulas": "Formulas are refused: paste the values instead. At most {{rows}} rows and {{mb}} MB per file."

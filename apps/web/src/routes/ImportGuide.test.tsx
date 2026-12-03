@@ -87,6 +87,11 @@ describe('ImportGuide', () => {
     expect(notes).toHaveTextContent('Uploading data that was already imported is refused.');
   });
 
+  it('warns that a date typed as an Excel date is read as Excel stored it, and that the preview flags one that could be either (Ruling T8-b)', async () => {
+    open();
+    expect(await screen.findByText(/A date typed as an Excel date is read as Excel stored it: check its day and month\. The preview flags one that could be either\./)).toBeInTheDocument();
+  });
+
   it('renders in Arabic, rtl, with the Arabic labels and the Arabic screenshots', async () => {
     await setLocale('ar');
     open('STORES_MANAGER', 'ar');
