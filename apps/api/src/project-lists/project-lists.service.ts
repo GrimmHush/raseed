@@ -53,14 +53,25 @@ export class ProjectListsService {
     await this.projects.assertCanAccess(projectId);
     const found = await this.prisma.db.project.findFirst({ where: { id: projectId }, select: { id: true } });
     if (!found) throw DomainException.notFound('project');
+    return (await this.listsOf([projectId])).get(projectId)!;
+  }
+
+  /**
+   * Several projects' lists in one query, each exactly as `list` returns it (D-045, the offline
+   * reference snapshot). No access check: the caller passes only projects the reader reaches.
+   */
+  async listsOf(projectIds: readonly string[]): Promise<Map<string, ProjectLists>> {
+    const out = new Map<string, ProjectLists>(projectIds.map((id) => [id, { BLOCK: [], FLOOR: [], ELEMENT: [] }]));
+    if (projectIds.length === 0) return out;
     const rows = await this.prisma.db.projectListEntry.findMany({
-      where: { projectId },
-      select: { id: true, kind: true, value: true },
+      where: { projectId: { in: [...projectIds] } },
+      select: { projectId: true, id: true, kind: true, value: true },
     });
-    const out: ProjectLists = { BLOCK: [], FLOOR: [], ELEMENT: [] };
-    for (const row of rows) out[row.kind].push({ id: row.id, value: row.value });
-    for (const kind of Object.values(ProjectListKind)) {
-      out[kind].sort((a, b) => a.value.localeCompare(b.value) || a.id.localeCompare(b.id));
+    for (const row of rows) out.get(row.projectId)?.[row.kind].push({ id: row.id, value: row.value });
+    for (const lists of out.values()) {
+      for (const kind of Object.values(ProjectListKind)) {
+        lists[kind].sort((a, b) => a.value.localeCompare(b.value) || a.id.localeCompare(b.id));
+      }
     }
     return out;
   }

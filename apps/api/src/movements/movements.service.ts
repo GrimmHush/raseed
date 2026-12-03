@@ -307,6 +307,54 @@ export class MovementsService {
   }
 
   /**
+   * `returnableIssues` for many projects at once, in ONE query (D-045, Amendment B4): the offline
+   * reference snapshot's copy of what the ReturnSourcePicker lists. The same predicate and order as
+   * `returnableIssues` (a live ISSUE, its quantity less the live RETURN_FROM_SITE rows naming it,
+   * above zero; newest first by occurredAt, createdAt, id) and the same fields plus the ledger, over
+   * every item, limited to issues on or after `since` and to `perProject` rows per project. No
+   * access check: the caller passes only projects the reader reaches.
+   */
+  async returnableIssuesIn(projectIds: readonly string[], since: Date, perProject: number) {
+    if (projectIds.length === 0) return [];
+    const { companyId } = currentTenant();
+    const rows = await this.prisma.db.$queryRaw<
+      { projectId: string; itemId: string; id: string; occurredAt: Date; qty: string; returnedQty: string; block: string | null; element: string | null }[]
+    >`
+      SELECT "projectId", "itemId", id, "occurredAt", qty, "returnedQty", block, element FROM (
+        SELECT i."projectId"::text AS "projectId", i."itemId"::text AS "itemId", i.id::text AS id, i."occurredAt",
+          i.qty::text AS qty, r.returned::text AS "returnedQty", i.block, i.element,
+          ROW_NUMBER() OVER (PARTITION BY i."projectId" ORDER BY i."occurredAt" DESC, i."createdAt" DESC, i.id DESC) AS n
+        FROM "movements" i
+        CROSS JOIN LATERAL (
+          SELECT COALESCE(SUM(s.qty), 0) AS returned FROM "movements" s
+          WHERE s."companyId" = i."companyId" AND s."sourceMovementId" = i.id
+            AND s."type" = 'RETURN_FROM_SITE' AND s."voided" = false
+        ) r
+        WHERE i."companyId" = ${companyId}::uuid
+          AND i."projectId" = ANY(${[...projectIds]}::uuid[])
+          AND i."type" = 'ISSUE' AND i."voided" = false
+          AND i."occurredAt" >= ${since}
+          AND i.qty - r.returned > 0
+      ) ranked
+      WHERE n <= ${perProject}
+      ORDER BY "projectId", n`;
+    return rows.map((r) => {
+      const returned = dec(r.returnedQty);
+      return {
+        projectId: r.projectId,
+        itemId: r.itemId,
+        id: r.id,
+        occurredAt: r.occurredAt.toISOString(),
+        qty: dec(r.qty).toString(),
+        returnedQty: returned.toString(),
+        returnableQty: dec(r.qty).minus(returned).toString(),
+        block: r.block,
+        element: r.element,
+      };
+    });
+  }
+
+  /**
    * Run under the ledger lock. The replay values a return at whatever sourceMovementId points
    * at (D-019), so this is the only guard that the source is a live ISSUE of this project and
    * item, that the return does not exceed what remains returnable, and is not dated before it.

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CustomFieldEntity, CustomFieldType, ProjectStatus, TransferStatus } from '../enums';
 import { receiveTransferSchema } from './transfer';
 
 /** D-044: the most commands one `POST /sync/commands` accepts. More is 422 SYNC_BATCH_TOO_LARGE. */
@@ -65,3 +66,133 @@ export type SyncResult = z.infer<typeof syncResultSchema>;
 
 export const syncResponseSchema = z.object({ results: z.array(syncResultSchema) });
 export type SyncResponse = z.infer<typeof syncResponseSchema>;
+
+/** B4: how far back, and how many per project, the snapshot's returnable issues reach. */
+export const SYNC_RETURNABLE_DAYS = 90;
+export const SYNC_RETURNABLE_PER_PROJECT = 500;
+
+const ref = z.object({ id: z.string().uuid(), name: z.string() }).strict();
+const listEntry = z.object({ id: z.string().uuid(), value: z.string() }).strict();
+const qty = z.string();
+
+/**
+ * One transfer as `GET /transfers/:id` answers it (`TransfersService` view), with `canReceive` and
+ * `canCancel` decided by the server for the caller.
+ */
+export const syncTransferViewSchema = z
+  .object({
+    id: z.string().uuid(),
+    status: z.nativeEnum(TransferStatus),
+    from: ref,
+    to: ref,
+    occurredAt: z.string().datetime(),
+    docNo: z.string().nullable(),
+    note: z.string().nullable(),
+    dispatchedBy: ref,
+    receivedAt: z.string().datetime().nullable(),
+    receivedBy: ref.nullable(),
+    cancelledAt: z.string().datetime().nullable(),
+    cancelledBy: ref.nullable(),
+    cancelReason: z.string().nullable(),
+    createdAt: z.string().datetime(),
+    hasDiscrepancy: z.boolean(),
+    discrepancyValue: z.string(),
+    canReceive: z.boolean(),
+    canCancel: z.boolean(),
+    lines: z.array(
+      z
+        .object({
+          id: z.string().uuid(),
+          item: z
+            .object({ id: z.string().uuid(), code: z.string(), nameEn: z.string().nullable(), nameAr: z.string().nullable(), unit: z.string() })
+            .strict(),
+          sentQty: qty,
+          receivedQty: qty.nullable(),
+          unitCost: z.string().nullable(),
+          shortQty: qty.nullable(),
+          shortValue: z.string().nullable(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+export type SyncTransferView = z.infer<typeof syncTransferViewSchema>;
+
+/**
+ * D-045: `GET /sync/reference`, the read-only snapshot that fills the offline cache, for the caller's
+ * scope (the home project for a project-scoped role, every ACTIVE project for a company-wide one).
+ * Strict throughout, so a field the server adds without updating this schema fails the e2e parse.
+ */
+export const syncReferenceSchema = z
+  .object({
+    asOf: z.string().datetime(),
+    company: z
+      .object({ name: z.string(), timezone: z.string(), backdateLimitDays: z.number().int(), hiddenIssueFields: z.array(z.string()) })
+      .strict(),
+    projects: z.array(
+      z
+        .object({
+          id: z.string().uuid(),
+          name: z.string(),
+          status: z.nativeEnum(ProjectStatus),
+          storekeeperCanEnterPrices: z.boolean(),
+          requireApprovalOverPlan: z.boolean(),
+        })
+        .strict(),
+    ),
+    /** Keyed by project id; each as `GET /projects/:id/lists` answers it. */
+    projectLists: z.record(
+      z.string().uuid(),
+      z.object({ BLOCK: z.array(listEntry), FLOOR: z.array(listEntry), ELEMENT: z.array(listEntry) }).strict(),
+    ),
+    items: z.array(
+      z
+        .object({
+          id: z.string().uuid(),
+          code: z.string(),
+          nameEn: z.string().nullable(),
+          nameAr: z.string().nullable(),
+          unit: z.string(),
+          tracksExpiry: z.boolean(),
+          customFields: z.record(z.string(), z.union([z.string(), z.null()])).nullable(),
+        })
+        .strict(),
+    ),
+    customFields: z.array(
+      z
+        .object({
+          id: z.string().uuid(),
+          entity: z.nativeEnum(CustomFieldEntity),
+          key: z.string(),
+          labelEn: z.string().nullable(),
+          labelAr: z.string().nullable(),
+          type: z.nativeEnum(CustomFieldType),
+          required: z.boolean(),
+          options: z.array(z.string()),
+          active: z.boolean(),
+          sortOrder: z.number().int(),
+        })
+        .strict(),
+    ),
+    /** One row per ledger (project and item) that has movements; a missing ledger holds zero. */
+    balances: z.array(z.object({ projectId: z.string().uuid(), itemId: z.string().uuid(), qty }).strict()),
+    /** B4: per project, what `GET /movements/returnable-issues` lists, over the last 90 days, at most 500 per project. */
+    returnableIssues: z.array(
+      z
+        .object({
+          projectId: z.string().uuid(),
+          itemId: z.string().uuid(),
+          id: z.string().uuid(),
+          occurredAt: z.string().datetime(),
+          qty,
+          returnedQty: qty,
+          returnableQty: qty,
+          block: z.string().nullable(),
+          element: z.string().nullable(),
+        })
+        .strict(),
+    ),
+    incomingTransfers: z.array(syncTransferViewSchema),
+  })
+  .strict();
+export type SyncReference = z.infer<typeof syncReferenceSchema>;
