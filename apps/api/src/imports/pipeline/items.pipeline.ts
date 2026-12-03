@@ -56,6 +56,8 @@ const text = (v: CellValue | undefined): string | undefined => (v === undefined 
  * - the category by name, matched case-insensitively to an existing `nameEn` or `nameAr`; an unknown
  *   one is created at commit (Arabic script into `nameAr`, else `nameEn`, through
  *   `createCategorySchema`), a NEW_CATEGORY warning on its first row only;
+ * - a name matching more than one existing category is INVALID_VALUE on category with
+ *   `detail { reason: 'AMBIGUOUS_CATEGORY', candidates }` (Ruling T3-d): never a pick;
  * - ALREADY_EXISTS for a code in the catalog, DUPLICATE_IN_FILE for a repeat (on the repeat, with
  *   `detail.firstRow`);
  * - ITEM custom fields through `validateCustomFields` in create mode.
@@ -83,31 +85,53 @@ export class ItemsImportPipeline implements ImportPipeline, OnModuleInit {
       this.customFields.listActive(CustomFieldEntity.ITEM),
       this.categories.list(),
     ]);
-    const categoryByName = new Map<string, string>();
+    // Every existing category a lower-cased name points at: by nameEn or nameAr, each category once.
+    const categoriesByName = new Map<string, { id: string; nameEn: string | null; nameAr: string | null }[]>();
     for (const c of existingCategories) {
-      for (const name of [c.nameEn, c.nameAr]) {
-        if (name && !categoryByName.has(name.toLowerCase())) categoryByName.set(name.toLowerCase(), c.id);
+      for (const name of new Set([c.nameEn, c.nameAr].filter((n): n is string => !!n).map((n) => n.toLowerCase()))) {
+        const list = categoriesByName.get(name) ?? [];
+        list.push({ id: c.id, nameEn: c.nameEn, nameAr: c.nameAr });
+        categoriesByName.set(name, list);
       }
     }
     const newCategories = new Map<string, NewCategory>();
 
+    // The file's codes, under the schema's own code rule, so ALREADY_EXISTS is known inside the row loop.
+    const read = rows.map((parsed) => {
+      const r = readRow(parsed, COLUMNS, ctx);
+      const code = r.failed.has('code') ? undefined : codeField.safeParse(text(r.values['code']));
+      return { parsed, ...r, code: code?.success ? code.data : undefined };
+    });
+    const existing = new Set(
+      (await this.items.findByCodes(read.flatMap((r) => (r.code === undefined ? [] : [r.code])))).map((i) => i.code),
+    );
+
     const issues: ImportIssue[] = [];
     const accepted: ItemsPlan['items'] = [];
     const firstRowOfCode = new Map<string, number>();
-    const codeOfRow = new Map<number, string>();
 
-    for (const parsed of rows) {
-      const rowIssues: ImportIssue[] = [];
-      const { values, issues: cellIssues, failed } = readRow(parsed, COLUMNS, ctx);
-      rowIssues.push(...cellIssues);
+    for (const { parsed, values, issues: cellIssues, failed, code } of read) {
+      const rowIssues: ImportIssue[] = [...cellIssues];
 
-      // The category by name: existing, already new in this file, or new here.
+      // The category by name: one existing match, already new in this file, or new here. More than
+      // one existing match (Ruling T3-d) is an error naming them all: the import never picks one.
       let categoryId: string | undefined;
       const categoryName = text(values['category']);
       if (categoryName !== undefined) {
         const key = categoryName.toLowerCase();
-        categoryId = categoryByName.get(key) ?? newCategories.get(key)?.id;
-        if (categoryId === undefined) {
+        const matches = categoriesByName.get(key) ?? [];
+        if (matches.length > 1) {
+          rowIssues.push(
+            issue(parsed.row, 'category', ImportIssueCode.INVALID_VALUE, {
+              value: categoryName,
+              detail: { reason: 'AMBIGUOUS_CATEGORY', candidates: matches },
+            }),
+          );
+          failed.add('category');
+        } else {
+          categoryId = matches[0]?.id ?? newCategories.get(key)?.id;
+        }
+        if (categoryId === undefined && !failed.has('category')) {
           const draft = ARABIC.test(categoryName) ? { nameAr: categoryName } : { nameEn: categoryName };
           const checked = createCategorySchema.safeParse(draft);
           if (checked.success) {
@@ -156,28 +180,22 @@ export class ItemsImportPipeline implements ImportPipeline, OnModuleInit {
         );
       }
 
-      const code = codeField.safeParse(input.code);
-      if (code.success) {
-        codeOfRow.set(parsed.row, code.data);
-        const first = firstRowOfCode.get(code.data);
+      if (code !== undefined) {
+        const first = firstRowOfCode.get(code);
         if (first !== undefined) {
-          rowIssues.push(issue(parsed.row, 'code', ImportIssueCode.DUPLICATE_IN_FILE, { value: code.data, detail: { firstRow: first } }));
+          rowIssues.push(issue(parsed.row, 'code', ImportIssueCode.DUPLICATE_IN_FILE, { value: code, detail: { firstRow: first } }));
         } else {
-          firstRowOfCode.set(code.data, parsed.row);
+          firstRowOfCode.set(code, parsed.row);
         }
+        // A code already in the catalog, on every row naming it.
+        if (existing.has(code)) rowIssues.push(issue(parsed.row, 'code', ImportIssueCode.ALREADY_EXISTS, { value: code }));
       }
+      // The plan holds only rows with no error, so it never carries a rejected one.
       if (result.success && rowIssues.every((i) => i.severity !== 'ERROR')) {
         accepted.push({ input: result.data, customFields: custom.values });
       }
       issues.push(...rowIssues);
     }
-
-    // A code already in the catalog: one query for the file's codes, reported on every row naming it.
-    const existing = new Set((await this.items.findByCodes([...firstRowOfCode.keys()])).map((i) => i.code));
-    for (const [row, code] of codeOfRow) {
-      if (existing.has(code)) issues.push(issue(row, 'code', ImportIssueCode.ALREADY_EXISTS, { value: code }));
-    }
-    issues.sort((x, y) => x.row - y.row);
 
     // The plan is written only when no row has an error, so then every accepted row and new category is used.
     return { issues, plan: { categories: [...newCategories.values()], items: accepted } };

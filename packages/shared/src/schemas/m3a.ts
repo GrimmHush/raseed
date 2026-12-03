@@ -63,7 +63,8 @@ const assetFields = {
   name: z.string().trim().min(1).max(120),
   category: z.string().trim().max(80).optional(),
   unitPrice: decimalString(UNIT_COST_DP),
-  totalQty: z.number().int().min(0),
+  // Asset.totalQty is int4; the cap keeps a typo (or an import cell) from a database 500.
+  totalQty: z.number().int().min(0).max(1_000_000),
   notes: z.string().trim().max(1000).optional(),
   serialNumbers: z.array(z.string().trim().min(1)).max(200).optional(),
 };
