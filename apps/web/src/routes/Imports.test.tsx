@@ -74,6 +74,7 @@ describe('Imports', () => {
       ['Items', 'Opening balances', 'Historical movements', 'Assets', 'Plan lines'],
     );
     expect(screen.queryByLabelText('Project')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Read the step-by-step import guide' })).toHaveAttribute('href', '/imports/guide');
     await user.selectOptions(kind, 'MOVEMENTS');
     const picker = await screen.findByLabelText('Project');
     await waitFor(() => expect([...(picker as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(['Choose a project', 'Westlands']));
