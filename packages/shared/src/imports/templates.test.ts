@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ImportKind, type ImportKindValue } from '../enums';
+import { ImportKind, MovementImportType, type ImportKindValue } from '../enums';
 import type { ImportCell } from './cell';
 import { parseImportBool } from './parse-bool';
 import { parseImportDate } from './parse-date';
 import { parseImportDecimal } from './parse-decimal';
-import { bilingualCustomHeader, bilingualHeader, EXAMPLE_MARKER, IMPORT_TEMPLATES, matchHeader } from './templates';
+import { bilingualCustomHeader, bilingualHeader, EXAMPLE_MARKER, IMPORT_TEMPLATES, matchHeader, MOVEMENT_IMPORT_TYPE_LABELS } from './templates';
 
 const kinds = Object.values(ImportKind) as ImportKindValue[];
 
@@ -119,5 +119,17 @@ describe('matchHeader', () => {
 
   it('exports the example marker', () => {
     expect(EXAMPLE_MARKER).toBe('EXAMPLE / مثال');
+  });
+
+  it('names every importable movement type in en and ar, each name naming one type', () => {
+    expect(Object.keys(MOVEMENT_IMPORT_TYPE_LABELS).sort()).toEqual(Object.values(MovementImportType).sort());
+    const owner = new Map<string, string>();
+    for (const [code, l] of Object.entries(MOVEMENT_IMPORT_TYPE_LABELS)) {
+      for (const name of new Set([code, l.en, l.ar].map((n) => n.toLowerCase()))) {
+        expect(owner.get(name) ?? code).toBe(code);
+        owner.set(name, code);
+      }
+    }
+    for (const l of Object.values(MOVEMENT_IMPORT_TYPE_LABELS)) expect(l.ar).toMatch(/^[؀-ۿ ]+$/);
   });
 });

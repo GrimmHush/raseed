@@ -7,10 +7,74 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-043 — Committing a ledger import, and the order within a day
+
+**Date:** 2026-12-03
+**Status:** Decided (M4b, Task 4a: MOVEMENTS; Task 4b's OPENING_BALANCES reuses the same path)
+
+**Context.** An imported row has a business day, not an instant, and many rows share a day. `compareMovements` orders a ledger by `occurredAt`, then `createdAt`, then a random uuid, and rows written in one transaction can share `createdAt`, so without an offset the file's order within a day would be lost and replay would value the day in an arbitrary order. The import also writes hundreds of rows, which the one-row-per-request `MovementsService.create` was not built for, yet the rows it writes must be the rows `create` would write.
+
+**Decision.**
+- **`occurredAt`** = the start of the row's company day (`zonedDayBounds(day, tz).start`, D-024) plus N milliseconds, N the row's 1-based position among the file's data rows (at most 5,000 ms). So within a day the file's order is the ledger's order. Existing movements on the same day keep their real times; imported rows sit in the day's first five seconds, before them unless an existing row is at that exact millisecond, in which case the imported row sorts after it (it is written later, so its `createdAt` is later). The import guide states this (Task 6).
+- **Write path**, inside the commit's request transaction (D-039, 120 s):
+  1. Lock the job row (`FOR UPDATE`). Then, after the project checks, lock every ledger the file names in ONE `ValuationService.lockLedgers` call, which sorts by item: the order every writer shares.
+  2. Re-run the pipeline under those locks: items, their `active` flags, project lists, custom definitions and the stored ledgers are read again.
+  3. Write with `createMany` in chunks of 500 through `MovementsService.insertImportedMovements(rows)`. It maps each row with the pure `entryFor` and builds it with `movementRow`, the builder `insertMovement` itself now uses. Its contract, documented on it: the caller holds the locks and validated the rows; it takes no lock, checks nothing, recomputes nothing and writes no audit row. Each row's id is fixed at validation, so the ids the preview replayed are the ids written.
+  4. Recompute each touched ledger once: plain `recompute` with `acceptNegative`, else `assertNoNewNegatives` with the written ids (A3's backstop, D-042).
+  5. Save the job (COMMITTED, summary) and the one `IMPORT_COMMITTED` audit row.
+- **Lock hook (the choice this task made).** `ImportPipeline` gains an optional `lockLedgers(rows, ctx): Promise<ReadonlySet<string>>`. `ImportsService.commit` calls it after the job lock and the project checks and before `validate`, and passes the locked item ids to `validate` as `ctx.lockedItemIds`. The MOVEMENTS pipeline resolves the file's item codes (one read), then makes its one `lockLedgers` call. Chosen over locking inside `validate` because the service then states the order (job, project, ledgers, re-validate) in one place for every kind, and the upload, which never calls the hook, can never take a ledger lock by accident. Codes are resolved before the lock, so an item created between that read and `validate` would not be locked: `validate` throws (500, rollback, the job stays VALIDATED) rather than plan a row on an unlocked ledger.
+- **Parity (A4).** `insertImportedMovements` writes rows equal, column for column, to what `create` writes: `direction`, `pricePending`, the per-type columns, `customFields`, `createdById`, and `editWindowFrom` left NULL. An e2e test compares whole stored rows, minus id, `createdAt` and `occurredAt`, of an imported RECEIPT and ISSUE against the same two posted over HTTP. The service-level checks of `create` are treated so:
+
+  | Check | Treatment |
+  |---|---|
+  | Scope and project writable | Mirrored at upload, re-checked at commit (archived since the upload: `PROJECT_ARCHIVED`, row 0, D-041) |
+  | Inactive item on an inbound row | Mirrored as `ITEM_INACTIVE`, read under the ledger lock at commit |
+  | Back-date limit | Waived: every import is STORES_MANAGER's |
+  | Available compare | Replaced by A3's warning (D-042) |
+  | `assertReturnable` | Not applicable: an imported return names no source issue |
+  | Over-plan approval | Waived: STORES_MANAGER, D-026 |
+  | Tag normalisation | Mirrored (`matchTag`, the rule `normaliseIssueTags` calls) |
+  | Custom fields | Mirrored (`validateCustomFields`, create mode, RECEIPT and ISSUE) |
+
+**Consequences.**
+- The import writes no `MOVEMENT_CREATED` audit rows; the job's stored rows and its `IMPORT_COMMITTED` row are the record (D-039).
+- Imported rows open the 24-hour edit window from their `createdAt`, as any new movement does (`editWindowFrom` NULL).
+- The preview orders a file row after any stored row at the same instant; the commit's rows carry the write's own time as `createdAt`. Should a stored row ever carry a later `createdAt` (a clock difference between writers), an exact-millisecond `occurredAt` tie could order it differently from the preview. The backstop judges the real order, so the worst case is a commit the backstop refuses, never a negative position written unacknowledged.
+- `lockLedgers` reads each locked ledger's balance as well, one query per ledger, which the import does not need. Task 4b's perf test measures the cost at pilot scale.
+- Items, categories, assets and plan lines use `createMany` the same way (D-041).
+
+---
+
+## D-042 — Imported negative history is a warning, acknowledged at commit
+
+**Date:** 2026-12-03
+**Status:** Decided (M4b, Task 4a). Amends HANDOVER section 10's wording; applies D-016 and D-037.
+
+**Context.** In the pilot's consolidated log, 7 of 314 (project, item) ledgers go below zero, across 20 rows. HANDOVER section 14 wants such history imported and reported, not silently fixed, and section 10's preview listed "negative balance" among the row errors, which would make that history unimportable.
+
+**Decision.**
+- For each ledger a MOVEMENTS or OPENING_BALANCES file touches, the stored rows are replayed with the engine's pure `replay` twice: alone (before) and with the file's rows (after). This is `addedNegatives` in `apps/api/src/imports/pipeline/ledger-preview.ts`. The stored rows include voided rows and VOID rows, which the engine's void rule needs. File rows carry their D-043 `occurredAt`, the id the commit will write, and a `createdAt` later than any stored row's.
+- Every ADDED negative position, as D-016 defines a position (a movement id in the after-verdict's `negativeAt` that is not in the before-verdict's), is a `NEGATIVE_BALANCE` WARNING with `detail { balance, itemCode, day }`:
+  - on a file row, reported on that row (column `qty`); this includes an inbound file row that lands while the ledger is still below zero, since its id is new;
+  - on a stored row a back-dated file row pushed below zero, reported on row 0 with `detail.movementId` and that row's company day;
+  - a position negative before the import is not reported again.
+- The warning leaves the job VALIDATED. The commit requires `acceptNegative: true` when any such warning exists after its re-validation; without it the request is refused with 422 `IMPORT_NEGATIVE_NOT_ACCEPTED` `{ id, negatives }`, nothing is written, and the job stays VALIDATED to be confirmed.
+- **Backstop.** After the write, without `acceptNegative`, the commit recomputes through `assertNoNewNegatives` with the written ids, which re-derives the added positions from the recomputed ledgers as a row-by-row write is judged. If any exists, the preview missed it: the commit throws 422 `IMPORT_NEGATIVE_NOT_ACCEPTED` with the engine's `{ projectId, itemId, negativeAt, addedAt, backstop: true }`, and everything rolls back. Preview and backstop diff positions by id the same way, so on the same rows they agree.
+- Committed negative ledgers then behave as D-016 and D-037 say: flagged on the item card (`negative: true`); a later outbound is refused only for positions it adds; a correction is judged at its own position.
+
+**Spec change.** HANDOVER section 10's preview list keeps "negative balance", now as a warning the user acknowledges at confirm.
+
+**Consequences.**
+- A history that goes below zero imports as it is, flagged, after one explicit acknowledgement; the user sees every row where it happens before confirming.
+- An issue in the file after the stock is back above zero is not warned, and a later HTTP issue against the repaired balance is accepted (D-016).
+- A receipt in the file that lands inside an already-negative stretch is warned, although D-016 exempts an inbound HTTP movement from the check. By-id diffing is what the backstop computes, and the preview must agree with it; the receipt is a row where the balance reads below zero, which is what the user is asked to acknowledge.
+
+---
+
 ## D-041 — What each import template does
 
 **Date:** 2026-12-03
-**Status:** Decided (M4b, Task 3: ITEMS, ASSETS and PLAN_LINES as built; Task 4 adds OPENING_BALANCES and MOVEMENTS)
+**Status:** Decided (M4b, Task 3: ITEMS, ASSETS and PLAN_LINES as built; Task 4a: MOVEMENTS; Task 4b adds OPENING_BALANCES)
 
 **Context.** Each import kind (D-039, D-040) needs rules for turning a row into a record. Every field already has a rule in its create schema, and a second, import-only copy would drift from it. HANDOVER section 14 also says to report, never silently fix. Every template is create-only; none updates existing records.
 
@@ -30,6 +94,7 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 | ITEMS | none | code*, nameEn, nameAr, category*, unit*, minQty, tracksExpiry, dimensions, pcsPerBox, m2PerBox, notes, + ITEM custom fields | See below |
 | ASSETS | none | name*, category, unitPrice*, totalQty*, serialNumbers, notes | See below |
 | PLAN_LINES | chosen at upload | itemCode*, block, element, plannedQty* | See below |
+| MOVEMENTS | chosen at upload | date*, type*, itemCode*, qty*, unitPrice, supplier, docNo, expiryDate, block, floor, apartment, element, supervisor, returnReason, note, + MOVEMENT custom fields | See below; writing and order in D-043, negative history in D-042 |
 
 **ITEMS:**
 - The code is trimmed and uppercased by the schema's own code rule. A code already in the catalog is `ALREADY_EXISTS` on every row naming it, read in one query (`ItemsService.findByCodes`). The codes are read before the row loop, so a row with any error, ALREADY_EXISTS included, never enters the plan. A repeat within the file is `DUPLICATE_IN_FILE` on the repeat, with `detail.firstRow`.
@@ -55,7 +120,19 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 - The key folds case with JS `toLowerCase`, which agrees with Postgres `lower()` for ASCII and Arabic. Where exotic Unicode case folding disagrees, the duplicate is caught by the unique index instead: the accepted race below (500, rollback, the job stays VALIDATED).
 - The commit writes `PlansService.create`'s columns (`roundQty`). The summary is `{ planLines }`.
 
-**Project kinds.** The project must be accessible and ACTIVE. An archived one refuses the upload with 409 `PROJECT_ARCHIVED` before any row is read, as `ImportsService` checks.
+**MOVEMENTS** (`movements.pipeline.ts`):
+- `type` is a code (`RECEIPT`, `ISSUE`, `RETURN_FROM_SITE`, `RETURN_TO_SUPPLIER`, `ADJUSTMENT_IN`, `ADJUSTMENT_OUT`) or its en or ar label, case- and space-insensitive (`MOVEMENT_IMPORT_TYPE_LABELS` in shared). The four ledger types reuse the web's `movements.json` wording (`صرف` is ISSUE). ADJUSTMENT_IN and ADJUSTMENT_OUT exist only in the import: `Adjustment in` / `تسوية واردة`, `Adjustment out` / `تسوية صادرة` (Ruling T4a-a). Anything else, transfers and the bare `ADJUSTMENT` included, is `INVALID_VALUE` on `type` with `detail.allowed`.
+- Each row becomes its type's `movementInputByType` input and is parsed with it. ADJUSTMENT_IN and ADJUSTMENT_OUT are `ADJUSTMENT` with that `direction`. `note` is the adjustment's `reason` or the return's `returnNote`; `unitPrice` is the adjustment's `unitCost`, so `createAdjustmentSchema` itself refuses a cost on an OUT. Schema paths are reported on template columns: `occurredAt` on `date`, `itemId` on `itemCode`, `unitCost` on `unitPrice`, `reason` and `returnNote` on `note`, `direction` on `type`.
+- `returnReason` matches a `ReturnReason` code case-insensitively; anything else goes to the schema as typed and is refused there. A return names no source issue, so it enters at the running average (D-019's fallback).
+- The date is the template's day-first date (D-040). A day after the company's today (D-024) is `DATE_IN_FUTURE` on `date`, with `detail.today`, judged before the schema's own future check, which is then not reported twice. `occurredAt` is set by D-043.
+- The item is found by code under the catalog's code rule, else `UNKNOWN_ITEM`. An inactive item is `ITEM_INACTIVE` on an inbound row (RECEIPT, RETURN_FROM_SITE, ADJUSTMENT_IN) only, as `insertMovement` refuses it (A4); stock on hand stays issuable.
+- An ISSUE's block, floor and element go through `matchTag` against the project's lists (`TAG_NOT_IN_LIST`, `detail.list`), and the listed spelling is stored, as `normaliseIssueTags` does.
+- MOVEMENT custom fields are read with `readCustomFields` on RECEIPT and ISSUE rows only, in create mode; the stored value is the validated one, as `normaliseEntry` stores it.
+- **A value in a column the row's type does not store** (a docNo on an ISSUE, a block on a RECEIPT, a custom field on a return) is a `NOT_FOR_TYPE` WARNING with `detail.type`: the value is ignored, and the preview says so (Ruling T4a-b). Not an ERROR, because the pilot's consolidated log carries a document number on 1,664 of its 1,667 issue rows, and an issue stores none. Not dropped silently either (section 14). A cell that fails its own parse in such a column keeps its ERROR.
+- `NEGATIVE_BALANCE` WARNINGs come from D-042, over the rows with no error, against the stored ledgers read in one query (`ValuationService.readLedgers`).
+- The summary is `{ movements, pricePending }`: rows written, and receipts written without a price.
+
+**Project kinds.** The project must be accessible and ACTIVE. An archived one refuses the upload with 409 `PROJECT_ARCHIVED` before any row is read, as `ImportsService` checks. A project archived after the upload is a finding of the commit (Review Focus 5): the job turns INVALID with a `PROJECT_ARCHIVED` ERROR on row 0 (`detail.projectId`, a new issue code), the response is 200, and nothing else is written.
 
 **Registration.** Each pipeline is a provider of `ImportsModule` that registers itself with `ImportPipelineRegistry` in `onModuleInit`. Every validation reads what it needs once (categories, codes, custom definitions, lists, plan keys); it makes no per-row queries.
 
@@ -64,6 +141,7 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 - A row can carry several issues at once (cell, schema, reference, duplicate), so one preview shows everything to fix.
 - The import writes no per-record audit rows (no `ITEM_CREATED`, `CATEGORY_CREATED`, `ASSET_CREATED` or `PLAN_LINE_CREATED`). The `IMPORT_COMMITTED` row and the job's stored rows are the record (D-039).
 - Review Focus 2 holds for ITEMS and PLAN_LINES: a second job of the same file re-validates under its lock, finds `ALREADY_EXISTS`, turns INVALID and writes nothing. ASSETS has no such guard, because names are not unique: a file committed twice creates the assets twice, with only `DUPLICATE_NAME` warnings on the second preview.
+- MOVEMENTS re-validates under its locks too, but a second job of the same file finds nothing wrong: every row is new, so it would double the history. Task 4b's `ALREADY_IMPORTED` (A6) is that guard; until it lands, committing the same MOVEMENTS file twice is not refused.
 - A concurrent manual create between the re-validation and the write (the same code, or the same plan key) hits the unique index. The commit then rolls back and the job stays VALIDATED, to be retried, at which point it reports `ALREADY_EXISTS`.
 
 ---

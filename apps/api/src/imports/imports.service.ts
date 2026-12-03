@@ -218,6 +218,17 @@ export class ImportsService {
     );
   }
 
+  /** Whether the project is archived. A project the caller cannot see is still NOT_FOUND (`assertWritable`'s rule). */
+  private async isArchived(projectId: string): Promise<boolean> {
+    try {
+      await this.projects.assertWritable(projectId);
+      return false;
+    } catch (error) {
+      if (error instanceof DomainException && error.code === ERROR_CODES.PROJECT_ARCHIVED) return true;
+      throw error;
+    }
+  }
+
   /** The newest jobs, without rows or issues: only the count of each severity (Ruling T2-c). */
   async list(): Promise<ImportJobListItem[]> {
     const jobs = await this.prisma.db.importJob.findMany({
@@ -266,10 +277,27 @@ export class ImportsService {
     }
 
     const pipeline = this.pipelineFor(job.kind);
+    const readerIssues = (job.issues as unknown as ImportIssue[]).filter((i) => READER_CODES.has(i.code));
+    const markInvalid = async (all: ImportIssue[]) =>
+      toDto(
+        await db.importJob.update({
+          where: { id },
+          data: { status: ImportStatus.INVALID, issues: all as unknown as Prisma.InputJsonValue },
+          select: DTO_SELECT,
+        }),
+      );
     if (job.projectId !== null) {
       await this.projects.assertCanAccess(job.projectId);
-      await this.projects.assertWritable(job.projectId);
+      // Review Focus 5: a project archived since the upload is a finding of this commit, saved on the
+      // job (row 0) like any other, not a refusal that would leave the job VALIDATED.
+      if (await this.isArchived(job.projectId)) {
+        return markInvalid([
+          ...readerIssues,
+          { row: 0, column: null, code: ImportIssueCode.PROJECT_ARCHIVED, severity: 'ERROR', detail: { projectId: job.projectId } },
+        ]);
+      }
     }
+    const rows = job.rows as unknown as ParsedRow[];
     const ctx: PipelineContext = {
       jobId: job.id,
       projectId: job.projectId,
@@ -277,17 +305,17 @@ export class ImportsService {
       acceptNegative,
       createdAt: job.createdAt,
     };
-    const { issues, plan } = await pipeline.validate(job.rows as unknown as ParsedRow[], ctx);
-    const readerIssues = (job.issues as unknown as ImportIssue[]).filter((i) => READER_CODES.has(i.code));
+    // D-043 step 1: the ledgers the rows name are locked before anything is re-read.
+    if (pipeline.lockLedgers) ctx.lockedItemIds = await pipeline.lockLedgers(rows, ctx);
+    const { issues, plan } = await pipeline.validate(rows, ctx);
     const all = [...readerIssues, ...issues];
 
-    if (all.some((i) => i.severity === 'ERROR')) {
-      const invalid = await db.importJob.update({
-        where: { id },
-        data: { status: ImportStatus.INVALID, issues: all as unknown as Prisma.InputJsonValue },
-        select: DTO_SELECT,
-      });
-      return toDto(invalid);
+    if (all.some((i) => i.severity === 'ERROR')) return markInvalid(all);
+    // D-042: a ledger the import takes below zero needs the user's acknowledgement. Refused, not
+    // saved: the job stays VALIDATED with the same warnings, to be confirmed with acceptNegative.
+    const negatives = all.filter((i) => i.code === ImportIssueCode.NEGATIVE_BALANCE).length;
+    if (negatives > 0 && !acceptNegative) {
+      throw new DomainException(ERROR_CODES.IMPORT_NEGATIVE_NOT_ACCEPTED, HttpStatus.UNPROCESSABLE_ENTITY, { id, negatives });
     }
 
     const summary = await pipeline.commit(plan, ctx);

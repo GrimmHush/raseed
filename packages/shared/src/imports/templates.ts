@@ -3,8 +3,23 @@ import {
   MovementImportType,
   ReturnReason,
   type ImportKindValue,
+  type MovementImportTypeValue,
 } from '../enums';
 import { cleanCellText } from './cell';
+
+/**
+ * The names a MOVEMENTS file may use for a type besides its code (D-041): the en and ar labels.
+ * The four ledger types repeat the web's `movements.json` wording; ADJUSTMENT_IN and ADJUSTMENT_OUT
+ * exist only in the import (an adjustment's direction is a column of its own elsewhere).
+ */
+export const MOVEMENT_IMPORT_TYPE_LABELS: Record<MovementImportTypeValue, { en: string; ar: string }> = {
+  RECEIPT: { en: 'Receipt', ar: 'استلام' },
+  ISSUE: { en: 'Issue', ar: 'صرف' },
+  RETURN_FROM_SITE: { en: 'Return from site', ar: 'مرتجع من الموقع' },
+  RETURN_TO_SUPPLIER: { en: 'Return to supplier', ar: 'مرتجع إلى المورد' },
+  ADJUSTMENT_IN: { en: 'Adjustment in', ar: 'تسوية واردة' },
+  ADJUSTMENT_OUT: { en: 'Adjustment out', ar: 'تسوية صادرة' },
+};
 
 export type ImportColumnType = 'text' | 'decimal' | 'int' | 'date' | 'bool' | 'enum';
 
@@ -100,8 +115,8 @@ const MOVEMENTS: ImportTemplate = {
       helpEn: 'Day first, for example 21/8/2026.', helpAr: 'اليوم أولًا، مثل 21/8/2026.', example: '21/8/2026' }),
     col({ key: 'type', labelEn: 'Type', labelAr: 'النوع', required: true, type: 'enum',
       enumValues: Object.values(MovementImportType),
-      helpEn: 'RECEIPT, ISSUE, RETURN_FROM_SITE, RETURN_TO_SUPPLIER, ADJUSTMENT_IN or ADJUSTMENT_OUT. Transfers cannot be imported.',
-      helpAr: 'RECEIPT أو ISSUE أو RETURN_FROM_SITE أو RETURN_TO_SUPPLIER أو ADJUSTMENT_IN أو ADJUSTMENT_OUT. لا يمكن استيراد التحويلات.',
+      helpEn: 'RECEIPT, ISSUE, RETURN_FROM_SITE, RETURN_TO_SUPPLIER, ADJUSTMENT_IN or ADJUSTMENT_OUT, or the English or Arabic name of the type. Transfers cannot be imported.',
+      helpAr: 'RECEIPT أو ISSUE أو RETURN_FROM_SITE أو RETURN_TO_SUPPLIER أو ADJUSTMENT_IN أو ADJUSTMENT_OUT، أو اسم النوع بالعربية أو الإنجليزية. لا يمكن استيراد التحويلات.',
       example: 'RECEIPT' }),
     itemCode({ en: 'An active item already in the catalog.', ar: 'صنف نشط موجود في الدليل.' }),
     col({ key: 'qty', labelEn: 'Quantity', labelAr: 'الكمية', required: true, type: 'decimal', dp: QTY_DP,
