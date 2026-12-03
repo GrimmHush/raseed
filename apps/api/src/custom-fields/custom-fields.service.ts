@@ -15,6 +15,7 @@ import { DomainException } from '../common/errors/domain.exception';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { tenantCreate } from '../tenancy/tenant-create';
+import { validateCustomFields } from './validate-custom-fields';
 
 const SELECT = {
   id: true,
@@ -54,6 +55,26 @@ export class CustomFieldsService {
   /** Only the definitions an entry screen offers and a value may name. */
   listActive(entity: CustomFieldEntityValue): Promise<FieldDefinitionDto[]> {
     return this.prisma.db.fieldDefinition.findMany({ where: { entity, active: true }, select: SELECT, orderBy: ORDER });
+  }
+
+  /**
+   * Judges custom field values against the entity's active definitions (D-035). Returns what to
+   * store (null for nothing), or throws 422 CUSTOM_FIELD_INVALID naming each offending key.
+   */
+  async validate(
+    entity: CustomFieldEntityValue,
+    values: Record<string, string | null> | undefined,
+    opts: { mode: 'create' | 'update'; stored?: Record<string, unknown> | null },
+  ): Promise<Record<string, string> | null> {
+    // An update that sends no values cannot fail, so it skips the read.
+    if (opts.mode === 'update' && values === undefined) return (opts.stored ?? null) as Record<string, string> | null;
+    const result = validateCustomFields(await this.listActive(entity), values, opts);
+    if (result.errors.length > 0) {
+      throw new DomainException(ERROR_CODES.CUSTOM_FIELD_INVALID, HttpStatus.UNPROCESSABLE_ENTITY, {
+        fields: result.errors,
+      });
+    }
+    return result.values;
   }
 
   async create(input: CreateFieldDefinitionInput): Promise<FieldDefinitionDto> {

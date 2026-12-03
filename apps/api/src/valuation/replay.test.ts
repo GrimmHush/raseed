@@ -580,3 +580,22 @@ describe('replay', () => {
     expect(result.movements.map((m) => m.id)).toEqual(['a', 'b', 'c']);
   });
 });
+
+describe('replay ignores custom fields (D-035)', () => {
+  // A ledger row as the database returns it, custom fields included; toEngine maps it onto LedgerMovement.
+  const withFields = (customFields: Record<string, string> | null) => [
+    { ...inbound('m1', 'RECEIPT', { qty: '10', unitPrice: '5', occurredAt: day(1) }), customFields },
+    { ...outbound('m2', 'ISSUE', { qty: '4', occurredAt: day(2) }), customFields },
+  ];
+
+  it('gives the same result for two ledgers that differ only in customFields', () => {
+    expect(replay(withFields({ gate: 'A', size: '12.5' }))).toEqual(replay(withFields(null)));
+  });
+
+  it('the engine row type has no customFields key, so the engine cannot read one', () => {
+    const rowType = inbound('m1', 'RECEIPT', { qty: '1', unitPrice: '1' });
+    // @ts-expect-error LedgerMovement carries no customFields
+    void rowType.customFields;
+    expect('customFields' in rowType).toBe(false);
+  });
+});

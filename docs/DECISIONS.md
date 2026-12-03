@@ -7,6 +7,51 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-035 — Company-defined custom fields
+
+**Date:** 2026-12-03
+**Status:** Accepted (M4a plan decision, Tasks 1 and 2).
+
+**Context.** HANDOVER §8.13 puts custom fields in Settings, and items and receipts/issues already
+carried a free-form `customFields` JSON column that nothing validated: any key, any shape. A company
+needs to say which fields exist, which are required and what shape each takes, without the ledger or
+any report ever depending on them.
+
+**Decision.**
+- `FieldDefinition` (company, entity `ITEM` | `MOVEMENT`, key, labels, type `TEXT` | `NUMBER` | `DATE` |
+  `SELECT`, `required`, `options`, `active`, `sortOrder`), at most 50 per (company, entity). Key, type
+  and entity are immutable; there is no DELETE, only `active = false`, so stored values keep their
+  meaning. MANAGEMENT writes (audited `CUSTOM_FIELD_CREATED` / `CUSTOM_FIELD_UPDATED`), every role reads.
+  On update a blank label clears it; at least one label must remain. `options` is `NOT NULL DEFAULT '{}'`.
+- A MOVEMENT definition applies to RECEIPT and ISSUE, the two types that carry `customFields`.
+- Values are strings only (`customFieldsSchema` is `string | null`): TEXT up to 1,000 characters;
+  NUMBER a decimal string `^-?\d{1,15}(\.\d{1,6})?$`, never a JSON number; DATE a `calendarDay`; SELECT
+  one of the options, case-sensitive after trimming. `""`, whitespace and `null` mean absent and are not
+  stored.
+- Validation is `validateCustomFields` (pure) behind `CustomFieldsService.validate`, run against the
+  ACTIVE definitions. Every failure is listed in 422 `CUSTOM_FIELD_INVALID { fields: [{ key, reason }] }`
+  with reason `UNKNOWN` (no definition, or only an inactive one), `REQUIRED`, `TYPE` or `OPTION`.
+- Required is enforced on every create: an item, a receipt, an issue, a correction's replacement and the
+  row an approved edit request writes. An item update enforces it only when it sends `customFields`;
+  one that leaves them alone is never blocked by a field made required later.
+- An update that sends `customFields` replaces the active fields wholesale and keeps the stored values of
+  inactive definitions; a client may not set those (`UNKNOWN`).
+- Where it runs: `ItemsService.create/update`, and `MovementsService.normaliseEntry` (now also taking a
+  RECEIPT, called from `createReceipt` after the scope check). `normaliseEntry` is the path shared by a
+  direct issue, a correction's replacement (`CorrectionsService`) and an approved ISSUE edit request
+  (`EditRequestsService` calls `createIssue` / `correctMovement`), so none can skip it.
+- Custom fields never reach the valuation replay (`LedgerMovement` has no such key; a test pins both the
+  type and the result), the alerts or any report, and the movement audit payload stays without them.
+
+**Consequences.**
+- A value stored before its option was removed stays readable, but re-sending it is refused.
+- Existing rows with numbers or booleans in `customFields` are not rewritten; they read back as stored
+  and are carried over unchanged by an update, as a string.
+- Every item and movement write costs one extra read of the entity's active definitions (at most 50 rows).
+- Changing a field's type or key means a new definition, deactivating the old one.
+
+---
+
 ## D-034 — The dashboard
 
 **Date:** 2026-11-20
