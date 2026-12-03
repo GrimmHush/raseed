@@ -176,7 +176,7 @@ export const DEFAULT_TRANSFER_OVERDUE_DAYS = 3;
 /** Company timezone assigned until a company sets its own. */
 export const DEFAULT_TIMEZONE = 'Africa/Nairobi';
 
-/** The eight M3b reports (D-030..D-032). */
+/** The eight M3b reports (D-030..D-032) and the two asset reports (D-038). */
 export const ReportId = {
   STOCK_ON_HAND: 'STOCK_ON_HAND',
   STOCK_VALUATION: 'STOCK_VALUATION',
@@ -186,6 +186,8 @@ export const ReportId = {
   TRANSFERS: 'TRANSFERS',
   RETURNS: 'RETURNS',
   AUDIT_LOG: 'AUDIT_LOG',
+  ASSETS: 'ASSETS',
+  ASSET_ASSIGNMENTS: 'ASSET_ASSIGNMENTS',
 } as const;
 export type ReportIdValue = (typeof ReportId)[keyof typeof ReportId];
 

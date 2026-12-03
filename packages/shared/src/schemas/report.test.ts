@@ -26,9 +26,11 @@ describe('report query schema', () => {
   });
   it('knows which reports are period-based', () => {
     expect([...PERIOD_REPORTS].sort()).toEqual(
-      ['AUDIT_LOG', 'CONSUMPTION', 'MOVERS', 'RETURNS', 'TRANSFERS'],
+      ['ASSET_ASSIGNMENTS', 'AUDIT_LOG', 'CONSUMPTION', 'MOVERS', 'RETURNS', 'TRANSFERS'],
     );
     expect(isPeriodReport(ReportId.PLAN_VS_ACTUAL)).toBe(false);
+    expect(isPeriodReport(ReportId.ASSETS)).toBe(false);
+    expect(isPeriodReport(ReportId.ASSET_ASSIGNMENTS)).toBe(true);
   });
   it('refuses from after to', () => {
     const r = reportQuerySchemaFor(ReportId.STOCK_VALUATION).safeParse({ from: '2026-02-01', to: '2026-01-01' });

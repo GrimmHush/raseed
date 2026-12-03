@@ -1,3 +1,4 @@
+import { AssetsModule } from '../assets/assets.module';
 import { Module } from '@nestjs/common';
 import { PlansModule } from '../plans/plans.module';
 import { ProjectsModule } from '../projects/projects.module';
@@ -7,7 +8,7 @@ import { ReportsService } from './reports.service';
 
 /** Reports (D-030..D-032). PrismaModule is global; nothing here writes. */
 @Module({
-  imports: [ProjectsModule, PlansModule, PdfModule],
+  imports: [ProjectsModule, PlansModule, PdfModule, AssetsModule],
   controllers: [ReportsController],
   providers: [ReportsService],
   exports: [ReportsService],

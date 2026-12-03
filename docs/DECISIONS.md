@@ -7,6 +7,19 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-038 — Asset reports
+
+**Date:** 2026-12-03
+**Status:** Decided (M4a, Task 6)
+
+Two more `ReportId` values, rendered by the M3b engine unchanged (D-030 to D-033), on screen, PDF and Excel. Both are company-wide (`COMPANY_WIDE_REPORTS`: a `projectId` is ignored and no project is shown) and for MANAGEMENT and STORES_MANAGER only. An ACCOUNTANT or STOREKEEPER gets 403, because assets are managed by the stores manager (section 4) and are not project-scoped stock.
+
+- **ASSETS** (not period-based): one row per asset: name, category, total, assigned out, lost, available, unit price, value, and an `Inactive` word for inactive assets (which are listed). The figures are the ones `AssetsService.list` already computes; the report calls it, so there is no second formula. Sorted by name in code-point order, then id. The total is the sum of value. Never provisional: it has money columns but no pending prices.
+- **ASSET_ASSIGNMENTS** (period report, `from` and `to` required): one row per assignment whose issue time (`issuedAt`, shown as "assigned at") falls in the period in company days: asset, qty, project, person, assigned at, returned at (both `datetime` columns), return condition (words in the user's language). Sorted by issue time, then id. No totals.
+- Filenames follow the existing rule: `assets-<company-day>` and `asset-assignments-<company-day>`. The 5,000-row cap applies as for every report.
+
+---
+
 ## D-037 — A correction may take over its target's negative position
 
 **Date:** 2026-12-03

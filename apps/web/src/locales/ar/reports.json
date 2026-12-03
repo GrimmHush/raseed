@@ -9,7 +9,9 @@
     "PLAN_VS_ACTUAL": "الخطة مقابل الفعلي",
     "TRANSFERS": "التحويلات",
     "RETURNS": "المرتجعات",
-    "AUDIT_LOG": "سجل التدقيق"
+    "AUDIT_LOG": "سجل التدقيق",
+    "ASSETS": "سجل الأصول",
+    "ASSET_ASSIGNMENTS": "عهد الأصول"
   },
   "project": "المشروع",
   "allProjects": "كل المشاريع (مجمّع)",
