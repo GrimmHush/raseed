@@ -2,7 +2,7 @@ import { SYNC_BATCH_MAX, type SyncReference } from '@raseed/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiFetch } from '../api/client';
 import { createApi } from '../api/queries';
-import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { bodyOf, callsTo, deferred, reply, stubApi, type Reply } from '../test/stubApi';
 import { db } from './db';
 import { earlyBalanceCheck, enqueueCommand, hasPending, listIssues, listMine, outboxCounts, retryIssue } from './outbox';
 import { readReference, refreshReference } from './reference';
@@ -233,6 +233,44 @@ describe('outbox and sync engine (D-046)', () => {
     stubApi({ '/sync/commands': applyAll });
     await engine({ refreshReference: refresh }).syncNow();
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends nothing more once disposed mid-run: later batches stay queued for their own user', async () => {
+    const rows = await queue(60);
+    const held = deferred<Reply>();
+    const fetch = stubApi({ '/sync/commands': () => held.promise });
+    const e = engine();
+    const run = e.syncNow();
+    await until(() => callsTo(fetch, '/sync/commands').length === 1);
+
+    e.dispose();
+    const first = (bodyOf(callsTo(fetch, '/sync/commands')[0]).commands as { id: string }[]).map((c) => ({ id: c.id, status: 'APPLIED' }));
+    held.resolve(reply(200, { results: first }));
+    await run;
+
+    expect(callsTo(fetch, '/sync/commands')).toHaveLength(1);
+    // The answered batch is still filed: those entries were sent with their own user's session.
+    expect((await listMine(U.id)).map((r) => r.id)).toEqual(rows.slice(SYNC_BATCH_MAX).map((r) => r.id));
+  });
+
+  it('sends a queued entry under the id of the direct POST that lost its answer; DUPLICATE removes it (Review Focus 1)', async () => {
+    const id = '66666666-6666-4666-8666-666666666666';
+    await enqueueCommand({ id, type: 'ISSUE', payload: issuePayload(), userId: U.id, userName: U.name, deviceId: DEVICE });
+    const fetch = stubApi({ '/sync/commands': reply(200, { results: [{ id, status: 'DUPLICATE', resultId: 'm1' }] }) });
+
+    await expect(engine().syncNow()).resolves.toBe('synced');
+
+    expect((bodyOf(callsTo(fetch, '/sync/commands')[0]).commands as { id: string }[]).map((c) => c.id)).toEqual([id]);
+    expect(await hasPending(U.id)).toBe(false);
+    expect(await listIssues(U.id)).toEqual([]);
+  });
+
+  it('keeps a validation refusal’s field errors on the issue', async () => {
+    const [c] = await queue(1);
+    const fields = [{ path: 'occurredAt', code: 'IN_FUTURE' }];
+    stubApi({ '/sync/commands': reply(200, { results: [{ id: c!.id, status: 'REJECTED', code: 'VALIDATION_FAILED', fields }] }) });
+    await engine().syncNow();
+    expect((await listIssues(U.id))[0]).toMatchObject({ code: 'VALIDATION_FAILED', fields });
   });
 
   it('keeps createdAt strictly increasing under a frozen clock', async () => {
