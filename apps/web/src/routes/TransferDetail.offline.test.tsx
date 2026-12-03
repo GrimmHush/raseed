@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -83,5 +83,28 @@ describe('TransferDetail offline (D-046, Task 5)', () => {
     const [command] = await listMine('u');
     expect(command).toMatchObject({ id: clientCommandId, type: 'TRANSFER_RECEIVE' });
     expect(command!.payload).toEqual({ transferId: T1, ...body });
+  });
+
+  it('once the queued receipt has synced, the transfer is read again and the form does not come back', async () => {
+    let reads = 0;
+    const done = { ...incoming, status: 'RECEIVED', canReceive: false, canCancel: false, receivedAt: new Date().toISOString(), receivedBy: { id: 'u', name: 'Saif' }, lines: [{ ...incoming.lines[0]!, receivedQty: '10', shortQty: '0', shortValue: '0.00' }] };
+    const { mock } = render_({
+      '/auth/refresh': sessionReply('STOREKEEPER'),
+      '/sync/reference': reply(200, referenceData()),
+      '/sync/commands': (init) => {
+        const { commands } = JSON.parse(init.body as string) as { commands: { id: string }[] };
+        return reply(200, { results: commands.map((c) => ({ id: c.id, status: 'APPLIED', resultId: T1 })) });
+      },
+      [`/transfers/${T1}`]: () => { reads += 1; return reply(200, reads === 1 ? incoming : done); },
+      [`/transfers/${T1}/receive`]: unreachable,
+    });
+    const u = userEvent.setup();
+    await screen.findByLabelText(/Cement/);
+    await u.click(screen.getByRole('button', { name: 'Confirm receipt' }));
+    await waitFor(() => expect(callsTo(mock, '/sync/commands')).toHaveLength(1));
+    await waitFor(() => expect(reads).toBe(2));
+    expect(await listMine('u')).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: 'Confirm receipt' })).not.toBeInTheDocument();
+    expect(screen.queryByText(QUEUED)).not.toBeInTheDocument();
   });
 });
