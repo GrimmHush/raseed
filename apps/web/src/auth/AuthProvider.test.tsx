@@ -351,6 +351,22 @@ describe('AuthProvider', () => {
       expect(await readSnapshot()).toBeNull();
     });
 
+    it('finishes at the next boot a sign-out the server answered with an error', async () => {
+      stubApi({ '/auth/login': reply(200, session('tok1')), '/auth/logout': reply(500, { code: 'INTERNAL' }) });
+      await loginFirst();
+      await userEvent.click(screen.getByText('logout'));
+      await waitFor(() => expect(state()).toHaveTextContent('out'));
+      await waitFor(async () => expect(await isLogoutPending()).toBe(true));
+      cleanup();
+
+      const api = stubApi({ '/auth/refresh': reply(200, session('tok9')), '/auth/logout': reply(204) });
+      render(<AuthProvider><Probe /></AuthProvider>);
+      await waitFor(() => expect(callsTo(api, '/auth/logout')).toHaveLength(1));
+      expect((callsTo(api, '/auth/logout')[0]![1] as RequestInit).headers).toMatchObject({ authorization: 'Bearer tok9' });
+      await waitFor(async () => expect(await isLogoutPending()).toBe(false));
+      expect(state()).toHaveTextContent('out');
+    });
+
     it('forgets an unfinished offline sign-out once someone signs in again', async () => {
       await seed();
       goOffline();
