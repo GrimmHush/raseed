@@ -276,12 +276,16 @@ describe('imports: ITEMS, ASSETS and PLAN_LINES pipelines (D-041)', () => {
       // runs its check: only the advisory lock then keeps the second from committing too.
       const pipeline = app.get(AssetsImportPipeline);
       const write = pipeline.commit.bind(pipeline);
-      const slow = jest.spyOn(pipeline, 'commit').mockImplementation(async (plan: unknown) => {
+      const slow = jest.spyOn(pipeline, 'commit').mockImplementation(async (...args: Parameters<typeof write>) => {
         await new Promise((resolve) => setTimeout(resolve, 500));
-        return write(plan);
+        return write(...args);
       });
-      const results = await Promise.all([commit(first.body.id), commit(second.body.id)]);
-      slow.mockRestore();
+      let results: Awaited<ReturnType<typeof commit>>[];
+      try {
+        results = await Promise.all([commit(first.body.id), commit(second.body.id)]);
+      } finally {
+        slow.mockRestore();
+      }
       expect(results.map((r) => r.status)).toEqual([200, 200]);
       expect(results.map((r) => r.body.status).sort()).toEqual(['COMMITTED', 'INVALID']);
       const loser = results.find((r) => r.body.status === 'INVALID')!;

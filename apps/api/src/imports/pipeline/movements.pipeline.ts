@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { HttpStatus, Injectable, type OnModuleInit } from '@nestjs/common';
+import { Injectable, type OnModuleInit } from '@nestjs/common';
 import type { ZodTypeAny } from 'zod';
 import {
   CustomFieldEntity,
   dayInZone,
-  ERROR_CODES,
   IMPORT_TEMPLATES,
   ImportIssueCode,
   ImportKind,
@@ -20,13 +19,12 @@ import {
   type MovementTypeValue,
 } from '@raseed/shared';
 import { ItemsService } from '../../catalog/items.service';
-import { DomainException } from '../../common/errors/domain.exception';
 import { CustomFieldsService } from '../../custom-fields/custom-fields.service';
 import { MovementsService, type EntryInput, type ImportedMovement } from '../../movements/movements.service';
 import { matchTag, ProjectListsService } from '../../project-lists/project-lists.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ValuationService, type LedgerKey } from '../../valuation/valuation.service';
-import { codeField, distinctKeys, itemCodesOf, lockFileLedgers, negativeIssues, type AcceptedRow } from './ledger-import';
+import { codeField, distinctKeys, itemCodesOf, lockFileLedgers, negativeIssues, writeImportedLedgers, type AcceptedRow } from './ledger-import';
 import { ImportPipelineRegistry } from './registry';
 import { cellText, issue, readCustomFields, readRow, zodIssues, type CellValue } from './row-schema';
 import type { ImportPipeline, ParsedRow, PipelineContext } from './types';
@@ -107,37 +105,6 @@ interface MovementsPlan {
   keys: LedgerKey[];
   rows: ImportedMovement[];
   pricePending: number;
-}
-
-/**
- * D-043's write and A3's backstop, shared by the MOVEMENTS and OPENING_BALANCES imports. The caller
- * holds every touched ledger's lock and validated the rows. Writes the rows, then recomputes each
- * touched ledger once. Without `acceptNegative` the recompute is `assertNoNewNegatives` with the
- * written ids, which re-derives the added negative positions from the recomputed ledgers exactly as
- * a row-by-row write is judged (D-016): any added position then means the preview missed it, and the
- * commit is refused with 422 IMPORT_NEGATIVE_NOT_ACCEPTED `{ id, ...engine details, backstop: true }`, rolling back.
- */
-export async function writeImportedLedgers(
-  movements: Pick<MovementsService, 'insertImportedMovements'>,
-  valuation: Pick<ValuationService, 'recompute' | 'assertNoNewNegatives'>,
-  plan: { keys: readonly LedgerKey[]; rows: readonly ImportedMovement[] },
-  opts: { acceptNegative: boolean; jobId: string },
-): Promise<number> {
-  const { acceptNegative, jobId } = opts;
-  const written = await movements.insertImportedMovements(plan.rows);
-  if (acceptNegative) {
-    for (const { projectId, itemId } of plan.keys) await valuation.recompute(projectId, itemId);
-    return written;
-  }
-  try {
-    await valuation.assertNoNewNegatives({ keys: plan.keys, insertedIds: plan.rows.map((r) => r.id), voidedIds: [], replaces: [] });
-  } catch (error) {
-    if (error instanceof DomainException && error.code === ERROR_CODES.INSUFFICIENT_STOCK) {
-      throw new DomainException(ERROR_CODES.IMPORT_NEGATIVE_NOT_ACCEPTED, HttpStatus.UNPROCESSABLE_ENTITY, { id: jobId, ...error.details, backstop: true });
-    }
-    throw error;
-  }
-  return written;
 }
 
 /**
