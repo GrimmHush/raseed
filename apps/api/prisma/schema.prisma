@@ -674,7 +674,7 @@ model FieldDefinition {
   labelAr   String?           @db.VarChar(100)
   type      CustomFieldType
   required  Boolean           @default(false)
-  options   String[]
+  options   String[]          @default([])
   active    Boolean           @default(true)
   sortOrder Int               @default(0)
   createdAt DateTime          @default(now())

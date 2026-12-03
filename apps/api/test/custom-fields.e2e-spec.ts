@@ -91,12 +91,18 @@ describe('custom fields', () => {
   it('options are checked against the stored type: SELECT needs distinct non-empty, others take none', async () => {
     const text = (await post(brand, a.token).expect(201)).body.id;
     const sel = (await post({ ...brand, key: 'grade', type: 'SELECT', options: ['A', 'B'] }, a.token).expect(201)).body.id;
-    await patch(text, { options: ['A'] }, a.token).expect(422);
+    const textOptions = await patch(text, { options: ['A'] }, a.token).expect(422);
+    expect(textOptions.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
     await patch(sel, { options: [] }, a.token).expect(422);
     await patch(sel, { options: ['A', 'A'] }, a.token).expect(422);
     expect((await patch(sel, { options: ['A', 'B', 'C'] }, a.token).expect(200)).body.options).toEqual(['A', 'B', 'C']);
     // Clearing both labels leaves none.
     await patch(text, { labelEn: null }, a.token).expect(422);
+    // A blank label means null (clear it): fine while the other label stays, 422 when none would.
+    await patch(text, { labelAr: 'العلامة' }, a.token).expect(200);
+    expect((await patch(text, { labelEn: '   ' }, a.token).expect(200)).body).toMatchObject({ labelEn: null, labelAr: 'العلامة' });
+    const none = await patch(text, { labelAr: '  ' }, a.token).expect(422);
+    expect(none.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
   });
 
   it('a 51st definition for an entity is 409 CUSTOM_FIELD_LIMIT; the other entity is unaffected', async () => {
