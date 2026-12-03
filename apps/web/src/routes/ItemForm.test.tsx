@@ -442,4 +442,34 @@ describe('ItemForm custom fields (D-035)', () => {
     await u.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('This value is not the right kind for the field.')).toBeInTheDocument();
   });
+
+  it('editing one of two active values sends both, so the server does not drop the other', async () => {
+    const mock = await openEdit({ customFields: { brand: 'Bamburi', size: '50kg' } }, {
+      '/custom-fields?entity=ITEM': reply(200, [
+        { id: 'f1', entity: 'ITEM', key: 'brand', labelEn: 'Brand', labelAr: null, type: 'TEXT', required: false, options: [], active: true, sortOrder: 0 },
+        { id: 'f3', entity: 'ITEM', key: 'size', labelEn: 'Size', labelAr: null, type: 'TEXT', required: true, options: [], active: true, sortOrder: 1 },
+      ]),
+      '/catalog/items/i1': reply(200, item({ customFields: { brand: 'Bamburi', size: '50kg' } })),
+    });
+    const u = userEvent.setup();
+    const brand = await screen.findByLabelText('Brand');
+    await u.clear(brand);
+    await u.type(brand, 'Savannah');
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patches(mock)).toHaveLength(1));
+    expect(bodyOf(patches(mock)[0]).customFields).toEqual({ brand: 'Savannah', size: '50kg' });
+  });
+
+  it('a refusal for a key the form does not render shows a form-level error', async () => {
+    await openEdit({}, {
+      '/custom-fields?entity=ITEM': reply(200, []),
+      '/catalog/items/i1': (init) => (init.method === 'PATCH'
+        ? reply(422, { code: 'CUSTOM_FIELD_INVALID', details: { fields: [{ key: 'brand', reason: 'REQUIRED' }] } })
+        : reply(200, item())),
+    });
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText('Unit'), 's');
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Some custom field values are not valid. Check them and try again.')).toBeInTheDocument();
+  });
 });

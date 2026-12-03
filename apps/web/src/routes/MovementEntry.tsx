@@ -148,7 +148,7 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
   const { session } = useAuth();
   const api = useApi();
   const navigate = useNavigate();
-  const { forError } = useErrorText();
+  const { forCode, forError } = useErrorText();
   const locale = i18n.language as LocaleValue;
   const role = session?.user.role;
   const prefill = mode === 'create' ? undefined : movement;
@@ -177,7 +177,8 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
     supervisor: prefill?.supervisor ?? '',
   });
   // Custom fields (D-035) of a receipt or an issue; a correction starts from the corrected movement's values.
-  const customDefs = useCustomFieldDefinitions(CustomFieldEntity.MOVEMENT);
+  const [defsRead, setDefsRead] = useState(0);
+  const customDefs = useCustomFieldDefinitions(CustomFieldEntity.MOVEMENT, defsRead);
   const [customValues, setCustomValues] = useState<Record<string, string>>(() => customFieldValues(prefill?.customFields));
   const [customErrors, setCustomErrors] = useState<CustomFieldIssue[]>([]);
   // The server refused these tags as not in the project's list (a list that changed since it was read).
@@ -282,6 +283,11 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
       const refusedCustom = customFieldIssues(failure);
       if (refusedCustom.length > 0) {
         setCustomErrors(refusedCustom);
+        // A refused key the form does not show: say so at form level and read the definitions again.
+        if (refusedCustom.some((i) => !(customDefs ?? []).some((d) => d.key === i.key))) {
+          setFormError(forCode(ERROR_CODES.CUSTOM_FIELD_INVALID));
+          setDefsRead((n) => n + 1);
+        }
         return false;
       }
       const mapped = movementFieldErrors(serverFields(failure), mode !== 'create');

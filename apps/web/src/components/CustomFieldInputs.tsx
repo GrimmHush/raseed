@@ -25,7 +25,7 @@ export function fieldLabel(def: FieldDefinitionDto, locale: LocaleValue): string
  * The active definitions of one entity in sortOrder, or null while they load. A failed read yields none: a form must
  * stay usable without its custom fields, and the server's CUSTOM_FIELD_INVALID still guards what is sent.
  */
-export function useCustomFieldDefinitions(entity: CustomFieldEntityValue | null): FieldDefinitionDto[] | null {
+export function useCustomFieldDefinitions(entity: CustomFieldEntityValue | null, refresh = 0): FieldDefinitionDto[] | null {
   const api = useApi();
   const [defs, setDefs] = useState<FieldDefinitionDto[] | null>(null);
   useEffect(() => {
@@ -36,7 +36,7 @@ export function useCustomFieldDefinitions(entity: CustomFieldEntityValue | null)
       () => { if (live) setDefs([]); },
     );
     return () => { live = false; };
-  }, [api, entity]);
+  }, [api, entity, refresh]);
   return defs;
 }
 
@@ -54,9 +54,10 @@ export function normaliseNumber(text: string): string {
 
 /**
  * The `customFields` of a write body, for the active `definitions` only (a stored value of a deactivated field is left
- * alone). A blank value is left out on create. On update only a value that differs from `initial` is sent (a blank one
- * as null, so a cleared box clears it): the server validates what it is sent, so an untouched field must not be, or a
- * newly required field would block every other edit. Undefined when there is nothing to send.
+ * alone). A blank value is left out on create. On update nothing is sent while no value differs from `initial` (so a
+ * newly required field cannot block an edit that leaves the fields alone); once one differs, EVERY active definition's
+ * current value is sent (a blank one as null), because the server reads `customFields` as the complete set of active
+ * values and drops any active key it is not sent. Undefined when there is nothing to send.
  */
 export function customFieldsBody(
   definitions: readonly FieldDefinitionDto[],
@@ -65,13 +66,16 @@ export function customFieldsBody(
   initial: Record<string, string> = {},
 ): Record<string, string | null> | undefined {
   const out: Record<string, string | null> = {};
+  let changed = false;
   for (const def of definitions) {
     const raw = values[def.key] ?? '';
     const text = (def.type === CustomFieldType.NUMBER ? normaliseNumber(raw) : raw).trim();
     if (mode === 'update') {
-      if (text !== (initial[def.key] ?? '').trim()) out[def.key] = text || null;
+      if (text !== (initial[def.key] ?? '').trim()) changed = true;
+      out[def.key] = text || null;
     } else if (text) out[def.key] = text;
   }
+  if (mode === 'update') return changed ? out : undefined;
   return Object.keys(out).length > 0 ? out : undefined;
 }
 

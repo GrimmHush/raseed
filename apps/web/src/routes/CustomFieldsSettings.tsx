@@ -131,6 +131,9 @@ export function CustomFieldsSettings() {
   );
 }
 
+/** The shared schema's ceiling for a sort order, so the field's own error shows rather than the generic one. */
+const MAX_SORT_ORDER = 100000;
+
 type Errors = Partial<Record<'key' | 'labels' | 'options' | 'sortOrder', string>>;
 
 function FieldDialog({ entity, def, onClose, onSaved }: {
@@ -168,7 +171,7 @@ function FieldDialog({ entity, def, onClose, onSaved }: {
     setFormError(null);
     const next: Errors = {};
     const order = westernDigits(sortOrder).trim();
-    if (order !== '' && !/^\d{1,6}$/.test(order)) next.sortOrder = t('settings:customFields.errors.generic');
+    if (order !== '' && (!/^\d{1,6}$/.test(order) || Number(order) > MAX_SORT_ORDER)) next.sortOrder = t('settings:customFields.errors.generic');
     const optionList = isSelect ? options.split('\n').map((line) => line.trim()).filter(Boolean) : [];
     const sort = order === '' ? {} : { sortOrder: Number(order) };
 
