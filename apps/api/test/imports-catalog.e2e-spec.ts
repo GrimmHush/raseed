@@ -436,4 +436,79 @@ describe('imports: ITEMS, ASSETS and PLAN_LINES pipelines (D-041)', () => {
       expect(await ctx.owner.importJob.count({ where: { companyId: a.companyId } })).toBe(0);
     });
   });
+  describe('issue report workbook (Task 5)', () => {
+    const OB = IMPORT_TEMPLATES.OPENING_BALANCES.columns;
+    const binary = (res: request.Response, cb: (err: Error | null, body: Buffer) => void) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('end', () => cb(null, Buffer.concat(chunks)));
+    };
+    const report = (id: string, token = sm) => request(server()).get(`/imports/${id}/issues.xlsx`).set(auth(token)).buffer(true).parse(binary);
+
+    async function obJob() {
+      const cat = await ctx.owner.category.create({ data: { companyId: a.companyId, nameEn: 'Cement' } });
+      for (const code of ['CEM-001', 'TIL-002']) {
+        await ctx.owner.item.create({ data: { companyId: a.companyId, code, nameEn: code, categoryId: cat.id, unit: 'bag' } });
+      }
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet('data');
+      ws.addRow(OB.map((c) => bilingualHeader(c)));
+      ws.addRow([EXAMPLE_MARKER, ...OB.slice(1).map((c) => c.example)]);
+      ws.addRow(['CEM-001', 10, '2.5', '1/2/3/4']); // row 3: AMBIGUOUS_DATE
+      ws.addRow(['TIL-002', '١٢', 3, new Date('2026-08-02T00:00:00.000Z')]); // row 4: clean
+      ws.addRow(['NOPE-9', { formula: '1+1' }, 1, null]); // row 5: UNKNOWN_ITEM, FORMULA_NOT_ALLOWED
+      const file = Buffer.from(await wb.xlsx.writeBuffer());
+      const res = await request(server())
+        .post('/imports')
+        .set(auth(sm))
+        .field('kind', 'OPENING_BALANCES')
+        .field('projectId', a.projectId)
+        .attach('file', file, { filename: 'ob.xlsx', contentType: XLSX })
+        .expect(201);
+      return { id: res.body.id as string, issues: res.body.issues as ImportIssue[], file };
+    }
+
+    it('downloads the whole upload with the Issues column, named import-issues-<kind>-<company day>.xlsx', async () => {
+      const job = await obJob();
+      const res = await report(job.id).expect(200);
+      expect(res.headers['content-type']).toContain('spreadsheetml.sheet');
+      expect(res.headers['content-disposition']).toMatch(/^attachment; filename="import-issues-opening-balances-\d{4}-\d{2}-\d{2}\.xlsx"$/);
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(res.body as Buffer);
+      const ws = wb.worksheets[0]!;
+      const col = OB.length + 1;
+      expect(String(ws.getRow(3).getCell(col).value)).toContain('تاريخ غير واضح');
+      expect(String(ws.getRow(3).getCell(col).value)).toContain('"1/2/3/4"');
+      expect(ws.getRow(4).getCell(col).value).toBeNull(); // a clean row is included, with nothing in Issues
+      expect(ws.getRow(4).getCell(1).value).toBe('TIL-002');
+      expect(String(ws.getRow(5).getCell(col).value)).toContain('الصيغ غير مسموحة');
+      expect(ws.getRow(5).getCell(2).value).toBeNull();
+    });
+
+    it('re-uploading the report unchanged gives the same issue set, apart from the blanked formula cell', async () => {
+      const job = await obJob();
+      const res = await report(job.id).expect(200);
+      const again = await request(server())
+        .post('/imports')
+        .set(auth(sm))
+        .field('kind', 'OPENING_BALANCES')
+        .field('projectId', a.projectId)
+        .attach('file', res.body as Buffer, { filename: 'import-issues.xlsx', contentType: XLSX })
+        .expect(201);
+      // Row 5's qty now reads as blank (REQUIRED instead of FORMULA_NOT_ALLOWED); every other issue is identical.
+      const before = pick(job.issues.filter((i) => !(i.row === 5 && i.column === 'qty')));
+      const after = pick((again.body.issues as ImportIssue[]).filter((i) => !(i.row === 5 && i.column === 'qty')));
+      expect(after).toEqual(before);
+      expect(job.issues.some((i) => i.row === 5 && i.code === 'FORMULA_NOT_ALLOWED')).toBe(true);
+      expect(((again.body.issues as ImportIssue[]).filter((i) => i.code === 'UNKNOWN_COLUMN'))).toEqual([]);
+    });
+
+    it("is another company's 404, and only STORES_MANAGER may download", async () => {
+      const job = await obJob();
+      const b = await makeTenant(app, ctx, 'impcat-b');
+      const smB = await roleToken(b, 'STORES_MANAGER');
+      await report(job.id, smB).expect(404);
+      await report(job.id, await roleToken(a, 'MANAGEMENT')).expect(403);
+    });
+  });
 });

@@ -14,6 +14,7 @@ import {
 } from '@raseed/shared';
 import { DomainException } from '../../common/errors/domain.exception';
 import type { ParsedRow } from '../pipeline/types';
+import { ISSUES_HEADER } from './write-issues';
 
 /**
  * Phase A of reading (A5): the first worksheet, loaded and normalised, with no knowledge of the
@@ -150,6 +151,11 @@ export async function loadWorkbook(buffer: Buffer): Promise<LoadedSheet> {
   return { date1904: Boolean(wb.properties.date1904), header, rows };
 }
 
+/** The issue report's own `Issues / المشاكل` header, trimmed and case-insensitive like every header. */
+function isIssuesHeader(h: string): boolean {
+  return cleanCellText(h).replace(/\s+/g, ' ').toLowerCase() === ISSUES_HEADER.toLowerCase();
+}
+
 /** The text a cell compares as against a template example value. */
 function cellText(cell: ImportCell): string {
   if (cell === null) return '';
@@ -175,6 +181,11 @@ export function mapSheet(sheet: LoadedSheet, template: ImportTemplate, customDef
   const unknown: { index: number; header: string }[] = [];
 
   sheet.header.forEach((h, index) => {
+    // The issue report's trailing column is ours: skipped silently, never an UNKNOWN_COLUMN.
+    if (isIssuesHeader(h)) {
+      targets.push(null);
+      return;
+    }
     const key = matchHeader(h, template, customDefs);
     if (key === null) {
       targets.push(null);

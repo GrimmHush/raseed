@@ -88,6 +88,18 @@ export class ImportsController {
     return this.imports.list();
   }
 
+  /** The job's stored rows with an Issues column in the caller's language; re-uploads after fixing. */
+  @Get(':id/issues.xlsx')
+  async issues(@Param('id', idParam) id: string, @Res({ passthrough: true }) res: Response): Promise<StreamableFile> {
+    const { file, fileName } = await this.imports.issueReport(id);
+    res.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="${fileName}"`,
+      'Cache-Control': 'no-store',
+    });
+    return new StreamableFile(file);
+  }
+
   @Get(':id')
   get(@Param('id', idParam) id: string): Promise<ImportJobDto> {
     return this.imports.get(id);
