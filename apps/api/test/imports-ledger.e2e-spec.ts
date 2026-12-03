@@ -1,0 +1,388 @@
+import request from 'supertest';
+import type { INestApplication } from '@nestjs/common';
+import ExcelJS from 'exceljs';
+import {
+  addDays,
+  bilingualCustomHeader,
+  bilingualHeader,
+  dayInZone,
+  ERROR_CODES,
+  EXAMPLE_MARKER,
+  IMPORT_TEMPLATES,
+  zonedDayBounds,
+  type ImportIssue,
+  type RoleValue,
+} from '@raseed/shared';
+import { createTestApp, resetDb, type TestApp } from './helpers/app';
+import { forgeAccess, makeTenant, type Tenant } from './helpers/tenants';
+
+/**
+ * The MOVEMENTS pipeline end to end (D-041, D-042, D-043): the file's order within a day, mixed
+ * date cells, the negative warning acknowledged at commit (A3), the parity of the bulk write with
+ * the row-by-row path (A4), and a commit after the catalog changed (Review Focus 5).
+ *
+ * Columns: date, type, itemCode, qty, unitPrice, supplier, docNo, expiryDate, block, floor,
+ * apartment, element, supervisor, returnReason, note (+ MOVEMENT custom fields).
+ */
+
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const TZ = 'Africa/Nairobi';
+const COLUMNS = IMPORT_TEMPLATES.MOVEMENTS.columns;
+const col = (key: string) => COLUMNS.findIndex((c) => c.key === key);
+
+async function workbook(rows: unknown[][], extraHeaders: string[] = []): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('data');
+  ws.addRow([...COLUMNS.map((c) => bilingualHeader(c)), ...extraHeaders]);
+  ws.addRow([EXAMPLE_MARKER, ...COLUMNS.slice(1).map((c) => c.example)]);
+  for (const r of rows) ws.addRow(r);
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+/** One data row from named cells; every other column blank. */
+function row(cells: Record<string, unknown>, custom: unknown[] = []): unknown[] {
+  const out: unknown[] = COLUMNS.map(() => null);
+  for (const [key, value] of Object.entries(cells)) {
+    const i = col(key);
+    if (i < 0) throw new Error(`no column ${key}`);
+    out[i] = value;
+  }
+  return [...out, ...custom];
+}
+
+/** An Excel 1900-system serial for a calendar day. */
+const serial = (day: string) => (Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10)) - Date.UTC(1899, 11, 30)) / 86_400_000;
+/** A company day as the template's day-first text, `d/m/yyyy`. */
+const dmy = (day: string) => `${+day.slice(8, 10)}/${+day.slice(5, 7)}/${day.slice(0, 4)}`;
+const startOf = (day: string) => zonedDayBounds(day, TZ).start.getTime();
+
+const pick = (issues: ImportIssue[]) => issues.map((i) => ({ row: i.row, column: i.column, code: i.code, severity: i.severity }));
+
+describe('imports: MOVEMENTS, the negative warning and the commit path (D-041 to D-043)', () => {
+  let app: INestApplication;
+  let ctx: TestApp;
+  let a: Tenant;
+  let sm: string;
+  let cem: { id: string };
+  let til: { id: string };
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    app = ctx.app;
+  });
+  afterAll(() => ctx.close());
+
+  const server = () => app.getHttpServer();
+  const auth = (t: string) => ({ authorization: `Bearer ${t}` });
+  const upload = (file: Buffer, projectId = a.projectId) =>
+    request(server()).post('/imports').set(auth(sm)).field('kind', 'MOVEMENTS').field('projectId', projectId).attach('file', file, { filename: 'moves.xlsx', contentType: XLSX });
+  const commit = (id: string, body: Record<string, unknown> = {}) => request(server()).post(`/imports/${id}/commit`).set(auth(sm)).send(body);
+  const post = (path: string, body: Record<string, unknown>) => request(server()).post(path).set(auth(sm)).send(body);
+  const card = async (itemId: string) => {
+    const res = await request(server()).get(`/items/${itemId}/card`).query({ projectId: a.projectId }).set(auth(sm)).expect(200);
+    return res.body.rows as { id: string; type: string; qty: string; pricePending: boolean; negative: boolean; occurredAt: string; element: string | null; runningBalance: { qty: string } }[];
+  };
+  const movements = (itemId?: string) =>
+    ctx.owner.movement.findMany({
+      where: { companyId: a.companyId, ...(itemId ? { itemId } : {}) },
+      orderBy: [{ occurredAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+    });
+  const today = () => dayInZone(new Date(), TZ);
+
+  async function roleToken(t: Tenant, role: RoleValue) {
+    const user = await ctx.owner.user.create({
+      data: {
+        companyId: t.companyId,
+        role,
+        name: `${role} user`,
+        email: `${role.toLowerCase()}-${Math.random().toString(36).slice(2)}@example.com`,
+        passwordHash: 'not-a-real-hash',
+        sessionVersion: 1,
+        activeDeviceId: 'device-x',
+      },
+    });
+    return forgeAccess(t.token, { sub: user.id, role, hpid: null, sv: 1, did: 'device-x' });
+  }
+
+  beforeEach(async () => {
+    await resetDb(ctx);
+    a = await makeTenant(app, ctx, 'impled-a');
+    sm = await roleToken(a, 'STORES_MANAGER');
+    const cat = await ctx.owner.category.create({ data: { companyId: a.companyId, nameEn: 'General' } });
+    cem = await ctx.owner.item.create({ data: { companyId: a.companyId, code: 'CEM-001', nameEn: 'Cement', categoryId: cat.id, unit: 'bag' } });
+    til = await ctx.owner.item.create({ data: { companyId: a.companyId, code: 'TIL-002', nameEn: 'Tile', categoryId: cat.id, unit: 'box' } });
+    await ctx.owner.projectListEntry.create({ data: { companyId: a.companyId, projectId: a.projectId, kind: 'ELEMENT', value: 'Slab' } });
+  });
+
+  describe('Step 1: rows, order and refusals', () => {
+    it('commits the file order within a day at day start + N ms, from mixed date cells', async () => {
+      const day = '2026-08-21';
+      const file = await workbook([
+        // A Date-typed cell, a serial number and day-first text all name 21 August 2026.
+        row({ date: new Date(Date.UTC(2026, 7, 21)), type: 'RECEIPT', itemCode: 'CEM-001', qty: 10 }),
+        row({ date: serial(day), type: 'صرف', itemCode: 'cem-001', qty: '4', element: 'slab' }),
+        row({ date: '21/8/26', type: 'issue', itemCode: 'CEM-001', qty: '٣', supervisor: 'Ali' }),
+        // The second ledger: Eastern-digit text date, an English label, and an adjustment out the next day.
+        row({ date: '٢١/٨/٢٠٢٦', type: 'Receipt', itemCode: 'TIL-002', qty: 5, unitPrice: '12.5', supplier: 'Al Noor', docNo: 'DN-1' }),
+        row({ date: '22/8/2026', type: 'ADJUSTMENT_OUT', itemCode: 'TIL-002', qty: '1', note: 'broken in store' }),
+      ]);
+      const up = await upload(file).expect(201);
+      expect(up.body).toMatchObject({ status: 'VALIDATED', issues: [] });
+
+      const done = await commit(up.body.id).expect(200);
+      expect(done.body).toMatchObject({ status: 'COMMITTED', summary: { movements: 5, pricePending: 1 } });
+      expect(await ctx.owner.auditLog.count({ where: { companyId: a.companyId, action: 'IMPORT_COMMITTED' } })).toBe(1);
+      expect(await ctx.owner.auditLog.count({ where: { companyId: a.companyId, action: 'MOVEMENT_CREATED' } })).toBe(0);
+
+      const cemRows = await movements(cem.id);
+      expect(cemRows.map((m) => [m.type, m.qty.toString(), m.occurredAt.getTime() - startOf(day)])).toEqual([
+        ['RECEIPT', '10', 1],
+        ['ISSUE', '4', 2],
+        ['ISSUE', '3', 3],
+      ]);
+      expect(cemRows[1]).toMatchObject({ element: 'Slab', direction: 'OUT' });
+      expect(cemRows[2]).toMatchObject({ supervisor: 'Ali' });
+      const tilRows = await movements(til.id);
+      expect(tilRows.map((m) => [m.type, m.direction, m.qty.toString(), m.occurredAt.getTime()])).toEqual([
+        ['RECEIPT', 'IN', '5', startOf(day) + 4],
+        ['ADJUSTMENT', 'OUT', '1', startOf('2026-08-22') + 5],
+      ]);
+      expect(tilRows[0]).toMatchObject({ supplier: 'Al Noor', docNo: 'DN-1', pricePending: false });
+      expect(tilRows[0]!.unitPrice?.toString()).toBe('12.5');
+      expect(tilRows[1]).toMatchObject({ reason: 'broken in store' });
+
+      const view = await card(cem.id);
+      expect(view.map((r) => [r.type, r.runningBalance.qty, r.pricePending, r.negative])).toEqual([
+        ['RECEIPT', '10', true, false],
+        ['ISSUE', '6', false, false],
+        ['ISSUE', '3', false, false],
+      ]);
+      const balance = await ctx.owner.itemBalance.findFirst({ where: { companyId: a.companyId, itemId: til.id } });
+      expect(balance?.qty.toString()).toBe('4');
+    });
+
+    it('reports bad dates, types, reasons, tags and items, each on its cell', async () => {
+      const future = dmy(addDays(today(), 2));
+      const res = await upload(
+        await workbook([
+          row({ date: '21/8//26', type: 'RECEIPT', itemCode: 'CEM-001', qty: 1 }),
+          row({ date: 'RETURN', type: 'RECEIPT', itemCode: 'CEM-001', qty: 1 }),
+          row({ date: future, type: 'RECEIPT', itemCode: 'CEM-001', qty: 1 }),
+          row({ date: '21/8/26', type: 'TRANSFER_IN', itemCode: 'CEM-001', qty: 1 }),
+          row({ date: '21/8/26', type: 'RETURN_TO_SUPPLIER', itemCode: 'CEM-001', qty: 1 }),
+          row({ date: '21/8/26', type: 'ISSUE', itemCode: 'CEM-001', qty: 1, element: 'Beam' }),
+          row({ date: '21/8/26', type: 'ISSUE', itemCode: 'NOPE-1', qty: 1 }),
+          row({ date: '21/8/26', type: 'RETURN_FROM_SITE', itemCode: 'TIL-002', qty: 1, returnReason: 'other' }),
+          row({ date: '21/8/26', type: 'ADJUSTMENT_IN', itemCode: 'TIL-002', qty: '0', note: 'found' }),
+          // A value the type does not store: reported as ignored, not dropped in silence.
+          row({ date: '21/8/26', type: 'RECEIPT', itemCode: 'TIL-002', qty: 2, unitPrice: 3, supervisor: 'Ali' }),
+        ]),
+      ).expect(201);
+      expect(res.body.status).toBe('INVALID');
+      expect(pick(res.body.issues)).toEqual([
+        { row: 3, column: 'date', code: 'AMBIGUOUS_DATE', severity: 'ERROR' },
+        { row: 4, column: 'date', code: 'INVALID_DATE', severity: 'ERROR' },
+        { row: 5, column: 'date', code: 'DATE_IN_FUTURE', severity: 'ERROR' },
+        { row: 6, column: 'type', code: 'INVALID_VALUE', severity: 'ERROR' },
+        { row: 7, column: 'returnReason', code: 'INVALID_VALUE', severity: 'ERROR' },
+        { row: 8, column: 'element', code: 'TAG_NOT_IN_LIST', severity: 'ERROR' },
+        { row: 9, column: 'itemCode', code: 'UNKNOWN_ITEM', severity: 'ERROR' },
+        { row: 10, column: 'note', code: 'INVALID_VALUE', severity: 'ERROR' },
+        { row: 11, column: 'qty', code: 'INVALID_VALUE', severity: 'ERROR' },
+        { row: 12, column: 'supervisor', code: 'NOT_FOR_TYPE', severity: 'WARNING' },
+      ]);
+      expect(res.body.issues[5].detail).toEqual({ list: 'ELEMENT' });
+      expect(res.body.issues[9].detail).toEqual({ type: 'RECEIPT' });
+    });
+
+    it('validates MOVEMENT custom fields on RECEIPT and ISSUE rows only', async () => {
+      await ctx.owner.fieldDefinition.create({
+        data: { companyId: a.companyId, entity: 'MOVEMENT', key: 'batch', labelEn: 'Batch', labelAr: 'الدفعة', type: 'TEXT', required: true },
+      });
+      const header = bilingualCustomHeader({ key: 'batch', labelEn: 'Batch', labelAr: 'الدفعة' });
+      const res = await upload(
+        await workbook(
+          [
+            row({ date: '21/8/26', type: 'RECEIPT', itemCode: 'CEM-001', qty: 10, unitPrice: 2 }, ['B1']),
+            row({ date: '21/8/26', type: 'RECEIPT', itemCode: 'CEM-001', qty: 10, unitPrice: 2 }, [null]),
+            row({ date: '21/8/26', type: 'ISSUE', itemCode: 'CEM-001', qty: 1 }, [null]),
+            // Neither required nor stored on an adjustment; a value there is reported as ignored.
+            row({ date: '21/8/26', type: 'ADJUSTMENT_OUT', itemCode: 'CEM-001', qty: 1, note: 'count' }, [null]),
+            row({ date: '21/8/26', type: 'ADJUSTMENT_OUT', itemCode: 'CEM-001', qty: 1, note: 'count' }, ['B9']),
+          ],
+          [header],
+        ),
+      ).expect(201);
+      expect(pick(res.body.issues)).toEqual([
+        { row: 4, column: 'batch', code: 'CUSTOM_FIELD_INVALID', severity: 'ERROR' },
+        { row: 5, column: 'batch', code: 'CUSTOM_FIELD_INVALID', severity: 'ERROR' },
+        { row: 7, column: 'batch', code: 'NOT_FOR_TYPE', severity: 'WARNING' },
+      ]);
+    });
+  });
+
+  describe('Step 2: the negative warning (D-042, A3)', () => {
+    it('warns, refuses the commit without acceptNegative, commits with it, and later issues still pass (D-016)', async () => {
+      const res = await upload(
+        await workbook([
+          row({ date: '20/8/2026', type: 'ISSUE', itemCode: 'CEM-001', qty: 5 }),
+          row({ date: '21/8/2026', type: 'RECEIPT', itemCode: 'CEM-001', qty: 10, unitPrice: 2 }),
+          row({ date: '21/8/2026', type: 'RECEIPT', itemCode: 'TIL-002', qty: 3, unitPrice: 1 }),
+          row({ date: '22/8/2026', type: 'ISSUE', itemCode: 'TIL-002', qty: 2 }),
+        ]),
+      ).expect(201);
+      expect(res.body.status).toBe('VALIDATED');
+      expect(pick(res.body.issues)).toEqual([{ row: 3, column: 'qty', code: 'NEGATIVE_BALANCE', severity: 'WARNING' }]);
+      expect(res.body.issues[0].detail).toEqual({ balance: '-5', itemCode: 'CEM-001', day: '2026-08-20' });
+
+      const refused = await commit(res.body.id).expect(422);
+      expect(refused.body.code).toBe(ERROR_CODES.IMPORT_NEGATIVE_NOT_ACCEPTED);
+      expect(await ctx.owner.movement.count({ where: { companyId: a.companyId } })).toBe(0);
+      const still = await request(server()).get(`/imports/${res.body.id}`).set(auth(sm)).expect(200);
+      expect(still.body.status).toBe('VALIDATED');
+
+      const done = await commit(res.body.id, { acceptNegative: true }).expect(200);
+      expect(done.body).toMatchObject({ status: 'COMMITTED', summary: { movements: 4, pricePending: 0 } });
+      const view = await card(cem.id);
+      expect(view.map((r) => [r.type, r.runningBalance.qty, r.negative])).toEqual([
+        ['ISSUE', '-5', true],
+        ['RECEIPT', '5', false],
+      ]);
+
+      // 5 on hand: an issue of 3 today adds no negative position, so it is accepted.
+      await post('/movements/issue', { projectId: a.projectId, itemId: cem.id, qty: '3', occurredAt: new Date().toISOString() }).expect(201);
+      // A back-dated issue that would go below zero at its own date is still refused.
+      await post('/movements/issue', { projectId: a.projectId, itemId: cem.id, qty: '1', occurredAt: '2026-08-20T12:00:00.000Z' }).expect(409);
+    });
+
+    it('a back-dated row that pushes a later EXISTING row below zero warns on row 0 with its movement id', async () => {
+      const at = (days: number) => `${addDays(today(), -days)}T09:00:00.000Z`;
+      await post('/movements/receipt', { projectId: a.projectId, itemId: cem.id, qty: '10', unitPrice: '2', occurredAt: at(10) }).expect(201);
+      const later = await post('/movements/issue', { projectId: a.projectId, itemId: cem.id, qty: '8', occurredAt: at(5) }).expect(201);
+      await post('/movements/receipt', { projectId: a.projectId, itemId: til.id, qty: '4', unitPrice: '1', occurredAt: at(10) }).expect(201);
+
+      const res = await upload(
+        await workbook([
+          row({ date: dmy(addDays(today(), -7)), type: 'ISSUE', itemCode: 'CEM-001', qty: 5 }),
+          row({ date: dmy(addDays(today(), -3)), type: 'RECEIPT', itemCode: 'CEM-001', qty: 20, unitPrice: 2 }),
+          row({ date: dmy(addDays(today(), -6)), type: 'ISSUE', itemCode: 'TIL-002', qty: 1 }),
+          row({ date: dmy(addDays(today(), -5)), type: 'ISSUE', itemCode: 'TIL-002', qty: 1 }),
+        ]),
+      ).expect(201);
+      expect(res.body.status).toBe('VALIDATED');
+      expect(pick(res.body.issues)).toEqual([{ row: 0, column: null, code: 'NEGATIVE_BALANCE', severity: 'WARNING' }]);
+      expect(res.body.issues[0].detail).toEqual({ balance: '-3', itemCode: 'CEM-001', day: addDays(today(), -5), movementId: later.body.id });
+
+      await commit(res.body.id).expect(422);
+      await commit(res.body.id, { acceptNegative: true }).expect(200);
+      const view = await card(cem.id);
+      expect(view.find((r) => r.id === later.body.id)).toMatchObject({ negative: true, runningBalance: { qty: '-3' } });
+    });
+
+    it('a ledger already negative before the import gets no warning for its old positions', async () => {
+      // History written straight to the table, as a legacy ledger would arrive: two issues, no receipt.
+      for (const [qty, iso] of [
+        ['5', '2026-08-01T09:00:00.000Z'],
+        ['2', '2026-08-02T09:00:00.000Z'],
+      ] as const) {
+        await ctx.owner.movement.create({
+          data: { companyId: a.companyId, projectId: a.projectId, itemId: cem.id, type: 'ISSUE', direction: 'OUT', qty, occurredAt: new Date(iso), createdById: a.userId },
+        });
+      }
+      const res = await upload(
+        await workbook([
+          row({ date: '10/8/2026', type: 'RECEIPT', itemCode: 'CEM-001', qty: 10, unitPrice: 2 }),
+          row({ date: '11/8/2026', type: 'ISSUE', itemCode: 'CEM-001', qty: 1 }),
+        ]),
+      ).expect(201);
+      expect(res.body).toMatchObject({ status: 'VALIDATED', issues: [] });
+      // No warning, so no acknowledgement is needed; the backstop agrees.
+      await commit(res.body.id).expect(200);
+      const view = await card(cem.id);
+      expect(view.map((r) => [r.runningBalance.qty, r.negative])).toEqual([
+        ['-5', true],
+        ['-7', true],
+        ['3', false],
+        ['2', false],
+      ]);
+    });
+  });
+
+  describe('Step 3: parity with the row-by-row path (A4)', () => {
+    it('an imported RECEIPT and ISSUE equal the same movements posted over HTTP, column for column', async () => {
+      await ctx.owner.fieldDefinition.create({
+        data: { companyId: a.companyId, entity: 'MOVEMENT', key: 'batch', labelEn: 'Batch', labelAr: 'الدفعة', type: 'TEXT', required: false },
+      });
+      const header = bilingualCustomHeader({ key: 'batch', labelEn: 'Batch', labelAr: 'الدفعة' });
+      const day = addDays(today(), -4);
+      // The import first in the ledger (day start + N ms), then the same two over HTTP later that day,
+      // at the same price, so the replayed cost and value are equal too.
+      const res = await upload(
+        await workbook(
+          [
+            row({ date: dmy(day), type: 'RECEIPT', itemCode: 'CEM-001', qty: '10', unitPrice: '5', supplier: 'S1', docNo: 'D1', expiryDate: '1/1/2027' }, ['B1']),
+            row({ date: dmy(day), type: 'ISSUE', itemCode: 'CEM-001', qty: '2', block: 'A', floor: '1', apartment: '12', element: 'slab', supervisor: 'Ali' }, ['B2']),
+          ],
+          [header],
+        ),
+      ).expect(201);
+      expect(res.body).toMatchObject({ status: 'VALIDATED', issues: [] });
+      await commit(res.body.id).expect(200);
+      const imported = await movements(cem.id);
+
+      await post('/movements/receipt', {
+        projectId: a.projectId, itemId: cem.id, qty: '10', unitPrice: '5', supplier: 'S1', docNo: 'D1', expiryDate: '2027-01-01',
+        occurredAt: `${day}T08:00:00.000Z`, customFields: { batch: 'B1' },
+      }).expect(201);
+      // Receipt 10 at 5, issue 2, receipt 10 at 5: the average stays 5, so the second issue is valued as the first.
+      await post('/movements/issue', {
+        projectId: a.projectId, itemId: cem.id, qty: '2', block: 'A', floor: '1', apartment: '12', element: 'Slab', supervisor: 'Ali',
+        occurredAt: `${day}T09:00:00.000Z`, customFields: { batch: 'B2' },
+      }).expect(201);
+      const all = await movements(cem.id);
+      const posted = all.filter((m) => !imported.some((i) => i.id === m.id));
+      expect(posted).toHaveLength(2);
+
+      const strip = ({ id: _id, createdAt: _c, occurredAt: _o, ...rest }: (typeof all)[number]) => rest;
+      expect(strip(imported[0]!)).toEqual(strip(posted[0]!));
+      expect(strip(imported[1]!)).toEqual(strip(posted[1]!));
+      expect(imported[0]).toMatchObject({ type: 'RECEIPT', customFields: { batch: 'B1' }, editWindowFrom: null });
+    });
+  });
+
+  describe('Step 4: a commit after the catalog changed (Review Focus 5)', () => {
+    const validFile = () =>
+      workbook([
+        row({ date: '21/8/2026', type: 'RECEIPT', itemCode: 'CEM-001', qty: 10, unitPrice: 2 }),
+        row({ date: '22/8/2026', type: 'ISSUE', itemCode: 'CEM-001', qty: 2, element: 'Slab' }),
+        row({ date: '21/8/2026', type: 'RECEIPT', itemCode: 'TIL-002', qty: 1, unitPrice: 2 }),
+      ]);
+
+    it('an item deactivated between upload and commit turns the job INVALID with ITEM_INACTIVE, nothing written', async () => {
+      const up = await upload(await validFile()).expect(201);
+      expect(up.body.status).toBe('VALIDATED');
+      await ctx.owner.item.update({ where: { id: cem.id }, data: { active: false } });
+      // And a list entry swapped: the stored issue tag is no longer listed.
+      await ctx.owner.projectListEntry.deleteMany({ where: { companyId: a.companyId, value: 'Slab' } });
+      await ctx.owner.projectListEntry.create({ data: { companyId: a.companyId, projectId: a.projectId, kind: 'ELEMENT', value: 'Beam' } });
+
+      const res = await commit(up.body.id).expect(200);
+      expect(res.body.status).toBe('INVALID');
+      expect(pick(res.body.issues)).toEqual([
+        { row: 3, column: 'itemCode', code: 'ITEM_INACTIVE', severity: 'ERROR' },
+        { row: 4, column: 'element', code: 'TAG_NOT_IN_LIST', severity: 'ERROR' },
+      ]);
+      expect(await ctx.owner.movement.count({ where: { companyId: a.companyId } })).toBe(0);
+      expect(await ctx.owner.auditLog.count({ where: { companyId: a.companyId, action: 'IMPORT_COMMITTED' } })).toBe(0);
+    });
+
+    it('a project archived between upload and commit turns the job INVALID with PROJECT_ARCHIVED on row 0', async () => {
+      const up = await upload(await validFile()).expect(201);
+      await ctx.owner.project.update({ where: { id: a.projectId }, data: { status: 'ARCHIVED' } });
+      const res = await commit(up.body.id).expect(200);
+      expect(res.body.status).toBe('INVALID');
+      expect(pick(res.body.issues)).toEqual([{ row: 0, column: null, code: 'PROJECT_ARCHIVED', severity: 'ERROR' }]);
+      expect(await ctx.owner.movement.count({ where: { companyId: a.companyId } })).toBe(0);
+    });
+  });
+});

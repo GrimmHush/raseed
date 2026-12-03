@@ -27,6 +27,11 @@ export interface PipelineContext {
   acceptNegative: boolean;
   /** The job's creation time: a blank OPENING_BALANCES date is this company day, never the commit's (A1). */
   createdAt: Date;
+  /**
+   * At commit only: the item ids whose ledgers `lockLedgers` locked before this validation (D-043).
+   * A pipeline that writes the ledger plans nothing on an item outside it. Absent at upload.
+   */
+  lockedItemIds?: ReadonlySet<string>;
 }
 
 /**
@@ -37,6 +42,13 @@ export interface PipelineContext {
  */
 export interface ImportPipeline {
   readonly kind: ImportKindValue;
+  /**
+   * D-043, for the kinds that write the stock ledger: called by the commit after the job lock and the
+   * project checks, BEFORE `validate`, to lock every ledger the rows name in one
+   * `ValuationService.lockLedgers` call. Returns the item ids locked, passed to `validate` as
+   * `ctx.lockedItemIds`. Never called at upload: the preview takes no lock.
+   */
+  lockLedgers?(rows: ParsedRow[], ctx: PipelineContext): Promise<ReadonlySet<string>>;
   validate(rows: ParsedRow[], ctx: PipelineContext): Promise<{ issues: ImportIssue[]; plan: unknown }>;
   commit(plan: unknown, ctx: PipelineContext): Promise<Record<string, number>>;
 }

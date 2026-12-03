@@ -251,7 +251,7 @@ Templates (downloadable .xlsx with headers in AR + EN, an example row, and a "ho
 4. Assets
 5. Plan lines (BOQ planned quantities)
 
-Flow: download template -> fill -> upload -> server validates every row -> preview with row-level errors (invalid date, unknown item code, missing qty, negative balance, duplicate code) -> user fixes and re-uploads -> confirm -> committed in one transaction (all or nothing) -> import report saved.
+Flow: download template -> fill -> upload -> server validates every row -> preview with row-level errors (invalid date, unknown item code, missing qty, negative balance (a warning the user acknowledges at confirm; D-042), duplicate code) -> user fixes and re-uploads -> confirm -> committed in one transaction (all or nothing) -> import report saved.
 
 Date parsing must accept `d/m/yy`, `d/m/yyyy`, `d\m\yy`, `d.m.yy`, Excel serial dates, and flag anything ambiguous or unparseable instead of guessing (the client's real data contains values like `21/8//26`, `18/8/8/26`, `RETURN`).
 

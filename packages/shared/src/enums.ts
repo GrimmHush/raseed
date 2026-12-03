@@ -259,5 +259,9 @@ export const ImportIssueCode = {
   EXAMPLE_ROW_EDITED: 'EXAMPLE_ROW_EDITED',
   /** A header the template does not know; its column is ignored (row 0, WARNING). */
   UNKNOWN_COLUMN: 'UNKNOWN_COLUMN',
+  /** A value in a column the row's movement type does not store; it is ignored (WARNING, `detail.type`). */
+  NOT_FOR_TYPE: 'NOT_FOR_TYPE',
+  /** The job's project was archived after the upload; found by the commit (row 0, ERROR). */
+  PROJECT_ARCHIVED: 'PROJECT_ARCHIVED',
 } as const;
 export type ImportIssueCodeValue = (typeof ImportIssueCode)[keyof typeof ImportIssueCode];
