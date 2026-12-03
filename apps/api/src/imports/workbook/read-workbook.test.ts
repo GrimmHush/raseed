@@ -10,6 +10,7 @@ import {
   type ImportCustomDef,
 } from '@raseed/shared';
 import { loadWorkbook, readWorkbook, sheetRowsSha256 } from './read-workbook';
+import { writeIssuesWorkbook } from './write-issues';
 
 const ITEMS = IMPORT_TEMPLATES.ITEMS;
 const MOVEMENTS = IMPORT_TEMPLATES.MOVEMENTS;
@@ -282,8 +283,8 @@ describe('readWorkbook (D-040, A1, A2, A6)', () => {
   });
 });
 
-describe('sheetRowsSha256 (A1, Ruling F-8)', () => {
-  const hashOf = async (fill: (ws: ExcelJS.Worksheet) => void) => sheetRowsSha256(await loadWorkbook(await book(fill)));
+describe('sheetRowsSha256 (A1, Rulings F-8, F-8b)', () => {
+  const hashOf = async (fill: (ws: ExcelJS.Worksheet) => void) => sheetRowsSha256(await loadWorkbook(await book(fill)), ITEMS);
   const base = (ws: ExcelJS.Worksheet) => {
     ws.addRow([...HEADERS, 'Colour']);
     ws.addRow([EXAMPLE_MARKER, ...ITEMS.columns.slice(1).map((c) => c.example)]);
@@ -314,12 +315,55 @@ describe('sheetRowsSha256 (A1, Ruling F-8)', () => {
     ).toBe(h);
   });
 
-  it("changes with any cell, an unknown column's included, and with a header text", async () => {
+  it('changes with any built-in cell', async () => {
     const h = await hashOf(base);
-    expect(await hashOf((ws) => (base(ws), (ws.getCell(3, HEADERS.length + 1).value = 'blue')))).not.toBe(h);
     expect(await hashOf((ws) => (base(ws), (ws.getCell(4, 6).value = 1200)))).not.toBe(h);
-    expect(await hashOf((ws) => (base(ws), (ws.getCell(1, HEADERS.length + 1).value = 'Color')))).not.toBe(h);
-    // A blank-headed column with data under it is data.
-    expect(await hashOf((ws) => (base(ws), (ws.getCell(4, HEADERS.length + 3).value = 'x')))).not.toBe(h);
+    expect(await hashOf((ws) => (base(ws), (ws.getCell(3, 2).value = 'Cement 50kg')))).not.toBe(h);
+  });
+
+  it('F-8b: header shape does not count: language, the * marker, column order, absent optional columns', async () => {
+    // Only code, nameEn, category, unit, minQty carry values in this variant.
+    const rows = [
+      { code: 'CEM-001', nameEn: 'Cement', category: 'Cement', unit: 'bag', minQty: 20 },
+      { code: 'TIL-002', nameEn: 'Tiles', category: 'Tiles', unit: 'box', minQty: 5 },
+    ];
+    const write = (headerOf: (key: string) => string, keys: string[]) => (ws: ExcelJS.Worksheet) => {
+      ws.addRow(keys.map(headerOf));
+      for (const r of rows) ws.addRow(keys.map((k) => (r as Record<string, unknown>)[k] ?? null));
+    };
+    const label = (k: string) => ITEMS.columns.find((c) => c.key === k)!;
+    const h = await hashOf(write((k) => bilingualHeader(label(k)), ITEMS.columns.map((c) => c.key)));
+    expect(await hashOf(write((k) => label(k).labelEn, ['minQty', 'unit', 'category', 'nameEn', 'code']))).toBe(h);
+    expect(await hashOf(write((k) => k, ['code', 'nameEn', 'category', 'unit', 'minQty']))).toBe(h);
+  });
+
+  it('F-8b: custom and unknown columns are left out, so files differing only there hash the same (documented)', async () => {
+    const h = await hashOf(base);
+    expect(await hashOf((ws) => (base(ws), (ws.getCell(3, HEADERS.length + 1).value = 'blue')))).toBe(h);
+    expect(await hashOf((ws) => (base(ws), (ws.getCell(1, HEADERS.length + 1).value = 'Color')))).toBe(h);
+    expect(await hashOf((ws) => (base(ws), (ws.getCell(4, HEADERS.length + 3).value = 'x')))).toBe(h);
+    // A custom field column ("<ar> / <en> [key]") with different values.
+    const custom = (v: string) => (ws: ExcelJS.Worksheet) => {
+      base(ws);
+      ws.getCell(1, HEADERS.length + 2).value = bilingualCustomHeader({ key: 'brand', labelEn: 'Brand', labelAr: 'العلامة' });
+      ws.getCell(3, HEADERS.length + 2).value = v;
+    };
+    expect(await hashOf(custom('Lafarge'))).toBe(await hashOf(custom('Bamburi')));
+  });
+
+  it('F-8b: a file with English-only headers, reordered columns and an unknown column hashes as its own issue report', async () => {
+    const keys = ['unit', 'code', 'category', 'nameEn', 'minQty', 'nameAr'];
+    const buf = await book((ws) => {
+      ws.addRow([...keys.map((k) => ITEMS.columns.find((c) => c.key === k)!.labelEn), 'Colour']);
+      ws.addRow(['bag', 'CEM-001', 'Cement', 'Cement', 20, null, 'red']);
+      ws.addRow(['box', 'TIL-002', 'Tiles', '', '1,20', 'بلاط', 'blue']);
+    });
+    const read = await readWorkbook(buf, ITEMS, []);
+    const report = await writeIssuesWorkbook(
+      { kind: 'ITEMS', rows: read.rows, issues: [{ row: 3, column: 'minQty', code: 'INVALID_NUMBER', severity: 'ERROR', value: '1,20' }] },
+      ITEMS,
+      'en',
+    );
+    expect(sheetRowsSha256(await loadWorkbook(report), ITEMS)).toBe(sheetRowsSha256(await loadWorkbook(buf), ITEMS));
   });
 });

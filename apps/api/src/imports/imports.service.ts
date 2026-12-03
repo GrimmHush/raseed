@@ -231,8 +231,8 @@ export class ImportsService {
 
     const sheet = await loadWorkbook(file.buffer);
     const fileSha256 = sha256Hex(file.buffer);
-    // Ruling F-8: from the sheet, not the mapped rows, so a custom field created since cannot change it.
-    const rowsSha256 = sheetRowsSha256(sheet);
+    // Rulings F-8, F-8b: from the sheet's built-in columns, so a custom field created since cannot change it.
+    const rowsSha256 = sheetRowsSha256(sheet, template);
     const fileName = decodeFileName(file.originalname);
 
     return this.prisma.runInTenant(

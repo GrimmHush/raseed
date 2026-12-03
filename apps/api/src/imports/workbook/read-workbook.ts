@@ -158,27 +158,29 @@ function isIssuesHeader(h: string): boolean {
 }
 
 /**
- * A1 with Ruling F-8: the job's `rowsSha256`, from the loaded sheet alone, never from the mapped rows.
- * A custom field the company creates between two uploads changes how a column maps (an unknown
- * column becomes `custom.<key>`), so a hash of `rows` would let the same file through ALREADY_IMPORTED.
- * Hashed: the canonical JSON of the kept columns' header texts and, per data row in sheet order (blank
- * rows and the example row skipped, row numbers left out), the kept columns' cells. A column is kept
- * when its header or any data cell under it is non-blank, unknown columns included, so formatting
- * that widens the sheet changes nothing. The issue report's own `Issues / المشاكل` column is not
- * kept: the reader ignores it, and a re-uploaded report holds the same data as its job.
+ * A1 with Rulings F-8 and F-8b: the job's `rowsSha256`, from the loaded sheet, never from the mapped
+ * rows, and never from anything the company defines. Per data row in sheet order (blank rows and the
+ * example row skipped, row numbers left out), an object of the row's non-null cells keyed by built-in
+ * template column key, the column identified with `matchHeader(h, template, [])`; the sha256 of the
+ * canonical JSON of that array. So the header's shape does not count (language, the ` *` marker,
+ * column order, an absent optional column), and a file hashes as its own issue report. Custom and
+ * unknown columns are left out entirely, and so is the issue report's `Issues / المشاكل` column: a
+ * custom field created between two uploads cannot change the hash, and two files that differ only in
+ * custom or unknown cells count as the same import (D-039).
  */
-export function sheetRowsSha256(sheet: LoadedSheet): string {
-  const data = sheet.rows.filter((r) => !isExampleRow(r.cells));
-  const kept = sheet.header
-    .map((h, index) => ({ h, index }))
-    .filter(({ h, index }) => !isIssuesHeader(h) && (h !== '' || data.some((r) => (r.cells[index] ?? null) !== null)))
-    .map(({ index }) => index);
-  return sha256Hex(
-    canonicalJson({
-      header: kept.map((i) => sheet.header[i]),
-      rows: data.map((r) => kept.map((i) => r.cells[i] ?? null)),
-    }),
-  );
+export function sheetRowsSha256(sheet: LoadedSheet, template: ImportTemplate): string {
+  const keyOf = sheet.header.map((h) => (isIssuesHeader(h) ? null : matchHeader(h, template, [])));
+  const rows = sheet.rows
+    .filter((r) => !isExampleRow(r.cells))
+    .map((r) => {
+      const out: Record<string, ImportCell> = {};
+      keyOf.forEach((key, index) => {
+        const cell = r.cells[index] ?? null;
+        if (key !== null && cell !== null) out[key] = cell;
+      });
+      return out;
+    });
+  return sha256Hex(canonicalJson(rows));
 }
 
 /** The text a cell compares as against a template example value. */
