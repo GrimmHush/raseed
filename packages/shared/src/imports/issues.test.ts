@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ImportIssueCode } from '../enums';
-import { importIssueSchema, importJobDtoSchema } from './issues';
+import { importCommitBodySchema, importIssueSchema, importJobDtoSchema, importUploadBodySchema } from './issues';
 
 describe('import issue schemas', () => {
   it('accepts an issue and rejects an unknown code', () => {
@@ -27,5 +27,19 @@ describe('import issue schemas', () => {
     };
     expect(importJobDtoSchema.safeParse(job).success).toBe(true);
     expect(importJobDtoSchema.safeParse({ ...job, status: 'DONE' }).success).toBe(false);
+  });
+
+  it('reads the multipart upload fields: an empty projectId is none, an unknown field is refused', () => {
+    expect(importUploadBodySchema.parse({ kind: 'ITEMS', projectId: '' })).toEqual({ kind: 'ITEMS' });
+    expect(importUploadBodySchema.safeParse({ kind: 'MOVEMENTS', projectId: '8f6c1b0e-6a54-4c43-9b5f-0a6a3f3a9a11' }).success).toBe(true);
+    expect(importUploadBodySchema.safeParse({ kind: 'TRANSFERS' }).success).toBe(false);
+    expect(importUploadBodySchema.safeParse({ kind: 'ITEMS', projectId: 'nope' }).success).toBe(false);
+    expect(importUploadBodySchema.safeParse({ kind: 'ITEMS', extra: '1' }).success).toBe(false);
+  });
+
+  it('reads the commit body', () => {
+    expect(importCommitBodySchema.parse({})).toEqual({});
+    expect(importCommitBodySchema.parse({ acceptNegative: true })).toEqual({ acceptNegative: true });
+    expect(importCommitBodySchema.safeParse({ acceptNegative: 'yes' }).success).toBe(false);
   });
 });

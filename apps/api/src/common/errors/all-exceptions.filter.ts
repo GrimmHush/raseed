@@ -26,6 +26,8 @@ const HTTP_STATUS_TO_CODE: Partial<Record<number, ErrorCode>> = {
   // INTERNAL and tells the user "something went wrong", which reads as an outage
   // rather than a lockout.
   [HttpStatus.TOO_MANY_REQUESTS]: ERROR_CODES.RATE_LIMITED,
+  // D-039: multer refuses an upload past its file size limit with PayloadTooLargeException.
+  [HttpStatus.PAYLOAD_TOO_LARGE]: ERROR_CODES.FILE_TOO_LARGE,
 };
 
 @Catch()

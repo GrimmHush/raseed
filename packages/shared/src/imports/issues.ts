@@ -39,3 +39,24 @@ export const importJobDtoSchema = z.object({
   committedById: z.string().uuid().nullable(),
 });
 export type ImportJobDto = z.infer<typeof importJobDtoSchema>;
+
+/** D-039 caps: a larger file is refused before parsing, a longer sheet before its rows are validated. */
+export const IMPORT_MAX_FILE_BYTES = 5 * 1024 * 1024;
+/** Counts non-blank data rows (A2): formatted empty rows and the example row do not count. */
+export const IMPORT_MAX_ROWS = 5000;
+
+/**
+ * The text fields of `POST /imports` (multipart/form-data, beside the `file` part). A form sends
+ * an absent project as an empty string, which means none.
+ */
+export const importUploadBodySchema = z
+  .object({
+    kind: kindEnum,
+    projectId: z.preprocess((v) => (v === '' ? undefined : v), z.string().uuid().optional()),
+  })
+  .strict();
+export type ImportUploadBody = z.infer<typeof importUploadBodySchema>;
+
+/** `POST /imports/:id/commit`. `acceptNegative` acknowledges NEGATIVE_BALANCE warnings (D-042). */
+export const importCommitBodySchema = z.object({ acceptNegative: z.boolean().optional() }).strict();
+export type ImportCommitBody = z.infer<typeof importCommitBodySchema>;

@@ -123,6 +123,7 @@
       "ASSET_UPDATED": "Asset updated",
       "ASSET_ASSIGNED": "Asset assigned",
       "ASSET_RETURNED": "Asset returned",
+      "IMPORT_COMMITTED": "Import committed",
       "PROJECT_CREATED": "Project created",
       "PROJECT_UPDATED": "Project updated",
       "PROJECT_ARCHIVED": "Project archived",
