@@ -1,8 +1,9 @@
 # M4a close-out — custom fields, hidden fields, asset reports, corrections in negative stretches
 
 Written at the end of the M4a session so the next one can start from this file rather than from
-the ledger. Branch `m4a-fields-assets`, off `master` at `db79c8b` (the M3b merge); 15 commits
-including the plan, the browser e2e (`41a530c`), the final-review fix and this close-out. M4 was split in two: M4a, this
+the ledger. Branch `m4a-fields-assets`, off `master` at `db79c8b` (the M3b merge); its commits
+include the plan, the browser e2e (`41a530c`), the final-review fix (`5089ac1`) and this close-out
+(`git log --oneline db79c8b..m4a-fields-assets` lists them). M4 was split in two: M4a, this
 file, is the small, self-contained half: company-defined custom fields, hideable issue fields, the
 two asset reports and the correction rule the import will need. **M4b**, the import centre with its
 templates, validation preview, transactional commit and in-app guide, is planned after this branch
@@ -12,8 +13,10 @@ The binding spec is still `HANDOVER.md`. Where this file disagrees with it, HAND
 
 ## State of the suites
 
-Run on the final-review fix commit (the close-out commit after it is docs only), step by step
-rather than in one chain to keep memory bounded, each step green before the next: `pnpm lint`,
+Run on the final-review fix (`5089ac1`; the commits after it are docs only): web, api e2e and
+browser by the fixer, shared, api unit and the guard re-run by the controller on `374f607`, whose
+code is the same. Each step was run separately
+to keep memory bounded, each green before the next: `pnpm lint`,
 `pnpm typecheck`, `pnpm build`, `pnpm --filter @raseed/shared test`, `pnpm --filter @raseed/api test`,
 `pnpm --filter @raseed/web test -- --maxWorkers=2 --minWorkers=1`, `pnpm --filter @raseed/api test:e2e`,
 `pnpm test:e2e:guard`, `pnpm test:e2e:browser`. The chain form,
@@ -177,6 +180,10 @@ import and the in-app guide (M4b), no copyable file (M7), and the trial, grace a
   correction pre-fills them. The item's own values show on its card.
 - **Edit requests are not checked for custom fields at submit**, only when approved (the D-025
   precedent; ruling F-2).
+- **The final-review fix wave left three small test gaps**: the movement entry's message for a
+  refused custom field the form does not show is untested (the item form's identical path is
+  tested); the sort-order maximum check in the custom fields settings is untested; and no RED run
+  was recorded for the fix wave's new tests.
 - **The browser e2e's download size floor is arbitrary**: it asserts each file is over 1,000 bytes,
   a number chosen by feel; the magic bytes and names are the real checks.
 - Still open from earlier milestones (unchanged by M4a): `instantFor` beyond UTC±11 (D-024);
