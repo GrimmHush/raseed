@@ -3,11 +3,11 @@ import { useAuth } from '../auth/AuthProvider';
 import { AlertBanner } from './AlertBanner';
 import { AppNav } from './AppNav';
 import { LanguageToggle } from './LanguageToggle';
-import { Button } from './ui/Button';
+import { SignOutButton } from './SignOutButton';
 
 export function AppHeader() {
   const { t } = useTranslation('common');
-  const { session, logout } = useAuth();
+  const { session } = useAuth();
 
   return (
     <header className="border-b border-slate-200 bg-white">
@@ -19,7 +19,7 @@ export function AppHeader() {
         </div>
         <div className="flex items-center gap-2">
           <LanguageToggle />
-          <Button variant="ghost" onClick={() => void logout()}>{t('nav.logout')}</Button>
+          <SignOutButton />
         </div>
       </div>
       <AppNav />

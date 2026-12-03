@@ -6,6 +6,9 @@ import { ERROR_CODES } from '@raseed/shared';
 // must reverse-proxy the API at /api on the web origin.
 const BASE = '/api';
 
+/** The code of a request that never reached the server (offline, DNS). Not an API code: client-side only. */
+export const NETWORK_ERROR = 'NETWORK';
+
 export class ApiError extends Error {
   constructor(
     readonly code: string,
@@ -59,7 +62,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, accessTo
   } catch {
     // Offline or DNS failure. A distinct code so the UI can say "no
     // connection" rather than "something went wrong".
-    throw new ApiError('NETWORK', 0);
+    throw new ApiError(NETWORK_ERROR, 0);
   }
 
   if (!response.ok) {

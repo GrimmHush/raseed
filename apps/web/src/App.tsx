@@ -23,6 +23,7 @@ import { Reports } from './routes/Reports';
 import { Projects } from './routes/Projects';
 import { ProjectLists } from './routes/ProjectLists';
 import { Signup } from './routes/Signup';
+import { Sync } from './routes/Sync';
 import { TransferDetail } from './routes/TransferDetail';
 import { TransferNew } from './routes/TransferNew';
 import { Transfers } from './routes/Transfers';
@@ -76,7 +77,7 @@ export const appRoutes: RouteObject[] = [
   // Writing a movement is the storekeeper's and the stores manager's (section 4), the same pair the nav offers it to.
   {
     path: '/movements/new',
-    element: <RequireAuth><RequireRole roles={[Role.STOREKEEPER, Role.STORES_MANAGER]}><MovementEntry /></RequireRole></RequireAuth>,
+    element: <RequireAuth offlineOk><RequireRole roles={[Role.STOREKEEPER, Role.STORES_MANAGER]}><MovementEntry /></RequireRole></RequireAuth>,
   },
   // Correct is the entry roles' (MANAGEMENT does not correct, ruling R3); a request is the storekeeper's, who lacks the direct right.
   {
@@ -117,7 +118,10 @@ export const appRoutes: RouteObject[] = [
   },
   { path: '/assets', element: <RequireAuth><Assets /></RequireAuth> },
   { path: '/assets/:id', element: <RequireAuth><AssetDetail /></RequireAuth> },
-  { path: '/transfers/:id', element: <RequireAuth><TransferDetail /></RequireAuth> },
+  { path: '/transfers/:id', element: <RequireAuth offlineOk><TransferDetail /></RequireAuth> },
+  // D-046: queued entries and sync issues. Open offline, like the two entry screens marked offlineOk;
+  // every other screen shows "needs connection" in offline mode (RequireAuth).
+  { path: '/sync', element: <RequireAuth offlineOk><Sync /></RequireAuth> },
   { path: '*', element: <Navigate to="/" replace /> },
 ];
 

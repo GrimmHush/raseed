@@ -1,5 +1,15 @@
-/** Stable per-install id. Sessions are device-bound (HANDOVER section 5). Not a secret. */
+import { db } from '../offline/db';
+
+/**
+ * Stable per-install id. Sessions are device-bound (HANDOVER section 5). Not a secret.
+ *
+ * B5: the id lives in IndexedDB (`session` row `deviceId`), mirrored to localStorage under KEY. Either
+ * copy restores the other; only when both are gone is a new id made (old queued commands then come
+ * back as SYNC_WRONG_DEVICE sync issues, shown, never dropped). `resolveDeviceId` is the entry point;
+ * `getDeviceId` is the localStorage layer it falls back to when IndexedDB is unavailable.
+ */
 const KEY = 'raseed.deviceId';
+const ROW = 'deviceId';
 
 /** Held for the life of the tab when storage is blocked, so repeat logins keep one id. */
 let tabFallback: string | null = null;
@@ -25,5 +35,42 @@ export function getDeviceId(): string {
     // as other devices, which matches the single-device rule anyway.
     tabFallback ??= newId();
     return tabFallback;
+  }
+}
+
+function readMirror(): string | null {
+  try {
+    return localStorage.getItem(KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeMirror(id: string): void {
+  try {
+    localStorage.setItem(KEY, id);
+  } catch {
+    // Blocked storage: IndexedDB still holds the id.
+  }
+}
+
+/**
+ * The device id, reconciling the two stores. IndexedDB wins when they disagree, as the primary copy;
+ * a localStorage-only id (every install before B5) is adopted, so existing sessions keep their device.
+ */
+export async function resolveDeviceId(): Promise<string> {
+  try {
+    const stored = (await db.session.get(ROW))?.value;
+    if (typeof stored === 'string' && stored) {
+      if (readMirror() !== stored) writeMirror(stored);
+      return stored;
+    }
+    const id = readMirror() ?? newId();
+    await db.session.put({ key: ROW, value: id });
+    writeMirror(id);
+    return id;
+  } catch {
+    // No IndexedDB (blocked, private mode in some browsers): the localStorage layer alone.
+    return getDeviceId();
   }
 }

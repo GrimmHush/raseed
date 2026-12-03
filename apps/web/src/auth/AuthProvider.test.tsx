@@ -1,8 +1,10 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initI18n, setLocale } from '../i18n';
+import { db } from '../offline/db';
+import { isLogoutPending, readSnapshot, readStoragePersisted } from '../offline/session';
 import { callsTo, reply, stubApi } from '../test/stubApi';
 import { AuthProvider, useAuth } from './AuthProvider';
 
@@ -13,10 +15,12 @@ const session = (token: string, locale: 'en' | 'ar' = 'en') => ({
 });
 
 function Probe() {
-  const { session: s, notice, restoring, login, logout, authedFetch } = useAuth();
+  const { session: s, notice, restoring, offline, login, logout, authedFetch } = useAuth();
   return (
     <div>
       <p data-testid="state">{restoring ? 'restoring' : s ? `in:${s.accessToken}` : 'out'}</p>
+      <p data-testid="who">{s ? `${s.user.name}/${s.user.role}` : ''}</p>
+      <p data-testid="mode">{offline ? 'offline' : 'online'}</p>
       <p data-testid="notice">{notice ?? 'none'}</p>
       <button onClick={() => void login({ identifier: 'a@b.co', password: 'correct horse battery' })}>login</button>
       <button onClick={() => void authedFetch('/me/locale', { method: 'PATCH' }).catch(() => undefined)}>act</button>
@@ -200,6 +204,187 @@ describe('AuthProvider', () => {
       expect(callsTo(api, '/auth/logout')).toHaveLength(2);
       // A deliberate logout needs no "please log in" notice.
       expect(screen.getByTestId('notice')).toHaveTextContent('none');
+    });
+  });
+
+  describe('offline (D-046)', () => {
+    const DEVICE = 'device-1';
+    const snapshot = {
+      user: { id: 'u', name: 'Saif', role: 'STOREKEEPER', locale: 'en' as const, homeProjectId: 'p1' },
+      company: { id: 'c', name: 'X', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
+      deviceId: DEVICE,
+      savedAt: '2026-12-04T08:00:00.000Z',
+    };
+    const command = (id: string, userId = 'u') => ({
+      id, type: 'ISSUE', payload: {}, createdAt: '2026-12-04T09:00:00.000Z', userId, userName: 'Saif', deviceId: DEVICE,
+    });
+    async function seed() {
+      localStorage.setItem('raseed.deviceId', DEVICE);
+      await db.session.bulkPut([{ key: 'deviceId', value: DEVICE }, { key: 'snapshot', value: snapshot }]);
+      await db.reference.put({ key: 'current', value: { asOf: '2026-12-04T08:00:00.000Z' } });
+    }
+    const goOffline = () => vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
+
+    it('writes the snapshot on login, without the token', async () => {
+      stubApi({ '/auth/login': reply(200, session('tok1')) });
+      await loginFirst();
+      await waitFor(async () => expect(await readSnapshot()).toMatchObject({ user: { id: 'u', name: 'Saif' }, company: { id: 'c' } }));
+      const stored = await readSnapshot();
+      expect(stored?.deviceId).toBe(localStorage.getItem('raseed.deviceId'));
+      expect(typeof stored?.savedAt).toBe('string');
+      expect(JSON.stringify(await db.session.toArray())).not.toContain('tok1');
+      expect(stored).not.toHaveProperty('accessToken');
+    });
+
+    it('writes the snapshot on a boot refresh too', async () => {
+      stubApi({ '/auth/refresh': reply(200, session('restored')) });
+      render(<AuthProvider><Probe /></AuthProvider>);
+      await waitFor(async () => expect(await readSnapshot()).toMatchObject({ user: { name: 'Saif' } }));
+    });
+
+    it('opens in offline mode with the user from the snapshot when boot hits NETWORK', async () => {
+      await seed();
+      goOffline();
+      render(<AuthProvider><Probe /></AuthProvider>);
+      await waitFor(() => expect(screen.getByTestId('mode')).toHaveTextContent('offline'));
+      expect(screen.getByTestId('who')).toHaveTextContent('Saif/STOREKEEPER');
+      expect(state()).toHaveTextContent('in:'); // no token: none was stored
+    });
+
+    it('stays signed out offline when the snapshot belongs to another device id', async () => {
+      await seed();
+      localStorage.setItem('raseed.deviceId', 'device-2');
+      await db.session.put({ key: 'deviceId', value: 'device-2' });
+      goOffline();
+      render(<AuthProvider><Probe /></AuthProvider>);
+      await waitFor(() => expect(state()).toHaveTextContent('out'));
+      expect(screen.getByTestId('mode')).toHaveTextContent('online');
+    });
+
+    it('does not use the snapshot when the refresh fails for another reason than NETWORK', async () => {
+      await seed();
+      stubApi({ '/auth/refresh': reply(500, { code: 'INTERNAL' }) });
+      render(<AuthProvider><Probe /></AuthProvider>);
+      await waitFor(() => expect(state()).toHaveTextContent('out'));
+      expect(await readSnapshot()).not.toBeNull();
+    });
+
+    it('leaves offline mode when the connection returns and the refresh succeeds', async () => {
+      await seed();
+      goOffline();
+      render(<AuthProvider><Probe /></AuthProvider>);
+      await waitFor(() => expect(screen.getByTestId('mode')).toHaveTextContent('offline'));
+
+      stubApi({ '/auth/refresh': reply(200, session('tok2')) });
+      window.dispatchEvent(new Event('online'));
+      await waitFor(() => expect(state()).toHaveTextContent('in:tok2'));
+      expect(screen.getByTestId('mode')).toHaveTextContent('online');
+    });
+
+    it('reconnects through the first authed call while offline', async () => {
+      await seed();
+      goOffline();
+      render(<AuthProvider><Probe /></AuthProvider>);
+      await waitFor(() => expect(screen.getByTestId('mode')).toHaveTextContent('offline'));
+
+      const api = stubApi({ '/auth/refresh': reply(200, session('tok2')), '/me/locale': reply(200, {}) });
+      await userEvent.click(screen.getByText('act'));
+      await waitFor(() => expect(state()).toHaveTextContent('in:tok2'));
+      expect((callsTo(api, '/me/locale')[0]![1] as RequestInit).headers).toMatchObject({ authorization: 'Bearer tok2' });
+    });
+
+    it('shows the login page with the outbox kept when the reconnect finds the session replaced', async () => {
+      await seed();
+      await db.outbox.put(command('c1'));
+      goOffline();
+      render(<AuthProvider><Probe /></AuthProvider>);
+      await waitFor(() => expect(screen.getByTestId('mode')).toHaveTextContent('offline'));
+
+      stubApi({ '/auth/refresh': reply(401, { code: 'SESSION_REPLACED' }) });
+      window.dispatchEvent(new Event('online'));
+      await waitFor(() => expect(state()).toHaveTextContent('out'));
+      expect(screen.getByTestId('notice')).toHaveTextContent('SESSION_REPLACED');
+      expect(screen.getByTestId('mode')).toHaveTextContent('online');
+      await waitFor(async () => expect(await readSnapshot()).toBeNull());
+      expect(await db.reference.count()).toBe(0);
+      expect(await db.outbox.count()).toBe(1);
+    });
+
+    it('clears the snapshot and reference but keeps the outbox on SESSION_REPLACED while online (B7)', async () => {
+      stubApi({ '/auth/login': reply(200, session('tok1')), '/me/locale': reply(401, { code: 'SESSION_REPLACED' }) });
+      await loginFirst();
+      await waitFor(async () => expect(await readSnapshot()).not.toBeNull());
+      await db.reference.put({ key: 'current', value: {} });
+      await db.outbox.put(command('c1'));
+
+      await userEvent.click(screen.getByText('act'));
+      await waitFor(() => expect(state()).toHaveTextContent('out'));
+      await waitFor(async () => expect(await readSnapshot()).toBeNull());
+      expect(await db.reference.count()).toBe(0);
+      expect(await db.outbox.count()).toBe(1);
+    });
+
+    it('clears the snapshot when the boot refresh finds the account inactive', async () => {
+      await seed();
+      stubApi({ '/auth/refresh': reply(401, { code: 'ACCOUNT_INACTIVE' }) });
+      render(<AuthProvider><Probe /></AuthProvider>);
+      await waitFor(() => expect(screen.getByTestId('notice')).toHaveTextContent('ACCOUNT_INACTIVE'));
+      await waitFor(async () => expect(await readSnapshot()).toBeNull());
+    });
+
+    it('signs the server session out at the next online boot after an offline sign-out', async () => {
+      await seed();
+      goOffline();
+      render(<AuthProvider><Probe /></AuthProvider>);
+      await waitFor(() => expect(screen.getByTestId('mode')).toHaveTextContent('offline'));
+      await userEvent.click(screen.getByText('logout'));
+      await waitFor(() => expect(state()).toHaveTextContent('out'));
+      await waitFor(async () => expect(await readSnapshot()).toBeNull());
+      cleanup();
+
+      // Back online: the refresh cookie is still valid, but the user asked to be signed out.
+      const api = stubApi({ '/auth/refresh': reply(200, session('tok9')), '/auth/logout': reply(204) });
+      render(<AuthProvider><Probe /></AuthProvider>);
+      await waitFor(() => expect(callsTo(api, '/auth/logout')).toHaveLength(1));
+      expect((callsTo(api, '/auth/logout')[0]![1] as RequestInit).headers).toMatchObject({ authorization: 'Bearer tok9' });
+      expect(state()).toHaveTextContent('out');
+      expect(await readSnapshot()).toBeNull();
+    });
+
+    it('forgets an unfinished offline sign-out once someone signs in again', async () => {
+      await seed();
+      goOffline();
+      render(<AuthProvider><Probe /></AuthProvider>);
+      await waitFor(() => expect(screen.getByTestId('mode')).toHaveTextContent('offline'));
+      await userEvent.click(screen.getByText('logout'));
+      await waitFor(async () => expect(await isLogoutPending()).toBe(true));
+
+      // The connection is back and the next user signs in: the next boot must not sign them out.
+      stubApi({ '/auth/login': reply(200, session('tok5')) });
+      await userEvent.click(screen.getByText('login'));
+      await waitFor(() => expect(state()).toHaveTextContent('in:tok5'));
+      await waitFor(async () => expect(await isLogoutPending()).toBe(false));
+    });
+
+    it('asks once for persistent storage on the first sign-in and records the answer (B5)', async () => {
+      const persist = vi.fn().mockResolvedValue(false);
+      Object.defineProperty(navigator, 'storage', { value: { persist }, configurable: true });
+      try {
+        stubApi({ '/auth/login': reply(200, session('tok1')) });
+        await loginFirst();
+        await waitFor(async () => expect(await readStoragePersisted()).toBe(false));
+        await userEvent.click(screen.getByText('login'));
+        await waitFor(() => expect(state()).toHaveTextContent('in:tok1'));
+        expect(persist).toHaveBeenCalledTimes(1);
+      } finally {
+        Reflect.deleteProperty(navigator, 'storage');
+      }
+    });
+
+    it('signs in where the browser has no storage manager', async () => {
+      stubApi({ '/auth/login': reply(200, session('tok1')) });
+      await loginFirst();
+      expect(await readStoragePersisted()).toBeNull();
     });
   });
 });

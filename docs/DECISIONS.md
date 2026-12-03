@@ -7,6 +7,42 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-046 — Offline session on the client (session part)
+
+**Date:** 2026-12-04
+**Status:** Decided (M5, Task 3, Amendments B5 and B7). The outbox, sync engine and indicator parts follow in Tasks 4–5.
+
+**Context.** A storekeeper on site opens the app with no signal. The access token lives in React state only and the refresh cookie is httpOnly, so a cold start without the network has no session at all. The phone still has to say who is signed in, let them record movements and receive transfers against the cached reference data (D-045), and queue those entries for sync, without storing a secret.
+
+**Decision.**
+- **Local store.** `apps/web/src/offline/db.ts`: IndexedDB through Dexie, database `raseed`, schema version 1. Versions only ever go up, so an update keeps the outbox. Four tables:
+
+  | Table | Key | Holds |
+  |---|---|---|
+  | `session` | `key` | key/value rows: `snapshot`, `deviceId`, `storagePersisted`, `logoutPending` |
+  | `reference` | `key` | the `GET /sync/reference` cache (Task 4 writes it) |
+  | `outbox` | `id`; indexes `userId`, `createdAt` | `{ id, type, payload, createdAt, userId, userName, deviceId }` (B7; Task 4 writes it) |
+  | `issues` | `id`; indexes `userId`, `createdAt` | refused commands (Task 7) |
+
+- **Snapshot.** `{ user, company, deviceId, savedAt }`, built field by field from the session so the token can never ride along. It is written whenever the provider holds a session the server issued: login, signup, boot refresh, token refresh, reconnect, and a company-settings change. All local writes go through one promise chain in `offline/session.ts`, in call order, so a save started before a sign-out can never land after that sign-out's clear. A storage failure never breaks sign-in.
+- **Cold start offline.** If the boot `POST /auth/refresh` fails with `NETWORK` and a snapshot exists whose `deviceId` is this device's, the app opens in **offline mode**. `useAuth().offline` is true and the session is the snapshot with an empty `accessToken`. `restoring` stays true until the snapshot read settles, so the guards never bounce through `/login`. Any other refresh failure, or no snapshot, or another device's, leaves the user signed out as before.
+- **Offline mode opens with no authentication (B7).** Anyone holding the unlocked phone sees the cached reference data and can queue entries under the snapshot's user. Those entries sync only after that user signs in, and the server re-checks everything (role, scope, stock, back-date limit, device).
+- **Routes.** `RequireAuth offlineOk` marks the screens that work offline: `/movements/new`, `/transfers/:id` and `/sync` (a placeholder until Task 7). It is a flag on each route element, not a path pattern, so `/transfers/new` and `/movements/:id/correct` stay blocked. Every other guarded route shows **"needs connection"** (the `offline` namespace, en and ar), with links to movement entry and `/sync`.
+- **Reconnect.** In offline mode, a window `online` event and the first `authedFetch` both refresh through the existing single-flight call. Success leaves offline mode with a real token. `NETWORK` or a server error stays offline. `UNAUTHENTICATED`, `SESSION_REPLACED` or `ACCOUNT_INACTIVE` shows the login page with its notice, and the outbox is kept.
+- **Snapshot lifecycle (B7).** Sign-out, `SESSION_REPLACED`, `ACCOUNT_INACTIVE` and a refused refresh (`UNAUTHENTICATED`) clear the snapshot and the reference cache and keep the outbox. They also keep the device's own rows, `deviceId` and `storagePersisted`. That covers the `endSession` path, a refusal at boot, and a refusal on reconnect. A refresh that fails with `NETWORK` after a 401 no longer signs the user out: the session and its snapshot are kept and the call reports `NETWORK`.
+  - *Choice beyond B7:* a plain `UNAUTHENTICATED` from refresh clears too. The server holds no session for this device, so a snapshot claiming one would only widen who can open offline mode.
+- **Sign-out warning.** `SignOutButton` (the header) counts the signed-in user's outbox entries. If there are any, a native `<dialog>` warns that they stay on this phone, unsent, until that user signs in again, with **Cancel** and **Log out anyway**. Other users' entries are not counted.
+- **Sign-out with no connection.** The server never hears the logout, so the refresh cookie stays valid. A `logoutPending` row makes the next online boot call `POST /auth/logout` with the refreshed token and stay signed out, so a shared phone does not restore the previous user's session. A later sign-in clears the row, since it replaced that cookie.
+- **Device id (B5).** `resolveDeviceId()` in `auth/deviceId.ts` is the entry point the login body awaits. The id lives in `session.deviceId`, mirrored to localStorage `raseed.deviceId`. Either copy restores the other; IndexedDB wins when they disagree. A localStorage-only id, from every install before this change, is adopted, so existing device-bound sessions keep their device. Only when both copies are gone is a new id made; old commands then come back as `SYNC_WRONG_DEVICE` sync issues, shown and never dropped. Without IndexedDB it falls back to the localStorage layer (`getDeviceId`).
+- **Persistent storage (B5).** On the first sign-in (login or signup) the app calls `navigator.storage.persist()`, guarded when absent, and records the boolean as `session.storagePersisted`. `readStoragePersisted()` returns true, false, or null for never asked. The sync page (Task 7) shows a refusal.
+
+**Consequences.**
+- **Browser eviction is a known gap.** If persistence is refused, the browser may clear IndexedDB, outbox included, under storage pressure. The sync page will say so; nothing can prevent it.
+- The snapshot holds names, role, ids and company settings in IndexedDB, readable by anyone with the unlocked phone. It holds no token, so it cannot call the API.
+- Tests use `fake-indexeddb/auto` (imported in `src/test/setup.ts`), which empties every table before each test.
+
+---
+
 ## D-045 — The offline reference snapshot
 
 **Date:** 2026-12-04

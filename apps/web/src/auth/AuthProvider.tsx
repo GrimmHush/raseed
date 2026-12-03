@@ -2,10 +2,13 @@ import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode,
 } from 'react';
 import { DEFAULT_TIMEZONE, ERROR_CODES, type LoginInput, type SignupInput } from '@raseed/shared';
-import { ApiError, apiFetch } from '../api/client';
+import { ApiError, NETWORK_ERROR, apiFetch } from '../api/client';
 import { setLocale } from '../i18n';
+import {
+  clearSessionData, isLogoutPending, readSnapshot, requestPersistentStorage, saveSnapshot, setLogoutPending,
+} from '../offline/session';
 import { clearKnown, ownerKey } from './alertStore';
-import { getDeviceId } from './deviceId';
+import { resolveDeviceId } from './deviceId';
 
 interface SessionUser {
   id: string;
@@ -21,7 +24,12 @@ interface SessionCompany {
   /** D-024: the IANA zone the server counts days in; the item card dates its rows in it. */
   timezone: string;
 }
-export interface Session { accessToken: string; user: SessionUser; company: SessionCompany }
+export interface Session {
+  /** Empty in offline mode (D-046): the session then comes from the IndexedDB snapshot, which holds no token. */
+  accessToken: string;
+  user: SessionUser;
+  company: SessionCompany;
+}
 
 /** Why the user is signed out when it is not their own doing. Each is a key in errors.json. */
 export type SignedOutNotice =
@@ -35,6 +43,12 @@ interface AuthValue {
   loading: boolean;
   /** The boot-time attempt to restore a session from the refresh cookie is in flight. */
   restoring: boolean;
+  /**
+   * D-046: the boot refresh could not reach the server and the session came from this device's
+   * snapshot. No token is held: movement entry, transfer receipt and /sync work from the local store,
+   * every other route says it needs a connection. Cleared by the first refresh that succeeds.
+   */
+  offline: boolean;
   notice: SignedOutNotice | null;
   signup: (input: SignupInput) => Promise<void>;
   login: (input: Omit<LoginInput, 'deviceId'>) => Promise<void>;
@@ -61,17 +75,31 @@ function terminalNotice(error: unknown): SignedOutNotice | null {
     : null;
 }
 
+const isNetwork = (error: unknown) => error instanceof ApiError && error.code === NETWORK_ERROR;
+
+/** The server refused the session itself: what is stored for it on this device must go (B7). */
+function isAuthRefusal(error: unknown): boolean {
+  return terminalNotice(error) !== null || (error instanceof ApiError && error.code === ERROR_CODES.UNAUTHENTICATED);
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   // Held in state only -- never localStorage, where any injected script could
   // read it. The httpOnly refresh cookie is what survives a reload.
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(false);
   const [restoring, setRestoring] = useState(true);
+  const [offline, setOffline] = useState(false);
   const [notice, setNotice] = useState<SignedOutNotice | null>(null);
   const token = session?.accessToken;
   // The alert total is one user's: drop it whenever the session ends or another user is adopted.
   const owner = ownerKey(session);
   useEffect(() => { clearKnown(); }, [owner]);
+
+  // D-046: every session the server hands out (login, signup, boot or token refresh, reconnect) and
+  // every settings change to it is snapshotted, token excluded. An offline session is not re-saved.
+  useEffect(() => {
+    if (session && !offline) void saveSnapshot(session, resolveDeviceId());
+  }, [session, offline]);
 
   // Single flight: StrictMode's double mount, or several calls expiring at once,
   // share one /auth/refresh request instead of racing the rotating cookie.
@@ -86,27 +114,86 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
     refreshSession()
-      // Deliberately not `adopt`: that calls setLocale, which could undo a
-      // language toggle that failed to persist to the server.
-      .then((restored) => { if (active) setSession(restored); })
-      .catch((error: unknown) => {
+      .then(async (restored) => {
+        // StrictMode's discarded first mount must not act: the second shares this same refresh.
+        if (!active) return;
+        if (await isLogoutPending()) {
+          // A sign-out made offline: finish it now rather than restore the session it ended.
+          try {
+            await apiFetch('/auth/logout', { method: 'POST' }, restored.accessToken);
+            void setLogoutPending(false);
+          } catch (error) {
+            if (!isNetwork(error)) void setLogoutPending(false);
+          }
+          return;
+        }
+        // Deliberately not `adopt`: that calls setLocale, which could undo a
+        // language toggle that failed to persist to the server.
+        if (active) setSession(restored);
+      })
+      .catch(async (error: unknown) => {
+        if (isNetwork(error)) {
+          // D-046 cold start offline: this device's snapshot, if there is one, opens offline mode.
+          const [snapshot, deviceId] = await Promise.all([readSnapshot(), resolveDeviceId()]);
+          if (active && snapshot && snapshot.deviceId === deviceId) {
+            setSession({ accessToken: '', user: snapshot.user, company: snapshot.company });
+            setOffline(true);
+          }
+          return;
+        }
+        if (isAuthRefusal(error)) {
+          // No session on the server: nothing stored for one stays, nor an offline sign-out to finish.
+          void clearSessionData();
+          void setLogoutPending(false);
+        }
         const why = terminalNotice(error);
         if (active && why) setNotice(why);
-        // Anything else (no cookie, expired, offline): stay signed out.
+        // Anything else (no cookie, expired, a server error): stay signed out.
       })
       .finally(() => { if (active) setRestoring(false); });
     return () => { active = false; };
   }, [refreshSession]);
 
+  /** B7: a replaced, inactive or expired session clears the snapshot and reference, keeping the outbox. */
   const endSession = useCallback((why: SignedOutNotice) => {
     setSession(null);
+    setOffline(false);
     setNotice(why);
+    void clearSessionData();
   }, []);
+
+  /**
+   * Leaves offline mode by refreshing. NETWORK (or a server error) keeps offline mode; a refused
+   * session ends it and shows the login page, the outbox kept (D-046).
+   */
+  const reconnect = useCallback(async (): Promise<Session> => {
+    try {
+      const fresh = await refreshSession();
+      setSession(fresh);
+      setOffline(false);
+      return fresh;
+    } catch (error) {
+      if (isAuthRefusal(error)) endSession(terminalNotice(error) ?? ERROR_CODES.UNAUTHENTICATED);
+      throw error;
+    }
+  }, [refreshSession, endSession]);
+
+  useEffect(() => {
+    if (!offline) return undefined;
+    const onOnline = () => { reconnect().catch(() => undefined); };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [offline, reconnect]);
 
   const adopt = useCallback(async (next: Session) => {
     setNotice(null);
     setSession(next);
+    setOffline(false);
+    // A new sign-in replaced the cookie an offline sign-out left behind: nothing is left to finish.
+    void setLogoutPending(false);
     await setLocale(next.user.locale);
+    // B5: once per device, on the first sign-in; the answer is kept for the sync page.
+    void requestPersistentStorage();
   }, []);
 
   const signup = useCallback(async (input: SignupInput) => {
@@ -121,7 +208,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async (input: Omit<LoginInput, 'deviceId'>) => {
     setLoading(true);
     try {
-      const body = JSON.stringify({ ...input, deviceId: getDeviceId() });
+      const body = JSON.stringify({ ...input, deviceId: await resolveDeviceId() });
       await adopt(await apiFetch<Session>('/auth/login', { method: 'POST', body }));
     } finally {
       setLoading(false);
@@ -130,6 +217,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const authedFetch = useCallback(
     async <T,>(path: string, init: RequestInit = {}): Promise<T> => {
+      if (offline) {
+        // No token is held offline: the call first tries to get one. While there is still no
+        // connection this throws NETWORK, which callers already treat as "no connection".
+        const fresh = await reconnect();
+        try {
+          return await apiFetch<T>(path, init, fresh.accessToken);
+        } catch (error) {
+          const why = terminalNotice(error);
+          if (why) endSession(why);
+          throw error;
+        }
+      }
       try {
         return await apiFetch<T>(path, init, token);
       } catch (error) {
@@ -148,6 +247,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         try {
           fresh = await refreshSession();
         } catch (refreshError) {
+          // The signal dropped between the two calls: the session may well be fine, so keep it
+          // (and its snapshot) and report the missing connection.
+          if (isNetwork(refreshError)) throw refreshError;
           endSession(terminalNotice(refreshError) ?? ERROR_CODES.UNAUTHENTICATED);
           throw error;
         }
@@ -161,7 +263,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [token, refreshSession, endSession],
+    [token, offline, reconnect, refreshSession, endSession],
   );
 
   const logout = useCallback(async () => {
@@ -170,10 +272,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // clears the refresh cookie on logout, and a failed call would leave it
       // valid and the next reload would sign the user straight back in.
       await authedFetch('/auth/logout', { method: 'POST' });
-    } catch {
-      // Whatever the server says, this device is done with the session.
+    } catch (error) {
+      // Whatever the server says, this device is done with the session. Unreached, the cookie is
+      // still valid: the next online boot signs it out instead of restoring it.
+      if (isNetwork(error)) void setLogoutPending(true);
     } finally {
       setSession(null);
+      setOffline(false);
+      // D-046: the snapshot and reference cache go, the outbox stays (the warning is SignOutButton's).
+      void clearSessionData();
       // A deliberate logout needs no "please log in" notice; a replaced session still does.
       setNotice((current) => (current === ERROR_CODES.UNAUTHENTICATED ? null : current));
     }
@@ -184,8 +291,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<AuthValue>(
-    () => ({ session, loading, restoring, notice, signup, login, logout, authedFetch, updateSessionCompany }),
-    [session, loading, restoring, notice, signup, login, logout, authedFetch, updateSessionCompany],
+    () => ({ session, loading, restoring, offline, notice, signup, login, logout, authedFetch, updateSessionCompany }),
+    [session, loading, restoring, offline, notice, signup, login, logout, authedFetch, updateSessionCompany],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
