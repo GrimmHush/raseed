@@ -1,0 +1,127 @@
+import {
+  createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode,
+} from 'react';
+import { useApi } from '../api/queries';
+import { useAuth } from '../auth/AuthProvider';
+import { resolveDeviceId } from '../auth/deviceId';
+import type { OutboxCommand } from './db';
+import { enqueueCommand, hasPending as outboxHasPending, onOutboxChange, outboxCounts, type WaitingFor } from './outbox';
+import { isReferenceStale, readReference, refreshReference } from './reference';
+import { createSyncEngine, type RunOutcome, type SyncEngine } from './sync';
+
+export interface OfflineValue {
+  /** The device has a connection and the app is not in offline mode (D-046). */
+  online: boolean;
+  /** The signed-in user's queued entries. */
+  pending: number;
+  /** The signed-in user's sync issues. */
+  issues: number;
+  /** Other users' queued entries on this phone ("waiting for <name> to sign in"). */
+  waitingFor: WaitingFor[];
+  syncing: boolean;
+  /** "Sync now": runs at once, whatever the backoff. */
+  syncNow: () => Promise<RunOutcome>;
+  /** Queues an entry as the signed-in user on this device, then syncs at once if it can. */
+  enqueue: (input: { type: string; payload: unknown; id?: string }) => Promise<OutboxCommand>;
+  /** B3: while true, a new submit must be queued even online, so it cannot overtake earlier entries. */
+  hasPending: () => Promise<boolean>;
+}
+
+const OfflineContext = createContext<OfflineValue | null>(null);
+
+function useNavigatorOnline(): boolean {
+  const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine !== false);
+  useEffect(() => {
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    return () => {
+      window.removeEventListener('online', up);
+      window.removeEventListener('offline', down);
+    };
+  }, []);
+  return online;
+}
+
+/**
+ * Online state, outbox counts and the sync engine for the signed-in user (D-046). One engine per
+ * user session; a refused session stops it and the next sign-in makes a new one. The reference cache
+ * (D-045) is refreshed when a session is had online (sign-in, boot, leaving offline mode), on
+ * `online`, after a sync that applied anything, and on the 5-minute tick when older than an hour.
+ */
+export function OfflineProvider({ children }: { children: ReactNode }) {
+  const { session, offline } = useAuth();
+  const api = useApi();
+  const navOnline = useNavigatorOnline();
+  const online = navOnline && !offline;
+  const userId = session?.user.id ?? null;
+  const userName = session?.user.name ?? '';
+  const [counts, setCounts] = useState({ pending: 0, issues: 0, waitingFor: [] as WaitingFor[] });
+  const [syncing, setSyncing] = useState(false);
+  const engineRef = useRef<SyncEngine | null>(null);
+
+  const refreshCounts = useCallback(async () => {
+    if (!userId) {
+      setCounts({ pending: 0, issues: 0, waitingFor: [] });
+      return;
+    }
+    const next = await outboxCounts(userId);
+    setCounts(next);
+  }, [userId]);
+
+  useEffect(() => {
+    void refreshCounts();
+    return onOutboxChange(() => { void refreshCounts(); });
+  }, [refreshCounts]);
+
+  const refreshCache = useCallback(async (onlyIfStale: boolean) => {
+    if (!userId) return;
+    if (onlyIfStale && !isReferenceStale(await readReference(userId))) return;
+    await refreshReference(() => api.syncReference(), userId).catch(() => false);
+  }, [api, userId]);
+
+  useEffect(() => {
+    if (!userId) return undefined;
+    const engine = createSyncEngine({
+      userId,
+      sendCommands: (batch) => api.syncCommands(batch),
+      refreshReference: () => refreshCache(false),
+      onTick: () => { void refreshCache(true); },
+      onChange: () => setSyncing(engine.syncing),
+    });
+    engineRef.current = engine;
+    engine.start();
+    return () => {
+      engine.dispose();
+      if (engineRef.current === engine) engineRef.current = null;
+    };
+  }, [api, userId, refreshCache]);
+
+  // A session had online (sign-in, a boot refresh, leaving offline mode): fill or renew the cache.
+  useEffect(() => {
+    if (userId && !offline && navOnline) void refreshCache(false);
+  }, [userId, offline, navOnline, refreshCache]);
+
+  const syncNow = useCallback(() => engineRef.current?.syncNow() ?? Promise.resolve<RunOutcome>('idle'), []);
+
+  const enqueue = useCallback(async (input: { type: string; payload: unknown; id?: string }) => {
+    if (!userId) throw new Error('enqueue needs a signed-in user');
+    const command = await enqueueCommand({ ...input, userId, userName, deviceId: await resolveDeviceId() });
+    void engineRef.current?.syncNow();
+    return command;
+  }, [userId, userName]);
+
+  const hasPending = useCallback(() => (userId ? outboxHasPending(userId) : Promise.resolve(false)), [userId]);
+
+  const value = useMemo<OfflineValue>(
+    () => ({ online, ...counts, syncing, syncNow, enqueue, hasPending }),
+    [online, counts, syncing, syncNow, enqueue, hasPending],
+  );
+  return <OfflineContext.Provider value={value}>{children}</OfflineContext.Provider>;
+}
+
+/** The offline state, or null outside an OfflineProvider (screens rendered alone in tests). */
+export function useOffline(): OfflineValue | null {
+  return useContext(OfflineContext);
+}

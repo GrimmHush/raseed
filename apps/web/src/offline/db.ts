@@ -29,7 +29,11 @@ export interface OutboxCommand {
   deviceId: string;
 }
 
-/** A command the server refused (D-046 "sync issues"). Task 7 fills in the screen; the row is defined here. */
+/**
+ * A command the server refused (D-046 "sync issues"). The whole original command is kept (B3), so
+ * Retry can send the same content under a new id with the original `occurredAt`, and Edit and retry
+ * can prefill the form from it. Task 7 shows them.
+ */
 export interface SyncIssue {
   /** The refused command's id. */
   id: string;
@@ -37,7 +41,8 @@ export interface SyncIssue {
   userId: string;
   code: string;
   details?: Record<string, unknown>;
-  fields?: Record<string, unknown>;
+  /** A VALIDATION_FAILED refusal's field errors, as the server sent them. */
+  fields?: { path: string; code: string }[];
   /** ISO instant the refusal came back. */
   createdAt: string;
 }

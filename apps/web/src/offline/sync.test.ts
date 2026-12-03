@@ -1,0 +1,349 @@
+import { SYNC_BATCH_MAX, type SyncReference } from '@raseed/shared';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { apiFetch } from '../api/client';
+import { createApi } from '../api/queries';
+import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { db } from './db';
+import { earlyBalanceCheck, enqueueCommand, hasPending, listIssues, listMine, outboxCounts, retryIssue } from './outbox';
+import { readReference, refreshReference } from './reference';
+import { saveSnapshot, settled } from './session';
+import { createSyncEngine, withSyncLock, type SyncEngineDeps } from './sync';
+
+const P = '11111111-1111-4111-8111-111111111111';
+const ITEM = '22222222-2222-4222-8222-222222222222';
+const DEVICE = 'device-1';
+const U = { id: 'u1', name: 'Saif' };
+const OTHER = { id: 'u2', name: 'Ali' };
+
+const api = createApi((path, init) => apiFetch(path, init, 'tok'));
+
+/** fake-indexeddb settles on setImmediate, which stays real: poll it until `check` holds. */
+async function until(check: () => boolean | Promise<boolean>, rounds = 500) {
+  for (let i = 0; i < rounds; i += 1) {
+    if (await check()) return;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  throw new Error('until: condition never held');
+}
+
+function issuePayload(qty = '1', occurredAt = '2026-12-04T08:00:00.000Z') {
+  return { projectId: P, itemId: ITEM, qty, occurredAt };
+}
+
+async function queue(n: number, user = U, type = 'ISSUE', qty = '1') {
+  const rows = [];
+  for (let i = 0; i < n; i += 1) {
+    rows.push(await enqueueCommand({ type, payload: issuePayload(qty), userId: user.id, userName: user.name, deviceId: DEVICE }));
+  }
+  return rows;
+}
+
+function engine(overrides: Partial<SyncEngineDeps> = {}) {
+  return createSyncEngine({
+    userId: U.id,
+    sendCommands: (batch) => api.syncCommands(batch),
+    refreshReference: vi.fn().mockResolvedValue(undefined),
+    isOnline: () => true,
+    ...overrides,
+  });
+}
+
+/** Answers every sent command APPLIED. */
+const applyAll = (init: RequestInit) => {
+  const { commands } = JSON.parse(init.body as string) as { commands: { id: string }[] };
+  return reply(200, { results: commands.map((c) => ({ id: c.id, status: 'APPLIED', resultId: 'm' })) });
+};
+
+function reference(overrides: Partial<SyncReference> = {}, asOf = new Date().toISOString()): SyncReference {
+  return {
+    asOf,
+    company: { name: 'X', timezone: 'Asia/Riyadh', backdateLimitDays: 3, hiddenIssueFields: [] },
+    projects: [],
+    projectLists: {},
+    items: [],
+    customFields: [],
+    balances: [{ projectId: P, itemId: ITEM, qty: '6' }],
+    returnableIssues: [],
+    incomingTransfers: [],
+    ...overrides,
+  };
+}
+
+async function signedInSnapshot(user = U) {
+  await saveSnapshot(
+    { accessToken: 'tok', user: { id: user.id, name: user.name, role: 'STOREKEEPER', locale: 'en', homeProjectId: P }, company: { id: 'c', name: 'X', defaultLocale: 'en', timezone: 'Asia/Riyadh' } },
+    DEVICE,
+  );
+  await settled();
+}
+
+describe('outbox and sync engine (D-046)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    vi.setSystemTime(new Date('2026-12-04T09:00:00.000Z'));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('sends one batch in createdAt order; APPLIED and DUPLICATE leave, REJECTED becomes an issue', async () => {
+    const [a, b, c] = await queue(3);
+    const fetch = stubApi({
+      '/sync/commands': reply(200, {
+        results: [
+          { id: a!.id, status: 'APPLIED', resultId: 'm1' },
+          { id: b!.id, status: 'DUPLICATE', resultId: 'm2' },
+          { id: c!.id, status: 'REJECTED', code: 'INSUFFICIENT_STOCK', details: { available: '2', requested: '1' } },
+        ],
+      }),
+    });
+
+    await expect(engine().syncNow()).resolves.toBe('synced');
+
+    const calls = callsTo(fetch, '/sync/commands');
+    expect(calls).toHaveLength(1);
+    const sent = bodyOf(calls[0]).commands as Record<string, unknown>[];
+    expect(sent.map((s) => s.id)).toEqual([a!.id, b!.id, c!.id]);
+    // The wire shape only: no userId or userName leaves the phone.
+    expect(Object.keys(sent[0]!).sort()).toEqual(['createdAt', 'deviceId', 'id', 'payload', 'type']);
+    expect(await listMine(U.id)).toEqual([]);
+    const issues = await listIssues(U.id);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({ id: c!.id, code: 'INSUFFICIENT_STOCK', details: { available: '2', requested: '1' }, command: c });
+  });
+
+  it('keeps every entry and backs off 30 s when the network throws', async () => {
+    await queue(3);
+    const fetch = vi.fn().mockRejectedValue(new TypeError('offline'));
+    vi.stubGlobal('fetch', fetch);
+    const e = engine();
+
+    await expect(e.syncNow()).resolves.toBe('retry');
+    expect(await listMine(U.id)).toHaveLength(3);
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    // A pending backoff decides when the next automatic try is.
+    await expect(e.trigger()).resolves.toBe('retry');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await until(() => fetch.mock.calls.length === 2);
+    // Then 60 s.
+    await until(async () => !e.syncing);
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    await until(() => fetch.mock.calls.length === 3);
+    expect(await listMine(U.id)).toHaveLength(3);
+    e.dispose();
+  });
+
+  it('keeps every entry on a 500', async () => {
+    await queue(3);
+    stubApi({ '/sync/commands': reply(500, { code: 'INTERNAL' }) });
+    await expect(engine().syncNow()).resolves.toBe('retry');
+    expect(await listMine(U.id)).toHaveLength(3);
+    expect(await listIssues(U.id)).toEqual([]);
+  });
+
+  it('stops and keeps everything on a 401 SESSION_REPLACED', async () => {
+    await queue(3);
+    const fetch = stubApi({ '/sync/commands': reply(401, { code: 'SESSION_REPLACED' }) });
+    const e = engine();
+    e.start();
+    await until(() => callsTo(fetch, '/sync/commands').length === 1);
+    await until(() => e.stopped);
+    expect(await listMine(U.id)).toHaveLength(3);
+    expect(await listIssues(U.id)).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    await expect(e.syncNow()).resolves.toBe('stopped');
+    expect(callsTo(fetch, '/sync/commands')).toHaveLength(1);
+    e.dispose();
+  });
+
+  it('never sends another user’s entries and counts them as waiting for that user, by the name on the commands', async () => {
+    await queue(2, OTHER);
+    const [mine] = await queue(1);
+    const fetch = stubApi({ '/sync/commands': applyAll });
+
+    await engine().syncNow();
+
+    const sent = bodyOf(callsTo(fetch, '/sync/commands')[0]).commands as { id: string }[];
+    expect(sent.map((s) => s.id)).toEqual([mine!.id]);
+    // No snapshot of Ali exists on this phone: the name is the commands'.
+    expect(await outboxCounts(U.id)).toEqual({ pending: 0, issues: 0, waitingFor: [{ userId: OTHER.id, userName: 'Ali', count: 2 }] });
+    expect(await hasPending(OTHER.id)).toBe(true);
+  });
+
+  it('syncs on the online event', async () => {
+    await queue(1);
+    const fetch = stubApi({ '/sync/commands': applyAll });
+    let online = false;
+    const e = engine({ isOnline: () => online });
+    e.start();
+    await until(async () => true);
+    expect(callsTo(fetch, '/sync/commands')).toHaveLength(0);
+
+    online = true;
+    window.dispatchEvent(new Event('online'));
+    await until(() => callsTo(fetch, '/sync/commands').length === 1);
+    await until(async () => !(await hasPending(U.id)));
+    e.dispose();
+  });
+
+  it('sends 120 entries as 50 + 50 + 20, in order', async () => {
+    const rows = await queue(120);
+    const fetch = stubApi({ '/sync/commands': applyAll });
+
+    await expect(engine().syncNow()).resolves.toBe('synced');
+
+    const batches = callsTo(fetch, '/sync/commands').map((c) => (bodyOf(c).commands as { id: string }[]).map((x) => x.id));
+    expect(batches.map((b) => b.length)).toEqual([SYNC_BATCH_MAX, SYNC_BATCH_MAX, 20]);
+    expect(batches.flat()).toEqual(rows.map((r) => r.id));
+    expect(await hasPending(U.id)).toBe(false);
+  });
+
+  it('stops at a batch the server cut short, keeping the unanswered entries and every later batch', async () => {
+    const rows = await queue(60);
+    const fetch = stubApi({
+      '/sync/commands': (init) => {
+        const { commands } = JSON.parse(init.body as string) as { commands: { id: string }[] };
+        return reply(200, { results: commands.slice(0, 10).map((c) => ({ id: c.id, status: 'APPLIED' })) });
+      },
+    });
+
+    await expect(engine().syncNow()).resolves.toBe('retry');
+
+    expect(callsTo(fetch, '/sync/commands')).toHaveLength(1);
+    expect((await listMine(U.id)).map((r) => r.id)).toEqual(rows.slice(10).map((r) => r.id));
+  });
+
+  it('refreshes the reference after a sync that applied something, and not after one that applied nothing', async () => {
+    const [only] = await queue(1);
+    stubApi({ '/sync/commands': reply(200, { results: [{ id: only!.id, status: 'REJECTED', code: 'FORBIDDEN' }] }) });
+    const refresh = vi.fn().mockResolvedValue(undefined);
+    await engine({ refreshReference: refresh }).syncNow();
+    expect(refresh).not.toHaveBeenCalled();
+
+    await queue(1);
+    stubApi({ '/sync/commands': applyAll });
+    await engine({ refreshReference: refresh }).syncNow();
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps createdAt strictly increasing under a frozen clock', async () => {
+    const rows = await queue(3);
+    expect(new Set(rows.map((r) => r.createdAt)).size).toBe(3);
+    expect((await listMine(U.id)).map((r) => r.id)).toEqual(rows.map((r) => r.id));
+  });
+
+  it('retries an issue as the same content under a new id, keeping occurredAt', async () => {
+    const [c] = await queue(1);
+    stubApi({ '/sync/commands': reply(200, { results: [{ id: c!.id, status: 'REJECTED', code: 'INSUFFICIENT_STOCK' }] }) });
+    await engine().syncNow();
+
+    const again = await retryIssue(c!.id, 'device-2');
+    expect(again).toMatchObject({ type: 'ISSUE', payload: c!.payload, userId: U.id, userName: 'Saif', deviceId: 'device-2' });
+    expect(again!.id).not.toBe(c!.id);
+    expect(await listIssues(U.id)).toEqual([]);
+    expect((await listMine(U.id)).map((r) => r.id)).toEqual([again!.id]);
+  });
+
+  describe('one runner across tabs (B1)', () => {
+    it('uses navigator.locks when the browser has it', async () => {
+      const request = vi.fn((_name: string, work: () => Promise<unknown>) => work());
+      vi.stubGlobal('navigator', { ...navigator, onLine: true, locks: { request } });
+      await expect(withSyncLock(async () => 'ran')).resolves.toBe('ran');
+      expect(request).toHaveBeenCalledWith('raseed-sync', expect.any(Function));
+    });
+
+    it('falls back to a localStorage lease, and leaves a live lease of another tab alone', async () => {
+      localStorage.setItem('raseed.syncLease', JSON.stringify({ owner: 'other-tab', until: Date.now() + 60_000 }));
+      const work = vi.fn(async () => 'ran');
+      expect(await withSyncLock(work)).not.toBe('ran');
+      expect(work).not.toHaveBeenCalled();
+
+      // An expired lease is taken, and released afterwards.
+      vi.setSystemTime(Date.now() + 61_000);
+      await expect(withSyncLock(work)).resolves.toBe('ran');
+      expect(localStorage.getItem('raseed.syncLease')).toBeNull();
+    });
+  });
+
+  describe('the early balance check (B8)', () => {
+    async function cache(asOf: string, extra: Partial<SyncReference> = {}) {
+      await signedInSnapshot();
+      await refreshReference(async () => reference(extra, asOf), U.id);
+    }
+
+    it('refuses issue 5 when cached available is 6 with an issue of 3 queued', async () => {
+      await cache(new Date().toISOString());
+      await queue(1, U, 'ISSUE', '3');
+      await expect(earlyBalanceCheck({ userId: U.id, projectId: P, itemId: ITEM, qty: '5' })).resolves.toMatchObject({
+        status: 'block', reason: 'INSUFFICIENT', cached: '6', queuedOut: '3', queuedIn: '0', available: '3', requested: '5',
+      });
+      await expect(earlyBalanceCheck({ userId: U.id, projectId: P, itemId: ITEM, qty: '3' })).resolves.toMatchObject({ status: 'ok' });
+    });
+
+    it('warns instead of refusing when the cache is more than an hour old', async () => {
+      await cache(new Date(Date.now() - 61 * 60_000).toISOString());
+      await queue(1, U, 'ISSUE', '3');
+      await expect(earlyBalanceCheck({ userId: U.id, projectId: P, itemId: ITEM, qty: '5' })).resolves.toMatchObject({
+        status: 'warn', reason: 'STALE', available: '3',
+      });
+    });
+
+    it('warns, never refuses, with no cache', async () => {
+      await expect(earlyBalanceCheck({ userId: U.id, projectId: P, itemId: ITEM, qty: '5' })).resolves.toMatchObject({
+        status: 'warn', reason: 'NO_CACHE', available: null,
+      });
+    });
+
+    it('adds queued inbound entries (receipt, adjustment IN, transfer receive) and ignores other users and other ledgers', async () => {
+      const transfer = {
+        id: '33333333-3333-4333-8333-333333333333',
+        to: { id: P, name: 'Site' },
+        lines: [{ id: '44444444-4444-4444-8444-444444444444', item: { id: ITEM } }],
+      } as unknown as SyncReference['incomingTransfers'][number];
+      await cache(new Date().toISOString(), { incomingTransfers: [transfer] });
+      await queue(1, U, 'RECEIPT', '2');
+      await enqueueCommand({ type: 'ADJUSTMENT', payload: { ...issuePayload('1'), direction: 'IN' }, userId: U.id, userName: U.name, deviceId: DEVICE });
+      await enqueueCommand({ type: 'ADJUSTMENT', payload: { ...issuePayload('4'), direction: 'OUT' }, userId: U.id, userName: U.name, deviceId: DEVICE });
+      await enqueueCommand({
+        type: 'TRANSFER_RECEIVE',
+        payload: { transferId: transfer.id, occurredAt: '2026-12-04T08:00:00.000Z', lines: [{ lineId: transfer.lines[0]!.id, receivedQty: '5' }] },
+        userId: U.id, userName: U.name, deviceId: DEVICE,
+      });
+      await queue(1, OTHER, 'ISSUE', '6');
+      await enqueueCommand({ type: 'ISSUE', payload: { ...issuePayload('6'), itemId: '55555555-5555-4555-8555-555555555555' }, userId: U.id, userName: U.name, deviceId: DEVICE });
+
+      // 6 − 4 + 2 + 1 + 5 = 10
+      await expect(earlyBalanceCheck({ userId: U.id, projectId: P, itemId: ITEM, qty: '10' })).resolves.toMatchObject({
+        status: 'ok', queuedOut: '4', queuedIn: '8', available: '10',
+      });
+      await expect(earlyBalanceCheck({ userId: U.id, projectId: P, itemId: ITEM, qty: '10.5' })).resolves.toMatchObject({ status: 'block' });
+    });
+  });
+
+  describe('the reference cache', () => {
+    it('replaces the cache whole, tagged with its user', async () => {
+      await signedInSnapshot();
+      await refreshReference(async () => reference({}, '2026-12-04T08:00:00.000Z'), U.id);
+      await refreshReference(async () => reference({ balances: [] }, '2026-12-04T09:00:00.000Z'), U.id);
+      const cached = await readReference(U.id);
+      expect(cached).toMatchObject({ userId: U.id, asOf: '2026-12-04T09:00:00.000Z' });
+      expect(cached!.data.balances).toEqual([]);
+      expect(await db.reference.count()).toBe(1);
+      expect(await readReference(OTHER.id)).toBeNull();
+    });
+
+    it('writes nothing when the refresh lands after a sign-out', async () => {
+      await expect(refreshReference(async () => reference(), U.id)).resolves.toBe(false);
+      expect(await db.reference.count()).toBe(0);
+    });
+  });
+});

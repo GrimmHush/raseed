@@ -14,7 +14,8 @@ const ROW = 'deviceId';
 /** Held for the life of the tab when storage is blocked, so repeat logins keep one id. */
 let tabFallback: string | null = null;
 
-function newId(): string {
+/** A v4-shaped uuid; also the client command id of a queued entry (D-046). */
+export function newId(): string {
   // randomUUID exists only in secure contexts; a dev server opened over plain
   // http on a LAN address (a phone on the site) has getRandomValues but not it.
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();

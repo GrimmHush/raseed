@@ -7,10 +7,10 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
-## D-046 — Offline session on the client (session part)
+## D-046 — Offline session, outbox and sync on the client
 
 **Date:** 2026-12-04
-**Status:** Decided (M5, Task 3, Amendments B5 and B7). The outbox, sync engine and indicator parts follow in Tasks 4–5.
+**Status:** Decided (M5, Task 3 session part, Amendments B5 and B7; Task 4 reference cache, outbox, sync engine and indicator, Amendments B1, B3, B7 and B8). Queuing from the entry screens follows in Task 5, the sync issues screen in Task 7.
 
 **Context.** A storekeeper on site opens the app with no signal. The access token lives in React state only and the refresh cookie is httpOnly, so a cold start without the network has no session at all. The phone still has to say who is signed in, let them record movements and receive transfers against the cached reference data (D-045), and queue those entries for sync, without storing a secret.
 
@@ -20,9 +20,9 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
   | Table | Key | Holds |
   |---|---|---|
   | `session` | `key` | key/value rows: `snapshot`, `deviceId`, `storagePersisted`, `logoutPending` |
-  | `reference` | `key` | the `GET /sync/reference` cache (written by a later M5 task) |
+  | `reference` | `key` | the `GET /sync/reference` cache (Task 4) |
   | `outbox` | `id`; indexes `userId`, `createdAt` | `{ id, type, payload, createdAt, userId, userName, deviceId }` (B7; Task 4 writes it) |
-  | `issues` | `id`; indexes `userId`, `createdAt` | refused commands (Task 7) |
+  | `issues` | `id`; indexes `userId`, `createdAt` | refused commands (Task 4 writes them, Task 7 shows them) |
 
 - **Snapshot.** `{ user, company, deviceId, savedAt }`, built field by field from the session so the token can never ride along. It is written whenever the provider holds a session the server issued: login, signup, boot refresh, token refresh, reconnect, and a company-settings change. All local writes go through one promise chain in `offline/session.ts`, in call order, so a save started before a sign-out can never land after that sign-out's clear. A storage failure never breaks sign-in.
 - **Cold start offline.** If the boot `POST /auth/refresh` fails with `NETWORK` and a snapshot exists whose `deviceId` is this device's, the app opens in **offline mode**. `useAuth().offline` is true and the session is the snapshot with an empty `accessToken`. `restoring` stays true until the snapshot read settles, so the guards never bounce through `/login`. Any other refresh failure, no snapshot, another device's snapshot, or an unfinished offline sign-out (below) leaves the user signed out.
@@ -35,11 +35,34 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 - **Sign-out with no connection or a server error.** If the logout fails for any reason other than the server refusing the session, the refresh cookie may still be valid. A `logoutPending` row makes the next online boot call `POST /auth/logout` with the refreshed token and stay signed out, so a shared phone does not restore the previous user's session. The row is cleared only when that logout succeeds or the server refuses the session; a network or server error keeps it for the next boot. While it is set, an offline cold start does not open offline mode. A later sign-in clears the row, since it replaced that cookie.
 - **Device id (B5).** `resolveDeviceId()` in `auth/deviceId.ts` is the entry point the login body awaits. The id lives in `session.deviceId`, mirrored to localStorage `raseed.deviceId`. Either copy restores the other; IndexedDB wins when they disagree. A localStorage-only id, from every install before this change, is adopted, so existing device-bound sessions keep their device. Only when both copies are gone is a new id made; old commands then come back as `SYNC_WRONG_DEVICE` sync issues, shown and never dropped. Without IndexedDB it falls back to the localStorage layer (`getDeviceId`).
 - **Persistent storage (B5).** On the first sign-in (login, signup, or a successful boot refresh, which covers users signed in before this shipped) the app calls `navigator.storage.persist()`, guarded when absent, and records the boolean as `session.storagePersisted`. `readStoragePersisted()` returns true, false, or null for never asked. The sync page (Task 7) shows a refusal.
+- **Reference cache (Task 4).** `offline/reference.ts`. One `reference` row, `snapshot`, holds `{ userId, asOf, data }`, where `data` is the whole `GET /sync/reference` answer. Each refresh clears and puts in one transaction. The write goes through the session write chain (`queueLocalWrite`) and first re-reads the session snapshot: if it no longer names the same user, nothing is written, so a refresh that lands after a sign-out never brings the cache back. Readers return the row only for the user it was read for. The answer is not parsed with the strict shared schema at run time, so an older app shell still accepts a newer server's snapshot.
+  - **When it refreshes:** whenever a session is had online (sign-in, boot refresh, leaving offline mode, the device coming back online), after a sync run that applied anything (APPLIED or DUPLICATE), and on the 5-minute tick when `asOf` is over an hour old. *Choice beyond the plan:* the first two fill the cache for a user who has never queued anything.
+- **Outbox (Task 4).** `offline/outbox.ts`. `enqueueCommand` writes `{ id, type, payload, createdAt, userId, userName, deviceId }`; the id is a client uuid, or the id of a direct POST that failed with `NETWORK`. `createdAt` is made strictly later than every queued row's (one rw transaction), so entries recorded in the same millisecond keep their order. `listMine` returns the user's rows oldest first. `hasPending(userId)` is B3's switch: while it is true, Task 5 queues every new submit even online. A row leaves the outbox only once the server has answered for it, so `hasPending` stays true while a sync is in flight. `outboxCounts` gives the user's pending and issue counts and, per other user, `waitingFor: { userId, userName, count }`. The name is taken from that user's newest command, never from a snapshot (B7). Changes are announced in the tab and to other tabs over a `BroadcastChannel`.
+- **Sync issues (B3).** A REJECTED command moves to `issues` in the same transaction that removes it from the outbox, as `{ id, command, userId, code, details?, fields?, createdAt }`. The whole original command is kept for Retry and for Edit and retry; `fields` is the server's `{ path, code }[]`. `retryIssue(id, deviceId)` queues the same type and payload (so the original `occurredAt`) under a new id, at the end of the queue, with this device's id, and deletes the issue. `discardIssue` removes one; only the user does that.
+- **Early balance check (D-046, B8).** `earlyBalanceCheck({ userId, projectId, itemId, qty })` returns `{ status: 'ok' | 'warn' | 'block', reason, requested, cached, queuedOut, queuedIn, available, asOf }`, where `available = cached − queued outbound + queued inbound` for that project and item. A ledger with no balance row is zero. `dec` arithmetic is used throughout, never floats.
+  - **Direction by type:** RECEIPT, RETURN_FROM_SITE and OPENING_BALANCE are inbound. ISSUE and RETURN_TO_SUPPLIER are outbound. ADJUSTMENT follows `payload.direction`. TRANSFER_RECEIVE is inbound to the transfer's destination: its lines are found through the cached `incomingTransfers`, and a transfer the cache does not hold counts for nothing.
+  - **What it returns:** over a fresh cache it is `block` (`INSUFFICIENT`). Over a cache whose `asOf` is more than an hour old it is `warn` (`STALE`). With no cache it is `warn` (`NO_CACHE`), never `block`. Within the figure it is `ok`.
+  - *Choice beyond the plan:* only the signed-in user's queue counts. Another user's entries on the phone may never be sent.
+- **Sync engine (Task 4).** `offline/sync.ts`, `createSyncEngine`. Each run reads the user's queue once and sends it oldest first, in batches of `SYNC_BATCH_MAX` (50). The wire carries only `{ id, type, payload, createdAt, deviceId }`. Commands are not filtered by `deviceId`: a command from an earlier device id reaches the server and comes back as a `SYNC_WRONG_DEVICE` issue (B5). Each batch's answers are filed in one transaction over `outbox` and `issues`; answers for ids that were not sent are ignored.
+
+  | Outcome | Action |
+  |---|---|
+  | APPLIED or DUPLICATE | removed |
+  | REJECTED | moved to issues |
+  | A sent command with no answer | the run stops there and backs off; later batches are not sent, so nothing overtakes it |
+  | Network failure, 5xx, another whole-request 4xx, or an unparseable answer | everything kept; back off 30 s, doubling to a 5 min cap, reset by a successful run |
+  | Any 401 (`SESSION_REPLACED`, `ACCOUNT_INACTIVE`, an `UNAUTHENTICATED` that refresh could not cure) | the engine stops for good, everything kept, no timer. The request goes through `authedFetch`, so its `endSession` path shows the login page. The next sign-in makes a new engine |
+
+  - **Triggers:** `start` when online (sign-in, boot), the window `online` event, after a queued submit, "Sync now" (`syncNow`), and a 5-minute tick while online. The first three and "Sync now" run at once even during a backoff; the tick and `trigger()` respect a pending backoff. With `navigator.onLine` false nothing is tried. In offline mode the request goes through `authedFetch`'s reconnect, and a `NETWORK` there is an ordinary retry.
+  - **One runner across tabs (B1).** Each run holds `navigator.locks.request('raseed-sync', …)` and waits its turn, so the second tab runs after the first and finds what is left. Without Web Locks, a localStorage lease `raseed.syncLease` (`{ owner: tabId, until }`, 60 s, renewed every 20 s, released in `finally`) is used. A tab that finds another tab's live lease skips and looks again in 30 s, which does not count as a failure. The server's idempotency stays the safety net.
+- **Provider and indicator (Task 4).** `OfflineProvider` (inside `AuthProvider` in `App`) owns one engine per signed-in user. It exposes `online` (the device is online and the app is not in offline mode), `pending`, `issues`, `waitingFor`, `syncing`, `syncNow`, `enqueue({ type, payload, id? })` (queues as the session's user and device, then syncs at once) and `hasPending`. `useOffline()` is null outside the provider, so screens rendered alone show no indicator. `SyncIndicator` sits in `AppHeader`. It is a link to `/sync` showing Online or Offline, "N waiting to sync" when the user has queued entries, and an amber "N sync issues" badge when they have issues (`offline.json` `indicator.*`, en and ar).
 
 **Consequences.**
 - **Browser eviction is a known gap.** If persistence is refused, the browser may clear IndexedDB, outbox included, under storage pressure. The sync page will say so; nothing can prevent it.
 - The snapshot holds names, role, ids and company settings in IndexedDB, readable by anyone with the unlocked phone. It holds no token, so it cannot call the API.
-- Tests use `fake-indexeddb/auto` (imported in `src/test/setup.ts`), which empties every table before each test.
+- Tests use `fake-indexeddb/auto` (imported in `src/test/setup.ts`), which empties every table before each test. The engine tests fake only `setTimeout`, `setInterval`, their clears and `Date`; fake-indexeddb settles on `setImmediate`, which stays real.
+- The early check is advice. Two phones each queuing against the same cached figure can both pass it; the server refuses the second with `INSUFFICIENT_STOCK`, which becomes a sync issue.
+- A sync batch the server cuts short holds back every later entry until the next try. That is deliberate (B3): a later issue may depend on an earlier receipt.
 
 ---
 
