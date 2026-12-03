@@ -43,7 +43,7 @@
     "committing": "Importing…",
     "dataChanged": "The data changed since the upload. Review the issues below.",
     "committed": "Imported.",
-    "uploadAgain": "The balances changed since the upload. Upload the file again to see them before you confirm."
+    "backstop": "Confirming found balances below zero that this preview did not show: the stock changed since the upload. Upload the file again to see them before you confirm."
   },
   "summary": {
     "items": "Items added: {{n}}",

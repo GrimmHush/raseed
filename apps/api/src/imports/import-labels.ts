@@ -7,8 +7,8 @@ import { ImportIssueCode, type ImportIssueCodeValue, type LocaleValue } from '@r
  */
 export const IMPORT_ISSUE_LABELS: Record<ImportIssueCodeValue, { en: string; ar: string }> = {
   REQUIRED: { en: 'Required value is missing', ar: 'قيمة مطلوبة ناقصة' },
-  INVALID_NUMBER: { en: 'Not a valid number', ar: 'ليس رقمًا صحيحًا' },
-  INVALID_DATE: { en: 'Not a valid date', ar: 'ليس تاريخًا صحيحًا' },
+  INVALID_NUMBER: { en: 'Not a valid number', ar: 'ليس رقمًا صالحًا' },
+  INVALID_DATE: { en: 'Not a valid date', ar: 'ليس تاريخًا صالحًا' },
   AMBIGUOUS_DATE: { en: 'Ambiguous date: write it day first, like 21/8/2026', ar: 'تاريخ غير واضح: اكتبه باليوم أولًا مثل 21/8/2026' },
   DATE_IN_FUTURE: { en: 'Date is in the future', ar: 'التاريخ في المستقبل' },
   INVALID_VALUE: { en: 'Value is not accepted', ar: 'القيمة غير مقبولة' },
@@ -20,9 +20,9 @@ export const IMPORT_ISSUE_LABELS: Record<ImportIssueCodeValue, { en: string; ar:
   ALREADY_EXISTS: { en: 'Already exists', ar: 'موجود مسبقًا' },
   TAG_NOT_IN_LIST: { en: 'Not in the project list', ar: 'ليس في قائمة المشروع' },
   CUSTOM_FIELD_INVALID: { en: 'Custom field value is not valid', ar: 'قيمة الحقل المخصص غير صحيحة' },
-  NEGATIVE_BALANCE: { en: 'The balance goes below zero here', ar: 'الرصيد ينزل تحت الصفر هنا' },
+  NEGATIVE_BALANCE: { en: 'The balance goes below zero here', ar: 'الرصيد ينخفض إلى ما دون الصفر هنا' },
   DUPLICATE_NAME: { en: 'Same name appears more than once', ar: 'الاسم نفسه يظهر أكثر من مرة' },
-  NEW_CATEGORY: { en: 'New category will be created', ar: 'سيتم إنشاء تصنيف جديد' },
+  NEW_CATEGORY: { en: 'New category will be created', ar: 'سيتم إنشاء فئة جديدة' },
   ALREADY_IMPORTED: { en: 'A file with the same rows was already imported', ar: 'تم استيراد ملف بالصفوف نفسها من قبل' },
   EXAMPLE_ROW_EDITED: { en: 'The example row was edited and is not imported', ar: 'تم تعديل صف المثال ولن يُستورد' },
   UNKNOWN_COLUMN: { en: 'Column not recognised and ignored', ar: 'عمود غير معروف وتم تجاهله' },
@@ -32,7 +32,7 @@ export const IMPORT_ISSUE_LABELS: Record<ImportIssueCodeValue, { en: string; ar:
 
 export const ISSUE_SEVERITY_WORDS: Record<'ERROR' | 'WARNING', { en: string; ar: string }> = {
   ERROR: { en: 'Error', ar: 'خطأ' },
-  WARNING: { en: 'Warning', ar: 'تنبيه' },
+  WARNING: { en: 'Warning', ar: 'تحذير' },
 };
 
 /** Every code the product knows (used by the parity test). */
