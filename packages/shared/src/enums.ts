@@ -263,5 +263,10 @@ export const ImportIssueCode = {
   NOT_FOR_TYPE: 'NOT_FOR_TYPE',
   /** The job's project was archived after the upload; found by the commit (row 0, ERROR). */
   PROJECT_ARCHIVED: 'PROJECT_ARCHIVED',
+  /**
+   * An Excel Date cell (`t:'d'`) whose day could be its month (day 12 or less, unlike the month): read
+   * as stored, never changed (WARNING, `detail { asStored, ifSwapped }`; Ruling T8-b).
+   */
+  DATE_MAY_BE_SWAPPED: 'DATE_MAY_BE_SWAPPED',
 } as const;
 export type ImportIssueCodeValue = (typeof ImportIssueCode)[keyof typeof ImportIssueCode];

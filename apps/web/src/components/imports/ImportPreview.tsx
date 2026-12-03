@@ -67,6 +67,11 @@ function detailText(issue: ImportIssue, t: TFunction, locale: LocaleValue): Reac
   switch (issue.code) {
     case ImportIssueCode.NEGATIVE_BALANCE:
       return typeof d.balance === 'string' ? negativeSentence(t, d, locale) : null;
+    case ImportIssueCode.DATE_MAY_BE_SWAPPED:
+      // Ruling T8-b: both readings of an Excel date cell, neither chosen.
+      return typeof d.asStored === 'string' && typeof d.ifSwapped === 'string'
+        ? t('imports:details.swapped', { asStored: d.asStored, ifSwapped: d.ifSwapped })
+        : null;
     case ImportIssueCode.DUPLICATE_IN_FILE:
     case ImportIssueCode.DUPLICATE_NAME:
       if (typeof d.firstRow === 'number') return t('imports:details.firstRow', { row: formatInt(d.firstRow, locale) });

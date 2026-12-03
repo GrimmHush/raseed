@@ -18,6 +18,13 @@ import { cellsOf, readDirectory, readLog, templateWorkbook, type LogRows } from 
  */
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+/**
+ * Ruling T8-c: the clock is pinned to the day the counts in docs/M4B-CLOSEOUT.md were measured, so the
+ * outcome does not move when real time passes a date in the logs (41 SYMPHONY Date cells hold
+ * 2026-12-08). Only `Date` is faked: timers, ticks and the database's own clock run for real. The app
+ * runs in this process, so the pipelines' company "today" reads this clock too.
+ */
+const PINNED_NOW = new Date('2026-12-04T09:00:00.000Z');
 /** Header and example rows come first: the first data row is sheet row 3. */
 const FIRST_DATA_ROW = 3;
 /** The placeholder unit the fix pass gives an item with a blank unit (a stated choice, not a guess at the real unit). */
@@ -58,7 +65,7 @@ const ISSUE_ONLY = ['block', 'floor', 'apartment', 'element', 'supervisor'] as c
 
 /** What the source says the upload must report, measured from the converted rows. */
 function expectedLogIssues(log: LogRows, catalog: ReadonlySet<string>, today: string) {
-  const e = { UNKNOWN_ITEM: 0, INVALID_DATE: 0, AMBIGUOUS_DATE: 0, DATE_REQUIRED: 0, DATE_IN_FUTURE: 0, notForType: {} as Record<string, number> };
+  const e = { UNKNOWN_ITEM: 0, INVALID_DATE: 0, AMBIGUOUS_DATE: 0, DATE_REQUIRED: 0, DATE_IN_FUTURE: 0, DATE_MAY_BE_SWAPPED: 0, notForType: {} as Record<string, number> };
   for (const r of log.rows) {
     if (!catalog.has(String(r['itemCode']).trim().toUpperCase())) e.UNKNOWN_ITEM++;
     const cell = asCell(r['date']);
@@ -67,6 +74,8 @@ function expectedLogIssues(log: LogRows, catalog: ReadonlySet<string>, today: st
       const d = parseImportDate(cell, { date1904: false });
       if (!d.ok) e[d.reason === 'INVALID' ? 'INVALID_DATE' : 'AMBIGUOUS_DATE']++;
       else if (d.day > today) e.DATE_IN_FUTURE++;
+      // Ruling T8-b: an Excel Date cell whose day could be its month.
+      if (cell.t === 'd' && +cell.v.slice(8, 10) <= 12 && cell.v.slice(8, 10) !== cell.v.slice(5, 7)) e.DATE_MAY_BE_SWAPPED++;
     }
     // A value the row's type does not store; a Date cell in these columns is an error there instead.
     const notStored = r['type'] === 'RECEIPT' ? ISSUE_ONLY : r['type'] === 'ISSUE' ? RECEIPT_ONLY : [];
@@ -91,6 +100,11 @@ describe('imports: the pilot workbooks end to end (section 14, A6)', () => {
   const pilotLog: Record<string, unknown> = {};
 
   beforeAll(async () => {
+    jest.useFakeTimers({
+      now: PINNED_NOW,
+      doNotFake: ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback',
+        'cancelIdleCallback', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'],
+    });
     ctx = await createTestApp();
     app = ctx.app;
     await resetDb(ctx);
@@ -109,11 +123,13 @@ describe('imports: the pilot workbooks end to end (section 14, A6)', () => {
     sm = forgeAccess(a.token, { sub: user.id, role: 'STORES_MANAGER', hpid: null, sv: 1, did: 'device-x' });
     const { timezone } = await ctx.owner.company.findUniqueOrThrow({ where: { id: a.companyId }, select: { timezone: true } });
     today = dayInZone(new Date(), timezone);
+    expect(today).toBe(dayInZone(PINNED_NOW, timezone));
   }, 60_000);
   afterAll(async () => {
     // eslint-disable-next-line no-console
     console.log(`PILOT COUNTS ${JSON.stringify(pilotLog, null, 1)}`);
     await ctx.close();
+    jest.useRealTimers();
   });
 
   const server = () => app.getHttpServer();
@@ -193,6 +209,7 @@ describe('imports: the pilot workbooks end to end (section 14, A6)', () => {
     expect(count(issues, 'AMBIGUOUS_DATE')).toBe(expected.AMBIGUOUS_DATE);
     expect(count(issues, 'REQUIRED', 'date')).toBe(expected.DATE_REQUIRED);
     expect(count(issues, 'DATE_IN_FUTURE')).toBe(expected.DATE_IN_FUTURE);
+    expect(count(issues, 'DATE_MAY_BE_SWAPPED')).toBe(expected.DATE_MAY_BE_SWAPPED);
     const notForType: Record<string, number> = {};
     for (const i of issues.filter((x) => x.code === 'NOT_FOR_TYPE')) {
       const k = `${String(i.detail?.['type'])} ${i.column}`;

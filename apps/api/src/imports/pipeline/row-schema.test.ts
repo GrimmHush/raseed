@@ -11,7 +11,7 @@ import {
 import { matchTag } from '../../project-lists/project-lists.service';
 import { planLineKey } from '../../plans/plans.service';
 import { splitSerials } from './assets.pipeline';
-import { cellText, chunks, numberText, readCell, readCustomFields, readRow, zodIssues } from './row-schema';
+import { cellText, chunks, numberText, readCell, readCustomFields, readRow, swappedDateIssues, zodIssues } from './row-schema';
 
 const opts = { date1904: false };
 const column = (kind: keyof typeof IMPORT_TEMPLATES, key: string): ImportColumn =>
@@ -203,5 +203,34 @@ describe('helpers', () => {
 
   it('chunks of 500', () => {
     expect(chunks(Array.from({ length: 1001 }, (_, i) => i)).map((c) => c.length)).toEqual([500, 500, 1]);
+  });
+});
+
+describe('swappedDateIssues (Ruling T8-b)', () => {
+  const columns = IMPORT_TEMPLATES.MOVEMENTS.columns;
+  const d = (v: string): ImportCell => ({ t: 'd', v });
+  const row = (cells: Record<string, ImportCell>) => ({ row: 7, cells, custom: {} });
+
+  it('warns on an Excel Date cell whose day could be its month, naming both readings', () => {
+    expect(swappedDateIssues(row({ date: d('2026-10-08') }), columns, new Set())).toEqual([
+      { row: 7, column: 'date', code: 'DATE_MAY_BE_SWAPPED', severity: 'WARNING', value: '2026-10-08', detail: { asStored: '2026-10-08', ifSwapped: '2026-08-10' } },
+    ]);
+    // Every date column of the template, the expiry date included.
+    expect(swappedDateIssues(row({ date: d('2026-08-21'), expiryDate: d('2027-03-01') }), columns, new Set()).map((i) => [i.column, i.detail])).toEqual([
+      ['expiryDate', { asStored: '2027-03-01', ifSwapped: '2027-01-03' }],
+    ]);
+  });
+
+  it('leaves alone a day over 12, a day equal to its month, text dates, serials and cells that already failed', () => {
+    const none = (cells: Record<string, ImportCell>, failed = new Set<string>()) => expect(swappedDateIssues(row(cells), columns, failed)).toEqual([]);
+    none({ date: d('2026-08-21') });
+    none({ date: d('2026-08-08') });
+    none({ date: d('2026-12-12') });
+    none({ date: s('10/8/26') });
+    none({ date: n(46242) });
+    none({ date: null });
+    none({ date: d('2026-10-08') }, new Set(['date']));
+    // Not a date column: a Date cell in a text column is that column's own INVALID_VALUE.
+    none({ floor: d('2026-01-03') });
   });
 });
