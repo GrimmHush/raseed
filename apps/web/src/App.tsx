@@ -12,6 +12,7 @@ import { CustomFieldsSettings } from './routes/CustomFieldsSettings';
 import { Catalog } from './routes/Catalog';
 import { Dashboard } from './routes/Dashboard';
 import { EditRequests } from './routes/EditRequests';
+import { ImportGuide } from './routes/ImportGuide';
 import { Imports } from './routes/Imports';
 import { ItemCard } from './routes/ItemCard';
 import { ItemForm } from './routes/ItemForm';
@@ -108,6 +109,11 @@ export const appRoutes: RouteObject[] = [
   {
     path: '/imports',
     element: <RequireAuth><RequireRole roles={[Role.STORES_MANAGER]}><Imports /></RequireRole></RequireAuth>,
+  },
+  // The guide is read-only and calls no import route, so management may read it too (no nav entry for them).
+  {
+    path: '/imports/guide',
+    element: <RequireAuth><RequireRole roles={COMPANY_WIDE_ROLES}><ImportGuide /></RequireRole></RequireAuth>,
   },
   { path: '/assets', element: <RequireAuth><Assets /></RequireAuth> },
   { path: '/assets/:id', element: <RequireAuth><AssetDetail /></RequireAuth> },

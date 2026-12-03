@@ -7,6 +7,7 @@
     "welcome": "Welcome, {{name}}",
     "emptyTitle": "Nothing to show yet",
     "emptyBody": "Create your first project and add items to start recording stock movements.",
+    "importGuide": "Bringing data from Excel? Read the import guide",
     "stockValue": "Total stock value",
     "projects": "Projects",
     "openAlerts": "Open alerts",

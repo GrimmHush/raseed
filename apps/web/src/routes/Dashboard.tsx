@@ -121,6 +121,12 @@ export function Dashboard() {
           <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center">
             <h2 className="text-lg font-semibold text-slate-800">{t('common:dashboard.emptyTitle')}</h2>
             <p className="mx-auto mt-1 max-w-sm text-sm text-slate-600">{t('common:dashboard.emptyBody')}</p>
+            {/* Only the roles that may open the guide (STORES_MANAGER, MANAGEMENT) are offered it. */}
+            {companyWide && (
+              <Link to="/imports/guide" className="mt-3 inline-block text-sm font-semibold text-brand-700 underline hover:text-brand-600">
+                {t('common:dashboard.importGuide')}
+              </Link>
+            )}
           </div>
         ) : null}
       </main>

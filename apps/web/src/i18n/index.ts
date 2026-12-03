@@ -15,6 +15,8 @@ import enAlerts from '../locales/en/alerts.json';
 import enReports from '../locales/en/reports.json';
 import enImports from '../locales/en/imports.json';
 import arImports from '../locales/ar/imports.json';
+import enGuide from '../locales/en/guide.json';
+import arGuide from '../locales/ar/guide.json';
 import arReports from '../locales/ar/reports.json';
 import arAlerts from '../locales/ar/alerts.json';
 import arAssets from '../locales/ar/assets.json';
@@ -32,8 +34,8 @@ export const LOCALE_STORAGE_KEY = 'raseed.locale';
 const STORAGE_KEY = LOCALE_STORAGE_KEY;
 
 const resources = {
-  en: { common: enCommon, auth: enAuth, errors: enErrors, settings: enSettings, catalog: enCatalog, movements: enMovements, transfers: enTransfers, plan: enPlan, assets: enAssets, alerts: enAlerts, reports: enReports, imports: enImports },
-  ar: { common: arCommon, auth: arAuth, errors: arErrors, settings: arSettings, catalog: arCatalog, movements: arMovements, transfers: arTransfers, plan: arPlan, assets: arAssets, alerts: arAlerts, reports: arReports, imports: arImports },
+  en: { common: enCommon, auth: enAuth, errors: enErrors, settings: enSettings, catalog: enCatalog, movements: enMovements, transfers: enTransfers, plan: enPlan, assets: enAssets, alerts: enAlerts, reports: enReports, imports: enImports, guide: enGuide },
+  ar: { common: arCommon, auth: arAuth, errors: arErrors, settings: arSettings, catalog: arCatalog, movements: arMovements, transfers: arTransfers, plan: arPlan, assets: arAssets, alerts: arAlerts, reports: arReports, imports: arImports, guide: arGuide },
 } as const;
 
 function isLocale(value: unknown): value is LocaleValue {
@@ -65,7 +67,7 @@ export async function initI18n(): Promise<i18n> {
       lng,
       fallbackLng: Locale.AR,
       defaultNS: 'common',
-      ns: ['common', 'auth', 'errors', 'settings', 'catalog', 'movements', 'transfers', 'plan', 'assets', 'alerts', 'reports', 'imports'],
+      ns: ['common', 'auth', 'errors', 'settings', 'catalog', 'movements', 'transfers', 'plan', 'assets', 'alerts', 'reports', 'imports', 'guide'],
       interpolation: { escapeValue: false },
       returnNull: false,
     });

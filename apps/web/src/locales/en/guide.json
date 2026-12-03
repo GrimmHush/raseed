@@ -1,0 +1,56 @@
+{
+  "title": "How to import your data",
+  "intro": "Bring your items, stock and history in from Excel in six steps. Nothing is saved until you confirm, and then the whole file is saved or none of it.",
+  "openCentre": "Open the import centre",
+  "stepsLabel": "Steps",
+  "step": "Step {{n}}",
+  "screenshot": "Screenshot: {{title}}",
+  "steps": {
+    "1": {
+      "title": "Choose what to import",
+      "body": "Open the import centre and choose what your file holds: items, opening balances, historical movements, assets or plan lines. Opening balances, movements and plan lines belong to one project, so choose the project as well."
+    },
+    "2": {
+      "title": "Download the template",
+      "body": "Press Download template. Its first row names every column in Arabic and English, and a star marks the required ones. For items and movements, your company's custom fields are added as extra columns."
+    },
+    "3": {
+      "title": "Fill it in",
+      "body": "Fill one row per item or movement, starting under the grey example row, which is never imported. Leave the header row as it is and fill every column marked with a star. The file is read exactly as typed, so a value that could mean two things is flagged rather than guessed:",
+      "rules": {
+        "dates": "Dates are day first: 21/8/2026, 21-8-26, 21.8.26 or 2026-08-21. A date typed as a date in Excel is read as it is. A shape like 21/8//26 is flagged as ambiguous.",
+        "numbers": "Numbers may use Western or Arabic-Indic digits, a dot for decimals and commas between thousands, like 1,200.5. A comma as the decimal mark is refused, and extra decimals are refused, never rounded.",
+        "booleans": "Yes or no columns take yes, no, true, false, 1 or 0, in Arabic or English. Blank means no.",
+        "formulas": "Formulas are refused: paste the values instead. At most 5,000 rows and 5 MB per file."
+      }
+    },
+    "4": {
+      "title": "Upload",
+      "body": "Choose the filled file and press Upload. The file is checked row by row, and nothing is saved yet."
+    },
+    "5": {
+      "title": "Read the preview and fix the issues",
+      "body": "The preview counts the rows, errors and warnings and lists each issue beside its row and column. Download the issue report, which is your file with an Issues column added, fix the errors in it and upload it again. Warnings do not stop the import."
+    },
+    "6": {
+      "title": "Confirm",
+      "body": "If some items go below zero in their history, tick the box to say you have seen them, then press Confirm import. The whole file is saved at once, or none of it if anything fails. Every import stays under Past imports with its report."
+    }
+  },
+  "columns": {
+    "title": "Column reference",
+    "intro": "Every column of every template, taken from the templates themselves.",
+    "column": "Column",
+    "required": "Required",
+    "optional": "Optional",
+    "status": "Required or optional",
+    "help": "How to fill",
+    "needsProject": "The project is chosen in the import centre, not written in the file.",
+    "custom": "Your company's custom fields are added as extra columns."
+  },
+  "order": {
+    "title": "Import order",
+    "intro": "Import in this order: each file names what the earlier ones created, and movements, balances and plan lines find their items by code.",
+    "day": "Imported movements and opening balances sit at the start of their day, in the order of the file's rows, before any movement already recorded on that day."
+  }
+}

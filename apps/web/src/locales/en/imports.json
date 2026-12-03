@@ -1,5 +1,6 @@
 {
   "title": "Import centre",
+  "guideLink": "Read the step-by-step import guide",
   "intro": "Bring items, opening balances, past movements, assets and plan lines in from Excel. Download the template, fill it, upload it, read the preview, then confirm. Nothing is saved until you confirm, and then the whole file is saved or none of it.",
   "kind": "What to import",
   "kinds": {

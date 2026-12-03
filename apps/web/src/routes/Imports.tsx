@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import {
   CustomFieldEntity,
   ERROR_CODES,
@@ -176,6 +177,9 @@ export function Imports() {
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <h1 className="text-2xl font-bold text-slate-900">{t('title')}</h1>
         <p className="text-sm text-slate-700">{t('intro')}</p>
+        <p className="text-sm">
+          <Link to="/imports/guide" className="font-semibold text-brand-700 underline hover:text-brand-600">{t('guideLink')}</Link>
+        </p>
 
         <form onSubmit={(event) => void upload(event)} className="space-y-4 rounded-xl border border-slate-200 bg-white p-4" noValidate>
           <div className="grid gap-3 sm:grid-cols-2">
