@@ -2,19 +2,23 @@ import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
+  dayInZone,
   ERROR_CODES,
   formatInt,
   formatQty,
   IMPORT_TEMPLATES,
   ImportIssueCode,
   ImportStatus,
+  MOVEMENT_IMPORT_TYPE_LABELS,
   type FieldDefinitionDto,
   type ImportIssue,
   type ImportJobDto,
   type ImportKindValue,
   type LocaleValue,
+  type MovementImportTypeValue,
 } from '@raseed/shared';
 import { ApiError } from '../../api/client';
+import { useCompanyTimeZone } from '../../auth/AuthProvider';
 import { useApi } from '../../api/queries';
 import { useErrorText } from '../../auth/formErrors';
 import { displayName } from '../itemName';
@@ -61,9 +65,20 @@ function negativeSentence(t: TFunction, d: Record<string, unknown>, locale: Loca
   return text.split(/([\uE001-\uE003])/).map((piece, i) => <Fragment key={i}>{parts[piece] ?? piece}</Fragment>);
 }
 
-/** The details worth reading beside an issue's words; the shapes the API is known to send, nothing else. */
-function detailText(issue: ImportIssue, t: TFunction, locale: LocaleValue): ReactNode {
+/** What `detailText` needs besides the issue: the reader's language, the job's columns and the company zone. */
+interface DetailContext {
+  locale: LocaleValue;
+  column: (key: string) => string;
+  timeZone: string;
+}
+
+/**
+ * The details worth reading beside an issue's words; the shapes the API is known to send, nothing
+ * else. The issue report says the same details (the API's `write-issues.ts`).
+ */
+function detailText(issue: ImportIssue, t: TFunction, { locale, column, timeZone }: DetailContext): ReactNode {
   const d = issue.detail ?? {};
+  const list = (names: string[]) => names.join(locale === 'ar' ? '، ' : ', ');
   switch (issue.code) {
     case ImportIssueCode.NEGATIVE_BALANCE:
       return typeof d.balance === 'string' ? negativeSentence(t, d, locale) : null;
@@ -81,10 +96,30 @@ function detailText(issue: ImportIssue, t: TFunction, locale: LocaleValue): Reac
       return typeof d.reason === 'string' ? t(`common:customFields.reason.${d.reason}`, { defaultValue: '' }) || null : null;
     case ImportIssueCode.INVALID_VALUE: {
       if (d.reason !== 'AMBIGUOUS_CATEGORY' || !Array.isArray(d.candidates)) return null;
-      const names = (d.candidates as { nameEn?: string | null; nameAr?: string | null }[])
-        .map((c) => displayName({ nameEn: c.nameEn ?? null, nameAr: c.nameAr ?? null }, locale))
-        .join(locale === 'ar' ? '، ' : ', ');
+      const names = list(
+        (d.candidates as { nameEn?: string | null; nameAr?: string | null }[]).map((c) =>
+          displayName({ nameEn: c.nameEn ?? null, nameAr: c.nameAr ?? null }, locale),
+        ),
+      );
       return t('imports:details.candidates', { names });
+    }
+    case ImportIssueCode.EXAMPLE_ROW_EDITED:
+      return Array.isArray(d.columns) && d.columns.length > 0
+        ? t('imports:details.exampleColumns', { columns: list((d.columns as unknown[]).map((k) => column(String(k)))) })
+        : null;
+    case ImportIssueCode.TAG_NOT_IN_LIST:
+      return typeof d.list === 'string' ? t('imports:details.tagList', { list: t(`settings:lists.${d.list}`, { defaultValue: d.list }) }) : null;
+    case ImportIssueCode.NOT_FOR_TYPE: {
+      if (typeof d.type !== 'string') return null;
+      const labels = MOVEMENT_IMPORT_TYPE_LABELS[d.type as MovementImportTypeValue] as { en: string; ar: string } | undefined;
+      return t('imports:details.type', { type: labels ? labels[locale] : d.type });
+    }
+    case ImportIssueCode.ALREADY_IMPORTED: {
+      const at = typeof d.committedAt === 'string' ? new Date(d.committedAt) : null;
+      if (typeof d.fileName === 'string' && at && !Number.isNaN(at.getTime())) {
+        return t('imports:details.alreadyImported', { file: d.fileName, day: dayInZone(at, timeZone) });
+      }
+      return typeof d.jobId === 'string' ? t('imports:details.alreadyImportedId', { id: d.jobId }) : null;
     }
     default:
       return null;
@@ -105,11 +140,12 @@ interface ImportPreviewProps {
  * the negative-balance acknowledgement, and the commit with every outcome the API gives.
  */
 export function ImportPreview({ initial, customFields, onSettled }: ImportPreviewProps) {
-  const { t, i18n } = useTranslation(['imports', 'common']);
+  const { t, i18n } = useTranslation(['imports', 'common', 'settings']);
   const locale = i18n.language as LocaleValue;
   const api = useApi();
   const { forError } = useErrorText();
   const report = useDownload();
+  const timeZone = useCompanyTimeZone();
   const [job, setJob] = useState(initial);
   const [accepted, setAccepted] = useState(false);
   const [changed, setChanged] = useState(false);
@@ -226,7 +262,7 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
             </thead>
             <tbody>
               {issues.map((issue, index) => {
-                const detail = detailText(issue, t, locale);
+                const detail = detailText(issue, t, { locale, timeZone, column: (key) => columnLabel(job.kind, key, customFields, locale) });
                 return (
                   <tr key={index} data-severity={issue.severity} className="border-t border-slate-100 align-top">
                     <td className={`px-3 py-2 font-semibold ${issue.severity === 'ERROR' ? 'text-red-800' : 'text-amber-800'}`}>

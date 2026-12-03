@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -290,6 +290,22 @@ describe('Assets', () => {
     expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual(['Machinery', '7', '0', '0', '7', '1,500.50', '10,503.50']);
     const post = callsTo(mock, '/assets').find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
     expect(bodyOf(post)).toEqual({ name: 'Concrete mixer', unitPrice: '1500.5', totalQty: 7, serialNumbers: ['S1', 'S2'] });
+  });
+
+  it('a total over the cap names the 1,000,000 maximum, in each language, and sends nothing', async () => {
+    const mock = openList('STORES_MANAGER', { '/assets': () => reply(200, []) });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'New asset' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Name'), 'Concrete mixer');
+    await user.type(within(dialog).getByLabelText('Unit price'), '1500.5');
+    await user.type(within(dialog).getByLabelText('Total units'), '1000001');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByText('The total can be at most 1,000,000 units.')).toBeInTheDocument();
+    expect(callsTo(mock, '/assets').filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toHaveLength(0);
+    await act(() => setLocale('ar'));
+    await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
+    expect(await within(dialog).findByText('لا يمكن أن يتجاوز الإجمالي 1,000,000 وحدة.')).toBeInTheDocument();
   });
 
   it('lowering totalQty below assigned shows the translated error', async () => {

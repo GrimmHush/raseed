@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  ASSET_TOTAL_QTY_MAX,
   AssetCondition,
   assignAssetSchema,
   createAssetSchema,
@@ -246,7 +247,7 @@ export function AssetFormDialog({ asset, details, onClose, onDone }: {
   onClose: () => void;
   onDone: () => void;
 }) {
-  const { t } = useTranslation('assets');
+  const { t, i18n } = useTranslation('assets');
   const api = useApi();
   const { forError, forIssues } = useErrorText();
   const [name, setName] = useState(asset?.name ?? '');
@@ -274,7 +275,12 @@ export function AssetFormDialog({ asset, details, onClose, onDone }: {
     };
     const parsed = (asset ? updateAssetSchema : createAssetSchema).safeParse(body);
     if (!parsed.success) {
-      setErrors(forIssues(parsed.error.issues));
+      const found = forIssues(parsed.error.issues);
+      // Over the cap: say the maximum, not the generic refusal.
+      if (parsed.error.issues.some((i) => i.path[0] === 'totalQty' && i.code === 'too_big')) {
+        found.totalQty = t('form.totalQtyMax', { max: formatInt(ASSET_TOTAL_QTY_MAX, i18n.language as LocaleValue) });
+      }
+      setErrors(found);
       return;
     }
     setErrors({});
