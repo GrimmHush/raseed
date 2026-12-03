@@ -174,7 +174,7 @@ export interface Item {
   m2PerBox: string | null;
   imageUrl: string | null;
   notes: string | null;
-  customFields: Record<string, string | number | boolean | null> | null;
+  customFields: Record<string, string | null> | null;
   active: boolean;
   createdAt: string;
   updatedAt: string;

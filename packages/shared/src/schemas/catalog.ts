@@ -49,7 +49,7 @@ const codeField = z
   .transform((v) => v.toUpperCase());
 
 export const customFieldsSchema = z
-  .record(z.string().max(100), z.union([z.string().max(1000), z.number(), z.boolean(), z.null()]))
+  .record(z.string().max(100), z.union([z.string().max(1000), z.null()]))
   .refine((r) => Object.keys(r).length <= 50, { message: 'Too many custom fields' });
 
 // M1 has no upload endpoint or object storage, so a client supplies a URL. http(s) only:

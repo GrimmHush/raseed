@@ -361,7 +361,11 @@ describe('/catalog', () => {
     it('stores customFields without affecting any other field', async () => {
       const item = await createItem({ minQty: '5', unit: 'bag' });
       const before = await ctx.owner.item.findUniqueOrThrow({ where: { id: item.id } });
-      const fields = { grade: '42.5N', qty: 99999, price: 1, active: false, code: 'HACK' };
+      const fields = { grade: '42.5N', qty: '99999', price: '1', active: 'false', code: 'HACK' };
+      // Values are held to the company's definitions (D-035), so each key needs one. Names that collide with columns stay harmless.
+      await ctx.owner.fieldDefinition.createMany({
+        data: Object.keys(fields).map((key) => ({ companyId, entity: 'ITEM' as const, key, labelEn: key, type: 'TEXT' as const })),
+      });
       const res = await patch(`/catalog/items/${item.id}`, { customFields: fields }).expect(200);
       expect(res.body.customFields).toEqual(fields);
       const after = await ctx.owner.item.findUniqueOrThrow({ where: { id: item.id } });
