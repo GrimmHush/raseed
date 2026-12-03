@@ -196,10 +196,18 @@ export class ValuationService {
    *    ledger has seen since it was locked; the other writable columns (prices, computed costs)
    *    never move a quantity, so they cannot change a negative position.
    *
-   * Both arrays are required, and a caller with nothing to report passes `[]`. A void path that
+   * D-037: positions are identified by movement id, so a correction's replacement R always reads as
+   * an added position when its target T sat inside a stretch that was already negative. `replaces`
+   * pairs each replacement with its target, and an added position at R is forgiven when T was
+   * negative in the before-replay of the SAME ledger and R's running balance after the request is
+   * greater than or equal to T's before it. Every other added position is still refused, including
+   * rows after R that were not negative before. A target in another ledger (a correction onto a
+   * different item) is not in R's before-replay, so nothing is forgiven there.
+   *
+   * All three arrays are required, and a caller with nothing to report passes `[]`. A void path that
    * forgot its `voidedIds` would rebuild a "before" that already had the void applied, and could
    * pass a request that created a negative -- so the omission has to be a visible `[]` at the call
-   * site, never a defaulted parameter.
+   * site, never a defaulted parameter. Only a correction passes a non-empty `replaces`.
    *
    * Throws for the first ledger, in `keys` order, with an added position. Throwing rolls the
    * whole request back, recomputed valuations included. The details carry every negative
@@ -210,9 +218,11 @@ export class ValuationService {
     keys: readonly LedgerKey[];
     insertedIds: readonly string[];
     voidedIds: readonly string[];
+    replaces: readonly { replacementId: string; targetId: string }[];
   }): Promise<void> {
     const inserted = new Set(delta.insertedIds);
     const voided = new Set(delta.voidedIds);
+    const targetOf = new Map(delta.replaces.map((r) => [r.replacementId, r.targetId]));
     for (const { projectId, itemId } of distinct(delta.keys)) {
       const { result, rows } = await this.recomputeLedger(projectId, itemId);
       if (result.negativeAt.length === 0) continue;
@@ -220,8 +230,19 @@ export class ValuationService {
       const beforeRows = rows
         .filter((row) => !inserted.has(row.id))
         .map((row) => (voided.has(row.id) ? { ...row, voided: false } : row));
-      const known = new Set(replay(toEngine(beforeRows)).negativeAt);
-      const addedAt = result.negativeAt.filter((id) => !known.has(id));
+      const before = replay(toEngine(beforeRows));
+      const known = new Set(before.negativeAt);
+      const balanceAfter = new Map(result.movements.map((m) => [m.id, m.balanceQty]));
+      const balanceBefore = new Map(before.movements.map((m) => [m.id, m.balanceQty]));
+      // D-037: R takes over T's position when T was negative here and R leaves it no lower.
+      const takesOver = (id: string): boolean => {
+        const targetId = targetOf.get(id);
+        if (targetId === undefined || !known.has(targetId)) return false;
+        const after = balanceAfter.get(id);
+        const target = balanceBefore.get(targetId);
+        return after !== undefined && target !== undefined && after.greaterThanOrEqualTo(target);
+      };
+      const addedAt = result.negativeAt.filter((id) => !known.has(id) && !takesOver(id));
       if (addedAt.length > 0) {
         throw DomainException.conflict(ERROR_CODES.INSUFFICIENT_STOCK, {
           projectId,
