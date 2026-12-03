@@ -415,7 +415,9 @@ export class ImportsService {
     // Ruling T6-c: an acknowledgement names the set it covers. A key other than the fresh set's (the
     // caller displayed an older version of the job, e.g. in another tab) writes nothing: the refreshed
     // issues are saved if they changed and the job is returned VALIDATED, as for a changed set.
-    if (acceptNegative && negativeKey !== negativeKeyOf(negatives)) {
+    // Ruling T6-d: with no fresh negative set there is nothing to acknowledge, so the key is not checked
+    // (the changed-set rule above has already refreshed a job whose shown set is now gone).
+    if (acceptNegative && negatives.length > 0 && negativeKey !== negativeKeyOf(negatives)) {
       if (canonicalJson(all) === canonicalJson(job.issues)) return toDto(job);
       return toDto(
         await db.importJob.update({ where: { id }, data: { issues: all as unknown as Prisma.InputJsonValue }, select: DTO_SELECT }),
@@ -426,7 +428,9 @@ export class ImportsService {
       throw new DomainException(ERROR_CODES.IMPORT_NEGATIVE_NOT_ACCEPTED, HttpStatus.UNPROCESSABLE_ENTITY, { id, negatives });
     }
 
-    const summary = await pipeline.commit(plan, ctx);
+    // T6-d: acceptNegative only means something for a set the user was shown. Without one it is ignored,
+    // so the write keeps A3's backstop (`assertNoNewNegatives`) instead of the plain recompute.
+    const summary = await pipeline.commit(plan, { ...ctx, acceptNegative: acceptNegative && negatives.length > 0 });
     const { userId } = currentTenant();
     const committed = await db.importJob.update({
       where: { id },

@@ -151,6 +151,13 @@ describe('ImportsService.commit: lock, gate and archived project (D-042, D-043, 
     expect(pipeline.commit).not.toHaveBeenCalled();
   });
 
+  it('Ruling T6-d: acceptNegative on a job with no negative set commits, with the backstop kept on', async () => {
+    const { service, pipeline, run } = setup({ issues: [], stored: [] });
+    await run(() => service.commit(JOB, true, 'c'.repeat(64))).catch(() => undefined); // the audit service is a stub
+    expect(pipeline.commit).toHaveBeenCalledTimes(1);
+    expect(pipeline.commit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ acceptNegative: false }));
+  });
+
   it('negativeKeyOf is null without negatives and ignores issue order and other codes', () => {
     expect(negativeKeyOf([])).toBeNull();
     const other: ImportIssue = { row: 2, column: 'unit', code: 'REQUIRED', severity: 'ERROR' };
