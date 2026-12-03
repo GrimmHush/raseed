@@ -1,8 +1,8 @@
 # M4a close-out — custom fields, hidden fields, asset reports, corrections in negative stretches
 
 Written at the end of the M4a session so the next one can start from this file rather than from
-the ledger. Branch `m4a-fields-assets`, off `master` at `db79c8b` (the M3b merge); 12 commits
-including the plan, the browser e2e (`41a530c`) and this close-out. M4 was split in two: M4a, this
+the ledger. Branch `m4a-fields-assets`, off `master` at `db79c8b` (the M3b merge); 15 commits
+including the plan, the browser e2e (`41a530c`), the final-review fix and this close-out. M4 was split in two: M4a, this
 file, is the small, self-contained half: company-defined custom fields, hideable issue fields, the
 two asset reports and the correction rule the import will need. **M4b**, the import centre with its
 templates, validation preview, transactional commit and in-app guide, is planned after this branch
@@ -12,7 +12,7 @@ The binding spec is still `HANDOVER.md`. Where this file disagrees with it, HAND
 
 ## State of the suites
 
-Run on `41a530c` (the browser e2e commit; the close-out commit after it is docs only), step by step
+Run on the final-review fix commit (the close-out commit after it is docs only), step by step
 rather than in one chain to keep memory bounded, each step green before the next: `pnpm lint`,
 `pnpm typecheck`, `pnpm build`, `pnpm --filter @raseed/shared test`, `pnpm --filter @raseed/api test`,
 `pnpm --filter @raseed/web test -- --maxWorkers=2 --minWorkers=1`, `pnpm --filter @raseed/api test:e2e`,
@@ -25,12 +25,12 @@ runs the same suites.
 | lint, typecheck, build | clean (`logical-css: ok`) | `pnpm lint`, `pnpm typecheck`, `pnpm build` |
 | shared | 113 across 12 files | `pnpm --filter @raseed/shared test` |
 | api unit | 280 across 27 suites | `pnpm --filter @raseed/api test` |
-| web | 587 across 44 files | `pnpm --filter @raseed/web test -- --maxWorkers=2 --minWorkers=1` |
-| api e2e | 729 across 38 suites | `pnpm --filter @raseed/api test:e2e` |
+| web | 589 across 44 files | `pnpm --filter @raseed/web test -- --maxWorkers=2 --minWorkers=1` |
+| api e2e | 730 across 38 suites | `pnpm --filter @raseed/api test:e2e` |
 | database guard | 5 | `pnpm test:e2e:guard` |
 | browser | 9 (the 8 from M0–M3b, plus 1 in `e2e/m4a-flow.spec.ts`) | `pnpm test:e2e:browser` |
 
-1,723 tests (113 + 280 + 587 + 729 + 5 + 9), from 1,650 at the end of M3b. Every suite was run on `41a530c`. The API e2e and the browser suite print real PDFs: both need the API's Chromium
+1,726 tests (113 + 280 + 589 + 730 + 5 + 9), from 1,650 at the end of M3b. Every suite was run on the final-review fix commit. The API e2e and the browser suite print real PDFs: both need the API's Chromium
 (`pnpm --filter @raseed/api exec playwright-core install chromium` locally; CI runs the same command
 with `--with-deps`).
 
@@ -67,7 +67,8 @@ code change.
 - **Web.** Custom field inputs on the item form and the movement entry (SELECT, DATE, NUMBER, TEXT;
   required marked, a required select starts blank); custom values on the item card; per-key error
   text from `CUSTOM_FIELD_INVALID`; item cards' rows carry their `customFields`, so a correction
-  keeps them; an item edit sends only the custom values the user changed.
+  keeps them; an item edit sends no custom values while none changed and, once one differs, the full active set
+  (D-035: the server reads what it is sent as the complete set).
 - **Browser e2e** (`e2e/m4a-flow.spec.ts`), in Arabic against the built bundle: MANAGEMENT defines
   the item field `brand` (TEXT) and the movement field `gate` (SELECT A or B, required) through the
   settings screen and hides the apartment on the company screen; the stores manager sets the brand
@@ -117,7 +118,8 @@ import and the in-app guide (M4b), no copyable file (M7), and the trial, grace a
 2. **D-035 to D-038 as definitions to confirm with the client** (each stays as built under the same
    owner delegation as D-029 unless the client reverses it; each is reversible):
    - **D-035.** Four field types only; required enforced when a record is created, never when an
-     existing item is edited without touching its custom values; no delete, only deactivate; a type
+     existing item is edited without touching its custom values (an edit that changes one value sends
+     the whole active set, so a required field must then be filled); no delete, only deactivate; a type
      cannot be changed (a new field and a deactivated old one instead); custom values are not report
      columns.
    - **D-036.** Hiding is per company and presentation only; the API still accepts a hidden field;
@@ -136,6 +138,10 @@ import and the in-app guide (M4b), no copyable file (M7), and the trial, grace a
    - **Ruling T5-b:** fixture via admin rows in the signed-up company instead of insertLedgerFixture — that helper's user can't authenticate and its receipt would break the numbers — cost if wrong: none.
    - **Ruling T5-c (amends D-037 text):** an added position at replacement R is forgiven iff R is named in `replaces` (same ledger as its target, T5-a stands) AND the before-replay running balance at R's own sort position (balance after every live before-row that sorts before R in movement order) is negative AND R's after-balance ≥ that before-balance. "T was negative" is replaced by "the ledger was negative where R lands". Checked: case1 −6≥−7 pass; case2 −8<−7 refuse; RF5 before 6 → refuse; moved-earlier before 10 → refuse; same-instant −8≥−8 pass — cost if wrong: one predicate.
 
+   Rulings of the final whole-branch review:
+   - **Ruling F-1:** C1 fixed by option (a) — keep D-035's server semantics (customFields sent = complete active set); web sends no customFields when nothing changed, otherwise every active definition's current value (blank as null) — matches D-035 as written, no server change — cost if wrong: none functionally.
+   - **Ruling F-2:** movement custom values shown nowhere after saving, and edit requests not checked at submit → recorded known gaps (no spec line requires display; D-025 precedent) — cost if wrong: a later display task.
+
    One ruling made in this task, for the same list: **Ruling T7-a:** `returnable-issues`' N+1 (one returned-quantity read per candidate issue) goes to the M7 performance pass rather than being fixed before M4b, because M4b's imports do not call it — cost if wrong: a slow returns screen on a very large issue history until M7.
 4. **Deployment items, still M7 launch requirements** (none of them code here; unchanged from
    M3b): the shared rate-limit store, `TRUST_PROXY` at the platform's hop count, a per-account
@@ -147,7 +153,8 @@ import and the in-app guide (M4b), no copyable file (M7), and the trial, grace a
 - **Receipt lowering versus void (D-016 against D-037).** Lowering a receipt's quantity by
   correction inside a negative stretch is refused when its replacement lands negative, while a plain
   void of the same receipt passes (D-016 judges positions, not depths). Deliberate, and stated in
-  D-037, but a reader will see a void succeed where the gentler correction does not.
+  D-037 (its last Consequences bullet), but a reader will see a void succeed where the gentler
+  correction does not.
 - **Minors the per-task reviews left open** (none affects results):
   - T4: a decimal comma in a NUMBER field ("1,5") is read as 15 (`normaliseNumber` strips commas as
     thousands separators); the settings edit path hand-validates instead of using
@@ -165,8 +172,13 @@ import and the in-app guide (M4b), no copyable file (M7), and the trial, grace a
   name, size and magic bytes. The asset report's text and cells are proved in the API e2e. The
   opening stock and the asset are posted through the API; the custom fields, the hidden field, the item
   edit, the issue and the downloads run through the screens.
-- **Custom fields are not report columns, not on the item list, and not in the correction dialog's
-  hidden-field logic** beyond what D-035 and D-036 state; imports carry them from M4b.
+- **Custom fields are not report columns and not on the item list**; imports carry them from M4b.
+- **Movement custom values are shown nowhere after saving** (ruling F-2): they re-appear only when a
+  correction pre-fills them. The item's own values show on its card.
+- **Edit requests are not checked for custom fields at submit**, only when approved (the D-025
+  precedent; ruling F-2).
+- **The browser e2e's download size floor is arbitrary**: it asserts each file is over 1,000 bytes,
+  a number chosen by feel; the magic bytes and names are the real checks.
 - Still open from earlier milestones (unchanged by M4a): `instantFor` beyond UTC±11 (D-024);
   `isValidTimeZone` accepts non-canonical names; `returnedAt >= issuedAt` is not checked; a transfer
   is overdue from the start of its overdue day; other open sessions keep the old timezone until

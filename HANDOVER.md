@@ -553,8 +553,9 @@ The M4a tick carries its residue in the same way. **Add/hide fields without affe
 ships company-defined custom fields (D-035: text, number, date or select, on items and on receipts and
 issues, required or not, deactivated rather than deleted) and the hiding of block, floor, apartment,
 element and supervisor on the issue entry (D-036); neither reaches the valuation, the alerts or any
-report calculation. Imports carry the custom columns in M4b; custom fields show on the item card and
-the entry screens, not as report columns; values are text, number, date or select only.
+report calculation. Imports carry the custom columns in M4b; an item's own custom values show on its
+card and its edit form, and a receipt's or issue's on the entry screen (a movement's values are not shown
+after saving; they re-appear only when a correction pre-fills them), never as report columns; values are text, number, date or select only.
 
 ---
 
