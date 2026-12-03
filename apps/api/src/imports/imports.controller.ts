@@ -12,6 +12,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
 import type { Request, Response } from 'express';
 import {
   IMPORT_MAX_FILE_BYTES,
@@ -21,6 +22,7 @@ import {
   Role,
   type ImportCommitBody,
   type ImportJobDto,
+  type ImportJobListItem,
   type ImportKindValue,
 } from '@raseed/shared';
 import { z } from 'zod';
@@ -66,7 +68,7 @@ export class ImportsController {
    */
   @Post()
   @ManualTenantTransaction()
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: IMPORT_MAX_FILE_BYTES, files: 1, fields: 10 } }))
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: IMPORT_MAX_FILE_BYTES, files: 1, fields: 10 } }))
   upload(
     @UploadedFile() file: UploadedImportFile | undefined,
     @Body() rawBody: unknown,
@@ -82,7 +84,7 @@ export class ImportsController {
   }
 
   @Get()
-  list(): Promise<ImportJobDto[]> {
+  list(): Promise<ImportJobListItem[]> {
     return this.imports.list();
   }
 

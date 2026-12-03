@@ -114,6 +114,8 @@ export const ERROR_CODES = {
   IMPORT_TEMPLATE_MISMATCH: 'IMPORT_TEMPLATE_MISMATCH',
   /** The sheet has more than 5,000 data rows. details: { rows, max }. */
   IMPORT_TOO_LARGE: 'IMPORT_TOO_LARGE',
+  /** The sheet has no data row below the header (only the example row, or nothing). No job is created. */
+  IMPORT_NO_ROWS: 'IMPORT_NO_ROWS',
   /** The import has errors and cannot be committed. */
   IMPORT_HAS_ERRORS: 'IMPORT_HAS_ERRORS',
   /** The import would take ledgers below zero and the commit did not acknowledge it (D-042). */

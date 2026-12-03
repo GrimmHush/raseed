@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ImportIssueCode } from '../enums';
-import { importCommitBodySchema, importIssueSchema, importJobDtoSchema, importUploadBodySchema } from './issues';
+import { importCommitBodySchema, importIssueSchema, importJobDtoSchema, importJobListItemSchema, importUploadBodySchema } from './issues';
 
 describe('import issue schemas', () => {
   it('accepts an issue and rejects an unknown code', () => {
@@ -27,6 +27,17 @@ describe('import issue schemas', () => {
     };
     expect(importJobDtoSchema.safeParse(job).success).toBe(true);
     expect(importJobDtoSchema.safeParse({ ...job, status: 'DONE' }).success).toBe(false);
+  });
+
+  it('a list item carries counts, never issues', () => {
+    const item = {
+      id: '8f6c1b0e-6a54-4c43-9b5f-0a6a3f3a9a11', kind: 'ITEMS', projectId: null, status: 'INVALID', fileName: 'a.xlsx', rowCount: 2,
+      summary: null, createdAt: '2026-12-03T10:00:00.000Z', createdById: '8f6c1b0e-6a54-4c43-9b5f-0a6a3f3a9a12',
+      committedAt: null, committedById: null, errorCount: 1, warningCount: 0,
+    };
+    expect(importJobListItemSchema.parse(item)).toEqual(item);
+    expect(importJobListItemSchema.parse({ ...item, issues: [] })).not.toHaveProperty('issues');
+    expect(importJobListItemSchema.safeParse({ ...item, errorCount: -1 }).success).toBe(false);
   });
 
   it('reads the multipart upload fields: an empty projectId is none, an unknown field is refused', () => {
