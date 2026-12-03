@@ -176,25 +176,36 @@ converter.
   stored row). Confirming without the acknowledgement is refused (422
   `IMPORT_NEGATIVE_NOT_ACCEPTED`); with `acceptNegative` and the job's `negativeKey` it commits:
   **860 movements, 79 pending a price**.
-- D-042's evidence was 7 of 314 ledgers below zero across 20 rows. That was measured over the whole
-  consolidated log (all three projects, every row). The smoke's count is over SYMPHONY's rows
-  without an error (105 dropped, 10 of them receipts), replayed in date order. The bases differ; this
-  session did not measure which difference accounts for the gap. Either way the history imports as
-  D-042 rules: flagged, after one acknowledgement.
+- **Why 93 and not D-042's 20.** D-042's evidence was 7 of 314 ledgers below zero across 20 rows,
+  the sheet's own running balance over the whole consolidated log. The import replays by date. The
+  gap comes mostly from SYMPHONY's **Date-typed date cells**, 381 of its 958 source rows. Text dates
+  in the log are written day first with the month second, and the month is 8 or 9 on 566 of 567
+  rows. The Date cells, all but two of them, fall on the 8th, 9th or 10th of a month: 2026-10-08 (45),
+  2026-11-08 (30), 2026-12-08 (39), 2026-01-09 (31), 2026-02-09 (28), 2026-04-09 (19), and so on,
+  one of them in 2024. That is the pattern of `d/8/26` and `d/9/26` read month first by the Excel
+  that saved the file. A Date cell is a day Excel already decided, and the import reads it as stored
+  (D-040), so most of these rows import silently on a day that is probably not the one typed, and
+  the ledger is replayed in that order. Measured as a diagnostic only, never as a fix:
+  - swapping day and month on the 249 template rows whose Date cell has a day of 12 or less (and
+    differs from its month) drops the negatives to **26 on 9 ledgers**, and the rows with an error
+    from 105 to 74 (the future dates go);
+  - only 5 of the 32 negative ledgers hold one of the 10 dropped receipts.
+
+  The import does what D-040 rules. Which day each cell means is the client's to confirm (client
+  question 3). Either way the history imports as D-042 rules: flagged, after one acknowledgement.
 
 ### Totals the client question rests on
 
 - **Doc No on ISSUE rows** (Ruling T4a-d, client question 1): 863 in OSTREA and 801 in SYMPHONY, as
   imported; 1,664 of 1,667 issue rows across the whole consolidated log (Ruling T4a-b's count). The
   values are not stored. They stay recoverable: every job keeps its rows.
-- **Tags on RECEIPT rows**: 10 cells in OSTREA, 69 in SYMPHONY, not stored. No receipt carries a
-  supervisor in either log.
-- **Time-dependent count.** 41 SYMPHONY rows are Date-typed cells holding 8 December 2026, refused
-  today only because that day is still ahead. A Date cell is a day Excel already decided, so the
-  import reads it as stored (D-040); from 8 December 2026 on these rows would import as December
-  movements. Whether they were meant as 12 August (typed month first, or on a machine set to
-  month-first dates), only the client can say; the import cannot (client question 3). The 42nd row,
-  text `19/9/27`, stays refused until 2027.
+- **Tags on RECEIPT rows**: 10 cells in OSTREA, 69 in SYMPHONY, not stored. No imported receipt
+  carries a supervisor; PAVO, not imported here, has 30 receipts with one (Task 4a's count).
+- **Time-dependent count.** 41 SYMPHONY template rows (39 source cells; two source rows hold both
+  quantities) are Date cells holding 8 December 2026. They are refused today only because that day
+  is still ahead. From 8 December 2026 on they would import as December movements, like their
+  siblings in October and November already do (above). The 42nd row, text `19/9/27`, stays refused
+  until 2027.
 
 ## Decisions added this milestone
 
@@ -230,12 +241,17 @@ converter.
       entry screen writes. Storing them is a spec and schema change; the values stay in every job's
       stored rows, so they can be recovered after it.
    2. **Confirm D-042**: negative history is imported as a warning the stores manager acknowledges
-      at confirm, not refused. SYMPHONY alone brings 93 such positions on 32 ledgers.
-   3. **The December dates.** The consolidated log has 41 SYMPHONY rows whose Date cells hold
-      8 December 2026, and one typed `19/9/27`. The
-      import reads a Date cell as stored and text day first (D-040). If these were meant otherwise
-      (12 August?), the client must say so before the migration: from 8 December 2026 the import
-      would accept them as they stand.
+      at confirm, not refused. SYMPHONY brings 93 such positions on 32 ledgers as its file stands,
+      most of them from the Date cells of question 3. A diagnostic with those cells' day and month
+      swapped leaves 26 on 9 ledgers.
+   3. **The Date-typed date cells.** 381 of SYMPHONY's 958 rows in the consolidated log hold a
+      Date cell rather than text. Most of them fall on the 8th, 9th or 10th of a month from January
+      to December (2026-10-08, 2026-01-09, and one 2024-11-08), where the text dates around them
+      read as August and September. The import reads a Date cell as stored and text day first
+      (D-040), never guessing. The client must say which day each was meant to be, or re-type them
+      as text, before the migration. Otherwise they import on the stored day, which reorders the
+      ledger (question 2), and the 39 cells on 8 December 2026 start importing on that day. One
+      text cell reads `19/9/27`.
    4. **The 194 items with no description and no unit.** The smoke gave them their code as a name
       and `TBC` as a unit to get past the report; the real migration needs the client's names and
       units (HANDOVER section 14 already lists the blank descriptions).
@@ -272,7 +288,7 @@ converter.
    - **Ruling T3-d:** ambiguous case-insensitive category match (two categories differing only by case) → ERROR INVALID_VALUE on category with detail naming both — report, never guess.
    - **Ruling T3-e:** D-041 moved to newest-first position; D-039/D-040 order fixed too (newest first: 41, 40, 39? → file is newest-first, so 41 above 40 above 39).
    - **Ruling T4a-d (controller):** pilot Doc No on ISSUE rows (~1,664) and tags/supervisor on RECEIPT rows stay NOT_FOR_TYPE warnings (value not stored) — HANDOVER §7.2 gives docNo to RECEIPT only and A4 requires parity with the row-by-row path; storing it would need a spec change — CLIENT QUESTION for close-out: should issues carry a doc no? — cost if wrong: re-import of those values after a schema change (rows kept in ImportJob.rows, so recoverable).
-   - **Ruling T4a-e (controller):** at commit, if the re-validated NEGATIVE_BALANCE set (keyed by row + movementId/item+day) differs from the job's stored warnings, save the refreshed issues on the job (status stays VALIDATED), write nothing else, return 200 with the job (not COMMITTED) — same shape as the INVALID path, so the web shows "the data changed since upload" with the new rows; acceptNegative covers only warnings the user was shown. The 422 IMPORT_NEGATIVE_NOT_ACCEPTED stays for "same set, not acknowledged" — cost if wrong: one extra confirm round.
+   - **Ruling T4a-e (controller)** (as built, D-042 keys the set by row, column, `detail.movementId` and `detail.balance`; the ruling's wording was): at commit, if the re-validated NEGATIVE_BALANCE set (keyed by row + movementId/item+day) differs from the job's stored warnings, save the refreshed issues on the job (status stays VALIDATED), write nothing else, return 200 with the job (not COMMITTED) — same shape as the INVALID path, so the web shows "the data changed since upload" with the new rows; acceptNegative covers only warnings the user was shown. The 422 IMPORT_NEGATIVE_NOT_ACCEPTED stays for "same set, not acknowledged" — cost if wrong: one extra confirm round.
    - **Ruling T4b-a:** ASSETS identical-data re-import stays blocked (ALREADY_IMPORTED); a genuine identical second purchase goes through POST /assets or a changed row — accepted, close-out note.
    - **Ruling T4b-b:** accepted — a corrected file differs; identical re-import after voiding all is rare (D-043's void-then-reimport sentence).
    - **Ruling T6-a:** Arabic for category is فئة app-wide (catalog/assets locales); the API report's تصنيف in import-labels.ts must change to فئة — folded into the Task 6 fix round.
@@ -317,9 +333,11 @@ converter.
   and outside M4b; the import enforces one per ledger (D-041).
 - **The guide screenshots need the full Chromium channel and are not in CI** (`pnpm guide:screenshots`).
   A change to the import screens leaves them stale until someone re-runs the capture.
-- **The pilot smoke and the browser flow were written against finished code**, so neither has a RED
-  run: they characterise what Tasks 1 to 7 built. The pilot spec's assertions are measured from the
-  source and fail on any drift; the browser spec's text comes from the catalogues the app renders.
+- **The pilot smoke and the browser flow were written against finished code**: they characterise what
+  Tasks 1 to 7 built, so their RED is a mutation, not missing code. Removing the fix pass's unit
+  handler fails all three pilot tests ("no fix for REQUIRED unit"); uploading the bad file as the
+  "fixed" one fails the browser flow (errors "1", expected "0"). The pilot spec's expectations are
+  measured from the source, and the browser spec's text comes from the catalogues the app renders.
 - **The browser flow's bad row is a number, not a date** (the Items template has no date column);
   bad dates in the preview are covered by the guide capture and the API e2e.
 - Still open from earlier milestones (unchanged by M4b): see `docs/M4A-CLOSEOUT.md`'s list
