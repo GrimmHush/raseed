@@ -286,9 +286,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // valid and the next reload would sign the user straight back in.
       await authedFetch('/auth/logout', { method: 'POST' });
     } catch (error) {
-      // Whatever the server says, this device is done with the session. Unreached, the cookie is
-      // still valid: the next online boot signs it out instead of restoring it.
-      if (isNetwork(error)) void setLogoutPending(true);
+      // Whatever the server says, this device is done with the session. Unless the server refused
+      // the session itself, the cookie may still be valid (no connection, a server error): the next
+      // online boot signs it out instead of restoring it.
+      if (!isAuthRefusal(error)) void setLogoutPending(true);
     } finally {
       setSession(null);
       setOffline(false);
