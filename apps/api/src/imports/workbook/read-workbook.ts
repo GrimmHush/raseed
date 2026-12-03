@@ -6,6 +6,7 @@ import {
   EXAMPLE_MARKER,
   IMPORT_MAX_ROWS,
   ImportIssueCode,
+  ISSUES_HEADER,
   matchHeader,
   type ImportCell,
   type ImportCustomDef,
@@ -14,7 +15,6 @@ import {
 } from '@raseed/shared';
 import { DomainException } from '../../common/errors/domain.exception';
 import type { ParsedRow } from '../pipeline/types';
-import { ISSUES_HEADER } from './write-issues';
 
 /**
  * Phase A of reading (A5): the first worksheet, loaded and normalised, with no knowledge of the

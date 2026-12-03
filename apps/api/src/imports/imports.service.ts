@@ -305,7 +305,7 @@ export class ImportsService {
    * company's job reads as NOT_FOUND (RLS). Runs in the request transaction.
    */
   async issueReport(id: string): Promise<{ file: Buffer; fileName: string }> {
-    const job = await this.prisma.db.importJob.findFirst({ where: { id }, select: { kind: true, rows: true, issues: true } });
+    const job = await this.prisma.db.importJob.findFirst({ where: { id }, select: { kind: true, rows: true, issues: true, date1904: true } });
     if (!job) throw DomainException.notFound('importJob');
     const [locale, customDefs, company] = await Promise.all([
       callerLocale(this.prisma),
@@ -313,7 +313,7 @@ export class ImportsService {
       this.prisma.db.company.findFirstOrThrow({ select: { timezone: true } }),
     ]);
     const file = await writeIssuesWorkbook(
-      { kind: job.kind, rows: job.rows as unknown as ParsedRow[], issues: job.issues as unknown as ImportIssue[], customDefs },
+      { kind: job.kind, date1904: job.date1904, rows: job.rows as unknown as ParsedRow[], issues: job.issues as unknown as ImportIssue[], customDefs },
       IMPORT_TEMPLATES[job.kind],
       locale,
     );

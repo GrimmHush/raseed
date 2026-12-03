@@ -485,6 +485,17 @@ describe('imports: ITEMS, ASSETS and PLAN_LINES pipelines (D-041)', () => {
       expect(ws.getRow(5).getCell(2).value).toBeNull();
     });
 
+    it('an English-locale user gets English issue words', async () => {
+      const job = await obJob();
+      await ctx.owner.user.updateMany({ where: { companyId: a.companyId, role: 'STORES_MANAGER' }, data: { locale: 'en' } });
+      const res = await report(job.id).expect(200);
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(res.body as Buffer);
+      const cell = String(wb.worksheets[0]!.getRow(3).getCell(OB.length + 1).value);
+      expect(cell).toContain('Error - Date: Ambiguous date');
+      expect(cell).toContain('"1/2/3/4"');
+    });
+
     it('re-uploading the report unchanged gives the same issue set, apart from the blanked formula cell', async () => {
       const job = await obJob();
       const res = await report(job.id).expect(200);

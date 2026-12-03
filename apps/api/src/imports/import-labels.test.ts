@@ -12,7 +12,7 @@ describe('import issue labels', () => {
       expect(ARABIC.test(w.en)).toBe(false);
       expect(ARABIC.test(w.ar)).toBe(true);
       expect(EASTERN_DIGITS.test(w.ar)).toBe(false);
-      expect(code).toBeTruthy();
+      expect(IMPORT_ISSUE_LABELS[code as keyof typeof IMPORT_ISSUE_LABELS]).toBe(w);
     }
   });
 

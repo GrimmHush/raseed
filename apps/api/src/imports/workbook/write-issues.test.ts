@@ -1,8 +1,8 @@
 import ExcelJS from 'exceljs';
-import { bilingualCustomHeader, bilingualHeader, IMPORT_TEMPLATES, type ImportCell, type ImportIssue } from '@raseed/shared';
+import { bilingualCustomHeader, bilingualHeader, IMPORT_TEMPLATES, ISSUES_HEADER, parseImportDate, type ImportCell, type ImportIssue } from '@raseed/shared';
 import type { ParsedRow } from '../pipeline/types';
-import { readWorkbook } from './read-workbook';
-import { FILE_ISSUES_SHEET, ISSUES_HEADER, issuesFileName, writeIssuesWorkbook } from './write-issues';
+import { loadWorkbook, readWorkbook } from './read-workbook';
+import { FILE_ISSUES_SHEET, issuesFileName, writeIssuesWorkbook } from './write-issues';
 
 const OB = IMPORT_TEMPLATES.OPENING_BALANCES;
 const ITEMS = IMPORT_TEMPLATES.ITEMS;
@@ -115,6 +115,20 @@ describe('writeIssuesWorkbook (Task 5)', () => {
     const out = await readWorkbook(buf, ITEMS, [size, brand]);
     expect(out.issues).toEqual([]);
     expect(out.rows).toEqual(itemRows);
+  });
+
+  it('keeps the 1904 date system: a numeric date serial re-reads as the same serial and day', async () => {
+    const serial = 44000; // a 1904-system serial; the same number means a different day in the 1900 system
+    const job = { kind: 'OPENING_BALANCES' as const, date1904: true, rows: [obRow(3, { itemCode: s('A'), qty: n(1), unitCost: n(1), date: n(serial) })], issues: [] };
+    const buf = await writeIssuesWorkbook(job, OB, 'en');
+    const loaded = await loadWorkbook(buf);
+    expect(loaded.date1904).toBe(true);
+    const out = await readWorkbook(buf, OB, []);
+    expect(out.date1904).toBe(true);
+    expect(out.rows[0]!.cells['date']).toEqual(n(serial));
+    expect(parseImportDate(out.rows[0]!.cells['date']!, { date1904: out.date1904 })).toEqual(parseImportDate(n(serial), { date1904: true }));
+    const dflt = await loadWorkbook(await writeIssuesWorkbook({ ...job, date1904: false }, OB, 'en'));
+    expect(dflt.date1904).toBe(false);
   });
 
   it('names the file import-issues-<kind>-<company day>.xlsx', () => {

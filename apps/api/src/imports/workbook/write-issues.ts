@@ -3,6 +3,7 @@ import {
   bilingualCustomHeader,
   bilingualHeader,
   EXAMPLE_MARKER,
+  ISSUES_HEADER,
   type ImportCell,
   type ImportIssue,
   type ImportKindValue,
@@ -13,8 +14,6 @@ import { ISSUE_SEVERITY_WORDS, issueWord } from '../import-labels';
 import type { ParsedRow } from '../pipeline/types';
 import { DATA_SHEET, type TemplateCustomDef } from './write-template';
 
-/** The trailing column's header. The reader recognises it and skips the column silently. */
-export const ISSUES_HEADER = 'Issues / المشاكل';
 /** Sheet 2: the file-level (row 0) findings, which have no row of their own. */
 export const FILE_ISSUES_SHEET = 'file issues';
 
@@ -28,6 +27,8 @@ const RED = 'FFC00000';
 
 /** What the report needs of a stored job. `customDefs` are the company's active custom fields of the kind. */
 export interface IssuesJob {
+  /** The upload's date system: the written workbook uses it, so numeric date serials keep their day. */
+  date1904?: boolean;
   kind: ImportKindValue;
   rows: readonly ParsedRow[];
   issues: readonly ImportIssue[];
@@ -79,6 +80,7 @@ export async function writeIssuesWorkbook(job: IssuesJob, template: ImportTempla
   const view = rtl ? { rightToLeft: true } : {};
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Raseed';
+  if (job.date1904) wb.properties.date1904 = true;
   const ws = wb.addWorksheet(DATA_SHEET, { views: [{ state: 'frozen', ySplit: 1, ...view }] });
 
   // Custom columns: those the stored rows carry (a column the file lacked stays absent), in the company's order.
