@@ -49,7 +49,9 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, accessTo
       // Needed for the httpOnly refresh cookie on /auth routes.
       credentials: 'include',
       headers: {
-        'content-type': 'application/json',
+        // A FormData body (the import upload) must carry the browser's own multipart content-type,
+        // boundary included; any value set here would replace it and the server could not split the parts.
+        ...(init.body instanceof FormData ? {} : { 'content-type': 'application/json' }),
         ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}),
         ...(init.headers as Record<string, string> | undefined),
       },

@@ -27,6 +27,8 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
   // Every role may run at least one report (D-031); the picker lists only theirs.
   { to: '/reports', labelKey: 'nav.reports' },
   { to: '/edit-requests', labelKey: 'nav.editRequests', roles: [Role.STOREKEEPER, Role.STORES_MANAGER] },
+  // Import is never a way round the catalog rule (D-029, D-039): the stores manager's alone.
+  { to: '/imports', labelKey: 'nav.imports', roles: [Role.STORES_MANAGER] },
   { to: '/settings/users', labelKey: 'nav.users', roles: COMPANY_WIDE_ROLES },
   { to: '/settings/projects', labelKey: 'nav.projects', roles: COMPANY_WIDE_ROLES },
   { to: '/settings/company', labelKey: 'nav.company', roles: [Role.MANAGEMENT] },

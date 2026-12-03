@@ -1,0 +1,103 @@
+{
+  "title": "Import centre",
+  "intro": "Bring items, opening balances, past movements, assets and plan lines in from Excel. Download the template, fill it, upload it, read the preview, then confirm. Nothing is saved until you confirm, and then the whole file is saved or none of it.",
+  "kind": "What to import",
+  "kinds": {
+    "ITEMS": "Items",
+    "OPENING_BALANCES": "Opening balances",
+    "MOVEMENTS": "Historical movements",
+    "ASSETS": "Assets",
+    "PLAN_LINES": "Plan lines"
+  },
+  "project": "Project",
+  "chooseProject": "Choose a project",
+  "downloadTemplate": "Download template",
+  "file": "Excel file (.xlsx)",
+  "upload": "Upload",
+  "uploading": "Checking the file…",
+  "downloading": "Preparing the file…",
+  "form": {
+    "missing": "These required columns are missing: {{columns}}.",
+    "duplicate": "These columns appear more than once: {{columns}}.",
+    "tooManyRows": "This file has {{rows}} rows. One upload takes at most {{max}}. Split it and upload the parts."
+  },
+  "preview": {
+    "title": "Preview: {{file}}",
+    "rows": "Rows",
+    "errors": "Errors",
+    "warnings": "Warnings",
+    "severity": "Type",
+    "row": "Row",
+    "column": "Column",
+    "issue": "Issue",
+    "value": "Value",
+    "file": "File",
+    "existingMovement": "Existing movement",
+    "error": "Error",
+    "warning": "Warning",
+    "noIssues": "No issues found. The file is ready to import.",
+    "hasErrors": "Fix the errors in the file and upload it again. The issue report lists each one beside its row.",
+    "downloadIssues": "Download issue report",
+    "acceptNegative": "I understand these items will show negative history",
+    "confirm": "Confirm import",
+    "committing": "Importing…",
+    "dataChanged": "The data changed since the upload. Review the issues below.",
+    "committed": "Imported."
+  },
+  "summary": {
+    "items": "Items added: {{n}}",
+    "categories": "Categories added: {{n}}",
+    "openingBalances": "Opening balances recorded: {{n}}",
+    "movements": "Movements recorded: {{n}}",
+    "pricePending": "Receipts waiting for a price: {{n}}",
+    "assets": "Assets added: {{n}}",
+    "planLines": "Plan lines added: {{n}}"
+  },
+  "details": {
+    "negative": "{{itemCode}} goes to {{balance}} on {{day}}",
+    "firstRow": "First seen in row {{row}}",
+    "existingName": "An asset with this name already exists",
+    "candidates": "Matches more than one category: {{names}}"
+  },
+  "status": {
+    "INVALID": "Has errors",
+    "VALIDATED": "Ready to confirm",
+    "COMMITTED": "Imported"
+  },
+  "history": {
+    "title": "Past imports",
+    "kind": "Kind",
+    "project": "Project",
+    "file": "File",
+    "status": "Status",
+    "rows": "Rows",
+    "date": "Date",
+    "who": "By",
+    "open": "Open",
+    "empty": "No imports yet."
+  },
+  "issues": {
+    "REQUIRED": "Required value is missing",
+    "INVALID_NUMBER": "Not a valid number",
+    "INVALID_DATE": "Not a valid date",
+    "AMBIGUOUS_DATE": "Ambiguous date: write it day first, like 21/8/2026",
+    "DATE_IN_FUTURE": "Date is in the future",
+    "INVALID_VALUE": "Value is not accepted",
+    "TOO_LONG": "Text is too long",
+    "FORMULA_NOT_ALLOWED": "Formulas are not allowed: paste the value instead",
+    "UNKNOWN_ITEM": "No item has this code",
+    "ITEM_INACTIVE": "The item is inactive",
+    "DUPLICATE_IN_FILE": "Repeated in this file",
+    "ALREADY_EXISTS": "Already exists",
+    "TAG_NOT_IN_LIST": "Not in the project list",
+    "CUSTOM_FIELD_INVALID": "Custom field value is not valid",
+    "NEGATIVE_BALANCE": "The balance goes below zero here",
+    "DUPLICATE_NAME": "Same name appears more than once",
+    "NEW_CATEGORY": "New category will be created",
+    "ALREADY_IMPORTED": "A file with the same rows was already imported",
+    "EXAMPLE_ROW_EDITED": "The example row was edited and is not imported",
+    "UNKNOWN_COLUMN": "Column not recognised and ignored",
+    "NOT_FOR_TYPE": "Not used for this movement type and ignored",
+    "PROJECT_ARCHIVED": "The project is archived"
+  }
+}

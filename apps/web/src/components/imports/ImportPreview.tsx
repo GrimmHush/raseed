@@ -1,0 +1,249 @@
+import { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
+import {
+  ERROR_CODES,
+  formatInt,
+  formatQty,
+  IMPORT_TEMPLATES,
+  ImportIssueCode,
+  ImportStatus,
+  type FieldDefinitionDto,
+  type ImportIssue,
+  type ImportJobDto,
+  type ImportKindValue,
+  type LocaleValue,
+} from '@raseed/shared';
+import { ApiError } from '../../api/client';
+import { useApi } from '../../api/queries';
+import { useErrorText } from '../../auth/formErrors';
+import { displayName } from '../itemName';
+import { useDownload } from '../useDownload';
+import { Alert } from '../ui/Alert';
+import { Button } from '../ui/Button';
+
+/**
+ * A template column key in the reader's language: the template's label, else the company's custom
+ * field label (either name when the reader's is blank), else the key itself.
+ */
+export function columnLabel(kind: ImportKindValue, key: string, customFields: readonly FieldDefinitionDto[], locale: LocaleValue): string {
+  const column = IMPORT_TEMPLATES[kind].columns.find((c) => c.key === key);
+  if (column) return locale === 'ar' ? column.labelAr : column.labelEn;
+  const field = customFields.find((f) => f.key === key);
+  if (field) return (locale === 'ar' ? field.labelAr || field.labelEn : field.labelEn || field.labelAr) || key;
+  return key;
+}
+
+/** The summary keys the pipelines write, in the order they are shown. An unknown key is skipped, never printed raw. */
+const SUMMARY_KEYS = ['items', 'categories', 'openingBalances', 'movements', 'pricePending', 'assets', 'planLines'] as const;
+
+const isErrorFirst = (a: ImportIssue, b: ImportIssue) =>
+  (a.severity === b.severity ? 0 : a.severity === 'ERROR' ? -1 : 1) || a.row - b.row;
+
+/** The details worth reading beside an issue's words; the shapes the API is known to send, nothing else. */
+function detailText(issue: ImportIssue, t: TFunction, locale: LocaleValue): string | null {
+  const d = issue.detail ?? {};
+  switch (issue.code) {
+    case ImportIssueCode.NEGATIVE_BALANCE:
+      if (typeof d.balance !== 'string') return null;
+      return t('imports:details.negative', {
+        itemCode: typeof d.itemCode === 'string' ? d.itemCode : '',
+        balance: formatQty(d.balance, locale),
+        day: typeof d.day === 'string' ? d.day : '',
+      });
+    case ImportIssueCode.DUPLICATE_IN_FILE:
+    case ImportIssueCode.DUPLICATE_NAME:
+      if (typeof d.firstRow === 'number') return t('imports:details.firstRow', { row: formatInt(d.firstRow, locale) });
+      if (d.existing === true) return t('imports:details.existingName');
+      return null;
+    case ImportIssueCode.CUSTOM_FIELD_INVALID:
+      return typeof d.reason === 'string' ? t(`common:customFields.reason.${d.reason}`, { defaultValue: '' }) || null : null;
+    case ImportIssueCode.INVALID_VALUE: {
+      if (d.reason !== 'AMBIGUOUS_CATEGORY' || !Array.isArray(d.candidates)) return null;
+      const names = (d.candidates as { nameEn?: string | null; nameAr?: string | null }[])
+        .map((c) => displayName({ nameEn: c.nameEn ?? null, nameAr: c.nameAr ?? null }, locale))
+        .join(locale === 'ar' ? '، ' : ', ');
+      return t('imports:details.candidates', { names });
+    }
+    default:
+      return null;
+  }
+}
+
+interface ImportPreviewProps {
+  /** The job as uploaded or opened from history. The parent keys this component by job id. */
+  initial: ImportJobDto;
+  /** The kind's custom field definitions, for the labels of their columns. */
+  customFields: readonly FieldDefinitionDto[];
+  /** After a commit attempt that may have changed the job, so the history can be read again. */
+  onSettled: () => void;
+}
+
+/**
+ * The preview of one import job (D-039, D-042): counts, the issues (errors first), the issue report,
+ * the negative-balance acknowledgement, and the commit with every outcome the API gives.
+ */
+export function ImportPreview({ initial, customFields, onSettled }: ImportPreviewProps) {
+  const { t, i18n } = useTranslation(['imports', 'common']);
+  const locale = i18n.language as LocaleValue;
+  const api = useApi();
+  const { forError } = useErrorText();
+  const report = useDownload();
+  const [job, setJob] = useState(initial);
+  const [accepted, setAccepted] = useState(false);
+  const [changed, setChanged] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const issues = useMemo(() => [...job.issues].sort(isErrorFirst), [job.issues]);
+  const errors = issues.filter((i) => i.severity === 'ERROR').length;
+  const warnings = issues.length - errors;
+  const negatives = issues.some((i) => i.code === ImportIssueCode.NEGATIVE_BALANCE);
+  const committed = job.status === ImportStatus.COMMITTED;
+  const canConfirm = job.status === ImportStatus.VALIDATED && errors === 0 && (!negatives || accepted) && !busy;
+
+  const reload = async () => {
+    try {
+      setJob(await api.getImport(job.id));
+    } catch {
+      // The error already shown says what happened; the stale preview stays.
+    }
+  };
+
+  const commit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await api.commitImport(job.id, negatives && accepted);
+      setJob(next);
+      setAccepted(false);
+      // INVALID (new errors) or VALIDATED (the negative positions moved): the data changed since the upload.
+      setChanged(next.status !== ImportStatus.COMMITTED);
+      onSettled();
+    } catch (failure) {
+      setError(forError(failure));
+      setAccepted(false);
+      const code = failure instanceof ApiError ? failure.code : null;
+      if (
+        code === ERROR_CODES.IMPORT_NEGATIVE_NOT_ACCEPTED ||
+        code === ERROR_CODES.IMPORT_HAS_ERRORS ||
+        code === ERROR_CODES.IMPORT_ALREADY_COMMITTED
+      ) {
+        await reload();
+        onSettled();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const severityWord = (s: ImportIssue['severity']) => (s === 'ERROR' ? t('preview.error') : t('preview.warning'));
+  const rowText = (issue: ImportIssue) => {
+    if (issue.row > 0) return formatInt(issue.row, locale);
+    return issue.detail?.movementId ? t('preview.existingMovement') : t('preview.file');
+  };
+
+  return (
+    <section aria-labelledby="import-preview-title" className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
+      <h2 id="import-preview-title" className="text-lg font-bold text-slate-900">
+        {t('preview.title', { file: job.fileName })}
+      </h2>
+
+      <dl className="grid grid-cols-3 gap-3 text-center">
+        <div className="rounded-lg bg-slate-50 p-3">
+          <dt className="text-xs font-semibold text-slate-600">{t('preview.rows')}</dt>
+          <dd data-testid="count-rows" className="text-xl font-bold tabular-nums text-slate-900">{formatInt(job.rowCount, locale)}</dd>
+        </div>
+        <div className="rounded-lg bg-red-50 p-3">
+          <dt className="text-xs font-semibold text-red-800">{t('preview.errors')}</dt>
+          <dd data-testid="count-errors" className="text-xl font-bold tabular-nums text-red-900">{formatInt(errors, locale)}</dd>
+        </div>
+        <div className="rounded-lg bg-amber-50 p-3">
+          <dt className="text-xs font-semibold text-amber-800">{t('preview.warnings')}</dt>
+          <dd data-testid="count-warnings" className="text-xl font-bold tabular-nums text-amber-900">{formatInt(warnings, locale)}</dd>
+        </div>
+      </dl>
+
+      {changed && <Alert tone="warning">{t('preview.dataChanged')}</Alert>}
+      {error && <Alert>{error}</Alert>}
+
+      {committed && job.summary && (
+        <div role="status" className="space-y-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">
+          <p className="font-semibold">{t('preview.committed')}</p>
+          <ul className="space-y-0.5">
+            {SUMMARY_KEYS.filter((k) => typeof job.summary?.[k] === 'number').map((k) => (
+              <li key={k}>{t(`summary.${k}`, { n: formatInt(job.summary![k] as number, locale) })}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {issues.length === 0 && !committed && <p className="text-sm text-slate-700">{t('preview.noIssues')}</p>}
+      {errors > 0 && !committed && <p className="text-sm text-slate-700">{t('preview.hasErrors')}</p>}
+
+      {issues.length > 0 && (
+        <div className="overflow-x-auto rounded-lg border border-slate-200">
+          <table className="w-full text-sm">
+            <thead className="bg-slate-50">
+              <tr>
+                <th scope="col" className="px-3 py-2 text-start font-semibold text-slate-700">{t('preview.severity')}</th>
+                <th scope="col" className="px-3 py-2 text-start font-semibold text-slate-700">{t('preview.row')}</th>
+                <th scope="col" className="px-3 py-2 text-start font-semibold text-slate-700">{t('preview.column')}</th>
+                <th scope="col" className="px-3 py-2 text-start font-semibold text-slate-700">{t('preview.issue')}</th>
+                <th scope="col" className="px-3 py-2 text-start font-semibold text-slate-700">{t('preview.value')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {issues.map((issue, index) => {
+                const detail = detailText(issue, t, locale);
+                return (
+                  <tr key={index} data-severity={issue.severity} className="border-t border-slate-100 align-top">
+                    <td className={`px-3 py-2 font-semibold ${issue.severity === 'ERROR' ? 'text-red-800' : 'text-amber-800'}`}>
+                      {severityWord(issue.severity)}
+                    </td>
+                    <td className="px-3 py-2 tabular-nums">{rowText(issue)}</td>
+                    <td className="px-3 py-2">{issue.column ? columnLabel(job.kind, issue.column, customFields, locale) : ''}</td>
+                    <td className="px-3 py-2">
+                      <div>{t(`issues.${issue.code}`, { defaultValue: issue.code })}</div>
+                      {detail && <div className="text-xs text-slate-600"><bdi>{detail}</bdi></div>}
+                    </td>
+                    <td className="px-3 py-2">{issue.value !== undefined && <bdi>{issue.value}</bdi>}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-3">
+        {issues.length > 0 && (
+          <Button variant="ghost" className="min-h-11" disabled={report.busy} onClick={() => void report.run(() => api.downloadImportIssues(job.id))}>
+            {t('preview.downloadIssues')}
+          </Button>
+        )}
+        {report.busy && <p role="status" className="text-sm text-slate-600">{t('downloading')}</p>}
+      </div>
+      {report.error && <Alert>{report.error}</Alert>}
+
+      {!committed && job.status === ImportStatus.VALIDATED && negatives && errors === 0 && (
+        <label className="flex min-h-11 items-center gap-3 text-sm font-semibold text-slate-800">
+          <input
+            type="checkbox"
+            className="size-5"
+            checked={accepted}
+            onChange={(event) => setAccepted(event.target.checked)}
+          />
+          {t('preview.acceptNegative')}
+        </label>
+      )}
+
+      {!committed && (
+        <Button className="min-h-11" disabled={!canConfirm} loading={busy} onClick={() => void commit()}>
+          {t('preview.confirm')}
+        </Button>
+      )}
+      {busy && <p role="status" className="text-sm text-slate-600">{t('preview.committing')}</p>}
+    </section>
+  );
+}
