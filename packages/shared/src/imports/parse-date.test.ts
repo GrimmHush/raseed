@@ -47,6 +47,11 @@ describe('parseImportDate', () => {
     },
   );
 
+  it('returns frozen results', () => {
+    expect(Object.isFrozen(day(s('RETURN')))).toBe(true);
+    expect(Object.isFrozen(day(s('21/8//26')))).toBe(true);
+  });
+
   it('refuses formulas, blanks and serials out of range', () => {
     expect(day({ t: 'f' })).toEqual({ ok: false, reason: 'INVALID' });
     expect(day(null)).toEqual({ ok: false, reason: 'INVALID' });

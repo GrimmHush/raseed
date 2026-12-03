@@ -65,6 +65,7 @@ describe('template limits match the create schemas', () => {
     expect(accepts(dp(c.dp! + 1))).toBe(false);
   });
 
+  // itemCode (max 50) is the same field as ITEMS.code, probed above; OPENING_BALANCES qty shares movementBase.qty with MOVEMENTS.qty.
   it('is complete: every text/decimal column with a limit is probed', () => {
     const probed = new Set([...TEXT, ...DEC].map(([k, key]) => `${k}.${key}`));
     for (const kind of Object.values(ImportKind)) {

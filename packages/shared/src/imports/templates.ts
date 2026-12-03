@@ -195,7 +195,7 @@ export function bilingualCustomHeader(d: ImportCustomDef): string {
 const norm = (s: string) => cleanCellText(s).replace(/\s+/g, ' ').toLowerCase();
 
 /** Header text without a trailing required marker. */
-const stripStar = (s: string) => norm(s.replace(/\s*\*+\s*$/, ''));
+const stripStar = (s: string) => norm(cleanCellText(s).replace(/\s*\*+\s*$/, ''));
 
 /**
  * The column key a header cell names, or null (D-040, A6). Case-insensitive and trimmed, ignoring a trailing `*`.
