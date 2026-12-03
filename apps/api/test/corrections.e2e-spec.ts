@@ -449,6 +449,101 @@ describe('voids and corrections', () => {
     });
   });
 
+  /**
+   * D-037: inside a stretch that was already negative, a correction's replacement may take over its target's
+   * position if it leaves the balance there no lower than the target did. No HTTP path writes a negative ledger
+   * (D-016 refuses it), so the history is written through the admin connection into this spec's company, with
+   * a matching `item_balances` row. Every row is a week old or less, and the correcting user is the stores
+   * manager, who has neither the 24h window nor the back-date limit.
+   */
+  describe('inside a negative stretch (D-037)', () => {
+    /** One raw row per [type, qty, days ago], ordered by `createdAt` as they are listed; returns their ids. */
+    async function writeHistory(rows: readonly ['RECEIPT' | 'ISSUE', string, number][], finalQty: string) {
+      const ids: string[] = [];
+      for (const [i, [type, qty, daysAgo]] of rows.entries()) {
+        const row = await ctx.owner.movement.create({
+          data: {
+            companyId,
+            projectId,
+            itemId,
+            type,
+            direction: type === 'RECEIPT' ? 'IN' : 'OUT',
+            qty,
+            unitPrice: type === 'RECEIPT' ? '800' : null,
+            occurredAt: new Date(Date.now() - daysAgo * DAY),
+            createdAt: new Date(Date.now() - (rows.length - i) * HOUR),
+            createdById: sm.id,
+          },
+        });
+        ids.push(row.id);
+      }
+      await ctx.owner.itemBalance.create({ data: { companyId, projectId, itemId, qty: finalQty, avgCost: '800', value: '0' } });
+      return ids;
+    }
+
+    const occurredAtOf = async (id: string) => (await movementRow(id)).occurredAt.toISOString();
+
+    /** Receipt 10 (day 1), issue 15 (day 2, -5), issue 2 (day 3, -7), receipt 20 (day 5, 13). */
+    const stretch = () =>
+      writeHistory(
+        [
+          ['RECEIPT', '10', 6],
+          ['ISSUE', '15', 5],
+          ['ISSUE', '2', 4],
+          ['RECEIPT', '20', 2],
+        ],
+        '13',
+      );
+
+    it('lowering the day-3 issue to 1 (-6 where it read -7) succeeds', async () => {
+      const [, , day3] = await stretch();
+      const res = await correct(day3!, issueBody({ qty: '1', occurredAt: await occurredAtOf(day3!) }), sm.token).expect(201);
+      expect(res.body.replacement).toMatchObject({ type: 'ISSUE', qty: '1', replacesMovementId: day3 });
+      expect(await balanceOf()).toBe('14');
+    });
+
+    it('raising the day-3 issue to 3 (-8 where it read -7) is INSUFFICIENT_STOCK at the replacement, and writes nothing', async () => {
+      const [, day2, day3] = await stretch();
+      const res = await correct(day3!, issueBody({ qty: '3', occurredAt: await occurredAtOf(day3!) }), sm.token).expect(409);
+      expect(res.body.code).toBe(ERROR_CODES.INSUFFICIENT_STOCK);
+      expect(res.body.details.addedAt).toHaveLength(1);
+      // The refused replacement was rolled back, so its id is the one position nobody else holds.
+      expect(res.body.details.negativeAt).toEqual([day2, res.body.details.addedAt[0]]);
+      expect(await voidRows()).toBe(0);
+      expect((await movementRow(day3!)).voided).toBe(false);
+      expect(await balanceOf()).toBe('13');
+    });
+
+    it('a replacement landing where the ledger was not negative has nothing to take over: 409', async () => {
+      // Receipt 10 (day 1), issue 4 (day 2, 6), issue 8 (day 3, -2); the day-2 issue corrected to 12 reads -2.
+      const [, day2, day3] = await writeHistory(
+        [
+          ['RECEIPT', '10', 6],
+          ['ISSUE', '4', 5],
+          ['ISSUE', '8', 4],
+        ],
+        '-2',
+      );
+      const res = await correct(day2!, issueBody({ qty: '12', occurredAt: await occurredAtOf(day2!) }), sm.token).expect(409);
+      expect(res.body.code).toBe(ERROR_CODES.INSUFFICIENT_STOCK);
+      // The replacement (rolled back, so known only by this id) reads -2 where the ledger held 6; day 3 reads -10.
+      expect(res.body.details.addedAt).toHaveLength(1);
+      const [replacementId] = res.body.details.addedAt as string[];
+      expect(replacementId).not.toBe(day3);
+      expect(res.body.details.negativeAt).toEqual([replacementId, day3]);
+      expect(await voidRows()).toBe(0);
+    });
+
+    it('a plain new issue back-dated into the stretch is still refused at its own position (D-016)', async () => {
+      await stretch();
+      const res = await issue({ qty: '1', occurredAt: ago(3 * DAY) }, sm.token).expect(409);
+      expect(res.body.code).toBe(ERROR_CODES.INSUFFICIENT_STOCK);
+      // The positional guard refused it, not the cached-balance compare (13 covers 1).
+      expect(res.body.details.addedAt).toHaveLength(1);
+      expect(await balanceOf()).toBe('13');
+    });
+  });
+
   describe('the card', () => {
     it('returns actions per row matching actionsFor', async () => {
       const fresh = (await receipt().expect(201)).body;

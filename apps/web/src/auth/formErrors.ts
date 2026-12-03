@@ -85,3 +85,16 @@ export function useErrorText() {
 
   return { forCode, forError, forIssues };
 }
+
+/**
+ * The per-key refusals of a 422 CUSTOM_FIELD_INVALID (details.fields: [{ key, reason }]), or an empty list for any
+ * other failure. The reason is looked up under `common:customFields.reason.*` by the inputs.
+ */
+export function customFieldIssues(error: unknown): { key: string; reason: string }[] {
+  if (!(error instanceof ApiError) || error.code !== ERROR_CODES.CUSTOM_FIELD_INVALID) return [];
+  const fields = (error.details as { fields?: unknown } | undefined)?.fields;
+  if (!Array.isArray(fields)) return [];
+  return fields.filter(
+    (f): f is { key: string; reason: string } => typeof f === 'object' && f !== null && typeof f.key === 'string' && typeof f.reason === 'string',
+  );
+}

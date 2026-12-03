@@ -25,6 +25,7 @@ export const TENANT_MODELS: Record<string, 'id' | 'companyId'> = {
   ProjectItemSetting: 'companyId',
   Asset: 'companyId',
   AssetAssignment: 'companyId',
+  FieldDefinition: 'companyId',
 };
 
 /** Models deliberately NOT tenant-scoped. Kept explicit so the guard test can tell "global" from "forgotten". */

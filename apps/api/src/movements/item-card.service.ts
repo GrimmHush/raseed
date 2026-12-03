@@ -57,6 +57,7 @@ const PAGE_SELECT = {
   apartment: true,
   element: true,
   supervisor: true,
+  customFields: true,
   createdById: true,
   transferLineId: true,
   transferLine: { select: { transferId: true } },
@@ -224,6 +225,8 @@ export class ItemCardService {
         apartment: m.apartment,
         element: m.element,
         supervisor: m.supervisor,
+        // The stored custom values, so a correction started from the card begins from them (D-035).
+        customFields: m.customFields ?? null,
         // Struck through (section 7.4): reversed by a VOID. Not the same as `inBalance`, which
         // is also false for the VOID row that cancelled it.
         voided,

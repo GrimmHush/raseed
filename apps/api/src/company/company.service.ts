@@ -11,6 +11,7 @@ const COMPANY_SELECT = {
   backdateLimitDays: true,
   expiryAlertDays: true,
   transferOverdueDays: true,
+  hiddenIssueFields: true,
 } as const;
 
 /**
@@ -33,7 +34,7 @@ export class CompanyService {
     const { companyId } = currentTenant();
     const before = await this.get();
     const after = await this.prisma.db.company.update({ where: { id: companyId }, data: input, select: COMPANY_SELECT });
-    const changed = (Object.keys(input) as (keyof UpdateCompanyInput)[]).filter((key) => before[key] !== after[key]);
+    const changed = (Object.keys(input) as (keyof UpdateCompanyInput)[]).filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]));
     if (changed.length > 0) {
       await this.audit.record({
         action: 'COMPANY_UPDATED',

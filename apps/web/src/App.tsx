@@ -8,6 +8,7 @@ import { AssetDetail } from './routes/AssetDetail';
 import { Assets } from './routes/Assets';
 import { AuditLog } from './routes/AuditLog';
 import { CompanySettings } from './routes/CompanySettings';
+import { CustomFieldsSettings } from './routes/CustomFieldsSettings';
 import { Catalog } from './routes/Catalog';
 import { Dashboard } from './routes/Dashboard';
 import { EditRequests } from './routes/EditRequests';
@@ -55,6 +56,11 @@ export const appRoutes: RouteObject[] = [
   {
     path: '/settings/company',
     element: <RequireAuth><RequireRole roles={[Role.MANAGEMENT]}><CompanySettings /></RequireRole></RequireAuth>,
+  },
+  // Custom field definitions are management's alone (D-035).
+  {
+    path: '/settings/custom-fields',
+    element: <RequireAuth><RequireRole roles={[Role.MANAGEMENT]}><CustomFieldsSettings /></RequireRole></RequireAuth>,
   },
   // Every role reads the catalog; only the stores manager writes it (section 4), so the write screens are guarded.
   { path: '/items', element: <RequireAuth><Catalog /></RequireAuth> },

@@ -195,7 +195,7 @@ export class TransfersService {
       outs.push({ lineId: line.id, movementId: out.id });
     }
 
-    await this.valuation.assertNoNewNegatives({ keys, insertedIds: outs.map((o) => o.movementId), voidedIds: [] });
+    await this.valuation.assertNoNewNegatives({ keys, insertedIds: outs.map((o) => o.movementId), voidedIds: [], replaces: [] });
 
     // The recompute above already carried each new TRANSFER_OUT's cost onto its line (D-018);
     // written again here from the stored row, so the line's cost never depends on that detail.
@@ -351,7 +351,7 @@ export class TransfersService {
 
     // Reversing an outbound row only raises the balance, so this cannot refuse; it is the guard
     // anyway, told about every row inserted and flipped, so the cancel is judged like any write.
-    await this.valuation.assertNoNewNegatives({ keys, insertedIds: voids, voidedIds: outs });
+    await this.valuation.assertNoNewNegatives({ keys, insertedIds: voids, voidedIds: outs, replaces: [] });
 
     await this.audit.record({
       action: 'TRANSFER_CANCELLED',

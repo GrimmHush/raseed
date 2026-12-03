@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { ERROR_CODES, type CreateItemInput, type ItemQuery, type UpdateItemInput } from '@raseed/shared';
+import { CustomFieldEntity, ERROR_CODES, type CreateItemInput, type ItemQuery, type UpdateItemInput } from '@raseed/shared';
 import { AuditService } from '../audit/audit.service';
+import { CustomFieldsService } from '../custom-fields/custom-fields.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
@@ -55,8 +56,17 @@ function plain(value: unknown): Prisma.InputJsonValue | null {
   return value as Prisma.InputJsonValue;
 }
 
+/** Key order is not a difference: a merged customFields object may list its keys differently from the stored one. */
+function stable(value: unknown): string {
+  return JSON.stringify(value, (_k, v: unknown) =>
+    v !== null && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)))
+      : v,
+  );
+}
+
 function sameValue(a: unknown, b: unknown): boolean {
-  return JSON.stringify(plain(a)) === JSON.stringify(plain(b));
+  return stable(plain(a)) === stable(plain(b));
 }
 
 function encodeCursor(row: { code: string; id: string }): string {
@@ -78,6 +88,7 @@ export class ItemsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly fields: CustomFieldsService,
   ) {}
 
   /** Cursor-paginated on (code, id). Both names are returned; choosing one is the web app's job (HANDOVER section 12). */
@@ -132,6 +143,7 @@ export class ItemsService {
   }
 
   async create(input: CreateItemInput) {
+    const customFields = await this.fields.validate(CustomFieldEntity.ITEM, input.customFields ?? undefined, { mode: 'create' });
     let item;
     try {
       item = await this.prisma.db.item.create({
@@ -148,7 +160,7 @@ export class ItemsService {
           m2PerBox: input.m2PerBox ?? null,
           imageUrl: input.imageUrl ?? null,
           notes: input.notes ?? null,
-          customFields: input.customFields ?? Prisma.DbNull,
+          customFields: customFields ?? Prisma.DbNull,
         }),
         select: ITEM_SELECT,
       });
@@ -176,11 +188,21 @@ export class ItemsService {
       if (movements > 0) throw DomainException.conflict(ERROR_CODES.ITEM_CODE_IMMUTABLE, { itemId: id });
     }
 
+    // Absent leaves the stored values alone (and unchecked); sent, they replace the active fields (D-035).
+    let customFields: Record<string, unknown> | null | undefined;
+    if (input.customFields !== undefined) {
+      customFields = await this.fields.validate(CustomFieldEntity.ITEM, input.customFields ?? {}, {
+        mode: 'update',
+        stored: before.customFields as Record<string, unknown> | null,
+      });
+    }
+    const checked = { ...input, customFields };
+
     const data: Record<string, unknown> = {};
     const previous: Record<string, Prisma.InputJsonValue | null> = {};
     const after: Record<string, Prisma.InputJsonValue | null> = {};
     for (const key of EDITABLE) {
-      const value = input[key];
+      const value = checked[key];
       if (value === undefined || sameValue(value, before[key])) continue;
       // A Json column takes Prisma.DbNull, not a bare null, to store SQL NULL.
       data[key] = key === 'customFields' && value === null ? Prisma.DbNull : value;

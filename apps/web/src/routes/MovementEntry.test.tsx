@@ -224,6 +224,45 @@ describe('MovementEntry', () => {
     expect(screen.getByLabelText('Quantity')).toHaveValue('');
   });
 
+
+  it('an issue carries the supervisor and the custom fields, and drops a field the company hides', async () => {
+    const mock = open('STOREKEEPER', {
+      '/company': reply(200, { hiddenIssueFields: ['apartment'] }),
+      '/custom-fields?entity=MOVEMENT': reply(200, [
+        { id: 'f1', entity: 'MOVEMENT', key: 'gate', labelEn: 'Gate', labelAr: null, type: 'SELECT', required: false, options: ['North', 'South'], active: true, sortOrder: 0 },
+        { id: 'f2', entity: 'MOVEMENT', key: 'load', labelEn: 'Load', labelAr: null, type: 'NUMBER', required: false, options: [], active: true, sortOrder: 1 },
+      ]),
+      '/movements/issue': created('ISSUE'),
+    });
+    const u = userEvent.setup();
+    await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+    await pickCement(u);
+    await screen.findByText(para('Available: 5 bag'));
+    expect(screen.queryByLabelText('Apartment')).not.toBeInTheDocument();
+    await u.type(screen.getByLabelText('Supervisor'), 'Hassan');
+    await u.selectOptions(await screen.findByLabelText('Gate'), 'South');
+    await u.type(screen.getByLabelText('Load'), '١٬٢٠٠٫٥');
+    setQty('4');
+    await submit(u);
+    expect(await screen.findByText('Movement recorded.')).toBeInTheDocument();
+    expect(bodyOf(posts(mock, '/movements/issue')[0])).toMatchObject({ supervisor: 'Hassan', customFields: { gate: 'South', load: '1200.5' } });
+  });
+
+  it('shows a CUSTOM_FIELD_INVALID reason under its field', async () => {
+    open('STOREKEEPER', {
+      '/custom-fields?entity=MOVEMENT': reply(200, [
+        { id: 'f1', entity: 'MOVEMENT', key: 'gate', labelEn: 'Gate', labelAr: null, type: 'TEXT', required: true, options: [], active: true, sortOrder: 0 },
+      ]),
+      '/movements/receipt': reply(422, { code: 'CUSTOM_FIELD_INVALID', details: { fields: [{ key: 'gate', reason: 'REQUIRED' }] } }),
+    });
+    const u = userEvent.setup();
+    await pickCement(u);
+    await screen.findByText(para('Available: 5 bag'));
+    setQty('4');
+    await submit(u);
+    expect(await screen.findByText('This field is required.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Gate *')).toHaveAccessibleDescription('This field is required.');
+  });
   it('an over-plan issue offers Request approval, which posts kind ISSUE with the same body', async () => {
     const lines = [{ planLineId: 'L1', planned: '10', actual: '8', requested: '4' }];
     const mock = open('STOREKEEPER', {
@@ -581,6 +620,26 @@ describe('MovementEntry', () => {
       await u.selectOptions(screen.getByLabelText('Reason'), 'EXCESS');
       await submit(u);
       expect(await screen.findByText('The returned quantity is more than was issued.')).toBeInTheDocument();
+    });
+
+    it('the correct mode prefills custom fields from the corrected movement and sends them in the replacement', async () => {
+      const mock = open(
+        'STOREKEEPER',
+        {
+          ...editable,
+          '/custom-fields?entity=MOVEMENT': reply(200, [
+            { id: 'f1', entity: 'MOVEMENT', key: 'gate', labelEn: 'Gate', labelAr: null, type: 'TEXT', required: false, options: [], active: true, sortOrder: 0 },
+          ]),
+          '/movements/m1/correct': reply(201, { void: {}, replacement: {} }),
+        },
+        { path: '/movements/:id/correct', to: '/movements/m1/correct', state: { movement: { ...movement, customFields: { gate: 'North' } } }, mode: 'correct' },
+      );
+      const u = userEvent.setup();
+      expect(await screen.findByLabelText('Gate')).toHaveValue('North');
+      await u.type(screen.getByLabelText('Reason for the change'), 'Miscounted');
+      await u.click(screen.getByRole('button', { name: 'Submit correction' }));
+      await waitFor(() => expect(posts(mock, '/movements/m1/correct')).toHaveLength(1));
+      expect(bodyOf(posts(mock, '/movements/m1/correct')[0]).replacement).toMatchObject({ customFields: { gate: 'North' } });
     });
 
     it('the correct mode prefills qty and locks the type, and submits replacement and reason', async () => {

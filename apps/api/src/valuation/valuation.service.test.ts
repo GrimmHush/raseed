@@ -241,7 +241,7 @@ describe('ValuationService.assertNoNewNegatives', () => {
    */
   it('passes a healthy ledger on the recompute alone, with exactly one ledger read', async () => {
     const { db, service } = guardOver([ledgerRow(A, 'IN', '10', 1), ledgerRow(B, 'OUT', '4', 2)]);
-    await run(() => service.assertNoNewNegatives({ keys: ledgerOf, insertedIds: [B], voidedIds: [] }));
+    await run(() => service.assertNoNewNegatives({ keys: ledgerOf, insertedIds: [B], voidedIds: [], replaces: [] }));
     expect(db.movement.findMany).toHaveBeenCalledTimes(1);
     expect(db.itemBalance.upsert).toHaveBeenCalledTimes(1);
   });
@@ -255,7 +255,7 @@ describe('ValuationService.assertNoNewNegatives', () => {
       ledgerRow(C, 'OUT', '1', 4),
     ]);
     await expect(
-      run(() => service.assertNoNewNegatives({ keys: ledgerOf, insertedIds: [C], voidedIds: [] })),
+      run(() => service.assertNoNewNegatives({ keys: ledgerOf, insertedIds: [C], voidedIds: [], replaces: [] })),
     ).resolves.toBeUndefined();
     // The "before" ledger is rebuilt from the rows the recompute read, not read again.
     expect(db.movement.findMany).toHaveBeenCalledTimes(1);
@@ -269,7 +269,7 @@ describe('ValuationService.assertNoNewNegatives', () => {
       ledgerRow(B, 'OUT', '15', 2),
     ]);
     await expect(
-      run(() => service.assertNoNewNegatives({ keys: ledgerOf, insertedIds: [C], voidedIds: [] })),
+      run(() => service.assertNoNewNegatives({ keys: ledgerOf, insertedIds: [C], voidedIds: [], replaces: [] })),
     ).rejects.toMatchObject({
       code: ERROR_CODES.INSUFFICIENT_STOCK,
       details: { projectId: PROJECT, itemId: ITEM, negativeAt: [C, B], addedAt: [C] },
@@ -289,7 +289,7 @@ describe('ValuationService.assertNoNewNegatives', () => {
       { ...ledgerRow(V, 'OUT', '5', 4), type: 'VOID', unitPrice: null, voidsMovementId: B },
     ]);
     await expect(
-      run(() => service.assertNoNewNegatives({ keys: ledgerOf, insertedIds: [V], voidedIds: [B] })),
+      run(() => service.assertNoNewNegatives({ keys: ledgerOf, insertedIds: [V], voidedIds: [B], replaces: [] })),
     ).rejects.toMatchObject({
       code: ERROR_CODES.INSUFFICIENT_STOCK,
       details: { negativeAt: [C], addedAt: [C] },
@@ -310,14 +310,123 @@ describe('ValuationService.assertNoNewNegatives', () => {
       { ...ledgerRow(V, 'OUT', '5', 4), type: 'VOID', unitPrice: null, voidsMovementId: B },
     ]);
     await expect(
-      run(() => service.assertNoNewNegatives({ keys: ledgerOf, insertedIds: [V, R], voidedIds: [B] })),
+      run(() => service.assertNoNewNegatives({ keys: ledgerOf, insertedIds: [V, R], voidedIds: [B], replaces: [] })),
     ).resolves.toBeUndefined();
+  });
+
+  /**
+   * D-037: a correction voids target T and inserts replacement R at T's date. Inside a stretch
+   * that was already negative, R's position reads "added" by id; it is forgiven when T was
+   * negative before and R's balance after is no lower than T's before.
+   */
+  describe('a replacement taking over its target (D-037)', () => {
+    const T = 'abababab-abab-4bab-8bab-abababababab';
+    const R = 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd';
+    const replaces = [{ replacementId: R, targetId: T }];
+
+    /** Receipt 10, issue 15 (-5), T: issue 2 (-7) voided, R at T's date, VOID of T, receipt 20. */
+    function corrected(rQty: string, later: ReturnType<typeof ledgerRow>[] = []) {
+      return guardOver([
+        ledgerRow(A, 'IN', '10', 1),
+        ledgerRow(B, 'OUT', '15', 2),
+        { ...ledgerRow(T, 'OUT', '2', 3), voided: true },
+        { ...ledgerRow(R, 'OUT', rQty, 3), createdAt: new Date(10) },
+        { ...ledgerRow(V, 'IN', '2', 3), type: 'VOID', unitPrice: null, voidsMovementId: T, createdAt: new Date(11) },
+        ...later,
+        ledgerRow(D, 'IN', '20', 5),
+      ]);
+    }
+    const judge = (service: ValuationService, extra: Partial<{ replaces: typeof replaces }> = {}) =>
+      run(() => service.assertNoNewNegatives({ keys: ledgerOf, insertedIds: [V, R], voidedIds: [T], replaces, ...extra }));
+
+    it('passes a replacement that leaves its position higher than the target did (-6 over -7)', async () => {
+      await expect(judge(corrected('1').service)).resolves.toBeUndefined();
+    });
+
+    it('passes a replacement that leaves its position exactly where the target did (a tag-only correction)', async () => {
+      await expect(judge(corrected('2').service)).resolves.toBeUndefined();
+    });
+
+    it('refuses a replacement that deepens its position (-8 under -7), with addedAt naming it', async () => {
+      await expect(judge(corrected('3').service)).rejects.toMatchObject({
+        code: ERROR_CODES.INSUFFICIENT_STOCK,
+        details: { negativeAt: [B, R], addedAt: [R] },
+      });
+    });
+
+    it('forgives nothing without the replaces entry (every other caller passes [])', async () => {
+      await expect(judge(corrected('1').service, { replaces: [] })).rejects.toMatchObject({
+        details: { addedAt: [R] },
+      });
+    });
+
+    it('still refuses a later row it newly drives negative; the forgiven replacement is not in addedAt', async () => {
+      // R (-7) takes over T's -7; after it a receipt of 8 (1) and a new issue F of 2 (-1), a position no row held.
+      const E = '12121212-1212-4212-8212-121212121212';
+      const F = '34343434-3434-4434-8434-343434343434';
+      const { service } = corrected('2', [
+        { ...ledgerRow(E, 'IN', '8', 4) },
+        { ...ledgerRow(F, 'OUT', '2', 4), createdAt: new Date(12) },
+      ]);
+      await expect(
+        run(() =>
+          service.assertNoNewNegatives({ keys: ledgerOf, insertedIds: [V, R, F], voidedIds: [T], replaces }),
+        ),
+      ).rejects.toMatchObject({ details: { negativeAt: [B, R, F], addedAt: [F] } });
+    });
+
+    /**
+     * Ruling T5-c: R is judged where it lands. Moved earlier, to a spot where the ledger held stock,
+     * it creates a negative D-016 forbids, however deep T's old position was.
+     */
+    it('refuses a replacement moved earlier to a spot that was not negative before', async () => {
+      // Receipt 10 (d1), issue 15 (d2, -5), receipt 20 (d2.5, 15), T: issue 22 (d3, -7), receipt 20 (d5, 13).
+      // T corrected to an issue of 12 dated d1.5: after, 10, R -2, -17, 3, 23 -- but before, d1.5 held 10.
+      const E = '12121212-1212-4212-8212-121212121212';
+      const { service } = guardOver([
+        ledgerRow(A, 'IN', '10', 10),
+        { ...ledgerRow(R, 'OUT', '12', 15), createdAt: new Date(100) },
+        ledgerRow(B, 'OUT', '15', 20),
+        ledgerRow(E, 'IN', '20', 25),
+        { ...ledgerRow(T, 'OUT', '22', 30), voided: true },
+        { ...ledgerRow(V, 'IN', '22', 30), type: 'VOID', unitPrice: null, voidsMovementId: T, createdAt: new Date(101) },
+        ledgerRow(D, 'IN', '20', 50),
+      ]);
+      await expect(judge(service)).rejects.toMatchObject({
+        code: ERROR_CODES.INSUFFICIENT_STOCK,
+        details: { negativeAt: [R, B], addedAt: [R] },
+      });
+    });
+
+    it('passes a tag-only correction that sorts after a same-instant row entered later (-8 at its own spot)', async () => {
+      // T: issue 2 at instant 3 (-7); Y: issue 1 at the same instant, entered later (-8). R keeps T's
+      // occurredAt but is entered now, so it sorts after Y, where the ledger already read -8.
+      const Y = '56565656-5656-4656-8656-565656565656';
+      const { service } = guardOver([
+        ledgerRow(A, 'IN', '10', 1),
+        ledgerRow(B, 'OUT', '15', 2),
+        { ...ledgerRow(T, 'OUT', '2', 3), voided: true },
+        { ...ledgerRow(Y, 'OUT', '1', 3), createdAt: new Date(4) },
+        { ...ledgerRow(R, 'OUT', '2', 3), createdAt: new Date(10) },
+        { ...ledgerRow(V, 'IN', '2', 3), type: 'VOID', unitPrice: null, voidsMovementId: T, createdAt: new Date(11) },
+        ledgerRow(D, 'IN', '20', 5),
+      ]);
+      await expect(judge(service)).resolves.toBeUndefined();
+    });
+
+    it('forgives nothing when the target sits in another ledger (a correction onto a different item)', async () => {
+      // R's ledger alone: the target T is not among its rows, so nothing was there to take over.
+      const { service } = guardOver([ledgerRow(A, 'IN', '1', 1), { ...ledgerRow(R, 'OUT', '2', 3), createdAt: new Date(10) }]);
+      await expect(
+        run(() => service.assertNoNewNegatives({ keys: ledgerOf, insertedIds: [R], voidedIds: [], replaces })),
+      ).rejects.toMatchObject({ details: { addedAt: [R] } });
+    });
   });
 
   it('judges each named ledger once, however many times the request names it', async () => {
     const { db, service } = guardOver([ledgerRow(A, 'IN', '10', 1)]);
     await run(() =>
-      service.assertNoNewNegatives({ keys: [...ledgerOf, ...ledgerOf], insertedIds: [A], voidedIds: [] }),
+      service.assertNoNewNegatives({ keys: [...ledgerOf, ...ledgerOf], insertedIds: [A], voidedIds: [], replaces: [] }),
     );
     expect(db.movement.findMany).toHaveBeenCalledTimes(1);
   });

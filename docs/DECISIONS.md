@@ -7,6 +7,136 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-038 — Asset reports
+
+**Date:** 2026-12-03
+**Status:** Decided (M4a, Task 6)
+
+Two more `ReportId` values, rendered by the M3b engine unchanged (D-030 to D-033), on screen, PDF and Excel. Both are company-wide (`COMPANY_WIDE_REPORTS`: a `projectId` is ignored and no project is shown) and for MANAGEMENT and STORES_MANAGER only. An ACCOUNTANT or STOREKEEPER gets 403, because assets are managed by the stores manager (section 4) and are not project-scoped stock.
+
+- **ASSETS** (not period-based): one row per asset: name, category, total, assigned out, lost, available, unit price, value, and an `Inactive` word for inactive assets (which are listed). The figures are the ones `AssetsService.list` already computes; the report calls it, so there is no second formula. Sorted by name in code-point order, then id. The total is the sum of value. Never provisional: it has money columns but no pending prices.
+- **ASSET_ASSIGNMENTS** (period report, `from` and `to` required): one row per assignment whose issue time (`issuedAt`, shown as "assigned at") falls in the period in company days: asset, qty, project, person, assigned at, returned at (both `datetime` columns), return condition (words in the user's language). Sorted by issue time, then id. No totals.
+- Filenames follow the existing rule: `assets-<company-day>` and `asset-assignments-<company-day>`. The 5,000-row cap applies as for every report.
+
+---
+
+## D-037 — A correction may take over its target's negative position
+
+**Date:** 2026-12-03
+**Status:** Accepted (M4a plan decision, Task 5). Amends D-016.
+
+**Context.** `assertNoNewNegatives` identifies positions by movement id. A correction voids target T
+and inserts replacement R, so inside a stretch that was already negative, R's position always reads
+"added" and the correction is refused (M2 close-out, Known gaps). M2 could not reach it; M4b's
+import of the pilot's history (§14) will.
+
+**Decision.**
+- The delta gains a required `replaces: readonly { replacementId: string; targetId: string }[]`.
+  Callers with nothing to report pass `[]`, the same convention as `voidedIds`. Only the correction
+  path (`CorrectionsService.correctMovement`) passes a non-empty one.
+- An added position at R is forgiven when all three hold (controller ruling T5-c):
+  - R is named in `replaces` and its target T is in the same ledger;
+  - the before-replay's running balance at R's own sort position -- the balance after every live
+    before-row that sorts ahead of R in the movement order (`movement-order.ts`), or 0 if none --
+    is negative;
+  - R's running balance after the request (`balanceQty` in the after-replay) is greater than or
+    equal to that before-balance.
+- R is judged at the spot it lands, not at T's: its `occurredAt` comes from the request body and its
+  `createdAt` is now, so it can sort elsewhere than T did (moved to another date, or after a row
+  entered later at the same instant).
+- Every other added position is still refused with `INSUFFICIENT_STOCK`. That covers rows after R
+  that were not negative before.
+- A correction onto a different item puts R in a ledger T was never in, so nothing is forgiven there.
+
+**Consequences.**
+- A correction that lowers the issue inside a stretch passes, and so does one that leaves the
+  balance exactly where it was (a tag-only correction, even when it now sorts after a same-instant
+  row). One that deepens its position is refused, and so is one moved to a spot where the ledger
+  was not negative before.
+- A plain new movement back-dated into the stretch is still refused at its own position, as D-016 says.
+- A void of an inbound row that deepens positions that were already negative still passes, as under
+  D-016 (positions, not depths, are judged). It is restated here so no one reads the amendment as
+  tightening that.
+- Lowering an inbound row (a receipt's quantity) by correction inside a negative stretch is refused when
+  its replacement lands deeper, while voiding that same row passes: D-016 judges positions, not depths.
+
+---
+
+## D-036 — Hidden issue fields
+
+**Date:** 2026-12-03
+**Status:** Accepted (M4a plan decision, Task 3).
+
+**Context.** Not every company tracks apartment or supervisor on an issue; the entry screen should
+let management drop the fields it does not use without any ledger or report consequence.
+
+**Decision.**
+- `Company.hiddenIssueFields text[] NOT NULL DEFAULT '{}'`, a subset of `block`, `floor`, `apartment`,
+  `element`, `supervisor` (a CHECK pins the set). Set by MANAGEMENT through the existing
+  `PATCH /company` (a deduplicated set; unknown names are 422 `VALIDATION_FAILED`) and audited by the
+  existing `COMPANY_UPDATED`. `companies` has table-level grants for `raseed_app`, so no column grant.
+- It is presentation only:
+  - the issue entry screen and the correction dialog do not render a hidden field;
+  - the API still accepts the field from any client (M4b's imports, M5's queued commands written before the change);
+  - stored values keep printing on the item card and in the consumption report.
+- Plan lines keep their block and element whatever is hidden. A plan line is the BOQ, not an issue entry.
+- When a hidden tag still has project list entries (D-025), issues simply arrive without it. An absent tag stays absent and passes, so hiding never makes an issue impossible.
+- `supervisor` has never been rendered in the web, although the API accepts it. Task 4 adds it to the issue fields, and it is hideable like the others.
+
+**Consequences.** The company audit diff compares arrays by value, so re-sending the same set records nothing.
+
+---
+
+## D-035 — Company-defined custom fields
+
+**Date:** 2026-12-03
+**Status:** Accepted (M4a plan decision, Tasks 1 and 2).
+
+**Context.** HANDOVER §8.13 puts custom fields in Settings, and items and receipts/issues already
+carried a free-form `customFields` JSON column that nothing validated: any key, any shape. A company
+needs to say which fields exist, which are required and what shape each takes, without the ledger or
+any report ever depending on them.
+
+**Decision.**
+- `FieldDefinition` (company, entity `ITEM` | `MOVEMENT`, key, labels, type `TEXT` | `NUMBER` | `DATE` |
+  `SELECT`, `required`, `options`, `active`, `sortOrder`), at most 50 per (company, entity). Key, type
+  and entity are immutable; there is no DELETE, only `active = false`, so stored values keep their
+  meaning. MANAGEMENT writes (audited `CUSTOM_FIELD_CREATED` / `CUSTOM_FIELD_UPDATED`), every role reads.
+  On update a blank label clears it; at least one label must remain. `options` is `NOT NULL DEFAULT '{}'`.
+- A MOVEMENT definition applies to RECEIPT and ISSUE, the two types that carry `customFields`.
+- Values are strings only (`customFieldsSchema` is `string | null`): TEXT up to 1,000 characters;
+  NUMBER a decimal string `^-?\d{1,15}(\.\d{1,6})?$`, never a JSON number; DATE a `calendarDay`; SELECT
+  one of the options, case-sensitive after trimming. `""`, whitespace and `null` mean absent and are not
+  stored.
+- Validation is `validateCustomFields` (pure) behind `CustomFieldsService.validate`, run against the
+  ACTIVE definitions. Every failure is listed in 422 `CUSTOM_FIELD_INVALID { fields: [{ key, reason }] }`
+  with reason `UNKNOWN` (no definition, or only an inactive one), `REQUIRED`, `TYPE` or `OPTION`.
+- Required is enforced on every create: an item, a receipt, an issue, a correction's replacement and the
+  row an approved edit request writes. An item update enforces it only when it sends `customFields`;
+  one that leaves them alone is never blocked by a field made required later.
+- An update that sends `customFields` replaces the active fields wholesale (the body is the complete set of
+  active values: an active key it omits is dropped) and keeps the stored values of inactive definitions; a
+  client may not set those (`UNKNOWN`). The web item form therefore sends no `customFields` while no value
+  changed, and once any value differs sends every active definition's current value (a blank one as null).
+  A refusal for a key the form does not render (a field made or required since the definitions were read)
+  shows as a form-level error and re-reads the definitions.
+- Where it runs: `ItemsService.create/update`, and `MovementsService.normaliseEntry` (now also taking a
+  RECEIPT, called from `createReceipt` after the scope check). `normaliseEntry` is the path shared by a
+  direct issue, a correction's replacement (`CorrectionsService`) and an approved ISSUE edit request
+  (`EditRequestsService` calls `createIssue` / `correctMovement`), so none can skip it.
+- Custom fields never reach the valuation replay (`LedgerMovement` has no such key; a test pins both the
+  type and the result), the alerts or any report, and the movement audit payload stays without them.
+
+**Consequences.**
+- A value stored before its option was removed stays readable, but re-sending it is refused.
+- Existing rows with numbers or booleans in `customFields` are not rewritten; they read back as stored
+  and are carried over unchanged by an update, as a string.
+- Every item and movement write costs one extra read of the entity's active definitions (at most 50 rows).
+- Ruling T4-a: a correction's replacement does not carry the values of deactivated movement definitions (the replacement is a create, and inactive keys are UNKNOWN on create). The web sends only active definitions' values; an item edit sends only the custom values the user changed.
+- Changing a field's type or key means a new definition, deactivating the old one.
+
+---
+
 ## D-034 — The dashboard
 
 **Date:** 2026-11-20
@@ -954,6 +1084,7 @@ the rows after a legitimate receipt are still negative, and legitimate.
     therefore mandatory, and a caller with nothing to report passes `[]`. A void path that forgot
     its `voidedIds` would rebuild a "before" with the void already applied and could pass a
     request that created a negative, so the omission has to be visible at the call site.
+- **Amended 2026-12-03 by D-037** (a correction's replacement may land in a stretch that was already negative, if it leaves the balance at its own position no lower than it was).
 
 ---
 

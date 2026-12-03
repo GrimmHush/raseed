@@ -8,7 +8,9 @@
     "expiryAlertDays": "Expiry alert (days before)",
     "transferOverdueDays": "Transfer overdue after (days)",
     "invalidNumber": "Enter a whole number within the allowed range.",
-    "saved": "Settings saved."
+    "saved": "Settings saved.",
+    "hiddenFields": "Hidden issue fields",
+    "hiddenFieldsHint": "A ticked field is not asked for when recording an issue."
   },
   "projects": {
     "title": "Projects",
@@ -112,6 +114,8 @@
       "MOVEMENT_CORRECTED": "Movement corrected",
       "PROJECT_LIST_ADDED": "Project list value added",
       "PROJECT_LIST_REMOVED": "Project list value removed",
+      "CUSTOM_FIELD_CREATED": "Custom field added",
+      "CUSTOM_FIELD_UPDATED": "Custom field updated",
       "PLAN_LINE_CREATED": "Plan line added",
       "PLAN_LINE_UPDATED": "Plan line updated",
       "PLAN_LINE_DELETED": "Plan line deleted",
@@ -147,5 +151,51 @@
     "add": "Add",
     "remove": "Remove {{value}}",
     "removeShort": "Remove"
+  },
+  "customFields": {
+    "title": "Custom fields",
+    "intro": "Extra fields your company records on items and on receipts and issues.",
+    "entities": {
+      "ITEM": "Item fields",
+      "MOVEMENT": "Movement fields (receipts and issues)"
+    },
+    "empty": "No custom fields yet.",
+    "add": "Add field",
+    "addTo": "Add a field to {{entity}}",
+    "edit": "Edit",
+    "editLabel": "Edit {{label}}",
+    "inactive": "Inactive",
+    "required": "Required",
+    "types": {
+      "TEXT": "Text",
+      "NUMBER": "Number",
+      "DATE": "Date",
+      "SELECT": "Choice"
+    },
+    "form": {
+      "createTitle": "New custom field",
+      "editTitle": "Edit custom field",
+      "key": "Key",
+      "keyHint": "Lowercase letters, digits and underscores, starting with a letter. It cannot be changed later.",
+      "labelEn": "Label (English)",
+      "labelAr": "Label (Arabic)",
+      "labelsHint": "At least one label is required.",
+      "type": "Type",
+      "typeLocked": "The type cannot be changed.",
+      "required": "Required",
+      "options": "Options",
+      "optionsHint": "One option per line. A choice needs at least one, all different.",
+      "sortOrder": "Order",
+      "active": "Active",
+      "activeHint": "An inactive field is hidden from forms; stored values are kept.",
+      "save": "Save field",
+      "saved": "Field saved."
+    },
+    "errors": {
+      "key": "Use lowercase letters, digits and underscores, starting with a letter.",
+      "labels": "Enter a label in at least one language.",
+      "options": "Enter at least one option; options must be different.",
+      "generic": "Check the highlighted fields."
+    }
   }
 }
