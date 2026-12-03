@@ -9,6 +9,7 @@ import {
   createItemSchema,
   createReceiptSchema,
   cancelTransferSchema,
+  clientCommandId,
   decideEditRequestSchema,
   decimalString,
   dispatchTransferSchema,
@@ -98,9 +99,9 @@ const TEXT_COLUMNS: { table: string; column: string; schema: ZodTypeAny; exact: 
   { table: 'transfers', column: 'cancelReason', schema: cancelTransferSchema.shape.reason, exact: true },
   { table: 'edit_requests', column: 'reason', schema: reasonText, exact: true },
   { table: 'edit_requests', column: 'decisionNote', schema: decideEditRequestSchema.shape.note, exact: true },
+  // M5 (D-044, Task 1b): a uuid, 36 characters, in a VARCHAR(64) shared with sync_commands.id.
+  { table: 'movements', column: 'clientCommandId', schema: clientCommandId, exact: false },
 ];
-// Text columns with no shared validator yet. M5 must validate clientCommandId at 64.
-const UNVALIDATED_TEXT = [{ table: 'movements', column: 'clientCommandId', length: 64 }];
 
 describe('shared validation agrees with the migrated column types', () => {
   let admin: PrismaClient;
@@ -171,7 +172,7 @@ describe('shared validation agrees with the migrated column types', () => {
 
   describe('text', () => {
     it('every varchar column in the catalog and ledger tables is covered below', async () => {
-      const covered = [...TEXT_COLUMNS, ...UNVALIDATED_TEXT].map((c) => `${c.table}.${c.column}`).sort();
+      const covered = TEXT_COLUMNS.map((c) => `${c.table}.${c.column}`).sort();
       expect(asSet(await columnsOfType('character varying'))).toEqual(covered);
     });
 
@@ -187,12 +188,5 @@ describe('shared validation agrees with the migrated column types', () => {
         else expect(length).toBeGreaterThanOrEqual(max);
       },
     );
-
-    it.each(UNVALIDATED_TEXT)('$table.$column is varchar($length) until a shared validator exists', async ({ table, column, length }) => {
-      const rows = await admin.$queryRaw<{ character_maximum_length: number }[]>`
-        SELECT character_maximum_length FROM information_schema.columns
-        WHERE table_schema = 'public' AND table_name = ${table} AND column_name = ${column}`;
-      expect(rows[0]?.character_maximum_length).toBe(length);
-    });
   });
 });

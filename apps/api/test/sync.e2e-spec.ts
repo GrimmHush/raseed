@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
+import { ZodError } from 'zod';
 import { ERROR_CODES, type RoleValue } from '@raseed/shared';
 import { MovementsService } from '../src/movements/movements.service';
 import { DomainException } from '../src/common/errors/domain.exception';
@@ -145,8 +146,191 @@ describe('sync commands', () => {
     expect(await ctx.owner.movement.count({ where: { companyId: c.companyId } })).toBe(2);
   });
 
-  // Review Focus 1 needs the online endpoints to accept clientCommandId: Task 1b.
-  it.todo('an online POST /movements/receipt with clientCommandId X, then a sync command X, gives DUPLICATE (Task 1b)');
+  describe('online endpoints with a clientCommandId share the ledger (Task 1b, Review Focus 1, B1)', () => {
+    const receiptBody = (clientCommandId: string, qty = '10') => ({
+      projectId: c.projectA,
+      itemId: c.itemId,
+      qty,
+      unitPrice: '800',
+      occurredAt: ago(2 * HOUR),
+      clientCommandId,
+    });
+
+    it('an online POST /movements/receipt with clientCommandId X, then a sync command X, gives DUPLICATE with the same resultId', async () => {
+      const x = randomUUID();
+      const online = await post('/movements/receipt', receiptBody(x), c.skA.token).expect(201);
+      const movement = await ctx.owner.movement.findUniqueOrThrow({ where: { id: online.body.id } });
+      expect(movement.clientCommandId).toBe(x);
+      expect(await syncRows()).toEqual([expect.objectContaining({ id: x, type: 'RECEIPT', userId: c.skA.id, deviceId: DEVICE, resultId: online.body.id })]);
+
+      // The network dropped before the answer arrived; the phone queued the entry and syncs it now.
+      const res = (await sync([{ ...receiptCmd('10'), id: x }], c.skA.token).expect(200)).body.results as SyncResult[];
+      expect(res[0]).toMatchObject({ id: x, status: 'DUPLICATE', resultId: online.body.id });
+      expect(await qtyOf()).toBe('10');
+      expect(await ctx.owner.movement.count({ where: { companyId: c.companyId } })).toBe(1);
+    });
+
+    it('an online POST replayed with the same clientCommandId answers 200 with the original body; stock moves once', async () => {
+      const x = randomUUID();
+      const first = await post('/movements/receipt', receiptBody(x), c.skA.token).expect(201);
+      // A replay with another quantity still answers the original: the id, not the body, names the command.
+      const replay = await post('/movements/receipt', receiptBody(x, '99'), c.skA.token).expect(200);
+      expect(replay.body).toEqual(first.body);
+      expect(await qtyOf()).toBe('10');
+      expect(await ctx.owner.movement.count({ where: { companyId: c.companyId } })).toBe(1);
+      // One MOVEMENT_CREATED audit row: the replay wrote nothing.
+      expect(await ctx.owner.auditLog.count({ where: { companyId: c.companyId, action: 'MOVEMENT_CREATED' } })).toBe(1);
+    });
+
+    it('a sync command X, then an online POST with clientCommandId X, answers 200 with the synced movement', async () => {
+      const cmd = receiptCmd('10');
+      const synced = (await sync([cmd], c.skA.token).expect(200)).body.results as SyncResult[];
+      const replay = await post('/movements/receipt', receiptBody(cmd.id), c.skA.token).expect(200);
+      expect(replay.body.id).toBe(synced[0]!.resultId);
+      expect(await qtyOf()).toBe('10');
+    });
+
+    it('two concurrent online POSTs with the same clientCommandId write one movement (201 and 200, equal bodies)', async () => {
+      const x = randomUUID();
+      const [a, b] = await Promise.all([
+        post('/movements/receipt', receiptBody(x), c.skA.token),
+        post('/movements/receipt', receiptBody(x), c.skA.token),
+      ]);
+      expect([a.status, b.status].sort()).toEqual([200, 201]);
+      expect(a.body).toEqual(b.body);
+      expect(await qtyOf()).toBe('10');
+      expect(await ctx.owner.movement.count({ where: { companyId: c.companyId } })).toBe(1);
+      expect(await syncRows()).toHaveLength(1);
+    });
+
+    it('every movement endpoint accepts the id: an issue replayed answers the original and leaves the balance at 6', async () => {
+      await post('/movements/receipt', receiptBody(randomUUID()), c.skA.token).expect(201);
+      const x = randomUUID();
+      const body = { projectId: c.projectA, itemId: c.itemId, qty: '4', occurredAt: ago(HOUR), clientCommandId: x };
+      const first = await post('/movements/issue', body, c.skA.token).expect(201);
+      const replay = await post('/movements/issue', body, c.skA.token).expect(200);
+      expect(replay.body).toEqual(first.body);
+      expect(await qtyOf()).toBe('6');
+      expect((await syncRows()).find((r) => r.id === x)).toMatchObject({ type: 'ISSUE', resultId: first.body.id });
+    });
+
+    it('a request without clientCommandId writes no sync_commands row and stamps nothing', async () => {
+      const { clientCommandId: _omit, ...body } = receiptBody(randomUUID());
+      const res = await post('/movements/receipt', body, c.skA.token).expect(201);
+      expect((await ctx.owner.movement.findUniqueOrThrow({ where: { id: res.body.id } })).clientCommandId).toBeNull();
+      expect(await syncRows()).toHaveLength(0);
+    });
+
+    it('a clientCommandId that is not a uuid is 422 VALIDATION_FAILED on clientCommandId', async () => {
+      const res = await post('/movements/receipt', receiptBody('not-a-uuid'), c.skA.token).expect(422);
+      expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+      expect(JSON.stringify(res.body)).toContain('clientCommandId');
+    });
+
+    it("a sync payload's own clientCommandId is ignored: the command id stamps the movement", async () => {
+      const cmd = receiptCmd('10', { clientCommandId: randomUUID() });
+      const res = (await sync([cmd], c.skA.token).expect(200)).body.results as SyncResult[];
+      expect(res[0]!.status).toBe('APPLIED');
+      expect((await ctx.owner.movement.findUniqueOrThrow({ where: { id: res[0]!.resultId! } })).clientCommandId).toBe(cmd.id);
+      expect((await syncRows()).map((r) => r.id)).toEqual([cmd.id]);
+    });
+
+    async function dispatch(): Promise<{ id: string; lines: { id: string; sentQty: string }[] }> {
+      await post('/movements/receipt', { projectId: c.projectA, itemId: c.itemId, qty: '100', unitPrice: '800', occurredAt: ago(10 * HOUR) }, c.skA.token).expect(201);
+      await post('/movements/receipt', { projectId: c.projectA, itemId: c.item2Id, qty: '50', unitPrice: '40', occurredAt: ago(10 * HOUR) }, c.skA.token).expect(201);
+      return (
+        await post(
+          '/transfers',
+          {
+            fromProjectId: c.projectA,
+            toProjectId: c.projectB,
+            occurredAt: ago(5 * HOUR),
+            lines: [
+              { itemId: c.itemId, qty: '30' },
+              { itemId: c.item2Id, qty: '20' },
+            ],
+          },
+          c.skA.token,
+        ).expect(201)
+      ).body;
+    }
+    const receiveBody = (t: { lines: { id: string; sentQty: string }[] }, clientCommandId: string) => ({
+      occurredAt: ago(4 * HOUR),
+      lines: t.lines.map((l) => ({ lineId: l.id, receivedQty: l.sentQty })),
+      clientCommandId,
+    });
+
+    it('transfer receive: online with X, replayed (200, same body), then synced as X (DUPLICATE); received once', async () => {
+      const t = await dispatch();
+      const x = randomUUID();
+      const first = await post(`/transfers/${t.id}/receive`, receiveBody(t, x), c.skB.token).expect(201);
+      expect(first.body.status).toBe('RECEIVED');
+      const ins = await ctx.owner.movement.findMany({ where: { companyId: c.companyId, type: 'TRANSFER_IN' } });
+      expect(ins).toHaveLength(2);
+      expect(ins.every((m) => m.clientCommandId === x)).toBe(true);
+
+      const replay = await post(`/transfers/${t.id}/receive`, receiveBody(t, x), c.skB.token).expect(200);
+      expect(replay.body).toEqual(first.body);
+
+      const { clientCommandId: _x, ...payload } = receiveBody(t, x);
+      const res = (await sync([command('TRANSFER_RECEIVE', { transferId: t.id, ...payload }, { id: x })], c.skB.token).expect(200)).body
+        .results as SyncResult[];
+      expect(res[0]).toMatchObject({ status: 'DUPLICATE', resultId: t.id });
+      expect(await qtyOf(c.projectB)).toBe('30');
+      expect(await ctx.owner.movement.count({ where: { companyId: c.companyId, type: 'TRANSFER_IN' } })).toBe(2);
+    });
+
+    it('transfer receive: two concurrent online receives with the same X receive once (201 and 200)', async () => {
+      const t = await dispatch();
+      const x = randomUUID();
+      const [a, b] = await Promise.all([
+        post(`/transfers/${t.id}/receive`, receiveBody(t, x), c.skB.token),
+        post(`/transfers/${t.id}/receive`, receiveBody(t, x), c.skB.token),
+      ]);
+      expect([a.status, b.status].sort()).toEqual([200, 201]);
+      expect(a.body).toEqual(b.body);
+      expect(await qtyOf(c.projectB)).toBe('30');
+      expect(await ctx.owner.movement.count({ where: { companyId: c.companyId, type: 'TRANSFER_IN' } })).toBe(2);
+    });
+  });
+
+  describe('Ruling T1b-a: a recorded id is only a duplicate for the same type and user', () => {
+    it('sync: the same id as another type or from another user is REJECTED SYNC_ID_CONFLICT, never the other resultId', async () => {
+      const cmd = receiptCmd('10');
+      await sync([cmd], c.skA.token).expect(200);
+      await post('/movements/receipt', { projectId: c.projectA, itemId: c.itemId, qty: '1', unitPrice: '1', occurredAt: ago(HOUR) }, c.sm.token).expect(201);
+
+      const asIssue = (await sync([{ ...issueCmd('1'), id: cmd.id }], c.skA.token).expect(200)).body.results as SyncResult[];
+      expect(asIssue[0]).toEqual({ id: cmd.id, status: 'REJECTED', code: ERROR_CODES.SYNC_ID_CONFLICT });
+      const otherUser = (await sync([cmd], c.sm.token).expect(200)).body.results as SyncResult[];
+      expect(otherUser[0]).toEqual({ id: cmd.id, status: 'REJECTED', code: ERROR_CODES.SYNC_ID_CONFLICT });
+      expect(await qtyOf()).toBe('11');
+    });
+
+    it('online: the same id as another type or from another user is 409 SYNC_ID_CONFLICT', async () => {
+      const x = randomUUID();
+      const receipt = { projectId: c.projectA, itemId: c.itemId, qty: '10', unitPrice: '800', occurredAt: ago(2 * HOUR), clientCommandId: x };
+      await post('/movements/receipt', receipt, c.skA.token).expect(201);
+      const asIssue = await post('/movements/issue', { projectId: c.projectA, itemId: c.itemId, qty: '1', occurredAt: ago(HOUR), clientCommandId: x }, c.skA.token).expect(409);
+      expect(asIssue.body.code).toBe(ERROR_CODES.SYNC_ID_CONFLICT);
+      expect(JSON.stringify(asIssue.body)).not.toContain('"id"');
+      const otherUser = await post('/movements/receipt', receipt, c.sm.token).expect(409);
+      expect(otherUser.body.code).toBe(ERROR_CODES.SYNC_ID_CONFLICT);
+      expect(await qtyOf()).toBe('10');
+    });
+  });
+
+  it('a ZodError thrown inside a service (not the payload parse) stops the batch like any unexpected error', async () => {
+    const movements = app.get(MovementsService);
+    const spy = jest.spyOn(movements, 'createIssue').mockRejectedValueOnce(new ZodError([]));
+    try {
+      const batch = [receiptCmd('10'), issueCmd('4'), receiptCmd('5')];
+      const results = (await sync(batch, c.skA.token).expect(200)).body.results as SyncResult[];
+      expect(results).toEqual([expect.objectContaining({ id: batch[0]!.id, status: 'APPLIED' })]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 
   it('B1: two parallel requests with the same command give one APPLIED and one DUPLICATE', async () => {
     const batch = [receiptCmd('10')];

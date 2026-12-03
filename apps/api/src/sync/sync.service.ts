@@ -46,28 +46,38 @@ class SessionFailure {
 }
 
 /**
+ * The command payload failed its online schema. Thrown only by the payload parse, so it alone becomes
+ * REJECTED VALIDATION_FAILED: a ZodError thrown anywhere else (inside a service) is not a verdict on
+ * the command's fields and stops the batch like any other unexpected error.
+ */
+export class PayloadRejected {
+  constructor(readonly error: ZodError) {}
+}
+
+/**
  * The roles an online route admits, read from its own @Roles, so a synced command and its online
  * endpoint can never disagree on who may enter it ("one rule per field").
  */
-function rolesOf(reflector: Reflector, handler: (...args: never[]) => unknown): readonly RoleValue[] {
+export function rolesOf(reflector: Reflector, handler: (...args: never[]) => unknown): readonly RoleValue[] {
   const roles = reflector.get<RoleValue[] | undefined>(ROLES_KEY, handler);
   if (!roles || roles.length === 0) throw new Error(`sync: route ${handler.name} declares no @Roles`);
   return roles;
 }
 
 /**
- * A refusal the client can show as a sync issue: a DomainException below 500 or a ZodError from the
- * payload's parse. Anything else (a 5xx, a database or timeout error) is not a verdict on the command,
- * so it returns null and the batch stops (D-044).
+ * A refusal the client can show as a sync issue: a DomainException below 500 (not 401) or the
+ * payload parse's `PayloadRejected`. Anything else (a 5xx, a database or timeout error, a ZodError
+ * from inside a service) is not a verdict on the command, so it returns null and the batch stops
+ * (D-044).
  */
-function rejectionOf(id: string, error: unknown): SyncResult | null {
-  if (error instanceof ZodError) {
+export function rejectionOf(id: string, error: unknown): SyncResult | null {
+  if (error instanceof PayloadRejected) {
     return {
       id,
       status: 'REJECTED',
       code: ERROR_CODES.VALIDATION_FAILED,
       // Paths and zod issue codes only, as AllExceptionsFilter renders them.
-      fields: error.issues.map((i) => ({ path: i.path.join('.'), code: i.code })),
+      fields: error.error.issues.map((i) => ({ path: i.path.join('.'), code: i.code })),
     };
   }
   if (error instanceof DomainException) {
@@ -75,8 +85,10 @@ function rejectionOf(id: string, error: unknown): SyncResult | null {
     if (status >= HttpStatus.INTERNAL_SERVER_ERROR || status === HttpStatus.UNAUTHORIZED) return null;
     const { fields, ...rest } = error.details ?? {};
     const result: SyncResult = { id, status: 'REJECTED', code: error.code };
-    if (Object.keys(rest).length > 0) result.details = rest;
+    // A `fields` list moves to `fields`; anything else under that key stays in details, not dropped.
     if (Array.isArray(fields)) result.fields = fields as SyncResult['fields'];
+    else if (fields !== undefined) rest['fields'] = fields;
+    if (Object.keys(rest).length > 0) result.details = rest;
     return result;
   }
   return null;
@@ -195,7 +207,9 @@ export class SyncService {
   /**
    * Inside the ledger, after the duplicate check (so a command already applied answers DUPLICATE
    * even from a device id the client has since regenerated, B5): the device, the online route's
-   * roles, the online schema, then the online service method.
+   * roles, the online schema, then the online service method. The parse's failure is
+   * `PayloadRejected` (VALIDATION_FAILED); a payload's own `clientCommandId` is dropped, since the
+   * command's id is the one the ledger records and stamps.
    */
   private async apply(type: SyncCommandTypeValue, command: SyncCommand, auth: AccessPayload): Promise<{ resultId: string }> {
     if (command.deviceId !== auth.did) {
@@ -204,7 +218,9 @@ export class SyncService {
     const handler = this.handlers[type];
     const { role } = currentTenant();
     if (role === null || !handler.roles.includes(role)) throw DomainException.forbidden({ required: handler.roles });
-    const input = handler.schema.parse(command.payload);
+    const parsed = handler.schema.safeParse(command.payload);
+    if (!parsed.success) throw new PayloadRejected(parsed.error);
+    const { clientCommandId: _ignored, ...input } = parsed.data as { clientCommandId?: unknown };
     return handler.run(input as never);
   }
 }
