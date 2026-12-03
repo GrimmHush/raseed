@@ -82,6 +82,8 @@ describe('matchHeader', () => {
     expect(matchHeader('code', items, [])).toBe('code');
     expect(matchHeader('رمز الصنف', items, [])).toBe('code');
     expect(matchHeader('Notes', items, [])).toBe('notes');
+    expect(matchHeader('\u200Fرمز الصنف / Item code *', items, [])).toBe('code');
+    expect(matchHeader('Item\u00A0code\u200E', items, [])).toBe('code');
     expect(matchHeader('bogus', items, [])).toBeNull();
     expect(matchHeader('', items, [])).toBeNull();
   });

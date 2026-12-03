@@ -1,21 +1,11 @@
 import Decimal from 'decimal.js';
-import type { ImportCell } from './cell';
+import { cleanCellText, westernDigits, type ImportCell } from './cell';
 
 export type DecimalParse = { ok: true; value: string } | { ok: false };
 
-const FAIL: DecimalParse = { ok: false };
-const EASTERN_ZERO = 0x0660; // Arabic-Indic digits
-const PERSIAN_ZERO = 0x06f0; // Extended Arabic-Indic digits
-
-function westernDigits(text: string): string {
-  return text.replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (ch) => {
-    const c = ch.charCodeAt(0);
-    return String(c >= PERSIAN_ZERO ? c - PERSIAN_ZERO : c - EASTERN_ZERO);
-  });
-}
-
-/** Western or Eastern digits, optional leading '-', optional '.' part, commas only as proper thousands groups. */
-const GRAMMAR = /^-?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$/;
+const FAIL: DecimalParse = Object.freeze({ ok: false as const });
+/** Western or Eastern digits, optional leading '-', optional '.' part, commas only as proper thousands groups (no leading zero). */
+const GRAMMAR = /^-?([1-9]\d{0,2}(,\d{3})+|\d+)(\.\d+)?$/;
 
 function finish(plain: string, dp: number): DecimalParse {
   const d = new Decimal(plain);
@@ -35,7 +25,7 @@ export function parseImportDecimal(cell: ImportCell, dp: number): DecimalParse {
     return finish(cell.v.toPrecision(15), dp);
   }
   if (cell.t !== 's') return FAIL;
-  const text = westernDigits(cell.v.trim());
+  const text = westernDigits(cleanCellText(cell.v));
   if (!GRAMMAR.test(text)) return FAIL;
   return finish(text.replace(/,/g, ''), dp);
 }

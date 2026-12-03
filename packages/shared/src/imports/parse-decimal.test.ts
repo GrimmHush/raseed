@@ -32,6 +32,9 @@ describe('parseImportDecimal', () => {
     [s('1,2,3')],
     [s('1e3')],
     [s('+5')],
+    [s('0,500')],
+    [s('00,500')],
+    [s('1,0500')],
     [s('--5')],
     [s('.5')],
     [{ t: 'f' } as ImportCell],
@@ -53,6 +56,11 @@ describe('parseImportDecimal', () => {
     expect(parseImportDecimal(n(2), 0)).toEqual({ ok: true, value: '2' });
   });
 
+  it('returns results that cannot be mutated by a caller', () => {
+    const r = parseImportDecimal(s('x'), 3) as { ok: boolean };
+    expect(Object.isFrozen(r)).toBe(true);
+  });
+
   it('writes negative zero as 0', () => {
     expect(parseImportDecimal(s('-0'), 3)).toEqual({ ok: true, value: '0' });
   });
@@ -70,6 +78,8 @@ describe('parseImportBool', () => {
     ['لا', false],
     ['', false],
     ['maybe', null],
+    ['١', true],
+    ['٠', false],
   ])('reads %j as %s', (text, expected) => {
     expect(parseImportBool({ t: 's', v: text })).toBe(expected);
   });
