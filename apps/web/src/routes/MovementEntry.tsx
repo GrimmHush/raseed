@@ -209,6 +209,13 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
   const [queued, setQueued] = useState<{ stale: boolean; backdate: boolean } | null>(null);
   // D-046 early check: the queued over-issue was refused against this available figure.
   const [blocked, setBlocked] = useState<string | null>(null);
+  // Ruling T5-f: a correction or edit request was refused here because this user's outbox is not empty.
+  const [syncFirst, setSyncFirst] = useState(false);
+  /**
+   * The client command id of the entry on the form (D-046). Kept until the form is edited or the entry is saved or
+   * queued, so a resubmit after a failed enqueue reuses the id a NETWORK-failed POST may already have landed under.
+   */
+  const commandId = useRef<string | null>(null);
   const [done, setDone] = useState(false);
   const [saving, setSaving] = useState(false);
   const [cached, setCached] = useState<Cached | null>(null);
@@ -282,6 +289,7 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
   const shownAvailable = blocked ?? available;
 
   function edited() {
+    commandId.current = null;
     setSaved(false);
     setQueued(null);
     setBlocked(null);
@@ -348,7 +356,24 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
     setSaved(false);
     setQueued(null);
     setBlocked(null);
+    setSyncFirst(false);
     setOverPlan(null);
+
+    // Ruling T5-f: a correction or edit request goes straight to the server, so it must not overtake entries still
+    // waiting in this user's outbox (the movement it changes may be one of them, or depend on one).
+    if (mode !== 'create' && offlineCtx) {
+      setSaving(true);
+      let waiting = true;
+      try {
+        waiting = await offlineCtx.hasPending();
+      } finally {
+        setSaving(false);
+      }
+      if (waiting) {
+        setSyncFirst(true);
+        return;
+      }
+    }
 
     if (mode === 'request' && kind === 'VOID') {
       if (!isValidReason(changeReason)) {
@@ -387,7 +412,8 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
       // D-046: one client id per submit. It rides on the direct POST, and becomes the queued command's id if that POST
       // fails with NETWORK, so a POST that did reach the server is answered DUPLICATE at sync, never doubled
       // (Review Focus 1). Outside the OfflineProvider there is no outbox, and the POST is today's.
-      const id = newId();
+      commandId.current ??= newId();
+      const id = commandId.current;
       // Busy before the outbox read, as `send` was before it: a second tap must not start a second entry.
       setSaving(true);
       let mustQueue = false;
@@ -432,7 +458,15 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
       setReturnNote('');
       setSourceId('');
       setAdjustReason('');
+      commandId.current = null;
     }
+  }
+
+  /** "Sync now" from the T5-f refusal: the notice goes once the outbox is empty. */
+  async function syncWaiting() {
+    if (!offlineCtx) return;
+    await offlineCtx.syncNow();
+    if (!(await offlineCtx.hasPending())) setSyncFirst(false);
   }
 
   /**
@@ -444,7 +478,11 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
   async function queue(entryType: EntryType, body: EntryBody, id: string, mayRefuse: boolean): Promise<boolean> {
     setSaving(true);
     try {
-      if (!offlineCtx || !userId) return false;
+      // Unreachable from the screen (the form needs a session and only queues inside the provider), but never silent.
+      if (!offlineCtx || !userId) {
+        setFormError(forCode(ERROR_CODES.UNAUTHENTICATED));
+        return false;
+      }
       let stale = false;
       if (leavesStock) {
         const check = await earlyBalanceCheck({ userId, projectId: body.projectId, itemId: body.itemId, qty: body.qty });
@@ -511,6 +549,12 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
   return (
     <form onSubmit={(event) => void onSubmit(event)} noValidate className="space-y-5">
       {formError && <Alert>{formError}</Alert>}
+      {syncFirst && (
+        <div role="alert" className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+          <p>{t('offline:syncFirst.body')}</p>
+          <Button variant="ghost" className="min-h-11" loading={offlineCtx?.syncing} onClick={() => void syncWaiting()}>{t('offline:syncFirst.action')}</Button>
+        </div>
+      )}
       {saved && <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">{t('movements:entry.saved')}</p>}
       {queued && (
         <div role="status" className="space-y-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">
@@ -571,7 +615,7 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
           </SelectField>
           {errors.project && <p role="alert" className="text-xs font-medium text-red-700">{errorText('project')}</p>}
 
-          <ItemPicker selected={item} onSelect={(picked) => { setItem(picked); setExpiryDate(''); setSourceId(''); edited(); }} onClear={() => { setItem(null); setExpiryDate(''); setSourceId(''); }} error={errorText('item')} />
+          <ItemPicker selected={item} onSelect={(picked) => { setItem(picked); setExpiryDate(''); setSourceId(''); edited(); }} onClear={() => { commandId.current = null; setItem(null); setExpiryDate(''); setSourceId(''); }} error={errorText('item')} />
           {item && available !== null && (
             <p className="text-sm font-semibold text-slate-700">
               {isolateName(t, 'movements:entry.available', item.unit, { qty: formatQty(available, locale) })}

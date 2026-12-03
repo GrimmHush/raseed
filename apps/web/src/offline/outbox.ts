@@ -103,12 +103,14 @@ export async function listMine(userId: string): Promise<OutboxCommand[]> {
 /**
  * B3: while this is true every new submit must be queued, even online, so a direct POST never
  * overtakes an earlier entry. Entries stay in the outbox until the server has answered for them.
+ * A store that cannot be read answers true: the outbox may hold entries, so the submit queues
+ * (Fix round 1, T5) rather than risk a direct POST jumping the queue.
  */
 export async function hasPending(userId: string): Promise<boolean> {
   try {
     return (await db.outbox.where('userId').equals(userId).count()) > 0;
   } catch {
-    return false;
+    return true;
   }
 }
 

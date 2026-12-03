@@ -22,6 +22,18 @@ describe('offline item search (D-046)', () => {
     expect(normaliseSearch('إآٱأ')).toBe('اااا');
   });
 
+  it('folds hamza seats, Persian kaf and ya, the lam-alef ligature, and Arabic-Indic digits (fix round 1)', () => {
+    expect(normaliseSearch('مؤشر')).toBe(normaliseSearch('موشر'));
+    expect(normaliseSearch('بيئة')).toBe(normaliseSearch('بييه'));
+    expect(normaliseSearch('جزء')).toBe('جز');
+    expect(normaliseSearch('کیس')).toBe('كيس');
+    // U+FEFB is the lam-alef ligature; NFKC splits it into lam and alef.
+    expect(normaliseSearch('ﻻ')).toBe('لا');
+    const tiles = [{ code: 'TIL-60', nameEn: 'Tile 60x60', nameAr: 'بلاط ٦٠' }];
+    expect(searchItems(tiles, '٦٠').items).toHaveLength(1);
+    expect(searchItems(tiles, 'til-٦٠').items).toHaveLength(1);
+  });
+
   it('lists nothing for a blank term and caps the results', () => {
     expect(searchItems(items, '  ').items).toEqual([]);
     const many = Array.from({ length: 60 }, (_, i) => ({ code: `X-${i}`, nameEn: 'x', nameAr: null }));

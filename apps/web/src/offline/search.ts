@@ -4,21 +4,32 @@
  * also forgives the spellings an Arabic keyboard varies on, so "اسمنت" finds "أسمنت".
  */
 
-const TATWEEL = /\u0640/g;
-/** Harakat, superscript alef and the Quranic marks: never part of how an item is told apart. */
-const DIACRITICS = /[\u064B-\u065F\u0670\u06D6-\u06ED]/g;
-/** أ إ آ ٱ → ا */
-const ALEF_FORMS = /[\u0622\u0623\u0625\u0671]/g;
+import { westernDigits } from '../components/westernDigits';
 
-/** Lower case, with the Arabic letter forms folded: alef forms to alef, ta marbuta to ha, alef maqsura to ya. */
+const TATWEEL = /ـ/g;
+/** Harakat, superscript alef and the Quranic marks: never part of how an item is told apart. */
+const DIACRITICS = /[ً-ٰٟۖ-ۭ]/g;
+/** أ إ آ ٱ → ا */
+const ALEF_FORMS = /[آأإٱ]/g;
+/** ى ئ ی → ي */
+const YA_FORMS = /[ىئی]/g;
+
+/**
+ * Lower case and Western digits, with the Arabic letter forms folded. NFKC first, so the lam-alef ligatures and the
+ * other presentation forms become their letters; then alef forms to alef, ta marbuta to ha, alef maqsura, ئ and
+ * Persian ya to ya, ؤ to waw, Persian kaf to kaf, and a standalone hamza dropped.
+ */
 export function normaliseSearch(text: string): string {
-  return text
+  return westernDigits(text.normalize('NFKC'))
     .toLowerCase()
     .replace(TATWEEL, '')
     .replace(DIACRITICS, '')
-    .replace(ALEF_FORMS, '\u0627')
-    .replace(/\u0629/g, '\u0647')
-    .replace(/\u0649/g, '\u064A')
+    .replace(ALEF_FORMS, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(YA_FORMS, 'ي')
+    .replace(/ؤ/g, 'و')
+    .replace(/ک/g, 'ك')
+    .replace(/ء/g, '')
     .trim();
 }
 

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { COMPANY_WIDE_ROLES, dayInZone, Role } from '@raseed/shared';
-import { useApi, type Project, type TransferListItem } from '../api/queries';
+import { useApi, type Project, type TransferListItem, type TransferPage } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
@@ -10,22 +10,41 @@ import { TransferStatusBadge } from '../components/TransferStatusBadge';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { SelectField } from '../components/ui/SelectField';
+import { useCacheRead } from '../offline/cache';
+import type { CachedReference } from '../offline/reference';
 
 type Tab = 'all' | 'incoming' | 'outgoing';
 
 /** Wraps a user-supplied name so it cannot reorder the punctuation of an Arabic sentence. */
 const isolate = (name: string) => `⁨${name}⁩`;
 
+/** The cached incoming transfers (D-045) as list rows, newest first. */
+function cachedIncoming(reference: CachedReference, projectId: string): TransferPage {
+  const items = reference.data.incomingTransfers
+    .filter((t) => !projectId || t.to.id === projectId)
+    .map((t): TransferListItem => ({
+      id: t.id, status: t.status, from: t.from, to: t.to, occurredAt: t.occurredAt, receivedAt: t.receivedAt,
+      lineCount: t.lines.length, hasDiscrepancy: t.hasDiscrepancy, discrepancyValue: t.discrepancyValue,
+    }))
+    .sort((a, b) => (a.occurredAt < b.occurredAt ? 1 : a.occurredAt > b.occurredAt ? -1 : 0));
+  return { items, nextCursor: null };
+}
+
 /**
  * Transfers in and out. A scoped role sees only the two tabs relative to its home project (the API scopes the
  * list); a company-wide role also gets All and a project filter, which is what a direction is relative to.
+ *
+ * Offline (D-046, fix round 1): in offline mode the page lists the cached incoming transfers (those waiting to be
+ * received), each linking to its detail, where a receipt can be queued. Online, a list read that fails with NETWORK
+ * falls back to them on the All and Incoming tabs; the cache holds no outgoing transfers.
  */
 export function Transfers() {
-  const { t } = useTranslation(['transfers', 'common']);
+  const { t } = useTranslation(['transfers', 'common', 'offline']);
   const api = useApi();
   const { session } = useAuth();
   const timeZone = useCompanyTimeZone();
   const { forError } = useErrorText();
+  const { read, offline } = useCacheRead();
   const role = session?.user.role;
   const companyWide = role !== undefined && (COMPANY_WIDE_ROLES as readonly string[]).includes(role);
   const canDispatch = role === Role.STOREKEEPER || role === Role.STORES_MANAGER;
@@ -41,25 +60,29 @@ export function Transfers() {
   const [more, setMore] = useState(false);
 
   useEffect(() => {
-    if (!companyWide) return;
+    if (!companyWide || offline) return;
     api.listProjects().then((r) => setProjects(r.projects), () => undefined);
-  }, [api, companyWide]);
+  }, [api, companyWide, offline]);
 
   const direction = tab === 'all' ? undefined : tab;
   const load = useCallback(async (after?: string) => {
     try {
-      const page = await api.listTransfers({
-        ...(direction ? { direction } : {}),
-        ...(projectId ? { projectId } : {}),
-        ...(after ? { cursor: after } : {}),
-      });
+      const page = await read(
+        () => api.listTransfers({
+          ...(direction ? { direction } : {}),
+          ...(projectId ? { projectId } : {}),
+          ...(after ? { cursor: after } : {}),
+        }),
+        // The cache holds no outgoing transfers, and has no next page to append.
+        (reference) => (!after && (offline || direction !== 'outgoing') ? cachedIncoming(reference, offline ? '' : projectId) : null),
+      );
       setRows((current) => (after && current ? [...current, ...page.items] : page.items));
       setCursor(page.nextCursor);
       setError(null);
     } catch (failure) {
       setError(forError(failure));
     }
-  }, [api, forError, direction, projectId]);
+  }, [api, forError, direction, projectId, read, offline]);
 
   useEffect(() => {
     // The default tab depends on the role, so nothing is asked for before the session is known.
@@ -68,22 +91,24 @@ export function Transfers() {
     void load();
   }, [load, role]);
 
-  const tabs: Tab[] = companyWide ? ['all', 'incoming', 'outgoing'] : ['incoming', 'outgoing'];
+  // Offline there is one list, the cached incoming transfers: no tabs, no project filter.
+  const tabs: Tab[] = offline ? [] : companyWide ? ['all', 'incoming', 'outgoing'] : ['incoming', 'outgoing'];
 
   return (
     <div className="min-h-dvh">
       <AppHeader />
       <main className="mx-auto w-full max-w-3xl space-y-5 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-2xl font-bold text-slate-900">{t('transfers:title')}</h1>
-          {canDispatch && (
+          <h1 className="text-2xl font-bold text-slate-900">{offline ? t('offline:transfers.title') : t('transfers:title')}</h1>
+          {canDispatch && !offline && (
             <Link to="/transfers/new" className="inline-flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-600">
               {t('transfers:newTransfer')}
             </Link>
           )}
         </div>
 
-        <div role="tablist" aria-label={t('transfers:tabs.label')} className="flex gap-1 border-b border-slate-200">
+        {offline && <p className="text-sm text-slate-600">{t('offline:transfers.offlineNote')}</p>}
+        {tabs.length > 0 && <div role="tablist" aria-label={t('transfers:tabs.label')} className="flex gap-1 border-b border-slate-200">
           {tabs.map((option) => (
             <button
               key={option}
@@ -96,9 +121,9 @@ export function Transfers() {
               {t(`transfers:tabs.${option}`)}
             </button>
           ))}
-        </div>
+        </div>}
 
-        {companyWide && (
+        {companyWide && !offline && (
           <SelectField id="transfer-project" label={t('transfers:filter.project')} className="min-h-11" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
             <option value="">{t('transfers:filter.allProjects')}</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -111,7 +136,7 @@ export function Transfers() {
             <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
           </div>
         )}
-        {rows && rows.length === 0 && !error && <p className="text-slate-600">{t('transfers:list.empty')}</p>}
+        {rows && rows.length === 0 && !error && <p className="text-slate-600">{offline ? t('offline:transfers.empty') : t('transfers:list.empty')}</p>}
         {rows && rows.length > 0 && (
           <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
             {rows.map((row) => (
