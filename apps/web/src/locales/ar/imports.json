@@ -60,7 +60,12 @@
     "swapped": "قُرئ على أنه {{asStored}}؛ وإن كان اليوم والشهر مقلوبين: {{ifSwapped}}",
     "firstRow": "ظهر أولًا في الصف {{row}}",
     "existingName": "يوجد أصل بهذا الاسم مسبقًا",
-    "candidates": "يطابق أكثر من فئة: {{names}}"
+    "candidates": "يطابق أكثر من فئة: {{names}}",
+    "exampleColumns": "الأعمدة المعدلة: {{columns}}",
+    "tagList": "ليست في قائمة {{list}} في المشروع",
+    "type": "النوع: {{type}}",
+    "alreadyImported": "الاستيراد السابق: {{file}}، {{day}}",
+    "alreadyImportedId": "الاستيراد السابق: {{id}}"
   },
   "status": {
     "INVALID": "يحتوي على أخطاء",

@@ -59,12 +59,14 @@ export const upsertItemMinSchema = z.object({
 });
 export type UpsertItemMinInput = z.infer<typeof upsertItemMinSchema>;
 
+/** Asset.totalQty is int4; the cap keeps a typo (or an import cell) from a database 500. */
+export const ASSET_TOTAL_QTY_MAX = 1_000_000;
+
 const assetFields = {
   name: z.string().trim().min(1).max(120),
   category: z.string().trim().max(80).optional(),
   unitPrice: decimalString(UNIT_COST_DP),
-  // Asset.totalQty is int4; the cap keeps a typo (or an import cell) from a database 500.
-  totalQty: z.number().int().min(0).max(1_000_000),
+  totalQty: z.number().int().min(0).max(ASSET_TOTAL_QTY_MAX),
   notes: z.string().trim().max(1000).optional(),
   serialNumbers: z.array(z.string().trim().min(1)).max(200).optional(),
 };

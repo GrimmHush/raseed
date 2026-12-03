@@ -281,4 +281,36 @@ describe('ImportPreview', () => {
     expect(bodyRows()[0]).toHaveTextContent('Excel stored this date with day and month that could be swapped: check it');
     expect(screen.getByText(/Read as 2026-10-08/)).toHaveTextContent('Read as 2026-10-08; if day and month were swapped: 2026-08-10');
   });
+
+  it('names the edited example columns, the project list, the type a value is not used for, and the earlier import', async () => {
+    const issues: ImportIssue[] = [
+      { row: 2, column: null, code: 'EXAMPLE_ROW_EDITED', severity: 'WARNING', detail: { columns: ['qty', 'unitPrice'] } },
+      { row: 4, column: 'block', code: 'TAG_NOT_IN_LIST', severity: 'ERROR', value: 'Z', detail: { list: 'BLOCK' } },
+      { row: 5, column: 'supplier', code: 'NOT_FOR_TYPE', severity: 'WARNING', value: 'Acme', detail: { type: 'ISSUE' } },
+      // Committed 21:30 UTC on 1 Aug: already 2 Aug in the company's zone (Nairobi, UTC+3).
+      { row: 0, column: null, code: 'ALREADY_IMPORTED', severity: 'ERROR', detail: { jobId: 'j1', fileName: 'august.xlsx', committedAt: '2026-08-01T21:30:00.000Z' } },
+    ];
+    open(job({ kind: 'MOVEMENTS', projectId: P1, status: 'INVALID', issues }));
+    await screen.findByRole('table');
+    expect(await screen.findByText('Edited columns: Quantity, Unit price')).toBeInTheDocument();
+    expect(screen.getByText("Not in the project's list of Blocks")).toBeInTheDocument();
+    expect(screen.getByText('Type: Issue')).toBeInTheDocument();
+    expect(screen.getByText(/Earlier import:/)).toHaveTextContent('Earlier import: august.xlsx, 2026-08-02');
+  });
+
+  it('says those details in Arabic, and the earlier import by id when its file is not known', async () => {
+    await setLocale('ar');
+    const issues: ImportIssue[] = [
+      { row: 2, column: null, code: 'EXAMPLE_ROW_EDITED', severity: 'WARNING', detail: { columns: ['qty'] } },
+      { row: 4, column: 'block', code: 'TAG_NOT_IN_LIST', severity: 'ERROR', value: 'Z', detail: { list: 'FLOOR' } },
+      { row: 5, column: 'supplier', code: 'NOT_FOR_TYPE', severity: 'WARNING', value: 'Acme', detail: { type: 'ADJUSTMENT_OUT' } },
+      { row: 0, column: null, code: 'ALREADY_IMPORTED', severity: 'ERROR', detail: { jobId: 'job-0' } },
+    ];
+    open(job({ kind: 'MOVEMENTS', projectId: P1, status: 'INVALID', issues }));
+    await screen.findByRole('table');
+    expect(await screen.findByText('الأعمدة المعدلة: الكمية')).toBeInTheDocument();
+    expect(screen.getByText('ليست في قائمة الأدوار في المشروع')).toBeInTheDocument();
+    expect(screen.getByText('النوع: تسوية صادرة')).toBeInTheDocument();
+    expect(screen.getByText(/الاستيراد السابق:/)).toHaveTextContent('الاستيراد السابق: job-0');
+  });
 });
