@@ -21,7 +21,7 @@
         "dates": "Dates are day first: 21/8/2026, 21-8-26, 21.8.26 or 2026-08-21. A date typed as a date in Excel is read as it is. A shape like 21/8//26 is flagged as ambiguous.",
         "numbers": "Numbers may use Western or Arabic-Indic digits, a dot for decimals and commas between thousands, like 1,200.5. A comma as the decimal mark is refused, and extra decimals are refused, never rounded.",
         "booleans": "Yes or no columns take yes, no, true, false, 1 or 0, in Arabic or English. Blank means no.",
-        "formulas": "Formulas are refused: paste the values instead. At most 5,000 rows and 5 MB per file."
+        "formulas": "Formulas are refused: paste the values instead. At most {{rows}} rows and {{mb}} MB per file."
       }
     },
     "4": {
@@ -30,7 +30,7 @@
     },
     "5": {
       "title": "Read the preview and fix the issues",
-      "body": "The preview counts the rows, errors and warnings and lists each issue beside its row and column. Download the issue report, which is your file with an Issues column added, fix the errors in it and upload it again. Warnings do not stop the import."
+      "body": "The preview counts the rows, errors and warnings and lists each issue beside its row and column. Download the issue report, which is your file with an Issues column added, fix the errors in it and upload it again. Warnings do not stop the import, but negative balances must be acknowledged before you confirm (step 6)."
     },
     "6": {
       "title": "Confirm",
@@ -47,6 +47,11 @@
     "help": "How to fill",
     "needsProject": "The project is chosen in the import centre, not written in the file.",
     "custom": "Your company's custom fields are added as extra columns."
+  },
+  "notes": {
+    "title": "Good to know",
+    "openingDate": "A blank date in an opening balances file means the day of the upload.",
+    "reimport": "Uploading data that was already imported is refused. To import a correction, change the rows that need it; a file that differs is a new import."
   },
   "order": {
     "title": "Import order",
