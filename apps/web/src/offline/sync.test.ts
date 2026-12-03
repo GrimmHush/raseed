@@ -4,7 +4,9 @@ import { apiFetch } from '../api/client';
 import { createApi } from '../api/queries';
 import { bodyOf, callsTo, deferred, reply, stubApi, type Reply } from '../test/stubApi';
 import { db } from './db';
-import { earlyBalanceCheck, enqueueCommand, hasPending, listIssues, listMine, outboxCounts, retryIssue } from './outbox';
+import {
+  earlyBalanceCheck, enqueueCommand, enqueueReplacingIssue, hasPending, IssueGoneError, listIssues, listMine, outboxCounts, retryIssue,
+} from './outbox';
 import { isReferenceStale, readGeneration, readReference, refreshReference } from './reference';
 import { clearSessionData, saveSnapshot, settled } from './session';
 import { createSyncEngine, withSyncLock, type SyncEngineDeps } from './sync';
@@ -334,6 +336,28 @@ describe('outbox and sync engine (D-046)', () => {
     expect(again!.id).not.toBe(c!.id);
     expect(await listIssues(U.id)).toEqual([]);
     expect((await listMine(U.id)).map((r) => r.id)).toEqual([again!.id]);
+  });
+
+  it('Edit and retry replaces the issue in one transaction; an issue already gone, or another user’s, queues nothing (Task 7)', async () => {
+    const [c] = await queue(1);
+    stubApi({ '/sync/commands': reply(200, { results: [{ id: c!.id, status: 'REJECTED', code: 'INSUFFICIENT_STOCK' }] }) });
+    await engine().syncNow();
+    const edited = { type: 'ISSUE', payload: { ...(c!.payload as object), qty: '1' }, userName: 'Saif', deviceId: 'device-2' };
+
+    // Another user cannot replace it, nor retry it.
+    await expect(enqueueReplacingIssue(c!.id, { ...edited, userId: 'someone-else' })).rejects.toBeInstanceOf(IssueGoneError);
+    expect(await retryIssue(c!.id, 'device-2', 'someone-else')).toBeNull();
+    expect(await listIssues(U.id)).toHaveLength(1);
+
+    const row = await enqueueReplacingIssue(c!.id, { ...edited, userId: U.id });
+    expect(row.id).not.toBe(c!.id);
+    expect(await listIssues(U.id)).toEqual([]);
+    expect((await listMine(U.id)).map((r) => r.id)).toEqual([row.id]);
+
+    // A second tab's Retry or Edit and retry of the same issue finds it gone: nothing doubles.
+    await expect(enqueueReplacingIssue(c!.id, { ...edited, userId: U.id })).rejects.toBeInstanceOf(IssueGoneError);
+    expect(await retryIssue(c!.id, 'device-2', U.id)).toBeNull();
+    expect(await listMine(U.id)).toHaveLength(1);
   });
 
   it('hasPending answers true when the store cannot be read, so a submit queues rather than jumping the queue (fix round 1)', async () => {

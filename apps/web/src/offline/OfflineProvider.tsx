@@ -7,7 +7,10 @@ import { useApi } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { resolveDeviceId } from '../auth/deviceId';
 import type { OutboxCommand } from './db';
-import { enqueueCommand, hasPending as outboxHasPending, onOutboxChange, outboxCounts, type WaitingFor } from './outbox';
+import {
+  discardIssue as outboxDiscardIssue, enqueueCommand, enqueueReplacingIssue, hasPending as outboxHasPending, onOutboxChange, outboxCounts,
+  retryIssue as outboxRetryIssue, type WaitingFor,
+} from './outbox';
 import { isReferenceStale, readReference, refreshReference } from './reference';
 import { createSyncEngine, type RunOutcome, type SyncEngine, type SyncFailure } from './sync';
 
@@ -31,8 +34,16 @@ export interface OfflineValue {
   lastError: SyncFailure | null;
   /** "Sync now": runs at once, whatever the backoff. */
   syncNow: () => Promise<RunOutcome>;
-  /** Queues an entry as the signed-in user on this device, then syncs at once if it can. */
-  enqueue: (input: { type: string; payload: unknown; id?: string }) => Promise<OutboxCommand>;
+  /**
+   * Queues an entry as the signed-in user on this device, then syncs at once if it can. With
+   * `replacesIssueId` (Edit and retry, B3) the sync issue is deleted in the same transaction; an issue
+   * already gone throws `IssueGoneError` and queues nothing.
+   */
+  enqueue: (input: { type: string; payload: unknown; id?: string; replacesIssueId?: string }) => Promise<OutboxCommand>;
+  /** B3 Retry: the issue's content queued again under a new id, original `occurredAt`; then syncs. Null when it is gone. */
+  retryIssue: (issueId: string) => Promise<OutboxCommand | null>;
+  /** Removes one of the user's sync issues (only the user discards, Global Constraints). */
+  discardIssue: (issueId: string) => Promise<void>;
   /** B3: while true, a new submit must be queued even online, so it cannot overtake earlier entries. */
   hasPending: () => Promise<boolean>;
 }
@@ -125,18 +136,28 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
 
   const syncNow = useCallback(() => engineRef.current?.syncNow() ?? Promise.resolve<RunOutcome>('idle'), []);
 
-  const enqueue = useCallback(async (input: { type: string; payload: unknown; id?: string }) => {
+  const enqueue = useCallback(async ({ replacesIssueId, ...input }: { type: string; payload: unknown; id?: string; replacesIssueId?: string }) => {
     if (!userId) throw new Error('enqueue needs a signed-in user');
-    const command = await enqueueCommand({ ...input, userId, userName, deviceId: await resolveDeviceId() });
+    const row = { ...input, userId, userName, deviceId: await resolveDeviceId() };
+    const command = replacesIssueId ? await enqueueReplacingIssue(replacesIssueId, row) : await enqueueCommand(row);
     void engineRef.current?.syncNow();
     return command;
   }, [userId, userName]);
 
+  const retryIssue = useCallback(async (issueId: string) => {
+    if (!userId) return null;
+    const command = await outboxRetryIssue(issueId, await resolveDeviceId(), userId);
+    if (command) void engineRef.current?.syncNow();
+    return command;
+  }, [userId]);
+
+  const discardIssue = useCallback((issueId: string) => outboxDiscardIssue(issueId), []);
+
   const hasPending = useCallback(() => (userId ? outboxHasPending(userId) : Promise.resolve(false)), [userId]);
 
   const value = useMemo<OfflineValue>(
-    () => ({ online, ...counts, ...engineState, syncNow, enqueue, hasPending }),
-    [online, counts, engineState, syncNow, enqueue, hasPending],
+    () => ({ online, ...counts, ...engineState, syncNow, enqueue, retryIssue, discardIssue, hasPending }),
+    [online, counts, engineState, syncNow, enqueue, retryIssue, discardIssue, hasPending],
   );
   return <OfflineContext.Provider value={value}>{children}</OfflineContext.Provider>;
 }

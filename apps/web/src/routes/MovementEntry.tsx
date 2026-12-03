@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { CustomFieldEntity, dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, MovementType, type HideableIssueField, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import {
@@ -45,13 +45,55 @@ import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { SelectField } from '../components/ui/SelectField';
-import { isNetworkFailure, projectFromCache, useCacheRead } from '../offline/cache';
+import { isNetworkFailure, itemFromCache, projectFromCache, useCacheRead } from '../offline/cache';
 import { useOffline } from '../offline/OfflineProvider';
 import { useDirtyForm } from '../pwa/dirtyForm';
-import { earlyBalanceCheck } from '../offline/outbox';
+import { earlyBalanceCheck, getIssue, IssueGoneError } from '../offline/outbox';
 
 /** `create` records a new movement; `correct` voids one and enters its replacement; `request` asks a manager to do either. */
 export type EntryMode = 'create' | 'correct' | 'request';
+
+/**
+ * Edit and retry of a sync issue (D-046, B3): create mode opened as `/movements/new?retry=<issueId>`, prefilled from the
+ * refused command's payload. What a movement row does not carry (return reason and note, source, adjustment reason) is
+ * in the payload, so it is prefilled too.
+ */
+export interface RetryPrefill extends MovementPrefill {
+  returnReason?: string;
+  returnNote?: string;
+  sourceMovementId?: string;
+  reason?: string;
+}
+
+const text = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+
+/** The form's prefill from a refused command's payload (the very body the online POST takes). */
+export function prefillFromCommand(issueId: string, type: string, payload: unknown): RetryPrefill {
+  const p = (payload ?? {}) as Record<string, unknown>;
+  const custom = p.customFields && typeof p.customFields === 'object' ? (p.customFields as Record<string, string | null>) : null;
+  return {
+    id: issueId,
+    type,
+    projectId: text(p.projectId) ?? '',
+    itemId: text(p.itemId) ?? '',
+    qty: text(p.qty) ?? '',
+    unitPrice: text(p.unitPrice) ?? null,
+    unitCost: text(p.unitCost) ?? null,
+    direction: p.direction === 'OUT' ? 'OUT' : 'IN',
+    occurredAt: text(p.occurredAt) ?? new Date().toISOString(),
+    expiryDate: text(p.expiryDate) ?? null,
+    block: text(p.block) ?? null,
+    floor: text(p.floor) ?? null,
+    apartment: text(p.apartment) ?? null,
+    element: text(p.element) ?? null,
+    supervisor: text(p.supervisor) ?? null,
+    customFields: custom,
+    returnReason: text(p.returnReason),
+    returnNote: text(p.returnNote),
+    sourceMovementId: text(p.sourceMovementId),
+    reason: text(p.reason),
+  };
+}
 
 const ENTRY_TYPES = new Set<string>(ENTRY_MOVEMENT_TYPES);
 /** Not a movement type: choosing it leaves for the transfer screen. */
@@ -70,12 +112,16 @@ const TRANSFER = 'TRANSFER';
  * balance come from the reference cache, and a new entry is queued in the outbox rather than posted (see `onSubmit`).
  */
 export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
-  const { t } = useTranslation(['movements', 'common']);
+  const { t } = useTranslation(['movements', 'common', 'offline']);
   const api = useApi();
   const { forError } = useErrorText();
   const { session } = useAuth();
   const { read } = useCacheRead();
   const given = (useLocation().state as { movement?: MovementPrefill } | null)?.movement;
+  const retryId = useSearchParams()[0].get('retry');
+  const retrying = mode === 'create' && Boolean(retryId);
+  const [retry, setRetry] = useState<{ issueId: string; prefill: RetryPrefill } | null>(null);
+  const [retryError, setRetryError] = useState(false);
   // A movement of a type this form cannot record (a void, a transfer leg) is as unusable as none at all.
   const movement = given && ENTRY_TYPES.has(given.type) ? given : undefined;
   const [projects, setProjects] = useState<Project[] | null>(null);
@@ -122,9 +168,36 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
     );
     return () => { live = false; };
   }, [api, forError, prefillItemId]);
-  const ready = mode === 'create' || Boolean(movement && prefillItem);
 
-  const title = mode === 'correct' ? 'movements:entry.mode.correctTitle' : mode === 'request' ? 'movements:entry.mode.requestTitle' : 'movements:entry.title';
+  // Edit and retry: the issue is read from this phone, and its item through the cache when offline (the route is offlineOk).
+  const userId = session?.user.id;
+  useEffect(() => {
+    if (!retrying || !retryId || !userId) return;
+    let live = true;
+    setRetry(null);
+    setRetryError(false);
+    void (async () => {
+      try {
+        const issue = await getIssue(userId, retryId);
+        if (!issue || !ENTRY_TYPES.has(issue.command.type)) throw new Error('not an entry this form records');
+        const prefill = prefillFromCommand(issue.id, issue.command.type, issue.command.payload);
+        const found = await read(() => api.getItem(prefill.itemId), (r) => {
+          const cached = r.data.items.find((i) => i.id === prefill.itemId);
+          return cached ? itemFromCache(cached) : null;
+        });
+        if (!live) return;
+        setPrefillItem(found);
+        setRetry({ issueId: issue.id, prefill });
+      } catch {
+        if (live) setRetryError(true);
+      }
+    })();
+    return () => { live = false; };
+  }, [api, read, retrying, retryId, userId]);
+
+  const ready = retrying ? Boolean(retry && prefillItem) : mode === 'create' || Boolean(movement && prefillItem);
+
+  const title = mode === 'correct' ? 'movements:entry.mode.correctTitle' : mode === 'request' ? 'movements:entry.mode.requestTitle' : retrying ? 'offline:retry.title' : 'movements:entry.title';
   return (
     <div className="min-h-dvh">
       <AppHeader />
@@ -132,6 +205,12 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
         <h1 className="text-2xl font-bold text-slate-900">{t(title)}</h1>
         {mode !== 'create' && !movement && <Alert>{t('movements:entry.mode.prefillMissing')}</Alert>}
         {prefillError && <Alert>{prefillError}</Alert>}
+        {retrying && retryError && (
+          <div className="space-y-2">
+            <Alert>{t('offline:retry.missing')}</Alert>
+            <Link to="/sync" className="inline-block min-h-11 py-2.5 text-sm font-semibold text-brand-700 underline">{t('offline:retry.back')}</Link>
+          </div>
+        )}
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
@@ -140,7 +219,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
         )}
         {session && projects && ready && (projects.length === 0
           ? <p className="text-slate-600">{t('movements:entry.noProjects')}</p>
-          : <EntryForm projects={projects} backdateLimitDays={backdateLimitDays} hiddenIssueFields={hiddenIssueFields} mode={mode} movement={movement} initialItem={prefillItem} />)}
+          : <EntryForm projects={projects} backdateLimitDays={backdateLimitDays} hiddenIssueFields={hiddenIssueFields} mode={mode} movement={movement} initialItem={prefillItem} retry={retrying ? retry : null} />)}
       </main>
     </div>
   );
@@ -156,9 +235,11 @@ interface EntryFormProps {
   mode: EntryMode;
   movement: MovementPrefill | undefined;
   initialItem: Item | null;
+  /** Edit and retry (create mode): the sync issue a submit replaces, and the prefill from its command. */
+  retry?: { issueId: string; prefill: RetryPrefill } | null;
 }
 
-function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movement, initialItem }: EntryFormProps) {
+function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movement, initialItem, retry }: EntryFormProps) {
   const { t, i18n } = useTranslation(['movements', 'common', 'offline']);
   const { session } = useAuth();
   const api = useApi();
@@ -169,7 +250,7 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
   const { forCode, forError } = useErrorText();
   const locale = i18n.language as LocaleValue;
   const role = session?.user.role;
-  const prefill = mode === 'create' ? undefined : movement;
+  const prefill: RetryPrefill | undefined = mode === 'create' ? retry?.prefill : movement;
 
   const [type, setType] = useState<EntryType>(prefill && ENTRY_TYPES.has(prefill.type) ? (prefill.type as EntryType) : MovementType.RECEIPT);
   const [projectId, setProjectId] = useState(prefill?.projectId ?? (projects.length === 1 ? projects[0]!.id : ''));
@@ -180,11 +261,11 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
   const [expiryDate, setExpiryDate] = useState(prefill?.expiryDate ?? '');
   const [price, setPrice] = useState(prefill?.unitPrice ?? prefill?.unitCost ?? '');
   // What a movement row does not carry (why it was returned, why it was adjusted) is asked for again.
-  const [returnReason, setReturnReason] = useState('');
-  const [returnNote, setReturnNote] = useState('');
-  const [sourceId, setSourceId] = useState('');
+  const [returnReason, setReturnReason] = useState(prefill?.returnReason ?? '');
+  const [returnNote, setReturnNote] = useState(prefill?.returnNote ?? '');
+  const [sourceId, setSourceId] = useState(prefill?.sourceMovementId ?? '');
   const [direction, setDirection] = useState<'IN' | 'OUT'>(prefill?.direction ?? 'IN');
-  const [adjustReason, setAdjustReason] = useState('');
+  const [adjustReason, setAdjustReason] = useState(prefill?.reason ?? '');
   const [changeReason, setChangeReason] = useState('');
   const [kind, setKind] = useState<'CORRECT' | 'VOID'>('CORRECT');
   const [tags, setTags] = useState<Tags>({
@@ -393,6 +474,8 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
         ...(hasCustomFields ? { customFields: customFieldsBody(customDefs ?? [], customValues, 'create') } : {}),
         returnReason, returnNote, sourceMovementId: sourceId, direction, reason: adjustReason,
         ...(mode === 'create' ? {} : { changeReason, originalOccurredAt: prefill?.occurredAt }),
+        // B3: Edit and retry keeps the refused entry's instant unless the user changed its day.
+        ...(retry ? { originalOccurredAt: retry.prefill.occurredAt } : {}),
       },
       new Date(),
       timeZone,
@@ -416,6 +499,11 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
       // (Review Focus 1). Outside the OfflineProvider there is no outbox, and the POST is today's.
       commandId.current ??= newId();
       const id = commandId.current;
+      if (retry) {
+        // B3 Edit and retry: always queued under a new id, replacing the issue in the same transaction; then back to /sync.
+        if (await queue(built.type, built.body, id, true, retry.issueId)) void navigate('/sync', { state: { notice: 'requeued' } });
+        return;
+      }
       // Busy before the outbox read, as `send` was before it: a second tap must not start a second entry.
       setSaving(true);
       let mustQueue = false;
@@ -477,7 +565,7 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
    * less what is already queued: over a fresh cache an over-issue is refused with the online message (when `mayRefuse`),
    * over a stale one it is queued with a warning (B8). An entry near the back-date limit is queued with a warning (B6).
    */
-  async function queue(entryType: EntryType, body: EntryBody, id: string, mayRefuse: boolean): Promise<boolean> {
+  async function queue(entryType: EntryType, body: EntryBody, id: string, mayRefuse: boolean, replacesIssueId?: string): Promise<boolean> {
     setSaving(true);
     try {
       // Unreachable from the screen (the form needs a session and only queues inside the provider), but never silent.
@@ -495,13 +583,13 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
         }
         stale = check.status !== 'ok';
       }
-      await offlineCtx.enqueue({ id, type: entryType, payload: body });
+      await offlineCtx.enqueue({ id, type: entryType, payload: body, ...(replacesIssueId ? { replacesIssueId } : {}) });
       // A stores manager may back-date past the limit (section 7.2), so only the others are warned.
       const backdate = role !== Role.STORES_MANAGER && backdateLimitDays !== null && nearBackdateLimit(body.occurredAt, new Date(), backdateLimitDays, timeZone);
       setQueued({ stale, backdate });
       return true;
     } catch (failure) {
-      setFormError(forError(failure));
+      setFormError(failure instanceof IssueGoneError ? t('offline:retry.gone') : forError(failure));
       return false;
     } finally {
       setSaving(false);
@@ -608,8 +696,8 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
             label={t('movements:entry.project')}
             className="min-h-11"
             value={projectId}
-            // A correction stays in its movement's project; the server refuses a replacement that moves it.
-            disabled={Boolean(prefill)}
+            // A correction stays in its movement's project; the server refuses a replacement that moves it. Edit and retry may move it.
+            disabled={mode !== 'create' && Boolean(prefill)}
             onChange={(event) => { setProjectId(event.target.value); setSourceId(''); setTags(NO_TAGS); setRefusedTags({}); edited(); }}
           >
             <option value="">{t('movements:entry.projectPlaceholder')}</option>
@@ -735,7 +823,7 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
       )}
 
       <Button type="submit" loading={saving} className="min-h-11 w-full">
-        {t(mode === 'correct' ? 'movements:entry.mode.submitCorrection' : mode === 'request' ? 'movements:entry.mode.submitRequest' : 'movements:entry.submit')}
+        {t(mode === 'correct' ? 'movements:entry.mode.submitCorrection' : mode === 'request' ? 'movements:entry.mode.submitRequest' : retry ? 'offline:retry.submit' : 'movements:entry.submit')}
       </Button>
     </form>
   );
