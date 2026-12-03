@@ -514,7 +514,7 @@ describe('voids and corrections', () => {
       expect(await balanceOf()).toBe('13');
     });
 
-    it('a target that was not negative gives the replacement nothing to take over: 409', async () => {
+    it('a replacement landing where the ledger was not negative has nothing to take over: 409', async () => {
       // Receipt 10 (day 1), issue 4 (day 2, 6), issue 8 (day 3, -2); the day-2 issue corrected to 12 reads -2.
       const [, day2, day3] = await writeHistory(
         [
@@ -526,8 +526,11 @@ describe('voids and corrections', () => {
       );
       const res = await correct(day2!, issueBody({ qty: '12', occurredAt: await occurredAtOf(day2!) }), sm.token).expect(409);
       expect(res.body.code).toBe(ERROR_CODES.INSUFFICIENT_STOCK);
+      // The replacement (rolled back, so known only by this id) reads -2 where the ledger held 6; day 3 reads -10.
       expect(res.body.details.addedAt).toHaveLength(1);
-      expect(res.body.details.addedAt).not.toContain(day3);
+      const [replacementId] = res.body.details.addedAt as string[];
+      expect(replacementId).not.toBe(day3);
+      expect(res.body.details.negativeAt).toEqual([replacementId, day3]);
       expect(await voidRows()).toBe(0);
     });
 
