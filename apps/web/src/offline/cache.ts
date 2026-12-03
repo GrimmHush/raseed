@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef } from 'react';
 import type { CustomFieldEntityValue, FieldDefinitionDto } from '@raseed/shared';
 import { ApiError, NETWORK_ERROR } from '../api/client';
 import type { Item, Project, ReturnableIssue, TransferView } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useOffline } from './OfflineProvider';
-import { onOutboxChange } from './outbox';
 import { readReference, type CachedReference } from './reference';
 
 /**
@@ -76,26 +75,6 @@ export function useCacheRead(): {
     [offline, offlineUser],
   );
   return { offline, read };
-}
-
-/** The signed-in user's cache, re-read when the outbox changes (a sync may have refreshed it). undefined while it loads. */
-export function useCachedReference(): CachedReference | null | undefined {
-  const userId = useAuth().session?.user.id;
-  const [reference, setReference] = useState<CachedReference | null | undefined>(undefined);
-  useEffect(() => {
-    let live = true;
-    const read = () => {
-      if (!userId) {
-        setReference(null);
-        return;
-      }
-      void readReference(userId).then((value) => { if (live) setReference(value); });
-    };
-    read();
-    const off = onOutboxChange(read);
-    return () => { live = false; off(); };
-  }, [userId]);
-  return reference;
 }
 
 // ---- cached shapes as the screens' types ------------------------------------------------------

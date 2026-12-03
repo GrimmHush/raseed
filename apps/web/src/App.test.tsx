@@ -216,6 +216,7 @@ describe('offline mode routes (D-046)', () => {
     openOffline(path);
     expect(await screen.findByRole('heading', { name: 'Needs a connection', level: 1 })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Record a movement' })).toHaveAttribute('href', '/movements/new');
+    expect(screen.getByRole('link', { name: 'Incoming transfers' })).toHaveAttribute('href', '/transfers');
   });
 
   it.each(['ACCOUNTANT', 'MANAGEMENT'])('offers %s no movement link, which their role could not open (T3-e)', async (role) => {
@@ -225,6 +226,7 @@ describe('offline mode routes (D-046)', () => {
     openOffline('/reports');
     expect(await screen.findByRole('heading', { name: 'Needs a connection', level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Record a movement' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Incoming transfers' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Waiting to sync' })).toHaveAttribute('href', '/sync');
   });
 
@@ -242,6 +244,12 @@ describe('offline mode routes (D-046)', () => {
   it('lets the sync page open', async () => {
     openOffline('/sync');
     expect(await screen.findByRole('heading', { name: 'Sync', level: 1 })).toBeInTheDocument();
+  });
+
+  it('lets the transfers list open, as the cached incoming transfers (fix round 1)', async () => {
+    openOffline('/transfers');
+    expect(await screen.findByRole('heading', { name: 'Incoming transfers', level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Needs a connection', level: 1 })).not.toBeInTheDocument();
   });
 
   it('lets a transfer open', async () => {

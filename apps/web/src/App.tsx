@@ -95,7 +95,8 @@ export const appRoutes: RouteObject[] = [
     element: <RequireAuth><RequireRole roles={[Role.STOREKEEPER, Role.STORES_MANAGER]}><EditRequests /></RequireRole></RequireAuth>,
   },
   // Every role reads transfers (the API scopes the list); dispatching is the storekeeper's and the stores manager's.
-  { path: '/transfers', element: <RequireAuth><Transfers /></RequireAuth> },
+  // D-046 (Task 5 fix round 1): offline it lists the cached incoming transfers, the way to a receipt.
+  { path: '/transfers', element: <RequireAuth offlineOk><Transfers /></RequireAuth> },
   {
     path: '/transfers/new',
     element: <RequireAuth><RequireRole roles={[Role.STOREKEEPER, Role.STORES_MANAGER]}><TransferNew /></RequireRole></RequireAuth>,

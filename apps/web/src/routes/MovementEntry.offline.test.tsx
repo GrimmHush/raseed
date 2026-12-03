@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
 import { OfflineProvider } from '../offline/OfflineProvider';
+import { db } from '../offline/db';
 import { enqueueCommand, listMine } from '../offline/outbox';
+import { readReference } from '../offline/reference';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import {
   I1, ISSUE_1, P1, localDate, referenceData, seedReference, seedSnapshot, sessionReply, unreachable,
@@ -14,14 +16,17 @@ import { MovementEntry } from './MovementEntry';
 
 const created = reply(201, { id: 'm1', type: 'ISSUE', projectId: P1, itemId: I1, qty: '4', pricePending: false });
 
-function render_(handlers: Parameters<typeof stubApi>[0]) {
+const CORRECT_AT = { pathname: '/movements/m1/correct', state: { movement: { id: 'm1', type: 'RECEIPT', projectId: P1, itemId: I1, qty: '8', unitPrice: null, unitCost: null, direction: 'IN', occurredAt: '2026-11-05T09:00:00.000Z' } } };
+
+function render_(handlers: Parameters<typeof stubApi>[0], at: string | typeof CORRECT_AT = '/movements/new') {
   const mock = stubApi(handlers);
   render(
     <AuthProvider>
       <OfflineProvider>
-        <MemoryRouter initialEntries={['/movements/new']}>
+        <MemoryRouter initialEntries={[at]}>
           <Routes>
             <Route path="/movements/new" element={<MovementEntry />} />
+            <Route path="/movements/:id/correct" element={<MovementEntry mode="correct" />} />
           </Routes>
         </MemoryRouter>
       </OfflineProvider>
@@ -37,7 +42,7 @@ async function openOffline(role = 'STOREKEEPER', handlers: Parameters<typeof stu
 }
 
 /** Online with a session; every read the screen makes answers. */
-function openOnline(handlers: Parameters<typeof stubApi>[0] = {}) {
+function openOnline(handlers: Parameters<typeof stubApi>[0] = {}, at?: typeof CORRECT_AT) {
   return render_({
     '/auth/refresh': sessionReply('STOREKEEPER'),
     '/sync/reference': reply(200, referenceData()),
@@ -49,8 +54,9 @@ function openOnline(handlers: Parameters<typeof stubApi>[0] = {}) {
     [`/projects/${P1}/lists`]: reply(200, { BLOCK: [], FLOOR: [], ELEMENT: [] }),
     '/catalog/items?q=ce': reply(200, { items: [{ id: I1, code: 'CEM-01', nameEn: 'Cement', nameAr: 'أسمنت', categoryId: 'c', unit: 'bag', minQty: null, tracksExpiry: false, dimensions: null, pcsPerBox: null, m2PerBox: null, imageUrl: null, notes: null, customFields: null, active: true, createdAt: '', updatedAt: '' }], nextCursor: null }),
     [`/stock/balance?itemId=${I1}&projectId=${P1}`]: reply(200, { qty: '5', avgCost: '10', value: '0', provisional: false }),
+    [`/catalog/items/${I1}`]: reply(200, { id: I1, code: 'CEM-01', nameEn: 'Cement', nameAr: 'أسمنت', categoryId: 'c', unit: 'bag', minQty: null, tracksExpiry: false, dimensions: null, pcsPerBox: null, m2PerBox: null, imageUrl: null, notes: null, customFields: null, active: true, createdAt: '', updatedAt: '' }),
     ...handlers,
-  });
+  }, at);
 }
 
 async function pick(u: ReturnType<typeof userEvent.setup>, term: string) {
@@ -252,6 +258,86 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
       expect(await screen.findByText('Movement recorded.')).toBeInTheDocument();
       expect(posts(mock, '/movements/issue')).toHaveLength(1);
       expect(await listMine('u')).toHaveLength(0);
+    });
+
+    it('T5-c: an over-issue whose POST fails with NETWORK is queued with the warning, never refused', async () => {
+      const mock = openOnline({ '/movements/issue': unreachable });
+      // The cache the provider fetched is fresh, and holds 5: offline this issue of 8 would be refused.
+      await waitFor(async () => expect(await readReference('u')).not.toBeNull());
+      const u = userEvent.setup();
+      await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+      await pick(u, 'ce');
+      await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === 'Available: 5 bag');
+      setQty('8');
+      await submit(u);
+      expect(await screen.findByText(QUEUED)).toBeInTheDocument();
+      expect(screen.getByText('Balance may be out of date — it will be checked when it syncs.')).toBeInTheDocument();
+      expect(screen.queryByText('Not enough stock available.')).not.toBeInTheDocument();
+      const [command] = await listMine('u');
+      expect(command!.id).toBe(bodyOf(posts(mock, '/movements/issue')[0]).clientCommandId);
+    });
+
+    it('a resubmit after a failed enqueue reuses the client id the first POST carried', async () => {
+      const mock = openOnline({ '/movements/issue': unreachable });
+      const u = userEvent.setup();
+      await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+      await pick(u, 'ce');
+      setQty('4');
+      const broken = vi.spyOn(db.outbox, 'put').mockRejectedValueOnce(new Error('QuotaExceededError'));
+      await submit(u);
+      await waitFor(() => expect(broken).toHaveBeenCalled());
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Record movement' })).not.toBeDisabled());
+      expect(await listMine('u')).toHaveLength(0);
+      expect(screen.queryByText(QUEUED)).not.toBeInTheDocument();
+
+      await submit(u);
+      expect(await screen.findByText(QUEUED)).toBeInTheDocument();
+      const [first, second] = posts(mock, '/movements/issue').map((call) => bodyOf(call).clientCommandId);
+      expect(second).toBe(first);
+      expect((await listMine('u'))[0]!.id).toBe(first);
+    });
+
+    it('an edit between the two submits gives the entry a new client id', async () => {
+      const mock = openOnline({ '/movements/issue': reply(422, { code: 'VALIDATION_FAILED', fields: [{ path: 'qty', code: 'too_big' }] }) });
+      const u = userEvent.setup();
+      await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+      await pick(u, 'ce');
+      setQty('4');
+      await submit(u);
+      await waitFor(() => expect(posts(mock, '/movements/issue')).toHaveLength(1));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Record movement' })).not.toBeDisabled());
+      setQty('3');
+      await submit(u);
+      await waitFor(() => expect(posts(mock, '/movements/issue')).toHaveLength(2));
+      const [first, second] = posts(mock, '/movements/issue').map((call) => bodyOf(call).clientCommandId);
+      expect(second).not.toBe(first);
+    });
+
+    it('Ruling T5-f: a correction is refused while entries wait to sync, with Sync now; it goes once they have synced', async () => {
+      await enqueueCommand({ type: 'RECEIPT', payload: { projectId: P1, itemId: I1, qty: '10', occurredAt: new Date().toISOString() }, userId: 'u', userName: 'Saif', deviceId: 'd' });
+      let syncs = 0;
+      const mock = openOnline({
+        '/sync/commands': (init) => {
+          syncs += 1;
+          if (syncs === 1) return Promise.reject(new TypeError('Failed to fetch'));
+          const { commands } = JSON.parse(init.body as string) as { commands: { id: string }[] };
+          return reply(200, { results: commands.map((c) => ({ id: c.id, status: 'APPLIED', resultId: 'm9' })) });
+        },
+        '/movements/m1/correct': reply(201, { void: {}, replacement: {} }),
+      }, CORRECT_AT);
+      const u = userEvent.setup();
+      await screen.findByText(/CEM-01/);
+      await waitFor(() => expect(syncs).toBe(1));
+      await u.type(screen.getByLabelText('Reason for the change'), 'Miscounted');
+      await u.click(screen.getByRole('button', { name: 'Submit correction' }));
+      expect(await screen.findByText(/Sync your waiting entries first/)).toBeInTheDocument();
+      expect(posts(mock, '/movements/m1/correct')).toHaveLength(0);
+
+      await u.click(screen.getByRole('button', { name: 'Sync now' }));
+      await waitFor(() => expect(screen.queryByText(/Sync your waiting entries first/)).not.toBeInTheDocument());
+      expect(await listMine('u')).toHaveLength(0);
+      await u.click(screen.getByRole('button', { name: 'Submit correction' }));
+      await waitFor(() => expect(posts(mock, '/movements/m1/correct')).toHaveLength(1));
     });
 
     it('B3: while entries are queued, a submit is queued too, never posted ahead of them', async () => {

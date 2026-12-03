@@ -4,7 +4,7 @@ import { Role } from '@raseed/shared';
 import { useAuth } from '../auth/AuthProvider';
 import { AppHeader } from '../components/AppHeader';
 
-/** The roles movement entry admits (its route's RequireRole); others would bounce back here. */
+/** The roles movement entry admits (its route's RequireRole), which are also the roles that receive transfers. */
 const MOVEMENT_ROLES: readonly string[] = [Role.STOREKEEPER, Role.STORES_MANAGER];
 
 /** Shown in offline mode (D-046) in place of every screen that reads or writes live server data. */
@@ -22,6 +22,11 @@ export function NeedsConnection() {
           {canRecord && (
             <Link to="/movements/new" className="rounded-lg bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-600">
               {t('needsConnection.recordMovement')}
+            </Link>
+          )}
+          {canRecord && (
+            <Link to="/transfers" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-50">
+              {t('needsConnection.incomingTransfers')}
             </Link>
           )}
           <Link to="/sync" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-50">

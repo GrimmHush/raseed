@@ -336,6 +336,16 @@ describe('outbox and sync engine (D-046)', () => {
     expect((await listMine(U.id)).map((r) => r.id)).toEqual([again!.id]);
   });
 
+  it('hasPending answers true when the store cannot be read, so a submit queues rather than jumping the queue (fix round 1)', async () => {
+    expect(await hasPending(U.id)).toBe(false);
+    const broken = vi.spyOn(db.outbox, 'where').mockImplementation(() => { throw new Error('storage gone'); });
+    try {
+      expect(await hasPending(U.id)).toBe(true);
+    } finally {
+      broken.mockRestore();
+    }
+  });
+
   describe('one runner across tabs (B1)', () => {
     it('uses navigator.locks when the browser has it', async () => {
       const request = vi.fn((_name: string, work: () => Promise<unknown>) => work());

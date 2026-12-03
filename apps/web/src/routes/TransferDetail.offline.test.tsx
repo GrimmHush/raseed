@@ -1,22 +1,25 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
 import { OfflineProvider } from '../offline/OfflineProvider';
-import { listMine } from '../offline/outbox';
+import { db } from '../offline/db';
+import { enqueueCommand, listMine } from '../offline/outbox';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
-import { L1, T1, incoming, referenceData, seedReference, seedSnapshot, sessionReply, unreachable } from '../test/offlineFixtures';
+import { L1, P1, T1, incoming, localDate, referenceData, seedReference, seedSnapshot, sessionReply, unreachable } from '../test/offlineFixtures';
 import { TransferDetail } from './TransferDetail';
+import { Transfers } from './Transfers';
 
-function render_(handlers: Parameters<typeof stubApi>[0]) {
+function render_(handlers: Parameters<typeof stubApi>[0], at = `/transfers/${T1}`) {
   const mock = stubApi(handlers);
   const utils = render(
     <AuthProvider>
       <OfflineProvider>
-        <MemoryRouter initialEntries={[`/transfers/${T1}`]}>
+        <MemoryRouter initialEntries={[at]}>
           <Routes>
+            <Route path="/transfers" element={<Transfers />} />
             <Route path="/transfers/:id" element={<TransferDetail />} />
           </Routes>
         </MemoryRouter>
@@ -106,5 +109,100 @@ describe('TransferDetail offline (D-046, Task 5)', () => {
     expect(await listMine('u')).toHaveLength(0);
     expect(screen.queryByRole('button', { name: 'Confirm receipt' })).not.toBeInTheDocument();
     expect(screen.queryByText(QUEUED)).not.toBeInTheDocument();
+  });
+
+  describe('B6: a receipt queued near the back-date limit (fix round 1, T5-d)', () => {
+    const WARNING = 'This may be refused when it syncs; a stores manager can record it.';
+    async function receiveOffline(role: string, date: string) {
+      await seedReference();
+      await seedSnapshot(role);
+      render_({ '/auth/refresh': unreachable, '/sync/commands': unreachable });
+      const u = userEvent.setup();
+      await screen.findByLabelText(/Cement/);
+      fireEvent.change(screen.getByLabelText('Date received'), { target: { value: date } });
+      await u.click(screen.getByRole('button', { name: 'Confirm receipt' }));
+      expect(await screen.findByText(QUEUED)).toBeInTheDocument();
+    }
+
+    it('warns a storekeeper, and still queues the receipt', async () => {
+      await receiveOffline('STOREKEEPER', localDate(-6));
+      expect(screen.getByText(WARNING)).toBeInTheDocument();
+      expect(await listMine('u')).toHaveLength(1);
+    });
+
+    it('does not warn for a receipt dated today', async () => {
+      await receiveOffline('STOREKEEPER', localDate(0));
+      expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+    });
+
+    it('does not warn a stores manager', async () => {
+      await receiveOffline('STORES_MANAGER', localDate(-7));
+      expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+    });
+  });
+
+  it('B3: online with entries queued, a receipt is queued behind them, never posted', async () => {
+    await enqueueCommand({ type: 'ISSUE', payload: { projectId: P1, itemId: 'x', qty: '1', occurredAt: new Date().toISOString() }, userId: 'u', userName: 'Saif', deviceId: 'd' });
+    const { mock } = render_({
+      '/auth/refresh': sessionReply('STOREKEEPER'),
+      '/sync/reference': reply(200, referenceData()),
+      '/sync/commands': unreachable,
+      [`/transfers/${T1}`]: reply(200, incoming),
+      [`/transfers/${T1}/receive`]: reply(200, incoming),
+    });
+    const u = userEvent.setup();
+    await screen.findByLabelText(/Cement/);
+    await u.click(screen.getByRole('button', { name: 'Confirm receipt' }));
+    expect(await screen.findByText(QUEUED)).toBeInTheDocument();
+    expect(posts(mock, `/transfers/${T1}/receive`)).toHaveLength(0);
+    expect((await listMine('u')).map((c) => c.type)).toEqual(['ISSUE', 'TRANSFER_RECEIVE']);
+  });
+
+  it('a resubmit after a failed enqueue reuses the client id the first POST carried', async () => {
+    const { mock } = render_({
+      '/auth/refresh': sessionReply('STOREKEEPER'),
+      '/sync/reference': reply(200, referenceData()),
+      '/sync/commands': reply(200, { results: [] }),
+      [`/transfers/${T1}`]: reply(200, incoming),
+      [`/transfers/${T1}/receive`]: unreachable,
+    });
+    const u = userEvent.setup();
+    await screen.findByLabelText(/Cement/);
+    const broken = vi.spyOn(db.outbox, 'put').mockRejectedValueOnce(new Error('QuotaExceededError'));
+    await u.click(screen.getByRole('button', { name: 'Confirm receipt' }));
+    await waitFor(() => expect(broken).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm receipt' })).not.toBeDisabled());
+    expect(await listMine('u')).toHaveLength(0);
+    await u.click(screen.getByRole('button', { name: 'Confirm receipt' }));
+    expect(await screen.findByText(QUEUED)).toBeInTheDocument();
+    const [first, second] = posts(mock, `/transfers/${T1}/receive`).map((call) => bodyOf(call).clientCommandId);
+    expect(second).toBe(first);
+    expect((await listMine('u'))[0]!.id).toBe(first);
+  });
+
+  describe('the transfers list (fix round 1, T5-e)', () => {
+    it('offline, lists the cached incoming transfers, each linking to its detail', async () => {
+      await seedReference();
+      await seedSnapshot('STOREKEEPER');
+      render_({ '/auth/refresh': unreachable, '/sync/commands': unreachable }, '/transfers');
+      expect(await screen.findByRole('heading', { name: 'Incoming transfers', level: 1 })).toBeInTheDocument();
+      const link = await screen.findByRole('link', { name: /Karen.* to .*Westlands/ });
+      expect(link).toHaveAttribute('href', `/transfers/${T1}`);
+      expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'New transfer' })).not.toBeInTheDocument();
+      await userEvent.setup().click(link);
+      expect(await screen.findByRole('button', { name: 'Confirm receipt' })).toBeInTheDocument();
+    });
+
+    it('online, a list read that fails with NETWORK shows the cached incoming transfers', async () => {
+      await seedReference();
+      render_({
+        '/auth/refresh': sessionReply('STOREKEEPER'),
+        '/sync/reference': unreachable,
+        '/sync/commands': reply(200, { results: [] }),
+        '/transfers?direction=incoming': unreachable,
+      }, '/transfers');
+      expect(await screen.findByRole('link', { name: /Karen.* to .*Westlands/ })).toHaveAttribute('href', `/transfers/${T1}`);
+    });
   });
 });

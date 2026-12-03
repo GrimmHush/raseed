@@ -3,7 +3,8 @@
     "title": "Needs a connection",
     "body": "This page needs an internet connection. You are offline: you can still record movements and receive transfers, and they will sync when the connection returns.",
     "recordMovement": "Record a movement",
-    "sync": "Waiting to sync"
+    "sync": "Waiting to sync",
+    "incomingTransfers": "Incoming transfers"
   },
   "sync": {
     "title": "Sync",
@@ -31,5 +32,14 @@
   },
   "transfer": {
     "notCached": "This transfer is not saved on this phone. Open it again when you are online."
+  },
+  "syncFirst": {
+    "body": "Sync your waiting entries first. A correction or edit request is sent only once the entries recorded before it have synced.",
+    "action": "Sync now"
+  },
+  "transfers": {
+    "title": "Incoming transfers",
+    "offlineNote": "Offline: these are the transfers waiting to be received, as saved on this phone.",
+    "empty": "No incoming transfers are saved on this phone."
   }
 }
