@@ -50,6 +50,14 @@ export interface SyncIssue {
   createdAt: string;
 }
 
+/** The version 1 schema as shipped. Exported so the upgrade test declares the same shape. */
+export const SCHEMA_V1 = {
+  session: 'key',
+  reference: 'key',
+  outbox: 'id, userId, createdAt',
+  issues: 'id, userId, createdAt',
+} as const;
+
 export class RaseedDb extends Dexie {
   session!: Table<KeyValueRow, string>;
   /** The `GET /sync/reference` cache (D-045), replaced whole on each refresh. */
@@ -59,12 +67,7 @@ export class RaseedDb extends Dexie {
 
   constructor() {
     super('raseed');
-    this.version(1).stores({
-      session: 'key',
-      reference: 'key',
-      outbox: 'id, userId, createdAt',
-      issues: 'id, userId, createdAt',
-    });
+    this.version(1).stores(SCHEMA_V1);
   }
 }
 

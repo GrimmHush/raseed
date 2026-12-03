@@ -1,35 +1,38 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import { VitePWA } from 'vite-plugin-pwa';
+import { VitePWA, type VitePWAOptions } from 'vite-plugin-pwa';
 import { fileURLToPath } from 'node:url';
+
+/** Exported so a test can pin them (src/pwa/pwaConfig.test.ts). */
+export const pwaOptions: Partial<VitePWAOptions> = {
+  // A new version waits for the user's Reload (D-047); registration is in src/pwa/updateStore.ts.
+  registerType: 'prompt',
+  injectRegister: false,
+  // Precache the shell only. No runtime caching of /api: reference data lives in Dexie, and a stale
+  // cached API response must never read as live (D-047).
+  workbox: { navigateFallback: 'index.html', navigateFallbackDenylist: [/^\/api\//] },
+  manifest: {
+    name: 'Raseed',
+    short_name: 'Raseed',
+    description: 'Warehouse and projects inventory',
+    lang: 'ar',
+    dir: 'rtl',
+    start_url: '/',
+    display: 'standalone',
+    background_color: '#ffffff',
+    theme_color: '#0f766e',
+    icons: [
+      { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+      { src: '/icons/icon-512-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+    ],
+  },
+};
 
 export default defineConfig({
   plugins: [
     react(),
-    VitePWA({
-      // A new version waits for the user's Reload (D-047); registration is in src/pwa/updateStore.ts.
-      registerType: 'prompt',
-      injectRegister: false,
-      // Precache the shell only. No runtime caching of /api: reference data lives in Dexie, and a stale
-      // cached API response must never read as live (D-047).
-      workbox: { navigateFallback: 'index.html', navigateFallbackDenylist: [/^\/api\//] },
-      manifest: {
-        name: 'Raseed',
-        short_name: 'Raseed',
-        description: 'Warehouse and projects inventory',
-        lang: 'ar',
-        dir: 'rtl',
-        start_url: '/',
-        display: 'standalone',
-        background_color: '#ffffff',
-        theme_color: '#0f766e',
-        icons: [
-          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
-          { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
-          { src: '/icons/icon-512-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-        ],
-      },
-    }),
+    VitePWA(pwaOptions),
   ],
   resolve: {
     alias: {
