@@ -225,7 +225,9 @@ export function mapSheet(sheet: LoadedSheet, template: ImportTemplate, customDef
       continue;
     }
     const cells: Record<string, ImportCell> = Object.fromEntries(template.columns.map((c) => [c.key, null]));
-    const custom: Record<string, ImportCell> = Object.fromEntries(customDefs.map((d) => [d.key, null]));
+    // Only the custom columns the file has: the rows (and rowsSha256) depend on the file, not on
+    // which custom fields the company has defined today. An absent column is an absent key.
+    const custom: Record<string, ImportCell> = {};
     targets.forEach((t, index) => {
       if (t === null) return;
       (t.kind === 'cell' ? cells : custom)[t.key] = r.cells[index] ?? null;
