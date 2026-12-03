@@ -17,6 +17,7 @@ import { Imports } from './routes/Imports';
 import { ItemCard } from './routes/ItemCard';
 import { ItemForm } from './routes/ItemForm';
 import { Login } from './routes/Login';
+import { OfflineProvider } from './offline/OfflineProvider';
 import { MovementEntry } from './routes/MovementEntry';
 import { Plan } from './routes/Plan';
 import { Reports } from './routes/Reports';
@@ -132,9 +133,11 @@ export function AppRoutes() {
 export function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <AppRoutes />
-      </BrowserRouter>
+      <OfflineProvider>
+        <BrowserRouter>
+          <AppRoutes />
+        </BrowserRouter>
+      </OfflineProvider>
     </AuthProvider>
   );
 }

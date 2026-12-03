@@ -14,5 +14,14 @@
     "body_one": "{{count}} entry is waiting to sync. It stays on this phone, unsent, until you sign in again.",
     "body_other": "{{count}} entries are waiting to sync. They stay on this phone, unsent, until you sign in again.",
     "confirm": "Log out anyway"
+  },
+  "indicator": {
+    "label": "Sync status:",
+    "online": "Online",
+    "offline": "Offline",
+    "waiting_one": "{{count}} waiting to sync",
+    "waiting_other": "{{count}} waiting to sync",
+    "issues_one": "{{count}} sync issue",
+    "issues_other": "{{count}} sync issues"
   }
 }

@@ -27,6 +27,9 @@ import type {
   ReportQuery,
   RoleValue,
   SetReceiptPriceInput,
+  SyncBatch,
+  SyncReference,
+  SyncResponse,
   UpdateCompanyInput,
   UpdateItemInput,
   UpdateUserInput,
@@ -709,6 +712,10 @@ export function createApi(fetcher: Fetcher) {
       ),
     /** The job's rows with an Issues column; fixed, it uploads again. */
     downloadImportIssues: (id: string) => fetcher<DownloadedFile>(`/imports/${id}/issues.xlsx`),
+    /** D-044: at most SYNC_BATCH_MAX queued commands; one result per command the server got to, in order. */
+    syncCommands: (batch: SyncBatch) => fetcher<SyncResponse>('/sync/commands', json('POST', batch)),
+    /** D-045: the offline reference snapshot for the caller's scope. */
+    syncReference: () => fetcher<SyncReference>('/sync/reference'),
   };
 }
 

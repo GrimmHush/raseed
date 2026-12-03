@@ -4,6 +4,7 @@ import { AlertBanner } from './AlertBanner';
 import { AppNav } from './AppNav';
 import { LanguageToggle } from './LanguageToggle';
 import { SignOutButton } from './SignOutButton';
+import { SyncIndicator } from './SyncIndicator';
 
 export function AppHeader() {
   const { t } = useTranslation('common');
@@ -18,6 +19,7 @@ export function AppHeader() {
           <span className="truncate text-sm text-slate-500"><bdi>{session?.company.name}</bdi></span>
         </div>
         <div className="flex items-center gap-2">
+          <SyncIndicator />
           <LanguageToggle />
           <SignOutButton />
         </div>

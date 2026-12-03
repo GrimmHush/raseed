@@ -28,6 +28,14 @@ function enqueue(work: () => Promise<unknown>): Promise<void> {
   return chain;
 }
 
+/**
+ * Queues another module's write (the reference cache, D-045) on the same chain, so it can never land
+ * after a sign-out's clear that was asked for before it ran.
+ */
+export function queueLocalWrite(work: () => Promise<unknown>): Promise<void> {
+  return enqueue(work);
+}
+
 /** Resolves once every queued write has finished. */
 export function settled(): Promise<void> {
   return chain;
