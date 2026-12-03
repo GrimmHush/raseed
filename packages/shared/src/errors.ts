@@ -105,6 +105,21 @@ export const ERROR_CODES = {
   CUSTOM_FIELD_LIMIT: 'CUSTOM_FIELD_LIMIT',
   /** Custom field values failed the company's definitions. details: { fields: [{ key, reason: 'UNKNOWN'|'REQUIRED'|'TYPE'|'OPTION' }] }. */
   CUSTOM_FIELD_INVALID: 'CUSTOM_FIELD_INVALID',
+
+  /** An upload is over the 5 MB cap (D-039). Refused before the file is read. */
+  FILE_TOO_LARGE: 'FILE_TOO_LARGE',
+  /** The upload is not a readable .xlsx workbook. */
+  IMPORT_FILE_INVALID: 'IMPORT_FILE_INVALID',
+  /** A required column is missing, or two headers map to one column. details: { missing?: string[], duplicate?: string[] }. */
+  IMPORT_TEMPLATE_MISMATCH: 'IMPORT_TEMPLATE_MISMATCH',
+  /** The sheet has more than 5,000 data rows. details: { rows, max }. */
+  IMPORT_TOO_LARGE: 'IMPORT_TOO_LARGE',
+  /** The import has errors and cannot be committed. */
+  IMPORT_HAS_ERRORS: 'IMPORT_HAS_ERRORS',
+  /** The import would take ledgers below zero and the commit did not acknowledge it (D-042). */
+  IMPORT_NEGATIVE_NOT_ACCEPTED: 'IMPORT_NEGATIVE_NOT_ACCEPTED',
+  /** The import was already committed. */
+  IMPORT_ALREADY_COMMITTED: 'IMPORT_ALREADY_COMMITTED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
