@@ -119,4 +119,14 @@ describe('custom field values', () => {
     expect(res.body.customFields).toEqual({ brand: 'Acme', size: '12.5' });
     await patch(`/catalog/items/${itemId}`, { customFields: { brand: 'Nope' } }, sm).expect(422);
   });
+
+  it('a PATCH sending both active values stores both; one sending a single key drops the other (the complete-set contract)', async () => {
+    await define(brand);
+    await define({ entity: 'ITEM', key: 'size', labelEn: 'Size', type: 'TEXT' });
+    await patch(`/catalog/items/${itemId}`, { customFields: { brand: 'Acme', size: '50kg' } }, sm).expect(200);
+    const both = await patch(`/catalog/items/${itemId}`, { customFields: { brand: 'Bamburi', size: '50kg' } }, sm).expect(200);
+    expect(both.body.customFields).toEqual({ brand: 'Bamburi', size: '50kg' });
+    const one = await patch(`/catalog/items/${itemId}`, { customFields: { brand: 'Savannah' } }, sm).expect(200);
+    expect(one.body.customFields).toEqual({ brand: 'Savannah' });
+  });
 });

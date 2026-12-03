@@ -123,7 +123,8 @@ function ItemEditor({ itemId, categories, initial, initialCustom, codeLockedAtSt
   const [codeLocked, setCodeLocked] = useState(codeLockedAtStart);
   const [saving, setSaving] = useState(false);
   // The company's custom item fields (D-035): active definitions only, so a stored value of a deactivated field is left alone.
-  const customDefs = useCustomFieldDefinitions(CustomFieldEntity.ITEM);
+  const [defsRead, setDefsRead] = useState(0);
+  const customDefs = useCustomFieldDefinitions(CustomFieldEntity.ITEM, defsRead);
   const [customValues, setCustomValues] = useState(initialCustom);
   const [customErrors, setCustomErrors] = useState<CustomFieldIssue[]>([]);
 
@@ -155,7 +156,7 @@ function ItemEditor({ itemId, categories, initial, initialCustom, codeLockedAtSt
       ...(values.minQty.trim() ? { minQty: values.minQty.trim() } : itemId ? { minQty: null } : {}),
       // An edit always says it, so the box can be unticked; a create leaves the default (off) unsent.
       ...(itemId || values.tracksExpiry ? { tracksExpiry: values.tracksExpiry } : {}),
-      // An edit sends only what changed (a cleared box as null); a create leaves blanks out.
+      // An edit sends nothing while no value changed, else every active field's value (blank as null); a create leaves blanks out.
       ...(customFields ? { customFields } : {}),
     };
     const parsed = itemId
@@ -184,7 +185,14 @@ function ItemEditor({ itemId, categories, initial, initialCustom, codeLockedAtSt
         }
         setErrors({ code: forError(error) });
       } else if (customFieldIssues(error).length > 0) {
-        setCustomErrors(customFieldIssues(error));
+        const issues = customFieldIssues(error);
+        setCustomErrors(issues);
+        // A refused key the form does not show (a field made, re-activated or required since the definitions were read):
+        // say so at form level, and read the definitions again so the next try shows it.
+        if (issues.some((i) => !(customDefs ?? []).some((d) => d.key === i.key))) {
+          setFormError(forCode(ERROR_CODES.CUSTOM_FIELD_INVALID));
+          setDefsRead((n) => n + 1);
+        }
       } else {
         showFailure(serverFields(error), forError(error));
       }
