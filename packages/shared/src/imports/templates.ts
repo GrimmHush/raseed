@@ -48,6 +48,9 @@ export interface ImportTemplate {
 }
 
 /** First cell of the template's example row; a row starting with it is skipped (D-040). */
+/** Header of the issue report's trailing column; the reader skips it silently. */
+export const ISSUES_HEADER = 'Issues / المشاكل';
+
 export const EXAMPLE_MARKER = 'EXAMPLE / مثال';
 
 const QTY_DP = 3;
