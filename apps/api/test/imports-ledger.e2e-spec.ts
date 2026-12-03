@@ -414,6 +414,20 @@ describe('imports: MOVEMENTS, the negative warning and the commit path (D-041 to
       expect(done.body).toMatchObject({ status: 'COMMITTED', summary: { movements: 4 } });
     });
 
+    it('accepting negatives on a job without any is a no-op: it commits, and the backstop still judges the write (Ruling T6-d)', async () => {
+      const res = await upload(
+        await workbook([
+          row({ date: dmy(addDays(today(), -3)), type: 'RECEIPT', itemCode: 'CEM-001', qty: 4, unitPrice: 1 }),
+          row({ date: dmy(addDays(today(), -2)), type: 'ISSUE', itemCode: 'CEM-001', qty: 1 }),
+          row({ date: dmy(addDays(today(), -3)), type: 'RECEIPT', itemCode: 'TIL-002', qty: 2, unitPrice: 1 }),
+        ]),
+      ).expect(201);
+      expect(res.body).toMatchObject({ status: 'VALIDATED', issues: [], negativeKey: null });
+      // Any well-formed key: with no negative set there is nothing for it to name.
+      const done = await commit(res.body.id, { acceptNegative: true, negativeKey: 'c'.repeat(64) }).expect(200);
+      expect(done.body).toMatchObject({ status: 'COMMITTED', summary: { movements: 3 } });
+    });
+
     it('a job with no negative warning carries a null negativeKey', async () => {
       const res = await upload(
         await workbook([
