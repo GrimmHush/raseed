@@ -21,8 +21,10 @@ const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 /**
  * Ruling T8-c: the clock is pinned to the day the counts in docs/M4B-CLOSEOUT.md were measured, so the
  * outcome does not move when real time passes a date in the logs (41 SYMPHONY Date cells hold
- * 2026-12-08). Only `Date` is faked: timers, ticks and the database's own clock run for real. The app
- * runs in this process, so the pipelines' company "today" reads this clock too.
+ * 2026-12-08). Only `Date` is faked, and it starts at this instant then advances with real time
+ * (`advanceTimers: true`), so engine and job timestamps keep their order; timers, ticks and the
+ * database's own clock run for real. The app runs in this process, so the pipelines' company "today"
+ * reads this clock too.
  */
 const PINNED_NOW = new Date('2026-12-04T09:00:00.000Z');
 /** Header and example rows come first: the first data row is sheet row 3. */
@@ -102,6 +104,7 @@ describe('imports: the pilot workbooks end to end (section 14, A6)', () => {
   beforeAll(async () => {
     jest.useFakeTimers({
       now: PINNED_NOW,
+      advanceTimers: true,
       doNotFake: ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback',
         'cancelIdleCallback', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'],
     });

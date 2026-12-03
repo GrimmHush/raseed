@@ -6,6 +6,7 @@ import arCatalog from '../apps/web/src/locales/ar/catalog.json' with { type: 'js
 import arCommon from '../apps/web/src/locales/ar/common.json' with { type: 'json' };
 import arGuide from '../apps/web/src/locales/ar/guide.json' with { type: 'json' };
 import arImports from '../apps/web/src/locales/ar/imports.json' with { type: 'json' };
+import { IMPORT_TEMPLATES } from '../packages/shared/src/imports/templates.ts';
 
 // M4b's flow end to end, in Arabic, against the built bundle (playwright.config.ts): the stores
 // manager opens the import centre, picks Items and downloads the template; fills it with two items,
@@ -159,7 +160,8 @@ test.describe.serial('M4b: the import centre and its guide, in Arabic', () => {
       const bad = page.locator('tr[data-severity="ERROR"]');
       await expect(bad).toHaveCount(1);
       // Row 4 of the sheet: header, example, then the two items.
-      await expect(bad.getByRole('cell')).toHaveText([arImports.preview.error, '4', 'الحد الأدنى', arImports.issues.INVALID_NUMBER, ITEMS[1].minQty]);
+      const minQtyLabel = IMPORT_TEMPLATES.ITEMS.columns.find((c) => c.key === 'minQty')!.labelAr;
+      await expect(bad.getByRole('cell')).toHaveText([arImports.preview.error, '4', minQtyLabel, arImports.issues.INVALID_NUMBER, ITEMS[1].minQty]);
       await expect(page.getByRole('button', { name: arImports.preview.confirm, exact: true })).toBeDisabled();
     });
 
