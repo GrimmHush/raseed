@@ -282,6 +282,30 @@ describe('imports: MOVEMENTS, the negative warning and the commit path (D-041 to
   });
 
   describe('Ruling T8-b: Excel Date cells that may hold day and month swapped', () => {
+    it('Ruling F-9: a DATE custom field\'s Date cell is flagged too, on the rows that validate custom fields', async () => {
+      await ctx.owner.fieldDefinition.create({
+        data: { companyId: a.companyId, entity: 'MOVEMENT', key: 'delivered', labelEn: 'Delivered', labelAr: 'التسليم', type: 'DATE' },
+      });
+      const header = bilingualCustomHeader({ key: 'delivered', labelEn: 'Delivered', labelAr: 'التسليم' });
+      const file = await workbook(
+        [
+          // 10 August: could have been typed as 8 October.
+          row({ date: '21/8/2026', type: 'RECEIPT', itemCode: 'CEM-001', qty: 10, unitPrice: '2' }, [new Date(Date.UTC(2026, 7, 10))]),
+          // Day over 12: not flagged.
+          row({ date: '21/8/2026', type: 'ISSUE', itemCode: 'CEM-001', qty: 1 }, [new Date(Date.UTC(2026, 7, 20))]),
+          // An adjustment stores no custom field: only NOT_FOR_TYPE.
+          row({ date: '21/8/2026', type: 'ADJUSTMENT_OUT', itemCode: 'CEM-001', qty: 1, note: 'count' }, [new Date(Date.UTC(2026, 7, 10))]),
+        ],
+        [header],
+      );
+      const up = await upload(file).expect(201);
+      expect(pick(up.body.issues)).toEqual([
+        { row: 3, column: 'delivered', code: 'DATE_MAY_BE_SWAPPED', severity: 'WARNING' },
+        { row: 5, column: 'delivered', code: 'NOT_FOR_TYPE', severity: 'WARNING' },
+      ]);
+      expect(up.body.issues[0].detail).toEqual({ asStored: '2026-08-10', ifSwapped: '2026-10-08' });
+    });
+
     it('warns on a Date cell whose day could be its month, never changes the day, and commits as stored', async () => {
       const file = await workbook([
         // Stored by Excel as 3 August 2026: could have been typed as 8 March.
@@ -741,7 +765,7 @@ describe('imports: MOVEMENTS, the negative warning and the commit path (D-041 to
     it('the same MOVEMENTS data, re-saved with other bytes, is ALREADY_IMPORTED on its upload once the first is committed', async () => {
       const first = await upload(await workbook(rows())).expect(201);
       expect(first.body.status).toBe('VALIDATED');
-      await commit(first.body.id).expect(200);
+      const committed = await commit(first.body.id).expect(200);
 
       const again = await upload(await resaved()).expect(201);
       const [h1, h2] = [await hashes(first.body.id), await hashes(again.body.id)];
@@ -749,7 +773,8 @@ describe('imports: MOVEMENTS, the negative warning and the commit path (D-041 to
       expect(h2.rowsSha256).toBe(h1.rowsSha256);
       expect(again.body.status).toBe('INVALID');
       expect(pick(again.body.issues)).toEqual([{ row: 0, column: null, code: 'ALREADY_IMPORTED', severity: 'ERROR' }]);
-      expect(again.body.issues[0].detail).toEqual({ jobId: first.body.id });
+      // The earlier job by id, file and commit time, for the preview and the issue report to name it.
+      expect(again.body.issues[0].detail).toEqual({ jobId: first.body.id, fileName: 'moves.xlsx', committedAt: committed.body.committedAt });
       await commit(again.body.id).expect(422);
       expect(await ctx.owner.movement.count({ where: { companyId: a.companyId } })).toBe(4);
 
@@ -757,6 +782,26 @@ describe('imports: MOVEMENTS, the negative warning and the commit path (D-041 to
       const other = await ctx.owner.project.create({ data: { companyId: a.companyId, name: 'Site 2' } });
       const elsewhere = await upload(await workbook(rows()), other.id).expect(201);
       expect(elsewhere.body).toMatchObject({ status: 'VALIDATED', issues: [] });
+    });
+
+    it('Ruling F-8: a MOVEMENT custom field created after the first commit does not defeat ALREADY_IMPORTED', async () => {
+      // The file carries a "Batch" column the company has no field for yet: an unknown column, ignored.
+      const file = await workbook(rows().map((r, i) => [...r, `B${i + 1}`]), ['Batch']);
+      const first = await upload(file).expect(201);
+      expect(pick(first.body.issues)).toEqual([{ row: 0, column: null, code: 'UNKNOWN_COLUMN', severity: 'WARNING' }]);
+      await commit(first.body.id).expect(200);
+
+      // Now the column names a field, so the same file maps a `custom.batch` its first upload did not have.
+      await ctx.owner.fieldDefinition.create({
+        data: { companyId: a.companyId, entity: 'MOVEMENT', key: 'batch', labelEn: 'Batch', labelAr: 'الدفعة', type: 'TEXT' },
+      });
+      const again = await upload(file).expect(201);
+      const [h1, h2] = [await hashes(first.body.id), await hashes(again.body.id)];
+      expect(h2.rowsSha256).toBe(h1.rowsSha256);
+      expect(again.body.status).toBe('INVALID');
+      expect(pick(again.body.issues)).toEqual([{ row: 0, column: null, code: 'ALREADY_IMPORTED', severity: 'ERROR' }]);
+      await commit(again.body.id).expect(422);
+      expect(await ctx.owner.movement.count({ where: { companyId: a.companyId } })).toBe(4);
     });
 
     it('two uploads of the same data, both committed: the second turns INVALID at commit, nothing doubled', async () => {

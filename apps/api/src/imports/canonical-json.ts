@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 
 /**
  * JSON with every object's keys in sorted order and no whitespace, so equal data always gives equal
- * text. `rowsSha256` (A1) hashes it: two uploads with the same rows have the same hash whatever
- * order a serializer happened to emit the keys in. `undefined` members are dropped, as JSON does.
+ * text. `rowsSha256` (A1, Ruling F-8: over the loaded sheet, `sheetRowsSha256`) hashes it: two
+ * uploads with the same data have the same hash whatever order a serializer emitted the keys in. `undefined` members are dropped, as JSON does.
  */
 export function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map((v) => (v === undefined ? 'null' : canonicalJson(v))).join(',')}]`;
