@@ -21,6 +21,7 @@
   "subscription": { "trialing": "Trial — {{days}} days left", "grace": "Payment overdue", "readOnly": "Read-only: subscription expired" },
   "customFields": {
     "none": "Not specified",
+    "choose": "Choose…",
     "reason": {
       "UNKNOWN": "This field is not defined.",
       "REQUIRED": "This field is required.",

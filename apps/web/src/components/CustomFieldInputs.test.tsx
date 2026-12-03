@@ -46,17 +46,18 @@ describe('CustomFieldInputs', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('renders active definitions in sortOrder, a required select with its options and no empty one, and a required marker', async () => {
+  it('renders active definitions in sortOrder, a required select with its options and a required marker', async () => {
     open();
     const gate = await screen.findByLabelText('Gate *');
     expect(gate.tagName).toBe('SELECT');
-    expect(Array.from((gate as HTMLSelectElement).options).map((o) => o.text)).toEqual(['North', 'South']);
+    expect(Array.from((gate as HTMLSelectElement).options).map((o) => o.text)).toEqual(['Choose…', 'North', 'South']);
     expect(screen.queryByLabelText(/Old one/)).not.toBeInTheDocument();
     const order = screen.getAllByRole('combobox', { hidden: true }).length + screen.getAllByRole('textbox').length;
     expect(order).toBe(2);
     expect(gate.compareDocumentPosition(screen.getByLabelText('Weight')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The shown first option is the value, not nothing.
-    expect(latest.gate).toBe('North');
+    // Nothing is chosen for the user: the blank stays blank, so the server answers REQUIRED.
+    expect(gate).toHaveValue('');
+    expect(latest.gate).toBeUndefined();
   });
 
   it('a NUMBER typed with Arabic digits and separators is held as a plain decimal string', async () => {
@@ -65,7 +66,7 @@ describe('CustomFieldInputs', () => {
     expect(weight).toHaveAttribute('inputmode', 'decimal');
     await userEvent.setup().type(weight, '١٬٢٠٠٫٥');
     expect(latest.weight).toBe('1200.5');
-    expect(customFieldsBody(DEFS.filter((d) => d.active), latest, 'create')).toEqual({ weight: '1200.5', gate: 'North' });
+    expect(customFieldsBody(DEFS.filter((d) => d.active), latest, 'create')).toEqual({ weight: '1200.5' });
   });
 
   it('shows the server reason for a key under its field', async () => {
@@ -84,9 +85,10 @@ describe('CustomFieldInputs', () => {
 
 describe('customFieldsBody', () => {
   const defs = [def({ key: 'a' }), def({ key: 'b' })];
-  it('leaves blanks out on create and nulls them on update', () => {
+  it('leaves blanks out on create, and on update sends only what changed, a cleared value as null', () => {
     expect(customFieldsBody(defs, { a: ' x ', b: '' }, 'create')).toEqual({ a: 'x' });
-    expect(customFieldsBody(defs, { a: 'x' }, 'update')).toEqual({ a: 'x', b: null });
+    expect(customFieldsBody(defs, { a: 'x', b: '' }, 'update', { a: 'w', b: 'y' })).toEqual({ a: 'x', b: null });
+    expect(customFieldsBody(defs, { a: 'w', b: '' }, 'update', { a: 'w' })).toBeUndefined();
     expect(customFieldsBody(defs, {}, 'create')).toBeUndefined();
   });
   it('never sends a key without an active definition', () => {

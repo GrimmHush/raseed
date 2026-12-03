@@ -54,20 +54,23 @@ export function normaliseNumber(text: string): string {
 
 /**
  * The `customFields` of a write body, for the active `definitions` only (a stored value of a deactivated field is left
- * alone). A blank value is left out on create; on update it is sent as null so a cleared box clears the value.
- * Undefined when there is nothing to send.
+ * alone). A blank value is left out on create. On update only a value that differs from `initial` is sent (a blank one
+ * as null, so a cleared box clears it): the server validates what it is sent, so an untouched field must not be, or a
+ * newly required field would block every other edit. Undefined when there is nothing to send.
  */
 export function customFieldsBody(
   definitions: readonly FieldDefinitionDto[],
   values: Record<string, string>,
   mode: 'create' | 'update',
+  initial: Record<string, string> = {},
 ): Record<string, string | null> | undefined {
   const out: Record<string, string | null> = {};
   for (const def of definitions) {
     const raw = values[def.key] ?? '';
     const text = (def.type === CustomFieldType.NUMBER ? normaliseNumber(raw) : raw).trim();
-    if (text) out[def.key] = text;
-    else if (mode === 'update') out[def.key] = null;
+    if (mode === 'update') {
+      if (text !== (initial[def.key] ?? '').trim()) out[def.key] = text || null;
+    } else if (text) out[def.key] = text;
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }
@@ -89,16 +92,6 @@ export function CustomFieldInputs({ entity, values, onChange, errors = [], defin
   const { t, i18n } = useTranslation('common');
   const locale = i18n.language as LocaleValue;
 
-  // A required select has no empty option, so it shows its first option: the value must be that option, not nothing.
-  const missing = (defs ?? []).filter((d) => d.type === CustomFieldType.SELECT && d.required && !values[d.key] && d.options[0] !== undefined);
-  useEffect(() => {
-    if (missing.length === 0) return;
-    const next = { ...values };
-    for (const d of missing) next[d.key] = d.options[0]!;
-    onChange(next);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when a required select is found empty
-  }, [missing.length]);
-
   if (!defs || defs.length === 0) return null;
   const set = (key: string, value: string) => onChange({ ...values, [key]: value });
 
@@ -113,7 +106,8 @@ export function CustomFieldInputs({ entity, values, onChange, errors = [], defin
         if (def.type === CustomFieldType.SELECT) {
           return (
             <SelectField key={def.id} id={id} label={label} className="min-h-11" value={value} hint={error} aria-required={def.required || undefined} onChange={(event) => set(def.key, event.target.value)}>
-              {!def.required && <option value="">{t('customFields.none')}</option>}
+              {/* Required too: a blank is the server's REQUIRED to answer, not a first option chosen for the user. */}
+              <option value="">{t(def.required ? 'customFields.choose' : 'customFields.none')}</option>
               {def.options.map((option) => <option key={option} value={option}>{option}</option>)}
             </SelectField>
           );

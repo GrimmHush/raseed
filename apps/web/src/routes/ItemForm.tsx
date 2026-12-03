@@ -144,7 +144,7 @@ function ItemEditor({ itemId, categories, initial, initialCustom, codeLockedAtSt
     setCustomErrors([]);
     // Names go as typed. On create the schema reads blank as "not provided"; on update it reads blank as
     // "clear", which is how a wrong name is removed. Whether a name is the LAST one is the database's call.
-    const customFields = customFieldsBody(customDefs ?? [], customValues, itemId ? 'update' : 'create');
+    const customFields = customFieldsBody(customDefs ?? [], customValues, itemId ? 'update' : 'create', initialCustom);
     const body = {
       nameEn: values.nameEn,
       nameAr: values.nameAr,
@@ -155,7 +155,7 @@ function ItemEditor({ itemId, categories, initial, initialCustom, codeLockedAtSt
       ...(values.minQty.trim() ? { minQty: values.minQty.trim() } : itemId ? { minQty: null } : {}),
       // An edit always says it, so the box can be unticked; a create leaves the default (off) unsent.
       ...(itemId || values.tracksExpiry ? { tracksExpiry: values.tracksExpiry } : {}),
-      // An edit sends a blank as null so a cleared box clears the value; a create leaves it out.
+      // An edit sends only what changed (a cleared box as null); a create leaves blanks out.
       ...(customFields ? { customFields } : {}),
     };
     const parsed = itemId

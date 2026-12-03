@@ -622,6 +622,26 @@ describe('MovementEntry', () => {
       expect(await screen.findByText('The returned quantity is more than was issued.')).toBeInTheDocument();
     });
 
+    it('the correct mode prefills custom fields from the corrected movement and sends them in the replacement', async () => {
+      const mock = open(
+        'STOREKEEPER',
+        {
+          ...editable,
+          '/custom-fields?entity=MOVEMENT': reply(200, [
+            { id: 'f1', entity: 'MOVEMENT', key: 'gate', labelEn: 'Gate', labelAr: null, type: 'TEXT', required: false, options: [], active: true, sortOrder: 0 },
+          ]),
+          '/movements/m1/correct': reply(201, { void: {}, replacement: {} }),
+        },
+        { path: '/movements/:id/correct', to: '/movements/m1/correct', state: { movement: { ...movement, customFields: { gate: 'North' } } }, mode: 'correct' },
+      );
+      const u = userEvent.setup();
+      expect(await screen.findByLabelText('Gate')).toHaveValue('North');
+      await u.type(screen.getByLabelText('Reason for the change'), 'Miscounted');
+      await u.click(screen.getByRole('button', { name: 'Submit correction' }));
+      await waitFor(() => expect(posts(mock, '/movements/m1/correct')).toHaveLength(1));
+      expect(bodyOf(posts(mock, '/movements/m1/correct')[0]).replacement).toMatchObject({ customFields: { gate: 'North' } });
+    });
+
     it('the correct mode prefills qty and locks the type, and submits replacement and reason', async () => {
       const mock = open(
         'STOREKEEPER',
