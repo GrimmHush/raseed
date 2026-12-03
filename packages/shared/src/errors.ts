@@ -98,6 +98,13 @@ export const ERROR_CODES = {
   REPORT_TOO_LARGE: 'REPORT_TOO_LARGE',
   /** A PDF or Excel export could not be produced. */
   EXPORT_FAILED: 'EXPORT_FAILED',
+
+  /** The company already has a custom field with this key for this entity (D-035). */
+  CUSTOM_FIELD_KEY_TAKEN: 'CUSTOM_FIELD_KEY_TAKEN',
+  /** The company already has 50 custom field definitions for this entity, active or not. */
+  CUSTOM_FIELD_LIMIT: 'CUSTOM_FIELD_LIMIT',
+  /** Custom field values failed the company's definitions. details: { fields: [{ key, reason: 'UNKNOWN'|'REQUIRED'|'TYPE'|'OPTION' }] }. */
+  CUSTOM_FIELD_INVALID: 'CUSTOM_FIELD_INVALID',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

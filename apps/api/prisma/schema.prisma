@@ -135,6 +135,7 @@ model Company {
   projectItemSettings ProjectItemSetting[]
   assets              Asset[]
   assetAssignments    AssetAssignment[]
+  fieldDefinitions    FieldDefinition[]
 
   @@map("companies")
 }
@@ -648,4 +649,40 @@ model AssetAssignment {
   @@index([companyId, assetId, returnedAt])
   @@index([companyId, projectId])
   @@map("asset_assignments")
+}
+
+enum CustomFieldEntity {
+  ITEM
+  MOVEMENT
+}
+
+enum CustomFieldType {
+  TEXT
+  NUMBER
+  DATE
+  SELECT
+}
+
+/// A company-defined custom field (D-035). Deactivated, never deleted (no DELETE grant); key, type
+/// and entity are immutable (column UPDATE grant excludes them). `options` is non-empty for SELECT only.
+model FieldDefinition {
+  id        String            @id @default(uuid()) @db.Uuid
+  companyId String            @db.Uuid
+  entity    CustomFieldEntity
+  key       String            @db.VarChar(40)
+  labelEn   String?           @db.VarChar(100)
+  labelAr   String?           @db.VarChar(100)
+  type      CustomFieldType
+  required  Boolean           @default(false)
+  options   String[]
+  active    Boolean           @default(true)
+  sortOrder Int               @default(0)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, entity, key])
+  @@unique([companyId, id])
+  @@map("field_definitions")
 }

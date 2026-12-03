@@ -184,3 +184,18 @@ export const ReportId = {
   AUDIT_LOG: 'AUDIT_LOG',
 } as const;
 export type ReportIdValue = (typeof ReportId)[keyof typeof ReportId];
+
+/** What a company-defined custom field attaches to (D-035). A MOVEMENT field applies to RECEIPT and ISSUE. */
+export const CustomFieldEntity = {
+  ITEM: 'ITEM',
+  MOVEMENT: 'MOVEMENT',
+} as const;
+export type CustomFieldEntityValue = (typeof CustomFieldEntity)[keyof typeof CustomFieldEntity];
+
+export const CustomFieldType = {
+  TEXT: 'TEXT',
+  NUMBER: 'NUMBER',
+  DATE: 'DATE',
+  SELECT: 'SELECT',
+} as const;
+export type CustomFieldTypeValue = (typeof CustomFieldType)[keyof typeof CustomFieldType];

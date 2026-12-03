@@ -49,5 +49,8 @@
   "ASSET_INACTIVE": "This asset is deactivated. Reactivate it before assigning it.",
   "REPORT_TOO_LARGE": "This report is too large to produce. Narrow the filters (project or dates) and try again.",
   "EXPORT_FAILED": "The export could not be produced. Try again.",
+  "CUSTOM_FIELD_KEY_TAKEN": "A custom field with this key already exists.",
+  "CUSTOM_FIELD_LIMIT": "You have reached the limit of 50 custom fields.",
+  "CUSTOM_FIELD_INVALID": "Some custom field values are not valid. Check them and try again.",
   "NETWORK": "No connection. Check your network and try again."
 }
