@@ -12,6 +12,7 @@ import {
   EXAMPLE_MARKER,
   IMPORT_TEMPLATES,
   importJobDtoSchema,
+  importJobListItemSchema,
   type ImportIssue,
   type ImportKindValue,
   type RoleValue,
@@ -237,6 +238,29 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       expect(j2!.rows).toEqual(j1!.rows);
     });
 
+    it('Ruling T2-a: the untouched template uploaded back gives 422 IMPORT_NO_ROWS and no job', async () => {
+      const tpl = await request(server()).get('/imports/templates/ITEMS.xlsx').set(auth(smA)).buffer(true).parse(binary).expect(200);
+      const res = await upload(smA, tpl.body as Buffer, { kind: 'ITEMS' }).expect(422);
+      expect(res.body).toEqual({ code: ERROR_CODES.IMPORT_NO_ROWS });
+      expect(items.validated).toHaveLength(0);
+      expect(await ctx.owner.importJob.count()).toBe(0);
+    });
+
+    it('strips NUL and other control characters from cells and headers instead of failing on jsonb', async () => {
+      const headers = ITEMS.columns.map((c) => bilingualHeader(c));
+      headers[1] = `Name${'_x0001_'} (English)`;
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet('data');
+      ws.addRow(headers);
+      ws.addRow(['C_x0000_1', 'c_x0000_d', '', 'Cat', 'pcs', null, null, null, null, null, `line one${String.fromCharCode(10)}line two`]);
+      const res = await upload(smA, Buffer.from(await wb.xlsx.writeBuffer()), { kind: 'ITEMS' }).expect(201);
+      const stored = await ctx.owner.importJob.findUniqueOrThrow({ where: { id: res.body.id } });
+      const rows = stored.rows as unknown as ParsedRow[];
+      expect(rows[0]!.cells.code).toEqual({ t: 's', v: 'C1' });
+      expect(rows[0]!.cells.nameEn).toEqual({ t: 's', v: 'cd' });
+      expect(rows[0]!.cells.notes).toEqual({ t: 's', v: 'line one line two' });
+    });
+
     it('a row with errors gives status INVALID', async () => {
       const file = await itemsWorkbook([['', 'No code', '', 'Cat', 'pcs'], ['OK-1', 'Fine', '', 'Cat', 'pcs']]);
       const res = await upload(smA, file, { kind: 'ITEMS' }).expect(201);
@@ -305,6 +329,7 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       const job = (await upload(smA, file, { kind: 'ITEMS' }).expect(201)).body as { id: string };
       for (const t of [a.token, await roleToken(a, 'ACCOUNTANT'), await roleToken(a, 'STOREKEEPER')]) {
         await upload(t, file, { kind: 'ITEMS' }).expect(403);
+        await request(server()).get('/imports/templates/ITEMS.xlsx').set(auth(t)).expect(403);
         await request(server()).get('/imports').set(auth(t)).expect(403);
         await request(server()).get(`/imports/${job.id}`).set(auth(t)).expect(403);
         await commit(t, job.id).expect(403);
@@ -385,8 +410,14 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       expect(list.body.map((j: { id: string }) => j.id)).toEqual([second.id, first.id]);
       for (const j of list.body) {
         expect(j).not.toHaveProperty('rows');
-        importJobDtoSchema.parse(j);
+        // Ruling T2-c: the list carries counts, not issues.
+        expect(j).not.toHaveProperty('issues');
+        expect(importJobListItemSchema.strict().parse(j)).toMatchObject({ errorCount: 0, warningCount: 1 });
       }
+      const invalid = (await upload(smA, await itemsWorkbook([['', 'a', '', 'Cat', 'pcs'], ['', 'b', '', 'Cat', 'pcs']]), { kind: 'ITEMS' }).expect(201))
+        .body as { id: string };
+      const listed = (await request(server()).get('/imports').set(auth(smA)).expect(200)).body as { id: string; errorCount: number; warningCount: number }[];
+      expect(listed[0]).toMatchObject({ id: invalid.id, errorCount: 2, warningCount: 0 });
       const one = await request(server()).get(`/imports/${first.id}`).set(auth(smA)).expect(200);
       expect(one.body).not.toHaveProperty('rows');
       expect(importJobDtoSchema.parse(one.body).id).toBe(first.id);
@@ -458,7 +489,14 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
 
     it('refuses an unknown body field', async () => {
       const job = (await upload(smA, await twoRows(), { kind: 'ITEMS' }).expect(201)).body as { id: string };
-      await commit(smA, job.id, { acceptNegative: 'yes' }).expect(422);
+      expect((await commit(smA, job.id, { force: true }).expect(422)).body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+      expect(items.committed).toHaveLength(0);
+    });
+
+    it('refuses a wrongly typed acceptNegative', async () => {
+      const job = (await upload(smA, await twoRows(), { kind: 'ITEMS' }).expect(201)).body as { id: string };
+      expect((await commit(smA, job.id, { acceptNegative: 'yes' }).expect(422)).body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+      expect(items.committed).toHaveLength(0);
     });
   });
 

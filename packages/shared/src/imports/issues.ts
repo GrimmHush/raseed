@@ -40,6 +40,13 @@ export const importJobDtoSchema = z.object({
 });
 export type ImportJobDto = z.infer<typeof importJobDtoSchema>;
 
+/** A job in `GET /imports` (Ruling T2-c): no rows and no issues, only how many of each severity. */
+export const importJobListItemSchema = importJobDtoSchema.omit({ issues: true }).extend({
+  errorCount: z.number().int().min(0),
+  warningCount: z.number().int().min(0),
+});
+export type ImportJobListItem = z.infer<typeof importJobListItemSchema>;
+
 /** D-039 caps: a larger file is refused before parsing, a longer sheet before its rows are validated. */
 export const IMPORT_MAX_FILE_BYTES = 5 * 1024 * 1024;
 /** Counts non-blank data rows (A2): formatted empty rows and the example row do not count. */

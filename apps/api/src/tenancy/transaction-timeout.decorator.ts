@@ -13,7 +13,7 @@ export const TenantTransactionTimeout = (ms: number) => SetMetadata(TENANT_TX_TI
 /**
  * A5: the global interceptor opens NO transaction for this route. JWT auth and the @Roles guards
  * still run (guards precede interceptors), and the token's shape is still checked. The handler must
- * open its own with `prisma.runInTenant(TenantSessionCheck.contextFor(req), fn)` and call
+ * open its own with `prisma.runInTenant(TenantSessionCheck.contextFor(req, auth), fn)` and call
  * `TenantSessionCheck.verify(db, auth)` first inside `fn`; until then it must not touch the
  * database. For an upload, whose body must stream and be parsed without holding a connection.
  */

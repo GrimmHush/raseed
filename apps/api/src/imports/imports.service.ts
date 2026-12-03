@@ -10,6 +10,7 @@ import {
   type CustomFieldEntityValue,
   type ImportIssue,
   type ImportJobDto,
+  type ImportJobListItem,
   type ImportKindValue,
 } from '@raseed/shared';
 import type { AccessPayload } from '../auth/token.service';
@@ -181,6 +182,9 @@ export class ImportsService {
           await this.projects.assertWritable(projectId);
         }
         const read = mapSheet(sheet, template, await this.customDefs(kind));
+        // Ruling T2-a: nothing to import (an untouched template) is refused, after the header
+        // check so a wrong file still names its missing columns. Throwing rolls back: no job.
+        if (read.rows.length === 0) throw new DomainException(ERROR_CODES.IMPORT_NO_ROWS, HttpStatus.UNPROCESSABLE_ENTITY);
         const ctx: PipelineContext = {
           jobId: randomUUID(),
           projectId,
@@ -214,14 +218,21 @@ export class ImportsService {
     );
   }
 
-  /** The newest jobs, without their rows. */
-  async list(): Promise<ImportJobDto[]> {
+  /** The newest jobs, without rows or issues: only the count of each severity (Ruling T2-c). */
+  async list(): Promise<ImportJobListItem[]> {
     const jobs = await this.prisma.db.importJob.findMany({
       select: DTO_SELECT,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: LIST_LIMIT,
     });
-    return jobs.map(toDto);
+    return jobs.map((job) => {
+      const { issues, ...rest } = toDto(job);
+      return {
+        ...rest,
+        errorCount: issues.filter((i) => i.severity === 'ERROR').length,
+        warningCount: issues.filter((i) => i.severity === 'WARNING').length,
+      };
+    });
   }
 
   /** One job and its issues, without its rows. Another company's job reads as NOT_FOUND (RLS). */
