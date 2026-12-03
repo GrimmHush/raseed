@@ -7,6 +7,7 @@ import {
   type LocaleValue,
 } from '@raseed/shared';
 import { useApi } from '../api/queries';
+import { definitionsFromCache, useCacheRead } from '../offline/cache';
 import { Field } from './ui/Field';
 import { Input } from './ui/Input';
 import { SelectField } from './ui/SelectField';
@@ -23,20 +24,22 @@ export function fieldLabel(def: FieldDefinitionDto, locale: LocaleValue): string
 
 /**
  * The active definitions of one entity in sortOrder, or null while they load. A failed read yields none: a form must
- * stay usable without its custom fields, and the server's CUSTOM_FIELD_INVALID still guards what is sent.
+ * stay usable without its custom fields, and the server's CUSTOM_FIELD_INVALID still guards what is sent. Offline, or
+ * when the read fails with NETWORK, they come from the reference cache (D-046).
  */
 export function useCustomFieldDefinitions(entity: CustomFieldEntityValue | null, refresh = 0): FieldDefinitionDto[] | null {
   const api = useApi();
+  const { read } = useCacheRead();
   const [defs, setDefs] = useState<FieldDefinitionDto[] | null>(null);
   useEffect(() => {
     if (entity === null) return;
     let live = true;
-    api.listCustomFields(entity).then(
+    read(() => api.listCustomFields(entity), (reference) => definitionsFromCache(reference, entity)).then(
       (list) => { if (live) setDefs(list.filter((d) => d.active).sort((a, b) => a.sortOrder - b.sortOrder)); },
       () => { if (live) setDefs([]); },
     );
     return () => { live = false; };
-  }, [api, entity, refresh]);
+  }, [api, entity, refresh, read]);
   return defs;
 }
 

@@ -23,5 +23,13 @@
     "waiting_other": "{{count}} waiting to sync",
     "issues_one": "{{count}} sync issue",
     "issues_other": "{{count}} sync issues"
+  },
+  "queued": {
+    "saved": "Saved on this phone — will sync when online",
+    "staleBalance": "Balance may be out of date — it will be checked when it syncs.",
+    "backdate": "This may be refused when it syncs; a stores manager can record it."
+  },
+  "transfer": {
+    "notCached": "This transfer is not saved on this phone. Open it again when you are online."
   }
 }
