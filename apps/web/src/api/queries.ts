@@ -35,7 +35,7 @@ import type {
   UpdateUserInput,
 } from '@raseed/shared';
 import { useAuth } from '../auth/AuthProvider';
-import type { DownloadedFile } from './client';
+import { timeoutSignal, type DownloadedFile, type FetchOptions } from './client';
 
 /** How a column's values are shown (D-030). The web formats; it never computes. */
 export type ReportColumnKind = 'text' | 'qty' | 'money' | 'percent' | 'date' | 'datetime' | 'int';
@@ -68,7 +68,10 @@ export interface ReportResult {
  *    job, through `useErrorText`;
  *  - no business logic: a method sends and receives, nothing more.
  */
-export type Fetcher = <T>(path: string, init?: RequestInit) => Promise<T>;
+export type Fetcher = <T>(path: string, init?: RequestInit, options?: FetchOptions) => Promise<T>;
+
+/** D-046: a sync call that hangs on a dead site connection is given up after this, as a network failure. */
+export const SYNC_TIMEOUT_MS = 60_000;
 
 const json = (method: 'POST' | 'PATCH' | 'PUT', body: unknown): RequestInit => ({
   method,
@@ -713,9 +716,11 @@ export function createApi(fetcher: Fetcher) {
     /** The job's rows with an Issues column; fixed, it uploads again. */
     downloadImportIssues: (id: string) => fetcher<DownloadedFile>(`/imports/${id}/issues.xlsx`),
     /** D-044: at most SYNC_BATCH_MAX queued commands; one result per command the server got to, in order. */
-    syncCommands: (batch: SyncBatch) => fetcher<SyncResponse>('/sync/commands', json('POST', batch)),
+    syncCommands: (batch: SyncBatch, options?: FetchOptions) =>
+      fetcher<SyncResponse>('/sync/commands', { ...json('POST', batch), signal: timeoutSignal(SYNC_TIMEOUT_MS) }, options),
     /** D-045: the offline reference snapshot for the caller's scope. */
-    syncReference: () => fetcher<SyncReference>('/sync/reference'),
+    syncReference: (options?: FetchOptions) =>
+      fetcher<SyncReference>('/sync/reference', { signal: timeoutSignal(SYNC_TIMEOUT_MS) }, options),
   };
 }
 
@@ -731,5 +736,6 @@ export function useApi(): Api {
   const { authedFetch } = useAuth();
   const latest = useRef<Fetcher>(authedFetch);
   latest.current = authedFetch;
-  return useMemo(() => createApi((path, init) => latest.current(path, init)), []);
+  // Options are passed only when given, so a call without them looks exactly as it always did.
+  return useMemo(() => createApi((path, init, options) => (options ? latest.current(path, init, options) : latest.current(path, init))), []);
 }

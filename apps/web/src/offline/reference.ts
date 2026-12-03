@@ -7,15 +7,47 @@ import { queueLocalWrite, readSnapshot } from './session';
  * snapshot, tagged with the user it was read for. Each refresh replaces it whole.
  */
 const ROW = 'snapshot';
+/**
+ * Bumped (in the same transaction) by every sync that applied something: the cached balances no
+ * longer include those entries, and the outbox no longer counts them. A refresh that started before
+ * the bump writes its data marked stale.
+ */
+const GENERATION = 'generation';
 
 /** B8: a cache older than this cannot refuse an entry, only warn about it. */
 export const REFERENCE_STALE_MS = 60 * 60 * 1000;
 
 export interface CachedReference {
   userId: string;
-  /** The server instant the snapshot was read at (`data.asOf`), copied for quick reads. */
+  /** The server instant the snapshot was read at (`data.asOf`), for display only. */
   asOf: string;
+  /**
+   * Device-clock ms when the request for this snapshot started (T4-a). Age is measured from it on
+   * the same clock, so a phone whose clock is skewed still judges staleness right. null: known stale
+   * (a sync applied entries after this snapshot was read, and no refresh has succeeded since).
+   */
+  fetchedAt: number | null;
   data: SyncReference;
+}
+
+async function readGeneration(): Promise<number> {
+  try {
+    const value = (await db.reference.get(GENERATION))?.value;
+    return typeof value === 'number' ? value : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Marks the cache stale until the next refresh succeeds. Called inside the sync engine's transaction
+ * that files applied results, which must include `db.reference`.
+ */
+export async function markReferenceStaleInTransaction(): Promise<void> {
+  const generation = (await readGeneration()) + 1;
+  await db.reference.put({ key: GENERATION, value: generation });
+  const row = await db.reference.get(ROW);
+  if (row) await db.reference.put({ key: ROW, value: { ...(row.value as CachedReference), fetchedAt: null } });
 }
 
 /**
@@ -29,6 +61,8 @@ export interface CachedReference {
  * Throws what the fetch throws; the caller decides whether a failure matters.
  */
 export async function refreshReference(fetchReference: () => Promise<SyncReference>, userId: string): Promise<boolean> {
+  const generation = await readGeneration();
+  const startedAt = Date.now();
   const data = await fetchReference();
   if (!data || typeof data.asOf !== 'string') return false;
   let written = false;
@@ -36,9 +70,12 @@ export async function refreshReference(fetchReference: () => Promise<SyncReferen
     const snapshot = await readSnapshot();
     if (snapshot?.user.id !== userId) return;
     await db.transaction('rw', db.reference, async () => {
+      const now = await readGeneration();
       await db.reference.clear();
-      const value: CachedReference = { userId, asOf: data.asOf, data };
+      // A sync applied entries while this was in flight: the data may predate them.
+      const value: CachedReference = { userId, asOf: data.asOf, fetchedAt: now === generation ? startedAt : null, data };
       await db.reference.put({ key: ROW, value });
+      await db.reference.put({ key: GENERATION, value: now });
     });
     written = true;
   });
@@ -56,11 +93,14 @@ export async function readReference(userId: string): Promise<CachedReference | n
   }
 }
 
-/** True when the cache is missing or older than one hour (B8). */
+/**
+ * True when the cache is missing, marked stale, or fetched more than an hour ago by the device clock
+ * (B8, T4-a). A clock that went backwards since the fetch also counts as stale: the age is unknown.
+ */
 export function isReferenceStale(reference: CachedReference | null, now: number = Date.now()): boolean {
-  if (!reference) return true;
-  const asOf = Date.parse(reference.asOf);
-  return Number.isNaN(asOf) || now - asOf > REFERENCE_STALE_MS;
+  if (!reference || typeof reference.fetchedAt !== 'number') return true;
+  const age = now - reference.fetchedAt;
+  return age < 0 || age > REFERENCE_STALE_MS;
 }
 
 /** The cached available qty of one ledger. A ledger with no row holds zero (D-045). */

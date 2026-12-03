@@ -2,7 +2,7 @@ import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode,
 } from 'react';
 import { DEFAULT_TIMEZONE, ERROR_CODES, type LoginInput, type SignupInput } from '@raseed/shared';
-import { ApiError, NETWORK_ERROR, apiFetch } from '../api/client';
+import { ApiError, NETWORK_ERROR, USER_CHANGED, apiFetch, type FetchOptions } from '../api/client';
 import { setLocale } from '../i18n';
 import {
   clearSessionData, isLogoutPending, readSnapshot, requestPersistentStorage, saveSnapshot, setLogoutPending,
@@ -55,9 +55,11 @@ interface AuthValue {
   logout: () => Promise<void>;
   /**
    * apiFetch with the current token. Refreshes once on an expired token and
-   * retries; signs out on SESSION_REPLACED and ACCOUNT_INACTIVE.
+   * retries; signs out on SESSION_REPLACED and ACCOUNT_INACTIVE. With `expectUserId`, a session that
+   * is (or after the refresh or reconnect turns out to be) another user's refuses the call with a
+   * 401 USER_CHANGED before it is sent: one user's queued entries never go out under another's token.
    */
-  authedFetch: <T>(path: string, init?: RequestInit) => Promise<T>;
+  authedFetch: <T>(path: string, init?: RequestInit, options?: FetchOptions) => Promise<T>;
   /**
    * Takes company settings the user just saved into the session, so the new timezone applies at once
    * rather than after the next refresh.
@@ -98,6 +100,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
   const [notice, setNotice] = useState<SignedOutNotice | null>(null);
   const token = session?.accessToken;
+  const sessionUserId = session?.user.id;
   // The alert total is one user's: drop it whenever the session ends or another user is adopted.
   const owner = ownerKey(session);
   useEffect(() => { clearKnown(); }, [owner]);
@@ -229,11 +232,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [adopt]);
 
   const authedFetch = useCallback(
-    async <T,>(path: string, init: RequestInit = {}): Promise<T> => {
+    async <T,>(path: string, init: RequestInit = {}, options: FetchOptions = {}): Promise<T> => {
+      const { expectUserId } = options;
+      const refuseOtherUser = (userId: string | undefined) => {
+        if (expectUserId !== undefined && userId !== expectUserId) throw new ApiError(USER_CHANGED, 401);
+      };
       if (offlineRef.current) {
         // No token is held offline: the call first tries to get one. While there is still no
         // connection this throws NETWORK, which callers already treat as "no connection".
         const fresh = await reconnect();
+        refuseOtherUser(fresh.user.id);
         try {
           return await apiFetch<T>(path, init, fresh.accessToken);
         } catch (error) {
@@ -242,6 +250,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           throw error;
         }
       }
+      refuseOtherUser(sessionUserId);
       try {
         return await apiFetch<T>(path, init, token);
       } catch (error) {
@@ -267,6 +276,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           throw error;
         }
         setSession(fresh);
+        // The refresh cookie may now be another user's (a sign-in in another tab): never replay a
+        // call made for one user with another's token.
+        refuseOtherUser(fresh.user.id);
         try {
           return await apiFetch<T>(path, init, fresh.accessToken);
         } catch (retryError) {
@@ -276,7 +288,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [token, reconnect, refreshSession, endSession],
+    [token, sessionUserId, reconnect, refreshSession, endSession],
   );
 
   const logout = useCallback(async () => {

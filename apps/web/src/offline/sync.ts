@@ -5,6 +5,7 @@ import { ApiError } from '../api/client';
 import { newId } from '../auth/deviceId';
 import { db, type OutboxCommand, type SyncIssue } from './db';
 import { listMine, notifyOutboxChange } from './outbox';
+import { markReferenceStaleInTransaction } from './reference';
 
 /**
  * The sync engine (D-046). Sends the signed-in user's queued entries, oldest first, in batches of
@@ -37,9 +38,19 @@ export type RunOutcome =
   /** The device reports no connection: nothing was tried. */
   | 'offline';
 
+/** Why the last run left entries queued: the whole request failed with this code and status. */
+export interface SyncFailure {
+  code: string;
+  /** 0 for a network failure or timeout. */
+  status: number;
+}
+
 export interface SyncEngineDeps {
   userId: string;
-  /** `POST /sync/commands`, through the authenticated fetch, so a refused session ends it. */
+  /**
+   * `POST /sync/commands`, through the authenticated fetch (with `expectUserId: userId`), so a refused
+   * session ends it and another user's session refuses to carry it.
+   */
   sendCommands: (batch: SyncBatch) => Promise<SyncResponse>;
   /** Called after a run that applied anything (APPLIED or DUPLICATE). Failures are ignored. */
   refreshReference: () => Promise<unknown>;
@@ -59,6 +70,8 @@ export interface SyncEngine {
   syncNow(): Promise<RunOutcome>;
   readonly syncing: boolean;
   readonly stopped: boolean;
+  /** The last run's whole-request failure, cleared by a run that got every answer. */
+  readonly lastError: SyncFailure | null;
   dispose(): void;
 }
 
@@ -80,7 +93,7 @@ async function applyResults(batch: OutboxCommand[], results: SyncResult[]): Prom
   const answered = new Set<string>();
   let applied = false;
   const now = new Date().toISOString();
-  await db.transaction('rw', db.outbox, db.issues, async () => {
+  await db.transaction('rw', db.outbox, db.issues, db.reference, async () => {
     for (const result of results) {
       const command = sent.get(result.id);
       if (!command || answered.has(result.id)) continue;
@@ -102,20 +115,28 @@ async function applyResults(batch: OutboxCommand[], results: SyncResult[]): Prom
         await db.outbox.delete(command.id);
       }
     }
+    // The cached balances no longer hold what was just applied, and the outbox no longer counts it:
+    // the early check may not refuse on them until a refresh succeeds.
+    if (applied) await markReferenceStaleInTransaction();
   });
   if (answered.size > 0) notifyOutboxChange();
   return { complete: batch.every((c) => answered.has(c.id)), applied };
 }
 
 /** One pass over the user's queue. The queue is read once, then sent in order, batch after batch. */
-async function runOnce(deps: SyncEngineDeps, ended: () => boolean): Promise<{ outcome: RunOutcome; applied: boolean }> {
+const failureOf = (error: unknown): SyncFailure =>
+  error instanceof ApiError ? { code: error.code, status: error.status } : { code: ERROR_CODES.INTERNAL, status: 0 };
+
+interface RunResult { outcome: RunOutcome; applied: boolean; failure: SyncFailure | null }
+
+async function runOnce(deps: SyncEngineDeps, ended: () => boolean): Promise<RunResult> {
   const mine = await listMine(deps.userId);
-  if (mine.length === 0) return { outcome: 'idle', applied: false };
+  if (mine.length === 0) return { outcome: 'idle', applied: false, failure: null };
   let applied = false;
   for (let start = 0; start < mine.length; start += SYNC_BATCH_MAX) {
     // A disposed engine (its user signed out, or another signed in) sends nothing more: the next
     // batch would go out under whatever session is current, not the one these entries belong to.
-    if (ended()) return { outcome: 'stopped', applied };
+    if (ended()) return { outcome: 'stopped', applied, failure: null };
     const batch = mine.slice(start, start + SYNC_BATCH_MAX);
     let response: unknown;
     try {
@@ -124,16 +145,16 @@ async function runOnce(deps: SyncEngineDeps, ended: () => boolean): Promise<{ ou
       });
     } catch (error) {
       // Whole-request failure: nothing was answered, so nothing changes here.
-      return { outcome: isSessionRefusal(error) ? 'stopped' : 'retry', applied };
+      return { outcome: isSessionRefusal(error) ? 'stopped' : 'retry', applied, failure: failureOf(error) };
     }
     const parsed = syncResponseSchema.safeParse(response);
-    if (!parsed.success) return { outcome: 'retry', applied };
+    if (!parsed.success) return { outcome: 'retry', applied, failure: { code: ERROR_CODES.INTERNAL, status: 200 } };
     const filed = await applyResults(batch, parsed.data.results);
     applied ||= filed.applied;
     // Never skip ahead: a later entry may depend on the one that went unanswered (B3).
-    if (!filed.complete) return { outcome: 'retry', applied };
+    if (!filed.complete) return { outcome: 'retry', applied, failure: null };
   }
-  return { outcome: 'synced', applied };
+  return { outcome: 'synced', applied, failure: null };
 }
 
 // ---- one runner across tabs (B1) ------------------------------------------------------------
@@ -200,6 +221,7 @@ export function createSyncEngine(deps: SyncEngineDeps): SyncEngine {
   let failures = 0;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let intervalTimer: ReturnType<typeof setInterval> | null = null;
+  let lastError: SyncFailure | null = null;
 
   const clearRetry = () => {
     if (retryTimer !== null) clearTimeout(retryTimer);
@@ -227,7 +249,13 @@ export function createSyncEngine(deps: SyncEngineDeps): SyncEngine {
         outcome = 'offline';
         break;
       }
-      const result = await withSyncLock(() => runOnce(deps, () => disposed || stopped));
+      let result: RunResult | typeof BUSY;
+      try {
+        result = await withSyncLock(() => runOnce(deps, () => disposed || stopped));
+      } catch (error) {
+        // Filing the answers failed (storage): nothing was removed, so try again later.
+        result = { outcome: 'retry', applied: false, failure: failureOf(error) };
+      }
       if (result === BUSY) {
         // Another tab is sending; look again later without counting it as a failure.
         outcome = 'retry';
@@ -236,6 +264,7 @@ export function createSyncEngine(deps: SyncEngineDeps): SyncEngine {
       }
       applied ||= result.applied;
       outcome = result.outcome;
+      lastError = result.failure;
       if (outcome === 'stopped') {
         stopped = true;
         clearRetry();
@@ -297,6 +326,7 @@ export function createSyncEngine(deps: SyncEngineDeps): SyncEngine {
     },
     get syncing() { return running !== null; },
     get stopped() { return stopped; },
+    get lastError() { return lastError; },
     dispose() {
       disposed = true;
       clearRetry();

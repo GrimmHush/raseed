@@ -9,6 +9,31 @@ const BASE = '/api';
 /** The code of a request that never reached the server (offline, DNS). Not an API code: client-side only. */
 export const NETWORK_ERROR = 'NETWORK';
 
+/**
+ * Client-side only, status 401: a call made for one user found the session now belongs to another
+ * (a refresh or reconnect adopted a sign-in made in another tab). Nothing was sent (D-046).
+ */
+export const USER_CHANGED = 'USER_CHANGED';
+
+/** What `authedFetch` can be told beyond the request itself. */
+export interface FetchOptions {
+  /**
+   * The user the call is made for. If the session (as held, or after a refresh or reconnect) is
+   * another user's, the call is refused with USER_CHANGED before anything is sent.
+   */
+  expectUserId?: string;
+}
+
+/**
+ * An AbortSignal that fires after `ms`. Built on setTimeout rather than `AbortSignal.timeout`, which
+ * not every supported browser has; an aborted fetch surfaces as NETWORK.
+ */
+export function timeoutSignal(ms: number): AbortSignal {
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), ms);
+  return controller.signal;
+}
+
 export class ApiError extends Error {
   constructor(
     readonly code: string,
