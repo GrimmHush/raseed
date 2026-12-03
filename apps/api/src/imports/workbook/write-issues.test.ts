@@ -84,7 +84,8 @@ describe('writeIssuesWorkbook (Task 5)', () => {
     const wb = await open(await writeIssuesWorkbook({ kind: 'OPENING_BALANCES', rows, issues }, OB, 'en'));
     expect(wb.worksheets).toHaveLength(2);
     const sheet = wb.getWorksheet(FILE_ISSUES_SHEET)!;
-    expect(sheet.getRow(2).values).toEqual([undefined, 'Warning', 'Column not recognised and ignored', 'Colour']);
+    expect(sheet.getRow(1).values).toEqual([undefined, 'Severity', 'Row', 'Issue', 'Value']);
+    expect(sheet.getRow(2).values).toEqual([undefined, 'Warning', 'File', 'Column not recognised and ignored', 'Colour']);
     const none = await open(await writeIssuesWorkbook({ kind: 'OPENING_BALANCES', rows, issues: issues.filter((i) => i.row !== 0) }, OB, 'en'));
     expect(none.worksheets).toHaveLength(1);
   });
@@ -133,7 +134,7 @@ describe('writeIssuesWorkbook (Task 5)', () => {
 
   it('names both readings of a Date cell that may be swapped, in each language (Ruling T8-b)', async () => {
     const swapped: ImportIssue[] = [
-      { row: 3, column: 'date', code: 'DATE_MAY_BE_SWAPPED', severity: 'WARNING', value: '2026-08-21', detail: { asStored: '2026-08-03', ifSwapped: '2026-03-08' } },
+      { row: 3, column: 'date', code: 'DATE_MAY_BE_SWAPPED', severity: 'WARNING', value: '2026-08-03', detail: { asStored: '2026-08-03', ifSwapped: '2026-03-08' } },
     ];
     const cellOf = async (locale: 'en' | 'ar') => {
       const wb = await open(await writeIssuesWorkbook({ kind: 'OPENING_BALANCES', rows, issues: swapped }, OB, locale));
@@ -141,6 +142,61 @@ describe('writeIssuesWorkbook (Task 5)', () => {
     };
     expect(await cellOf('en')).toContain('could be swapped: check it (if day and month were swapped: 2026-03-08)');
     expect(await cellOf('ar')).toContain('(إن كان اليوم والشهر مقلوبين: 2026-03-08)');
+  });
+
+  it('an issue on a row that is not stored (the edited example row) goes to the file issues sheet with its row, never dropped', async () => {
+    const edited: ImportIssue[] = [
+      { row: 2, column: null, code: 'EXAMPLE_ROW_EDITED', severity: 'WARNING', detail: { columns: ['qty', 'unitCost'] } },
+      { row: 0, column: null, code: 'UNKNOWN_COLUMN', severity: 'WARNING', value: 'Colour', detail: { column: 'F' } },
+    ];
+    const wb = await open(await writeIssuesWorkbook({ kind: 'OPENING_BALANCES', rows, issues: edited }, OB, 'en'));
+    const sheet = wb.getWorksheet(FILE_ISSUES_SHEET)!;
+    const lines = [2, 3].map((r) => (sheet.getRow(r).values as unknown[]).slice(1));
+    expect(lines).toContainEqual(['Warning', 2, 'The example row was edited and is not imported (edited columns: Quantity, Unit cost)', '']);
+    expect(lines).toContainEqual(['Warning', 'File', 'Column not recognised and ignored', 'Colour']);
+    const ar = (await open(await writeIssuesWorkbook({ kind: 'OPENING_BALANCES', rows, issues: edited }, OB, 'ar'))).getWorksheet(FILE_ISSUES_SHEET)!;
+    const arText = [2, 3].map((r) => String(ar.getRow(r).getCell(3).value)).join('\n');
+    expect(arText).toContain(`(الأعمدة المعدلة: ${OB.columns.find((c) => c.key === 'qty')!.labelAr}، ${OB.columns.find((c) => c.key === 'unitCost')!.labelAr})`);
+  });
+
+  it('says each detail as the preview does: negative balances, the type, the category candidates, the earlier import', async () => {
+    const detailed: ImportIssue[] = [
+      { row: 3, column: 'qty', code: 'NEGATIVE_BALANCE', severity: 'WARNING', detail: { balance: '-2', itemCode: 'CEM-001', day: '2026-08-02' } },
+      { row: 0, column: null, code: 'NEGATIVE_BALANCE', severity: 'WARNING', detail: { balance: '-1.5', itemCode: 'TIL-002', day: '2026-08-05', movementId: 'm-1' } },
+      { row: 4, column: 'unitCost', code: 'NOT_FOR_TYPE', severity: 'WARNING', value: '30', detail: { type: 'ISSUE' } },
+      {
+        row: 4, column: 'itemCode', code: 'INVALID_VALUE', severity: 'ERROR', value: 'Tiles',
+        detail: { reason: 'AMBIGUOUS_CATEGORY', candidates: [{ id: 'c1', nameEn: 'Tiles', nameAr: 'بلاط' }, { id: 'c2', nameEn: null, nameAr: 'بلاط أرضيات' }] },
+      },
+      // Committed 21:30 UTC on 1 Aug: already 2 Aug in Nairobi (UTC+3).
+      { row: 0, column: null, code: 'ALREADY_IMPORTED', severity: 'ERROR', detail: { jobId: 'job-1', fileName: 'august.xlsx', committedAt: '2026-08-01T21:30:00.000Z' } },
+      { row: 0, column: null, code: 'ALREADY_IMPORTED', severity: 'ERROR', detail: { jobId: 'job-0' } },
+    ];
+    const report = async (locale: 'en' | 'ar') => {
+      const wb = await open(await writeIssuesWorkbook({ kind: 'OPENING_BALANCES', rows, issues: detailed, timezone: 'Africa/Nairobi' }, OB, locale));
+      const data = wb.worksheets[0]!;
+      const file = wb.getWorksheet(FILE_ISSUES_SHEET)!;
+      return {
+        row3: String(data.getRow(3).getCell(OB.columns.length + 1).value),
+        row4: String(data.getRow(4).getCell(OB.columns.length + 1).value),
+        file: [2, 3, 4].map((r) => (file.getRow(r).values as unknown[]).slice(1).map(String).join(' | ')),
+      };
+    };
+    const en = await report('en');
+    expect(en.row3).toContain('The balance goes below zero here (CEM-001 goes to -2 on 2026-08-02)');
+    expect(en.row4).toContain('Not used for this movement type and ignored (Issue) "30"');
+    expect(en.row4).not.toContain('(ISSUE)');
+    expect(en.row4).toContain('(matches more than one category: Tiles, بلاط أرضيات)');
+    expect(en.file).toContainEqual('Warning | Existing movement | The balance goes below zero here (TIL-002 goes to -1.5 on 2026-08-05) | ');
+    expect(en.file).toContainEqual('Error | File | A file with the same rows was already imported (earlier import: august.xlsx, 2026-08-02) | ');
+    expect(en.file).toContainEqual('Error | File | A file with the same rows was already imported (earlier import: job-0) | ');
+
+    const ar = await report('ar');
+    expect(ar.row3).toContain('(رصيد CEM-001 يصبح -2 في 2026-08-02)');
+    expect(ar.row4).toContain('(صرف)');
+    expect(ar.row4).toContain('(يطابق أكثر من فئة: بلاط، بلاط أرضيات)');
+    expect(ar.file.join('\n')).toContain('حركة موجودة');
+    expect(ar.file.join('\n')).toContain('(الاستيراد السابق: august.xlsx، 2026-08-02)');
   });
 
   it('names the file import-issues-<kind>-<company day>.xlsx', () => {
