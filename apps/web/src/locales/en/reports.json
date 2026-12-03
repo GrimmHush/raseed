@@ -9,7 +9,9 @@
     "PLAN_VS_ACTUAL": "Plan vs actual",
     "TRANSFERS": "Transfers",
     "RETURNS": "Returns",
-    "AUDIT_LOG": "Audit log"
+    "AUDIT_LOG": "Audit log",
+    "ASSETS": "Asset register",
+    "ASSET_ASSIGNMENTS": "Asset assignments"
   },
   "project": "Project",
   "allProjects": "All projects (consolidated)",

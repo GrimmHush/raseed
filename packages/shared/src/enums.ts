@@ -142,6 +142,10 @@ export type EditRequestStatusValue = (typeof EditRequestStatus)[keyof typeof Edi
 export const ProjectListKind = { BLOCK: 'BLOCK', FLOOR: 'FLOOR', ELEMENT: 'ELEMENT' } as const;
 export type ProjectListKindValue = (typeof ProjectListKind)[keyof typeof ProjectListKind];
 
+/** Built-in issue fields a company may hide from the entry screen (D-036). Presentation only. */
+export const HIDEABLE_ISSUE_FIELDS = ['block', 'floor', 'apartment', 'element', 'supervisor'] as const;
+export type HideableIssueField = (typeof HIDEABLE_ISSUE_FIELDS)[number];
+
 export const AssetCondition = {
   GOOD: 'GOOD',
   NEEDS_MAINTENANCE: 'NEEDS_MAINTENANCE',
@@ -172,7 +176,7 @@ export const DEFAULT_TRANSFER_OVERDUE_DAYS = 3;
 /** Company timezone assigned until a company sets its own. */
 export const DEFAULT_TIMEZONE = 'Africa/Nairobi';
 
-/** The eight M3b reports (D-030..D-032). */
+/** The eight M3b reports (D-030..D-032) and the two asset reports (D-038). */
 export const ReportId = {
   STOCK_ON_HAND: 'STOCK_ON_HAND',
   STOCK_VALUATION: 'STOCK_VALUATION',
@@ -182,5 +186,22 @@ export const ReportId = {
   TRANSFERS: 'TRANSFERS',
   RETURNS: 'RETURNS',
   AUDIT_LOG: 'AUDIT_LOG',
+  ASSETS: 'ASSETS',
+  ASSET_ASSIGNMENTS: 'ASSET_ASSIGNMENTS',
 } as const;
 export type ReportIdValue = (typeof ReportId)[keyof typeof ReportId];
+
+/** What a company-defined custom field attaches to (D-035). A MOVEMENT field applies to RECEIPT and ISSUE. */
+export const CustomFieldEntity = {
+  ITEM: 'ITEM',
+  MOVEMENT: 'MOVEMENT',
+} as const;
+export type CustomFieldEntityValue = (typeof CustomFieldEntity)[keyof typeof CustomFieldEntity];
+
+export const CustomFieldType = {
+  TEXT: 'TEXT',
+  NUMBER: 'NUMBER',
+  DATE: 'DATE',
+  SELECT: 'SELECT',
+} as const;
+export type CustomFieldTypeValue = (typeof CustomFieldType)[keyof typeof CustomFieldType];

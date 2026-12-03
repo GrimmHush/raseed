@@ -123,7 +123,7 @@ and so does in-transit reporting beyond the list and the balance.
 
 ## Known gaps in the record itself
 
-- **A correction landing inside an already-negative stretch is always refused** (replacement rows
+- **Closed in m4a-fields-assets (D-037).** **A correction landing inside an already-negative stretch is always refused** (replacement rows
   count as new positions in `assertNoNewNegatives`) — unreachable in M2, which cannot produce
   negative ledgers; revisit for M4's import (§14).
 - **A storekeeper's own movement dated exactly at the back-date limit can be voided but not

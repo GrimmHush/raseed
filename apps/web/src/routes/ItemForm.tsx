@@ -1,12 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { createItemSchema, ERROR_CODES, Role, updateItemSchema, type LocaleValue } from '@raseed/shared';
+import { createItemSchema, CustomFieldEntity, ERROR_CODES, Role, updateItemSchema, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useApi, type Category, type Item, type ItemDetail } from '../api/queries';
-import { itemFieldErrors, serverFields, useErrorText, type FieldErrors } from '../auth/formErrors';
+import { customFieldIssues, itemFieldErrors, serverFields, useErrorText, type FieldErrors } from '../auth/formErrors';
 import { useAuth } from '../auth/AuthProvider';
 import { AppHeader } from '../components/AppHeader';
+import { CustomFieldInputs, customFieldsBody, customFieldValues, useCustomFieldDefinitions, type CustomFieldIssue } from '../components/CustomFieldInputs';
 import { displayName } from '../components/itemName';
 import { ProjectMinTable } from '../components/ProjectMinTable';
 import { westernDigits } from '../components/westernDigits';
@@ -91,6 +92,7 @@ export function ItemForm() {
             itemId={id}
             categories={categories}
             initial={current ? fromItem(current) : BLANK}
+            initialCustom={current ? customFieldValues(current.customFields) : {}}
             codeLockedAtStart={current?.hasMovements ?? false}
           />
         )}
@@ -103,10 +105,11 @@ interface ItemEditorProps {
   itemId: string | undefined;
   categories: Category[];
   initial: Values;
+  initialCustom: Record<string, string>;
   codeLockedAtStart: boolean;
 }
 
-function ItemEditor({ itemId, categories, initial, codeLockedAtStart }: ItemEditorProps) {
+function ItemEditor({ itemId, categories, initial, initialCustom, codeLockedAtStart }: ItemEditorProps) {
   const { t, i18n } = useTranslation(['catalog', 'common']);
   const api = useApi();
   const navigate = useNavigate();
@@ -119,6 +122,11 @@ function ItemEditor({ itemId, categories, initial, codeLockedAtStart }: ItemEdit
   const [formError, setFormError] = useState<string | null>(null);
   const [codeLocked, setCodeLocked] = useState(codeLockedAtStart);
   const [saving, setSaving] = useState(false);
+  // The company's custom item fields (D-035): active definitions only, so a stored value of a deactivated field is left alone.
+  const [defsRead, setDefsRead] = useState(0);
+  const customDefs = useCustomFieldDefinitions(CustomFieldEntity.ITEM, defsRead);
+  const [customValues, setCustomValues] = useState(initialCustom);
+  const [customErrors, setCustomErrors] = useState<CustomFieldIssue[]>([]);
 
   const set = <K extends keyof Values>(key: K, value: Values[K]) => setValues((v) => ({ ...v, [key]: value }));
   const errorText = { names: t('catalog:form.namesRequired'), generic: forCode(ERROR_CODES.VALIDATION_FAILED) };
@@ -134,8 +142,10 @@ function ItemEditor({ itemId, categories, initial, codeLockedAtStart }: ItemEdit
     event.preventDefault();
     setErrors({});
     setFormError(null);
+    setCustomErrors([]);
     // Names go as typed. On create the schema reads blank as "not provided"; on update it reads blank as
     // "clear", which is how a wrong name is removed. Whether a name is the LAST one is the database's call.
+    const customFields = customFieldsBody(customDefs ?? [], customValues, itemId ? 'update' : 'create', initialCustom);
     const body = {
       nameEn: values.nameEn,
       nameAr: values.nameAr,
@@ -146,6 +156,8 @@ function ItemEditor({ itemId, categories, initial, codeLockedAtStart }: ItemEdit
       ...(values.minQty.trim() ? { minQty: values.minQty.trim() } : itemId ? { minQty: null } : {}),
       // An edit always says it, so the box can be unticked; a create leaves the default (off) unsent.
       ...(itemId || values.tracksExpiry ? { tracksExpiry: values.tracksExpiry } : {}),
+      // An edit sends nothing while no value changed, else every active field's value (blank as null); a create leaves blanks out.
+      ...(customFields ? { customFields } : {}),
     };
     const parsed = itemId
       ? updateItemSchema.safeParse({ ...body, active: values.active, ...(codeLocked ? {} : { code: values.code }) })
@@ -172,6 +184,15 @@ function ItemEditor({ itemId, categories, initial, codeLockedAtStart }: ItemEdit
           set('code', initial.code);
         }
         setErrors({ code: forError(error) });
+      } else if (customFieldIssues(error).length > 0) {
+        const issues = customFieldIssues(error);
+        setCustomErrors(issues);
+        // A refused key the form does not show (a field made, re-activated or required since the definitions were read):
+        // say so at form level, and read the definitions again so the next try shows it.
+        if (issues.some((i) => !(customDefs ?? []).some((d) => d.key === i.key))) {
+          setFormError(forCode(ERROR_CODES.CUSTOM_FIELD_INVALID));
+          setDefsRead((n) => n + 1);
+        }
       } else {
         showFailure(serverFields(error), forError(error));
       }
@@ -235,6 +256,14 @@ function ItemEditor({ itemId, categories, initial, codeLockedAtStart }: ItemEdit
       <Field id="item-min-qty" label={t('catalog:form.minQty')} error={errors.minQty}>
         <Input ltr inputMode="decimal" value={values.minQty} onChange={(event) => set('minQty', westernDigits(event.target.value))} />
       </Field>
+
+      <CustomFieldInputs
+        entity={CustomFieldEntity.ITEM}
+        definitions={customDefs}
+        values={customValues}
+        onChange={(next) => { setCustomValues(next); setCustomErrors([]); }}
+        errors={customErrors}
+      />
 
       <div>
         <label className="flex min-h-11 items-center gap-3 text-sm font-semibold text-slate-700">

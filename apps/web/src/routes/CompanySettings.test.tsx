@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -93,5 +93,30 @@ describe('CompanySettings', () => {
     await u.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Enter a whole number within the allowed range.')).toBeInTheDocument();
     expect(patches(mock)).toHaveLength(0);
+  });
+});
+
+describe('CompanySettings hidden issue fields', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it('shows the five checkboxes as the company has them and saves the ticked set', async () => {
+    const mock = open({
+      '/company': (init) => (init.method === 'PATCH'
+        ? reply(200, company({ hiddenIssueFields: ['apartment', 'supervisor'] }))
+        : reply(200, company({ hiddenIssueFields: ['apartment'] }))),
+    });
+    const u = userEvent.setup();
+    const group = await screen.findByRole('group', { name: 'Hidden issue fields' });
+    const boxes = within(group).getAllByRole('checkbox');
+    expect(boxes.map((box) => (box as HTMLInputElement).checked)).toEqual([false, false, true, false, false]);
+    await u.click(within(group).getByLabelText('Supervisor'));
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
+    expect(bodyOf(patches(mock)[0]).hiddenIssueFields).toEqual(['apartment', 'supervisor']);
   });
 });

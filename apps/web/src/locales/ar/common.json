@@ -1,6 +1,6 @@
 {
   "app": { "name": "رصيد", "tagline": "إدارة المخازن والمشاريع" },
-  "nav": { "transfers": "التحويلات", "plan": "الخطة", "reports": "التقارير", "alerts": "التنبيهات", "assets": "الأصول", "label": "التنقل الرئيسي", "dashboard": "لوحة المعلومات", "items": "الأصناف", "movements": "تسجيل حركة", "users": "المستخدمون", "editRequests": "طلبات التعديل", "pendingCount": "{{n}} معلق", "projects": "المشاريع", "audit": "سجل التدقيق", "company": "الشركة", "logout": "تسجيل الخروج" },
+  "nav": { "transfers": "التحويلات", "plan": "الخطة", "reports": "التقارير", "alerts": "التنبيهات", "assets": "الأصول", "label": "التنقل الرئيسي", "dashboard": "لوحة المعلومات", "items": "الأصناف", "movements": "تسجيل حركة", "users": "المستخدمون", "editRequests": "طلبات التعديل", "pendingCount": "{{n}} معلق", "projects": "المشاريع", "audit": "سجل التدقيق", "company": "الشركة", "customFields": "الحقول المخصصة", "logout": "تسجيل الخروج" },
   "language": { "label": "اللغة", "en": "English", "ar": "العربية", "switchTo": "التبديل إلى {{language}}" },
   "dashboard": {
     "title": "لوحة المعلومات",
@@ -19,6 +19,16 @@
     "valueByProject": "القيمة حسب المشروع"
   },
   "subscription": { "trialing": "فترة تجريبية — تبقى {{days}} يوم", "grace": "الدفع متأخر", "readOnly": "للقراءة فقط: انتهى الاشتراك" },
+  "customFields": {
+    "none": "غير محدد",
+    "choose": "اختر…",
+    "reason": {
+      "UNKNOWN": "هذا الحقل غير معرّف.",
+      "REQUIRED": "هذا الحقل مطلوب.",
+      "TYPE": "هذه القيمة لا تناسب نوع الحقل.",
+      "OPTION": "اختر أحد الخيارات المعروضة."
+    }
+  },
   "actions": { "save": "حفظ", "cancel": "إلغاء", "retry": "إعادة المحاولة" },
   "currency": { "kes": "شلن" },
   "state": { "loading": "جارٍ التحميل…", "offline": "غير متصل" }

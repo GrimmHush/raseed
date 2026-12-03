@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, MovementType, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
+import { CustomFieldEntity, dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, MovementType, type HideableIssueField, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import {
   useApi,
@@ -17,8 +17,9 @@ import {
   type ReturnToSupplierBody,
 } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
-import { serverFields, useErrorText } from '../auth/formErrors';
+import { customFieldIssues, serverFields, useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
+import { CustomFieldInputs, customFieldsBody, customFieldValues, useCustomFieldDefinitions, type CustomFieldIssue } from '../components/CustomFieldInputs';
 import { isolateName } from '../components/isolateName';
 import { ItemPicker } from '../components/ItemPicker';
 import { AdjustmentFields } from '../components/movement-fields/AdjustmentFields';
@@ -68,6 +69,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
   const movement = given && ENTRY_TYPES.has(given.type) ? given : undefined;
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [backdateLimitDays, setBackdateLimitDays] = useState<number | null>(null);
+  const [hiddenIssueFields, setHiddenIssueFields] = useState<HideableIssueField[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [prefillItem, setPrefillItem] = useState<Item | null>(null);
   const [prefillError, setPrefillError] = useState<string | null>(null);
@@ -78,6 +80,8 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
     // The limit only bounds the date input. Failing to read it must not stop a movement being entered:
     // the server enforces the limit either way.
     api.me().then((me) => { if (live) setBackdateLimitDays(me.company.backdateLimitDays); }).catch(() => undefined);
+    // Which issue fields the company hides (D-036); every role may read it. Unread, nothing is hidden: presentation only.
+    api.getCompany().then((company) => { if (live) setHiddenIssueFields(company.hiddenIssueFields ?? []); }).catch(() => undefined);
     void (async () => {
       try {
         const { projects: list } = await api.listProjects();
@@ -121,7 +125,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
         )}
         {session && projects && ready && (projects.length === 0
           ? <p className="text-slate-600">{t('movements:entry.noProjects')}</p>
-          : <EntryForm projects={projects} backdateLimitDays={backdateLimitDays} mode={mode} movement={movement} initialItem={prefillItem} />)}
+          : <EntryForm projects={projects} backdateLimitDays={backdateLimitDays} hiddenIssueFields={hiddenIssueFields} mode={mode} movement={movement} initialItem={prefillItem} />)}
       </main>
     </div>
   );
@@ -133,17 +137,18 @@ interface Cached { key: string; qty: string }
 interface EntryFormProps {
   projects: Project[];
   backdateLimitDays: number | null;
+  hiddenIssueFields: readonly HideableIssueField[];
   mode: EntryMode;
   movement: MovementPrefill | undefined;
   initialItem: Item | null;
 }
 
-function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }: EntryFormProps) {
+function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movement, initialItem }: EntryFormProps) {
   const { t, i18n } = useTranslation(['movements', 'common']);
   const { session } = useAuth();
   const api = useApi();
   const navigate = useNavigate();
-  const { forError } = useErrorText();
+  const { forCode, forError } = useErrorText();
   const locale = i18n.language as LocaleValue;
   const role = session?.user.role;
   const prefill = mode === 'create' ? undefined : movement;
@@ -169,7 +174,13 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
     floor: prefill?.floor ?? '',
     apartment: prefill?.apartment ?? '',
     element: prefill?.element ?? '',
+    supervisor: prefill?.supervisor ?? '',
   });
+  // Custom fields (D-035) of a receipt or an issue; a correction starts from the corrected movement's values.
+  const [defsRead, setDefsRead] = useState(0);
+  const customDefs = useCustomFieldDefinitions(CustomFieldEntity.MOVEMENT, defsRead);
+  const [customValues, setCustomValues] = useState<Record<string, string>>(() => customFieldValues(prefill?.customFields));
+  const [customErrors, setCustomErrors] = useState<CustomFieldIssue[]>([]);
   // The server refused these tags as not in the project's list (a list that changed since it was read).
   const [refusedTags, setRefusedTags] = useState<Partial<Record<TagField, true>>>({});
   // The lists read for one project: a different project's lists are never shown for this one.
@@ -217,6 +228,8 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
     return () => { live = false; };
   }, [api, wantsLists, projectId]);
   const projectLists = listed?.projectId === projectId ? listed.lists : null;
+  // Only receipts and issues carry custom fields (the other entry types have no such column).
+  const hasCustomFields = type === MovementType.RECEIPT || type === MovementType.ISSUE;
 
   const itemId = item?.id;
   const loadBalance = useCallback(async () => {
@@ -267,6 +280,16 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
         setApprovalReasonError(false);
         return false;
       }
+      const refusedCustom = customFieldIssues(failure);
+      if (refusedCustom.length > 0) {
+        setCustomErrors(refusedCustom);
+        // A refused key the form does not show: say so at form level and read the definitions again.
+        if (refusedCustom.some((i) => !(customDefs ?? []).some((d) => d.key === i.key))) {
+          setFormError(forCode(ERROR_CODES.CUSTOM_FIELD_INVALID));
+          setDefsRead((n) => n + 1);
+        }
+        return false;
+      }
       const mapped = movementFieldErrors(serverFields(failure), mode !== 'create');
       if (Object.keys(mapped).length > 0) setErrors(mapped);
       else setFormError(forError(failure));
@@ -282,6 +305,7 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
     event.preventDefault();
     setErrors({});
     setRefusedTags({});
+    setCustomErrors([]);
     setFormError(null);
     setSaved(false);
     setOverPlan(null);
@@ -299,6 +323,7 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
       {
         type, projectId, itemId: item?.id ?? '', qty, date, price, priceOffered, expiryDate, expiryOffered,
         tags: resolveTags(tags, projectLists),
+        ...(hasCustomFields ? { customFields: customFieldsBody(customDefs ?? [], customValues, 'create') } : {}),
         returnReason, returnNote, sourceMovementId: sourceId, direction, reason: adjustReason,
         ...(mode === 'create' ? {} : { changeReason, originalOccurredAt: prefill?.occurredAt }),
       },
@@ -337,6 +362,7 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
       setQty('');
       // The apartment is specific to one entry; block, floor and element stay for the run of issues on that floor.
       setTags((current) => ({ ...current, apartment: '' }));
+      setCustomValues({});
       setPrice('');
       setExpiryDate('');
       setReturnNote('');
@@ -454,6 +480,7 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
               tags={tags}
               onChange={(field, value) => { setTags((current) => ({ ...current, [field]: value })); setRefusedTags({}); edited(); }}
               refused={refusedTags}
+              hiddenIssueFields={hiddenIssueFields}
             />
           )}
 
@@ -533,6 +560,16 @@ function EntryForm({ projects, backdateLimitDays, mode, movement, initialItem }:
             <Field id="movement-expiry" label={t('movements:entry.expiry')} hint={t('movements:entry.expiryHint')} error={errorText('expiry')}>
               <Input ltr type="date" className="min-h-11" value={expiryDate} onChange={(event) => { setExpiryDate(event.target.value); edited(); }} />
             </Field>
+          )}
+
+          {hasCustomFields && (
+            <CustomFieldInputs
+              entity={CustomFieldEntity.MOVEMENT}
+              definitions={customDefs}
+              values={customValues}
+              onChange={(values) => { setCustomValues(values); setCustomErrors([]); edited(); }}
+              errors={customErrors}
+            />
           )}
 
           <Field id="movement-date" label={t('movements:entry.date')} error={errorText('future') ?? errorText('date')}>

@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
+  CustomFieldEntity,
   ERROR_CODES,
   MovementDirection,
   MovementType,
@@ -25,6 +26,7 @@ import {
 import { AuditService } from '../audit/audit.service';
 import { isCheckViolation } from '../catalog/catalog-errors';
 import { ItemsService } from '../catalog/items.service';
+import { CustomFieldsService } from '../custom-fields/custom-fields.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
@@ -175,14 +177,18 @@ export class MovementsService {
     private readonly audit: AuditService,
     private readonly lists: ProjectListsService,
     private readonly plans: PlansService,
+    private readonly fields: CustomFieldsService,
   ) {}
 
   createOpeningBalance(input: CreateOpeningBalanceInput) {
     return this.create(MovementType.OPENING_BALANCE, input, entryFor({ type: MovementType.OPENING_BALANCE, input }));
   }
 
-  createReceipt(input: CreateReceiptInput) {
-    return this.create(MovementType.RECEIPT, input, entryFor({ type: MovementType.RECEIPT, input }));
+  async createReceipt(input: CreateReceiptInput) {
+    // The scope check first, as createIssue does, so a foreign project is FORBIDDEN, not a field error.
+    await this.projects.assertCanAccess(input.projectId);
+    const entry = await this.normaliseEntry({ type: MovementType.RECEIPT, input });
+    return this.create(MovementType.RECEIPT, entry.input as CreateReceiptInput, entryFor(entry));
   }
 
   /**
@@ -213,18 +219,25 @@ export class MovementsService {
   }
 
   /**
-   * The one place an ISSUE entry is held to the project's lists (D-025), shared by a direct issue
-   * and a correction's replacement so the two cannot drift. `entryFor` stays pure: this runs first.
-   * The caller has already passed the scope check. Other types pass through untouched.
+   * The one place an entry is held to the company's rules before it is written, shared by a direct
+   * entry and a correction's replacement so the two cannot drift. `entryFor` stays pure: this runs
+   * first. An ISSUE is held to the project's lists (D-025); an ISSUE or RECEIPT's custom fields are
+   * validated against the MOVEMENT definitions (D-035). The caller has already passed the scope
+   * check. Other types pass through untouched.
    */
   async normaliseEntry(entry: EntryInput): Promise<EntryInput> {
+    if (entry.type === MovementType.RECEIPT) {
+      const customFields = await this.fields.validate(CustomFieldEntity.MOVEMENT, entry.input.customFields, { mode: 'create' });
+      return { type: entry.type, input: { ...entry.input, customFields: customFields ?? undefined } };
+    }
     if (entry.type !== MovementType.ISSUE) return entry;
+    const customFields = await this.fields.validate(CustomFieldEntity.MOVEMENT, entry.input.customFields, { mode: 'create' });
     const tags = await this.lists.normaliseIssueTags(entry.input.projectId, {
       block: entry.input.block,
       floor: entry.input.floor,
       element: entry.input.element,
     });
-    return { type: entry.type, input: { ...entry.input, ...tags } };
+    return { type: entry.type, input: { ...entry.input, ...tags, customFields: customFields ?? undefined } };
   }
 
   createReturnFromSite(input: CreateReturnFromSiteInput) {
@@ -381,7 +394,7 @@ export class MovementsService {
       // hand, and those 10 must be issuable. The guard recomputes, and on the healthy ledger
       // stops there; only a ledger that reads negative after the write pays for rebuilding the
       // one before it. Throwing rolls the whole request back, insert included.
-      await this.valuation.assertNoNewNegatives({ keys, insertedIds: [created.id], voidedIds: [] });
+      await this.valuation.assertNoNewNegatives({ keys, insertedIds: [created.id], voidedIds: [], replaces: [] });
     }
     // Refusals that read the ledger WITH the new row (the over-plan check, ruling M3a-R13). Still
     // under the lock; throwing rolls the request back, insert included, before the audit row.

@@ -87,7 +87,7 @@ export class CorrectionsService {
     this.assertPermitted(target, 'void');
 
     const voidMovementId = await this.writeVoid(target, reason, ctx);
-    await this.valuation.assertNoNewNegatives({ keys, insertedIds: [voidMovementId], voidedIds: [target.id] });
+    await this.valuation.assertNoNewNegatives({ keys, insertedIds: [voidMovementId], voidedIds: [target.id], replaces: [] });
 
     await this.audit.record({
       action: 'MOVEMENT_VOIDED',
@@ -162,6 +162,7 @@ export class CorrectionsService {
       keys,
       insertedIds: [voidMovementId, created.id],
       voidedIds: [target.id],
+      replaces: [{ replacementId: created.id, targetId: target.id }],
     });
     // Rulings M3a-R10 and H-R1: a storekeeper's DIRECT correction of an issue is held to the plan
     // only when it raises the actual of a line that ends over plan (lowering, or changing only tags

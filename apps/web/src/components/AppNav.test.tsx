@@ -36,7 +36,7 @@ describe('AppNav', () => {
     ['STOREKEEPER', ['Dashboard', 'Items', 'Record movement', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Reports', 'Edit requests']],
     ['ACCOUNTANT', ['Dashboard', 'Items', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Reports']],
     ['STORES_MANAGER', ['Dashboard', 'Items', 'Record movement', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Reports', 'Edit requests', 'Users', 'Projects']],
-    ['MANAGEMENT', ['Dashboard', 'Items', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Reports', 'Users', 'Projects', 'Company', 'Audit log']],
+    ['MANAGEMENT', ['Dashboard', 'Items', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Reports', 'Users', 'Projects', 'Company', 'Custom fields', 'Audit log']],
   ])('shows only the links %s may use', (role, expected) => {
     signInAs(role!);
     render(<MemoryRouter><AppNav /></MemoryRouter>);

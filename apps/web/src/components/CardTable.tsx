@@ -87,6 +87,8 @@ const prefillOf = (row: CardRow, itemId: string): MovementPrefill => ({
   floor: row.floor ?? null,
   apartment: row.apartment ?? null,
   element: row.element ?? null,
+  supervisor: row.supervisor ?? null,
+  customFields: row.customFields ?? null,
 });
 
 /** Block / floor / element of an issue, in that order, as one line; apartment is on the movement itself, not the card. */

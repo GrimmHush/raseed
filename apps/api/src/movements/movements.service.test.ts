@@ -1,3 +1,4 @@
+import { CustomFieldsService } from '../custom-fields/custom-fields.service';
 import { Prisma } from '@prisma/client';
 import { dec, ERROR_CODES, MovementDirection, MovementType, Role } from '@raseed/shared';
 import type { AuditService } from '../audit/audit.service';
@@ -124,6 +125,7 @@ function setup(options: { available?: string; addsNegative?: boolean; active?: b
     audit as unknown as AuditService,
     { normaliseIssueTags: jest.fn(async (_p: string, tags: object) => tags) } as unknown as ProjectListsService,
     plans as unknown as PlansService,
+    { validate: jest.fn(async (_e: string, values: unknown) => values ?? null) } as unknown as CustomFieldsService,
   );
   return { service, db, projects, items, valuation, audit, plans, calls };
 }
@@ -155,6 +157,7 @@ describe('MovementsService ordering', () => {
     const { service, calls } = setup();
     await run(() => service.createReceipt(receiptInput));
     expect(calls).toEqual([
+      'access', // createReceipt's own scope check, ahead of the custom field validation
       'access',
       'writable',
       'lock',
@@ -218,6 +221,7 @@ describe('MovementsService ordering', () => {
       keys: [{ projectId: PROJECT, itemId: ITEM }],
       insertedIds: [MOVEMENT],
       voidedIds: [],
+      replaces: [],
     });
   });
 

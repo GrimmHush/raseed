@@ -9,6 +9,7 @@ export const PERIOD_REPORTS: ReadonlySet<ReportIdValue> = new Set<ReportIdValue>
   ReportId.TRANSFERS,
   ReportId.RETURNS,
   ReportId.AUDIT_LOG,
+  ReportId.ASSET_ASSIGNMENTS,
 ]);
 
 export function isPeriodReport(id: ReportIdValue): boolean {
@@ -19,7 +20,11 @@ export function isPeriodReport(id: ReportIdValue): boolean {
  * Reports that always read the whole company and never take a project (Ruling M3b-R7): the API
  * ignores a projectId for them and the web shows no project picker. Their roles are company-wide.
  */
-export const COMPANY_WIDE_REPORTS: ReadonlySet<ReportIdValue> = new Set<ReportIdValue>([ReportId.AUDIT_LOG]);
+export const COMPANY_WIDE_REPORTS: ReadonlySet<ReportIdValue> = new Set<ReportIdValue>([
+  ReportId.AUDIT_LOG,
+  ReportId.ASSETS,
+  ReportId.ASSET_ASSIGNMENTS,
+]);
 
 export function isCompanyWideReport(id: ReportIdValue): boolean {
   return COMPANY_WIDE_REPORTS.has(id);
@@ -41,6 +46,8 @@ export const REPORT_ROLES: Record<ReportIdValue, readonly RoleValue[]> = {
   [ReportId.TRANSFERS]: ALL_ROLES,
   [ReportId.RETURNS]: ALL_ROLES,
   [ReportId.AUDIT_LOG]: [Role.MANAGEMENT],
+  [ReportId.ASSETS]: [Role.STORES_MANAGER, Role.MANAGEMENT],
+  [ReportId.ASSET_ASSIGNMENTS]: [Role.STORES_MANAGER, Role.MANAGEMENT],
 };
 
 /** The reports a role may run, in the table's order. */

@@ -477,7 +477,7 @@ Each milestone ends with passing tests, a short demo note, and a commit. Do i18n
 - [x] Four roles with clear permissions
 - [x] Project without accountant: storekeeper may enter prices
 - [x] Returns with reason
-- [ ] Add/hide fields without affecting results
+- [x] Add/hide fields without affecting results
 - [x] Weighted average valuation
 - [x] 24h lock with manager approval
 - [ ] Excel import from previous systems + in-app guide
@@ -512,9 +512,8 @@ history** ships the asset list and detail with total, assigned out, lost, availa
 and value, the full assignment history, and the stores manager's create, edit, assign and return
 (to a project and/or a person, with the condition on return; D-028: whole numbers,
 whole-assignment returns, LOST never comes back to available); an asset cannot yet be deactivated
-(the `active` flag hides and blocks nothing). Asset reports and exports did not land with M3b,
-whose reports and exports cover stock only; they are deferred to M4 or later (recorded in
-docs/M3B-CLOSEOUT.md, Known gaps).
+(the `active` flag hides and blocks nothing). Asset reports did not land with M3b; M4a ships both
+(the asset register and the assignment history) with PDF and Excel (D-038).
 **Red alerts: min qty, expiry, planned qty fully issued, general** ships the red strip at the top
 of every signed-in screen and the alerts page, derived on every read and never stored (D-027):
 minimum quantity per project (with per-project overrides), expiry soon and expired, plan fully
@@ -549,6 +548,14 @@ Western digits (section 12); the Arabic copy is accepted as is (D-029) and a nat
 welcome. Two residues belong to later milestones: exports are not yet blocked in READ_ONLY (M6,
 every export is a plain authenticated GET its guard will cover), and the PDF exports need Chromium
 in the deployed image (M7; the API refuses a PDF with `EXPORT_FAILED` where Chromium is missing).
+
+The M4a tick carries its residue in the same way. **Add/hide fields without affecting results**
+ships company-defined custom fields (D-035: text, number, date or select, on items and on receipts and
+issues, required or not, deactivated rather than deleted) and the hiding of block, floor, apartment,
+element and supervisor on the issue entry (D-036); neither reaches the valuation, the alerts or any
+report calculation. Imports carry the custom columns in M4b; an item's own custom values show on its
+card and its edit form, and a receipt's or issue's on the entry screen (a movement's values are not shown
+after saving; they re-appear only when a correction pre-fills them), never as report columns; values are text, number, date or select only.
 
 ---
 

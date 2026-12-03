@@ -5,6 +5,7 @@ import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
+import { compareMovements } from './movement-order';
 import { replay, type LedgerMovement, type ReplayResult } from './replay';
 
 /** Everything `replay` reads, and nothing else; the engine takes no database types. */
@@ -196,10 +197,20 @@ export class ValuationService {
    *    ledger has seen since it was locked; the other writable columns (prices, computed costs)
    *    never move a quantity, so they cannot change a negative position.
    *
-   * Both arrays are required, and a caller with nothing to report passes `[]`. A void path that
+   * D-037: positions are identified by movement id, so a correction's replacement R always reads as
+   * an added position when its target T sat inside a stretch that was already negative. `replaces`
+   * pairs each replacement with its target, and an added position at R is forgiven when T is in the
+   * SAME ledger, the before-replay's running balance at R's own sort position (after every live
+   * before-row ordered ahead of R; 0 if none) was already negative, and R's running balance after
+   * the request is greater than or equal to it. R is judged where it lands, not where T stood: its
+   * `occurredAt` comes from the body and its `createdAt` is now. Every other added position is still
+   * refused, including rows after R that were not negative before. A target in another ledger (a
+   * correction onto a different item) forgives nothing.
+   *
+   * All three arrays are required, and a caller with nothing to report passes `[]`. A void path that
    * forgot its `voidedIds` would rebuild a "before" that already had the void applied, and could
    * pass a request that created a negative -- so the omission has to be a visible `[]` at the call
-   * site, never a defaulted parameter.
+   * site, never a defaulted parameter. Only a correction passes a non-empty `replaces`.
    *
    * Throws for the first ledger, in `keys` order, with an added position. Throwing rolls the
    * whole request back, recomputed valuations included. The details carry every negative
@@ -210,9 +221,11 @@ export class ValuationService {
     keys: readonly LedgerKey[];
     insertedIds: readonly string[];
     voidedIds: readonly string[];
+    replaces: readonly { replacementId: string; targetId: string }[];
   }): Promise<void> {
     const inserted = new Set(delta.insertedIds);
     const voided = new Set(delta.voidedIds);
+    const targetOf = new Map(delta.replaces.map((r) => [r.replacementId, r.targetId]));
     for (const { projectId, itemId } of distinct(delta.keys)) {
       const { result, rows } = await this.recomputeLedger(projectId, itemId);
       if (result.negativeAt.length === 0) continue;
@@ -220,8 +233,27 @@ export class ValuationService {
       const beforeRows = rows
         .filter((row) => !inserted.has(row.id))
         .map((row) => (voided.has(row.id) ? { ...row, voided: false } : row));
-      const known = new Set(replay(toEngine(beforeRows)).negativeAt);
-      const addedAt = result.negativeAt.filter((id) => !known.has(id));
+      const before = replay(toEngine(beforeRows));
+      const known = new Set(before.negativeAt);
+      const rowById = new Map(rows.map((row) => [row.id, row]));
+      const balanceAfter = new Map(result.movements.map((m) => [m.id, m.balanceQty]));
+      // D-037 (ruling T5-c): R takes over the position it lands at when its target is in this
+      // ledger, the balance there was already negative before the request, and R leaves it no lower.
+      const takesOver = (id: string): boolean => {
+        const targetId = targetOf.get(id);
+        if (targetId === undefined || !rowById.has(targetId)) return false;
+        const replacement = rowById.get(id)!;
+        // The before-balance at R's own sort position: after the last live before-row ordered
+        // ahead of R (`before.movements` is in replay order and holds only contributing rows).
+        let atR = dec(0);
+        for (const m of before.movements) {
+          if (compareMovements(rowById.get(m.id)!, replacement) >= 0) break;
+          atR = m.balanceQty;
+        }
+        // `id` comes from `result.negativeAt`, so the after-replay always holds it.
+        return atR.lessThan(0) && balanceAfter.get(id)!.greaterThanOrEqualTo(atR);
+      };
+      const addedAt = result.negativeAt.filter((id) => !known.has(id) && !takesOver(id));
       if (addedAt.length > 0) {
         throw DomainException.conflict(ERROR_CODES.INSUFFICIENT_STOCK, {
           projectId,
@@ -465,7 +497,7 @@ export class ValuationService {
  * Prisma's Decimal and the engine's are different classes from different bundles, and a
  * structural cast between them would compile today and break on a dependency bump.
  */
-function toEngine(rows: readonly LedgerRow[]): LedgerMovement[] {
+export function toEngine(rows: readonly LedgerRow[]): LedgerMovement[] {
   return rows.map((row) => ({
     id: row.id,
     type: row.type,

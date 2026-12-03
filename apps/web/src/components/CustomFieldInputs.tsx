@@ -1,0 +1,163 @@
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  CustomFieldType,
+  type CustomFieldEntityValue,
+  type FieldDefinitionDto,
+  type LocaleValue,
+} from '@raseed/shared';
+import { useApi } from '../api/queries';
+import { Field } from './ui/Field';
+import { Input } from './ui/Input';
+import { SelectField } from './ui/SelectField';
+import { westernDigits } from './westernDigits';
+
+/** One refused value of a 422 CUSTOM_FIELD_INVALID: which key, and why. */
+export interface CustomFieldIssue { key: string; reason: string }
+
+/** The label in the reader's language, falling back to the other one (a definition needs at least one). */
+export function fieldLabel(def: FieldDefinitionDto, locale: LocaleValue): string {
+  const [first, second] = locale === 'ar' ? [def.labelAr, def.labelEn] : [def.labelEn, def.labelAr];
+  return first || second || def.key;
+}
+
+/**
+ * The active definitions of one entity in sortOrder, or null while they load. A failed read yields none: a form must
+ * stay usable without its custom fields, and the server's CUSTOM_FIELD_INVALID still guards what is sent.
+ */
+export function useCustomFieldDefinitions(entity: CustomFieldEntityValue | null, refresh = 0): FieldDefinitionDto[] | null {
+  const api = useApi();
+  const [defs, setDefs] = useState<FieldDefinitionDto[] | null>(null);
+  useEffect(() => {
+    if (entity === null) return;
+    let live = true;
+    api.listCustomFields(entity).then(
+      (list) => { if (live) setDefs(list.filter((d) => d.active).sort((a, b) => a.sortOrder - b.sortOrder)); },
+      () => { if (live) setDefs([]); },
+    );
+    return () => { live = false; };
+  }, [api, entity, refresh]);
+  return defs;
+}
+
+/** Stored values as the inputs hold them: text, never null. */
+export function customFieldValues(stored: Record<string, unknown> | null | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(stored ?? {})) if (value !== null && value !== undefined) out[key] = String(value);
+  return out;
+}
+
+/** A typed number as the API takes it: Western digits, a point for the decimal, no thousands separators (٬ , or spaces). */
+export function normaliseNumber(text: string): string {
+  return westernDigits(text).replace(/[٬,\s]/g, '');
+}
+
+/**
+ * The `customFields` of a write body, for the active `definitions` only (a stored value of a deactivated field is left
+ * alone). A blank value is left out on create. On update nothing is sent while no value differs from `initial` (so a
+ * newly required field cannot block an edit that leaves the fields alone); once one differs, EVERY active definition's
+ * current value is sent (a blank one as null), because the server reads `customFields` as the complete set of active
+ * values and drops any active key it is not sent. Undefined when there is nothing to send.
+ */
+export function customFieldsBody(
+  definitions: readonly FieldDefinitionDto[],
+  values: Record<string, string>,
+  mode: 'create' | 'update',
+  initial: Record<string, string> = {},
+): Record<string, string | null> | undefined {
+  const out: Record<string, string | null> = {};
+  let changed = false;
+  for (const def of definitions) {
+    const raw = values[def.key] ?? '';
+    const text = (def.type === CustomFieldType.NUMBER ? normaliseNumber(raw) : raw).trim();
+    if (mode === 'update') {
+      if (text !== (initial[def.key] ?? '').trim()) changed = true;
+      out[def.key] = text || null;
+    } else if (text) out[def.key] = text;
+  }
+  if (mode === 'update') return changed ? out : undefined;
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+interface CustomFieldInputsProps {
+  entity: CustomFieldEntityValue;
+  values: Record<string, string>;
+  onChange: (values: Record<string, string>) => void;
+  /** The `fields` of the server's 422 CUSTOM_FIELD_INVALID. */
+  errors?: readonly CustomFieldIssue[];
+  /** The caller's own read of the definitions (it needs them to build the body); absent, this component reads them. */
+  definitions?: readonly FieldDefinitionDto[] | null;
+}
+
+/** The company's active custom fields for `entity`, as inputs, in sortOrder. Renders nothing while there are none. */
+export function CustomFieldInputs({ entity, values, onChange, errors = [], definitions }: CustomFieldInputsProps) {
+  const own = useCustomFieldDefinitions(definitions === undefined ? entity : null);
+  const defs = definitions === undefined ? own : definitions;
+  const { t, i18n } = useTranslation('common');
+  const locale = i18n.language as LocaleValue;
+
+  if (!defs || defs.length === 0) return null;
+  const set = (key: string, value: string) => onChange({ ...values, [key]: value });
+
+  return (
+    <>
+      {defs.map((def) => {
+        const id = `custom-${def.key}`;
+        const label = fieldLabel(def, locale) + (def.required ? ' *' : '');
+        const issue = errors.find((e) => e.key === def.key);
+        const error = issue ? (i18n.exists(`common:customFields.reason.${issue.reason}`) ? t(`customFields.reason.${issue.reason}`) : t('customFields.reason.TYPE')) : undefined;
+        const value = values[def.key] ?? '';
+        if (def.type === CustomFieldType.SELECT) {
+          return (
+            <SelectField key={def.id} id={id} label={label} className="min-h-11" value={value} hint={error} aria-required={def.required || undefined} onChange={(event) => set(def.key, event.target.value)}>
+              {/* Required too: a blank is the server's REQUIRED to answer, not a first option chosen for the user. */}
+              <option value="">{t(def.required ? 'customFields.choose' : 'customFields.none')}</option>
+              {def.options.map((option) => <option key={option} value={option}>{option}</option>)}
+            </SelectField>
+          );
+        }
+        if (def.type === CustomFieldType.DATE) {
+          return (
+            <Field key={def.id} id={id} label={label} error={error}>
+              <Input ltr type="date" className="min-h-11" value={value} aria-required={def.required || undefined} onChange={(event) => set(def.key, event.target.value)} />
+            </Field>
+          );
+        }
+        if (def.type === CustomFieldType.NUMBER) {
+          return (
+            <Field key={def.id} id={id} label={label} error={error}>
+              <Input ltr inputMode="decimal" className="min-h-11" value={value} aria-required={def.required || undefined} onChange={(event) => set(def.key, normaliseNumber(event.target.value))} />
+            </Field>
+          );
+        }
+        return (
+          <Field key={def.id} id={id} label={label} error={error}>
+            <Input className="min-h-11" value={value} aria-required={def.required || undefined} onChange={(event) => set(def.key, event.target.value)} />
+          </Field>
+        );
+      })}
+    </>
+  );
+}
+
+/** Label: value lines of an entity's non-empty custom values, active definitions only. */
+export function CustomFieldList({ entity, values }: { entity: CustomFieldEntityValue; values: Record<string, unknown> | null | undefined }) {
+  const { i18n } = useTranslation('common');
+  const locale = i18n.language as LocaleValue;
+  const defs = useCustomFieldDefinitions(entity);
+  const shown = (defs ?? []).filter((d) => {
+    const v = values?.[d.key];
+    return v !== null && v !== undefined && String(v) !== '';
+  });
+  if (shown.length === 0) return null;
+  return (
+    <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
+      {shown.map((d) => (
+        <div key={d.id} className="flex gap-2">
+          <dt className="font-semibold text-slate-700">{fieldLabel(d, locale)}:</dt>
+          <dd className="min-w-0 text-slate-900"><bdi>{String(values![d.key])}</bdi></dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
