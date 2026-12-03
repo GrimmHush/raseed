@@ -8,5 +8,6 @@ import { AssetsService } from './assets.service';
   imports: [ProjectsModule],
   controllers: [AssetsController],
   providers: [AssetsService],
+  exports: [AssetsService],
 })
 export class AssetsModule {}

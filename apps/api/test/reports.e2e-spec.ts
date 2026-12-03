@@ -710,6 +710,93 @@ describe('reports', () => {
     });
   });
 
+  // D-038: the asset register and assignment history, company-wide, for management and the stores manager.
+  describe('asset reports', () => {
+    const bin = (r: request.Test) =>
+      r.buffer(true).parse((res, cb) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => cb(null, Buffer.concat(chunks)));
+      });
+    const makeAsset = async (body: Record<string, unknown>) =>
+      (await post('/assets', { name: 'Drill', unitPrice: '1000', totalQty: 5, ...body }, sm.token).expect(201)).body as { id: string };
+    const assignRow = (assetId: string, data: Record<string, unknown>) =>
+      ctx.owner.assetAssignment.create({
+        data: { companyId, assetId, qty: 1, personName: 'Sami', issuedById: sm.id, issuedAt: new Date(Date.now() - 2 * HOUR), ...data },
+      });
+    const range = { from: '2000-01-01', to: '2100-01-01' };
+
+    it('ASSETS: figures are the asset list figures, the total is their sum, inactive rows are marked', async () => {
+      const drill = await makeAsset({ name: 'Drill' });
+      await assignRow(drill.id, { qty: 2, projectId: projectA });
+      await assignRow(drill.id, { qty: 1, returnedAt: new Date(), condition: 'LOST' });
+      const saw = await makeAsset({ name: 'Saw', unitPrice: '99.5', totalQty: 3, category: 'Tools' });
+      await ctx.owner.asset.update({ where: { id: saw.id }, data: { active: false } });
+
+      const r = await report('ASSETS', {}, sm.token);
+      expect(r.provisional).toBe(false);
+      expect(r.columns.map((c) => c.key)).toEqual([
+        'asset', 'category', 'totalQty', 'assignedQty', 'lostQty', 'availableQty', 'unitPrice', 'value', 'status',
+      ]);
+      const list = (await get('/assets', sm.token).expect(200)).body as { id: string; value: string }[];
+      const row = r.rows.find((x) => x.asset === 'Drill')!;
+      expect(row).toMatchObject({ totalQty: '5', assignedQty: '2', lostQty: '1', availableQty: '2', unitPrice: '1000', status: null });
+      expect(row.value).toBe(list.find((a) => a.id === drill.id)!.value);
+      expect(row.value).toBe('4000');
+      expect(r.rows.map((x) => x.asset)).toEqual(['Drill', 'Saw']);
+      expect(r.rows[1]!.status).toBe('Inactive');
+      expect(r.totals!.value).toBe(list.reduce((a, x) => a.plus(x.value), dec(0)).toString());
+    });
+
+    it('ASSETS is company-wide: a projectId is ignored; accountant and storekeeper get 403 on json, pdf and xlsx', async () => {
+      await makeAsset({});
+      const scoped = await report('ASSETS', { projectId: projectA }, sm.token);
+      expect(scoped.filters.projectId).toBeNull();
+      expect(scoped.filters.projectName).toBeNull();
+      for (const id of ['ASSETS', 'ASSET_ASSIGNMENTS']) {
+        for (const t of [accA.token, skA.token]) {
+          for (const ext of ['', '.pdf', '.xlsx']) {
+            await get(`/reports/${id}${ext}?${new URLSearchParams(range).toString()}`, t).expect(403);
+          }
+        }
+      }
+      for (const [id, name] of [['ASSETS', 'assets'], ['ASSET_ASSIGNMENTS', 'asset-assignments']] as const) {
+        const x = await bin(get(`/reports/${id}.xlsx?${new URLSearchParams(range).toString()}`, founder.token)).expect(200);
+        expect(x.headers['content-disposition']).toMatch(new RegExp(`filename="${name}-[0-9]{4}-[0-9]{2}-[0-9]{2}[.]xlsx"`));
+      }
+    });
+
+    it('ASSET_ASSIGNMENTS: 22:30Z on the 18th is the 19th in Nairobi, so inside from=to=2026-11-19', async () => {
+      const drill = await makeAsset({});
+      const inside = await assignRow(drill.id, { qty: 2, personName: 'Omar', issuedAt: new Date('2026-11-18T22:30:00Z') });
+      await assignRow(drill.id, { issuedAt: new Date('2026-11-18T20:59:00Z') });
+      await assignRow(drill.id, { issuedAt: new Date('2026-11-19T21:00:00Z') });
+      const r = await report('ASSET_ASSIGNMENTS', { from: '2026-11-19', to: '2026-11-19' }, sm.token);
+      expect(r.rows.map((x) => x.id)).toEqual([inside.id]);
+      expect(r.rows[0]).toMatchObject({ asset: 'Drill', qty: '2', person: 'Omar', assignedAt: '2026-11-19 01:30', returnedAt: null, condition: null });
+      expect(r.columns.filter((c) => c.kind === 'datetime').map((c) => c.key)).toEqual(['assignedAt', 'returnedAt']);
+      expect(r.totals).toBeUndefined();
+      await get('/reports/ASSET_ASSIGNMENTS', sm.token).expect(422);
+    });
+
+    it('arabic: the PDF carries the Arabic title and the workbook sheet is right to left', async () => {
+      const drill = await makeAsset({});
+      await assignRow(drill.id, { returnedAt: new Date(), condition: 'DAMAGED' });
+      await ctx.owner.user.update({ where: { id: founder.id }, data: { locale: 'ar' } });
+      const qs = new URLSearchParams(range).toString();
+      for (const [id, title] of [['ASSETS', 'سجل الأصول'], ['ASSET_ASSIGNMENTS', 'عهد الأصول']] as const) {
+        const pdf = (await bin(get(`/reports/${id}.pdf?${qs}`, founder.token)).expect(200)).body as Buffer;
+        expect(readPdfText(pdf).text).toContain(title);
+        const res = await bin(get(`/reports/${id}.xlsx?${qs}`, founder.token)).expect(200);
+        const wb = new ExcelJS.Workbook();
+        await wb.xlsx.load(res.body as ArrayBuffer);
+        expect(wb.worksheets[0]!.views[0]!.rightToLeft).toBe(true);
+      }
+      const r = await report('ASSET_ASSIGNMENTS', range, founder.token);
+      expect(r.rows[0]!.condition).toBe('تالف');
+    });
+  });
+
   // Review Focus 3 and D-031.
   describe('roles and scope', () => {
     it('refuses the consolidated view and other projects to scoped roles, and the financial reports to a storekeeper', async () => {

@@ -15,6 +15,7 @@ import {
   type LocaleValue,
   type ReportQuery,
 } from '@raseed/shared';
+import { AssetsService } from '../assets/assets.service';
 import { AuditService } from '../audit/audit.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { EFFECTIVE_MIN_QTY_SQL } from '../item-settings/item-settings.service';
@@ -172,6 +173,7 @@ export class ReportsService {
     private readonly limits: ReportLimits,
     private readonly plans: PlansService,
     private readonly audit: AuditService,
+    private readonly assets: AssetsService,
   ) {}
 
   /** The requesting user's stored language (HANDOVER section 12: exports follow it). */
@@ -245,6 +247,12 @@ export class ReportsService {
       case ReportId.AUDIT_LOG:
         body = await this.auditLog(ctx);
         break;
+      case ReportId.ASSETS:
+        body = await this.assetRegister(ctx);
+        break;
+      case ReportId.ASSET_ASSIGNMENTS:
+        body = await this.assetAssignments(ctx);
+        break;
     }
     assertWithinLimit(body.rows.length, this.limits.maxRows());
 
@@ -256,7 +264,11 @@ export class ReportsService {
       locale,
       ...body,
       // A report without a money column (the audit log) is never provisional (M3b-R7).
-      provisional: body.columns.some((c) => c.kind === 'money') ? await pricesPending(this.prisma.db, scope) : false,
+      // The asset register has money columns but no pending prices (D-038), so it is never provisional.
+      provisional:
+        id !== ReportId.ASSETS && body.columns.some((c) => c.kind === 'money')
+          ? await pricesPending(this.prisma.db, scope)
+          : false,
     };
   }
 
@@ -826,6 +838,86 @@ export class ReportsService {
         ['entity', 'text'],
         ['entityId', 'text'],
         ['ip', 'text'],
+      ]),
+      rows,
+    };
+  }
+
+  /**
+   * Asset register (D-038): one row per asset, figures exactly as `AssetsService.list` computes them
+   * (no second formula), sorted by name in code-point order, then id. Inactive assets are listed.
+   */
+  private async assetRegister(ctx: Ctx) {
+    const assets = [...(await this.assets.list())].sort((a, b) => compare(a.name, b.name) || compare(a.id, b.id));
+    const rows = assets.map(
+      (a): Row => ({
+        assetId: a.id,
+        asset: a.name,
+        category: a.category,
+        totalQty: String(a.totalQty),
+        assignedQty: String(a.outstandingQty),
+        lostQty: String(a.lostQty),
+        availableQty: String(a.availableQty),
+        unitPrice: a.unitPrice,
+        value: a.value,
+        status: a.active ? null : ctx.labels.words.inactive,
+      }),
+    );
+    return {
+      columns: this.columns(ctx, [
+        ['asset', 'text'],
+        ['category', 'text'],
+        ['totalQty', 'int'],
+        ['assignedQty', 'int'],
+        ['lostQty', 'int'],
+        ['availableQty', 'int'],
+        ['unitPrice', 'money'],
+        ['value', 'money'],
+        ['status', 'text'],
+      ]),
+      rows,
+      totals: { value: str(sum(assets.map((a) => dec(a.value)))) },
+    };
+  }
+
+  /** Asset assignments (D-038): assignments issued in the period (company days), by issue time then id. */
+  private async assetAssignments(ctx: Ctx) {
+    const { start, end } = ctx.period!;
+    const found = await this.prisma.db.assetAssignment.findMany({
+      where: { issuedAt: { gte: start, lte: end } },
+      select: {
+        id: true,
+        qty: true,
+        personName: true,
+        issuedAt: true,
+        returnedAt: true,
+        condition: true,
+        asset: { select: { name: true } },
+        project: { select: { name: true } },
+      },
+    });
+    found.sort((a, b) => a.issuedAt.getTime() - b.issuedAt.getTime() || compare(a.id, b.id));
+    const rows = found.map(
+      (a): Row => ({
+        id: a.id,
+        asset: a.asset.name,
+        qty: String(a.qty),
+        project: a.project?.name ?? null,
+        person: a.personName,
+        assignedAt: zonedStamp(a.issuedAt, ctx.timezone),
+        returnedAt: a.returnedAt ? zonedStamp(a.returnedAt, ctx.timezone) : null,
+        condition: a.condition ? ctx.labels.words.assetCondition[a.condition] : null,
+      }),
+    );
+    return {
+      columns: this.columns(ctx, [
+        ['asset', 'text'],
+        ['qty', 'int'],
+        ['project', 'text'],
+        ['person', 'text'],
+        ['assignedAt', 'datetime'],
+        ['returnedAt', 'datetime'],
+        ['condition', 'text'],
       ]),
       rows,
     };

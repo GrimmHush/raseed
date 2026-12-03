@@ -70,16 +70,16 @@ describe('Reports', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
-  it('lists only the reports the role may run: no audit log for the stores manager', async () => {
+  it('lists only the reports the role may run: no audit log for the stores manager, the asset reports instead', async () => {
     open('STORES_MANAGER', null, { '/reports/STOCK_ON_HAND': reply(200, result()) });
     await screen.findByLabelText('Report');
-    expect(optionNames()).toEqual(['Stock on hand', 'Stock valuation', 'Fast and slow movers', 'Consumption', 'Plan vs actual', 'Transfers', 'Returns']);
+    expect(optionNames()).toEqual(['Stock on hand', 'Stock valuation', 'Fast and slow movers', 'Consumption', 'Plan vs actual', 'Transfers', 'Returns', 'Asset register', 'Asset assignments']);
   });
 
   it('lists the audit log for management, and valuation and movers not for a storekeeper', async () => {
     open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, result()) });
     await screen.findByLabelText('Report');
-    expect(optionNames()).toContain('Audit log');
+    expect(optionNames()).toEqual(expect.arrayContaining(['Audit log', 'Asset register', 'Asset assignments']));
   });
 
   it('shows a storekeeper only the four reports of their role', async () => {

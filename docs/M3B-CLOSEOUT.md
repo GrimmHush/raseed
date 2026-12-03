@@ -209,7 +209,7 @@ file (the SaaS deploy, M7), and the trial, grace and read-only rules (M6).
   unbounded queue wait (`c111b55`), the audit log's project label (`314cc84`, `3c90586`, ruling
   M3b-R7), the Excel totals on the first section sheet (`15684ed`), and the Excel precision note,
   now in D-033.
-- **Asset reports and exports are deferred to M4 or later.** HANDOVER said assets would join the
+- **Asset reports and exports are deferred to M4 or later.** *Closed in M4a: both reports ship with PDF and Excel (D-038).* HANDOVER said assets would join the
   reports and exports with M3b; M3b's eight reports and the item card cover stock only. HANDOVER
   now says so.
 - **The SIGKILL of a wedged Chromium only runs when the browser exposes a process handle.**
