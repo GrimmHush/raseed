@@ -60,5 +60,8 @@
   "IMPORT_HAS_ERRORS": "This import has errors. Fix the file and upload it again.",
   "IMPORT_NEGATIVE_NOT_ACCEPTED": "This import takes some stock below zero. Confirm that you accept this to import it.",
   "IMPORT_ALREADY_COMMITTED": "This import has already been committed.",
+  "SYNC_WRONG_DEVICE": "This entry was recorded on another device. Sign in on that device to send it, or enter it again here.",
+  "SYNC_BATCH_TOO_LARGE": "Too many entries were sent at once. They will be sent again in smaller groups.",
+  "SYNC_UNKNOWN_TYPE": "This entry is of a kind the server does not recognise. Update the app and try again.",
   "NETWORK": "No connection. Check your network and try again."
 }

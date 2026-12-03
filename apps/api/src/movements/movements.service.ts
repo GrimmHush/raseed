@@ -77,7 +77,7 @@ type MovementRow = Prisma.MovementGetPayload<{ select: typeof MOVEMENT_SELECT }>
 export type TypeSpecific = Partial<
   Omit<
     Prisma.MovementUncheckedCreateInput,
-    'companyId' | 'projectId' | 'itemId' | 'type' | 'direction' | 'qty' | 'occurredAt' | 'createdById'
+    'companyId' | 'projectId' | 'itemId' | 'type' | 'direction' | 'qty' | 'occurredAt' | 'createdById' | 'clientCommandId'
   >
 >;
 
@@ -476,7 +476,7 @@ export class MovementsService {
     const { backdateLimitDays, timezone } = await this.prisma.db.company.findFirstOrThrow({
       select: { backdateLimitDays: true, timezone: true },
     });
-    const { role, userId } = currentTenant();
+    const { role, userId, clientCommandId } = currentTenant();
     if (isBeyondBackdateLimit(input.occurredAt, backdateLimitDays, timezone) && role !== Role.STORES_MANAGER) {
       throw new DomainException(ERROR_CODES.BACKDATE_NOT_ALLOWED, HttpStatus.FORBIDDEN, {
         limitDays: backdateLimitDays,
@@ -501,7 +501,7 @@ export class MovementsService {
 
     try {
       return await this.prisma.db.movement.create({
-        data: movementRow(type, direction, input, specific, userId),
+        data: movementRow(type, direction, input, specific, userId, clientCommandId),
         select: { id: true },
       });
     } catch (error) {
@@ -534,7 +534,7 @@ export class MovementsService {
         const result = await this.prisma.db.movement.createMany({
           data: chunk.map(({ id, entry }) => {
             const { direction, specific } = entryFor(entry);
-            return { ...movementRow(entry.type, direction, entry.input, specific, userId), id };
+            return { ...movementRow(entry.type, direction, entry.input, specific, userId, null), id };
           }),
         });
         written += result.count;
@@ -740,6 +740,8 @@ const IMPORT_CHUNK = 500;
  * The one shape a movement row is written in, by `insertMovement` and by `insertImportedMovements`,
  * so the two paths cannot store the same input differently (A4). The quantity is rounded here, at
  * the boundary, so the value stored, the value replayed and the value returned are one number.
+ * `clientCommandId` is the offline command being applied, from the tenant context (D-044, B2): set
+ * on every row the command writes, a multi-line transfer receive's TRANSFER_IN rows included.
  */
 function movementRow(
   type: MovementTypeValue,
@@ -747,9 +749,11 @@ function movementRow(
   input: MovementInput,
   specific: TypeSpecific,
   userId: string,
+  clientCommandId: string | null | undefined,
 ): Prisma.MovementUncheckedCreateInput {
   return tenantCreate<Prisma.MovementUncheckedCreateInput>({
     ...specific,
+    clientCommandId: clientCommandId ?? null,
     projectId: input.projectId,
     itemId: input.itemId,
     type,

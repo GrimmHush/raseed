@@ -139,6 +139,7 @@ model Company {
   assetAssignments    AssetAssignment[]
   fieldDefinitions    FieldDefinition[]
   importJobs          ImportJob[]
+  syncCommands        SyncCommand[]
 
   @@map("companies")
 }
@@ -250,6 +251,7 @@ model User {
   assetsReturned      AssetAssignment[] @relation("AssetAssignmentReturnedBy")
   importsCreated      ImportJob[]       @relation("ImportJobCreatedBy")
   importsCommitted    ImportJob[]       @relation("ImportJobCommittedBy")
+  syncCommands        SyncCommand[]
 
   @@unique([companyId, id])
   @@index([companyId, active])
@@ -269,7 +271,8 @@ model AuditLog {
   at        DateTime @default(now())
   ip        String?  @db.VarChar(64)
   deviceId  String?  @db.VarChar(200)
-  requestId String?  @db.VarChar(64)
+  /// `<request id>:<command id>` for a synced command (D-044), so wider than one uuid.
+  requestId String?  @db.VarChar(128)
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
@@ -387,8 +390,9 @@ model Movement {
   transferLineId     String?           @db.Uuid
   voidsMovementId    String?           @unique @db.Uuid
   voided             Boolean           @default(false)
-  /// Offline idempotency (M5).
-  clientCommandId    String?           @unique @db.VarChar(64)
+  /// The offline command that created this row (D-044, B2). Not unique: a multi-line
+  /// TRANSFER_RECEIVE writes several rows with one id. `sync_commands` is the idempotency authority.
+  clientCommandId    String?           @db.VarChar(64)
   customFields       Json?
 
   company                Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -419,6 +423,8 @@ model Movement {
   @@index([companyId, sourceMovementId])
   // A transfer line's out/in pair.
   @@index([companyId, transferLineId])
+  // The rows one offline command created (D-044, B2).
+  @@index([companyId, clientCommandId])
   @@map("movements")
 }
 
@@ -741,4 +747,24 @@ model ImportJob {
   @@index([companyId, createdAt])
   @@index([companyId, kind, projectId, status])
   @@map("import_jobs")
+}
+
+/// D-044: one row per applied offline command, written in the same transaction as its effect, so
+/// "recorded" means "applied". Insert-only (grants SELECT, INSERT). The idempotency authority.
+model SyncCommand {
+  companyId String   @db.Uuid
+  /// The client's command uuid.
+  id        String   @db.VarChar(64)
+  userId    String   @db.Uuid
+  deviceId  String   @db.VarChar(200)
+  type      String   @db.VarChar(32)
+  /// The movement or transfer the command produced. No foreign key: it names either table.
+  resultId  String   @db.Uuid
+  appliedAt DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [companyId, userId], references: [companyId, id], onDelete: NoAction)
+
+  @@id([companyId, id])
+  @@map("sync_commands")
 }

@@ -7,6 +7,53 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-044 — The sync endpoint and per-command idempotency
+
+**Date:** 2026-12-04
+**Status:** Decided (M5, Task 1a: the `sync_commands` table, `POST /sync/commands`, Amendments B1 and B2. Task 1b adds `clientCommandId` to the online endpoints on the same ledger.)
+
+**Context.** An offline phone queues movements and transfer receipts and sends them later, perhaps more than once: the network can drop after the server applied a POST and before the answer arrived (Review Focus 1). The server must apply each command exactly once, judge it by the same rules as the online entry, and say per command what happened. A refusal of one command must not hold back the others.
+
+**Decision.**
+- **Table `sync_commands`**: `companyId`, `id` (the client's command uuid, `VARCHAR(64)`), `userId`, `deviceId`, `type`, `resultId` (the movement, or the transfer for TRANSFER_RECEIVE; no foreign key, since it names either table), `appliedAt`.
+  - Primary key `(companyId, id)`, so two companies' equal uuids are two commands. Composite foreign key to users (D-014).
+  - CHECKs: `type` is one of the seven types; `id` and `deviceId` are not blank.
+  - RLS enabled and forced with `tenant_isolation`. Grants: `SELECT, INSERT` only (REVOKE first). raseed_auth holds nothing (DO-block).
+  - A row is written only when the command's effect is written, in the same transaction, so "recorded" means "applied".
+- **B2: `movements.clientCommandId`** loses its global unique index and gets a plain index on `(companyId, clientCommandId)`. A multi-line TRANSFER_RECEIVE writes several TRANSFER_IN rows with one id. `MovementsService` sets it on every row a command writes (`movementRow` reads `clientCommandId` from the tenant context), so a movement traces to its command. `sync_commands` is the only idempotency authority.
+- **`audit_logs.requestId`** widens from 64 to 128 characters: a synced command's audit rows carry `<request id>:<command id>` (73 characters).
+- **The ledger (B1): `SyncCommandLedger.once(command, apply)`**, in `SyncLedgerModule`, which depends on nothing but Prisma, so the movement and transfer modules can import it in Task 1b while `SyncModule` imports them. In the caller's transaction:
+  1. `pg_advisory_xact_lock(4044, hashtext(companyId:commandId))`, the two-int form (the import commit uses 4043). Taken before any ledger lock, the order every caller shares.
+  2. A recorded id returns `{ duplicate: true, resultId }`, the original result, and nothing runs.
+  3. Otherwise `apply` runs with `clientCommandId` set in the tenant context and returns the result id.
+  4. The `sync_commands` row is inserted.
+  Two concurrent requests with one id: the second waits on the lock, then reads the first's row, so one is APPLIED and one DUPLICATE, never a primary-key error (an e2e test sends two in parallel; with the lock removed it fails). A hash collision only serialises two ids. `translate()` in `MovementsService` still maps no P2002: the lock makes it unreachable.
+- **`POST /sync/commands`**: body `{ commands: SyncCommand[] }`, `SyncCommand = { id: uuid, type, payload, createdAt, deviceId }`. Answers 200 `{ results: [{ id, status: APPLIED | DUPLICATE | REJECTED, resultId?, code?, details?, fields? }] }`, one per command processed, in order.
+  - More than 50 commands: 422 `SYNC_BATCH_TOO_LARGE` (`details { count, max }`), counted before the parse, nothing applied. A malformed envelope (an id that is not a uuid, no commands) is 422 `VALIDATION_FAILED`.
+  - `type` is a plain string in the envelope. A type the server does not know is `REJECTED` `SYNC_UNKNOWN_TYPE` for that command alone, so one such command never blocks the queue behind it.
+  - `createdAt` is the device's clock and decides nothing.
+  - The route has no `@Roles`: every authenticated role reaches it, and each command is held to its own online route's roles, read from that route's `@Roles` metadata (`MovementsController`, `TransfersController.receive`), so the two cannot drift. A refusal is `FORBIDDEN` for that command: OPENING_BALANCE and ADJUSTMENT are the stores manager's; MANAGEMENT or ACCOUNTANT get `FORBIDDEN` per command rather than a 403 that would leave the queue stuck.
+- **Processing.** `@ManualTenantTransaction()`: the interceptor opens no transaction.
+  - The session is verified once in its own short transaction before the loop: `SESSION_REPLACED`, `ACCOUNT_INACTIVE` or a stale claim refuses the whole request with its 401 before any command runs (Review Focus 2).
+  - Each command, in order, gets its own `runInTenant` (15 s) with `requestId = <request id>:<command id>`, which `AuditService` writes on its audit rows. Inside it:
+    1. `TenantSessionCheck.verify` again. A failure here also refuses the whole request (401); commands already applied stay applied and answer DUPLICATE on the retry.
+    2. The ledger's lock and duplicate check.
+    3. `deviceId` must equal the session's device, else `REJECTED` `SYNC_WRONG_DEVICE`. After the duplicate check, so a command already applied answers DUPLICATE even after the client's device id was regenerated (B5).
+    4. The role check, then the payload parsed with the online schema (`createReceiptSchema` and the rest; TRANSFER_RECEIVE uses `syncTransferReceivePayloadSchema`, the intersection of `{ transferId }` and `receiveTransferSchema`, so both halves report their field errors together).
+    5. The online service method (`MovementsService.createReceipt` and the rest, `TransfersService.receive`), then the `sync_commands` row.
+  - A `DomainException` below 500 (not 401) becomes `REJECTED` with its `code` and `details`; a `details.fields` list moves to `fields`. A `ZodError` becomes `REJECTED` `VALIDATION_FAILED` with `fields` (path and zod code only, as `AllExceptionsFilter` renders them). The command's transaction rolls back and the next command runs.
+  - Anything else (a 5xx, a database or timeout error) is logged and stops the batch: the response carries the results so far, and the commands from the failed one on get none, so the client keeps them queued.
+- **Clocks.** `occurredAt` is the instant fixed at entry. An `occurredAt` still in the future at sync (more than the schemas' 5-minute skew) is `REJECTED` with a field error on `occurredAt` (Review Focus 4). The back-date limit is judged against server time at sync: a storekeeper's entry past the limit is `BACKDATE_NOT_ALLOWED`. The 24-hour edit window starts at sync (`createdAt` is server time).
+- **Error codes** (append-only): `SYNC_WRONG_DEVICE`, `SYNC_BATCH_TOO_LARGE`, `SYNC_UNKNOWN_TYPE`, with en and ar.
+
+**Consequences.**
+- A REJECTED command writes nothing, so sending it again judges it again: an issue refused for stock can pass once a receipt has synced.
+- Commands are independent: a refused receipt does not stop a later issue, which may itself be refused with `INSUFFICIENT_STOCK`.
+- Each command holds one pooled connection for its own transaction only; a batch of 50 holds one at a time.
+- Review Focus 1 end to end (an online POST with `clientCommandId`, then the same id synced) is Task 1b's test; its spec case is a `todo` here.
+
+---
+
 ## D-043 — Committing a ledger import, and the order within a day
 
 **Date:** 2026-12-03
