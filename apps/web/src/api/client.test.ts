@@ -66,4 +66,23 @@ describe('apiFetch', () => {
     await apiFetch('/me', {}, 'token-123');
     expect((f.mock.calls[0]?.[1] as RequestInit).headers).toMatchObject({ authorization: 'Bearer token-123' });
   });
+
+  it('sends a FormData body with no content-type, so the browser sets the multipart boundary', async () => {
+    const f = mockFetch(200, {});
+    vi.stubGlobal('fetch', f);
+    const form = new FormData();
+    form.append('kind', 'ITEMS');
+    await apiFetch('/imports', { method: 'POST', body: form }, 'tok');
+    const headers = (f.mock.calls[0]?.[1] as RequestInit).headers as Record<string, string>;
+    expect(Object.keys(headers).map((k) => k.toLowerCase())).not.toContain('content-type');
+    expect(headers.authorization).toBe('Bearer tok');
+    expect((f.mock.calls[0]?.[1] as RequestInit).body).toBe(form);
+  });
+
+  it('still sends JSON content-type for a string body', async () => {
+    const f = mockFetch(200, {});
+    vi.stubGlobal('fetch', f);
+    await apiFetch('/x', { method: 'POST', body: '{}' });
+    expect(((f.mock.calls[0]?.[1] as RequestInit).headers as Record<string, string>)['content-type']).toBe('application/json');
+  });
 });

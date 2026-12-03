@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { ImportIssueCode } from '@raseed/shared';
 import { IMPORT_ISSUE_LABELS, ISSUE_SEVERITY_WORDS } from './import-labels';
 
@@ -21,5 +23,15 @@ describe('import issue labels', () => {
       expect(w.en).not.toBe('');
       expect(ARABIC.test(w.ar)).toBe(true);
     }
+  });
+});
+
+describe('web import issue words', () => {
+  const webIssues = (locale: string): Record<string, string> =>
+    (JSON.parse(readFileSync(join(__dirname, '../../../web/src/locales', locale, 'imports.json'), 'utf8')) as { issues: Record<string, string> }).issues;
+
+  it.each(['en', 'ar'])('the web imports.json issues.* covers exactly the codes the report labels (%s)', (dir) => {
+    // Wording may differ (the screen adds details beside the word); coverage must match.
+    expect(Object.keys(webIssues(dir)).sort()).toEqual(Object.keys(IMPORT_ISSUE_LABELS).sort());
   });
 });

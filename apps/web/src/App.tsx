@@ -12,6 +12,7 @@ import { CustomFieldsSettings } from './routes/CustomFieldsSettings';
 import { Catalog } from './routes/Catalog';
 import { Dashboard } from './routes/Dashboard';
 import { EditRequests } from './routes/EditRequests';
+import { Imports } from './routes/Imports';
 import { ItemCard } from './routes/ItemCard';
 import { ItemForm } from './routes/ItemForm';
 import { Login } from './routes/Login';
@@ -103,6 +104,11 @@ export const appRoutes: RouteObject[] = [
   { path: '/alerts', element: <RequireAuth><Alerts /></RequireAuth> },
   // Every role runs at least one report (D-031); the API scopes and refuses the rest.
   { path: '/reports', element: <RequireAuth><Reports /></RequireAuth> },
+  // Every import is the stores manager's (D-039): the API refuses every other role on every /imports route.
+  {
+    path: '/imports',
+    element: <RequireAuth><RequireRole roles={[Role.STORES_MANAGER]}><Imports /></RequireRole></RequireAuth>,
+  },
   { path: '/assets', element: <RequireAuth><Assets /></RequireAuth> },
   { path: '/assets/:id', element: <RequireAuth><AssetDetail /></RequireAuth> },
   { path: '/transfers/:id', element: <RequireAuth><TransferDetail /></RequireAuth> },

@@ -1,0 +1,205 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ImportIssue, ImportJobDto } from '@raseed/shared';
+import { AuthProvider } from '../../auth/AuthProvider';
+import { initI18n, setLocale } from '../../i18n';
+import { bodyOf, callsTo, fileReply, reply, spyOnSave, stubApi } from '../../test/stubApi';
+import { ImportPreview } from './ImportPreview';
+
+const JOB = '33333333-3333-4333-8333-333333333333';
+const USER = '44444444-4444-4444-8444-444444444444';
+const P1 = '11111111-1111-4111-8111-111111111111';
+
+const session = reply(200, {
+  accessToken: 't',
+  user: { id: USER, name: 'Saif', role: 'STORES_MANAGER', locale: 'en', homeProjectId: null },
+  company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
+});
+
+const job = (over: Partial<ImportJobDto> = {}): ImportJobDto => ({
+  id: JOB,
+  kind: 'ITEMS',
+  projectId: null,
+  status: 'VALIDATED',
+  fileName: 'items.xlsx',
+  rowCount: 12,
+  issues: [],
+  summary: null,
+  createdAt: '2026-12-03T08:00:00.000Z',
+  createdById: USER,
+  committedAt: null,
+  committedById: null,
+  ...over,
+});
+
+const negative = (row: number, balance: string, itemCode: string): ImportIssue => ({
+  row, column: 'qty', code: 'NEGATIVE_BALANCE', severity: 'WARNING', detail: { balance, itemCode, day: '2026-11-20' },
+});
+
+function open(initial: ImportJobDto, handlers: Parameters<typeof stubApi>[0] = {}, onSettled = vi.fn()) {
+  const mock = stubApi({ '/auth/refresh': session, ...handlers });
+  render(
+    <AuthProvider>
+      <ImportPreview initial={initial} customFields={[]} onSettled={onSettled} />
+    </AuthProvider>,
+  );
+  return mock;
+}
+
+const bodyRows = () => within(screen.getByRole('table')).getAllByRole('row').slice(1);
+const confirmButton = () => screen.getByRole('button', { name: 'Confirm import' });
+
+describe('ImportPreview', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it('lists errors before warnings, labels columns and the file row, and keeps Confirm disabled', async () => {
+    open(job({
+      status: 'INVALID',
+      issues: [
+        // The warning comes first from the API: the screen must reorder it.
+        { row: 3, column: 'category', code: 'NEW_CATEGORY', severity: 'WARNING', value: 'Paint' },
+        { row: 0, column: null, code: 'UNKNOWN_COLUMN', severity: 'WARNING', value: 'Colour', detail: { column: 'L' } },
+        { row: 5, column: 'unit', code: 'REQUIRED', severity: 'ERROR' },
+        { row: 2, column: 'minQty', code: 'INVALID_NUMBER', severity: 'ERROR', value: '1,20' },
+      ],
+    }));
+    await screen.findByRole('table');
+    const rows = bodyRows();
+    expect(rows.map((r) => within(r).getAllByRole('cell')[0]!.textContent)).toEqual(['Error', 'Error', 'Warning', 'Warning']);
+    expect(within(rows[0]!).getByText('Minimum quantity')).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('Not a valid number')).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('1,20')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('Unit')).toBeInTheDocument();
+    expect(within(rows[2]!).getByText('File')).toBeInTheDocument();
+    expect(within(rows[3]!).getByText('Category')).toBeInTheDocument();
+    expect(within(rows[3]!).getByText('New category will be created')).toBeInTheDocument();
+    expect(screen.getByTestId('count-rows')).toHaveTextContent('12');
+    expect(screen.getByTestId('count-errors')).toHaveTextContent('2');
+    expect(screen.getByTestId('count-warnings')).toHaveTextContent('2');
+    expect(confirmButton()).toBeDisabled();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+
+  it('shows column labels and issue words in Arabic for an Arabic reader', async () => {
+    await setLocale('ar');
+    open(job({ status: 'INVALID', issues: [{ row: 4, column: 'unit', code: 'REQUIRED', severity: 'ERROR' }] }));
+    const row = (await screen.findAllByRole('row'))[1]!;
+    expect(within(row).getByText('الوحدة')).toBeInTheDocument();
+    expect(within(row).getByText('خطأ')).toBeInTheDocument();
+    expect(within(row).getByText('4')).toBeInTheDocument();
+  });
+
+  it('with negatives only, keeps Confirm disabled until the box is ticked, then commits with acceptNegative: true', async () => {
+    const user = userEvent.setup();
+    const onSettled = vi.fn();
+    const mock = open(
+      job({ kind: 'MOVEMENTS', projectId: P1, issues: [negative(4, '-5', 'CEM-001'), negative(9, '-2.5', 'STL-010')] }),
+      { [`/imports/${JOB}/commit`]: reply(200, job({ kind: 'MOVEMENTS', projectId: P1, status: 'COMMITTED', summary: { movements: 2, pricePending: 1 } })) },
+      onSettled,
+    );
+    await screen.findByRole('table');
+    expect(screen.getByText(/CEM-001/)).toHaveTextContent('-5');
+    expect(confirmButton()).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', { name: 'I understand these items will show negative history' }));
+    expect(confirmButton()).toBeEnabled();
+    await user.click(confirmButton());
+    await screen.findByText('Movements recorded: 2');
+    expect(screen.getByText('Receipts waiting for a price: 1')).toBeInTheDocument();
+    const commits = callsTo(mock, `/imports/${JOB}/commit`);
+    expect(commits).toHaveLength(1);
+    expect((commits[0]![1] as RequestInit).method).toBe('POST');
+    expect(bodyOf(commits[0])).toEqual({ acceptNegative: true });
+    expect(onSettled).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Confirm import' })).not.toBeInTheDocument();
+  });
+
+  it('a commit that comes back INVALID shows the "data changed" line and the new issues', async () => {
+    const user = userEvent.setup();
+    open(job(), {
+      [`/imports/${JOB}/commit`]: reply(200, job({
+        status: 'INVALID',
+        issues: [{ row: 7, column: 'code', code: 'ALREADY_EXISTS', severity: 'ERROR', value: 'CEM-001' }],
+      })),
+    });
+    await screen.findByText('No issues found. The file is ready to import.');
+    await user.click(confirmButton());
+    expect(await screen.findByText('The data changed since the upload. Review the issues below.')).toBeInTheDocument();
+    const row = bodyRows()[0]!;
+    expect(within(row).getByText('Already exists')).toBeInTheDocument();
+    expect(within(row).getByText('CEM-001')).toBeInTheDocument();
+    expect(confirmButton()).toBeDisabled();
+  });
+
+  it('a commit that comes back VALIDATED with changed negatives asks for the box again', async () => {
+    const user = userEvent.setup();
+    const mock = open(job({ kind: 'MOVEMENTS', projectId: P1, issues: [negative(4, '-5', 'CEM-001')] }), {
+      [`/imports/${JOB}/commit`]: reply(200, job({ kind: 'MOVEMENTS', projectId: P1, issues: [negative(4, '-8', 'CEM-001')] })),
+    });
+    await user.click(await screen.findByRole('checkbox'));
+    await user.click(confirmButton());
+    expect(await screen.findByText('The data changed since the upload. Review the issues below.')).toBeInTheDocument();
+    expect(screen.getByText(/CEM-001/)).toHaveTextContent('-8');
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    expect(confirmButton()).toBeDisabled();
+    expect(callsTo(mock, `/imports/${JOB}/commit`)).toHaveLength(1);
+  });
+
+  it('a refused commit shows the error and reloads the job', async () => {
+    const user = userEvent.setup();
+    const mock = open(job(), {
+      [`/imports/${JOB}/commit`]: reply(409, { code: 'IMPORT_ALREADY_COMMITTED', details: { id: JOB } }),
+      [`/imports/${JOB}`]: reply(200, job({ status: 'COMMITTED', summary: { items: 12, categories: 1 } })),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Confirm import' }));
+    expect(await screen.findByText('This import has already been committed.')).toBeInTheDocument();
+    await screen.findByText('Items added: 12');
+    await waitFor(() => expect(callsTo(mock, `/imports/${JOB}`)).toHaveLength(1));
+  });
+
+  it('downloads the issue report under the server name', async () => {
+    const user = userEvent.setup();
+    const save = spyOnSave();
+    const mock = open(job({ status: 'INVALID', issues: [{ row: 2, column: 'unit', code: 'REQUIRED', severity: 'ERROR' }] }), {
+      [`/imports/${JOB}/issues.xlsx`]: fileReply('items-issues-2026-12-03.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Download issue report' }));
+    await waitFor(() => expect(save.saved).toEqual(['items-issues-2026-12-03.xlsx']));
+    expect(callsTo(mock, `/imports/${JOB}/issues.xlsx`)).toHaveLength(1);
+  });
+
+  it('shows the details worth reading: first row of a duplicate, the reason of a custom field, the candidates of a category', async () => {
+    const customFields = [{ id: 'f1', entity: 'ITEM' as const, key: 'grade', labelEn: 'Grade', labelAr: 'الدرجة', type: 'TEXT' as const, required: true, options: [], active: true, sortOrder: 0 }];
+    stubApi({ '/auth/refresh': session });
+    render(
+      <AuthProvider>
+        <ImportPreview
+          initial={job({
+            status: 'INVALID',
+            issues: [
+              { row: 6, column: 'code', code: 'DUPLICATE_IN_FILE', severity: 'ERROR', value: 'CEM-001', detail: { firstRow: 3 } },
+              { row: 7, column: 'grade', code: 'CUSTOM_FIELD_INVALID', severity: 'ERROR', detail: { reason: 'REQUIRED' } },
+              {
+                row: 8, column: 'category', code: 'INVALID_VALUE', severity: 'ERROR', value: 'Paint',
+                detail: { reason: 'AMBIGUOUS_CATEGORY', candidates: [{ id: 'a', nameEn: 'Paint', nameAr: null }, { id: 'b', nameEn: null, nameAr: 'دهان' }] },
+              },
+            ],
+          })}
+          customFields={customFields}
+          onSettled={vi.fn()}
+        />
+      </AuthProvider>,
+    );
+    await screen.findByRole('table');
+    expect(screen.getByText('First seen in row 3')).toBeInTheDocument();
+    expect(screen.getByText('Grade')).toBeInTheDocument();
+    expect(screen.getByText('This field is required.')).toBeInTheDocument();
+    expect(screen.getByText(/Matches more than one category/)).toHaveTextContent('Paint');
+    expect(screen.getByText(/Matches more than one category/)).toHaveTextContent('دهان');
+  });
+});
