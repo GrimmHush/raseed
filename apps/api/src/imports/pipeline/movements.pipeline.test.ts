@@ -3,7 +3,8 @@ import { ERROR_CODES } from '@raseed/shared';
 import { DomainException } from '../../common/errors/domain.exception';
 import type { ImportedMovement } from '../../movements/movements.service';
 import { previewRow, writeImportedLedgers } from './ledger-import';
-import { matchMovementType, movementColumn } from './movements.pipeline';
+import { matchMovementType, movementColumn, storedColumns } from './movements.pipeline';
+import { swappedDateIssues } from './row-schema';
 
 const P = '11111111-1111-4111-8111-111111111111';
 const I1 = '22222222-2222-4222-8222-222222222222';
@@ -101,5 +102,19 @@ describe('writeImportedLedgers (D-043, A3 backstop)', () => {
     const boom = new Error('db down');
     d.valuation.assertNoNewNegatives.mockRejectedValueOnce(boom);
     await expect(writeImportedLedgers(d.movements, d.valuation, plan, { acceptNegative: false, jobId: 'job-1' })).rejects.toBe(boom);
+  });
+});
+
+describe('storedColumns with swappedDateIssues (Ruling T8-d)', () => {
+  const row = { row: 4, cells: { date: { t: 'd' as const, v: '2026-08-03' }, expiryDate: { t: 'd' as const, v: '2027-03-01' } }, custom: {} };
+  const flagged = (type: Parameters<typeof storedColumns>[0]) => swappedDateIssues(row, storedColumns(type), new Set()).map((i) => i.column);
+
+  it('flags the expiry date only on a RECEIPT, which stores it; the date on every row', () => {
+    expect(flagged('RECEIPT')).toEqual(['date', 'expiryDate']);
+    // An ISSUE does not store an expiry: its value is NOT_FOR_TYPE, one warning is enough.
+    expect(flagged('ISSUE')).toEqual(['date']);
+    expect(flagged('ADJUSTMENT_IN')).toEqual(['date']);
+    // A type the import cannot read stores nothing it knows of beyond the base columns.
+    expect(flagged(null)).toEqual(['date']);
   });
 });

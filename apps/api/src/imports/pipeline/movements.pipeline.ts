@@ -14,6 +14,7 @@ import {
   ProjectListKind,
   ReturnReason,
   zonedDayBounds,
+  type ImportColumn,
   type ImportIssue,
   type MovementImportTypeValue,
   type MovementTypeValue,
@@ -62,6 +63,12 @@ const fold = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
 const text = (v: CellValue | undefined): string | undefined => (v === undefined ? undefined : String(v));
 
 /** A type cell: the code, or its en or ar label (MOVEMENT_IMPORT_TYPE_LABELS), case-insensitive. */
+/** The template columns a row of `type` stores: the base columns, plus the type's own (none when the type is unreadable). */
+export function storedColumns(type: MovementImportTypeValue | null): ImportColumn[] {
+  const uses = new Set<string>(type === null ? [] : USES[type]);
+  return COLUMNS.filter((c) => BASE_COLUMNS.has(c.key) || uses.has(c.key));
+}
+
 export function matchMovementType(value: string): MovementImportTypeValue | null {
   const t = fold(value);
   for (const [code, labels] of Object.entries(MOVEMENT_IMPORT_TYPE_LABELS) as [MovementImportTypeValue, { en: string; ar: string }][]) {
@@ -166,8 +173,7 @@ export class MovementsImportPipeline implements ImportPipeline, OnModuleInit {
 
     rows.forEach((parsed, index) => {
       const { values, issues: cellIssues, failed } = readRow(parsed, COLUMNS, ctx);
-      // Ruling T8-b: a Date cell that may hold day and month swapped is read as stored and reported.
-      const rowIssues: ImportIssue[] = [...cellIssues, ...swappedDateIssues(parsed, COLUMNS, failed)];
+      const rowIssues: ImportIssue[] = [...cellIssues];
       const at = (column: string | null, code: (typeof ImportIssueCode)[keyof typeof ImportIssueCode], extra: Parameters<typeof issue>[3] = {}) =>
         rowIssues.push(issue(parsed.row, column, code, extra));
 
@@ -179,6 +185,11 @@ export class MovementsImportPipeline implements ImportPipeline, OnModuleInit {
           failed.add('type');
         }
       }
+
+      // Ruling T8-b, T8-d: a Date cell that may hold day and month swapped is read as stored and reported,
+      // in the columns this row's type stores (an unstored expiry is NOT_FOR_TYPE already). Before the
+      // future check, so a future day's other reading is named too.
+      rowIssues.push(...swappedDateIssues(parsed, storedColumns(type), failed));
 
       // D-043: the company day's start plus the row's position, so the file's order within a day survives.
       let day: string | undefined;

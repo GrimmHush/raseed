@@ -24,13 +24,13 @@ runs the same suites.
 |---|---|---|
 | lint, typecheck, build | clean (`logical-css: ok`) | `pnpm lint`, `pnpm typecheck`, `pnpm build` |
 | shared | 229 across 18 files | `pnpm --filter @raseed/shared test` |
-| api unit | 377 across 37 suites | `pnpm --filter @raseed/api test` |
+| api unit | 378 across 37 suites | `pnpm --filter @raseed/api test` |
 | web | 642 across 48 files | `pnpm --filter @raseed/web test -- --maxWorkers=2 --minWorkers=1` |
 | api e2e | 798 across 43 suites (3 in the new `imports-pilot.e2e-spec.ts`, 2 for Ruling T8-b) | `pnpm --filter @raseed/api test:e2e` |
 | database guard | 5 | `pnpm test:e2e:guard` |
 | browser | 10 (the 9 from M0–M4a, plus 1 in `e2e/m4b-flow.spec.ts`) | `pnpm test:e2e:browser` |
 
-2,061 tests (229 + 377 + 642 + 798 + 5 + 10), from 1,726 at the end of M4a. The api e2e and browser suites were run on `9fe417b`; lint, typecheck, build, shared, api unit, web and the guard on `b7e6e7b`, whose code `9fe417b` changes only in one e2e fixture. The API e2e and the browser suite print real PDFs: both
+2,062 tests (229 + 378 + 642 + 798 + 5 + 10), from 1,726 at the end of M4a. The api e2e and browser suites were run on `9fe417b`; lint, typecheck, build, shared, web and the guard on `b7e6e7b`, whose code `9fe417b` changes only in one e2e fixture. Ruling T8-d's commit then narrowed the MOVEMENTS warning: api unit (378), api lint and typecheck and the five imports e2e suites (67, the pilot's counts unchanged) were re-run on it. The API e2e and the browser suite print real PDFs: both
 need the API's Chromium (`pnpm --filter @raseed/api exec playwright-core install chromium` locally;
 CI runs the same command with `--with-deps`).
 
@@ -327,7 +327,8 @@ converter.
    data only); the real migration needs the client's units (client question 4).
 
    Two rulings of the Task 8 fix round:
-   - **Ruling T8-b (product):** report plausibly swapped Excel dates, never change them. In the MOVEMENTS and OPENING_BALANCES pipelines, a date column cell of type `t:'d'` (Excel Date cell) whose day ≤ 12 and day ≠ month gets a WARNING `DATE_MAY_BE_SWAPPED` on that row/column with detail `{ asStored: 'YYYY-MM-DD', ifSwapped: 'YYYY-MM-DD' }`. Text dates (day-first by rule) and numeric serials are not flagged. (As built: every date column of the two templates, MOVEMENTS' `expiryDate` included; also on a cell then refused as `DATE_IN_FUTURE`; not on a cell its column already refused. D-040 amended.)
+   - **Ruling T8-b (product):** report plausibly swapped Excel dates, never change them. In the MOVEMENTS and OPENING_BALANCES pipelines, a date column cell of type `t:'d'` (Excel Date cell) whose day ≤ 12 and day ≠ month gets a WARNING `DATE_MAY_BE_SWAPPED` on that row/column with detail `{ asStored: 'YYYY-MM-DD', ifSwapped: 'YYYY-MM-DD' }`. Text dates (day-first by rule) and numeric serials are not flagged. (As built: the date columns the row's type stores, see T8-d; also on a cell then refused as `DATE_IN_FUTURE`; not on a cell its column already refused. D-040 amended.)
+   - **Ruling T8-d:** limit DATE_MAY_BE_SWAPPED to date columns the row's type stores (an unstored expiry on a non-RECEIPT row already gets NOT_FOR_TYPE; one warning is enough). (As built: `storedColumns(type)` in `movements.pipeline.ts`; the pilot counts do not move, its logs have no expiry column.)
    - **Ruling T8-c:** the pilot spec must not change outcome when the real date passes 2026-12-08 (41 future rows). (As built: the spec pins `Date` to 2026-12-04T09:00Z with Jest's fake timers, every other timer real; the browser spec reads no calendar day except the issue report's file name, which it matches by pattern.)
 5. **Deployment items, still M7 launch requirements** (unchanged from M4a): the shared rate-limit
    store, `TRUST_PROXY` at the platform's hop count, a per-account failed-login counter, and Chromium
