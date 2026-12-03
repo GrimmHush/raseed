@@ -41,6 +41,10 @@ describe('M3a schemas', () => {
   it('createAssetSchema validates', () => {
     expect(createAssetSchema.safeParse({ name: 'Drill', unitPrice: '10', totalQty: 2 }).success).toBe(true);
     expect(createAssetSchema.safeParse({ name: 'Drill', unitPrice: '10', totalQty: -1 }).success).toBe(false);
+    // Asset.totalQty is int4: past the cap the database would refuse it with a 500.
+    expect(createAssetSchema.safeParse({ name: 'Drill', unitPrice: '10', totalQty: 1_000_000 }).success).toBe(true);
+    expect(createAssetSchema.safeParse({ name: 'Drill', unitPrice: '10', totalQty: 1_000_001 }).success).toBe(false);
+    expect(createAssetSchema.safeParse({ name: 'Drill', unitPrice: '10', totalQty: 3_000_000_000 }).success).toBe(false);
   });
   it('updateAssetSchema carries the active flag (deactivate and reactivate)', () => {
     expect(updateAssetSchema.parse({ active: false })).toEqual({ active: false });

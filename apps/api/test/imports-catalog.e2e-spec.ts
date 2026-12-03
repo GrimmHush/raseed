@@ -204,6 +204,44 @@ describe('imports: ITEMS, ASSETS and PLAN_LINES pipelines (D-041)', () => {
       expect(twice.body.code).toBe(ERROR_CODES.IMPORT_ALREADY_COMMITTED);
     });
 
+    it('Ruling T3-d: a category matching more than one existing category is an error naming them, never a pick', async () => {
+      await seedCatalog();
+      const lower = await ctx.owner.category.create({ data: { companyId: a.companyId, nameEn: 'tools' } });
+      const upper = await ctx.owner.category.create({ data: { companyId: a.companyId, nameEn: 'Tools' } });
+      // A category whose Arabic name equals another's English name, case aside, is just as ambiguous.
+      const cross = await ctx.owner.category.create({ data: { companyId: a.companyId, nameAr: 'PAINT' } });
+      const paint = await ctx.owner.category.create({ data: { companyId: a.companyId, nameEn: 'Paint' } });
+      const res = await upload(
+        await workbook(
+          'ITEMS',
+          [
+            ['T-1', 'Hammer', '', 'TOOLS', 'pcs', null, null, null, null, null, null, 'B'],
+            ['P-1', 'Primer', '', 'paint', 'pcs', null, null, null, null, null, null, 'B'],
+            ['C-1', 'Cement', '', 'CEMENT', 'bag', null, null, null, null, null, null, 'B'],
+          ],
+          [brandHeader],
+        ),
+        { kind: 'ITEMS' },
+      ).expect(201);
+      expect(res.body.status).toBe('INVALID');
+      expect(pick(res.body.issues)).toEqual([
+        { row: 3, column: 'category', code: 'INVALID_VALUE', severity: 'ERROR' },
+        { row: 4, column: 'category', code: 'INVALID_VALUE', severity: 'ERROR' },
+      ]);
+      const [tools, paints] = res.body.issues as ImportIssue[];
+      expect(tools!.detail).toEqual({
+        reason: 'AMBIGUOUS_CATEGORY',
+        candidates: expect.arrayContaining([
+          { id: lower.id, nameEn: 'tools', nameAr: null },
+          { id: upper.id, nameEn: 'Tools', nameAr: null },
+        ]),
+      });
+      expect((tools!.detail!['candidates'] as unknown[]).length).toBe(2);
+      expect((paints!.detail!['candidates'] as { id: string }[]).map((c) => c.id).sort()).toEqual([cross.id, paint.id].sort());
+      // Nothing new is proposed for an ambiguous name.
+      expect(res.body.issues.some((i: ImportIssue) => i.code === 'NEW_CATEGORY')).toBe(false);
+    });
+
     it('a formula, an over-long text and a bad boolean are row issues; text numbers and Eastern digits are read', async () => {
       await seedCatalog();
       const wb = new ExcelJS.Workbook();
@@ -265,6 +303,9 @@ describe('imports: ITEMS, ASSETS and PLAN_LINES pipelines (D-041)', () => {
         await workbook('ASSETS', [
           ['Saw', null, '-5', 2, null, null],
           ['Saw 2', null, 10, '2.5', null, null],
+          // Past int4: the shared schema's cap refuses it, so the commit can never 500 on it.
+          ['Saw 3', null, 10, 3000000000, null, null],
+          ['Saw 4', null, 10, '1,000,000', null, null],
         ]),
         { kind: 'ASSETS' },
       ).expect(201);
@@ -272,6 +313,7 @@ describe('imports: ITEMS, ASSETS and PLAN_LINES pipelines (D-041)', () => {
       expect(pick(res.body.issues)).toEqual([
         { row: 3, column: 'unitPrice', code: 'INVALID_VALUE', severity: 'ERROR' },
         { row: 4, column: 'totalQty', code: 'INVALID_NUMBER', severity: 'ERROR' },
+        { row: 5, column: 'totalQty', code: 'INVALID_VALUE', severity: 'ERROR' },
       ]);
     });
   });
