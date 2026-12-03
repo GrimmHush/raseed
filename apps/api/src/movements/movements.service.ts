@@ -394,7 +394,7 @@ export class MovementsService {
       // hand, and those 10 must be issuable. The guard recomputes, and on the healthy ledger
       // stops there; only a ledger that reads negative after the write pays for rebuilding the
       // one before it. Throwing rolls the whole request back, insert included.
-      await this.valuation.assertNoNewNegatives({ keys, insertedIds: [created.id], voidedIds: [] });
+      await this.valuation.assertNoNewNegatives({ keys, insertedIds: [created.id], voidedIds: [], replaces: [] });
     }
     // Refusals that read the ledger WITH the new row (the over-plan check, ruling M3a-R13). Still
     // under the lock; throwing rolls the request back, insert included, before the audit row.

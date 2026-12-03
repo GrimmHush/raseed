@@ -221,6 +221,7 @@ describe('MovementsService ordering', () => {
       keys: [{ projectId: PROJECT, itemId: ITEM }],
       insertedIds: [MOVEMENT],
       voidedIds: [],
+      replaces: [],
     });
   });
 
