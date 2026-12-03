@@ -11,6 +11,7 @@ import {
   type ImportKindValue,
   type RoleValue,
 } from '@raseed/shared';
+import { AssetsImportPipeline } from '../src/imports/pipeline/assets.pipeline';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { forgeAccess, makeTenant, type Tenant } from './helpers/tenants';
 
@@ -271,7 +272,16 @@ describe('imports: ITEMS, ASSETS and PLAN_LINES pipelines (D-041)', () => {
       const first = await upload(await file(), { kind: 'ASSETS' }).expect(201);
       const second = await upload(await file(), { kind: 'ASSETS' }).expect(201);
       expect([first.body.status, second.body.status]).toEqual(['VALIDATED', 'VALIDATED']);
+      // The write is slowed so the first commit's transaction is surely still open when the second
+      // runs its check: only the advisory lock then keeps the second from committing too.
+      const pipeline = app.get(AssetsImportPipeline);
+      const write = pipeline.commit.bind(pipeline);
+      const slow = jest.spyOn(pipeline, 'commit').mockImplementation(async (plan: unknown) => {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        return write(plan);
+      });
       const results = await Promise.all([commit(first.body.id), commit(second.body.id)]);
+      slow.mockRestore();
       expect(results.map((r) => r.status)).toEqual([200, 200]);
       expect(results.map((r) => r.body.status).sort()).toEqual(['COMMITTED', 'INVALID']);
       const loser = results.find((r) => r.body.status === 'INVALID')!;
