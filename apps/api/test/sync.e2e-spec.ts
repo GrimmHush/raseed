@@ -3,7 +3,9 @@ import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { ERROR_CODES, type RoleValue } from '@raseed/shared';
 import { MovementsService } from '../src/movements/movements.service';
+import { DomainException } from '../src/common/errors/domain.exception';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { TenantSessionCheck } from '../src/tenancy/tenant-session-check';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { pgRejection } from './helpers/pg-error';
 import { forgeAccess } from './helpers/tenants';
@@ -172,6 +174,40 @@ describe('sync commands', () => {
     expect(res.body.code).toBe(ERROR_CODES.SESSION_REPLACED);
     expect(await ctx.owner.movement.count({ where: { companyId: c.companyId } })).toBe(0);
     expect(await syncRows()).toHaveLength(0);
+  });
+
+  it('a session failure inside a later command refuses the request with 401; earlier commands stay applied', async () => {
+    const real = TenantSessionCheck.verify.bind(TenantSessionCheck);
+    let calls = 0;
+    // Call 1 is the pre-loop check, call 2 command 1's transaction, call 3 command 2's.
+    const spy = jest.spyOn(TenantSessionCheck, 'verify').mockImplementation(async (db, auth) => {
+      calls += 1;
+      if (calls === 3) throw DomainException.unauthenticated(ERROR_CODES.SESSION_REPLACED);
+      return real(db, auth);
+    });
+    try {
+      const batch = [receiptCmd('10'), receiptCmd('5'), receiptCmd('1')];
+      const res = await sync(batch, c.skA.token).expect(401);
+      expect(res.body.code).toBe(ERROR_CODES.SESSION_REPLACED);
+      expect(calls).toBe(3);
+      expect(await qtyOf()).toBe('10');
+      expect((await syncRows()).map((r) => r.id)).toEqual([batch[0]!.id]);
+      // The retry, with the session good again, answers DUPLICATE for command 1 and applies the rest.
+      spy.mockRestore();
+      const again = (await sync(batch, c.skA.token).expect(200)).body.results as SyncResult[];
+      expect(again.map((r) => r.status)).toEqual(['DUPLICATE', 'APPLIED', 'APPLIED']);
+      expect(await qtyOf()).toBe('16');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('an applied command resent with a regenerated device id is DUPLICATE, not SYNC_WRONG_DEVICE (B5)', async () => {
+    const cmd = receiptCmd('10');
+    await sync([cmd], c.skA.token).expect(200);
+    const res = await sync([{ ...cmd, deviceId: 'device-regenerated' }], c.skA.token).expect(200);
+    expect(res.body.results[0]).toMatchObject({ status: 'DUPLICATE' });
+    expect(await qtyOf()).toBe('10');
   });
 
   it('checks each command against its own endpoint roles: ADJUSTMENT as a STOREKEEPER is FORBIDDEN for that command only', async () => {
