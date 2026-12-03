@@ -274,7 +274,7 @@ describe('CardTable row actions', () => {
     rtlRender(
       <MemoryRouter>
         <Routes>
-          <Route path="/" element={<CardTable timeZone={ZONE} itemId={ITEM} rows={[row('m9', { actions: { void: false, correct: true, requestEdit: true } })]} locale="en" />} />
+          <Route path="/" element={<CardTable timeZone={ZONE} itemId={ITEM} rows={[row('m9', { actions: { void: false, correct: true, requestEdit: true }, supervisor: 'Hassan', customFields: { gate: 'North' } })]} locale="en" />} />
           <Route path="*" element={<Probe />} />
         </Routes>
       </MemoryRouter>,
@@ -285,7 +285,7 @@ describe('CardTable row actions', () => {
     const shown = screen.getByTestId('probe').textContent ?? '';
     expect(shown.startsWith('/movements/m9/correct')).toBe(true);
     const state = JSON.parse(shown.slice('/movements/m9/correct'.length)) as { movement: Record<string, unknown> };
-    expect(state.movement).toMatchObject({ id: 'm9', type: 'RECEIPT', projectId: P1, itemId: ITEM, qty: '100', unitPrice: '700', direction: 'IN' });
+    expect(state.movement).toMatchObject({ id: 'm9', type: 'RECEIPT', projectId: P1, itemId: ITEM, qty: '100', unitPrice: '700', direction: 'IN', supervisor: 'Hassan', customFields: { gate: 'North' } });
   });
 
   it('Void opens the dialog, posts the reason and tells the caller', async () => {

@@ -416,6 +416,20 @@ describe('ItemForm custom fields (D-035)', () => {
     expect(bodyOf(patches(mock)[0]).customFields).toEqual({ brand: null });
   });
 
+  it('an edit that leaves the custom fields alone sends no customFields, so a newly required blank field cannot block it', async () => {
+    const mock = await openEdit({}, {
+      '/custom-fields?entity=ITEM': reply(200, [
+        { id: 'f1', entity: 'ITEM', key: 'brand', labelEn: 'Brand', labelAr: null, type: 'TEXT', required: true, options: [], active: true, sortOrder: 0 },
+      ]),
+    });
+    const u = userEvent.setup();
+    await screen.findByLabelText('Brand *');
+    await u.type(screen.getByLabelText('Unit'), 's');
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patches(mock)).toHaveLength(1));
+    expect(bodyOf(patches(mock)[0])).not.toHaveProperty('customFields');
+  });
+
   it('shows a CUSTOM_FIELD_INVALID reason under the field', async () => {
     await openEdit({}, {
       '/custom-fields?entity=ITEM': FIELDS,

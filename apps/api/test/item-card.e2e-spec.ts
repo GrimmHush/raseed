@@ -158,6 +158,15 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
       expect(rows.map((r) => r.expiryDate)).toEqual(['2030-01-10', null]);
     });
 
+    it('carries the stored custom field values of a movement, and null where there are none', async () => {
+      await raw({ customFields: { gate: 'North' }, occurredAt: new Date(daysAgo(3)) });
+      await raw({ occurredAt: new Date(daysAgo(2)) });
+
+      const rows = (await card(`?projectId=${projectId}`).expect(200)).body.rows as (CardRow & { customFields: unknown })[];
+
+      expect(rows.map((r) => r.customFields)).toEqual([{ gate: 'North' }, null]);
+    });
+
     it('is not a write: stored valuation is neither refreshed nor repaired by reading', async () => {
       await receipt(5, '10', '100');
       // Make the stored numbers disagree with the ledger. A read that recomputed would repair them.

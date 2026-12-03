@@ -21,6 +21,7 @@
   "subscription": { "trialing": "فترة تجريبية — تبقى {{days}} يوم", "grace": "الدفع متأخر", "readOnly": "للقراءة فقط: انتهى الاشتراك" },
   "customFields": {
     "none": "غير محدد",
+    "choose": "اختر…",
     "reason": {
       "UNKNOWN": "هذا الحقل غير معرّف.",
       "REQUIRED": "هذا الحقل مطلوب.",

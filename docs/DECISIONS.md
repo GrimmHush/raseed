@@ -73,6 +73,7 @@ any report ever depending on them.
 - Existing rows with numbers or booleans in `customFields` are not rewritten; they read back as stored
   and are carried over unchanged by an update, as a string.
 - Every item and movement write costs one extra read of the entity's active definitions (at most 50 rows).
+- Ruling T4-a: a correction's replacement does not carry the values of deactivated movement definitions (the replacement is a create, and inactive keys are UNKNOWN on create). The web sends only active definitions' values; an item edit sends only the custom values the user changed.
 - Changing a field's type or key means a new definition, deactivating the old one.
 
 ---
