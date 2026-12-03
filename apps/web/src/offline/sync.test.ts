@@ -5,7 +5,7 @@ import { createApi } from '../api/queries';
 import { bodyOf, callsTo, deferred, reply, stubApi, type Reply } from '../test/stubApi';
 import { db } from './db';
 import { earlyBalanceCheck, enqueueCommand, hasPending, listIssues, listMine, outboxCounts, retryIssue } from './outbox';
-import { readReference, refreshReference } from './reference';
+import { isReferenceStale, readReference, refreshReference } from './reference';
 import { saveSnapshot, settled } from './session';
 import { createSyncEngine, withSyncLock, type SyncEngineDeps } from './sync';
 
@@ -273,6 +273,51 @@ describe('outbox and sync engine (D-046)', () => {
     expect((await listIssues(U.id))[0]).toMatchObject({ code: 'VALIDATION_FAILED', fields });
   });
 
+  it('gives up a sync request after 60 s as a network failure, keeping everything', async () => {
+    await queue(2);
+    const fetch = vi.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+    }));
+    vi.stubGlobal('fetch', fetch);
+    const e = engine();
+    const run = e.syncNow();
+    await until(() => fetch.mock.calls.length === 1);
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(e.syncing).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(run).resolves.toBe('retry');
+    expect(e.lastError).toEqual({ code: 'NETWORK', status: 0 });
+    expect(await listMine(U.id)).toHaveLength(2);
+    e.dispose();
+  });
+
+  it('backs off, without an unhandled rejection, when filing the answers fails', async () => {
+    const [c] = await queue(1);
+    stubApi({ '/sync/commands': reply(200, { results: [{ id: c!.id, status: 'APPLIED' }] }) });
+    vi.spyOn(db, 'transaction').mockImplementationOnce((() => Promise.reject(new Error('QuotaExceededError'))) as never);
+    const e = engine();
+    await expect(e.syncNow()).resolves.toBe('retry');
+    expect(e.lastError).toEqual({ code: 'INTERNAL', status: 0 });
+    expect(await listMine(U.id)).toHaveLength(1);
+    e.dispose();
+    vi.restoreAllMocks();
+  });
+
+  it('reports a whole-request 4xx as the last error and keeps everything', async () => {
+    await queue(1);
+    stubApi({ '/sync/commands': reply(422, { code: 'SYNC_BATCH_TOO_LARGE' }) });
+    const e = engine();
+    await expect(e.syncNow()).resolves.toBe('retry');
+    expect(e.lastError).toEqual({ code: 'SYNC_BATCH_TOO_LARGE', status: 422 });
+    expect(e.stopped).toBe(false);
+    expect(await listMine(U.id)).toHaveLength(1);
+    // A run that gets every answer clears it.
+    stubApi({ '/sync/commands': applyAll });
+    await e.syncNow();
+    expect(e.lastError).toBeNull();
+    e.dispose();
+  });
+
   it('keeps createdAt strictly increasing under a frozen clock', async () => {
     const rows = await queue(3);
     expect(new Set(rows.map((r) => r.createdAt)).size).toBe(3);
@@ -328,11 +373,59 @@ describe('outbox and sync engine (D-046)', () => {
     });
 
     it('warns instead of refusing when the cache is more than an hour old', async () => {
-      await cache(new Date(Date.now() - 61 * 60_000).toISOString());
+      await cache(new Date().toISOString());
       await queue(1, U, 'ISSUE', '3');
+      vi.setSystemTime(Date.now() + 61 * 60_000);
       await expect(earlyBalanceCheck({ userId: U.id, projectId: P, itemId: ITEM, qty: '5' })).resolves.toMatchObject({
         status: 'warn', reason: 'STALE', available: '3',
       });
+    });
+
+    it('measures age by the device clock from when it was fetched, not by the server asOf (T4-a)', async () => {
+      // A phone 3 h ahead: the server's asOf looks 3 h old, but the cache was fetched just now.
+      await cache(new Date(Date.now() - 3 * 60 * 60_000).toISOString());
+      await queue(1, U, 'ISSUE', '3');
+      await expect(earlyBalanceCheck({ userId: U.id, projectId: P, itemId: ITEM, qty: '5' })).resolves.toMatchObject({ status: 'block' });
+
+      // A phone 3 h behind: asOf looks 3 h in the future, but the cache was fetched 2 h ago by this clock.
+      await cache(new Date(Date.now() + 3 * 60 * 60_000).toISOString());
+      vi.setSystemTime(Date.now() + 2 * 60 * 60_000);
+      await expect(earlyBalanceCheck({ userId: U.id, projectId: P, itemId: ITEM, qty: '5' })).resolves.toMatchObject({
+        status: 'warn', reason: 'STALE',
+      });
+    });
+
+    it('treats the cache as stale after a sync applied entries, until a refresh succeeds', async () => {
+      await cache(new Date().toISOString());
+      const [receipt] = await queue(1, U, 'RECEIPT', '2');
+      // 6 + queued 2 = 8: an issue of 7 passes.
+      await expect(earlyBalanceCheck({ userId: U.id, projectId: P, itemId: ITEM, qty: '7' })).resolves.toMatchObject({ status: 'ok' });
+
+      stubApi({ '/sync/commands': reply(200, { results: [{ id: receipt!.id, status: 'APPLIED' }] }) });
+      const failing = () => refreshReference(() => Promise.reject(new Error('offline')), U.id);
+      await engine({ refreshReference: failing }).syncNow();
+
+      // The receipt left the queue, and the cached 6 predates it: warn, never block on it.
+      expect(isReferenceStale(await readReference(U.id))).toBe(true);
+      await expect(earlyBalanceCheck({ userId: U.id, projectId: P, itemId: ITEM, qty: '7' })).resolves.toMatchObject({
+        status: 'warn', reason: 'STALE', available: '6',
+      });
+
+      // A refresh that succeeds afterwards is fresh again.
+      await refreshReference(async () => reference({ balances: [{ projectId: P, itemId: ITEM, qty: '8' }] }), U.id);
+      await expect(earlyBalanceCheck({ userId: U.id, projectId: P, itemId: ITEM, qty: '9' })).resolves.toMatchObject({ status: 'block' });
+    });
+
+    it('marks a refresh stale when a sync applied entries while it was in flight', async () => {
+      await signedInSnapshot();
+      const [receipt] = await queue(1, U, 'RECEIPT', '2');
+      let release!: (r: SyncReference) => void;
+      const refreshing = refreshReference(() => new Promise<SyncReference>((resolve) => { release = resolve; }), U.id);
+      stubApi({ '/sync/commands': reply(200, { results: [{ id: receipt!.id, status: 'APPLIED' }] }) });
+      await engine().syncNow();
+      release(reference());
+      await refreshing;
+      expect(isReferenceStale(await readReference(U.id))).toBe(true);
     });
 
     it('warns, never refuses, with no cache', async () => {
@@ -375,7 +468,7 @@ describe('outbox and sync engine (D-046)', () => {
       const cached = await readReference(U.id);
       expect(cached).toMatchObject({ userId: U.id, asOf: '2026-12-04T09:00:00.000Z' });
       expect(cached!.data.balances).toEqual([]);
-      expect(await db.reference.count()).toBe(1);
+      expect(await db.reference.where('key').equals('snapshot').count()).toBe(1);
       expect(await readReference(OTHER.id)).toBeNull();
     });
 

@@ -56,20 +56,29 @@ export interface EnqueueInput {
 }
 
 /**
+ * The `createdAt` of a new outbox row: now, or 1 ms after the latest queued row when the clock has
+ * not moved past it (entries recorded within one millisecond, or a frozen clock), so the queue keeps
+ * the order entries were recorded in. Call inside a rw transaction over `db.outbox`.
+ */
+async function nextCreatedAt(): Promise<string> {
+  const last = await db.outbox.orderBy('createdAt').last();
+  let at = Date.now();
+  const lastAt = last ? Date.parse(last.createdAt) : Number.NaN;
+  if (!Number.isNaN(lastAt) && at <= lastAt) at = lastAt + 1;
+  return new Date(at).toISOString();
+}
+
+/**
  * Queues one entry. `createdAt` is made strictly later than every queued entry's, so entries recorded
  * within one millisecond (or under a frozen clock) still keep the order they were recorded in.
  */
 export async function enqueueCommand(input: EnqueueInput): Promise<OutboxCommand> {
   const command = await db.transaction('rw', db.outbox, async () => {
-    const last = await db.outbox.orderBy('createdAt').last();
-    let at = Date.now();
-    const lastAt = last ? Date.parse(last.createdAt) : Number.NaN;
-    if (!Number.isNaN(lastAt) && at <= lastAt) at = lastAt + 1;
     const row: OutboxCommand = {
       id: input.id ?? newId(),
       type: input.type,
       payload: input.payload,
-      createdAt: new Date(at).toISOString(),
+      createdAt: await nextCreatedAt(),
       userId: input.userId,
       userName: input.userName,
       deviceId: input.deviceId,
@@ -166,11 +175,7 @@ export async function retryIssue(issueId: string, deviceId: string): Promise<Out
   const command = await db.transaction('rw', db.outbox, db.issues, async () => {
     const issue = await db.issues.get(issueId);
     if (!issue) return null;
-    const last = await db.outbox.orderBy('createdAt').last();
-    let at = Date.now();
-    const lastAt = last ? Date.parse(last.createdAt) : Number.NaN;
-    if (!Number.isNaN(lastAt) && at <= lastAt) at = lastAt + 1;
-    const row: OutboxCommand = { ...issue.command, id: newId(), createdAt: new Date(at).toISOString(), deviceId };
+    const row: OutboxCommand = { ...issue.command, id: newId(), createdAt: await nextCreatedAt(), deviceId };
     await db.outbox.put(row);
     await db.issues.delete(issueId);
     return row;

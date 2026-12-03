@@ -9,7 +9,7 @@ import { resolveDeviceId } from '../auth/deviceId';
 import type { OutboxCommand } from './db';
 import { enqueueCommand, hasPending as outboxHasPending, onOutboxChange, outboxCounts, type WaitingFor } from './outbox';
 import { isReferenceStale, readReference, refreshReference } from './reference';
-import { createSyncEngine, type RunOutcome, type SyncEngine } from './sync';
+import { createSyncEngine, type RunOutcome, type SyncEngine, type SyncFailure } from './sync';
 
 export interface OfflineValue {
   /** The device has a connection and the app is not in offline mode (D-046). */
@@ -21,6 +21,13 @@ export interface OfflineValue {
   /** Other users' queued entries on this phone ("waiting for <name> to sign in"). */
   waitingFor: WaitingFor[];
   syncing: boolean;
+  /** The server refused this session: nothing more syncs until the user signs in again. */
+  stopped: boolean;
+  /**
+   * Why the last sync left entries queued (a whole-request failure: NETWORK, a 5xx, or a 4xx such as
+   * SYNC_BATCH_TOO_LARGE); null after a sync that got every answer. For the sync page (Task 7).
+   */
+  lastError: SyncFailure | null;
   /** "Sync now": runs at once, whatever the backoff. */
   syncNow: () => Promise<RunOutcome>;
   /** Queues an entry as the signed-in user on this device, then syncs at once if it can. */
@@ -60,7 +67,9 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   const userId = session?.user.id ?? null;
   const userName = session?.user.name ?? '';
   const [counts, setCounts] = useState({ pending: 0, issues: 0, waitingFor: [] as WaitingFor[] });
-  const [syncing, setSyncing] = useState(false);
+  const [engineState, setEngineState] = useState<{ syncing: boolean; stopped: boolean; lastError: SyncFailure | null }>(
+    { syncing: false, stopped: false, lastError: null },
+  );
   const engineRef = useRef<SyncEngine | null>(null);
   // The user the session holds right now. `useApi` always sends with the current token, so an engine
   // must refuse to send once its user is no longer the one signed in (D-044: the token's user owns
@@ -85,7 +94,7 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   const refreshCache = useCallback(async (onlyIfStale: boolean) => {
     if (!userId) return;
     if (onlyIfStale && !isReferenceStale(await readReference(userId))) return;
-    await refreshReference(() => api.syncReference(), userId).catch(() => false);
+    await refreshReference(() => api.syncReference({ expectUserId: userId }), userId).catch(() => false);
   }, [api, userId]);
 
   useEffect(() => {
@@ -93,13 +102,14 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     const engine = createSyncEngine({
       userId,
       sendCommands: (batch) => (currentUser.current === userId
-        ? api.syncCommands(batch)
+        ? api.syncCommands(batch, { expectUserId: userId })
         : Promise.reject(new ApiError(ERROR_CODES.UNAUTHENTICATED, 401))),
       refreshReference: () => refreshCache(false),
       onTick: () => { void refreshCache(true); },
-      onChange: () => setSyncing(engine.syncing),
+      onChange: () => setEngineState({ syncing: engine.syncing, stopped: engine.stopped, lastError: engine.lastError }),
     });
     engineRef.current = engine;
+    setEngineState({ syncing: false, stopped: false, lastError: null });
     engine.start();
     return () => {
       engine.dispose();
@@ -124,8 +134,8 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   const hasPending = useCallback(() => (userId ? outboxHasPending(userId) : Promise.resolve(false)), [userId]);
 
   const value = useMemo<OfflineValue>(
-    () => ({ online, ...counts, syncing, syncNow, enqueue, hasPending }),
-    [online, counts, syncing, syncNow, enqueue, hasPending],
+    () => ({ online, ...counts, ...engineState, syncNow, enqueue, hasPending }),
+    [online, counts, engineState, syncNow, enqueue, hasPending],
   );
   return <OfflineContext.Provider value={value}>{children}</OfflineContext.Provider>;
 }
