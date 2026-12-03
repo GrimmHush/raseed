@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ERROR_CODES, updateCompanySchema } from '@raseed/shared';
+import { ERROR_CODES, HIDEABLE_ISSUE_FIELDS, updateCompanySchema, type HideableIssueField } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useApi, type CompanySettings as Settings } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
@@ -16,18 +16,19 @@ const NUMBER_FIELDS = ['backdateLimitDays', 'expiryAlertDays', 'transferOverdueD
 type NumberField = (typeof NUMBER_FIELDS)[number];
 type Errors = Partial<Record<'timezone' | NumberField, string>>;
 
-interface Values { timezone: string; backdateLimitDays: string; expiryAlertDays: string; transferOverdueDays: string }
+interface Values { timezone: string; backdateLimitDays: string; expiryAlertDays: string; transferOverdueDays: string; hiddenIssueFields: HideableIssueField[] }
 
 const toValues = (s: Settings): Values => ({
   timezone: s.timezone,
   backdateLimitDays: String(s.backdateLimitDays),
   expiryAlertDays: String(s.expiryAlertDays),
   transferOverdueDays: String(s.transferOverdueDays),
+  hiddenIssueFields: s.hiddenIssueFields ?? [],
 });
 
 /** Management's company settings: the timezone days are counted in and the alert and limit day counts (D-024). */
 export function CompanySettings() {
-  const { t } = useTranslation(['settings', 'common']);
+  const { t } = useTranslation(['settings', 'common', 'movements']);
   const api = useApi();
   const { session, updateSessionCompany } = useAuth();
   const { forError, forCode } = useErrorText();
@@ -51,8 +52,12 @@ export function CompanySettings() {
 
   if (!session) return null;
 
-  const set = (key: keyof Values, value: string) => {
+  const set = (key: Exclude<keyof Values, 'hiddenIssueFields'>, value: string) => {
     setValues((v) => (v ? { ...v, [key]: value } : v));
+    setSaved(false);
+  };
+  const toggleHidden = (field: HideableIssueField, hidden: boolean) => {
+    setValues((v) => (v ? { ...v, hiddenIssueFields: HIDEABLE_ISSUE_FIELDS.filter((f) => (f === field ? hidden : v.hiddenIssueFields.includes(f))) } : v));
     setSaved(false);
   };
 
@@ -64,7 +69,7 @@ export function CompanySettings() {
     setSaved(false);
 
     const digits = (v: string) => westernDigits(v).trim();
-    const input: Record<string, unknown> = { timezone: values.timezone.trim() };
+    const input: Record<string, unknown> = { timezone: values.timezone.trim(), hiddenIssueFields: values.hiddenIssueFields };
     const next: Errors = {};
     for (const key of NUMBER_FIELDS) {
       const raw = digits(values[key]);
@@ -125,6 +130,21 @@ export function CompanySettings() {
                 <Input ltr inputMode="numeric" value={values[key]} onChange={(event) => set(key, westernDigits(event.target.value))} />
               </Field>
             ))}
+            <fieldset className="space-y-1">
+              <legend className="text-sm font-semibold text-slate-700">{t('settings:company.hiddenFields')}</legend>
+              <p className="text-xs text-slate-500">{t('settings:company.hiddenFieldsHint')}</p>
+              {HIDEABLE_ISSUE_FIELDS.map((field) => (
+                <label key={field} className="flex min-h-11 items-center gap-3 text-sm font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={values.hiddenIssueFields.includes(field)}
+                    onChange={(event) => toggleHidden(field, event.target.checked)}
+                    className="size-5"
+                  />
+                  {t(`movements:entry.tags.${field}`)}
+                </label>
+              ))}
+            </fieldset>
             <Button type="submit" loading={saving}>{t('common:actions.save')}</Button>
           </form>
         )}

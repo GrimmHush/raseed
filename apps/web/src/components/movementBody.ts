@@ -33,7 +33,9 @@ export interface EntryValues {
   returnReason?: string;
   returnNote?: string;
   /** An issue only. Each is trimmed and left out of the body when blank: the server treats "" as a real tag value. */
-  tags?: Partial<Record<'block' | 'floor' | 'apartment' | 'element', string>>;
+  tags?: Partial<Record<'block' | 'floor' | 'apartment' | 'element' | 'supervisor', string>>;
+  /** Receipt and issue only: the custom field values as the API takes them (D-035), already normalised by customFieldsBody. */
+  customFields?: Record<string, string | null>;
   /** A return from site only; blank means "not from a specific issue". */
   sourceMovementId?: string;
   direction?: 'IN' | 'OUT';
@@ -70,6 +72,9 @@ export interface MovementPrefill {
   floor?: string | null;
   apartment?: string | null;
   element?: string | null;
+  supervisor?: string | null;
+  /** The movement's custom field values, so a correction starts from them (D-035). */
+  customFields?: Record<string, string | null> | null;
 }
 
 /** Whether `text` is an acceptable reason for a void, correction or adjustment: the shared rule, not a copy of it. */
@@ -152,16 +157,17 @@ export function buildEntry(values: EntryValues, now: Date, timeZone: string): Bu
     case MovementType.RECEIPT:
       // Blank means "price pending", which is its own state on the server, so the field is left out rather than sent empty.
       body = values.priceOffered && price ? { ...base, unitPrice: price } : base;
+      if (values.customFields) body = { ...body, customFields: values.customFields };
       // Optional: blank is "no expiry date", so the field is left out rather than sent empty.
       if (values.expiryOffered && values.expiryDate?.trim()) body = { ...body, expiryDate: values.expiryDate.trim() };
       break;
     case MovementType.ISSUE: {
       const tags: Record<string, string> = {};
-      for (const field of ['block', 'floor', 'apartment', 'element'] as const) {
+      for (const field of ['block', 'floor', 'apartment', 'element', 'supervisor'] as const) {
         const text = values.tags?.[field]?.trim();
         if (text) tags[field] = text;
       }
-      body = { ...base, ...tags };
+      body = { ...base, ...tags, ...(values.customFields ? { customFields: values.customFields } : {}) };
       break;
     }
     case MovementType.RETURN_FROM_SITE:

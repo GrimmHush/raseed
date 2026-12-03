@@ -1,6 +1,6 @@
 {
   "app": { "name": "Raseed", "tagline": "Warehouse and projects inventory" },
-  "nav": { "transfers": "Transfers", "plan": "Plan", "reports": "Reports", "alerts": "Alerts", "assets": "Assets", "label": "Main navigation", "dashboard": "Dashboard", "items": "Items", "movements": "Record movement", "users": "Users", "editRequests": "Edit requests", "pendingCount": "{{n}} pending", "projects": "Projects", "audit": "Audit log", "company": "Company", "logout": "Log out" },
+  "nav": { "transfers": "Transfers", "plan": "Plan", "reports": "Reports", "alerts": "Alerts", "assets": "Assets", "label": "Main navigation", "dashboard": "Dashboard", "items": "Items", "movements": "Record movement", "users": "Users", "editRequests": "Edit requests", "pendingCount": "{{n}} pending", "projects": "Projects", "audit": "Audit log", "company": "Company", "customFields": "Custom fields", "logout": "Log out" },
   "language": { "label": "Language", "en": "English", "ar": "العربية", "switchTo": "Switch to {{language}}" },
   "dashboard": {
     "title": "Dashboard",
@@ -19,6 +19,15 @@
     "valueByProject": "Value by project"
   },
   "subscription": { "trialing": "Trial — {{days}} days left", "grace": "Payment overdue", "readOnly": "Read-only: subscription expired" },
+  "customFields": {
+    "none": "Not specified",
+    "reason": {
+      "UNKNOWN": "This field is not defined.",
+      "REQUIRED": "This field is required.",
+      "TYPE": "This value is not the right kind for the field.",
+      "OPTION": "Choose one of the listed options."
+    }
+  },
   "actions": { "save": "Save", "cancel": "Cancel", "retry": "Retry" },
   "currency": { "kes": "KES" },
   "state": { "loading": "Loading…", "offline": "Offline" }

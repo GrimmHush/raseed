@@ -224,6 +224,45 @@ describe('MovementEntry', () => {
     expect(screen.getByLabelText('Quantity')).toHaveValue('');
   });
 
+
+  it('an issue carries the supervisor and the custom fields, and drops a field the company hides', async () => {
+    const mock = open('STOREKEEPER', {
+      '/company': reply(200, { hiddenIssueFields: ['apartment'] }),
+      '/custom-fields?entity=MOVEMENT': reply(200, [
+        { id: 'f1', entity: 'MOVEMENT', key: 'gate', labelEn: 'Gate', labelAr: null, type: 'SELECT', required: false, options: ['North', 'South'], active: true, sortOrder: 0 },
+        { id: 'f2', entity: 'MOVEMENT', key: 'load', labelEn: 'Load', labelAr: null, type: 'NUMBER', required: false, options: [], active: true, sortOrder: 1 },
+      ]),
+      '/movements/issue': created('ISSUE'),
+    });
+    const u = userEvent.setup();
+    await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+    await pickCement(u);
+    await screen.findByText(para('Available: 5 bag'));
+    expect(screen.queryByLabelText('Apartment')).not.toBeInTheDocument();
+    await u.type(screen.getByLabelText('Supervisor'), 'Hassan');
+    await u.selectOptions(await screen.findByLabelText('Gate'), 'South');
+    await u.type(screen.getByLabelText('Load'), '١٬٢٠٠٫٥');
+    setQty('4');
+    await submit(u);
+    expect(await screen.findByText('Movement recorded.')).toBeInTheDocument();
+    expect(bodyOf(posts(mock, '/movements/issue')[0])).toMatchObject({ supervisor: 'Hassan', customFields: { gate: 'South', load: '1200.5' } });
+  });
+
+  it('shows a CUSTOM_FIELD_INVALID reason under its field', async () => {
+    open('STOREKEEPER', {
+      '/custom-fields?entity=MOVEMENT': reply(200, [
+        { id: 'f1', entity: 'MOVEMENT', key: 'gate', labelEn: 'Gate', labelAr: null, type: 'TEXT', required: true, options: [], active: true, sortOrder: 0 },
+      ]),
+      '/movements/receipt': reply(422, { code: 'CUSTOM_FIELD_INVALID', details: { fields: [{ key: 'gate', reason: 'REQUIRED' }] } }),
+    });
+    const u = userEvent.setup();
+    await pickCement(u);
+    await screen.findByText(para('Available: 5 bag'));
+    setQty('4');
+    await submit(u);
+    expect(await screen.findByText('This field is required.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Gate *')).toHaveAccessibleDescription('This field is required.');
+  });
   it('an over-plan issue offers Request approval, which posts kind ISSUE with the same body', async () => {
     const lines = [{ planLineId: 'L1', planned: '10', actual: '8', requested: '4' }];
     const mock = open('STOREKEEPER', {
