@@ -21,9 +21,8 @@ const create = { mode: 'create' } as const;
 
 describe('validateCustomFields', () => {
   it('refuses a key with no active definition: unknown, and inactive (never passed in)', () => {
-    const defs = [def('brand', CustomFieldType.TEXT)];
+    const defs = [def('brand', CustomFieldType.TEXT), def('old_inactive', CustomFieldType.TEXT, { active: false })];
     expect(validateCustomFields(defs, { nope: 'x' }, create).errors).toEqual([{ key: 'nope', reason: 'UNKNOWN' }]);
-    // listActive never returns an inactive definition, so its key is just absent from defs.
     expect(validateCustomFields(defs, { old_inactive: 'x' }, create).errors).toEqual([
       { key: 'old_inactive', reason: 'UNKNOWN' },
     ]);
@@ -66,8 +65,14 @@ describe('validateCustomFields', () => {
   });
 
   it('on update, keeps stored values of inactive definitions and replaces the active ones', () => {
-    const defs = [def('brand', CustomFieldType.TEXT)];
+    const defs = [def('brand', CustomFieldType.TEXT), def('old_inactive', CustomFieldType.TEXT, { active: false })];
     const result = validateCustomFields(defs, { brand: 'z' }, { mode: 'update', stored: { old_inactive: 'x', brand: 'y' } });
     expect(result).toEqual({ values: { old_inactive: 'x', brand: 'z' }, errors: [] });
+  });
+
+  it('carries a stored value of an inactive definition over exactly as stored, whatever its shape', () => {
+    const defs = [def('old_inactive', CustomFieldType.NUMBER, { active: false })];
+    const stored = { old_inactive: 12, flag: true };
+    expect(validateCustomFields(defs, {}, { mode: 'update', stored }).values).toEqual({ old_inactive: 12, flag: true });
   });
 });
