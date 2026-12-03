@@ -477,7 +477,7 @@ Each milestone ends with passing tests, a short demo note, and a commit. Do i18n
 - [x] Four roles with clear permissions
 - [x] Project without accountant: storekeeper may enter prices
 - [x] Returns with reason
-- [ ] Add/hide fields without affecting results
+- [x] Add/hide fields without affecting results
 - [x] Weighted average valuation
 - [x] 24h lock with manager approval
 - [ ] Excel import from previous systems + in-app guide
@@ -548,6 +548,13 @@ Western digits (section 12); the Arabic copy is accepted as is (D-029) and a nat
 welcome. Two residues belong to later milestones: exports are not yet blocked in READ_ONLY (M6,
 every export is a plain authenticated GET its guard will cover), and the PDF exports need Chromium
 in the deployed image (M7; the API refuses a PDF with `EXPORT_FAILED` where Chromium is missing).
+
+The M4a tick carries its residue in the same way. **Add/hide fields without affecting results**
+ships company-defined custom fields (D-035: text, number, date or select, on items and on receipts and
+issues, required or not, deactivated rather than deleted) and the hiding of block, floor, apartment,
+element and supervisor on the issue entry (D-036); neither reaches the valuation, the alerts or any
+report calculation. Imports carry the custom columns in M4b; custom fields show on the item card and
+the entry screens, not as report columns; values are text, number, date or select only.
 
 ---
 
