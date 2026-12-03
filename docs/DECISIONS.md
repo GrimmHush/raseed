@@ -57,6 +57,8 @@ import of the pilot's history (§14) will.
 - A void of an inbound row that deepens positions that were already negative still passes, as under
   D-016 (positions, not depths, are judged). It is restated here so no one reads the amendment as
   tightening that.
+- Lowering an inbound row (a receipt's quantity) by correction inside a negative stretch is refused when
+  its replacement lands deeper, while voiding that same row passes: D-016 judges positions, not depths.
 
 ---
 
@@ -112,8 +114,12 @@ any report ever depending on them.
 - Required is enforced on every create: an item, a receipt, an issue, a correction's replacement and the
   row an approved edit request writes. An item update enforces it only when it sends `customFields`;
   one that leaves them alone is never blocked by a field made required later.
-- An update that sends `customFields` replaces the active fields wholesale and keeps the stored values of
-  inactive definitions; a client may not set those (`UNKNOWN`).
+- An update that sends `customFields` replaces the active fields wholesale (the body is the complete set of
+  active values: an active key it omits is dropped) and keeps the stored values of inactive definitions; a
+  client may not set those (`UNKNOWN`). The web item form therefore sends no `customFields` while no value
+  changed, and once any value differs sends every active definition's current value (a blank one as null).
+  A refusal for a key the form does not render (a field made or required since the definitions were read)
+  shows as a form-level error and re-reads the definitions.
 - Where it runs: `ItemsService.create/update`, and `MovementsService.normaliseEntry` (now also taking a
   RECEIPT, called from `createReceipt` after the scope check). `normaliseEntry` is the path shared by a
   direct issue, a correction's replacement (`CorrectionsService`) and an approved ISSUE edit request
