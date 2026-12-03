@@ -1,12 +1,12 @@
-import type { ImportCell } from './cell';
+import { cleanCellText, westernDigits, type ImportCell } from './cell';
 
 export type DateParse = { ok: true; day: string } | { ok: false; reason: 'INVALID' | 'AMBIGUOUS' };
 
 const MIN_YEAR = 2000;
 const MAX_YEAR = 2099;
 const MAX_SERIAL = 2958465;
-const INVALID: DateParse = { ok: false, reason: 'INVALID' };
-const AMBIGUOUS: DateParse = { ok: false, reason: 'AMBIGUOUS' };
+const INVALID: DateParse = Object.freeze({ ok: false as const, reason: 'INVALID' as const });
+const AMBIGUOUS: DateParse = Object.freeze({ ok: false as const, reason: 'AMBIGUOUS' as const });
 const DAY_MS = 86_400_000;
 // Excel's 1900 system counts from 1899-12-30 once its fictional 1900-02-29 is passed; the 1904 system from 1904-01-01.
 const EPOCH_1900 = Date.UTC(1899, 11, 30);
@@ -31,7 +31,7 @@ function fromSerial(serial: number, date1904: boolean): DateParse {
 }
 
 function fromText(raw: string): DateParse {
-  const text = raw.trim();
+  const text = westernDigits(cleanCellText(raw));
   if (!/\d/.test(text)) return INVALID;
   const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
   if (iso) return ymd(Number(iso[1]), Number(iso[2]), Number(iso[3]));

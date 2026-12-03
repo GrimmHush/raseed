@@ -4,6 +4,7 @@ import {
   ReturnReason,
   type ImportKindValue,
 } from '../enums';
+import { cleanCellText } from './cell';
 
 export type ImportColumnType = 'text' | 'decimal' | 'int' | 'date' | 'bool' | 'enum';
 
@@ -52,11 +53,11 @@ const ITEMS: ImportTemplate = {
     col({ key: 'code', labelEn: 'Item code', labelAr: 'رمز الصنف', required: true, type: 'text', max: 50,
       helpEn: 'Unique code. Stored in capitals. A code already in the catalog is refused.',
       helpAr: 'رمز فريد. يُحفظ بأحرف كبيرة. الرمز الموجود في الدليل يُرفض.', example: 'CEM-001' }),
-    col({ key: 'nameEn', labelEn: 'Name (English)', labelAr: 'الاسم (إنجليزي)', required: false, type: 'text', max: 200,
+    col({ key: 'nameEn', labelEn: 'Name (English)', labelAr: 'الاسم (إنجليزي)', required: false, type: 'text', max: 120,
       helpEn: 'At least one of the two names is required.', helpAr: 'مطلوب اسم واحد على الأقل من الاسمين.', example: 'Portland cement 50kg' }),
-    col({ key: 'nameAr', labelEn: 'Name (Arabic)', labelAr: 'الاسم (عربي)', required: false, type: 'text', max: 200,
+    col({ key: 'nameAr', labelEn: 'Name (Arabic)', labelAr: 'الاسم (عربي)', required: false, type: 'text', max: 120,
       helpEn: 'At least one of the two names is required.', helpAr: 'مطلوب اسم واحد على الأقل من الاسمين.', example: 'أسمنت بورتلاندي 50 كجم' }),
-    col({ key: 'category', labelEn: 'Category', labelAr: 'الفئة', required: true, type: 'text', max: 100,
+    col({ key: 'category', labelEn: 'Category', labelAr: 'الفئة', required: true, type: 'text', max: 120,
       helpEn: 'Matched to an existing category by name. An unknown name creates a new category.',
       helpAr: 'تُطابق مع فئة موجودة بالاسم. الاسم غير المعروف ينشئ فئة جديدة.', example: 'Cement' }),
     col({ key: 'unit', labelEn: 'Unit', labelAr: 'الوحدة', required: true, type: 'text', max: 30,
@@ -126,8 +127,8 @@ const MOVEMENTS: ImportTemplate = {
     col({ key: 'returnReason', labelEn: 'Return reason', labelAr: 'سبب الإرجاع', required: false, type: 'enum',
       enumValues: Object.values(ReturnReason),
       helpEn: 'Returns only: EXCESS, DAMAGED, NOT_MATCHING_SPEC or OTHER.',
-      helpAr: 'للإرجاع فقط: EXCESS أو DAMAGED أو NOT_MATCHING_SPEC أو OTHER.', example: 'EXCESS' }),
-    col({ key: 'note', labelEn: 'Note', labelAr: 'ملاحظة', required: false, type: 'text', max: 1000,
+      helpAr: 'للإرجاع فقط: EXCESS أو DAMAGED أو NOT_MATCHING_SPEC أو OTHER.', example: '' }),
+    col({ key: 'note', labelEn: 'Note', labelAr: 'ملاحظة', required: false, type: 'text', max: 500,
       helpEn: 'The adjustment reason, or the note for a return with reason OTHER.',
       helpAr: 'سبب التسوية، أو ملاحظة الإرجاع عندما يكون السبب OTHER.', example: '' }),
   ],
@@ -191,7 +192,7 @@ export function bilingualCustomHeader(d: ImportCustomDef): string {
   return `${d.labelAr || d.key} / ${d.labelEn || d.key} [${d.key}]`;
 }
 
-const norm = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
+const norm = (s: string) => cleanCellText(s).replace(/\s+/g, ' ').toLowerCase();
 
 /** Header text without a trailing required marker. */
 const stripStar = (s: string) => norm(s.replace(/\s*\*+\s*$/, ''));

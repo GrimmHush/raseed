@@ -16,6 +16,8 @@ describe('parseImportDate', () => {
     ['21-8-26'],
     ['2026-08-21'],
     ['  21/08/2026  '],
+    ['٢١/٨/٢٦'],
+    ['\u200F21/8/2026\u00A0'],
   ])('accepts text %s as 2026-08-21', (text) => {
     expect(day(s(text))).toEqual({ ok: true, day: '2026-08-21' });
   });
