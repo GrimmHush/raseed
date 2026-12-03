@@ -40,6 +40,64 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-041 — What each import template does
+
+**Date:** 2026-12-03
+**Status:** Decided (M4b, Task 3: ITEMS, ASSETS and PLAN_LINES as built; Task 4 adds OPENING_BALANCES and MOVEMENTS)
+
+**Context.** Each import kind (D-039, D-040) needs rules for turning a row into a record. Every field already has a rule in its create schema, and a second, import-only copy would drift from it. HANDOVER section 14 also says to report, never silently fix. Every template is create-only; none updates existing records.
+
+**Decision.**
+- **One rule per field.** Each row becomes the exact input of the existing create schema (`createItemSchema`, `createAssetSchema`, `createPlanLineSchema`) and is parsed with it. Custom fields go through the pure `validateCustomFields` (D-035) in create mode, with the active definitions read once per validation, and tags go through the project lists' one matching rule. That rule is now the pure `matchTag(list, value)` in `project-lists.service.ts`, which `normaliseIssueTags` also calls, and the import reads a project's lists once with `loadTagLists`. The import adds only template parsing, references by code or name, and cross-row checks.
+- **The shared row helpers** (`apps/api/src/imports/pipeline/row-schema.ts`). `readCell` turns a cell into the schema's input by its `ImportColumn`:
+  - Any column: a formula is `FORMULA_NOT_ALLOWED`, and a blank cell on a required column is `REQUIRED`.
+  - Text: a number cell becomes its plain decimal text (a code typed as `1001`). A Date cell is `INVALID_VALUE` rather than a guessed spelling. Text longer than `max` characters is `TOO_LONG`.
+  - Decimal and int: `parseImportDecimal` with the column's places (0 for int), else `INVALID_NUMBER`. Sign and range are left to the schema.
+  - Bool: `parseImportBool`, else `INVALID_VALUE`.
+  - Date: `parseImportDate`, giving `INVALID_DATE` or `AMBIGUOUS_DATE`.
+  - Schema refusals: `zodIssues` gives one `INVALID_VALUE` per column, named by the issue's path (`categoryId` is the category column, `customFields.<key>` the field's key), with `detail { message, zodCode }`. A column the reader already refused is not reported twice.
+  - Custom field cells: `readCustomFields` reads a NUMBER field as a number cell (Eastern digits, thousands groups) and a DATE field as a date cell, refuses formulas, and passes the rest to `validateCustomFields`. Its errors are `CUSTOM_FIELD_INVALID` with `detail.reason`. A field whose column the file lacks is absent, so a required one is `REQUIRED`.
+
+| Kind | Project | Columns (required*) | Rules |
+|---|---|---|---|
+| ITEMS | none | code*, nameEn, nameAr, category*, unit*, minQty, tracksExpiry, dimensions, pcsPerBox, m2PerBox, notes, + ITEM custom fields | See below |
+| ASSETS | none | name*, category, unitPrice*, totalQty*, serialNumbers, notes | See below |
+| PLAN_LINES | chosen at upload | itemCode*, block, element, plannedQty* | See below |
+
+**ITEMS:**
+- The code is trimmed and uppercased by the schema's own code rule. A code already in the catalog is `ALREADY_EXISTS` on every row naming it, read in one query (`ItemsService.findByCodes`). A repeat within the file is `DUPLICATE_IN_FILE` on the repeat, with `detail.firstRow`.
+- At least one name is required. This is the schema's `hasAName` rule, asked directly because zod skips an object refine once any field fails. It is reported as `REQUIRED` on `nameEn`, with `detail.oneOf: ['nameEn', 'nameAr']`.
+- The category is matched case-insensitively to an existing `nameEn` or `nameAr` (`CategoriesService.list`).
+  - An unknown category is created at commit, with the name in `nameAr` if it contains Arabic script, else in `nameEn`. The name goes through `createCategorySchema`.
+  - Its id is fixed at validation, so the items can name it.
+  - Spellings that differ only in case are one new category.
+  - It shows as a `NEW_CATEGORY` WARNING on its first row only.
+- The commit writes categories, then items, with `createMany` in chunks of 500. The item columns are exactly what `ItemsService.create` writes (`tracksExpiry` false when blank, `customFields` SQL NULL when none). The summary is `{ items, categories }`.
+
+**ASSETS:**
+- `serialNumbers` is a text cell, split on commas and semicolons, each part trimmed, empties dropped (`splitSerials`).
+- Names are not unique, so a repeated name is a `DUPLICATE_NAME` WARNING, never an error. A name is repeated if it is in the file before (trimmed, case-insensitive; `detail.firstRow`) or held by any stored asset, active or not (`detail.existing`; `AssetsService.names`).
+- The commit writes `AssetsService.create`'s columns (blank category and notes as NULL, no serials as `[]`). The summary is `{ assets }`.
+
+**PLAN_LINES:**
+- The item is found by code under the catalog's code rule (`cem-001` names `CEM-001`), else `UNKNOWN_ITEM`. An inactive item is accepted, as `PlansService.create` accepts it. An unknown item's row is still judged by the schema, with a placeholder id, so its other columns are reported.
+- Block and element go through `matchTag` against the project's BLOCK and ELEMENT lists. The listed spelling is stored (`slab` becomes `Slab`). A value missing from a non-empty list is `TAG_NOT_IN_LIST` with `detail.list`.
+- A duplicate under `plan_lines_unique`'s rule is reported on the row with column null, since the key spans three columns. The rule is (project, item, lower(coalesce(block, '')), lower(coalesce(element, ''))), computed by `planLineKey`; a blank tag is no tag. Against the stored lines (`PlansService.lineKeys`) it is `ALREADY_EXISTS`; within the file it is `DUPLICATE_IN_FILE` with `detail.firstRow`.
+- The commit writes `PlansService.create`'s columns (`roundQty`). The summary is `{ planLines }`.
+
+**Project kinds.** The project must be accessible and ACTIVE. An archived one refuses the upload with 409 `PROJECT_ARCHIVED` before any row is read, as `ImportsService` checks.
+
+**Registration.** Each pipeline is a provider of `ImportsModule` that registers itself with `ImportPipelineRegistry` in `onModuleInit`. Every validation reads what it needs once (categories, codes, custom definitions, lists, plan keys); it makes no per-row queries.
+
+**Consequences.**
+- A field's rule changes in one place, the create schema, and the import follows.
+- A row can carry several issues at once (cell, schema, reference, duplicate), so one preview shows everything to fix.
+- The import writes no per-record audit rows (no `ITEM_CREATED`, `CATEGORY_CREATED`, `ASSET_CREATED` or `PLAN_LINE_CREATED`). The `IMPORT_COMMITTED` row and the job's stored rows are the record (D-039).
+- Review Focus 2 holds for ITEMS and PLAN_LINES: a second job of the same file re-validates under its lock, finds `ALREADY_EXISTS`, turns INVALID and writes nothing. ASSETS has no such guard, because names are not unique: a file committed twice creates the assets twice, with only `DUPLICATE_NAME` warnings on the second preview.
+- A concurrent manual create between the re-validation and the write (the same code, or the same plan key) hits the unique index. The commit then rolls back and the job stays VALIDATED, to be retried, at which point it reports `ALREADY_EXISTS`.
+
+---
+
 ## D-040 — Import template format and strict cell parsing
 
 **Date:** 2026-12-03
