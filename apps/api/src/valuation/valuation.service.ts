@@ -163,44 +163,28 @@ export class ValuationService {
   }
 
   /**
-   * The quantity on hand in every ledger of `projectIds`, from ONE aggregate over the movements
-   * (D-045, Amendment B8): for a read of thousands of ledgers at once (the offline reference
-   * snapshot), where one `availableQty` per ledger would be thousands of round trips. Read-only;
-   * takes no lock. Only ledgers with movements appear; a missing one holds zero.
+   * The quantity on hand in every ledger of `projectIds`, in ONE read of `item_balances` (D-045,
+   * Ruling T2-a): the figure `availableQty` reads, for a reader of thousands of ledgers at once (the
+   * offline reference snapshot), where one call per ledger would be thousands of round trips.
+   * Read-only; takes no lock.
    *
-   * It agrees with `availableQty` (the replayed `item_balances.qty`) because a full-ledger replay's
-   * quantity is a plain signed sum of the rows that contribute, and the predicate here is `replay`'s
-   * `contributes` over a whole ledger:
-   *  - a row with its own `voided` flag set does not contribute;
-   *  - nor does the target of a live VOID (the union rule: the flag OR a live VOID pointing at it);
-   *  - nor does a VOID with a target, because the target is always in the same ledger (a VOID is
-   *    written in its target's project and item), so the pair cancels. A correction is a VOID
-   *    plus a replacement, so only the replacement counts.
-   * `direction` carries the sign (D-010: ADJUSTMENT and VOID are not fixed by type).
+   * Every write path that adds or voids a movement recomputes its ledger in the same transaction
+   * (`recompute` or `assertNoNewNegatives`, both through `recomputeOne`'s upsert), so a ledger with
+   * any movement has a row. A ledger with no row has never moved, and holds zero.
    *
-   * The live-VOID targets are an uncorrelated `NOT IN` (a hashed subplan, one pass), not a
-   * correlated `NOT EXISTS`: with stale statistics the planner ran the latter as a nested loop over
-   * the company's movements, 12 s for 12,500 rows. `voidsMovementId IS NOT NULL` keeps `NOT IN` from
-   * reading a NULL as "unknown" and excluding every row.
+   * One table, no join, on purpose. Joined to `items` in SQL, under the statistics a freshly seeded
+   * company has, the planner probed the company's items once per balance row (1.4 s for 10,000
+   * ledgers x 2,000 items, measured). A caller that wants only some items filters the result.
    */
   async ledgerQuantities(projectIds: readonly string[]): Promise<{ projectId: string; itemId: string; qty: Decimal }[]> {
     if (projectIds.length === 0) return [];
     const { companyId } = currentTenant();
     const rows = await this.prisma.db.$queryRaw<{ projectId: string; itemId: string; qty: string }[]>`
-      SELECT m."projectId"::text AS "projectId", m."itemId"::text AS "itemId",
-        SUM(CASE WHEN m."direction" = 'IN' THEN m."qty" ELSE -m."qty" END)::text AS qty
-      FROM "movements" m
-      WHERE m."companyId" = ${companyId}::uuid
-        AND m."projectId" = ANY(${[...projectIds]}::uuid[])
-        AND m."voided" = false
-        AND NOT (m."type" = 'VOID' AND m."voidsMovementId" IS NOT NULL)
-        AND m."id" NOT IN (
-          SELECT v."voidsMovementId" FROM "movements" v
-          WHERE v."companyId" = ${companyId}::uuid AND v."type" = 'VOID'
-            AND v."voided" = false AND v."voidsMovementId" IS NOT NULL
-        )
-      GROUP BY m."projectId", m."itemId"
-      ORDER BY m."projectId", m."itemId"`;
+      SELECT b."projectId"::text AS "projectId", b."itemId"::text AS "itemId", b."qty"::text AS qty
+      FROM "item_balances" b
+      WHERE b."companyId" = ${companyId}::uuid
+        AND b."projectId" = ANY(${[...projectIds]}::uuid[])
+      ORDER BY b."projectId", b."itemId"`;
     return rows.map((r) => ({ projectId: r.projectId, itemId: r.itemId, qty: dec(r.qty) }));
   }
 

@@ -2,10 +2,9 @@ import { Injectable } from '@nestjs/common';
 import {
   CustomFieldEntity,
   ProjectStatus,
-  Role,
+  RETURNABLE_ISSUE_READERS,
   SYNC_RETURNABLE_DAYS,
   SYNC_RETURNABLE_PER_PROJECT,
-  type RoleValue,
   type SyncReference,
 } from '@raseed/shared';
 import { CustomFieldsService } from '../custom-fields/custom-fields.service';
@@ -16,9 +15,6 @@ import { ProjectListsService } from '../project-lists/project-lists.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import { TransfersService } from '../transfers/transfers.service';
 import { ValuationService } from '../valuation/valuation.service';
-
-/** The roles `GET /movements/returnable-issues` admits; the snapshot holds only what the reader could already read. */
-const RETURNABLE_READERS: readonly RoleValue[] = [Role.STOREKEEPER, Role.STORES_MANAGER];
 
 /**
  * D-045: the offline reference snapshot. Every part is scoped by ONE list, the reader's reachable
@@ -63,9 +59,12 @@ export class SyncReferenceService {
       ...(await this.fields.listActive(CustomFieldEntity.MOVEMENT)),
     ];
     const lists = await this.lists.listsOf(ids);
-    const balances = await this.valuation.ledgerQuantities(ids);
+    // ACTIVE items only, as `items` is: filtered against the items read above, in this transaction.
+    const activeItems = new Set(items.map((i) => i.id));
+    const balances = (await this.valuation.ledgerQuantities(ids)).filter((b) => activeItems.has(b.itemId));
+    // Only for the roles the online list admits: the snapshot holds only what the reader can already read.
     const returnableIssues =
-      role !== null && RETURNABLE_READERS.includes(role)
+      role !== null && RETURNABLE_ISSUE_READERS.includes(role)
         ? await this.movements.returnableIssuesIn(ids, new Date(asOf.getTime() - SYNC_RETURNABLE_DAYS * 86_400_000), SYNC_RETURNABLE_PER_PROJECT)
         : [];
     const incomingTransfers = await this.transfers.inTransitTo(ids);
