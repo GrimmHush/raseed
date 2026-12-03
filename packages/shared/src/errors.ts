@@ -122,6 +122,13 @@ export const ERROR_CODES = {
   IMPORT_NEGATIVE_NOT_ACCEPTED: 'IMPORT_NEGATIVE_NOT_ACCEPTED',
   /** The import was already committed. */
   IMPORT_ALREADY_COMMITTED: 'IMPORT_ALREADY_COMMITTED',
+
+  /** An offline command was recorded on another device than the session's (D-044). The command is not applied. */
+  SYNC_WRONG_DEVICE: 'SYNC_WRONG_DEVICE',
+  /** More than 50 commands in one sync request (D-044). HTTP 422, nothing applied. details: { count, max }. */
+  SYNC_BATCH_TOO_LARGE: 'SYNC_BATCH_TOO_LARGE',
+  /** An offline command's type is not one the server knows (D-044). The command is not applied. */
+  SYNC_UNKNOWN_TYPE: 'SYNC_UNKNOWN_TYPE',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

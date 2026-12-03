@@ -1,0 +1,210 @@
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import type { Request } from 'express';
+import { ZodError, type ZodType, type ZodTypeDef } from 'zod';
+import {
+  createAdjustmentSchema,
+  createIssueSchema,
+  createOpeningBalanceSchema,
+  createReceiptSchema,
+  createReturnFromSiteSchema,
+  createReturnToSupplierSchema,
+  ERROR_CODES,
+  SyncCommandType,
+  syncCommandTypeSchema,
+  syncTransferReceivePayloadSchema,
+  type RoleValue,
+  type SyncCommand,
+  type SyncCommandTypeValue,
+  type SyncResult,
+} from '@raseed/shared';
+import type { AccessPayload } from '../auth/token.service';
+import { ROLES_KEY } from '../auth/decorators/roles.decorator';
+import { DomainException } from '../common/errors/domain.exception';
+import { MovementsController } from '../movements/movements.controller';
+import { MovementsService } from '../movements/movements.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { currentTenant } from '../tenancy/tenant-context';
+import { TenantSessionCheck } from '../tenancy/tenant-session-check';
+import { TransfersController } from '../transfers/transfers.controller';
+import { TransfersService } from '../transfers/transfers.service';
+import { SyncCommandLedger } from './sync-command-ledger.service';
+
+/** D-044: each command's own transaction budget. */
+export const COMMAND_TX_TIMEOUT_MS = 15_000;
+
+/** How one command type is applied: the online endpoint's schema, roles and service method. */
+interface CommandHandler {
+  schema: ZodType<unknown, ZodTypeDef, unknown>;
+  roles: readonly RoleValue[];
+  run: (input: never) => Promise<{ resultId: string }>;
+}
+
+/** A session check failure inside a command's transaction: it refuses the whole request (401). */
+class SessionFailure {
+  constructor(readonly cause: unknown) {}
+}
+
+/**
+ * The roles an online route admits, read from its own @Roles, so a synced command and its online
+ * endpoint can never disagree on who may enter it ("one rule per field").
+ */
+function rolesOf(reflector: Reflector, handler: (...args: never[]) => unknown): readonly RoleValue[] {
+  const roles = reflector.get<RoleValue[] | undefined>(ROLES_KEY, handler);
+  if (!roles || roles.length === 0) throw new Error(`sync: route ${handler.name} declares no @Roles`);
+  return roles;
+}
+
+/**
+ * A refusal the client can show as a sync issue: a DomainException below 500 or a ZodError from the
+ * payload's parse. Anything else (a 5xx, a database or timeout error) is not a verdict on the command,
+ * so it returns null and the batch stops (D-044).
+ */
+function rejectionOf(id: string, error: unknown): SyncResult | null {
+  if (error instanceof ZodError) {
+    return {
+      id,
+      status: 'REJECTED',
+      code: ERROR_CODES.VALIDATION_FAILED,
+      // Paths and zod issue codes only, as AllExceptionsFilter renders them.
+      fields: error.issues.map((i) => ({ path: i.path.join('.'), code: i.code })),
+    };
+  }
+  if (error instanceof DomainException) {
+    const status = error.getStatus();
+    if (status >= HttpStatus.INTERNAL_SERVER_ERROR || status === HttpStatus.UNAUTHORIZED) return null;
+    const { fields, ...rest } = error.details ?? {};
+    const result: SyncResult = { id, status: 'REJECTED', code: error.code };
+    if (Object.keys(rest).length > 0) result.details = rest;
+    if (Array.isArray(fields)) result.fields = fields as SyncResult['fields'];
+    return result;
+  }
+  return null;
+}
+
+/**
+ * `POST /sync/commands` (D-044). Each command runs in its own tenant transaction through the same
+ * schema, role check and service method as its online endpoint; this layer adds only idempotency
+ * (`SyncCommandLedger`, B1) and per-command isolation.
+ */
+@Injectable()
+export class SyncService {
+  private readonly logger = new Logger(SyncService.name);
+  private readonly handlers: Record<SyncCommandTypeValue, CommandHandler>;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly ledger: SyncCommandLedger,
+    movements: MovementsService,
+    transfers: TransfersService,
+    reflector: Reflector,
+  ) {
+    const m = MovementsController.prototype;
+    const movement = (r: Promise<{ id: string }>) => r.then((row) => ({ resultId: row.id }));
+    this.handlers = {
+      [SyncCommandType.RECEIPT]: {
+        schema: createReceiptSchema,
+        roles: rolesOf(reflector, m.receipt),
+        run: (input) => movement(movements.createReceipt(input)),
+      },
+      [SyncCommandType.ISSUE]: {
+        schema: createIssueSchema,
+        roles: rolesOf(reflector, m.issue),
+        run: (input) => movement(movements.createIssue(input)),
+      },
+      [SyncCommandType.RETURN_FROM_SITE]: {
+        schema: createReturnFromSiteSchema,
+        roles: rolesOf(reflector, m.returnFromSite),
+        run: (input) => movement(movements.createReturnFromSite(input)),
+      },
+      [SyncCommandType.RETURN_TO_SUPPLIER]: {
+        schema: createReturnToSupplierSchema,
+        roles: rolesOf(reflector, m.returnToSupplier),
+        run: (input) => movement(movements.createReturnToSupplier(input)),
+      },
+      [SyncCommandType.ADJUSTMENT]: {
+        schema: createAdjustmentSchema,
+        roles: rolesOf(reflector, m.adjustment),
+        run: (input) => movement(movements.createAdjustment(input)),
+      },
+      [SyncCommandType.OPENING_BALANCE]: {
+        schema: createOpeningBalanceSchema,
+        roles: rolesOf(reflector, m.openingBalance),
+        run: (input) => movement(movements.createOpeningBalance(input)),
+      },
+      [SyncCommandType.TRANSFER_RECEIVE]: {
+        schema: syncTransferReceivePayloadSchema,
+        roles: rolesOf(reflector, TransfersController.prototype.receive),
+        run: async ({ transferId, ...body }: (typeof syncTransferReceivePayloadSchema)['_output']) => {
+          const view = await transfers.receive(transferId, body);
+          return { resultId: view.id };
+        },
+      },
+    };
+  }
+
+  /**
+   * The session is verified once before the loop, so a replaced or inactive session refuses the
+   * request (401) before any command runs, and again inside every command's transaction. Then, per
+   * command in order: its own `runInTenant` (15 s) whose audit rows carry `<request id>:<command id>`.
+   * A refusal becomes REJECTED and the next command runs; an unexpected error stops the batch, and
+   * the commands from it on get no result (they stay queued on the client).
+   */
+  async run(commands: readonly SyncCommand[], req: Request, auth: AccessPayload): Promise<SyncResult[]> {
+    const base = TenantSessionCheck.contextFor(req, auth);
+    await this.prisma.runInTenant(base, (db) => TenantSessionCheck.verify(db, auth));
+
+    const results: SyncResult[] = [];
+    for (const command of commands) {
+      const type = syncCommandTypeSchema.safeParse(command.type);
+      if (!type.success) {
+        results.push({ id: command.id, status: 'REJECTED', code: ERROR_CODES.SYNC_UNKNOWN_TYPE, details: { type: command.type } });
+        continue;
+      }
+      try {
+        const outcome = await this.prisma.runInTenant(
+          { ...base, requestId: `${base.requestId ?? 'no-request-id'}:${command.id}` },
+          async (db) => {
+            try {
+              await TenantSessionCheck.verify(db, auth);
+            } catch (error) {
+              throw new SessionFailure(error);
+            }
+            return this.ledger.once({ id: command.id, type: type.data }, () => this.apply(type.data, command, auth));
+          },
+          { timeoutMs: COMMAND_TX_TIMEOUT_MS },
+        );
+        results.push({ id: command.id, status: outcome.duplicate ? 'DUPLICATE' : 'APPLIED', resultId: outcome.resultId });
+      } catch (error) {
+        if (error instanceof SessionFailure) throw error.cause;
+        const rejected = rejectionOf(command.id, error);
+        if (rejected) {
+          results.push(rejected);
+          continue;
+        }
+        this.logger.error(
+          `[${base.requestId ?? 'no-request-id'}] sync command ${command.id} (${type.data}) failed unexpectedly; batch stopped`,
+          error instanceof Error ? (error.stack ?? error.message) : String(error),
+        );
+        break;
+      }
+    }
+    return results;
+  }
+
+  /**
+   * Inside the ledger, after the duplicate check (so a command already applied answers DUPLICATE
+   * even from a device id the client has since regenerated, B5): the device, the online route's
+   * roles, the online schema, then the online service method.
+   */
+  private async apply(type: SyncCommandTypeValue, command: SyncCommand, auth: AccessPayload): Promise<{ resultId: string }> {
+    if (command.deviceId !== auth.did) {
+      throw DomainException.conflict(ERROR_CODES.SYNC_WRONG_DEVICE, { deviceId: command.deviceId });
+    }
+    const handler = this.handlers[type];
+    const { role } = currentTenant();
+    if (role === null || !handler.roles.includes(role)) throw DomainException.forbidden({ required: handler.roles });
+    const input = handler.schema.parse(command.payload);
+    return handler.run(input as never);
+  }
+}

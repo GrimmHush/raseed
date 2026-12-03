@@ -19,6 +19,11 @@ export interface TenantContext {
   requestId?: string;
   /** Client address (req.ip), so AuditService can record it without each caller remembering to. */
   ip?: string;
+  /**
+   * The offline command being applied (D-044, B2), set by `SyncCommandLedger.once` around the
+   * command's effect. `MovementsService` stamps it on every movement row it writes.
+   */
+  clientCommandId?: string;
   /** Transaction-scoped, tenancy-extended client for this request. */
   db: TenantDb;
 }
