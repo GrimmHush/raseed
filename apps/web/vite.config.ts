@@ -7,9 +7,12 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
-      // M5 adds the outbox and runtime caching. M0 only needs the app to be
-      // installable with a correct manifest.
+      // A new version waits for the user's Reload (D-047); registration is in src/pwa/updateStore.ts.
+      registerType: 'prompt',
+      injectRegister: false,
+      // Precache the shell only. No runtime caching of /api: reference data lives in Dexie, and a stale
+      // cached API response must never read as live (D-047).
+      workbox: { navigateFallback: 'index.html', navigateFallbackDenylist: [/^\/api\//] },
       manifest: {
         name: 'Raseed',
         short_name: 'Raseed',

@@ -20,6 +20,7 @@ import { isNetworkFailure, transferFromCache, useCacheRead } from '../offline/ca
 import { useOffline } from '../offline/OfflineProvider';
 import { listMine, onOutboxChange } from '../offline/outbox';
 import { readReference } from '../offline/reference';
+import { useDirtyForm } from '../pwa/dirtyForm';
 
 /** True while `typed` is a quantity strictly below `sent`: a comparison only, never a computed value. */
 function isBelow(typed: string, sent: string): boolean {
@@ -235,6 +236,7 @@ function ReceiveForm({ view, onReceived, onQueued, onStale }: {
   const [dateBad, setDateBad] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  useDirtyForm(view.lines.some((l) => qtys[l.id] !== l.sentQty));
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
