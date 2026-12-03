@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
@@ -40,17 +40,33 @@ const SUMMARY_KEYS = ['items', 'categories', 'openingBalances', 'movements', 'pr
 const isErrorFirst = (a: ImportIssue, b: ImportIssue) =>
   (a.severity === b.severity ? 0 : a.severity === 'ERROR' ? -1 : 1) || a.row - b.row;
 
+// Private-use marks that cannot occur in a translation, a code or a figure.
+const MARKS = { itemCode: '', balance: '', day: '' } as const;
+
+/**
+ * The negative-balance sentence with its item code, balance and day each isolated, so a leading
+ * minus or a Latin code inside an Arabic sentence keeps its place: `-5` must not render as `5-`.
+ */
+function negativeSentence(t: TFunction, d: Record<string, unknown>, locale: LocaleValue): ReactNode {
+  const parts: Record<string, ReactNode> = {
+    [MARKS.itemCode]: <bdi>{typeof d.itemCode === 'string' ? d.itemCode : ''}</bdi>,
+    [MARKS.balance]: (
+      <bdi dir="ltr" /* logical-css-ignore: a signed figure is direction-fixed content */ data-testid="negative-balance">
+        {formatQty(d.balance as string, locale)}
+      </bdi>
+    ),
+    [MARKS.day]: <bdi dir="ltr" /* logical-css-ignore: a day is direction-fixed content */>{typeof d.day === 'string' ? d.day : ''}</bdi>,
+  };
+  const text = t('imports:details.negative', { ...MARKS });
+  return text.split(/([-])/).map((piece, i) => <Fragment key={i}>{parts[piece] ?? piece}</Fragment>);
+}
+
 /** The details worth reading beside an issue's words; the shapes the API is known to send, nothing else. */
-function detailText(issue: ImportIssue, t: TFunction, locale: LocaleValue): string | null {
+function detailText(issue: ImportIssue, t: TFunction, locale: LocaleValue): ReactNode {
   const d = issue.detail ?? {};
   switch (issue.code) {
     case ImportIssueCode.NEGATIVE_BALANCE:
-      if (typeof d.balance !== 'string') return null;
-      return t('imports:details.negative', {
-        itemCode: typeof d.itemCode === 'string' ? d.itemCode : '',
-        balance: formatQty(d.balance, locale),
-        day: typeof d.day === 'string' ? d.day : '',
-      });
+      return typeof d.balance === 'string' ? negativeSentence(t, d, locale) : null;
     case ImportIssueCode.DUPLICATE_IN_FILE:
     case ImportIssueCode.DUPLICATE_NAME:
       if (typeof d.firstRow === 'number') return t('imports:details.firstRow', { row: formatInt(d.firstRow, locale) });
@@ -94,6 +110,9 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
   const [changed, setChanged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The commit's own re-check found negatives the preview never showed (A3's backstop): no box can
+  // acknowledge them (D-042 covers only positions shown), so the way on is a fresh upload.
+  const [uploadAgain, setUploadAgain] = useState(false);
 
   const issues = useMemo(() => [...job.issues].sort(isErrorFirst), [job.issues]);
   const errors = issues.filter((i) => i.severity === 'ERROR').length;
@@ -113,6 +132,7 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
   const commit = async () => {
     setBusy(true);
     setError(null);
+    setUploadAgain(false);
     try {
       const next = await api.commitImport(job.id, negatives && accepted);
       setJob(next);
@@ -124,6 +144,7 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
       setError(forError(failure));
       setAccepted(false);
       const code = failure instanceof ApiError ? failure.code : null;
+      if (code === ERROR_CODES.IMPORT_NEGATIVE_NOT_ACCEPTED) setUploadAgain(true);
       if (
         code === ERROR_CODES.IMPORT_NEGATIVE_NOT_ACCEPTED ||
         code === ERROR_CODES.IMPORT_HAS_ERRORS ||
@@ -166,6 +187,7 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
 
       {changed && <Alert tone="warning">{t('preview.dataChanged')}</Alert>}
       {error && <Alert>{error}</Alert>}
+      {uploadAgain && <p className="text-sm text-slate-700">{t('preview.uploadAgain')}</p>}
 
       {committed && job.summary && (
         <div role="status" className="space-y-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">
@@ -205,7 +227,7 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
                     <td className="px-3 py-2">{issue.column ? columnLabel(job.kind, issue.column, customFields, locale) : ''}</td>
                     <td className="px-3 py-2">
                       <div>{t(`issues.${issue.code}`, { defaultValue: issue.code })}</div>
-                      {detail && <div className="text-xs text-slate-600"><bdi>{detail}</bdi></div>}
+                      {detail && <div className="text-xs text-slate-600">{detail}</div>}
                     </td>
                     <td className="px-3 py-2">{issue.value !== undefined && <bdi>{issue.value}</bdi>}</td>
                   </tr>
