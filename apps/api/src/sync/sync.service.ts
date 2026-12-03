@@ -94,16 +94,21 @@ export function rejectionOf(id: string, error: unknown): SyncResult | null {
   return null;
 }
 
+/** What a TRANSFER_RECEIVE without a string `transferId` names: never a uuid, so never a recorded result. */
+export const NO_TRANSFER_NAMED = 'no-transfer-named';
+
 /**
  * The result a command names before it is applied: TRANSFER_RECEIVE's `transferId` (Ruling T1b-b), so
  * a recorded id replayed for another transfer is SYNC_ID_CONFLICT, not that other receipt's DUPLICATE.
- * Read from the raw payload, since the parse runs after the duplicate check; a payload without a
- * string `transferId` names nothing.
+ * Read from the raw payload, since the parse runs after the duplicate check. A TRANSFER_RECEIVE whose
+ * payload is not an object or whose `transferId` is not a string names `NO_TRANSFER_NAMED`, which
+ * mismatches every recorded result, so it can never answer DUPLICATE. Other types name nothing.
+ * The ledger compares case-insensitively (a uuid is stored lowercase).
  */
-function namedResult(type: SyncCommandTypeValue, payload: unknown): string | undefined {
-  if (type !== SyncCommandType.TRANSFER_RECEIVE || typeof payload !== 'object' || payload === null) return undefined;
-  const transferId = (payload as { transferId?: unknown }).transferId;
-  return typeof transferId === 'string' ? transferId : undefined;
+export function namedResult(type: SyncCommandTypeValue, payload: unknown): string | undefined {
+  if (type !== SyncCommandType.TRANSFER_RECEIVE) return undefined;
+  const transferId = typeof payload === 'object' && payload !== null ? (payload as { transferId?: unknown }).transferId : undefined;
+  return typeof transferId === 'string' ? transferId : NO_TRANSFER_NAMED;
 }
 
 /**

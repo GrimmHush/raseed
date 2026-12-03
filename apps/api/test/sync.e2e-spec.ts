@@ -332,6 +332,28 @@ describe('sync commands', () => {
         // The same transfer again is still the DUPLICATE it was.
         expect(((await sync([cmd(a)], c.skB.token).expect(200)).body.results as SyncResult[])[0]).toMatchObject({ status: 'DUPLICATE', resultId: a.id });
       });
+
+      it('sync: a recorded id with no string transferId ({}, 123, a null payload) is REJECTED SYNC_ID_CONFLICT, never DUPLICATE', async () => {
+        const a = await dispatch();
+        const x = randomUUID();
+        await post(`/transfers/${a.id}/receive`, receiveBody(a, x), c.skB.token).expect(201);
+        const payloads = [{}, { transferId: 123, occurredAt: ago(HOUR), lines: [] }, null];
+        const res = (await sync(payloads.map((p) => ({ ...command('TRANSFER_RECEIVE', {}, { id: x }), payload: p })), c.skB.token).expect(200)).body
+          .results as SyncResult[];
+        expect(res).toEqual(payloads.map(() => ({ id: x, status: 'REJECTED', code: ERROR_CODES.SYNC_ID_CONFLICT })));
+      });
+
+      it('an upper-case transfer id names the same transfer: online replay 200, sync DUPLICATE, no false conflict', async () => {
+        const a = await dispatch();
+        const x = randomUUID();
+        const first = await post(`/transfers/${a.id}/receive`, receiveBody(a, x), c.skB.token).expect(201);
+        const replay = await post(`/transfers/${a.id.toUpperCase()}/receive`, receiveBody(a, x), c.skB.token).expect(200);
+        expect(replay.body).toEqual(first.body);
+        const { clientCommandId: _x, ...payload } = receiveBody(a, x);
+        const res = (await sync([command('TRANSFER_RECEIVE', { transferId: a.id.toUpperCase(), ...payload }, { id: x })], c.skB.token).expect(200))
+          .body.results as SyncResult[];
+        expect(res[0]).toMatchObject({ status: 'DUPLICATE', resultId: a.id });
+      });
     });
   });
 

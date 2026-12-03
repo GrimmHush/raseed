@@ -4,7 +4,7 @@ import { ERROR_CODES } from '@raseed/shared';
 import { z, ZodError } from 'zod';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { DomainException } from '../common/errors/domain.exception';
-import { PayloadRejected, rejectionOf, rolesOf } from './sync.service';
+import { NO_TRANSFER_NAMED, namedResult, PayloadRejected, rejectionOf, rolesOf } from './sync.service';
 
 describe('rolesOf', () => {
   class Routes {
@@ -66,5 +66,25 @@ describe('rejectionOf', () => {
     expect(rejectionOf('c1', new DomainException(ERROR_CODES.INTERNAL, HttpStatus.INTERNAL_SERVER_ERROR))).toBeNull();
     expect(rejectionOf('c1', DomainException.unauthenticated())).toBeNull();
     expect(rejectionOf('c1', new Error('db down'))).toBeNull();
+  });
+});
+
+describe('namedResult (Ruling T1b-b)', () => {
+  const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
+
+  it("TRANSFER_RECEIVE names its payload's transferId", () => {
+    expect(namedResult('TRANSFER_RECEIVE', { transferId: id })).toBe(id);
+  });
+
+  it.each([[{}], [{ transferId: 123 }], [{ transferId: null }], [null], ['text']])(
+    'a TRANSFER_RECEIVE payload %j with no string transferId names the sentinel, which no uuid equals',
+    (payload) => {
+      expect(namedResult('TRANSFER_RECEIVE', payload)).toBe(NO_TRANSFER_NAMED);
+      expect(z.string().uuid().safeParse(NO_TRANSFER_NAMED).success).toBe(false);
+    },
+  );
+
+  it('other types name nothing', () => {
+    expect(namedResult('RECEIPT', { transferId: id })).toBeUndefined();
   });
 });
