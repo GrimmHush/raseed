@@ -209,6 +209,18 @@ describe('readWorkbook (D-040, A1, A2, A6)', () => {
     expect(out.rows[0]!.cells).not.toHaveProperty('Colour');
   });
 
+  it('skips the issue report\'s "Issues / المشاكل" column silently, with or without text under it', async () => {
+    const buf = await book((ws) => {
+      ws.addRow([...HEADERS, '  issues / المشاكل ', 'Colour']);
+      ws.addRow(['A-1', 'One', '', 'Cat', 'pcs', null, null, null, null, null, null, 'Error - Code: Already exists', 'red']);
+      ws.addRow(['A-2', 'Two', '', 'Cat', 'pcs']);
+    });
+    const out = await readWorkbook(buf, ITEMS, []);
+    expect(out.unknownColumns).toEqual(['Colour']);
+    expect(out.issues.map((i) => i.value)).toEqual(['Colour']);
+    expect(out.rows.map((r) => r.cells['code'])).toEqual([{ t: 's', v: 'A-1' }, { t: 's', v: 'A-2' }]);
+  });
+
   it(`refuses ${IMPORT_MAX_ROWS + 1} data rows with IMPORT_TOO_LARGE { rows, max }`, async () => {
     const buf = await book((ws) => {
       ws.addRow(HEADERS);

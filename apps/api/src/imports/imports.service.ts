@@ -3,6 +3,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import {
   CustomFieldEntity,
+  dayInZone,
   ERROR_CODES,
   IMPORT_TEMPLATES,
   ImportIssueCode,
@@ -27,6 +28,7 @@ import { canonicalJson, sha256Hex } from './canonical-json';
 import { ImportPipelineRegistry } from './pipeline/registry';
 import type { ImportPipeline, ParsedRow, PipelineContext } from './pipeline/types';
 import { loadWorkbook, mapSheet } from './workbook/read-workbook';
+import { issuesFileName, writeIssuesWorkbook } from './workbook/write-issues';
 import { templateFileName, writeTemplate, type TemplateCustomDef } from './workbook/write-template';
 
 /** D-039, A5: the upload's own transaction may run this long (validation of up to 5,000 rows). */
@@ -295,6 +297,27 @@ export class ImportsService {
     const job = await this.prisma.db.importJob.findFirst({ where: { id }, select: DTO_SELECT });
     if (!job) throw DomainException.notFound('importJob');
     return toDto(job);
+  }
+
+  /**
+   * The issue report (Task 5): the job's stored rows and issues as a workbook that re-uploads after
+   * fixing, in the caller's language. Filename `import-issues-<kind>-<company-day>.xlsx`. Another
+   * company's job reads as NOT_FOUND (RLS). Runs in the request transaction.
+   */
+  async issueReport(id: string): Promise<{ file: Buffer; fileName: string }> {
+    const job = await this.prisma.db.importJob.findFirst({ where: { id }, select: { kind: true, rows: true, issues: true } });
+    if (!job) throw DomainException.notFound('importJob');
+    const [locale, customDefs, company] = await Promise.all([
+      callerLocale(this.prisma),
+      this.customDefs(job.kind),
+      this.prisma.db.company.findFirstOrThrow({ select: { timezone: true } }),
+    ]);
+    const file = await writeIssuesWorkbook(
+      { kind: job.kind, rows: job.rows as unknown as ParsedRow[], issues: job.issues as unknown as ImportIssue[], customDefs },
+      IMPORT_TEMPLATES[job.kind],
+      locale,
+    );
+    return { file, fileName: issuesFileName(job.kind, dayInZone(new Date(), company.timezone)) };
   }
 
   /**
