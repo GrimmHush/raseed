@@ -2,7 +2,8 @@
 
 Written at the end of the M4b session so the next one can start from this file rather than from
 the ledger. Branch `m4b-import-centre`, off `master` at `3676056` (the M4a merge); its commits run
-from the plan (`67b2c1c`) through the pilot smoke and browser flow (`348942b`) to this close-out
+from the plan (`67b2c1c`) through the pilot smoke and browser flow (`348942b`) and the swapped-date
+warning (`b7e6e7b`, Ruling T8-b, and its fixture fix `9fe417b`) to this close-out
 (`git log --oneline 3676056..m4b-import-centre` lists them). M4b is the second half of M4: the
 import centre, with its templates, validation preview, issue report, transactional commit and the
 in-app bilingual guide (HANDOVER sections 10 and 14).
@@ -11,7 +12,7 @@ The binding spec is still `HANDOVER.md`. Where this file disagrees with it, HAND
 
 ## State of the suites
 
-Run on `348942b`, the last code commit (this close-out and the HANDOVER tick are docs only). Each
+Run on `9fe417b`, the last code commit (this close-out and the HANDOVER tick are docs only). Each
 step was run separately to keep memory bounded, each green before the next: `pnpm lint`,
 `pnpm typecheck`, `pnpm build`, `pnpm --filter @raseed/shared test`, `pnpm --filter @raseed/api test`,
 `pnpm --filter @raseed/web test -- --maxWorkers=2 --minWorkers=1`, `pnpm --filter @raseed/api test:e2e`,
@@ -23,13 +24,13 @@ runs the same suites.
 |---|---|---|
 | lint, typecheck, build | clean (`logical-css: ok`) | `pnpm lint`, `pnpm typecheck`, `pnpm build` |
 | shared | 229 across 18 files | `pnpm --filter @raseed/shared test` |
-| api unit | 374 across 37 suites | `pnpm --filter @raseed/api test` |
-| web | 640 across 48 files | `pnpm --filter @raseed/web test -- --maxWorkers=2 --minWorkers=1` |
-| api e2e | 796 across 43 suites (3 in the new `imports-pilot.e2e-spec.ts`) | `pnpm --filter @raseed/api test:e2e` |
+| api unit | 377 across 37 suites | `pnpm --filter @raseed/api test` |
+| web | 642 across 48 files | `pnpm --filter @raseed/web test -- --maxWorkers=2 --minWorkers=1` |
+| api e2e | 798 across 43 suites (3 in the new `imports-pilot.e2e-spec.ts`, 2 for Ruling T8-b) | `pnpm --filter @raseed/api test:e2e` |
 | database guard | 5 | `pnpm test:e2e:guard` |
 | browser | 10 (the 9 from M0–M4a, plus 1 in `e2e/m4b-flow.spec.ts`) | `pnpm test:e2e:browser` |
 
-2,054 tests (229 + 374 + 640 + 796 + 5 + 10), from 1,726 at the end of M4a. Every suite was run on `348942b`. The API e2e and the browser suite print real PDFs: both
+2,061 tests (229 + 377 + 642 + 798 + 5 + 10), from 1,726 at the end of M4a. The api e2e and browser suites were run on `9fe417b`; lint, typecheck, build, shared, api unit, web and the guard on `b7e6e7b`, whose code `9fe417b` changes only in one e2e fixture. The API e2e and the browser suite print real PDFs: both
 need the API's Chromium (`pnpm --filter @raseed/api exec playwright-core install chromium` locally;
 CI runs the same command with `--with-deps`).
 
@@ -78,6 +79,12 @@ binaries, and the first symptom is `prisma --version` failing with `E_CANNOT_RES
   with errors first, the issue report, the negative acknowledgement, confirm and summary, the
   history of jobs), and the six-step bilingual guide at `/imports/guide` with captured screenshots
   in both languages, the column reference and the import order.
+- **Date cells that may be swapped (Ruling T8-b, D-040 amended).** In MOVEMENTS and
+  OPENING_BALANCES, an Excel Date cell in a date column whose day is 12 or less and differs from its
+  month is read as stored and reported as the WARNING `DATE_MAY_BE_SWAPPED` with both readings
+  (`detail { asStored, ifSwapped }`), in the preview, the issue report and the guide's date rule.
+  Text dates (day first by rule) and serial numbers are not flagged. It came out of the pilot data
+  below.
 - **Pilot smoke** (`apps/api/test/imports-pilot.e2e-spec.ts`, with the test-only converter
   `apps/api/test/helpers/pilot-to-template.ts`, from which M7's `migrate-pilot.ts` will grow): the
   client's real workbooks through upload, issue report, fix pass and commit. The counts are below.
@@ -98,8 +105,11 @@ Still open: works online and offline (M5), calculations protected (closes with M
 
 ## Pilot data
 
-Measured by `apps/api/test/imports-pilot.e2e-spec.ts` on 2026-12-04, which prints them as
-`PILOT COUNTS`. The spec measures every expected count from the source workbooks itself and asserts
+Measured by `apps/api/test/imports-pilot.e2e-spec.ts`, which prints them as `PILOT COUNTS`. Its
+clock is pinned to 2026-12-04T09:00Z (Ruling T8-c: only `Date` is faked, in the test process the
+app runs in), so the counts below do not move when real time passes a day in the logs.
+Without the pin, from 8 December 2026 the 41 future-dated SYMPHONY rows would import (a check with
+the pin at 2026-12-09 gives 1 `DATE_IN_FUTURE` and 98 negatives). The spec measures every expected count from the source workbooks itself and asserts
 the import reports exactly that; nothing below is hard-coded in it. The converter copies raw cells
 (a Date cell stays a Date cell, text stays text): nothing is cleaned or guessed. A fix pass touches
 only what the job's issues name.
@@ -170,6 +180,7 @@ converter.
   | WARNING `NOT_FOR_TYPE` | document number on an ISSUE | 801 |
   | WARNING `NOT_FOR_TYPE` | block / floor / apartment / element on a RECEIPT | 40 / 12 / 13 / 4 |
   | WARNING `NEGATIVE_BALANCE` | quantity | 93 |
+  | WARNING `DATE_MAY_BE_SWAPPED` (Ruling T8-b) | date | 249 (OSTREA: 0, its dates are all text) |
 
 - The fix pass drops the 105 rows with an error (83 issues, 10 receipts, 12 blank). Second upload
   VALIDATED with **93 `NEGATIVE_BALANCE` warnings on 32 ledgers**, all on file rows (none on a
@@ -184,8 +195,10 @@ converter.
   2026-11-08 (30), 2026-12-08 (39), 2026-01-09 (31), 2026-02-09 (28), 2026-04-09 (19), and so on,
   one of them in 2024. That is the pattern of `d/8/26` and `d/9/26` read month first by the Excel
   that saved the file. A Date cell is a day Excel already decided, and the import reads it as stored
-  (D-040), so most of these rows import silently on a day that is probably not the one typed, and
-  the ledger is replayed in that order. Measured as a diagnostic only, never as a fix:
+  (D-040), so most of these rows import on a day that is probably not the one typed, and the ledger
+  is replayed in that order. Since Ruling T8-b they no longer pass silently: each of the 249 rows
+  carries a `DATE_MAY_BE_SWAPPED` warning naming both readings. Measured as a diagnostic only,
+  never as a fix:
   - swapping day and month on the 249 template rows whose Date cell has a day of 12 or less (and
     differs from its month) drops the negatives to **26 on 9 ledgers**, and the rows with an error
     from 105 to 74 (the future dates go);
@@ -202,9 +215,10 @@ converter.
 - **Tags on RECEIPT rows**: 10 cells in OSTREA, 69 in SYMPHONY, not stored. No imported receipt
   carries a supervisor; PAVO, not imported here, has 30 receipts with one (Task 4a's count).
 - **Time-dependent count.** 41 SYMPHONY template rows (39 source cells; two source rows hold both
-  quantities) are Date cells holding 8 December 2026. They are refused today only because that day
-  is still ahead. From 8 December 2026 on they would import as December movements, like their
-  siblings in October and November already do (above). The 42nd row, text `19/9/27`, stays refused
+  quantities) are Date cells holding 8 December 2026. On the pinned day they are refused only because
+  that day is still ahead (each also carries `DATE_MAY_BE_SWAPPED`, naming 12 August). From 8 December
+  2026 on a real import would take them as December movements, like their siblings in October and
+  November already are (above), warned but not blocked. The 42nd row, text `19/9/27`, stays refused
   until 2027.
 
 ## Decisions added this milestone
@@ -248,16 +262,18 @@ converter.
       Date cell rather than text. Most of them fall on the 8th, 9th or 10th of a month from January
       to December (2026-10-08, 2026-01-09, and one 2024-11-08), where the text dates around them
       read as August and September. The import reads a Date cell as stored and text day first
-      (D-040), never guessing. The client must say which day each was meant to be, or re-type them
-      as text, before the migration. Otherwise they import on the stored day, which reorders the
-      ledger (question 2), and the 39 cells on 8 December 2026 start importing on that day. One
+      (D-040), never guessing; since Ruling T8-b the preview flags the 249 rows whose day could be
+      their month, with both readings. The client must say which day each was meant to be, or re-type
+      them as text, before the migration. Otherwise they import on the stored day, which reorders
+      the ledger (question 2), and the 39 cells on 8 December 2026 start importing on that day. One
       text cell reads `19/9/27`.
    4. **The 194 items with no description and no unit.** The smoke gave them their code as a name
       and `TBC` as a unit to get past the report; the real migration needs the client's names and
       units (HANDOVER section 14 already lists the blank descriptions).
 2. **A native Arabic speaker's review of every new M4b string** (welcome, not blocking: D-029
    accepted the Arabic copy as is):
-   - `apps/web/src/locales/ar/imports.json` and `guide.json`, both new and whole;
+   - `apps/web/src/locales/ar/imports.json` and `guide.json`, both new and whole (including
+     Ruling T8-b's `issues.DATE_MAY_BE_SWAPPED`, `details.swapped` and the amended `steps.3.rules.dates`);
    - `errors.json`: `FILE_TOO_LARGE`, `IMPORT_FILE_INVALID`, `IMPORT_TEMPLATE_MISMATCH`,
      `IMPORT_TOO_LARGE`, `IMPORT_NO_ROWS`, `IMPORT_HAS_ERRORS`, `IMPORT_NEGATIVE_NOT_ACCEPTED`,
      `IMPORT_ALREADY_COMMITTED`;
@@ -309,6 +325,10 @@ converter.
    because the directory leaves unit blank on exactly the rows it leaves the description blank, and
    the brief's "expect VALIDATED" cannot hold otherwise — cost if wrong: none in the product (test
    data only); the real migration needs the client's units (client question 4).
+
+   Two rulings of the Task 8 fix round:
+   - **Ruling T8-b (product):** report plausibly swapped Excel dates, never change them. In the MOVEMENTS and OPENING_BALANCES pipelines, a date column cell of type `t:'d'` (Excel Date cell) whose day ≤ 12 and day ≠ month gets a WARNING `DATE_MAY_BE_SWAPPED` on that row/column with detail `{ asStored: 'YYYY-MM-DD', ifSwapped: 'YYYY-MM-DD' }`. Text dates (day-first by rule) and numeric serials are not flagged. (As built: every date column of the two templates, MOVEMENTS' `expiryDate` included; also on a cell then refused as `DATE_IN_FUTURE`; not on a cell its column already refused. D-040 amended.)
+   - **Ruling T8-c:** the pilot spec must not change outcome when the real date passes 2026-12-08 (41 future rows). (As built: the spec pins `Date` to 2026-12-04T09:00Z with Jest's fake timers, every other timer real; the browser spec reads no calendar day except the issue report's file name, which it matches by pattern.)
 5. **Deployment items, still M7 launch requirements** (unchanged from M4a): the shared rate-limit
    store, `TRUST_PROXY` at the platform's hop count, a per-account failed-login counter, and Chromium
    in the API's Docker image.
@@ -338,6 +358,9 @@ converter.
   handler fails all three pilot tests ("no fix for REQUIRED unit"); uploading the bad file as the
   "fixed" one fails the browser flow (errors "1", expected "0"). The pilot spec's expectations are
   measured from the source, and the browser spec's text comes from the catalogues the app renders.
+- **The guide screenshots predate Ruling T8-b.** Their preview shows no `DATE_MAY_BE_SWAPPED`
+  warning; the capture script dates its rows relative to the day it runs, so a re-capture may add
+  one to step 5 when a Date cell's day is 12 or less. The guide's text already states the rule.
 - **The browser flow's bad row is a number, not a date** (the Items template has no date column);
   bad dates in the preview are covered by the guide capture and the API e2e.
 - Still open from earlier milestones (unchanged by M4b): see `docs/M4A-CLOSEOUT.md`'s list
