@@ -119,14 +119,15 @@ interface MovementsPlan {
  * touched ledger once. Without `acceptNegative` the recompute is `assertNoNewNegatives` with the
  * written ids, which re-derives the added negative positions from the recomputed ledgers exactly as
  * a row-by-row write is judged (D-016): any added position then means the preview missed it, and the
- * commit is refused with 422 IMPORT_NEGATIVE_NOT_ACCEPTED `{ ..., backstop: true }`, rolling back.
+ * commit is refused with 422 IMPORT_NEGATIVE_NOT_ACCEPTED `{ id, ...engine details, backstop: true }`, rolling back.
  */
 export async function writeImportedLedgers(
   movements: Pick<MovementsService, 'insertImportedMovements'>,
   valuation: Pick<ValuationService, 'recompute' | 'assertNoNewNegatives'>,
   plan: { keys: readonly LedgerKey[]; rows: readonly ImportedMovement[] },
-  acceptNegative: boolean,
+  opts: { acceptNegative: boolean; jobId: string },
 ): Promise<number> {
+  const { acceptNegative, jobId } = opts;
   const written = await movements.insertImportedMovements(plan.rows);
   if (acceptNegative) {
     for (const { projectId, itemId } of plan.keys) await valuation.recompute(projectId, itemId);
@@ -136,7 +137,7 @@ export async function writeImportedLedgers(
     await valuation.assertNoNewNegatives({ keys: plan.keys, insertedIds: plan.rows.map((r) => r.id), voidedIds: [], replaces: [] });
   } catch (error) {
     if (error instanceof DomainException && error.code === ERROR_CODES.INSUFFICIENT_STOCK) {
-      throw new DomainException(ERROR_CODES.IMPORT_NEGATIVE_NOT_ACCEPTED, HttpStatus.UNPROCESSABLE_ENTITY, { ...error.details, backstop: true });
+      throw new DomainException(ERROR_CODES.IMPORT_NEGATIVE_NOT_ACCEPTED, HttpStatus.UNPROCESSABLE_ENTITY, { id: jobId, ...error.details, backstop: true });
     }
     throw error;
   }
@@ -341,7 +342,7 @@ export class MovementsImportPipeline implements ImportPipeline, OnModuleInit {
 
   async commit(plan: unknown, ctx: PipelineContext): Promise<Record<string, number>> {
     const { keys, rows, pricePending } = plan as MovementsPlan;
-    const movements = await writeImportedLedgers(this.movements, this.valuation, { keys, rows }, ctx.acceptNegative);
+    const movements = await writeImportedLedgers(this.movements, this.valuation, { keys, rows }, { acceptNegative: ctx.acceptNegative, jobId: ctx.jobId });
     return { movements, pricePending };
   }
 }
