@@ -110,11 +110,16 @@ describe('ImportsService.commit: lock, gate and archived project (D-042, D-043, 
     expect(pipeline.validate).not.toHaveBeenCalled();
   });
 
-  it('A6 guards ASSETS (no project) too, and not ITEMS, whose re-validation finds ALREADY_EXISTS itself', async () => {
+  it('A6 guards ASSETS (no project) and OPENING_BALANCES too, and not ITEMS, whose re-validation finds ALREADY_EXISTS itself', async () => {
     const assets = setup({ kind: 'ASSETS', earlier: true });
     const res = await assets.run(() => assets.service.commit(JOB, false));
     expect(res.issues.map((i) => i.code)).toEqual(['UNKNOWN_COLUMN', 'ALREADY_IMPORTED']);
     expect(assets.db.importJob.findFirst).toHaveBeenLastCalledWith(expect.objectContaining({ where: expect.objectContaining({ kind: 'ASSETS', projectId: null }) }));
+
+    const ob = setup({ kind: 'OPENING_BALANCES', earlier: true });
+    const obRes = await ob.run(() => ob.service.commit(JOB, false));
+    expect(obRes.issues.map((i) => i.code)).toEqual(['UNKNOWN_COLUMN', 'ALREADY_IMPORTED']);
+    expect(ob.pipeline.lockLedgers).not.toHaveBeenCalled();
 
     const items = setup({ kind: 'ITEMS', earlier: true });
     await items.run(() => items.service.commit(JOB, false)).catch(() => undefined);
