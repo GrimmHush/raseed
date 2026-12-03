@@ -61,13 +61,24 @@ export class CustomFieldsService {
    * Judges custom field values against the entity's active definitions (D-035). Returns what to
    * store (null for nothing), or throws 422 CUSTOM_FIELD_INVALID naming each offending key.
    */
+  validate(
+    entity: CustomFieldEntityValue,
+    values: Record<string, string | null> | undefined,
+    opts: { mode: 'create' },
+  ): Promise<Record<string, string> | null>;
+  /** An update keeps inactive definitions' stored values as they are, so those need not be strings. */
+  validate(
+    entity: CustomFieldEntityValue,
+    values: Record<string, string | null> | undefined,
+    opts: { mode: 'update'; stored?: Record<string, unknown> | null },
+  ): Promise<Record<string, unknown> | null>;
   async validate(
     entity: CustomFieldEntityValue,
     values: Record<string, string | null> | undefined,
     opts: { mode: 'create' | 'update'; stored?: Record<string, unknown> | null },
-  ): Promise<Record<string, string> | null> {
+  ): Promise<Record<string, unknown> | null> {
     // An update that sends no values cannot fail, so it skips the read.
-    if (opts.mode === 'update' && values === undefined) return (opts.stored ?? null) as Record<string, string> | null;
+    if (opts.mode === 'update' && values === undefined) return opts.stored ?? null;
     const result = validateCustomFields(await this.listActive(entity), values, opts);
     if (result.errors.length > 0) {
       throw new DomainException(ERROR_CODES.CUSTOM_FIELD_INVALID, HttpStatus.UNPROCESSABLE_ENTITY, {

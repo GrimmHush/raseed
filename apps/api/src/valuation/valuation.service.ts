@@ -465,7 +465,7 @@ export class ValuationService {
  * Prisma's Decimal and the engine's are different classes from different bundles, and a
  * structural cast between them would compile today and break on a dependency bump.
  */
-function toEngine(rows: readonly LedgerRow[]): LedgerMovement[] {
+export function toEngine(rows: readonly LedgerRow[]): LedgerMovement[] {
   return rows.map((row) => ({
     id: row.id,
     type: row.type,

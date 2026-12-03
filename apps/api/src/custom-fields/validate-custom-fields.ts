@@ -31,13 +31,15 @@ function typeError(def: FieldDefinitionDto, value: string): CustomFieldReason | 
  *   fields wholesale and keeps stored values whose definition is no longer active.
  */
 export function validateCustomFields(
-  defs: readonly FieldDefinitionDto[],
+  allDefs: readonly FieldDefinitionDto[],
   values: Record<string, string | null> | undefined,
   opts: { mode: 'create' | 'update'; stored?: Record<string, unknown> | null },
-): { values: Record<string, string> | null; errors: CustomFieldError[] } {
+): { values: Record<string, unknown> | null; errors: CustomFieldError[] } {
   if (opts.mode === 'update' && values === undefined) {
-    return { values: (opts.stored ?? null) as Record<string, string> | null, errors: [] };
+    return { values: opts.stored ?? null, errors: [] };
   }
+  // Only active definitions are in force, whatever the caller passes.
+  const defs = allDefs.filter((d) => d.active);
   const byKey = new Map(defs.map((d) => [d.key, d]));
   const errors: CustomFieldError[] = [];
   const cleaned: Record<string, string> = {};
@@ -60,11 +62,12 @@ export function validateCustomFields(
     }
   }
 
-  const merged: Record<string, string> = {};
+  // Stored values of inactive definitions are carried over exactly as stored (legacy shapes included).
+  const merged: Record<string, unknown> = {};
   if (opts.mode === 'update') {
     for (const [key, value] of Object.entries(opts.stored ?? {})) {
       if (byKey.has(key) || value === null || value === undefined) continue;
-      merged[key] = String(value);
+      merged[key] = value;
     }
   }
   Object.assign(merged, cleaned);

@@ -56,8 +56,17 @@ function plain(value: unknown): Prisma.InputJsonValue | null {
   return value as Prisma.InputJsonValue;
 }
 
+/** Key order is not a difference: a merged customFields object may list its keys differently from the stored one. */
+function stable(value: unknown): string {
+  return JSON.stringify(value, (_k, v: unknown) =>
+    v !== null && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)))
+      : v,
+  );
+}
+
 function sameValue(a: unknown, b: unknown): boolean {
-  return JSON.stringify(plain(a)) === JSON.stringify(plain(b));
+  return stable(plain(a)) === stable(plain(b));
 }
 
 function encodeCursor(row: { code: string; id: string }): string {
@@ -180,7 +189,7 @@ export class ItemsService {
     }
 
     // Absent leaves the stored values alone (and unchecked); sent, they replace the active fields (D-035).
-    let customFields: Record<string, string> | null | undefined;
+    let customFields: Record<string, unknown> | null | undefined;
     if (input.customFields !== undefined) {
       customFields = await this.fields.validate(CustomFieldEntity.ITEM, input.customFields ?? {}, {
         mode: 'update',
