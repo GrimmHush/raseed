@@ -1,0 +1,259 @@
+import ExcelJS from 'exceljs';
+import {
+  bilingualCustomHeader,
+  bilingualHeader,
+  ERROR_CODES,
+  EXAMPLE_MARKER,
+  IMPORT_MAX_ROWS,
+  IMPORT_TEMPLATES,
+  type ImportCustomDef,
+} from '@raseed/shared';
+import { loadWorkbook, readWorkbook } from './read-workbook';
+
+const ITEMS = IMPORT_TEMPLATES.ITEMS;
+const MOVEMENTS = IMPORT_TEMPLATES.MOVEMENTS;
+const HEADERS = ITEMS.columns.map((c) => bilingualHeader(c));
+
+async function book(
+  fill: (ws: ExcelJS.Worksheet, wb: ExcelJS.Workbook) => void,
+  opts: { date1904?: boolean; firstSheet?: (wb: ExcelJS.Workbook) => void } = {},
+): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  if (opts.date1904) wb.properties.date1904 = true;
+  opts.firstSheet?.(wb);
+  const ws = wb.addWorksheet('data');
+  fill(ws, wb);
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+/** Rejects with the DomainException's code and details. */
+async function refusal(p: Promise<unknown>): Promise<{ code: string; status: number; details?: Record<string, unknown> }> {
+  try {
+    await p;
+  } catch (e) {
+    const err = e as { code: string; getStatus: () => number; details?: Record<string, unknown> };
+    return { code: err.code, status: err.getStatus(), details: err.details };
+  }
+  throw new Error('expected a refusal');
+}
+
+describe('readWorkbook (D-040, A1, A2, A6)', () => {
+  it('maps bilingual, English-only and key-only headers, with mixed cell types', async () => {
+    const buf = await book((ws) => {
+      // code by bilingual label (with the required star), nameEn by English label, category by key, unit by Arabic label
+      ws.addRow([bilingualHeader(ITEMS.columns[0]!), 'Name (English)', 'category', 'الوحدة', 'MINQTY', 'Tracks expiry']);
+      ws.addRow(['  cem-001 ', 'Cement', 'Cement', 'bag', 20, true]);
+      ws.addRow([{ richText: [{ text: 'TIL' }, { text: '-002' }] }, 'Tile', 'Tiles', 'box', '١٢٠٠', 'no']);
+    });
+    const out = await readWorkbook(buf, ITEMS, []);
+    expect(out.date1904).toBe(false);
+    expect(out.unknownColumns).toEqual([]);
+    expect(out.issues).toEqual([]);
+    expect(out.rows).toHaveLength(2);
+    expect(out.rows[0]).toEqual({
+      row: 2,
+      cells: expect.objectContaining({
+        code: { t: 's', v: 'cem-001' },
+        nameEn: { t: 's', v: 'Cement' },
+        category: { t: 's', v: 'Cement' },
+        unit: { t: 's', v: 'bag' },
+        minQty: { t: 'n', v: 20 },
+        tracksExpiry: { t: 's', v: 'true' },
+        nameAr: null,
+        notes: null,
+      }),
+      custom: {},
+    });
+    expect(out.rows[1]!.row).toBe(3);
+    expect(out.rows[1]!.cells.code).toEqual({ t: 's', v: 'TIL-002' });
+    expect(out.rows[1]!.cells.minQty).toEqual({ t: 's', v: '١٢٠٠' });
+    // Every template key is present on every row, absent columns as null.
+    expect(Object.keys(out.rows[0]!.cells).sort()).toEqual(ITEMS.columns.map((c) => c.key).sort());
+  });
+
+  it('skips the example row and fully blank rows, and keeps sheet row numbers', async () => {
+    const buf = await book((ws) => {
+      ws.addRow(HEADERS);
+      ws.addRow([EXAMPLE_MARKER, ...ITEMS.columns.slice(1).map((c) => c.example)]);
+      ws.addRow(['A-1', 'One', '', 'Cat', 'pcs']);
+      ws.addRow([]);
+      ws.addRow(['', '   ', null]);
+      ws.addRow(['A-2', 'Two', '', 'Cat', 'pcs']);
+    });
+    const out = await readWorkbook(buf, ITEMS, []);
+    expect(out.rows.map((r) => r.row)).toEqual([3, 6]);
+    expect(out.issues).toEqual([]);
+  });
+
+  it('warns EXAMPLE_ROW_EDITED when the skipped example row was changed, and never imports it', async () => {
+    const buf = await book((ws) => {
+      ws.addRow(HEADERS);
+      ws.addRow([EXAMPLE_MARKER, 'My real item', ...ITEMS.columns.slice(2).map((c) => c.example)]);
+      ws.addRow(['A-1', 'One', '', 'Cat', 'pcs']);
+    });
+    const out = await readWorkbook(buf, ITEMS, []);
+    expect(out.rows.map((r) => r.row)).toEqual([3]);
+    expect(out.issues).toEqual([
+      expect.objectContaining({ row: 2, code: 'EXAMPLE_ROW_EDITED', severity: 'WARNING', detail: { columns: ['nameEn'] } }),
+    ]);
+  });
+
+  it('turns a formula cell into { t: "f" }, never its cached result, and a Date cell into its UTC day', async () => {
+    const buf = await book((ws) => {
+      ws.addRow(MOVEMENTS.columns.map((c) => bilingualHeader(c)));
+      ws.addRow([new Date(Date.UTC(2026, 7, 21)), 'RECEIPT', 'CEM-001', { formula: '2*5', result: 10 }]);
+      ws.addRow([45890, 'ISSUE', 'CEM-001', { sharedFormula: 'D2', result: 10 }]);
+    });
+    const out = await readWorkbook(buf, MOVEMENTS, []);
+    expect(out.rows[0]!.cells.date).toEqual({ t: 'd', v: '2026-08-21' });
+    expect(out.rows[0]!.cells.qty).toEqual({ t: 'f' });
+    expect(out.rows[1]!.cells.date).toEqual({ t: 'n', v: 45890 });
+    expect(out.rows[1]!.cells.qty).toEqual({ t: 'f' });
+  });
+
+  it('maps booleans, error values and hyperlinks to text, deliberately', async () => {
+    const buf = await book((ws) => {
+      ws.addRow(HEADERS);
+      ws.addRow([
+        { text: 'LNK-1', hyperlink: 'https://example.com' },
+        { error: '#N/A' },
+        'x',
+        'Cat',
+        'pcs',
+        null,
+        false,
+      ]);
+    });
+    const out = await readWorkbook(buf, ITEMS, []);
+    expect(out.rows[0]!.cells).toMatchObject({
+      code: { t: 's', v: 'LNK-1' },
+      nameEn: { t: 's', v: '#N/A' },
+      tracksExpiry: { t: 's', v: 'false' },
+    });
+  });
+
+  it('refuses a missing required column with IMPORT_TEMPLATE_MISMATCH naming it', async () => {
+    const buf = await book((ws) => {
+      ws.addRow(HEADERS.filter((_, i) => ITEMS.columns[i]!.key !== 'unit'));
+      ws.addRow(['A-1', 'One', '', 'Cat']);
+    });
+    const r = await refusal(readWorkbook(buf, ITEMS, []));
+    expect(r).toEqual({ code: ERROR_CODES.IMPORT_TEMPLATE_MISMATCH, status: 422, details: { missing: ['unit'] } });
+  });
+
+  it('Review Focus 1: the "how to fill" sheet moved first gives IMPORT_TEMPLATE_MISMATCH, not an empty import', async () => {
+    const buf = await book(
+      (ws) => {
+        ws.addRow(HEADERS);
+        ws.addRow(['A-1', 'One', '', 'Cat', 'pcs']);
+      },
+      {
+        firstSheet: (wb) => {
+          const guide = wb.addWorksheet('how to fill');
+          guide.addRow(['Column', 'Required', 'Type', 'Help']);
+          for (const c of ITEMS.columns) guide.addRow([bilingualHeader(c), c.required ? 'Yes' : 'No', c.type, c.helpEn]);
+        },
+      },
+    );
+    const r = await refusal(readWorkbook(buf, ITEMS, []));
+    expect(r.code).toBe(ERROR_CODES.IMPORT_TEMPLATE_MISMATCH);
+    expect(r.details).toEqual({ missing: ['code', 'category', 'unit'] });
+  });
+
+  it('refuses two headers naming one column with IMPORT_TEMPLATE_MISMATCH { duplicate }', async () => {
+    const defs: ImportCustomDef[] = [{ key: 'brand', labelEn: 'Brand', labelAr: 'العلامة' }];
+    const buf = await book((ws) => {
+      ws.addRow([...HEADERS, 'code', bilingualCustomHeader(defs[0]!), 'Brand']);
+      ws.addRow(['A-1', 'One', '', 'Cat', 'pcs']);
+    });
+    const r = await refusal(readWorkbook(buf, ITEMS, defs));
+    expect(r).toEqual({ code: ERROR_CODES.IMPORT_TEMPLATE_MISMATCH, status: 422, details: { duplicate: ['code', 'brand'] } });
+  });
+
+  it('reads custom field columns into `custom`, apart from the built-in keys, even when a key repeats one', async () => {
+    const defs: ImportCustomDef[] = [
+      { key: 'brand', labelEn: 'Brand', labelAr: 'العلامة' },
+      { key: 'notes', labelEn: 'Site notes', labelAr: '' },
+    ];
+    const buf = await book((ws) => {
+      ws.addRow([...HEADERS, bilingualCustomHeader(defs[0]!), bilingualCustomHeader(defs[1]!)]);
+      ws.addRow(['A-1', 'One', '', 'Cat', 'pcs', null, null, null, null, null, 'built-in notes', 'Acme', 'custom notes']);
+    });
+    const out = await readWorkbook(buf, ITEMS, defs);
+    expect(out.rows[0]!.cells.notes).toEqual({ t: 's', v: 'built-in notes' });
+    expect(out.rows[0]!.custom).toEqual({ brand: { t: 's', v: 'Acme' }, notes: { t: 's', v: 'custom notes' } });
+  });
+
+  it('lists unknown columns as UNKNOWN_COLUMN warnings on row 0 and ignores their cells', async () => {
+    const buf = await book((ws) => {
+      ws.addRow([...HEADERS, 'Colour', null]);
+      ws.addRow(['A-1', 'One', '', 'Cat', 'pcs', null, null, null, null, null, null, 'red', 'stray']);
+    });
+    const out = await readWorkbook(buf, ITEMS, []);
+    expect(out.unknownColumns).toEqual(['Colour', 'M']);
+    expect(out.issues).toEqual([
+      { row: 0, column: null, code: 'UNKNOWN_COLUMN', severity: 'WARNING', value: 'Colour', detail: { column: 'L' } },
+      { row: 0, column: null, code: 'UNKNOWN_COLUMN', severity: 'WARNING', value: '', detail: { column: 'M' } },
+    ]);
+    expect(out.rows[0]!.cells).not.toHaveProperty('Colour');
+  });
+
+  it(`refuses ${IMPORT_MAX_ROWS + 1} data rows with IMPORT_TOO_LARGE { rows, max }`, async () => {
+    const buf = await book((ws) => {
+      ws.addRow(HEADERS);
+      ws.addRow([EXAMPLE_MARKER]);
+      for (let i = 0; i < IMPORT_MAX_ROWS + 1; i++) ws.addRow([`C-${i}`, 'n', '', 'Cat', 'pcs']);
+    });
+    const r = await refusal(readWorkbook(buf, ITEMS, []));
+    expect(r).toEqual({ code: ERROR_CODES.IMPORT_TOO_LARGE, status: 422, details: { rows: IMPORT_MAX_ROWS + 1, max: IMPORT_MAX_ROWS } });
+  });
+
+  it(`A2: exactly ${IMPORT_MAX_ROWS} rows plus the example row is accepted`, async () => {
+    const buf = await book((ws) => {
+      ws.addRow(HEADERS);
+      ws.addRow([EXAMPLE_MARKER, ...ITEMS.columns.slice(1).map((c) => c.example)]);
+      for (let i = 0; i < IMPORT_MAX_ROWS; i++) ws.addRow([`C-${i}`, 'n', '', 'Cat', 'pcs']);
+    });
+    expect((await readWorkbook(buf, ITEMS, [])).rows).toHaveLength(IMPORT_MAX_ROWS);
+  });
+
+  it('A2: a 200-row sheet formatted past row 5,000 counts only its non-blank rows', async () => {
+    const buf = await book((ws) => {
+      ws.addRow(HEADERS);
+      for (let i = 0; i < 200; i++) ws.addRow([`C-${i}`, 'n', '', 'Cat', 'pcs']);
+      for (let r = 202; r <= 6000; r++) {
+        const row = ws.getRow(r);
+        row.getCell(1).numFmt = '@';
+        row.getCell(2).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } };
+        row.getCell(3).value = '';
+      }
+    });
+    const loaded = await loadWorkbook(buf);
+    expect(loaded.rows).toHaveLength(200);
+    expect((await readWorkbook(buf, ITEMS, [])).rows).toHaveLength(200);
+  });
+
+  it('Review Focus 4: a 1904 workbook reports date1904, and its Date cells keep their day', async () => {
+    const buf = await book(
+      (ws) => {
+        ws.addRow(MOVEMENTS.columns.map((c) => bilingualHeader(c)));
+        ws.addRow([new Date(Date.UTC(2026, 7, 21)), 'RECEIPT', 'CEM-001', 5]);
+        ws.addRow([44428, 'RECEIPT', 'CEM-001', 5]);
+      },
+      { date1904: true },
+    );
+    const out = await readWorkbook(buf, MOVEMENTS, []);
+    expect(out.date1904).toBe(true);
+    expect(out.rows[0]!.cells.date).toEqual({ t: 'd', v: '2026-08-21' });
+    // The serial is kept as a number; parseImportDate reads it in the 1904 system.
+    expect(out.rows[1]!.cells.date).toEqual({ t: 'n', v: 44428 });
+  });
+
+  it('refuses a non-xlsx body, and a zip that is not a workbook, with IMPORT_FILE_INVALID', async () => {
+    expect(await refusal(loadWorkbook(Buffer.from('code,name\nA-1,One\n')))).toMatchObject({ code: ERROR_CODES.IMPORT_FILE_INVALID, status: 422 });
+    // "PK" magic but garbage after it.
+    expect(await refusal(loadWorkbook(Buffer.concat([Buffer.from('PK\u0003\u0004'), Buffer.alloc(64, 1)])))).toMatchObject({
+      code: ERROR_CODES.IMPORT_FILE_INVALID,
+    });
+  });
+});

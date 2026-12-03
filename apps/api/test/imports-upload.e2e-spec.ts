@@ -1,0 +1,479 @@
+import { createHash } from 'node:crypto';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import request from 'supertest';
+import type { INestApplication } from '@nestjs/common';
+import ExcelJS from 'exceljs';
+import type { Prisma } from '@prisma/client';
+import {
+  bilingualCustomHeader,
+  bilingualHeader,
+  ERROR_CODES,
+  EXAMPLE_MARKER,
+  IMPORT_TEMPLATES,
+  importJobDtoSchema,
+  type ImportIssue,
+  type ImportKindValue,
+  type RoleValue,
+} from '@raseed/shared';
+import { ImportPipelineRegistry } from '../src/imports/pipeline/registry';
+import type { ImportPipeline, ParsedRow, PipelineContext } from '../src/imports/pipeline/types';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { tenantCreate } from '../src/tenancy/tenant-create';
+import { createTestApp, resetDb, type TestApp } from './helpers/app';
+import { pgRejection } from './helpers/pg-error';
+import { forgeAccess, makeTenant, type Tenant } from './helpers/tenants';
+
+/**
+ * A stand-in pipeline (Task 2: the real ones are Tasks 3 and 4), registered only in this test app.
+ * It flags a blank code as REQUIRED, and its `mode` lets a test change the outcome between upload
+ * and commit.
+ */
+class StubPipeline implements ImportPipeline {
+  mode: 'ok' | 'errors-at-commit' | 'db-write-then-throw' = 'ok';
+  validated: { rows: ParsedRow[]; ctx: PipelineContext }[] = [];
+  committed: { plan: unknown; ctx: PipelineContext }[] = [];
+  constructor(
+    readonly kind: ImportKindValue,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  async validate(rows: ParsedRow[], ctx: PipelineContext) {
+    this.validated.push({ rows, ctx });
+    const issues: ImportIssue[] = rows
+      .filter((r) => r.cells['code'] === null && this.kind === 'ITEMS')
+      .map((r) => ({ row: r.row, column: 'code', code: 'REQUIRED', severity: 'ERROR' }));
+    if (this.mode === 'errors-at-commit' && this.validated.length > 1) {
+      issues.push({ row: rows[0]!.row, column: 'code', code: 'ALREADY_EXISTS', severity: 'ERROR' });
+    }
+    return { issues, plan: { count: rows.length } };
+  }
+
+  async commit(plan: unknown, ctx: PipelineContext) {
+    this.committed.push({ plan, ctx });
+    if (this.mode === 'db-write-then-throw') {
+      await this.prisma.db.category.create({ data: tenantCreate<Prisma.CategoryUncheckedCreateInput>({ nameEn: 'Rolled back' }) });
+      throw new Error('stub: deliberate failure after a write');
+    }
+    return { items: (plan as { count: number }).count };
+  }
+}
+
+const ITEMS = IMPORT_TEMPLATES.ITEMS;
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+async function itemsWorkbook(rows: unknown[][], extraHeaders: string[] = []): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('data');
+  ws.addRow([...ITEMS.columns.map((c) => bilingualHeader(c)), ...extraHeaders]);
+  ws.addRow([EXAMPLE_MARKER, ...ITEMS.columns.slice(1).map((c) => c.example)]);
+  for (const r of rows) ws.addRow(r);
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+/** JSON with every object's keys sorted, independent of the API's own helper. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const o = value as Record<string, unknown>;
+    return `{${Object.keys(o).sort().map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
+
+const binary = (res: request.Response, cb: (err: Error | null, body: Buffer) => void) => {
+  const chunks: Buffer[] = [];
+  res.on('data', (c: Buffer) => chunks.push(c));
+  res.on('end', () => cb(null, Buffer.concat(chunks)));
+};
+
+describe('imports: jobs, upload, template (D-039, A5)', () => {
+  let app: INestApplication;
+  let ctx: TestApp;
+  let prisma: PrismaService;
+  let items: StubPipeline;
+  let movements: StubPipeline;
+  let a: Tenant;
+  let b: Tenant;
+  let smA: string;
+  let smB: string;
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    app = ctx.app;
+    prisma = app.get(PrismaService);
+    const registry = app.get(ImportPipelineRegistry);
+    items = new StubPipeline('ITEMS', prisma);
+    movements = new StubPipeline('MOVEMENTS', prisma);
+    registry.register(items);
+    registry.register(movements);
+  });
+  afterAll(() => ctx.close());
+
+  const server = () => app.getHttpServer();
+  const auth = (t: string) => ({ authorization: `Bearer ${t}` });
+  const upload = (t: string, file: Buffer | null, fields: Record<string, string>, name = 'items.xlsx') => {
+    let req = request(server()).post('/imports').set(auth(t));
+    for (const [k, v] of Object.entries(fields)) req = req.field(k, v);
+    return file ? req.attach('file', file, { filename: name, contentType: XLSX }) : req;
+  };
+  const commit = (t: string, id: string, body: object = {}) => request(server()).post(`/imports/${id}/commit`).set(auth(t)).send(body);
+
+  async function roleToken(t: Tenant, role: RoleValue) {
+    const user = await ctx.owner.user.create({
+      data: {
+        companyId: t.companyId,
+        homeProjectId: role === 'STOREKEEPER' || role === 'ACCOUNTANT' ? t.projectId : null,
+        role,
+        name: `${role} user`,
+        email: `${role.toLowerCase()}-${Math.random().toString(36).slice(2)}@example.com`,
+        passwordHash: 'not-a-real-hash',
+        sessionVersion: 1,
+        activeDeviceId: 'device-x',
+      },
+    });
+    return forgeAccess(t.token, { sub: user.id, role, hpid: user.homeProjectId, sv: 1, did: 'device-x' });
+  }
+
+  beforeEach(async () => {
+    await resetDb(ctx);
+    a = await makeTenant(app, ctx, 'imp-a');
+    b = await makeTenant(app, ctx, 'imp-b');
+    smA = await roleToken(a, 'STORES_MANAGER');
+    smB = await roleToken(b, 'STORES_MANAGER');
+    for (const s of [items, movements]) {
+      s.mode = 'ok';
+      s.validated = [];
+      s.committed = [];
+    }
+    jest.restoreAllMocks();
+  });
+
+  const twoRows = () =>
+    itemsWorkbook(
+      [
+        ['CEM-001', 'Cement', '', 'Cement', 'bag', 20, 'no', null, null, null, null, 'red'],
+        ['TIL-002', '', 'بلاط', 'Tiles', 'box', '١٢٠٠', true, '60x60', 4, 1.44, 'note', ''],
+      ],
+      ['Colour'],
+    );
+
+  describe('template download', () => {
+    it('STORES_MANAGER gets import-items.xlsx (a PK zip) with the company ITEM custom fields; MANAGEMENT gets 403', async () => {
+      await ctx.owner.fieldDefinition.create({
+        data: { companyId: a.companyId, entity: 'ITEM', key: 'brand', labelEn: 'Brand', labelAr: 'العلامة', type: 'TEXT' },
+      });
+      await ctx.owner.fieldDefinition.create({
+        data: { companyId: a.companyId, entity: 'MOVEMENT', key: 'truck', labelEn: 'Truck', type: 'TEXT' },
+      });
+      await ctx.owner.fieldDefinition.create({
+        data: { companyId: a.companyId, entity: 'ITEM', key: 'old', labelEn: 'Old', type: 'TEXT', active: false },
+      });
+      const res = await request(server()).get('/imports/templates/ITEMS.xlsx').set(auth(smA)).buffer(true).parse(binary).expect(200);
+      expect(res.headers['content-type']).toContain(XLSX);
+      expect(res.headers['content-disposition']).toBe('attachment; filename="import-items.xlsx"');
+      const body = res.body as Buffer;
+      expect(body.subarray(0, 2).toString()).toBe('PK');
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(body);
+      const header = (wb.worksheets[0]!.getRow(1).values as unknown[]).slice(1);
+      expect(header).toEqual([
+        ...ITEMS.columns.map((c) => bilingualHeader(c)),
+        bilingualCustomHeader({ key: 'brand', labelEn: 'Brand', labelAr: 'العلامة' }),
+      ]);
+      // The caller's stored language decides the direction: this user has the default, ar.
+      expect(wb.worksheets[0]!.views[0]?.rightToLeft).toBe(true);
+      await ctx.owner.user.updateMany({ where: { companyId: a.companyId, role: 'STORES_MANAGER' }, data: { locale: 'en' } });
+      const en = await request(server()).get('/imports/templates/ITEMS.xlsx').set(auth(smA)).buffer(true).parse(binary).expect(200);
+      const wbEn = new ExcelJS.Workbook();
+      await wbEn.xlsx.load(en.body as Buffer);
+      expect(wbEn.worksheets[0]!.views[0]?.rightToLeft ?? false).toBe(false);
+
+      await request(server()).get('/imports/templates/ITEMS.xlsx').set(auth(a.token)).expect(403);
+      await request(server()).get('/imports/templates/TRANSFERS.xlsx').set(auth(smA)).expect(422);
+    });
+
+    it('names the project kinds by kind', async () => {
+      const res = await request(server()).get('/imports/templates/OPENING_BALANCES.xlsx').set(auth(smA)).buffer(true).parse(binary).expect(200);
+      expect(res.headers['content-disposition']).toBe('attachment; filename="import-opening-balances.xlsx"');
+    });
+  });
+
+  describe('POST /imports', () => {
+    it('a valid ITEMS workbook gives 201 with the job, its issues and no rows; the stored rows are ImportCells', async () => {
+      const file = await twoRows();
+      const res = await upload(smA, file, { kind: 'ITEMS' }).expect(201);
+      const job = importJobDtoSchema.parse(res.body);
+      expect(res.body).not.toHaveProperty('rows');
+      expect(job).toMatchObject({ kind: 'ITEMS', projectId: null, status: 'VALIDATED', fileName: 'items.xlsx', rowCount: 2, summary: null, committedAt: null });
+      expect(job.issues).toEqual([
+        { row: 0, column: null, code: 'UNKNOWN_COLUMN', severity: 'WARNING', value: 'Colour', detail: { column: 'L' } },
+      ]);
+
+      const stored = await ctx.owner.importJob.findUniqueOrThrow({ where: { id: job.id } });
+      expect(stored).toMatchObject({ companyId: a.companyId, date1904: false, fileSha256: sha256(file), status: 'VALIDATED' });
+      const rows = stored.rows as unknown as ParsedRow[];
+      expect(rows.map((r) => r.row)).toEqual([3, 4]);
+      expect(rows[0]!.cells).toMatchObject({ code: { t: 's', v: 'CEM-001' }, minQty: { t: 'n', v: 20 }, nameAr: null });
+      expect(rows[1]!.cells).toMatchObject({ minQty: { t: 's', v: '١٢٠٠' }, tracksExpiry: { t: 's', v: 'true' }, m2PerBox: { t: 'n', v: 1.44 } });
+      expect(stored.rowsSha256).toBe(sha256(canonical(rows)));
+
+      // The pipeline saw the same rows and a context with the job's identity.
+      expect(items.validated).toHaveLength(1);
+      expect(items.validated[0]!.ctx).toEqual({ jobId: job.id, projectId: null, date1904: false, acceptNegative: false, createdAt: stored.createdAt });
+      expect(items.validated[0]!.rows).toEqual(rows);
+    });
+
+    it('a row with errors gives status INVALID', async () => {
+      const file = await itemsWorkbook([['', 'No code', '', 'Cat', 'pcs'], ['OK-1', 'Fine', '', 'Cat', 'pcs']]);
+      const res = await upload(smA, file, { kind: 'ITEMS' }).expect(201);
+      expect(res.body).toMatchObject({ status: 'INVALID', rowCount: 2, issues: [{ row: 3, column: 'code', code: 'REQUIRED', severity: 'ERROR' }] });
+    });
+
+    it('a 6 MB file gives 413 FILE_TOO_LARGE and opens no transaction', async () => {
+      const spy = jest.spyOn(prisma, 'runInTenant');
+      const big = Buffer.concat([Buffer.from('PK\u0003\u0004'), Buffer.alloc(6 * 1024 * 1024, 7)]);
+      const res = await upload(smA, big, { kind: 'ITEMS' }).catch((e: { response?: request.Response }) => {
+        // The server may answer before the client has finished sending; the answer is what counts.
+        if (e.response) return e.response;
+        throw e;
+      });
+      expect(res.status).toBe(413);
+      expect(res.body).toEqual({ code: ERROR_CODES.FILE_TOO_LARGE });
+      expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('a .txt gives 422 IMPORT_FILE_INVALID, refused before any transaction', async () => {
+      const spy = jest.spyOn(prisma, 'runInTenant');
+      const res = await upload(smA, Buffer.from('code,name\nA-1,One\n'), { kind: 'ITEMS' }, 'items.txt').expect(422);
+      expect(res.body).toEqual({ code: ERROR_CODES.IMPORT_FILE_INVALID });
+      expect(spy).not.toHaveBeenCalled();
+      expect(await ctx.owner.importJob.count()).toBe(0);
+    });
+
+    it('a workbook missing a required column gives 422 IMPORT_TEMPLATE_MISMATCH { missing }', async () => {
+      const wb = new ExcelJS.Workbook();
+      wb.addWorksheet('data').addRow(['code', 'nameEn']);
+      const res = await upload(smA, Buffer.from(await wb.xlsx.writeBuffer()), { kind: 'ITEMS' }).expect(422);
+      expect(res.body).toEqual({ code: ERROR_CODES.IMPORT_TEMPLATE_MISMATCH, details: { missing: ['category', 'unit'] } });
+    });
+
+    it('no file, an unknown kind, or a kind with no pipeline yet gives 422 VALIDATION_FAILED', async () => {
+      const file = await twoRows();
+      expect((await upload(smA, null, { kind: 'ITEMS' }).expect(422)).body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+      expect((await upload(smA, file, { kind: 'TRANSFERS' }).expect(422)).body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+      const assets = await upload(smA, file, { kind: 'ASSETS' }).expect(422);
+      expect(assets.body).toEqual({ code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'kind', code: 'custom' }] } });
+    });
+
+    it('a project kind needs an active project of the company; other kinds refuse one', async () => {
+      const wb = new ExcelJS.Workbook();
+      wb.addWorksheet('data').addRow(IMPORT_TEMPLATES.MOVEMENTS.columns.map((c) => bilingualHeader(c)));
+      wb.worksheets[0]!.addRow(['21/8/26', 'RECEIPT', 'CEM-001', 5]);
+      const file = Buffer.from(await wb.xlsx.writeBuffer());
+      const noProject = await upload(smA, file, { kind: 'MOVEMENTS' }).expect(422);
+      expect(noProject.body.details).toEqual({ fields: [{ path: 'projectId', code: 'custom' }] });
+      await upload(smA, await twoRows(), { kind: 'ITEMS', projectId: a.projectId }).expect(422);
+      await upload(smA, file, { kind: 'MOVEMENTS', projectId: b.projectId }).expect(404);
+      const ok = await upload(smA, file, { kind: 'MOVEMENTS', projectId: a.projectId }).expect(201);
+      expect(ok.body).toMatchObject({ projectId: a.projectId, status: 'VALIDATED', rowCount: 1 });
+      await ctx.owner.project.update({ where: { id: a.projectId }, data: { status: 'ARCHIVED' } });
+      const archived = await upload(smA, file, { kind: 'MOVEMENTS', projectId: a.projectId }).expect(409);
+      expect(archived.body.code).toBe(ERROR_CODES.PROJECT_ARCHIVED);
+    });
+
+    it('keeps an Arabic file name as sent', async () => {
+      const res = await upload(smA, await twoRows(), { kind: 'ITEMS' }, 'أصناف المخزن.xlsx').expect(201);
+      expect(res.body.fileName).toBe('أصناف المخزن.xlsx');
+    });
+
+    it('every role but STORES_MANAGER gets 403 on every /imports route', async () => {
+      const file = await twoRows();
+      const job = (await upload(smA, file, { kind: 'ITEMS' }).expect(201)).body as { id: string };
+      for (const t of [a.token, await roleToken(a, 'ACCOUNTANT'), await roleToken(a, 'STOREKEEPER')]) {
+        await upload(t, file, { kind: 'ITEMS' }).expect(403);
+        await request(server()).get('/imports').set(auth(t)).expect(403);
+        await request(server()).get(`/imports/${job.id}`).set(auth(t)).expect(403);
+        await commit(t, job.id).expect(403);
+      }
+      expect(await ctx.owner.importJob.count()).toBe(1);
+    });
+
+    it('A5: the body streams and is parsed with no transaction open; runInTenant runs once, after, with 60 s', async () => {
+      const spy = jest.spyOn(prisma, 'runInTenant');
+      const file = await twoRows();
+      const boundary = `----raseed${Date.now()}`;
+      const head = Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="kind"\r\n\r\nITEMS\r\n` +
+          `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="slow.xlsx"\r\nContent-Type: ${XLSX}\r\n\r\n`,
+      );
+      const tail = Buffer.from(`\r\n--${boundary}--\r\n`);
+      const body = Buffer.concat([head, file, tail]);
+      const half = head.length + Math.floor(file.length / 2);
+
+      const srv = server() as http.Server;
+      if (!srv.listening) await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+      const { port } = srv.address() as AddressInfo;
+      const done = new Promise<{ status: number; body: string }>((resolve, reject) => {
+        const req = http.request(
+          {
+            host: '127.0.0.1',
+            port,
+            method: 'POST',
+            path: '/imports',
+            headers: { ...auth(smA), 'content-type': `multipart/form-data; boundary=${boundary}`, 'content-length': body.length },
+          },
+          (res) => {
+            let text = '';
+            res.setEncoding('utf8');
+            res.on('data', (c: string) => (text += c));
+            res.on('end', () => resolve({ status: res.statusCode ?? 0, body: text }));
+          },
+        );
+        req.on('error', reject);
+        req.write(body.subarray(0, half));
+        setTimeout(() => {
+          // Half the file has arrived and the client is stalling: no transaction may be open yet.
+          try {
+            expect(spy).not.toHaveBeenCalled();
+          } catch (e) {
+            reject(e);
+          }
+          req.end(body.subarray(half));
+        }, 400);
+      });
+      const res = await done;
+      expect(res.status).toBe(201);
+      expect(JSON.parse(res.body)).toMatchObject({ status: 'VALIDATED', rowCount: 2, fileName: 'slow.xlsx' });
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0]![2]).toEqual({ timeoutMs: 60_000 });
+    });
+
+    it('A5: the manual transaction still runs the session check: a replaced session gets 401 and no job', async () => {
+      const user = await ctx.owner.user.findFirstOrThrow({ where: { companyId: a.companyId, role: 'STORES_MANAGER' } });
+      await ctx.owner.user.update({ where: { id: user.id }, data: { sessionVersion: 2 } });
+      const res = await upload(smA, await twoRows(), { kind: 'ITEMS' }).expect(401);
+      expect(res.body).toEqual({ code: ERROR_CODES.SESSION_REPLACED });
+      const demoted = await roleToken(a, 'STORES_MANAGER');
+      const row = await ctx.owner.user.findFirstOrThrow({ where: { companyId: a.companyId, role: 'STORES_MANAGER', sessionVersion: 1 } });
+      await ctx.owner.user.update({ where: { id: row.id }, data: { role: 'MANAGEMENT' } });
+      await upload(demoted, await twoRows(), { kind: 'ITEMS' }).expect(401);
+      expect(await ctx.owner.importJob.count()).toBe(0);
+      // A malformed company claim is still refused before anything else.
+      await upload(forgeAccess(smA, { cid: 'not-a-uuid' }), await twoRows(), { kind: 'ITEMS' }).expect(401);
+    });
+  });
+
+  describe('reads', () => {
+    it('GET /imports lists the newest jobs without rows; GET /imports/:id gives one; company B sees neither', async () => {
+      const first = (await upload(smA, await twoRows(), { kind: 'ITEMS' }).expect(201)).body as { id: string };
+      const second = (await upload(smA, await twoRows(), { kind: 'ITEMS' }, 'second.xlsx').expect(201)).body as { id: string };
+      const list = await request(server()).get('/imports').set(auth(smA)).expect(200);
+      expect(list.body.map((j: { id: string }) => j.id)).toEqual([second.id, first.id]);
+      for (const j of list.body) {
+        expect(j).not.toHaveProperty('rows');
+        importJobDtoSchema.parse(j);
+      }
+      const one = await request(server()).get(`/imports/${first.id}`).set(auth(smA)).expect(200);
+      expect(one.body).not.toHaveProperty('rows');
+      expect(importJobDtoSchema.parse(one.body).id).toBe(first.id);
+
+      expect((await request(server()).get(`/imports/${first.id}`).set(auth(smB)).expect(404)).body.code).toBe(ERROR_CODES.NOT_FOUND);
+      expect((await request(server()).get('/imports').set(auth(smB)).expect(200)).body).toEqual([]);
+      await commit(smB, first.id).expect(404);
+      await request(server()).get('/imports/not-a-uuid').set(auth(smA)).expect(422);
+    });
+  });
+
+  describe('POST /imports/:id/commit', () => {
+    it('commits a VALIDATED job once: 200 COMMITTED with the summary and one audit row, then 409', async () => {
+      const job = (await upload(smA, await twoRows(), { kind: 'ITEMS' }).expect(201)).body as { id: string };
+      const spy = jest.spyOn(prisma, 'runInTenant');
+      const res = await commit(smA, job.id).expect(200);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0]![2]).toEqual({ timeoutMs: 120_000 });
+      const dto = importJobDtoSchema.parse(res.body);
+      expect(dto).toMatchObject({ status: 'COMMITTED', summary: { items: 2 } });
+      expect(dto.committedAt).not.toBeNull();
+      expect(dto.committedById).toBe(spy.mock.calls[0]![0].userId);
+      // The file-level warning survives the re-validation.
+      expect(dto.issues).toEqual([expect.objectContaining({ code: 'UNKNOWN_COLUMN' })]);
+      expect(items.committed).toHaveLength(1);
+      expect(items.committed[0]!.ctx).toMatchObject({ jobId: job.id, acceptNegative: false });
+
+      const audits = await ctx.owner.auditLog.findMany({ where: { companyId: a.companyId, action: 'IMPORT_COMMITTED' } });
+      expect(audits).toHaveLength(1);
+      expect(audits[0]).toMatchObject({ entity: 'ImportJob', entityId: job.id });
+      expect(audits[0]!.after).toEqual({ jobId: job.id, kind: 'ITEMS', projectId: null, summary: { items: 2 } });
+
+      const again = await commit(smA, job.id, { acceptNegative: true }).expect(409);
+      expect(again.body.code).toBe(ERROR_CODES.IMPORT_ALREADY_COMMITTED);
+      expect(items.committed).toHaveLength(1);
+    });
+
+    it('an INVALID job gives 422 IMPORT_HAS_ERRORS and writes nothing', async () => {
+      const job = (await upload(smA, await itemsWorkbook([['', 'x', '', 'Cat', 'pcs']]), { kind: 'ITEMS' }).expect(201)).body as { id: string };
+      const res = await commit(smA, job.id).expect(422);
+      expect(res.body.code).toBe(ERROR_CODES.IMPORT_HAS_ERRORS);
+      expect(items.committed).toHaveLength(0);
+    });
+
+    it('errors found on re-validation: 200 with the job INVALID and the new issues, nothing written, no audit', async () => {
+      const job = (await upload(smA, await twoRows(), { kind: 'ITEMS' }).expect(201)).body as { id: string };
+      items.mode = 'errors-at-commit';
+      const res = await commit(smA, job.id, { acceptNegative: true }).expect(200);
+      expect(res.body).toMatchObject({ status: 'INVALID', committedAt: null, summary: null });
+      expect(res.body.issues).toEqual([
+        expect.objectContaining({ code: 'UNKNOWN_COLUMN' }),
+        { row: 3, column: 'code', code: 'ALREADY_EXISTS', severity: 'ERROR' },
+      ]);
+      expect(items.validated[1]!.ctx.acceptNegative).toBe(true);
+      expect(items.committed).toHaveLength(0);
+      expect(await ctx.owner.auditLog.count({ where: { action: 'IMPORT_COMMITTED' } })).toBe(0);
+      expect((await ctx.owner.importJob.findUniqueOrThrow({ where: { id: job.id } })).status).toBe('INVALID');
+    });
+
+    it('an unexpected failure during the commit rolls everything back and leaves the job VALIDATED for a retry', async () => {
+      const job = (await upload(smA, await twoRows(), { kind: 'ITEMS' }).expect(201)).body as { id: string };
+      items.mode = 'db-write-then-throw';
+      await commit(smA, job.id).expect(500);
+      expect(await ctx.owner.category.count({ where: { nameEn: 'Rolled back' } })).toBe(0);
+      expect((await ctx.owner.importJob.findUniqueOrThrow({ where: { id: job.id } })).status).toBe('VALIDATED');
+      items.mode = 'ok';
+      await commit(smA, job.id).expect(200);
+    });
+
+    it('refuses an unknown body field', async () => {
+      const job = (await upload(smA, await twoRows(), { kind: 'ITEMS' }).expect(201)).body as { id: string };
+      await commit(smA, job.id, { acceptNegative: 'yes' }).expect(422);
+    });
+  });
+
+  describe('grants (D-039)', () => {
+    it('raseed_app may SELECT and INSERT, UPDATE only the outcome columns, and never DELETE', async () => {
+      const job = (await upload(smA, await twoRows(), { kind: 'ITEMS' }).expect(201)).body as { id: string };
+      const granted = await ctx.owner.$queryRawUnsafe<{ column_name: string }[]>(
+        `SELECT column_name FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'import_jobs'
+           AND has_column_privilege('raseed_app', 'public.import_jobs', column_name, 'UPDATE')`,
+      );
+      expect(granted.map((r) => r.column_name).sort()).toEqual(['committedAt', 'committedById', 'issues', 'status', 'summary']);
+      const table = await ctx.owner.$queryRawUnsafe<{ s: boolean; i: boolean; u: boolean; d: boolean; auth: boolean }[]>(
+        `SELECT has_table_privilege('raseed_app', 'public.import_jobs', 'SELECT') AS s,
+                has_table_privilege('raseed_app', 'public.import_jobs', 'INSERT') AS i,
+                has_table_privilege('raseed_app', 'public.import_jobs', 'UPDATE') AS u,
+                has_table_privilege('raseed_app', 'public.import_jobs', 'DELETE') AS d,
+                has_any_column_privilege('raseed_auth', 'public.import_jobs', 'SELECT, INSERT, UPDATE, REFERENCES') AS auth`,
+      );
+      expect(table[0]).toEqual({ s: true, i: true, u: false, d: false, auth: false });
+
+      const tenant = { companyId: a.companyId, userId: a.userId, role: 'STORES_MANAGER' as const, homeProjectId: null };
+      const asApp = (sql: string) => prisma.runInTenant(tenant, (db) => db.$executeRawUnsafe(sql, job.id));
+      expect((await pgRejection(asApp(`DELETE FROM "import_jobs" WHERE "id" = $1::uuid`))).code).toBe('42501');
+      expect((await pgRejection(asApp(`UPDATE "import_jobs" SET "rows" = '[]'::jsonb WHERE "id" = $1::uuid`))).code).toBe('42501');
+      expect((await pgRejection(asApp(`UPDATE "import_jobs" SET "rowsSha256" = "rowsSha256" WHERE "id" = $1::uuid`))).code).toBe('42501');
+      await expect(asApp(`UPDATE "import_jobs" SET "status" = 'INVALID', "issues" = '[]'::jsonb WHERE "id" = $1::uuid`)).resolves.toBe(1);
+    });
+  });
+});

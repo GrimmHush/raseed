@@ -138,6 +138,7 @@ model Company {
   assets              Asset[]
   assetAssignments    AssetAssignment[]
   fieldDefinitions    FieldDefinition[]
+  importJobs          ImportJob[]
 
   @@map("companies")
 }
@@ -203,6 +204,7 @@ model Project {
   planLines        PlanLine[]
   itemSettings     ProjectItemSetting[]
   assetAssignments AssetAssignment[]
+  importJobs       ImportJob[]
 
   @@unique([companyId, name])
   // Target of the composite (companyId, id) foreign keys that stop a cross-tenant reference.
@@ -246,6 +248,8 @@ model User {
   editRequestsDecided EditRequest[]     @relation("EditRequestDecidedBy")
   assetsIssued        AssetAssignment[] @relation("AssetAssignmentIssuedBy")
   assetsReturned      AssetAssignment[] @relation("AssetAssignmentReturnedBy")
+  importsCreated      ImportJob[]       @relation("ImportJobCreatedBy")
+  importsCommitted    ImportJob[]       @relation("ImportJobCommittedBy")
 
   @@unique([companyId, id])
   @@index([companyId, active])
@@ -687,4 +691,54 @@ model FieldDefinition {
   @@unique([companyId, entity, key])
   @@unique([companyId, id])
   @@map("field_definitions")
+}
+
+enum ImportKind {
+  ITEMS
+  OPENING_BALANCES
+  MOVEMENTS
+  ASSETS
+  PLAN_LINES
+}
+
+enum ImportStatus {
+  INVALID
+  VALIDATED
+  COMMITTED
+}
+
+/// One uploaded import file and its report (D-039). Never deleted (no DELETE grant): a job is the
+/// saved import report. Column UPDATE only on status, issues, summary, committedById, committedAt,
+/// so the parsed rows, their hash and the file identity are fixed at upload. `rows` holds only the
+/// reader's normalised ImportCell shapes (A1); `rowsSha256` is the sha256 of their canonical JSON.
+model ImportJob {
+  id            String       @id @default(uuid()) @db.Uuid
+  companyId     String       @db.Uuid
+  kind          ImportKind
+  /// Set for the three project kinds (OPENING_BALANCES, MOVEMENTS, PLAN_LINES).
+  projectId     String?      @db.Uuid
+  status        ImportStatus
+  fileName      String       @db.VarChar(255)
+  fileSha256    String       @db.Char(64)
+  rowsSha256    String       @db.Char(64)
+  /// The workbook's date system: Mac workbooks may count serials from 1904 (D-040).
+  date1904      Boolean
+  rowCount      Int
+  rows          Json
+  issues        Json
+  summary       Json?
+  createdById   String       @db.Uuid
+  createdAt     DateTime     @default(now())
+  committedById String?      @db.Uuid
+  committedAt   DateTime?
+
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  project     Project? @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: NoAction)
+  createdBy   User     @relation("ImportJobCreatedBy", fields: [companyId, createdById], references: [companyId, id], onDelete: NoAction)
+  committedBy User?    @relation("ImportJobCommittedBy", fields: [companyId, committedById], references: [companyId, id], onDelete: NoAction)
+
+  @@unique([companyId, id])
+  @@index([companyId, createdAt])
+  @@index([companyId, kind, projectId, status])
+  @@map("import_jobs")
 }
