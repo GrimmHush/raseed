@@ -261,7 +261,7 @@ export interface BalanceCheck {
  *   available = cached balance − queued outbound + queued inbound   (same project and item)
  *
  * Only the signed-in user's queue counts: another user's entries may never be sent. Over a fresh
- * cache (asOf within the hour) it is `block`, with the online over-issue message; over a stale cache
+ * cache (fetched within the hour by the device clock, and not marked stale by a sync since) it is `block`, with the online over-issue message; over a stale cache
  * it is `warn` ("will be checked when it syncs"); with no cache at all it is `warn`, never `block`.
  * The server stays authoritative either way.
  */

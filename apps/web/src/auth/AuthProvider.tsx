@@ -2,7 +2,9 @@ import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode,
 } from 'react';
 import { DEFAULT_TIMEZONE, ERROR_CODES, type LoginInput, type SignupInput } from '@raseed/shared';
-import { ApiError, NETWORK_ERROR, USER_CHANGED, apiFetch, type FetchOptions } from '../api/client';
+import {
+  ApiError, NETWORK_ERROR, REQUEST_TIMEOUT_MS, USER_CHANGED, apiFetch, withTimeout, type FetchOptions,
+} from '../api/client';
 import { setLocale } from '../i18n';
 import {
   clearSessionData, isLogoutPending, readSnapshot, requestPersistentStorage, saveSnapshot, setLogoutPending,
@@ -115,7 +117,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // share one /auth/refresh request instead of racing the rotating cookie.
   const inflight = useRef<Promise<Session> | null>(null);
   const refreshSession = useCallback((): Promise<Session> => {
-    inflight.current ??= apiFetch<Session>('/auth/refresh', { method: 'POST', body: '{}' }).finally(() => {
+    // A half-open connection must not hold every caller (the sync engine among them) forever: after
+    // the timeout the refresh fails as NETWORK, which offline handling already expects.
+    inflight.current ??= withTimeout(
+      REQUEST_TIMEOUT_MS,
+      (signal) => apiFetch<Session>('/auth/refresh', { method: 'POST', body: '{}', signal }),
+    ).finally(() => {
       inflight.current = null;
     });
     return inflight.current;

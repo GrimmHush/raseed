@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider, useAuth } from '../auth/AuthProvider';
 import { initI18n } from '../i18n';
@@ -28,6 +28,7 @@ function Probe() {
     <>
       <p data-testid="auth">{s ? `in:${s.user.id}:${offline ? 'offline' : 'online'}` : `out:${notice ?? 'none'}`}</p>
       <p data-testid="sync">{sync?.stopped ? 'stopped' : 'running'}:{sync?.lastError?.code ?? 'none'}</p>
+      <p data-testid="syncing">{sync?.syncing ? 'syncing' : 'idle'}</p>
     </>
   );
 }
@@ -144,5 +145,48 @@ describe('OfflineProvider (D-046)', () => {
     await waitFor(() => expect(screen.getByTestId('auth')).toHaveTextContent('out:SESSION_REPLACED'));
     expect(screen.getByTestId('sync')).toHaveTextContent('stopped');
     expect(await hasPending('u1')).toBe(true);
+  });
+
+  it('gives up a refresh that never settles after 60 s: the engine retries and stops showing syncing', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    /** React and fake-indexeddb settle on setImmediate, which stays real. */
+    const until = async (check: () => boolean) => {
+      for (let i = 0; i < 500; i += 1) {
+        if (check()) return;
+        await act(async () => { await new Promise((resolve) => setImmediate(resolve)); });
+      }
+      throw new Error('until: condition never held');
+    };
+    try {
+      await enqueueCommand({ type: 'ISSUE', payload: { qty: '1' }, userId: 'u1', userName: 'Saif', deviceId: 'd' });
+      let refreshes = 0;
+      stubApi({
+        '/auth/refresh': (init) => {
+          refreshes += 1;
+          if (refreshes === 1) return reply(200, session);
+          // A half-open connection: no answer, ever, unless the request is aborted.
+          return new Promise((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+          });
+        },
+        '/sync/reference': reply(200, snapshot),
+        // An expired token, so the engine's call refreshes first.
+        '/sync/commands': reply(401, { code: 'UNAUTHENTICATED' }),
+      });
+      renderProviders();
+
+      await until(() => refreshes === 2 && screen.getByTestId('syncing').textContent === 'syncing');
+      await act(async () => { await vi.advanceTimersByTimeAsync(59_999); });
+      expect(screen.getByTestId('syncing')).toHaveTextContent('syncing');
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      await until(() => screen.getByTestId('syncing').textContent === 'idle');
+
+      expect(screen.getByTestId('sync')).toHaveTextContent('running:NETWORK');
+      // A missing connection is not a refused session: still signed in, entry kept.
+      expect(screen.getByTestId('auth')).toHaveTextContent('in:u1');
+      expect(await hasPending('u1')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

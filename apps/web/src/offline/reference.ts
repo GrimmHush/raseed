@@ -10,9 +10,10 @@ const ROW = 'snapshot';
 /**
  * Bumped (in the same transaction) by every sync that applied something: the cached balances no
  * longer include those entries, and the outbox no longer counts them. A refresh that started before
- * the bump writes its data marked stale.
+ * the bump writes its data marked stale. Kept in the `session` table, which neither a refresh's
+ * `reference.clear()` nor a sign-out's clear touches, so it only ever goes up.
  */
-const GENERATION = 'generation';
+const GENERATION = 'referenceGeneration';
 
 /** B8: a cache older than this cannot refuse an entry, only warn about it. */
 export const REFERENCE_STALE_MS = 60 * 60 * 1000;
@@ -30,9 +31,10 @@ export interface CachedReference {
   data: SyncReference;
 }
 
-async function readGeneration(): Promise<number> {
+/** The stale counter; exported for tests. It only ever goes up. */
+export async function readGeneration(): Promise<number> {
   try {
-    const value = (await db.reference.get(GENERATION))?.value;
+    const value = (await db.session.get(GENERATION))?.value;
     return typeof value === 'number' ? value : 0;
   } catch {
     return 0;
@@ -41,11 +43,11 @@ async function readGeneration(): Promise<number> {
 
 /**
  * Marks the cache stale until the next refresh succeeds. Called inside the sync engine's transaction
- * that files applied results, which must include `db.reference`.
+ * that files applied results, which must include `db.reference` and `db.session`.
  */
 export async function markReferenceStaleInTransaction(): Promise<void> {
   const generation = (await readGeneration()) + 1;
-  await db.reference.put({ key: GENERATION, value: generation });
+  await db.session.put({ key: GENERATION, value: generation });
   const row = await db.reference.get(ROW);
   if (row) await db.reference.put({ key: ROW, value: { ...(row.value as CachedReference), fetchedAt: null } });
 }
@@ -69,13 +71,12 @@ export async function refreshReference(fetchReference: () => Promise<SyncReferen
   await queueLocalWrite(async () => {
     const snapshot = await readSnapshot();
     if (snapshot?.user.id !== userId) return;
-    await db.transaction('rw', db.reference, async () => {
+    await db.transaction('rw', db.reference, db.session, async () => {
       const now = await readGeneration();
       await db.reference.clear();
       // A sync applied entries while this was in flight: the data may predate them.
       const value: CachedReference = { userId, asOf: data.asOf, fetchedAt: now === generation ? startedAt : null, data };
       await db.reference.put({ key: ROW, value });
-      await db.reference.put({ key: GENERATION, value: now });
     });
     written = true;
   });

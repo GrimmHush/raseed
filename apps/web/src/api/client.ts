@@ -25,14 +25,22 @@ export interface FetchOptions {
 }
 
 /**
- * An AbortSignal that fires after `ms`. Built on setTimeout rather than `AbortSignal.timeout`, which
- * not every supported browser has; an aborted fetch surfaces as NETWORK.
+ * Runs `request` with an AbortSignal that fires after `ms`, and clears the timer once the request
+ * settles. Built on setTimeout rather than `AbortSignal.timeout`, which not every supported browser
+ * has (and which no test clock can drive). An aborted fetch surfaces as NETWORK.
  */
-export function timeoutSignal(ms: number): AbortSignal {
+export async function withTimeout<T>(ms: number, request: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController();
-  setTimeout(() => controller.abort(), ms);
-  return controller.signal;
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await request(controller.signal);
+  } finally {
+    clearTimeout(timer);
+  }
 }
+
+/** D-046: a sync or refresh call that hangs on a half-open site connection is given up after this. */
+export const REQUEST_TIMEOUT_MS = 60_000;
 
 export class ApiError extends Error {
   constructor(
