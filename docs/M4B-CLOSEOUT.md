@@ -341,7 +341,7 @@ converter.
    in the API's Docker image.
 
    Two rulings of the final whole-branch review:
-   - **Ruling F-8:** `ALREADY_IMPORTED` must not be defeated by a custom-field definition change. (As built: `rowsSha256` is `sheetRowsSha256` over the loaded sheet, header texts plus every non-blank column's cells in sheet order, blank and example rows skipped, row numbers out; `rows` unchanged. Deviation: the issue report's own `Issues / المشاكل` column is not hashed, or a re-uploaded report of a committed job would pass the guard. Jobs committed before it hold a hash of the old meaning: accepted pre-release, D-039.) Cost if wrong: one hash function.
+   - **Ruling F-8:** `ALREADY_IMPORTED` must not be defeated by a custom-field definition change. (As built: `rowsSha256` is `sheetRowsSha256` over the loaded sheet, header texts plus every non-blank column's cells in sheet order, blank and example rows skipped, row numbers out; `rows` unchanged. Deviation: the issue report's own `Issues / المشاكل` column is not hashed, or a re-uploaded report of a committed template-shaped job would pass the guard. Narrowing: a file whose header is not the template's bilingual one (English-only labels, an unknown or missing optional column) hashes differently from its own issue report, so that re-uploaded report is not caught; the rows-based hash caught it. Jobs committed before it hold a hash of the old meaning: accepted pre-release, D-039.) Cost if wrong: one hash function.
    - **Ruling F-9:** `DATE_MAY_BE_SWAPPED` also on MOVEMENT custom DATE fields on the rows that validate custom fields. (As built: `swappedCustomDateIssues`; ITEMS' custom DATE fields are not flagged, the ruling naming only the movement rows. D-040 amended.)
 
 ## Known gaps in the record itself
@@ -350,6 +350,11 @@ converter.
   workbook before the rows are counted; the 5 MB byte cap bounds the upload, not what it expands to
   (A2, D-039). A highly compressed file (a zip bomb, or many formatted empty rows) can still expand
   large in memory before `IMPORT_TOO_LARGE` can refuse it.
+- **A re-uploaded issue report of a non-template-shaped file is not `ALREADY_IMPORTED`** (Ruling
+  F-8's sheet hash counts header texts and every column; the report rewrites both). Its rows would
+  re-validate normally: MOVEMENTS would double, OPENING_BALANCES gives `ALREADY_EXISTS`.
+- **The guide screenshots were not re-captured after the final fix wave**, which added detail lines
+  to the preview; step 5's capture may differ on the next `pnpm guide:screenshots`.
 - **The preview table is not paged.** A file with thousands of issues renders every one as a table
   row in the preview; the issue report is the way through such a file, but the screen can be slow.
 - **`rowsSha256` changed meaning in the final fix wave** (Ruling F-8): a job committed before it
