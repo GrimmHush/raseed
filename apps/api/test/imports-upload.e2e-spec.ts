@@ -225,6 +225,18 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       expect(items.validated[0]!.rows).toEqual(rows);
     });
 
+    it('the same file hashes the same rows whatever custom fields the company defines meanwhile', async () => {
+      const file = await twoRows();
+      const first = (await upload(smA, file, { kind: 'ITEMS' }).expect(201)).body as { id: string };
+      await ctx.owner.fieldDefinition.create({
+        data: { companyId: a.companyId, entity: 'ITEM', key: 'brand', labelEn: 'Brand', type: 'TEXT', required: true },
+      });
+      const second = (await upload(smA, file, { kind: 'ITEMS' }).expect(201)).body as { id: string };
+      const [j1, j2] = await Promise.all([first.id, second.id].map((id) => ctx.owner.importJob.findUniqueOrThrow({ where: { id } })));
+      expect(j2!.rowsSha256).toBe(j1!.rowsSha256);
+      expect(j2!.rows).toEqual(j1!.rows);
+    });
+
     it('a row with errors gives status INVALID', async () => {
       const file = await itemsWorkbook([['', 'No code', '', 'Cat', 'pcs'], ['OK-1', 'Fine', '', 'Cat', 'pcs']]);
       const res = await upload(smA, file, { kind: 'ITEMS' }).expect(201);

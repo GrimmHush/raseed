@@ -41,5 +41,6 @@ describe('import issue schemas', () => {
     expect(importCommitBodySchema.parse({})).toEqual({});
     expect(importCommitBodySchema.parse({ acceptNegative: true })).toEqual({ acceptNegative: true });
     expect(importCommitBodySchema.safeParse({ acceptNegative: 'yes' }).success).toBe(false);
+    expect(importCommitBodySchema.safeParse({ acceptNegative: true, force: true }).success).toBe(false);
   });
 });

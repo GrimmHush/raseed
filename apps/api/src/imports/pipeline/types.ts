@@ -6,8 +6,10 @@ import type { ImportCell, ImportIssue, ImportKindValue } from '@raseed/shared';
  *
  * - `row` is the sheet row number (the header is row 1), so issues point at what the user sees.
  * - `cells` has every template column key, null when the file lacks the column or the cell is blank.
- * - `custom` has every active custom field key the template offered (ITEM for ITEMS, MOVEMENT for
- *   MOVEMENTS), apart from `cells` because a custom key may repeat a built-in one (`notes`).
+ * - `custom` has the company custom fields (ITEM for ITEMS, MOVEMENT for MOVEMENTS) whose column the
+ *   file HAS, keyed by field key; a field with no column is absent, not null, so the stored rows and
+ *   `rowsSha256` depend only on the file. Apart from `cells` because a custom key may repeat a
+ *   built-in one (`notes`).
  */
 export interface ParsedRow {
   row: number;

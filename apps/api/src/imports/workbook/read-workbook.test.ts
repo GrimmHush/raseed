@@ -184,6 +184,17 @@ describe('readWorkbook (D-040, A1, A2, A6)', () => {
     expect(out.rows[0]!.custom).toEqual({ brand: { t: 's', v: 'Acme' }, notes: { t: 's', v: 'custom notes' } });
   });
 
+  it('keeps a custom field the file has no column for out of `custom`, so the rows depend only on the file', async () => {
+    const buf = await book((ws) => {
+      ws.addRow(HEADERS);
+      ws.addRow(['A-1', 'One', '', 'Cat', 'pcs']);
+    });
+    const without = await readWorkbook(buf, ITEMS, []);
+    const withDefs = await readWorkbook(buf, ITEMS, [{ key: 'brand', labelEn: 'Brand', labelAr: '' }]);
+    expect(withDefs.rows[0]!.custom).toEqual({});
+    expect(withDefs.rows).toEqual(without.rows);
+  });
+
   it('lists unknown columns as UNKNOWN_COLUMN warnings on row 0 and ignores their cells', async () => {
     const buf = await book((ws) => {
       ws.addRow([...HEADERS, 'Colour', null]);
