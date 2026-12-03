@@ -21,18 +21,25 @@ import of the pilot's history (§14) will.
 - The delta gains a required `replaces: readonly { replacementId: string; targetId: string }[]`.
   Callers with nothing to report pass `[]`, the same convention as `voidedIds`. Only the correction
   path (`CorrectionsService.correctMovement`) passes a non-empty one.
-- An added position at R is forgiven when both hold:
-  - T was negative in the before-replay;
+- An added position at R is forgiven when all three hold (controller ruling T5-c):
+  - R is named in `replaces` and its target T is in the same ledger;
+  - the before-replay's running balance at R's own sort position -- the balance after every live
+    before-row that sorts ahead of R in the movement order (`movement-order.ts`), or 0 if none --
+    is negative;
   - R's running balance after the request (`balanceQty` in the after-replay) is greater than or
-    equal to T's running balance before it (`balanceQty` in the before-replay).
+    equal to that before-balance.
+- R is judged at the spot it lands, not at T's: its `occurredAt` comes from the request body and its
+  `createdAt` is now, so it can sort elsewhere than T did (moved to another date, or after a row
+  entered later at the same instant).
 - Every other added position is still refused with `INSUFFICIENT_STOCK`. That covers rows after R
   that were not negative before.
-- The comparison is made per ledger. A correction onto a different item puts R in a ledger T was
-  never in, so T is not in that ledger's before-replay and nothing is forgiven there.
+- A correction onto a different item puts R in a ledger T was never in, so nothing is forgiven there.
 
 **Consequences.**
 - A correction that lowers the issue inside a stretch passes, and so does one that leaves the
-  balance exactly where it was (a tag-only correction). One that deepens its own position is refused.
+  balance exactly where it was (a tag-only correction, even when it now sorts after a same-instant
+  row). One that deepens its position is refused, and so is one moved to a spot where the ledger
+  was not negative before.
 - A plain new movement back-dated into the stretch is still refused at its own position, as D-016 says.
 - A void of an inbound row that deepens positions that were already negative still passes, as under
   D-016 (positions, not depths, are judged). It is restated here so no one reads the amendment as
@@ -1058,7 +1065,7 @@ the rows after a legitimate receipt are still negative, and legitimate.
     therefore mandatory, and a caller with nothing to report passes `[]`. A void path that forgot
     its `voidedIds` would rebuild a "before" with the void already applied and could pass a
     request that created a negative, so the omission has to be visible at the call site.
-- **Amended 2026-12-03 by D-037** (a correction's replacement may take over its target's negative position).
+- **Amended 2026-12-03 by D-037** (a correction's replacement may land in a stretch that was already negative, if it leaves the balance at its own position no lower than it was).
 
 ---
 

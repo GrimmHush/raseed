@@ -375,6 +375,45 @@ describe('ValuationService.assertNoNewNegatives', () => {
       ).rejects.toMatchObject({ details: { negativeAt: [B, R, F], addedAt: [F] } });
     });
 
+    /**
+     * Ruling T5-c: R is judged where it lands. Moved earlier, to a spot where the ledger held stock,
+     * it creates a negative D-016 forbids, however deep T's old position was.
+     */
+    it('refuses a replacement moved earlier to a spot that was not negative before', async () => {
+      // Receipt 10 (d1), issue 15 (d2, -5), receipt 20 (d2.5, 15), T: issue 22 (d3, -7), receipt 20 (d5, 13).
+      // T corrected to an issue of 12 dated d1.5: after, 10, R -2, -17, 3, 23 -- but before, d1.5 held 10.
+      const E = '12121212-1212-4212-8212-121212121212';
+      const { service } = guardOver([
+        ledgerRow(A, 'IN', '10', 10),
+        { ...ledgerRow(R, 'OUT', '12', 15), createdAt: new Date(100) },
+        ledgerRow(B, 'OUT', '15', 20),
+        ledgerRow(E, 'IN', '20', 25),
+        { ...ledgerRow(T, 'OUT', '22', 30), voided: true },
+        { ...ledgerRow(V, 'IN', '22', 30), type: 'VOID', unitPrice: null, voidsMovementId: T, createdAt: new Date(101) },
+        ledgerRow(D, 'IN', '20', 50),
+      ]);
+      await expect(judge(service)).rejects.toMatchObject({
+        code: ERROR_CODES.INSUFFICIENT_STOCK,
+        details: { negativeAt: [R, B], addedAt: [R] },
+      });
+    });
+
+    it('passes a tag-only correction that sorts after a same-instant row entered later (-8 at its own spot)', async () => {
+      // T: issue 2 at instant 3 (-7); Y: issue 1 at the same instant, entered later (-8). R keeps T's
+      // occurredAt but is entered now, so it sorts after Y, where the ledger already read -8.
+      const Y = '56565656-5656-4656-8656-565656565656';
+      const { service } = guardOver([
+        ledgerRow(A, 'IN', '10', 1),
+        ledgerRow(B, 'OUT', '15', 2),
+        { ...ledgerRow(T, 'OUT', '2', 3), voided: true },
+        { ...ledgerRow(Y, 'OUT', '1', 3), createdAt: new Date(4) },
+        { ...ledgerRow(R, 'OUT', '2', 3), createdAt: new Date(10) },
+        { ...ledgerRow(V, 'IN', '2', 3), type: 'VOID', unitPrice: null, voidsMovementId: T, createdAt: new Date(11) },
+        ledgerRow(D, 'IN', '20', 5),
+      ]);
+      await expect(judge(service)).resolves.toBeUndefined();
+    });
+
     it('forgives nothing when the target sits in another ledger (a correction onto a different item)', async () => {
       // R's ledger alone: the target T is not among its rows, so nothing was there to take over.
       const { service } = guardOver([ledgerRow(A, 'IN', '1', 1), { ...ledgerRow(R, 'OUT', '2', 3), createdAt: new Date(10) }]);
