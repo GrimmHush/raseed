@@ -262,6 +262,33 @@ describe('imports: ITEMS, ASSETS and PLAN_LINES pipelines (D-041)', () => {
   });
 
   describe('ASSETS', () => {
+    it('the same ASSETS data committed twice at once: one commits, the other is ALREADY_IMPORTED (A6)', async () => {
+      const file = () =>
+        workbook('ASSETS', [
+          ['Mixer', 'Plant', 1200, 2, 'M-1;M-2', null],
+          ['Ladder', null, '١٥٠', '3', null, 'aluminium'],
+        ]);
+      const first = await upload(await file(), { kind: 'ASSETS' }).expect(201);
+      const second = await upload(await file(), { kind: 'ASSETS' }).expect(201);
+      expect([first.body.status, second.body.status]).toEqual(['VALIDATED', 'VALIDATED']);
+      const results = await Promise.all([commit(first.body.id), commit(second.body.id)]);
+      expect(results.map((r) => r.status)).toEqual([200, 200]);
+      expect(results.map((r) => r.body.status).sort()).toEqual(['COMMITTED', 'INVALID']);
+      const loser = results.find((r) => r.body.status === 'INVALID')!;
+      expect(pick(loser.body.issues)).toEqual([{ row: 0, column: null, code: 'ALREADY_IMPORTED', severity: 'ERROR' }]);
+      expect(await ctx.owner.asset.count({ where: { companyId: a.companyId } })).toBe(2);
+      expect(await committedAudits()).toBe(1);
+
+      // Uploaded again afterwards: refused at the preview.
+      const third = await upload(await file(), { kind: 'ASSETS' }).expect(201);
+      expect(third.body.status).toBe('INVALID');
+      expect(pick(third.body.issues)).toEqual([
+        { row: 0, column: null, code: 'ALREADY_IMPORTED', severity: 'ERROR' },
+        { row: 3, column: 'name', code: 'DUPLICATE_NAME', severity: 'WARNING' },
+        { row: 4, column: 'name', code: 'DUPLICATE_NAME', severity: 'WARNING' },
+      ]);
+    });
+
     it('a repeated or existing name is a DUPLICATE_NAME warning only; commit creates the assets', async () => {
       await ctx.owner.asset.create({ data: { companyId: a.companyId, name: 'Drill', unitPrice: '100', totalQty: 1 } });
       // name, category, unitPrice, totalQty, serialNumbers, notes

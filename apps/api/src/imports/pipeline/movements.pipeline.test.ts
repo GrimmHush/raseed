@@ -2,7 +2,8 @@ import { HttpStatus } from '@nestjs/common';
 import { ERROR_CODES } from '@raseed/shared';
 import { DomainException } from '../../common/errors/domain.exception';
 import type { ImportedMovement } from '../../movements/movements.service';
-import { matchMovementType, movementColumn, previewRow, writeImportedLedgers } from './movements.pipeline';
+import { previewRow } from './ledger-import';
+import { matchMovementType, movementColumn, writeImportedLedgers } from './movements.pipeline';
 
 const P = '11111111-1111-4111-8111-111111111111';
 const I1 = '22222222-2222-4222-8222-222222222222';

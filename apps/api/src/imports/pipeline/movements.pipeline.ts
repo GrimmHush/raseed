@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { HttpStatus, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { ZodTypeAny } from 'zod';
 import {
-  createItemSchema,
   CustomFieldEntity,
   dayInZone,
   ERROR_CODES,
@@ -15,7 +14,6 @@ import {
   movementInputByType,
   ProjectListKind,
   ReturnReason,
-  roundQty,
   zonedDayBounds,
   type ImportIssue,
   type MovementImportTypeValue,
@@ -24,19 +22,17 @@ import {
 import { ItemsService } from '../../catalog/items.service';
 import { DomainException } from '../../common/errors/domain.exception';
 import { CustomFieldsService } from '../../custom-fields/custom-fields.service';
-import { entryFor, MovementsService, type EntryInput, type ImportedMovement } from '../../movements/movements.service';
+import { MovementsService, type EntryInput, type ImportedMovement } from '../../movements/movements.service';
 import { matchTag, ProjectListsService } from '../../project-lists/project-lists.service';
 import { PrismaService } from '../../prisma/prisma.service';
-import { ledgerKey, ValuationService, type LedgerKey } from '../../valuation/valuation.service';
-import { addedNegatives, PREVIEW_CREATED_AT, type PreviewFileRow } from './ledger-preview';
+import { ValuationService, type LedgerKey } from '../../valuation/valuation.service';
+import { codeField, distinctKeys, itemCodesOf, lockFileLedgers, negativeIssues, type AcceptedRow } from './ledger-import';
 import { ImportPipelineRegistry } from './registry';
-import { cellText, issue, readCell, readCustomFields, readRow, zodIssues, type CellValue } from './row-schema';
+import { cellText, issue, readCustomFields, readRow, zodIssues, type CellValue } from './row-schema';
 import type { ImportPipeline, ParsedRow, PipelineContext } from './types';
 
 const COLUMNS = IMPORT_TEMPLATES.MOVEMENTS.columns;
 const ITEM_CODE_COLUMN = COLUMNS.find((c) => c.key === 'itemCode')!;
-/** An item code is the catalog's code rule (trimmed, upper case), so 'cem-001' names CEM-001. */
-const codeField = createItemSchema.innerType().shape.code;
 /** Stands in for an unknown item so the row's other columns are still judged by the schema. */
 const NO_ITEM = '00000000-0000-4000-8000-000000000000';
 
@@ -178,27 +174,11 @@ export class MovementsImportPipeline implements ImportPipeline, OnModuleInit {
     this.registry.register(this);
   }
 
-  /** The item codes the rows name, under the catalog's code rule. */
-  private codesOf(rows: readonly ParsedRow[], ctx: PipelineContext): string[] {
-    return rows.flatMap((parsed) => {
-      const read = readCell(parsed.row, ITEM_CODE_COLUMN, parsed.cells['itemCode'] ?? null, ctx);
-      const code = read.ok ? codeField.safeParse(text(read.value)) : undefined;
-      return code?.success ? [code.data] : [];
-    });
-  }
-
-  /**
-   * D-043 step 1, at commit, after the job lock and before the re-validation: every ledger the file
-   * names is locked in ONE `lockLedgers` call (sorted by item, the order every writer shares), so the
-   * item's active flag, the stored ledgers the preview replays and the balances cannot move until the
-   * commit ends. Returns the item ids locked; `validate` refuses to plan a row outside them.
-   */
+  /** D-043 step 1, at commit: every ledger the file names, in one `lockLedgers` call (`lockFileLedgers`). */
   async lockLedgers(rows: ParsedRow[], ctx: PipelineContext): Promise<ReadonlySet<string>> {
     const projectId = ctx.projectId;
     if (projectId === null) throw new Error('MOVEMENTS needs a project');
-    const found = await this.items.findByCodes(this.codesOf(rows, ctx));
-    await this.valuation.lockLedgers(found.map((i) => ({ projectId, itemId: i.id })));
-    return new Set(found.map((i) => i.id));
+    return lockFileLedgers(this.items, this.valuation, projectId, itemCodesOf(rows, ITEM_CODE_COLUMN, ctx));
   }
 
   async validate(rows: ParsedRow[], ctx: PipelineContext): Promise<{ issues: ImportIssue[]; plan: MovementsPlan }> {
@@ -209,13 +189,13 @@ export class MovementsImportPipeline implements ImportPipeline, OnModuleInit {
       this.prisma.db.company.findFirstOrThrow({ select: { timezone: true } }),
       this.customFields.listActive(CustomFieldEntity.MOVEMENT),
       this.lists.loadTagLists(projectId),
-      this.items.findByCodes(this.codesOf(rows, ctx)),
+      this.items.findByCodes(itemCodesOf(rows, ITEM_CODE_COLUMN, ctx)),
     ]);
     const today = dayInZone(new Date(), timezone);
     const itemByCode = new Map(found.map((i) => [i.code, i]));
 
     const issues: ImportIssue[] = [];
-    const accepted: { row: number; code: string; day: string; movement: ImportedMovement; occurredAt: Date }[] = [];
+    const accepted: AcceptedRow[] = [];
 
     rows.forEach((parsed, index) => {
       const { values, issues: cellIssues, failed } = readRow(parsed, COLUMNS, ctx);
@@ -313,21 +293,7 @@ export class MovementsImportPipeline implements ImportPipeline, OnModuleInit {
 
     // A3: the added negative positions of every touched ledger, the stored rows read in one query.
     const keys = distinctKeys(accepted.map((a) => ({ projectId, itemId: a.movement.entry.input.itemId })));
-    const stored = await this.valuation.readLedgers(keys);
-    const codeOfItem = new Map(accepted.map((a) => [a.movement.entry.input.itemId, a.code]));
-    const dayOf = new Map(accepted.map((a) => [a.row, a.day]));
-    for (const key of keys) {
-      const file = accepted.filter((a) => a.movement.entry.input.itemId === key.itemId).map((a) => previewRow(a.row, a.movement, a.occurredAt));
-      for (const neg of addedNegatives(stored.get(ledgerKey(key)) ?? [], file)) {
-        const detail: Record<string, unknown> = {
-          balance: neg.balance,
-          itemCode: codeOfItem.get(key.itemId),
-          day: neg.movementId === null ? dayOf.get(neg.row) : dayInZone(neg.occurredAt, timezone),
-        };
-        if (neg.movementId !== null) detail['movementId'] = neg.movementId;
-        issues.push(issue(neg.row, neg.movementId === null ? 'qty' : null, ImportIssueCode.NEGATIVE_BALANCE, { severity: 'WARNING', detail }));
-      }
-    }
+    issues.push(...negativeIssues(keys, await this.valuation.readLedgers(keys), accepted, timezone));
 
     const planned = accepted.map((a) => a.movement);
     return {
@@ -345,30 +311,6 @@ export class MovementsImportPipeline implements ImportPipeline, OnModuleInit {
     const movements = await writeImportedLedgers(this.movements, this.valuation, { keys, rows }, { acceptNegative: ctx.acceptNegative, jobId: ctx.jobId });
     return { movements, pricePending };
   }
-}
-
-function distinctKeys(keys: readonly LedgerKey[]): LedgerKey[] {
-  return [...new Map(keys.map((k) => [ledgerKey(k), k])).values()];
-}
-
-/** A planned row as the engine will replay it once written: the same `entryFor` mapping the write uses. */
-export function previewRow(row: number, movement: ImportedMovement, occurredAt: Date): PreviewFileRow {
-  const { direction, specific } = entryFor(movement.entry);
-  return {
-    row,
-    id: movement.id,
-    type: movement.entry.type,
-    direction,
-    qty: roundQty(movement.entry.input.qty).toString(),
-    unitPrice: specific.unitPrice == null ? null : String(specific.unitPrice),
-    pricePending: specific.pricePending ?? false,
-    sourceUnitCost: null,
-    sourceMovementId: specific.sourceMovementId ?? null,
-    voided: false,
-    voidsMovementId: null,
-    occurredAt,
-    createdAt: PREVIEW_CREATED_AT,
-  };
 }
 
 /** A row's cells as its type's create schema input (D-041). */

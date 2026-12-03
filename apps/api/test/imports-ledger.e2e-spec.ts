@@ -478,4 +478,183 @@ describe('imports: MOVEMENTS, the negative warning and the commit path (D-041 to
       expect(await ctx.owner.movement.count({ where: { companyId: a.companyId } })).toBe(0);
     });
   });
+
+  describe('OPENING_BALANCES (D-041)', () => {
+    const OB = IMPORT_TEMPLATES.OPENING_BALANCES.columns;
+    /** itemCode, qty, unitCost, date. */
+    async function obBook(rows: unknown[][]): Promise<Buffer> {
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet('data');
+      ws.addRow(OB.map((c) => bilingualHeader(c)));
+      for (const r of rows) ws.addRow(r);
+      return Buffer.from(await wb.xlsx.writeBuffer());
+    }
+    const uploadOb = (file: Buffer, projectId = a.projectId) =>
+      request(server()).post('/imports').set(auth(sm)).field('kind', 'OPENING_BALANCES').field('projectId', projectId).attach('file', file, { filename: 'ob.xlsx', contentType: XLSX });
+
+    it('two items pass beside the movements already in their ledgers, each at day start + N ms, from mixed cells', async () => {
+      // Other existing movements do not block an opening balance: one receipt already in each ledger.
+      await post('/movements/receipt', { projectId: a.projectId, itemId: cem.id, qty: '5', unitPrice: '4', occurredAt: '2026-08-10T09:00:00.000Z' }).expect(201);
+      await post('/movements/receipt', { projectId: a.projectId, itemId: til.id, qty: '1', unitPrice: '3', occurredAt: '2026-08-10T09:00:00.000Z' }).expect(201);
+      const res = await uploadOb(
+        await obBook([
+          ['cem-001', 100, '2.5', serial('2026-08-01')],
+          ['TIL-002', '١٢', 3, '2/8/2026'],
+        ]),
+      ).expect(201);
+      expect(res.body).toMatchObject({ status: 'VALIDATED', issues: [] });
+      const done = await commit(res.body.id).expect(200);
+      expect(done.body).toMatchObject({ status: 'COMMITTED', summary: { openingBalances: 2 } });
+      expect(await ctx.owner.auditLog.count({ where: { companyId: a.companyId, action: 'IMPORT_COMMITTED' } })).toBe(1);
+
+      const cemRows = await movements(cem.id);
+      expect(cemRows.map((m) => [m.type, m.direction, m.qty.toString(), m.unitPrice?.toString() ?? null, m.occurredAt.getTime()])).toEqual([
+        ['OPENING_BALANCE', 'IN', '100', '2.5', startOf('2026-08-01') + 1],
+        ['RECEIPT', 'IN', '5', '4', Date.parse('2026-08-10T09:00:00.000Z')],
+      ]);
+      const tilRows = await movements(til.id);
+      expect(tilRows.map((m) => [m.type, m.qty.toString(), m.unitPrice?.toString() ?? null, m.occurredAt.getTime()])).toEqual([
+        ['OPENING_BALANCE', '12', '3', startOf('2026-08-02') + 2],
+        ['RECEIPT', '1', '3', Date.parse('2026-08-10T09:00:00.000Z')],
+      ]);
+      expect(cemRows[0]).toMatchObject({ pricePending: false, editWindowFrom: null, createdById: expect.any(String) });
+      const b = await ctx.owner.itemBalance.findFirstOrThrow({ where: { companyId: a.companyId, projectId: a.projectId, itemId: cem.id } });
+      // 100 at 2.5 plus 5 at 4: 105 worth 270.
+      expect([b.qty.toString(), b.value.toString()]).toEqual(['105', '270']);
+    });
+
+    it('a live opening balance, a repeat in the file, an unknown and an inactive item are each refused', async () => {
+      await post('/movements/opening-balance', { projectId: a.projectId, itemId: cem.id, qty: '10', unitCost: '1', occurredAt: '2026-08-01T09:00:00.000Z' }).expect(201);
+      const cat = await ctx.owner.category.findFirstOrThrow({ where: { companyId: a.companyId } });
+      await ctx.owner.item.create({ data: { companyId: a.companyId, code: 'OLD-003', nameEn: 'Old', categoryId: cat.id, unit: 'pc', active: false } });
+      const res = await uploadOb(
+        await obBook([
+          ['CEM-001', 5, 1, '1/8/2026'],
+          ['TIL-002', 5, 1, '1/8/2026'],
+          ['til-002', 6, 1, '2/8/2026'],
+          ['NOPE-9', 1, 1, null],
+          ['OLD-003', 1, 1, null],
+          ['TIL-002', 0, -1, null],
+        ]),
+      ).expect(201);
+      expect(res.body.status).toBe('INVALID');
+      expect(pick(res.body.issues)).toEqual([
+        { row: 2, column: 'itemCode', code: 'ALREADY_EXISTS', severity: 'ERROR' },
+        { row: 4, column: 'itemCode', code: 'DUPLICATE_IN_FILE', severity: 'ERROR' },
+        { row: 5, column: 'itemCode', code: 'UNKNOWN_ITEM', severity: 'ERROR' },
+        { row: 6, column: 'itemCode', code: 'ITEM_INACTIVE', severity: 'ERROR' },
+        { row: 7, column: 'itemCode', code: 'DUPLICATE_IN_FILE', severity: 'ERROR' },
+        { row: 7, column: 'qty', code: 'INVALID_VALUE', severity: 'ERROR' },
+        { row: 7, column: 'unitCost', code: 'INVALID_VALUE', severity: 'ERROR' },
+      ]);
+      expect(res.body.issues[1].detail).toEqual({ firstRow: 3 });
+      expect(await ctx.owner.movement.count({ where: { companyId: a.companyId, type: 'OPENING_BALANCE' } })).toBe(1);
+    });
+
+    it('a blank date is the job\'s createdAt company day, not the commit\'s (A1)', async () => {
+      const res = await uploadOb(
+        await obBook([
+          ['CEM-001', 10, 2, null],
+          ['TIL-002', 4, 1, ''],
+        ]),
+      ).expect(201);
+      expect(res.body).toMatchObject({ status: 'VALIDATED', issues: [] });
+      // The job was made 9 days ago: the opening day is that day, whatever day the commit runs.
+      const createdDay = addDays(today(), -9);
+      await ctx.owner.importJob.update({ where: { id: res.body.id }, data: { createdAt: new Date(startOf(createdDay) + 3_600_000) } });
+      await commit(res.body.id).expect(200);
+      const rows = await ctx.owner.movement.findMany({ where: { companyId: a.companyId }, orderBy: { occurredAt: 'asc' } });
+      expect(rows.map((m) => [m.itemId, m.occurredAt.getTime()])).toEqual([
+        [cem.id, startOf(createdDay) + 1],
+        [til.id, startOf(createdDay) + 2],
+      ]);
+    });
+
+    it('an item deactivated after the upload is ITEM_INACTIVE at commit, nothing written', async () => {
+      const up = await uploadOb(await obBook([['CEM-001', 1, 1, '1/8/2026'], ['TIL-002', 1, 1, '1/8/2026']])).expect(201);
+      expect(up.body.status).toBe('VALIDATED');
+      await ctx.owner.item.update({ where: { id: til.id }, data: { active: false } });
+      const res = await commit(up.body.id).expect(200);
+      expect(res.body.status).toBe('INVALID');
+      expect(pick(res.body.issues)).toEqual([{ row: 3, column: 'itemCode', code: 'ITEM_INACTIVE', severity: 'ERROR' }]);
+      expect(await ctx.owner.movement.count({ where: { companyId: a.companyId } })).toBe(0);
+    });
+
+    it('an opening balance after existing issues lands in the negative stretch and is warned (D-042)', async () => {
+      await ctx.owner.movement.create({
+        data: { companyId: a.companyId, projectId: a.projectId, itemId: cem.id, type: 'ISSUE', direction: 'OUT', qty: '5', occurredAt: new Date('2026-08-01T09:00:00.000Z'), createdById: a.userId },
+      });
+      const res = await uploadOb(await obBook([['CEM-001', 3, 1, '2/8/2026'], ['TIL-002', 3, 1, '2/8/2026']])).expect(201);
+      expect(res.body.status).toBe('VALIDATED');
+      expect(pick(res.body.issues)).toEqual([{ row: 2, column: 'qty', code: 'NEGATIVE_BALANCE', severity: 'WARNING' }]);
+      expect(res.body.issues[0].detail).toEqual({ balance: '-2', itemCode: 'CEM-001', day: '2026-08-02' });
+      await commit(res.body.id).expect(422);
+      await commit(res.body.id, { acceptNegative: true }).expect(200);
+    });
+  });
+
+  describe('ALREADY_IMPORTED (Review Focus 2, A6)', () => {
+    const rows = () => [
+      row({ date: '21/8/2026', type: 'RECEIPT', itemCode: 'CEM-001', qty: 10, unitPrice: 2 }),
+      row({ date: serial('2026-08-22'), type: 'ISSUE', itemCode: 'CEM-001', qty: '2' }),
+      row({ date: '21/8/2026', type: 'RECEIPT', itemCode: 'TIL-002', qty: '٤', unitPrice: '1.5' }),
+      row({ date: '23/8/2026', type: 'ISSUE', itemCode: 'TIL-002', qty: 1 }),
+    ];
+    /** The same rows, re-saved: other workbook properties, column widths and a second sheet, so other bytes. */
+    async function resaved(): Promise<Buffer> {
+      const wb = new ExcelJS.Workbook();
+      wb.creator = 'Someone else';
+      wb.created = new Date('2026-09-01T00:00:00Z');
+      const ws = wb.addWorksheet('Sheet1');
+      ws.addRow(COLUMNS.map((c) => bilingualHeader(c)));
+      ws.addRow([EXAMPLE_MARKER, ...COLUMNS.slice(1).map((c) => c.example)]);
+      for (const r of rows()) ws.addRow(r);
+      ws.getColumn(1).width = 30;
+      wb.addWorksheet('notes').addRow(['checked by the site']);
+      return Buffer.from(await wb.xlsx.writeBuffer());
+    }
+    const hashes = (id: string) => ctx.owner.importJob.findUniqueOrThrow({ where: { id }, select: { fileSha256: true, rowsSha256: true } });
+
+    it('the same MOVEMENTS data, re-saved with other bytes, is ALREADY_IMPORTED on its upload once the first is committed', async () => {
+      const first = await upload(await workbook(rows())).expect(201);
+      expect(first.body.status).toBe('VALIDATED');
+      await commit(first.body.id).expect(200);
+
+      const again = await upload(await resaved()).expect(201);
+      const [h1, h2] = [await hashes(first.body.id), await hashes(again.body.id)];
+      expect(h2.fileSha256).not.toBe(h1.fileSha256);
+      expect(h2.rowsSha256).toBe(h1.rowsSha256);
+      expect(again.body.status).toBe('INVALID');
+      expect(pick(again.body.issues)).toEqual([{ row: 0, column: null, code: 'ALREADY_IMPORTED', severity: 'ERROR' }]);
+      expect(again.body.issues[0].detail).toEqual({ jobId: first.body.id });
+      await commit(again.body.id).expect(422);
+      expect(await ctx.owner.movement.count({ where: { companyId: a.companyId } })).toBe(4);
+
+      // Another project's ledger is not the same import.
+      const other = await ctx.owner.project.create({ data: { companyId: a.companyId, name: 'Site 2' } });
+      const elsewhere = await upload(await workbook(rows()), other.id).expect(201);
+      expect(elsewhere.body).toMatchObject({ status: 'VALIDATED', issues: [] });
+    });
+
+    it('two uploads of the same data, both committed: the second turns INVALID at commit, nothing doubled', async () => {
+      const first = await upload(await workbook(rows())).expect(201);
+      const second = await upload(await resaved()).expect(201);
+      expect([first.body.status, second.body.status]).toEqual(['VALIDATED', 'VALIDATED']);
+      await commit(first.body.id).expect(200);
+      const res = await commit(second.body.id).expect(200);
+      expect(res.body.status).toBe('INVALID');
+      expect(pick(res.body.issues)).toEqual([{ row: 0, column: null, code: 'ALREADY_IMPORTED', severity: 'ERROR' }]);
+      expect(await ctx.owner.movement.count({ where: { companyId: a.companyId } })).toBe(4);
+      expect(await ctx.owner.auditLog.count({ where: { companyId: a.companyId, action: 'IMPORT_COMMITTED' } })).toBe(1);
+    });
+
+    it('two equal jobs committed at once: one commits, the other is ALREADY_IMPORTED', async () => {
+      const first = await upload(await workbook(rows())).expect(201);
+      const second = await upload(await workbook(rows())).expect(201);
+      const results = await Promise.all([commit(first.body.id), commit(second.body.id)]);
+      expect(results.map((r) => r.status)).toEqual([200, 200]);
+      expect(results.map((r) => r.body.status).sort()).toEqual(['COMMITTED', 'INVALID']);
+      expect(await ctx.owner.movement.count({ where: { companyId: a.companyId } })).toBe(4);
+    });
+  });
 });

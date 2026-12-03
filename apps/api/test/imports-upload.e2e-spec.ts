@@ -295,13 +295,11 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       expect(res.body).toEqual({ code: ERROR_CODES.IMPORT_TEMPLATE_MISMATCH, details: { missing: ['category', 'unit'] } });
     });
 
-    it('no file, an unknown kind, or a kind with no pipeline yet gives 422 VALIDATION_FAILED', async () => {
+    it('no file or an unknown kind gives 422 VALIDATION_FAILED', async () => {
       const file = await twoRows();
       expect((await upload(smA, null, { kind: 'ITEMS' }).expect(422)).body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
       expect((await upload(smA, file, { kind: 'TRANSFERS' }).expect(422)).body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
-      // ITEMS, ASSETS and PLAN_LINES have real pipelines since Task 3; OPENING_BALANCES has none yet.
-      const unregistered = await upload(smA, file, { kind: 'OPENING_BALANCES', projectId: a.projectId }).expect(422);
-      expect(unregistered.body).toEqual({ code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'kind', code: 'custom' }] } });
+      // Every ImportKind has a pipeline since Task 4b; a kind with none is refused in imports.service.test.ts.
     });
 
     it('a project kind needs an active project of the company; other kinds refuse one', async () => {

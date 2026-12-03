@@ -10,7 +10,7 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 ## D-043 — Committing a ledger import, and the order within a day
 
 **Date:** 2026-12-03
-**Status:** Decided (M4b, Task 4a: MOVEMENTS; Task 4b's OPENING_BALANCES reuses the same path)
+**Status:** Decided (M4b, Task 4a: MOVEMENTS; Task 4b: OPENING_BALANCES on the same path, `ALREADY_IMPORTED`, the measured budget)
 
 **Context.** An imported row has a business day, not an instant, and many rows share a day. `compareMovements` orders a ledger by `occurredAt`, then `createdAt`, then a random uuid, and rows written in one transaction can share `createdAt`, so without an offset the file's order within a day would be lost and replay would value the day in an arbitrary order. The import also writes hundreds of rows, which the one-row-per-request `MovementsService.create` was not built for, yet the rows it writes must be the rows `create` would write.
 
@@ -22,6 +22,11 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
   3. Write with `createMany` in chunks of 500 through `MovementsService.insertImportedMovements(rows)`. It maps each row with the pure `entryFor` and builds it with `movementRow`, the builder `insertMovement` itself now uses. Its contract, documented on it: the caller holds the locks and validated the rows; it takes no lock, checks nothing, recomputes nothing and writes no audit row. Each row's id is fixed at validation, so the ids the preview replayed are the ids written.
   4. Recompute each touched ledger once: plain `recompute` with `acceptNegative`, else `assertNoNewNegatives` with the written ids (A3's backstop, D-042).
   5. Save the job (COMMITTED, summary) and the one `IMPORT_COMMITTED` audit row.
+- **The same data twice: `ALREADY_IMPORTED`** (A6, Ruling T3-a; Task 4b). A job of kind MOVEMENTS, OPENING_BALANCES or ASSETS whose `rowsSha256` equals that of a COMMITTED job of the same kind and the same project (no project for ASSETS) gets an ERROR `ALREADY_IMPORTED` on row 0 with `detail.jobId`, the earlier job.
+  - Compared on `rowsSha256`, not `fileSha256` (Review Focus 2's first wording): the same rows re-saved by Excel, with other bytes, are the same import. A different project is a different import.
+  - The scope. MOVEMENTS would double the history, since every row of a second job is new. ASSETS names are not unique, so its re-validation finds nothing either. OPENING_BALANCES would be caught row by row by its own `ALREADY_EXISTS`, but the job-level code says what happened. ITEMS and PLAN_LINES are left out: their re-validation under the lock already turns a second job INVALID with `ALREADY_EXISTS`.
+  - At upload the check is a courtesy: the job is saved INVALID, so it cannot be committed. At commit it is the guarantee. It runs after the job lock and the project checks, and before the ledger locks. Two commits of equal jobs each hold only their own job row, so they are serialised on a transaction-scoped advisory lock: `pg_advisory_xact_lock(4043, hashtext(company:kind:project:rowsSha256))`, the two-int form, which never meets a one-bigint key. Nothing else in the API takes advisory locks. The query for an earlier COMMITTED job runs after that lock, so under READ COMMITTED the second commit sees the first. Its job then turns INVALID with `ALREADY_IMPORTED` (200), nothing else is written, and its other issues are not re-run. A hash collision between different keys only serialises two unrelated commits. Row locks on the matching jobs were not used: each commit already holds its own job, so two commits locking each other's would deadlock.
+  - Lock order of every commit: job row, then the duplicate advisory lock (guarded kinds), then the ledgers (ledger kinds).
 - **Lock hook (the choice this task made).** `ImportPipeline` gains an optional `lockLedgers(rows, ctx): Promise<ReadonlySet<string>>`. `ImportsService.commit` calls it after the job lock and the project checks and before `validate`, and passes the locked item ids to `validate` as `ctx.lockedItemIds`. The MOVEMENTS pipeline resolves the file's item codes (one read), then makes its one `lockLedgers` call. Chosen over locking inside `validate` because the service then states the order (job, project, ledgers, re-validate) in one place for every kind, and the upload, which never calls the hook, can never take a ledger lock by accident. Codes are resolved before the lock, so an item created between that read and `validate` would not be locked: `validate` throws (500, rollback, the job stays VALIDATED) rather than plan a row on an unlocked ledger.
 - **Parity (A4).** `insertImportedMovements` writes rows equal, column for column, to what `create` writes: `direction`, `pricePending`, the per-type columns, `customFields`, `createdById`, and `editWindowFrom` left NULL. An e2e test compares whole stored rows, minus id, `createdAt` and `occurredAt`, of an imported RECEIPT and ISSUE against the same two posted over HTTP. The service-level checks of `create` are treated so:
 
@@ -41,7 +46,17 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 - Imported rows open the 24-hour edit window from their `createdAt`, as any new movement does (`editWindowFrom` NULL).
 - **Who sets `createdAt`.** `Movement.createdAt` is `@default(now())`, and Prisma fills it itself: the INSERT carries the value, taken by the query engine on the API server's clock when the statement runs (checked by logging a `createMany`; the column's `DEFAULT CURRENT_TIMESTAMP` is never reached by Prisma writes). Every row of one `createMany` chunk shares it, and each chunk gets its own.
 - **The exact-millisecond tie.** The preview orders a file row after any stored row with the same `occurredAt` (a stored row at exactly day start + N ms, rare: HTTP movements carry real times). The real order is decided by `createdAt`, written at the commit's statement, which is later than any stored row's unless servers' clocks disagree. Without `acceptNegative`, the backstop judges the real order, so a disagreement can only refuse the commit. With `acceptNegative`, the user acknowledged the preview's positions and a disagreement in that tie case could differ from them; this is a recorded edge, not handled.
-- `lockLedgers` reads each locked ledger's balance as well, one query per ledger, which the import does not need. The read lives in `ValuationService.lockLedgers`, which keeps `takeLock` private on purpose (no lock without its balance read), so it is left in place and noted for Task 4b's perf test, which measures the cost at pilot scale.
+- `lockLedgers` reads each locked ledger's balance as well, one query per ledger, which the import does not need. The read lives in `ValuationService.lockLedgers`, which keeps `takeLock` private on purpose (no lock without its balance read). Task 4b measured it at pilot scale (below): the 300 balance reads cost about 0.2 s of a 5 s commit, so it is left in place.
+- **Budget, measured** (`apps/api/test/imports-perf.e2e-spec.ts`, on by default, `SKIP_PERF=1` skips it). The fixture: 300 items; 10 of them with a receipt and 20 received transfers out of the import's project, so the recompute revalues the transfers and runs `propagate`; a 2,100-row MOVEMENTS file over 60 days (a receipt and six issues per item, mixed date and number cells) whose receipts are dated before the transfers, at another price. Measured locally (Windows, Docker Postgres), Task 4b:
+
+  | Step | Budget | Measured |
+  |---|---|---|
+  | MOVEMENTS upload (parse, validate, preview of 300 ledgers) | 15,000 ms | 765 ms and 789 ms (two runs) |
+  | MOVEMENTS commit (2,100 rows, 300 recomputes, propagate) | 60,000 ms | 5,014 ms and 4,898 ms |
+  | of which `lockLedgers` (300 item locks and 300 balance reads) | none | 375 ms, of which the 300 balance reads 185 ms and 177 ms |
+  | ITEMS commit, 647 rows, 8 new categories | 20,000 ms | 200 ms and 204 ms |
+
+  The spec asserts the budgets, 2,100 movements and one `IMPORT_COMMITTED` row, and logs the times. A failing budget is reported, not raised.
 - Items, categories, assets and plan lines use `createMany` the same way (D-041).
 
 ---
@@ -78,7 +93,7 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 ## D-041 — What each import template does
 
 **Date:** 2026-12-03
-**Status:** Decided (M4b, Task 3: ITEMS, ASSETS and PLAN_LINES as built; Task 4a: MOVEMENTS; Task 4b adds OPENING_BALANCES)
+**Status:** Decided (M4b, Task 3: ITEMS, ASSETS and PLAN_LINES as built; Task 4a: MOVEMENTS; Task 4b: OPENING_BALANCES and `ALREADY_IMPORTED`)
 
 **Context.** Each import kind (D-039, D-040) needs rules for turning a row into a record. Every field already has a rule in its create schema, and a second, import-only copy would drift from it. HANDOVER section 14 also says to report, never silently fix. Every template is create-only; none updates existing records.
 
@@ -99,6 +114,7 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 | ASSETS | none | name*, category, unitPrice*, totalQty*, serialNumbers, notes | See below |
 | PLAN_LINES | chosen at upload | itemCode*, block, element, plannedQty* | See below |
 | MOVEMENTS | chosen at upload | date*, type*, itemCode*, qty*, unitPrice, supplier, docNo, expiryDate, block, floor, apartment, element, supervisor, returnReason, note, + MOVEMENT custom fields | See below; writing and order in D-043, negative history in D-042 |
+| OPENING_BALANCES | chosen at upload | itemCode*, qty*, unitCost*, date | See below; the MOVEMENTS write path (D-043) and warning (D-042) |
 
 **ITEMS:**
 - The code is trimmed and uppercased by the schema's own code rule. A code already in the catalog is `ALREADY_EXISTS` on every row naming it, read in one query (`ItemsService.findByCodes`). The codes are read before the row loop, so a row with any error, ALREADY_EXISTS included, never enters the plan. A repeat within the file is `DUPLICATE_IN_FILE` on the repeat, with `detail.firstRow`.
@@ -136,6 +152,14 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 - `NEGATIVE_BALANCE` WARNINGs come from D-042, over the rows with no error, against the stored ledgers read in one query (`ValuationService.readLedgers`).
 - The summary is `{ movements, pricePending }`: rows written, and receipts written without a price.
 
+**OPENING_BALANCES** (`opening-balances.pipeline.ts`):
+- Each row becomes `createOpeningBalanceSchema`'s input (`movementInputByType.OPENING_BALANCE`) and is parsed with it; schema paths are reported on template columns (`occurredAt` on `date`, `itemId` on `itemCode`; `qty` and `unitCost` are the template's own names). The entered cost is stored as `unitPrice`, as `entryFor` maps an opening balance for `POST /movements/opening-balance`.
+- The item is found by code under the catalog's code rule, else `UNKNOWN_ITEM`. An opening balance is inbound, and `insertMovement` refuses an inactive item on an IN movement, so an inactive item is `ITEM_INACTIVE` on every row (A4); read under the ledger lock at commit.
+- The date is the template's day-first date. **A blank date is the job's `createdAt` company day (A1)**, never the commit's: a job uploaded on Monday and confirmed on Wednesday opens on Monday. A day after the company's today is `DATE_IN_FUTURE`. `occurredAt` is the day's start plus the row's position in ms (D-043), so on a shared day the file's order holds and the opening balance sits before the day's other movements.
+- **One opening balance per ledger.** A ledger that already holds a live `OPENING_BALANCE` (not voided) is `ALREADY_EXISTS` on `itemCode`; a voided one does not count. A second row for the same item is `DUPLICATE_IN_FILE` on the repeat, with `detail.firstRow`, keyed by item, so `cem-001` repeats `CEM-001`. Other existing movements never block it: an opening balance dated before them is replayed first, one dated after them is replayed in its place. The stored ledgers of every item the file names are read in one query (`readLedgers`), which also feeds D-042's replay. `POST /movements/opening-balance` does not enforce one per ledger; the import does, because a file is where a second one arrives by mistake.
+- `NEGATIVE_BALANCE` WARNINGs come from D-042: an opening balance dated inside a stretch already below zero is a new negative position.
+- At commit `lockLedgers` locks every ledger the file names first (D-043), as MOVEMENTS does; both share `ledger-import.ts` (the codes, the one lock call, the replay preview and the warnings) and `writeImportedLedgers`. The summary is `{ openingBalances }`.
+
 **Project kinds.** The project must be accessible and ACTIVE. An archived one refuses the upload with 409 `PROJECT_ARCHIVED` before any row is read, as `ImportsService` checks. A project archived after the upload is a finding of the commit (Review Focus 5): the job turns INVALID with a `PROJECT_ARCHIVED` ERROR on row 0 (`detail.projectId`, a new issue code), the response is 200, and nothing else is written.
 
 **Registration.** Each pipeline is a provider of `ImportsModule` that registers itself with `ImportPipelineRegistry` in `onModuleInit`. Every validation reads what it needs once (categories, codes, custom definitions, lists, plan keys); it makes no per-row queries.
@@ -144,8 +168,8 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 - A field's rule changes in one place, the create schema, and the import follows.
 - A row can carry several issues at once (cell, schema, reference, duplicate), so one preview shows everything to fix.
 - The import writes no per-record audit rows (no `ITEM_CREATED`, `CATEGORY_CREATED`, `ASSET_CREATED` or `PLAN_LINE_CREATED`). The `IMPORT_COMMITTED` row and the job's stored rows are the record (D-039).
-- Review Focus 2 holds for ITEMS and PLAN_LINES: a second job of the same file re-validates under its lock, finds `ALREADY_EXISTS`, turns INVALID and writes nothing. ASSETS has no such guard, because names are not unique: a file committed twice creates the assets twice, with only `DUPLICATE_NAME` warnings on the second preview.
-- MOVEMENTS re-validates under its locks too, but a second job of the same file finds nothing wrong: every row is new, so it would double the history. Task 4b's `ALREADY_IMPORTED` (A6) is that guard; until it lands, committing the same MOVEMENTS file twice is not refused.
+- Review Focus 2 holds for ITEMS and PLAN_LINES: a second job of the same file re-validates under its lock, finds `ALREADY_EXISTS`, turns INVALID and writes nothing.
+- For MOVEMENTS, OPENING_BALANCES and ASSETS a second job of the same data would find nothing wrong row by row (new movements; names that are not unique), so `ALREADY_IMPORTED` (A6, Ruling T3-a; D-043) guards them: the same rows already COMMITTED for the kind and project are an ERROR on row 0, at upload and, serialised, at commit. Two equal jobs committed at once commit once. Data that merely overlaps an earlier file (one row changed) is a new import and is not refused; ASSETS still shows `DUPLICATE_NAME` warnings on it.
 - A concurrent manual create between the re-validation and the write (the same code, or the same plan key) hits the unique index. The commit then rolls back and the job stays VALIDATED, to be retried, at which point it reports `ALREADY_EXISTS`.
 
 ---

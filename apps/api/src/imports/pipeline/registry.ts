@@ -3,8 +3,8 @@ import type { ImportKindValue } from '@raseed/shared';
 import type { ImportPipeline } from './types';
 
 /**
- * The pipelines by kind. Tasks 3 and 4 register theirs from their providers; a kind with no
- * pipeline is refused at upload (422 VALIDATION_FAILED on `kind`), before the file is read.
+ * The pipelines by kind, each registered by its provider in `ImportsModule` (one per ImportKind). A
+ * kind with no pipeline is refused at upload (422 VALIDATION_FAILED on `kind`), before the file is read.
  */
 @Injectable()
 export class ImportPipelineRegistry {
