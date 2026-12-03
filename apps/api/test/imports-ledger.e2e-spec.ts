@@ -195,6 +195,44 @@ describe('imports: MOVEMENTS, the negative warning and the commit path (D-041 to
       expect(res.body.issues[9].detail).toEqual({ type: 'RECEIPT' });
     });
 
+    it('commits returns and an adjustment in with their own columns, valued at the running average', async () => {
+      const day = '2026-08-21';
+      const res = await upload(
+        await workbook([
+          row({ date: day, type: 'RECEIPT', itemCode: 'CEM-001', qty: 10, unitPrice: 4 }),
+          row({ date: day, type: 'RECEIPT', itemCode: 'CEM-001', qty: 10, unitPrice: '6' }),
+          row({ date: day, type: 'Return from site', itemCode: 'CEM-001', qty: 2, returnReason: 'excess' }),
+          row({ date: day, type: 'مرتجع إلى المورد', itemCode: 'CEM-001', qty: 3, returnReason: 'OTHER', note: 'wrong size', supplier: 'S1', docNo: 'RT-9' }),
+          row({ date: day, type: 'ADJUSTMENT_IN', itemCode: 'CEM-001', qty: 1, unitPrice: 24, note: 'found in yard' }),
+          row({ date: day, type: 'RECEIPT', itemCode: 'TIL-002', qty: 3, unitPrice: 2 }),
+          row({ date: day, type: 'تسوية واردة', itemCode: 'TIL-002', qty: 1, note: 'recount' }),
+        ]),
+      ).expect(201);
+      expect(res.body).toMatchObject({ status: 'VALIDATED', issues: [] });
+      await commit(res.body.id).expect(200);
+
+      const [r1, r2, back, out, adj] = await movements(cem.id);
+      expect([r1, r2].map((m) => m!.unitCost?.toString())).toEqual(['4', '6']);
+      // 20 at an average of 5: the return enters at 5, from neither receipt's price (D-019's fallback).
+      expect(back).toMatchObject({ type: 'RETURN_FROM_SITE', direction: 'IN', returnReason: 'EXCESS', returnNote: null, sourceMovementId: null });
+      expect(back!.unitCost?.toString()).toBe('5');
+      expect(out).toMatchObject({ type: 'RETURN_TO_SUPPLIER', direction: 'OUT', returnReason: 'OTHER', returnNote: 'wrong size', supplier: 'S1', docNo: 'RT-9' });
+      expect(out!.unitCost?.toString()).toBe('5');
+      expect(adj).toMatchObject({ type: 'ADJUSTMENT', direction: 'IN', reason: 'found in yard', pricePending: false });
+      expect(adj!.unitPrice?.toString()).toBe('24');
+
+      const balance = async (itemId: string) => {
+        const b = await ctx.owner.itemBalance.findFirstOrThrow({ where: { companyId: a.companyId, projectId: a.projectId, itemId } });
+        return [b.qty.toString(), b.avgCost.toString(), b.value.toString()];
+      };
+      // 19 at 5 plus 1 at 24: 20 at 5.95.
+      expect(await balance(cem.id)).toEqual(['20', '5.95', '119']);
+      // An adjustment in without a price enters at the running average.
+      const [, tilAdj] = await movements(til.id);
+      expect(tilAdj).toMatchObject({ type: 'ADJUSTMENT', direction: 'IN', reason: 'recount', unitPrice: null });
+      expect(await balance(til.id)).toEqual(['4', '2', '8']);
+    });
+
     it('validates MOVEMENT custom fields on RECEIPT and ISSUE rows only', async () => {
       await ctx.owner.fieldDefinition.create({
         data: { companyId: a.companyId, entity: 'MOVEMENT', key: 'batch', labelEn: 'Batch', labelAr: 'الدفعة', type: 'TEXT', required: true },
@@ -356,6 +394,7 @@ describe('imports: MOVEMENTS, the negative warning and the commit path (D-041 to
         row({ date: '21/8/2026', type: 'RECEIPT', itemCode: 'CEM-001', qty: 10, unitPrice: 2 }),
         row({ date: '22/8/2026', type: 'ISSUE', itemCode: 'CEM-001', qty: 2, element: 'Slab' }),
         row({ date: '21/8/2026', type: 'RECEIPT', itemCode: 'TIL-002', qty: 1, unitPrice: 2 }),
+        row({ date: '23/8/2026', type: 'ISSUE', itemCode: 'TIL-002', qty: 1 }),
       ]);
 
     it('an item deactivated between upload and commit turns the job INVALID with ITEM_INACTIVE, nothing written', async () => {
