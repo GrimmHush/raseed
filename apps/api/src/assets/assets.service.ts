@@ -130,6 +130,12 @@ export class AssetsService {
     };
   }
 
+  /** Every asset name of the company, active or not (the ASSETS import's DUPLICATE_NAME warning, D-041). */
+  async names(): Promise<string[]> {
+    const rows = await this.prisma.db.asset.findMany({ select: { name: true } });
+    return rows.map((r) => r.name);
+  }
+
   async create(input: CreateAssetInput) {
     const row = await this.prisma.db.asset.create({
       data: tenantCreate<Prisma.AssetUncheckedCreateInput>({

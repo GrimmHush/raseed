@@ -299,8 +299,9 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       const file = await twoRows();
       expect((await upload(smA, null, { kind: 'ITEMS' }).expect(422)).body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
       expect((await upload(smA, file, { kind: 'TRANSFERS' }).expect(422)).body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
-      const assets = await upload(smA, file, { kind: 'ASSETS' }).expect(422);
-      expect(assets.body).toEqual({ code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'kind', code: 'custom' }] } });
+      // ITEMS, ASSETS and PLAN_LINES have real pipelines since Task 3; OPENING_BALANCES has none yet.
+      const unregistered = await upload(smA, file, { kind: 'OPENING_BALANCES', projectId: a.projectId }).expect(422);
+      expect(unregistered.body).toEqual({ code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'kind', code: 'custom' }] } });
     });
 
     it('a project kind needs an active project of the company; other kinds refuse one', async () => {

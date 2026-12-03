@@ -1,0 +1,356 @@
+import request from 'supertest';
+import type { INestApplication } from '@nestjs/common';
+import ExcelJS from 'exceljs';
+import {
+  bilingualCustomHeader,
+  bilingualHeader,
+  ERROR_CODES,
+  EXAMPLE_MARKER,
+  IMPORT_TEMPLATES,
+  type ImportIssue,
+  type ImportKindValue,
+  type RoleValue,
+} from '@raseed/shared';
+import { createTestApp, resetDb, type TestApp } from './helpers/app';
+import { forgeAccess, makeTenant, type Tenant } from './helpers/tenants';
+
+/**
+ * The ITEMS, ASSETS and PLAN_LINES pipelines end to end (D-041): upload, the issue report, commit,
+ * and the rows readable through the existing routes. Cells are mixed on purpose: numbers typed as
+ * number cells and as text, including Eastern Arabic digits.
+ */
+
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+async function workbook(kind: ImportKindValue, rows: unknown[][], extraHeaders: string[] = []): Promise<Buffer> {
+  const columns = IMPORT_TEMPLATES[kind].columns;
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('data');
+  ws.addRow([...columns.map((c) => bilingualHeader(c)), ...extraHeaders]);
+  ws.addRow([EXAMPLE_MARKER, ...columns.slice(1).map((c) => c.example)]);
+  for (const r of rows) ws.addRow(r);
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+const pick = (issues: ImportIssue[]) => issues.map((i) => ({ row: i.row, column: i.column, code: i.code, severity: i.severity }));
+
+describe('imports: ITEMS, ASSETS and PLAN_LINES pipelines (D-041)', () => {
+  let app: INestApplication;
+  let ctx: TestApp;
+  let a: Tenant;
+  let sm: string;
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    app = ctx.app;
+  });
+  afterAll(() => ctx.close());
+
+  const server = () => app.getHttpServer();
+  const auth = (t: string) => ({ authorization: `Bearer ${t}` });
+  const upload = (file: Buffer, fields: Record<string, string>) => {
+    let req = request(server()).post('/imports').set(auth(sm));
+    for (const [k, v] of Object.entries(fields)) req = req.field(k, v);
+    return req.attach('file', file, { filename: 'import.xlsx', contentType: XLSX });
+  };
+  const commit = (id: string) => request(server()).post(`/imports/${id}/commit`).set(auth(sm)).send({});
+
+  async function roleToken(t: Tenant, role: RoleValue) {
+    const user = await ctx.owner.user.create({
+      data: {
+        companyId: t.companyId,
+        role,
+        name: `${role} user`,
+        email: `${role.toLowerCase()}-${Math.random().toString(36).slice(2)}@example.com`,
+        passwordHash: 'not-a-real-hash',
+        sessionVersion: 1,
+        activeDeviceId: 'device-x',
+      },
+    });
+    return forgeAccess(t.token, { sub: user.id, role, hpid: null, sv: 1, did: 'device-x' });
+  }
+
+  beforeEach(async () => {
+    await resetDb(ctx);
+    a = await makeTenant(app, ctx, 'impcat-a');
+    sm = await roleToken(a, 'STORES_MANAGER');
+  });
+
+  const committedAudits = () => ctx.owner.auditLog.count({ where: { companyId: a.companyId, action: 'IMPORT_COMMITTED' } });
+
+  describe('ITEMS', () => {
+    const brandHeader = bilingualCustomHeader({ key: 'brand', labelEn: 'Brand', labelAr: 'العلامة' });
+
+    async function seedCatalog() {
+      const cement = await ctx.owner.category.create({ data: { companyId: a.companyId, nameEn: 'Cement' } });
+      await ctx.owner.item.create({
+        data: { companyId: a.companyId, code: 'OLD-001', nameEn: 'Old item', categoryId: cement.id, unit: 'bag' },
+      });
+      await ctx.owner.fieldDefinition.create({
+        data: { companyId: a.companyId, entity: 'ITEM', key: 'brand', labelEn: 'Brand', labelAr: 'العلامة', type: 'TEXT', required: true },
+      });
+      return cement;
+    }
+
+    // code, nameEn, nameAr, category, unit, minQty, tracksExpiry, dimensions, pcsPerBox, m2PerBox, notes, brand
+    const fixedRows = (): unknown[][] => [
+      ['CEM-001', 'Cement 50kg', '', 'cement', 'bag', 20, 'no', null, 4, '1.44', null, 'Lafarge'],
+      ['til-002', 'Tile', 'بلاط', 'مواد', 'box', '١٢٠٠', 'نعم', '60x60', '4', 1.44, 'glazed', 'RAK'],
+    ];
+
+    it('reports every row issue, refuses the commit, then commits a fixed file once', async () => {
+      const cement = await seedCatalog();
+      const bad = await upload(
+        await workbook(
+          'ITEMS',
+          [
+            ['CEM-001', 'Cement 50kg', '', 'cement', 'bag', 20, 'no', null, 4, '1.44', null, 'Lafarge'],
+            ['OLD-001', 'Again', '', 'Cement', 'bag', null, null, null, null, null, null, 'X'],
+            ['cem-001', 'Repeat', '', 'Cement', 'bag', null, null, null, null, null, null, 'X'],
+            ['TIL-002', '', '', 'مواد', 'box', '١٢٠٠', 'نعم', '60x60', '2.5', null, null, null],
+            ['TIL-003', 'Tile 3', '', 'مواد', 'box', null, null, null, null, null, null, 'Y'],
+          ],
+          [brandHeader],
+        ),
+        { kind: 'ITEMS' },
+      ).expect(201);
+      expect(bad.body.status).toBe('INVALID');
+      const issues = bad.body.issues as ImportIssue[];
+      expect(pick(issues)).toEqual(
+        expect.arrayContaining([
+          { row: 4, column: 'code', code: 'ALREADY_EXISTS', severity: 'ERROR' },
+          { row: 5, column: 'code', code: 'DUPLICATE_IN_FILE', severity: 'ERROR' },
+          { row: 6, column: 'nameEn', code: 'REQUIRED', severity: 'ERROR' },
+          { row: 6, column: 'pcsPerBox', code: 'INVALID_NUMBER', severity: 'ERROR' },
+          { row: 6, column: 'brand', code: 'CUSTOM_FIELD_INVALID', severity: 'ERROR' },
+          { row: 6, column: 'category', code: 'NEW_CATEGORY', severity: 'WARNING' },
+        ]),
+      );
+      expect(issues.find((i) => i.code === 'CUSTOM_FIELD_INVALID')?.detail).toEqual({ reason: 'REQUIRED' });
+      expect(issues.find((i) => i.code === 'DUPLICATE_IN_FILE')?.detail).toEqual({ firstRow: 3 });
+      // Once per new category, on its first row; the valid row 3 has no issue at all.
+      expect(issues.filter((i) => i.code === 'NEW_CATEGORY')).toHaveLength(1);
+      expect(issues.filter((i) => i.row === 3)).toEqual([]);
+      expect(issues.filter((i) => i.row === 7)).toEqual([]);
+
+      const refused = await commit(bad.body.id).expect(422);
+      expect(refused.body.code).toBe(ERROR_CODES.IMPORT_HAS_ERRORS);
+
+      // A required custom field whose column the file lacks is missing on every row.
+      const noBrand = await upload(await workbook('ITEMS', [['ZZ-1', 'Z', '', 'Cement', 'pcs']]), { kind: 'ITEMS' }).expect(201);
+      expect(pick(noBrand.body.issues)).toEqual([{ row: 3, column: 'brand', code: 'CUSTOM_FIELD_INVALID', severity: 'ERROR' }]);
+
+      // Review Focus 2: the same fixed file uploaded twice, both previews valid, both committed.
+      const fixed = await workbook('ITEMS', fixedRows(), [brandHeader]);
+      const first = await upload(fixed, { kind: 'ITEMS' }).expect(201);
+      const second = await upload(fixed, { kind: 'ITEMS' }).expect(201);
+      expect(first.body.status).toBe('VALIDATED');
+      expect(second.body.status).toBe('VALIDATED');
+      expect(pick(first.body.issues)).toEqual([{ row: 4, column: 'category', code: 'NEW_CATEGORY', severity: 'WARNING' }]);
+
+      const done = await commit(first.body.id).expect(200);
+      expect(done.body).toMatchObject({ status: 'COMMITTED', summary: { items: 2, categories: 1 } });
+      expect(await committedAudits()).toBe(1);
+      const audit = await ctx.owner.auditLog.findFirst({ where: { companyId: a.companyId, action: 'IMPORT_COMMITTED' } });
+      expect(audit?.after).toEqual({ jobId: first.body.id, kind: 'ITEMS', projectId: null, summary: { items: 2, categories: 1 } });
+      expect(await ctx.owner.auditLog.count({ where: { companyId: a.companyId, action: { in: ['ITEM_CREATED', 'CATEGORY_CREATED'] } } })).toBe(0);
+
+      const created = await ctx.owner.category.findFirst({ where: { companyId: a.companyId, nameAr: 'مواد' } });
+      expect(created).toMatchObject({ nameAr: 'مواد', nameEn: null });
+
+      const list = await request(server()).get('/catalog/items').set(auth(sm)).expect(200);
+      const byCode = Object.fromEntries((list.body.items as { code: string }[]).map((i) => [i.code, i]));
+      expect(Object.keys(byCode).sort()).toEqual(['CEM-001', 'OLD-001', 'TIL-002']);
+      expect(byCode['CEM-001']).toMatchObject({
+        nameEn: 'Cement 50kg',
+        nameAr: null,
+        categoryId: cement.id,
+        unit: 'bag',
+        minQty: '20',
+        tracksExpiry: false,
+        pcsPerBox: 4,
+        m2PerBox: '1.44',
+        customFields: { brand: 'Lafarge' },
+        active: true,
+      });
+      expect(byCode['TIL-002']).toMatchObject({
+        nameEn: 'Tile',
+        nameAr: 'بلاط',
+        categoryId: created!.id,
+        minQty: '1200',
+        tracksExpiry: true,
+        dimensions: '60x60',
+        pcsPerBox: 4,
+        m2PerBox: '1.44',
+        notes: 'glazed',
+        customFields: { brand: 'RAK' },
+      });
+
+      // The second job re-validates under its lock: the codes now exist, so it turns INVALID and writes nothing.
+      const again = await commit(second.body.id).expect(200);
+      expect(again.body.status).toBe('INVALID');
+      expect(pick(again.body.issues)).toEqual(
+        expect.arrayContaining([
+          { row: 3, column: 'code', code: 'ALREADY_EXISTS', severity: 'ERROR' },
+          { row: 4, column: 'code', code: 'ALREADY_EXISTS', severity: 'ERROR' },
+        ]),
+      );
+      expect(again.body.issues.some((i: ImportIssue) => i.code === 'NEW_CATEGORY')).toBe(false);
+      expect(await ctx.owner.item.count({ where: { companyId: a.companyId } })).toBe(3);
+      expect(await ctx.owner.category.count({ where: { companyId: a.companyId } })).toBe(2);
+      expect(await committedAudits()).toBe(1);
+
+      const twice = await commit(first.body.id).expect(409);
+      expect(twice.body.code).toBe(ERROR_CODES.IMPORT_ALREADY_COMMITTED);
+    });
+
+    it('a formula, an over-long text and a bad boolean are row issues; text numbers and Eastern digits are read', async () => {
+      await seedCatalog();
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet('data');
+      ws.addRow([...IMPORT_TEMPLATES.ITEMS.columns.map((c) => bilingualHeader(c)), brandHeader]);
+      ws.addRow([1001, 'Numeric code', '', 'Cement', 'bag', '1,250.5', 'maybe', null, null, null, null, 'B']);
+      ws.addRow(['X-2', 'x'.repeat(121), '', 'Cement', 'bag', { formula: '1+1', result: 2 }, null, null, null, '-1', null, 'B']);
+      const res = await upload(Buffer.from(await wb.xlsx.writeBuffer()), { kind: 'ITEMS' }).expect(201);
+      expect(pick(res.body.issues)).toEqual([
+        { row: 2, column: 'tracksExpiry', code: 'INVALID_VALUE', severity: 'ERROR' },
+        { row: 3, column: 'nameEn', code: 'TOO_LONG', severity: 'ERROR' },
+        { row: 3, column: 'minQty', code: 'FORMULA_NOT_ALLOWED', severity: 'ERROR' },
+        // m2PerBox -1 parses as a number; the create schema refuses its sign.
+        { row: 3, column: 'm2PerBox', code: 'INVALID_VALUE', severity: 'ERROR' },
+      ]);
+      expect(res.body.issues[3].detail).toMatchObject({ message: expect.any(String) });
+    });
+  });
+
+  describe('ASSETS', () => {
+    it('a repeated or existing name is a DUPLICATE_NAME warning only; commit creates the assets', async () => {
+      await ctx.owner.asset.create({ data: { companyId: a.companyId, name: 'Drill', unitPrice: '100', totalQty: 1 } });
+      // name, category, unitPrice, totalQty, serialNumbers, notes
+      const res = await upload(
+        await workbook('ASSETS', [
+          ['drill', 'Power tools', 450, 4, 'SN1, SN2;SN3;;', 'heavy'],
+          ['Ladder', '', '1,250.5', '٣', null, null],
+          ['ladder', null, '99', 1, null, null],
+        ]),
+        { kind: 'ASSETS' },
+      ).expect(201);
+      expect(res.body.status).toBe('VALIDATED');
+      expect(pick(res.body.issues)).toEqual([
+        { row: 3, column: 'name', code: 'DUPLICATE_NAME', severity: 'WARNING' },
+        { row: 5, column: 'name', code: 'DUPLICATE_NAME', severity: 'WARNING' },
+      ]);
+      expect(res.body.issues[0].detail).toEqual({ existing: true });
+      expect(res.body.issues[1].detail).toEqual({ firstRow: 4 });
+
+      const done = await commit(res.body.id).expect(200);
+      expect(done.body).toMatchObject({ status: 'COMMITTED', summary: { assets: 3 } });
+      expect(await committedAudits()).toBe(1);
+
+      const list = await request(server()).get('/assets').set(auth(sm)).expect(200);
+      const imported = (list.body as { name: string; unitPrice: string }[]).filter((x) => x.name !== 'Drill' || x.unitPrice !== '100');
+      expect(imported).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ name: 'drill', category: 'Power tools', unitPrice: '450', totalQty: 4, availableQty: 4, value: '1800' }),
+          expect.objectContaining({ name: 'Ladder', category: null, unitPrice: '1250.5', totalQty: 3, value: '3751.5' }),
+          expect.objectContaining({ name: 'ladder', unitPrice: '99', totalQty: 1 }),
+        ]),
+      );
+      const drill = await ctx.owner.asset.findFirst({ where: { companyId: a.companyId, name: 'drill' } });
+      expect(drill).toMatchObject({ serialNumbers: ['SN1', 'SN2', 'SN3'], notes: 'heavy' });
+    });
+
+    it('a fractional quantity and a negative price are errors', async () => {
+      const res = await upload(
+        await workbook('ASSETS', [
+          ['Saw', null, '-5', 2, null, null],
+          ['Saw 2', null, 10, '2.5', null, null],
+        ]),
+        { kind: 'ASSETS' },
+      ).expect(201);
+      expect(res.body.status).toBe('INVALID');
+      expect(pick(res.body.issues)).toEqual([
+        { row: 3, column: 'unitPrice', code: 'INVALID_VALUE', severity: 'ERROR' },
+        { row: 4, column: 'totalQty', code: 'INVALID_NUMBER', severity: 'ERROR' },
+      ]);
+    });
+  });
+
+  describe('PLAN_LINES', () => {
+    async function seed() {
+      const cat = await ctx.owner.category.create({ data: { companyId: a.companyId, nameEn: 'Cement' } });
+      const cem = await ctx.owner.item.create({
+        data: { companyId: a.companyId, code: 'CEM-001', nameEn: 'Cement', categoryId: cat.id, unit: 'bag' },
+      });
+      const til = await ctx.owner.item.create({
+        data: { companyId: a.companyId, code: 'TIL-002', nameEn: 'Tile', categoryId: cat.id, unit: 'box' },
+      });
+      await ctx.owner.projectListEntry.create({ data: { companyId: a.companyId, projectId: a.projectId, kind: 'ELEMENT', value: 'Slab' } });
+      await ctx.owner.planLine.create({
+        data: { companyId: a.companyId, projectId: a.projectId, itemId: cem.id, block: 'A', element: null, plannedQty: '10' },
+      });
+      return { cem, til };
+    }
+
+    it('normalises tags by the project lists, refuses duplicates and unknown items, then commits', async () => {
+      const { cem, til } = await seed();
+      // itemCode, block, element, plannedQty
+      const bad = await upload(
+        await workbook('PLAN_LINES', [
+          ['cem-001', '', 'slab', 500],
+          ['TIL-002', 'B', 'Beam', '10'],
+          ['CEM-001', 'a', '', '٥٠'],
+          ['NOPE-1', null, null, 5],
+          ['CEM-001', null, 'SLAB', 3],
+          ['TIL-002', null, null, '0'],
+        ]),
+        { kind: 'PLAN_LINES', projectId: a.projectId },
+      ).expect(201);
+      expect(bad.body.status).toBe('INVALID');
+      expect(pick(bad.body.issues)).toEqual([
+        { row: 4, column: 'element', code: 'TAG_NOT_IN_LIST', severity: 'ERROR' },
+        { row: 5, column: null, code: 'ALREADY_EXISTS', severity: 'ERROR' },
+        { row: 6, column: 'itemCode', code: 'UNKNOWN_ITEM', severity: 'ERROR' },
+        { row: 7, column: null, code: 'DUPLICATE_IN_FILE', severity: 'ERROR' },
+        { row: 8, column: 'plannedQty', code: 'INVALID_VALUE', severity: 'ERROR' },
+      ]);
+      expect(bad.body.issues[3].detail).toEqual({ firstRow: 3 });
+
+      const fixed = await upload(
+        await workbook('PLAN_LINES', [
+          ['cem-001', '', 'slab', 500],
+          ['TIL-002', 'B', null, '١٢.٥'],
+        ]),
+        { kind: 'PLAN_LINES', projectId: a.projectId },
+      ).expect(201);
+      expect(fixed.body).toMatchObject({ status: 'VALIDATED', issues: [] });
+      const done = await commit(fixed.body.id).expect(200);
+      expect(done.body).toMatchObject({ status: 'COMMITTED', summary: { planLines: 2 } });
+      expect(await committedAudits()).toBe(1);
+
+      const lines = await request(server()).get('/plans').query({ projectId: a.projectId }).set(auth(sm)).expect(200);
+      const view = (lines.body as { itemId: string; block: string | null; element: string | null; plannedQty: string }[]).map((l) => ({
+        itemId: l.itemId,
+        block: l.block,
+        element: l.element,
+        plannedQty: l.plannedQty,
+      }));
+      expect(view).toEqual(
+        expect.arrayContaining([
+          { itemId: cem.id, block: 'A', element: null, plannedQty: '10' },
+          { itemId: cem.id, block: null, element: 'Slab', plannedQty: '500' },
+          { itemId: til.id, block: 'B', element: null, plannedQty: '12.5' },
+        ]),
+      );
+      expect(view).toHaveLength(3);
+    });
+
+    it('an archived project refuses the upload with PROJECT_ARCHIVED', async () => {
+      await seed();
+      await ctx.owner.project.update({ where: { id: a.projectId }, data: { status: 'ARCHIVED' } });
+      const res = await upload(await workbook('PLAN_LINES', [['CEM-001', null, null, 5]]), { kind: 'PLAN_LINES', projectId: a.projectId }).expect(409);
+      expect(res.body.code).toBe(ERROR_CODES.PROJECT_ARCHIVED);
+      expect(await ctx.owner.importJob.count({ where: { companyId: a.companyId } })).toBe(0);
+    });
+  });
+});
