@@ -580,6 +580,27 @@ describe('imports: MOVEMENTS, the negative warning and the commit path (D-041 to
       expect(await ctx.owner.movement.count({ where: { companyId: a.companyId } })).toBe(0);
     });
 
+    it('an imported OPENING_BALANCE equals the same one posted over HTTP, column for column (A4)', async () => {
+      const day = addDays(today(), -4);
+      const res = await uploadOb(await obBook([['CEM-001', '10', '2.5', dmy(day)], ['TIL-002', 4, 1.25, serial(day)]])).expect(201);
+      expect(res.body).toMatchObject({ status: 'VALIDATED', issues: [] });
+      await commit(res.body.id).expect(200);
+      const imported = [...(await movements(cem.id)), ...(await movements(til.id))];
+      expect(imported).toHaveLength(2);
+
+      // The same two later that day over HTTP: the same price, so the replayed cost and value match too.
+      await post('/movements/opening-balance', { projectId: a.projectId, itemId: cem.id, qty: '10', unitCost: '2.5', occurredAt: `${day}T08:00:00.000Z` }).expect(201);
+      await post('/movements/opening-balance', { projectId: a.projectId, itemId: til.id, qty: '4', unitCost: '1.25', occurredAt: `${day}T08:00:00.000Z` }).expect(201);
+      const all = [...(await movements(cem.id)), ...(await movements(til.id))];
+      const posted = all.filter((m) => !imported.some((i) => i.id === m.id));
+      expect(posted).toHaveLength(2);
+
+      const strip = ({ id: _id, createdAt: _c, occurredAt: _o, ...rest }: (typeof all)[number]) => rest;
+      expect(strip(imported[0]!)).toEqual(strip(posted[0]!));
+      expect(strip(imported[1]!)).toEqual(strip(posted[1]!));
+      expect(imported[0]).toMatchObject({ type: 'OPENING_BALANCE', direction: 'IN', pricePending: false, editWindowFrom: null });
+    });
+
     it('an opening balance after existing issues lands in the negative stretch and is warned (D-042)', async () => {
       await ctx.owner.movement.create({
         data: { companyId: a.companyId, projectId: a.projectId, itemId: cem.id, type: 'ISSUE', direction: 'OUT', qty: '5', occurredAt: new Date('2026-08-01T09:00:00.000Z'), createdById: a.userId },

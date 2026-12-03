@@ -1,6 +1,8 @@
-import { createItemSchema, dayInZone, ImportIssueCode, roundQty, type ImportColumn, type ImportIssue } from '@raseed/shared';
+import { HttpStatus } from '@nestjs/common';
+import { createItemSchema, dayInZone, ERROR_CODES, ImportIssueCode, roundQty, type ImportColumn, type ImportIssue } from '@raseed/shared';
 import type { ItemsService } from '../../catalog/items.service';
-import { entryFor, type ImportedMovement } from '../../movements/movements.service';
+import { DomainException } from '../../common/errors/domain.exception';
+import { entryFor, type ImportedMovement, type MovementsService } from '../../movements/movements.service';
 import { ledgerKey, type LedgerKey, type LedgerRow, type ValuationService } from '../../valuation/valuation.service';
 import { addedNegatives, PREVIEW_CREATED_AT, type PreviewFileRow } from './ledger-preview';
 import { issue, readCell } from './row-schema';
@@ -8,7 +10,8 @@ import type { ParsedRow, PipelineContext } from './types';
 
 /**
  * The pieces the two ledger imports, MOVEMENTS and OPENING_BALANCES, share (D-042, D-043): the item
- * codes a file names, the one ledger-lock call, and A3's negative warnings over the planned rows.
+ * codes a file names, the one ledger-lock call, A3's negative warnings over the planned rows, and the
+ * write with its backstop.
  */
 
 /** An item code is the catalog's code rule (trimmed, upper case), so 'cem-001' names CEM-001. */
@@ -100,4 +103,35 @@ export function negativeIssues(
     }
   }
   return out;
+}
+
+/**
+ * D-043's write and A3's backstop, shared by the MOVEMENTS and OPENING_BALANCES imports. The caller
+ * holds every touched ledger's lock and validated the rows. Writes the rows, then recomputes each
+ * touched ledger once. Without `acceptNegative` the recompute is `assertNoNewNegatives` with the
+ * written ids, which re-derives the added negative positions from the recomputed ledgers exactly as
+ * a row-by-row write is judged (D-016): any added position then means the preview missed it, and the
+ * commit is refused with 422 IMPORT_NEGATIVE_NOT_ACCEPTED `{ id, ...engine details, backstop: true }`, rolling back.
+ */
+export async function writeImportedLedgers(
+  movements: Pick<MovementsService, 'insertImportedMovements'>,
+  valuation: Pick<ValuationService, 'recompute' | 'assertNoNewNegatives'>,
+  plan: { keys: readonly LedgerKey[]; rows: readonly ImportedMovement[] },
+  opts: { acceptNegative: boolean; jobId: string },
+): Promise<number> {
+  const { acceptNegative, jobId } = opts;
+  const written = await movements.insertImportedMovements(plan.rows);
+  if (acceptNegative) {
+    for (const { projectId, itemId } of plan.keys) await valuation.recompute(projectId, itemId);
+    return written;
+  }
+  try {
+    await valuation.assertNoNewNegatives({ keys: plan.keys, insertedIds: plan.rows.map((r) => r.id), voidedIds: [], replaces: [] });
+  } catch (error) {
+    if (error instanceof DomainException && error.code === ERROR_CODES.INSUFFICIENT_STOCK) {
+      throw new DomainException(ERROR_CODES.IMPORT_NEGATIVE_NOT_ACCEPTED, HttpStatus.UNPROCESSABLE_ENTITY, { id: jobId, ...error.details, backstop: true });
+    }
+    throw error;
+  }
+  return written;
 }
