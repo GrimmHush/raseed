@@ -12,17 +12,18 @@ import { ImportsService } from './imports.service';
 import { AssetsImportPipeline } from './pipeline/assets.pipeline';
 import { ItemsImportPipeline } from './pipeline/items.pipeline';
 import { MovementsImportPipeline } from './pipeline/movements.pipeline';
+import { OpeningBalancesImportPipeline } from './pipeline/opening-balances.pipeline';
 import { PlanLinesImportPipeline } from './pipeline/plan-lines.pipeline';
 import { ImportPipelineRegistry } from './pipeline/registry';
 
 /**
- * D-039. Each pipeline registers itself with ImportPipelineRegistry on module init (D-041: ITEMS,
- * ASSETS, PLAN_LINES and MOVEMENTS here; Task 4b adds OPENING_BALANCES).
+ * D-039. Each pipeline registers itself with ImportPipelineRegistry on module init (D-041: one per
+ * ImportKind).
  */
 @Module({
   imports: [ProjectsModule, CustomFieldsModule, CatalogModule, AssetsModule, PlansModule, ProjectListsModule, MovementsModule, ValuationModule],
   controllers: [ImportsController],
-  providers: [ImportsService, ImportPipelineRegistry, ItemsImportPipeline, AssetsImportPipeline, PlanLinesImportPipeline, MovementsImportPipeline],
+  providers: [ImportsService, ImportPipelineRegistry, ItemsImportPipeline, AssetsImportPipeline, PlanLinesImportPipeline, MovementsImportPipeline, OpeningBalancesImportPipeline],
   exports: [ImportPipelineRegistry],
 })
 export class ImportsModule {}

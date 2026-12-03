@@ -160,7 +160,7 @@ const ASSETS: ImportTemplate = {
     col({ key: 'unitPrice', labelEn: 'Unit price', labelAr: 'سعر الوحدة', required: true, type: 'decimal', dp: COST_DP,
       helpEn: 'Price of one unit. Up to 4 decimals.', helpAr: 'سعر الوحدة الواحدة. حتى 4 منازل عشرية.', example: '450' }),
     col({ key: 'totalQty', labelEn: 'Total quantity', labelAr: 'الكمية الإجمالية', required: true, type: 'int',
-      helpEn: 'Whole number of units owned.', helpAr: 'عدد صحيح من الوحدات المملوكة.', example: '4' }),
+      helpEn: 'Whole number of units owned, at most 1,000,000.', helpAr: 'عدد صحيح من الوحدات المملوكة، بحد أقصى 1,000,000.', example: '4' }),
     col({ key: 'serialNumbers', labelEn: 'Serial numbers', labelAr: 'الأرقام التسلسلية', required: false, type: 'text',
       helpEn: 'Separated by commas or semicolons.', helpAr: 'تُفصل بفاصلة أو فاصلة منقوطة.', example: '' }),
     col({ key: 'notes', labelEn: 'Notes', labelAr: 'ملاحظات', required: false, type: 'text', max: 1000,

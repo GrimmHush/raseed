@@ -6,6 +6,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import type { ProjectAccessService } from '../projects/project-access.service';
 import { decodeFileName, ImportsService } from './imports.service';
 import type { ImportPipelineRegistry } from './pipeline/registry';
+import { tenantStorage, type TenantContext } from '../tenancy/tenant-context';
 
 describe('decodeFileName', () => {
   it('re-reads a UTF-8 name that multer decoded as latin1', () => {
@@ -31,18 +32,26 @@ describe('ImportsService.commit: lock, gate and archived project (D-042, D-043, 
   const PROJECT = '11111111-1111-4111-8111-111111111111';
   const JOB = '22222222-2222-4222-8222-222222222222';
 
-  function setup(opts: { archived?: boolean; issues?: ImportIssue[]; stored?: ImportIssue[] } = {}) {
+  const EARLIER = '33333333-3333-4333-8333-333333333333';
+
+  function setup(opts: { archived?: boolean; issues?: ImportIssue[]; stored?: ImportIssue[]; earlier?: boolean; kind?: string } = {}) {
     const calls: string[] = [];
     const job = {
-      id: JOB, kind: 'MOVEMENTS', projectId: PROJECT, status: 'VALIDATED', fileName: 'm.xlsx', rowCount: 1,
+      id: JOB, kind: opts.kind ?? 'MOVEMENTS', projectId: opts.kind === 'ASSETS' || opts.kind === 'ITEMS' ? null : PROJECT, rowsSha256: 'a'.repeat(64), status: 'VALIDATED', fileName: 'm.xlsx', rowCount: 1,
       issues: [{ row: 0, column: null, code: 'UNKNOWN_COLUMN', severity: 'WARNING' }, ...(opts.stored ?? [])], summary: null,
       createdAt: new Date('2026-12-01T00:00:00Z'), createdById: JOB, committedAt: null, committedById: null,
       rows: [{ row: 3, cells: {}, custom: {} }], date1904: false,
     };
     const db = {
       $queryRaw: jest.fn(async () => (calls.push('lockJob'), [{ id: JOB }])),
+      $executeRaw: jest.fn(async () => (calls.push('dupLock'), 1)),
       importJob: {
-        findFirst: jest.fn(async () => job),
+        // The job by id, or A6's query for a COMMITTED job with the same rows.
+        findFirst: jest.fn(async (args: { where: { rowsSha256?: string } }) => {
+          if (args.where.rowsSha256 === undefined) return job;
+          calls.push('dupQuery');
+          return opts.earlier ? { id: EARLIER } : null;
+        }),
         update: jest.fn(async (args: { data: { issues: unknown; status?: string } }) => (calls.push('update'), { ...job, status: args.data.status ?? job.status, issues: args.data.issues })),
       },
     };
@@ -69,7 +78,9 @@ describe('ImportsService.commit: lock, gate and archived project (D-042, D-043, 
       {} as CustomFieldsService,
       {} as AuditService,
     );
-    return { service, calls, pipeline, db };
+    // The commit reads the tenant (the advisory lock's key, the audit's user) as a request would.
+    const run = <T>(fn: () => Promise<T>) => tenantStorage.run({ companyId: 'c1', userId: 'u1', db } as unknown as TenantContext, fn);
+    return { service, calls, pipeline, db, run };
   }
 
   const neg = (balance: string, extra: Record<string, unknown> = {}): ImportIssue => ({
@@ -77,14 +88,43 @@ describe('ImportsService.commit: lock, gate and archived project (D-042, D-043, 
   });
 
   it('locks the ledgers after the job and the project checks, before re-validating, and passes the locked ids on', async () => {
-    const { service, calls } = setup({ issues: [neg('-5')], stored: [neg('-5')] });
-    await service.commit(JOB, false).catch(() => undefined);
-    expect(calls.slice(0, 5)).toEqual(['lockJob', 'access', 'writable', 'lockLedgers', 'validate:item-1']);
+    const { service, calls, run } = setup({ issues: [neg('-5')], stored: [neg('-5')] });
+    await run(() => service.commit(JOB, false)).catch(() => undefined);
+    expect(calls.slice(0, 7)).toEqual(['lockJob', 'access', 'writable', 'dupLock', 'dupQuery', 'lockLedgers', 'validate:item-1']);
+  });
+
+  it('A6: the same rows already committed turn the job INVALID with ALREADY_IMPORTED on row 0, before any ledger lock', async () => {
+    const { service, pipeline, db, run, calls } = setup({ earlier: true });
+    const res = await run(() => service.commit(JOB, true));
+    expect(res.status).toBe('INVALID');
+    expect(res.issues).toEqual([
+      { row: 0, column: null, code: 'UNKNOWN_COLUMN', severity: 'WARNING' },
+      { row: 0, column: null, code: 'ALREADY_IMPORTED', severity: 'ERROR', detail: { jobId: EARLIER } },
+    ]);
+    // The advisory lock is taken before the query that must see a concurrent twin's commit.
+    expect(calls.indexOf('dupLock')).toBeLessThan(calls.indexOf('dupQuery'));
+    expect(db.importJob.findFirst).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: { kind: 'MOVEMENTS', projectId: PROJECT, rowsSha256: 'a'.repeat(64), status: 'COMMITTED' } }),
+    );
+    expect(pipeline.lockLedgers).not.toHaveBeenCalled();
+    expect(pipeline.validate).not.toHaveBeenCalled();
+  });
+
+  it('A6 guards ASSETS (no project) too, and not ITEMS, whose re-validation finds ALREADY_EXISTS itself', async () => {
+    const assets = setup({ kind: 'ASSETS', earlier: true });
+    const res = await assets.run(() => assets.service.commit(JOB, false));
+    expect(res.issues.map((i) => i.code)).toEqual(['UNKNOWN_COLUMN', 'ALREADY_IMPORTED']);
+    expect(assets.db.importJob.findFirst).toHaveBeenLastCalledWith(expect.objectContaining({ where: expect.objectContaining({ kind: 'ASSETS', projectId: null }) }));
+
+    const items = setup({ kind: 'ITEMS', earlier: true });
+    await items.run(() => items.service.commit(JOB, false)).catch(() => undefined);
+    expect(items.calls).not.toContain('dupLock');
+    expect(items.calls).not.toContain('dupQuery');
   });
 
   it('the NEGATIVE_BALANCE warnings the user was shown, not acknowledged, are refused with 422, nothing written or saved', async () => {
-    const { service, calls, pipeline } = setup({ issues: [neg('-5')], stored: [neg('-5')] });
-    const error = await service.commit(JOB, false).catch((e: unknown) => e);
+    const { service, calls, pipeline, run } = setup({ issues: [neg('-5')], stored: [neg('-5')] });
+    const error = await run(() => service.commit(JOB, false)).catch((e: unknown) => e);
     expect((error as DomainException).code).toBe(ERROR_CODES.IMPORT_NEGATIVE_NOT_ACCEPTED);
     expect((error as DomainException).getStatus()).toBe(422);
     expect((error as DomainException).details).toEqual({ id: JOB, negatives: [neg('-5')] });
@@ -93,8 +133,8 @@ describe('ImportsService.commit: lock, gate and archived project (D-042, D-043, 
   });
 
   it('acknowledged warnings that are still the same commit', async () => {
-    const { service, pipeline } = setup({ issues: [neg('-5')], stored: [neg('-5')] });
-    await service.commit(JOB, true).catch(() => undefined); // currentTenant() is absent in a unit test
+    const { service, pipeline, run } = setup({ issues: [neg('-5')], stored: [neg('-5')] });
+    await run(() => service.commit(JOB, true)).catch(() => undefined); // the audit service is a stub
     expect(pipeline.commit).toHaveBeenCalledTimes(1);
   });
 
@@ -103,8 +143,8 @@ describe('ImportsService.commit: lock, gate and archived project (D-042, D-043, 
     ['a deeper position', [neg('-7')], [neg('-5')]],
     ['a position gone', [], [neg('-5')]],
   ])('warnings that changed since the upload (%s) are saved and returned, VALIDATED, even with acceptNegative', async (_name, fresh, stored) => {
-    const { service, pipeline, db } = setup({ issues: fresh, stored });
-    const res = await service.commit(JOB, true);
+    const { service, pipeline, db, run } = setup({ issues: fresh, stored });
+    const res = await run(() => service.commit(JOB, true));
     expect(res.status).toBe('VALIDATED');
     expect(res.issues).toEqual([{ row: 0, column: null, code: 'UNKNOWN_COLUMN', severity: 'WARNING' }, ...fresh]);
     expect(db.importJob.update).toHaveBeenCalledWith(expect.objectContaining({ data: { issues: res.issues } }));
@@ -112,8 +152,8 @@ describe('ImportsService.commit: lock, gate and archived project (D-042, D-043, 
   });
 
   it('an archived project turns the job INVALID with PROJECT_ARCHIVED on row 0, before any ledger lock', async () => {
-    const { service, pipeline, db } = setup({ archived: true });
-    const res = await service.commit(JOB, true);
+    const { service, pipeline, db, run } = setup({ archived: true });
+    const res = await run(() => service.commit(JOB, true));
     expect(res.status).toBe('INVALID');
     expect(res.issues).toEqual([
       { row: 0, column: null, code: 'UNKNOWN_COLUMN', severity: 'WARNING' },
@@ -122,5 +162,22 @@ describe('ImportsService.commit: lock, gate and archived project (D-042, D-043, 
     expect(pipeline.lockLedgers).not.toHaveBeenCalled();
     expect(pipeline.validate).not.toHaveBeenCalled();
     expect(db.importJob.update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ImportsService.upload: the pipeline registry', () => {
+  it('refuses a kind with no registered pipeline with 422 VALIDATION_FAILED on kind, before reading the file', async () => {
+    const service = new ImportsService(
+      {} as PrismaService,
+      { get: () => undefined } as unknown as ImportPipelineRegistry,
+      {} as ProjectAccessService,
+      {} as CustomFieldsService,
+      {} as AuditService,
+    );
+    const error = await service.upload(undefined, 'OPENING_BALANCES', null, {} as never).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(DomainException);
+    expect((error as DomainException).getStatus()).toBe(422);
+    expect((error as DomainException).code).toBe(ERROR_CODES.VALIDATION_FAILED);
+    expect((error as DomainException).details).toEqual({ fields: [{ path: 'kind', code: 'custom' }] });
   });
 });

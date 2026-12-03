@@ -34,6 +34,11 @@ export const UPLOAD_TX_TIMEOUT_MS = 60_000;
 /** D-039: the commit's request transaction (@TenantTransactionTimeout on the route). */
 export const COMMIT_TX_TIMEOUT_MS = 120_000;
 const LIST_LIMIT = 50;
+/**
+ * The first key of the two-int advisory lock that serialises commits of equal data (A6). Two-int
+ * advisory keys never collide with one-bigint ones, and nothing else in the API takes advisory locks.
+ */
+const IMPORT_LOCK_CLASS = 4_043;
 
 /** The part of a multer memory-storage file this service reads. */
 export interface UploadedImportFile {
@@ -68,6 +73,14 @@ type JobRow = Prisma.ImportJobGetPayload<{ select: typeof DTO_SELECT }>;
 
 /** The file-level findings only the reader can make; a commit's re-validation carries them over. */
 const READER_CODES = new Set<string>([ImportIssueCode.UNKNOWN_COLUMN, ImportIssueCode.EXAMPLE_ROW_EDITED]);
+
+/**
+ * A6, Ruling T3-a: the kinds whose second commit of the same data nothing else would refuse. MOVEMENTS
+ * and OPENING_BALANCES would double the history (OPENING_BALANCES' own ALREADY_EXISTS catches it too,
+ * but per row, after the fact); ASSETS names are not unique. ITEMS and PLAN_LINES re-validate into
+ * ALREADY_EXISTS on their own.
+ */
+const GUARDED_KINDS = new Set<ImportKindValue>(['MOVEMENTS', 'OPENING_BALANCES', 'ASSETS']);
 
 const CUSTOM_ENTITY: Partial<Record<ImportKindValue, CustomFieldEntityValue>> = {
   ITEMS: CustomFieldEntity.ITEM,
@@ -159,6 +172,22 @@ export class ImportsService {
     return { file: await writeTemplate(kind, { locale, customDefs }), fileName: templateFileName(kind) };
   }
 
+  /**
+   * A6: `ALREADY_IMPORTED` (row 0, ERROR, `detail.jobId`) when a COMMITTED job of the same kind and
+   * project (none for ASSETS) holds the same rows (`rowsSha256`: the same data, whatever bytes the
+   * file was saved with). Null for the other kinds or when there is none.
+   */
+  private async alreadyImported(kind: ImportKindValue, projectId: string | null, rowsSha256: string): Promise<ImportIssue | null> {
+    if (!GUARDED_KINDS.has(kind)) return null;
+    const earlier = await this.prisma.db.importJob.findFirst({
+      where: { kind, projectId, rowsSha256, status: ImportStatus.COMMITTED },
+      select: { id: true },
+      orderBy: { committedAt: 'asc' },
+    });
+    if (!earlier) return null;
+    return { row: 0, column: null, code: ImportIssueCode.ALREADY_IMPORTED, severity: 'ERROR', detail: { jobId: earlier.id } };
+  }
+
   private pipelineFor(kind: ImportKindValue): ImportPipeline {
     const pipeline = this.registry.get(kind);
     if (!pipeline) throw invalidField('kind');
@@ -205,8 +234,10 @@ export class ImportsService {
           acceptNegative: false,
           createdAt: new Date(),
         };
+        const rowsSha256 = sha256Hex(canonicalJson(read.rows));
+        const duplicate = await this.alreadyImported(kind, projectId, rowsSha256);
         const { issues } = await pipeline.validate(read.rows, ctx);
-        const all = [...read.issues, ...issues];
+        const all = [...read.issues, ...(duplicate ? [duplicate] : []), ...issues];
         const job = await db.importJob.create({
           data: tenantCreate<Prisma.ImportJobUncheckedCreateInput>({
             id: ctx.jobId,
@@ -215,7 +246,7 @@ export class ImportsService {
             status: all.some((i) => i.severity === 'ERROR') ? ImportStatus.INVALID : ImportStatus.VALIDATED,
             fileName,
             fileSha256,
-            rowsSha256: sha256Hex(canonicalJson(read.rows)),
+            rowsSha256,
             date1904: read.date1904,
             rowCount: read.rows.length,
             rows: read.rows as unknown as Prisma.InputJsonValue,
@@ -281,7 +312,7 @@ export class ImportsService {
     if (locked.length === 0) throw DomainException.notFound('importJob');
     const job = await db.importJob.findFirst({
       where: { id },
-      select: { ...DTO_SELECT, rows: true, date1904: true },
+      select: { ...DTO_SELECT, rows: true, date1904: true, rowsSha256: true },
     });
     if (!job) throw DomainException.notFound('importJob');
     if (job.status === ImportStatus.COMMITTED) throw DomainException.conflict(ERROR_CODES.IMPORT_ALREADY_COMMITTED, { id });
@@ -309,6 +340,18 @@ export class ImportsService {
           { row: 0, column: null, code: ImportIssueCode.PROJECT_ARCHIVED, severity: 'ERROR', detail: { projectId: job.projectId } },
         ]);
       }
+    }
+    // A6 (Ruling T3-a): the same data already committed. Two commits of equal jobs each hold only their
+    // own job row, so they are serialised on a transaction-scoped advisory lock keyed by (company,
+    // kind, project, rowsSha256), taken before the query: the second waits for the first to end, and
+    // under READ COMMITTED its query then sees the first's COMMITTED job. Taken after the job lock and
+    // before the ledger locks, the one order every commit shares.
+    if (GUARDED_KINDS.has(job.kind)) {
+      const { companyId } = currentTenant();
+      const key = `${companyId}:${job.kind}:${job.projectId ?? ''}:${job.rowsSha256}`;
+      await db.$executeRaw`SELECT pg_advisory_xact_lock(${IMPORT_LOCK_CLASS}::int, hashtext(${key}))`;
+      const duplicate = await this.alreadyImported(job.kind, job.projectId, job.rowsSha256);
+      if (duplicate) return markInvalid([...readerIssues, duplicate]);
     }
     const rows = job.rows as unknown as ParsedRow[];
     const ctx: PipelineContext = {
