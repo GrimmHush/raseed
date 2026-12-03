@@ -455,7 +455,7 @@ describe('imports: ITEMS, ASSETS and PLAN_LINES pipelines (D-041)', () => {
       ws.addRow(OB.map((c) => bilingualHeader(c)));
       ws.addRow([EXAMPLE_MARKER, ...OB.slice(1).map((c) => c.example)]);
       ws.addRow(['CEM-001', 10, '2.5', '1/2/3/4']); // row 3: AMBIGUOUS_DATE
-      ws.addRow(['TIL-002', '١٢', 3, new Date('2026-08-02T00:00:00.000Z')]); // row 4: clean
+      ws.addRow(['TIL-002', '١٢', 3, new Date('2026-08-22T00:00:00.000Z')]); // row 4: clean (a day over 12, so no DATE_MAY_BE_SWAPPED)
       ws.addRow(['NOPE-9', { formula: '1+1' }, 1, null]); // row 5: UNKNOWN_ITEM, FORMULA_NOT_ALLOWED
       const file = Buffer.from(await wb.xlsx.writeBuffer());
       const res = await request(server())
