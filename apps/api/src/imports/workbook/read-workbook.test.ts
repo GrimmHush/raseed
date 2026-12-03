@@ -6,9 +6,10 @@ import {
   EXAMPLE_MARKER,
   IMPORT_MAX_ROWS,
   IMPORT_TEMPLATES,
+  ISSUES_HEADER,
   type ImportCustomDef,
 } from '@raseed/shared';
-import { loadWorkbook, readWorkbook } from './read-workbook';
+import { loadWorkbook, readWorkbook, sheetRowsSha256 } from './read-workbook';
 
 const ITEMS = IMPORT_TEMPLATES.ITEMS;
 const MOVEMENTS = IMPORT_TEMPLATES.MOVEMENTS;
@@ -278,5 +279,47 @@ describe('readWorkbook (D-040, A1, A2, A6)', () => {
     expect(await refusal(loadWorkbook(Buffer.concat([Buffer.from('PK\u0003\u0004'), Buffer.alloc(64, 1)])))).toMatchObject({
       code: ERROR_CODES.IMPORT_FILE_INVALID,
     });
+  });
+});
+
+describe('sheetRowsSha256 (A1, Ruling F-8)', () => {
+  const hashOf = async (fill: (ws: ExcelJS.Worksheet) => void) => sheetRowsSha256(await loadWorkbook(await book(fill)));
+  const base = (ws: ExcelJS.Worksheet) => {
+    ws.addRow([...HEADERS, 'Colour']);
+    ws.addRow([EXAMPLE_MARKER, ...ITEMS.columns.slice(1).map((c) => c.example)]);
+    ws.addRow(['CEM-001', 'Cement', '', 'Cement', 'bag', 20, 'no', null, null, null, null, 'red']);
+    ws.addRow(['TIL-002', '', 'بلاط', 'Tiles', 'box', '١٢٠٠', true, '60x60', 4, 1.44, 'note', '']);
+  };
+
+  it('ignores the example row, blank rows, row numbers, formatted empty columns and the issue report column', async () => {
+    const h = await hashOf(base);
+    // No example row, a blank row between the data rows, and a formatted column with nothing in it.
+    expect(
+      await hashOf((ws) => {
+        ws.addRow([...HEADERS, 'Colour']);
+        ws.addRow(['CEM-001', 'Cement', '', 'Cement', 'bag', 20, 'no', null, null, null, null, 'red']);
+        ws.addRow([]);
+        ws.addRow(['TIL-002', '', 'بلاط', 'Tiles', 'box', '١٢٠٠', true, '60x60', 4, 1.44, 'note', '']);
+        ws.getColumn(HEADERS.length + 4).width = 40;
+        ws.getCell(1, HEADERS.length + 4).style = { font: { bold: true } };
+      }),
+    ).toBe(h);
+    // The issue report's trailing column, with text in it.
+    expect(
+      await hashOf((ws) => {
+        base(ws);
+        ws.getCell(1, HEADERS.length + 2).value = ISSUES_HEADER;
+        ws.getCell(3, HEADERS.length + 2).value = 'Warning - something';
+      }),
+    ).toBe(h);
+  });
+
+  it("changes with any cell, an unknown column's included, and with a header text", async () => {
+    const h = await hashOf(base);
+    expect(await hashOf((ws) => (base(ws), (ws.getCell(3, HEADERS.length + 1).value = 'blue')))).not.toBe(h);
+    expect(await hashOf((ws) => (base(ws), (ws.getCell(4, 6).value = 1200)))).not.toBe(h);
+    expect(await hashOf((ws) => (base(ws), (ws.getCell(1, HEADERS.length + 1).value = 'Color')))).not.toBe(h);
+    // A blank-headed column with data under it is data.
+    expect(await hashOf((ws) => (base(ws), (ws.getCell(4, HEADERS.length + 3).value = 'x')))).not.toBe(h);
   });
 });

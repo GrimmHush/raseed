@@ -14,6 +14,7 @@ import {
   type ImportTemplate,
 } from '@raseed/shared';
 import { DomainException } from '../../common/errors/domain.exception';
+import { canonicalJson, sha256Hex } from '../canonical-json';
 import type { ParsedRow } from '../pipeline/types';
 
 /**
@@ -156,6 +157,30 @@ function isIssuesHeader(h: string): boolean {
   return cleanCellText(h).replace(/\s+/g, ' ').toLowerCase() === ISSUES_HEADER.toLowerCase();
 }
 
+/**
+ * A1 with Ruling F-8: the job's `rowsSha256`, from the loaded sheet alone, never from the mapped rows.
+ * A custom field the company creates between two uploads changes how a column maps (an unknown
+ * column becomes `custom.<key>`), so a hash of `rows` would let the same file through ALREADY_IMPORTED.
+ * Hashed: the canonical JSON of the kept columns' header texts and, per data row in sheet order (blank
+ * rows and the example row skipped, row numbers left out), the kept columns' cells. A column is kept
+ * when its header or any data cell under it is non-blank, unknown columns included, so formatting
+ * that widens the sheet changes nothing. The issue report's own `Issues / المشاكل` column is not
+ * kept: the reader ignores it, and a re-uploaded report holds the same data as its job.
+ */
+export function sheetRowsSha256(sheet: LoadedSheet): string {
+  const data = sheet.rows.filter((r) => !isExampleRow(r.cells));
+  const kept = sheet.header
+    .map((h, index) => ({ h, index }))
+    .filter(({ h, index }) => !isIssuesHeader(h) && (h !== '' || data.some((r) => (r.cells[index] ?? null) !== null)))
+    .map(({ index }) => index);
+  return sha256Hex(
+    canonicalJson({
+      header: kept.map((i) => sheet.header[i]),
+      rows: data.map((r) => kept.map((i) => r.cells[i] ?? null)),
+    }),
+  );
+}
+
 /** The text a cell compares as against a template example value. */
 function cellText(cell: ImportCell): string {
   if (cell === null) return '';
@@ -236,8 +261,8 @@ export function mapSheet(sheet: LoadedSheet, template: ImportTemplate, customDef
       continue;
     }
     const cells: Record<string, ImportCell> = Object.fromEntries(template.columns.map((c) => [c.key, null]));
-    // Only the custom columns the file has: the rows (and rowsSha256) depend on the file, not on
-    // which custom fields the company has defined today. An absent column is an absent key.
+    // Only the custom columns the file has: an absent column is an absent key, not null. (`rowsSha256`
+    // is hashed from the loaded sheet, `sheetRowsSha256`, so these mappings never change it.)
     const custom: Record<string, ImportCell> = {};
     targets.forEach((t, index) => {
       if (t === null) return;

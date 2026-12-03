@@ -211,3 +211,35 @@ describe('ImportsService.upload: the pipeline registry', () => {
     expect((error as DomainException).details).toEqual({ fields: [{ path: 'kind', code: 'custom' }] });
   });
 });
+
+describe('ImportsService.list (Ruling T2-c)', () => {
+  it('counts each severity in SQL: the jobs are read without their issues', async () => {
+    const JOB = '22222222-2222-4222-8222-222222222222';
+    const row = {
+      id: JOB, kind: 'ITEMS', projectId: null, status: 'INVALID', fileName: 'items.xlsx', rowCount: 3, summary: null,
+      createdAt: new Date('2026-12-01T08:00:00Z'), createdById: JOB, committedAt: null, committedById: null,
+    };
+    const db = {
+      importJob: { findMany: jest.fn(async () => [row]) },
+      $queryRaw: jest.fn(async () => [{ id: JOB, errorCount: 2, warningCount: 1 }]),
+    };
+    const service = new ImportsService(
+      { db } as unknown as PrismaService,
+      {} as ImportPipelineRegistry,
+      {} as ProjectAccessService,
+      {} as CustomFieldsService,
+      {} as AuditService,
+    );
+    const listed = await service.list();
+    const args = (db.importJob.findMany.mock.calls[0] as unknown as [{ select: Record<string, unknown> }])[0];
+    expect(args.select).not.toHaveProperty('issues');
+    expect(args.select).not.toHaveProperty('rows');
+    expect(db.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(listed).toEqual([
+      {
+        id: JOB, kind: 'ITEMS', projectId: null, status: 'INVALID', fileName: 'items.xlsx', rowCount: 3, summary: null,
+        createdAt: '2026-12-01T08:00:00.000Z', createdById: JOB, committedAt: null, committedById: null, errorCount: 2, warningCount: 1,
+      },
+    ]);
+  });
+});

@@ -11,7 +11,7 @@ import {
 import { matchTag } from '../../project-lists/project-lists.service';
 import { planLineKey } from '../../plans/plans.service';
 import { splitSerials } from './assets.pipeline';
-import { cellText, chunks, numberText, readCell, readCustomFields, readRow, swappedDateIssues, zodIssues } from './row-schema';
+import { cellText, chunks, numberText, readCell, readCustomFields, readRow, swappedCustomDateIssues, swappedDateIssues, zodIssues } from './row-schema';
 
 const opts = { date1904: false };
 const column = (kind: keyof typeof IMPORT_TEMPLATES, key: string): ImportColumn =>
@@ -232,5 +232,28 @@ describe('swappedDateIssues (Ruling T8-b)', () => {
     none({ date: d('2026-10-08') }, new Set(['date']));
     // Not a date column: a Date cell in a text column is that column's own INVALID_VALUE.
     none({ floor: d('2026-01-03') });
+  });
+});
+
+describe('swappedCustomDateIssues (Ruling F-9)', () => {
+  const d = (v: string): ImportCell => ({ t: 'd', v });
+  const defs = [def('since', CustomFieldType.DATE), def('until', CustomFieldType.DATE), def('batch', CustomFieldType.TEXT)];
+  const row = (custom: Record<string, ImportCell>) => ({ row: 9, cells: {}, custom });
+
+  it('warns on an Excel Date cell of a DATE custom field whose day could be its month, naming both readings', () => {
+    expect(swappedCustomDateIssues(row({ since: d('2026-10-08'), until: d('2026-08-21') }), defs, new Set())).toEqual([
+      { row: 9, column: 'since', code: 'DATE_MAY_BE_SWAPPED', severity: 'WARNING', value: '2026-10-08', detail: { asStored: '2026-10-08', ifSwapped: '2026-08-10' } },
+    ]);
+  });
+
+  it('leaves alone other field types, text and serial dates, a day equal to its month, unknown keys and fields already refused', () => {
+    const none = (custom: Record<string, ImportCell>, failed = new Set<string>()) => expect(swappedCustomDateIssues(row(custom), defs, failed)).toEqual([]);
+    none({ batch: d('2026-10-08') });
+    none({ since: s('10/8/26') });
+    none({ since: n(46242) });
+    none({ since: d('2026-03-03') });
+    none({ since: null });
+    none({ other: d('2026-10-08') });
+    none({ since: d('2026-10-08') }, new Set(['since']));
   });
 });

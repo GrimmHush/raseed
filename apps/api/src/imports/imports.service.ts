@@ -27,7 +27,7 @@ import { TenantSessionCheck } from '../tenancy/tenant-session-check';
 import { canonicalJson, sha256Hex } from './canonical-json';
 import { ImportPipelineRegistry } from './pipeline/registry';
 import type { ImportPipeline, ParsedRow, PipelineContext } from './pipeline/types';
-import { loadWorkbook, mapSheet } from './workbook/read-workbook';
+import { loadWorkbook, mapSheet, sheetRowsSha256 } from './workbook/read-workbook';
 import { issuesFileName, writeIssuesWorkbook } from './workbook/write-issues';
 import { templateFileName, writeTemplate, type TemplateCustomDef } from './workbook/write-template';
 
@@ -72,6 +72,9 @@ const DTO_SELECT = {
 } satisfies Prisma.ImportJobSelect;
 
 type JobRow = Prisma.ImportJobGetPayload<{ select: typeof DTO_SELECT }>;
+
+/** The history's columns: the DTO's without `issues`, whose counts the list query takes in SQL. */
+const { issues: _issues, ...LIST_SELECT } = DTO_SELECT;
 
 /** The file-level findings only the reader can make; a commit's re-validation carries them over. */
 const READER_CODES = new Set<string>([ImportIssueCode.UNKNOWN_COLUMN, ImportIssueCode.EXAMPLE_ROW_EDITED]);
@@ -186,7 +189,8 @@ export class ImportsService {
   }
 
   /**
-   * A6: `ALREADY_IMPORTED` (row 0, ERROR, `detail.jobId`) when a COMMITTED job of the same kind and
+   * A6: `ALREADY_IMPORTED` (row 0, ERROR, `detail { jobId, fileName, committedAt }`, the earlier job,
+   * so the preview and the issue report can name it) when a COMMITTED job of the same kind and
    * project (none for ASSETS) holds the same rows (`rowsSha256`: the same data, whatever bytes the
    * file was saved with). Null for the other kinds or when there is none.
    */
@@ -194,11 +198,12 @@ export class ImportsService {
     if (!GUARDED_KINDS.has(kind)) return null;
     const earlier = await this.prisma.db.importJob.findFirst({
       where: { kind, projectId, rowsSha256, status: ImportStatus.COMMITTED },
-      select: { id: true },
+      select: { id: true, fileName: true, committedAt: true },
       orderBy: { committedAt: 'asc' },
     });
     if (!earlier) return null;
-    return { row: 0, column: null, code: ImportIssueCode.ALREADY_IMPORTED, severity: 'ERROR', detail: { jobId: earlier.id } };
+    const detail = { jobId: earlier.id, fileName: earlier.fileName, committedAt: earlier.committedAt?.toISOString() };
+    return { row: 0, column: null, code: ImportIssueCode.ALREADY_IMPORTED, severity: 'ERROR', detail };
   }
 
   private pipelineFor(kind: ImportKindValue): ImportPipeline {
@@ -226,6 +231,8 @@ export class ImportsService {
 
     const sheet = await loadWorkbook(file.buffer);
     const fileSha256 = sha256Hex(file.buffer);
+    // Ruling F-8: from the sheet, not the mapped rows, so a custom field created since cannot change it.
+    const rowsSha256 = sheetRowsSha256(sheet);
     const fileName = decodeFileName(file.originalname);
 
     return this.prisma.runInTenant(
@@ -247,7 +254,6 @@ export class ImportsService {
           acceptNegative: false,
           createdAt: new Date(),
         };
-        const rowsSha256 = sha256Hex(canonicalJson(read.rows));
         const duplicate = await this.alreadyImported(kind, projectId, rowsSha256);
         const { issues } = await pipeline.validate(read.rows, ctx);
         const all = [...read.issues, ...(duplicate ? [duplicate] : []), ...issues];
@@ -286,21 +292,40 @@ export class ImportsService {
     }
   }
 
-  /** The newest jobs, without rows or issues: only the count of each severity (Ruling T2-c). */
+  /**
+   * The newest jobs, without rows or issues: only the count of each severity (Ruling T2-c), counted
+   * in SQL over the `issues` jsonb, so a list of 50 jobs never loads their (up to 5,000-row) issues.
+   * Both queries run on the tenant client: RLS scopes them to the company.
+   */
   async list(): Promise<ImportJobListItem[]> {
-    const jobs = await this.prisma.db.importJob.findMany({
-      select: DTO_SELECT,
+    const db = this.prisma.db;
+    const jobs = await db.importJob.findMany({
+      select: LIST_SELECT,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: LIST_LIMIT,
     });
-    return jobs.map((job) => {
-      const { issues, negativeKey: _negativeKey, ...rest } = toDto(job);
-      return {
-        ...rest,
-        errorCount: issues.filter((i) => i.severity === 'ERROR').length,
-        warningCount: issues.filter((i) => i.severity === 'WARNING').length,
-      };
-    });
+    if (jobs.length === 0) return [];
+    const counts = await db.$queryRaw<{ id: string; errorCount: number; warningCount: number }[]>`
+      SELECT "id",
+        (SELECT count(*)::int FROM jsonb_array_elements("issues") AS i WHERE i->>'severity' = 'ERROR') AS "errorCount",
+        (SELECT count(*)::int FROM jsonb_array_elements("issues") AS i WHERE i->>'severity' = 'WARNING') AS "warningCount"
+      FROM "import_jobs" WHERE "id" = ANY(${jobs.map((j) => j.id)}::uuid[])`;
+    const byId = new Map(counts.map((c) => [c.id, c]));
+    return jobs.map((job) => ({
+      id: job.id,
+      kind: job.kind,
+      projectId: job.projectId,
+      status: job.status,
+      fileName: job.fileName,
+      rowCount: job.rowCount,
+      summary: (job.summary as Record<string, unknown> | null) ?? null,
+      createdAt: job.createdAt.toISOString(),
+      createdById: job.createdById,
+      committedAt: job.committedAt?.toISOString() ?? null,
+      committedById: job.committedById,
+      errorCount: byId.get(job.id)?.errorCount ?? 0,
+      warningCount: byId.get(job.id)?.warningCount ?? 0,
+    }));
   }
 
   /** One job and its issues, without its rows. Another company's job reads as NOT_FOUND (RLS). */
@@ -324,7 +349,14 @@ export class ImportsService {
       this.prisma.db.company.findFirstOrThrow({ select: { timezone: true } }),
     ]);
     const file = await writeIssuesWorkbook(
-      { kind: job.kind, date1904: job.date1904, rows: job.rows as unknown as ParsedRow[], issues: job.issues as unknown as ImportIssue[], customDefs },
+      {
+        kind: job.kind,
+        date1904: job.date1904,
+        rows: job.rows as unknown as ParsedRow[],
+        issues: job.issues as unknown as ImportIssue[],
+        customDefs,
+        timezone: company.timezone,
+      },
       IMPORT_TEMPLATES[job.kind],
       locale,
     );

@@ -138,20 +138,33 @@ export function readRow(
  * flagged, nor a column whose cell already failed.
  */
 export function swappedDateIssues(parsed: ParsedRow, columns: readonly ImportColumn[], failed: ReadonlySet<string>): ImportIssue[] {
-  const out: ImportIssue[] = [];
-  for (const column of columns) {
-    if (column.type !== 'date' || failed.has(column.key)) continue;
-    const cell = parsed.cells[column.key];
-    if (!cell || cell.t !== 'd') continue;
-    const [year, month, day] = cell.v.split('-');
-    if (Number(day) > 12 || day === month) continue;
-    out.push(issue(parsed.row, column.key, ImportIssueCode.DATE_MAY_BE_SWAPPED, {
+  return columns.flatMap((column) =>
+    column.type !== 'date' || failed.has(column.key) ? [] : swappedIssue(parsed.row, column.key, parsed.cells[column.key]),
+  );
+}
+
+/**
+ * Ruling F-9: `swappedDateIssues`' rule for the row's custom fields of type DATE (MOVEMENTS' RECEIPT
+ * and ISSUE rows, the ones that validate custom fields). A key in `failed` (already refused) is not
+ * flagged, nor a key with no DATE definition.
+ */
+export function swappedCustomDateIssues(parsed: ParsedRow, defs: readonly FieldDefinitionDto[], failed: ReadonlySet<string>): ImportIssue[] {
+  const dates = new Set(defs.filter((d) => d.type === CustomFieldType.DATE).map((d) => d.key));
+  return Object.entries(parsed.custom).flatMap(([key, cell]) => (dates.has(key) && !failed.has(key) ? swappedIssue(parsed.row, key, cell) : []));
+}
+
+/** One cell under the swapped-date rule: a `t:'d'` cell whose day is 12 or less and differs from its month. */
+function swappedIssue(row: number, column: string, cell: ImportCell | undefined): ImportIssue[] {
+  if (!cell || cell.t !== 'd') return [];
+  const [year, month, day] = cell.v.split('-');
+  if (Number(day) > 12 || day === month) return [];
+  return [
+    issue(row, column, ImportIssueCode.DATE_MAY_BE_SWAPPED, {
       severity: 'WARNING',
       value: cell.v,
       detail: { asStored: cell.v, ifSwapped: `${year}-${day}-${month}` },
-    }));
-  }
-  return out;
+    }),
+  ];
 }
 
 /**

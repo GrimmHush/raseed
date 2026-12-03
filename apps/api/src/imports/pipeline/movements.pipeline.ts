@@ -27,7 +27,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { ValuationService, type LedgerKey } from '../../valuation/valuation.service';
 import { codeField, distinctKeys, itemCodesOf, lockFileLedgers, negativeIssues, writeImportedLedgers, type AcceptedRow } from './ledger-import';
 import { ImportPipelineRegistry } from './registry';
-import { cellText, issue, readCustomFields, readRow, swappedDateIssues, zodIssues, type CellValue } from './row-schema';
+import { cellText, issue, readCustomFields, readRow, swappedCustomDateIssues, swappedDateIssues, zodIssues, type CellValue } from './row-schema';
 import type { ImportPipeline, ParsedRow, PipelineContext } from './types';
 
 const COLUMNS = IMPORT_TEMPLATES.MOVEMENTS.columns;
@@ -62,13 +62,13 @@ const ISSUE_TAGS = [
 const fold = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
 const text = (v: CellValue | undefined): string | undefined => (v === undefined ? undefined : String(v));
 
-/** A type cell: the code, or its en or ar label (MOVEMENT_IMPORT_TYPE_LABELS), case-insensitive. */
 /** The template columns a row of `type` stores: the base columns, plus the type's own (none when the type is unreadable). */
 export function storedColumns(type: MovementImportTypeValue | null): ImportColumn[] {
   const uses = new Set<string>(type === null ? [] : USES[type]);
   return COLUMNS.filter((c) => BASE_COLUMNS.has(c.key) || uses.has(c.key));
 }
 
+/** A type cell: the code, or its en or ar label (MOVEMENT_IMPORT_TYPE_LABELS), case-insensitive. */
 export function matchMovementType(value: string): MovementImportTypeValue | null {
   const t = fold(value);
   for (const [code, labels] of Object.entries(MOVEMENT_IMPORT_TYPE_LABELS) as [MovementImportTypeValue, { en: string; ar: string }][]) {
@@ -123,7 +123,8 @@ interface MovementsPlan {
  *   data rows (D-043); a day after the company's today is DATE_IN_FUTURE;
  * - the item by code (UNKNOWN_ITEM), refused when inactive on an inbound row (ITEM_INACTIVE, A4);
  * - an ISSUE's block, floor and element through `matchTag` (TAG_NOT_IN_LIST), as `normaliseIssueTags`;
- * - MOVEMENT custom fields on RECEIPT and ISSUE rows (`readCustomFields`, create mode);
+ * - MOVEMENT custom fields on RECEIPT and ISSUE rows (`readCustomFields`, create mode), a DATE field's
+ *   Excel Date cell under the swapped-date rule too (`swappedCustomDateIssues`, Ruling F-9);
  * - `note` as the adjustment reason or the return note; a return names no source issue (D-019's average);
  * - NOT_FOR_TYPE (WARNING) for a value in a column the type does not store, custom ones included;
  * - A3's NEGATIVE_BALANCE warnings (`addedNegatives`), over the rows with no error, against the
@@ -232,6 +233,8 @@ export class MovementsImportPipeline implements ImportPipeline, OnModuleInit {
       if (WITH_CUSTOM.has(type)) {
         const custom = readCustomFields(parsed, defs, ctx);
         rowIssues.push(...custom.issues);
+        // Ruling F-9: a DATE field's Excel Date cell may hold day and month swapped, as the date columns may.
+        rowIssues.push(...swappedCustomDateIssues(parsed, defs, new Set(custom.issues.map((i) => i.column ?? ''))));
         customValues = custom.values;
       } else {
         for (const [key, cell] of Object.entries(parsed.custom)) {
