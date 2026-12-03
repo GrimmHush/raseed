@@ -83,15 +83,21 @@ export async function countOutbox(userId: string): Promise<number> {
 /**
  * B5: ask the browser once to keep this origin's storage under pressure, and record the answer for
  * the sync page (Task 7). Absent API: nothing recorded, so `readStoragePersisted` stays null.
+ *
+ * The ask itself stays OUT of the write chain: a browser may answer with a permission prompt the user
+ * leaves open indefinitely, and a sign-out's clear queued behind it would never run. Only the answer
+ * is queued.
  */
-export function requestPersistentStorage(): Promise<void> {
-  return enqueue(async () => {
-    if (await db.session.get(PERSISTED)) return;
+export async function requestPersistentStorage(): Promise<void> {
+  try {
+    if ((await readStoragePersisted()) !== null) return;
     const storage = typeof navigator === 'undefined' ? undefined : navigator.storage;
     if (typeof storage?.persist !== 'function') return;
     const granted = await storage.persist();
-    await db.session.put({ key: PERSISTED, value: granted });
-  });
+    await enqueue(() => db.session.put({ key: PERSISTED, value: granted }));
+  } catch {
+    // Not knowing is fine: the sync page then shows nothing about it.
+  }
 }
 
 /** true granted, false refused, null never asked (or no storage manager). */
