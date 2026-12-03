@@ -37,11 +37,16 @@ export const importJobDtoSchema = z.object({
   createdById: z.string().uuid(),
   committedAt: z.string().nullable(),
   committedById: z.string().uuid().nullable(),
+  /**
+   * Ruling T6-c: the sha256 (hex) of the job's stored NEGATIVE_BALANCE set, null when it has none.
+   * A commit with `acceptNegative` sends back the key of the job it displayed.
+   */
+  negativeKey: z.string().nullable(),
 });
 export type ImportJobDto = z.infer<typeof importJobDtoSchema>;
 
 /** A job in `GET /imports` (Ruling T2-c): no rows and no issues, only how many of each severity. */
-export const importJobListItemSchema = importJobDtoSchema.omit({ issues: true }).extend({
+export const importJobListItemSchema = importJobDtoSchema.omit({ issues: true, negativeKey: true }).extend({
   errorCount: z.number().int().min(0),
   warningCount: z.number().int().min(0),
 });
@@ -64,6 +69,19 @@ export const importUploadBodySchema = z
   .strict();
 export type ImportUploadBody = z.infer<typeof importUploadBodySchema>;
 
-/** `POST /imports/:id/commit`. `acceptNegative` acknowledges NEGATIVE_BALANCE warnings (D-042). */
-export const importCommitBodySchema = z.object({ acceptNegative: z.boolean().optional() }).strict();
+/**
+ * `POST /imports/:id/commit`. `acceptNegative` acknowledges NEGATIVE_BALANCE warnings (D-042), and
+ * then must name the set acknowledged: `negativeKey`, the displayed job's key (Ruling T6-c).
+ */
+export const importCommitBodySchema = z
+  .object({
+    acceptNegative: z.boolean().optional(),
+    negativeKey: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  })
+  .strict()
+  .superRefine((body, ctx) => {
+    if (body.acceptNegative === true && body.negativeKey === undefined) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['negativeKey'], message: 'required with acceptNegative' });
+    }
+  });
 export type ImportCommitBody = z.infer<typeof importCommitBodySchema>;

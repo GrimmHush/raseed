@@ -28,7 +28,7 @@ const project = (id: string, name: string, status = 'ACTIVE') => ({
 
 const job = (over: Partial<ImportJobDto> = {}): ImportJobDto => ({
   id: JOB, kind: 'ITEMS', projectId: null, status: 'VALIDATED', fileName: 'items.xlsx', rowCount: 2, issues: [],
-  summary: null, createdAt: '2026-12-03T08:00:00.000Z', createdById: USER, committedAt: null, committedById: null, ...over,
+  summary: null, createdAt: '2026-12-03T08:00:00.000Z', createdById: USER, committedAt: null, committedById: null, negativeKey: null, ...over,
 });
 
 const xlsx = () => new File(['PK'], 'items.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });

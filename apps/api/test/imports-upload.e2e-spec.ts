@@ -449,7 +449,7 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       expect(audits[0]).toMatchObject({ entity: 'ImportJob', entityId: job.id });
       expect(audits[0]!.after).toEqual({ jobId: job.id, kind: 'ITEMS', projectId: null, summary: { items: 2 } });
 
-      const again = await commit(smA, job.id, { acceptNegative: true }).expect(409);
+      const again = await commit(smA, job.id, { acceptNegative: true, negativeKey: '0'.repeat(64) }).expect(409);
       expect(again.body.code).toBe(ERROR_CODES.IMPORT_ALREADY_COMMITTED);
       expect(items.committed).toHaveLength(1);
     });
@@ -464,7 +464,7 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
     it('errors found on re-validation: 200 with the job INVALID and the new issues, nothing written, no audit', async () => {
       const job = (await upload(smA, await twoRows(), { kind: 'ITEMS' }).expect(201)).body as { id: string };
       items.mode = 'errors-at-commit';
-      const res = await commit(smA, job.id, { acceptNegative: true }).expect(200);
+      const res = await commit(smA, job.id, { acceptNegative: true, negativeKey: '0'.repeat(64) }).expect(200);
       expect(res.body).toMatchObject({ status: 'INVALID', committedAt: null, summary: null });
       expect(res.body.issues).toEqual([
         expect.objectContaining({ code: 'UNKNOWN_COLUMN' }),

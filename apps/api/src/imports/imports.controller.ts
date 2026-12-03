@@ -112,6 +112,6 @@ export class ImportsController {
     @Param('id', idParam) id: string,
     @Body(new ZodValidationPipe(importCommitBodySchema)) body: ImportCommitBody,
   ): Promise<ImportJobDto> {
-    return this.imports.commit(id, body.acceptNegative ?? false);
+    return this.imports.commit(id, body.acceptNegative ?? false, body.negativeKey);
   }
 }

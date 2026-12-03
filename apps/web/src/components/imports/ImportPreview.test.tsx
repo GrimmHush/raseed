@@ -30,8 +30,12 @@ const job = (over: Partial<ImportJobDto> = {}): ImportJobDto => ({
   createdById: USER,
   committedAt: null,
   committedById: null,
+  negativeKey: null,
   ...over,
 });
+
+const KEY1 = 'a'.repeat(64);
+const KEY2 = 'b'.repeat(64);
 
 const negative = (row: number, balance: string, itemCode: string): ImportIssue => ({
   row, column: 'qty', code: 'NEGATIVE_BALANCE', severity: 'WARNING', detail: { balance, itemCode, day: '2026-11-20' },
@@ -99,7 +103,7 @@ describe('ImportPreview', () => {
     const user = userEvent.setup();
     const onSettled = vi.fn();
     const mock = open(
-      job({ kind: 'MOVEMENTS', projectId: P1, issues: [negative(4, '-5', 'CEM-001'), negative(9, '-2.5', 'STL-010')] }),
+      job({ kind: 'MOVEMENTS', projectId: P1, negativeKey: KEY1, issues: [negative(4, '-5', 'CEM-001'), negative(9, '-2.5', 'STL-010')] }),
       { [`/imports/${JOB}/commit`]: reply(200, job({ kind: 'MOVEMENTS', projectId: P1, status: 'COMMITTED', summary: { movements: 2, pricePending: 1 } })) },
       onSettled,
     );
@@ -114,7 +118,8 @@ describe('ImportPreview', () => {
     const commits = callsTo(mock, `/imports/${JOB}/commit`);
     expect(commits).toHaveLength(1);
     expect((commits[0]![1] as RequestInit).method).toBe('POST');
-    expect(bodyOf(commits[0])).toEqual({ acceptNegative: true });
+    // Ruling T6-c: the acknowledgement names the set this screen displayed.
+    expect(bodyOf(commits[0])).toEqual({ acceptNegative: true, negativeKey: KEY1 });
     expect(onSettled).toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Confirm import' })).not.toBeInTheDocument();
   });
@@ -136,10 +141,13 @@ describe('ImportPreview', () => {
     expect(confirmButton()).toBeDisabled();
   });
 
-  it('a commit that comes back VALIDATED with changed negatives asks for the box again', async () => {
+  it('a commit that comes back VALIDATED with changed negatives asks for the box again, then acknowledges the new set', async () => {
     const user = userEvent.setup();
-    const mock = open(job({ kind: 'MOVEMENTS', projectId: P1, issues: [negative(4, '-5', 'CEM-001')] }), {
-      [`/imports/${JOB}/commit`]: reply(200, job({ kind: 'MOVEMENTS', projectId: P1, issues: [negative(4, '-8', 'CEM-001')] })),
+    let calls = 0;
+    const mock = open(job({ kind: 'MOVEMENTS', projectId: P1, negativeKey: KEY1, issues: [negative(4, '-5', 'CEM-001')] }), {
+      [`/imports/${JOB}/commit`]: () => (++calls === 1
+        ? reply(200, job({ kind: 'MOVEMENTS', projectId: P1, negativeKey: KEY2, issues: [negative(4, '-8', 'CEM-001')] }))
+        : reply(200, job({ kind: 'MOVEMENTS', projectId: P1, status: 'COMMITTED', summary: { movements: 2 } }))),
     });
     await user.click(await screen.findByRole('checkbox'));
     await user.click(confirmButton());
@@ -148,6 +156,27 @@ describe('ImportPreview', () => {
     expect(screen.getByRole('checkbox')).not.toBeChecked();
     expect(confirmButton()).toBeDisabled();
     expect(callsTo(mock, `/imports/${JOB}/commit`)).toHaveLength(1);
+    await user.click(screen.getByRole('checkbox'));
+    await user.click(confirmButton());
+    await screen.findByText('Movements recorded: 2');
+    const commits = callsTo(mock, `/imports/${JOB}/commit`);
+    expect(commits.map(bodyOf)).toEqual([{ acceptNegative: true, negativeKey: KEY1 }, { acceptNegative: true, negativeKey: KEY2 }]);
+  });
+
+  it('a refusal after a "data changed" answer clears that line', async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    open(job(), {
+      [`/imports/${JOB}/commit`]: () => (++calls === 1
+        ? reply(200, job({ issues: [{ row: 2, column: 'category', code: 'NEW_CATEGORY', severity: 'WARNING', value: 'Paint' }] }))
+        : reply(409, { code: 'IMPORT_ALREADY_COMMITTED', details: { id: JOB } })),
+      [`/imports/${JOB}`]: reply(200, job({ status: 'COMMITTED', summary: { items: 2 } })),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Confirm import' }));
+    await screen.findByText('The data changed since the upload. Review the issues below.');
+    await user.click(confirmButton());
+    await screen.findByText('This import has already been committed.');
+    expect(screen.queryByText('The data changed since the upload. Review the issues below.')).not.toBeInTheDocument();
   });
 
   it('isolates the negative balance as direction-fixed content inside the Arabic sentence, so the minus keeps its place', async () => {
@@ -157,8 +186,8 @@ describe('ImportPreview', () => {
     expect(balance.tagName).toBe('BDI');
     expect(balance).toHaveAttribute('dir', 'ltr');
     // formatQty marks a negative figure with U+200E itself; the bdi isolates it from the sentence.
-    expect(balance.textContent?.replace('‎', '')).toBe('-5');
-    expect(balance.parentElement?.textContent?.replace('‎', '')).toBe('رصيد CEM-001 يصبح -5 في 2026-11-20');
+    expect(balance.textContent?.replace('\u200e', '')).toBe('-5');
+    expect(balance.parentElement?.textContent?.replace('\u200e', '')).toBe('رصيد CEM-001 يصبح -5 في 2026-11-20');
     expect(within(balance.parentElement!).getByText('CEM-001').tagName).toBe('BDI');
   });
 
@@ -169,8 +198,25 @@ describe('ImportPreview', () => {
       [`/imports/${JOB}`]: reply(200, job({ kind: 'MOVEMENTS', projectId: P1 })),
     });
     await user.click(await screen.findByRole('button', { name: 'Confirm import' }));
+    expect(await screen.findByText('Confirming found balances below zero that this preview did not show: the stock changed since the upload. Upload the file again to see them before you confirm.')).toBeInTheDocument();
+    // Its own words, not the generic sentence that asks for an acknowledgement no box can give.
+    expect(screen.queryByText('This import takes some stock below zero. Confirm that you accept this to import it.')).not.toBeInTheDocument();
+    await waitFor(() => expect(confirmButton()).toBeDisabled());
+  });
+
+  it('a refusal of shown negatives that is not the backstop shows the generic words and reloads the job', async () => {
+    const user = userEvent.setup();
+    const mock = open(job({ kind: 'MOVEMENTS', projectId: P1, negativeKey: KEY1, issues: [negative(4, '-5', 'CEM-001')] }), {
+      [`/imports/${JOB}/commit`]: reply(422, { code: 'IMPORT_NEGATIVE_NOT_ACCEPTED', details: { id: JOB, negatives: [] } }),
+      [`/imports/${JOB}`]: reply(200, job({ kind: 'MOVEMENTS', projectId: P1, negativeKey: KEY1, issues: [negative(4, '-5', 'CEM-001')] })),
+    });
+    await user.click(await screen.findByRole('checkbox'));
+    await user.click(confirmButton());
     expect(await screen.findByText('This import takes some stock below zero. Confirm that you accept this to import it.')).toBeInTheDocument();
-    expect(screen.getByText('The balances changed since the upload. Upload the file again to see them before you confirm.')).toBeInTheDocument();
+    await waitFor(() => expect(callsTo(mock, `/imports/${JOB}`)).toHaveLength(1));
+    // Not the backstop: ticking again lets the user retry.
+    await user.click(screen.getByRole('checkbox'));
+    expect(confirmButton()).toBeEnabled();
   });
 
   it('a refused commit shows the error and reloads the job', async () => {
