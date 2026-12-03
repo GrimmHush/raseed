@@ -71,14 +71,14 @@ describe('writeImportedLedgers (D-043, A3 backstop)', () => {
 
   it('with acceptNegative, writes then recomputes each touched ledger once', async () => {
     const d = deps();
-    await expect(writeImportedLedgers(d.movements, d.valuation, plan, true)).resolves.toBe(4);
+    await expect(writeImportedLedgers(d.movements, d.valuation, plan, { acceptNegative: true, jobId: 'job-1' })).resolves.toBe(4);
     expect(d.calls).toEqual(['insert', `recompute:${I1}`, `recompute:${I2}`]);
     expect(d.valuation.assertNoNewNegatives).not.toHaveBeenCalled();
   });
 
   it('without it, judges the recomputed ledgers against the written ids, as a row-by-row write is', async () => {
     const d = deps();
-    await writeImportedLedgers(d.movements, d.valuation, plan, false);
+    await writeImportedLedgers(d.movements, d.valuation, plan, { acceptNegative: false, jobId: 'job-1' });
     expect(d.calls).toEqual(['insert', 'assert']);
     expect(d.valuation.assertNoNewNegatives).toHaveBeenCalledWith({ keys: plan.keys, insertedIds: ['m1', 'm2', 'm3', 'm4'], voidedIds: [], replaces: [] });
   });
@@ -88,17 +88,17 @@ describe('writeImportedLedgers (D-043, A3 backstop)', () => {
     d.valuation.assertNoNewNegatives.mockRejectedValueOnce(
       DomainException.conflict(ERROR_CODES.INSUFFICIENT_STOCK, { projectId: P, itemId: I2, negativeAt: ['m4'], addedAt: ['m4'] }),
     );
-    const error = await writeImportedLedgers(d.movements, d.valuation, plan, false).catch((e: unknown) => e);
+    const error = await writeImportedLedgers(d.movements, d.valuation, plan, { acceptNegative: false, jobId: 'job-1' }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(DomainException);
     expect((error as DomainException).code).toBe(ERROR_CODES.IMPORT_NEGATIVE_NOT_ACCEPTED);
     expect((error as DomainException).getStatus()).toBe(HttpStatus.UNPROCESSABLE_ENTITY);
-    expect((error as DomainException).details).toEqual({ projectId: P, itemId: I2, negativeAt: ['m4'], addedAt: ['m4'], backstop: true });
+    expect((error as DomainException).details).toEqual({ id: 'job-1', projectId: P, itemId: I2, negativeAt: ['m4'], addedAt: ['m4'], backstop: true });
   });
 
   it('any other failure passes through unchanged', async () => {
     const d = deps();
     const boom = new Error('db down');
     d.valuation.assertNoNewNegatives.mockRejectedValueOnce(boom);
-    await expect(writeImportedLedgers(d.movements, d.valuation, plan, false)).rejects.toBe(boom);
+    await expect(writeImportedLedgers(d.movements, d.valuation, plan, { acceptNegative: false, jobId: 'job-1' })).rejects.toBe(boom);
   });
 });

@@ -80,6 +80,19 @@ function invalidField(path: string): DomainException {
   });
 }
 
+/**
+ * A set of NEGATIVE_BALANCE warnings as one comparable string: per position its row, column, the
+ * stored movement's id (row-0 positions) and the balance there, sorted. Two sets with the same key
+ * show the user the same positions at the same depths.
+ */
+export function negativeSetKey(issues: readonly ImportIssue[]): string {
+  return JSON.stringify(
+    issues
+      .map((i) => JSON.stringify([i.row, i.column, i.detail?.['movementId'] ?? null, i.detail?.['balance'] ?? null]))
+      .sort(),
+  );
+}
+
 function toDto(job: JobRow): ImportJobDto {
   return {
     id: job.id,
@@ -311,10 +324,19 @@ export class ImportsService {
     const all = [...readerIssues, ...issues];
 
     if (all.some((i) => i.severity === 'ERROR')) return markInvalid(all);
-    // D-042: a ledger the import takes below zero needs the user's acknowledgement. Refused, not
-    // saved: the job stays VALIDATED with the same warnings, to be confirmed with acceptNegative.
-    const negatives = all.filter((i) => i.code === ImportIssueCode.NEGATIVE_BALANCE).length;
-    if (negatives > 0 && !acceptNegative) {
+    // D-042 (Ruling T4a-e): `acceptNegative` covers only the negative positions the user was shown.
+    // If the re-validation finds a different set (the ledger changed since the upload), the fresh
+    // issues are saved, the job stays VALIDATED, nothing else is written, and the job is returned
+    // (200, not COMMITTED) for the user to review and confirm again.
+    const negatives = all.filter((i) => i.code === ImportIssueCode.NEGATIVE_BALANCE);
+    const shown = (job.issues as unknown as ImportIssue[]).filter((i) => i.code === ImportIssueCode.NEGATIVE_BALANCE);
+    if (negativeSetKey(negatives) !== negativeSetKey(shown)) {
+      return toDto(
+        await db.importJob.update({ where: { id }, data: { issues: all as unknown as Prisma.InputJsonValue }, select: DTO_SELECT }),
+      );
+    }
+    // The same set, not acknowledged: refused, nothing saved; the job stays VALIDATED to be confirmed.
+    if (negatives.length > 0 && !acceptNegative) {
       throw new DomainException(ERROR_CODES.IMPORT_NEGATIVE_NOT_ACCEPTED, HttpStatus.UNPROCESSABLE_ENTITY, { id, negatives });
     }
 

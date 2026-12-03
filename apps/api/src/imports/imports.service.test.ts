@@ -31,11 +31,11 @@ describe('ImportsService.commit: lock, gate and archived project (D-042, D-043, 
   const PROJECT = '11111111-1111-4111-8111-111111111111';
   const JOB = '22222222-2222-4222-8222-222222222222';
 
-  function setup(opts: { archived?: boolean; issues?: ImportIssue[] } = {}) {
+  function setup(opts: { archived?: boolean; issues?: ImportIssue[]; stored?: ImportIssue[] } = {}) {
     const calls: string[] = [];
     const job = {
       id: JOB, kind: 'MOVEMENTS', projectId: PROJECT, status: 'VALIDATED', fileName: 'm.xlsx', rowCount: 1,
-      issues: [{ row: 0, column: null, code: 'UNKNOWN_COLUMN', severity: 'WARNING' }], summary: null,
+      issues: [{ row: 0, column: null, code: 'UNKNOWN_COLUMN', severity: 'WARNING' }, ...(opts.stored ?? [])], summary: null,
       createdAt: new Date('2026-12-01T00:00:00Z'), createdById: JOB, committedAt: null, committedById: null,
       rows: [{ row: 3, cells: {}, custom: {} }], date1904: false,
     };
@@ -43,7 +43,7 @@ describe('ImportsService.commit: lock, gate and archived project (D-042, D-043, 
       $queryRaw: jest.fn(async () => (calls.push('lockJob'), [{ id: JOB }])),
       importJob: {
         findFirst: jest.fn(async () => job),
-        update: jest.fn(async (args: { data: { issues: unknown } }) => (calls.push('update'), { ...job, status: 'INVALID', issues: args.data.issues })),
+        update: jest.fn(async (args: { data: { issues: unknown; status?: string } }) => (calls.push('update'), { ...job, status: args.data.status ?? job.status, issues: args.data.issues })),
       },
     };
     const pipeline = {
@@ -72,20 +72,43 @@ describe('ImportsService.commit: lock, gate and archived project (D-042, D-043, 
     return { service, calls, pipeline, db };
   }
 
+  const neg = (balance: string, extra: Record<string, unknown> = {}): ImportIssue => ({
+    row: 3, column: 'qty', code: 'NEGATIVE_BALANCE', severity: 'WARNING', detail: { balance, itemCode: 'CEM-001', day: '2026-08-20', ...extra },
+  });
+
   it('locks the ledgers after the job and the project checks, before re-validating, and passes the locked ids on', async () => {
-    const { service, calls } = setup({ issues: [{ row: 3, column: 'qty', code: 'NEGATIVE_BALANCE', severity: 'WARNING' }] });
+    const { service, calls } = setup({ issues: [neg('-5')], stored: [neg('-5')] });
     await service.commit(JOB, false).catch(() => undefined);
     expect(calls.slice(0, 5)).toEqual(['lockJob', 'access', 'writable', 'lockLedgers', 'validate:item-1']);
   });
 
-  it('a NEGATIVE_BALANCE warning without acceptNegative is refused with 422, nothing written or saved', async () => {
-    const { service, calls, pipeline } = setup({ issues: [{ row: 3, column: 'qty', code: 'NEGATIVE_BALANCE', severity: 'WARNING' }] });
+  it('the NEGATIVE_BALANCE warnings the user was shown, not acknowledged, are refused with 422, nothing written or saved', async () => {
+    const { service, calls, pipeline } = setup({ issues: [neg('-5')], stored: [neg('-5')] });
     const error = await service.commit(JOB, false).catch((e: unknown) => e);
     expect((error as DomainException).code).toBe(ERROR_CODES.IMPORT_NEGATIVE_NOT_ACCEPTED);
     expect((error as DomainException).getStatus()).toBe(422);
-    expect((error as DomainException).details).toEqual({ id: JOB, negatives: 1 });
+    expect((error as DomainException).details).toEqual({ id: JOB, negatives: [neg('-5')] });
     expect(pipeline.commit).not.toHaveBeenCalled();
     expect(calls).not.toContain('update');
+  });
+
+  it('acknowledged warnings that are still the same commit', async () => {
+    const { service, pipeline } = setup({ issues: [neg('-5')], stored: [neg('-5')] });
+    await service.commit(JOB, true).catch(() => undefined); // currentTenant() is absent in a unit test
+    expect(pipeline.commit).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a new position', [neg('-5'), neg('-1', { movementId: 'm9' })], [neg('-5')]],
+    ['a deeper position', [neg('-7')], [neg('-5')]],
+    ['a position gone', [], [neg('-5')]],
+  ])('warnings that changed since the upload (%s) are saved and returned, VALIDATED, even with acceptNegative', async (_name, fresh, stored) => {
+    const { service, pipeline, db } = setup({ issues: fresh, stored });
+    const res = await service.commit(JOB, true);
+    expect(res.status).toBe('VALIDATED');
+    expect(res.issues).toEqual([{ row: 0, column: null, code: 'UNKNOWN_COLUMN', severity: 'WARNING' }, ...fresh]);
+    expect(db.importJob.update).toHaveBeenCalledWith(expect.objectContaining({ data: { issues: res.issues } }));
+    expect(pipeline.commit).not.toHaveBeenCalled();
   });
 
   it('an archived project turns the job INVALID with PROJECT_ARCHIVED on row 0, before any ledger lock', async () => {

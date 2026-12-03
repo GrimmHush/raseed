@@ -161,6 +161,28 @@ describe('imports: MOVEMENTS, the negative warning and the commit path (D-041 to
       expect(balance?.qty.toString()).toBe('4');
     });
 
+    it('imported rows sit at the start of their day, before a movement entered that day (D-043)', async () => {
+      const day = addDays(today(), -6);
+      const existing = await post('/movements/receipt', { projectId: a.projectId, itemId: cem.id, qty: '7', unitPrice: '1', occurredAt: `${day}T09:00:00.000Z` }).expect(201);
+      const res = await upload(
+        await workbook([
+          row({ date: dmy(day), type: 'RECEIPT', itemCode: 'CEM-001', qty: 1, unitPrice: 1 }),
+          row({ date: dmy(day), type: 'RECEIPT', itemCode: 'CEM-001', qty: 2, unitPrice: 1 }),
+          row({ date: dmy(day), type: 'RECEIPT', itemCode: 'TIL-002', qty: 3, unitPrice: 1 }),
+          row({ date: dmy(day), type: 'ISSUE', itemCode: 'TIL-002', qty: 1 }),
+        ]),
+      ).expect(201);
+      expect(res.body).toMatchObject({ status: 'VALIDATED', issues: [] });
+      await commit(res.body.id).expect(200);
+      const view = await card(cem.id);
+      expect(view.map((r) => [r.qty, r.runningBalance.qty])).toEqual([
+        ['1', '1'],
+        ['2', '3'],
+        ['7', '10'],
+      ]);
+      expect(view[2]!.id).toBe(existing.body.id);
+    });
+
     it('reports bad dates, types, reasons, tags and items, each on its cell', async () => {
       const future = dmy(addDays(today(), 2));
       const res = await upload(
@@ -315,6 +337,38 @@ describe('imports: MOVEMENTS, the negative warning and the commit path (D-041 to
       await commit(res.body.id, { acceptNegative: true }).expect(200);
       const view = await card(cem.id);
       expect(view.find((r) => r.id === later.body.id)).toMatchObject({ negative: true, runningBalance: { qty: '-3' } });
+    });
+
+    it('negatives that appear after the upload are saved and shown, not committed, even with acceptNegative (Ruling T4a-e)', async () => {
+      const at = (days: number) => `${addDays(today(), -days)}T09:00:00.000Z`;
+      await post('/movements/receipt', { projectId: a.projectId, itemId: cem.id, qty: '5', unitPrice: '2', occurredAt: at(20) }).expect(201);
+      const res = await upload(
+        await workbook([
+          row({ date: dmy(addDays(today(), -3)), type: 'ISSUE', itemCode: 'CEM-001', qty: 4 }),
+          row({ date: dmy(addDays(today(), -2)), type: 'RECEIPT', itemCode: 'CEM-001', qty: 10, unitPrice: 2 }),
+          row({ date: dmy(addDays(today(), -3)), type: 'RECEIPT', itemCode: 'TIL-002', qty: 2, unitPrice: 1 }),
+          row({ date: dmy(addDays(today(), -2)), type: 'ISSUE', itemCode: 'TIL-002', qty: 1 }),
+        ]),
+      ).expect(201);
+      expect(res.body).toMatchObject({ status: 'VALIDATED', issues: [] });
+
+      // Entered by hand after the upload, dated before the file's issue: 5 - 3 = 2, so the file's 4 now reads -2.
+      await post('/movements/issue', { projectId: a.projectId, itemId: cem.id, qty: '3', occurredAt: at(5) }).expect(201);
+
+      const changed = await commit(res.body.id, { acceptNegative: true }).expect(200);
+      expect(changed.body.status).toBe('VALIDATED');
+      expect(pick(changed.body.issues)).toEqual([{ row: 3, column: 'qty', code: 'NEGATIVE_BALANCE', severity: 'WARNING' }]);
+      expect(changed.body.issues[0].detail).toMatchObject({ balance: '-2', itemCode: 'CEM-001' });
+      expect(await ctx.owner.movement.count({ where: { companyId: a.companyId } })).toBe(2);
+      expect(await ctx.owner.auditLog.count({ where: { companyId: a.companyId, action: 'IMPORT_COMMITTED' } })).toBe(0);
+      const stored = await request(server()).get(`/imports/${res.body.id}`).set(auth(sm)).expect(200);
+      expect(stored.body.issues).toEqual(changed.body.issues);
+
+      // Now shown: without acknowledgement still refused, naming the positions; with it, committed.
+      const refused = await commit(res.body.id).expect(422);
+      expect(refused.body).toMatchObject({ code: ERROR_CODES.IMPORT_NEGATIVE_NOT_ACCEPTED, details: { id: res.body.id, negatives: changed.body.issues } });
+      const done = await commit(res.body.id, { acceptNegative: true }).expect(200);
+      expect(done.body).toMatchObject({ status: 'COMMITTED', summary: { movements: 4 } });
     });
 
     it('a ledger already negative before the import gets no warning for its old positions', async () => {
