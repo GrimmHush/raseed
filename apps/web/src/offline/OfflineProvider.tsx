@@ -1,6 +1,8 @@
 import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode,
 } from 'react';
+import { ERROR_CODES } from '@raseed/shared';
+import { ApiError } from '../api/client';
 import { useApi } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { resolveDeviceId } from '../auth/deviceId';
@@ -60,6 +62,11 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   const [counts, setCounts] = useState({ pending: 0, issues: 0, waitingFor: [] as WaitingFor[] });
   const [syncing, setSyncing] = useState(false);
   const engineRef = useRef<SyncEngine | null>(null);
+  // The user the session holds right now. `useApi` always sends with the current token, so an engine
+  // must refuse to send once its user is no longer the one signed in (D-044: the token's user owns
+  // every command it carries).
+  const currentUser = useRef(userId);
+  currentUser.current = userId;
 
   const refreshCounts = useCallback(async () => {
     if (!userId) {
@@ -85,7 +92,9 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     if (!userId) return undefined;
     const engine = createSyncEngine({
       userId,
-      sendCommands: (batch) => api.syncCommands(batch),
+      sendCommands: (batch) => (currentUser.current === userId
+        ? api.syncCommands(batch)
+        : Promise.reject(new ApiError(ERROR_CODES.UNAUTHENTICATED, 401))),
       refreshReference: () => refreshCache(false),
       onTick: () => { void refreshCache(true); },
       onChange: () => setSyncing(engine.syncing),

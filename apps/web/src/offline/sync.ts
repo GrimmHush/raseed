@@ -108,11 +108,14 @@ async function applyResults(batch: OutboxCommand[], results: SyncResult[]): Prom
 }
 
 /** One pass over the user's queue. The queue is read once, then sent in order, batch after batch. */
-async function runOnce(deps: SyncEngineDeps): Promise<{ outcome: RunOutcome; applied: boolean }> {
+async function runOnce(deps: SyncEngineDeps, ended: () => boolean): Promise<{ outcome: RunOutcome; applied: boolean }> {
   const mine = await listMine(deps.userId);
   if (mine.length === 0) return { outcome: 'idle', applied: false };
   let applied = false;
   for (let start = 0; start < mine.length; start += SYNC_BATCH_MAX) {
+    // A disposed engine (its user signed out, or another signed in) sends nothing more: the next
+    // batch would go out under whatever session is current, not the one these entries belong to.
+    if (ended()) return { outcome: 'stopped', applied };
     const batch = mine.slice(start, start + SYNC_BATCH_MAX);
     let response: unknown;
     try {
@@ -224,7 +227,7 @@ export function createSyncEngine(deps: SyncEngineDeps): SyncEngine {
         outcome = 'offline';
         break;
       }
-      const result = await withSyncLock(() => runOnce(deps));
+      const result = await withSyncLock(() => runOnce(deps, () => disposed || stopped));
       if (result === BUSY) {
         // Another tab is sending; look again later without counting it as a failure.
         outcome = 'retry';
