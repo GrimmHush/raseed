@@ -381,6 +381,21 @@ describe('AuthProvider', () => {
       }
     });
 
+    it('lets sign-out clear the snapshot while the persistent-storage prompt is still unanswered', async () => {
+      // Firefox asks the user; the promise can stay pending for as long as they ignore it.
+      Object.defineProperty(navigator, 'storage', { value: { persist: () => new Promise<boolean>(() => undefined) }, configurable: true });
+      try {
+        stubApi({ '/auth/login': reply(200, session('tok1')), '/auth/logout': reply(204) });
+        await loginFirst();
+        await waitFor(async () => expect(await readSnapshot()).not.toBeNull());
+        await userEvent.click(screen.getByText('logout'));
+        await waitFor(() => expect(state()).toHaveTextContent('out'));
+        await waitFor(async () => expect(await readSnapshot()).toBeNull());
+      } finally {
+        Reflect.deleteProperty(navigator, 'storage');
+      }
+    });
+
     it('signs in where the browser has no storage manager', async () => {
       stubApi({ '/auth/login': reply(200, session('tok1')) });
       await loginFirst();

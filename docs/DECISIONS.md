@@ -20,7 +20,7 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
   | Table | Key | Holds |
   |---|---|---|
   | `session` | `key` | key/value rows: `snapshot`, `deviceId`, `storagePersisted`, `logoutPending` |
-  | `reference` | `key` | the `GET /sync/reference` cache (Task 4 writes it) |
+  | `reference` | `key` | the `GET /sync/reference` cache (written by a later M5 task) |
   | `outbox` | `id`; indexes `userId`, `createdAt` | `{ id, type, payload, createdAt, userId, userName, deviceId }` (B7; Task 4 writes it) |
   | `issues` | `id`; indexes `userId`, `createdAt` | refused commands (Task 7) |
 
