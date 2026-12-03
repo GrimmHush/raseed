@@ -203,15 +203,25 @@ describe('sync commands', () => {
       expect(await syncRows()).toHaveLength(1);
     });
 
-    it('every movement endpoint accepts the id: an issue replayed answers the original and leaves the balance at 6', async () => {
-      await post('/movements/receipt', receiptBody(randomUUID()), c.skA.token).expect(201);
+    // Each route's command type is pinned: the recorded row's type is what a later sync must match (T1b-a).
+    it.each([
+      { route: 'opening-balance', type: 'OPENING_BALANCE', manager: true, body: () => ({ qty: '3', unitCost: '5' }), balance: '23' },
+      { route: 'receipt', type: 'RECEIPT', manager: false, body: () => ({ qty: '3', unitPrice: '5' }), balance: '23' },
+      { route: 'issue', type: 'ISSUE', manager: false, body: () => ({ qty: '3' }), balance: '17' },
+      { route: 'return-from-site', type: 'RETURN_FROM_SITE', manager: false, body: () => ({ qty: '3', returnReason: 'EXCESS' }), balance: '23' },
+      { route: 'return-to-supplier', type: 'RETURN_TO_SUPPLIER', manager: false, body: () => ({ qty: '3', returnReason: 'DAMAGED' }), balance: '17' },
+      { route: 'adjustment', type: 'ADJUSTMENT', manager: true, body: () => ({ qty: '3', direction: 'IN', reason: 'stock count' }), balance: '23' },
+    ])('POST /movements/$route replayed with its id answers 200 with the original; recorded as $type, applied once', async ({ route, type, manager, body, balance }) => {
+      await post('/movements/receipt', receiptBody(randomUUID(), '20'), c.skA.token).expect(201);
       const x = randomUUID();
-      const body = { projectId: c.projectA, itemId: c.itemId, qty: '4', occurredAt: ago(HOUR), clientCommandId: x };
-      const first = await post('/movements/issue', body, c.skA.token).expect(201);
-      const replay = await post('/movements/issue', body, c.skA.token).expect(200);
+      const token = manager ? c.sm.token : c.skA.token;
+      const full = { projectId: c.projectA, itemId: c.itemId, occurredAt: ago(HOUR), ...body(), clientCommandId: x };
+      const first = await post(`/movements/${route}`, full, token).expect(201);
+      const replay = await post(`/movements/${route}`, full, token).expect(200);
       expect(replay.body).toEqual(first.body);
-      expect(await qtyOf()).toBe('6');
-      expect((await syncRows()).find((r) => r.id === x)).toMatchObject({ type: 'ISSUE', resultId: first.body.id });
+      expect(await qtyOf()).toBe(balance);
+      expect((await syncRows()).find((r) => r.id === x)).toMatchObject({ type, resultId: first.body.id });
+      expect(await ctx.owner.movement.count({ where: { companyId: c.companyId, clientCommandId: x } })).toBe(1);
     });
 
     it('a request without clientCommandId writes no sync_commands row and stamps nothing', async () => {
@@ -291,6 +301,37 @@ describe('sync commands', () => {
       expect(a.body).toEqual(b.body);
       expect(await qtyOf(c.projectB)).toBe('30');
       expect(await ctx.owner.movement.count({ where: { companyId: c.companyId, type: 'TRANSFER_IN' } })).toBe(2);
+    });
+    describe('Ruling T1b-b: a recorded TRANSFER_RECEIVE id names its transfer', () => {
+      const statusOf = async (id: string) => (await ctx.owner.transfer.findUniqueOrThrow({ where: { id } })).status;
+
+      it('online: receive A with X, then B with X, is 409 SYNC_ID_CONFLICT with no transfer id; B stays DISPATCHED', async () => {
+        const a = await dispatch();
+        const b = await dispatch();
+        const x = randomUUID();
+        await post(`/transfers/${a.id}/receive`, receiveBody(a, x), c.skB.token).expect(201);
+        const res = await post(`/transfers/${b.id}/receive`, receiveBody(b, x), c.skB.token).expect(409);
+        expect(res.body.code).toBe(ERROR_CODES.SYNC_ID_CONFLICT);
+        expect(JSON.stringify(res.body)).not.toContain(a.id);
+        expect(JSON.stringify(res.body)).not.toContain(b.id);
+        expect(await statusOf(b.id)).toBe('DISPATCHED');
+      });
+
+      it('sync: receive A with X, then B with X, is REJECTED SYNC_ID_CONFLICT with no transfer id; B stays DISPATCHED', async () => {
+        const a = await dispatch();
+        const b = await dispatch();
+        const x = randomUUID();
+        const cmd = (t: typeof a) => {
+          const { clientCommandId: _x, ...payload } = receiveBody(t, x);
+          return command('TRANSFER_RECEIVE', { transferId: t.id, ...payload }, { id: x });
+        };
+        expect(((await sync([cmd(a)], c.skB.token).expect(200)).body.results as SyncResult[])[0]!.status).toBe('APPLIED');
+        const res = (await sync([cmd(b)], c.skB.token).expect(200)).body.results as SyncResult[];
+        expect(res[0]).toEqual({ id: x, status: 'REJECTED', code: ERROR_CODES.SYNC_ID_CONFLICT });
+        expect(await statusOf(b.id)).toBe('DISPATCHED');
+        // The same transfer again is still the DUPLICATE it was.
+        expect(((await sync([cmd(a)], c.skB.token).expect(200)).body.results as SyncResult[])[0]).toMatchObject({ status: 'DUPLICATE', resultId: a.id });
+      });
     });
   });
 

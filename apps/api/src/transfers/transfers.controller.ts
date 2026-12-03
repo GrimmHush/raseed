@@ -63,7 +63,8 @@ export class TransfersController {
   /**
    * An optional `clientCommandId` makes the receipt idempotent (D-044, Task 1b, B1): the ledger's
    * lock comes before the transfer row lock, and a replay of a recorded id answers 200 with the
-   * transfer re-read, in the same shape as the first answer.
+   * transfer re-read, in the same shape as the first answer. A recorded id that named another
+   * transfer is 409 `SYNC_ID_CONFLICT` (Ruling T1b-b).
    */
   async receive(
     @Param('id', idParam) id: string,
@@ -76,6 +77,8 @@ export class TransfersController {
       SyncCommandType.TRANSFER_RECEIVE,
       () => this.transfers.receive(id, input),
       (resultId) => this.transfers.detail(resultId),
+      // Ruling T1b-b: a recorded id names this transfer, or it is a conflict.
+      id,
     );
     if (replayed) res.status(HttpStatus.OK);
     return result;

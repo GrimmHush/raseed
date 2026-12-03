@@ -10,7 +10,7 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 ## D-044 — The sync endpoint and per-command idempotency
 
 **Date:** 2026-12-04
-**Status:** Decided (M5, Task 1a: the `sync_commands` table, `POST /sync/commands`, Amendments B1 and B2. Task 1b: `clientCommandId` on the online endpoints on the same ledger, Ruling T1b-a.)
+**Status:** Decided (M5, Task 1a: the `sync_commands` table, `POST /sync/commands`, Amendments B1 and B2. Task 1b: `clientCommandId` on the online endpoints on the same ledger, Rulings T1b-a and T1b-b.)
 
 **Context.** An offline phone queues movements and transfer receipts and sends them later, perhaps more than once: the network can drop after the server applied a POST and before the answer arrived (Review Focus 1). The server must apply each command exactly once, judge it by the same rules as the online entry, and say per command what happened. A refusal of one command must not hold back the others.
 
@@ -50,6 +50,8 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
   - The route, not the service, hands it to `SyncCommandLedger.online(id, type, create, reread)`, which goes through `once` in the request's transaction. So the advisory lock is taken before the service's ledger or transfer row lock, and services never read the id from the body (only `movementRow`, from the tenant context).
   - The command type is the route's (`RECEIPT`, …, `TRANSFER_RECEIVE`), so an online receipt and a synced RECEIPT with one id are one command: whichever comes second answers DUPLICATE (sync) or the original (online).
   - A first call answers 201 with the movement or transfer, as before. A replay of a recorded id answers 200 with the ORIGINAL result, re-read by `resultId` (`MovementsService.read`, `TransfersService.detail`), the same shape as the first answer; nothing is written, no audit row. Two concurrent requests with one id give one 201 and one 200 with equal bodies and one movement.
+  - The replay re-reads CURRENT state, not a stored copy of the first answer: a movement voided since then comes back voided, and a transfer shows its present status and lines. A transfer replay goes through `TransfersService.detail`, so it still applies the reach check: a user who no longer reaches either side gets `FORBIDDEN`, not the transfer.
+  - **Ruling T1b-b.** A TRANSFER_RECEIVE id names its transfer. A recorded id replayed for another transfer is refused, whichever path it arrives on: online, 409 `SYNC_ID_CONFLICT` (checked in the ledger before any re-read; the body carries no transfer id); in a sync, REJECTED `SYNC_ID_CONFLICT` when `payload.transferId` differs from the recorded `resultId`, not that other receipt's DUPLICATE. The other transfer is untouched (still DISPATCHED). `once` takes an optional `resultId` the command names up front; only TRANSFER_RECEIVE names one, read from the raw payload because the parse runs after the duplicate check.
   - Without `clientCommandId` nothing changes: no lock, no `sync_commands` row, `movements.clientCommandId` NULL.
 - **Error codes** (append-only): `SYNC_WRONG_DEVICE`, `SYNC_BATCH_TOO_LARGE`, `SYNC_UNKNOWN_TYPE`, `SYNC_ID_CONFLICT` (Task 1b), with en and ar.
 

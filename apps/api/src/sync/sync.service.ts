@@ -95,6 +95,18 @@ export function rejectionOf(id: string, error: unknown): SyncResult | null {
 }
 
 /**
+ * The result a command names before it is applied: TRANSFER_RECEIVE's `transferId` (Ruling T1b-b), so
+ * a recorded id replayed for another transfer is SYNC_ID_CONFLICT, not that other receipt's DUPLICATE.
+ * Read from the raw payload, since the parse runs after the duplicate check; a payload without a
+ * string `transferId` names nothing.
+ */
+function namedResult(type: SyncCommandTypeValue, payload: unknown): string | undefined {
+  if (type !== SyncCommandType.TRANSFER_RECEIVE || typeof payload !== 'object' || payload === null) return undefined;
+  const transferId = (payload as { transferId?: unknown }).transferId;
+  return typeof transferId === 'string' ? transferId : undefined;
+}
+
+/**
  * `POST /sync/commands` (D-044). Each command runs in its own tenant transaction through the same
  * schema, role check and service method as its online endpoint; this layer adds only idempotency
  * (`SyncCommandLedger`, B1) and per-command isolation.
@@ -182,7 +194,9 @@ export class SyncService {
             } catch (error) {
               throw new SessionFailure(error);
             }
-            return this.ledger.once({ id: command.id, type: type.data }, () => this.apply(type.data, command, auth));
+            return this.ledger.once({ id: command.id, type: type.data, resultId: namedResult(type.data, command.payload) }, () =>
+              this.apply(type.data, command, auth),
+            );
           },
           { timeoutMs: COMMAND_TX_TIMEOUT_MS },
         );
