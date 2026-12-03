@@ -2,6 +2,7 @@ import { useMemo, useRef } from 'react';
 import type {
   DashboardResponse,
   AssetConditionValue,
+  HideableIssueField,
   AssignAssetInput,
   CreateAssetInput,
   UpdateAssetInput,
@@ -407,6 +408,7 @@ export interface CompanySettings {
   backdateLimitDays: number;
   expiryAlertDays: number;
   transferOverdueDays: number;
+  hiddenIssueFields: HideableIssueField[];
 }
 
 /** One active project with the item's own minimum there (null: the item's general minimum applies). */

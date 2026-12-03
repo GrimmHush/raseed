@@ -142,6 +142,10 @@ export type EditRequestStatusValue = (typeof EditRequestStatus)[keyof typeof Edi
 export const ProjectListKind = { BLOCK: 'BLOCK', FLOOR: 'FLOOR', ELEMENT: 'ELEMENT' } as const;
 export type ProjectListKindValue = (typeof ProjectListKind)[keyof typeof ProjectListKind];
 
+/** Built-in issue fields a company may hide from the entry screen (D-036). Presentation only. */
+export const HIDEABLE_ISSUE_FIELDS = ['block', 'floor', 'apartment', 'element', 'supervisor'] as const;
+export type HideableIssueField = (typeof HIDEABLE_ISSUE_FIELDS)[number];
+
 export const AssetCondition = {
   GOOD: 'GOOD',
   NEEDS_MAINTENANCE: 'NEEDS_MAINTENANCE',

@@ -61,6 +61,7 @@ describe('/company', () => {
       backdateLimitDays: 7,
       expiryAlertDays: DEFAULT_EXPIRY_ALERT_DAYS,
       transferOverdueDays: DEFAULT_TRANSFER_OVERDUE_DAYS,
+      hiddenIssueFields: [],
     });
   });
 
@@ -110,5 +111,42 @@ describe('/company', () => {
   it('refuses an out-of-range setting with VALIDATION_FAILED', async () => {
     const res = await patch({ expiryAlertDays: 0 }).expect(422);
     expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+  });
+
+  describe('hiddenIssueFields (D-036)', () => {
+    it('stores a deduplicated set, refuses unknown fields, and is management only', async () => {
+      await patch({ hiddenIssueFields: ['supervisor', 'floor', 'floor'] }).expect(200);
+      expect([...(await get().expect(200)).body.hiddenIssueFields].sort()).toEqual(['floor', 'supervisor']);
+      const res = await patch({ hiddenIssueFields: ['colour'] }).expect(422);
+      expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+      await patch({ hiddenIssueFields: [] }).expect(200);
+      expect((await get().expect(200)).body.hiddenIssueFields).toEqual([]);
+      await patch({ hiddenIssueFields: ['floor'] }, await tokenFor('STORES_MANAGER')).expect(403);
+    });
+
+    it('audits the change as COMPANY_UPDATED', async () => {
+      await patch({ hiddenIssueFields: ['block'] }).expect(200);
+      await patch({ hiddenIssueFields: ['block'] }).expect(200); // unchanged: no second entry
+      const rows = await ctx.owner.auditLog.findMany({ where: { companyId, action: 'COMPANY_UPDATED' } });
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ before: { hiddenIssueFields: [] }, after: { hiddenIssueFields: ['block'] } });
+    });
+
+    it('is presentation only: an issue still stores a hidden field the client sends', async () => {
+      await patch({ hiddenIssueFields: ['floor'] }).expect(200);
+      const sk = await tokenFor('STOREKEEPER');
+      const hdr = { authorization: `Bearer ${sk}` };
+      const sm = await tokenFor('STORES_MANAGER');
+      const projectId = (await ctx.owner.user.findFirstOrThrow({ where: { companyId, role: 'STOREKEEPER' } })).homeProjectId;
+      const categoryId = (await http().post('/catalog/categories').set('authorization', `Bearer ${sm}`).send({ nameEn: 'Cement' }).expect(201)).body.id;
+      const itemId = (
+        await http().post('/catalog/items').set('authorization', `Bearer ${sm}`).send({ code: 'CEM-01', nameEn: 'Cement', categoryId, unit: 'bag' }).expect(201)
+      ).body.id;
+      const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+      await http().post('/movements/receipt').set(hdr).send({ projectId, itemId, qty: '10', unitPrice: '8', occurredAt: ago(10 * 3_600_000) }).expect(201);
+      const issued = await http().post('/movements/issue').set(hdr).send({ projectId, itemId, qty: '1', floor: '3', occurredAt: ago(3_600_000) }).expect(201);
+      const row = await ctx.owner.movement.findUniqueOrThrow({ where: { id: issued.body.id } });
+      expect(row.floor).toBe('3');
+    });
   });
 });
