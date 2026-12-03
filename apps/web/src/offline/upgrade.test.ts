@@ -1,17 +1,12 @@
 import Dexie from 'dexie';
 import { describe, expect, it } from 'vitest';
+import { SCHEMA_V1 as V1 } from './db';
 
 /**
  * Review Focus 5: a schema version bump keeps the outbox. This opens a database the way the shipped
  * v1 declares it, writes rows, closes it, then reopens it under a test-only v2 that adds an index and
  * a table, and checks nothing was lost. It proves the mechanism a real version 2 would rely on.
  */
-const V1 = {
-  session: 'key',
-  reference: 'key',
-  outbox: 'id, userId, createdAt',
-  issues: 'id, userId, createdAt',
-};
 
 describe('Dexie version upgrade', () => {
   it('keeps outbox and issues rows across a v1 to v2 bump', async () => {
