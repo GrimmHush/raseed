@@ -38,7 +38,8 @@ export class SyncCommandLedger {
    *     does not run -- but only when the recorded row's `type` and `userId` are the incoming
    *     command's; otherwise 409 `SYNC_ID_CONFLICT` and the recorded result is not disclosed (Ruling
    *     T1b-a). A command that names its result up front (`resultId`: TRANSFER_RECEIVE's transfer)
-   *     must also name the recorded one, else the same conflict (Ruling T1b-b). The device is not
+   *     must also name the recorded one (compared case-insensitively: a uuid in a URL or payload may
+   *     be upper case, the stored one is not), else the same conflict (Ruling T1b-b). The device is not
    *     compared: a regenerated device id still answers DUPLICATE (B5);
    *  3. otherwise `apply` runs with `clientCommandId` set in the tenant context, so every movement it
    *     writes carries the id (B2), and returns the movement or transfer id;
@@ -67,7 +68,7 @@ export class SyncCommandLedger {
       if (
         recorded.type !== command.type ||
         recorded.userId !== tenant.userId ||
-        (command.resultId !== undefined && recorded.resultId !== command.resultId)
+        (command.resultId !== undefined && recorded.resultId.toLowerCase() !== command.resultId.toLowerCase())
       ) {
         throw DomainException.conflict(ERROR_CODES.SYNC_ID_CONFLICT);
       }
