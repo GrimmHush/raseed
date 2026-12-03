@@ -10,7 +10,7 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 ## D-045 — The offline reference snapshot
 
 **Date:** 2026-12-04
-**Status:** Decided (M5, Task 2, Amendments B4 and B8.)
+**Status:** Decided (M5, Task 2, Amendments B4 and B8; balances per Ruling T2-a.)
 
 **Context.** An offline phone needs, before it loses signal, everything the movement entry screens and transfer receipt read: projects and their lists, items, custom fields, the company's day settings, stock on hand for the early balance check (D-046), the issues a return can name, and the transfers waiting to be received. It must get only what its user could already read online, in one consistent read, fast enough to refresh often.
 
@@ -25,23 +25,20 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
   | `projectLists` | keyed by project id: `{ BLOCK, FLOOR, ELEMENT }`, each exactly as `GET /projects/:id/lists` answers |
   | `items` | every ACTIVE item: `id, code, nameEn, nameAr, unit, tracksExpiry, customFields`, by code |
   | `customFields` | active ITEM then MOVEMENT definitions (`CustomFieldsService.listActive`) |
-  | `balances` | `{ projectId, itemId, qty }` per ledger with movements in a reachable project; a missing ledger holds zero |
+  | `balances` | `{ projectId, itemId, qty }` per `item_balances` row of an ACTIVE item in a reachable project; a missing ledger holds qty 0 |
   | `returnableIssues` | B4, below |
   | `incomingTransfers` | DISPATCHED transfers into a reachable project, each as `GET /transfers/:id` answers (`TransfersService.toView`, so `canReceive`/`canCancel` are the online rule) |
 
 - **One scope list.** The reachable projects are `ProjectAccessService.scopeFilter()` (the one scoping rule: the home project for STOREKEEPER and ACCOUNTANT, every project for company-wide roles) narrowed to ACTIVE. Lists, balances, returnable issues and transfers all take that list, so an archived project's ledgers never reach the cache, and a scoped user whose home project is archived gets no projects.
-- **Balances (B8): one aggregate**, `ValuationService.ledgerQuantities(projectIds)`: `SUM(qty signed by direction)` per project and item over the rows that contribute to a full-ledger replay, i.e. `replay`'s `contributes`:
-  - not `voided`;
-  - not a VOID with a target (the target is always in the same ledger, so the pair cancels; a correction is a VOID plus its replacement, so only the replacement counts);
-  - not the target of a live VOID (the union rule).
-  It therefore agrees with `availableQty`, which reads `item_balances.qty`, the replay's result. An e2e test compares it with `GET /stock/balance` for a plain ledger, one with a voided issue, one with a corrected receipt, and one with an OUT adjustment and a transfer out. The live-VOID targets are an uncorrelated `NOT IN` (one hashed subplan): a correlated `NOT EXISTS` ran as a nested loop under stale statistics, 12 s for 12,500 rows.
-- **Returnable issues (B4)**: `MovementsService.returnableIssuesIn(projectIds, since, perProject)`, one query with `returnableIssues`'s predicate and order (a live ISSUE whose qty less its live RETURN_FROM_SITE rows is above zero; `occurredAt`, `createdAt`, `id` descending) and fields plus `projectId, itemId`, over the last 90 days (`SYNC_RETURNABLE_DAYS`), at most 500 per project (`SYNC_RETURNABLE_PER_PROJECT`). An e2e test checks it equals the online list for one ledger, within the 90 days. Only STOREKEEPER and STORES_MANAGER get rows, the roles `GET /movements/returnable-issues` admits; MANAGEMENT and ACCOUNTANT get `[]`, as the snapshot holds only what the reader can already read.
+- **Balances (B8, Ruling T2-a): the replay's stored figure.** `ValuationService.ledgerQuantities(projectIds)` is ONE read of `item_balances` (the company, `projectId = ANY(scope ids)`); the snapshot keeps the rows of ACTIVE items, filtered against the items it read in the same transaction, so an inactive item's ledger is left out as the item is. The filter is in the service, not a SQL join to `items`: under a fresh company's statistics the planner ran that join as a probe of the company's items per balance row, 1.4 s for 10,000 ledgers (measured, EXPLAIN ANALYZE); the single-table read cannot plan that way. It is the `qty` `availableQty` and `GET /stock/balance` read, so the three agree by construction; an e2e test compares it with `GET /stock/balance` for a plain ledger, one with a voided issue, one with a corrected receipt, and one with an OUT adjustment and a transfer out.
+  Every path that adds or voids a movement recomputes its ledger in the same transaction, and every recompute upserts the ledger's `item_balances` row (`recomputeOne`): the six movement endpoints (OPENING_BALANCE included) through `create` (`recompute` or `assertNoNewNegatives`), price entry, void and correct (`assertNoNewNegatives`), transfer dispatch and cancel (`assertNoNewNegatives`) and receive (`recompute`, TRANSFER_IN), and import commits (`writeImportedLedgers`: `recompute` or `assertNoNewNegatives` per touched ledger). So a ledger with any movement has a row; **a ledger with no row has never moved and holds qty 0**, and the client reads a missing ledger as 0.
+- **Returnable issues (B4)**: `MovementsService.returnableIssuesIn(projectIds, since, perProject)`, one query with `returnableIssues`'s predicate and order (a live ISSUE whose qty less its live RETURN_FROM_SITE rows is above zero; `occurredAt`, `createdAt`, `id` descending) and fields plus `projectId, itemId`, over the last 90 days (`SYNC_RETURNABLE_DAYS`), at most 500 per project (`SYNC_RETURNABLE_PER_PROJECT`). E2e tests check it equals the online list for one ledger within the 90 days, and that 501 open issues in a project give the newest 500. Only STOREKEEPER and STORES_MANAGER get rows, the roles `GET /movements/returnable-issues` admits (one shared constant, `RETURNABLE_ISSUE_READERS`, used by both); MANAGEMENT and ACCOUNTANT get `[]`, as the snapshot holds only what the reader can already read.
 - `ProjectListsService.listsOf` and `TransfersService.inTransitTo` are the batch forms of `list` and `detail`; `list` now goes through `listsOf`, so the two cannot drift.
 
 **Consequences.**
-- Measured: 2,000 items x 5 projects (10,000 ledgers, 2,000 returnable issues) answers in about 90 ms, about 1.9 MiB of JSON, against the 1,000 ms budget (logged by the e2e; `SKIP_PERF=1` skips it).
+- Measured: 2,000 items x 5 projects (10,000 ledgers, 2,000 returnable issues) answers in about 80–120 ms, about 1.9 MiB of JSON, against the 1,000 ms budget (logged by the e2e; `SKIP_PERF=1` skips it).
 - The online per-ledger picker is capped at 50; the snapshot's per-project cap is 500 over 90 days, so offline the picker may list an issue the online picker would not reach on a ledger with more than 50 open issues, and lists none older than 90 days. A return with no source takes D-019's fallback cost, as online.
-- `balances` is the aggregate over movements, as B8 requires, not a read of `item_balances` (which would be one equally cheap query). The two agree by construction and by the e2e test; a change to `replay`'s `contributes` must change `ledgerQuantities` with it.
+- Balances are the replay's stored `item_balances` figure, never a second computation, so the cache cannot disagree with the online stock balance by rule; it can only be older (`asOf`).
 
 ---
 

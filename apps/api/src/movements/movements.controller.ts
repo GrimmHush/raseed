@@ -7,6 +7,7 @@ import {
   createIssueSchema,
   createOpeningBalanceSchema,
   createReceiptSchema,
+  RETURNABLE_ISSUE_READERS,
   Role,
   SyncCommandType,
   setReceiptPriceSchema,
@@ -116,7 +117,7 @@ export class MovementsController {
   }
 
   @Get('returnable-issues')
-  @Roles(Role.STOREKEEPER, Role.STORES_MANAGER)
+  @Roles(...RETURNABLE_ISSUE_READERS)
   returnableIssues(@Query(returnableQuery) q: { projectId: string; itemId: string }) {
     return this.movements.returnableIssues(q.projectId, q.itemId);
   }
