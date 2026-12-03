@@ -104,7 +104,7 @@ describe('ImportPreview', () => {
       onSettled,
     );
     await screen.findByRole('table');
-    expect(screen.getByText(/CEM-001/)).toHaveTextContent('-5');
+    expect(screen.getAllByTestId('negative-balance')[0]!.parentElement).toHaveTextContent(/CEM-001.*-5/);
     expect(confirmButton()).toBeDisabled();
     await user.click(screen.getByRole('checkbox', { name: 'I understand these items will show negative history' }));
     expect(confirmButton()).toBeEnabled();
@@ -144,10 +144,33 @@ describe('ImportPreview', () => {
     await user.click(await screen.findByRole('checkbox'));
     await user.click(confirmButton());
     expect(await screen.findByText('The data changed since the upload. Review the issues below.')).toBeInTheDocument();
-    expect(screen.getByText(/CEM-001/)).toHaveTextContent('-8');
+    expect(screen.getByTestId('negative-balance').parentElement).toHaveTextContent(/CEM-001.*-8/);
     expect(screen.getByRole('checkbox')).not.toBeChecked();
     expect(confirmButton()).toBeDisabled();
     expect(callsTo(mock, `/imports/${JOB}/commit`)).toHaveLength(1);
+  });
+
+  it('isolates the negative balance as direction-fixed content inside the Arabic sentence, so the minus keeps its place', async () => {
+    await setLocale('ar');
+    open(job({ kind: 'MOVEMENTS', projectId: P1, issues: [negative(4, '-5', 'CEM-001')] }));
+    const balance = await screen.findByTestId('negative-balance');
+    expect(balance.tagName).toBe('BDI');
+    expect(balance).toHaveAttribute('dir', 'ltr');
+    // formatQty marks a negative figure with U+200E itself; the bdi isolates it from the sentence.
+    expect(balance.textContent?.replace('‎', '')).toBe('-5');
+    expect(balance.parentElement?.textContent?.replace('‎', '')).toBe('رصيد CEM-001 يصبح -5 في 2026-11-20');
+    expect(within(balance.parentElement!).getByText('CEM-001').tagName).toBe('BDI');
+  });
+
+  it('a backstop refusal of negatives the preview never showed asks for a fresh upload', async () => {
+    const user = userEvent.setup();
+    open(job({ kind: 'MOVEMENTS', projectId: P1 }), {
+      [`/imports/${JOB}/commit`]: reply(422, { code: 'IMPORT_NEGATIVE_NOT_ACCEPTED', details: { id: JOB, backstop: true } }),
+      [`/imports/${JOB}`]: reply(200, job({ kind: 'MOVEMENTS', projectId: P1 })),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Confirm import' }));
+    expect(await screen.findByText('This import takes some stock below zero. Confirm that you accept this to import it.')).toBeInTheDocument();
+    expect(screen.getByText('The balances changed since the upload. Upload the file again to see them before you confirm.')).toBeInTheDocument();
   });
 
   it('a refused commit shows the error and reloads the job', async () => {

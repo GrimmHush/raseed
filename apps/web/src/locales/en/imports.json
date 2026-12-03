@@ -42,7 +42,8 @@
     "confirm": "Confirm import",
     "committing": "Importing…",
     "dataChanged": "The data changed since the upload. Review the issues below.",
-    "committed": "Imported."
+    "committed": "Imported.",
+    "uploadAgain": "The balances changed since the upload. Upload the file again to see them before you confirm."
   },
   "summary": {
     "items": "Items added: {{n}}",
