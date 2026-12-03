@@ -4,7 +4,7 @@ Written at the end of the M4b session so the next one can start from this file r
 the ledger. Branch `m4b-import-centre`, off `master` at `3676056` (the M4a merge); its commits run
 from the plan (`67b2c1c`) through the pilot smoke and browser flow (`348942b`) and the swapped-date
 warning (`b7e6e7b`, Ruling T8-b, and its fixture fix `9fe417b`), the final review's fix wave
-(`a7072f7` to `705f1cd`, Rulings F-8 and F-9) and this close-out
+(`a7072f7` to `705f1cd`, Rulings F-8 and F-9, then `66102fd`, Ruling F-8b) and this close-out
 (`git log --oneline 3676056..m4b-import-centre` lists them). M4b is the second half of M4: the
 import centre, with its templates, validation preview, issue report, transactional commit and the
 in-app bilingual guide (HANDOVER sections 10 and 14).
@@ -26,14 +26,18 @@ runs the same suites.
 |---|---|---|
 | lint, typecheck, build | clean (`logical-css: ok`) | `pnpm lint`, `pnpm typecheck`, `pnpm build` |
 | shared | 229 across 18 files | `pnpm --filter @raseed/shared test` |
-| api unit | 385 across 37 suites | `pnpm --filter @raseed/api test` |
+| api unit | 388 across 37 suites | `pnpm --filter @raseed/api test` |
 | web | 645 across 48 files | `pnpm --filter @raseed/web test -- --maxWorkers=2 --minWorkers=1` |
 | api e2e | 800 across 43 suites (3 in `imports-pilot.e2e-spec.ts`, 2 for Ruling T8-b, 1 each for Rulings F-8 and F-9) | `pnpm --filter @raseed/api test:e2e` |
 | database guard | 5 | `pnpm test:e2e:guard` |
 | browser | 10 (the 9 from M0–M4a, plus 1 in `e2e/m4b-flow.spec.ts`) | `pnpm test:e2e:browser` |
 
-2,074 tests (229 + 385 + 645 + 800 + 5 + 10), from 1,726 at the end of M4a. All on `705f1cd`; the
-pilot's printed counts are unchanged by the fix wave (Ruling T8-c's clock now advances from its pin). The API e2e and the browser suite print real PDFs: both
+2,077 tests (229 + 388 + 645 + 800 + 5 + 10), from 1,726 at the end of M4a. The whole chain ran on
+`705f1cd`. Ruling F-8b's commit `66102fd` then changed only the API's duplicate hash and its tests:
+on it, api lint and typecheck, api unit (388, from 385) and the full api e2e (800, the five imports
+suites 69) were re-run green. Web and browser are unaffected by it (no web, shared or e2e/ file
+changed), so their counts stand from `705f1cd`. The pilot's printed counts are unchanged by the fix
+wave (Ruling T8-c's clock now advances from its pin). The API e2e and the browser suite print real PDFs: both
 need the API's Chromium (`pnpm --filter @raseed/api exec playwright-core install chromium` locally;
 CI runs the same command with `--with-deps`).
 
@@ -341,7 +345,8 @@ converter.
    in the API's Docker image.
 
    Two rulings of the final whole-branch review:
-   - **Ruling F-8:** `ALREADY_IMPORTED` must not be defeated by a custom-field definition change. (As built: `rowsSha256` is `sheetRowsSha256` over the loaded sheet, header texts plus every non-blank column's cells in sheet order, blank and example rows skipped, row numbers out; `rows` unchanged. Deviation: the issue report's own `Issues / المشاكل` column is not hashed, or a re-uploaded report of a committed template-shaped job would pass the guard. Narrowing: a file whose header is not the template's bilingual one (English-only labels, an unknown or missing optional column) hashes differently from its own issue report, so that re-uploaded report is not caught; the rows-based hash caught it. Jobs committed before it hold a hash of the old meaning: accepted pre-release, D-039.) Cost if wrong: one hash function.
+   - **Ruling F-8:** `ALREADY_IMPORTED` must not be defeated by a custom-field definition change. (As first built, `sheetRowsSha256` hashed header texts and every non-blank column; the re-review found that let the same data in another header shape slip past, hence F-8b.)
+   - **Ruling F-8b:** the hash keys built-in columns. (As built: per data row, example and blank rows dropped and row numbers out, an object of its non-null cells keyed by built-in template column, identified with `matchHeader(h, template, [])`; custom, unknown and `Issues / المشاكل` columns left out. Header language, the ` *` marker, column order and absent optional columns do not count, and a file hashes as its own issue report. Consequence: files differing only in custom or unknown cells count as the same import. Jobs committed before it hold a hash of the old meaning: accepted pre-release, D-039.) Cost if wrong: one hash function.
    - **Ruling F-9:** `DATE_MAY_BE_SWAPPED` also on MOVEMENT custom DATE fields on the rows that validate custom fields. (As built: `swappedCustomDateIssues`; ITEMS' custom DATE fields are not flagged, the ruling naming only the movement rows. D-040 amended.)
 
 ## Known gaps in the record itself
@@ -350,14 +355,14 @@ converter.
   workbook before the rows are counted; the 5 MB byte cap bounds the upload, not what it expands to
   (A2, D-039). A highly compressed file (a zip bomb, or many formatted empty rows) can still expand
   large in memory before `IMPORT_TOO_LARGE` can refuse it.
-- **A re-uploaded issue report of a non-template-shaped file is not `ALREADY_IMPORTED`** (Ruling
-  F-8's sheet hash counts header texts and every column; the report rewrites both). Its rows would
-  re-validate normally: MOVEMENTS would double, OPENING_BALANCES gives `ALREADY_EXISTS`.
+- **Files differing only in custom or unknown cells are the same import** (Ruling F-8b): the
+  duplicate hash keys only the built-in columns, so a second file whose built-in cells equal a
+  committed one's is `ALREADY_IMPORTED` even if its custom values differ.
 - **The guide screenshots were not re-captured after the final fix wave**, which added detail lines
   to the preview; step 5's capture may differ on the next `pnpm guide:screenshots`.
 - **The preview table is not paged.** A file with thousands of issues renders every one as a table
   row in the preview; the issue report is the way through such a file, but the screen can be slow.
-- **`rowsSha256` changed meaning in the final fix wave** (Ruling F-8): a job committed before it
+- **`rowsSha256` changed meaning in the final fix wave** (Rulings F-8, F-8b): a job committed before it
   carries a hash of its rows, so a later upload of the same file is not matched. No production data
   exists, so nothing is affected; noted in D-039.
 - **A unique-index race between re-validation and write rolls back as a 500** (Ruling T3-b): a
