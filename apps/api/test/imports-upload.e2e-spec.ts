@@ -218,9 +218,9 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       expect(rows.map((r) => r.row)).toEqual([3, 4]);
       expect(rows[0]!.cells).toMatchObject({ code: { t: 's', v: 'CEM-001' }, minQty: { t: 'n', v: 20 }, nameAr: null });
       expect(rows[1]!.cells).toMatchObject({ minQty: { t: 's', v: '١٢٠٠' }, tracksExpiry: { t: 's', v: 'true' }, m2PerBox: { t: 'n', v: 1.44 } });
-      // Ruling F-8: the sheet's header texts and each data row's cells by column, unknown `Colour` included.
-      const sheetCells = rows.map((r, i) => [...ITEMS.columns.map((c) => r.cells[c.key]), i === 0 ? { t: 's', v: 'red' } : null]);
-      expect(stored.rowsSha256).toBe(sha256(canonical({ header: [...ITEMS.columns.map((c) => bilingualHeader(c)), 'Colour'], rows: sheetCells })));
+      // Rulings F-8, F-8b: per data row, its non-null built-in cells by template key; the unknown `Colour` is left out.
+      const keyed = rows.map((r) => Object.fromEntries(Object.entries(r.cells).filter(([, cell]) => cell !== null)));
+      expect(stored.rowsSha256).toBe(sha256(canonical(keyed)));
 
       // The pipeline saw the same rows and a context with the job's identity.
       expect(items.validated).toHaveLength(1);
