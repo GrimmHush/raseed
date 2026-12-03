@@ -78,6 +78,14 @@ export function TransferDetail() {
     return () => { live = false; off(); };
   }, [userId, id]);
 
+  // The queued receipt left the outbox: synced (the transfer is no longer in transit) or refused (it is again offered).
+  // Either way the page is read again, rather than showing the form from before the receipt was queued.
+  const wasQueued = useRef(false);
+  useEffect(() => {
+    if (wasQueued.current && !queued) void load();
+    wasQueued.current = queued;
+  }, [queued, load]);
+
   return (
     <div className="min-h-dvh">
       <AppHeader />

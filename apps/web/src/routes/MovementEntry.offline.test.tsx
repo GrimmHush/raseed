@@ -199,6 +199,28 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
     expect(await screen.findByText(QUEUED)).toBeInTheDocument();
     const [command] = await listMine('u');
     expect(command).toMatchObject({ type: 'RETURN_FROM_SITE', payload: { sourceMovementId: ISSUE_1, qty: '2', returnReason: 'DAMAGED' } });
+
+    // The type, project and reason carry over; this one names no source issue.
+    await pick(u, 'cem');
+    expect(await screen.findByLabelText('Returning from')).toHaveValue('');
+    setQty('1');
+    await submit(u);
+    await waitFor(async () => expect(await listMine('u')).toHaveLength(2));
+    expect((await listMine('u'))[1]!.payload).not.toHaveProperty('sourceMovementId');
+  });
+
+  it('online, a double tap on Record movement posts once: the outbox read does not leave the button live', async () => {
+    const mock = openOnline({ '/movements/issue': created });
+    const u = userEvent.setup();
+    await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+    await pick(u, 'ce');
+    setQty('3');
+    const button = screen.getByRole('button', { name: 'Record movement' });
+    // Each fireEvent is flushed on its own, so the second tap lands on whatever the first left rendered.
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(await screen.findByText('Movement recorded.')).toBeInTheDocument();
+    expect(posts(mock, '/movements/issue')).toHaveLength(1);
   });
 
   describe('online', () => {

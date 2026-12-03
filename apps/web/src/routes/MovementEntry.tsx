@@ -388,7 +388,15 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
       // fails with NETWORK, so a POST that did reach the server is answered DUPLICATE at sync, never doubled
       // (Review Focus 1). Outside the OfflineProvider there is no outbox, and the POST is today's.
       const id = newId();
-      if (offlineCtx && (!offlineCtx.online || await offlineCtx.hasPending())) {
+      // Busy before the outbox read, as `send` was before it: a second tap must not start a second entry.
+      setSaving(true);
+      let mustQueue = false;
+      try {
+        mustQueue = Boolean(offlineCtx && (!offlineCtx.online || await offlineCtx.hasPending()));
+      } finally {
+        setSaving(false);
+      }
+      if (mustQueue) {
         // Offline, or (B3) earlier entries are still queued: a direct POST must not overtake them.
         if (!(await queue(built.type, built.body, id, true))) return;
       } else {
@@ -434,9 +442,9 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
    * over a stale one it is queued with a warning (B8). An entry near the back-date limit is queued with a warning (B6).
    */
   async function queue(entryType: EntryType, body: EntryBody, id: string, mayRefuse: boolean): Promise<boolean> {
-    if (!offlineCtx || !userId) return false;
     setSaving(true);
     try {
+      if (!offlineCtx || !userId) return false;
       let stale = false;
       if (leavesStock) {
         const check = await earlyBalanceCheck({ userId, projectId: body.projectId, itemId: body.itemId, qty: body.qty });
