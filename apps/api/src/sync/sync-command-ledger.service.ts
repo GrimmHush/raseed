@@ -37,7 +37,9 @@ export class SyncCommandLedger {
    *  2. a recorded id returns `{ duplicate: true, resultId }` with the original result, and `apply`
    *     does not run -- but only when the recorded row's `type` and `userId` are the incoming
    *     command's; otherwise 409 `SYNC_ID_CONFLICT` and the recorded result is not disclosed (Ruling
-   *     T1b-a). The device is not compared: a regenerated device id still answers DUPLICATE (B5);
+   *     T1b-a). A command that names its result up front (`resultId`: TRANSFER_RECEIVE's transfer)
+   *     must also name the recorded one, else the same conflict (Ruling T1b-b). The device is not
+   *     compared: a regenerated device id still answers DUPLICATE (B5);
    *  3. otherwise `apply` runs with `clientCommandId` set in the tenant context, so every movement it
    *     writes carries the id (B2), and returns the movement or transfer id;
    *  4. the `sync_commands` row is inserted.
@@ -47,7 +49,7 @@ export class SyncCommandLedger {
    * order every caller shares.
    */
   async once(
-    command: { id: string; type: SyncCommandTypeValue },
+    command: { id: string; type: SyncCommandTypeValue; resultId?: string | undefined },
     apply: () => Promise<{ resultId: string }>,
   ): Promise<LedgerOutcome> {
     const tenant = currentTenant();
@@ -62,7 +64,11 @@ export class SyncCommandLedger {
       select: { resultId: true, type: true, userId: true },
     });
     if (recorded) {
-      if (recorded.type !== command.type || recorded.userId !== tenant.userId) {
+      if (
+        recorded.type !== command.type ||
+        recorded.userId !== tenant.userId ||
+        (command.resultId !== undefined && recorded.resultId !== command.resultId)
+      ) {
         throw DomainException.conflict(ERROR_CODES.SYNC_ID_CONFLICT);
       }
       return { duplicate: true, resultId: recorded.resultId };
@@ -87,18 +93,21 @@ export class SyncCommandLedger {
    * An online endpoint's entry with an optional `clientCommandId` (Task 1b, B1), in the request's
    * transaction. With no id, `create` simply runs. With one, it runs through `once`: a first call
    * answers `create`'s result; a recorded id answers `reread(resultId)`, the original result in the
-   * same shape, with `replayed` set so the route answers 200. The route calls this before its
-   * service takes any lock.
+   * same shape, with `replayed` set so the route answers 200. `resultId`, when the route knows it
+   * (the transfer in `/transfers/:id/receive`), must equal the recorded one, else 409
+   * `SYNC_ID_CONFLICT` before any re-read (Ruling T1b-b). The route calls this before its service
+   * takes any lock.
    */
   async online<T extends { id: string }>(
     clientCommandId: string | undefined,
     type: SyncCommandTypeValue,
     create: () => Promise<T>,
     reread: (resultId: string) => Promise<T>,
+    resultId?: string,
   ): Promise<OnlineOutcome<T>> {
     if (clientCommandId === undefined) return { replayed: false, result: await create() };
     let created: T | undefined;
-    const outcome = await this.once({ id: clientCommandId, type }, async () => {
+    const outcome = await this.once({ id: clientCommandId, type, resultId }, async () => {
       created = await create();
       return { resultId: created.id };
     });

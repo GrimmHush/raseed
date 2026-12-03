@@ -79,6 +79,26 @@ describe('SyncCommandLedger.once', () => {
   });
 });
 
+describe('SyncCommandLedger.once with a named result (Ruling T1b-b)', () => {
+  const ledger = new SyncCommandLedger({} as PrismaService);
+  const recorded = { resultId: 't-a', type: 'TRANSFER_RECEIVE', userId: USER };
+
+  it('the recorded result named again is a duplicate', async () => {
+    const outcome = await inTenant(fakeDb(recorded), () => ledger.once({ id: ID, type: 'TRANSFER_RECEIVE', resultId: 't-a' }, jest.fn()));
+    expect(outcome).toEqual({ duplicate: true, resultId: 't-a' });
+  });
+
+  it('another result named is 409 SYNC_ID_CONFLICT, before any re-read, disclosing nothing', async () => {
+    const reread = jest.fn();
+    const error = await inTenant(fakeDb(recorded), () =>
+      ledger.online(ID, 'TRANSFER_RECEIVE', jest.fn(), reread, 't-b'),
+    ).catch((e: unknown) => e);
+    expect((error as DomainException).code).toBe(ERROR_CODES.SYNC_ID_CONFLICT);
+    expect(JSON.stringify((error as DomainException).getResponse())).not.toMatch(/t-a|t-b/);
+    expect(reread).not.toHaveBeenCalled();
+  });
+});
+
 describe('SyncCommandLedger.online', () => {
   const ledger = new SyncCommandLedger({} as PrismaService);
 
