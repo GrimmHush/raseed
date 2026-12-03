@@ -6,6 +6,7 @@ import { ApiError } from '../api/client';
 import {
   useApi,
   type AdjustmentBody,
+  type EntryBody,
   type IssueBody,
   type Item,
   type OpeningBalanceBody,
@@ -17,6 +18,7 @@ import {
   type ReturnToSupplierBody,
 } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
+import { newId } from '../auth/deviceId';
 import { customFieldIssues, serverFields, useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
 import { CustomFieldInputs, customFieldsBody, customFieldValues, useCustomFieldDefinitions, type CustomFieldIssue } from '../components/CustomFieldInputs';
@@ -33,6 +35,7 @@ import {
   earliestAllowedDay,
   isValidReason,
   movementFieldErrors,
+  nearBackdateLimit,
   type EntryErrors,
   type EntryType,
   type MovementPrefill,
@@ -42,6 +45,9 @@ import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { SelectField } from '../components/ui/SelectField';
+import { isNetworkFailure, projectFromCache, useCacheRead } from '../offline/cache';
+import { useOffline } from '../offline/OfflineProvider';
+import { earlyBalanceCheck } from '../offline/outbox';
 
 /** `create` records a new movement; `correct` voids one and enters its replacement; `request` asks a manager to do either. */
 export type EntryMode = 'create' | 'correct' | 'request';
@@ -58,12 +64,16 @@ const TRANSFER = 'TRANSFER';
  *
  * The correct and request modes prefill from the movement passed as router state (`MovementPrefill`): the API has no
  * single-movement read. Opened without it, they say so rather than showing a blank form.
+ *
+ * Offline (D-046): in offline mode, or when a read fails with NETWORK, projects, settings, lists, custom fields and the
+ * balance come from the reference cache, and a new entry is queued in the outbox rather than posted (see `onSubmit`).
  */
 export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
   const { t } = useTranslation(['movements', 'common']);
   const api = useApi();
   const { forError } = useErrorText();
   const { session } = useAuth();
+  const { read } = useCacheRead();
   const given = (useLocation().state as { movement?: MovementPrefill } | null)?.movement;
   // A movement of a type this form cannot record (a void, a transfer leg) is as unusable as none at all.
   const movement = given && ENTRY_TYPES.has(given.type) ? given : undefined;
@@ -79,12 +89,16 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
     let live = true;
     // The limit only bounds the date input. Failing to read it must not stop a movement being entered:
     // the server enforces the limit either way.
-    api.me().then((me) => { if (live) setBackdateLimitDays(me.company.backdateLimitDays); }).catch(() => undefined);
+    read(async () => (await api.me()).company.backdateLimitDays, (r) => r.data.company.backdateLimitDays)
+      .then((days) => { if (live) setBackdateLimitDays(days); })
+      .catch(() => undefined);
     // Which issue fields the company hides (D-036); every role may read it. Unread, nothing is hidden: presentation only.
-    api.getCompany().then((company) => { if (live) setHiddenIssueFields(company.hiddenIssueFields ?? []); }).catch(() => undefined);
+    read(async () => (await api.getCompany()).hiddenIssueFields ?? [], (r) => r.data.company.hiddenIssueFields as HideableIssueField[])
+      .then((hidden) => { if (live) setHiddenIssueFields(hidden); })
+      .catch(() => undefined);
     void (async () => {
       try {
-        const { projects: list } = await api.listProjects();
+        const list = await read(async () => (await api.listProjects()).projects, (r) => r.data.projects.map(projectFromCache));
         if (!live) return;
         // An archived project refuses writes, so it is not offered; the server refuses it regardless.
         setProjects(list.filter((p) => p.status === ProjectStatus.ACTIVE));
@@ -94,7 +108,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
       }
     })();
     return () => { live = false; };
-  }, [api, forError, attempt]);
+  }, [api, forError, attempt, read]);
 
   // The prefill names its item by id only; the picker needs the item itself.
   const prefillItemId = mode === 'create' ? undefined : movement?.itemId;
@@ -144,9 +158,12 @@ interface EntryFormProps {
 }
 
 function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movement, initialItem }: EntryFormProps) {
-  const { t, i18n } = useTranslation(['movements', 'common']);
+  const { t, i18n } = useTranslation(['movements', 'common', 'offline']);
   const { session } = useAuth();
   const api = useApi();
+  const offlineCtx = useOffline();
+  const { read, offline } = useCacheRead();
+  const userId = session?.user.id;
   const navigate = useNavigate();
   const { forCode, forError } = useErrorText();
   const locale = i18n.language as LocaleValue;
@@ -188,6 +205,10 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
   const [errors, setErrors] = useState<EntryErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  // D-046: the last entry went to the outbox; `stale` and `backdate` are the warnings it was queued with (B8, B6).
+  const [queued, setQueued] = useState<{ stale: boolean; backdate: boolean } | null>(null);
+  // D-046 early check: the queued over-issue was refused against this available figure.
+  const [blocked, setBlocked] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [saving, setSaving] = useState(false);
   const [cached, setCached] = useState<Cached | null>(null);
@@ -221,12 +242,12 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
   useEffect(() => {
     if (!wantsLists) return;
     let live = true;
-    api.getProjectLists(projectId).then(
+    read(() => api.getProjectLists(projectId), (r) => r.data.projectLists[projectId]).then(
       (lists) => { if (live) setListed({ projectId, lists }); },
       () => { if (live) setListed({ projectId, lists: { BLOCK: [], FLOOR: [], ELEMENT: [] } }); },
     );
     return () => { live = false; };
-  }, [api, wantsLists, projectId]);
+  }, [api, wantsLists, projectId, read]);
   const projectLists = listed?.projectId === projectId ? listed.lists : null;
   // Only receipts and issues carry custom fields (the other entry types have no such column).
   const hasCustomFields = type === MovementType.RECEIPT || type === MovementType.ISSUE;
@@ -238,34 +259,51 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
       setCached(null);
       return;
     }
+    // Offline, the figure is the cached balance less what this user has queued out, plus what they queued in (D-046).
+    const fromCache = async () => {
+      if (!userId) return null;
+      const check = await earlyBalanceCheck({ userId, projectId, itemId, qty: '0' });
+      return check.available;
+    };
     try {
-      const balance = await api.stockBalance(itemId, projectId);
-      if (run === latest.current) setCached({ key: `${itemId}:${projectId}`, qty: balance.qty });
-    } catch {
+      const qty = offline ? await fromCache() : (await api.stockBalance(itemId, projectId)).qty;
+      if (run === latest.current) setCached(qty === null ? null : { key: `${itemId}:${projectId}`, qty });
+    } catch (failure) {
       // No cache means no early warning. The server still decides, so this is not worth interrupting entry for.
-      if (run === latest.current) setCached(null);
+      const qty = isNetworkFailure(failure) ? await fromCache().catch(() => null) : null;
+      if (run === latest.current) setCached(qty === null ? null : { key: `${itemId}:${projectId}`, qty });
     }
-  }, [api, itemId, projectId]);
+  }, [api, itemId, projectId, offline, userId]);
   useEffect(() => { void loadBalance(); }, [loadBalance]);
 
   const available = item && cached?.key === `${item.id}:${projectId}` ? cached.qty : null;
   // In a correction the original still counts towards the balance, so the cache would warn wrongly there.
-  const overIssue = mode === 'create' && leavesStock && available !== null && exceedsAvailable(qty, available);
+  const overIssue = mode === 'create' && leavesStock && ((available !== null && exceedsAvailable(qty, available)) || blocked !== null);
+  const shownAvailable = blocked ?? available;
 
   function edited() {
     setSaved(false);
+    setQueued(null);
+    setBlocked(null);
     setFormError(null);
     // An edited form is a different issue from the one that was refused.
     setOverPlan(null);
   }
 
-  /** Runs the request, then marks the form saved; a refusal is shown against its field, or as a message. */
-  async function send(request: () => Promise<unknown>): Promise<boolean> {
+  /**
+   * Runs the request, then marks the form saved; a refusal is shown against its field, or as a message. With
+   * `onNetwork`, a NETWORK failure is handed to it instead of being shown.
+   */
+  async function send(request: () => Promise<unknown>, onNetwork?: () => void): Promise<boolean> {
     setSaving(true);
     try {
       await request();
       return true;
     } catch (failure) {
+      if (onNetwork && isNetworkFailure(failure)) {
+        onNetwork();
+        return false;
+      }
       if (failure instanceof ApiError && failure.code === ERROR_CODES.TAG_NOT_IN_PROJECT_LIST) {
         const field = (failure.details as { field?: string } | undefined)?.field;
         if (field === 'block' || field === 'floor' || field === 'element') {
@@ -308,6 +346,8 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
     setCustomErrors([]);
     setFormError(null);
     setSaved(false);
+    setQueued(null);
+    setBlocked(null);
     setOverPlan(null);
 
     if (mode === 'request' && kind === 'VOID') {
@@ -344,18 +384,34 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
       if (await send(() => api.createEditRequest(request))) setDone(true);
     } else {
       attempted.current = built.type === MovementType.ISSUE ? (built.body as IssueBody) : null;
-      const ok = await send(() => {
-        switch (built.type) {
-          case MovementType.ISSUE: return api.createIssue(built.body as IssueBody);
-          case MovementType.RECEIPT: return api.createReceipt(built.body as ReceiptBody);
-          case MovementType.RETURN_FROM_SITE: return api.createReturnFromSite(built.body as ReturnFromSiteBody);
-          case MovementType.RETURN_TO_SUPPLIER: return api.createReturnToSupplier(built.body as ReturnToSupplierBody);
-          case MovementType.ADJUSTMENT: return api.createAdjustment(built.body as AdjustmentBody);
-          default: return api.createOpeningBalance(built.body as OpeningBalanceBody);
+      // D-046: one client id per submit. It rides on the direct POST, and becomes the queued command's id if that POST
+      // fails with NETWORK, so a POST that did reach the server is answered DUPLICATE at sync, never doubled
+      // (Review Focus 1). Outside the OfflineProvider there is no outbox, and the POST is today's.
+      const id = newId();
+      if (offlineCtx && (!offlineCtx.online || await offlineCtx.hasPending())) {
+        // Offline, or (B3) earlier entries are still queued: a direct POST must not overtake them.
+        if (!(await queue(built.type, built.body, id, true))) return;
+      } else {
+        const body = offlineCtx ? { ...built.body, clientCommandId: id } : built.body;
+        let unreachable = false;
+        const ok = await send(() => {
+          switch (built.type) {
+            case MovementType.ISSUE: return api.createIssue(body as IssueBody);
+            case MovementType.RECEIPT: return api.createReceipt(body as ReceiptBody);
+            case MovementType.RETURN_FROM_SITE: return api.createReturnFromSite(body as ReturnFromSiteBody);
+            case MovementType.RETURN_TO_SUPPLIER: return api.createReturnToSupplier(body as ReturnToSupplierBody);
+            case MovementType.ADJUSTMENT: return api.createAdjustment(body as AdjustmentBody);
+            default: return api.createOpeningBalance(body as OpeningBalanceBody);
+          }
+        }, offlineCtx ? () => { unreachable = true; } : undefined);
+        if (unreachable) {
+          // The POST may have landed before the connection dropped, so the early check cannot refuse it here.
+          if (!(await queue(built.type, built.body, id, false))) return;
+        } else {
+          if (!ok) return;
+          setSaved(true);
         }
-      });
-      if (!ok) return;
-      setSaved(true);
+      }
       // Ready for the next one: the item, quantity and apartment are what change between entries, so they are
       // cleared (a stale item is how the wrong one gets issued); type, project and date carry over.
       setItem(null);
@@ -368,6 +424,39 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
       setReturnNote('');
       setSourceId('');
       setAdjustReason('');
+    }
+  }
+
+  /**
+   * Queues a new entry in the outbox under `id` (D-046). Its payload is the very body the direct POST sends, less the
+   * client id, which is the command's own id. An entry that takes stock out is first held against the cached figure
+   * less what is already queued: over a fresh cache an over-issue is refused with the online message (when `mayRefuse`),
+   * over a stale one it is queued with a warning (B8). An entry near the back-date limit is queued with a warning (B6).
+   */
+  async function queue(entryType: EntryType, body: EntryBody, id: string, mayRefuse: boolean): Promise<boolean> {
+    if (!offlineCtx || !userId) return false;
+    setSaving(true);
+    try {
+      let stale = false;
+      if (leavesStock) {
+        const check = await earlyBalanceCheck({ userId, projectId: body.projectId, itemId: body.itemId, qty: body.qty });
+        if (check.status === 'block' && mayRefuse) {
+          setBlocked(check.available);
+          setFormError(forCode(ERROR_CODES.INSUFFICIENT_STOCK));
+          return false;
+        }
+        stale = check.status !== 'ok';
+      }
+      await offlineCtx.enqueue({ id, type: entryType, payload: body });
+      // A stores manager may back-date past the limit (section 7.2), so only the others are warned.
+      const backdate = role !== Role.STORES_MANAGER && backdateLimitDays !== null && nearBackdateLimit(body.occurredAt, new Date(), backdateLimitDays, timeZone);
+      setQueued({ stale, backdate });
+      return true;
+    } catch (failure) {
+      setFormError(forError(failure));
+      return false;
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -415,6 +504,13 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
     <form onSubmit={(event) => void onSubmit(event)} noValidate className="space-y-5">
       {formError && <Alert>{formError}</Alert>}
       {saved && <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">{t('movements:entry.saved')}</p>}
+      {queued && (
+        <div role="status" className="space-y-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">
+          <p>{t('offline:queued.saved')}</p>
+          {queued.stale && <p className="font-semibold text-amber-900">{t('offline:queued.staleBalance')}</p>}
+          {queued.backdate && <p className="font-semibold text-amber-900">{t('offline:queued.backdate')}</p>}
+        </div>
+      )}
 
       {mode === 'request' && (
         <fieldset className="space-y-2">
@@ -518,9 +614,9 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
               <Button loading={saving} className="min-h-11" onClick={() => void requestApproval()}>{t('movements:entry.overPlan.request')}</Button>
             </section>
           )}
-          {overIssue && item && available !== null && (
+          {overIssue && item && shownAvailable !== null && (
             <p id={warningId} role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
-              {isolateName(t, 'movements:entry.overIssue', item.unit, { qty: formatQty(available, locale) })}
+              {isolateName(t, 'movements:entry.overIssue', item.unit, { qty: formatQty(shownAvailable, locale) })}
             </p>
           )}
 

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
-import { dayInZone, dec, ERROR_CODES, formatMoney, formatQty, receiveTransferSchema, type LocaleValue } from '@raseed/shared';
+import { dayInZone, dec, ERROR_CODES, formatMoney, formatQty, receiveTransferSchema, SyncCommandType, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useApi, type TransferLineView, type TransferView } from '../api/queries';
-import { useCompanyTimeZone } from '../auth/AuthProvider';
+import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
+import { newId } from '../auth/deviceId';
 import { serverFields, useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
 import { displayName } from '../components/itemName';
@@ -15,6 +16,9 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { isNetworkFailure, transferFromCache, useCacheRead } from '../offline/cache';
+import { useOffline } from '../offline/OfflineProvider';
+import { listMine, onOutboxChange } from '../offline/outbox';
 
 /** True while `typed` is a quantity strictly below `sent`: a comparison only, never a computed value. */
 function isBelow(typed: string, sent: string): boolean {
@@ -30,27 +34,49 @@ function isAbove(typed: string, sent: string): boolean {
 /**
  * One transfer: header, lines, and what the reader may do (`canReceive`, `canCancel`: the server's verdicts, never
  * re-derived here). Every value, including the short quantity and its value, is shown as the server sent it.
+ *
+ * Offline (D-046): in offline mode, or when the read fails with NETWORK, an incoming DISPATCHED transfer opens from
+ * the reference cache, its cached `canReceive` trusted. A receipt is then queued as TRANSFER_RECEIVE, and once one is
+ * queued for this transfer the form is not offered again. Cancelling needs the server and is not offered offline.
  */
 export function TransferDetail() {
   const { id = '' } = useParams();
-  const { t, i18n } = useTranslation(['transfers', 'common']);
+  const { t, i18n } = useTranslation(['transfers', 'common', 'offline']);
   const api = useApi();
   const { forError } = useErrorText();
   const locale = i18n.language as LocaleValue;
+  const userId = useAuth().session?.user.id;
+  const { read, offline } = useCacheRead();
   const [view, setView] = useState<TransferView | null>(null);
+  // A TRANSFER_RECEIVE for this transfer is waiting in this user's outbox.
+  const [queued, setQueued] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      setView(await api.getTransfer(id));
+      setView(await read(() => api.getTransfer(id), (reference) => transferFromCache(reference, id)));
       setLoadError(null);
     } catch (failure) {
-      setLoadError(forError(failure));
+      setLoadError(isNetworkFailure(failure) ? t('offline:transfer.notCached') : forError(failure));
     }
-  }, [api, forError, id]);
+  }, [api, forError, id, read, t]);
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    if (!userId) return undefined;
+    let live = true;
+    const read = () => {
+      void listMine(userId).then((mine) => {
+        if (!live) return;
+        setQueued(mine.some((c) => c.type === SyncCommandType.TRANSFER_RECEIVE && (c.payload as { transferId?: unknown } | null)?.transferId === id));
+      });
+    };
+    read();
+    const off = onOutboxChange(read);
+    return () => { live = false; off(); };
+  }, [userId, id]);
 
   return (
     <div className="min-h-dvh">
@@ -64,18 +90,20 @@ export function TransferDetail() {
           </div>
         )}
         {notice && <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">{notice}</p>}
+        {queued && <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">{t('offline:queued.saved')}</p>}
         {view && (
           <>
             <Header view={view} locale={locale} />
             <LinesTable view={view} locale={locale} />
-            {view.canReceive && (
+            {view.canReceive && !queued && (
               <ReceiveForm
                 view={view}
                 onReceived={(next) => { setView(next); setNotice(t('transfers:receive.done')); }}
+                onQueued={() => setQueued(true)}
                 onStale={() => void load()}
               />
             )}
-            {view.canCancel && (
+            {view.canCancel && !offline && (
               <Button variant="ghost" className="min-h-11 text-red-700" onClick={() => setCancelling(true)}>{t('transfers:cancel.open')}</Button>
             )}
             {cancelling && (
@@ -169,13 +197,16 @@ function LineRow({ line, locale }: { line: TransferLineView; locale: LocaleValue
   );
 }
 
-function ReceiveForm({ view, onReceived, onStale }: {
+function ReceiveForm({ view, onReceived, onQueued, onStale }: {
   view: TransferView;
   onReceived: (next: TransferView) => void;
+  /** The receipt went to the outbox (D-046) rather than to the server. */
+  onQueued: () => void;
   onStale: () => void;
 }) {
   const { t, i18n } = useTranslation(['transfers', 'common']);
   const api = useApi();
+  const offlineCtx = useOffline();
   const { forError } = useErrorText();
   const locale = i18n.language as LocaleValue;
   const [qtys, setQtys] = useState<Record<string, string>>(() => Object.fromEntries(view.lines.map((l) => [l.id, l.sentQty])));
@@ -212,9 +243,32 @@ function ReceiveForm({ view, onReceived, onStale }: {
     }
     setBad(new Set());
     setSaving(true);
+    // D-046: one client id per submit, on the direct POST and, if that fails with NETWORK, on the queued command, so a
+    // receipt that did land is answered DUPLICATE at sync (Review Focus 1). The payload is the online body plus the
+    // transfer id the route carries online. Outside the OfflineProvider there is no outbox, and the POST is today's.
+    const commandId = newId();
+    const queue = async () => {
+      await offlineCtx!.enqueue({ id: commandId, type: SyncCommandType.TRANSFER_RECEIVE, payload: { transferId: view.id, ...body } });
+      onQueued();
+    };
     try {
-      onReceived(await api.receiveTransfer(view.id, body));
+      if (offlineCtx && (!offlineCtx.online || await offlineCtx.hasPending())) {
+        // Offline, or (B3) earlier entries are queued: this receipt goes behind them.
+        await queue();
+        return;
+      }
+      onReceived(await api.receiveTransfer(view.id, offlineCtx ? { ...body, clientCommandId: commandId } : body));
     } catch (error) {
+      if (offlineCtx && isNetworkFailure(error)) {
+        try {
+          await queue();
+          return;
+        } catch (storeFailure) {
+          setFailure(forError(storeFailure));
+          setSaving(false);
+          return;
+        }
+      }
       const fields = serverFields(error);
       if (fields.some((f) => f.path.startsWith('lines.'))) {
         setBad(new Set(fields.flatMap((f) => { const i = Number(f.path.split('.')[1]); return Number.isInteger(i) && view.lines[i] ? [view.lines[i]!.id] : []; })));

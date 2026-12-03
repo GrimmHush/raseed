@@ -92,6 +92,15 @@ export function earliestAllowedDay(now: Date, limitDays: number, timeZone: strin
 }
 
 /**
+ * B6: whether a queued entry dated `occurredAt` is within one company day of the back-date boundary, so a
+ * sync a day or more later may be refused with BACKDATE_NOT_ALLOWED (the server judges the limit against
+ * its own time at sync, D-044). With a limit of 0 that is every entry. A warning only; never a gate.
+ */
+export function nearBackdateLimit(occurredAt: string, now: Date, limitDays: number, timeZone: string): boolean {
+  return dayInZone(occurredAt, timeZone) <= addDays(earliestAllowedDay(now, limitDays, timeZone), 1);
+}
+
+/**
  * The instant to send for a company-zone day (D-024). Today, the company's, is the moment of entry, so
  * a movement entered at 08:00 is not stamped midday, and the date input's `max` (also the company's
  * today) can never yield a future instant. Any other day is noon UTC, which is that same day in every

@@ -218,6 +218,8 @@ interface MovementBody {
   itemId: string;
   qty: string;
   occurredAt: string;
+  /** D-044/D-046: the client command id of an online entry, reused if it has to be queued. Never in a queued payload. */
+  clientCommandId?: string;
 }
 export type ReceiptBody = MovementBody & { unitPrice?: string; expiryDate?: string; customFields?: Record<string, string | null> };
 /** The tags are left out when blank: the server treats "" as a real value (422 against a non-empty list). */
@@ -597,6 +599,8 @@ export interface DispatchTransferBody {
 export interface ReceiveTransferBody {
   occurredAt: string;
   lines: { lineId: string; receivedQty: string }[];
+  /** D-044/D-046: the client command id of an online receipt, reused if it has to be queued. */
+  clientCommandId?: string;
 }
 
 export function createApi(fetcher: Fetcher) {
