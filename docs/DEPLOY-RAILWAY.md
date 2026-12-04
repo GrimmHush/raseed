@@ -235,8 +235,10 @@ pnpm --filter @raseed/api pilot:load --url https://<web domain>/api --company "<
 bash scripts/staging-smoke.sh
 ```
 
-It builds both images, runs them with `docker-compose.staging.yml` (project `raseed-staging`, web on
-`localhost:8080`, its own volume; it never touches the dev database), provisions the roles with
+It builds both images, runs them with `docker-compose.staging.yml` (project `raseed-staging-smoke`, web
+on `localhost:8080`, its own volume; it never touches the dev database or the persistent client-review
+stack, project `raseed-staging`, `docs/OPERATIONS.md` section 9, which must be stopped first because
+both publish port 8080), provisions the roles with
 generated passwords, runs `npm run db:release` in a one-off API container, starts the services, and
 checks through the web origin: the app shell and its cache headers, `/api/health`, a JSON 404 under
 `/api`, a hashed asset's `immutable`, the compiled `create-platform-admin` and `load-pilot`, a full

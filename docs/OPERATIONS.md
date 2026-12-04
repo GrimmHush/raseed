@@ -212,3 +212,60 @@ window.
 2. Release carries a migration: take the section 2 dump first.
 3. Deploy; the pre-deploy command runs migrations. Check `GET /api/health` and sign in.
 4. Trouble: section 3 step 6 and `docs/DEPLOY-RAILWAY.md` section 9.
+
+## 9. Local staging for client review
+
+Until the Railway deploy (Ruling M7-j), the pilot client tests on this workstation: the production
+images and Postgres from `docker-compose.staging.yml` (project `raseed-staging`), published through a
+free Cloudflare quick tunnel (no account, no DNS). Needs Docker, pnpm, node, curl and `cloudflared`
+(`winget install --id Cloudflare.cloudflared`; the script also finds it in `C:\Program Files (x86)\cloudflared`).
+
+```bash
+bash scripts/staging-up.sh            # start (first run: build, load the pilot); prints the URL
+bash scripts/staging-up.sh --build    # rebuild the images first, after a code change
+bash scripts/staging-down.sh          # stop the tunnel and the containers; data kept
+bash scripts/staging-down.sh --destroy   # also delete the database and out/staging/ (type "destroy")
+```
+
+- **What the client gets:** an `https://<words>.trycloudflare.com` URL. It lives as long as the tunnel:
+  every `staging-up.sh` after a stop (or a reboot of this machine) gives a NEW URL, so send the new one.
+  Rerunning `staging-up.sh` while it is up keeps the current tunnel and URL. Data and logins persist;
+  only the address changes, and a browser signs in again at the new address.
+- **State, all in `out/staging/` (git-ignored):** `secrets.env` (database passwords, JWT secrets, the
+  owner and platform-admin passwords; generated once, reused on every start), `owner-credentials.txt`
+  (the MANAGEMENT owner), `pilot/stores-manager-credentials.txt` (the stores manager's temporary
+  password), `pilot/` (the migration output and data quality report), `cloudflared.log`,
+  `cloudflared.pid`, `url`. The script prints these paths, never a password. On Windows `chmod 600`
+  is best-effort; the folder inherits the user profile's ACL, so keep the repository on a disk only
+  you can read. Lose `secrets.env` and the database can no longer be opened: `--destroy` and start over.
+- **First run:** generates the secrets, builds the images, provisions the roles, runs the release,
+  creates the platform admin, runs `pilot:migrate` into `out/staging/pilot` and loads it with
+  `pilot:load` through the tunnel URL's `/api` (the real path), ACTIVE for 3 months via manual payments
+  the platform admin records. Every later start reruns only the idempotent provisioning and release
+  (so a `--build` with a new migration applies it). Defaults: company `Raseed Pilot`, owner
+  `owner@pilot.example.com`, stores manager `stores@pilot.example.com`, platform admin
+  `ops@pilot.example.com`; set `STAGING_COMPANY`, `STAGING_OWNER_EMAIL`, `STAGING_SM_EMAIL` or
+  `STAGING_PLATFORM_EMAIL` before the FIRST run to change them.
+- **A first-run load that fails part-way** leaves a half-loaded company that the API cannot delete, and
+  the next `staging-up.sh` refuses to continue. Fix the cause, then `staging-down.sh --destroy` and
+  start again.
+- **The URL is the API's origin:** `PUBLIC_WEB_URL` and `CORS_ORIGINS` are the tunnel URL. Compose
+  recreates the API container when it changes; Postgres and its volume (`raseed-staging_staging-pgdata`)
+  are never recreated or removed except by `--destroy`.
+- **Client IP (`TRUST_PROXY=2`, measured 2026-12-04):** the chain is client, Cloudflare's edge (appends
+  the client's address to `X-Forwarded-For`), `cloudflared` on this machine, Docker's port forwarding,
+  Caddy (appends its peer, Docker's gateway), API. A login through the tunnel with a forged
+  `X-Forwarded-For: 198.51.100.9` recorded: at `TRUST_PROXY=1` the Docker gateway `172.19.0.1`; at `2`
+  the workstation's public IP; at `3` the forged value. Every start that opens a new tunnel repeats
+  this check (one owner login; it ends the owner's session on other devices, which the URL change has
+  already done) and warns, with the value to use, if the recorded address is the forged one (lower
+  `TRUST_PROXY`) or anything else (raise it): `staging-down.sh`, then
+  `STAGING_TRUST_PROXY=<n> bash scripts/staging-up.sh`.
+- **The smoke test** (`scripts/staging-smoke.sh`) runs as its own project, `raseed-staging-smoke`, with
+  its own volume, so it cannot delete this one; both publish port 8080, so `staging-down.sh` first. A
+  smoke run rebuilds the shared `raseed-staging-api` and `raseed-staging-web` images, which the next
+  `staging-up.sh` then uses.
+- **Not production:** the machine must stay on and awake for the client to reach it; quick tunnels have
+  no uptime guarantee; the backups in section 2 are not set up for this stack. For a copy of its data,
+  `docker compose -f docker-compose.staging.yml -p raseed-staging exec -T postgres pg_dump -U postgres -Fc raseed > staging.dump`
+  (with `out/staging/secrets.env` sourced, since the compose file needs its variables).
