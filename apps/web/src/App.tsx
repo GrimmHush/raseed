@@ -4,6 +4,8 @@ import { AuthProvider } from './auth/AuthProvider';
 import { SubscriptionProvider } from './auth/SubscriptionProvider';
 import { RequireAuth } from './auth/RequireAuth';
 import { RequireRole } from './auth/RequireRole';
+import { Billing } from './routes/Billing';
+import { FakeCheckout } from './routes/FakeCheckout';
 import { Alerts } from './routes/Alerts';
 import { AssetDetail } from './routes/AssetDetail';
 import { Assets } from './routes/Assets';
@@ -67,6 +69,13 @@ export const appRoutes: RouteObject[] = [
     path: '/settings/custom-fields',
     element: <RequireAuth><RequireRole roles={[Role.MANAGEMENT]}><CustomFieldsSettings /></RequireRole></RequireAuth>,
   },
+  // Billing is management's alone (D-054). It stays reachable while the company is read-only: paying is exempt on the server.
+  {
+    path: '/settings/billing',
+    element: <RequireAuth><RequireRole roles={[Role.MANAGEMENT]}><Billing /></RequireRole></RequireAuth>,
+  },
+  // The fake payment provider's checkout (dev and test only; the API refuses it elsewhere, D-052).
+  { path: '/billing/fake-checkout', element: <RequireAuth><FakeCheckout /></RequireAuth> },
   // Every role reads the catalog; only the stores manager writes it (section 4), so the write screens are guarded.
   { path: '/items', element: <RequireAuth><Catalog /></RequireAuth> },
   { path: '/items/new', element: <RequireAuth><RequireRole roles={[Role.STORES_MANAGER]}><ItemForm /></RequireRole></RequireAuth> },

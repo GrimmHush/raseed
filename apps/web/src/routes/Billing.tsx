@@ -1,0 +1,657 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import {
+  BillingInterval,
+  DEFAULT_TIMEZONE,
+  ERROR_CODES,
+  EXTRA_SEATS_PURCHASE_MAX,
+  InvoiceKind,
+  InvoiceStatus,
+  SubscriptionStatus,
+  dayInZone,
+  formatInt,
+  type BillingIntervalValue,
+  type BillingPlan,
+  type BillingSummary,
+  type Invoice,
+  type LocaleValue,
+} from '@raseed/shared';
+import { ApiError } from '../api/client';
+import { useApi } from '../api/queries';
+import { useAuth } from '../auth/AuthProvider';
+import { useErrorText } from '../auth/formErrors';
+import { useSubscription } from '../auth/useSubscription';
+import { AppHeader } from '../components/AppHeader';
+import { ReadOnlyReason } from '../components/ReadOnlyReason';
+import { westernDigits } from '../components/westernDigits';
+import { Alert } from '../components/ui/Alert';
+import { Button } from '../components/ui/Button';
+import { Field } from '../components/ui/Field';
+import { Input } from '../components/ui/Input';
+
+/** M-Pesa confirmation is polled every 3 s for up to 2 minutes (D-054). */
+export const POLL_INTERVAL_MS = 3000;
+export const POLL_MAX_TICKS = 40;
+
+/** A quote the user has seen and not yet confirmed: confirming creates the invoice. */
+interface PendingQuote {
+  title: string;
+  amountText: string;
+  confirm: () => Promise<Invoice>;
+}
+
+interface DowngradeBlock {
+  activeProjects?: number;
+  maxProjects?: number | null;
+  projects?: { id: string; name: string }[];
+  seatOverflows?: { projectId: string; used: number; total: number }[];
+}
+
+const sectionClass = 'space-y-3 rounded-xl border border-slate-200 bg-white p-4';
+
+/** Management's billing page (D-054). It shows and starts; every rule is the server's. */
+export function Billing() {
+  const { t, i18n } = useTranslation(['billing', 'common']);
+  const locale = i18n.language as LocaleValue;
+  const api = useApi();
+  const { session } = useAuth();
+  const { forError } = useErrorText();
+  const { refetch: refetchSubscription, timeZone } = useSubscription();
+
+  const [plans, setPlans] = useState<BillingPlan[] | null>(null);
+  const [summary, setSummary] = useState<BillingSummary | null>(null);
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [blocked, setBlocked] = useState<DowngradeBlock | null>(null);
+  const [pending, setPending] = useState<PendingQuote | null>(null);
+  const [payTarget, setPayTarget] = useState<Invoice | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [renewInterval, setRenewInterval] = useState<BillingIntervalValue | null>(null);
+  const [qty, setQty] = useState<Record<string, string>>({});
+  const [qtyError, setQtyError] = useState<string | null>(null);
+  const [typedName, setTypedName] = useState('');
+
+  const signedIn = session !== null;
+  const load = useCallback(async () => {
+    try {
+      const [p, s, i] = await Promise.all([api.billingPlans(), api.billingSummary(), api.billingInvoices()]);
+      setPlans(p.plans);
+      setSummary(s);
+      setInvoices(i.invoices);
+      setLoadError(null);
+    } catch (error) {
+      setLoadError(forError(error));
+    }
+  }, [api, forError]);
+  useEffect(() => { if (signedIn) void load(); }, [signedIn, load]);
+
+  const reloadAfterPayment = useCallback(async () => {
+    await load();
+    await refetchSubscription();
+  }, [load, refetchSubscription]);
+
+  if (!session) return null;
+
+  const kes = (amount: number) => t('billing:kes', { amount: formatInt(amount, locale) });
+  const day = (iso: string) => dayInZone(iso, timeZone ?? session.company.timezone ?? DEFAULT_TIMEZONE);
+  const planName = (id: string) => t(`billing:plans.${id}`);
+
+  /** Runs one billing call: clears old messages, shows a translated error. */
+  async function act(run: () => Promise<void>) {
+    setActionError(null);
+    setBlocked(null);
+    setBusy(true);
+    try {
+      await run();
+    } catch (error) {
+      if (error instanceof ApiError && error.code === ERROR_CODES.PLAN_DOWNGRADE_BLOCKED) {
+        setBlocked((error.details ?? {}) as DowngradeBlock);
+      }
+      setActionError(forError(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const offerInvoice = (invoice: Invoice) => {
+    setPending(null);
+    setPayTarget(invoice);
+    void load();
+  };
+
+  const choosePlan = (planId: BillingPlan['id']) =>
+    act(async () => {
+      setSummary(await api.billingChangePlan({ planId }));
+      await refetchSubscription();
+    });
+
+  const quoteUpgrade = (planId: BillingPlan['id']) =>
+    act(async () => {
+      const quote = await api.billingQuote({ kind: InvoiceKind.UPGRADE, planId });
+      setPending({
+        title: t('billing:quote.upgradeTitle', { plan: planName(planId) }),
+        amountText: t('billing:quote.upgradeAmount', { amount: kes(quote.amountKes) }),
+        confirm: () => api.billingUpgrade({ planId }),
+      });
+    });
+
+  const checkout = (planId: BillingPlan['id'], interval: BillingIntervalValue) =>
+    act(async () => {
+      offerInvoice(await api.billingCheckout({ planId, interval }));
+    });
+
+  const quoteSeats = (projectId: string, name: string) => {
+    const count = Number(westernDigits(qty[projectId] ?? '1').trim());
+    if (!Number.isInteger(count) || count < 1 || count > EXTRA_SEATS_PURCHASE_MAX) {
+      setQtyError(projectId);
+      return Promise.resolve();
+    }
+    setQtyError(null);
+    return act(async () => {
+      const quote = await api.billingQuote({ kind: InvoiceKind.EXTRA_SEAT, projectId, qty: count });
+      setPending({
+        title: t('billing:quote.seatsTitle', { count, name }),
+        amountText: t('billing:quote.seatsAmount', { amount: kes(quote.amountKes) }),
+        confirm: () => api.billingBuyExtraSeats({ projectId, qty: count }),
+      });
+    });
+  };
+
+  const confirmPending = () =>
+    act(async () => {
+      if (pending) offerInvoice(await pending.confirm());
+    });
+
+  const cancelSubscription = () =>
+    act(async () => {
+      setSummary(await api.billingCancel());
+      setTypedName('');
+      await refetchSubscription();
+    });
+
+  const requestExport = () =>
+    act(async () => {
+      setSummary(await api.billingRequestExport());
+    });
+
+  if (loadError) {
+    return (
+      <Shell title={t('billing:page.title')}>
+        <Alert>{loadError}</Alert>
+        <Button variant="ghost" onClick={() => void load()}>{t('common:actions.retry')}</Button>
+      </Shell>
+    );
+  }
+  if (!summary || !plans) {
+    return <Shell title={t('billing:page.title')}><p className="text-slate-600">{t('billing:page.loading')}</p></Shell>;
+  }
+
+  const sub = summary.subscription;
+  const status = sub.status;
+  const interval = renewInterval ?? sub.interval;
+  const current = plans.find((p) => p.id === sub.planId) ?? summary.plan;
+  const endDate =
+    status === SubscriptionStatus.TRIALING ? { label: t('billing:summary.trialEnds'), value: sub.trialEndsAt }
+    : status === SubscriptionStatus.GRACE ? { label: t('billing:summary.graceEnds'), value: sub.graceEndsAt }
+    : { label: t('billing:summary.periodEnd'), value: sub.periodEndsAt };
+  const cancelled = status === SubscriptionStatus.CANCELLED;
+  const trialing = status === SubscriptionStatus.TRIALING;
+  const active = status === SubscriptionStatus.ACTIVE;
+  const lapsed = status === SubscriptionStatus.GRACE || status === SubscriptionStatus.READ_ONLY;
+
+  return (
+    <Shell title={t('billing:page.title')}>
+      {actionError && <Alert>{actionError}</Alert>}
+
+      {payTarget && (
+        <PayPanel
+          key={payTarget.id}
+          invoice={payTarget}
+          kes={kes}
+          onClose={() => setPayTarget(null)}
+          onPaid={reloadAfterPayment}
+        />
+      )}
+
+      <section aria-labelledby="bill-summary" className={sectionClass}>
+        <h2 id="bill-summary" className="text-lg font-bold text-slate-900">{t('billing:summary.title')}</h2>
+        <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
+          <Item label={t('billing:summary.status')} testId="billing-status">
+            {t(`billing:status.${status}`)}
+            {sub.daysLeft !== null && <> · <span>{t('billing:daysLeft', { count: sub.daysLeft })}</span></>}
+          </Item>
+          <Item label={t('billing:summary.plan')} testId="billing-plan">
+            {planName(sub.planId)} · {t(`billing:interval.${sub.interval}`)}
+          </Item>
+          {endDate.value && <Item label={endDate.label} testId="billing-period-end">{day(endDate.value)}</Item>}
+          <Item label={t('billing:summary.projects')} testId="billing-projects">
+            {summary.usage.projects.max === null
+              ? t('billing:summary.projectsUnlimited', { used: formatInt(summary.usage.projects.used, locale) })
+              : t('billing:summary.projectsUsage', {
+                used: formatInt(summary.usage.projects.used, locale),
+                max: formatInt(summary.usage.projects.max, locale),
+              })}
+          </Item>
+        </dl>
+        <div>
+          <h3 className="text-sm font-semibold text-slate-700">{t('billing:summary.seats')}</h3>
+          <ul className="mt-1 space-y-1 text-sm text-slate-700">
+            {summary.usage.seats.map((seat) => (
+              <li key={seat.projectId}>
+                <bdi>{seat.name}</bdi>: {t('billing:summary.seatUsage', { used: formatInt(seat.used, locale), total: formatInt(seat.total, locale) })}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      {!cancelled && (
+        <section aria-labelledby="bill-renew" className={sectionClass}>
+          <h2 id="bill-renew" className="text-lg font-bold text-slate-900">{t('billing:renew.title')}</h2>
+          <p className="text-sm text-slate-600">{t('billing:renew.body')}</p>
+          <IntervalSelect value={interval} onChange={setRenewInterval} label={t('billing:renew.interval')} />
+          <Button loading={busy} onClick={() => void checkout(sub.planId, interval)}>{t('billing:actions.renewNow')}</Button>
+        </section>
+      )}
+
+      {pending && (
+        <section aria-labelledby="bill-quote" className={`${sectionClass} border-brand-300`}>
+          <h2 id="bill-quote" className="text-lg font-bold text-slate-900">{pending.title}</h2>
+          <p className="text-slate-800">{pending.amountText}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button writes loading={busy} onClick={() => void confirmPending()}>{t('billing:quote.confirm')}</Button>
+            <Button variant="ghost" onClick={() => setPending(null)}>{t('billing:quote.dismiss')}</Button>
+          </div>
+        </section>
+      )}
+
+      <section aria-labelledby="bill-plans" className={sectionClass}>
+        <h2 id="bill-plans" className="text-lg font-bold text-slate-900">{t('billing:table.title')}</h2>
+        <ReadOnlyReason />
+        {blocked && <DowngradeBlocked block={blocked} summary={summary} />}
+        <div className="overflow-x-auto">
+          <table aria-label={t('billing:table.title')} className="w-full text-sm">
+            <thead>
+              <tr className="text-slate-600">
+                <th scope="col" className="p-2 text-start">{t('billing:table.plan')}</th>
+                <th scope="col" className="p-2 text-start">{t('billing:table.monthly')}</th>
+                <th scope="col" className="p-2 text-start">{t('billing:table.annual')}</th>
+                <th scope="col" className="p-2 text-start">{t('billing:table.projects')}</th>
+                <th scope="col" className="p-2 text-start">{t('billing:table.seats')}</th>
+                <th scope="col" className="p-2 text-start">{t('billing:table.extraSeat')}</th>
+                <th scope="col" className="p-2 text-start"><span className="sr-only">{t('billing:table.actions')}</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {plans.map((plan) => {
+                const isCurrent = plan.id === sub.planId;
+                const larger = plan.monthlyPriceKes > current.monthlyPriceKes;
+                return (
+                  <tr key={plan.id} className="border-t border-slate-100">
+                    <th scope="row" className="p-2 text-start font-semibold">
+                      {planName(plan.id)}
+                      {isCurrent && <span className="ms-2 rounded bg-brand-50 px-1.5 text-xs text-brand-700">{t('billing:table.current')}</span>}
+                    </th>
+                    <td className="p-2 tabular-nums">{kes(plan.monthlyPriceKes)}</td>
+                    <td className="p-2 tabular-nums">{kes(plan.annualPriceKes)}</td>
+                    <td className="p-2 tabular-nums">{plan.maxProjects === null ? t('billing:table.unlimited') : formatInt(plan.maxProjects, locale)}</td>
+                    <td className="p-2 tabular-nums">{formatInt(plan.seatsPerProject, locale)}</td>
+                    <td className="p-2 tabular-nums">{kes(plan.extraSeatPriceKes)}</td>
+                    <td className="p-2">
+                      {trialing && !isCurrent && (
+                        <Button writes loading={busy} onClick={() => void choosePlan(plan.id)}>{t('billing:actions.choose')}</Button>
+                      )}
+                      {active && !isCurrent && larger && (
+                        <Button writes loading={busy} onClick={() => void quoteUpgrade(plan.id)}>{t('billing:actions.upgrade')}</Button>
+                      )}
+                      {active && !isCurrent && !larger && (
+                        <Button writes variant="ghost" loading={busy} onClick={() => void choosePlan(plan.id)}>{t('billing:actions.downgrade')}</Button>
+                      )}
+                      {lapsed && (
+                        <Button loading={busy} onClick={() => void checkout(plan.id, interval)}>{t('billing:actions.renewPlan')}</Button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {(trialing || active) && (
+        <section aria-labelledby="bill-seats" className={sectionClass}>
+          <h2 id="bill-seats" className="text-lg font-bold text-slate-900">{t('billing:seats.title')}</h2>
+          {trialing && <p className="text-sm text-slate-700">{t('billing:seats.trialNote')}</p>}
+          {active && (
+            <>
+              <p className="text-sm text-slate-600">{t('billing:seats.price', { price: kes(current.extraSeatPriceKes) })}</p>
+              <ReadOnlyReason />
+              <ul className="space-y-3">
+                {summary.usage.seats.map((seat) => (
+                  <li key={seat.projectId} className="flex flex-wrap items-end gap-3">
+                    <span className="min-w-40 font-semibold"><bdi>{seat.name}</bdi></span>
+                    <div className="w-40">
+                      <Field
+                        id={`seat-qty-${seat.projectId}`}
+                        label={t('billing:seats.qty', { name: seat.name })}
+                        error={qtyError === seat.projectId ? t('billing:seats.qtyInvalid', { max: EXTRA_SEATS_PURCHASE_MAX }) : undefined}
+                      >
+                        <Input
+                          inputMode="numeric"
+                          value={qty[seat.projectId] ?? '1'}
+                          onChange={(e) => setQty((q) => ({ ...q, [seat.projectId]: e.target.value }))}
+                        />
+                      </Field>
+                    </div>
+                    <Button
+                      writes
+                      loading={busy}
+                      aria-label={t('billing:seats.buyLabel', { name: seat.name })}
+                      onClick={() => void quoteSeats(seat.projectId, seat.name)}
+                    >
+                      {t('billing:seats.buy')}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
+
+      <section aria-labelledby="bill-invoices" className={sectionClass}>
+        <h2 id="bill-invoices" className="text-lg font-bold text-slate-900">{t('billing:invoices.title')}</h2>
+        {invoices.length === 0 ? (
+          <p className="text-sm text-slate-600">{t('billing:invoices.none')}</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table aria-label={t('billing:invoices.title')} className="w-full text-sm">
+              <thead>
+                <tr className="text-slate-600">
+                  <th scope="col" className="p-2 text-start">{t('billing:invoices.number')}</th>
+                  <th scope="col" className="p-2 text-start">{t('billing:invoices.description')}</th>
+                  <th scope="col" className="p-2 text-start">{t('billing:invoices.date')}</th>
+                  <th scope="col" className="p-2 text-start">{t('billing:invoices.amount')}</th>
+                  <th scope="col" className="p-2 text-start">{t('billing:invoices.status')}</th>
+                  <th scope="col" className="p-2" />
+                </tr>
+              </thead>
+              <tbody>
+                {invoices.map((inv) => (
+                  <tr key={inv.id} className="border-t border-slate-100">
+                    <th scope="row" className="p-2 text-start font-semibold"><bdi>{inv.displayNumber}</bdi></th>
+                    <td className="p-2"><bdi>{inv.description}</bdi></td>
+                    <td className="p-2 tabular-nums">{day(inv.createdAt)}</td>
+                    <td className="p-2 tabular-nums">{kes(inv.amountKes)}</td>
+                    <td className="p-2">{t(`billing:invoices.status_${inv.status}`)}</td>
+                    <td className="p-2">
+                      {inv.status === InvoiceStatus.OPEN && (
+                        <Button aria-label={t('billing:invoices.payLabel', { number: inv.displayNumber })} onClick={() => setPayTarget(inv)}>
+                          {t('billing:invoices.pay')}
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {!cancelled && (
+        <section aria-labelledby="bill-cancel" className={sectionClass}>
+          <h2 id="bill-cancel" className="text-lg font-bold text-slate-900">{t('billing:cancel.title')}</h2>
+          <p className="text-sm text-slate-600">{t('billing:cancel.warning')}</p>
+          <Field id="cancel-confirm" label={t('billing:cancel.confirmLabel', { name: session.company.name })}>
+            <Input value={typedName} onChange={(e) => setTypedName(e.target.value)} autoComplete="off" />
+          </Field>
+          <Button
+            loading={busy}
+            disabled={typedName.trim() !== session.company.name}
+            onClick={() => void cancelSubscription()}
+          >
+            {t('billing:cancel.button')}
+          </Button>
+        </section>
+      )}
+
+      {cancelled && (
+        <section aria-labelledby="bill-export" className={sectionClass}>
+          <h2 id="bill-export" className="text-lg font-bold text-slate-900">{t('billing:export.title')}</h2>
+          {sub.exportUsed ? (
+            <p className="text-sm text-slate-700">{t('billing:export.used')}</p>
+          ) : sub.exportRequestedAt ? (
+            <p className="text-sm text-slate-700">{t('billing:export.requested')}</p>
+          ) : (
+            <>
+              <p className="text-sm text-slate-600">{t('billing:export.intro')}</p>
+              <Button loading={busy} onClick={() => void requestExport()}>{t('billing:export.request')}</Button>
+            </>
+          )}
+        </section>
+      )}
+    </Shell>
+  );
+}
+
+function Shell({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="min-h-dvh">
+      <AppHeader />
+      <main className="mx-auto w-full max-w-4xl space-y-6 p-4 sm:p-6">
+        <h1 className="text-2xl font-bold text-slate-900">{title}</h1>
+        {children}
+      </main>
+    </div>
+  );
+}
+
+function Item({ label, testId, children }: { label: string; testId: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt className="text-xs font-semibold text-slate-500">{label}</dt>
+      <dd data-testid={testId} className="text-slate-900">{children}</dd>
+    </div>
+  );
+}
+
+function IntervalSelect({ value, onChange, label }: { value: BillingIntervalValue; onChange: (v: BillingIntervalValue) => void; label: string }) {
+  const { t } = useTranslation('billing');
+  return (
+    <Field id="renew-interval" label={label}>
+      {/* Field wires id and aria into a single control; a select takes the same two props. */}
+      <IntervalControl value={value} onChange={onChange} options={Object.values(BillingInterval).map((i) => ({ value: i, label: t(`interval.${i}`) }))} />
+    </Field>
+  );
+}
+
+interface IntervalControlProps {
+  id?: string;
+  invalid?: boolean;
+  'aria-describedby'?: string;
+  value: BillingIntervalValue;
+  onChange: (v: BillingIntervalValue) => void;
+  options: { value: BillingIntervalValue; label: string }[];
+}
+
+function IntervalControl({ id, invalid, options, value, onChange, ...aria }: IntervalControlProps) {
+  return (
+    <select
+      id={id}
+      aria-invalid={invalid || undefined}
+      value={value}
+      onChange={(e) => onChange(e.target.value as BillingIntervalValue)}
+      className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-start text-base sm:w-56"
+      {...aria}
+    >
+      {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+  );
+}
+
+/** D-051: the smaller plan does not fit; the lists come from the error details, the words from the locale. */
+function DowngradeBlocked({ block, summary }: { block: DowngradeBlock; summary: BillingSummary }) {
+  const { t, i18n } = useTranslation(['billing', 'errors']);
+  const locale = i18n.language as LocaleValue;
+  const nameOf = (projectId: string) => summary.usage.seats.find((s) => s.projectId === projectId)?.name ?? projectId;
+  return (
+    <div data-testid="downgrade-blocked" className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+      <p>{t('errors:PLAN_DOWNGRADE_BLOCKED')}</p>
+      {block.activeProjects !== undefined && block.maxProjects != null && (
+        <p>{t('billing:downgrade.projectsCount', { active: formatInt(block.activeProjects, locale), max: formatInt(block.maxProjects, locale) })}</p>
+      )}
+      {(block.projects?.length ?? 0) > 0 && (
+        <ul aria-label={t('billing:downgrade.projectsList')} className="list-disc ps-5">
+          {block.projects?.map((p) => <li key={p.id}>{p.name}</li>)}
+        </ul>
+      )}
+      {(block.seatOverflows?.length ?? 0) > 0 && (
+        <ul aria-label={t('billing:downgrade.seatsList')} className="list-disc ps-5">
+          {block.seatOverflows?.map((o) => (
+            <li key={o.projectId}>
+              {t('billing:downgrade.seatOver', { name: nameOf(o.projectId), used: formatInt(o.used, locale), total: formatInt(o.total, locale) })}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+type Phase = 'form' | 'waiting' | 'paid' | 'timeout';
+
+/** Pays one OPEN invoice: M-Pesa (phone, then waits and polls) or card (redirects). Open to a read-only company (D-049). */
+function PayPanel({ invoice, kes, onClose, onPaid }: {
+  invoice: Invoice;
+  kes: (n: number) => string;
+  onClose: () => void;
+  onPaid: () => Promise<void>;
+}) {
+  const { t } = useTranslation(['billing', 'common']);
+  const api = useApi();
+  const { forError } = useErrorText();
+  const [method, setMethod] = useState<'MPESA' | 'CARD'>('MPESA');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [needEmail, setNeedEmail] = useState(false);
+  const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<Phase>('form');
+  const paidRef = useRef(onPaid);
+  paidRef.current = onPaid;
+
+  useEffect(() => {
+    if (phase !== 'waiting') return undefined;
+    let ticks = 0;
+    let done = false;
+    let inFlight = false;
+    const timer = setInterval(() => {
+      ticks += 1;
+      if (inFlight) return;
+      inFlight = true;
+      void (async () => {
+        try {
+          const latest = await api.billingInvoice(invoice.id);
+          if (done) return;
+          if (latest.status === InvoiceStatus.PAID) {
+            done = true;
+            clearInterval(timer);
+            setPhase('paid');
+            await paidRef.current();
+            return;
+          }
+        } catch {
+          // A failed poll is retried on the next tick until the time is up.
+        } finally {
+          inFlight = false;
+        }
+        if (!done && ticks >= POLL_MAX_TICKS) {
+          done = true;
+          clearInterval(timer);
+          setPhase('timeout');
+        }
+      })();
+    }, POLL_INTERVAL_MS);
+    return () => { done = true; clearInterval(timer); };
+  }, [phase, api, invoice.id]);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    setPhoneError(null);
+    const body: { method: 'MPESA' | 'CARD'; phone?: string; email?: string } = { method };
+    if (method === 'MPESA') {
+      const digits = westernDigits(phone).trim();
+      if (!/^\+?[0-9 ]{9,20}$/.test(digits)) {
+        setPhoneError(t('billing:pay.phoneInvalid'));
+        return;
+      }
+      body.phone = digits;
+    }
+    if (email.trim()) body.email = email.trim();
+    setBusy(true);
+    try {
+      const result = await api.billingPayInvoice(invoice.id, body);
+      if (result.kind === 'REDIRECT') window.location.assign(result.url);
+      else setPhase('waiting');
+    } catch (e) {
+      if (e instanceof ApiError && e.code === ERROR_CODES.BILLING_EMAIL_REQUIRED) setNeedEmail(true);
+      setError(forError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const label = t('billing:pay.region', { number: invoice.displayNumber });
+  return (
+    <section aria-label={label} className="space-y-3 rounded-xl border border-brand-300 bg-white p-4">
+      <h2 className="text-lg font-bold text-slate-900">{label}</h2>
+      <p className="text-slate-800">{t('billing:pay.amount', { amount: kes(invoice.amountKes) })}</p>
+      {phase === 'form' && (
+        <form onSubmit={(e) => void submit(e)} className="space-y-3" noValidate>
+          <fieldset className="flex flex-wrap gap-4">
+            <legend className="mb-1 text-sm font-semibold text-slate-700">{t('billing:pay.method')}</legend>
+            {(['MPESA', 'CARD'] as const).map((m) => (
+              <label key={m} className="flex min-h-11 items-center gap-2">
+                <input type="radio" name={`method-${invoice.id}`} checked={method === m} onChange={() => setMethod(m)} />
+                {t(m === 'MPESA' ? 'billing:pay.mpesa' : 'billing:pay.card')}
+              </label>
+            ))}
+          </fieldset>
+          {method === 'MPESA' && (
+            <Field id="pay-phone" label={t('billing:pay.phone')} hint={t('billing:pay.phoneHint')} error={phoneError ?? undefined}>
+              <Input ltr inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+            </Field>
+          )}
+          {needEmail && (
+            <Field id="pay-email" label={t('billing:pay.email')}>
+              <Input ltr type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            </Field>
+          )}
+          {error && <Alert>{error}</Alert>}
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" loading={busy}>{t(method === 'MPESA' ? 'billing:pay.sendMpesa' : 'billing:pay.continueCard')}</Button>
+            <Button variant="ghost" onClick={onClose}>{t('billing:pay.close')}</Button>
+          </div>
+        </form>
+      )}
+      {phase === 'waiting' && <p role="status" className="text-slate-700">{t('billing:pay.waiting')}</p>}
+      {phase === 'paid' && (
+        <>
+          <p role="status" className="font-semibold text-green-800">{t('billing:pay.paid')}</p>
+          <Button variant="ghost" onClick={onClose}>{t('billing:pay.close')}</Button>
+        </>
+      )}
+      {phase === 'timeout' && (
+        <>
+          <Alert tone="warning">{t('billing:pay.timeout')}</Alert>
+          <Button variant="ghost" onClick={onClose}>{t('billing:pay.close')}</Button>
+        </>
+      )}
+    </section>
+  );
+}
