@@ -78,6 +78,7 @@
   "WEBHOOK_SIGNATURE_INVALID": "The payment notification could not be verified.",
   "INVOICE_NOT_PAYABLE": "This invoice can no longer be paid. Refresh the billing page.",
   "BILLING_ACTION_UNAVAILABLE": "This billing action is not available for your subscription right now. Refresh the billing page.",
+  "PAYMENT_REQUEST_DECLINED": "The payment could not be started. Check the phone number, or try another payment method.",
   "USER_CHANGED": "Another account signed in on this phone (in another tab), so this was not recorded. Check who is signed in, then enter it again.",
   "NETWORK": "No connection. Check your network and try again."
 }

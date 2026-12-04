@@ -1,23 +1,223 @@
-import { providerUnavailable, type InitiateResult, type ParsedWebhook, type PaymentProvider } from './payment-provider';
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { Logger } from '@nestjs/common';
+import { z } from 'zod';
+import {
+  mpesaPhoneRequired,
+  paymentRequestDeclined,
+  providerUnavailable,
+  webhookSignatureInvalid,
+  type InitiateRequest,
+  type InitiateResult,
+  type ParsedWebhook,
+  type PaymentProvider,
+} from './payment-provider';
+
+/*
+ * D-052 / Ruling M6-f / amendment A6: the Paystack adapter, written from Paystack's public docs
+ * (read 2026-12-04; paystack.com/docs answered 403 to automated fetches, so the same content was
+ * read from the docs-v2 mirror and from Paystack's own snippet repository that the docs render):
+ *   - https://paystack.com/docs/api/ (base URL https://api.paystack.co; amounts in the currency's
+ *     subunit, x100; KES subunit "Cent", minimum Ksh. 3.00; {status, message, data} envelope)
+ *   - https://paystack.com/docs/api/charge/ (POST /charge, Bearer SECRET_KEY; mobile_money
+ *     { phone, provider } with provider one of mtn | atl | vod | mpesa | orange | wave |
+ *     mpesa_offline | mptill; response statuses success, send_otp, send_pin, pending, pay_offline...)
+ *   - https://docs-v2.paystack.com/docs/api/transaction/ (POST /transaction/initialize: amount,
+ *     email, currency, reference, callback_url, channels ["card", ...] -> data.authorization_url;
+ *     transaction ids are unsigned 64-bit)
+ *   - https://paystack.com/docs/v2/raw/ke/payments/channels/mpesa.md (Kenya M-PESA: KES, phone with
+ *     country code, "0722000000 should be sent as +254722000000"; STK push answers
+ *     data.status pay_offline; 180 s to approve; wait for charge.success)
+ *   - https://paystack.com/docs/v2/raw/ke/payments/channels/mobile-money.md (charge.success with
+ *     data.channel "mobile_money")
+ *   - https://docs-v2.paystack.com/docs/payments/webhooks/ (x-paystack-signature: HMAC SHA512 of the
+ *     payload with the secret key; retries for 72 h without a 200; source IPs 52.31.139.75,
+ *     52.49.173.169, 52.214.14.220)
+ *   - https://docs-v2.paystack.com/docs/payments/test-payments/ (test M-Pesa number +254 710 000 000,
+ *     no PIN/OTP; test keys select the test environment on the same base URL)
+ *   - https://github.com/PaystackOSS/doc-code-snippets (src/api/transactions/initialize,
+ *     src/api/charges/create, src/doc/payments/payment-methods/mobile-*, src/doc/payments/webhooks/*;
+ *     the 2026-11-02 verifying-transaction snippet compares x-paystack-signature over the RAW body,
+ *     /^[0-9a-f]{128}$/, timingSafeEqual). Fixtures: __fixtures__/paystack-*.json.
+ * Unverified against a live sandbox: there is no merchant account yet (HANDOVER Q4).
+ */
+
+/** Paystack's webhook signature header: hex HMAC-SHA512 of the raw body keyed with the secret key. */
+export const PAYSTACK_SIGNATURE_HEADER = 'x-paystack-signature';
+const BASE_URL = 'https://api.paystack.co';
+const DEFAULT_TIMEOUT_MS = 10_000;
+const SIGNATURE_SHAPE = /^[0-9a-f]{128}$/i;
+/** payment_events.eventId is VARCHAR(100). */
+const EVENT_ID_MAX = 100;
+
+/** The HTTP function the adapter calls: global `fetch` by default, injected in tests. */
+export type PaystackFetch = (url: string, init?: RequestInit) => Promise<Response>;
+
+/** Charge statuses that mean the STK prompt is on its way or done; the webhook confirms payment. */
+const STK_STATUSES = new Set(['pay_offline', 'pending', 'success']);
+
+const envelopeSchema = z.object({ status: z.boolean(), message: z.string().optional(), data: z.unknown().optional() });
+const initializeDataSchema = z.object({ authorization_url: z.string().url().startsWith('https://') });
+const chargeDataSchema = z.object({ status: z.string() });
 
 /**
- * SEAM for Task 5c (D-052, Ruling M6-f). Selected by `PAYMENT_PROVIDER=paystack`, but not yet
- * implemented: every call answers PAYMENT_PROVIDER_UNAVAILABLE, so a deploy that sets it early
- * fails closed (nothing is marked paid). Task 5c replaces this file with the real adapter:
- * `POST /transaction/initialize` for CARD, `POST /charge` (mobile_money mpesa) for MPESA, and
- * `charge.success` webhooks verified by HMAC-SHA512 (`x-paystack-signature`).
+ * The parts of `charge.success` the app reads. `id` is the transaction id (Paystack: unsigned 64-bit,
+ * so it may arrive as a number past 2^53 or as a string); `paid_at` is snake case, and the samples also
+ * carry `paidAt`.
+ */
+const chargeSuccessSchema = z.object({
+  event: z.literal('charge.success'),
+  data: z.object({
+    id: z.union([z.number().int().nonnegative(), z.string().regex(/^\d{1,20}$/)]),
+    reference: z.string().min(1).max(100),
+    amount: z.number().int().nonnegative(),
+    currency: z.string().min(1).max(10),
+    status: z.string().min(1).max(30),
+    channel: z.string().max(30).nullish(),
+    paid_at: z.string().datetime().nullish(),
+    paidAt: z.string().datetime().nullish(),
+  }),
+});
+
+/**
+ * Kenyan numbers in Paystack's preferred form (`+254…`): `07…`/`01…` and bare 9-digit numbers get the
+ * country code, `254…` gets the `+`. Spaces are dropped. A number already starting with `+` is kept.
+ */
+export function toPaystackPhone(phone: string): string {
+  const digits = phone.replace(/\s+/g, '');
+  if (digits.startsWith('+')) return digits;
+  if (digits.startsWith('254')) return `+${digits}`;
+  if (digits.startsWith('0')) return `+254${digits.slice(1)}`;
+  if (digits.length === 9) return `+254${digits}`;
+  return `+${digits}`;
+}
+
+/**
+ * D-052, Task 5c: `PAYMENT_PROVIDER=paystack` with `PAYSTACK_SECRET_KEY`.
+ * - CARD: `POST /transaction/initialize` (KES, amount x100, `channels: ['card']`, `callback_url`) and
+ *   REDIRECT to `authorization_url`.
+ * - MPESA: `POST /charge` with `mobile_money: { phone, provider: 'mpesa' }`; `pay_offline`, `pending`
+ *   and an immediate `success` are STK_SENT. Payment is only ever taken from the signed webhook.
+ * - Errors: transport failure, timeout (10 s, AbortController), 5xx, 429, 401/403 (our key), a body
+ *   that is not the envelope, or a missing `authorization_url` -> 503 PAYMENT_PROVIDER_UNAVAILABLE;
+ *   any other 4xx, `status: false`, a `failed` charge or a status needing a step this app does not
+ *   support (send_otp, send_pin, open_url...) -> 422 PAYMENT_REQUEST_DECLINED.
+ * - Webhook: `x-paystack-signature` verified over the raw bytes; `charge.success` parsed, every other
+ *   event null. The event id is `charge.success:<data.id>:<data.reference>`, cut to 100 characters.
+ * Logs carry the path, the HTTP status, the charge status and the reference: never the key or a body.
  */
 export class PaystackPaymentProvider implements PaymentProvider {
   readonly id = 'paystack' as const;
   readonly requiresEmail = true;
+  readonly requiresMpesaPhone = true;
+  readonly timeoutMs: number;
+  private readonly logger = new Logger('PaystackPaymentProvider');
+  private readonly fetchFn: PaystackFetch;
 
-  constructor(private readonly _secretKey: string) {}
-
-  async initiate(): Promise<InitiateResult> {
-    throw providerUnavailable();
+  constructor(
+    private readonly secretKey: string,
+    opts: { fetch?: PaystackFetch; timeoutMs?: number } = {},
+  ) {
+    // Resolved per call, so a test that replaces global fetch after the app is built is still seen.
+    this.fetchFn = opts.fetch ?? ((url, init) => globalThis.fetch(url, init));
+    this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   }
 
-  parseWebhook(): ParsedWebhook | null {
-    throw providerUnavailable();
+  async initiate(req: InitiateRequest): Promise<InitiateResult> {
+    const base = { email: req.email, amount: req.amountKes * 100, currency: 'KES', reference: req.reference };
+    if (req.method === 'MPESA') {
+      if (!req.phone) throw mpesaPhoneRequired();
+      const data = await this.post('/charge', { ...base, mobile_money: { phone: toPaystackPhone(req.phone), provider: 'mpesa' } }, req.reference);
+      const charge = chargeDataSchema.safeParse(data);
+      if (!charge.success) throw this.unavailable('/charge', req.reference, 'no charge status');
+      if (STK_STATUSES.has(charge.data.status)) return { kind: 'STK_SENT' };
+      this.logger.warn(`paystack /charge declined: ref=${req.reference} chargeStatus=${charge.data.status}`);
+      throw paymentRequestDeclined();
+    }
+    const data = await this.post('/transaction/initialize', { ...base, callback_url: req.callbackUrl, channels: ['card'] }, req.reference);
+    const init = initializeDataSchema.safeParse(data);
+    if (!init.success) throw this.unavailable('/transaction/initialize', req.reference, 'no authorization_url');
+    return { kind: 'REDIRECT', url: init.data.authorization_url };
+  }
+
+  /** POSTs `body` and returns the envelope's `data`, mapping every failure to a DomainException. */
+  private async post(path: string, body: Record<string, unknown>, reference: string): Promise<unknown> {
+    const controller = new AbortController();
+    // The timer covers reading the body too: a server that sends headers and then stalls is cut off.
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      let res: Response;
+      let text: string;
+      try {
+        res = await this.fetchFn(`${BASE_URL}${path}`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${this.secretKey}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify(body),
+          signal: controller.signal,
+        });
+        text = await res.text();
+      } catch (error) {
+        const reason = controller.signal.aborted ? `timeout after ${this.timeoutMs} ms` : `transport ${error instanceof Error ? error.name : 'error'}`;
+        throw this.unavailable(path, reference, reason);
+      }
+      if (res.status >= 500 || res.status === 429 || res.status === 401 || res.status === 403) {
+        throw this.unavailable(path, reference, `http ${res.status}`);
+      }
+      let envelope: z.infer<typeof envelopeSchema>;
+      try {
+        const parsed = envelopeSchema.safeParse(JSON.parse(text));
+        if (!parsed.success) throw new Error('not the envelope');
+        envelope = parsed.data;
+      } catch {
+        throw this.unavailable(path, reference, `http ${res.status}, unreadable body`);
+      }
+      if (res.status >= 400 || !envelope.status) {
+        this.logger.warn(`paystack ${path} declined: ref=${reference} http=${res.status}`);
+        throw paymentRequestDeclined();
+      }
+      return envelope.data;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private unavailable(path: string, reference: string, reason: string) {
+    this.logger.warn(`paystack ${path} unavailable: ref=${reference} ${reason}`);
+    return providerUnavailable();
+  }
+
+  parseWebhook(rawBody: Buffer, headers: Record<string, string | undefined>): ParsedWebhook | null {
+    const given = headers[PAYSTACK_SIGNATURE_HEADER];
+    // The shape check first: Buffer.from(hex) silently drops an odd trailing digit or a non-hex tail,
+    // and timingSafeEqual throws on unequal lengths. Either is a bad signature (401), not a 500.
+    if (!given || !SIGNATURE_SHAPE.test(given)) throw webhookSignatureInvalid();
+    const expected = createHmac('sha512', this.secretKey).update(rawBody).digest();
+    const actual = Buffer.from(given, 'hex');
+    if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) throw webhookSignatureInvalid();
+
+    let json: unknown;
+    try {
+      json = JSON.parse(rawBody.toString('utf8'));
+    } catch {
+      return null; // signed but unreadable: ignorable, never applied
+    }
+    const event = chargeSuccessSchema.safeParse(json);
+    if (!event.success) return null; // another event type, or a charge.success missing what the app needs
+    const data = event.data.data;
+    // Invoices are whole shillings: an amount that is not a multiple of 100 cents is never rounded into one.
+    if (data.amount % 100 !== 0) return null;
+    const paidAt = data.paid_at ?? data.paidAt;
+    if (!paidAt) return null;
+    return {
+      // No top-level event id: the transaction id names the payment, and the reference (unique per
+      // Paystack transaction) keeps it unique even if a 64-bit id lost digits in JSON.parse. Cut to the
+      // column's 100: the id (at most 20 digits) always survives whole, and 64+ reference characters.
+      eventId: `charge.success:${String(data.id)}:${data.reference}`.slice(0, EVENT_ID_MAX),
+      reference: data.reference,
+      amountKes: data.amount / 100,
+      currency: data.currency,
+      paid: data.status === 'success',
+      method: data.channel === 'mobile_money' ? 'MPESA' : 'CARD',
+      paidAt: new Date(paidAt),
+    };
   }
 }

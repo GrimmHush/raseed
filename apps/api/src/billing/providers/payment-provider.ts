@@ -46,6 +46,12 @@ export interface PaymentProvider {
    * so the pay endpoint can refuse `BILLING_EMAIL_REQUIRED` without knowing provider names.
    */
   readonly requiresEmail: boolean;
+  /**
+   * Whether an MPESA `initiate` needs `phone` (Paystack's STK push does; the fake does not). Like
+   * `requiresEmail`, added so the pay endpoint refuses a missing phone (422 VALIDATION_FAILED on `phone`)
+   * before it records an attempt, without knowing provider names (Task 5c).
+   */
+  readonly requiresMpesaPhone: boolean;
   initiate(req: InitiateRequest): Promise<InitiateResult>;
   /**
    * Verifies the signature over the EXACT raw bytes (A9) and returns the event, or null for an
@@ -61,4 +67,14 @@ export function webhookSignatureInvalid(): DomainException {
 
 export function providerUnavailable(): DomainException {
   return new DomainException(ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE);
+}
+
+/** The provider refused to start this payment (Task 5c). 422: nothing was charged. */
+export function paymentRequestDeclined(): DomainException {
+  return new DomainException(ERROR_CODES.PAYMENT_REQUEST_DECLINED, HttpStatus.UNPROCESSABLE_ENTITY);
+}
+
+/** 422 VALIDATION_FAILED on `phone`: an MPESA payment through a provider that needs the number. */
+export function mpesaPhoneRequired(): DomainException {
+  return new DomainException(ERROR_CODES.VALIDATION_FAILED, HttpStatus.UNPROCESSABLE_ENTITY, { fields: [{ path: 'phone', code: 'custom' }] });
 }
