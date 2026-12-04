@@ -9,11 +9,17 @@
 # command (migrations + plan seed) in a one-off API container, then the API and web services.
 # Every secret is generated here, for this run only. Exits non-zero on the first failure and removes
 # its own compose project (containers AND volume) on exit. It never touches the dev database.
+#
+# It runs as its OWN project, raseed-staging-smoke (volume raseed-staging-smoke_staging-pgdata), so its
+# `down -v` can never reach the persistent client-review stack (scripts/staging-up.sh, project
+# raseed-staging). Both publish localhost:8080, so stop the review stack first (scripts/staging-down.sh).
+# The smoke run's pilot output goes to out/pilot; the review stack keeps its own in out/staging/pilot.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+source scripts/lib/staging.sh
 
-PROJECT=raseed-staging
+PROJECT=raseed-staging-smoke
 COMPOSE=(docker compose -f docker-compose.staging.yml -p "$PROJECT")
 WEB=http://localhost:8080
 EDGE_IP=203.0.113.7
@@ -35,24 +41,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-step() { printf '\n==> %s\n' "$*"; }
-fail() { echo "FAIL: $*" >&2; exit 1; }
-pass() { echo "  ok  $*"; }
-secret() { node -e "process.stdout.write(require('node:crypto').randomBytes(Number(process.argv[1])).toString(process.argv[2]))" "$1" "$2"; }
-# json <file> <js expression over `j`>: prints the value (a string as-is, anything else as JSON).
-json() { node -e "const j=JSON.parse(require('node:fs').readFileSync(process.argv[1],'utf8'));const v=(${2});process.stdout.write(typeof v==='string'?v:JSON.stringify(v))" "$1"; }
-# header <file> <name>: one response header's value from a `curl -D` dump, lowercase name.
-header() { tr -d '\r' <"$1" | awk -v n="$2" 'BEGIN{IGNORECASE=1} tolower($0) ~ "^"n":" {sub(/^[^:]*:[ ]*/,""); v=$0} END{print v}'; }
-
 # ---- generated secrets (hex: safe inside a connection URL) ----
-export STAGING_PG_PASSWORD; STAGING_PG_PASSWORD=$(secret 24 hex)
-export STAGING_OWNER_PASSWORD; STAGING_OWNER_PASSWORD=$(secret 24 hex)
-export STAGING_APP_PASSWORD; STAGING_APP_PASSWORD=$(secret 24 hex)
-export STAGING_AUTH_PASSWORD; STAGING_AUTH_PASSWORD=$(secret 24 hex)
-export STAGING_PLATFORM_PASSWORD; STAGING_PLATFORM_PASSWORD=$(secret 24 hex)
-export STAGING_JWT_ACCESS_SECRET; STAGING_JWT_ACCESS_SECRET=$(secret 48 base64)
-export STAGING_JWT_REFRESH_SECRET; STAGING_JWT_REFRESH_SECRET=$(secret 48 base64)
-export STAGING_PLATFORM_JWT_SECRET; STAGING_PLATFORM_JWT_SECRET=$(secret 48 base64)
+staging_generate_db_secrets
+# The smoke stack is the plain localhost one (TRUST_PROXY=2, curl plays the edge), whatever the
+# caller's shell has set for the review stack.
+unset STAGING_PUBLIC_URL STAGING_TRUST_PROXY
 
 PILOT_COMPANY="Staging Pilot $(secret 3 hex)"
 export PILOT_OWNER_EMAIL="owner-$(secret 4 hex)@staging.example.com"
@@ -68,19 +61,13 @@ step "building the images"
 build_start=$(date +%s)
 "${COMPOSE[@]}" build
 echo "  build took $(( $(date +%s) - build_start ))s"
-docker image ls --format '  {{.Repository}}:{{.Tag}} {{.Size}}' | grep "$PROJECT" || true
+docker image ls --format '  {{.Repository}}:{{.Tag}} {{.Size}}' | grep 'raseed-staging-' || true
 
 # ---- 2. database, roles, release ----
 step "starting Postgres"
 "${COMPOSE[@]}" up -d --wait postgres
 
 step "provisioning the four roles (docker/provision-roles.sql)"
-provision() {
-  "${COMPOSE[@]}" exec -T postgres psql -U postgres -d raseed -v ON_ERROR_STOP=1 -q \
-    -v owner_password="$STAGING_OWNER_PASSWORD" -v app_password="$STAGING_APP_PASSWORD" \
-    -v auth_password="$STAGING_AUTH_PASSWORD" -v platform_password="$STAGING_PLATFORM_PASSWORD" \
-    <docker/provision-roles.sql
-}
 if "${COMPOSE[@]}" exec -T postgres psql -U postgres -d raseed -v ON_ERROR_STOP=1 -q \
   -v owner_password=x -v app_password=x -v auth_password=x <docker/provision-roles.sql >/dev/null 2>&1; then
   fail "provision-roles.sql succeeded without -v platform_password"
@@ -88,12 +75,12 @@ fi
 [ "$("${COMPOSE[@]}" exec -T postgres psql -U postgres -d raseed -tAc "SELECT count(*) FROM pg_roles WHERE rolname LIKE 'raseed\_%'")" = 0 ] \
   || fail "provision-roles.sql created roles before refusing a missing variable"
 pass "provision-roles.sql refuses a missing password variable (non-zero exit, nothing created)"
-provision
-provision # idempotent: a second run must succeed too
+staging_provision
+staging_provision # idempotent: a second run must succeed too
 pass "provision-roles.sql ran twice"
 
 step "release: migrations and the plan seed (one-off API container, the Railway pre-deploy command)"
-"${COMPOSE[@]}" run --rm --no-deps api npm run --silent db:release
+staging_release
 
 # ---- 3. services ----
 step "starting the API and web services"
