@@ -4,11 +4,11 @@ import { CatalogController } from './catalog.controller';
 import { CategoriesService } from './categories.service';
 import { ItemsService } from './items.service';
 
-/** Exports ItemsService for the movement module, which needs to read items. */
+/** Exports ItemsService for the movement module, which needs to read items, and both services for the imports (D-041). */
 @Module({
   imports: [CustomFieldsModule],
   controllers: [CatalogController],
   providers: [CategoriesService, ItemsService],
-  exports: [ItemsService],
+  exports: [ItemsService, CategoriesService],
 })
 export class CatalogModule {}

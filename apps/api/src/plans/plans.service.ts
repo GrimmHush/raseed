@@ -35,6 +35,14 @@ function toView(row: LineRow) {
   return { ...row, plannedQty: row.plannedQty.toString() };
 }
 
+/**
+ * A plan line's identity under `plan_lines_unique`: (project, item, lower(coalesce(block, '')),
+ * lower(coalesce(element, ''))), within one project.
+ */
+export function planLineKey(itemId: string, block: string | null | undefined, element: string | null | undefined): string {
+  return JSON.stringify([itemId, (block ?? '').toLowerCase(), (element ?? '').toLowerCase()]);
+}
+
 /** A line's figures as plan vs actual reports them: `actual = issued − returned` (D-026). */
 function figures(r: ActualRow) {
   const planned = dec(r.planned.toString());
@@ -80,6 +88,15 @@ export class PlansService {
       orderBy: [{ item: { code: 'asc' } }, { block: { sort: 'asc', nulls: 'first' } }, { element: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
     });
     return rows.map(toView);
+  }
+
+  /**
+   * The project's plan lines as `plan_lines_unique` keys them (the PLAN_LINES import, D-041): item,
+   * block and element, with no access check (the caller has made it). Use `planLineKey` to compare.
+   */
+  async lineKeys(projectId: string): Promise<Set<string>> {
+    const rows = await this.prisma.db.planLine.findMany({ where: { projectId }, select: { itemId: true, block: true, element: true } });
+    return new Set(rows.map((r) => planLineKey(r.itemId, r.block, r.element)));
   }
 
   async create(input: CreatePlanLineInput) {

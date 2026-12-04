@@ -28,6 +28,19 @@ const TAG_KINDS: readonly [keyof IssueTags, ProjectListKindValue][] = [
   ['element', ProjectListKind.ELEMENT],
 ];
 
+/** A project's listed values per kind, as `loadTagLists` reads them for `matchTag`. */
+export type TagLists = Record<ProjectListKindValue, string[]>;
+
+/**
+ * D-025, the one matching rule, pure. An empty list passes the value through; a non-empty one gives
+ * the listed spelling of a case-insensitive match, or null when the value is not in the list.
+ */
+export function matchTag(list: readonly string[], value: string): string | null {
+  if (list.length === 0) return value;
+  const folded = value.toLowerCase();
+  return list.find((listed) => listed.toLowerCase() === folded) ?? null;
+}
+
 @Injectable()
 export class ProjectListsService {
   constructor(
@@ -118,18 +131,26 @@ export class ProjectListsService {
     const out: IssueTags = {};
     for (const [field, kind] of wanted) {
       const value = tags[field] as string;
-      const listed = rows.filter((r) => r.kind === kind);
-      if (listed.length === 0) {
-        out[field] = value;
-        continue;
-      }
-      const folded = value.toLowerCase();
-      const match = listed.find((r) => r.value.toLowerCase() === folded);
-      if (!match) {
+      const match = matchTag(
+        rows.filter((r) => r.kind === kind).map((r) => r.value),
+        value,
+      );
+      if (match === null) {
         throw new DomainException(ERROR_CODES.TAG_NOT_IN_PROJECT_LIST, HttpStatus.UNPROCESSABLE_ENTITY, { field, value });
       }
-      out[field] = match.value;
+      out[field] = match;
     }
+    return out;
+  }
+
+  /**
+   * Every list of a project, read once, for callers that match many values (the imports, D-041).
+   * No access check: the caller has already made it.
+   */
+  async loadTagLists(projectId: string): Promise<TagLists> {
+    const rows = await this.prisma.db.projectListEntry.findMany({ where: { projectId }, select: { kind: true, value: true } });
+    const out: TagLists = { BLOCK: [], FLOOR: [], ELEMENT: [] };
+    for (const row of rows) out[row.kind].push(row.value);
     return out;
   }
 }

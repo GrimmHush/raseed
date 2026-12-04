@@ -5,6 +5,9 @@ import { getEnv } from '../config/env';
 import { currentTenant, tenantStorage, type TenantContext } from '../tenancy/tenant-context';
 import { applyTenantExtension, type TenantDb } from '../tenancy/tenant.extension';
 
+/** The request transaction's timeout unless a route sets its own (D-039, @TenantTransactionTimeout). */
+export const DEFAULT_TX_TIMEOUT_MS = 15_000;
+
 @Injectable()
 export class PrismaService implements OnModuleInit, OnModuleDestroy {
   /** Unscoped app-role client. RLS still applies, so it sees nothing tenant-scoped outside a context. */
@@ -205,10 +208,14 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    * size (`connection_limit`), and overflow FAILS (P2028 after maxWait) rather
    * than queues. Size connection_limit to expected concurrency. Long report and
    * PDF endpoints (M3) must not run inside this interceptor-held transaction.
+   *
+   * `opts.timeoutMs` replaces the 15 s default for one transaction (D-039): the import upload
+   * (60 s) and commit (120 s). Each such transaction holds its connection that long.
    */
   async runInTenant<T>(
     partial: Omit<TenantContext, 'db'>,
     fn: (db: TenantDb) => Promise<T>,
+    opts?: { timeoutMs?: number },
   ): Promise<T> {
     // Extend first, then open the transaction on the extended client, so every
     // model call made through `tx` carries the tenancy rewrite.
@@ -219,7 +226,7 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
         const db = tx as TenantDb;
         return tenantStorage.run({ ...partial, db }, () => fn(db));
       },
-      { maxWait: 5_000, timeout: 15_000 },
+      { maxWait: 5_000, timeout: opts?.timeoutMs ?? DEFAULT_TX_TIMEOUT_MS },
     );
   }
 }

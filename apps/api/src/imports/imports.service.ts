@@ -1,0 +1,486 @@
+import { randomUUID } from 'node:crypto';
+import { HttpStatus, Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import {
+  CustomFieldEntity,
+  dayInZone,
+  ERROR_CODES,
+  IMPORT_TEMPLATES,
+  ImportIssueCode,
+  ImportStatus,
+  type CustomFieldEntityValue,
+  type ImportIssue,
+  type ImportJobDto,
+  type ImportJobListItem,
+  type ImportKindValue,
+} from '@raseed/shared';
+import type { AccessPayload } from '../auth/token.service';
+import { AuditService } from '../audit/audit.service';
+import { DomainException } from '../common/errors/domain.exception';
+import { CustomFieldsService } from '../custom-fields/custom-fields.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { ProjectAccessService } from '../projects/project-access.service';
+import { callerLocale } from '../reports/caller-locale';
+import { currentTenant, type TenantContext } from '../tenancy/tenant-context';
+import { tenantCreate } from '../tenancy/tenant-create';
+import { TenantSessionCheck } from '../tenancy/tenant-session-check';
+import { canonicalJson, sha256Hex } from './canonical-json';
+import { ImportPipelineRegistry } from './pipeline/registry';
+import type { ImportPipeline, ParsedRow, PipelineContext } from './pipeline/types';
+import { loadWorkbook, mapSheet, sheetRowsSha256 } from './workbook/read-workbook';
+import { issuesFileName, writeIssuesWorkbook } from './workbook/write-issues';
+import { templateFileName, writeTemplate, type TemplateCustomDef } from './workbook/write-template';
+
+/** D-039, A5: the upload's own transaction may run this long (validation of up to 5,000 rows). */
+export const UPLOAD_TX_TIMEOUT_MS = 60_000;
+/** D-039: the commit's request transaction (@TenantTransactionTimeout on the route). */
+export const COMMIT_TX_TIMEOUT_MS = 120_000;
+const LIST_LIMIT = 50;
+/**
+ * The first key of the two-int advisory lock that serialises commits of equal data (A6). Two-int
+ * advisory keys never collide with one-bigint ones, and nothing else in the API takes advisory locks.
+ */
+const IMPORT_LOCK_CLASS = 4_043;
+
+/** The part of a multer memory-storage file this service reads. */
+export interface UploadedImportFile {
+  buffer: Buffer;
+  originalname: string;
+  size: number;
+}
+
+/** What the upload needs to open its own transaction (A5): the token's context and claims. */
+export interface UploadSession {
+  partial: Omit<TenantContext, 'db'>;
+  auth: AccessPayload;
+}
+
+/** Every column the API returns: never `rows` (D-039: the stored rows stay server-side). */
+const DTO_SELECT = {
+  id: true,
+  kind: true,
+  projectId: true,
+  status: true,
+  fileName: true,
+  rowCount: true,
+  issues: true,
+  summary: true,
+  createdAt: true,
+  createdById: true,
+  committedAt: true,
+  committedById: true,
+} satisfies Prisma.ImportJobSelect;
+
+type JobRow = Prisma.ImportJobGetPayload<{ select: typeof DTO_SELECT }>;
+
+/** The history's columns: the DTO's without `issues`, whose counts the list query takes in SQL. */
+const { issues: _issues, ...LIST_SELECT } = DTO_SELECT;
+
+/** The file-level findings only the reader can make; a commit's re-validation carries them over. */
+const READER_CODES = new Set<string>([ImportIssueCode.UNKNOWN_COLUMN, ImportIssueCode.EXAMPLE_ROW_EDITED]);
+
+/**
+ * A6, Ruling T3-a: the kinds whose second commit of the same data nothing else would refuse. MOVEMENTS
+ * and OPENING_BALANCES would double the history (OPENING_BALANCES' own ALREADY_EXISTS catches it too,
+ * but per row, after the fact); ASSETS names are not unique. ITEMS and PLAN_LINES re-validate into
+ * ALREADY_EXISTS on their own.
+ */
+const GUARDED_KINDS = new Set<ImportKindValue>(['MOVEMENTS', 'OPENING_BALANCES', 'ASSETS']);
+
+const CUSTOM_ENTITY: Partial<Record<ImportKindValue, CustomFieldEntityValue>> = {
+  ITEMS: CustomFieldEntity.ITEM,
+  MOVEMENTS: CustomFieldEntity.MOVEMENT,
+};
+
+function invalidField(path: string): DomainException {
+  return new DomainException(ERROR_CODES.VALIDATION_FAILED, HttpStatus.UNPROCESSABLE_ENTITY, {
+    fields: [{ path, code: 'custom' }],
+  });
+}
+
+/**
+ * A set of NEGATIVE_BALANCE warnings as one comparable string: per position its row, column, the
+ * stored movement's id (row-0 positions) and the balance there, sorted. Two sets with the same key
+ * show the user the same positions at the same depths.
+ */
+export function negativeSetKey(issues: readonly ImportIssue[]): string {
+  return JSON.stringify(
+    issues
+      .map((i) => JSON.stringify([i.row, i.column, i.detail?.['movementId'] ?? null, i.detail?.['balance'] ?? null]))
+      .sort(),
+  );
+}
+
+/**
+ * Ruling T6-c: the sha256 of `negativeSetKey` over a job's NEGATIVE_BALANCE issues, null when there
+ * are none. The web sends back the key of the job it displayed with `acceptNegative`, so an
+ * acknowledgement covers exactly the set that user saw, even if another tab refreshed the job since.
+ */
+export function negativeKeyOf(issues: readonly ImportIssue[]): string | null {
+  const negatives = issues.filter((i) => i.code === ImportIssueCode.NEGATIVE_BALANCE);
+  return negatives.length === 0 ? null : sha256Hex(negativeSetKey(negatives));
+}
+
+function toDto(job: JobRow): ImportJobDto {
+  return {
+    id: job.id,
+    kind: job.kind,
+    projectId: job.projectId,
+    status: job.status,
+    fileName: job.fileName,
+    rowCount: job.rowCount,
+    issues: job.issues as unknown as ImportIssue[],
+    summary: (job.summary as Record<string, unknown> | null) ?? null,
+    createdAt: job.createdAt.toISOString(),
+    createdById: job.createdById,
+    committedAt: job.committedAt?.toISOString() ?? null,
+    committedById: job.committedById,
+    negativeKey: negativeKeyOf(job.issues as unknown as ImportIssue[]),
+  };
+}
+
+/**
+ * multer 1.4 (busboy) reads a multipart file name as latin1, so a UTF-8 name such as an Arabic one
+ * arrives as mojibake. Re-read its bytes as UTF-8 unless that is not valid UTF-8, or the name
+ * already holds characters latin1 cannot (a client that sent it encoded). Directory parts and
+ * control characters are dropped; the column holds 255 characters.
+ */
+export function decodeFileName(raw: string): string {
+  let name = raw;
+  // Every code unit fits in a byte: it may be UTF-8 read as latin1.
+  if (Array.from(raw).every((ch) => ch.charCodeAt(0) <= 0xff)) {
+    const utf8 = Buffer.from(raw, 'latin1').toString('utf8');
+    if (!utf8.includes('\uFFFD')) name = utf8;
+  }
+  const kept = Array.from(name.replace(/^.*[/\\]/, ''))
+    .filter((ch) => ch.charCodeAt(0) >= 0x20 && ch.charCodeAt(0) !== 0x7f)
+    .join('')
+    .trim();
+  return Array.from(kept).slice(0, 255).join('') || 'import.xlsx';
+}
+
+/**
+ * Import jobs (D-039): template download, upload (parse, validate, save the job and its report) and
+ * commit (re-validate under the job's lock, then write through the kind's pipeline). Every route is
+ * STORES_MANAGER's (the controller's @Roles).
+ */
+@Injectable()
+export class ImportsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly registry: ImportPipelineRegistry,
+    private readonly projects: ProjectAccessService,
+    private readonly customFields: CustomFieldsService,
+    private readonly audit: AuditService,
+  ) {}
+
+  /** The company's active custom fields a kind's template offers, as the template names them. */
+  private async customDefs(kind: ImportKindValue): Promise<TemplateCustomDef[]> {
+    const entity = CUSTOM_ENTITY[kind];
+    if (!entity) return [];
+    const defs = await this.customFields.listActive(entity);
+    return defs.map((d) => ({ key: d.key, labelEn: d.labelEn ?? '', labelAr: d.labelAr ?? '', type: d.type, required: d.required }));
+  }
+
+  /** The template workbook in the caller's language (D-040). Runs in the request transaction. */
+  async template(kind: ImportKindValue): Promise<{ file: Buffer; fileName: string }> {
+    const [locale, customDefs] = await Promise.all([callerLocale(this.prisma), this.customDefs(kind)]);
+    return { file: await writeTemplate(kind, { locale, customDefs }), fileName: templateFileName(kind) };
+  }
+
+  /**
+   * A6: `ALREADY_IMPORTED` (row 0, ERROR, `detail { jobId, fileName, committedAt }`, the earlier job,
+   * so the preview and the issue report can name it) when a COMMITTED job of the same kind and
+   * project (none for ASSETS) holds the same rows (`rowsSha256`: the same data, whatever bytes the
+   * file was saved with). Null for the other kinds or when there is none.
+   */
+  private async alreadyImported(kind: ImportKindValue, projectId: string | null, rowsSha256: string): Promise<ImportIssue | null> {
+    if (!GUARDED_KINDS.has(kind)) return null;
+    const earlier = await this.prisma.db.importJob.findFirst({
+      where: { kind, projectId, rowsSha256, status: ImportStatus.COMMITTED },
+      select: { id: true, fileName: true, committedAt: true },
+      orderBy: { committedAt: 'asc' },
+    });
+    if (!earlier) return null;
+    const detail = { jobId: earlier.id, fileName: earlier.fileName, committedAt: earlier.committedAt?.toISOString() };
+    return { row: 0, column: null, code: ImportIssueCode.ALREADY_IMPORTED, severity: 'ERROR', detail };
+  }
+
+  private pipelineFor(kind: ImportKindValue): ImportPipeline {
+    const pipeline = this.registry.get(kind);
+    if (!pipeline) throw invalidField('kind');
+    return pipeline;
+  }
+
+  /**
+   * A5. Called from a @ManualTenantTransaction route: no transaction is open. Everything up to and
+   * including the workbook load uses no database, so a slow client or a large file holds no pooled
+   * connection. Then ONE transaction (60 s) re-checks the session, checks the project, maps the
+   * header against the company's custom fields, validates through the pipeline and saves the job.
+   */
+  async upload(
+    file: UploadedImportFile | undefined,
+    kind: ImportKindValue,
+    projectId: string | null,
+    session: UploadSession,
+  ): Promise<ImportJobDto> {
+    const pipeline = this.pipelineFor(kind);
+    const template = IMPORT_TEMPLATES[kind];
+    if (template.needsProject !== (projectId !== null)) throw invalidField('projectId');
+    if (!file || !Buffer.isBuffer(file.buffer)) throw invalidField('file');
+
+    const sheet = await loadWorkbook(file.buffer);
+    const fileSha256 = sha256Hex(file.buffer);
+    // Rulings F-8, F-8b: from the sheet's built-in columns, so a custom field created since cannot change it.
+    const rowsSha256 = sheetRowsSha256(sheet, template);
+    const fileName = decodeFileName(file.originalname);
+
+    return this.prisma.runInTenant(
+      session.partial,
+      async (db) => {
+        await TenantSessionCheck.verify(db, session.auth);
+        if (projectId !== null) {
+          await this.projects.assertCanAccess(projectId);
+          await this.projects.assertWritable(projectId);
+        }
+        const read = mapSheet(sheet, template, await this.customDefs(kind));
+        // Ruling T2-a: nothing to import (an untouched template) is refused, after the header
+        // check so a wrong file still names its missing columns. Throwing rolls back: no job.
+        if (read.rows.length === 0) throw new DomainException(ERROR_CODES.IMPORT_NO_ROWS, HttpStatus.UNPROCESSABLE_ENTITY);
+        const ctx: PipelineContext = {
+          jobId: randomUUID(),
+          projectId,
+          date1904: read.date1904,
+          acceptNegative: false,
+          createdAt: new Date(),
+        };
+        const duplicate = await this.alreadyImported(kind, projectId, rowsSha256);
+        const { issues } = await pipeline.validate(read.rows, ctx);
+        const all = [...read.issues, ...(duplicate ? [duplicate] : []), ...issues];
+        const job = await db.importJob.create({
+          data: tenantCreate<Prisma.ImportJobUncheckedCreateInput>({
+            id: ctx.jobId,
+            kind,
+            projectId,
+            status: all.some((i) => i.severity === 'ERROR') ? ImportStatus.INVALID : ImportStatus.VALIDATED,
+            fileName,
+            fileSha256,
+            rowsSha256,
+            date1904: read.date1904,
+            rowCount: read.rows.length,
+            rows: read.rows as unknown as Prisma.InputJsonValue,
+            issues: all as unknown as Prisma.InputJsonValue,
+            createdById: session.partial.userId,
+            createdAt: ctx.createdAt,
+          }),
+          select: DTO_SELECT,
+        });
+        return toDto(job);
+      },
+      { timeoutMs: UPLOAD_TX_TIMEOUT_MS },
+    );
+  }
+
+  /** Whether the project is archived. A project the caller cannot see is still NOT_FOUND (`assertWritable`'s rule). */
+  private async isArchived(projectId: string): Promise<boolean> {
+    try {
+      await this.projects.assertWritable(projectId);
+      return false;
+    } catch (error) {
+      if (error instanceof DomainException && error.code === ERROR_CODES.PROJECT_ARCHIVED) return true;
+      throw error;
+    }
+  }
+
+  /**
+   * The newest jobs, without rows or issues: only the count of each severity (Ruling T2-c), counted
+   * in SQL over the `issues` jsonb, so a list of 50 jobs never loads their (up to 5,000-row) issues.
+   * Both queries run on the tenant client: RLS scopes them to the company.
+   */
+  async list(): Promise<ImportJobListItem[]> {
+    const db = this.prisma.db;
+    const jobs = await db.importJob.findMany({
+      select: LIST_SELECT,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: LIST_LIMIT,
+    });
+    if (jobs.length === 0) return [];
+    const counts = await db.$queryRaw<{ id: string; errorCount: number; warningCount: number }[]>`
+      SELECT "id",
+        (SELECT count(*)::int FROM jsonb_array_elements("issues") AS i WHERE i->>'severity' = 'ERROR') AS "errorCount",
+        (SELECT count(*)::int FROM jsonb_array_elements("issues") AS i WHERE i->>'severity' = 'WARNING') AS "warningCount"
+      FROM "import_jobs" WHERE "id" = ANY(${jobs.map((j) => j.id)}::uuid[])`;
+    const byId = new Map(counts.map((c) => [c.id, c]));
+    return jobs.map((job) => ({
+      id: job.id,
+      kind: job.kind,
+      projectId: job.projectId,
+      status: job.status,
+      fileName: job.fileName,
+      rowCount: job.rowCount,
+      summary: (job.summary as Record<string, unknown> | null) ?? null,
+      createdAt: job.createdAt.toISOString(),
+      createdById: job.createdById,
+      committedAt: job.committedAt?.toISOString() ?? null,
+      committedById: job.committedById,
+      errorCount: byId.get(job.id)?.errorCount ?? 0,
+      warningCount: byId.get(job.id)?.warningCount ?? 0,
+    }));
+  }
+
+  /** One job and its issues, without its rows. Another company's job reads as NOT_FOUND (RLS). */
+  async get(id: string): Promise<ImportJobDto> {
+    const job = await this.prisma.db.importJob.findFirst({ where: { id }, select: DTO_SELECT });
+    if (!job) throw DomainException.notFound('importJob');
+    return toDto(job);
+  }
+
+  /**
+   * The issue report (Task 5): the job's stored rows and issues as a workbook that re-uploads after
+   * fixing, in the caller's language. Filename `import-issues-<kind>-<company-day>.xlsx`. Another
+   * company's job reads as NOT_FOUND (RLS). Runs in the request transaction.
+   */
+  async issueReport(id: string): Promise<{ file: Buffer; fileName: string }> {
+    const job = await this.prisma.db.importJob.findFirst({ where: { id }, select: { kind: true, rows: true, issues: true, date1904: true } });
+    if (!job) throw DomainException.notFound('importJob');
+    const [locale, customDefs, company] = await Promise.all([
+      callerLocale(this.prisma),
+      this.customDefs(job.kind),
+      this.prisma.db.company.findFirstOrThrow({ select: { timezone: true } }),
+    ]);
+    const file = await writeIssuesWorkbook(
+      {
+        kind: job.kind,
+        date1904: job.date1904,
+        rows: job.rows as unknown as ParsedRow[],
+        issues: job.issues as unknown as ImportIssue[],
+        customDefs,
+        timezone: company.timezone,
+      },
+      IMPORT_TEMPLATES[job.kind],
+      locale,
+    );
+    return { file, fileName: issuesFileName(job.kind, dayInZone(new Date(), company.timezone)) };
+  }
+
+  /**
+   * D-039. Locks the job row, then: COMMITTED gives 409 IMPORT_ALREADY_COMMITTED, INVALID gives 422
+   * IMPORT_HAS_ERRORS. Otherwise the stored rows are validated again under the lock, since the
+   * catalog may have changed since the upload. New errors are saved and the job turns INVALID: that
+   * returns normally (200), so the new state commits and nothing else is written. With no error the
+   * pipeline writes, then the job turns COMMITTED with its summary, and one IMPORT_COMMITTED audit
+   * row is written. Any unexpected failure throws, and the whole transaction, job included, rolls
+   * back: the job stays VALIDATED and can be retried.
+   */
+  async commit(id: string, acceptNegative: boolean, negativeKey?: string): Promise<ImportJobDto> {
+    const db = this.prisma.db;
+    const locked = await db.$queryRaw<{ id: string }[]>`SELECT "id" FROM "import_jobs" WHERE "id" = ${id}::uuid FOR UPDATE`;
+    if (locked.length === 0) throw DomainException.notFound('importJob');
+    const job = await db.importJob.findFirst({
+      where: { id },
+      select: { ...DTO_SELECT, rows: true, date1904: true, rowsSha256: true },
+    });
+    if (!job) throw DomainException.notFound('importJob');
+    if (job.status === ImportStatus.COMMITTED) throw DomainException.conflict(ERROR_CODES.IMPORT_ALREADY_COMMITTED, { id });
+    if (job.status === ImportStatus.INVALID) {
+      throw new DomainException(ERROR_CODES.IMPORT_HAS_ERRORS, HttpStatus.UNPROCESSABLE_ENTITY, { id });
+    }
+
+    const pipeline = this.pipelineFor(job.kind);
+    const readerIssues = (job.issues as unknown as ImportIssue[]).filter((i) => READER_CODES.has(i.code));
+    const markInvalid = async (all: ImportIssue[]) =>
+      toDto(
+        await db.importJob.update({
+          where: { id },
+          data: { status: ImportStatus.INVALID, issues: all as unknown as Prisma.InputJsonValue },
+          select: DTO_SELECT,
+        }),
+      );
+    if (job.projectId !== null) {
+      await this.projects.assertCanAccess(job.projectId);
+      // Review Focus 5: a project archived since the upload is a finding of this commit, saved on the
+      // job (row 0) like any other, not a refusal that would leave the job VALIDATED.
+      if (await this.isArchived(job.projectId)) {
+        return markInvalid([
+          ...readerIssues,
+          { row: 0, column: null, code: ImportIssueCode.PROJECT_ARCHIVED, severity: 'ERROR', detail: { projectId: job.projectId } },
+        ]);
+      }
+    }
+    // A6 (Ruling T3-a): the same data already committed. Two commits of equal jobs each hold only their
+    // own job row, so they are serialised on a transaction-scoped advisory lock keyed by (company,
+    // kind, project, rowsSha256), taken before the query: the second waits for the first to end, and
+    // under READ COMMITTED its query then sees the first's COMMITTED job. Taken after the job lock and
+    // before the ledger locks, the one order every commit shares.
+    if (GUARDED_KINDS.has(job.kind)) {
+      const { companyId } = currentTenant();
+      const key = `${companyId}:${job.kind}:${job.projectId ?? ''}:${job.rowsSha256}`;
+      await db.$executeRaw`SELECT pg_advisory_xact_lock(${IMPORT_LOCK_CLASS}::int, hashtext(${key}))`;
+      const duplicate = await this.alreadyImported(job.kind, job.projectId, job.rowsSha256);
+      if (duplicate) return markInvalid([...readerIssues, duplicate]);
+    }
+    const rows = job.rows as unknown as ParsedRow[];
+    const ctx: PipelineContext = {
+      jobId: job.id,
+      projectId: job.projectId,
+      date1904: job.date1904,
+      acceptNegative,
+      createdAt: job.createdAt,
+    };
+    // D-043 step 1: the ledgers the rows name are locked before anything is re-read.
+    if (pipeline.lockLedgers) ctx.lockedItemIds = await pipeline.lockLedgers(rows, ctx);
+    const { issues, plan } = await pipeline.validate(rows, ctx);
+    const all = [...readerIssues, ...issues];
+
+    if (all.some((i) => i.severity === 'ERROR')) return markInvalid(all);
+    // D-042 (Ruling T4a-e): `acceptNegative` covers only the negative positions the user was shown.
+    // If the re-validation finds a different set (the ledger changed since the upload), the fresh
+    // issues are saved, the job stays VALIDATED, nothing else is written, and the job is returned
+    // (200, not COMMITTED) for the user to review and confirm again.
+    const negatives = all.filter((i) => i.code === ImportIssueCode.NEGATIVE_BALANCE);
+    const shown = (job.issues as unknown as ImportIssue[]).filter((i) => i.code === ImportIssueCode.NEGATIVE_BALANCE);
+    if (negativeSetKey(negatives) !== negativeSetKey(shown)) {
+      return toDto(
+        await db.importJob.update({ where: { id }, data: { issues: all as unknown as Prisma.InputJsonValue }, select: DTO_SELECT }),
+      );
+    }
+    // Ruling T6-c: an acknowledgement names the set it covers. A key other than the fresh set's (the
+    // caller displayed an older version of the job, e.g. in another tab) writes nothing: the refreshed
+    // issues are saved if they changed and the job is returned VALIDATED, as for a changed set.
+    // Ruling T6-d: with no fresh negative set there is nothing to acknowledge, so the key is not checked
+    // (the changed-set rule above has already refreshed a job whose shown set is now gone).
+    if (acceptNegative && negatives.length > 0 && negativeKey !== negativeKeyOf(negatives)) {
+      if (canonicalJson(all) === canonicalJson(job.issues)) return toDto(job);
+      return toDto(
+        await db.importJob.update({ where: { id }, data: { issues: all as unknown as Prisma.InputJsonValue }, select: DTO_SELECT }),
+      );
+    }
+    // The same set, not acknowledged: refused, nothing saved; the job stays VALIDATED to be confirmed.
+    if (negatives.length > 0 && !acceptNegative) {
+      throw new DomainException(ERROR_CODES.IMPORT_NEGATIVE_NOT_ACCEPTED, HttpStatus.UNPROCESSABLE_ENTITY, { id, negatives });
+    }
+
+    // T6-d: acceptNegative only means something for a set the user was shown. Without one it is ignored,
+    // so the write keeps A3's backstop (`assertNoNewNegatives`) instead of the plain recompute.
+    const summary = await pipeline.commit(plan, { ...ctx, acceptNegative: acceptNegative && negatives.length > 0 });
+    const { userId } = currentTenant();
+    const committed = await db.importJob.update({
+      where: { id },
+      data: {
+        status: ImportStatus.COMMITTED,
+        issues: all as unknown as Prisma.InputJsonValue,
+        summary,
+        committedById: userId,
+        committedAt: new Date(),
+      },
+      select: DTO_SELECT,
+    });
+    await this.audit.record({
+      action: 'IMPORT_COMMITTED',
+      entity: 'ImportJob',
+      entityId: id,
+      after: { jobId: id, kind: job.kind, projectId: job.projectId, summary },
+    });
+    return toDto(committed);
+  }
+}
