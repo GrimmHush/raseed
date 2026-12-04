@@ -16,26 +16,23 @@
 
 \set ON_ERROR_STOP on
 
--- A missing variable would otherwise surface as a syntax error halfway through.
+-- A missing variable stops the script (non-zero exit under ON_ERROR_STOP) before anything is created.
+-- psql's quit takes no exit status (it would exit 0), so the refusal is a raised error.
 \if :{?owner_password}
 \else
-  \echo 'provision-roles.sql: -v owner_password=... is required'
-  \quit 3
+  DO $$ BEGIN RAISE EXCEPTION 'provision-roles.sql: -v owner_password=... is required'; END $$;
 \endif
 \if :{?app_password}
 \else
-  \echo 'provision-roles.sql: -v app_password=... is required'
-  \quit 3
+  DO $$ BEGIN RAISE EXCEPTION 'provision-roles.sql: -v app_password=... is required'; END $$;
 \endif
 \if :{?auth_password}
 \else
-  \echo 'provision-roles.sql: -v auth_password=... is required'
-  \quit 3
+  DO $$ BEGIN RAISE EXCEPTION 'provision-roles.sql: -v auth_password=... is required'; END $$;
 \endif
 \if :{?platform_password}
 \else
-  \echo 'provision-roles.sql: -v platform_password=... is required'
-  \quit 3
+  DO $$ BEGIN RAISE EXCEPTION 'provision-roles.sql: -v platform_password=... is required'; END $$;
 \endif
 
 -- The schema owner and migration role (MIGRATION_DATABASE_URL). Not a superuser and NOBYPASSRLS, so

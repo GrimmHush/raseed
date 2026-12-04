@@ -137,14 +137,15 @@ to `API_UPSTREAM` with the prefix stripped, `no-cache` on `index.html`, `sw.js`,
    curl -s https://<web domain>/api/health            # {"status":"ok","db":"up"}
    curl -sI https://<web domain>/ | grep -i cache-control   # no-cache
    ```
-4. Sign up a throwaway company in the browser, then delete it from the platform console once
-   section 6 is done (or keep it as a staging smoke tenant).
+4. On staging, sign up a throwaway company in the browser to prove the flow end to end. There is no
+   delete route for a company, so do NOT do this on production; there, the first company is the
+   real one (section 8, or the customer's own signup).
 
 ## 6. The first platform admin
 
 The image carries the command, compiled, so it runs without tsx or dotenv. In the api service,
-open a shell (`railway ssh --service api`, or the service's **Shell**), where every variable above is
-already set:
+open a shell in the running container (the Railway CLI's `railway ssh`, with the project linked and
+the `api` service selected), where every variable above is already set:
 
 ```bash
 PLATFORM_ADMIN_PASSWORD='<a strong password>' node dist/scripts/create-platform-admin.js --email ops@example.com --name "Ops"
@@ -192,8 +193,9 @@ pnpm --filter @raseed/api pilot:load --url https://<web domain>/api --company "<
   kept). Roll `web` and `api` back together if a release changed the API contract.
 - **Database:** migrations are forward-only. A rollback of the code does not undo a migration, so a
   release whose migration must be reversed is a restore: take the on-demand `pg_dump` before every
-  migration deploy, and restore per `docs/OPERATIONS.md`. Every migration so far is additive, so the
-  previous API version runs against the newer schema.
+  migration deploy, and restore per `docs/OPERATIONS.md`. Before redeploying an older API over a
+  newer schema, read the release's migrations: not every migration is additive (some drop or
+  rename columns and constraints), and an older API may not run against a schema it predates.
 - **A failed pre-deploy:** nothing went live. If Prisma recorded a failed migration, fix the cause, then
   `node_modules/.bin/prisma migrate resolve --rolled-back <migration>` in an api shell, and redeploy.
 
