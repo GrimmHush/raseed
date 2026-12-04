@@ -18,3 +18,4 @@ export * from './schemas/report';
 export * from './schemas/custom-fields';
 export * from './imports';
 export * from './schemas/sync';
+export * from './schemas/billing';

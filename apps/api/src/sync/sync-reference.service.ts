@@ -5,8 +5,10 @@ import {
   RETURNABLE_ISSUE_READERS,
   SYNC_RETURNABLE_DAYS,
   SYNC_RETURNABLE_PER_PROJECT,
+  subscriptionWritable,
   type SyncReference,
 } from '@raseed/shared';
+import { SubscriptionService } from '../billing/subscription.service';
 import { CustomFieldsService } from '../custom-fields/custom-fields.service';
 import { MovementsService } from '../movements/movements.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -32,6 +34,7 @@ export class SyncReferenceService {
     private readonly valuation: ValuationService,
     private readonly movements: MovementsService,
     private readonly transfers: TransfersService,
+    private readonly subscriptions: SubscriptionService,
   ) {}
 
   async snapshot(): Promise<SyncReference> {
@@ -69,8 +72,12 @@ export class SyncReferenceService {
         : [];
     const incomingTransfers = await this.transfers.inTransitTo(ids);
 
+    // D-049: whether offline entry may queue at all; the server refuses each command anyway when not.
+    const subscription = await this.subscriptions.current();
+
     return {
       asOf: asOf.toISOString(),
+      writable: subscription !== null && subscriptionWritable(subscription.status),
       company,
       projects,
       projectLists: Object.fromEntries(lists),

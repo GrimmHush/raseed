@@ -645,4 +645,46 @@ describe('sync commands', () => {
       spy.mockRestore();
     }
   });
+  describe('a read-only company (D-049): each command is refused, the request is not', () => {
+    it.each(['READ_ONLY', 'CANCELLED'] as const)(
+      '%s: a batch of 2 gives two REJECTED SUBSCRIPTION_READ_ONLY, applies nothing, records nothing; after payment it applies',
+      async (status) => {
+        await ctx.owner.subscription.update({ where: { companyId: c.companyId }, data: { status } });
+        const batch = [receiptCmd('10'), receiptCmd('5')];
+        const res = await sync(batch, c.skA.token).expect(200);
+        expect(res.body.results).toEqual(
+          batch.map((b) => ({ id: b.id, status: 'REJECTED', code: ERROR_CODES.SUBSCRIPTION_READ_ONLY, details: { status } })),
+        );
+        expect(await qtyOf()).toBe('0');
+        expect(await syncRows()).toEqual([]);
+        expect(await ctx.owner.movement.count({ where: { companyId: c.companyId } })).toBe(0);
+
+        // Paid (owner SQL): the same batch, resent unchanged, applies.
+        await ctx.owner.subscription.update({
+          where: { companyId: c.companyId },
+          data: { status: 'ACTIVE', trialEndsAt: null, periodEndsAt: new Date(Date.now() + 30 * DAY) },
+        });
+        const after = await sync(batch, c.skA.token).expect(200);
+        expect((after.body.results as SyncResult[]).map((r) => r.status)).toEqual(['APPLIED', 'APPLIED']);
+        expect(await qtyOf()).toBe('15');
+        expect((await syncRows()).map((r) => r.id)).toEqual(batch.map((b) => b.id));
+      },
+    );
+
+    it('the refusal precedes the role and device checks: a FORBIDDEN or wrong-device command is also SUBSCRIPTION_READ_ONLY', async () => {
+      await ctx.owner.subscription.update({ where: { companyId: c.companyId }, data: { status: 'READ_ONLY' } });
+      const res = await sync([receiptCmd('10'), receiptCmd('5', {}, () => c)], c.mgmt.token).expect(200);
+      expect((res.body.results as SyncResult[]).map((r) => r.code)).toEqual([ERROR_CODES.SUBSCRIPTION_READ_ONLY, ERROR_CODES.SUBSCRIPTION_READ_ONLY]);
+      const wrongDevice = await sync([{ ...receiptCmd('10'), deviceId: 'device-other' }], c.skA.token).expect(200);
+      expect(wrongDevice.body.results[0]).toMatchObject({ status: 'REJECTED', code: ERROR_CODES.SUBSCRIPTION_READ_ONLY });
+    });
+
+    it('an expired trial: the first sync records READ_ONLY once and refuses every command', async () => {
+      ctx.clock.advance(15 * DAY);
+      const res = await sync([receiptCmd('10'), receiptCmd('5')], c.skA.token).expect(200);
+      expect((res.body.results as SyncResult[]).map((r) => r.code)).toEqual([ERROR_CODES.SUBSCRIPTION_READ_ONLY, ERROR_CODES.SUBSCRIPTION_READ_ONLY]);
+      expect((await ctx.owner.subscription.findFirstOrThrow({ where: { companyId: c.companyId } })).status).toBe('READ_ONLY');
+      expect(await ctx.owner.auditLog.count({ where: { companyId: c.companyId, action: 'SUBSCRIPTION_STATUS_CHANGED' } })).toBe(1);
+    });
+  });
 });

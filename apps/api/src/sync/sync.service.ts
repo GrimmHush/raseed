@@ -20,12 +20,13 @@ import {
 } from '@raseed/shared';
 import type { AccessPayload } from '../auth/token.service';
 import { ROLES_KEY } from '../auth/decorators/roles.decorator';
+import { SubscriptionService } from '../billing/subscription.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { MovementsController } from '../movements/movements.controller';
 import { MovementsService } from '../movements/movements.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
-import { TenantSessionCheck } from '../tenancy/tenant-session-check';
+import { TenantSessionCheck, type SubscriptionGate } from '../tenancy/tenant-session-check';
 import { TransfersController } from '../transfers/transfers.controller';
 import { TransfersService } from '../transfers/transfers.service';
 import { SyncCommandLedger } from './sync-command-ledger.service';
@@ -120,6 +121,8 @@ export function namedResult(type: SyncCommandTypeValue, payload: unknown): strin
 export class SyncService {
   private readonly logger = new Logger(SyncService.name);
   private readonly handlers: Record<SyncCommandTypeValue, CommandHandler>;
+  /** D-049: every command is a write, whatever the request's own (exempt) class. */
+  private readonly gate: SubscriptionGate;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -127,7 +130,9 @@ export class SyncService {
     movements: MovementsService,
     transfers: TransfersService,
     reflector: Reflector,
+    subscriptions: SubscriptionService,
   ) {
+    this.gate = { access: 'write', subscriptions };
     const m = MovementsController.prototype;
     const movement = (r: Promise<{ id: string }>) => r.then((row) => ({ resultId: row.id }));
     this.handlers = {
@@ -178,6 +183,11 @@ export class SyncService {
    * command in order: its own `runInTenant` (15 s) whose audit rows carry `<request id>:<command id>`.
    * A refusal becomes REJECTED and the next command runs; an unexpected error stops the batch, and
    * the commands from it on get no result (they stay queued on the client).
+   *
+   * D-049: inside each command's transaction, after the session check and before the ledger, the
+   * subscription is resolved; in READ_ONLY or CANCELLED the command is REJECTED SUBSCRIPTION_READ_ONLY
+   * `{ status }` without being applied or recorded, so it is not a duplicate when resent after payment.
+   * The transaction still commits, keeping `current()`'s write-through.
    */
   async run(commands: readonly SyncCommand[], req: Request, auth: AccessPayload): Promise<SyncResult[]> {
     const base = TenantSessionCheck.contextFor(req, auth);
@@ -194,17 +204,24 @@ export class SyncService {
         const outcome = await this.prisma.runInTenant(
           { ...base, requestId: `${base.requestId ?? 'no-request-id'}:${command.id}` },
           async (db) => {
+            let refusal: DomainException | null;
             try {
-              await TenantSessionCheck.verify(db, auth);
+              refusal = await TenantSessionCheck.verifyCommitting(db, auth, this.gate);
             } catch (error) {
               throw new SessionFailure(error);
             }
+            if (refusal) return { refusal };
             return this.ledger.once({ id: command.id, type: type.data, resultId: namedResult(type.data, command.payload) }, () =>
               this.apply(type.data, command, auth),
             );
           },
           { timeoutMs: COMMAND_TX_TIMEOUT_MS },
         );
+        if ('refusal' in outcome) {
+          // A 403 DomainException: rejectionOf makes it REJECTED with `details.status`, as it does FORBIDDEN.
+          results.push(rejectionOf(command.id, outcome.refusal)!);
+          continue;
+        }
         results.push({ id: command.id, status: outcome.duplicate ? 'DUPLICATE' : 'APPLIED', resultId: outcome.resultId });
       } catch (error) {
         if (error instanceof SessionFailure) throw error.cause;

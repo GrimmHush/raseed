@@ -14,7 +14,9 @@ export const TenantTransactionTimeout = (ms: number) => SetMetadata(TENANT_TX_TI
  * A5: the global interceptor opens NO transaction for this route. JWT auth and the @Roles guards
  * still run (guards precede interceptors), and the token's shape is still checked. The handler must
  * open its own with `prisma.runInTenant(TenantSessionCheck.contextFor(req, auth), fn)` and call
- * `TenantSessionCheck.verify(db, auth)` first inside `fn`; until then it must not touch the
+ * `TenantSessionCheck.verify(db, auth, gate)` first inside `fn`; until then it must not touch the
  * database. For an upload, whose body must stream and be parsed without holding a connection.
+ * D-049 (A4): for a `write` or `export` route the interceptor still runs the read-only check first,
+ * in its own short transaction, so a read-only company is refused before the body is read.
  */
 export const ManualTenantTransaction = () => SetMetadata(MANUAL_TENANT_TX_KEY, true);

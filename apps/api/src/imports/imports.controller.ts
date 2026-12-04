@@ -27,6 +27,8 @@ import {
 } from '@raseed/shared';
 import { z } from 'zod';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { SubscriptionExport } from '../billing/subscription-access.decorators';
+import { SubscriptionService } from '../billing/subscription.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { TenantSessionCheck } from '../tenancy/tenant-session-check';
@@ -44,10 +46,14 @@ const uploadBody = new ZodValidationPipe(importUploadBodySchema);
 @Controller('imports')
 @Roles(Role.STORES_MANAGER)
 export class ImportsController {
-  constructor(private readonly imports: ImportsService) {}
+  constructor(
+    private readonly imports: ImportsService,
+    private readonly subscriptions: SubscriptionService,
+  ) {}
 
   /** The template for a kind, in the caller's language, with the company's custom field columns. */
   @Get('templates/:kind.xlsx')
+  @SubscriptionExport()
   async template(
     @Param('kind', kindParam) kind: ImportKindValue,
     @Res({ passthrough: true }) res: Response,
@@ -64,7 +70,8 @@ export class ImportsController {
   /**
    * multipart/form-data: `kind`, `projectId?` and the file part `file`. A5: no transaction is open
    * while multer buffers the body (past 5 MB it refuses with 413 FILE_TOO_LARGE) or while the
-   * workbook is parsed; the service opens one afterwards and re-checks the session in it.
+   * workbook is parsed; the service opens one afterwards and re-checks the session in it. D-049: the
+   * interceptor refuses a read-only company before multer runs; the service's check is the second line.
    */
   @Post()
   @ManualTenantTransaction()
@@ -80,6 +87,7 @@ export class ImportsController {
     return this.imports.upload(file, body.kind, body.projectId ?? null, {
       partial: TenantSessionCheck.contextFor(req, auth),
       auth,
+      gate: { access: 'write', subscriptions: this.subscriptions },
     });
   }
 
@@ -90,6 +98,7 @@ export class ImportsController {
 
   /** The job's stored rows with an Issues column in the caller's language; re-uploads after fixing. */
   @Get(':id/issues.xlsx')
+  @SubscriptionExport()
   async issues(@Param('id', idParam) id: string, @Res({ passthrough: true }) res: Response): Promise<StreamableFile> {
     const { file, fileName } = await this.imports.issueReport(id);
     res.set({

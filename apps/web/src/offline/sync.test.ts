@@ -59,6 +59,7 @@ const applyAll = (init: RequestInit) => {
 function reference(overrides: Partial<SyncReference> = {}, asOf = new Date().toISOString()): SyncReference {
   return {
     asOf,
+    writable: true,
     company: { name: 'X', timezone: 'Asia/Riyadh', backdateLimitDays: 3, hiddenIssueFields: [] },
     projects: [],
     projectLists: {},

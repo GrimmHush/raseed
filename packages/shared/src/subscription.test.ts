@@ -7,6 +7,7 @@ import {
   addInterval,
   daysLeft,
   resolveSubscription,
+  subscriptionWritable,
   type SubscriptionTimes,
 } from './subscription';
 
@@ -137,5 +138,17 @@ describe('addInterval (UTC, day clamped)', () => {
     const from = d('2026-01-31T00:00:00.000Z');
     addInterval(from, 'MONTHLY');
     expect(from.toISOString()).toBe('2026-01-31T00:00:00.000Z');
+  });
+});
+
+describe('subscriptionWritable (D-049)', () => {
+  it('is false only in READ_ONLY and CANCELLED', () => {
+    expect(['TRIALING', 'ACTIVE', 'GRACE', 'READ_ONLY', 'CANCELLED'].map((s) => subscriptionWritable(s as SubscriptionTimes['status']))).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
   });
 });

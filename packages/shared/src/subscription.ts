@@ -80,3 +80,12 @@ export function addInterval(from: Date, interval: BillingIntervalValue): Date {
   out.setUTCDate(Math.min(day, lastDay));
   return out;
 }
+
+/**
+ * D-049: whether a company in this effective status may change its data or export it. READ_ONLY and
+ * CANCELLED may only read (and pay); every other status writes. The one rule the API's refusal, `/me`
+ * and the offline snapshot all read.
+ */
+export function subscriptionWritable(status: SubscriptionStatusValue): boolean {
+  return status !== 'READ_ONLY' && status !== 'CANCELLED';
+}
