@@ -68,6 +68,12 @@ describe('Assets', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it('has one page heading', async () => {
+    openList('ACCOUNTANT', { '/assets': reply(200, [asset()]) });
+    await screen.findByTestId('asset-row');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
   it('list shows server available/value with Western digits', async () => {
     openList('ACCOUNTANT', { '/assets': reply(200, [asset()]) });
     const row = await screen.findByTestId('asset-row');

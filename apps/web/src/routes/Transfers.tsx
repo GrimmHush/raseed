@@ -9,6 +9,9 @@ import { AppShell } from '../components/shell/AppShell';
 import { TransferStatusBadge } from '../components/TransferStatusBadge';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { EmptyState } from '../components/ui/EmptyState';
+import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
 import { useCacheRead } from '../offline/cache';
 import type { CachedReference } from '../offline/reference';
@@ -97,16 +100,16 @@ export function Transfers() {
   return (
     <AppShell>
       <main className="mx-auto w-full max-w-3xl space-y-5 p-4 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-2xl font-bold text-slate-900">{offline ? t('offline:transfers.title') : t('transfers:title')}</h1>
-          {canDispatch && !offline && (
+        <PageHeader
+          title={offline ? t('offline:transfers.title') : t('transfers:title')}
+          actions={canDispatch && !offline && (
             <Link to="/transfers/new" className="inline-flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-600">
               {t('transfers:newTransfer')}
             </Link>
           )}
-        </div>
+        />
 
-        {offline && <p className="text-sm text-slate-600">{t('offline:transfers.offlineNote')}</p>}
+        {offline && <p className="text-sm text-ink-muted">{t('offline:transfers.offlineNote')}</p>}
         {tabs.length > 0 && <div role="tablist" aria-label={t('transfers:tabs.label')} className="flex gap-1 border-b border-slate-200">
           {tabs.map((option) => (
             <button
@@ -115,7 +118,7 @@ export function Transfers() {
               role="tab"
               aria-selected={tab === option}
               onClick={() => setTab(option)}
-              className={`min-h-11 border-b-2 px-4 text-sm font-semibold ${tab === option ? 'border-brand-700 text-brand-700' : 'border-transparent text-slate-600 hover:text-slate-900'}`}
+              className={`min-h-11 border-b-2 px-4 text-sm font-semibold ${tab === option ? 'border-brand-700 text-brand-700' : 'border-transparent text-ink-muted hover:text-ink'}`}
             >
               {t(`transfers:tabs.${option}`)}
             </button>
@@ -135,17 +138,17 @@ export function Transfers() {
             <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
           </div>
         )}
-        {rows && rows.length === 0 && !error && <p className="text-slate-600">{offline ? t('offline:transfers.empty') : t('transfers:list.empty')}</p>}
+        {rows && rows.length === 0 && !error && <Card><EmptyState title={offline ? t('offline:transfers.empty') : t('transfers:list.empty')} /></Card>}
         {rows && rows.length > 0 && (
-          <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+          <ul className="divide-y divide-slate-200 rounded-card border border-slate-200 bg-white shadow-card">
             {rows.map((row) => (
               <li key={row.id}>
-                <Link to={`/transfers/${row.id}`} className="flex min-h-11 flex-wrap items-center justify-between gap-2 px-3 py-3 hover:bg-slate-50">
+                <Link to={`/transfers/${row.id}`} className="flex min-h-11 flex-wrap items-center justify-between gap-2 px-3 py-3 hover:bg-surface">
                   <span className="min-w-0 space-y-0.5">
-                    <span className="block font-semibold text-slate-900">
+                    <span className="block font-semibold text-ink">
                       {t('transfers:list.route', { from: isolate(row.from.name), to: isolate(row.to.name) })}
                     </span>
-                    <span className="block text-xs text-slate-500">
+                    <span className="block text-xs text-ink-muted">
                       <bdi>{dayInZone(row.occurredAt, timeZone)}</bdi> · {t('transfers:list.lines', { count: row.lineCount })}
                     </span>
                   </span>

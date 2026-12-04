@@ -49,6 +49,12 @@ describe('EditRequests as the stores manager', () => {
 
   const queue = (items: unknown[]) => reply(200, { items, nextCursor: null });
 
+  it('has one page heading', async () => {
+    open('STORES_MANAGER', { '/edit-requests?status=PENDING': queue([request('r1')]) });
+    await screen.findByText('Cement');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
   it('asks for the pending queue and shows each request beside the original', async () => {
     const mock = open('STORES_MANAGER', { '/edit-requests?status=PENDING': queue([request('r1')]) });
     expect(await screen.findByText('Cement')).toBeInTheDocument();

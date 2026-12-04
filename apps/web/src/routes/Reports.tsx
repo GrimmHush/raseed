@@ -23,10 +23,14 @@ import { AppShell } from '../components/shell/AppShell';
 import { displayName } from '../components/itemName';
 import { useDownload } from '../components/useDownload';
 import { Alert } from '../components/ui/Alert';
+import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
+import { TABLE, TABLE_WRAP, TD, TH } from '../components/ui/table';
 
 /** The default window of a period report: the last 30 company days, today included. */
 const DEFAULT_WINDOW_DAYS = 29;
@@ -65,7 +69,7 @@ export function Reports() {
   return (
     <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
-        <h1 className="text-2xl font-bold text-slate-900">{t('title')}</h1>
+        <PageHeader title={t('title')} />
         {role && session && <ReportsBody role={role} homeProjectId={session.user.homeProjectId} />}
       </main>
     </AppShell>
@@ -150,30 +154,32 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <SelectField id="report-id" label={t('reports:picker')} className="min-h-11" value={id} onChange={(event) => setId(event.target.value as ReportIdValue)}>
-          {available.map((rid) => <option key={rid} value={rid}>{t(`reports:names.${rid}`)}</option>)}
-        </SelectField>
-        {companyWide && !wholeCompany && (
-          <SelectField id="report-project" label={t('reports:project')} className="min-h-11" value={chosenProject} onChange={(event) => setChosenProject(event.target.value)}>
-            <option value="">{t('reports:allProjects')}</option>
-            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+      <Card>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <SelectField id="report-id" label={t('reports:picker')} className="min-h-11" value={id} onChange={(event) => setId(event.target.value as ReportIdValue)}>
+            {available.map((rid) => <option key={rid} value={rid}>{t(`reports:names.${rid}`)}</option>)}
           </SelectField>
-        )}
-        {period && (
-          <>
-            <Field id="report-from" label={t('reports:from')}>
-              <Input ltr type="date" className="min-h-11" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} />
-            </Field>
-            <Field id="report-to" label={t('reports:to')}>
-              <Input ltr type="date" className="min-h-11" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />
-            </Field>
-          </>
-        )}
-      </div>
+          {companyWide && !wholeCompany && (
+            <SelectField id="report-project" label={t('reports:project')} className="min-h-11" value={chosenProject} onChange={(event) => setChosenProject(event.target.value)}>
+              <option value="">{t('reports:allProjects')}</option>
+              {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </SelectField>
+          )}
+          {period && (
+            <>
+              <Field id="report-from" label={t('reports:from')}>
+                <Input ltr type="date" className="min-h-11" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} />
+              </Field>
+              <Field id="report-to" label={t('reports:to')}>
+                <Input ltr type="date" className="min-h-11" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />
+              </Field>
+            </>
+          )}
+        </div>
+      </Card>
 
-      {!canAsk && <p className="text-slate-600">{t('reports:noHomeProject')}</p>}
-      {canAsk && !valid && <p role="status" className="text-slate-600">{t('reports:invalidFilters')}</p>}
+      {!canAsk && <p className="text-ink-muted">{t('reports:noHomeProject')}</p>}
+      {canAsk && !valid && <p role="status" className="text-ink-muted">{t('reports:invalidFilters')}</p>}
 
       {error && (
         <div className="space-y-2">
@@ -182,29 +188,29 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
         </div>
       )}
 
-      {loading && <p role="status" className="text-slate-600">{t('common:state.loading')}</p>}
+      {loading && <p role="status" className="text-ink-muted">{t('common:state.loading')}</p>}
 
       {result && (
-        <section aria-label={result.title} className="space-y-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <h2 className="text-lg font-bold text-slate-900">{result.title}</h2>
-            {result.provisional && (
-              <span data-testid="provisional-badge" className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
-                {t('reports:provisional')}
-              </span>
-            )}
-          </div>
+        <Card
+          title={result.title}
+          className="space-y-4"
+          actions={result.provisional && (
+            <span data-testid="provisional-badge">
+              <Badge tone="warning">{t('reports:provisional')}</Badge>
+            </span>
+          )}
+        >
           <div className="flex flex-wrap gap-3">
             <Button variant="ghost" className="min-h-11" disabled={download.busy} onClick={() => file('pdf')}>{t('reports:pdf')}</Button>
             <Button variant="ghost" className="min-h-11" disabled={download.busy} onClick={() => file('xlsx')}>{t('reports:excel')}</Button>
           </div>
-          {download.busy && <p role="status" className="text-sm text-slate-600">{t('reports:downloading')}</p>}
+          {download.busy && <p role="status" className="text-sm text-ink-muted">{t('reports:downloading')}</p>}
           {download.error && <Alert>{download.error}</Alert>}
 
           {result.sections?.length ? (
             result.sections.map((section, index, all) => (
               <div key={section.key} className="space-y-2">
-                <h3 className="text-base font-semibold text-slate-900">{section.label}</h3>
+                <h3 className="text-base font-semibold text-ink">{section.label}</h3>
                 <ReportTable
                   result={result}
                   rows={result.rows.filter((r) => r.section === section.key)}
@@ -216,8 +222,8 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
             <ReportTable result={result} rows={result.rows} withTotals />
           )}
 
-          {result.notes?.map((note) => <p key={note} className="text-sm italic text-slate-600">{note}</p>)}
-        </section>
+          {result.notes?.map((note) => <p key={note} className="text-sm italic text-ink-muted">{note}</p>)}
+        </Card>
       )}
     </div>
   );
@@ -233,28 +239,28 @@ function ReportTable({ result, rows, withTotals }: { result: ReportResult; rows:
   const align = (c: ReportColumn) => (isNumeric(c.kind) ? 'text-end tabular-nums' : 'text-start');
   const ltr = (c: ReportColumn) => isNumeric(c.kind) || c.kind === 'date' || c.kind === 'datetime';
   return (
-    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-      <table className="w-full text-sm">
-        <thead className="bg-slate-50">
-          <tr>{columns.map((c) => <th key={c.key} scope="col" className={`px-3 py-2 font-semibold text-slate-700 ${align(c)}`}>{c.label}</th>)}</tr>
+    <div className={TABLE_WRAP}>
+      <table className={TABLE}>
+        <thead className="bg-surface">
+          <tr>{columns.map((c) => <th key={c.key} scope="col" className={`${TH} ${align(c)}`}>{c.label}</th>)}</tr>
         </thead>
         <tbody>
           {rows.map((row, index) => (
-            <tr key={index} data-row-kind={row.rowKind ?? undefined} className={`border-t border-slate-100 ${row.rowKind === 'SUBTOTAL' ? 'bg-slate-50 font-bold' : ''}`}>
+            <tr key={index} data-row-kind={row.rowKind ?? undefined} className={row.rowKind === 'SUBTOTAL' ? 'bg-surface font-bold' : undefined}>
               {columns.map((c) => (
-                <td key={c.key} className={`px-3 py-2 ${align(c)}`}>
+                <td key={c.key} className={`${TD} ${align(c)}`}>
                   {ltr(c) ? <bdi dir="ltr" /* logical-css-ignore: figures and days are direction-fixed content */>{cellText(c, row, result.locale)}</bdi> : <bdi>{cellText(c, row, result.locale)}</bdi>}
                 </td>
               ))}
             </tr>
           ))}
           {rows.length === 0 && (
-            <tr><td colSpan={columns.length} className="px-3 py-4 text-center text-slate-600">{t('empty')}</td></tr>
+            <tr><td colSpan={columns.length} className={`${TD} py-4 text-center text-ink-muted`}>{t('empty')}</td></tr>
           )}
           {withTotals && totals && (
-            <tr data-testid="totals-row" className="border-t-2 border-slate-400 font-bold">
+            <tr data-testid="totals-row" className="font-bold [&>td]:border-t-2 [&>td]:border-t-slate-400">
               {columns.map((c, i) => (
-                <td key={c.key} className={`px-3 py-2 ${align(c)}`}>
+                <td key={c.key} className={`${TD} ${align(c)}`}>
                   {i === labelAt ? totalLabel : <bdi dir="ltr" /* logical-css-ignore: figures and days are direction-fixed content */>{valueText(c.kind, totals[c.key], locale)}</bdi>}
                 </td>
               ))}

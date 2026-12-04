@@ -10,6 +10,10 @@ import { AssetFormDialog, InactiveBadge } from '../components/AssetDialogs';
 import { Alert } from '../components/ui/Alert';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { EmptyState } from '../components/ui/EmptyState';
+import { PageHeader } from '../components/ui/PageHeader';
+import { TABLE, TABLE_WRAP, TD, TD_NUM, TH } from '../components/ui/table';
 
 /**
  * Assets (HANDOVER 7.7, D-028): company-wide equipment. Total, assigned, lost, available and value are
@@ -46,14 +50,14 @@ export function Assets() {
   useEffect(() => { if (signedIn) void load(); }, [load, signedIn]);
 
   if (!session) return null;
-  const th = 'px-3 py-2 text-start text-xs font-semibold text-slate-600';
-  const td = 'px-3 py-2 text-start align-top tabular-nums';
   return (
     <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
-        <h1 className="text-2xl font-bold text-slate-900">{t('assets:title')}</h1>
-        <p className="text-sm text-slate-600">{t('assets:intro')}</p>
-        {canWrite && <Button writes className="min-h-11" onClick={() => setCreating(true)}>{t('assets:form.new')}</Button>}
+        <PageHeader
+          title={t('assets:title')}
+          subtitle={t('assets:intro')}
+          actions={canWrite && <Button writes className="min-h-11" onClick={() => setCreating(true)}>{t('assets:form.new')}</Button>}
+        />
         {canWrite && <ReadOnlyReason />}
         {loadError && (
           <div className="space-y-2">
@@ -61,41 +65,43 @@ export function Assets() {
             <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
           </div>
         )}
-        {assets && assets.length === 0 && <p className="text-slate-600">{t('assets:empty')}</p>}
+        {assets && assets.length === 0 && <Card><EmptyState title={t('assets:empty')} /></Card>}
         {assets && assets.length > 0 && (
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-            <table className="w-full text-sm">
-              <thead>
-                <tr>
-                  <th scope="col" className={th}>{t('assets:name')}</th>
-                  <th scope="col" className={th}>{t('assets:category')}</th>
-                  <th scope="col" className={th}>{t('assets:total')}</th>
-                  <th scope="col" className={th}>{t('assets:assigned')}</th>
-                  <th scope="col" className={th}>{t('assets:lost')}</th>
-                  <th scope="col" className={th}>{t('assets:available')}</th>
-                  <th scope="col" className={th}>{t('assets:unitPrice')}</th>
-                  <th scope="col" className={th}>{t('assets:value')}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {assets.map((a) => (
-                  <tr key={a.id} data-testid="asset-row" className="text-slate-900">
-                    <th scope="row" className={`${td} font-medium`}>
-                      <Link className="text-brand-700 underline" to={`/assets/${a.id}`}><bdi>{a.name}</bdi></Link>
-                      {!a.active && <> <InactiveBadge /></>}
-                    </th>
-                    <td className={td}>{a.category ? <bdi>{a.category}</bdi> : ''}</td>
-                    <td className={td}>{formatInt(a.totalQty, locale)}</td>
-                    <td className={td}>{formatInt(a.outstandingQty, locale)}</td>
-                    <td className={td}>{formatInt(a.lostQty, locale)}</td>
-                    <td className={td}>{formatInt(a.availableQty, locale)}</td>
-                    <td className={td}>{formatMoney(a.unitPrice, locale)}</td>
-                    <td className={td}>{formatMoney(a.value, locale)}</td>
+          <Card className="!p-0">
+            <div className={TABLE_WRAP}>
+              <table className={TABLE}>
+                <thead>
+                  <tr>
+                    <th scope="col" className={TH}>{t('assets:name')}</th>
+                    <th scope="col" className={TH}>{t('assets:category')}</th>
+                    <th scope="col" className={TH}>{t('assets:total')}</th>
+                    <th scope="col" className={TH}>{t('assets:assigned')}</th>
+                    <th scope="col" className={TH}>{t('assets:lost')}</th>
+                    <th scope="col" className={TH}>{t('assets:available')}</th>
+                    <th scope="col" className={TH}>{t('assets:unitPrice')}</th>
+                    <th scope="col" className={TH}>{t('assets:value')}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {assets.map((a) => (
+                    <tr key={a.id} data-testid="asset-row">
+                      <th scope="row" className={`${TD} text-start font-medium`}>
+                        <Link className="text-brand-700 underline" to={`/assets/${a.id}`}><bdi>{a.name}</bdi></Link>
+                        {!a.active && <> <InactiveBadge /></>}
+                      </th>
+                      <td className={TD}>{a.category ? <bdi>{a.category}</bdi> : ''}</td>
+                      <td className={TD_NUM}>{formatInt(a.totalQty, locale)}</td>
+                      <td className={TD_NUM}>{formatInt(a.outstandingQty, locale)}</td>
+                      <td className={TD_NUM}>{formatInt(a.lostQty, locale)}</td>
+                      <td className={TD_NUM}>{formatInt(a.availableQty, locale)}</td>
+                      <td className={TD_NUM}>{formatMoney(a.unitPrice, locale)}</td>
+                      <td className={TD_NUM}>{formatMoney(a.value, locale)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
         )}
         {creating && <AssetFormDialog onClose={() => setCreating(false)} onDone={() => { setCreating(false); void load(); }} />}
       </main>
