@@ -2,6 +2,8 @@ module.exports = {
   rootDir: '.',
   testEnvironment: 'node',
   testRegex: '\\.e2e-spec\\.ts$',
+  // test/perf is the opt-in performance spec (`pnpm test:perf`, jest-perf.config.js).
+  testPathIgnorePatterns: ['/node_modules/', '<rootDir>/test/perf/'],
   transform: { '^.+\\.ts$': ['ts-jest', { tsconfig: 'tsconfig.json' }] },
   moduleNameMapper: { '^@raseed/shared$': '<rootDir>/../../packages/shared/src/index.ts' },
   globalSetup: '<rootDir>/test/global-setup.ts',

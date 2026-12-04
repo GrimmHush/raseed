@@ -337,3 +337,23 @@ jobs:
       - run: cp .env.example .env
       - run: pnpm --filter @raseed/api db:generate
       - run: pnpm build
+
+  # The two production images (M7, docs/DEPLOY-RAILWAY.md): built, never pushed, so a change that
+  # breaks a Dockerfile (a missing file the image asserts, a dependency moved out of the api's
+  # production closure, Caddyfile syntax) fails here rather than on Railway's first deploy.
+  # Plain `docker build` from the repo root, as Railway builds them; not `docker compose build`,
+  # because docker-compose.staging.yml requires the generated secret variables just to parse.
+  # The performance spec (`test:perf`, its numbers in docs/OPERATIONS.md section 7) stays
+  # out of CI on purpose: its timings mean nothing on shared runners.
+  images:
+    name: production images (build only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: API image (Node 24, Chromium headless shell, Arabic fonts)
+        run: docker build -f apps/api/Dockerfile -t raseed-api:ci .
+      - name: web image (Caddy serving the PWA)
+        run: docker build -f apps/web/Dockerfile -t raseed-web:ci .
+      - name: Image sizes
+        run: docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep ':ci '

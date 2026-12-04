@@ -67,9 +67,9 @@ export interface PaymentEventInput {
  * or PlatformService inside runInTenant, as the app role in a system context. What it writes is
  * platform-global: payment_events and platform_admins.
  *
- * prisma.unsafeCrossTenantPlatform has EIGHT call sites in this file, each marked
- * "cross-tenant call N of 8": findAttemptByRef (1), recordEvent (2), updateEventOutcome (3),
- * listCompanies (4), openInvoiceTotals (5), listEvents (6), findAdmin (7), createAdmin (8).
+ * prisma.unsafeCrossTenantPlatform has NINE call sites in this file, each marked
+ * "cross-tenant call N of 9": findAttemptByRef (1), recordEvent (2), updateEventOutcome (3),
+ * listCompanies (4), openInvoiceTotals (5), listEvents (6), findAdmin (7), createAdmin (8), findAdminSession (9).
  * Adding one costs nothing but a reviewer's attention -- keep this count honest. A new method
  * that reads a tenant table must say why it cannot run inside runInTenant instead. (Only 4 and 5
  * read tenant tables, and both span every company, which no tenant context can do. The console's
@@ -84,7 +84,7 @@ export class PlatformDirectoryService {
    * no tenant, so this lookup is the reason the role exists. `null` for an unknown reference.
    */
   async findAttemptByRef(provider: string, providerRef: string): Promise<AttemptOwner | null> {
-    // cross-tenant call 1 of 8 (payment_attempts, SELECT by the unique (provider, providerRef)).
+    // cross-tenant call 1 of 9 (payment_attempts, SELECT by the unique (provider, providerRef)).
     const attempt = await this.prisma.unsafeCrossTenantPlatform.paymentAttempt.findUnique({
       where: { provider_providerRef: { provider, providerRef } },
       select: { companyId: true, invoiceId: true },
@@ -99,7 +99,7 @@ export class PlatformDirectoryService {
    * is always null here (D-004).
    */
   async recordEvent(event: PaymentEventInput): Promise<{ inserted: boolean }> {
-    // cross-tenant call 2 of 8 (payment_events, platform-global; INSERT ... ON CONFLICT DO NOTHING).
+    // cross-tenant call 2 of 9 (payment_events, platform-global; INSERT ... ON CONFLICT DO NOTHING).
     const { count } = await this.prisma.unsafeCrossTenantPlatform.paymentEvent.createMany({
       data: [{ provider: event.provider, eventId: event.eventId, reference: event.reference, outcome: event.outcome }],
       skipDuplicates: true,
@@ -119,7 +119,7 @@ export class PlatformDirectoryService {
    * overwriting one already written.
    */
   async updateEventOutcome(provider: string, eventId: string, outcome: string, opts?: { onlyIf: string }): Promise<boolean> {
-    // cross-tenant call 3 of 8 (payment_events, platform-global; UPDATE one row by its key).
+    // cross-tenant call 3 of 9 (payment_events, platform-global; UPDATE one row by its key).
     const { count } = await this.prisma.unsafeCrossTenantPlatform.paymentEvent.updateMany({
       where: { provider, eventId, ...(opts ? { outcome: opts.onlyIf } : {}) },
       data: { outcome },
@@ -137,7 +137,7 @@ export class PlatformDirectoryService {
    * Cross-tenant by nature: the console lists every company, which no tenant context can see.
    */
   async listCompanies(opts: { id?: string } = {}): Promise<DirectoryCompany[]> {
-    // cross-tenant call 4 of 8 (companies + subscriptions, SELECT across every company).
+    // cross-tenant call 4 of 9 (companies + subscriptions, SELECT across every company).
     return this.prisma.unsafeCrossTenantPlatform.company.findMany({
       where: opts.id ? { id: opts.id } : {},
       select: {
@@ -165,7 +165,7 @@ export class PlatformDirectoryService {
   /** Sum of OPEN invoice amounts per company (whole KES), for the listing. Companies with none are absent. */
   async openInvoiceTotals(companyIds: string[]): Promise<Map<string, number>> {
     if (companyIds.length === 0) return new Map();
-    // cross-tenant call 5 of 8 (invoices, SELECT ... GROUP BY companyId across the listed companies).
+    // cross-tenant call 5 of 9 (invoices, SELECT ... GROUP BY companyId across the listed companies).
     const rows = await this.prisma.unsafeCrossTenantPlatform.invoice.groupBy({
       by: ['companyId'],
       where: { status: 'OPEN', companyId: { in: companyIds } },
@@ -180,7 +180,7 @@ export class PlatformDirectoryService {
    */
   async listEvents(filter: { references: string[] } | { outcome: string }): Promise<DirectoryPaymentEvent[]> {
     if ('references' in filter && filter.references.length === 0) return [];
-    // cross-tenant call 6 of 8 (payment_events, platform-global; SELECT).
+    // cross-tenant call 6 of 9 (payment_events, platform-global; SELECT).
     return this.prisma.unsafeCrossTenantPlatform.paymentEvent.findMany({
       where: 'references' in filter ? { reference: { in: filter.references } } : { outcome: filter.outcome },
       select: { provider: true, eventId: true, reference: true, outcome: true, receivedAt: true },
@@ -191,10 +191,19 @@ export class PlatformDirectoryService {
 
   /** One platform admin by email (sign-in, the create script) or by id (the guard's session check). */
   async findAdmin(by: { email: string } | { id: string }): Promise<DirectoryAdmin | null> {
-    // cross-tenant call 7 of 8 (platform_admins, platform-global; SELECT by a unique key).
+    // cross-tenant call 7 of 9 (platform_admins, platform-global; SELECT by a unique key).
     return this.prisma.unsafeCrossTenantPlatform.platformAdmin.findUnique({
       where: 'email' in by ? { email: by.email } : { id: by.id },
       select: { id: true, email: true, name: true, passwordHash: true, active: true, sessionVersion: true },
+    });
+  }
+
+  /** The signed-in admin as the guard needs them on every request: no `passwordHash` (M7), which only the login check reads. */
+  async findAdminSession(id: string): Promise<Omit<DirectoryAdmin, 'passwordHash'> | null> {
+    // cross-tenant call 9 of 9 (platform_admins, platform-global; SELECT by primary key, no hash).
+    return this.prisma.unsafeCrossTenantPlatform.platformAdmin.findUnique({
+      where: { id },
+      select: { id: true, email: true, name: true, active: true, sessionVersion: true },
     });
   }
 
@@ -203,7 +212,7 @@ export class PlatformDirectoryService {
    * email is taken -- from the affected-row count of an ON CONFLICT DO NOTHING insert, never a P2002 (D-004).
    */
   async createAdmin(admin: { email: string; name: string; passwordHash: string }): Promise<{ created: boolean }> {
-    // cross-tenant call 8 of 8 (platform_admins, platform-global; INSERT ... ON CONFLICT DO NOTHING).
+    // cross-tenant call 8 of 9 (platform_admins, platform-global; INSERT ... ON CONFLICT DO NOTHING).
     const { count } = await this.prisma.unsafeCrossTenantPlatform.platformAdmin.createMany({
       data: [{ email: admin.email, name: admin.name, passwordHash: admin.passwordHash }],
       skipDuplicates: true,

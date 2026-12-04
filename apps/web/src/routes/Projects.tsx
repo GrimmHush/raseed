@@ -65,6 +65,54 @@ function ProjectSettings({ project, onSaved }: { project: Project; onSaved: (nex
   );
 }
 
+/**
+ * MANAGEMENT's Archive control for one active project (the M6 leftover: a company over its plan after a
+ * downgrade is told to archive projects, PLAN_DOWNGRADE_BLOCKED). The confirm is inline, never a browser
+ * dialog. It is not `writes`: archiving only frees a seat or a project and the API lets it through while
+ * READ_ONLY (D-049), so a read-only company can still make room to renew on a smaller plan.
+ */
+function ArchiveProject({ project, onArchived }: { project: Project; onArchived: (next: Project) => void }) {
+  const { t } = useTranslation('settings');
+  const api = useApi();
+  const { forError } = useErrorText();
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const name = { name: project.name, interpolation: { escapeValue: false } };
+
+  async function archive() {
+    setError(null);
+    setBusy(true);
+    try {
+      onArchived(await api.archiveProject(project.id));
+    } catch (failure) {
+      setError(forError(failure));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="w-full space-y-2">
+      {error && <Alert>{error}</Alert>}
+      {confirming ? (
+        <div role="group" aria-label={t('projects.archiveConfirmLabel', name)} className="space-y-2">
+          <p className="text-sm text-slate-700">{t('projects.archiveConfirm', name)}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button loading={busy} onClick={() => void archive()}>{t('projects.archiveConfirmButton')}</Button>
+            <Button variant="ghost" disabled={busy} onClick={() => { setConfirming(false); setError(null); }}>
+              {t('projects.archiveCancel')}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <Button variant="ghost" aria-label={t('projects.archiveLabel', name)} onClick={() => setConfirming(true)}>
+          {t('projects.archive')}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export function Projects() {
   const { t, i18n } = useTranslation(['settings', 'common']);
   const { session } = useAuth();
@@ -103,6 +151,16 @@ export function Projects() {
   const canEditSettings = session.user.role === Role.MANAGEMENT || session.user.role === Role.STORES_MANAGER;
   const replaceProject = (next: Project) =>
     setData((current) => (current ? { ...current, projects: current.projects.map((p) => (p.id === next.id ? next : p)) } : current));
+  // An archived project no longer counts against the plan's limit, so the usage line follows it.
+  const archived = (next: Project) =>
+    setData((current) =>
+      current
+        ? {
+            projects: current.projects.map((p) => (p.id === next.id ? next : p)),
+            usage: current.usage && { ...current.usage, used: Math.max(0, current.usage.used - 1) },
+          }
+        : current,
+    );
   const usage = data?.usage;
   // max null is "no limit": it must not reach `used >= max`, where null reads as 0.
   const limitReached = usage !== undefined && usage.max !== null && usage.used >= usage.max;
@@ -178,6 +236,7 @@ export function Projects() {
                 {canEditSettings && project.status !== ProjectStatus.ARCHIVED && (
                   <ProjectSettings project={project} onSaved={replaceProject} />
                 )}
+                {canAdd && project.status !== ProjectStatus.ARCHIVED && <ArchiveProject project={project} onArchived={archived} />}
               </li>
             ))}
           </ul>

@@ -110,6 +110,53 @@ export type Env = z.infer<typeof envSchema>;
  */
 const FAKE_PROVIDER_NODE_ENVS: ReadonlySet<string> = new Set(['development', 'test']);
 
+/** A plain-http origin is tolerated only for these exact hosts: the staging smoke test runs the production image on localhost (M7 A3). */
+const LOCAL_HTTP_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1']);
+
+function isAcceptableOrigin(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false; // an unparseable value is reported by the schema; do not double-report it as non-https
+  }
+  if (url.protocol === 'https:') return true;
+  return url.protocol === 'http:' && !url.username && !url.password && LOCAL_HTTP_HOSTS.has(url.hostname);
+}
+
+/**
+ * M7: what NODE_ENV=production additionally refuses, beyond the schema. Reads the raw source (the schema may
+ * have failed on something else) and never prints a value: these are secrets and connection strings.
+ */
+function productionProblems(source: NodeJS.ProcessEnv | Record<string, string | undefined>): string[] {
+  const out: string[] = [];
+  const secrets = ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET', 'PLATFORM_JWT_SECRET'] as const;
+  for (const name of secrets) {
+    const v = source[name];
+    if (v === undefined) continue; // the schema reports a missing one
+    if (v.includes('dev-only')) out.push(`  ${name}: a development placeholder (contains "dev-only") is refused in production`);
+    else if (v.length < 32) out.push(`  ${name}: must be at least 32 characters in production`);
+  }
+  for (let i = 0; i < secrets.length; i++) {
+    for (let j = i + 1; j < secrets.length; j++) {
+      const a = source[secrets[i]!];
+      if (a !== undefined && a === source[secrets[j]!]) out.push(`  ${secrets[j]}: must differ from ${secrets[i]}`);
+    }
+  }
+  if (source.TRUST_PROXY === undefined || Number(source.TRUST_PROXY) === 0) {
+    out.push('  TRUST_PROXY: must be the real proxy hop count (1 or more) in production; 0 puts every client in one rate-limit bucket');
+  }
+  const web = source.PUBLIC_WEB_URL;
+  if (web !== undefined && web !== '' && !isAcceptableOrigin(web)) out.push('  PUBLIC_WEB_URL: must be https:// in production');
+  const origins = (source.CORS_ORIGINS ?? '').split(',').map((o) => o.trim()).filter(Boolean);
+  if (origins.some((o) => !isAcceptableOrigin(o))) out.push('  CORS_ORIGINS: every origin must be https:// in production');
+  const db = source.DATABASE_URL;
+  if (db !== undefined && db !== '' && !/[?&]connection_limit=[1-9]\d*(?:&|$)/.test(db)) {
+    out.push('  DATABASE_URL: must set connection_limit in production (it bounds in-flight requests)');
+  }
+  return out;
+}
+
 export function parseEnv(source: NodeJS.ProcessEnv | Record<string, string | undefined>): Env {
   const result = envSchema.safeParse(source);
   // Boot must fail with every problem listed, not just the first, so a
@@ -119,6 +166,7 @@ export function parseEnv(source: NodeJS.ProcessEnv | Record<string, string | und
   if (source.PAYMENT_PROVIDER === 'fake' && !FAKE_PROVIDER_NODE_ENVS.has(source.NODE_ENV ?? '')) {
     lines.push('  PAYMENT_PROVIDER: fake is refused unless NODE_ENV is explicitly development or test (never in production)');
   }
+  if (source.NODE_ENV === 'production') lines.push(...productionProblems(source));
   if (result.success && lines.length === 0) return result.data;
   throw new Error(`Invalid environment configuration:\n${lines.join('\n')}`);
 }

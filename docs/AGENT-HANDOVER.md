@@ -1,38 +1,46 @@
 # Handover for the next agent
 
 Written 2026-12-04, after M4b (PR #6) and M5 (PR #7) merged to master; updated at the end of M6
-(branch `m6-subscriptions`, PR "M6: subscriptions"). Read this file first. The
+(PR #8, merged) and again at the end of M7 (branch `m7-pilot-deploy`, PR "M7: pilot migration,
+hardening, deployment"). Read this file first. The
 specification is `HANDOVER.md`: it is binding, and everything below explains how we have worked
 from it.
 
 ## 1. Where the build stands
 
-- **Merged to master:** M0, M1, M2, M3 (as M3a and M3b), M4 (as M4a and M4b), and M5.
-- **M6, subscriptions:** complete on branch `m6-subscriptions`, awaiting the user's merge (PR
-  "M6: subscriptions"). `docs/M6-CLOSEOUT.md` is its record (D-048 to D-055). Paystack was chosen
-  for Q4 (Ruling M6-f) and is unverified against a live sandbox.
-- **Next milestone: M7:** the pilot migration script, hardening, a performance pass,
-  backup/restore and Railway deployment. `docs/OPERATIONS-M6.md` lists the operator steps the M6
-  schema needs (the `raseed_platform` role, env, first platform admin).
-- **Unticked items in HANDOVER §17:** "no copyable file" (M7). Check §17 before you claim one.
-- **Suites at M6 close:**
-  - shared 279, api unit 503, web 916, api e2e 1,051, guard 5, browser 12 (2,766 in all);
+- **Merged to master:** M0, M1, M2, M3 (as M3a and M3b), M4 (as M4a and M4b), M5 and M6.
+- **M7, pilot migration, hardening, performance, backup and deployment:** complete on branch
+  `m7-pilot-deploy`, awaiting the user's merge (PR "M7: pilot migration, hardening, deployment").
+  `docs/M7-CLOSEOUT.md` is its record (D-056 to D-063).
+- **No Railway deploy in M7 (owner decision, 2026-12-04).** The client tests on the local
+  production stack behind a Cloudflare quick tunnel (D-062). It is live on the owner's workstation
+  with the pilot loaded: 647 items, 1,983 movements, ACTIVE until 2027-03-11. Railway is for
+  shipping (`docs/DEPLOY-RAILWAY.md`). Its first-deploy checks are listed in the close-out's
+  "Owed to you".
+- **Next: post-pilot work and shipping to Railway.** Expect the client's confirmed mapping files and
+  date answers, then transfer import (M7-e). Also pending: the platform audit table (M7-i), a web
+  CSP, and the shared rate-limit store before a second API instance (D-029).
+- **HANDOVER §17 is fully ticked.** Each tick carries its residue paragraph.
+- **Suites at M7 close:**
+  - shared 279, api unit 531, web 922, api e2e 1,067, guard 5, browser 12 (2,816 in all; plus the RTL lint's 15);
   - lint, typecheck and build clean.
 
-  `docs/M6-CLOSEOUT.md` has the table and the commands.
+  `docs/M7-CLOSEOUT.md` has the table and the commands.
 
 ## 2. Where to read
 
 | What | Where |
 |---|---|
 | The spec (binding) | `HANDOVER.md`: §16 build order, §17 acceptance checklist, §18 open questions, §19 working agreements |
-| Every design decision, newest first | `docs/DECISIONS.md`: D-001 to D-055, each with its consequences |
-| Per-milestone record: delivered, rulings, client questions, known gaps, deferred | `docs/M0-RULINGS.md`, `docs/M1-CLOSEOUT.md` … `docs/M6-CLOSEOUT.md` |
+| Every design decision, newest first | `docs/DECISIONS.md`: D-001 to D-063, each with its consequences |
+| Per-milestone record: delivered, rulings, client questions, known gaps, deferred | `docs/M0-RULINGS.md`, `docs/M1-CLOSEOUT.md` … `docs/M7-CLOSEOUT.md` |
+| Operating a deployment: roles, backups, restore, logs, perf, local staging | `docs/OPERATIONS.md` (`docs/OPERATIONS-M6.md` is M6's older note) |
+| Deploying to Railway | `docs/DEPLOY-RAILWAY.md` |
 | Implementation plans (with binding amendments) | `docs/superpowers/plans/` |
 | Client source workbooks | `docs/source/` |
 
-Before you plan M7, read the "What is deferred" sections of `docs/M6-CLOSEOUT.md` (full-export
-memory, platform audit, deployment) and `docs/M5-CLOSEOUT.md`.
+Before you plan the next milestone, read `docs/M7-CLOSEOUT.md`: its "Owed to you", "Known gaps"
+and "What is deferred" sections.
 
 ## 3. Stack and layout
 
@@ -77,6 +85,14 @@ memory, platform audit, deployment) and `docs/M5-CLOSEOUT.md`.
 - **Single active device per user:** an API login for a user ends that user's browser session.
   Browser tests must use different users for side traffic.
 - **Windows Smart App Control must stay off,** because it blocks Prisma's engine binaries.
+- **The client's staging stack is live (D-062).** Never run `docker compose ... down -v` against
+  project `raseed-staging`, never delete `out/staging/`, and never `staging-down.sh --destroy`
+  without the owner. `scripts/staging-smoke.sh` runs as its own project (`raseed-staging-smoke`),
+  but it needs port 8080. Stop staging first (`bash scripts/staging-down.sh`), then restart it
+  (`bash scripts/staging-up.sh`), which gives a new URL for the client. Never write a
+  `trycloudflare.com` URL into a committed file: it changes per run.
+- **Scripts write only under `out/`** (git-ignored), never into `docs/source/`. The pilot scripts
+  are `pnpm --filter @raseed/api pilot:migrate` and `pilot:load`.
 
 ## 5. Running the suites
 
@@ -85,9 +101,19 @@ pnpm install
 pnpm db:up
 pnpm --filter @raseed/api exec playwright-core install chromium   # the API prints PDFs
 pnpm lint && pnpm typecheck && pnpm build && pnpm test
-pnpm --filter @raseed/api test:e2e        # run alone; heavy (about 850 tests)
+NODE_OPTIONS=--max-old-space-size=4096 pnpm --filter @raseed/api test:e2e   # run alone; heavy
 pnpm test:e2e:guard
 pnpm test:e2e:browser                     # builds and serves the production bundle
+pnpm --filter @raseed/api test:perf       # opt-in, not in CI: the §13 performance targets
+```
+
+The production stack, outside CI:
+
+```bash
+bash scripts/staging-smoke.sh             # throwaway stack on :8080; stop staging first
+bash scripts/backup-restore-drill.sh      # dump, restore twice, compare counts, RLS and ACLs
+bash scripts/staging-up.sh                # client staging behind a quick tunnel (docs/OPERATIONS.md §9)
+bash scripts/staging-down.sh              # stop it, data kept
 ```
 
 - **Check the full CI workflow, not a remembered gate list.** Before you push, read
@@ -98,7 +124,7 @@ pnpm test:e2e:browser                     # builds and serves the production bun
 - **Pushing workflow files needs the gh `workflow` scope.** The user runs
   `! gh auth refresh -h github.com -s workflow`.
 - **CI's e2e jobs need `connection_limit=10`** on the app DB URLs, and each job has a 20-minute
-  timeout.
+  timeout. Since M7, CI also builds both Docker images (job `images`, nothing pushed).
 
 ## 6. How the user wants milestones run
 
@@ -145,18 +171,29 @@ Collected from the close-outs. The details are in each file's "Owed to you" sect
   - a back-date grace period for offline entries (M5-P1);
   - offline mode opening with no authentication versus an offline PIN (M5-P2).
 - **M6:** confirm D-048 to D-055, plus immediate cancellation (M6-e), no trial grace (M6-h),
-  annual seats at 12× (M6-a), Paystack's newer webhook signature scheme, and a web archive
-  button (F-c). See `docs/M6-CLOSEOUT.md` "Owed to you".
+  annual seats at 12× (M6-a) and Paystack's newer webhook signature scheme. See
+  `docs/M6-CLOSEOUT.md` "Owed to you". The web archive button (F-c) shipped in M7.
+- **M7:** confirm D-056 to D-063, plus:
+  - the confirmed mapping files: `element-mapping.xlsx`, `transfer-mapping.xlsx` and
+    `date-corrections.xlsx`;
+  - the 119 excluded rows;
+  - the transfer codes before any transfer import;
+  - a stable staging URL (a named tunnel on a domain);
+  - Railway's first-deploy checks.
+
+  See `docs/M7-CLOSEOUT.md` "Owed to you".
 - **A native Arabic review** of the new strings from M4a, M4b, M5 and M6. It is welcome but not
   blocking (D-029).
 
-## 8. Known gaps worth fixing early in M7
+## 8. Known gaps worth fixing early
 
-- **No archive control in the web app (Ruling F-c).** The API allows archive while read-only so an
-  over-limit company can renew on a smaller plan, but only the API or support can do it today.
-- **Platform-admin effect audits read "System"** (D-053): add `platformAdminId` to them.
-- **The other known gaps in `docs/M6-CLOSEOUT.md`, `docs/M5-CLOSEOUT.md` and `docs/M4B-CLOSEOUT.md`**
-  are accepted, each with its cost.
+- **No CSP on the web origin.** HSTS, `nosniff`, frame and referrer headers are sent; a CSP needs a
+  design for the service-worker registration.
+- **The plan seed resets plan prices on every deploy** (`db:release`, D-059).
+- **The backup drill does not compare the `public` schema's owner and ACL** (D-061).
+- **Passwords on the command line in the runbooks** (`docs/DEPLOY-RAILWAY.md` §5.4 and §6).
+- **The other known gaps in `docs/M7-CLOSEOUT.md` and the earlier close-outs** are accepted, each
+  with its cost.
 
 ## 9. Agent memory
 

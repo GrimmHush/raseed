@@ -7,6 +7,345 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-063 — The platform admin's sign-in log line keeps its IP: a deliberate §13 exception (M7, Ruling T9-a)
+
+**Date:** 2026-12-04
+**Status:** Decided (M7, Task 9 review).
+
+**Context.** HANDOVER §13 says logs carry the request id and no personal data. `PlatformService`
+has logged each platform-admin sign-in with the caller's `ip` since D-053. The platform realm has no
+audit table (Ruling M7-i keeps it deferred), so that line is the only record of operator access. The
+local staging script (D-062) also reads it: its TRUST_PROXY probe signs the platform admin in with a
+forged `X-Forwarded-For` and reads back the address the API recorded.
+
+**Decision.** Keep the `ip` field on the platform-admin sign-in log line
+(`apps/api/src/platform/platform.service.ts`). It is the one log line that carries an address. Tenant
+sign-ins keep their address in `audit_logs.ip` (D-007), not in the log.
+
+**Consequences.**
+- An IP address, which is personal data in some readings, sits in the API's logs for platform
+  operators only, never for a tenant user.
+- When the platform audit table lands (post-pilot), move the address there and drop the field. The
+  staging probe then has to read the new table. Until it is reworked it reports "skipped", never a
+  false pass, because it matches the line by request id.
+
+---
+
+## D-062 — Client review runs on the local production stack behind a Cloudflare quick tunnel (M7, Task 9)
+
+**Date:** 2026-12-04
+**Status:** Decided by the owner (2026-12-04). It amends Ruling M7-a; Ruling M7-j chose the tunnel kind.
+
+**Context.** HANDOVER §16's done-when for M7 is "client data live in a staging tenant". The plan
+assumed staging would be a Railway deploy, which the owner would do or log the agent into (M7-a).
+The owner chose not to pay for Railway until shipping. The client still needs a URL to test.
+
+**Decision.**
+- **The review stack** is `docker-compose.staging.yml` under project `raseed-staging`: the two
+  production images (D-059) and Postgres 16, on this workstation.
+  - It is published as `https://<words>.trycloudflare.com` by `cloudflared tunnel --url http://localhost:8080`.
+    That is a quick tunnel: no Cloudflare account and no DNS.
+  - The web port is bound to `127.0.0.1:8080` only, so a LAN host cannot reach Caddy one hop short of
+    the chain and choose its recorded address.
+- **`scripts/staging-up.sh`** generates the secrets once into `out/staging/secrets.env` and reuses
+  them, so data and logins survive restarts. On every start it reruns the idempotent provisioning and
+  release. The first run also creates the platform admin, runs `pilot:migrate` and loads the pilot
+  through the tunnel URL's `/api` with `PILOT_ACTIVATE_MONTHS=3`. On each start it then checks
+  TRUST_PROXY (D-060, D-063).
+  - A forged result exits 1.
+  - A too-low result is repeated under the final banner.
+  - A probe that cannot run is reported as skipped.
+- **`scripts/staging-down.sh`** stops the tunnel and the containers and keeps the data. `--destroy`
+  needs `destroy` typed on a terminal.
+- **The smoke test** (`scripts/staging-smoke.sh`) runs as its own project, `raseed-staging-smoke`, so
+  its `down -v` cannot reach the review volume. Both stacks publish 8080, so the review stack must be
+  stopped before a smoke run.
+- **Railway (`docs/DEPLOY-RAILWAY.md`) is for shipping.**
+- **State at M7 close:** the pilot is loaded: 647 items; 1,983 movements (OSTREA 1,042, SYMPHONY 860,
+  PAVO 81); company `Raseed Pilot`, ACTIVE until 2027-03-11.
+
+**Consequences.**
+- §16's done-when is met by this stack, not by Railway.
+- Every start after a stop or a reboot gives a new URL, which has to be sent to the client again.
+  Quick tunnels carry no uptime guarantee, and the workstation must stay on and awake.
+- A stable address needs a named tunnel on a domain the owner holds (Q7). The scripts need only a
+  different `cloudflared` command.
+- No scheduled backups run on this stack. `docs/OPERATIONS.md` §9 gives a one-line `pg_dump`.
+- On NTFS, `chmod 600` on the state files is a no-op. They rely on the user profile's ACL.
+
+---
+
+## D-061 — Backups: Railway's daily volume backups, plus a portable `pg_dump` before each migration deploy (M7, Task 7)
+
+**Date:** 2026-12-04
+**Status:** Decided (M7, Ruling M7-h). The Railway half is unverified, because Railway was not
+deployed in M7 (D-062).
+
+**Context.** HANDOVER §13 asks for backups and a restore procedure. Restoring Raseed is harder than
+restoring a plain database: the RLS policies and grants name four roles (D-003, D-004, D-055), so a
+dump restored where those roles do not exist fails half-way (Review Focus 5).
+
+**Decision.**
+- **Primary:** Railway's scheduled daily volume backups. They are restored in place from the
+  console, with the `api` service stopped first.
+- **Secondary, portable:** `scripts/backup.sh <superuser URL> <file>`. It runs
+  `pg_dump --format=custom`, keeping owners, grants and policies, from the `postgres:16` Docker image,
+  so nothing is installed on the host. It is taken on demand before every release that carries a
+  migration, because migrations are forward-only.
+  - The script hands the URL to the dockerised client by environment variable, never on docker's
+    command line, and never prints it.
+  - The script refuses to overwrite an existing file and reads the dump back before it reports
+    success.
+- **Restore:** `scripts/restore.sh` refuses a database that is not empty. When fewer than four roles
+  exist, it runs `docker/provision-roles.sql` with passwords taken from the environment; a missing
+  password is named and nothing is created. It restores with `--exit-on-error` and prints counts.
+- **The drill:** `scripts/backup-restore-drill.sh` dumps, restores into a scratch database (roles
+  present) and into a throwaway Postgres container (roles missing). It then compares per-table counts,
+  FORCE RLS flags, policy counts, owners and ACLs, and has `raseed_app` log in.
+  - It passed both ways with `raseed_test` as a read-only source (1,983 movements, 27 tables; Ruling
+    T7-a).
+  - The procedure is `docs/OPERATIONS.md` §2–§3.
+
+**Consequences.**
+- Docker is needed on the operator's workstation.
+- `PG_IMAGE` must match the server's major version. Check `SHOW server_version` at the first deploy.
+- The Railway console steps are written from general knowledge of its UI and must be checked at the
+  first deploy, retention included.
+- The drill compares policy counts, not definitions. It does not compare the `public` schema's
+  owner and ACL. Its role-missing path checks only that `raseed_app` can log in, not that it can read
+  a table (final review M6).
+
+---
+
+## D-060 — `TRUST_PROXY=2` behind Caddy, on Railway and through the Cloudflare tunnel (M7, Ruling T6-a)
+
+**Date:** 2026-12-04
+**Status:** Decided. It amends D-007, D-008 and D-029's "Railway: 1 hop". The value 2 was measured for
+the tunnel. It is reasoned, not measured, for Railway.
+
+**Context.** D-007 and D-008 set `TRUST_PROXY` to the real hop count, and their text says
+"Railway = 1", for a single API service behind Railway's edge. M7 put Caddy in front of the API
+(D-059), which adds a hop. Too low a value puts every client in one rate-limit bucket (a
+platform-wide login lockout) and fills audit rows with a proxy address. Too high a value lets a
+client forge its address and escape the throttle.
+
+**Decision.**
+- **Production behind Caddy is `TRUST_PROXY=2`.** On Railway the chain is client → Railway's edge
+  (appends the client) → Caddy (`trusted_proxies static 0.0.0.0/0 ::/0`, appends its peer) → API.
+  `.env.example`, `main.ts`'s comment, `docs/DEPLOY-RAILWAY.md` and the compose file all say 2.
+- **The production guard refuses 0** (D-058).
+- **Measured for the Cloudflare tunnel, 2026-12-04.** The chain is client → Cloudflare's edge →
+  cloudflared → Docker port forward → Caddy → API. A sign-in through the tunnel with a forged
+  `X-Forwarded-For: 198.51.100.9` recorded:
+  - at 1, the Docker gateway;
+  - at 2, the workstation's public IP;
+  - at 3, the forged value.
+- **The smoke test** plays the edge with curl. It asserts that the edge address is recorded and that a
+  forged prefix is ignored.
+- **Railway's hop count is not verified.** `docs/DEPLOY-RAILWAY.md` §5 step 4 is the first-deploy
+  check: sign in and change the locale with a forged `X-Forwarded-For`, then read the audit IP.
+  - A forged value recorded: lower `TRUST_PROXY` by one.
+  - A Railway or private address recorded: raise it by one.
+
+**Consequences.**
+- Caddy trusts every peer for `X-Forwarded-For`. That is safe only while the web service is reachable
+  solely through the platform's edge (Railway), or on loopback (local staging, D-062). Expose it
+  another way and clients can choose their address.
+- Re-check the hop count after any CDN or proxy change, as D-007 already says.
+
+---
+
+## D-059 — Deployment shape: an API image, a Caddy web image, role provisioning and `db:release` (M7, Task 6)
+
+**Date:** 2026-12-04
+**Status:** Decided (M7, Rulings M7-g and M7-h). It has been smoke-tested locally. It has not been
+deployed to Railway.
+
+**Context.** HANDOVER §16 row M7 asks for a deployment on Railway. The API prints PDFs with Chromium
+(D-033). D-006 makes the web call `/api` on its own origin.
+
+**Decision.**
+- **`apps/api/Dockerfile`**
+  - Built on `node:24.17-bookworm-slim` with pnpm from corepack.
+  - Production closure via `pnpm deploy --prod`. Prisma is a runtime dependency.
+  - Ships Playwright's Chromium headless shell only (`--only-shell`, pinned to playwright-core
+    1.61.0), plus `fonts-noto-core` for Arabic.
+  - Runs as `node`, with the app files owned by root. `NODE_ENV=production`. It has a healthcheck.
+  - Compiles `create-platform-admin`, `load-pilot` and the seed with `tsconfig.scripts.json`, so they
+    run with plain `node`.
+  - Size: 1.47 GB, about 394 MB compressed, mostly Chromium's system libraries.
+- **`apps/web/Dockerfile`**
+  - `caddy:2-alpine`, run as a non-root user, with `admin off` and `auto_https off`.
+  - `handle_path /api/*` reverse-proxies to `{$API_UPSTREAM}` with the prefix stripped.
+  - Everything else is the SPA, with `try_files` fallback. A bare `/api` gets the shell.
+  - `index.html`, `sw.js`, `registerSW.js` and the manifest are sent `no-cache`; `/assets/*` is
+    immutable.
+  - It sends HSTS, `nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy` (final review I1). It
+    sends no CSP.
+  - The Caddyfile is validated in the build.
+- **`docker/provision-roles.sql`** creates the four roles once, as the superuser, with passwords
+  passed as psql variables, never as literals.
+  - It is idempotent.
+  - It refuses a missing variable before creating anything.
+  - The owner role gets no `CREATEDB` in a deployment.
+- **The release is `npm run db:release`:** `prisma migrate deploy`, then the compiled plan seed. It is
+  Railway's pre-deploy command (`apps/api/railway.json`), because signup needs the BASIC plan row and
+  no migration inserts plans.
+- **`docker-compose.staging.yml`** wires the two images the way Railway runs them.
+  `scripts/staging-smoke.sh` is the test: provisioning (twice), release, health, cache headers, SPA
+  fallback, the 404 JSON for an unknown `/api` path, the security headers, the pilot load through
+  `/api`, the audit IP, and an Arabic item-card PDF.
+- **CI builds both images** on every pull request and every push to master (job `images`, no push). The perf spec stays out of CI.
+
+**Consequences.**
+- **The seed upserts plan prices on every deploy.** While prices live in code (HANDOVER §5), a price
+  edited by hand in the database is overwritten at the next release.
+- The runtime image still carries `src` and `test`. They hold no secret or customer data; the cost
+  is size only.
+- There are no `watchPatterns`, so every push, docs included, rebuilds both images and reruns the
+  release.
+- Railway specifics are unverified: the private network (`api.railway.internal`, IPv6), the
+  config-as-code path and `railway ssh`. `docs/DEPLOY-RAILWAY.md` is the runbook.
+
+---
+
+## D-058 — The production API refuses to boot on a development-shaped environment (M7, Task 4)
+
+**Date:** 2026-12-04
+**Status:** Decided (M7, Task 4; tightened by the final review's M3 and M4).
+
+**Context.** Review Focus 3: a production API booted with a `dev-only-…` secret, the fake payment
+provider, `TRUST_PROXY=0` or a missing `PUBLIC_WEB_URL` would run and quietly be unsafe.
+
+**Decision.** When the raw `NODE_ENV` is `production`, `getEnv()` adds its own checks to the zod
+problems. It lists every problem at once and never prints a value.
+- **Secrets:** each of the three JWT secrets must not contain `dev-only`, must be at least 32
+  characters, and must differ from the other two.
+- **`TRUST_PROXY`:** must be set and must not be 0, compared numerically, so `00` is refused too.
+- **Origins:** `PUBLIC_WEB_URL` and every `CORS_ORIGINS` entry must be `https://`. The one exception
+  is `http` on exactly `localhost` or `127.0.0.1`, with no userinfo.
+- **The app's `DATABASE_URL`** must carry `connection_limit=N` with N ≥ 1.
+- **`PAYMENT_PROVIDER=fake`** is refused, as since D-052.
+
+The rest of the M7 hardening:
+- **Logs:** the 500 log line carries the path, never the query string.
+- **Web build:** the bundle ships without source maps (`vite.config.ts`, pinned by a test).
+- **Full export:** it streams with 1,000-row pages, and `maxRowsPerSheet` is a read-only getter.
+- **Platform guard:** it reads the admin through `findAdminSession`, which never selects
+  `passwordHash`. That is the ninth cross-tenant call site (D-053, D-055).
+
+**Consequences.**
+- A deployment with a forgotten variable fails at boot with the whole list, not at the first request.
+- Only the app URL is checked for `connection_limit`.
+- A bad URL is reported twice: once by the schema and once as "must be https".
+
+---
+
+## D-057 — The pilot loader is an HTTP client of the running API (M7, Task 3)
+
+**Date:** 2026-12-04
+**Status:** Decided (M7, plan amendment A1; Rulings T3-a, T3-b and T3-c).
+
+**Context.** The services take their tenant context from the request interceptor, so a script
+cannot drive them from an application context. The pilot must also go through the same validation a
+stores manager meets (M7-b).
+
+**Decision.** `pnpm --filter @raseed/api pilot:load`, or `node dist/scripts/load-pilot.js` in the
+image, takes a base URL and credentials and uses only the public API. URL joining keeps a path prefix
+such as `/api`.
+1. Sign the company up.
+2. Move to the cheapest plan that holds the projects (PROFESSIONAL for three).
+3. Create the projects, refreshing once after the first one, because it becomes the owner's home
+   project.
+4. Create a stores manager with `POST /users`. Its one-time temporary password is written to
+   `<out>/stores-manager-credentials.txt` (0600) and never printed (T3-a).
+5. Upload and commit each template through `/imports`.
+   - A job that is not VALIDATED stops the load, and its issues workbook is saved.
+   - NEGATIVE_BALANCE warnings are acknowledged at commit (D-042).
+6. Optionally, with platform-admin credentials, buy `PILOT_ACTIVATE_MONTHS` monthly periods by
+   checkout plus a recorded bank-transfer payment, so the company is ACTIVE.
+
+A 409 `EMAIL_TAKEN` or `PHONE_TAKEN` at signup becomes `PILOT_COMPANY_EXISTS`, and nothing is written
+(T3-c). Names are optional, with defaults (T3-b).
+
+**Consequences.**
+- It works the same against local Docker, the tunnel and Railway.
+- A load that fails after signup leaves a half-loaded company, which no route can delete. The
+  refusal, `--help` and `docs/DEPLOY-RAILWAY.md` §8 say to rerun with a new `PILOT_OWNER_EMAIL` and
+  `--company`.
+- A same-name company under a different owner email is not caught.
+- The stores manager's temporary password is permanent until reset, because no route lets a user
+  change their own password. Delete the credentials file after hand-over.
+
+---
+
+## D-056 — The pilot migration reports and excludes; it never fixes silently (M7, Task 2)
+
+**Date:** 2026-12-04
+**Status:** Decided (M7, Rulings M7-b to M7-f and T2-a).
+
+**Context.** HANDOVER §14: the client's workbooks must become import-ready, and the migration
+"reports, it does not silently fix". M4b proved the conversion in a test helper (D-039 to D-043).
+
+**Decision.**
+- **`pnpm --filter @raseed/api pilot:migrate`** (`scripts/migrate-pilot.ts`, `scripts/pilot/`)
+  reads `docs/source/` and any confirmed mapping files, and writes only under `out/pilot/`. The
+  output is byte-stable for the same inputs and `--as-of`. It writes:
+  - `items.xlsx` and `movements-{OSTREA,SYMPHONY,PAVO}.xlsx`;
+  - `data-quality-report.xlsx`;
+  - `element-mapping.proposed.xlsx` and `transfer-mapping.proposed.xlsx`;
+  - `summary.json`.
+- **The import is the judge.** `judgeMovementRow` and `readItemRows`/`judgeItemRows` were lifted out
+  of the import pipelines unchanged. The script writes each row into a real template, reads it back
+  with the import's own reader and judges it in a fresh company's environment.
+  - A row the import would refuse with an ERROR is left out and listed in `Excluded rows`, with that
+    error.
+  - The kept rows are judged again, and the run throws if any ERROR remains.
+- **The report's sheets:** `Summary`, `Changes`, `Excluded rows`, `Dates to confirm`, `Missing prices`,
+  `Items needing details`, `Element values`, `Transfer register` and `Refused mapping rows`.
+  - `Refused mapping rows` is the ninth sheet (T2-a).
+  - Every change is listed in `Changes` with file, sheet, row, column, old value, new value and
+    reason. That covers M4b's three fills, each confirmed date and element, and the tidied transfer
+    titles.
+- **Dates are never swapped (M7-c, D-040).** A client file `date-corrections.xlsx` is applied when it
+  exists. A row the client confirms leaves `Dates to confirm` whatever day was confirmed, the stored
+  one included (final review I4).
+- **Element case** is normalised only through a confirmed `element-mapping.xlsx` (M7-d).
+- **Transfers are mapped, not imported (M7-e).** The 14 inter-site blocks over 7 sites form a
+  register, and each distinct free text gets a Jaccard best match for the client to confirm in
+  `transfer-mapping.xlsx` (T2-a).
+- **PAVO is loaded too (M7-f).**
+- **A mapping file edited by hand:**
+  - a file missing its columns is refused whole;
+  - blank rows are skipped;
+  - a repeated, unknown or unreadable row is refused with a reason;
+  - nothing crashes.
+- **Pilot result (as of 2026-12-04):**
+  - kept: 647 items; movements OSTREA 1,042, SYMPHONY 860, PAVO 81;
+  - 119 rows excluded (OSTREA 14, SYMPHONY 105);
+  - 2,298 changes listed;
+  - dates to confirm: SYMPHONY 249 and PAVO 25 template rows;
+  - 194 items with no unit (imported as `TBC`);
+  - 307 distinct transfer free texts, none confirmed.
+
+**Consequences.**
+- Exclusion assumes a fresh company. Loading into a company with tag lists or existing codes would
+  add errors the report does not predict.
+- Numeric element cells are not collected into the element proposal. They import unchanged.
+- The Jaccard proposals are weak for short texts, so the client must confirm every row.
+- A confirmed `element` must match the logged text exactly, trailing spaces included.
+- `pilot:migrate` runs under `tsx --no-experimental-require-module`, because of exceljs under tsx on
+  Node 24.
+- **Measured in the same milestone (Task 5, a synthetic 10,000-row ledger on the test database, not
+  the pilot), and D-012 stands:**
+  - a movement save has p95 37 ms;
+  - an item card over 10,000 movements returns in about 250 ms;
+  - no index was added;
+  - the first save onto a bulk-inserted, unvalued 10,000-row ledger takes about 9.4 s. The import
+    commit values its ledgers, so the pilot path does not hit this.
+
+---
+
 ## D-054 — The web billing experience: banner, read-only UI, sync pause (M6, Task 7a)
 
 **Date:** 2026-12-04
@@ -86,9 +425,9 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
   - Items carry one `Custom: <label>` column per ITEM field definition, beside the raw JSON. Decimals are number cells (D-033). Instants are date-time cells (`yyyy-mm-dd hh:mm:ss`) written in UTC, and their headers say so (`Created at (UTC)`); a `@db.Date` column (an expiry date, an expected return) is a calendar day (`yyyy-mm-dd`) with no suffix. JSON and lists are text, text over Excel's 32,767 characters is cut and marked.
   - Every sheet is `count()`ed first; one over **1,000,000 rows is refused `EXPORT_TOO_LARGE`** (409, `{ sheet, rows, max }`) before anything is written. Rows are read 2,000 at a time by cursor and written with exceljs `stream.xlsx.WorkbookWriter` into a buffer. Streaming the response is M7's.
   - The e2e compares every sheet's row count with the database, with a second company holding a row in every table, so the counts also prove the export reads one tenant.
-- **`PlatformDirectoryService` now has eight call sites** ("cross-tenant call N of 8"): the three of D-055, plus `listCompanies` (4), `openInvoiceTotals` (5), `listEvents` (6), `findAdmin` (7), `createAdmin` (8). Only 4 and 5 read tenant tables, and both span every company. It moved into its own `PlatformDirectoryModule`, which `BillingModule` and the new `PlatformModule` both import (the console needs `BillingService`).
+- **`PlatformDirectoryService` now has nine call sites** ("cross-tenant call N of 9"): the three of D-055, plus `listCompanies` (4), `openInvoiceTotals` (5), `listEvents` (6), `findAdmin` (7), `createAdmin` (8), and, since M7 (D-058), `findAdminSession` (9), the platform guard's read, which never selects `passwordHash`; `findAdmin` is now used only by sign-in. Only 4 and 5 read tenant tables, and both span every company. It moved into its own `PlatformDirectoryModule`, which `BillingModule` and the new `PlatformModule` both import (the console needs `BillingService`).
 - **The export after a resubscription (final M6 review, M1).** A SUBSCRIPTION payment applied from CANCELLED clears `exportRequestedAt` and `exportUsed` (D-050), so a later cancellation gets its one export again. The console offers "Download export" only to a CANCELLED company (it offered it to any requested, unused one; the API refuses it unless CANCELLED).
-- **Who an audit row names (final M6 review, M7).** A row with no company user (`actorId` null) reads "Platform admin" when its `after` carries `platformAdminId`, else "System" (the subscription clock, a payment webhook), in the audit report (`report-labels.ts` `words.system` / `words.platformAdmin`, en and ar) and on the web audit screen (`settings:audit.platformAdmin`). The effect rows of a manual payment (`INVOICE_PAID`, `SUBSCRIPTION_RENEWED`, …) carry no `platformAdminId` and read "System"; the `PAYMENT_RECORDED` row beside them names the admin.
+- **Who an audit row names (final M6 review, M7).** A row with no company user (`actorId` null) reads "Platform admin" when its `after` carries `platformAdminId`, else "System" (the subscription clock, a payment webhook), in the audit report (`report-labels.ts` `words.system` / `words.platformAdmin`, en and ar) and on the web audit screen (`settings:audit.platformAdmin`). The effect rows of a manual payment (`INVOICE_PAID`, `SUBSCRIPTION_RENEWED`, …) carry no `platformAdminId` and read "System"; the `PAYMENT_RECORDED` row beside them names the admin. *Closed in M7 (Task 1, 2026-12-04):* `applyPayment` now puts `platformAdminId` in the `after` of `PAYMENT_RECORDED`, `PAYMENT_UNAPPLIED`, `INVOICE_PAID`, `SUBSCRIPTION_RENEWED`, `SUBSCRIPTION_PLAN_CHANGED` and `EXTRA_SEATS_PURCHASED` when an admin records the payment, so they read "Platform admin"; a webhook's still read "System". `INVOICE_VOIDED` is written on the tenant quote path and carries none (Ruling T1-a).
 - **"All audited", as implemented.** The four POSTs that touch a tenant write tenant audit rows as above. Reads and sign-in touch no tenant and there is no platform audit table, so they are logged (`PlatformService`'s logger: admin id, company id, request id), not audited. No new error code or audit action: `EXPORT_FULFILLED`, `EXPORT_RESET` and `SETUP_FEE_RECORDED` were labelled in D-050.
 
 **Consequences.**
@@ -240,9 +579,9 @@ function, so the two bans cannot drift. It loads in `apps/api`, `apps/web` and `
   helper that returns the client. Each takes a deliberate line.
 
 **The call sites.** `PlatformDirectoryService` (`src/platform/platform-directory.service.ts`, now in
-its own `PlatformDirectoryModule`) is the sole consumer. **It has eight call sites since D-053**
-(Ruling T6-d), each marked "cross-tenant call N of 8": the three below, plus D-053's
-`listCompanies`, `openInvoiceTotals`, `listEvents`, `findAdmin` and `createAdmin`. This task's three: `findAttemptByRef` (a `payment_attempts` lookup by the unique `(provider,
+its own `PlatformDirectoryModule`) is the sole consumer. **It has nine call sites since M7**
+(eight since D-053 by Ruling T6-d, and M7's `findAdminSession`, D-058), each marked "cross-tenant call N of 9": the three below, plus D-053's
+`listCompanies`, `openInvoiceTotals`, `listEvents`, `findAdmin`, `createAdmin` and `findAdminSession`. This task's three: `findAttemptByRef` (a `payment_attempts` lookup by the unique `(provider,
 providerRef)`), `recordEvent` (an `INSERT … ON CONFLICT DO NOTHING` into `payment_events`,
 reporting `inserted: false` for a replayed `(provider, eventId)` from the affected-row count,
 never from a `P2002`, whose `meta.target` is null here — D-004) and `updateEventOutcome`. Task 6
@@ -1329,6 +1668,8 @@ they are recorded as requirements M7 must meet before launch:
    residue 1, to be wired in `apps/api/src/auth/auth.throttle.ts`), in place before any second API
    instance runs. Until then the deployment is one instance.
 2. **A deploy checklist line setting `TRUST_PROXY` to the platform's real hop count** (Railway: 1).
+   *Amended 2026-12-04 (D-060):* behind M7's Caddy web service the count is **2** (Railway's edge, then
+   Caddy), measured as 2 through the Cloudflare tunnel; the first-deploy check is `docs/DEPLOY-RAILWAY.md` §5 step 4.
    Too low makes the login limit a platform-wide lockout; too high lets a forged `X-Forwarded-For`
    remove the throttle (D-007, D-008, `.env.example`).
 3. **A per-account failed-login counter**: one row per account, updated in place, with
@@ -2295,7 +2636,7 @@ is the deployment-shaped failure mode, and it cuts both ways:
 - With `TRUST_PROXY` **above the real hop count**, a client can forge `X-Forwarded-For`
   and mint itself a fresh bucket per request, which removes the throttle entirely.
 
-So `TRUST_PROXY=1` in production is no longer only about the audit IP (D-007): it is what
+So `TRUST_PROXY=1` in production (2 since M7 put Caddy in front, D-060) is no longer only about the audit IP (D-007): it is what
 makes this control both correct and non-catastrophic. Re-check the hop count if a CDN or a
 second proxy is ever put in front, and re-read this entry when doing so.
 
@@ -2350,6 +2691,12 @@ the proxy's address, so all tenants share one rate-limit bucket and the limit be
 platform-wide login lockout; above the real hop count a forged `X-Forwarded-For` gives a
 client a fresh bucket per request and removes the throttle. Read D-008's residue before
 changing this value.
+
+**The count is 2 since M7 (2026-12-04, D-060).** The web service is Caddy in front of the API
+(D-059), so on Railway the chain is the edge plus Caddy, and production sets `TRUST_PROXY=2`. It was
+measured as 2 through the local staging's Cloudflare tunnel (1 recorded the Docker gateway, 3 the
+forged value). It is unverified on Railway until the first-deploy check in `docs/DEPLOY-RAILWAY.md`
+§5 step 4. The production env guard refuses 0 (D-058).
 
 ---
 

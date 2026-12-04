@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Restore a backup.sh dump into an EMPTY database, then check the row counts.
+#
+#   bash scripts/restore.sh <superuser URL of an empty database> <in.dump>
+#
+# Roles are cluster-wide. On a new server (a fresh Railway Postgres) they do not exist yet, and a
+# restore without them fails on the first ownership statement, so this script first runs
+# docker/provision-roles.sql when any of the four roles is missing. That needs the passwords, from the
+# environment (never arguments): OWNER_PASSWORD, APP_PASSWORD, AUTH_PASSWORD, PLATFORM_PASSWORD.
+# When all four roles already exist the passwords are not needed and are not touched.
+#
+# Then pg_restore --exit-on-error (the first problem stops it; nothing is skipped silently), then
+# SELECT count(*) on companies, movements and audit_logs, printed. Runs from the postgres:16 image.
+# Never prints the URL or a password.
+set -euo pipefail
+
+[ "$#" -eq 2 ] || { echo "usage: bash scripts/restore.sh <superuser URL of an empty database> <in.dump>" >&2; exit 2; }
+url=$1
+dump=$2
+here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=lib/pg-docker.sh
+. "$here/lib/pg-docker.sh"
+
+[ -f "$dump" ] || { echo "restore: $dump not found" >&2; exit 1; }
+db=$(pg_db_name "$url")
+
+tables=$(pgrun "$url" 'psql "$DATABASE_URL" -tAc "SELECT count(*) FROM pg_tables WHERE schemaname = '"'"'public'"'"'"')
+[ "$tables" = 0 ] || { echo "restore: database $db is not empty ($tables tables in public); restore into a new, empty database" >&2; exit 1; }
+
+roles=$(pgrun "$url" 'psql "$DATABASE_URL" -tAc "SELECT count(*) FROM pg_roles WHERE rolname IN ('"'"'raseed_owner'"'"','"'"'raseed_app'"'"','"'"'raseed_auth'"'"','"'"'raseed_platform'"'"')"')
+if [ "$roles" = 4 ]; then
+  echo "restore: the four raseed_* roles already exist; not provisioning"
+else
+  missing=()
+  for v in OWNER_PASSWORD APP_PASSWORD AUTH_PASSWORD PLATFORM_PASSWORD; do
+    if [ -z "${!v:-}" ]; then missing+=("$v"); fi
+  done
+  if [ "${#missing[@]}" -gt 0 ]; then
+    echo "restore: only $roles of the 4 raseed_* roles exist and these are not set: ${missing[*]}" >&2
+    echo "restore: set them (see docs/OPERATIONS.md) so docker/provision-roles.sql can create the roles" >&2
+    exit 1
+  fi
+  echo "restore: provisioning the missing roles (docker/provision-roles.sql)"
+  pgrun "$url" 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -v owner_password="$OWNER_PASSWORD" -v app_password="$APP_PASSWORD" -v auth_password="$AUTH_PASSWORD" -v platform_password="$PLATFORM_PASSWORD" -f -' \
+    <"$here/../docker/provision-roles.sql"
+fi
+
+echo "restore: pg_restore into $db"
+pgrun "$url" 'pg_restore --exit-on-error --dbname "$DATABASE_URL"' <"$dump"
+
+echo "restore: row counts in $db"
+pgrun "$url" 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -tA -F " " -c "SELECT '"'"'companies'"'"', count(*) FROM companies UNION ALL SELECT '"'"'movements'"'"', count(*) FROM movements UNION ALL SELECT '"'"'audit_logs'"'"', count(*) FROM audit_logs"' \
+  | awk '{ printf "  %-12s %s\n", $1, $2 }'
+echo "restore: done"

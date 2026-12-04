@@ -5,8 +5,10 @@ import { MemoryRouter } from 'react-router-dom';
 import enErrors from '../locales/en/errors.json';
 import { initI18n, setLocale } from '../i18n';
 import { AuthProvider } from '../auth/AuthProvider';
+import { SubscriptionProvider } from '../auth/SubscriptionProvider';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { Projects } from './Projects';
+import { meReply, READ_ONLY } from '../test/subscriptionFixtures';
 
 const project = (id: string, name: string, status = 'ACTIVE') => ({
   id, name, status, extraSeats: 0, storekeeperCanEnterPrices: false,
@@ -23,7 +25,9 @@ const sessionAs = (role: string) =>
 function renderScreen() {
   return render(
     <AuthProvider>
-      <MemoryRouter><Projects /></MemoryRouter>
+      <SubscriptionProvider>
+        <MemoryRouter><Projects /></MemoryRouter>
+      </SubscriptionProvider>
     </AuthProvider>,
   );
 }
@@ -359,6 +363,87 @@ describe('Projects', () => {
       const row = await rowOf('Westlands Tower');
       expect(within(row).getByRole('checkbox', { name: 'الصرف فوق المخطط يحتاج موافقة' })).toBeInTheDocument();
       expect(within(row).getByRole('checkbox', { name: 'أمين المخزن يُدخل الأسعار' })).toBeInTheDocument();
+    });
+  });
+
+  describe('archiving a project (M6 leftover)', () => {
+    const archives = (mock: ReturnType<typeof stubApi>, id: string) =>
+      callsTo(mock, `/projects/${id}/archive`).filter(([, init]) => init?.method === 'POST');
+    const rowOf = async (name: string) => (await screen.findByText(name)).closest('li')!;
+
+    it('MANAGEMENT archives an active project after confirming', async () => {
+      const confirm = vi.spyOn(window, 'confirm');
+      const mock = stubApi({
+        '/auth/refresh': sessionAs('MANAGEMENT'),
+        '/projects': reply(200, { projects: [TWO[0], project('p3', 'Old Site', 'ARCHIVED')], usage: { used: 1, max: 3 } }),
+        '/projects/p1/archive': reply(201, { ...TWO[0], status: 'ARCHIVED' }),
+      });
+      renderScreen();
+      const row = await rowOf('Westlands Tower');
+      expect(within(await rowOf('Old Site')).queryByRole('button', { name: /^Archive/ })).not.toBeInTheDocument();
+      const user = userEvent.setup();
+      await user.click(within(row).getByRole('button', { name: 'Archive Westlands Tower' }));
+      // Inline confirm: nothing is sent until it is confirmed, and cancel backs out.
+      expect(archives(mock, 'p1')).toHaveLength(0);
+      await user.click(within(row).getByRole('button', { name: 'Cancel' }));
+      expect(archives(mock, 'p1')).toHaveLength(0);
+      await user.click(within(row).getByRole('button', { name: 'Archive Westlands Tower' }));
+      await user.click(within(row).getByRole('button', { name: 'Archive project' }));
+      await waitFor(() => expect(within(row).getByText('Archived')).toBeInTheDocument());
+      expect(archives(mock, 'p1')).toHaveLength(1);
+      expect(within(row).queryByRole('button', { name: /^Archive/ })).not.toBeInTheDocument();
+      expect(screen.getByText('0 of 3 projects in use')).toBeInTheDocument();
+      expect(confirm).not.toHaveBeenCalled();
+    });
+
+    it('is present while the subscription is READ_ONLY (archiving frees a project; the API allows it)', async () => {
+      stubApi({
+        '/auth/refresh': sessionAs('MANAGEMENT'),
+        '/me': meReply(READ_ONLY),
+        '/projects': reply(200, { projects: [TWO[0]], usage: { used: 1, max: 3 } }),
+      });
+      renderScreen();
+      const button = within(await rowOf('Westlands Tower')).getByRole('button', { name: 'Archive Westlands Tower' });
+      await screen.findByTestId('read-only-reason');
+      expect(button).toBeEnabled();
+    });
+
+    it('is absent for a STORES_MANAGER', async () => {
+      stubApi({
+        '/auth/refresh': sessionAs('STORES_MANAGER'),
+        '/projects': reply(200, { projects: TWO, usage: { used: 2, max: 3 } }),
+      });
+      renderScreen();
+      expect(await screen.findByText('Westlands Tower')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Archive/ })).not.toBeInTheDocument();
+    });
+
+    it('shows the translated error when the API refuses, and keeps the project active', async () => {
+      stubApi({
+        '/auth/refresh': sessionAs('MANAGEMENT'),
+        '/projects': reply(200, { projects: [TWO[0]], usage: { used: 1, max: 3 } }),
+        '/projects/p1/archive': reply(409, { code: 'PROJECT_HAS_TRANSFERS_IN_TRANSIT' }),
+      });
+      renderScreen();
+      const row = await rowOf('Westlands Tower');
+      const user = userEvent.setup();
+      await user.click(within(row).getByRole('button', { name: 'Archive Westlands Tower' }));
+      await user.click(within(row).getByRole('button', { name: 'Archive project' }));
+      expect(await within(row).findByRole('alert')).toHaveTextContent(enErrors.PROJECT_HAS_TRANSFERS_IN_TRANSIT);
+      expect(within(row).queryByText('Archived')).not.toBeInTheDocument();
+    });
+
+    it('is offered in Arabic', async () => {
+      await setLocale('ar');
+      stubApi({
+        '/auth/refresh': sessionAs('MANAGEMENT'),
+        '/projects': reply(200, { projects: [TWO[0]], usage: { used: 1, max: 3 } }),
+      });
+      renderScreen();
+      const row = await rowOf('Westlands Tower');
+      await userEvent.setup().click(within(row).getByRole('button', { name: 'أرشفة Westlands Tower' }));
+      expect(within(row).getByRole('button', { name: 'أرشفة المشروع' })).toBeInTheDocument();
+      expect(within(row).getByRole('button', { name: 'إلغاء' })).toBeInTheDocument();
     });
   });
 
