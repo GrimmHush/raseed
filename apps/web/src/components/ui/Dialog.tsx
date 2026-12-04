@@ -37,7 +37,14 @@ export function Dialog({ open, onClose, title, children, footer }: {
       }}
       // A close the parent did not ask for (a method="dialog" form) must still reach the parent's state.
       onClose={() => {
-        if (openRef.current) onClose();
+        if (!openRef.current) return;
+        onClose();
+        // `open` is the source of truth: browsers close a native dialog on a second Escape even when
+        // `cancel` was prevented, so if the parent did not unmount or close it, put it back.
+        queueMicrotask(() => {
+          const dialog = ref.current;
+          if (dialog && dialog.isConnected && openRef.current && !dialog.open) dialog.showModal();
+        });
       }}
       className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-card border border-slate-200 p-0 text-start shadow-raised backdrop:bg-slate-900/40"
     >
