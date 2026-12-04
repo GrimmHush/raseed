@@ -14,6 +14,7 @@ import {
   ProjectListKind,
   ReturnReason,
   zonedDayBounds,
+  type FieldDefinitionDto,
   type ImportColumn,
   type ImportIssue,
   type MovementImportTypeValue,
@@ -22,7 +23,7 @@ import {
 import { ItemsService } from '../../catalog/items.service';
 import { CustomFieldsService } from '../../custom-fields/custom-fields.service';
 import { MovementsService, type EntryInput, type ImportedMovement } from '../../movements/movements.service';
-import { matchTag, ProjectListsService } from '../../project-lists/project-lists.service';
+import { matchTag, ProjectListsService, type TagLists } from '../../project-lists/project-lists.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ValuationService, type LedgerKey } from '../../valuation/valuation.service';
 import { codeField, distinctKeys, itemCodesOf, lockFileLedgers, negativeIssues, writeImportedLedgers, type AcceptedRow } from './ledger-import';
@@ -169,108 +170,13 @@ export class MovementsImportPipeline implements ImportPipeline, OnModuleInit {
     const today = dayInZone(new Date(), timezone);
     const itemByCode = new Map(found.map((i) => [i.code, i]));
 
+    const env: MovementRowEnv = { projectId, date1904: ctx.date1904, lockedItemIds: ctx.lockedItemIds, today, timezone, defs, lists, itemByCode };
     const issues: ImportIssue[] = [];
     const accepted: AcceptedRow[] = [];
-
     rows.forEach((parsed, index) => {
-      const { values, issues: cellIssues, failed } = readRow(parsed, COLUMNS, ctx);
-      const rowIssues: ImportIssue[] = [...cellIssues];
-      const at = (column: string | null, code: (typeof ImportIssueCode)[keyof typeof ImportIssueCode], extra: Parameters<typeof issue>[3] = {}) =>
-        rowIssues.push(issue(parsed.row, column, code, extra));
-
-      let type: MovementImportTypeValue | null = null;
-      if (!failed.has('type') && values['type'] !== undefined) {
-        type = matchMovementType(String(values['type']));
-        if (type === null) {
-          at('type', ImportIssueCode.INVALID_VALUE, { value: String(values['type']), detail: { allowed: Object.values(MovementImportType) } });
-          failed.add('type');
-        }
-      }
-
-      // Ruling T8-b, T8-d: a Date cell that may hold day and month swapped is read as stored and reported,
-      // in the columns this row's type stores (an unstored expiry is NOT_FOR_TYPE already). Before the
-      // future check, so a future day's other reading is named too.
-      rowIssues.push(...swappedDateIssues(parsed, storedColumns(type), failed));
-
-      // D-043: the company day's start plus the row's position, so the file's order within a day survives.
-      let day: string | undefined;
-      let occurredAt: Date | undefined;
-      if (!failed.has('date') && values['date'] !== undefined) {
-        day = String(values['date']);
-        if (day > today) {
-          at('date', ImportIssueCode.DATE_IN_FUTURE, { value: cellText(parsed.cells['date'] ?? null), detail: { today } });
-          failed.add('date');
-        } else {
-          occurredAt = new Date(zonedDayBounds(day, timezone).start.getTime() + index + 1);
-        }
-      }
-
-      let item: { id: string; code: string; active: boolean } | undefined;
-      if (!failed.has('itemCode') && values['itemCode'] !== undefined) {
-        const code = codeField.safeParse(text(values['itemCode']));
-        item = code.success ? itemByCode.get(code.data) : undefined;
-        if (item === undefined) at('itemCode', ImportIssueCode.UNKNOWN_ITEM, { value: text(values['itemCode']) });
-        else if (ctx.lockedItemIds && !ctx.lockedItemIds.has(item.id)) {
-          // Created between the lock and this read: its ledger is not locked, so nothing may be planned on it.
-          throw new Error(`MOVEMENTS commit: ledger of item ${item.id} is not locked`);
-        }
-      }
-
-      if (type === null) {
-        issues.push(...rowIssues);
-        return;
-      }
-
-      if (item && !item.active && INBOUND.has(type)) at('itemCode', ImportIssueCode.ITEM_INACTIVE, { value: item.code });
-
-      // A value the type does not store is reported, never dropped in silence (section 14).
-      const uses = new Set(USES[type]);
-      for (const c of COLUMNS) {
-        if (BASE_COLUMNS.has(c.key) || uses.has(c.key) || failed.has(c.key) || isBlank(parsed.cells[c.key])) continue;
-        at(c.key, ImportIssueCode.NOT_FOR_TYPE, { severity: 'WARNING', value: cellText(parsed.cells[c.key] ?? null), detail: { type } });
-      }
-      let customValues: Record<string, unknown> | null = null;
-      if (WITH_CUSTOM.has(type)) {
-        const custom = readCustomFields(parsed, defs, ctx);
-        rowIssues.push(...custom.issues);
-        // Ruling F-9: a DATE field's Excel Date cell may hold day and month swapped, as the date columns may.
-        rowIssues.push(...swappedCustomDateIssues(parsed, defs, new Set(custom.issues.map((i) => i.column ?? ''))));
-        customValues = custom.values;
-      } else {
-        for (const [key, cell] of Object.entries(parsed.custom)) {
-          if (isBlank(cell)) continue;
-          at(key, ImportIssueCode.NOT_FOR_TYPE, { severity: 'WARNING', value: cellText(cell), detail: { type } });
-        }
-      }
-
-      // An ISSUE's tags through the project lists' one rule (D-025): the listed spelling is stored.
-      const tags: Partial<Record<'block' | 'floor' | 'element', string>> = {};
-      if (type === MovementImportType.ISSUE) {
-        for (const [field, kind] of ISSUE_TAGS) {
-          const value = text(values[field]);
-          if (value === undefined) continue;
-          const match = matchTag(lists[kind], value);
-          if (match === null) {
-            at(field, ImportIssueCode.TAG_NOT_IN_LIST, { value, detail: { list: kind } });
-            failed.add(field);
-          } else tags[field] = match;
-        }
-      }
-
-      const base = { projectId, itemId: item?.id ?? NO_ITEM, qty: values['qty'], occurredAt: occurredAt?.toISOString() };
-      const returnReason = values['returnReason'] === undefined ? undefined : matchReturnReason(String(values['returnReason']));
-      const customFields = (customValues as Record<string, string> | null) ?? undefined;
-      const { schemaType, raw } = rawInput(type, base, values, tags, returnReason, customFields);
-      const result = (movementInputByType[schemaType] as ZodTypeAny).safeParse(raw);
-      if (!result.success) rowIssues.push(...zodIssues(parsed.row, result.error, { columnOf: movementColumn, skip: failed, values }));
-
-      if (result.success && item && day && occurredAt && rowIssues.every((i) => i.severity !== 'ERROR')) {
-        // The stored custom values are the validated ones, as `normaliseEntry` stores them.
-        const data = result.data as object;
-        const entry = { type: schemaType, input: WITH_CUSTOM.has(type) ? { ...data, customFields: customValues ?? undefined } : data } as EntryInput;
-        accepted.push({ row: parsed.row, code: item.code, day, occurredAt, movement: { id: randomUUID(), entry } });
-      }
-      issues.push(...rowIssues);
+      const judged = judgeMovementRow(parsed, index, env);
+      issues.push(...judged.issues);
+      if (judged.accepted) accepted.push(judged.accepted);
     });
 
     // A3: the added negative positions of every touched ledger, the stored rows read in one query.
@@ -293,6 +199,125 @@ export class MovementsImportPipeline implements ImportPipeline, OnModuleInit {
     const movements = await writeImportedLedgers(this.movements, this.valuation, { keys, rows }, { acceptNegative: ctx.acceptNegative, jobId: ctx.jobId });
     return { movements, pricePending };
   }
+}
+
+/** What `judgeMovementRow` needs beyond the row: the reads `validate` makes once per file. */
+export interface MovementRowEnv {
+  projectId: string;
+  date1904: boolean;
+  /** At commit only (D-043): the item ids whose ledgers are locked. */
+  lockedItemIds?: ReadonlySet<string>;
+  /** The company's today, `YYYY-MM-DD` in `timezone`. */
+  today: string;
+  timezone: string;
+  defs: readonly FieldDefinitionDto[];
+  lists: TagLists;
+  itemByCode: ReadonlyMap<string, { id: string; code: string; active: boolean }>;
+}
+
+/**
+ * One MOVEMENTS row under every rule `MovementsImportPipeline.validate` applies to a row on its own
+ * (everything but A3's negative warnings, which need the whole file and the stored ledgers). Pure:
+ * the reads it needs come in `env`. `index` is the row's 0-based position among the file's data rows
+ * (D-043). `accepted` is set only when the row has no ERROR.
+ */
+export function judgeMovementRow(parsed: ParsedRow, index: number, env: MovementRowEnv): { issues: ImportIssue[]; accepted?: AcceptedRow } {
+  const { projectId, today, timezone, defs, lists, itemByCode } = env;
+  const { values, issues: cellIssues, failed } = readRow(parsed, COLUMNS, env);
+  const rowIssues: ImportIssue[] = [...cellIssues];
+  const at = (column: string | null, code: (typeof ImportIssueCode)[keyof typeof ImportIssueCode], extra: Parameters<typeof issue>[3] = {}) =>
+    rowIssues.push(issue(parsed.row, column, code, extra));
+
+  let type: MovementImportTypeValue | null = null;
+  if (!failed.has('type') && values['type'] !== undefined) {
+    type = matchMovementType(String(values['type']));
+    if (type === null) {
+      at('type', ImportIssueCode.INVALID_VALUE, { value: String(values['type']), detail: { allowed: Object.values(MovementImportType) } });
+      failed.add('type');
+    }
+  }
+
+  // Ruling T8-b, T8-d: a Date cell that may hold day and month swapped is read as stored and reported,
+  // in the columns this row's type stores (an unstored expiry is NOT_FOR_TYPE already). Before the
+  // future check, so a future day's other reading is named too.
+  rowIssues.push(...swappedDateIssues(parsed, storedColumns(type), failed));
+
+  // D-043: the company day's start plus the row's position, so the file's order within a day survives.
+  let day: string | undefined;
+  let occurredAt: Date | undefined;
+  if (!failed.has('date') && values['date'] !== undefined) {
+    day = String(values['date']);
+    if (day > today) {
+      at('date', ImportIssueCode.DATE_IN_FUTURE, { value: cellText(parsed.cells['date'] ?? null), detail: { today } });
+      failed.add('date');
+    } else {
+      occurredAt = new Date(zonedDayBounds(day, timezone).start.getTime() + index + 1);
+    }
+  }
+
+  let item: { id: string; code: string; active: boolean } | undefined;
+  if (!failed.has('itemCode') && values['itemCode'] !== undefined) {
+    const code = codeField.safeParse(text(values['itemCode']));
+    item = code.success ? itemByCode.get(code.data) : undefined;
+    if (item === undefined) at('itemCode', ImportIssueCode.UNKNOWN_ITEM, { value: text(values['itemCode']) });
+    else if (env.lockedItemIds && !env.lockedItemIds.has(item.id)) {
+      // Created between the lock and this read: its ledger is not locked, so nothing may be planned on it.
+      throw new Error(`MOVEMENTS commit: ledger of item ${item.id} is not locked`);
+    }
+  }
+
+  if (type === null) return { issues: rowIssues };
+
+  if (item && !item.active && INBOUND.has(type)) at('itemCode', ImportIssueCode.ITEM_INACTIVE, { value: item.code });
+
+  // A value the type does not store is reported, never dropped in silence (section 14).
+  const uses = new Set(USES[type]);
+  for (const c of COLUMNS) {
+    if (BASE_COLUMNS.has(c.key) || uses.has(c.key) || failed.has(c.key) || isBlank(parsed.cells[c.key])) continue;
+    at(c.key, ImportIssueCode.NOT_FOR_TYPE, { severity: 'WARNING', value: cellText(parsed.cells[c.key] ?? null), detail: { type } });
+  }
+  let customValues: Record<string, unknown> | null = null;
+  if (WITH_CUSTOM.has(type)) {
+    const custom = readCustomFields(parsed, defs, env);
+    rowIssues.push(...custom.issues);
+    // Ruling F-9: a DATE field's Excel Date cell may hold day and month swapped, as the date columns may.
+    rowIssues.push(...swappedCustomDateIssues(parsed, defs, new Set(custom.issues.map((i) => i.column ?? ''))));
+    customValues = custom.values;
+  } else {
+    for (const [key, cell] of Object.entries(parsed.custom)) {
+      if (isBlank(cell)) continue;
+      at(key, ImportIssueCode.NOT_FOR_TYPE, { severity: 'WARNING', value: cellText(cell), detail: { type } });
+    }
+  }
+
+  // An ISSUE's tags through the project lists' one rule (D-025): the listed spelling is stored.
+  const tags: Partial<Record<'block' | 'floor' | 'element', string>> = {};
+  if (type === MovementImportType.ISSUE) {
+    for (const [field, kind] of ISSUE_TAGS) {
+      const value = text(values[field]);
+      if (value === undefined) continue;
+      const match = matchTag(lists[kind], value);
+      if (match === null) {
+        at(field, ImportIssueCode.TAG_NOT_IN_LIST, { value, detail: { list: kind } });
+        failed.add(field);
+      } else tags[field] = match;
+    }
+  }
+
+  const base = { projectId, itemId: item?.id ?? NO_ITEM, qty: values['qty'], occurredAt: occurredAt?.toISOString() };
+  const returnReason = values['returnReason'] === undefined ? undefined : matchReturnReason(String(values['returnReason']));
+  const customFields = (customValues as Record<string, string> | null) ?? undefined;
+  const { schemaType, raw } = rawInput(type, base, values, tags, returnReason, customFields);
+  const result = (movementInputByType[schemaType] as ZodTypeAny).safeParse(raw);
+  if (!result.success) rowIssues.push(...zodIssues(parsed.row, result.error, { columnOf: movementColumn, skip: failed, values }));
+
+  if (result.success && item && day && occurredAt && rowIssues.every((i) => i.severity !== 'ERROR')) {
+    // The stored custom values are the validated ones, as `normaliseEntry` stores them.
+    const data = result.data as object;
+    const entry = { type: schemaType, input: WITH_CUSTOM.has(type) ? { ...data, customFields: customValues ?? undefined } : data } as EntryInput;
+    return { issues: rowIssues, accepted: { row: parsed.row, code: item.code, day, occurredAt, movement: { id: randomUUID(), entry } } };
+  }
+  return { issues: rowIssues };
 }
 
 /** A row's cells as its type's create schema input (D-041). */
