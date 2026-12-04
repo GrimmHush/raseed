@@ -81,6 +81,13 @@ provision() {
     -v auth_password="$STAGING_AUTH_PASSWORD" -v platform_password="$STAGING_PLATFORM_PASSWORD" \
     <docker/provision-roles.sql
 }
+if "${COMPOSE[@]}" exec -T postgres psql -U postgres -d raseed -v ON_ERROR_STOP=1 -q \
+  -v owner_password=x -v app_password=x -v auth_password=x <docker/provision-roles.sql >/dev/null 2>&1; then
+  fail "provision-roles.sql succeeded without -v platform_password"
+fi
+[ "$("${COMPOSE[@]}" exec -T postgres psql -U postgres -d raseed -tAc "SELECT count(*) FROM pg_roles WHERE rolname LIKE 'raseed\_%'")" = 0 ] \
+  || fail "provision-roles.sql created roles before refusing a missing variable"
+pass "provision-roles.sql refuses a missing password variable (non-zero exit, nothing created)"
 provision
 provision # idempotent: a second run must succeed too
 pass "provision-roles.sql ran twice"
@@ -190,8 +197,9 @@ step "a forged X-Forwarded-For prefix does not reach the audit row"
 code=$(curl -sS -o /dev/null -w '%{http_code}' -X PATCH "$WEB/api/me/locale" "${auth[@]}" \
   -H 'content-type: application/json' -H "X-Forwarded-For: 198.51.100.9, $EDGE_IP" --data '{"locale":"en"}')
 [ "$code" = 200 ] || fail "PATCH /api/me/locale answered $code"
+# The row this request wrote (locale back to en), not the earlier one.
 db_ip=$("${COMPOSE[@]}" exec -T postgres psql -U postgres -d raseed -tAc \
-  "SELECT ip FROM audit_logs WHERE action = 'USER_LOCALE_CHANGED' ORDER BY at DESC LIMIT 1")
+  "SELECT string_agg(coalesce(ip, 'null'), ',') FROM audit_logs WHERE action = 'USER_LOCALE_CHANGED' AND after->>'locale' = 'en'")
 [ "$db_ip" = "$EDGE_IP" ] || fail "with a forged prefix the audit row ip is '$db_ip'"
 pass "forged prefix ignored: audit_logs.ip = $EDGE_IP"
 
