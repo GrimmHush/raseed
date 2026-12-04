@@ -230,6 +230,32 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
   });
 
   describe('online', () => {
+    it('refuses to replay an entry as another user: a refresh that brings back a different user sends nothing more and queues nothing (Ruling F-2)', async () => {
+      // The access token has expired; meanwhile another tab signed in as Ali, so the refresh cookie is now his.
+      let switched = false;
+      const ali = reply(200, { accessToken: 't2', user: { id: 'u2', name: 'Ali', role: 'STOREKEEPER', locale: 'en', homeProjectId: P1 }, company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: 'Africa/Nairobi' } });
+      const saif = sessionReply('STOREKEEPER');
+      const mock = openOnline({
+        '/auth/refresh': () => (switched ? ali : saif),
+        '/movements/issue': () => {
+          switched = true;
+          return reply(401, { code: 'UNAUTHENTICATED' });
+        },
+      });
+      const u = userEvent.setup();
+      await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+      await pick(u, 'ce');
+      setQty('4');
+      await submit(u);
+
+      expect(await screen.findByText(/Another account signed in on this phone/)).toBeInTheDocument();
+      // One POST, refused with Saif's expired token; never replayed with Ali's.
+      expect(posts(mock, '/movements/issue')).toHaveLength(1);
+      expect(await listMine('u')).toHaveLength(0);
+      expect(await listMine('u2')).toHaveLength(0);
+      expect(screen.queryByText('Movement recorded.')).not.toBeInTheDocument();
+    });
+
     it('the direct POST carries a client id; a NETWORK failure queues the same id with the same body (Review Focus 1)', async () => {
       const mock = openOnline({ '/movements/issue': unreachable });
       const u = userEvent.setup();

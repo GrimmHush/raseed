@@ -284,7 +284,9 @@ function ReceiveForm({ view, onReceived, onQueued, onStale }: {
         await queue();
         return;
       }
-      const next = await api.receiveTransfer(view.id, offlineCtx ? { ...body, clientCommandId: id } : body);
+      // Ruling F-2: received only as the user who submitted it; a session now another user's refuses it (USER_CHANGED).
+      const userId = session?.user.id;
+      const next = await api.receiveTransfer(view.id, offlineCtx ? { ...body, clientCommandId: id } : body, userId ? { expectUserId: userId } : undefined);
       commandId.current = null;
       onReceived(next);
     } catch (error) {
