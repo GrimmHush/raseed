@@ -8,12 +8,14 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
  * `open` always; no close() runs on cleanup, because unmounting removes the element and a close() would
  * fire `close` after StrictMode re-opens it.
  */
-export function Dialog({ open, onClose, title, children, footer }: {
+export function Dialog({ open, onClose, title, children, footer, describedBy }: {
   open: boolean;
   onClose: () => void;
   title: ReactNode;
   children?: ReactNode;
   footer?: ReactNode;
+  /** The id of the element in `children` that describes the dialog (aria-describedby). */
+  describedBy?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const openRef = useRef(open);
@@ -31,6 +33,7 @@ export function Dialog({ open, onClose, title, children, footer }: {
     <dialog
       ref={ref}
       aria-labelledby={titleId}
+      aria-describedby={describedBy}
       onCancel={(event) => {
         event.preventDefault();
         onClose();

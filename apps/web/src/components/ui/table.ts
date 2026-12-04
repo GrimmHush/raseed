@@ -6,3 +6,5 @@ export const TH = 'whitespace-nowrap border-b border-slate-200 px-3 py-2 text-st
 export const TD = 'border-b border-slate-100 px-3 py-2';
 /** Numbers align to the end and use tabular figures. */
 export const TD_NUM = `${TD} text-end tabular-nums`;
+/** The header over a TD_NUM column. */
+export const TH_NUM = `${TH} text-end`;

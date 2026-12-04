@@ -32,7 +32,7 @@ import { Card } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
-import { TABLE, TABLE_WRAP, TD, TD_NUM, TH } from '../components/ui/table';
+import { TABLE, TABLE_WRAP, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
 
 /** M-Pesa confirmation is polled every 3 s for up to 2 minutes (D-054). */
 export const POLL_INTERVAL_MS = 3000;
@@ -331,11 +331,11 @@ export function Billing() {
             <thead>
               <tr>
                 <th scope="col" className={TH}>{t('billing:table.plan')}</th>
-                <th scope="col" className={`${TH} text-end`}>{t('billing:table.monthly')}</th>
-                <th scope="col" className={`${TH} text-end`}>{t('billing:table.annual')}</th>
-                <th scope="col" className={`${TH} text-end`}>{t('billing:table.projects')}</th>
-                <th scope="col" className={`${TH} text-end`}>{t('billing:table.seats')}</th>
-                <th scope="col" className={`${TH} text-end`}>{t('billing:table.extraSeat')}</th>
+                <th scope="col" className={TH_NUM}>{t('billing:table.monthly')}</th>
+                <th scope="col" className={TH_NUM}>{t('billing:table.annual')}</th>
+                <th scope="col" className={TH_NUM}>{t('billing:table.projects')}</th>
+                <th scope="col" className={TH_NUM}>{t('billing:table.seats')}</th>
+                <th scope="col" className={TH_NUM}>{t('billing:table.extraSeat')}</th>
                 <th scope="col" className={TH}><span className="sr-only">{t('billing:table.actions')}</span></th>
               </tr>
             </thead>
@@ -427,7 +427,7 @@ export function Billing() {
                   <th scope="col" className={TH}>{t('billing:invoices.number')}</th>
                   <th scope="col" className={TH}>{t('billing:invoices.description')}</th>
                   <th scope="col" className={TH}>{t('billing:invoices.date')}</th>
-                  <th scope="col" className={`${TH} text-end`}>{t('billing:invoices.amount')}</th>
+                  <th scope="col" className={TH_NUM}>{t('billing:invoices.amount')}</th>
                   <th scope="col" className={TH}>{t('billing:invoices.status')}</th>
                   <th scope="col" className={TH} />
                 </tr>
