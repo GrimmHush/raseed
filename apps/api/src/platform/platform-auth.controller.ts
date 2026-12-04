@@ -2,7 +2,7 @@ import { Body, Controller, HttpCode, Post, Req, UseGuards, UsePipes } from '@nes
 import { SkipThrottle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { platformLoginSchema, type PlatformLoginInput } from '@raseed/shared';
-import { SIGNUP_THROTTLER } from '../auth/auth.throttle';
+import { PUBLIC_THROTTLER, SIGNUP_THROTTLER } from '../auth/auth.throttle';
 import { Public } from '../auth/decorators/public.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { PlatformService } from './platform.service';
@@ -24,7 +24,7 @@ export class PlatformAuthController {
   @Post('login')
   @HttpCode(200)
   @UseGuards(ThrottlerGuard)
-  @SkipThrottle({ [SIGNUP_THROTTLER]: true })
+  @SkipThrottle({ [SIGNUP_THROTTLER]: true, [PUBLIC_THROTTLER]: true })
   @UsePipes(new ZodValidationPipe(platformLoginSchema))
   login(@Body() body: PlatformLoginInput, @Req() req: Request) {
     return this.platform.login(body, { ip: req.ip, requestId: req.requestId });
