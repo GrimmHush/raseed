@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SYNC_BATCH_MAX, syncBatchSchema, syncCommandTypeSchema, syncTransferReceivePayloadSchema } from '../index';
+import { SYNC_BATCH_MAX, syncBatchSchema, syncCommandTypeSchema, syncResponseSchema, syncTransferReceivePayloadSchema } from '../index';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const cmd = (n: number, over: Record<string, unknown> = {}) => ({
@@ -41,5 +41,19 @@ describe('syncTransferReceivePayloadSchema', () => {
     const r = syncTransferReceivePayloadSchema.safeParse({ transferId: 'x', occurredAt: '2026-01-01T00:00:00Z', lines: [] });
     expect(r.success).toBe(false);
     expect(r.error?.issues.map((i) => i.path.join('.')).sort()).toEqual(['lines', 'transferId']);
+  });
+});
+
+describe('syncResponseSchema (final wave M-3)', () => {
+  it('accepts a result status this build does not know, keeping the ones it does', () => {
+    const parsed = syncResponseSchema.safeParse({
+      results: [{ id: 'a', status: 'DEFERRED' }, { id: 'b', status: 'APPLIED', resultId: 'm1' }],
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.results.map((r) => r.status)).toEqual(['DEFERRED', 'APPLIED']);
+  });
+  it('still refuses a result with no status or no id', () => {
+    expect(syncResponseSchema.safeParse({ results: [{ id: 'a' }] }).success).toBe(false);
+    expect(syncResponseSchema.safeParse({ results: [{ status: 'APPLIED' }] }).success).toBe(false);
   });
 });

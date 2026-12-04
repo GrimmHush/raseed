@@ -120,15 +120,15 @@ describe('OfflineProvider (D-046)', () => {
     });
   });
 
-  it('exposes a whole-request 4xx as lastError', async () => {
+  it('exposes a transient whole-request 4xx (429) as lastError', async () => {
     await enqueueCommand({ type: 'ISSUE', payload: { qty: '1' }, userId: 'u1', userName: 'Saif', deviceId: 'd' });
     stubApi({
       '/auth/refresh': reply(200, session),
       '/sync/reference': reply(200, snapshot),
-      '/sync/commands': reply(422, { code: 'SYNC_BATCH_TOO_LARGE' }),
+      '/sync/commands': reply(429, { code: 'RATE_LIMITED' }),
     });
     renderProviders();
-    await waitFor(() => expect(screen.getByTestId('sync')).toHaveTextContent('running:SYNC_BATCH_TOO_LARGE'));
+    await waitFor(() => expect(screen.getByTestId('sync')).toHaveTextContent('running:RATE_LIMITED'));
     expect(await hasPending('u1')).toBe(true);
   });
 

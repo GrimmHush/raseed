@@ -7,6 +7,9 @@
     "incomingTransfers": "Incoming transfers"
   },
   "sync": {
+    "idConflictConfirm": "Retry anyway",
+    "idConflictBody": "Its id was already used on the server. Check the item card first: if the movement is there, discard this entry instead. Retry sends it again under a new id, and may record it twice.",
+    "idConflictTitle": "This entry may already be recorded",
     "title": "Sync",
     "statusTitle": "Sync status",
     "offline": "Offline — entries will sync when the connection returns.",
@@ -79,11 +82,12 @@
     "empty": "No incoming transfers are saved on this phone."
   },
   "reasons": {
+    "SYNC_STUCK": "This entry was set aside so your other entries could sync: the server did not take it after several tries. Last error: {{reason}} Retry sends it again; if it keeps failing, discard it and enter it again.",
     "insufficient": "Not enough stock: {{available}} {{unit}} available, {{requested}} {{unit}} requested.",
     "insufficientLater": "Not enough stock: recorded on {{date}}, this entry would leave a later movement of this item short (the stock would go below zero after it).",
     "BACKDATE_NOT_ALLOWED": "By the time it synced, this date was older than your back-dating limit. A stores manager must record it: copy the details and send them.",
     "SYNC_WRONG_DEVICE": "This entry was saved under a different device id (this phone's storage was reset, or it came from another device). Retry sends it again from this phone.",
-    "SYNC_ID_CONFLICT": "This entry's id was already used for a different entry. Retry sends it again under a new id."
+    "SYNC_ID_CONFLICT": "This entry's id was already used, so it may already be recorded. Check the item card first, and discard this entry if the movement is there."
   },
   "retry": {
     "title": "Edit and retry",

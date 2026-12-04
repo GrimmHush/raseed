@@ -53,19 +53,27 @@ export type SyncResultStatusValue = (typeof SyncResultStatus)[keyof typeof SyncR
  * One command's outcome. APPLIED and DUPLICATE carry `resultId` (the movement, or the transfer for
  * TRANSFER_RECEIVE). REJECTED carries the error `code`, its `details`, and `fields` for a
  * VALIDATION_FAILED. A command with no result (the batch stopped on an unexpected error) stays queued.
+ *
+ * The schema is what a client accepts, so `status` takes any string (final wave M-3): a client older than
+ * the server leaves a command with a status it does not know queued, rather than refusing the whole
+ * response and with it the answers it does understand. `SyncResult`, what the server sends, stays the
+ * closed set.
  */
 export const syncResultSchema = z.object({
   id: z.string(),
-  status: z.nativeEnum(SyncResultStatus),
+  status: z.union([z.nativeEnum(SyncResultStatus), z.string()]),
   resultId: z.string().optional(),
   code: z.string().optional(),
   details: z.record(z.unknown()).optional(),
   fields: z.array(z.object({ path: z.string(), code: z.string() })).optional(),
 });
-export type SyncResult = z.infer<typeof syncResultSchema>;
+/** A result as a client parses it: `status` may be one this build does not know. */
+export type SyncResultReceived = z.infer<typeof syncResultSchema>;
+export type SyncResult = Omit<SyncResultReceived, 'status'> & { status: SyncResultStatusValue };
 
 export const syncResponseSchema = z.object({ results: z.array(syncResultSchema) });
-export type SyncResponse = z.infer<typeof syncResponseSchema>;
+export type SyncResponseReceived = z.infer<typeof syncResponseSchema>;
+export type SyncResponse = { results: SyncResult[] };
 
 /** B4: how far back, and how many per project, the snapshot's returnable issues reach. */
 export const SYNC_RETURNABLE_DAYS = 90;
