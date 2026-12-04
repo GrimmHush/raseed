@@ -7,6 +7,35 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-066 — Design-kit rules for every screen after the redesign
+
+**Date:** 2026-12-05
+**Status:** Decided (landing page and redesign, Task 12).
+
+**Context.** The redesign gave the app one teal look: tokens in `tailwind.config.ts`, a sidebar and
+drawer shell (`AppShell`), and a small kit in `apps/web/src/components/ui/`. Screens that go around
+the kit would bring back the mixed blues, greys and one-off spacings the redesign removed.
+
+**Decision.** A new or changed screen follows these rules:
+- The page title and its actions come from `PageHeader`. One `<h1>` per page.
+- Grouped content sits in `Card`. Counts and figures use `StatTile`. Empty lists use `EmptyState`.
+- Status and category labels use `Badge`, with a status tone. Nothing hand-rolls a pill.
+- Tables use the class strings in `table.ts` (`TH`, `TD`, `TD_NUM`, and the row and wrapper classes).
+- Dialogs use `Dialog`, not a hand-made overlay.
+- No ad-hoc colours: no hex values, no raw Tailwind palette classes such as `bg-red-700` or
+  `text-blue-600`. Use the tokens (`brand`, `surface`, `ink`, and the `danger`, `warning` and `success`
+  scales). Charts use brand teal.
+- Spacing and shape come from the tokens (`rounded-card`, `rounded-control`, `shadow-card`).
+- Logical CSS only (`pnpm lint:rtl`), as before.
+- Browser specs assert token classes (`bg-danger-700`), never palette classes, and find navigation
+  by role and name so they hold at desktop (sidebar) and phone (drawer) widths.
+
+**Consequences.** A reviewer can reject a screen on these rules alone. The kit is the place to change
+the look: a change to a token or a kit component reaches every screen. The kit is not yet enforced by
+a lint rule; that is review work for now.
+
+---
+
 ## D-065 — Logged-out `/` is the landing page, for everyone
 
 **Date:** 2026-12-05

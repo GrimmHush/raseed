@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { flushSync } from 'react-dom';
 import { ERROR_CODES, formatInt, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useApi, type Project, type User, type UserList } from '../api/queries';
@@ -100,9 +101,11 @@ export function Users() {
     // In this order, and synchronously: focus() on an element inside an inert subtree is ignored,
     // so inert must be lifted before focus is handed back, whatever order effects would run in.
     pageRef.current?.removeAttribute('inert');
+    // The dialog is a native modal: while it is in the top layer the page behind it cannot take focus, so
+    // it must be gone (flushed out of the tree) before focus is handed back.
+    flushSync(() => setIssued(null));
     openerRef.current?.focus();
     openerRef.current = null;
-    setIssued(null);
   }
 
   function chooseProject(id: string) {
