@@ -86,6 +86,8 @@ describe('SyncIndicator (D-046)', () => {
     });
     renderIndicator();
     await waitFor(() => expect(screen.getByTestId('sync-status')).toHaveTextContent('Online'));
+    // a token shade that exists (success-500 would render no colour)
+    expect(screen.getByTestId('sync-status').previousElementSibling).toHaveClass('bg-success-600');
     expect(screen.queryByTestId('sync-pending')).toBeNull();
     await seed(1);
     await waitFor(() => expect(screen.getByTestId('sync-pending')).toHaveTextContent('1 waiting to sync'));
