@@ -195,6 +195,8 @@ describe('parseEnv', () => {
     it('refuses TRUST_PROXY=0 in production (behind a proxy every client shares one rate-limit bucket)', () => {
       expect(() => parseEnv({ ...prod, TRUST_PROXY: '0' })).toThrow(/TRUST_PROXY: .*production/);
       expect(() => parseEnv({ ...prod, TRUST_PROXY: undefined })).toThrow(/TRUST_PROXY: .*production/);
+      expect(() => parseEnv({ ...prod, TRUST_PROXY: '00' })).toThrow(/TRUST_PROXY: .*production/);
+      expect(() => parseEnv({ ...prod, TRUST_PROXY: ' 0' })).toThrow(/TRUST_PROXY/);
       expect(parseEnv({ ...prod, TRUST_PROXY: '2' }).TRUST_PROXY).toBe(2);
     });
 
@@ -214,6 +216,11 @@ describe('parseEnv', () => {
 
     it('refuses an app DATABASE_URL without connection_limit in production', () => {
       expect(() => parseEnv({ ...prod, DATABASE_URL: 'postgresql://raseed_app:p@db:5432/raseed?schema=public' })).toThrow(/DATABASE_URL: .*connection_limit/);
+    });
+
+    it.each(['0', '00'])('refuses connection_limit=%s in production (a pool of zero serves nothing)', (zero) => {
+      expect(() => parseEnv({ ...prod, DATABASE_URL: `postgresql://raseed_app:p@db:5432/raseed?schema=public&connection_limit=${zero}` })).toThrow(/DATABASE_URL: .*connection_limit/);
+      expect(parseEnv({ ...prod, DATABASE_URL: 'postgresql://raseed_app:p@db:5432/raseed?connection_limit=1' }).NODE_ENV).toBe('production');
     });
 
     it('lists every problem at once', () => {
