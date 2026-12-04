@@ -25,6 +25,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { CustomFieldInputs, customFieldsBody, customFieldValues, useCustomFieldDefinitions, type CustomFieldIssue } from '../components/CustomFieldInputs';
 import { isolateName } from '../components/isolateName';
 import { ItemPicker } from '../components/ItemPicker';
+import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { AdjustmentFields } from '../components/movement-fields/AdjustmentFields';
 import { IssueFields, NO_TAGS, resolveTags, type TagField, type Tags } from '../components/movement-fields/IssueFields';
 import { ReturnFields } from '../components/movement-fields/ReturnFields';
@@ -788,7 +789,7 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
               <Field id="approval-reason" label={t('movements:entry.overPlan.reason')} error={approvalReasonError ? t('movements:entry.errors.changeReason') : undefined}>
                 <Input className="min-h-11" value={approvalReason} onChange={(event) => { setApprovalReason(event.target.value); setApprovalReasonError(false); }} />
               </Field>
-              <Button loading={saving} className="min-h-11" onClick={() => void requestApproval()}>{t('movements:entry.overPlan.request')}</Button>
+              <Button writes loading={saving} className="min-h-11" onClick={() => void requestApproval()}>{t('movements:entry.overPlan.request')}</Button>
             </section>
           )}
           {overIssue && item && shownAvailable !== null && (
@@ -857,7 +858,8 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
         </Field>
       )}
 
-      <Button type="submit" loading={saving} className="min-h-11 w-full">
+      <ReadOnlyReason />
+      <Button type="submit" writes loading={saving} className="min-h-11 w-full">
         {t(mode === 'correct' ? 'movements:entry.mode.submitCorrection' : mode === 'request' ? 'movements:entry.mode.submitRequest' : retry ? 'offline:retry.submit' : 'movements:entry.submit')}
       </Button>
     </form>

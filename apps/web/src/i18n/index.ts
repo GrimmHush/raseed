@@ -18,6 +18,8 @@ import arImports from '../locales/ar/imports.json';
 import enGuide from '../locales/en/guide.json';
 import arGuide from '../locales/ar/guide.json';
 import enOffline from '../locales/en/offline.json';
+import enBilling from '../locales/en/billing.json';
+import arBilling from '../locales/ar/billing.json';
 import arOffline from '../locales/ar/offline.json';
 import arReports from '../locales/ar/reports.json';
 import arAlerts from '../locales/ar/alerts.json';
@@ -36,8 +38,8 @@ export const LOCALE_STORAGE_KEY = 'raseed.locale';
 const STORAGE_KEY = LOCALE_STORAGE_KEY;
 
 const resources = {
-  en: { common: enCommon, auth: enAuth, errors: enErrors, settings: enSettings, catalog: enCatalog, movements: enMovements, transfers: enTransfers, plan: enPlan, assets: enAssets, alerts: enAlerts, reports: enReports, imports: enImports, guide: enGuide, offline: enOffline },
-  ar: { common: arCommon, auth: arAuth, errors: arErrors, settings: arSettings, catalog: arCatalog, movements: arMovements, transfers: arTransfers, plan: arPlan, assets: arAssets, alerts: arAlerts, reports: arReports, imports: arImports, guide: arGuide, offline: arOffline },
+  en: { common: enCommon, auth: enAuth, errors: enErrors, settings: enSettings, catalog: enCatalog, movements: enMovements, transfers: enTransfers, plan: enPlan, assets: enAssets, alerts: enAlerts, reports: enReports, imports: enImports, guide: enGuide, offline: enOffline, billing: enBilling },
+  ar: { common: arCommon, auth: arAuth, errors: arErrors, settings: arSettings, catalog: arCatalog, movements: arMovements, transfers: arTransfers, plan: arPlan, assets: arAssets, alerts: arAlerts, reports: arReports, imports: arImports, guide: arGuide, offline: arOffline, billing: arBilling },
 } as const;
 
 function isLocale(value: unknown): value is LocaleValue {
@@ -69,7 +71,7 @@ export async function initI18n(): Promise<i18n> {
       lng,
       fallbackLng: Locale.AR,
       defaultNS: 'common',
-      ns: ['common', 'auth', 'errors', 'settings', 'catalog', 'movements', 'transfers', 'plan', 'assets', 'alerts', 'reports', 'imports', 'guide', 'offline'],
+      ns: ['common', 'auth', 'errors', 'settings', 'catalog', 'movements', 'transfers', 'plan', 'assets', 'alerts', 'reports', 'imports', 'guide', 'offline', 'billing'],
       interpolation: { escapeValue: false },
       returnNull: false,
     });

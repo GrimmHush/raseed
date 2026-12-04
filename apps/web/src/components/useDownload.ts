@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ERROR_CODES, formatInt, type LocaleValue } from '@raseed/shared';
 import { ApiError, type DownloadedFile } from '../api/client';
 import { useErrorText } from '../auth/formErrors';
+import { useCanWrite } from '../auth/useSubscription';
 
 /** Hands the blob to the browser under the server's filename. */
 export function saveFile({ blob, filename }: DownloadedFile): void {
@@ -21,10 +22,11 @@ export function saveFile({ blob, filename }: DownloadedFile): void {
 /**
  * Runs a file download (report PDF/Excel, item card PDF) and keeps its busy flag and error text.
  * REPORT_TOO_LARGE names its count; every other code, EXPORT_FAILED (HTTP 503) included, is the
- * errors.json text for its code.
+ * errors.json text for its code. A read-only subscription (D-049, D-054) refuses without making a request.
  */
 export function useDownload() {
-  const { t, i18n } = useTranslation('reports');
+  const { t, i18n } = useTranslation(['reports', 'billing']);
+  const canWrite = useCanWrite();
   const { forError } = useErrorText();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -39,6 +41,12 @@ export function useDownload() {
   const run = useCallback(
     async (get: () => Promise<DownloadedFile>) => {
       const mine = ++latest.current;
+      if (!canWrite) {
+        // D-049: a read-only company may not export. Refused here without a request; the server refuses it too.
+        setBusy(false);
+        setError(t('billing:readOnly.download'));
+        return;
+      }
       setBusy(true);
       setError(null);
       try {
@@ -48,7 +56,7 @@ export function useDownload() {
         if (mine !== latest.current) return;
         const count = failure instanceof ApiError ? failure.details?.count : undefined;
         if (failure instanceof ApiError && failure.code === ERROR_CODES.REPORT_TOO_LARGE && typeof count === 'number') {
-          setError(t('tooLarge', { n: formatInt(count, i18n.language as LocaleValue) }));
+          setError(t('reports:tooLarge', { n: formatInt(count, i18n.language as LocaleValue) }));
         } else {
           setError(forError(failure));
         }
@@ -56,7 +64,7 @@ export function useDownload() {
         if (mine === latest.current) setBusy(false);
       }
     },
-    [forError, i18n.language, t],
+    [canWrite, forError, i18n.language, t],
   );
 
   return { busy, error, run, clear };

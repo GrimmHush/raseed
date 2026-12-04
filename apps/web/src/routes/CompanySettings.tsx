@@ -6,6 +6,7 @@ import { useApi, type CompanySettings as Settings } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
+import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -145,7 +146,8 @@ export function CompanySettings() {
                 </label>
               ))}
             </fieldset>
-            <Button type="submit" loading={saving}>{t('common:actions.save')}</Button>
+            <ReadOnlyReason />
+            <Button type="submit" writes loading={saving}>{t('common:actions.save')}</Button>
           </form>
         )}
       </main>

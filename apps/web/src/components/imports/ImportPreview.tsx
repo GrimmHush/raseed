@@ -306,7 +306,7 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
       )}
 
       {!committed && (
-        <Button className="min-h-11" disabled={!canConfirm} loading={busy} onClick={() => void commit()}>
+        <Button writes className="min-h-11" disabled={!canConfirm} loading={busy} onClick={() => void commit()}>
           {t('preview.confirm')}
         </Button>
       )}

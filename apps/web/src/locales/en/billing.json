@@ -1,0 +1,17 @@
+{
+  "readOnly": {
+    "reason": "Your subscription is read-only, so changes are turned off.",
+    "download": "Your subscription is read-only, so downloads are turned off."
+  },
+  "banner": {
+    "trialing_one": "Trial ends in {{count}} day",
+    "trialing_other": "Trial ends in {{count}} days",
+    "grace_one": "Payment overdue: read-only in {{count}} day",
+    "grace_other": "Payment overdue: read-only in {{count}} days",
+    "readOnly": "Your subscription has expired: the app is read-only.",
+    "cancelled": "Your subscription is cancelled: the app is read-only.",
+    "goToBilling": "Go to billing",
+    "askManager": "Ask your manager",
+    "dismiss": "Dismiss"
+  }
+}

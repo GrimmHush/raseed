@@ -20,7 +20,6 @@
     "noMovers": "لا توجد أصناف للعرض",
     "valueByProject": "القيمة حسب المشروع"
   },
-  "subscription": { "trialing": "فترة تجريبية — تبقى {{days}} يوم", "grace": "الدفع متأخر", "readOnly": "للقراءة فقط: انتهى الاشتراك" },
   "customFields": {
     "none": "غير محدد",
     "choose": "اختر…",

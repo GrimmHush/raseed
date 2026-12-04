@@ -9,6 +9,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { AppHeader } from '../components/AppHeader';
 import { CustomFieldInputs, customFieldsBody, customFieldValues, useCustomFieldDefinitions, type CustomFieldIssue } from '../components/CustomFieldInputs';
 import { displayName } from '../components/itemName';
+import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { ProjectMinTable } from '../components/ProjectMinTable';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
@@ -295,8 +296,9 @@ function ItemEditor({ itemId, categories, initial, initialCustom, codeLockedAtSt
         </div>
       )}
 
+      <ReadOnlyReason />
       <div className="flex items-center gap-3">
-        <Button type="submit" loading={saving}>{t('common:actions.save')}</Button>
+        <Button type="submit" writes loading={saving}>{t('common:actions.save')}</Button>
         <Link to="/items" className="flex min-h-11 items-center px-3 text-sm font-semibold text-brand-700 hover:underline">
           {t('common:actions.cancel')}
         </Link>

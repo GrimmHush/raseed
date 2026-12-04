@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useApi } from '../api/queries';
 import { useErrorText } from '../auth/formErrors';
 import { isValidReason } from './movementBody';
+import { ReadOnlyReason } from './ReadOnlyReason';
 import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
 import { Field } from './ui/Field';
@@ -73,9 +74,10 @@ export function VoidDialog({ movementId, onClose, onVoided }: {
         <Field id="void-reason" label={t('movements:void.reason')} error={invalid ? t('movements:void.reasonInvalid') : undefined}>
           <Input className="min-h-11" value={reason} onChange={(event) => setReason(event.target.value)} />
         </Field>
+        <ReadOnlyReason />
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="ghost" className="min-h-11" onClick={() => ref.current?.close()}>{t('common:actions.cancel')}</Button>
-          <Button type="submit" loading={saving} className="min-h-11">{t('movements:void.confirm')}</Button>
+          <Button type="submit" writes loading={saving} className="min-h-11">{t('movements:void.confirm')}</Button>
         </div>
       </form>
     </dialog>

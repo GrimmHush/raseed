@@ -6,6 +6,7 @@ import { useApi, type Project, type ProjectLists as Lists } from '../api/queries
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
+import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
@@ -55,6 +56,7 @@ export function ProjectLists() {
           {project ? t('settings:lists.title', { name: project.name, interpolation: { escapeValue: false } }) : t('settings:projects.title')}
         </h1>
         <p className="text-sm text-slate-600">{t('settings:lists.intro')}</p>
+        <ReadOnlyReason />
 
         {loadError && (
           <div className="space-y-2">
@@ -131,6 +133,7 @@ function KindSection({ projectId, kind, lists, onChanged }: {
               <bdi className="text-slate-900">{entry.value}</bdi>
               <Button
                 variant="ghost"
+                writes
                 className="min-h-11"
                 aria-label={t('lists.remove', { value: entry.value, interpolation: { escapeValue: false } })}
                 onClick={() => void onRemove(entry.id)}
@@ -147,7 +150,7 @@ function KindSection({ projectId, kind, lists, onChanged }: {
             <Input className="min-h-11" value={value} onChange={(event) => setValue(event.target.value)} />
           </Field>
         </div>
-        <Button type="submit" loading={saving} className="mt-7 min-h-11">{t('lists.add')}</Button>
+        <Button type="submit" writes loading={saving} className="mt-7 min-h-11">{t('lists.add')}</Button>
       </form>
     </section>
   );

@@ -9,6 +9,7 @@ import { newId } from '../auth/deviceId';
 import { serverFields, useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
 import { displayName } from '../components/itemName';
+import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { instantFor, isValidReason, nearBackdateLimit } from '../components/movementBody';
 import { TransferStatusBadge } from '../components/TransferStatusBadge';
 import { westernDigits } from '../components/westernDigits';
@@ -121,7 +122,7 @@ export function TransferDetail() {
               />
             )}
             {view.canCancel && !offline && (
-              <Button variant="ghost" className="min-h-11 text-red-700" onClick={() => setCancelling(true)}>{t('transfers:cancel.open')}</Button>
+              <Button variant="ghost" writes className="min-h-11 text-red-700" onClick={() => setCancelling(true)}>{t('transfers:cancel.open')}</Button>
             )}
             {cancelling && (
               <CancelDialog
@@ -343,7 +344,8 @@ function ReceiveForm({ view, onReceived, onQueued, onStale }: {
       <Field id="receive-date" label={t('transfers:receive.date')} error={dateBad ? t('transfers:receive.errors.occurredAt') : undefined}>
         <Input ltr type="date" className="min-h-11" value={date} max={dayInZone(new Date(), timeZone)} onChange={(event) => { commandId.current = null; setDate(event.target.value); }} />
       </Field>
-      <Button type="submit" loading={saving} className="min-h-11 w-full">{t('transfers:receive.confirm')}</Button>
+      <ReadOnlyReason />
+      <Button type="submit" writes loading={saving} className="min-h-11 w-full">{t('transfers:receive.confirm')}</Button>
     </form>
   );
 }
@@ -404,9 +406,10 @@ function CancelDialog({ transferId, onClose, onCancelled, onStale }: {
         <Field id="cancel-reason" label={t('transfers:cancel.reason')} error={invalid ? t('transfers:cancel.reasonInvalid') : undefined}>
           <Input className="min-h-11" value={reason} onChange={(event) => setReason(event.target.value)} />
         </Field>
+        <ReadOnlyReason />
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="ghost" className="min-h-11" onClick={() => ref.current?.close()}>{t('transfers:cancel.keep')}</Button>
-          <Button type="submit" loading={saving} className="min-h-11">{t('transfers:cancel.confirm')}</Button>
+          <Button type="submit" writes loading={saving} className="min-h-11">{t('transfers:cancel.confirm')}</Button>
         </div>
       </form>
     </dialog>

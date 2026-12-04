@@ -17,3 +17,11 @@
     @apply bg-slate-50 text-slate-900 antialiased;
   }
 }
+
+/* D-054 (M6-j): a read-only company may not print its data either. SubscriptionProvider sets data-readonly on
+   the root while the subscription is not writable; a screen's content is then left off the page. */
+@media print {
+  html[data-readonly] main {
+    display: none;
+  }
+}

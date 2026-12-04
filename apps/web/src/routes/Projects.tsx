@@ -6,7 +6,9 @@ import { ApiError } from '../api/client';
 import { useApi, type Project, type ProjectList } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
+import { useCanWrite } from '../auth/useSubscription';
 import { AppHeader } from '../components/AppHeader';
+import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
@@ -22,6 +24,7 @@ const TOGGLES: readonly ProjectToggle[] = ['requireApprovalOverPlan', 'storekeep
  * and the box keeps the stored value.
  */
 function ProjectSettings({ project, onSaved }: { project: Project; onSaved: (next: Project) => void }) {
+  const canWrite = useCanWrite();
   const { t } = useTranslation('settings');
   const api = useApi();
   const { forError } = useErrorText();
@@ -51,7 +54,7 @@ function ProjectSettings({ project, onSaved }: { project: Project; onSaved: (nex
             type="checkbox"
             className="size-5"
             checked={project[key]}
-            disabled={busy !== null}
+            disabled={busy !== null || !canWrite}
             onChange={(event) => void toggle(key, event.target.checked)}
           />
           {t(`projects.${key}`)}
@@ -132,6 +135,7 @@ export function Projects() {
       <AppHeader />
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <h1 className="text-2xl font-bold text-slate-900">{t('settings:projects.title')}</h1>
+        {(canAdd || canEditSettings) && <ReadOnlyReason />}
 
         {loadError && (
           <div className="space-y-2">
@@ -195,7 +199,7 @@ export function Projects() {
                 onChange={(event) => setName(event.target.value)}
               />
             </Field>
-            <Button type="submit" loading={saving} disabled={limitReached}>{t('settings:projects.add')}</Button>
+            <Button type="submit" writes loading={saving} disabled={limitReached}>{t('settings:projects.add')}</Button>
           </form>
         )}
       </main>
