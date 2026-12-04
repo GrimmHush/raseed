@@ -21,6 +21,7 @@ import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { newId } from '../auth/deviceId';
 import { customFieldIssues, serverFields, useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { CustomFieldInputs, customFieldsBody, customFieldValues, useCustomFieldDefinitions, type CustomFieldIssue } from '../components/CustomFieldInputs';
 import { isolateName } from '../components/isolateName';
 import { ItemPicker } from '../components/ItemPicker';
@@ -120,7 +121,10 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
   const given = (useLocation().state as { movement?: MovementPrefill } | null)?.movement;
   const retryId = useSearchParams()[0].get('retry');
   const retrying = mode === 'create' && Boolean(retryId);
-  const [retry, setRetry] = useState<{ issueId: string; prefill: RetryPrefill } | null>(null);
+  const navigate = useNavigate();
+  const [retry, setRetry] = useState<{ issueId: string; prefill: RetryPrefill; idConflict: boolean } | null>(null);
+  // Ruling F-9: the issue whose "may already be recorded" confirmation the user has accepted.
+  const [confirmedId, setConfirmedId] = useState<string | null>(null);
   const [retryError, setRetryError] = useState(false);
   // A movement of a type this form cannot record (a void, a transfer leg) is as unusable as none at all.
   const movement = given && ENTRY_TYPES.has(given.type) ? given : undefined;
@@ -200,7 +204,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
         if (!live) return;
         loadedRetry.current = key;
         setPrefillItem(found);
-        setRetry({ issueId: issue.id, prefill });
+        setRetry({ issueId: issue.id, prefill, idConflict: issue.code === ERROR_CODES.SYNC_ID_CONFLICT });
       } catch {
         if (live) setRetryError(true);
       }
@@ -213,6 +217,8 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
     ? Boolean(retry && retry.issueId === retryId && prefillItem && !retryError)
     : mode === 'create' || Boolean(movement && prefillItem);
 
+  // Ruling F-9: an id the server already holds may be this very entry, recorded; the form opens only after the user confirms.
+  const confirming = retrying && ready && Boolean(retry?.idConflict) && confirmedId !== retryId;
   const title = mode === 'correct' ? 'movements:entry.mode.correctTitle' : mode === 'request' ? 'movements:entry.mode.requestTitle' : retrying ? 'offline:retry.title' : 'movements:entry.title';
   return (
     <div className="min-h-dvh">
@@ -233,7 +239,17 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
             <Button variant="ghost" className="min-h-11" onClick={() => setAttempt((n) => n + 1)}>{t('common:actions.retry')}</Button>
           </div>
         )}
-        {session && projects && ready && (projects.length === 0
+        {confirming && retry && (
+          <ConfirmDialog
+            id={`retry-${retry.issueId}`}
+            title={t('offline:sync.idConflictTitle')}
+            body={t('offline:sync.idConflictBody')}
+            confirm={t('offline:sync.idConflictConfirm')}
+            onCancel={() => void navigate('/sync')}
+            onConfirm={() => setConfirmedId(retry.issueId)}
+          />
+        )}
+        {session && projects && ready && !confirming && (projects.length === 0
           ? <p className="text-slate-600">{t('movements:entry.noProjects')}</p>
           : <EntryForm key={retrying ? retry?.issueId : undefined} projects={projects} backdateLimitDays={backdateLimitDays} hiddenIssueFields={hiddenIssueFields} mode={mode} movement={movement} initialItem={prefillItem} retry={retrying ? retry : null} />)}
       </main>
