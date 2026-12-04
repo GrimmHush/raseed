@@ -13,7 +13,7 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
-import { TABLE, TABLE_WRAP, TD, TD_NUM, TH } from '../components/ui/table';
+import { TABLE, TABLE_WRAP, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
 
 /**
  * Assets (HANDOVER 7.7, D-028): company-wide equipment. Total, assigned, lost, available and value are
@@ -74,12 +74,12 @@ export function Assets() {
                   <tr>
                     <th scope="col" className={TH}>{t('assets:name')}</th>
                     <th scope="col" className={TH}>{t('assets:category')}</th>
-                    <th scope="col" className={TH}>{t('assets:total')}</th>
-                    <th scope="col" className={TH}>{t('assets:assigned')}</th>
-                    <th scope="col" className={TH}>{t('assets:lost')}</th>
-                    <th scope="col" className={TH}>{t('assets:available')}</th>
-                    <th scope="col" className={TH}>{t('assets:unitPrice')}</th>
-                    <th scope="col" className={TH}>{t('assets:value')}</th>
+                    <th scope="col" className={TH_NUM}>{t('assets:total')}</th>
+                    <th scope="col" className={TH_NUM}>{t('assets:assigned')}</th>
+                    <th scope="col" className={TH_NUM}>{t('assets:lost')}</th>
+                    <th scope="col" className={TH_NUM}>{t('assets:available')}</th>
+                    <th scope="col" className={TH_NUM}>{t('assets:unitPrice')}</th>
+                    <th scope="col" className={TH_NUM}>{t('assets:value')}</th>
                   </tr>
                 </thead>
                 <tbody>

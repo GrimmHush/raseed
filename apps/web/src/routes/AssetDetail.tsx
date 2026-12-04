@@ -13,7 +13,7 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
-import { TABLE, TABLE_WRAP, TD, TD_NUM, TH } from '../components/ui/table';
+import { TABLE, TABLE_WRAP, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
 
 /**
  * One asset with its full history, newest first as the server orders it (D-028). A stores manager may
@@ -105,7 +105,7 @@ export function AssetDetail() {
         {asset && (
           <>
             <PageHeader
-              title={asset.name}
+              title={<bdi>{asset.name}</bdi>}
               subtitle={asset.active ? undefined : <InactiveBadge />}
               actions={canWrite && (
                 <>
@@ -161,7 +161,7 @@ export function AssetDetail() {
                     <thead>
                       <tr>
                         <th scope="col" className={TH}>{t('assets:issued')}</th>
-                        <th scope="col" className={TH}>{t('assets:qty')}</th>
+                        <th scope="col" className={TH_NUM}>{t('assets:qty')}</th>
                         <th scope="col" className={TH}>{t('assets:to')}</th>
                         <th scope="col" className={TH}>{t('assets:issuedBy')}</th>
                         <th scope="col" className={TH}>{t('assets:expectedReturn')}</th>

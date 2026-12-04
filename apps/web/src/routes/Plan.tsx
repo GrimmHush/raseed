@@ -19,7 +19,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { SelectField } from '../components/ui/SelectField';
-import { TABLE, TABLE_WRAP, TD, TD_NUM, TH } from '../components/ui/table';
+import { TABLE, TABLE_WRAP, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
 import { westernDigits } from '../components/westernDigits';
 
 const PLAN_TAGS: readonly TagField[] = ['block', 'element'];
@@ -273,12 +273,12 @@ export function Plan() {
                     <th scope="col" className={TH}>{t('plan:item')}</th>
                     <th scope="col" className={TH}>{t('plan:block')}</th>
                     <th scope="col" className={TH}>{t('plan:element')}</th>
-                    <th scope="col" className={TH}>{t('plan:planned')}</th>
-                    <th scope="col" className={TH}>{t('plan:issued')}</th>
-                    <th scope="col" className={TH}>{t('plan:returned')}</th>
-                    <th scope="col" className={TH}>{t('plan:actual')}</th>
-                    <th scope="col" className={TH}>{t('plan:remaining')}</th>
-                    <th scope="col" className={TH}>{t('plan:pctUsed')}</th>
+                    <th scope="col" className={TH_NUM}>{t('plan:planned')}</th>
+                    <th scope="col" className={TH_NUM}>{t('plan:issued')}</th>
+                    <th scope="col" className={TH_NUM}>{t('plan:returned')}</th>
+                    <th scope="col" className={TH_NUM}>{t('plan:actual')}</th>
+                    <th scope="col" className={TH_NUM}>{t('plan:remaining')}</th>
+                    <th scope="col" className={TH_NUM}>{t('plan:pctUsed')}</th>
                     {canEdit && <th scope="col" className={TH}><span className="sr-only">{t('plan:actions')}</span></th>}
                   </tr>
                 </thead>
@@ -296,12 +296,12 @@ export function Plan() {
                       </th>
                       <td className={`${TD} align-top`}>{row.block ? <bdi>{row.block}</bdi> : t('plan:any')}</td>
                       <td className={`${TD} align-top`}>{row.element ? <bdi>{row.element}</bdi> : t('plan:any')}</td>
-                      <td className={`${TD_NUM} text-start align-top`}>{formatQty(row.planned, locale)} <bdi>{row.item.unit}</bdi></td>
-                      <td className={`${TD_NUM} text-start align-top`}>{formatQty(row.issued, locale)}</td>
-                      <td className={`${TD_NUM} text-start align-top`}>{formatQty(row.returned, locale)}</td>
-                      <td className={`${TD_NUM} text-start align-top`}>{formatQty(row.actual, locale)}</td>
-                      <td className={`${TD_NUM} text-start align-top`}>{formatQty(row.remaining, locale)}</td>
-                      <td className={`${TD_NUM} text-start align-top`}>{t('plan:percent', { value: formatQty(row.pctUsed, locale) })}</td>
+                      <td className={`${TD_NUM} align-top`}>{formatQty(row.planned, locale)} <bdi>{row.item.unit}</bdi></td>
+                      <td className={`${TD_NUM} align-top`}>{formatQty(row.issued, locale)}</td>
+                      <td className={`${TD_NUM} align-top`}>{formatQty(row.returned, locale)}</td>
+                      <td className={`${TD_NUM} align-top`}>{formatQty(row.actual, locale)}</td>
+                      <td className={`${TD_NUM} align-top`}>{formatQty(row.remaining, locale)}</td>
+                      <td className={`${TD_NUM} align-top`}>{t('plan:percent', { value: formatQty(row.pctUsed, locale) })}</td>
                       {canEdit && <td className={`${TD} align-top`}><LineActions row={row} onChanged={load} /></td>}
                     </tr>
                   ))}

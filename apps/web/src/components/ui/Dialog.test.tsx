@@ -57,4 +57,9 @@ describe('Dialog', () => {
     });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
+
+  it('points aria-describedby at the body element when asked', () => {
+    render(<Dialog open onClose={() => {}} title="T" describedBy="why"><p id="why">Because.</p></Dialog>);
+    expect(screen.getByRole('dialog', { name: 'T' })).toHaveAccessibleDescription('Because.');
+  });
 });

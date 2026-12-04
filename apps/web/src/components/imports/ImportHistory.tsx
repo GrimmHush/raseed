@@ -5,7 +5,7 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { EmptyState } from '../ui/EmptyState';
-import { TABLE, TABLE_WRAP, TD, TD_NUM, TH } from '../ui/table';
+import { TABLE, TABLE_WRAP, TD, TD_NUM, TH, TH_NUM } from '../ui/table';
 
 interface ImportHistoryProps {
   items: readonly ImportJobListItem[];
@@ -37,7 +37,7 @@ export function ImportHistory({ items, projectNames, userNames, onOpen }: Import
             <thead>
               <tr>
                 {(['kind', 'project', 'file', 'status', 'rows', 'date', 'who'] as const).map((key) => (
-                  <th key={key} scope="col" className={`${TH} ${key === 'rows' ? 'text-end' : 'text-start'}`}>
+                  <th key={key} scope="col" className={key === 'rows' ? TH_NUM : TH}>
                     {t(`history.${key}`)}
                   </th>
                 ))}

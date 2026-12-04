@@ -51,10 +51,10 @@ export function TemporaryPasswordDialog({ userName, password, onDone }: Props) {
   return (
     // Escape reaches Dialog's cancel handler, whose onClose here is a deliberate no-op; a native modal
     // dialog has no backdrop click, and it keeps focus inside itself.
-    <Dialog open onClose={() => {}} title={isolateName(t, 'users.password.title', userName)}>
+    <Dialog open onClose={() => {}} describedBy="temp-password-body" title={isolateName(t, 'users.password.title', userName)}>
       <div ref={dialogRef} className="space-y-4">
         <div className="space-y-3">
-          <p className="text-sm text-ink-muted">{t('users.password.body')}</p>
+          <p id="temp-password-body" className="text-sm text-ink-muted">{t('users.password.body')}</p>
           {/* A password reads left to right whatever the page language. */}
           <code
             dir="ltr" // logical-css-ignore: a generated password is direction-fixed content

@@ -17,7 +17,7 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { PageHeader } from '../components/ui/PageHeader';
-import { TABLE, TABLE_WRAP, TD, TD_NUM, TH } from '../components/ui/table';
+import { TABLE, TABLE_WRAP, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { isNetworkFailure, transferFromCache, useCacheRead } from '../offline/cache';
@@ -185,10 +185,10 @@ function LinesTable({ view, locale }: { view: TransferView; locale: LocaleValue 
           <thead>
             <tr>
               <th scope="col" className={TH}>{t('detail.item')}</th>
-              <th scope="col" className={`${TH} text-end`}>{t('detail.sent')}</th>
-              <th scope="col" className={`${TH} text-end`}>{t('detail.received')}</th>
-              <th scope="col" className={`${TH} text-end`}>{t('detail.short')}</th>
-              <th scope="col" className={`${TH} text-end`}>{t('detail.shortValue')}</th>
+              <th scope="col" className={TH_NUM}>{t('detail.sent')}</th>
+              <th scope="col" className={TH_NUM}>{t('detail.received')}</th>
+              <th scope="col" className={TH_NUM}>{t('detail.short')}</th>
+              <th scope="col" className={TH_NUM}>{t('detail.shortValue')}</th>
             </tr>
           </thead>
           <tbody>
