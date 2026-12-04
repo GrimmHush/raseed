@@ -1,0 +1,88 @@
+import { createHmac } from 'node:crypto';
+import { ERROR_CODES } from '@raseed/shared';
+import { DomainException } from '../../common/errors/domain.exception';
+import { tenantStorage, requireUserId, systemTenantContext, type TenantContext } from '../../tenancy/tenant-context';
+import { isDeadlock } from '../payment-webhook.service';
+import { FakePaymentProvider } from './fake.provider';
+
+const SECRET = 's'.repeat(32);
+const fake = () => new FakePaymentProvider(SECRET, 'http://web.test/');
+const body = JSON.stringify({
+  id: 'evt-1',
+  reference: 'rsd_x_1',
+  amountKes: 10_000,
+  currency: 'KES',
+  status: 'paid',
+  method: 'MPESA',
+  paidAt: '2027-03-01T08:00:00.000Z',
+});
+const sig = (raw: string) => createHmac('sha256', SECRET).update(raw).digest('hex');
+
+function codeOf(fn: () => unknown): string | undefined {
+  try {
+    fn();
+  } catch (e) {
+    return e instanceof DomainException ? e.code : 'OTHER';
+  }
+  return undefined;
+}
+
+describe('FakePaymentProvider (D-052)', () => {
+  it('CARD redirects to the fake checkout with the reference; MPESA is STK_SENT; the method is remembered', async () => {
+    const p = fake();
+    const base = { invoiceId: 'i', amountKes: 1, email: null, callbackUrl: 'x' };
+    await expect(p.initiate({ ...base, reference: 'rsd_a_1', method: 'CARD' })).resolves.toEqual({
+      kind: 'REDIRECT',
+      url: 'http://web.test/billing/fake-checkout?ref=rsd_a_1',
+    });
+    await expect(p.initiate({ ...base, reference: 'rsd_a_2', method: 'MPESA' })).resolves.toEqual({ kind: 'STK_SENT' });
+    expect(p.methodFor('rsd_a_2')).toBe('MPESA');
+    expect(p.methodFor('unknown')).toBe('CARD');
+  });
+
+  it('parses a correctly signed body', () => {
+    expect(fake().parseWebhook(Buffer.from(body), { 'x-fake-signature': sig(body) })).toEqual({
+      eventId: 'evt-1',
+      reference: 'rsd_x_1',
+      amountKes: 10_000,
+      currency: 'KES',
+      paid: true,
+      method: 'MPESA',
+      paidAt: new Date('2027-03-01T08:00:00.000Z'),
+    });
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['not hex', 'zz'],
+    ['short', 'abcd'],
+    ['wrong', sig(`${body} `)],
+  ])('a %s signature is WEBHOOK_SIGNATURE_INVALID', (_label, header) => {
+    expect(codeOf(() => fake().parseWebhook(Buffer.from(body), { 'x-fake-signature': header }))).toBe(ERROR_CODES.WEBHOOK_SIGNATURE_INVALID);
+  });
+
+  it('a signed body that is not JSON, or not the fake shape, is null (ignorable)', () => {
+    for (const raw of ['not json', '{"type":"other"}']) {
+      expect(fake().parseWebhook(Buffer.from(raw), { 'x-fake-signature': sig(raw) })).toBeNull();
+    }
+  });
+});
+
+describe('isDeadlock', () => {
+  it('recognises Prisma P2034 and Postgres 40P01, and nothing else', () => {
+    expect(isDeadlock({ code: 'P2034' })).toBe(true);
+    expect(isDeadlock(new Error('ERROR: deadlock detected (40P01)'))).toBe(true);
+    expect(isDeadlock(new Error('unique constraint'))).toBe(false);
+    expect(isDeadlock(null)).toBe(false);
+  });
+});
+
+describe('system tenant context (A8)', () => {
+  it('has no user, role or home project; requireUserId throws INTERNAL in it and returns the id otherwise', () => {
+    const system = systemTenantContext('c1', 'req-1');
+    expect(system).toEqual({ companyId: 'c1', userId: null, role: null, homeProjectId: null, requestId: 'req-1' });
+    const db = {} as TenantContext['db'];
+    expect(codeOf(() => tenantStorage.run({ ...system, db }, requireUserId))).toBe(ERROR_CODES.INTERNAL);
+    expect(tenantStorage.run({ ...system, userId: 'u1', db }, requireUserId)).toBe('u1');
+  });
+});

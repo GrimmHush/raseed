@@ -60,12 +60,36 @@ const envSchema = z
       .string()
       .transform((v) => v.split(',').map((s) => s.trim()).filter(Boolean))
       .refine((v) => v.length > 0, 'CORS_ORIGINS must list at least one origin'),
+    /** The web app's origin; payment callback and fake-checkout URLs are built on it (D-052). */
     PUBLIC_WEB_URL: z.string().url(),
     MAIL_FROM: z.string().email(),
+
+    /**
+     * The payment provider (D-052). Unset (or empty): none -- the pay endpoint answers
+     * PAYMENT_PROVIDER_UNAVAILABLE and only manual payments work. `fake` is for development and
+     * tests and is refused in production; `paystack` is the first real provider (Task 5c).
+     */
+    PAYMENT_PROVIDER: z.preprocess((v) => (v === '' ? undefined : v), z.enum(['fake', 'paystack']).optional()),
+    /** HMAC-SHA256 key of the fake provider's webhooks. Required when PAYMENT_PROVIDER=fake. */
+    FAKE_PAYMENT_SECRET: z.string().min(16, 'FAKE_PAYMENT_SECRET must be at least 16 characters').optional(),
+    /** Paystack's secret key (API calls and the webhook HMAC). Required when PAYMENT_PROVIDER=paystack. */
+    PAYSTACK_SECRET_KEY: z.string().min(1).optional(),
   })
   .refine((v) => v.JWT_ACCESS_SECRET !== v.JWT_REFRESH_SECRET, {
     message: 'JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must differ',
     path: ['JWT_REFRESH_SECRET'],
+  })
+  .superRefine((v, ctx) => {
+    if (v.PAYMENT_PROVIDER === 'fake' && v.NODE_ENV === 'production') {
+      // D-052: the fake provider marks invoices paid on request. It must never serve real tenants.
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['PAYMENT_PROVIDER'], message: 'fake is refused when NODE_ENV=production' });
+    }
+    if (v.PAYMENT_PROVIDER === 'fake' && !v.FAKE_PAYMENT_SECRET) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['FAKE_PAYMENT_SECRET'], message: 'required when PAYMENT_PROVIDER=fake' });
+    }
+    if (v.PAYMENT_PROVIDER === 'paystack' && !v.PAYSTACK_SECRET_KEY) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['PAYSTACK_SECRET_KEY'], message: 'required when PAYMENT_PROVIDER=paystack' });
+    }
   });
 
 export type Env = z.infer<typeof envSchema>;

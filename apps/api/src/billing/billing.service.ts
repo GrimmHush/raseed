@@ -346,11 +346,19 @@ export class BillingService {
    * D-050, A1, A3: records the payment, then applies the invoice's effect if it still may. Runs in the
    * CURRENT tenant transaction (the webhook's or the platform admin's, Task 5/6).
    *
-   * Order: the provider-event advisory lock (class 4046) and replay check, then the company lock, then
-   * every read. The payment row is always written; it is applied only when the invoice is OPEN, the
+   * Order: the provider-event advisory lock (class 4046) and replay check, then `current()` (which may
+   * write the subscription row through and so take its row lock), then the company lock, then every
+   * read. The payment row is always written; it is applied only when the invoice is OPEN, the
    * amount covers the invoice, and the re-quote at `Clock.now()` (plan, interval, active seats,
    * remaining period) is no more than was paid. Otherwise it is recorded unapplied (`PAYMENT_UNAPPLIED`),
    * the invoice stays as it was, and the outcome says why (Ruling M6-b).
+   *
+   * LOCK ORDER (D-052, Task 4 review): subscription row, then company row -- the order of every
+   * request through the read-only gate, whose `current()` write-through runs before the handler takes
+   * the company lock. Resolving only after `lockCompany` would invert it: a webhook holding the company
+   * lock would wait on the row a boundary-crossing write holds, while that write waits on the company
+   * lock (40P01). The post-lock `current()` stays as the read the decision uses.
+   * **Callers must not take the company lock before calling this**, or the inversion is back.
    */
   async applyPayment(invoiceId: string, payment: PaymentInput): Promise<PaymentOutcome> {
     const db = this.prisma.db;
@@ -366,6 +374,8 @@ export class BillingService {
       if (seen) return { outcome: 'DUPLICATE', paymentId: seen.id, invoiceId: seen.invoiceId };
     }
 
+    // Subscription row first (see LOCK ORDER above); the decision re-reads it under the company lock.
+    await this.current();
     await this.entitlements.lockCompany();
     const invoice = await db.invoice.findFirst({ where: { id: invoiceId } });
     if (!invoice) throw DomainException.notFound('invoice');

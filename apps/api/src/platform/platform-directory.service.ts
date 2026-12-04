@@ -68,12 +68,18 @@ export class PlatformDirectoryService {
     return { inserted: count === 1 };
   }
 
-  /** Sets the outcome of a recorded event once the tenant transaction has committed. */
+  /**
+   * Sets the outcome of a recorded event once the tenant transaction has committed. THROWS when no
+   * row matches (D-052, Task 5a review): the webhook flow always records RECEIVED first, so a missing
+   * row is a bug, not a case to paper over with an upsert. The webhook then answers 500 and the
+   * provider retries; the payment row keeps the retry idempotent (A1).
+   */
   async updateEventOutcome(provider: string, eventId: string, outcome: string): Promise<void> {
     // cross-tenant call 3 of 3 (payment_events, platform-global; UPDATE one row by its key).
-    await this.prisma.unsafeCrossTenantPlatform.paymentEvent.updateMany({
+    const { count } = await this.prisma.unsafeCrossTenantPlatform.paymentEvent.updateMany({
       where: { provider, eventId },
       data: { outcome },
     });
+    if (count !== 1) throw new Error(`payment event ${provider}/${eventId} was not recorded; cannot set outcome ${outcome}`);
   }
 }

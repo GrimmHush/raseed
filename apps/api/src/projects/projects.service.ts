@@ -16,7 +16,7 @@ import { SubscriptionService } from '../billing/subscription.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { currentTenant } from '../tenancy/tenant-context';
+import { currentTenant, requireUserId } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { ProjectAccessService } from './project-access.service';
 
@@ -95,16 +95,16 @@ export class ProjectsService {
     // of the write, not a decision made from the token's claim: that claim was read
     // before the company lock, so two concurrent creations can both see null. Only
     // the statement that actually moved the user may audit the move.
-    const actor = currentTenant();
+    const actorId = requireUserId();
     const assigned = await this.prisma.db.user.updateMany({
-      where: { id: actor.userId, homeProjectId: null },
+      where: { id: actorId, homeProjectId: null },
       data: { homeProjectId: project.id },
     });
     if (assigned.count === 1) {
       await this.audit.record({
         action: 'USER_HOME_PROJECT_ASSIGNED',
         entity: 'User',
-        entityId: actor.userId,
+        entityId: actorId,
         before: { homeProjectId: null },
         after: { homeProjectId: project.id },
       });

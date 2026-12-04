@@ -18,7 +18,7 @@ import { ProjectAccessService } from '../projects/project-access.service';
 import { itemCardReport } from '../reports/pdf/item-card.view';
 import type { PrintableReport } from '../reports/pdf/report.template';
 import { assertWithinLimit } from '../reports/reports.service';
-import { currentTenant } from '../tenancy/tenant-context';
+import { currentTenant, requireUserId } from '../tenancy/tenant-context';
 import { compareMovements, type MovementOrderKey } from '../valuation/movement-order';
 import type { ValuedMovement } from '../valuation/replay';
 import { ValuationService, type ProjectedLedger } from '../valuation/valuation.service';
@@ -185,7 +185,8 @@ export class ItemCardService {
 
     // The actions are the reader's, now: the same `actionsFor` the void and correct paths enforce,
     // so a button the card shows is one the service accepts (D-020).
-    const { userId, role } = currentTenant();
+    const { role } = currentTenant();
+    const userId = requireUserId();
     const now = new Date();
 
     const archived = new Set(

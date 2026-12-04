@@ -124,6 +124,8 @@ jobs:
           CORS_ORIGINS=http://localhost:5173
           PUBLIC_WEB_URL=http://localhost:5173
           MAIL_FROM=no-reply@raseed.local
+          PAYMENT_PROVIDER=fake
+          FAKE_PAYMENT_SECRET=ci-fake-payment-secret-0123456789abcdef
           ENV
 
       # db:seed is NOT optional: PrismaService refuses to boot without the
@@ -261,6 +263,8 @@ jobs:
           CORS_ORIGINS=http://localhost:5173
           PUBLIC_WEB_URL=http://localhost:5173
           MAIL_FROM=no-reply@raseed.local
+          PAYMENT_PROVIDER=fake
+          FAKE_PAYMENT_SECRET=ci-fake-payment-secret-0123456789abcdef
           ENV
 
       # db:seed is NOT optional: PrismaService refuses to boot without the

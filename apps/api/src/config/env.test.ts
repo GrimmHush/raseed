@@ -90,4 +90,35 @@ describe('parseEnv', () => {
   it('reports every problem at once rather than the first', () => {
     expect(() => parseEnv({ ...base, PORT: 'abc', MAIL_FROM: 'nope' })).toThrow(/PORT[\s\S]*MAIL_FROM|MAIL_FROM[\s\S]*PORT/);
   });
+
+  describe('payment provider (D-052)', () => {
+    const fakeSecret = 'f'.repeat(32);
+
+    it('is optional: unset means no provider', () => {
+      expect(parseEnv(base).PAYMENT_PROVIDER).toBeUndefined();
+      expect(parseEnv({ ...base, PAYMENT_PROVIDER: '' }).PAYMENT_PROVIDER).toBeUndefined();
+    });
+
+    it('accepts fake with FAKE_PAYMENT_SECRET, and paystack with PAYSTACK_SECRET_KEY', () => {
+      expect(parseEnv({ ...base, PAYMENT_PROVIDER: 'fake', FAKE_PAYMENT_SECRET: fakeSecret }).PAYMENT_PROVIDER).toBe('fake');
+      expect(parseEnv({ ...base, PAYMENT_PROVIDER: 'paystack', PAYSTACK_SECRET_KEY: 'sk_test_x' }).PAYMENT_PROVIDER).toBe('paystack');
+    });
+
+    it('rejects an unknown provider', () => {
+      expect(() => parseEnv({ ...base, PAYMENT_PROVIDER: 'mpesa' })).toThrow(/PAYMENT_PROVIDER/);
+    });
+
+    it('requires FAKE_PAYMENT_SECRET (16+ chars) for fake and PAYSTACK_SECRET_KEY for paystack', () => {
+      expect(() => parseEnv({ ...base, PAYMENT_PROVIDER: 'fake' })).toThrow(/FAKE_PAYMENT_SECRET/);
+      expect(() => parseEnv({ ...base, PAYMENT_PROVIDER: 'fake', FAKE_PAYMENT_SECRET: 'short' })).toThrow(/FAKE_PAYMENT_SECRET/);
+      expect(() => parseEnv({ ...base, PAYMENT_PROVIDER: 'paystack' })).toThrow(/PAYSTACK_SECRET_KEY/);
+    });
+
+    it('refuses to boot with PAYMENT_PROVIDER=fake in production', () => {
+      expect(() => parseEnv({ ...base, NODE_ENV: 'production', PAYMENT_PROVIDER: 'fake', FAKE_PAYMENT_SECRET: fakeSecret })).toThrow(
+        /PAYMENT_PROVIDER: .*production/,
+      );
+      expect(parseEnv({ ...base, NODE_ENV: 'production', PAYMENT_PROVIDER: 'paystack', PAYSTACK_SECRET_KEY: 'sk_live_x' }).NODE_ENV).toBe('production');
+    });
+  });
 });

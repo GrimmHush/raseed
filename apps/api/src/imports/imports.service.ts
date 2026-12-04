@@ -21,7 +21,7 @@ import { CustomFieldsService } from '../custom-fields/custom-fields.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { callerLocale } from '../reports/caller-locale';
-import { currentTenant, type TenantContext } from '../tenancy/tenant-context';
+import { currentTenant, type TenantContext, requireUserId } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { TenantSessionCheck, type SubscriptionGate } from '../tenancy/tenant-session-check';
 import { canonicalJson, sha256Hex } from './canonical-json';
@@ -273,7 +273,7 @@ export class ImportsService {
             rowCount: read.rows.length,
             rows: read.rows as unknown as Prisma.InputJsonValue,
             issues: all as unknown as Prisma.InputJsonValue,
-            createdById: session.partial.userId,
+            createdById: requireUserId(),
             createdAt: ctx.createdAt,
           }),
           select: DTO_SELECT,
@@ -466,7 +466,7 @@ export class ImportsService {
     // T6-d: acceptNegative only means something for a set the user was shown. Without one it is ignored,
     // so the write keeps A3's backstop (`assertNoNewNegatives`) instead of the plain recompute.
     const summary = await pipeline.commit(plan, { ...ctx, acceptNegative: acceptNegative && negatives.length > 0 });
-    const { userId } = currentTenant();
+    const userId = requireUserId();
     const committed = await db.importJob.update({
       where: { id },
       data: {

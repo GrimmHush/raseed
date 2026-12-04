@@ -171,5 +171,10 @@ describe('raseed_platform (D-055)', () => {
       const rows = await ctx.owner.paymentEvent.findMany({ orderBy: { eventId: 'asc' } });
       expect(rows.map((r) => [r.eventId, r.outcome])).toEqual([['evt-1', 'APPLIED'], ['evt-2', 'RECEIVED']]);
     });
+
+    it('updateEventOutcome throws for an event that was never recorded (the webhook flow records RECEIVED first)', async () => {
+      await expect(directory.updateEventOutcome('fake', 'never-recorded', 'APPLIED')).rejects.toThrow(/never-recorded/);
+      expect(await ctx.owner.paymentEvent.count()).toBe(0);
+    });
   });
 });

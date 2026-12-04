@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { ERROR_CODES, type SyncCommandTypeValue } from '@raseed/shared';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
-import { currentTenant, tenantStorage } from '../tenancy/tenant-context';
+import { currentTenant, tenantStorage, requireUserId } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 
 /**
@@ -54,6 +54,7 @@ export class SyncCommandLedger {
     apply: () => Promise<{ resultId: string }>,
   ): Promise<LedgerOutcome> {
     const tenant = currentTenant();
+    const userId = requireUserId();
     const { deviceId } = tenant;
     if (!deviceId) throw new Error('a synced command needs the session device id');
     const db = tenant.db;
@@ -67,7 +68,7 @@ export class SyncCommandLedger {
     if (recorded) {
       if (
         recorded.type !== command.type ||
-        recorded.userId !== tenant.userId ||
+        recorded.userId !== userId ||
         (command.resultId !== undefined && recorded.resultId.toLowerCase() !== command.resultId.toLowerCase())
       ) {
         throw DomainException.conflict(ERROR_CODES.SYNC_ID_CONFLICT);
@@ -80,7 +81,7 @@ export class SyncCommandLedger {
     await db.syncCommand.create({
       data: tenantCreate<Prisma.SyncCommandUncheckedCreateInput>({
         id: command.id,
-        userId: tenant.userId,
+        userId,
         deviceId,
         type: command.type,
         resultId,

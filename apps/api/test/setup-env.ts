@@ -34,3 +34,10 @@ process.env.AUTH_LOGIN_RATE_LIMIT ??= '200';
 process.env.AUTH_LOGIN_RATE_TTL ??= '60';
 process.env.AUTH_SIGNUP_RATE_LIMIT ??= '200';
 process.env.AUTH_SIGNUP_RATE_TTL ??= '60';
+
+// ---- Payments (docs/DECISIONS.md D-052) ----
+// The suite runs against the fake provider, whose webhooks are HMAC-SHA256 signed with this
+// secret. A spec that needs another provider (or none) changes PAYMENT_PROVIDER, calls
+// resetEnvCache() before createTestApp(), and restores it afterwards (payments.e2e-spec.ts).
+process.env.PAYMENT_PROVIDER ??= 'fake';
+process.env.FAKE_PAYMENT_SECRET ??= 'test-fake-payment-secret-0123456789abcdef';

@@ -153,3 +153,28 @@ export const billingSummarySchema = z
   })
   .strict();
 export type BillingSummary = z.infer<typeof billingSummarySchema>;
+
+/**
+ * `POST /billing/invoices/:id/pay` (D-052): start paying an OPEN invoice through the configured provider.
+ * `phone` is the M-Pesa number; `email` is needed only when the provider requires one and the user has none
+ * (`BILLING_EMAIL_REQUIRED`).
+ */
+export const payInvoiceSchema = z
+  .object({
+    method: z.enum(['MPESA', 'CARD']),
+    phone: z.string().trim().min(9).max(20).regex(/^\+?[0-9 ]+$/).optional(),
+    email: z.string().trim().email().max(254).optional(),
+  })
+  .strict();
+export type PayInvoiceInput = z.infer<typeof payInvoiceSchema>;
+
+/** What the pay endpoint answers: an M-Pesa prompt was sent to the phone, or a checkout page to open. */
+export const payInvoiceResultSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('STK_SENT') }).strict(),
+  z.object({ kind: z.literal('REDIRECT'), url: z.string().url() }).strict(),
+]);
+export type PayInvoiceResult = z.infer<typeof payInvoiceResultSchema>;
+
+/** `POST /billing/fake/complete` (D-052, fake provider only): completes the attempt with this reference. */
+export const fakeCompleteSchema = z.object({ ref: z.string().min(1).max(100) }).strict();
+export type FakeCompleteInput = z.infer<typeof fakeCompleteSchema>;

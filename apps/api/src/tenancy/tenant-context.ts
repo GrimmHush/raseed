@@ -6,7 +6,12 @@ import type { TenantDb } from './tenant.extension';
 
 export interface TenantContext {
   companyId: string;
-  userId: string;
+  /**
+   * The signed-in user. Null only in a SYSTEM context (`systemTenantContext`): a payment webhook,
+   * or a platform action applied inside the tenant (D-052, A8). A site that needs a real user calls
+   * `requireUserId()`, never a non-null `!`; AuditService writes `actorId` null for a system context.
+   */
+  userId: string | null;
   /**
    * Null means UNRESOLVED: refresh and logout open a context before the user row
    * has been read and must not guess a role. Never treat null as any particular
@@ -40,4 +45,25 @@ export function currentTenant(): TenantContext {
 
 export function currentTenantOrNull(): TenantContext | undefined {
   return tenantStorage.getStore();
+}
+
+/**
+ * The current user's id, for a site that needs a real user (a `createdById`, `/me`, an edit request).
+ * A system context has none: reaching such a site from a webhook is a bug, so it is a 500, not a guess.
+ */
+export function requireUserId(): string {
+  const { userId } = currentTenant();
+  if (userId === null) {
+    throw new DomainException(ERROR_CODES.INTERNAL, HttpStatus.INTERNAL_SERVER_ERROR, { reason: 'system context has no user' });
+  }
+  return userId;
+}
+
+/**
+ * A SYSTEM tenant context (D-052, A8): no user, no role, no home project. For work no company user
+ * started, which still runs inside the tenant under RLS and the ordinary audit trail, as the app
+ * role: a payment webhook, a platform admin's manual payment (Task 6). Pass to `runInTenant`.
+ */
+export function systemTenantContext(companyId: string, requestId?: string): Omit<TenantContext, 'db'> {
+  return { companyId, userId: null, role: null, homeProjectId: null, ...(requestId ? { requestId } : {}) };
 }

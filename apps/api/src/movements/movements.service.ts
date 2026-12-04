@@ -30,7 +30,7 @@ import { CustomFieldsService } from '../custom-fields/custom-fields.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
-import { currentTenant } from '../tenancy/tenant-context';
+import { currentTenant, requireUserId } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { PlansService } from '../plans/plans.service';
 import { ProjectListsService } from '../project-lists/project-lists.service';
@@ -541,7 +541,8 @@ export class MovementsService {
     const { backdateLimitDays, timezone } = await this.prisma.db.company.findFirstOrThrow({
       select: { backdateLimitDays: true, timezone: true },
     });
-    const { role, userId, clientCommandId } = currentTenant();
+    const { role, clientCommandId } = currentTenant();
+    const userId = requireUserId();
     if (isBeyondBackdateLimit(input.occurredAt, backdateLimitDays, timezone) && role !== Role.STORES_MANAGER) {
       throw new DomainException(ERROR_CODES.BACKDATE_NOT_ALLOWED, HttpStatus.FORBIDDEN, {
         limitDays: backdateLimitDays,
@@ -591,7 +592,7 @@ export class MovementsService {
    * with the written ids), then writes its own audit row.
    */
   async insertImportedMovements(rows: readonly ImportedMovement[]): Promise<number> {
-    const { userId } = currentTenant();
+    const userId = requireUserId();
     let written = 0;
     for (let i = 0; i < rows.length; i += IMPORT_CHUNK) {
       const chunk = rows.slice(i, i + IMPORT_CHUNK);
