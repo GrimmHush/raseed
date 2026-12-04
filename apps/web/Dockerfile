@@ -1,0 +1,39 @@
+# syntax=docker/dockerfile:1
+# The Raseed web PWA, production image (M7). Build from the REPO ROOT:
+#   docker build -f apps/web/Dockerfile -t raseed-web .
+# Caddy serves the static build and reverse-proxies /api/* to the API (D-006: the app always calls /api
+# on its own origin). Run-time settings: PORT (default 8080) and API_UPSTREAM (host:port of the API,
+# e.g. api.railway.internal:3000 on Railway's private network). Runs as a non-root user.
+
+ARG NODE_IMAGE=node:24.17-bookworm-slim
+
+# ---- build ----
+FROM ${NODE_IMAGE} AS build
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable && corepack prepare pnpm@9.12.0 --activate
+WORKDIR /repo
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+COPY apps/web/package.json apps/web/
+COPY packages/shared/package.json packages/shared/
+RUN pnpm install --frozen-lockfile --filter "@raseed/web..."
+COPY tsconfig.base.json ./
+COPY packages/shared packages/shared
+COPY apps/web apps/web
+# typecheck + vite build + the service-worker check (scripts/check-sw.mjs)
+RUN pnpm --filter @raseed/web build && test -f apps/web/dist/index.html && test -f apps/web/dist/sw.js
+
+# ---- runtime ----
+FROM caddy:2-alpine AS runtime
+ENV PORT=8080 \
+    XDG_CONFIG_HOME=/config \
+    XDG_DATA_HOME=/data
+RUN addgroup -S web && adduser -S -G web -H -h /data web \
+ && mkdir -p /config /data && chown -R web:web /config /data
+COPY apps/web/Caddyfile /etc/caddy/Caddyfile
+COPY --from=build /repo/apps/web/dist /srv
+RUN caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+USER web
+EXPOSE 8080
+HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=6 \
+  CMD wget -q -O /dev/null "http://127.0.0.1:${PORT}/" || exit 1
+CMD ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]

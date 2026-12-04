@@ -87,6 +87,14 @@ interface BillingSummary {
   plan: Plan;
 }
 
+/**
+ * `base` + `route`, keeping any path on the base. `new URL('/auth/login', 'http://host/api')` drops `/api`, and the
+ * web origin serves the API under exactly that prefix (D-006), so `--url https://<web>/api` must work.
+ */
+export function apiUrl(base: string, route: string): string {
+  return `${base.replace(/\/+$/, '')}/${route.replace(/^\/+/, '')}`;
+}
+
 class Api {
   constructor(private readonly baseUrl: string) {}
 
@@ -103,7 +111,7 @@ class Api {
       headers['content-type'] = 'application/json';
       body = JSON.stringify(opts.json);
     } else if (opts.form) body = opts.form;
-    const res = await fetch(new URL(route, this.baseUrl), { method, headers, body });
+    const res = await fetch(apiUrl(this.baseUrl, route), { method, headers, body });
     const text = await res.text();
     let parsed: unknown = null;
     try {
@@ -122,7 +130,7 @@ class Api {
   }
 
   async download(route: string, token: string): Promise<Buffer> {
-    const res = await fetch(new URL(route, this.baseUrl), { headers: { authorization: `Bearer ${token}` } });
+    const res = await fetch(apiUrl(this.baseUrl, route), { headers: { authorization: `Bearer ${token}` } });
     if (!res.ok) throw httpFailed('GET', route, { status: res.status, body: null });
     return Buffer.from(await res.arrayBuffer());
   }
@@ -152,7 +160,7 @@ export async function loadPilot(opts: LoadOptions): Promise<LoadResult> {
   const signup = await api.request<{ accessToken: string; company: { id: string }; code?: string }>('POST', '/auth/signup', {
     json: { companyName: opts.companyName, name: opts.ownerName ?? 'Pilot owner', email: opts.ownerEmail, password: opts.ownerPassword, locale: 'en' },
   });
-  if (signup.status === 409 && (signup.body.code === 'EMAIL_TAKEN' || signup.body.code === 'PHONE_TAKEN')) {
+  if (signup.status === 409 && (signup.body?.code === 'EMAIL_TAKEN' || signup.body?.code === 'PHONE_TAKEN')) {
     throw new PilotLoadError('PILOT_COMPANY_EXISTS', `the owner ${opts.ownerEmail} already has an account; nothing was written`);
   }
   if (signup.status !== 201) throw httpFailed('POST', '/auth/signup', signup);

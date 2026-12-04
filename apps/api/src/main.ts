@@ -15,7 +15,8 @@ async function bootstrap(): Promise<void> {
     bufferLogs: true,
   });
   // Configuration, not a constant. 0 in dev (no proxy: req.ip is the socket
-  // address); the real hop count in production (Railway = 1). Trusting more hops
+  // address); the real hop count in production (Railway = 2: the edge, then the web
+  // service's Caddy; docs/DEPLOY-RAILWAY.md). Trusting more hops
   // than exist lets a client forge X-Forwarded-For, making the IP in the audit
   // log attacker-controlled; trusting fewer records the proxy's address on every
   // row. See docs/DECISIONS.md D-007.
