@@ -61,7 +61,7 @@ describe('SyncIndicator (D-046)', () => {
     expect(screen.queryByTestId('sync-issues')).toBeNull();
   });
 
-  it('shows an amber badge with the user’s issues, and opens /sync', async () => {
+  it('shows a warning badge with the user’s issues, and opens /sync', async () => {
     const [mine] = await Promise.all([enqueueCommand({ type: 'ISSUE', payload: {}, userId: 'u1', userName: 'Saif', deviceId: 'd' })]);
     await db.outbox.delete(mine.id);
     await db.issues.put({ id: mine.id, command: mine, userId: 'u1', code: 'INSUFFICIENT_STOCK', createdAt: mine.createdAt });
@@ -71,7 +71,7 @@ describe('SyncIndicator (D-046)', () => {
 
     const badge = await screen.findByTestId('sync-issues');
     expect(badge).toHaveTextContent('1 sync issue');
-    expect(badge.className).toContain('amber');
+    expect(badge.firstElementChild?.className).toContain('warning');
     await userEvent.click(badge);
     expect(await screen.findByText('sync page')).toBeInTheDocument();
   });

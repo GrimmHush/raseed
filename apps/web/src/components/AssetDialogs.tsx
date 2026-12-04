@@ -145,7 +145,7 @@ export function AssignDialog({ assetId, assetName, projects, onClose, onDone }: 
           <option value="">{t('assign.noProject')}</option>
           {active.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </SelectField>
-        {errors.projectId && <p id="assign-project-error" className="text-sm text-red-700">{errors.projectId}</p>}
+        {errors.projectId && <p id="assign-project-error" className="text-sm text-danger-700">{errors.projectId}</p>}
       </div>
       <Field id="assign-person" label={t('assign.person')} error={errors.personName ?? errors.projectId}>
         <Input className="min-h-11" value={person} onChange={(e) => setPerson(e.target.value)} />
@@ -305,7 +305,7 @@ export function AssetFormDialog({ asset, details, onClose, onDone }: {
         <label htmlFor="asset-serials" className="block text-sm font-semibold text-slate-700">{t('form.serials')}</label>
         <textarea id="asset-serials" dir="ltr" /* logical-css-ignore: serial numbers are direction-fixed content */ rows={4} className={TEXTAREA} value={serials} onChange={(e) => setSerials(e.target.value)} aria-describedby="asset-serials-hint" />
         <p id="asset-serials-hint" className="text-xs text-slate-500">{t('form.serialsHint')}</p>
-        {errors.serialNumbers && <p className="text-sm text-red-700">{errors.serialNumbers}</p>}
+        {errors.serialNumbers && <p className="text-sm text-danger-700">{errors.serialNumbers}</p>}
       </div>
     </Modal>
   );
