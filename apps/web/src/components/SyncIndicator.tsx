@@ -20,7 +20,7 @@ export function SyncIndicator() {
     >
       <span className="sr-only">{t('indicator.label')}</span>
       <span className="flex items-center gap-1.5">
-        <span aria-hidden className={`size-2 rounded-full ${online ? 'bg-success-500' : 'bg-slate-400'}`} />
+        <span aria-hidden className={`size-2 rounded-full ${online ? 'bg-success-600' : 'bg-slate-400'}`} />
         <span data-testid="sync-status">{online ? t('indicator.online') : t('indicator.offline')}</span>
       </span>
       {pending > 0 && <span data-testid="sync-pending">{t('indicator.waiting', { count: pending })}</span>}
