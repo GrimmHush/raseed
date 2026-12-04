@@ -106,6 +106,11 @@ curl -sS -o "$WORK/index.html" -D "$WORK/h" -w '%{http_code}' "$WEB/" >"$WORK/co
 grep -qi '<!doctype html' "$WORK/index.html" || fail "GET / is not HTML"
 [ "$(header "$WORK/h" cache-control)" = "no-cache" ] || fail "GET / cache-control is '$(header "$WORK/h" cache-control)'"
 pass "GET / 200 HTML, cache-control no-cache"
+[ "$(header "$WORK/h" strict-transport-security)" = "max-age=31536000; includeSubDomains" ] || fail "GET / strict-transport-security is '$(header "$WORK/h" strict-transport-security)'"
+[ "$(header "$WORK/h" x-content-type-options)" = "nosniff" ] || fail "GET / x-content-type-options is '$(header "$WORK/h" x-content-type-options)'"
+[ "$(header "$WORK/h" x-frame-options)" = "DENY" ] || fail "GET / x-frame-options is '$(header "$WORK/h" x-frame-options)'"
+[ -n "$(header "$WORK/h" referrer-policy)" ] || fail "GET / sends no referrer-policy"
+pass "GET / HSTS, nosniff, frame protection, referrer-policy"
 
 code=$(curl -sS -o "$WORK/spa.html" -D "$WORK/h" -w '%{http_code}' "$WEB/some/spa/path")
 [ "$code" = 200 ] && grep -qi '<!doctype html' "$WORK/spa.html" || fail "GET /some/spa/path answered $code, not the app shell"

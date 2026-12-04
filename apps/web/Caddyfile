@@ -25,6 +25,16 @@
 
 	handle {
 		root * /srv
+		# The document users load (index.html, SPA routes, sw.js) carries the same hardening helmet gives
+		# /api/* (HANDOVER section 13). Over plain http (the local smoke stack) browsers ignore HSTS, so
+		# sending it is harmless there. Known gap: no Content-Security-Policy yet (it needs a hash or
+		# nonce plan for the service-worker registration and Vite's inline script).
+		header {
+			Strict-Transport-Security "max-age=31536000; includeSubDomains"
+			X-Content-Type-Options "nosniff"
+			X-Frame-Options "DENY"
+			Referrer-Policy "strict-origin-when-cross-origin"
+		}
 		# `route` keeps this order: the SPA fallback rewrites first, so the header matchers see the
 		# file actually served (/ and /some/spa/path are /index.html by then).
 		route {
