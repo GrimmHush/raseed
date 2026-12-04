@@ -13,6 +13,11 @@ export interface AuditEntry {
   before?: Prisma.InputJsonValue;
   after?: Prisma.InputJsonValue;
   ip?: string;
+  /**
+   * Who acted. Omitted: the context user. An explicit null records a system actor, such as the
+   * clock's subscription write-through (D-048, Ruling P-2).
+   */
+  actorId?: string | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -55,7 +60,7 @@ export class AuditService {
     const tenant = currentTenant();
     await this.prisma.db.auditLog.create({
       data: tenantCreate<Prisma.AuditLogUncheckedCreateInput>({
-        actorId: tenant.userId,
+        actorId: entry.actorId === undefined ? tenant.userId : entry.actorId,
         action: entry.action,
         entity: entry.entity,
         entityId: entry.entityId ?? null,

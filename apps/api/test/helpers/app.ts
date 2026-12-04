@@ -4,7 +4,9 @@ import { getStorageToken, type ThrottlerStorageService } from '@nestjs/throttler
 import { PrismaClient } from '@prisma/client';
 import { seedPlans } from '../../prisma/seed';
 import { AppModule } from '../../src/app.module';
+import { Clock } from '../../src/common/clock';
 import { configureApp } from '../../src/common/configure-app';
+import { FakeClock } from './clock';
 
 export interface TestApp {
   app: INestApplication;
@@ -13,6 +15,11 @@ export interface TestApp {
    * outside the API's own rules and outside RLS. Fixtures only.
    */
   owner: PrismaClient;
+  /**
+   * The app's `Clock` (D-048). Follows the wall clock until a test sets or advances it;
+   * `resetDb` puts it back.
+   */
+  clock: FakeClock;
   close: () => Promise<void>;
 }
 
@@ -21,9 +28,13 @@ export interface TestApp {
  * so they exist only in the e2e app and never ship.
  */
 export async function createTestApp(extraImports: ModuleMetadata['imports'] = []): Promise<TestApp> {
+  const clock = new FakeClock();
   const moduleRef = await Test.createTestingModule({
     imports: [AppModule, ...(extraImports ?? [])],
-  }).compile();
+  })
+    .overrideProvider(Clock)
+    .useValue(clock)
+    .compile();
   const app = moduleRef.createNestApplication();
   // The same HTTP surface main.ts serves. It has no `trust proxy` (supertest talks
   // to the socket directly) and no global ValidationPipe (zod is applied per route).
@@ -44,6 +55,7 @@ export async function createTestApp(extraImports: ModuleMetadata['imports'] = []
   return {
     app,
     owner,
+    clock,
     close: async () => {
       await owner.$disconnect();
       await app.close();
@@ -74,7 +86,10 @@ export function resetThrottle(ctx: TestApp): void {
  * to RLS. TRUNCATE is table-level and governed by grants, not policies.
  */
 export async function resetDb(ctx: TestApp): Promise<void> {
+  ctx.clock.reset();
+  // payment_events and platform_admins are platform-global: the cascade from companies does not
+  // reach them, so they are named here.
   await ctx.owner.$executeRawUnsafe(
-    'TRUNCATE TABLE audit_logs, sync_commands, import_jobs, field_definitions, asset_assignments, assets, project_item_settings, plan_lines, project_list_entries, edit_requests, movements, transfer_lines, transfers, item_balances, items, categories, users, projects, subscriptions, companies CASCADE',
+    'TRUNCATE TABLE payment_attempts, payments, invoices, payment_events, platform_admins, audit_logs, sync_commands, import_jobs, field_definitions, asset_assignments, assets, project_item_settings, plan_lines, project_list_entries, edit_requests, movements, transfer_lines, transfers, item_balances, items, categories, users, projects, subscriptions, companies CASCADE',
   );
 }

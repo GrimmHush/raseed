@@ -117,6 +117,9 @@ model Company {
   transferOverdueDays Int      @default(3)
   /// D-036: built-in issue fields the entry screen does not render. Presentation only.
   hiddenIssueFields   String[] @default([])
+  /// D-050: the next company-scoped invoice number (shown as INV-000123). Read and incremented
+  /// under the company lock, so two invoices never share a number.
+  nextInvoiceNumber   Int      @default(1)
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
@@ -140,6 +143,9 @@ model Company {
   fieldDefinitions    FieldDefinition[]
   importJobs          ImportJob[]
   syncCommands        SyncCommand[]
+  invoices            Invoice[]
+  payments            Payment[]
+  paymentAttempts     PaymentAttempt[]
 
   @@map("companies")
 }
@@ -160,19 +166,21 @@ model Plan {
 }
 
 model Subscription {
-  id           String             @id @default(uuid()) @db.Uuid
-  companyId    String             @unique @db.Uuid
-  planId       String             @db.VarChar(20)
-  interval     BillingInterval
-  status       SubscriptionStatus
-  trialEndsAt  DateTime?
-  periodEndsAt DateTime?
-  graceEndsAt  DateTime?
-  cancelledAt  DateTime?
+  id                String             @id @default(uuid()) @db.Uuid
+  companyId         String             @unique @db.Uuid
+  planId            String             @db.VarChar(20)
+  interval          BillingInterval
+  status            SubscriptionStatus
+  trialEndsAt       DateTime?
+  periodEndsAt      DateTime?
+  graceEndsAt       DateTime?
+  cancelledAt       DateTime?
   /// A cancelled tenant may request exactly one full export (HANDOVER section 6).
-  exportUsed   Boolean            @default(false)
-  createdAt    DateTime           @default(now())
-  updatedAt    DateTime           @updatedAt
+  exportUsed        Boolean            @default(false)
+  /// When the one export of a cancelled tenant was requested (M6).
+  exportRequestedAt DateTime?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   plan    Plan    @relation(fields: [planId], references: [id])
@@ -252,6 +260,7 @@ model User {
   importsCreated      ImportJob[]       @relation("ImportJobCreatedBy")
   importsCommitted    ImportJob[]       @relation("ImportJobCommittedBy")
   syncCommands        SyncCommand[]
+  paymentsRecorded    Payment[]         @relation("PaymentRecordedBy")
 
   @@unique([companyId, id])
   @@index([companyId, active])
@@ -767,4 +776,137 @@ model SyncCommand {
 
   @@id([companyId, id])
   @@map("sync_commands")
+}
+
+// ---------------------------------------------------------------------------
+// M6 billing (D-048, D-050). The three enums mirror packages/shared/src/enums.ts value for
+// value; src/prisma/enums-mirror.test.ts pins them.
+// ---------------------------------------------------------------------------
+
+enum InvoiceKind {
+  SUBSCRIPTION
+  UPGRADE
+  EXTRA_SEAT
+  SETUP_FEE
+}
+
+enum InvoiceStatus {
+  OPEN
+  PAID
+  VOID
+}
+
+enum PaymentMethod {
+  MPESA
+  CARD
+  BANK_TRANSFER
+  OTHER
+}
+
+/// D-050: a quote or a bill. Never deleted (grants SELECT, INSERT, UPDATE). A paid invoice's
+/// `effect` is what the payment applied.
+model Invoice {
+  id          String        @id @default(uuid()) @db.Uuid
+  companyId   String        @db.Uuid
+  /// Company-scoped sequence from `companies.nextInvoiceNumber`.
+  number      Int
+  kind        InvoiceKind
+  status      InvoiceStatus
+  /// Whole KES.
+  amountKes   Int
+  /// What paying this invoice does (plan and interval, a plan change, extra seats).
+  effect      Json
+  description String        @db.VarChar(200)
+  createdAt   DateTime      @default(now())
+  paidAt      DateTime?
+  voidedAt    DateTime?
+  provider    String?       @db.VarChar(20)
+  providerRef String?       @db.VarChar(100)
+
+  company  Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  payments Payment[]
+  attempts PaymentAttempt[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, number])
+  @@unique([provider, providerRef])
+  @@index([companyId, status])
+  @@map("invoices")
+}
+
+/// D-050: money received. Insert-only (grants SELECT, INSERT): a recorded payment is never
+/// rewritten or removed, applied or not.
+model Payment {
+  id              String        @id @default(uuid()) @db.Uuid
+  companyId       String        @db.Uuid
+  invoiceId       String        @db.Uuid
+  /// Whole KES.
+  amountKes       Int
+  method          PaymentMethod
+  provider        String?       @db.VarChar(20)
+  providerRef     String?       @db.VarChar(100)
+  /// The provider's webhook event id, so one event records at most one payment (Ruling P-1).
+  providerEventId String?       @db.VarChar(100)
+  paidAt          DateTime
+  /// Null for webhooks.
+  recordedById    String?       @db.Uuid
+  /// Null unless recorded manually by a platform admin.
+  platformAdminId String?       @db.Uuid
+  note            String?       @db.VarChar(500)
+
+  company       Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoice       Invoice        @relation(fields: [companyId, invoiceId], references: [companyId, id], onDelete: NoAction)
+  recordedBy    User?          @relation("PaymentRecordedBy", fields: [companyId, recordedById], references: [companyId, id], onDelete: NoAction)
+  platformAdmin PlatformAdmin? @relation(fields: [platformAdminId], references: [id], onDelete: NoAction)
+
+  @@unique([companyId, provider, providerEventId])
+  @@index([companyId, invoiceId])
+  @@map("payments")
+}
+
+/// One checkout started with a provider for an invoice. Insert-only (grants SELECT, INSERT).
+model PaymentAttempt {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @db.Uuid
+  invoiceId   String   @db.Uuid
+  provider    String   @db.VarChar(20)
+  providerRef String   @db.VarChar(100)
+  createdAt   DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoice Invoice @relation(fields: [companyId, invoiceId], references: [companyId, id], onDelete: NoAction)
+
+  @@unique([provider, providerRef])
+  @@index([companyId, invoiceId])
+  @@map("payment_attempts")
+}
+
+/// Platform-global: one row per provider webhook event received, for idempotency. No tenant
+/// column; raseed_app and raseed_auth hold no privilege on it.
+model PaymentEvent {
+  provider   String   @db.VarChar(20)
+  eventId    String   @db.VarChar(100)
+  reference  String?  @db.VarChar(100)
+  outcome    String   @db.VarChar(20)
+  receivedAt DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@id([provider, eventId])
+  @@map("payment_events")
+}
+
+/// Platform-global: a platform operator account (D-053). No tenant column; raseed_app and
+/// raseed_auth hold no privilege on it.
+model PlatformAdmin {
+  id             String   @id @default(uuid()) @db.Uuid
+  email          String   @unique @db.VarChar(254)
+  name           String   @db.VarChar(120)
+  passwordHash   String
+  active         Boolean  @default(true)
+  sessionVersion Int      @default(0)
+  createdAt      DateTime @default(now())
+
+  payments Payment[]
+
+  @@map("platform_admins")
 }

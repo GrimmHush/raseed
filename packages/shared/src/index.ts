@@ -1,4 +1,5 @@
 export * from './enums';
+export * from './subscription';
 export * from './errors';
 export * from './money';
 export * from './schemas/auth';

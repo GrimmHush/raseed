@@ -139,6 +139,7 @@
       "PROJECT_CREATED": "إنشاء مشروع",
       "PROJECT_UPDATED": "تعديل مشروع",
       "PROJECT_ARCHIVED": "أرشفة مشروع",
+      "SUBSCRIPTION_STATUS_CHANGED": "تغيير حالة الاشتراك",
       "TRANSFER_DISPATCHED": "إرسال تحويل",
       "TRANSFER_RECEIVED": "استلام تحويل",
       "TRANSFER_CANCELLED": "إلغاء تحويل",
