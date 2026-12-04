@@ -16,6 +16,7 @@ import { markReferenceStaleInTransaction } from './reference';
  *   REJECTED                  the entry moves to the sync issues, with code, details and fields
  *   no result, network, 5xx   the entry stays queued; the engine backs off 30 s, doubling to 5 min
  *   a status it does not know the entry stays queued, like no result (forward compatibility)
+ *   REJECTED SUBSCRIPTION_READ_ONLY  the entry stays queued (no issue), the run stops, /me is re-read (D-049)
  *   session refused (401)     the engine stops for this session; everything is kept
  *
  * Never wedged (final wave I-1, Ruling F-1). A request refused as a whole with a 4xx other than a session
@@ -70,6 +71,8 @@ export interface SyncEngineDeps {
   refreshReference: () => Promise<unknown>;
   /** Every 5 minutes while online, beside the sync itself (the provider refreshes a stale cache). */
   onTick?: () => void;
+  /** D-049: a command was refused SUBSCRIPTION_READ_ONLY. It stays queued and the run stops; the provider re-reads /me. */
+  onReadOnly?: () => void;
   /** A run started or finished. */
   onChange?: () => void;
   isOnline?: () => boolean;
@@ -108,10 +111,11 @@ const defaultOnline = () => typeof navigator === 'undefined' || navigator.onLine
 async function applyResults(
   batch: OutboxCommand[],
   results: SyncResultReceived[],
-): Promise<{ complete: boolean; applied: boolean; firstUnanswered: OutboxCommand | null }> {
+): Promise<{ complete: boolean; applied: boolean; firstUnanswered: OutboxCommand | null; paused: boolean }> {
   const sent = new Map(batch.map((c) => [c.id, c]));
   const answered = new Set<string>();
   let applied = false;
+  let paused = false;
   const now = new Date().toISOString();
   await db.transaction('rw', db.outbox, db.issues, db.reference, db.session, async () => {
     for (const result of results) {
@@ -123,6 +127,10 @@ async function applyResults(
       if (result.status === SyncResultStatus.APPLIED || result.status === SyncResultStatus.DUPLICATE) {
         applied = true;
         await db.outbox.delete(command.id);
+      } else if (result.status === SyncResultStatus.REJECTED && result.code === ERROR_CODES.SUBSCRIPTION_READ_ONLY) {
+        // D-049: not a defect of the entry. It stays queued, answered for nothing, and the run stops.
+        answered.delete(result.id);
+        paused = true;
       } else if (result.status === SyncResultStatus.REJECTED) {
         const issue: SyncIssue = {
           id: command.id,
@@ -143,7 +151,7 @@ async function applyResults(
   });
   if (answered.size > 0) notifyOutboxChange();
   const firstUnanswered = batch.find((c) => !answered.has(c.id)) ?? null;
-  return { complete: firstUnanswered === null, applied, firstUnanswered };
+  return { complete: firstUnanswered === null, applied, firstUnanswered, paused };
 }
 
 const KNOWN_STATUSES = new Set<string>(Object.values(SyncResultStatus));
@@ -225,6 +233,11 @@ async function runOnce(deps: SyncEngineDeps, ended: () => boolean, stuck: StuckC
       response = await deps.sendCommands({ commands: batch.map(wireOf) });
     } catch (error) {
       if (isSessionRefusal(error)) return { outcome: 'stopped', applied, failure: failureOf(error) };
+      if (error instanceof ApiError && error.code === ERROR_CODES.SUBSCRIPTION_READ_ONLY) {
+        // Refused as a whole (a server that gates the route): the same pause, nothing set aside.
+        deps.onReadOnly?.();
+        return { outcome: 'retry', applied, failure: failureOf(error) };
+      }
       if (isRequestRefusal(error)) {
         // Refused as a whole (too large, a malformed envelope): narrow it until the entry it is about is alone.
         if (batch.length > 1) {
@@ -243,6 +256,13 @@ async function runOnce(deps: SyncEngineDeps, ended: () => boolean, stuck: StuckC
     if (!parsed.success) return { outcome: 'retry', applied, failure: { code: ERROR_CODES.INTERNAL, status: 200 } };
     const filed = await applyResults(batch, parsed.data.results);
     applied ||= filed.applied;
+    if (filed.paused) {
+      // The pause is no stuck head: it says nothing about the entry. A later run sends it again.
+      stuck.id = null;
+      stuck.runs = 0;
+      deps.onReadOnly?.();
+      return { outcome: 'retry', applied, failure: { code: ERROR_CODES.SUBSCRIPTION_READ_ONLY, status: 403 } };
+    }
     if (filed.firstUnanswered) {
       const head = filed.firstUnanswered;
       stuck.runs = stuck.id === head.id ? stuck.runs + 1 : 1;

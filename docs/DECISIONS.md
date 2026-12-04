@@ -7,6 +7,39 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-054 — The web billing experience: banner, read-only UI, sync pause (M6, Task 7a)
+
+**Date:** 2026-12-04
+**Status:** Decided (M6, Task 7a). The billing page, fake checkout and the platform console pages are added by Tasks 7b and 8 under this number.
+
+**Context.** D-048 and D-049 make a lapsed company read-only on the server. The web app must say so, stop offering what the server will refuse, and keep an offline phone's queue from being set aside as sync issues for it.
+
+**Decision (web part).**
+- **`useSubscription()`** (`auth/useSubscription.ts`, filled by `SubscriptionProvider` inside `AuthProvider`). It reads `GET /me` when a session is had online and keeps `company.subscription` (`meSubscriptionSchema`) and `company.timezone`. `useCanWrite()` returns `writable`, **true while unknown** (loading, no /me yet, a failed read, no provider): the server decides, the UI only disables and explains. A failed read keeps what is known.
+- **Refetch.** `apiFetch` calls the listeners registered with `onSubscriptionReadOnly` whenever any answer is `SUBSCRIPTION_READ_ONLY`; the provider re-reads `/me`. The sync engine triggers the same listeners (below), so a command refused offline-then-online also brings the banner up.
+- **Banner** (`SubscriptionBanner`, in `AppHeader`, above the alert strip, so on every signed-in screen):
+
+  | State | Shows | Dismissible |
+  |---|---|---|
+  | TRIALING, `daysLeft` 2 or fewer | amber "Trial ends in N days" | no |
+  | GRACE | red "Payment overdue: read-only in N days" | for the current company day only |
+  | READ_ONLY, CANCELLED | red "Your subscription has expired / is cancelled: the app is read-only." | no |
+  | ACTIVE, a longer trial | nothing | |
+
+  A GRACE dismissal is the localStorage key `raseed.graceBannerDismissed.<companyId>.<company day>`; "today" is `dayInZone(now, company.timezone from /me)` (D-024), so it returns at the company's midnight, not the phone's. MANAGEMENT gets a "Go to billing" link to `/settings/billing` (the route is Task 7b's); every other role reads "Ask your manager". The `trialDays` placeholder on the dashboard is removed. Copy is the `billing` namespace (en and ar, Arabic plurals in six forms, Western digits).
+- **Read-only sweep.** One shared mechanism: `Button writes` disables a button while `!useCanWrite()`, and `ReadOnlyReason` (one line, `data-testid="read-only-reason"`) says why. A link to a write-only screen is `WriteLink`, which becomes a link marked `aria-disabled` and goes nowhere. Swept, each with a test in `routes/readOnlySweep.test.tsx`: MovementEntry (submit, request approval), Catalog (Add item and Edit links), ItemForm (Save), CategoryPanel (Add category), Users (Add user, Edit, Deactivate, Reactivate), Projects (Add project and the two toggles), ProjectLists (Add, Remove), Plan (Add line, Edit, Delete), Assets and AssetDetail (New asset, Edit, Deactivate, Assign, Return), the asset dialogs (submit), TransferNew (Dispatch), TransferDetail (Confirm receipt, Cancel transfer), Imports (Upload, Confirm import), CompanySettings (Save), CustomFieldsSettings (Add field, Edit, dialog Save), EditRequests (Approve, Reject, Cancel request), VoidDialog (Void movement), ItemCard (the PDF button, with the download reason). A control missed here is harmless: the server refuses it.
+- **Downloads.** `useDownload.run` refuses when not writable with the "downloads are turned off" message and **makes no request** (D-049 refuses exports). Every report, card and import download goes through it.
+- **Print (M6-j).** `SubscriptionProvider` sets `data-readonly` on `<html>` while not writable, and `index.css` has `@media print { html[data-readonly] main { display: none; } }` (logical CSS rules are unaffected). Browser print cannot be prevented, only discouraged.
+- **Offline.** The reference snapshot already stores `GET /sync/reference`'s top-level `writable` whole. In offline mode (no /me) the provider reads it from the cached reference, so offline entry and receipt disable with the same reason. A snapshot cached before M6 has no `writable`, and a missing value counts as writable (the server refuses on sync).
+- **Sync pause (D-049).** In `offline/sync.ts` a per-command `REJECTED` with `SUBSCRIPTION_READ_ONLY` is **not** filed as a sync issue: the command stays in the outbox, answered for nothing, and the run stops (no later batch is sent). The engine calls `onReadOnly` (the provider re-reads `/me`, so the banner shows), does not count the entry towards the three-run SYNC_STUCK rule, and reports `retry`, so the normal backoff sends it again. Commands answered APPLIED earlier in the same batch are filed as usual. A whole-request `SUBSCRIPTION_READ_ONLY` (a gated route) is the same pause. Entries held through a long READ_ONLY can meet `BACKDATE_NOT_ALLOWED` when sync resumes (M6-n).
+
+**Consequences.**
+- Nothing here is authoritative: every refusal still comes from the API. The UI cannot unlock a write by guessing `writable`.
+- Plan Task 7a's "useDownload on READ_ONLY" is for exports only; an offline queue keeps its entries across any length of READ_ONLY and drains after payment.
+- Task 7b adds the billing page under D-054 and extends the `billing` namespace.
+
+---
+
 ## D-053 — The platform-admin realm: sign-in, companies, manual payments, setup fees, the cancellation export
 
 **Date:** 2026-12-04

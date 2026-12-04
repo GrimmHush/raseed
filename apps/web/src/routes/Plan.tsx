@@ -7,6 +7,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
 import { displayName } from '../components/itemName';
+import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { ItemPicker } from '../components/ItemPicker';
 import { IssueFields, NO_TAGS, type TagField, type Tags } from '../components/movement-fields/IssueFields';
 import { Alert } from '../components/ui/Alert';
@@ -70,7 +71,7 @@ function LineActions({ row, onChanged }: { row: PlanVsActualRow; onChanged: () =
             <Input ltr className="min-h-11" inputMode="decimal" value={qty} onChange={(event) => setQty(westernDigits(event.target.value))} />
           </Field>
         </div>
-        <Button type="submit" loading={busy} className="mt-7 min-h-11">{t('save')}</Button>
+        <Button type="submit" writes loading={busy} className="mt-7 min-h-11">{t('save')}</Button>
         <Button variant="ghost" disabled={busy} className="mt-7 min-h-11" onClick={() => { setEditing(false); setQty(row.planned); setQtyError(undefined); setError(null); }}>
           {t('cancel')}
         </Button>
@@ -81,14 +82,14 @@ function LineActions({ row, onChanged }: { row: PlanVsActualRow; onChanged: () =
   return (
     <div className="flex flex-wrap items-center gap-1">
       {error && <Alert>{error}</Alert>}
-      <Button variant="ghost" className="min-h-11" onClick={() => setEditing(true)}>{t('edit')}</Button>
+      <Button variant="ghost" writes className="min-h-11" onClick={() => setEditing(true)}>{t('edit')}</Button>
       {confirming ? (
         <>
-          <Button className="min-h-11" loading={busy} onClick={() => void run(() => api.deletePlanLine(row.planLineId))}>{t('confirmDelete')}</Button>
+          <Button writes className="min-h-11" loading={busy} onClick={() => void run(() => api.deletePlanLine(row.planLineId))}>{t('confirmDelete')}</Button>
           <Button variant="ghost" disabled={busy} className="min-h-11" onClick={() => setConfirming(false)}>{t('cancel')}</Button>
         </>
       ) : (
-        <Button variant="ghost" className="min-h-11" onClick={() => setConfirming(true)}>{t('delete')}</Button>
+        <Button variant="ghost" writes className="min-h-11" onClick={() => setConfirming(true)}>{t('delete')}</Button>
       )}
     </div>
   );
@@ -169,7 +170,7 @@ function AddLine({ projectId, onAdded }: { projectId: string; onAdded: () => Pro
       <Field id="plan-qty" label={t('planned')} error={errors.plannedQty}>
         <Input ltr className="min-h-11" inputMode="decimal" value={qty} onChange={(event) => setQty(westernDigits(event.target.value))} />
       </Field>
-      <Button type="submit" loading={saving} className="min-h-11">{t('add')}</Button>
+      <Button type="submit" writes loading={saving} className="min-h-11">{t('add')}</Button>
     </form>
   );
 }
@@ -243,6 +244,7 @@ export function Plan() {
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <h1 className="text-2xl font-bold text-slate-900">{t('plan:title')}</h1>
         <p className="text-sm text-slate-600">{t('plan:intro')}</p>
+        {canEdit && <ReadOnlyReason />}
 
         {projects && projects.length === 0 && <p className="text-slate-600">{t('plan:noProjects')}</p>}
         {projects && projects.length > 1 && (

@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, useRoutes, type RouteObject } from 'react-router-dom';
 import { COMPANY_WIDE_ROLES, Role } from '@raseed/shared';
 import { AuthProvider } from './auth/AuthProvider';
+import { SubscriptionProvider } from './auth/SubscriptionProvider';
 import { RequireAuth } from './auth/RequireAuth';
 import { RequireRole } from './auth/RequireRole';
 import { Alerts } from './routes/Alerts';
@@ -135,9 +136,11 @@ export function App() {
   return (
     <AuthProvider>
       <OfflineProvider>
-        <BrowserRouter>
-          <AppRoutes />
-        </BrowserRouter>
+        <SubscriptionProvider>
+          <BrowserRouter>
+            <AppRoutes />
+          </BrowserRouter>
+        </SubscriptionProvider>
       </OfflineProvider>
     </AuthProvider>
   );

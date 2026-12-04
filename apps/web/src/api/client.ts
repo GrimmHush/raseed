@@ -42,6 +42,22 @@ export async function withTimeout<T>(ms: number, request: (signal: AbortSignal) 
 /** D-046: a sync or refresh call that hangs on a half-open site connection is given up after this. */
 export const REQUEST_TIMEOUT_MS = 60_000;
 
+type ReadOnlyListener = () => void;
+const readOnlyListeners = new Set<ReadOnlyListener>();
+
+/**
+ * D-054: called whenever any API answer is SUBSCRIPTION_READ_ONLY, so the subscription state (the banner,
+ * every disabled control) is read again from /me. Returns the unsubscribe.
+ */
+export function onSubscriptionReadOnly(listener: ReadOnlyListener): () => void {
+  readOnlyListeners.add(listener);
+  return () => { readOnlyListeners.delete(listener); };
+}
+
+export function notifySubscriptionReadOnly(): void {
+  for (const listener of [...readOnlyListeners]) listener();
+}
+
 export class ApiError extends Error {
   constructor(
     readonly code: string,
@@ -105,7 +121,9 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, accessTo
     } catch {
       // A proxy error page is not JSON.
     }
-    throw new ApiError(body.code ?? ERROR_CODES.INTERNAL, response.status, body.details);
+    const code = body.code ?? ERROR_CODES.INTERNAL;
+    if (code === ERROR_CODES.SUBSCRIPTION_READ_ONLY) notifySubscriptionReadOnly();
+    throw new ApiError(code, response.status, body.details);
   }
 
   if (response.status === 204) return undefined as T;

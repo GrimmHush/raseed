@@ -38,7 +38,6 @@ export function Dashboard() {
 
   if (!session) return null;
 
-  const trialDays = null as number | null; // M6 computes this from the subscription.
   const money = (v: string) => formatMoney(v, locale);
   const dash = '—';
   const rowsOf = (list: DashboardMover[]) =>
@@ -68,7 +67,6 @@ export function Dashboard() {
         <h1 className="text-2xl font-bold text-slate-900">{t('common:dashboard.title')}</h1>
         <p className="text-slate-600">{isolateName(t, 'common:dashboard.welcome', session.user.name)}</p>
 
-        {trialDays !== null && <Alert tone="warning">{t('common:subscription.trialing', { days: trialDays })}</Alert>}
         {loadError && <Alert tone="error">{loadError}</Alert>}
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

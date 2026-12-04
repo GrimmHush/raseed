@@ -5,6 +5,7 @@ import { useApi, type Category } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { itemFieldErrors, serverFields, useErrorText } from '../auth/formErrors';
 import { displayName } from './itemName';
+import { ReadOnlyReason } from './ReadOnlyReason';
 import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
 import { Field } from './ui/Field';
@@ -118,7 +119,8 @@ export function CategoryPanel() {
             <Input value={nameAr} onChange={(event) => setNameAr(event.target.value)} />
           </Field>
           {namesError && <p id="category-names-error" role="alert" className="text-sm font-medium text-red-700">{namesError}</p>}
-          <Button type="submit" loading={saving}>{t('catalog:categories.add')}</Button>
+          <ReadOnlyReason />
+          <Button type="submit" writes loading={saving}>{t('catalog:categories.add')}</Button>
         </form>
       )}
     </section>

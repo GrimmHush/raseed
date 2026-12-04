@@ -5,6 +5,7 @@ import { useApi, type EditRequestMovement, type EditRequestView, type Item } fro
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
+import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { displayName } from '../components/itemName';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -242,10 +243,10 @@ function QueueItem({ request, locale, onDecided }: { request: EditRequestView; l
         <Input className="min-h-11" value={note} onChange={(event) => setNote(event.target.value)} />
       </Field>
       <div className="flex flex-wrap gap-2">
-        <Button className="min-h-11" loading={busy === 'approve'} disabled={busy !== null || unidentified} onClick={() => void decide('approve')}>
+        <Button writes className="min-h-11" loading={busy === 'approve'} disabled={busy !== null || unidentified} onClick={() => void decide('approve')}>
           {t('movements:editRequests.approve')}
         </Button>
-        <Button variant="ghost" className="min-h-11" loading={busy === 'reject'} disabled={busy !== null} onClick={() => void decide('reject')}>
+        <Button variant="ghost" writes className="min-h-11" loading={busy === 'reject'} disabled={busy !== null} onClick={() => void decide('reject')}>
           {t('movements:editRequests.reject')}
         </Button>
       </div>
@@ -288,7 +289,7 @@ function OwnItem({ request, locale, onChanged }: { request: EditRequestView; loc
       )}
       {failure && <Alert>{failure}</Alert>}
       {request.status === EditRequestStatus.PENDING && (
-        <Button variant="ghost" className="min-h-11" loading={busy} onClick={() => void cancel()}>
+        <Button variant="ghost" writes className="min-h-11" loading={busy} onClick={() => void cancel()}>
           {t('movements:editRequests.cancel')}
         </Button>
       )}
@@ -349,6 +350,7 @@ export function EditRequests() {
       <AppHeader />
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <h1 className="text-2xl font-bold text-slate-900">{t('movements:editRequests.title')}</h1>
+        <ReadOnlyReason />
         <p className="text-sm text-slate-600">{t(isManager ? 'movements:editRequests.managerHint' : 'movements:editRequests.ownHint')}</p>
         {error && (
           <div className="space-y-2">
