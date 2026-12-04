@@ -1,0 +1,249 @@
+import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { ERROR_CODES } from '@raseed/shared';
+import { DomainException } from '../../common/errors/domain.exception';
+import type { InitiateRequest } from './payment-provider';
+import { PAYSTACK_SIGNATURE_HEADER, PaystackPaymentProvider, toPaystackPhone, type PaystackFetch } from './paystack.provider';
+
+const SECRET = 'sk_test_0123456789abcdef0123456789abcdef';
+const fixture = (name: string): string => readFileSync(join(__dirname, '__fixtures__', `paystack-${name}.json`), 'utf8');
+const json = (name: string): Record<string, unknown> => JSON.parse(fixture(name)) as Record<string, unknown>;
+const sign = (raw: string | Buffer, secret = SECRET) => createHmac('sha512', secret).update(raw).digest('hex');
+
+/** A fetch stand-in: records each call and answers `status` with `body` (a string is sent as-is). */
+function fakeFetch(status: number, body: unknown) {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const fn: PaystackFetch = async (url, init) => {
+    calls.push({ url: String(url), init: init ?? {} });
+    return new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  };
+  return { fn, calls };
+}
+
+const cardReq: InitiateRequest = {
+  invoiceId: '0f8b5c2e-6a4d-4c1e-9b7a-3d2c1b0a9f8e',
+  reference: 'rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_1',
+  amountKes: 12_500,
+  method: 'CARD',
+  email: 'founder@example.com',
+  callbackUrl: 'https://app.raseed.test/billing?ref=rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_1',
+};
+const mpesaReq: InitiateRequest = {
+  ...cardReq,
+  reference: 'rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_2',
+  method: 'MPESA',
+  phone: '0710 000 000',
+  callbackUrl: 'https://app.raseed.test/billing?ref=rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_2',
+};
+
+async function codeOf(fn: () => unknown): Promise<string | undefined> {
+  try {
+    await fn();
+  } catch (e) {
+    return e instanceof DomainException ? e.code : `OTHER: ${String(e)}`;
+  }
+  return undefined;
+}
+
+describe('PaystackPaymentProvider.initiate (D-052, Task 5c)', () => {
+  it('needs an email and a phone for M-Pesa', () => {
+    const p = new PaystackPaymentProvider(SECRET);
+    expect(p.requiresEmail).toBe(true);
+    expect(p.requiresMpesaPhone).toBe(true);
+  });
+
+  it('CARD posts the initialize body of the fixture with the bearer key and redirects to authorization_url', async () => {
+    const http = fakeFetch(200, json('initialize-response'));
+    const result = await new PaystackPaymentProvider(SECRET, { fetch: http.fn }).initiate(cardReq);
+    expect(result).toEqual({ kind: 'REDIRECT', url: 'https://checkout.paystack.com/3ni8kdavz62431k' });
+    expect(http.calls).toHaveLength(1);
+    const [call] = http.calls;
+    expect(call!.url).toBe('https://api.paystack.co/transaction/initialize');
+    expect(call!.init.method).toBe('POST');
+    expect(call!.init.headers).toEqual({ Authorization: `Bearer ${SECRET}`, 'Content-Type': 'application/json', Accept: 'application/json' });
+    expect(JSON.parse(String(call!.init.body))).toEqual(json('initialize-request'));
+    expect(call!.init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('MPESA posts the charge body of the fixture (phone in +254 form, provider mpesa) and answers STK_SENT on pay_offline', async () => {
+    const http = fakeFetch(200, json('charge-mpesa-response'));
+    await expect(new PaystackPaymentProvider(SECRET, { fetch: http.fn }).initiate(mpesaReq)).resolves.toEqual({ kind: 'STK_SENT' });
+    const [call] = http.calls;
+    expect(call!.url).toBe('https://api.paystack.co/charge');
+    expect(call!.init.headers).toMatchObject({ Authorization: `Bearer ${SECRET}` });
+    expect(JSON.parse(String(call!.init.body))).toEqual(json('charge-mpesa-request'));
+  });
+
+  it('MPESA: pending and an immediate success are STK_SENT too (the webhook, not this answer, marks it paid)', async () => {
+    const pending = fakeFetch(200, json('charge-pending-response'));
+    await expect(new PaystackPaymentProvider(SECRET, { fetch: pending.fn }).initiate(mpesaReq)).resolves.toEqual({ kind: 'STK_SENT' });
+    const success = fakeFetch(200, { status: true, message: 'Charge attempted', data: { reference: mpesaReq.reference, status: 'success' } });
+    await expect(new PaystackPaymentProvider(SECRET, { fetch: success.fn }).initiate(mpesaReq)).resolves.toEqual({ kind: 'STK_SENT' });
+  });
+
+  it('MPESA without a phone is VALIDATION_FAILED, before any request', async () => {
+    const http = fakeFetch(200, json('charge-mpesa-response'));
+    const { phone: _phone, ...noPhone } = mpesaReq;
+    expect(await codeOf(() => new PaystackPaymentProvider(SECRET, { fetch: http.fn }).initiate(noPhone))).toBe(ERROR_CODES.VALIDATION_FAILED);
+    expect(http.calls).toHaveLength(0);
+  });
+
+  it('a request Paystack refuses (400 status:false, failed, or a step this app cannot do) is PAYMENT_REQUEST_DECLINED', async () => {
+    const cases: [number, unknown, InitiateRequest][] = [
+      [400, json('charge-400-response'), mpesaReq],
+      [400, json('charge-400-response'), cardReq],
+      [200, { status: true, message: 'Charge attempted', data: { reference: 'r', status: 'failed' } }, mpesaReq],
+      [200, json('charge-send-otp-response'), mpesaReq],
+      [200, { status: false, message: 'Invalid phone' }, mpesaReq],
+    ];
+    for (const [status, body, req] of cases) {
+      const http = fakeFetch(status, body);
+      expect(await codeOf(() => new PaystackPaymentProvider(SECRET, { fetch: http.fn }).initiate(req))).toBe(ERROR_CODES.PAYMENT_REQUEST_DECLINED);
+    }
+  });
+
+  it('an unreachable or misbehaving provider is PAYMENT_PROVIDER_UNAVAILABLE: 5xx, 429, 401 (our key), non-JSON, no authorization_url, a network error', async () => {
+    const cases: [number, unknown][] = [
+      [500, { status: false, message: 'Server error' }],
+      [503, '<html>down</html>'],
+      [429, { status: false, message: 'Too many requests' }],
+      [401, { status: false, message: 'Invalid key' }],
+      [200, 'not json'],
+      [200, { status: true, message: 'Authorization URL created', data: {} }],
+      [200, { status: true, message: 'Authorization URL created', data: { authorization_url: 'not a url' } }],
+    ];
+    for (const [status, body] of cases) {
+      const http = fakeFetch(status, body);
+      expect(await codeOf(() => new PaystackPaymentProvider(SECRET, { fetch: http.fn }).initiate(cardReq))).toBe(ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE);
+    }
+    const broken: PaystackFetch = async () => {
+      throw new TypeError('fetch failed');
+    };
+    expect(await codeOf(() => new PaystackPaymentProvider(SECRET, { fetch: broken }).initiate(mpesaReq))).toBe(ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE);
+  });
+
+  it('a request that outlasts the timeout is aborted and answers PAYMENT_PROVIDER_UNAVAILABLE', async () => {
+    let aborted = false;
+    const hanging: PaystackFetch = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          aborted = true;
+          reject(new DOMException('The operation was aborted.', 'AbortError'));
+        });
+      });
+    const p = new PaystackPaymentProvider(SECRET, { fetch: hanging, timeoutMs: 20 });
+    expect(await codeOf(() => p.initiate(cardReq))).toBe(ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE);
+    expect(aborted).toBe(true);
+  });
+
+  it('the default timeout is 10 s', () => {
+    expect(new PaystackPaymentProvider(SECRET).timeoutMs).toBe(10_000);
+  });
+});
+
+describe('toPaystackPhone', () => {
+  it.each([
+    ['0710000000', '+254710000000'],
+    ['0710 000 000', '+254710000000'],
+    ['254710000000', '+254710000000'],
+    ['+254 710 000 000', '+254710000000'],
+    ['710000000', '+254710000000'],
+    ['+255712345678', '+255712345678'],
+  ])('%s → %s', (input, out) => {
+    expect(toPaystackPhone(input)).toBe(out);
+  });
+});
+
+describe('PaystackPaymentProvider.parseWebhook (D-052, Task 5c)', () => {
+  const p = new PaystackPaymentProvider(SECRET);
+  /** The docs' charge.success samples (NGN/GHS) moved to KES and one of our references. */
+  const event = (name: 'charge-success-card' | 'charge-success-mobile-money', data: Record<string, unknown> = {}) => {
+    const base = json(name);
+    return JSON.stringify({ ...base, data: { ...(base.data as object), currency: 'KES', reference: 'rsd_abc_1', ...data } });
+  };
+  /** Signed correctly unless `signature` is given; null sends no header at all. */
+  const parse = (raw: string, signature?: string | null) =>
+    p.parseWebhook(Buffer.from(raw), { [PAYSTACK_SIGNATURE_HEADER]: signature === undefined ? sign(raw) : (signature ?? undefined) });
+
+  it('a correctly signed card charge.success parses; the event id is the transaction id with the reference', () => {
+    const raw = event('charge-success-card', { amount: 1_250_000 });
+    expect(parse(raw)).toEqual({
+      eventId: 'charge.success:302961:rsd_abc_1',
+      reference: 'rsd_abc_1',
+      amountKes: 12_500,
+      currency: 'KES',
+      paid: true,
+      method: 'CARD',
+      paidAt: new Date('2016-09-30T21:10:19.000Z'),
+    });
+  });
+
+  it('channel mobile_money is MPESA', () => {
+    const parsed = parse(event('charge-success-mobile-money', { amount: 500_000 }));
+    expect(parsed).toMatchObject({ method: 'MPESA', amountKes: 5_000, eventId: 'charge.success:59214:rsd_abc_1', paid: true });
+  });
+
+  it('verifies the exact raw bytes: the fixture text as Paystack sent it (odd spacing) is accepted', () => {
+    const raw = fixture('charge-success-card'); // NGN, reference qTPrJoy9Bx: parsed, the flow ignores the currency
+    expect(parse(raw)).toMatchObject({ reference: 'qTPrJoy9Bx', currency: 'NGN', amountKes: 100 });
+  });
+
+  it('a status other than success parses with paid false', () => {
+    expect(parse(event('charge-success-card', { status: 'failed' }))).toMatchObject({ paid: false });
+  });
+
+  it.each([
+    ['missing', null],
+    ['empty', ''],
+    ['not hex', 'z'.repeat(128)],
+    ['short', 'abcd'],
+    ['odd length', 'a'.repeat(127)],
+    ['too long', 'a'.repeat(130)],
+    ['signed with another key', sign(event('charge-success-card'), 'sk_test_other')],
+  ])('a %s signature is WEBHOOK_SIGNATURE_INVALID', async (_label, header) => {
+    expect(await codeOf(() => parse(event('charge-success-card'), header))).toBe(ERROR_CODES.WEBHOOK_SIGNATURE_INVALID);
+  });
+
+  it('a body altered after signing is WEBHOOK_SIGNATURE_INVALID', async () => {
+    const raw = event('charge-success-card', { amount: 100 });
+    const signature = sign(raw);
+    expect(await codeOf(() => parse(raw.replace('"amount":100', '"amount":100000000'), signature))).toBe(ERROR_CODES.WEBHOOK_SIGNATURE_INVALID);
+  });
+
+  it('an amount that is not whole shillings (subunits not a multiple of 100) is null, never rounded', () => {
+    expect(parse(event('charge-success-card', { amount: 1_250_050 }))).toBeNull();
+    expect(parse(event('charge-success-card', { amount: 12.5 }))).toBeNull();
+  });
+
+  it('other events, unreadable or incomplete bodies are null (recorded IGNORED by the flow)', () => {
+    const others = [
+      JSON.stringify({ event: 'transfer.success', data: { id: 1, reference: 'x' } }),
+      JSON.stringify({ event: 'charge.dispute.create', data: {} }),
+      'not json',
+      event('charge-success-card', { reference: undefined }),
+      event('charge-success-card', { id: undefined }),
+      event('charge-success-card', { paid_at: undefined, paidAt: undefined }),
+    ];
+    for (const raw of others) expect(parse(raw)).toBeNull();
+  });
+
+  it('a transaction id past 2^53 (Paystack ids are unsigned 64-bit) still gives a stable id, kept unique by the reference', () => {
+    const raw = event('charge-success-card', { id: 0 }).replace('"id":0', '"id":18446744073709551615');
+    const first = parse(raw);
+    expect(first?.eventId).toMatch(/^charge\.success:\d+:rsd_abc_1$/);
+    expect(parse(raw)?.eventId).toBe(first?.eventId); // a redelivery of the same bytes is the same event
+    expect(parse(raw.replace('rsd_abc_1', 'rsd_abc_2'))?.eventId).not.toBe(first?.eventId);
+  });
+
+  it('the event id fits payment_events.eventId (100): a long foreign reference is cut, the id survives whole', () => {
+    const parsed = parse(event('charge-success-card', { id: '18446744073709551615', reference: 'x'.repeat(100) }));
+    expect(parsed?.eventId).toHaveLength(100);
+    expect(parsed?.eventId.startsWith('charge.success:18446744073709551615:xxx')).toBe(true);
+    expect(parsed?.reference).toBe('x'.repeat(100));
+  });
+
+  it('a string id is accepted as is', () => {
+    expect(parse(event('charge-success-card', { id: '302961' }))).toMatchObject({ eventId: 'charge.success:302961:rsd_abc_1' });
+  });
+});

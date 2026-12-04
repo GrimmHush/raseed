@@ -1,0 +1,8 @@
+{
+  "email": "founder@example.com",
+  "amount": 1250000,
+  "currency": "KES",
+  "reference": "rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_1",
+  "callback_url": "https://app.raseed.test/billing?ref=rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_1",
+  "channels": ["card"]
+}

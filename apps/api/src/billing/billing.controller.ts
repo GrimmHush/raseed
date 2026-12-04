@@ -1,4 +1,5 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
+import type { Request } from 'express';
 import {
   billingQuoteQuerySchema,
   cancelSchema,
@@ -17,10 +18,14 @@ import {
 } from '@raseed/shared';
 import { z } from 'zod';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { DomainException } from '../common/errors/domain.exception';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { TenantSessionCheck } from '../tenancy/tenant-session-check';
+import { ManualTenantTransaction } from '../tenancy/transaction-timeout.decorator';
 import { BillingService } from './billing.service';
 import { PaymentsService } from './payments.service';
 import { AllowWhenReadOnly } from './subscription-access.decorators';
+import { SubscriptionService } from './subscription.service';
 
 const idParam = new ZodValidationPipe(z.string().uuid());
 const emptyBody = new ZodValidationPipe(z.object({}).strict());
@@ -37,6 +42,7 @@ export class BillingController {
   constructor(
     private readonly billing: BillingService,
     private readonly payments: PaymentsService,
+    private readonly subscriptions: SubscriptionService,
   ) {}
 
   /** Any authenticated role: the price list is not company data. */
@@ -72,12 +78,24 @@ export class BillingController {
     return this.billing.checkout(body);
   }
 
-  /** D-052: start paying an OPEN invoice through the configured provider. 200 with what the client does next. */
+  /**
+   * D-052: start paying an OPEN invoice through the configured provider. 200 with what the client does
+   * next. `@ManualTenantTransaction` (Task 5c): the interceptor opens no transaction (the route is
+   * exempt, so no A4 pre-check either); the service checks the session in its own short transaction,
+   * commits, and then calls the provider.
+   */
   @Post('invoices/:id/pay')
   @HttpCode(200)
   @AllowWhenReadOnly()
-  pay(@Param('id', idParam) id: string, @Body(new ZodValidationPipe(payInvoiceSchema)) body: PayInvoiceInput) {
-    return this.payments.pay(id, body);
+  @ManualTenantTransaction()
+  pay(@Param('id', idParam) id: string, @Body(new ZodValidationPipe(payInvoiceSchema)) body: PayInvoiceInput, @Req() req: Request) {
+    const auth = req.auth;
+    if (!auth) throw DomainException.unauthenticated();
+    return this.payments.pay(id, body, {
+      partial: TenantSessionCheck.contextFor(req, auth),
+      auth,
+      gate: { access: 'exempt', subscriptions: this.subscriptions },
+    });
   }
 
   @Post('upgrade')

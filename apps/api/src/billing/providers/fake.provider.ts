@@ -33,6 +33,7 @@ export type FakeWebhookBody = z.infer<typeof fakeWebhookSchema>;
 export class FakePaymentProvider implements PaymentProvider {
   readonly id = 'fake' as const;
   readonly requiresEmail = false;
+  readonly requiresMpesaPhone = false;
   /**
    * The method each reference was initiated with, so the completion reports it. payment_attempts
    * has no method column; this is process memory, so after a restart a completion reports CARD.

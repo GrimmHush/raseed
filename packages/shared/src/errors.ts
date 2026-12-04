@@ -165,7 +165,10 @@ export const ERROR_CODES = {
   EXPORT_NOT_REQUESTED: 'EXPORT_NOT_REQUESTED',
   /** A sheet of the company export is over 1,000,000 rows. */
   EXPORT_TOO_LARGE: 'EXPORT_TOO_LARGE',
-  /** No online payment provider is configured; only a manual payment can be recorded. */
+  /**
+   * No online payment provider is configured (only a manual payment can be recorded), or the configured one
+   * could not be reached or answered unusably (timeout, network error, 5xx, 429, a refused API key). HTTP 503.
+   */
   PAYMENT_PROVIDER_UNAVAILABLE: 'PAYMENT_PROVIDER_UNAVAILABLE',
   /** The payment provider needs an email and the user has none: the request must carry one. */
   BILLING_EMAIL_REQUIRED: 'BILLING_EMAIL_REQUIRED',
@@ -180,6 +183,12 @@ export const ERROR_CODES = {
    * details: { status, reason }.
    */
   BILLING_ACTION_UNAVAILABLE: 'BILLING_ACTION_UNAVAILABLE',
+  /**
+   * D-052 (Task 5c): the payment provider refused to start this payment (a 4xx answer, a failed charge, or a
+   * step this app does not support, such as an OTP). HTTP 422. Nothing was charged; the user can retry or pay
+   * another way.
+   */
+  PAYMENT_REQUEST_DECLINED: 'PAYMENT_REQUEST_DECLINED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
