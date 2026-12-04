@@ -22,7 +22,9 @@ export default defineConfig({
       viewport: { width: 1280, height: 800 },
       deviceScaleFactor: 1,
       locale: lang,
-      storageState: './e2e/arabic-first.storage.json',
+      // Each project starts in its own language: nothing stored means English (the product default), and
+      // the Arabic project keeps the Arabic-first state the browser suite uses.
+      storageState: lang === 'ar' ? './e2e/arabic-first.storage.json' : { cookies: [], origins: [] },
       launchOptions: { args: [`--lang=${lang}`] },
     },
   })),
