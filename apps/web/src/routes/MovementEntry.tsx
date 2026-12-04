@@ -181,8 +181,13 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
     if (!retrying || !retryId || !userId) return;
     const key = `${userId}:${retryId}`;
     if (loadedRetry.current === key) return;
-    let live = true;
+    // A different issue or user (round 2): the previous issue's form must not stay mounted, or a failed load here would
+    // let a submit replace the previous issue. A same-key re-run never gets this far.
+    loadedRetry.current = null;
+    setRetry(null);
+    setPrefillItem(null);
     setRetryError(false);
+    let live = true;
     void (async () => {
       try {
         const issue = await getIssue(userId, retryId);
@@ -203,7 +208,10 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
     return () => { live = false; };
   }, [api, retrying, retryId, userId]);
 
-  const ready = retrying ? Boolean(retry && prefillItem) : mode === 'create' || Boolean(movement && prefillItem);
+  // Never the form of another issue than the one in the URL, and never while its load failed.
+  const ready = retrying
+    ? Boolean(retry && retry.issueId === retryId && prefillItem && !retryError)
+    : mode === 'create' || Boolean(movement && prefillItem);
 
   const title = mode === 'correct' ? 'movements:entry.mode.correctTitle' : mode === 'request' ? 'movements:entry.mode.requestTitle' : retrying ? 'offline:retry.title' : 'movements:entry.title';
   return (
