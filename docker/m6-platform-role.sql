@@ -1,6 +1,11 @@
 -- M6 (D-055): creates the fourth login role, raseed_platform, on an EXISTING volume.
 -- A fresh volume gets it from docker/init-db.sql; CI creates it in ci.yml. Keep all three in step.
 --
+-- DEVELOPMENT VOLUMES ONLY. The password below is the published dev password, and the CONNECT grants
+-- name only raseed_dev and raseed_test. Production does NOT run this file: there the role gets a real
+-- password (CREATE ROLE ... PASSWORD, or ALTER ROLE raseed_platform PASSWORD '<secret>' if it already
+-- exists) and CONNECT on the production database by its own name, as docs/OPERATIONS-M6.md describes.
+--
 -- Run once per database, as the bootstrap superuser `raseed` (ADMIN_DATABASE_URL), BEFORE
 -- `db:deploy`: the m6_platform_role migration grants to this role and refuses to run without it.
 -- The schema owner (raseed_owner) has NOCREATEROLE, so no migration can create a role.

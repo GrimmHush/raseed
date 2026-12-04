@@ -12,7 +12,9 @@
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'raseed_platform') THEN
-    RAISE EXCEPTION 'role raseed_platform does not exist. Create it first by running docker/m6-platform-role.sql as the bootstrap superuser (ADMIN_DATABASE_URL) against this database, then re-run the deploy.';
+    -- A failed migration is recorded as failed, and deploy refuses to run again until it is resolved:
+    -- the message gives the resolve step as well as the fix (M6 final review, M4a). See docs/OPERATIONS-M6.md.
+    RAISE EXCEPTION 'role raseed_platform does not exist. Create it first as the bootstrap superuser (ADMIN_DATABASE_URL): docker/m6-platform-role.sql on a development volume, or the production steps in docs/OPERATIONS-M6.md (a real password, CONNECT on this database, USAGE on schema public). Then mark this attempt rolled back with `prisma migrate resolve --rolled-back 20261204130000_m6_platform_role` (pnpm --filter @raseed/api exec prisma migrate resolve --rolled-back 20261204130000_m6_platform_role) and re-run the deploy.';
   END IF;
 END $$;
 

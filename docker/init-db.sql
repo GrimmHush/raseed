@@ -43,10 +43,11 @@ GRANT CONNECT ON DATABASE raseed_dev TO raseed_platform;
 GRANT USAGE ON SCHEMA public TO raseed_app;
 GRANT USAGE ON SCHEMA public TO raseed_auth;
 GRANT USAGE ON SCHEMA public TO raseed_platform;
--- Tables are created by raseed_owner, so default privileges are declared for it.
--- raseed_auth and raseed_platform deliberately get NO default privileges: it is reachable by
--- unauthenticated traffic, so the m0_rls migration grants it exactly what the
--- login/signup path needs and nothing on any future table.
+-- Tables are created by raseed_owner, so default privileges are declared for it, and for raseed_app
+-- only. raseed_auth and raseed_platform deliberately get NO default privileges, so a table added later
+-- gives neither of them anything: raseed_auth is reachable by unauthenticated traffic, and the m0_rls
+-- migration grants it exactly what the login/signup path needs; raseed_platform reads across tenants,
+-- and the m6_platform_role migration grants it exactly what webhooks and the platform console need.
 ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO raseed_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
