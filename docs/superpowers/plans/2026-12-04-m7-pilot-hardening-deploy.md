@@ -222,3 +222,25 @@
 - [ ] **Step 1: Run every CI step locally** (read `ci.yml`, run its commands), plus the smoke script and the drill.
 - [ ] **Step 2: Write the docs.**
 - [ ] **Step 3: Commit** `docs: M7 close-out` and push the branch; open the PR "M7: pilot migration, hardening, deployment".
+
+## Task 9 (added 2026-12-04, owner decision): local staging behind a Cloudflare tunnel
+
+The owner chose to run client testing on the local production stack exposed through a free Cloudflare quick tunnel, and to deploy to Railway only when shipping (Ruling M7-j). Runs after the final-review fix wave, before Task 8.
+
+**Files:**
+- Create: `scripts/staging-up.sh`, `scripts/staging-down.sh`
+- Modify: `docker-compose.staging.yml` only if needed (e.g. a host port for the tunnel), `docs/OPERATIONS.md` (a "Local staging for client review" section), `.gitignore` if the state dir is not already under `out/`
+
+**Interfaces:**
+- `staging-up.sh` (bash, `set -euo pipefail`):
+  1. State lives in `out/staging/` (git-ignored): `secrets.env` (mode 600) generated ONCE on first run (JWT secrets, role passwords, platform admin, pilot owner credentials) and reused after, so restarts keep logins and data.
+  2. Starts `cloudflared tunnel --url http://localhost:8080` (quick tunnel, no account) in the background, logs to `out/staging/cloudflared.log`, waits for and parses the `https://<random>.trycloudflare.com` URL, writes it to `out/staging/url`. If `cloudflared` is missing, prints the install command (`winget install --id Cloudflare.cloudflared`) and exits 1.
+  3. Brings the `raseed-staging` stack up with `PUBLIC_WEB_URL` and `CORS_ORIGINS` = the tunnel URL (the API is recreated when the URL changes, since a quick tunnel's URL changes per run), `TRUST_PROXY=2` (Cloudflare edge → cloudflared/host → Caddy; verify, see below), reusing the persistent volume — never `down -v`.
+  4. First run only (marker `out/staging/loaded`): provision roles, release (migrate + plan seed), create the platform admin, run `pilot:migrate` on the host and `load-pilot` through the tunnel URL's `/api` with the platform admin so the company is ACTIVE for 3 months.
+  5. Prints the URL, the owner and stores-manager login files' paths (never the passwords), and how to stop.
+- `staging-down.sh`: stops the tunnel and `docker compose -p raseed-staging stop` (keeps data). `--destroy` additionally runs `down -v` and deletes `out/staging/` after a typed confirmation.
+- IP check: after start, one audited request through the tunnel URL with a forged `X-Forwarded-For: 198.51.100.9`; print the recorded audit IP and warn loudly if it is the forged value or a private/Cloudflare address (then TRUST_PROXY needs adjusting — say which way).
+
+- [ ] **Step 1:** run `staging-up.sh` with no scripts present → fails; write the scripts.
+- [ ] **Step 2:** run `staging-up.sh`; through the printed https URL: `/` 200 HTML, `/api/health` 200, owner login works, the item card PDF (Arabic) downloads, the IP check prints the workstation's public IP. Run `staging-down.sh`, then `staging-up.sh` again: same data, owner can still log in, new URL works.
+- [ ] **Step 3:** `docs/OPERATIONS.md` section; commit `feat: local staging behind a Cloudflare tunnel for client review`.
