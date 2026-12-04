@@ -77,6 +77,7 @@
   "BILLING_EMAIL_REQUIRED": "Enter an email address for the payment receipt.",
   "WEBHOOK_SIGNATURE_INVALID": "The payment notification could not be verified.",
   "INVOICE_NOT_PAYABLE": "This invoice can no longer be paid. Refresh the billing page.",
+  "BILLING_ACTION_UNAVAILABLE": "This billing action is not available for your subscription right now. Refresh the billing page.",
   "USER_CHANGED": "Another account signed in on this phone (in another tab), so this was not recorded. Check who is signed in, then enter it again.",
   "NETWORK": "No connection. Check your network and try again."
 }

@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import {
   COMPANY_WIDE_ROLES,
   ERROR_CODES,
+  InvoiceKind,
   ProjectStatus,
   Role,
   TransferStatus,
@@ -10,6 +11,8 @@ import {
   type UpdateProjectInput,
 } from '@raseed/shared';
 import { AuditService } from '../audit/audit.service';
+import { BillingService } from '../billing/billing.service';
+import { SubscriptionService } from '../billing/subscription.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -41,6 +44,8 @@ export class ProjectsService {
     private readonly access: ProjectAccessService,
     private readonly entitlements: EntitlementsService,
     private readonly audit: AuditService,
+    private readonly subscriptions: SubscriptionService,
+    private readonly billing: BillingService,
   ) {}
 
   async list() {
@@ -126,7 +131,17 @@ export class ProjectsService {
     // the lock for a raise too is the price of never deciding from a pre-lock read.
     // Everything compared or audited below is read after it.
     const { extraSeats } = input;
-    if (extraSeats !== undefined) await this.entitlements.assertExtraSeatsFit(id, extraSeats);
+    if (extraSeats !== undefined) {
+      const { previous } = await this.entitlements.assertExtraSeatsFit(id, extraSeats);
+      // D-050: outside the trial a raise is bought (POST /billing/extra-seats), not edited. Decided
+      // from the value read under the lock, and from the effective status, not the stored one.
+      if (extraSeats > previous) {
+        const status = (await this.subscriptions.current())?.status ?? 'READ_ONLY';
+        if (status !== 'TRIALING') {
+          throw DomainException.conflict(ERROR_CODES.EXTRA_SEATS_PAYMENT_REQUIRED, { projectId: id, status });
+        }
+      }
+    }
     const before = extraSeats !== undefined ? await this.find(id) : current;
 
     const data: Record<string, unknown> = {};
@@ -155,12 +170,20 @@ export class ProjectsService {
       before: previous as Prisma.InputJsonObject,
       after: data as Prisma.InputJsonObject,
     });
+    // A3: an open SUBSCRIPTION quote priced the old seat count. Void it so the next checkout prices
+    // the new one, instead of a payment meeting PRICE_CHANGED (a raise) or overpaying (a reduction).
+    if ('extraSeats' in data) {
+      await this.billing.voidOpenInvoices({ kinds: [InvoiceKind.SUBSCRIPTION], reason: 'EXTRA_SEATS_CHANGED' });
+    }
     return after;
   }
 
   /** Archives, never deletes (HANDOVER section 5.5/5.6): the slot frees, the data stays read-only. */
   async archive(id: string) {
     await this.find(id);
+    // The company lock first, then the project row: the order every billing path takes (an extra-seat
+    // payment updates the project under the company lock), so the two can never deadlock.
+    await this.entitlements.lockCompany();
     // FOR UPDATE, not the FOR NO KEY UPDATE the status UPDATE would take: it is the mode that
     // conflicts with the FOR KEY SHARE a transfer dispatch takes on both its projects, so a
     // dispatch in flight finishes before the count below runs (and is counted), and a dispatch
@@ -192,6 +215,9 @@ export class ProjectsService {
       before: { status: before.status },
       after: { status: after.status },
     });
+    // A3: the open SUBSCRIPTION quote counted this project's extra seats, and seats for it can no longer apply.
+    await this.billing.voidOpenInvoices({ kinds: [InvoiceKind.SUBSCRIPTION], reason: 'PROJECT_ARCHIVED' });
+    await this.billing.voidOpenInvoices({ kinds: [InvoiceKind.EXTRA_SEAT], reason: 'PROJECT_ARCHIVED', projectId: id });
     return after;
   }
 

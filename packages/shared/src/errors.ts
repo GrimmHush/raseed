@@ -173,6 +173,13 @@ export const ERROR_CODES = {
   WEBHOOK_SIGNATURE_INVALID: 'WEBHOOK_SIGNATURE_INVALID',
   /** The invoice is paid, voided or otherwise not open for payment. */
   INVOICE_NOT_PAYABLE: 'INVOICE_NOT_PAYABLE',
+  /**
+   * D-050/D-051: the billing action does not apply in the subscription's current state (a checkout for another
+   * plan while ACTIVE, an upgrade or seat purchase during the trial, a larger plan through the plan change, an
+   * upgrade to a plan that is not larger, a second cancellation, an export request before cancelling). HTTP 409,
+   * details: { status, reason }.
+   */
+  BILLING_ACTION_UNAVAILABLE: 'BILLING_ACTION_UNAVAILABLE',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

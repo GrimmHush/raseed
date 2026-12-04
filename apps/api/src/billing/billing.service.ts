@@ -1,0 +1,681 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import type { Invoice as InvoiceRow, Plan, Prisma } from '@prisma/client';
+import {
+  ERROR_CODES,
+  formatInvoiceNumber,
+  InvoiceKind,
+  ProjectStatus,
+  subscriptionWritable,
+  type BillingIntervalValue,
+  type BillingQuoteQuery,
+  type CheckoutInput,
+  type ExtraSeatsPurchaseInput,
+  type InvoiceKindValue,
+  type PaymentMethodValue,
+  type PlanChangeInput,
+  type UpgradeInput,
+} from '@raseed/shared';
+import { AuditService } from '../audit/audit.service';
+import { Clock } from '../common/clock';
+import { DomainException } from '../common/errors/domain.exception';
+import { EntitlementsService } from '../entitlements/entitlements.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { currentTenant } from '../tenancy/tenant-context';
+import { tenantCreate } from '../tenancy/tenant-create';
+import { extraSeatAmount, newPeriod, planPrice, subscriptionAmount, upgradeAmount } from './pricing';
+import { SubscriptionService, type CurrentSubscription } from './subscription.service';
+
+/**
+ * The first key of the two-int advisory lock that serialises one provider event (A1). 4043 is the
+ * import commit (D-043), 4044 a sync command (D-044).
+ */
+export const PAYMENT_LOCK_CLASS = 4_046;
+
+/** The kinds a company quotes itself. Creating one voids every other OPEN one (one open quote at a time). */
+const QUOTE_KINDS: InvoiceKindValue[] = [InvoiceKind.SUBSCRIPTION, InvoiceKind.UPGRADE, InvoiceKind.EXTRA_SEAT];
+
+/** What `applyPayment` records. `paidAt` is stored; the effect is computed at the clock's `now`. */
+export interface PaymentInput {
+  amountKes: number;
+  method: PaymentMethodValue;
+  provider?: string | null;
+  providerRef?: string | null;
+  /** The provider's webhook event id. With `provider`, a replay of the same event applies once (A1). */
+  providerEventId?: string | null;
+  paidAt: Date;
+  /** A company user who recorded it; null for webhooks. */
+  recordedById?: string | null;
+  /** The platform admin who recorded it manually (Task 6). */
+  platformAdminId?: string | null;
+  note?: string | null;
+}
+
+/** Why a recorded payment changed nothing (Ruling M6-b). Shown to the platform admin. */
+export type UnappliedReason =
+  | 'INVOICE_NOT_OPEN'
+  | 'SHORT_PAYMENT'
+  | 'PRICE_CHANGED'
+  | 'PLAN_DOWNGRADE_BLOCKED'
+  | 'SUBSCRIPTION_CHANGED'
+  | 'PROJECT_NOT_ACTIVE';
+
+export type PaymentOutcome =
+  | { outcome: 'APPLIED'; paymentId: string; invoiceId: string }
+  | { outcome: 'UNAPPLIED'; paymentId: string; invoiceId: string; reason: UnappliedReason; details: Record<string, unknown> }
+  /** The same provider event was already recorded: nothing is written again. */
+  | { outcome: 'DUPLICATE'; paymentId: string; invoiceId: string };
+
+interface SubscriptionEffect {
+  planId: string;
+  interval: BillingIntervalValue;
+  /** As quoted. Payment recomputes the start from the row (Review Focus 2). */
+  periodStartsAt: string;
+  periodEndsAt: string;
+  activeExtraSeats: number;
+}
+interface UpgradeEffect {
+  planId: string;
+  fromPlanId: string;
+  interval: BillingIntervalValue;
+  periodEndsAt: string;
+}
+interface ExtraSeatEffect {
+  projectId: string;
+  qty: number;
+  planId: string;
+  interval: BillingIntervalValue;
+  periodEndsAt: string;
+}
+
+interface Priced {
+  kind: InvoiceKindValue;
+  amountKes: number;
+  planId: string;
+  interval: BillingIntervalValue;
+  periodStartsAt: Date | null;
+  periodEndsAt: Date | null;
+  effect: SubscriptionEffect | UpgradeEffect | ExtraSeatEffect;
+  description: string;
+}
+
+const day = (d: Date) => d.toISOString().slice(0, 10);
+
+function unavailable(status: string, reason: string): DomainException {
+  return DomainException.conflict(ERROR_CODES.BILLING_ACTION_UNAVAILABLE, { status, reason });
+}
+
+function renewalDue(status: string): DomainException {
+  return DomainException.conflict(ERROR_CODES.SUBSCRIPTION_RENEWAL_DUE, { status });
+}
+
+/** The API shape of an invoice (`invoiceSchema`); dates serialise as ISO strings. */
+export function toInvoice(row: InvoiceRow) {
+  return {
+    id: row.id,
+    number: row.number,
+    displayNumber: formatInvoiceNumber(row.number),
+    kind: row.kind,
+    status: row.status,
+    amountKes: row.amountKes,
+    effect: row.effect as Record<string, unknown>,
+    description: row.description,
+    createdAt: row.createdAt,
+    paidAt: row.paidAt,
+    voidedAt: row.voidedAt,
+  };
+}
+
+/**
+ * D-050/D-051: quotes, invoices, plan changes, cancellation, the export request, and `applyPayment`,
+ * the one function that turns a payment into its effect. Everything runs in the caller's tenant
+ * transaction. Every write takes the company lock first (`EntitlementsService.lockCompany`) and reads
+ * the subscription, invoices and projects after it; the effective status always comes from
+ * `SubscriptionService.current()`, never the stored column.
+ */
+@Injectable()
+export class BillingService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly clock: Clock,
+    private readonly audit: AuditService,
+    private readonly entitlements: EntitlementsService,
+    private readonly subscriptions: SubscriptionService,
+  ) {}
+
+  // ---------------------------------------------------------------- reads
+
+  async plans() {
+    const plans = await this.prisma.db.plan.findMany({ orderBy: [{ monthlyPriceKes: 'asc' }, { id: 'asc' }] });
+    return { plans: plans.map(planView) };
+  }
+
+  async summary() {
+    const sub = await this.current();
+    const db = this.prisma.db;
+    const plan = await this.plan(sub.planId);
+    const projects = await db.project.findMany({
+      where: { status: ProjectStatus.ACTIVE },
+      select: { id: true, name: true, extraSeats: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    const counts = await db.user.groupBy({
+      by: ['homeProjectId'],
+      where: { active: true, homeProjectId: { in: projects.map((p) => p.id) } },
+      _count: { _all: true },
+    });
+    const usedBy = new Map(counts.map((c) => [c.homeProjectId, c._count._all]));
+    const openInvoices = await db.invoice.findMany({ where: { status: 'OPEN' }, orderBy: { number: 'desc' } });
+    return {
+      subscription: {
+        status: sub.status,
+        planId: sub.planId,
+        interval: sub.interval,
+        trialEndsAt: sub.trialEndsAt,
+        periodEndsAt: sub.periodEndsAt,
+        graceEndsAt: sub.graceEndsAt,
+        daysLeft: sub.daysLeft,
+        writable: subscriptionWritable(sub.status),
+        cancelledAt: sub.cancelledAt,
+        exportRequestedAt: sub.exportRequestedAt,
+        exportUsed: sub.exportUsed,
+      },
+      plan: planView(plan),
+      usage: {
+        projects: { used: projects.length, max: plan.maxProjects },
+        seats: projects.map((p) => ({
+          projectId: p.id,
+          name: p.name,
+          used: usedBy.get(p.id) ?? 0,
+          total: plan.seatsPerProject + p.extraSeats,
+          extraSeats: p.extraSeats,
+        })),
+      },
+      openInvoices: openInvoices.map(toInvoice),
+    };
+  }
+
+  async listInvoices() {
+    const rows = await this.prisma.db.invoice.findMany({ orderBy: { number: 'desc' } });
+    return { invoices: rows.map(toInvoice) };
+  }
+
+  async getInvoice(id: string) {
+    const row = await this.prisma.db.invoice.findFirst({ where: { id } });
+    if (!row) throw DomainException.notFound('invoice');
+    return toInvoice(row);
+  }
+
+  /** `GET /billing/quote`: the same pricing and refusals as the POST, and nothing written but `current()`'s write-through. */
+  async quote(query: BillingQuoteQuery) {
+    const sub = await this.current();
+    const priced = await this.price(query, sub);
+    return {
+      kind: priced.kind,
+      amountKes: priced.amountKes,
+      planId: priced.planId,
+      interval: priced.interval,
+      periodStartsAt: priced.periodStartsAt,
+      periodEndsAt: priced.periodEndsAt,
+    };
+  }
+
+  // ---------------------------------------------------------------- invoices a company creates
+
+  /** `POST /billing/checkout`: a SUBSCRIPTION invoice for a new period. Allowed in every status. */
+  async checkout(input: CheckoutInput) {
+    const sub = await this.locked();
+    return this.createInvoice(await this.price({ kind: InvoiceKind.SUBSCRIPTION, ...input }, sub));
+  }
+
+  /** `POST /billing/upgrade`: ACTIVE only. */
+  async upgrade(input: UpgradeInput) {
+    const sub = await this.locked();
+    return this.createInvoice(await this.price({ kind: InvoiceKind.UPGRADE, planId: input.planId }, sub));
+  }
+
+  /** `POST /billing/extra-seats`: ACTIVE only; in the trial seats change through `PATCH /projects/:id`. */
+  async purchaseExtraSeats(input: ExtraSeatsPurchaseInput) {
+    const sub = await this.locked();
+    return this.createInvoice(await this.price({ kind: InvoiceKind.EXTRA_SEAT, ...input }, sub));
+  }
+
+  // ---------------------------------------------------------------- changes without an invoice
+
+  /**
+   * `POST /billing/plan` (D-048, D-051). TRIALING: any plan, free. ACTIVE: a smaller (or equally priced)
+   * plan, immediately, no refund (M6-d); a larger one is an upgrade. Other states choose the plan at
+   * checkout. The new plan must fit current usage, checked under the company lock. A change voids the
+   * open quotes, which were priced on the old plan (A3).
+   */
+  async changePlan(input: PlanChangeInput) {
+    const sub = await this.locked();
+    if (sub.status !== 'TRIALING' && sub.status !== 'ACTIVE') throw renewalDue(sub.status);
+    if (input.planId === sub.planId) return this.summary();
+
+    const [from, to] = await Promise.all([this.plan(sub.planId), this.plan(input.planId)]);
+    if (sub.status === 'ACTIVE' && planPrice(to, sub.interval) > planPrice(from, sub.interval)) {
+      throw unavailable(sub.status, 'USE_UPGRADE');
+    }
+    await this.assertFits(to);
+
+    await this.prisma.db.subscription.updateMany({ where: { id: sub.id }, data: { planId: to.id } });
+    await this.audit.record({
+      action: 'SUBSCRIPTION_PLAN_CHANGED',
+      entity: 'Subscription',
+      entityId: sub.id,
+      before: { planId: from.id },
+      after: { planId: to.id, reason: sub.status === 'TRIALING' ? 'TRIAL' : 'DOWNGRADE' },
+    });
+    await this.voidOpenInvoices({ kinds: QUOTE_KINDS, reason: 'PLAN_CHANGED' });
+    return this.summary();
+  }
+
+  /**
+   * `POST /billing/cancel` (D-051, M6-e): CANCELLED now, every OPEN invoice voided. Data is kept and
+   * read-only; a later checkout restores ACTIVE.
+   */
+  async cancel() {
+    const sub = await this.locked();
+    if (sub.status === 'CANCELLED') throw unavailable(sub.status, 'ALREADY_CANCELLED');
+    const now = this.clock.now();
+    await this.prisma.db.subscription.updateMany({ where: { id: sub.id }, data: { status: 'CANCELLED', cancelledAt: now } });
+    await this.audit.record({
+      action: 'SUBSCRIPTION_CANCELLED',
+      entity: 'Subscription',
+      entityId: sub.id,
+      before: { status: sub.status },
+      after: { status: 'CANCELLED', cancelledAt: now.toISOString() },
+    });
+    await this.voidOpenInvoices({ kinds: Object.values(InvoiceKind), reason: 'CANCELLED' });
+    return this.summary();
+  }
+
+  /** `POST /billing/export-request` (D-051): CANCELLED only, once. */
+  async requestExport() {
+    const sub = await this.locked();
+    if (sub.status !== 'CANCELLED') throw unavailable(sub.status, 'NOT_CANCELLED');
+    if (sub.exportUsed) throw DomainException.conflict(ERROR_CODES.EXPORT_ALREADY_USED);
+    if (sub.exportRequestedAt) throw DomainException.conflict(ERROR_CODES.EXPORT_ALREADY_REQUESTED);
+    const now = this.clock.now();
+    await this.prisma.db.subscription.updateMany({ where: { id: sub.id }, data: { exportRequestedAt: now } });
+    await this.audit.record({
+      action: 'EXPORT_REQUESTED',
+      entity: 'Subscription',
+      entityId: sub.id,
+      after: { exportRequestedAt: now.toISOString() },
+    });
+    return this.summary();
+  }
+
+  /**
+   * Voids OPEN invoices of these kinds (optionally only EXTRA_SEAT invoices for one project), each
+   * compare-and-set on OPEN, and audits `INVOICE_VOIDED` with the reason. Takes the company lock.
+   * Called when a quote goes stale (A3): another quote, a plan change, a trial seat change, an archive.
+   */
+  async voidOpenInvoices(opts: { kinds: InvoiceKindValue[]; reason: string; projectId?: string }): Promise<number> {
+    await this.entitlements.lockCompany();
+    const db = this.prisma.db;
+    const now = this.clock.now();
+    const open = await db.invoice.findMany({
+      where: {
+        status: 'OPEN',
+        kind: { in: opts.kinds },
+        ...(opts.projectId ? { effect: { path: ['projectId'], equals: opts.projectId } } : {}),
+      },
+      select: { id: true, number: true, kind: true },
+    });
+    let voided = 0;
+    for (const inv of open) {
+      const { count } = await db.invoice.updateMany({ where: { id: inv.id, status: 'OPEN' }, data: { status: 'VOID', voidedAt: now } });
+      if (count !== 1) continue;
+      voided++;
+      await this.audit.record({
+        action: 'INVOICE_VOIDED',
+        entity: 'Invoice',
+        entityId: inv.id,
+        before: { status: 'OPEN' },
+        after: { status: 'VOID', number: inv.number, kind: inv.kind, reason: opts.reason },
+      });
+    }
+    return voided;
+  }
+
+  // ---------------------------------------------------------------- applying a payment
+
+  /**
+   * D-050, A1, A3: records the payment, then applies the invoice's effect if it still may. Runs in the
+   * CURRENT tenant transaction (the webhook's or the platform admin's, Task 5/6).
+   *
+   * Order: the provider-event advisory lock (class 4046) and replay check, then the company lock, then
+   * every read. The payment row is always written; it is applied only when the invoice is OPEN, the
+   * amount covers the invoice, and the re-quote at `Clock.now()` (plan, interval, active seats,
+   * remaining period) is no more than was paid. Otherwise it is recorded unapplied (`PAYMENT_UNAPPLIED`),
+   * the invoice stays as it was, and the outcome says why (Ruling M6-b).
+   */
+  async applyPayment(invoiceId: string, payment: PaymentInput): Promise<PaymentOutcome> {
+    const db = this.prisma.db;
+    const actorId = payment.recordedById ?? null;
+    const provider = payment.provider ?? null;
+    const eventId = payment.providerEventId ?? null;
+    if (eventId !== null && provider === null) {
+      throw new DomainException(ERROR_CODES.INTERNAL, HttpStatus.INTERNAL_SERVER_ERROR, { reason: 'providerEventId without provider' });
+    }
+    if (eventId !== null) {
+      await db.$executeRaw`SELECT pg_advisory_xact_lock(${PAYMENT_LOCK_CLASS}::int, hashtext(${`${provider}:${eventId}`}))`;
+      const seen = await db.payment.findFirst({ where: { provider, providerEventId: eventId }, select: { id: true, invoiceId: true } });
+      if (seen) return { outcome: 'DUPLICATE', paymentId: seen.id, invoiceId: seen.invoiceId };
+    }
+
+    await this.entitlements.lockCompany();
+    const invoice = await db.invoice.findFirst({ where: { id: invoiceId } });
+    if (!invoice) throw DomainException.notFound('invoice');
+
+    const recorded = await db.payment.create({
+      data: tenantCreate<Prisma.PaymentUncheckedCreateInput>({
+        invoiceId,
+        amountKes: payment.amountKes,
+        method: payment.method,
+        provider,
+        providerRef: payment.providerRef ?? null,
+        providerEventId: eventId,
+        paidAt: payment.paidAt,
+        recordedById: payment.recordedById ?? null,
+        platformAdminId: payment.platformAdminId ?? null,
+        note: payment.note ?? null,
+      }),
+      select: { id: true },
+    });
+    await this.audit.record({
+      action: 'PAYMENT_RECORDED',
+      entity: 'Payment',
+      entityId: recorded.id,
+      actorId,
+      after: { invoiceId, amountKes: payment.amountKes, method: payment.method, provider, providerRef: payment.providerRef ?? null },
+    });
+
+    const unapplied = async (reason: UnappliedReason, details: Record<string, unknown> = {}): Promise<PaymentOutcome> => {
+      await this.audit.record({
+        action: 'PAYMENT_UNAPPLIED',
+        entity: 'Payment',
+        entityId: recorded.id,
+        actorId,
+        after: { invoiceId, invoiceStatus: invoice.status, amountKes: payment.amountKes, reason, ...details } as Prisma.InputJsonObject,
+      });
+      return { outcome: 'UNAPPLIED', paymentId: recorded.id, invoiceId, reason, details };
+    };
+
+    if (invoice.status !== 'OPEN') return unapplied('INVOICE_NOT_OPEN', { status: invoice.status });
+    if (payment.amountKes < invoice.amountKes) return unapplied('SHORT_PAYMENT', { quoted: invoice.amountKes });
+
+    const now = this.clock.now();
+    const sub = await this.current();
+    const apply = await this.planEffect(invoice, sub, payment.amountKes, now);
+    if ('reason' in apply) return unapplied(apply.reason, apply.details);
+
+    const { count } = await db.invoice.updateMany({ where: { id: invoiceId, status: 'OPEN' }, data: { status: 'PAID', paidAt: now } });
+    // Unreachable while the company lock is held, but a lost compare-and-set must never apply twice.
+    if (count !== 1) return unapplied('INVOICE_NOT_OPEN', { status: 'CHANGED' });
+    await this.audit.record({
+      action: 'INVOICE_PAID',
+      entity: 'Invoice',
+      entityId: invoiceId,
+      actorId,
+      before: { status: 'OPEN' },
+      after: { status: 'PAID', paymentId: recorded.id, amountKes: invoice.amountKes, number: invoice.number },
+    });
+    await apply.run(actorId);
+    return { outcome: 'APPLIED', paymentId: recorded.id, invoiceId };
+  }
+
+  /**
+   * Re-checks the invoice's effect against the row at `now` and returns either the reason it cannot
+   * apply or the write that applies it.
+   */
+  private async planEffect(
+    invoice: InvoiceRow,
+    sub: CurrentSubscription,
+    paidKes: number,
+    now: Date,
+  ): Promise<{ reason: UnappliedReason; details: Record<string, unknown> } | { run: (actorId: string | null) => Promise<void> }> {
+    const db = this.prisma.db;
+    switch (invoice.kind) {
+      case 'SUBSCRIPTION': {
+        const effect = invoice.effect as unknown as SubscriptionEffect;
+        const plan = await this.plan(effect.planId);
+        const required = subscriptionAmount(plan, effect.interval, await this.activeExtraSeats());
+        if (required > paidKes) return { reason: 'PRICE_CHANGED', details: { quoted: invoice.amountKes, required } };
+        if (plan.id !== sub.planId) {
+          const fit = await this.entitlements.downgradeFit(plan);
+          if (!fit.fits) return { reason: 'PLAN_DOWNGRADE_BLOCKED', details: fit.details };
+        }
+        // The start is recomputed from the row at payment time (Review Focus 2), not taken from the quote.
+        const period = newPeriod(sub, effect.interval, now);
+        return {
+          run: async (actorId) => {
+            await db.subscription.updateMany({
+              where: { id: sub.id },
+              data: { status: 'ACTIVE', planId: plan.id, interval: effect.interval, periodEndsAt: period.end, graceEndsAt: null },
+            });
+            await this.audit.record({
+              action: 'SUBSCRIPTION_RENEWED',
+              entity: 'Subscription',
+              entityId: sub.id,
+              actorId,
+              before: { status: sub.status, planId: sub.planId, interval: sub.interval, periodEndsAt: sub.periodEndsAt?.toISOString() ?? null },
+              after: {
+                status: 'ACTIVE',
+                planId: plan.id,
+                interval: effect.interval,
+                periodStartsAt: period.start.toISOString(),
+                periodEndsAt: period.end.toISOString(),
+                invoiceId: invoice.id,
+              },
+            });
+          },
+        };
+      }
+      case 'UPGRADE': {
+        const effect = invoice.effect as unknown as UpgradeEffect;
+        if (sub.status !== 'ACTIVE' || sub.planId !== effect.fromPlanId || sub.interval !== effect.interval || !sub.periodEndsAt) {
+          return {
+            reason: 'SUBSCRIPTION_CHANGED',
+            details: { status: sub.status, planId: sub.planId, interval: sub.interval, fromPlanId: effect.fromPlanId },
+          };
+        }
+        const [from, to] = await Promise.all([this.plan(effect.fromPlanId), this.plan(effect.planId)]);
+        const required = upgradeAmount(from, to, effect.interval, sub.periodEndsAt, now);
+        if (required > paidKes) return { reason: 'PRICE_CHANGED', details: { quoted: invoice.amountKes, required } };
+        return {
+          run: async (actorId) => {
+            await db.subscription.updateMany({ where: { id: sub.id }, data: { planId: to.id } });
+            await this.audit.record({
+              action: 'SUBSCRIPTION_PLAN_CHANGED',
+              entity: 'Subscription',
+              entityId: sub.id,
+              actorId,
+              before: { planId: from.id },
+              after: { planId: to.id, reason: 'UPGRADE', invoiceId: invoice.id },
+            });
+          },
+        };
+      }
+      case 'EXTRA_SEAT': {
+        const effect = invoice.effect as unknown as ExtraSeatEffect;
+        const project = await db.project.findFirst({ where: { id: effect.projectId }, select: { id: true, status: true, extraSeats: true } });
+        if (!project || project.status !== ProjectStatus.ACTIVE) {
+          return { reason: 'PROJECT_NOT_ACTIVE', details: { projectId: effect.projectId } };
+        }
+        const plan = await this.plan(effect.planId);
+        const required = sub.periodEndsAt ? extraSeatAmount(plan, effect.interval, effect.qty, sub.periodEndsAt, now) : 0;
+        if (required > paidKes) return { reason: 'PRICE_CHANGED', details: { quoted: invoice.amountKes, required } };
+        return {
+          run: async (actorId) => {
+            const updated = await db.project.update({
+              where: { id: project.id },
+              data: { extraSeats: { increment: effect.qty } },
+              select: { extraSeats: true },
+            });
+            await this.audit.record({
+              action: 'EXTRA_SEATS_PURCHASED',
+              entity: 'Project',
+              entityId: project.id,
+              actorId,
+              before: { extraSeats: project.extraSeats },
+              after: { projectId: project.id, extraSeats: updated.extraSeats, qty: effect.qty, invoiceId: invoice.id },
+            });
+          },
+        };
+      }
+      case 'SETUP_FEE':
+        // Created already paid by the platform admin (D-053); an open one has nothing to apply.
+        return { run: async () => undefined };
+    }
+  }
+
+  // ---------------------------------------------------------------- pricing against the row
+
+  /** Prices one quote kind against the resolved subscription, refusing what the state does not allow. */
+  private async price(query: BillingQuoteQuery, sub: CurrentSubscription): Promise<Priced> {
+    const now = this.clock.now();
+    switch (query.kind) {
+      case 'SUBSCRIPTION': {
+        const planId = query.planId!;
+        const interval = query.interval!;
+        // In ACTIVE the plan stays (a plan change is an upgrade or a downgrade); the interval may change.
+        if (sub.status === 'ACTIVE' && planId !== sub.planId) throw unavailable(sub.status, 'PLAN_CHANGE_WHILE_ACTIVE');
+        const plan = await this.plan(planId);
+        if (plan.id !== sub.planId) await this.assertFits(plan);
+        const seats = await this.activeExtraSeats();
+        const period = newPeriod(sub, interval, now);
+        return {
+          kind: 'SUBSCRIPTION',
+          amountKes: subscriptionAmount(plan, interval, seats),
+          planId: plan.id,
+          interval,
+          periodStartsAt: period.start,
+          periodEndsAt: period.end,
+          effect: {
+            planId: plan.id,
+            interval,
+            periodStartsAt: period.start.toISOString(),
+            periodEndsAt: period.end.toISOString(),
+            activeExtraSeats: seats,
+          },
+          description: `${plan.id} plan, ${interval.toLowerCase()}, ${day(period.start)} to ${day(period.end)}`,
+        };
+      }
+      case 'UPGRADE': {
+        const periodEndsAt = this.activePeriod(sub, 'TRIAL_PLAN_CHANGE_IS_FREE');
+        const [from, to] = await Promise.all([this.plan(sub.planId), this.plan(query.planId!)]);
+        if (planPrice(to, sub.interval) <= planPrice(from, sub.interval)) throw unavailable(sub.status, 'NOT_AN_UPGRADE');
+        return {
+          kind: 'UPGRADE',
+          amountKes: upgradeAmount(from, to, sub.interval, periodEndsAt, now),
+          planId: to.id,
+          interval: sub.interval,
+          periodStartsAt: null,
+          periodEndsAt,
+          effect: { planId: to.id, fromPlanId: from.id, interval: sub.interval, periodEndsAt: periodEndsAt.toISOString() },
+          description: `Upgrade ${from.id} to ${to.id} until ${day(periodEndsAt)}`,
+        };
+      }
+      case 'EXTRA_SEAT': {
+        const periodEndsAt = this.activePeriod(sub, 'TRIAL_SEATS_ARE_FREE');
+        const project = await this.prisma.db.project.findFirst({ where: { id: query.projectId! }, select: { id: true, name: true, status: true } });
+        if (!project) throw DomainException.notFound('project');
+        if (project.status === ProjectStatus.ARCHIVED) throw DomainException.conflict(ERROR_CODES.PROJECT_ARCHIVED, { projectId: project.id });
+        const plan = await this.plan(sub.planId);
+        const qty = query.qty!;
+        return {
+          kind: 'EXTRA_SEAT',
+          amountKes: extraSeatAmount(plan, sub.interval, qty, periodEndsAt, now),
+          planId: plan.id,
+          interval: sub.interval,
+          periodStartsAt: null,
+          periodEndsAt,
+          effect: { projectId: project.id, qty, planId: plan.id, interval: sub.interval, periodEndsAt: periodEndsAt.toISOString() },
+          description: `${qty} extra seat${qty === 1 ? '' : 's'} for ${project.name} until ${day(periodEndsAt)}`,
+        };
+      }
+    }
+  }
+
+  /** UPGRADE and EXTRA_SEAT are ACTIVE only: the trial changes freely, the other states renew first. */
+  private activePeriod(sub: CurrentSubscription, trialReason: string): Date {
+    if (sub.status === 'TRIALING') throw unavailable(sub.status, trialReason);
+    if (sub.status !== 'ACTIVE' || !sub.periodEndsAt) throw renewalDue(sub.status);
+    return sub.periodEndsAt;
+  }
+
+  private async createInvoice(priced: Priced) {
+    const db = this.prisma.db;
+    const now = this.clock.now();
+    // One open quote at a time: a stale quote can never be applied.
+    await this.voidOpenInvoices({ kinds: QUOTE_KINDS, reason: 'SUPERSEDED' });
+    const { companyId } = currentTenant();
+    // Read and incremented under the company lock, so two invoices never share a number.
+    const { nextInvoiceNumber } = await db.company.update({
+      where: { id: companyId },
+      data: { nextInvoiceNumber: { increment: 1 } },
+      select: { nextInvoiceNumber: true },
+    });
+    const row = await db.invoice.create({
+      data: tenantCreate<Prisma.InvoiceUncheckedCreateInput>({
+        number: nextInvoiceNumber - 1,
+        kind: priced.kind,
+        status: 'OPEN',
+        amountKes: priced.amountKes,
+        effect: priced.effect as unknown as Prisma.InputJsonObject,
+        description: priced.description.slice(0, 200),
+        createdAt: now,
+      }),
+    });
+    await this.audit.record({
+      action: 'INVOICE_CREATED',
+      entity: 'Invoice',
+      entityId: row.id,
+      after: { number: row.number, kind: row.kind, amountKes: row.amountKes, effect: priced.effect as unknown as Prisma.InputJsonObject },
+    });
+    return toInvoice(row);
+  }
+
+  private async assertFits(plan: Plan): Promise<void> {
+    const fit = await this.entitlements.downgradeFit(plan);
+    if (!fit.fits) throw DomainException.conflict(ERROR_CODES.PLAN_DOWNGRADE_BLOCKED, fit.details);
+  }
+
+  /** Company lock, then the resolved subscription: the start of every billing write. */
+  private async locked(): Promise<CurrentSubscription> {
+    await this.entitlements.lockCompany();
+    return this.current();
+  }
+
+  private async current(): Promise<CurrentSubscription> {
+    const sub = await this.subscriptions.current();
+    // Every company gets a subscription at signup; absence is a data fault.
+    if (!sub) throw new DomainException(ERROR_CODES.INTERNAL, HttpStatus.INTERNAL_SERVER_ERROR);
+    return sub;
+  }
+
+  private async plan(id: string): Promise<Plan> {
+    const plan = await this.prisma.db.plan.findUnique({ where: { id } });
+    if (!plan) throw DomainException.notFound('plan');
+    return plan;
+  }
+
+  private async activeExtraSeats(): Promise<number> {
+    const { _sum } = await this.prisma.db.project.aggregate({ where: { status: ProjectStatus.ACTIVE }, _sum: { extraSeats: true } });
+    return _sum.extraSeats ?? 0;
+  }
+}
+
+function planView(p: Plan) {
+  return {
+    id: p.id,
+    monthlyPriceKes: p.monthlyPriceKes,
+    annualPriceKes: p.annualPriceKes,
+    maxProjects: p.maxProjects,
+    seatsPerProject: p.seatsPerProject,
+    extraSeatPriceKes: p.extraSeatPriceKes,
+  };
+}

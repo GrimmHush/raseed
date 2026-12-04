@@ -4,6 +4,17 @@ import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
 
+/** D-051: the PLAN_DOWNGRADE_BLOCKED details, and whether usage fits. */
+export interface DowngradeFit {
+  fits: boolean;
+  details: {
+    activeProjects: number;
+    maxProjects: number | null;
+    projects: { id: string; name: string }[];
+    seatOverflows: { projectId: string; used: number; total: number }[];
+  };
+}
+
 /**
  * Plan limits (HANDOVER section 5). Limits and seat counts are read from the
  * Plan and Project rows, never from constants: prices and limits live in the
@@ -60,15 +71,19 @@ export class EntitlementsService {
    * Whether the value is a reduction is decided HERE, from the project's extraSeats
    * read after the lock, never from a read the caller took earlier: a concurrent
    * PATCH can change it in between. A raise or a no-op returns before the count.
+   *
+   * Returns the value read under the lock, so the caller can tell a raise (refused outside the
+   * trial, D-050) from a reduction without a second, possibly stale, read.
    */
-  async assertExtraSeatsFit(projectId: string, extraSeats: number): Promise<void> {
+  async assertExtraSeatsFit(projectId: string, extraSeats: number): Promise<{ previous: number }> {
     await this.lockCompany();
     const project = await this.prisma.db.project.findFirst({
       where: { id: projectId },
       select: { extraSeats: true },
     });
     if (!project) throw DomainException.notFound('project');
-    if (extraSeats >= project.extraSeats) return;
+    const previous = project.extraSeats;
+    if (extraSeats >= previous) return { previous };
 
     const { seatsPerProject } = await this.plan();
     const used = await this.prisma.db.user.count({ where: { homeProjectId: projectId, active: true } });
@@ -76,6 +91,44 @@ export class EntitlementsService {
     if (used > total) {
       throw DomainException.conflict(ERROR_CODES.SEAT_LIMIT, { projectId, used, total });
     }
+    return { previous };
+  }
+
+  /**
+   * D-051: whether the company's current usage fits another plan's limits. Fits when the ACTIVE
+   * projects are within `maxProjects` (null: unlimited) and every ACTIVE project's active users are
+   * within `seatsPerProject + extraSeats`. When the projects do not fit, `projects` lists every ACTIVE
+   * project (oldest first) for the "archive these first" prompt; otherwise it is empty.
+   *
+   * Takes the company lock, so the answer holds until the caller's transaction ends.
+   */
+  async downgradeFit(plan: { maxProjects: number | null; seatsPerProject: number }): Promise<DowngradeFit> {
+    await this.lockCompany();
+    const db = this.prisma.db;
+    const active = await db.project.findMany({
+      where: { status: ProjectStatus.ACTIVE },
+      select: { id: true, name: true, extraSeats: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    const counts = await db.user.groupBy({
+      by: ['homeProjectId'],
+      where: { active: true, homeProjectId: { in: active.map((p) => p.id) } },
+      _count: { _all: true },
+    });
+    const usedBy = new Map(counts.map((c) => [c.homeProjectId, c._count._all]));
+    const seatOverflows = active
+      .map((p) => ({ projectId: p.id, used: usedBy.get(p.id) ?? 0, total: plan.seatsPerProject + p.extraSeats }))
+      .filter((s) => s.used > s.total);
+    const tooMany = plan.maxProjects !== null && active.length > plan.maxProjects;
+    return {
+      fits: !tooMany && seatOverflows.length === 0,
+      details: {
+        activeProjects: active.length,
+        maxProjects: plan.maxProjects,
+        projects: tooMany ? active.map((p) => ({ id: p.id, name: p.name })) : [],
+        seatOverflows,
+      },
+    };
   }
 
   /** For the UI's "2 of 3 used" counter (HANDOVER section 8.13). Takes no lock. */
