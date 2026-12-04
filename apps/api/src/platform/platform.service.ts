@@ -27,6 +27,9 @@ import { PlatformTokenService } from './platform-token.service';
 /** D-053: the full export's transaction timeout. It holds one pooled connection for at most this long. */
 export const FULL_EXPORT_TIMEOUT_MS = 120_000;
 
+/** How far ahead of the server's clock a manual payment's `paidAt` may be: a typo guard with room for clock skew. */
+export const PAID_AT_FUTURE_ALLOWANCE_MS = 5 * 60_000;
+
 /** Who acts and on which request: every platform write names the admin in its tenant audit row. */
 export interface PlatformActor {
   admin: PlatformAdmin;
@@ -170,6 +173,11 @@ export class PlatformService {
    * visible in this tenant: 404, nothing recorded.
    */
   async recordPayment(companyId: string, input: PlatformManualPaymentInput, actor: PlatformActor) {
+    const paidAt = new Date(input.paidAt);
+    if (paidAt.getTime() > this.clock.now().getTime() + PAID_AT_FUTURE_ALLOWANCE_MS) {
+      // The bound needs the server's Clock, so it is checked here rather than in the zod schema.
+      throw new DomainException(ERROR_CODES.VALIDATION_FAILED, HttpStatus.UNPROCESSABLE_ENTITY, { fields: [{ path: 'paidAt', code: 'custom' }] });
+    }
     await this.companyOr404(companyId);
     const result = await this.prisma.runInTenant(systemTenantContext(companyId, actor.requestId), () =>
       // applyPayment takes its own locks (subscription row, then company); nothing here takes one first.
@@ -177,7 +185,7 @@ export class PlatformService {
         amountKes: input.amountKes,
         method: input.method,
         providerRef: input.reference,
-        paidAt: new Date(input.paidAt),
+        paidAt,
         recordedById: null,
         platformAdminId: actor.admin.id,
         note: input.note ?? null,

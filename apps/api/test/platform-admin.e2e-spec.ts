@@ -270,6 +270,21 @@ describe('platform admin (D-053)', () => {
       expect(await ctx.owner.payment.count()).toBe(0);
     });
 
+    it('refuses a paidAt more than 5 minutes in the future: 422 VALIDATION_FAILED on paidAt, nothing recorded', async () => {
+      const inv = await checkout();
+      const token = await adminToken();
+      const body = { invoiceId: inv.id, amountKes: inv.amountKes, method: 'BANK_TRANSFER', reference: 'FUTURE-1' };
+      const res = await bearer(http().post(`/platform/companies/${companyId}/payments`), token)
+        .send({ ...body, paidAt: new Date(T0.getTime() + 5 * 60_000 + 1_000).toISOString() })
+        .expect(422);
+      expect(res.body).toEqual({ code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'paidAt', code: 'custom' }] } });
+      expect(await ctx.owner.payment.count()).toBe(0);
+      // Within the 5-minute allowance (a clock a little ahead of the server's) it is accepted.
+      await bearer(http().post(`/platform/companies/${companyId}/payments`), token)
+        .send({ ...body, paidAt: new Date(T0.getTime() + 4 * 60_000).toISOString() })
+        .expect(200);
+    });
+
     it('is not reachable with a tenant token (401)', async () => {
       const inv = await checkout();
       await bearer(http().post(`/platform/companies/${companyId}/payments`), founder)
