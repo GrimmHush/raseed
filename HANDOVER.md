@@ -584,10 +584,9 @@ stores manager (a client question in `docs/M5-CLOSEOUT.md`), and a browser that 
 storage may clear queued entries under storage pressure.
 
 **Calculations protected (server-side only)** is ticked with M5 (Ruling T8m-c). Every stored
-figure (balances, average and line costs, values, discrepancies, plan actuals) is computed and
-validated on the server, inside the transaction that writes it. The offline client computes nothing
-it stores: its early balance check is advice, and the server re-checks every synced command by the
-same rules as the online endpoint (D-044, D-046).
+figure is computed and validated server-side. The offline client's early balance check is advisory
+only: the server re-checks every synced command by the same rules as the online endpoint (D-044,
+D-046).
 
 ---
 
