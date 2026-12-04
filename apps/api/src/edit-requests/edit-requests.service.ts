@@ -16,7 +16,7 @@ import { CorrectionsService, assertVoidableState, parseReplacementFor } from '..
 import { MovementsService } from '../movements/movements.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
-import { currentTenant } from '../tenancy/tenant-context';
+import { currentTenant, requireUserId } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 
 const REQUEST_SELECT = {
@@ -110,7 +110,7 @@ export class EditRequestsService {
    */
   async create(input: CreateEditRequestInput) {
     if (input.kind === EditRequestKind.ISSUE) return this.createIssueRequest(input);
-    const { userId } = currentTenant();
+    const userId = requireUserId();
     const target = await this.prisma.db.movement.findFirst({
       where: { id: input.movementId },
       select: { id: true, type: true, projectId: true, createdById: true, voided: true, transferLineId: true },
@@ -169,7 +169,7 @@ export class EditRequestsService {
    * at approval, where the issue's every check runs against the then-current ledger.
    */
   private async createIssueRequest(input: Extract<CreateEditRequestInput, { kind: 'ISSUE' }>) {
-    const { userId } = currentTenant();
+    const userId = requireUserId();
     const { projectId } = input.proposed;
     await this.projects.assertCanAccess(projectId);
     await this.projects.assertWritable(projectId);
@@ -195,7 +195,8 @@ export class EditRequestsService {
   }
 
   async list(query: EditRequestListQuery) {
-    const { userId, role } = currentTenant();
+    const { role } = currentTenant();
+    const userId = requireUserId();
     const where: Prisma.EditRequestWhereInput = {
       ...(role === Role.STOREKEEPER ? { requestedById: userId } : {}),
       ...(query.status ? { status: query.status } : {}),
@@ -294,7 +295,7 @@ export class EditRequestsService {
 
   /** Only the requester withdraws their own request; anyone else is FORBIDDEN. */
   async cancel(id: string) {
-    const { userId } = currentTenant();
+    const userId = requireUserId();
     const request = await this.lockPending(id, (r) => {
       if (r.requestedById !== userId) throw DomainException.forbidden();
     });
@@ -331,7 +332,7 @@ export class EditRequestsService {
     note: string | undefined,
     results: { voidMovementId?: string; replacementMovementId?: string | null },
   ): Promise<void> {
-    const { userId } = currentTenant();
+    const userId = requireUserId();
     await this.prisma.db.editRequest.update({
       where: { id },
       data: {

@@ -4,12 +4,14 @@ import {
   cancelSchema,
   checkoutSchema,
   extraSeatsPurchaseSchema,
+  payInvoiceSchema,
   planChangeSchema,
   Role,
   upgradeSchema,
   type BillingQuoteQuery,
   type CheckoutInput,
   type ExtraSeatsPurchaseInput,
+  type PayInvoiceInput,
   type PlanChangeInput,
   type UpgradeInput,
 } from '@raseed/shared';
@@ -17,21 +19,25 @@ import { z } from 'zod';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { BillingService } from './billing.service';
+import { PaymentsService } from './payments.service';
 import { AllowWhenReadOnly } from './subscription-access.decorators';
 
 const idParam = new ZodValidationPipe(z.string().uuid());
 const emptyBody = new ZodValidationPipe(z.object({}).strict());
 
 /**
- * D-050/D-051. MANAGEMENT only, except the price list. The GETs are `read` (never refused). Of the
- * POSTs, checkout, cancel and export-request are `@AllowWhenReadOnly()`: a READ_ONLY or CANCELLED
- * company needs them to pay, cancel or ask for its export (D-049). Upgrade, extra seats and the plan
+ * D-050/D-051/D-052. MANAGEMENT only, except the price list. The GETs are `read` (never refused). Of
+ * the POSTs, checkout, pay, cancel and export-request are `@AllowWhenReadOnly()`: a READ_ONLY or
+ * CANCELLED company needs them to pay, cancel or ask for its export (D-049). Upgrade, extra seats and the plan
  * change are `write`: they mean something only while the company is writable.
  */
 @Controller('billing')
 @Roles(Role.MANAGEMENT)
 export class BillingController {
-  constructor(private readonly billing: BillingService) {}
+  constructor(
+    private readonly billing: BillingService,
+    private readonly payments: PaymentsService,
+  ) {}
 
   /** Any authenticated role: the price list is not company data. */
   @Get('plans')
@@ -64,6 +70,14 @@ export class BillingController {
   @AllowWhenReadOnly()
   checkout(@Body(new ZodValidationPipe(checkoutSchema)) body: CheckoutInput) {
     return this.billing.checkout(body);
+  }
+
+  /** D-052: start paying an OPEN invoice through the configured provider. 200 with what the client does next. */
+  @Post('invoices/:id/pay')
+  @HttpCode(200)
+  @AllowWhenReadOnly()
+  pay(@Param('id', idParam) id: string, @Body(new ZodValidationPipe(payInvoiceSchema)) body: PayInvoiceInput) {
+    return this.payments.pay(id, body);
   }
 
   @Post('upgrade')

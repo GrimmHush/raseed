@@ -30,6 +30,10 @@ const NOT_WRITE_ALLOWLIST = [
   'POST /billing/checkout',
   'POST /billing/cancel',
   'POST /billing/export-request',
+  // D-052 (Task 5b): paying is what a read-only company needs most; the provider-facing routes are @Public.
+  'POST /billing/invoices/:id/pay',
+  'POST /billing/webhooks/:provider', // @Public: a provider's webhook, signature-verified
+  'POST /billing/fake/complete', // @Public: the fake provider only (404 otherwise)
 ];
 
 /** Any route serving a file. D-049: each must be `export`. */
@@ -157,6 +161,7 @@ describe('READ_ONLY enforcement (D-049)', () => {
       };
       // At Task 3: 84 routes, 4 public; of the rest 30 read, 42 write, 5 export, 3 exempt.
       // Task 4 adds 11 /billing routes (5 read, 3 write, 3 exempt): 95 routes; 35 read, 45 write, 5 export, 6 exempt.
+      // Task 5b adds 3 (pay exempt; the webhook and fake/complete public): 98 routes, 6 public, 7 exempt.
       expect(counts.write).toBeGreaterThan(30);
       expect(counts.export).toBe(5);
       expect(counts.total).toBe(counts.public + counts.read + counts.write + counts.export + counts.exempt);

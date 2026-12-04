@@ -14,7 +14,7 @@ import { DomainException } from '../common/errors/domain.exception';
 import { PlansService } from '../plans/plans.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
-import { currentTenant } from '../tenancy/tenant-context';
+import { currentTenant, requireUserId } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { ValuationService, type LedgerKey } from '../valuation/valuation.service';
 import { actionsFor } from './movement-actions';
@@ -253,7 +253,8 @@ export class CorrectionsService {
   /** D-020's table, from `actionsFor`. A creator whose window has closed is told so, not just refused. */
   // `projectArchived: false`: both callers ran `assertWritable` first, which refuses an archived project (PROJECT_ARCHIVED) before this table is read.
   private assertPermitted(target: Target, action: 'void' | 'correct'): void {
-    const { userId, role } = currentTenant();
+    const { role } = currentTenant();
+    const userId = requireUserId();
     const allowed = actionsFor({ ...target, projectArchived: false }, { userId, role }, new Date());
     if (allowed[action]) return;
     if (allowed.requestEdit) {
@@ -270,7 +271,7 @@ export class CorrectionsService {
    * even if a future path forgot the lock.
    */
   private async writeVoid(target: Target, reason: string, ctx: CorrectionContext): Promise<string> {
-    const { userId } = currentTenant();
+    const userId = requireUserId();
     const { id } = await this.prisma.db.movement.create({
       data: tenantCreate<Prisma.MovementUncheckedCreateInput>({
         projectId: target.projectId,

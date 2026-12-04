@@ -7,6 +7,47 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-052 — The payment provider seam, the fake provider and idempotent webhooks
+
+**Date:** 2026-12-04
+**Status:** Decided (M6, Task 5b). Paystack's adapter specifics are Task 5c's addition to this entry.
+
+**Context.** D-050 can turn a payment into its effect (`BillingService.applyPayment`), but nothing took a payment: no provider, no pay button, no webhook. A webhook arrives with no tenant, may be replayed, and may race a manual payment or a write request.
+
+**Decision.**
+- **Interface** (`apps/api/src/billing/providers/payment-provider.ts`): `PaymentProvider { id: 'fake' | 'paystack'; requiresEmail; initiate(req) → { kind: 'STK_SENT' } | { kind: 'REDIRECT', url }; parseWebhook(rawBody, headers) → ParsedWebhook | null }`, as the plan wrote it. `parseWebhook` throws `WEBHOOK_SIGNATURE_INVALID` (401); null means an event the app ignores.
+  - **As implemented, `requiresEmail` is added** to the plan's interface, so the pay endpoint refuses `BILLING_EMAIL_REQUIRED` (422) without knowing provider names. Fake: false; Paystack: true.
+- **Registry** (`provider.registry.ts`, `PaymentProviderRegistry`): reads `PAYMENT_PROVIDER` once when the app is built. `fake` builds `FakePaymentProvider`; `paystack` builds `PaystackPaymentProvider`, which **until Task 5c is a stub that answers `PAYMENT_PROVIDER_UNAVAILABLE` to every call** (fails closed); unset gives no provider.
+- **Env** (`config/env.ts`): `PAYMENT_PROVIDER` (optional `fake | paystack`, empty = unset), `FAKE_PAYMENT_SECRET` (16+ chars, required with fake), `PAYSTACK_SECRET_KEY` (required with paystack). **Boot refuses `PAYMENT_PROVIDER=fake` with `NODE_ENV=production`** (unit test). `PUBLIC_WEB_URL` was already required (M0) and stays so: it builds the callback and fake-checkout URLs. The e2e suite sets `PAYMENT_PROVIDER=fake` and a test secret in `test/setup-env.ts` (`??=`), mirrored in `playwright.config.ts` and both CI `.env` blocks.
+- **Pay endpoint** `POST /billing/invoices/:id/pay { method: MPESA | CARD, phone?, email? }` (`payInvoiceSchema`), MANAGEMENT, `@AllowWhenReadOnly()` (in the route-inventory allowlist), **200** with `payInvoiceResultSchema`.
+  - No provider: `503 PAYMENT_PROVIDER_UNAVAILABLE`. Unknown invoice 404; not OPEN: `409 INVOICE_NOT_PAYABLE { status }`.
+  - Under the company lock it writes a `payment_attempts` row with `providerRef = rsd_<invoice uuid without dashes>_<attempt n>` (n = attempts for the invoice + 1, so the lock makes it collision-free), sets the invoice's `provider`/`providerRef`, then calls `initiate` with the callback URL `${PUBLIC_WEB_URL}/billing?ref=…`. Earlier refs stay in `payment_attempts`, so a webhook for any of them still finds the invoice.
+  - It does not resolve the subscription (the route is exempt, so the gate has not either), and takes no subscription row lock.
+- **Fake provider** (`fake.provider.ts`): CARD → `REDIRECT ${PUBLIC_WEB_URL}/billing/fake-checkout?ref=<providerRef>`; MPESA → `STK_SENT`. Its webhook body is `{ id, reference, amountKes, currency, status, method, paidAt }`, signed HMAC-SHA256 hex with `FAKE_PAYMENT_SECRET` in `x-fake-signature`, compared with `timingSafeEqual` after a length check (a short header is 401, not 500). A signed body that is not that shape parses to null.
+  - `POST /billing/fake/complete { ref }` (`@Public()`, allowlisted): a guard answers **404 unless the provider is fake**, before the body is validated. It finds the attempt, reads the invoice amount in a system tenant context, builds and signs the body (fresh uuid event id, the attempt's method, `paidAt` from the Clock) and passes it to `PaymentWebhookService.handle` — the same code the HTTP route runs, not a self-call.
+  - **As implemented, the method comes from process memory:** `payment_attempts` has no method column, so the fake remembers each reference's method at `initiate`; after a restart a completion reports CARD. Only the fake needs this; a real provider's webhook carries the channel.
+- **Webhook** `POST /billing/webhooks/:provider` (`@Public()`, allowlisted, 200 `{ received: true }`; 404 for a provider that is not the configured one). Flow (`PaymentWebhookService`, A1):
+  1. `parseWebhook`. A bad or missing signature is 401 and nothing is recorded. Null: recorded `IGNORED` under the event id `ignored:<sha256(raw body), 48 hex>` (the event has no id the app reads), 200.
+  2. `PlatformDirectoryService.recordEvent(RECEIVED)`. A replayed `(provider, eventId)` is not a stop signal.
+  3. `findAttemptByRef`; none → `UNMATCHED`, 200.
+  4. Currency not KES, or not paid → `IGNORED`, 200.
+  5. `runInTenant(systemTenantContext(companyId))` → `applyPayment(invoiceId, { amountKes, method, provider, providerRef, providerEventId, paidAt, recordedById: null })`, which is idempotent by the payment row (A1: advisory lock 4046 and the `(companyId, provider, providerEventId)` unique).
+  6. After commit, `updateEventOutcome(APPLIED | UNAPPLIED | DUPLICATE)`.
+  - A failure in step 5 rolls back the payment with its effect and answers 500; the event stays `RECEIVED`, and the provider's retry applies once (e2e: an injected throw at `INVOICE_PAID`).
+  - **`updateEventOutcome` now throws** when no row matches (Task 5a review: it silently no-oped). The flow always records first, so a missing row is a bug; the 500 makes the provider retry, which A1 keeps idempotent.
+  - A replay writes `DUPLICATE` over the event's earlier outcome, as the flow says. The payment row and its `PAYMENT_RECORDED`/`INVOICE_PAID` audits remain the record of what applied.
+  - Logs carry provider, event id, reference and outcome, never the body.
+- **Raw body (A9).** Neither `main.ts` nor `createTestApp` creates Nest with `rawBody: true`, so `req.rawBody` is not populated; checked, not assumed. Rather than switch it on for every route in two places, `configureApp` mounts body-parser's `raw` (any content type, 100 KB) on `/billing/webhooks` before Nest's JSON parser, which then leaves the body alone; `req.body` is the exact bytes. The e2e posts a body with odd spacing (re-serialising it would change it) and a body altered after signing (401).
+- **System tenant context (A8).** `TenantContext.userId` is `string | null`. `systemTenantContext(companyId, requestId?)` gives `userId: null, role: null, homeProjectId: null`. `requireUserId()` (`tenant-context.ts`) throws `INTERNAL` in a system context; **21 call sites** that need a real user now call it (assets issue and return, edit requests ×5, import upload and commit, corrections ×2, the item card, movements ×2, the report locale, transfers ×3, the sync ledger, the founder's home-project assignment, the users self-change guard), with no non-null `!`. `AuditService` already writes `actorId = context userId` when none is given, so a system context audits `actorId` null.
+- **Lock order (Task 4 review).** The read-only gate resolves the subscription (and may write it through, taking its row lock) before the handler takes the company lock. `applyPayment` took the company lock and then called `current()`: a webhook queued on the company lock ahead of a boundary-crossing write would, once granted, wait on the subscription row that write holds while the write waits on the company lock — 40P01. **`applyPayment` now calls `current()` before `lockCompany()`** (after the replay check), so every path locks subscription row, then company; the post-lock `current()` is still the read the decision uses. Its doc comment says callers must not take the company lock first. The webhook also retries the transaction once on 40P01 (`isDeadlock`: Prisma P2034 or 40P01) and logs a warning. The e2e holds the company row, queues the webhook first, then a `POST /projects` whose gate writes GRACE through; it deadlocked (the write answered 500) before the change and passes with no retry after it.
+
+**Consequences.**
+- A new provider is one adapter file plus a registry line; the route, flow and billing do not change.
+- `checkout`, `cancel` and `export-request` (`locked()`: company lock, then `current()`) still take the locks in the other order; they are exempt from the gate, so the gate does not hold the row for them, but a webhook's write-through racing one at a boundary could still meet the inversion. The webhook's retry covers it; aligning `locked()` is left for a later task.
+- `initiate` runs inside the request transaction. For the fake that is free; for Paystack (5c) a rollback after the provider accepted leaves a charge whose reference no attempt holds (UNMATCHED, seen by the platform admin).
+
+---
+
 ## D-055 — A fourth database role for platform administration and payment webhooks
 
 **Date:** 2026-12-04
