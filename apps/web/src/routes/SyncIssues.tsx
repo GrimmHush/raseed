@@ -227,8 +227,8 @@ function EntrySummary({ command, reference }: { command: Pick<OutboxCommand, 'ty
     <div className="space-y-0.5">
       <p className="font-semibold text-slate-900">{facts.typeLabel}: <bdi>{facts.item}</bdi></p>
       <p className="text-slate-600">
-        {facts.qty && <><span>{t('sync.qty')}: </span><bdi dir="ltr">{facts.qty}</bdi>{' · '}</>}
-        {facts.date && <><span>{t('sync.date')}: </span><bdi dir="ltr">{facts.date}</bdi>{' · '}</>}
+        {facts.qty && <><span>{t('sync.qty')}: </span><bdi dir="ltr" /* logical-css-ignore: a quantity is direction-fixed content */>{facts.qty}</bdi>{' · '}</>}
+        {facts.date && <><span>{t('sync.date')}: </span><bdi dir="ltr" /* logical-css-ignore: a day is direction-fixed content */>{facts.date}</bdi>{' · '}</>}
         <span>{t('sync.project')}: </span><bdi>{facts.project}</bdi>
       </p>
       {facts.entryReason && <p className="text-slate-600"><span>{t('sync.entryReason')}: </span><bdi>{facts.entryReason}</bdi></p>}
