@@ -21,7 +21,7 @@ lists the commits (twelve tasks plus their review fix rounds).
 | lint (includes `lint:rtl`) | clean | `pnpm lint` |
 | shared | 279 | `pnpm --filter @raseed/shared test` |
 | api unit | 531 across 50 suites | `pnpm --filter @raseed/api test` |
-| web | 1,002 across 81 files | `pnpm --filter @raseed/web test` |
+| web | 1,008 across 81 files | `pnpm --filter @raseed/web test` |
 | api e2e | 1,071 across 57 suites | `pnpm --filter @raseed/api test:e2e` |
 | browser | 16 (12 before, plus 4 in `e2e/landing.spec.ts`) | `pnpm exec playwright test` |
 
@@ -39,19 +39,24 @@ Four things only a real browser showed; all fixed in Task 12:
   password now find the `code` element inside the dialog.
 - **Sign-out lands on the landing page.** `auth-session` raced the sign-out request with its next `goto`;
   it now waits for the landing heading.
+- **The guide config's `en` project** used the Arabic storage state; it now uses the English default.
 
 ## The builder's calls
 
 Each of these is reversible and cheap to change.
 1. **Logged-out `/` and unknown paths show the landing page; every other protected route goes to `/login`.**
-   Recorded in D-065. The PWA `start_url` stays `/login`, so an installed app opens at sign-in.
+   Recorded in D-065. This branch changed the PWA `start_url` from `/` to `/login`, so an installed app opens at
+   sign-in (the login screen shows the splash while a signed-in user's session restores). The manifest gains
+   `id: '/'` so an existing install keeps its identity.
 2. **English is the default.** The existing browser specs and web tests pin Arabic through a shared setup so
    their Arabic assertions stay meaningful.
 3. **Arabic landing text is the builder's draft.** It has not been reviewed by a native reader.
 4. **Plan prices on the landing page come from the database, not from copy.** Changing a price in the
    plans table changes the page. The public endpoint has its own throttle bucket (D-064).
 5. **"Popular" badge sits on Professional.** The spec chose it; nothing in the data says which plan sells best.
-6. **Chart bars and every status colour moved to the tokens.** No blue remains.
+6. **Chart bars and every status colour moved to the tokens.** No raw red, amber, emerald or blue palette class
+   is left outside the platform console (which the spec excludes); neutral `slate-*` stays for borders and
+   dividers (D-066).
 7. **Design-kit rules are binding for new screens** (D-066).
 
 ## Questions for the client
@@ -69,7 +74,6 @@ Parked by the review rounds, grouped by task. None blocks release; they are list
 - A login test for restoring the stored language is missing.
 - A redundant `setLocale` call in a test.
 - The Signup test title is misleading.
-- The guide config's `en` project used the Arabic storage state (fixed in Task 12).
 
 **Task 2 (public plans endpoint)**
 - A comment line in `auth.throttle.ts` (line 15) is too long.
@@ -77,7 +81,6 @@ Parked by the review rounds, grouped by task. None blocks release; they are list
 - The `PlanIdValue` cast is unchecked.
 
 **Task 3 (tokens and base components)**
-- `lucide-react` is not pinned to an exact version.
 - Button tests only assert that the classes differ.
 - No counter-case for a writable subscription.
 - The Alert success tone is untested.
@@ -85,15 +88,13 @@ Parked by the review rounds, grouped by task. None blocks release; they are list
 - No test pins the white background on an invalid Input.
 
 **Task 4 (UI kit)**
-- `TemporaryPasswordDialog` lost its `aria-describedby`; consider a `describedBy` prop on Dialog.
 - `ConfirmDialog` has a dead `id` prop and call sites still pass it.
 - `Badge` duplicates the `InactiveBadge` in AssetDialogs.
 - Modal and VoidDialog bypass the footer slot.
 - Cancel plus a native close can call `onClose` twice (harmless for current callers).
 
 **Task 5 (app shell)**
-- The pending count is fetched twice on phones (the sidebar is always mounted), and a comment about it is wrong.
-- Resizing to desktop width with the drawer open leaves the page inert; consider closing on a media-query change.
+- The pending count is fetched twice on phones (the sidebar is always mounted).
 - The brand block is duplicated in Sidebar and MobileDrawer.
 - `MOVEMENT_ROLES` is defined twice.
 - The comment in `Users.tsx` about inert overstates.
@@ -103,7 +104,6 @@ Parked by the review rounds, grouped by task. None blocks release; they are list
 - Printing a wide paper shows the sidebar (cosmetic).
 
 **Task 6 (landing page)**
-- `document.title` is not restored on unmount.
 - The hero preview hard-codes "KES 14.2M"; use `formatMoney` or add a comment.
 - The white call-to-action styling is duplicated with `!` overrides; extract a shared constant.
 - The notice banner sits outside `<main>`.
@@ -119,6 +119,7 @@ Parked by the review rounds, grouped by task. None blocks release; they are list
 - Only a 500 failure is tested (429, network and schema failures are not).
 - No unmount test.
 - Arabic "حتى n مشاريع" is ungrammatical for n above 10.
+- The Arabic pricing test covers only the monthly interval.
 
 **Task 8 (login and signup)**
 - The absolutely positioned language toggle may overlap the logo at very narrow widths (checked fine at 360px).
@@ -132,9 +133,7 @@ Parked by the review rounds, grouped by task. None blocks release; they are list
 - The Dashboard empty-state heading is left-aligned while its body is centred.
 
 **Task 10 (transfers, plan, assets, alerts, reports, imports, sync)**
-- Plan and Assets numeric cells (`TD_NUM`) are end-aligned under start-aligned headers.
 - Alerts row dividers are invisible (danger-50 on danger-50).
-- `AssetDetail`'s h1 lost its `<bdi>` (`PageHeader.title` is a string).
 - No single-h1 test for `AssetDetail`.
 - ImportGuide card titles are smaller than the step headings.
 
@@ -147,6 +146,14 @@ Parked by the review rounds, grouped by task. None blocks release; they are list
 
 **Task 12 (browser suite)**
 - `Billing.test.tsx` timed out once in a full `pnpm test` run under load (a 26-test file that took about 9.6 s); it passed alone and on a full rerun.
+- `Users.test` does not pin that the password dialog is removed before focus returns to the opener.
+- `m1-flow` line 495 clicks `nav.movements` directly instead of going through `goTo`.
+
+## Review focus notes
+
+- **Price list down.** The failed-price state shows plan names but not limits: limits come from the API's
+  `/public/plans` response, which is the call that failed. The plan's wording ("names, limits") was off;
+  the code is right.
 
 ## Left on the owner's machine
 
