@@ -78,4 +78,19 @@ describe('pilot dates (Ruling M7-c)', () => {
     // Confirmed, so no longer a date to confirm.
     expect(await reportSheet(await reportWorkbook(result, AS_OF), 'Dates to confirm')).toEqual([]);
   });
+
+  it('dates: a row the client confirms as stored changes nothing but is no longer a date to confirm', async () => {
+    const corrections = sheet('corrections', ['File', 'Sheet', 'Row', 'Confirmed date'], [[LOG_REF.file, LOG_REF.sheet, 2, '8/10/2026']]);
+    const result = await migrate(
+      pilotSheets({ directory: directory([ITEM]), log: log([{ code: 'A-1', date: OCT_8, qtyOut: 2 }]), dateCorrections: corrections }),
+      AS_OF,
+    );
+    expect(result.logs[0]!.kept[0]!['date']).toEqual(OCT_8);
+    expect(result.changes).toEqual([]);
+    expect(result.refused).toEqual([]);
+    const report = await reportWorkbook(result, AS_OF);
+    expect(await reportSheet(report, 'Dates to confirm')).toEqual([]);
+    const summary = await reportSheet(report, 'Summary');
+    expect(summary.find((r) => r[0] === 'Dates to confirm (source rows)')!.slice(2, 3)).toEqual([0]);
+  });
 });

@@ -41,6 +41,9 @@ function addSheet(wb: ExcelJS.Workbook, name: string, headers: readonly string[]
 
 const distinctRows = (judged: readonly Judged[], test: (j: Judged) => boolean) => new Set(judged.filter(test).map((j) => j.row.sourceRow)).size;
 const hasIssue = (j: Judged, code: string, column?: string) => j.issues.some((i) => i.code === code && (column === undefined || i.column === column));
+/** The client already answered this source row in date-corrections.xlsx (even if the answer is the stored date). */
+const isConfirmed = (result: MigrationResult, l: { ref: { file: string; sheet: string } }, sourceRow: number) =>
+  result.confirmedDates.has(`${l.ref.file}|${l.ref.sheet}|${sourceRow}`);
 const receipts = (judged: readonly Judged[]) => judged.filter((j) => j.row['type'] === 'RECEIPT');
 
 /** The Summary sheet's rows: one measure per row, one source per column (blank where it does not apply). */
@@ -72,7 +75,7 @@ export function summaryRows(result: MigrationResult): { headers: string[]; rows:
     ),
     row('Source rows with no date', '', (l) => distinctRows(l.judged, (j) => hasIssue(j, 'REQUIRED', 'date')), t.filter((r) => r.dateIssue === 'BLANK').length),
     row('Source rows with a future date', '', (l) => distinctRows(l.judged, (j) => hasIssue(j, 'DATE_IN_FUTURE')), ''),
-    row('Dates to confirm (source rows)', '', (l) => distinctRows(l.judged, (j) => hasIssue(j, 'DATE_MAY_BE_SWAPPED', 'date')), ''),
+    row('Dates to confirm (source rows)', '', (l) => distinctRows(l.judged, (j) => hasIssue(j, 'DATE_MAY_BE_SWAPPED', 'date') && !isConfirmed(result, l, j.row.sourceRow)), ''),
     row('Receipts priced', '', (l) => receipts(l.judged).filter((j) => !isBlank(j.row['unitPrice'])).length, ''),
     row('Receipts unpriced', '', (l) => receipts(l.judged).filter((j) => isBlank(j.row['unitPrice'])).length, ''),
     row('Kept receipts pending a price', '', (l) => l.kept.filter((r) => r['type'] === 'RECEIPT' && isBlank(r['unitPrice'])).length, ''),
@@ -124,7 +127,7 @@ export async function reportWorkbook(result: MigrationResult, asOf: Date): Promi
     const bySource = new Map<number, { judged: Judged[]; asStored: string; ifSwapped: string }>();
     for (const j of l.judged) {
       const swapped = j.issues.find((i) => i.code === 'DATE_MAY_BE_SWAPPED' && i.column === 'date');
-      if (!swapped) continue;
+      if (!swapped || isConfirmed(result, l, j.row.sourceRow)) continue;
       const entry = bySource.get(j.row.sourceRow) ?? {
         judged: [],
         asStored: String(swapped.detail?.['asStored'] ?? ''),
