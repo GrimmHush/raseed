@@ -34,6 +34,9 @@ export const PAYMENT_LOCK_CLASS = 4_046;
 /** The kinds a company quotes itself. Creating one voids every other OPEN one (one open quote at a time). */
 const QUOTE_KINDS: InvoiceKindValue[] = [InvoiceKind.SUBSCRIPTION, InvoiceKind.UPGRADE, InvoiceKind.EXTRA_SEAT];
 
+/** The platform admin named on every audit row of a manual payment; empty for a webhook or a tenant payment. */
+type ByAdmin = { platformAdminId?: string };
+
 /** What `applyPayment` records. `paidAt` is stored; the effect is computed at the clock's `now`. */
 export interface PaymentInput {
   amountKes: number;
@@ -383,6 +386,9 @@ export class BillingService {
   async applyPayment(invoiceId: string, payment: PaymentInput): Promise<PaymentOutcome> {
     const db = this.prisma.db;
     const actorId = payment.recordedById ?? null;
+    // D-053: every audit row this payment writes names the platform admin who recorded it (the actor is null:
+    // no company user acted), so the audit log reads "Platform admin" rather than "System".
+    const by: ByAdmin = payment.platformAdminId ? { platformAdminId: payment.platformAdminId } : {};
     const provider = payment.provider ?? null;
     const eventId = payment.providerEventId ?? null;
     if (eventId !== null && provider === null) {
@@ -431,8 +437,7 @@ export class BillingService {
         method: payment.method,
         provider,
         providerRef: payment.providerRef ?? null,
-        // D-053: a platform admin's manual payment names the admin (the actor is null: no company user).
-        ...(payment.platformAdminId ? { platformAdminId: payment.platformAdminId } : {}),
+        ...by,
       },
     });
 
@@ -442,7 +447,7 @@ export class BillingService {
         entity: 'Payment',
         entityId: recorded.id,
         actorId,
-        after: { invoiceId, invoiceStatus: invoice.status, amountKes: payment.amountKes, reason, ...details } as Prisma.InputJsonObject,
+        after: { invoiceId, invoiceStatus: invoice.status, amountKes: payment.amountKes, reason, ...details, ...by } as Prisma.InputJsonObject,
       });
       return { outcome: 'UNAPPLIED', paymentId: recorded.id, invoiceId, reason, details };
     };
@@ -464,9 +469,9 @@ export class BillingService {
       entityId: invoiceId,
       actorId,
       before: { status: 'OPEN' },
-      after: { status: 'PAID', paymentId: recorded.id, amountKes: invoice.amountKes, number: invoice.number },
+      after: { status: 'PAID', paymentId: recorded.id, amountKes: invoice.amountKes, number: invoice.number, ...by },
     });
-    await apply.run(actorId);
+    await apply.run(actorId, by);
     return { outcome: 'APPLIED', paymentId: recorded.id, invoiceId };
   }
 
@@ -567,7 +572,7 @@ export class BillingService {
     sub: CurrentSubscription,
     paidKes: number,
     now: Date,
-  ): Promise<{ reason: UnappliedReason; details: Record<string, unknown> } | { run: (actorId: string | null) => Promise<void> }> {
+  ): Promise<{ reason: UnappliedReason; details: Record<string, unknown> } | { run: (actorId: string | null, by: ByAdmin) => Promise<void> }> {
     const db = this.prisma.db;
     switch (invoice.kind) {
       case 'SUBSCRIPTION': {
@@ -585,7 +590,7 @@ export class BillingService {
         // gets its one export again. Only then are the export columns written and audited.
         const fromCancelled = sub.status === 'CANCELLED';
         return {
-          run: async (actorId) => {
+          run: async (actorId, by) => {
             await db.subscription.updateMany({
               where: { id: sub.id },
               data: {
@@ -617,6 +622,7 @@ export class BillingService {
                 periodEndsAt: period.end.toISOString(),
                 invoiceId: invoice.id,
                 ...(fromCancelled ? { exportRequestedAt: null, exportUsed: false } : {}),
+                ...by,
               },
             });
           },
@@ -634,7 +640,7 @@ export class BillingService {
         const required = upgradeAmount(from, to, effect.interval, sub.periodEndsAt, now);
         if (required > paidKes) return { reason: 'PRICE_CHANGED', details: { quoted: invoice.amountKes, required } };
         return {
-          run: async (actorId) => {
+          run: async (actorId, by) => {
             await db.subscription.updateMany({ where: { id: sub.id }, data: { planId: to.id } });
             await this.audit.record({
               action: 'SUBSCRIPTION_PLAN_CHANGED',
@@ -642,7 +648,7 @@ export class BillingService {
               entityId: sub.id,
               actorId,
               before: { planId: from.id },
-              after: { planId: to.id, reason: 'UPGRADE', invoiceId: invoice.id },
+              after: { planId: to.id, reason: 'UPGRADE', invoiceId: invoice.id, ...by },
             });
           },
         };
@@ -665,7 +671,7 @@ export class BillingService {
         const required = extraSeatAmount(plan, effect.interval, effect.qty, sub.periodEndsAt, now);
         if (required > paidKes) return { reason: 'PRICE_CHANGED', details: { quoted: invoice.amountKes, required } };
         return {
-          run: async (actorId) => {
+          run: async (actorId, by) => {
             const updated = await db.project.update({
               where: { id: project.id },
               data: { extraSeats: { increment: effect.qty } },
@@ -677,7 +683,7 @@ export class BillingService {
               entityId: project.id,
               actorId,
               before: { extraSeats: project.extraSeats },
-              after: { projectId: project.id, extraSeats: updated.extraSeats, qty: effect.qty, invoiceId: invoice.id },
+              after: { projectId: project.id, extraSeats: updated.extraSeats, qty: effect.qty, invoiceId: invoice.id, ...by },
             });
           },
         };
