@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { Dialog } from './Dialog';
 
@@ -29,5 +30,31 @@ describe('Dialog', () => {
     rerender(<Dialog open={false} onClose={onClose} title="T">x</Dialog>);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('re-opens after a native close while the parent still wants it open', async () => {
+    const onClose = vi.fn();
+    render(<Dialog open onClose={onClose} title="T">x</Dialog>);
+    const dialog = screen.getByRole('dialog');
+    await act(async () => {
+      dialog.removeAttribute('open'); // what a browser's second Escape does
+      fireEvent(dialog, new Event('close'));
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('dialog')).toHaveAttribute('open');
+  });
+
+  it('stays closed after a native close when the parent closes it in onClose', async () => {
+    function Parent() {
+      const [open, setOpen] = useState(true);
+      return <Dialog open={open} onClose={() => setOpen(false)} title="T">x</Dialog>;
+    }
+    render(<Parent />);
+    const dialog = screen.getByRole('dialog');
+    await act(async () => {
+      dialog.removeAttribute('open');
+      fireEvent(dialog, new Event('close'));
+    });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
