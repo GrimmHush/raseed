@@ -11,6 +11,9 @@ import { isValidReason, movementFieldErrors, nearBackdateLimit } from '../compon
 import { Alert } from '../components/ui/Alert';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { EmptyState } from '../components/ui/EmptyState';
+import { PageHeader } from '../components/ui/PageHeader';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import type { OutboxCommand, SyncIssue } from '../offline/db';
@@ -74,65 +77,65 @@ export function SyncIssues() {
   return (
     <AppShell>
       <main className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6">
-        <h1 className="text-2xl font-bold text-slate-900">{t('sync.title')}</h1>
+        <PageHeader title={t('sync.title')} />
 
         {notice === 'requeued' && (
-          <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">{t('sync.requeued')}</p>
+          <p role="status" className="rounded-control border border-success-700 bg-success-50 px-3 py-2.5 text-sm text-success-700">{t('sync.requeued')}</p>
         )}
-        {persisted === false && <p className="text-sm text-amber-900" data-testid="storage-notice">{t('sync.notPersisted')}</p>}
+        {persisted === false && <p className="text-sm text-warning-700" data-testid="storage-notice">{t('sync.notPersisted')}</p>}
 
-        <section aria-labelledby="sync-status" className="space-y-2">
-          <h2 id="sync-status" className="sr-only">{t('sync.statusTitle')}</h2>
-          <p className="text-sm text-slate-700">{online ? t('indicator.online') : t('sync.offline')}</p>
-          {offlineCtx?.stopped && <Alert tone="warning">{t('sync.signInAgain')}</Alert>}
-          {!offlineCtx?.stopped && lastError && (
-            <Alert tone="warning">
-              {lastError.status === 0
-                ? t('sync.lastError.network')
-                : lastError.status >= 500
-                  ? t('sync.lastError.server')
-                  : t('sync.lastError.refused', { reason: forCode(lastError.code) })}
-            </Alert>
-          )}
-          {offlineCtx && (
-            <Button
-              variant="ghost"
-              className="min-h-11"
-              loading={offlineCtx.syncing}
-              disabled={!online || offlineCtx.stopped || pending.length === 0}
-              onClick={() => void offlineCtx.syncNow()}
-            >
-              {t('syncFirst.action')}
-            </Button>
-          )}
-        </section>
+        <Card>
+          <section aria-labelledby="sync-status" className="space-y-2">
+            <h2 id="sync-status" className="sr-only">{t('sync.statusTitle')}</h2>
+            <p className="text-sm text-ink-muted">{online ? t('indicator.online') : t('sync.offline')}</p>
+            {offlineCtx?.stopped && <Alert tone="warning">{t('sync.signInAgain')}</Alert>}
+            {!offlineCtx?.stopped && lastError && (
+              <Alert tone="warning">
+                {lastError.status === 0
+                  ? t('sync.lastError.network')
+                  : lastError.status >= 500
+                    ? t('sync.lastError.server')
+                    : t('sync.lastError.refused', { reason: forCode(lastError.code) })}
+              </Alert>
+            )}
+            {offlineCtx && (
+              <Button
+                variant="ghost"
+                className="min-h-11"
+                loading={offlineCtx.syncing}
+                disabled={!online || offlineCtx.stopped || pending.length === 0}
+                onClick={() => void offlineCtx.syncNow()}
+              >
+                {t('syncFirst.action')}
+              </Button>
+            )}
+          </section>
+        </Card>
 
-        <section aria-labelledby="sync-pending" className="space-y-2">
-          <h2 id="sync-pending" className="text-lg font-semibold text-slate-900">{t('sync.pendingTitle')}</h2>
+        <Card title={t('sync.pendingTitle')} className="space-y-2">
           {pending.length === 0
-            ? <p className="text-sm text-slate-600">{t('sync.pendingEmpty')}</p>
+            ? <EmptyState title={t('sync.pendingEmpty')} />
             : (
               <ul className="space-y-2">
                 {pending.map((command) => (
-                  <li key={command.id} className="rounded-lg border border-slate-200 bg-white p-3 text-sm">
+                  <li key={command.id} className="rounded-control border border-slate-200 bg-white p-3 text-sm">
                     <EntrySummary command={command} reference={reference} />
                     {nearLimit(command, backdateLimit, session?.user.role, session?.company.timezone) && (
-                      <p className="mt-1 font-semibold text-amber-900">{t('queued.backdate')}</p>
+                      <p className="mt-1 font-semibold text-warning-700">{t('queued.backdate')}</p>
                     )}
                   </li>
                 ))}
               </ul>
             )}
           {(offlineCtx?.waitingFor ?? []).map((w) => (
-            <p key={w.userId} className="text-sm text-slate-600">{isolateName(t, 'offline:sync.waitingFor', w.userName, { count: w.count })}</p>
+            <p key={w.userId} className="text-sm text-ink-muted">{isolateName(t, 'offline:sync.waitingFor', w.userName, { count: w.count })}</p>
           ))}
-        </section>
+        </Card>
 
-        <section aria-labelledby="sync-issues" className="space-y-3">
-          <h2 id="sync-issues" className="text-lg font-semibold text-slate-900">{t('sync.issuesTitle')}</h2>
-          {issues !== null && issues.length === 0 && <p className="text-sm text-slate-600">{t('sync.issuesEmpty')}</p>}
+        <Card title={t('sync.issuesTitle')} className="space-y-3">
+          {issues !== null && issues.length === 0 && <EmptyState title={t('sync.issuesEmpty')} />}
           {issues?.map((issue) => <IssueCard key={issue.id} issue={issue} reference={reference} online={online} />)}
-        </section>
+        </Card>
       </main>
     </AppShell>
   );
@@ -225,13 +228,13 @@ function EntrySummary({ command, reference }: { command: Pick<OutboxCommand, 'ty
   const facts = useEntryFacts()(command, reference);
   return (
     <div className="space-y-0.5">
-      <p className="font-semibold text-slate-900">{facts.typeLabel}: <bdi>{facts.item}</bdi></p>
-      <p className="text-slate-600">
+      <p className="font-semibold text-ink">{facts.typeLabel}: <bdi>{facts.item}</bdi></p>
+      <p className="text-ink-muted">
         {facts.qty && <><span>{t('sync.qty')}: </span><bdi dir="ltr" /* logical-css-ignore: a quantity is direction-fixed content */>{facts.qty}</bdi>{' · '}</>}
         {facts.date && <><span>{t('sync.date')}: </span><bdi dir="ltr" /* logical-css-ignore: a day is direction-fixed content */>{facts.date}</bdi>{' · '}</>}
         <span>{t('sync.project')}: </span><bdi>{facts.project}</bdi>
       </p>
-      {facts.entryReason && <p className="text-slate-600"><span>{t('sync.entryReason')}: </span><bdi>{facts.entryReason}</bdi></p>}
+      {facts.entryReason && <p className="text-ink-muted"><span>{t('sync.entryReason')}: </span><bdi>{facts.entryReason}</bdi></p>}
     </div>
   );
 }
@@ -362,9 +365,9 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
   }
 
   return (
-    <article aria-label={facts.typeLabel} className="space-y-3 rounded-lg border border-amber-300 bg-amber-50/40 p-3 text-sm" data-testid="sync-issue">
+    <article aria-label={facts.typeLabel} className="space-y-3 rounded-control border border-warning-700/40 bg-warning-50 p-3 text-sm" data-testid="sync-issue">
       <EntrySummary command={issue.command} reference={reference} />
-      <div className="space-y-1 text-amber-900">
+      <div className="space-y-1 text-warning-700">
         <p className="font-semibold">{reasonText}</p>
         {fieldTexts.length > 0 && (
           <ul className="list-disc ps-5">{fieldTexts.map((text) => <li key={text}>{text}</li>)}</ul>
@@ -388,17 +391,17 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
           <Field id={`approval-reason-${issue.id}`} label={t('movements:entry.overPlan.reason')} error={approvalReasonError ? t('movements:entry.errors.changeReason') : undefined}>
             <Input className="min-h-11" value={approvalReason} onChange={(event) => { setApprovalReason(event.target.value); setApprovalReasonError(false); }} />
           </Field>
-          {!online && <p className="text-xs text-slate-600">{t('offline:sync.approvalNeedsConnection')}</p>}
+          {!online && <p className="text-xs text-ink-muted">{t('offline:sync.approvalNeedsConnection')}</p>}
           <Button className="min-h-11" loading={busy} disabled={!online} onClick={() => void requestApproval()}>
             {t('movements:entry.overPlan.request')}
           </Button>
         </div>
       )}
 
-      {copied === 'done' && <p role="status" className="text-emerald-900">{t('offline:sync.copied')}</p>}
+      {copied === 'done' && <p role="status" className="text-success-700">{t('offline:sync.copied')}</p>}
       {copied === 'manual' && (
         <div className="space-y-1.5">
-          <label htmlFor={`copy-${issue.id}`} className="block text-sm font-semibold text-slate-700">{t('offline:sync.copyManual')}</label>
+          <label htmlFor={`copy-${issue.id}`} className="block text-sm font-semibold text-ink-muted">{t('offline:sync.copyManual')}</label>
           <textarea
             id={`copy-${issue.id}`}
             readOnly
@@ -406,7 +409,7 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
             rows={7}
             value={summary}
             onFocus={(event) => event.currentTarget.select()}
-            className="w-full rounded-lg border border-slate-300 bg-white p-2 text-sm"
+            className="w-full rounded-control border border-slate-300 bg-white p-2 text-sm"
           />
         </div>
       )}
@@ -416,7 +419,7 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
           {t('offline:sync.retry')}
         </Button>
         {isMovement && busy && (
-          <span aria-disabled="true" className="inline-flex min-h-11 items-center px-3 text-sm font-semibold text-slate-400">{t('offline:sync.editRetry')}</span>
+          <span aria-disabled="true" className="inline-flex min-h-11 items-center px-3 text-sm font-semibold text-ink-subtle">{t('offline:sync.editRetry')}</span>
         )}
         {isMovement && !busy && (
           <Link to={`/movements/new?retry=${encodeURIComponent(issue.id)}`} className="inline-flex min-h-11 items-center px-3 text-sm font-semibold text-brand-700 underline">

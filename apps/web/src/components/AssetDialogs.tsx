@@ -22,6 +22,7 @@ import { instantFor } from './movementBody';
 import { ReadOnlyReason } from './ReadOnlyReason';
 import { westernDigits } from './westernDigits';
 import { Alert } from './ui/Alert';
+import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 import { Field } from './ui/Field';
@@ -31,7 +32,7 @@ import { SelectField } from './ui/SelectField';
 /** Marks a deactivated asset: it still lists, reads and takes returns, but cannot be assigned. */
 export function InactiveBadge() {
   const { t } = useTranslation('assets');
-  return <span className="inline-block whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">{t('inactive')}</span>;
+  return <Badge tone="neutral">{t('inactive')}</Badge>;
 }
 
 /** The shell both asset dialogs share, on the common Dialog. Mounted only while wanted, so each opening starts empty. */

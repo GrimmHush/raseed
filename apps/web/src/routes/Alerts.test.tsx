@@ -155,6 +155,12 @@ describe('alerts', () => {
     render(<AuthProvider><MemoryRouter initialEntries={['/alerts']}><Routes><Route path="/alerts" element={<Alerts />} /></Routes></MemoryRouter></AuthProvider>);
   }
 
+  it('has one page heading', async () => {
+    openPage(ALERTS);
+    await screen.findAllByTestId('alert-group');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
   it('page groups by type with translated headings and links', async () => {
     openPage(ALERTS);
     const groups = await screen.findAllByTestId('alert-group');

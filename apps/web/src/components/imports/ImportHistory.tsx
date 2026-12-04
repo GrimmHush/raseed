@@ -1,7 +1,11 @@
 import { useTranslation } from 'react-i18next';
 import { dayInZone, formatInt, type ImportJobListItem, type LocaleValue } from '@raseed/shared';
 import { useCompanyTimeZone } from '../../auth/AuthProvider';
+import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import { Card } from '../ui/Card';
+import { EmptyState } from '../ui/EmptyState';
+import { TABLE, TABLE_WRAP, TD, TD_NUM, TH } from '../ui/table';
 
 interface ImportHistoryProps {
   items: readonly ImportJobListItem[];
@@ -11,10 +15,10 @@ interface ImportHistoryProps {
   onOpen: (id: string) => void;
 }
 
-const STATUS_TONE: Record<ImportJobListItem['status'], string> = {
-  INVALID: 'text-red-800',
-  VALIDATED: 'text-amber-800',
-  COMMITTED: 'text-emerald-800',
+const STATUS_TONE: Record<ImportJobListItem['status'], 'danger' | 'warning' | 'success'> = {
+  INVALID: 'danger',
+  VALIDATED: 'warning',
+  COMMITTED: 'success',
 };
 
 /** Past imports, newest first as the API sends them. The date is the company-zone day (D-024). */
@@ -24,36 +28,35 @@ export function ImportHistory({ items, projectNames, userNames, onOpen }: Import
   const timeZone = useCompanyTimeZone();
 
   return (
-    <section aria-labelledby="import-history-title" className="space-y-3">
-      <h2 id="import-history-title" className="text-lg font-bold text-slate-900">{t('history.title')}</h2>
+    <Card title={t('history.title')}>
       {items.length === 0 ? (
-        <p className="text-sm text-slate-600">{t('history.empty')}</p>
+        <EmptyState title={t('history.empty')} />
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-          <table className="w-full text-sm">
-            <thead className="bg-slate-50">
+        <div className={TABLE_WRAP}>
+          <table className={TABLE}>
+            <thead>
               <tr>
                 {(['kind', 'project', 'file', 'status', 'rows', 'date', 'who'] as const).map((key) => (
-                  <th key={key} scope="col" className={`px-3 py-2 font-semibold text-slate-700 ${key === 'rows' ? 'text-end' : 'text-start'}`}>
+                  <th key={key} scope="col" className={`${TH} ${key === 'rows' ? 'text-end' : 'text-start'}`}>
                     {t(`history.${key}`)}
                   </th>
                 ))}
-                <th scope="col" className="px-3 py-2"><span className="sr-only">{t('history.open')}</span></th>
+                <th scope="col" className={TH}><span className="sr-only">{t('history.open')}</span></th>
               </tr>
             </thead>
             <tbody>
               {items.map((job) => (
-                <tr key={job.id} className="border-t border-slate-100">
-                  <td className="px-3 py-2">{t(`kinds.${job.kind}`)}</td>
-                  <td className="px-3 py-2"><bdi>{job.projectId ? (projectNames.get(job.projectId) ?? '—') : '—'}</bdi></td>
-                  <td className="px-3 py-2"><bdi>{job.fileName}</bdi></td>
-                  <td className={`px-3 py-2 font-semibold ${STATUS_TONE[job.status]}`}>{t(`status.${job.status}`)}</td>
-                  <td className="px-3 py-2 text-end tabular-nums">{formatInt(job.rowCount, locale)}</td>
-                  <td className="px-3 py-2 tabular-nums">
+                <tr key={job.id}>
+                  <td className={TD}>{t(`kinds.${job.kind}`)}</td>
+                  <td className={TD}><bdi>{job.projectId ? (projectNames.get(job.projectId) ?? '—') : '—'}</bdi></td>
+                  <td className={TD}><bdi>{job.fileName}</bdi></td>
+                  <td className={TD}><Badge tone={STATUS_TONE[job.status]}>{t(`status.${job.status}`)}</Badge></td>
+                  <td className={TD_NUM}>{formatInt(job.rowCount, locale)}</td>
+                  <td className={`${TD} tabular-nums`}>
                     <bdi dir="ltr" /* logical-css-ignore: a day is direction-fixed content */>{dayInZone(job.createdAt, timeZone)}</bdi>
                   </td>
-                  <td className="px-3 py-2"><bdi>{userNames.get(job.createdById) ?? '—'}</bdi></td>
-                  <td className="px-3 py-2">
+                  <td className={TD}><bdi>{userNames.get(job.createdById) ?? '—'}</bdi></td>
+                  <td className={TD}>
                     <Button variant="ghost" className="min-h-11" onClick={() => onOpen(job.id)}>{t('history.open')}</Button>
                   </td>
                 </tr>
@@ -62,6 +65,6 @@ export function ImportHistory({ items, projectNames, userNames, onOpen }: Import
           </table>
         </div>
       )}
-    </section>
+    </Card>
   );
 }

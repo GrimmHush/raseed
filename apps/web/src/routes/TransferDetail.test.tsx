@@ -57,6 +57,12 @@ describe('TransferDetail', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it('has one page heading', async () => {
+    open({ '/transfers/t1': get(view()) });
+    await screen.findByLabelText(/Received quantity for/);
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
   it('receiving a line short highlights it and shows the short value from the server only after submit', async () => {
     const u = userEvent.setup();
     const mock = open({ '/transfers/t1': get(view()), '/transfers/t1/receive': reply(201, received) });

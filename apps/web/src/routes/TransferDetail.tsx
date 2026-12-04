@@ -15,6 +15,9 @@ import { TransferStatusBadge } from '../components/TransferStatusBadge';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { PageHeader } from '../components/ui/PageHeader';
+import { TABLE, TABLE_WRAP, TD, TD_NUM, TH } from '../components/ui/table';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { isNetworkFailure, transferFromCache, useCacheRead } from '../offline/cache';
@@ -101,11 +104,11 @@ export function TransferDetail() {
             <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
           </div>
         )}
-        {notice && <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">{notice}</p>}
+        {notice && <p role="status" className="rounded-control border border-success-700 bg-success-50 px-3 py-2.5 text-sm text-success-700">{notice}</p>}
         {queued && (
-          <div role="status" className="space-y-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">
+          <div role="status" className="space-y-1 rounded-control border border-success-700 bg-success-50 px-3 py-2.5 text-sm text-success-700">
             <p>{t('offline:queued.saved')}</p>
-            {queuedBackdate && <p className="font-semibold text-amber-900">{t('offline:queued.backdate')}</p>}
+            {queuedBackdate && <p className="font-semibold text-warning-700">{t('offline:queued.backdate')}</p>}
           </div>
         )}
         {view && (
@@ -121,7 +124,7 @@ export function TransferDetail() {
               />
             )}
             {view.canCancel && !offline && (
-              <Button variant="ghost" writes className="min-h-11 text-red-700" onClick={() => setCancelling(true)}>{t('transfers:cancel.open')}</Button>
+              <Button variant="ghost" writes className="min-h-11 text-danger-700" onClick={() => setCancelling(true)}>{t('transfers:cancel.open')}</Button>
             )}
             {cancelling && (
               <CancelDialog
@@ -144,55 +147,56 @@ function Header({ view, locale }: { view: TransferView; locale: LocaleValue }) {
   const row = (label: string, value: string | null) =>
     value ? (
       <div className="flex flex-wrap gap-x-2">
-        <dt className="font-semibold text-slate-700">{label}</dt>
-        <dd className="text-slate-900"><bdi>{value}</bdi></dd>
+        <dt className="font-semibold text-ink-muted">{label}</dt>
+        <dd className="text-ink"><bdi>{value}</bdi></dd>
       </div>
     ) : null;
   return (
-    <section className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-bold text-slate-900">{t('detail.title')}</h1>
-        <TransferStatusBadge status={view.status} discrepancyValue={view.hasDiscrepancy ? view.discrepancyValue : undefined} />
-      </div>
-      <dl className="space-y-1 text-sm">
-        {row(t('detail.from'), view.from.name)}
-        {row(t('detail.to'), view.to.name)}
-        {row(t('detail.date'), dayInZone(view.occurredAt, timeZone))}
-        {row(t('detail.docNo'), view.docNo)}
-        {row(t('detail.note'), view.note)}
-        {row(t('detail.dispatchedBy'), view.dispatchedBy.name)}
-        {row(t('detail.receivedAt'), view.receivedAt ? dayInZone(view.receivedAt, timeZone) : null)}
-        {row(t('detail.receivedBy'), view.receivedBy?.name ?? null)}
-        {row(t('detail.cancelledAt'), view.cancelledAt ? dayInZone(view.cancelledAt, timeZone) : null)}
-        {row(t('detail.cancelReason'), view.cancelReason)}
-        {view.hasDiscrepancy && row(t('detail.discrepancy'), formatMoney(view.discrepancyValue, locale))}
-      </dl>
-    </section>
+    <div className="space-y-4">
+      <PageHeader
+        title={t('detail.title')}
+        actions={<TransferStatusBadge status={view.status} discrepancyValue={view.hasDiscrepancy ? view.discrepancyValue : undefined} />}
+      />
+      <Card>
+        <dl className="space-y-1 text-sm">
+          {row(t('detail.from'), view.from.name)}
+          {row(t('detail.to'), view.to.name)}
+          {row(t('detail.date'), dayInZone(view.occurredAt, timeZone))}
+          {row(t('detail.docNo'), view.docNo)}
+          {row(t('detail.note'), view.note)}
+          {row(t('detail.dispatchedBy'), view.dispatchedBy.name)}
+          {row(t('detail.receivedAt'), view.receivedAt ? dayInZone(view.receivedAt, timeZone) : null)}
+          {row(t('detail.receivedBy'), view.receivedBy?.name ?? null)}
+          {row(t('detail.cancelledAt'), view.cancelledAt ? dayInZone(view.cancelledAt, timeZone) : null)}
+          {row(t('detail.cancelReason'), view.cancelReason)}
+          {view.hasDiscrepancy && row(t('detail.discrepancy'), formatMoney(view.discrepancyValue, locale))}
+        </dl>
+      </Card>
+    </div>
   );
 }
 
 function LinesTable({ view, locale }: { view: TransferView; locale: LocaleValue }) {
   const { t } = useTranslation('transfers');
   return (
-    <section className="space-y-2">
-      <h2 className="text-lg font-bold text-slate-900">{t('detail.lines')}</h2>
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-        <table className="w-full text-sm">
-          <thead className="bg-slate-50 text-start text-slate-600">
+    <Card title={t('detail.lines')}>
+      <div className={TABLE_WRAP}>
+        <table className={TABLE}>
+          <thead>
             <tr>
-              <th scope="col" className="px-3 py-2 text-start font-semibold">{t('detail.item')}</th>
-              <th scope="col" className="px-3 py-2 text-end font-semibold">{t('detail.sent')}</th>
-              <th scope="col" className="px-3 py-2 text-end font-semibold">{t('detail.received')}</th>
-              <th scope="col" className="px-3 py-2 text-end font-semibold">{t('detail.short')}</th>
-              <th scope="col" className="px-3 py-2 text-end font-semibold">{t('detail.shortValue')}</th>
+              <th scope="col" className={TH}>{t('detail.item')}</th>
+              <th scope="col" className={`${TH} text-end`}>{t('detail.sent')}</th>
+              <th scope="col" className={`${TH} text-end`}>{t('detail.received')}</th>
+              <th scope="col" className={`${TH} text-end`}>{t('detail.short')}</th>
+              <th scope="col" className={`${TH} text-end`}>{t('detail.shortValue')}</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-200">
+          <tbody>
             {view.lines.map((line) => <LineRow key={line.id} line={line} locale={locale} />)}
           </tbody>
         </table>
       </div>
-    </section>
+    </Card>
   );
 }
 
@@ -201,15 +205,15 @@ function LineRow({ line, locale }: { line: TransferLineView; locale: LocaleValue
   const short = line.shortQty !== null && dec(line.shortQty).greaterThan(0);
   const qty = (value: string | null) => (value === null ? '' : <><bdi>{formatQty(value, locale)}</bdi> <bdi>{line.item.unit}</bdi></>);
   return (
-    <tr className={short ? 'bg-red-50' : undefined}>
-      <td className="px-3 py-2">
-        <bdi className="block font-mono text-xs font-semibold text-slate-900">{line.item.code}</bdi>
-        <bdi className="block text-slate-700">{displayName(line.item, locale)}</bdi>
+    <tr className={short ? 'bg-danger-50' : undefined}>
+      <td className={TD}>
+        <bdi className="block font-mono text-xs font-semibold text-ink">{line.item.code}</bdi>
+        <bdi className="block text-ink-muted">{displayName(line.item, locale)}</bdi>
       </td>
-      <td className="px-3 py-2 text-end tabular-nums">{qty(line.sentQty)}</td>
-      <td className="px-3 py-2 text-end tabular-nums">{line.receivedQty === null ? <span className="text-slate-500">{t('detail.notYet')}</span> : qty(line.receivedQty)}</td>
-      <td className={`px-3 py-2 text-end tabular-nums ${short ? 'font-semibold text-red-700' : ''}`}>{line.shortQty === null ? '' : qty(line.shortQty)}</td>
-      <td className={`px-3 py-2 text-end tabular-nums ${short ? 'font-semibold text-red-700' : ''}`}>{line.shortValue === null ? '' : formatMoney(line.shortValue, locale)}</td>
+      <td className={TD_NUM}>{qty(line.sentQty)}</td>
+      <td className={TD_NUM}>{line.receivedQty === null ? <span className="text-ink-subtle">{t('detail.notYet')}</span> : qty(line.receivedQty)}</td>
+      <td className={`${TD_NUM} ${short ? 'font-semibold text-danger-700' : ''}`}>{line.shortQty === null ? '' : qty(line.shortQty)}</td>
+      <td className={`${TD_NUM} ${short ? 'font-semibold text-danger-700' : ''}`}>{line.shortValue === null ? '' : formatMoney(line.shortValue, locale)}</td>
     </tr>
   );
 }
@@ -312,40 +316,41 @@ function ReceiveForm({ view, onReceived, onQueued, onStale }: {
   }
 
   return (
-    <form onSubmit={(event) => void submit(event)} noValidate className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
-      <h2 className="text-lg font-bold text-slate-900">{t('transfers:receive.title')}</h2>
-      <p className="text-sm text-slate-600">{t('transfers:receive.hint')}</p>
-      {failure && <Alert>{failure}</Alert>}
-      {view.lines.map((line) => {
-        const name = displayName(line.item, locale);
-        const below = isBelow(qtys[line.id] ?? '', line.sentQty);
-        return (
-          <div key={line.id} className={`space-y-1 rounded-lg p-2 ${below ? 'border border-red-300 bg-red-50' : ''}`} data-short={below ? 'true' : undefined}>
-            <Field
-              id={`receive-${line.id}`}
-              label={t('transfers:receive.qty', { name: `⁨${name}⁩` })}
-              hint={`${formatQty(line.sentQty, locale)} ${line.item.unit}`}
-              error={bad.has(line.id) ? t('transfers:receive.errors.receivedQty') : undefined}
-              invalid={below}
-            >
-              <Input
-                ltr
-                className="min-h-11"
-                inputMode="decimal"
-                value={qtys[line.id] ?? ''}
-                onChange={(event) => { commandId.current = null; setQtys((all) => ({ ...all, [line.id]: westernDigits(event.target.value) })); }}
-              />
-            </Field>
-            {below && <p className="text-xs font-semibold text-red-700">{t('transfers:receive.belowSent')}</p>}
-          </div>
-        );
-      })}
-      <Field id="receive-date" label={t('transfers:receive.date')} error={dateBad ? t('transfers:receive.errors.occurredAt') : undefined}>
-        <Input ltr type="date" className="min-h-11" value={date} max={dayInZone(new Date(), timeZone)} onChange={(event) => { commandId.current = null; setDate(event.target.value); }} />
-      </Field>
-      <ReadOnlyReason />
-      <Button type="submit" writes loading={saving} className="min-h-11 w-full">{t('transfers:receive.confirm')}</Button>
-    </form>
+    <Card title={t('transfers:receive.title')}>
+      <form onSubmit={(event) => void submit(event)} noValidate className="space-y-4">
+        <p className="text-sm text-ink-muted">{t('transfers:receive.hint')}</p>
+        {failure && <Alert>{failure}</Alert>}
+        {view.lines.map((line) => {
+          const name = displayName(line.item, locale);
+          const below = isBelow(qtys[line.id] ?? '', line.sentQty);
+          return (
+            <div key={line.id} className={`space-y-1 rounded-control p-2 ${below ? 'border border-danger-700 bg-danger-50' : ''}`} data-short={below ? 'true' : undefined}>
+              <Field
+                id={`receive-${line.id}`}
+                label={t('transfers:receive.qty', { name: `⁨${name}⁩` })}
+                hint={`${formatQty(line.sentQty, locale)} ${line.item.unit}`}
+                error={bad.has(line.id) ? t('transfers:receive.errors.receivedQty') : undefined}
+                invalid={below}
+              >
+                <Input
+                  ltr
+                  className="min-h-11"
+                  inputMode="decimal"
+                  value={qtys[line.id] ?? ''}
+                  onChange={(event) => { commandId.current = null; setQtys((all) => ({ ...all, [line.id]: westernDigits(event.target.value) })); }}
+                />
+              </Field>
+              {below && <p className="text-xs font-semibold text-danger-700">{t('transfers:receive.belowSent')}</p>}
+            </div>
+          );
+        })}
+        <Field id="receive-date" label={t('transfers:receive.date')} error={dateBad ? t('transfers:receive.errors.occurredAt') : undefined}>
+          <Input ltr type="date" className="min-h-11" value={date} max={dayInZone(new Date(), timeZone)} onChange={(event) => { commandId.current = null; setDate(event.target.value); }} />
+        </Field>
+        <ReadOnlyReason />
+        <Button type="submit" writes loading={saving} className="min-h-11 w-full">{t('transfers:receive.confirm')}</Button>
+      </form>
+    </Card>
   );
 }
 
@@ -396,11 +401,11 @@ function CancelDialog({ transferId, onClose, onCancelled, onStale }: {
       ref={ref}
       aria-labelledby="cancel-transfer-title"
       onClose={onClose}
-      className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-xl border border-slate-200 p-0 text-start shadow-xl backdrop:bg-slate-900/40"
+      className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-card border border-slate-200 p-0 text-start shadow-xl backdrop:bg-slate-900/40"
     >
       <form onSubmit={(event) => void submit(event)} noValidate className="space-y-4 p-5">
-        <h2 id="cancel-transfer-title" className="text-lg font-bold text-slate-900">{t('transfers:cancel.title')}</h2>
-        <p className="text-sm text-slate-600">{t('transfers:cancel.body')}</p>
+        <h2 id="cancel-transfer-title" className="text-lg font-bold text-ink">{t('transfers:cancel.title')}</h2>
+        <p className="text-sm text-ink-muted">{t('transfers:cancel.body')}</p>
         {failure && <Alert>{failure}</Alert>}
         <Field id="cancel-reason" label={t('transfers:cancel.reason')} error={invalid ? t('transfers:cancel.reasonInvalid') : undefined}>
           <Input className="min-h-11" value={reason} onChange={(event) => setReason(event.target.value)} />

@@ -10,6 +10,10 @@ import { AssetFormDialog, AssignDialog, InactiveBadge, ReturnDialog } from '../c
 import { Alert } from '../components/ui/Alert';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { EmptyState } from '../components/ui/EmptyState';
+import { PageHeader } from '../components/ui/PageHeader';
+import { TABLE, TABLE_WRAP, TD, TD_NUM, TH } from '../components/ui/table';
 
 /**
  * One asset with its full history, newest first as the server orders it (D-028). A stores manager may
@@ -88,12 +92,10 @@ export function AssetDetail() {
 
   if (!session) return null;
   const day = (iso: string) => dayInZone(iso, timeZone);
-  const th = 'px-3 py-2 text-start text-xs font-semibold text-slate-600';
-  const td = 'px-3 py-2 text-start align-top tabular-nums';
   return (
     <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
-        <Link className="text-sm text-brand-700 underline" to="/assets">{t('assets:back')}</Link>
+        <Link className="text-sm font-semibold text-brand-700 underline" to="/assets">{t('assets:back')}</Link>
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
@@ -102,106 +104,106 @@ export function AssetDetail() {
         )}
         {asset && (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h1 className="flex flex-wrap items-center gap-2 text-2xl font-bold text-slate-900">
-                <bdi>{asset.name}</bdi>
-                {!asset.active && <InactiveBadge />}
-              </h1>
-              {canWrite && (
-                <div className="flex gap-2">
+            <PageHeader
+              title={asset.name}
+              subtitle={asset.active ? undefined : <InactiveBadge />}
+              actions={canWrite && (
+                <>
                   <Button variant="ghost" writes className="min-h-11" onClick={() => setEditing(true)}>{t('assets:form.edit')}</Button>
                   <Button variant="ghost" writes className="min-h-11" loading={toggling} onClick={() => void setActive(!asset.active)}>
                     {t(asset.active ? 'assets:deactivate' : 'assets:reactivate')}
                   </Button>
                   {/* A deactivated asset refuses new assignments (ASSET_INACTIVE); it can still be returned and read. */}
                   {asset.active && <Button writes className="min-h-11" onClick={() => setAssigning(true)}>{t('assets:assign.open')}</Button>}
-                </div>
+                </>
               )}
-            </div>
+            />
             {canWrite && <ReadOnlyReason />}
             {toggleError && <Alert>{toggleError}</Alert>}
-            {asset.category && <p className="text-sm text-slate-600"><bdi>{asset.category}</bdi></p>}
-            <dl className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-white p-4 text-sm sm:grid-cols-3">
-              {([
-                ['total', formatInt(asset.totalQty, locale)],
-                ['assigned', formatInt(asset.outstandingQty, locale)],
-                ['lost', formatInt(asset.lostQty, locale)],
-                ['available', formatInt(asset.availableQty, locale)],
-                ['unitPrice', formatMoney(asset.unitPrice, locale)],
-                ['value', formatMoney(asset.value, locale)],
-              ] as const).map(([key, value]) => (
-                <div key={key}>
-                  <dt className="text-xs font-semibold text-slate-600">{t(`assets:${key}`)}</dt>
-                  <dd data-testid={`fig-${key}`} className="tabular-nums text-slate-900">{value}</dd>
-                </div>
-              ))}
-            </dl>
-            <section className="space-y-1 text-sm">
-              <h2 className="font-semibold text-slate-700">{t('assets:byCondition')}</h2>
-              <ul className="flex flex-wrap gap-x-4 gap-y-1 text-slate-900">
+            {asset.category && <p className="text-sm text-ink-muted"><bdi>{asset.category}</bdi></p>}
+            <Card>
+              <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
+                {([
+                  ['total', formatInt(asset.totalQty, locale)],
+                  ['assigned', formatInt(asset.outstandingQty, locale)],
+                  ['lost', formatInt(asset.lostQty, locale)],
+                  ['available', formatInt(asset.availableQty, locale)],
+                  ['unitPrice', formatMoney(asset.unitPrice, locale)],
+                  ['value', formatMoney(asset.value, locale)],
+                ] as const).map(([key, value]) => (
+                  <div key={key}>
+                    <dt className="text-xs font-semibold text-ink-muted">{t(`assets:${key}`)}</dt>
+                    <dd data-testid={`fig-${key}`} className="tabular-nums text-ink">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </Card>
+            <Card title={t('assets:byCondition')}>
+              <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink">
                 {Object.values(AssetCondition).map((c) => (
                   <li key={c}>{t(`assets:conditions.${c}`)}: <span className="tabular-nums">{formatInt(asset.byCondition[c] ?? 0, locale)}</span></li>
                 ))}
               </ul>
-            </section>
-            {asset.notes && <p className="text-sm text-slate-700"><span className="font-semibold">{t('assets:notes')}: </span><bdi>{asset.notes}</bdi></p>}
+            </Card>
+            {asset.notes && <p className="text-sm text-ink-muted"><span className="font-semibold">{t('assets:notes')}: </span><bdi>{asset.notes}</bdi></p>}
             {asset.serialNumbers.length > 0 && (
-              <p className="text-sm text-slate-700">
+              <p className="text-sm text-ink-muted">
                 <span className="font-semibold">{t('assets:serials')}: </span>
                 {asset.serialNumbers.map((s) => <bdi key={s} className="me-2 font-mono">{s}</bdi>)}
               </p>
             )}
 
-            <h2 className="text-lg font-semibold text-slate-900">{t('assets:history')}</h2>
-            {asset.assignments.length === 0 && <p className="text-slate-600">{t('assets:noHistory')}</p>}
-            {asset.assignments.length > 0 && (
-              <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr>
-                      <th scope="col" className={th}>{t('assets:issued')}</th>
-                      <th scope="col" className={th}>{t('assets:qty')}</th>
-                      <th scope="col" className={th}>{t('assets:to')}</th>
-                      <th scope="col" className={th}>{t('assets:issuedBy')}</th>
-                      <th scope="col" className={th}>{t('assets:expectedReturn')}</th>
-                      <th scope="col" className={th}>{t('assets:returned')}</th>
-                      <th scope="col" className={th}>{t('assets:condition')}</th>
-                      <th scope="col" className={th}>{t('assets:issueNotes')}</th>
-                      <th scope="col" className={th}>{t('assets:returnNotes')}</th>
-                      {canWrite && <th scope="col" className={th}><span className="sr-only">{t('assets:actions')}</span></th>}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {asset.assignments.map((a) => (
-                      <tr key={a.id} data-testid="assignment-row" className="text-slate-900">
-                        <td className={td}>{day(a.issuedAt)}</td>
-                        <td className={td}>{formatInt(a.qty, locale)}</td>
-                        <td className={td}>
-                          {[a.projectName, a.personName].filter(Boolean).map((name) => <bdi key={name} className="me-2">{name}</bdi>)}
-                        </td>
-                        <td className={td}><bdi>{a.issuedByName}</bdi></td>
-                        <td className={td}>{a.expectedReturn ?? ''}</td>
-                        <td className={td}>
-                          {a.returnedAt ? (
-                            <>{day(a.returnedAt)}{a.returnedByName && <> <bdi>({a.returnedByName})</bdi></>}</>
-                          ) : t('assets:outstanding')}
-                        </td>
-                        <td className={td}>{a.condition ? t(`assets:conditions.${a.condition}`) : ''}</td>
-                        <td className={td} data-testid="issue-notes">{a.notes && <bdi>{a.notes}</bdi>}</td>
-                        <td className={td} data-testid="return-notes">{a.returnNotes && <bdi>{a.returnNotes}</bdi>}</td>
-                        {canWrite && (
-                          <td className={td}>
-                            {!a.returnedAt && (
-                              <Button variant="ghost" writes className="min-h-11" onClick={() => setReturning({ id: a.id, qty: a.qty })}>{t('assets:return.open')}</Button>
-                            )}
-                          </td>
-                        )}
+            <Card title={t('assets:history')}>
+              {asset.assignments.length === 0 && <EmptyState title={t('assets:noHistory')} />}
+              {asset.assignments.length > 0 && (
+                <div className={TABLE_WRAP}>
+                  <table className={TABLE}>
+                    <thead>
+                      <tr>
+                        <th scope="col" className={TH}>{t('assets:issued')}</th>
+                        <th scope="col" className={TH}>{t('assets:qty')}</th>
+                        <th scope="col" className={TH}>{t('assets:to')}</th>
+                        <th scope="col" className={TH}>{t('assets:issuedBy')}</th>
+                        <th scope="col" className={TH}>{t('assets:expectedReturn')}</th>
+                        <th scope="col" className={TH}>{t('assets:returned')}</th>
+                        <th scope="col" className={TH}>{t('assets:condition')}</th>
+                        <th scope="col" className={TH}>{t('assets:issueNotes')}</th>
+                        <th scope="col" className={TH}>{t('assets:returnNotes')}</th>
+                        {canWrite && <th scope="col" className={TH}><span className="sr-only">{t('assets:actions')}</span></th>}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+                    </thead>
+                    <tbody>
+                      {asset.assignments.map((a) => (
+                        <tr key={a.id} data-testid="assignment-row">
+                          <td className={`${TD} align-top`}>{day(a.issuedAt)}</td>
+                          <td className={TD_NUM}>{formatInt(a.qty, locale)}</td>
+                          <td className={`${TD} align-top`}>
+                            {[a.projectName, a.personName].filter(Boolean).map((name) => <bdi key={name} className="me-2">{name}</bdi>)}
+                          </td>
+                          <td className={`${TD} align-top`}><bdi>{a.issuedByName}</bdi></td>
+                          <td className={`${TD} align-top`}>{a.expectedReturn ?? ''}</td>
+                          <td className={`${TD} align-top`}>
+                            {a.returnedAt ? (
+                              <>{day(a.returnedAt)}{a.returnedByName && <> <bdi>({a.returnedByName})</bdi></>}</>
+                            ) : t('assets:outstanding')}
+                          </td>
+                          <td className={`${TD} align-top`}>{a.condition ? t(`assets:conditions.${a.condition}`) : ''}</td>
+                          <td className={`${TD} align-top`} data-testid="issue-notes">{a.notes && <bdi>{a.notes}</bdi>}</td>
+                          <td className={`${TD} align-top`} data-testid="return-notes">{a.returnNotes && <bdi>{a.returnNotes}</bdi>}</td>
+                          {canWrite && (
+                            <td className={`${TD} align-top`}>
+                              {!a.returnedAt && (
+                                <Button variant="ghost" writes className="min-h-11" onClick={() => setReturning({ id: a.id, qty: a.qty })}>{t('assets:return.open')}</Button>
+                              )}
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
             {editing && (
               <AssetFormDialog
                 asset={asset}

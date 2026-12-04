@@ -84,6 +84,14 @@ describe('SyncIssues (D-046, Task 7)', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+  it('has one page heading', async () => {
+    await seedReference();
+    await seedIssue();
+    await openOffline();
+    await screen.findByTestId('sync-issue');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
   it('shows an INSUFFICIENT_STOCK pre-check refusal with available and requested; Edit and retry with a smaller qty queues a new id and removes the issue', async () => {
     await seedReference();
     await seedIssue();

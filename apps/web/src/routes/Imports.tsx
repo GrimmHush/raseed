@@ -24,6 +24,8 @@ import { columnLabel, ImportPreview } from '../components/imports/ImportPreview'
 import { useDownload } from '../components/useDownload';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
 
 const KINDS = Object.values(ImportKind) as ImportKindValue[];
@@ -175,51 +177,53 @@ export function Imports() {
   return (
     <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
-        <h1 className="text-2xl font-bold text-slate-900">{t('title')}</h1>
-        <p className="text-sm text-slate-700">{t('intro')}</p>
-        <p className="text-sm">
-          <Link to="/imports/guide" className="font-semibold text-brand-700 underline hover:text-brand-600">{t('guideLink')}</Link>
-        </p>
+        <PageHeader
+          title={t('title')}
+          subtitle={t('intro')}
+          actions={<Link to="/imports/guide" className="text-sm font-semibold text-brand-700 underline hover:text-brand-600">{t('guideLink')}</Link>}
+        />
 
-        <form onSubmit={(event) => void upload(event)} className="space-y-4 rounded-xl border border-slate-200 bg-white p-4" noValidate>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <SelectField id="import-kind" label={t('kind')} className="min-h-11" value={kind} onChange={(event) => chooseKind(event.target.value as ImportKindValue)}>
-              {KINDS.map((k) => <option key={k} value={k}>{t(`kinds.${k}`)}</option>)}
-            </SelectField>
-            {needsProject && (
-              <SelectField id="import-project" label={t('project')} className="min-h-11" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
-                <option value="">{t('chooseProject')}</option>
-                {activeProjects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        <Card>
+          <form onSubmit={(event) => void upload(event)} className="space-y-4" noValidate>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <SelectField id="import-kind" label={t('kind')} className="min-h-11" value={kind} onChange={(event) => chooseKind(event.target.value as ImportKindValue)}>
+                {KINDS.map((k) => <option key={k} value={k}>{t(`kinds.${k}`)}</option>)}
               </SelectField>
-            )}
-          </div>
+              {needsProject && (
+                <SelectField id="import-project" label={t('project')} className="min-h-11" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
+                  <option value="">{t('chooseProject')}</option>
+                  {activeProjects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </SelectField>
+              )}
+            </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <Button variant="ghost" className="min-h-11" disabled={template.busy} onClick={() => void template.run(() => api.downloadImportTemplate(kind))}>
-              {t('downloadTemplate')}
-            </Button>
-            {template.busy && <p role="status" className="text-sm text-slate-600">{t('downloading')}</p>}
-          </div>
-          {template.error && <Alert>{template.error}</Alert>}
+            <div className="flex flex-wrap items-center gap-3">
+              <Button variant="ghost" className="min-h-11" disabled={template.busy} onClick={() => void template.run(() => api.downloadImportTemplate(kind))}>
+                {t('downloadTemplate')}
+              </Button>
+              {template.busy && <p role="status" className="text-sm text-ink-muted">{t('downloading')}</p>}
+            </div>
+            {template.error && <Alert>{template.error}</Alert>}
 
-          <div className="space-y-1.5">
-            <label htmlFor="import-file" className="block text-sm font-semibold text-slate-700">{t('file')}</label>
-            <input
-              ref={fileInput}
-              id="import-file"
-              type="file"
-              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-              className="block w-full text-sm text-slate-700 file:me-3 file:min-h-11 file:rounded-lg file:border-0 file:bg-brand-50 file:px-4 file:font-semibold file:text-brand-700"
-              onChange={(event) => { setFile(event.target.files?.[0] ?? null); setFormErrors([]); }}
-            />
-          </div>
+            <div className="space-y-1.5">
+              <label htmlFor="import-file" className="block text-sm font-semibold text-ink">{t('file')}</label>
+              <input
+                ref={fileInput}
+                id="import-file"
+                type="file"
+                accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                className="block w-full text-sm text-ink file:me-3 file:min-h-11 file:rounded-lg file:border-0 file:bg-brand-50 file:px-4 file:font-semibold file:text-brand-700"
+                onChange={(event) => { setFile(event.target.files?.[0] ?? null); setFormErrors([]); }}
+              />
+            </div>
 
-          {formErrors.map((message) => <Alert key={message}>{message}</Alert>)}
+            {formErrors.map((message) => <Alert key={message}>{message}</Alert>)}
 
-          <ReadOnlyReason />
-          <Button type="submit" writes className="min-h-11" disabled={!canUpload} loading={uploading}>{t('upload')}</Button>
-          {uploading && <p role="status" className="text-sm text-slate-600">{t('uploading')}</p>}
-        </form>
+            <ReadOnlyReason />
+            <Button type="submit" writes className="min-h-11" disabled={!canUpload} loading={uploading}>{t('upload')}</Button>
+            {uploading && <p role="status" className="text-sm text-ink-muted">{t('uploading')}</p>}
+          </form>
+        </Card>
 
         {job && <ImportPreview key={`${job.id}:${opened}`} initial={job} customFields={customFor(job.kind)} onSettled={() => void loadHistory()} />}
 

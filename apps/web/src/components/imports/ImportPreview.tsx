@@ -25,6 +25,8 @@ import { displayName } from '../itemName';
 import { useDownload } from '../useDownload';
 import { Alert } from '../ui/Alert';
 import { Button } from '../ui/Button';
+import { Card } from '../ui/Card';
+import { TABLE, TABLE_WRAP, TD, TH } from '../ui/table';
 
 /**
  * A template column key in the reader's language: the template's label, else the company's custom
@@ -211,23 +213,20 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
   };
 
   return (
-    <section aria-labelledby="import-preview-title" className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
-      <h2 id="import-preview-title" className="text-lg font-bold text-slate-900">
-        {t('preview.title', { file: job.fileName })}
-      </h2>
+    <Card title={t('preview.title', { file: job.fileName })} className="space-y-4">
 
       <dl className="grid grid-cols-3 gap-3 text-center">
-        <div className="rounded-lg bg-slate-50 p-3">
-          <dt className="text-xs font-semibold text-slate-600">{t('preview.rows')}</dt>
-          <dd data-testid="count-rows" className="text-xl font-bold tabular-nums text-slate-900">{formatInt(job.rowCount, locale)}</dd>
+        <div className="rounded-control bg-surface p-3">
+          <dt className="text-xs font-semibold text-ink-muted">{t('preview.rows')}</dt>
+          <dd data-testid="count-rows" className="text-xl font-bold tabular-nums text-ink">{formatInt(job.rowCount, locale)}</dd>
         </div>
-        <div className="rounded-lg bg-red-50 p-3">
-          <dt className="text-xs font-semibold text-red-800">{t('preview.errors')}</dt>
-          <dd data-testid="count-errors" className="text-xl font-bold tabular-nums text-red-900">{formatInt(errors, locale)}</dd>
+        <div className="rounded-control bg-danger-50 p-3">
+          <dt className="text-xs font-semibold text-danger-700">{t('preview.errors')}</dt>
+          <dd data-testid="count-errors" className="text-xl font-bold tabular-nums text-danger-700">{formatInt(errors, locale)}</dd>
         </div>
-        <div className="rounded-lg bg-amber-50 p-3">
-          <dt className="text-xs font-semibold text-amber-800">{t('preview.warnings')}</dt>
-          <dd data-testid="count-warnings" className="text-xl font-bold tabular-nums text-amber-900">{formatInt(warnings, locale)}</dd>
+        <div className="rounded-control bg-warning-50 p-3">
+          <dt className="text-xs font-semibold text-warning-700">{t('preview.warnings')}</dt>
+          <dd data-testid="count-warnings" className="text-xl font-bold tabular-nums text-warning-700">{formatInt(warnings, locale)}</dd>
         </div>
       </dl>
 
@@ -235,7 +234,7 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
       {error && <Alert>{error}</Alert>}
 
       {committed && job.summary && (
-        <div role="status" className="space-y-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">
+        <div role="status" className="space-y-1 rounded-control border border-success-700 bg-success-50 px-3 py-2.5 text-sm text-success-700">
           <p className="font-semibold">{t('preview.committed')}</p>
           <ul className="space-y-0.5">
             {SUMMARY_KEYS.filter((k) => typeof job.summary?.[k] === 'number').map((k) => (
@@ -245,36 +244,36 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
         </div>
       )}
 
-      {issues.length === 0 && !committed && <p className="text-sm text-slate-700">{t('preview.noIssues')}</p>}
-      {errors > 0 && !committed && <p className="text-sm text-slate-700">{t('preview.hasErrors')}</p>}
+      {issues.length === 0 && !committed && <p className="text-sm text-ink-muted">{t('preview.noIssues')}</p>}
+      {errors > 0 && !committed && <p className="text-sm text-ink-muted">{t('preview.hasErrors')}</p>}
 
       {issues.length > 0 && (
-        <div className="overflow-x-auto rounded-lg border border-slate-200">
-          <table className="w-full text-sm">
-            <thead className="bg-slate-50">
+        <div className={TABLE_WRAP}>
+          <table className={TABLE}>
+            <thead>
               <tr>
-                <th scope="col" className="px-3 py-2 text-start font-semibold text-slate-700">{t('preview.severity')}</th>
-                <th scope="col" className="px-3 py-2 text-start font-semibold text-slate-700">{t('preview.row')}</th>
-                <th scope="col" className="px-3 py-2 text-start font-semibold text-slate-700">{t('preview.column')}</th>
-                <th scope="col" className="px-3 py-2 text-start font-semibold text-slate-700">{t('preview.issue')}</th>
-                <th scope="col" className="px-3 py-2 text-start font-semibold text-slate-700">{t('preview.value')}</th>
+                <th scope="col" className={TH}>{t('preview.severity')}</th>
+                <th scope="col" className={TH}>{t('preview.row')}</th>
+                <th scope="col" className={TH}>{t('preview.column')}</th>
+                <th scope="col" className={TH}>{t('preview.issue')}</th>
+                <th scope="col" className={TH}>{t('preview.value')}</th>
               </tr>
             </thead>
             <tbody>
               {issues.map((issue, index) => {
                 const detail = detailText(issue, t, { locale, timeZone, column: (key) => columnLabel(job.kind, key, customFields, locale) });
                 return (
-                  <tr key={index} data-severity={issue.severity} className="border-t border-slate-100 align-top">
-                    <td className={`px-3 py-2 font-semibold ${issue.severity === 'ERROR' ? 'text-red-800' : 'text-amber-800'}`}>
+                  <tr key={index} data-severity={issue.severity} className="align-top">
+                    <td className={`${TD} font-semibold ${issue.severity === 'ERROR' ? 'text-danger-700' : 'text-warning-700'}`}>
                       {severityWord(issue.severity)}
                     </td>
-                    <td className="px-3 py-2 tabular-nums">{rowText(issue)}</td>
-                    <td className="px-3 py-2">{issue.column ? columnLabel(job.kind, issue.column, customFields, locale) : ''}</td>
-                    <td className="px-3 py-2">
+                    <td className={`${TD} tabular-nums`}>{rowText(issue)}</td>
+                    <td className={TD}>{issue.column ? columnLabel(job.kind, issue.column, customFields, locale) : ''}</td>
+                    <td className={TD}>
                       <div>{t(`issues.${issue.code}`, { defaultValue: issue.code })}</div>
-                      {detail && <div className="text-xs text-slate-600">{detail}</div>}
+                      {detail && <div className="text-xs text-ink-muted">{detail}</div>}
                     </td>
-                    <td className="px-3 py-2">{issue.value !== undefined && <bdi>{issue.value}</bdi>}</td>
+                    <td className={TD}>{issue.value !== undefined && <bdi>{issue.value}</bdi>}</td>
                   </tr>
                 );
               })}
@@ -289,12 +288,12 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
             {t('preview.downloadIssues')}
           </Button>
         )}
-        {report.busy && <p role="status" className="text-sm text-slate-600">{t('downloading')}</p>}
+        {report.busy && <p role="status" className="text-sm text-ink-muted">{t('downloading')}</p>}
       </div>
       {report.error && <Alert>{report.error}</Alert>}
 
       {!committed && job.status === ImportStatus.VALIDATED && negatives && errors === 0 && (
-        <label className="flex min-h-11 items-center gap-3 text-sm font-semibold text-slate-800">
+        <label className="flex min-h-11 items-center gap-3 text-sm font-semibold text-ink">
           <input
             type="checkbox"
             className="size-5"
@@ -310,7 +309,7 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
           {t('preview.confirm')}
         </Button>
       )}
-      {busy && <p role="status" className="text-sm text-slate-600">{t('preview.committing')}</p>}
-    </section>
+      {busy && <p role="status" className="text-sm text-ink-muted">{t('preview.committing')}</p>}
+    </Card>
   );
 }

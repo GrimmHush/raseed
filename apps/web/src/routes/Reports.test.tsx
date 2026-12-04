@@ -70,6 +70,12 @@ describe('Reports', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
+  it('has one page heading', async () => {
+    open('STORES_MANAGER', null, { '/reports/STOCK_ON_HAND': reply(200, result()) });
+    await screen.findByRole('region', { name: /Stock on hand/ });
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
   it('lists only the reports the role may run: no audit log for the stores manager, the asset reports instead', async () => {
     open('STORES_MANAGER', null, { '/reports/STOCK_ON_HAND': reply(200, result()) });
     await screen.findByLabelText('Report');

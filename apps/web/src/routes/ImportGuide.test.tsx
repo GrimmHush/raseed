@@ -32,6 +32,12 @@ describe('ImportGuide', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+  it('has one page heading', async () => {
+    open();
+    await screen.findByRole('heading', { name: 'How to import your data', level: 1 });
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
   it('renders six steps, each with its screenshot from the English folder', async () => {
     open();
     expect(await screen.findByRole('heading', { name: 'How to import your data', level: 1 })).toBeInTheDocument();

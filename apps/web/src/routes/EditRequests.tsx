@@ -8,9 +8,14 @@ import { AppShell } from '../components/shell/AppShell';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { displayName } from '../components/itemName';
 import { Alert } from '../components/ui/Alert';
+import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { EmptyState } from '../components/ui/EmptyState';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { PageHeader } from '../components/ui/PageHeader';
+import { TABLE, TABLE_WRAP, TD, TH } from '../components/ui/table';
 
 const DASH = '—';
 
@@ -18,7 +23,7 @@ const DASH = '—';
 function ProjectLine({ request }: { request: EditRequestView }) {
   const { t } = useTranslation('movements');
   return (
-    <p className="text-sm text-slate-700" data-testid="edit-request-project">
+    <p className="text-sm text-ink-muted" data-testid="edit-request-project">
       {t('editRequests.projectLabel')}: <bdi>{request.project.name}</bdi>
     </p>
   );
@@ -77,43 +82,44 @@ function Comparison({ request, locale }: { request: EditRequestView; locale: Loc
   const timeZone = useCompanyTimeZone();
   // An ISSUE request proposes a new row: there is no original to compare against.
   if (!movement) return null;
-  if (request.kind === 'VOID' || !proposed) return <p className="text-sm text-slate-700">{t('editRequests.voidProposal')}</p>;
+  if (request.kind === 'VOID' || !proposed) return <p className="text-sm text-ink-muted">{t('editRequests.voidProposal')}</p>;
   const rows = compare(movement, proposed, locale, (d) => t(`editRequests.direction.${d}`, { defaultValue: d }), timeZone);
-  const th = 'px-2 py-1 text-start text-xs font-semibold text-slate-600';
-  const td = 'px-2 py-1 text-start tabular-nums';
+  const td = `${TD} text-start tabular-nums`;
   return (
-    <table className="w-full text-sm">
-      <thead>
-        <tr>
-          <th scope="col" className={th}>{t('editRequests.field')}</th>
-          <th scope="col" className={th}>{t('editRequests.original')}</th>
-          <th scope="col" className={th}>{t('editRequests.proposed')}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.field}>
-            <th scope="row" className={`${td} font-medium text-slate-700`}>{t(`editRequests.fields.${r.field}`)}</th>
-            <td className={td}>{r.before}</td>
-            <td
-              className={`${td} ${r.changed ? 'rounded bg-amber-100 font-semibold text-amber-900' : ''}`}
-              data-field={r.field}
-              data-changed={r.changed ? 'true' : 'false'}
-            >
-              {r.after}
-            </td>
+    <div className={TABLE_WRAP}>
+      <table className={TABLE}>
+        <thead>
+          <tr>
+            <th scope="col" className={TH}>{t('editRequests.field')}</th>
+            <th scope="col" className={TH}>{t('editRequests.original')}</th>
+            <th scope="col" className={TH}>{t('editRequests.proposed')}</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.field}>
+              <th scope="row" className={`${td} font-medium`}>{t(`editRequests.fields.${r.field}`)}</th>
+              <td className={td}>{r.before}</td>
+              <td
+                className={`${td} ${r.changed ? 'rounded bg-warning-50 font-semibold text-warning-700' : ''}`}
+                data-field={r.field}
+                data-changed={r.changed ? 'true' : 'false'}
+              >
+                {r.after}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
-const STATUS_TONE: Record<string, string> = {
-  PENDING: 'bg-amber-100 text-amber-900',
-  APPROVED: 'bg-emerald-100 text-emerald-900',
-  REJECTED: 'bg-red-100 text-red-900',
-  CANCELLED: 'bg-slate-100 text-slate-700',
+const STATUS_TONE: Record<string, 'warning' | 'success' | 'danger' | 'neutral'> = {
+  PENDING: 'warning',
+  APPROVED: 'success',
+  REJECTED: 'danger',
+  CANCELLED: 'neutral',
 };
 
 /**
@@ -156,7 +162,7 @@ function ProposedIssueSummary({ request, locale, proposedItem }: { request: Edit
   const tags = [text(proposed.block), text(proposed.element)].filter((v): v is string => v !== null);
   return (
     <div className="space-y-1">
-      <p className="font-semibold text-slate-900">
+      <p className="font-semibold text-ink">
         {t('editRequests.kindIssue')}
         {item && (
           <>
@@ -165,19 +171,19 @@ function ProposedIssueSummary({ request, locale, proposedItem }: { request: Edit
         )}
       </p>
       {failed && (
-        <p role="alert" className="text-sm font-medium text-red-700">
+        <p role="alert" className="text-sm font-medium text-danger-700">
           {t('editRequests.itemUnavailable')} <bdi className="font-mono">{itemId}</bdi>
         </p>
       )}
       <ProjectLine request={request} />
-      <p className="text-sm text-slate-600">
+      <p className="text-sm text-ink-muted">
         {qty === null ? DASH : formatQty(qty, locale)}
         {item && <> <bdi>{item.unit}</bdi></>} · {day ?? DASH}
         {tags.map((tag) => (
           <span key={tag}> · <bdi>{tag}</bdi></span>
         ))}
       </p>
-      <p className="text-sm text-slate-700">{t('editRequests.reasonLabel')}: <bdi>{request.reason}</bdi></p>
+      <p className="text-sm text-ink-muted">{t('editRequests.reasonLabel')}: <bdi>{request.reason}</bdi></p>
     </div>
   );
 }
@@ -189,14 +195,14 @@ function Summary({ request, locale, proposedItem }: { request: EditRequestView; 
   if (!movement) return <ProposedIssueSummary request={request} locale={locale} proposedItem={proposedItem} />;
   return (
     <div className="space-y-1">
-      <p className="font-semibold text-slate-900">
+      <p className="font-semibold text-ink">
         <bdi className="font-mono">{movement.item.code}</bdi> <bdi>{displayName(movement.item, locale)}</bdi>
       </p>
       <ProjectLine request={request} />
-      <p className="text-sm text-slate-600">
+      <p className="text-sm text-ink-muted">
         {t(`types.${movement.type}`)} · {formatQty(movement.qty, locale)} · {dayInZone(movement.occurredAt, timeZone)}
       </p>
-      <p className="text-sm text-slate-700">
+      <p className="text-sm text-ink-muted">
         {t(request.kind === 'VOID' ? 'editRequests.kindVoid' : 'editRequests.kindCorrect')}
         {': '}<bdi>{request.reason}</bdi>
       </p>
@@ -232,8 +238,8 @@ function QueueItem({ request, locale, onDecided }: { request: EditRequestView; l
   }
 
   return (
-    <li className="space-y-3 rounded-xl border border-slate-200 bg-white p-4" data-testid="edit-request">
-      <p className="text-xs text-slate-500">
+    <li className="space-y-3 rounded-card border border-slate-200 bg-white p-4 shadow-card" data-testid="edit-request">
+      <p className="text-xs text-ink-subtle">
         {t('movements:editRequests.requestedBy')} <bdi>{request.requestedBy.name}</bdi> · {dayInZone(request.createdAt, timeZone)}
       </p>
       <Summary request={request} locale={locale} proposedItem={proposedItem} />
@@ -276,16 +282,16 @@ function OwnItem({ request, locale, onChanged }: { request: EditRequestView; loc
   }
 
   return (
-    <li className="space-y-2 rounded-xl border border-slate-200 bg-white p-4" data-testid="edit-request">
+    <li className="space-y-2 rounded-card border border-slate-200 bg-white p-4 shadow-card" data-testid="edit-request">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_TONE[request.status] ?? STATUS_TONE.CANCELLED}`}>
+        <Badge tone={STATUS_TONE[request.status] ?? 'neutral'}>
           {t(`movements:editRequests.status.${request.status}`)}
-        </span>
-        <span className="text-xs text-slate-500">{dayInZone(request.createdAt, timeZone)}</span>
+        </Badge>
+        <span className="text-xs text-ink-subtle">{dayInZone(request.createdAt, timeZone)}</span>
       </div>
       <Summary request={request} locale={locale} proposedItem={proposedItem} />
       {request.decisionNote && (
-        <p className="text-sm text-slate-700">{t('movements:editRequests.decisionNote')}: <bdi>{request.decisionNote}</bdi></p>
+        <p className="text-sm text-ink-muted">{t('movements:editRequests.decisionNote')}: <bdi>{request.decisionNote}</bdi></p>
       )}
       {failure && <Alert>{failure}</Alert>}
       {request.status === EditRequestStatus.PENDING && (
@@ -348,16 +354,15 @@ export function EditRequests() {
   return (
     <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
-        <h1 className="text-2xl font-bold text-slate-900">{t('movements:editRequests.title')}</h1>
+        <PageHeader title={t('movements:editRequests.title')} subtitle={t(isManager ? 'movements:editRequests.managerHint' : 'movements:editRequests.ownHint')} />
         <ReadOnlyReason />
-        <p className="text-sm text-slate-600">{t(isManager ? 'movements:editRequests.managerHint' : 'movements:editRequests.ownHint')}</p>
         {error && (
           <div className="space-y-2">
             <Alert>{error}</Alert>
             <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
           </div>
         )}
-        {items && items.length === 0 && <p className="text-slate-600">{t(isManager ? 'movements:editRequests.emptyQueue' : 'movements:editRequests.emptyOwn')}</p>}
+        {items && items.length === 0 && <Card><EmptyState title={t(isManager ? 'movements:editRequests.emptyQueue' : 'movements:editRequests.emptyOwn')} /></Card>}
         {items && items.length > 0 && (
           <ul className="space-y-4">
             {items.map((request) =>

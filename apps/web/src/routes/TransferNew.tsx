@@ -13,8 +13,10 @@ import { earliestAllowedDay, instantFor } from '../components/movementBody';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
 
 interface Line { key: number; item: Item | null; qty: string }
@@ -78,14 +80,14 @@ export function TransferNew() {
   return (
     <AppShell>
       <main className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-6">
-        <h1 className="text-2xl font-bold text-slate-900">{t('transfers:new.title')}</h1>
+        <PageHeader title={t('transfers:new.title')} />
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
             <Button variant="ghost" className="min-h-11" onClick={() => setAttempt((n) => n + 1)}>{t('common:actions.retry')}</Button>
           </div>
         )}
-        {session && projects && <DispatchForm projects={projects} backdateLimitDays={backdateLimitDays} />}
+        {session && projects && <Card><DispatchForm projects={projects} backdateLimitDays={backdateLimitDays} /></Card>}
       </main>
     </AppShell>
   );
@@ -188,8 +190,8 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
 
       {fixedSource ? (
         <div className="space-y-1.5">
-          <p className="text-sm font-semibold text-slate-700">{t('transfers:new.source')}</p>
-          <p className="min-h-11 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-base"><bdi>{source?.name ?? ''}</bdi></p>
+          <p className="text-sm font-semibold text-ink">{t('transfers:new.source')}</p>
+          <p className="min-h-11 rounded-control border border-slate-200 bg-surface px-3 py-2.5 text-base"><bdi>{source?.name ?? ''}</bdi></p>
         </div>
       ) : (
         <>
@@ -209,7 +211,7 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
             <option value="">{t('transfers:new.sourcePlaceholder')}</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </SelectField>
-          {errors.fromProjectId && <p role="alert" className="text-xs font-medium text-red-700">{fieldError('fromProjectId')}</p>}
+          {errors.fromProjectId && <p role="alert" className="text-xs font-medium text-danger-700">{fieldError('fromProjectId')}</p>}
         </>
       )}
 
@@ -217,8 +219,8 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
         <option value="">{t('transfers:new.destinationPlaceholder')}</option>
         {destinations.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
       </SelectField>
-      {errors.toProjectId && <p role="alert" className="text-xs font-medium text-red-700">{fieldError('toProjectId')}</p>}
-      {destinationsLoaded && destinations.length === 0 && <p className="text-sm text-slate-600">{t('transfers:new.noDestinations')}</p>}
+      {errors.toProjectId && <p role="alert" className="text-xs font-medium text-danger-700">{fieldError('toProjectId')}</p>}
+      {destinationsLoaded && destinations.length === 0 && <p className="text-sm text-ink-muted">{t('transfers:new.noDestinations')}</p>}
 
       <Field id="transfer-date" label={t('transfers:new.date')} error={fieldError('occurredAt')}>
         <Input ltr type="date" className="min-h-11" value={date} min={earliest} max={dayInZone(new Date(), timeZone)} onChange={(event) => { setDate(event.target.value); touch(); }} />
@@ -231,8 +233,8 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
       </Field>
 
       <fieldset className="space-y-4">
-        <legend className="text-sm font-semibold text-slate-700">{t('transfers:new.lines')}</legend>
-        {errors.lines && <p role="alert" className="text-xs font-medium text-red-700">{t(errors.lines === 'none' ? 'transfers:new.errors.noLines' : 'transfers:new.errors.lines')}</p>}
+        <legend className="text-sm font-semibold text-ink">{t('transfers:new.lines')}</legend>
+        {errors.lines && <p role="alert" className="text-xs font-medium text-danger-700">{t(errors.lines === 'none' ? 'transfers:new.errors.noLines' : 'transfers:new.errors.lines')}</p>}
         {lines.map((line, index) => (
           <LineRow
             key={line.key}
@@ -289,9 +291,9 @@ function LineRow({ n, line, fromId, error, canRemove, onItem, onQty, onRemove }:
   const available = line.item && cached?.key === `${line.item.id}:${fromId}` ? cached.qty : null;
 
   return (
-    <div className="space-y-3 rounded-xl border border-slate-200 p-3">
+    <div className="space-y-3 rounded-control border border-slate-200 p-3">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-sm font-semibold text-slate-700">{t('transfers:new.line', { n })}</p>
+        <p className="text-sm font-semibold text-ink">{t('transfers:new.line', { n })}</p>
         {canRemove && (
           <Button variant="ghost" className="min-h-11" aria-label={t('transfers:new.removeLine', { n })} onClick={onRemove}>
             &times;
@@ -300,7 +302,7 @@ function LineRow({ n, line, fromId, error, canRemove, onItem, onQty, onRemove }:
       </div>
       <ItemPicker selected={line.item} onSelect={onItem} onClear={() => onItem(null)} error={error?.item ? t('transfers:new.errors.item') : undefined} />
       {line.item && available !== null && (
-        <p className="text-sm font-semibold text-slate-700">
+        <p className="text-sm font-semibold text-ink">
           {isolateName(t, 'transfers:new.available', line.item.unit, { qty: formatQty(available, locale) })}
         </p>
       )}
