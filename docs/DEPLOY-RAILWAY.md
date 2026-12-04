@@ -210,6 +210,10 @@ pnpm --filter @raseed/api pilot:load --url https://<web domain>/api --company "<
 - **Credentials:** the stores manager's temporary password is written to
   `out/pilot/stores-manager-credentials.txt`, never printed. Hand it over and delete the file.
 - **Idempotency:** a second load with the same owner email is refused (`PILOT_COMPANY_EXISTS`).
+- **A failed load leaves its company.** Signup is the first write, so if a later step fails the company and
+  owner remain, and there is no delete route. Fix the cause and rerun with a new `PILOT_OWNER_EMAIL` and a
+  new `--company` name (and a new `PILOT_SM_EMAIL` if the stores manager was already created). The stray
+  company is harmless on staging.
 - **Rate limit:** the signup limit is 5 per 15 minutes per address. A failed load followed by
   retries from the same workstation can hit it; wait out the window.
 
