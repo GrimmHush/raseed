@@ -32,8 +32,16 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   function closeDrawer() {
     setDrawerOpen(false);
-    menuRef.current?.focus();
   }
+
+  // Focus goes back to the menu button only once the modal <dialog> has really closed: while it is modal
+  // everything outside it is inert and a focus() is ignored. MobileDrawer's effect (a child's, so it runs
+  // first) calls close() on this same render, so by the time this effect runs the page is live again.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !drawerOpen) menuRef.current?.focus();
+    wasOpen.current = drawerOpen;
+  }, [drawerOpen]);
 
   // A route change closes the drawer (a link inside it, or the browser's back button).
   const lastPath = useRef(location.pathname);

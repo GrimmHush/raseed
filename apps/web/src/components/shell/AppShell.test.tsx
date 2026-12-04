@@ -56,10 +56,12 @@ describe('AppShell', () => {
     renderShell('MANAGEMENT');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     const menu = screen.getByRole('button', { name: 'Open menu' });
-    menu.focus();
     fireEvent.click(menu);
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByRole('navigation')).toBeInTheDocument();
+    // Focus is inside the dialog when it closes, so only the code can put it back on the menu button.
+    within(dialog).getByRole('link', { name: 'Items' }).focus();
+    expect(menu).not.toHaveFocus();
     await act(async () => { fireEvent(dialog, new Event('cancel', { cancelable: true })); });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(menu).toHaveFocus();
