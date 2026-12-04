@@ -9,6 +9,12 @@ export type RoleValue = (typeof Role)[keyof typeof Role];
 /** Roles that see every project in the company (HANDOVER section 4). */
 export const COMPANY_WIDE_ROLES: readonly RoleValue[] = [Role.STORES_MANAGER, Role.MANAGEMENT];
 
+/**
+ * Who may list returnable issues: `GET /movements/returnable-issues` and the offline reference
+ * snapshot's copy of it (D-045). One list, so the two cannot drift.
+ */
+export const RETURNABLE_ISSUE_READERS: readonly RoleValue[] = [Role.STOREKEEPER, Role.STORES_MANAGER];
+
 export const SubscriptionStatus = {
   TRIALING: 'TRIALING',
   ACTIVE: 'ACTIVE',

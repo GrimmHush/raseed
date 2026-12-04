@@ -26,7 +26,7 @@ describe('Dashboard', () => {
   let fetcher: ReturnType<typeof vi.fn<(path: string) => Promise<unknown>>>;
   const signIn = (role: string, locale: 'ar' | 'en' = 'ar') => {
     vi.mocked(auth.useAuth).mockReturnValue({
-      session: { ...session, user: { ...session.user, role, locale } } as never, loading: false, restoring: false, notice: null,
+      session: { ...session, user: { ...session.user, role, locale } } as never, loading: false, restoring: false, offline: false, notice: null,
       signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: fetcher as never, updateSessionCompany: vi.fn(),
     });
   };
@@ -35,7 +35,7 @@ describe('Dashboard', () => {
     await initI18n();
     fetcher = vi.fn((path: string) => Promise.resolve(path === '/dashboard' ? dashboard : { alerts: [], counts: {} }));
     vi.spyOn(auth, 'useAuth').mockReturnValue({
-      session, loading: false, restoring: false, notice: null,
+      session, loading: false, restoring: false, offline: false, notice: null,
       signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: fetcher as never, updateSessionCompany: vi.fn(),
     });
   });

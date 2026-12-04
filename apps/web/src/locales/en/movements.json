@@ -62,7 +62,8 @@
     "source": {
       "label": "Returning from",
       "none": "Not from a specific issue",
-      "returnable": "Returnable from this issue: {{qty}} {{name}}"
+      "returnable": "Returnable from this issue: {{qty}} {{name}}",
+      "notListed": "Original issue (not in the current list)"
     },
     "direction": "Direction",
     "directions": {

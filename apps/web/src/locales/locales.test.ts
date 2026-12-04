@@ -24,6 +24,8 @@ import enImports from './en/imports.json';
 import arImports from './ar/imports.json';
 import enGuide from './en/guide.json';
 import arGuide from './ar/guide.json';
+import enOffline from './en/offline.json';
+import arOffline from './ar/offline.json';
 
 function flatten(obj: Record<string, unknown>, prefix = ''): string[] {
   return Object.entries(obj).flatMap(([k, v]) =>
@@ -51,6 +53,7 @@ const pairs = [
   ['alerts', enAlerts, arAlerts],
   ['imports', enImports, arImports],
   ['guide', enGuide, arGuide],
+  ['offline', enOffline, arOffline],
 ] as const;
 
 const PLURAL_SUFFIX = /_(zero|one|two|few|many|other)$/;

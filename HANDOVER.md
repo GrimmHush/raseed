@@ -463,8 +463,8 @@ Each milestone ends with passing tests, a short demo note, and a commit. Do i18n
 
 ## 17. Acceptance checklist (client spec mapping)
 
-- [ ] Works online and offline
-- [ ] Calculations protected (server-side only)
+- [x] Works online and offline
+- [x] Calculations protected (server-side only)
 - [x] Dashboard charts: stock value, most and least requested items
 - [x] Item catalog controlled by one role
 - [x] Per-item movement ledger with running balance
@@ -569,6 +569,24 @@ is M7's, with the migration script, as is the element-case mapping. Imports are 
 template updates an existing record. A project kind (opening balances, movements, plan lines) takes
 one project per file, chosen at upload. A file is capped at 5 MB and 5,000 data rows, refused above
 either, never truncated.
+
+The M5 tick carries its residue in the same way. **Works online and offline** ships section 11's
+offline scope (D-044 to D-047): the app shell from a service worker, the reference data (items,
+projects and lists, balances, incoming transfers, returnable issues) cached in IndexedDB, movement
+entry and transfer receipt confirmation offline into an outbox, a cold start with no network that
+opens offline mode from a non-secret snapshot, idempotent sync through `POST /sync/commands`, the
+"N waiting to sync" indicator, and every refusal kept as a sync issue to edit and retry, retry or
+discard (`e2e/m5-offline.spec.ts`: ten movements and a transfer receipt offline, one refused and
+retried). Everything else needs a connection, as section 11 allows: dispatching a transfer,
+corrections and edit requests, cancellation, reports, imports and every admin screen. The
+back-date limit is judged on server time at sync, so an offline entry synced after it goes to a
+stores manager (a client question in `docs/M5-CLOSEOUT.md`), and a browser that refuses persistent
+storage may clear queued entries under storage pressure.
+
+**Calculations protected (server-side only)** is ticked with M5 (Ruling T8m-c). Every stored
+figure is computed and validated server-side. The offline client's early balance check is advisory
+only: the server re-checks every synced command by the same rules as the online endpoint (D-044,
+D-046).
 
 ---
 

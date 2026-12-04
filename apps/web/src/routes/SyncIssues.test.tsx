@@ -1,0 +1,482 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes, useNavigate, type NavigateFunction } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthProvider } from '../auth/AuthProvider';
+import { resolveDeviceId } from '../auth/deviceId';
+import { initI18n, setLocale } from '../i18n';
+import { db, type SyncIssue } from '../offline/db';
+import { OfflineProvider } from '../offline/OfflineProvider';
+import { discardIssue, enqueueCommand, listIssues, listMine } from '../offline/outbox';
+import { I1, P1, localDate, referenceData, seedReference, seedSnapshot, sessionReply, unreachable } from '../test/offlineFixtures';
+import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { MovementEntry, prefillFromCommand } from './MovementEntry';
+import { SyncIssues } from './SyncIssues';
+
+/** Yesterday, in the company's day, at a set instant: Edit and retry must keep it exactly (B3). */
+const AT = `${localDate(-1)}T09:30:00.000Z`;
+const ISSUE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+async function seedIssue(over: Partial<SyncIssue> = {}, payload: Record<string, unknown> = {}, type = 'ISSUE'): Promise<void> {
+  const command = {
+    id: ISSUE_ID, type, payload: { projectId: P1, itemId: I1, qty: '8', occurredAt: AT, ...payload },
+    createdAt: new Date(Date.now() - 60_000).toISOString(), userId: 'u', userName: 'Saif', deviceId: await resolveDeviceId(),
+  };
+  await db.issues.put({
+    id: ISSUE_ID, command, userId: 'u', code: 'INSUFFICIENT_STOCK',
+    details: { projectId: P1, itemId: I1, available: '5', requested: '8' }, createdAt: new Date().toISOString(), ...over,
+  });
+}
+
+function render_(handlers: Parameters<typeof stubApi>[0], at = '/sync') {
+  const mock = stubApi(handlers);
+  render(
+    <AuthProvider>
+      <OfflineProvider>
+        <MemoryRouter initialEntries={[at]}>
+          <Routes>
+            <Route path="/sync" element={<SyncIssues />} />
+            <Route path="/movements/new" element={<MovementEntry />} />
+          </Routes>
+        </MemoryRouter>
+      </OfflineProvider>
+    </AuthProvider>,
+  );
+  return mock;
+}
+
+/** Offline mode: the boot refresh cannot reach the server and this device has a snapshot. */
+async function openOffline(role = 'STOREKEEPER') {
+  await seedSnapshot(role);
+  return render_({ '/auth/refresh': unreachable, '/sync/commands': unreachable });
+}
+
+function openOnline(handlers: Parameters<typeof stubApi>[0] = {}, at = '/sync') {
+  return render_({
+    '/auth/refresh': sessionReply('STOREKEEPER'),
+    '/sync/reference': reply(200, referenceData()),
+    '/sync/commands': reply(200, { results: [] }),
+    ...handlers,
+  }, at);
+}
+
+const ITEM = { id: I1, code: 'CEM-01', nameEn: 'Cement', nameAr: 'أسمنت', categoryId: 'c', unit: 'bag', minQty: null, tracksExpiry: false, dimensions: null, pcsPerBox: null, m2PerBox: null, imageUrl: null, notes: null, customFields: null, active: true, createdAt: '', updatedAt: '' };
+
+/** Every read the entry screen makes online. */
+const ENTRY_READS: Parameters<typeof stubApi>[0] = {
+  '/projects': reply(200, { projects: [{ id: P1, name: 'Westlands', status: 'ACTIVE', extraSeats: 0, storekeeperCanEnterPrices: false, requireApprovalOverPlan: false, createdAt: '', updatedAt: '' }] }),
+  '/me': reply(200, { company: { backdateLimitDays: 7 } }),
+  '/company': reply(200, { hiddenIssueFields: [] }),
+  '/custom-fields?entity=MOVEMENT': reply(200, []),
+  [`/projects/${P1}/lists`]: reply(200, { BLOCK: [], FLOOR: [], ELEMENT: [] }),
+  [`/stock/balance?itemId=${I1}&projectId=${P1}`]: reply(200, { qty: '5', avgCost: '10', value: '0', provisional: false }),
+  [`/catalog/items/${I1}`]: reply(200, ITEM),
+};
+
+const issueCard = () => screen.findByTestId('sync-issue');
+
+describe('SyncIssues (D-046, Task 7)', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it('shows an INSUFFICIENT_STOCK pre-check refusal with available and requested; Edit and retry with a smaller qty queues a new id and removes the issue', async () => {
+    await seedReference();
+    await seedIssue();
+    await openOffline();
+    const u = userEvent.setup();
+
+    const card = await issueCard();
+    expect(within(card).getByText('Issue:', { exact: false })).toHaveTextContent('CEM-01 Cement');
+    expect(within(card).getByText('Not enough stock: 5 bag available, 8 bag requested.')).toBeInTheDocument();
+    expect(within(card).getByText('Westlands')).toBeInTheDocument();
+
+    await u.click(within(card).getByRole('link', { name: 'Edit and retry' }));
+    expect(await screen.findByRole('heading', { name: 'Edit and retry' })).toBeInTheDocument();
+    // Prefilled from the refused command: type, project, item, qty and date.
+    expect(await screen.findByLabelText('Quantity')).toHaveValue('8');
+    expect(screen.getByLabelText('Movement type')).toHaveValue('ISSUE');
+    expect(screen.getByLabelText('Project')).toHaveValue(P1);
+    expect(screen.getByLabelText('Date')).toHaveValue(localDate(-1));
+    expect(screen.getByText(/CEM-01/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '3' } });
+    await u.click(screen.getByRole('button', { name: 'Save and retry' }));
+
+    // Back on /sync; the issue is gone and the entry waits under a new id, its instant untouched.
+    expect(await screen.findByText('Queued again. It will sync as soon as it can.')).toBeInTheDocument();
+    expect(await listIssues('u')).toHaveLength(0);
+    const [queued] = await listMine('u');
+    expect(queued).toBeDefined();
+    expect(queued!.id).not.toBe(ISSUE_ID);
+    expect(queued!.type).toBe('ISSUE');
+    expect(queued!.payload).toMatchObject({ projectId: P1, itemId: I1, qty: '3', occurredAt: AT });
+    expect(await screen.findByText('No sync issues.')).toBeInTheDocument();
+  });
+
+  it('shows the added-negative refusal (a back-dated entry would leave a later movement short) in words, not ids', async () => {
+    await seedReference();
+    await seedIssue({ details: { projectId: P1, itemId: I1, negativeAt: ['m-later'], addedAt: ['m-later'] } });
+    await openOffline();
+    const card = await issueCard();
+    expect(within(card).getByText(
+      `Not enough stock: recorded on ${localDate(-1)}, this entry would leave a later movement of this item short (the stock would go below zero after it).`,
+    )).toBeInTheDocument();
+    expect(card).not.toHaveTextContent('m-later');
+  });
+
+  it('an INSUFFICIENT_STOCK of an unknown shape falls back to the errors.json text', async () => {
+    await seedReference();
+    await seedIssue({ details: { something: 'else' } });
+    await openOffline();
+    expect(within(await issueCard()).getByText('Not enough stock available.')).toBeInTheDocument();
+  });
+
+  it('Discard asks for confirmation in the page; Cancel keeps the issue, Discard removes it', async () => {
+    await seedReference();
+    await seedIssue();
+    const confirm = vi.spyOn(window, 'confirm');
+    await openOffline();
+    const u = userEvent.setup();
+    const card = await issueCard();
+
+    await u.click(within(card).getByRole('button', { name: 'Discard' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Discard this entry?' });
+    await u.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(await listIssues('u')).toHaveLength(1);
+
+    await u.click(within(card).getByRole('button', { name: 'Discard' }));
+    await u.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard' }));
+    expect(await screen.findByText('No sync issues.')).toBeInTheDocument();
+    expect(await listIssues('u')).toHaveLength(0);
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('Retry queues the same content under a new id with the original occurredAt and removes the issue', async () => {
+    await seedReference();
+    await seedIssue({ code: 'SYNC_WRONG_DEVICE', details: {} });
+    await openOffline();
+    const u = userEvent.setup();
+    const card = await issueCard();
+    expect(within(card).getByText(/saved under a different device id/)).toBeInTheDocument();
+    await u.click(within(card).getByRole('button', { name: 'Retry' }));
+    await waitFor(async () => expect(await listIssues('u')).toHaveLength(0));
+    const [queued] = await listMine('u');
+    expect(queued!.id).not.toBe(ISSUE_ID);
+    expect(queued!.payload).toEqual({ projectId: P1, itemId: I1, qty: '8', occurredAt: AT });
+    expect(queued!.deviceId).toBe(await resolveDeviceId());
+  });
+
+  it('SYNC_STUCK says the entry was set aside after several tries, with the last error; Retry and Edit and retry are offered (Ruling F-1)', async () => {
+    await seedReference();
+    await seedIssue({ code: 'SYNC_STUCK', details: { lastError: { code: 'REQUEST_TOO_LARGE', status: 413 } } });
+    await openOffline();
+    const u = userEvent.setup();
+    const card = await issueCard();
+    expect(within(card).getByText(/set aside so your other entries could sync/)).toBeInTheDocument();
+    expect(within(card).getByText(/too large for the server to accept/)).toBeInTheDocument();
+    expect(within(card).getByRole('link', { name: 'Edit and retry' })).toBeInTheDocument();
+    await u.click(within(card).getByRole('button', { name: 'Retry' }));
+    await waitFor(async () => expect(await listIssues('u')).toHaveLength(0));
+    expect((await listMine('u'))[0]!.payload).toEqual({ projectId: P1, itemId: I1, qty: '8', occurredAt: AT });
+  });
+
+  it('SYNC_ID_CONFLICT offers Discard, and Retry only behind a "may already be recorded" confirmation; no Edit and retry (Ruling F-3)', async () => {
+    await seedReference();
+    await seedIssue({ code: 'SYNC_ID_CONFLICT', details: {} });
+    await openOffline();
+    const u = userEvent.setup();
+    const card = await issueCard();
+    expect(within(card).getByText(/may already be recorded/)).toBeInTheDocument();
+    expect(within(card).queryByRole('link', { name: 'Edit and retry' })).not.toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Discard' })).toBeInTheDocument();
+
+    // Retry asks first; Cancel queues nothing.
+    await u.click(within(card).getByRole('button', { name: 'Retry' }));
+    const dialog = await screen.findByRole('dialog', { name: 'This entry may already be recorded' });
+    expect(within(dialog).getByText(/Check the item card first/)).toBeInTheDocument();
+    await u.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(await listMine('u')).toEqual([]);
+    expect(await listIssues('u')).toHaveLength(1);
+
+    await u.click(within(card).getByRole('button', { name: 'Retry' }));
+    await u.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Retry anyway' }));
+    await waitFor(async () => expect(await listIssues('u')).toHaveLength(0));
+    const [queued] = await listMine('u');
+    expect(queued!.id).not.toBe(ISSUE_ID);
+  });
+
+  it('PLAN_APPROVAL_REQUIRED offers Request approval, disabled offline', async () => {
+    await seedReference();
+    await seedIssue({ code: 'PLAN_APPROVAL_REQUIRED', details: { lines: [{ planLineId: 'pl1', planned: '10', actual: '9', requested: '8' }] } });
+    await openOffline();
+    const card = await issueCard();
+    expect(within(card).getByText('This issue exceeds the plan and needs manager approval.')).toBeInTheDocument();
+    expect(within(card).getByText('Planned 10, issued so far 9, this issue 8')).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Request approval' })).toBeDisabled();
+    expect(within(card).getByText('Requesting approval needs a connection.')).toBeInTheDocument();
+  });
+
+  it('online, Request approval files the ISSUE edit request with the refused payload and removes the issue', async () => {
+    await seedIssue({ code: 'PLAN_APPROVAL_REQUIRED', details: { lines: [] } });
+    const mock = openOnline({ '/edit-requests': reply(201, { id: 'er1', status: 'PENDING' }) });
+    const u = userEvent.setup();
+    const card = await issueCard();
+    const button = within(card).getByRole('button', { name: 'Request approval' });
+    await waitFor(() => expect(button).toBeEnabled());
+    await u.click(button);
+    expect(within(card).getByText('Enter a reason of at least 3 characters.')).toBeInTheDocument();
+    await u.type(within(card).getByLabelText('Why is this issue needed beyond the plan?'), 'Slab pour moved up');
+    await u.click(button);
+    expect(await screen.findByText('No sync issues.')).toBeInTheDocument();
+    expect(bodyOf(callsTo(mock, '/edit-requests')[0])).toEqual({
+      kind: 'ISSUE', reason: 'Slab pour moved up', proposed: { projectId: P1, itemId: I1, qty: '8', occurredAt: AT },
+    });
+  });
+
+  it('BACKDATE_NOT_ALLOWED says a stores manager must record it and copies a plain-text summary', async () => {
+    await seedReference();
+    await seedIssue({ code: 'BACKDATE_NOT_ALLOWED', details: {} });
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await openOffline();
+    const card = await issueCard();
+    expect(within(card).getByText(/A stores manager must record it/)).toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: 'Request approval' })).not.toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('button', { name: 'Copy details' }));
+    expect(await within(card).findByText('Details copied. Send them to a stores manager.')).toBeInTheDocument();
+    const text = (writeText.mock.calls[0] as unknown as [string])[0];
+    expect(text).toContain('Type: Issue');
+    expect(text).toContain('Item: CEM-01 Cement');
+    expect(text).toContain('Quantity: 8 bag');
+    expect(text).toContain(`Date: ${localDate(-1)}`);
+    expect(text).toContain('Project: Westlands');
+    expect(text).toContain('Refused because: By the time it synced');
+  });
+
+  it('Copy details without a clipboard shows the summary to copy by hand', async () => {
+    await seedReference();
+    await seedIssue({ code: 'BACKDATE_NOT_ALLOWED', details: {} }, { returnReason: 'DAMAGED' }, 'RETURN_TO_SUPPLIER');
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    await openOffline();
+    const card = await issueCard();
+    fireEvent.click(within(card).getByRole('button', { name: 'Copy details' }));
+    const box = await within(card).findByLabelText('Copy these details and send them to a stores manager:');
+    expect((box as HTMLTextAreaElement).value).toContain('Type: Return to supplier');
+    expect((box as HTMLTextAreaElement).value).toContain('Entry reason:');
+  });
+
+  it('lists pending entries, other users waiting to sign in, the storage notice, and the back-date warning', async () => {
+    await seedReference();
+    const device = await resolveDeviceId();
+    await enqueueCommand({ type: 'ISSUE', payload: { projectId: P1, itemId: I1, qty: '2', occurredAt: `${localDate(-7)}T09:00:00.000Z` }, userId: 'u', userName: 'Saif', deviceId: device });
+    await enqueueCommand({ type: 'RECEIPT', payload: { projectId: P1, itemId: I1, qty: '1', occurredAt: AT }, userId: 'u2', userName: 'Ali', deviceId: device });
+    await db.session.put({ key: 'storagePersisted', value: false });
+    await openOffline();
+    expect(await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === '1 entry waiting for Ali to sign in')).toBeInTheDocument();
+    expect(await screen.findByTestId('storage-notice')).toHaveTextContent(/may clear entries/);
+    const pending = screen.getByRole('region', { name: 'Waiting to sync' });
+    expect(within(pending).getByText('This may be refused when it syncs; a stores manager can record it.')).toBeInTheDocument();
+    expect(within(pending).getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.getByText('No sync issues.')).toBeInTheDocument();
+  });
+
+  it('shows a whole-batch refusal of the last sync (a transient one: a lasting 4xx sets the entry aside, Ruling F-1)', async () => {
+    await enqueueCommand({ type: 'ISSUE', payload: { projectId: P1, itemId: I1, qty: '2', occurredAt: AT }, userId: 'u', userName: 'Saif', deviceId: await resolveDeviceId() });
+    openOnline({ '/sync/commands': reply(429, { code: 'RATE_LIMITED' }) });
+    expect(await screen.findByText(/The last sync was refused: /)).toBeInTheDocument();
+    expect(await listMine('u')).toHaveLength(1);
+  });
+
+  it('Arabic renders RTL with Western digits', async () => {
+    await setLocale('ar');
+    await seedReference();
+    await seedIssue();
+    await openOffline();
+    const card = await issueCard();
+    expect(document.documentElement.dir).toBe('rtl');
+    expect(within(card).getByText('الكمية غير كافية: المتاح 5 bag، والمطلوب 8 bag.')).toBeInTheDocument();
+    expect(card.textContent).toContain('أسمنت');
+    expect(document.body.textContent).not.toMatch(/[٠-٩۰-۹]/);
+  });
+
+  // ---- fix round 1 ----------------------------------------------------------------------------
+
+  it('Edit and retry keeps the user\u2019s edits when the connection changes (the form is loaded once per issue)', async () => {
+    await seedReference();
+    await seedIssue();
+    openOnline(ENTRY_READS, `/movements/new?retry=${ISSUE_ID}`);
+    expect(await screen.findByLabelText('Quantity')).toHaveValue('8');
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '3' } });
+
+    const onLine = vi.spyOn(navigator, 'onLine', 'get');
+    onLine.mockReturnValue(false);
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(screen.getByLabelText('Quantity')).toHaveValue('3');
+
+    onLine.mockReturnValue(true);
+    act(() => { window.dispatchEvent(new Event('online')); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(screen.getByLabelText('Quantity')).toHaveValue('3');
+  });
+
+  it('a double tap on Retry queues once; while it is in flight, Discard and Edit and retry are disabled', async () => {
+    await seedReference();
+    await seedIssue();
+    await openOffline();
+    const card = await issueCard();
+    const retry = within(card).getByRole('button', { name: 'Retry' });
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    expect(within(card).getByRole('button', { name: 'Discard' })).toBeDisabled();
+    expect(within(card).queryByRole('link', { name: 'Edit and retry' })).not.toBeInTheDocument();
+    await waitFor(async () => expect(await listIssues('u')).toHaveLength(0));
+    expect(await listMine('u')).toHaveLength(1);
+  });
+
+  it('discardIssue removes only the given user\u2019s issue', async () => {
+    await seedIssue();
+    await discardIssue(ISSUE_ID, 'someone-else');
+    expect(await listIssues('u')).toHaveLength(1);
+    await discardIssue(ISSUE_ID, 'u');
+    expect(await listIssues('u')).toHaveLength(0);
+  });
+
+  it('Copy details carries the issue tags and price; the card shows the entry reason', async () => {
+    await seedReference();
+    await seedIssue(
+      { code: 'BACKDATE_NOT_ALLOWED', details: {} },
+      { block: 'Block A', floor: 'F2', apartment: '2B', element: 'Slab', supervisor: 'Omar' },
+    );
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await openOffline();
+    const card = await issueCard();
+    fireEvent.click(within(card).getByRole('button', { name: 'Copy details' }));
+    await within(card).findByText('Details copied. Send them to a stores manager.');
+    const text = (writeText.mock.calls[0] as unknown as [string])[0];
+    for (const line of ['Block: Block A', 'Floor: F2', 'Apartment: 2B', 'Element: Slab', 'Supervisor: Omar']) expect(text).toContain(line);
+  });
+
+  it('Copy details carries an adjustment\u2019s direction and cost, and a receipt\u2019s price and expiry', async () => {
+    await seedReference();
+    await seedIssue({ code: 'BACKDATE_NOT_ALLOWED', details: {} }, { direction: 'IN', unitCost: '12.5', reason: 'Count found more' }, 'ADJUSTMENT');
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    await openOffline();
+    const card = await issueCard();
+    expect(within(card).getByText('Count found more')).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('button', { name: 'Copy details' }));
+    const box = (await within(card).findByLabelText('Copy these details and send them to a stores manager:')) as HTMLTextAreaElement;
+    expect(box.value).toContain('Direction: In (adds stock)');
+    expect(box.value).toContain('Unit cost (KES): 12.5');
+    expect(box.value).toContain('Entry reason: Count found more');
+  });
+
+  it('Copy details carries a receipt’s price and expiry', async () => {
+    await seedReference();
+    await seedIssue({ code: 'BACKDATE_NOT_ALLOWED', details: {} }, { unitPrice: '40', expiryDate: '2027-03-01' }, 'RECEIPT');
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    await openOffline();
+    const card = await issueCard();
+    fireEvent.click(within(card).getByRole('button', { name: 'Copy details' }));
+    const box = (await within(card).findByLabelText('Copy these details and send them to a stores manager:')) as HTMLTextAreaElement;
+    expect(box.value).toContain('Unit price (KES): 40');
+    expect(box.value).toContain('Expiry date: 2027-03-01');
+  });
+
+  it('Edit and retry of a return whose source the list no longer holds shows it, and it can be cleared', async () => {
+    await seedReference();
+    const GONE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    await seedIssue({ code: 'RETURN_EXCEEDS_ISSUED', details: {} }, { qty: '2', returnReason: 'EXCESS', sourceMovementId: GONE }, 'RETURN_FROM_SITE');
+    await seedSnapshot('STOREKEEPER');
+    render_({ '/auth/refresh': unreachable, '/sync/commands': unreachable }, `/movements/new?retry=${ISSUE_ID}`);
+    const source = await screen.findByLabelText('Returning from');
+    expect(source).toHaveValue(GONE);
+    expect(within(source).getByRole('option', { name: 'Original issue (not in the current list)' })).toBeInTheDocument();
+    fireEvent.change(source, { target: { value: '' } });
+    expect(source).toHaveValue('');
+    expect(within(source).queryByRole('option', { name: 'Original issue (not in the current list)' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Edit and retry across issues (round 2)', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  const B_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  let go: NavigateFunction = () => undefined;
+  function Nav() {
+    go = useNavigate();
+    return null;
+  }
+
+  async function openAt(at: string) {
+    await seedSnapshot('STOREKEEPER');
+    stubApi({ '/auth/refresh': unreachable, '/sync/commands': unreachable });
+    render(
+      <AuthProvider>
+        <OfflineProvider>
+          <MemoryRouter initialEntries={[at]}>
+            <Nav />
+            <Routes><Route path="/movements/new" element={<MovementEntry />} /></Routes>
+          </MemoryRouter>
+        </OfflineProvider>
+      </AuthProvider>,
+    );
+  }
+
+  it('going from ?retry=A to ?retry=B shows B\u2019s values', async () => {
+    await seedReference();
+    await seedIssue();
+    const command = { id: B_ID, type: 'ISSUE', payload: { projectId: P1, itemId: I1, qty: '6', occurredAt: AT }, createdAt: new Date().toISOString(), userId: 'u', userName: 'Saif', deviceId: await resolveDeviceId() };
+    await db.issues.put({ id: B_ID, command, userId: 'u', code: 'INSUFFICIENT_STOCK', details: {}, createdAt: new Date().toISOString() });
+    await openAt(`/movements/new?retry=${ISSUE_ID}`);
+    expect(await screen.findByLabelText('Quantity')).toHaveValue('8');
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '1' } });
+    act(() => { void go(`/movements/new?retry=${B_ID}`); });
+    await waitFor(() => expect(screen.getByLabelText('Quantity')).toHaveValue('6'));
+  });
+
+  it('going from ?retry=A to a missing B shows no form, only the alert, and leaves A untouched', async () => {
+    await seedReference();
+    await seedIssue();
+    await openAt(`/movements/new?retry=${ISSUE_ID}`);
+    expect(await screen.findByLabelText('Quantity')).toHaveValue('8');
+    act(() => { void go('/movements/new?retry=missing-issue'); });
+    expect(await screen.findByText('This sync issue is no longer on this phone, or its entry cannot be edited here.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Quantity')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save and retry' })).not.toBeInTheDocument();
+    expect(await listIssues('u')).toHaveLength(1);
+    expect(await listMine('u')).toHaveLength(0);
+  });
+});
+
+describe('prefillFromCommand (Edit and retry, fix round 1)', () => {
+  const base = { projectId: P1, itemId: I1, qty: '4', occurredAt: AT };
+  const cases: [string, Record<string, unknown>, Record<string, unknown>][] = [
+    ['RECEIPT', { unitPrice: '40', expiryDate: '2027-03-01', customFields: { gate: 'South' } },
+      { unitPrice: '40', expiryDate: '2027-03-01', customFields: { gate: 'South' } }],
+    ['ISSUE', { block: 'A', floor: '2', apartment: '2B', element: 'Slab', supervisor: 'Omar', customFields: { gate: 'North' } },
+      { block: 'A', floor: '2', apartment: '2B', element: 'Slab', supervisor: 'Omar', customFields: { gate: 'North' } }],
+    ['RETURN_FROM_SITE', { returnReason: 'OTHER', returnNote: 'Wrong size', sourceMovementId: 'src-1' },
+      { returnReason: 'OTHER', returnNote: 'Wrong size', sourceMovementId: 'src-1' }],
+    ['RETURN_TO_SUPPLIER', { returnReason: 'DAMAGED' }, { returnReason: 'DAMAGED', sourceMovementId: undefined }],
+    ['ADJUSTMENT', { direction: 'OUT', reason: 'Count short' }, { direction: 'OUT', reason: 'Count short', unitCost: null }],
+    ['OPENING_BALANCE', { unitCost: '12.5' }, { unitCost: '12.5', direction: 'IN' }],
+  ];
+  it.each(cases)('%s', (type, payload, expected) => {
+    const prefill = prefillFromCommand('iss', type, { ...base, ...payload });
+    expect(prefill).toMatchObject({ id: 'iss', type, projectId: P1, itemId: I1, qty: '4', occurredAt: AT, ...expected });
+  });
+});

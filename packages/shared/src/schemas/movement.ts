@@ -21,11 +21,19 @@ export const occurredAt = instant.refine((d) => d.getTime() <= Date.now() + CLOC
 
 export const optionalText = (max: number) => z.string().trim().max(max).optional();
 
+/**
+ * The offline command id an online entry may carry (D-044, Task 1b). A replay with a recorded id
+ * answers the original result; the movement is written once. `max(36)` is what a uuid is, stated so
+ * the column check can read it (`movements.clientCommandId` and `sync_commands.id` are VARCHAR(64)).
+ */
+export const clientCommandId = z.string().uuid().max(36);
+
 export const movementBase = {
   projectId: z.string().uuid(),
   itemId: z.string().uuid(),
   qty: positiveDecimalString(QTY_DP),
   occurredAt,
+  clientCommandId: clientCommandId.optional(),
 };
 
 /**

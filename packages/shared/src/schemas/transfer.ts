@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { TransferStatus, type TransferStatusValue } from '../enums';
 import { QTY_DP } from '../money';
 import { decimalString, positiveDecimalString } from './decimal';
-import { occurredAt, optionalText, reasonText } from './movement';
+import { clientCommandId, occurredAt, optionalText, reasonText } from './movement';
 
 export const dispatchTransferSchema = z
   .object({
@@ -29,6 +29,8 @@ export type DispatchTransferInput = z.infer<typeof dispatchTransferSchema>;
 export const receiveTransferSchema = z
   .object({
     occurredAt,
+    /** D-044, Task 1b: the offline command id; a replay answers the original receipt. */
+    clientCommandId: clientCommandId.optional(),
     lines: z
       .array(z.object({ lineId: z.string().uuid(), receivedQty: decimalString(QTY_DP) }))
       .min(1),

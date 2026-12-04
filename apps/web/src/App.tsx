@@ -17,12 +17,14 @@ import { Imports } from './routes/Imports';
 import { ItemCard } from './routes/ItemCard';
 import { ItemForm } from './routes/ItemForm';
 import { Login } from './routes/Login';
+import { OfflineProvider } from './offline/OfflineProvider';
 import { MovementEntry } from './routes/MovementEntry';
 import { Plan } from './routes/Plan';
 import { Reports } from './routes/Reports';
 import { Projects } from './routes/Projects';
 import { ProjectLists } from './routes/ProjectLists';
 import { Signup } from './routes/Signup';
+import { SyncIssues } from './routes/SyncIssues';
 import { TransferDetail } from './routes/TransferDetail';
 import { TransferNew } from './routes/TransferNew';
 import { Transfers } from './routes/Transfers';
@@ -76,7 +78,7 @@ export const appRoutes: RouteObject[] = [
   // Writing a movement is the storekeeper's and the stores manager's (section 4), the same pair the nav offers it to.
   {
     path: '/movements/new',
-    element: <RequireAuth><RequireRole roles={[Role.STOREKEEPER, Role.STORES_MANAGER]}><MovementEntry /></RequireRole></RequireAuth>,
+    element: <RequireAuth offlineOk><RequireRole roles={[Role.STOREKEEPER, Role.STORES_MANAGER]}><MovementEntry /></RequireRole></RequireAuth>,
   },
   // Correct is the entry roles' (MANAGEMENT does not correct, ruling R3); a request is the storekeeper's, who lacks the direct right.
   {
@@ -93,7 +95,8 @@ export const appRoutes: RouteObject[] = [
     element: <RequireAuth><RequireRole roles={[Role.STOREKEEPER, Role.STORES_MANAGER]}><EditRequests /></RequireRole></RequireAuth>,
   },
   // Every role reads transfers (the API scopes the list); dispatching is the storekeeper's and the stores manager's.
-  { path: '/transfers', element: <RequireAuth><Transfers /></RequireAuth> },
+  // D-046 (Task 5 fix round 1): offline it lists the cached incoming transfers, the way to a receipt.
+  { path: '/transfers', element: <RequireAuth offlineOk><Transfers /></RequireAuth> },
   {
     path: '/transfers/new',
     element: <RequireAuth><RequireRole roles={[Role.STOREKEEPER, Role.STORES_MANAGER]}><TransferNew /></RequireRole></RequireAuth>,
@@ -117,7 +120,10 @@ export const appRoutes: RouteObject[] = [
   },
   { path: '/assets', element: <RequireAuth><Assets /></RequireAuth> },
   { path: '/assets/:id', element: <RequireAuth><AssetDetail /></RequireAuth> },
-  { path: '/transfers/:id', element: <RequireAuth><TransferDetail /></RequireAuth> },
+  { path: '/transfers/:id', element: <RequireAuth offlineOk><TransferDetail /></RequireAuth> },
+  // D-046: queued entries and sync issues. Open offline, like the two entry screens marked offlineOk;
+  // every other screen shows "needs connection" in offline mode (RequireAuth).
+  { path: '/sync', element: <RequireAuth offlineOk><SyncIssues /></RequireAuth> },
   { path: '*', element: <Navigate to="/" replace /> },
 ];
 
@@ -128,9 +134,11 @@ export function AppRoutes() {
 export function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <AppRoutes />
-      </BrowserRouter>
+      <OfflineProvider>
+        <BrowserRouter>
+          <AppRoutes />
+        </BrowserRouter>
+      </OfflineProvider>
     </AuthProvider>
   );
 }

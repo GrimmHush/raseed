@@ -60,5 +60,12 @@
   "IMPORT_HAS_ERRORS": "This import has errors. Fix the file and upload it again.",
   "IMPORT_NEGATIVE_NOT_ACCEPTED": "This import takes some stock below zero. Confirm that you accept this to import it.",
   "IMPORT_ALREADY_COMMITTED": "This import has already been committed.",
+  "SYNC_WRONG_DEVICE": "This entry was saved under a different device id (this phone's storage was reset, or it came from another device). Retry sends it again from this phone.",
+  "SYNC_BATCH_TOO_LARGE": "Too many entries were sent at once. They will be sent again in smaller groups.",
+  "SYNC_UNKNOWN_TYPE": "This entry is of a kind the server does not recognise. Update the app and try again.",
+  "SYNC_ID_CONFLICT": "This entry's id was already used, so it may already be recorded. Check the item card before you enter it again.",
+  "REQUEST_TOO_LARGE": "This request was too large for the server to accept.",
+  "SYNC_STUCK": "The server did not accept this entry after several tries, so it was set aside to let your other entries sync. Retry sends it again; if it keeps failing, discard it and enter it again.",
+  "USER_CHANGED": "Another account signed in on this phone (in another tab), so this was not recorded. Check who is signed in, then enter it again.",
   "NETWORK": "No connection. Check your network and try again."
 }

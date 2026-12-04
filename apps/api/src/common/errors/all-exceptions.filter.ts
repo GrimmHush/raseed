@@ -74,6 +74,13 @@ export class AllExceptionsFilter implements ExceptionFilter {
       };
     }
 
+    // body-parser refuses a JSON body past its route's limit (D-044: 2 MB for POST /sync/commands) with a
+    // plain http-errors object, not an HttpException. A 413 tells the sync client to narrow its batch;
+    // rendered as INTERNAL it would read as an outage and be retried unchanged forever.
+    if (isBodyTooLarge(exception)) {
+      return { status: HttpStatus.PAYLOAD_TOO_LARGE, body: { code: ERROR_CODES.REQUEST_TOO_LARGE } };
+    }
+
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
       return { status, body: { code: HTTP_STATUS_TO_CODE[status] ?? ERROR_CODES.INTERNAL } };
@@ -81,4 +88,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     return { status: HttpStatus.INTERNAL_SERVER_ERROR, body: { code: ERROR_CODES.INTERNAL } };
   }
+}
+
+function isBodyTooLarge(exception: unknown): boolean {
+  return typeof exception === 'object' && exception !== null && (exception as { type?: unknown }).type === 'entity.too.large';
 }

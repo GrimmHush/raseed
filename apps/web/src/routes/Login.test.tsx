@@ -129,7 +129,7 @@ describe('Login', () => {
   ] as const)('explains why the user was signed out (%s)', async (notice, text) => {
     await setLocale('en');
     vi.spyOn(auth, 'useAuth').mockReturnValue({
-      session: null, loading: false, restoring: false, notice,
+      session: null, loading: false, restoring: false, offline: false, notice,
       signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(),
     });
     renderLogin();

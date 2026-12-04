@@ -38,7 +38,8 @@ export const COMMIT_TX_TIMEOUT_MS = 120_000;
 const LIST_LIMIT = 50;
 /**
  * The first key of the two-int advisory lock that serialises commits of equal data (A6). Two-int
- * advisory keys never collide with one-bigint ones, and nothing else in the API takes advisory locks.
+ * advisory keys never collide with one-bigint ones. The only other advisory lock is the sync ledger's
+ * class 4044 (D-044).
  */
 const IMPORT_LOCK_CLASS = 4_043;
 

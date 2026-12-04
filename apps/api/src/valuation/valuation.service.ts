@@ -163,6 +163,32 @@ export class ValuationService {
   }
 
   /**
+   * The quantity on hand in every ledger of `projectIds`, in ONE read of `item_balances` (D-045,
+   * Ruling T2-a): the figure `availableQty` reads, for a reader of thousands of ledgers at once (the
+   * offline reference snapshot), where one call per ledger would be thousands of round trips.
+   * Read-only; takes no lock.
+   *
+   * Every write path that adds or voids a movement recomputes its ledger in the same transaction
+   * (`recompute` or `assertNoNewNegatives`, both through `recomputeOne`'s upsert), so a ledger with
+   * any movement has a row. A ledger with no row has never moved, and holds zero.
+   *
+   * One table, no join, on purpose. Joined to `items` in SQL, under the statistics a freshly seeded
+   * company has, the planner probed the company's items once per balance row (1.4 s for 10,000
+   * ledgers x 2,000 items, measured). A caller that wants only some items filters the result.
+   */
+  async ledgerQuantities(projectIds: readonly string[]): Promise<{ projectId: string; itemId: string; qty: Decimal }[]> {
+    if (projectIds.length === 0) return [];
+    const { companyId } = currentTenant();
+    const rows = await this.prisma.db.$queryRaw<{ projectId: string; itemId: string; qty: string }[]>`
+      SELECT b."projectId"::text AS "projectId", b."itemId"::text AS "itemId", b."qty"::text AS qty
+      FROM "item_balances" b
+      WHERE b."companyId" = ${companyId}::uuid
+        AND b."projectId" = ANY(${[...projectIds]}::uuid[])
+      ORDER BY b."projectId", b."itemId"`;
+    return rows.map((r) => ({ projectId: r.projectId, itemId: r.itemId, qty: dec(r.qty) }));
+  }
+
+  /**
    * Replays the ledger WITHOUT writing anything.
    *
    * Separate from `recompute` so a read path (the item card) cannot accidentally write:

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, apiFetch } from './client';
+import { ApiError, apiFetch, withTimeout } from './client';
 
 function mockFetch(status: number, body: unknown, ok = status < 400) {
   return vi.fn().mockResolvedValue({
@@ -84,5 +84,28 @@ describe('apiFetch', () => {
     vi.stubGlobal('fetch', f);
     await apiFetch('/x', { method: 'POST', body: '{}' });
     expect(((f.mock.calls[0]?.[1] as RequestInit).headers as Record<string, string>)['content-type']).toBe('application/json');
+  });
+});
+
+describe('withTimeout', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('clears its timer once the request settles, either way', async () => {
+    vi.useFakeTimers();
+    await expect(withTimeout(60_000, async () => 'ok')).resolves.toBe('ok');
+    expect(vi.getTimerCount()).toBe(0);
+    await expect(withTimeout(60_000, async () => { throw new Error('no'); })).rejects.toThrow('no');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('aborts after the given time, which apiFetch reports as NETWORK', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+    })));
+    const call = withTimeout(60_000, (signal) => apiFetch('/x', { signal }));
+    const settled = expect(call).rejects.toMatchObject({ code: 'NETWORK', status: 0 });
+    await vi.advanceTimersByTimeAsync(60_000);
+    await settled;
   });
 });

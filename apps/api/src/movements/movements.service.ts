@@ -77,7 +77,7 @@ type MovementRow = Prisma.MovementGetPayload<{ select: typeof MOVEMENT_SELECT }>
 export type TypeSpecific = Partial<
   Omit<
     Prisma.MovementUncheckedCreateInput,
-    'companyId' | 'projectId' | 'itemId' | 'type' | 'direction' | 'qty' | 'occurredAt' | 'createdById'
+    'companyId' | 'projectId' | 'itemId' | 'type' | 'direction' | 'qty' | 'occurredAt' | 'createdById' | 'clientCommandId'
   >
 >;
 
@@ -307,6 +307,71 @@ export class MovementsService {
   }
 
   /**
+   * `returnableIssues` for many projects at once (D-045, Amendment B4): the offline reference
+   * snapshot's copy of what the ReturnSourcePicker lists. The same predicate and order as
+   * `returnableIssues` (a live ISSUE, its quantity less the live RETURN_FROM_SITE rows naming it,
+   * above zero; newest first by occurredAt, createdAt, id) and the same fields plus the ledger, over
+   * every item, limited to issues on or after `since` and to `perProject` rows per project. No
+   * access check: the caller passes only projects the reader reaches.
+   *
+   * Two single-table reads joined here, not one SQL join, on purpose. The first form was a LATERAL
+   * sum per issue, rescanned once per issue; where Postgres JIT-compiled it (an estimated cost over
+   * `jit_above_cost`, as CI's fresh statistics gave) each rescan paid for it, 1.6-2.8 s for 2,000
+   * issues instead of 10 ms. A scan and a GROUP BY have no rescans and no join for the planner to
+   * choose badly. The returns are read for the same projects: a return names an issue of its own
+   * project and item (`assertReturnable`), so none in another project can name one of these.
+   */
+  async returnableIssuesIn(projectIds: readonly string[], since: Date, perProject: number) {
+    if (projectIds.length === 0) return [];
+    const { companyId } = currentTenant();
+    const scope = [...projectIds];
+    const issues = await this.prisma.db.$queryRaw<
+      { projectId: string; itemId: string; id: string; occurredAt: Date; qty: string; block: string | null; element: string | null }[]
+    >`
+      SELECT "projectId"::text AS "projectId", "itemId"::text AS "itemId", id::text AS id, "occurredAt",
+        qty::text AS qty, block, element
+      FROM "movements"
+      WHERE "companyId" = ${companyId}::uuid
+        AND "projectId" = ANY(${scope}::uuid[])
+        AND "type" = 'ISSUE' AND "voided" = false
+        AND "occurredAt" >= ${since}
+      ORDER BY "projectId", "occurredAt" DESC, "createdAt" DESC, id DESC`;
+    if (issues.length === 0) return [];
+    const returnedRows = await this.prisma.db.$queryRaw<{ id: string; returned: string }[]>`
+      SELECT "sourceMovementId"::text AS id, SUM(qty)::text AS returned
+      FROM "movements"
+      WHERE "companyId" = ${companyId}::uuid
+        AND "projectId" = ANY(${scope}::uuid[])
+        AND "type" = 'RETURN_FROM_SITE' AND "voided" = false
+        AND "sourceMovementId" IS NOT NULL
+      GROUP BY "sourceMovementId"`;
+    const returnedBy = new Map(returnedRows.map((r) => [r.id, dec(r.returned)]));
+
+    const out = [];
+    const taken = new Map<string, number>();
+    for (const issue of issues) {
+      const count = taken.get(issue.projectId) ?? 0;
+      if (count >= perProject) continue;
+      const returned = returnedBy.get(issue.id) ?? dec(0);
+      const returnable = dec(issue.qty).minus(returned);
+      if (returnable.lessThanOrEqualTo(0)) continue;
+      taken.set(issue.projectId, count + 1);
+      out.push({
+        projectId: issue.projectId,
+        itemId: issue.itemId,
+        id: issue.id,
+        occurredAt: issue.occurredAt.toISOString(),
+        qty: dec(issue.qty).toString(),
+        returnedQty: returned.toString(),
+        returnableQty: returnable.toString(),
+        block: issue.block,
+        element: issue.element,
+      });
+    }
+    return out;
+  }
+
+  /**
    * Run under the ledger lock. The replay values a return at whatever sourceMovementId points
    * at (D-019), so this is the only guard that the source is a live ISSUE of this project and
    * item, that the return does not exceed what remains returnable, and is not dated before it.
@@ -476,7 +541,7 @@ export class MovementsService {
     const { backdateLimitDays, timezone } = await this.prisma.db.company.findFirstOrThrow({
       select: { backdateLimitDays: true, timezone: true },
     });
-    const { role, userId } = currentTenant();
+    const { role, userId, clientCommandId } = currentTenant();
     if (isBeyondBackdateLimit(input.occurredAt, backdateLimitDays, timezone) && role !== Role.STORES_MANAGER) {
       throw new DomainException(ERROR_CODES.BACKDATE_NOT_ALLOWED, HttpStatus.FORBIDDEN, {
         limitDays: backdateLimitDays,
@@ -501,7 +566,7 @@ export class MovementsService {
 
     try {
       return await this.prisma.db.movement.create({
-        data: movementRow(type, direction, input, specific, userId),
+        data: movementRow(type, direction, input, specific, userId, clientCommandId),
         select: { id: true },
       });
     } catch (error) {
@@ -534,7 +599,7 @@ export class MovementsService {
         const result = await this.prisma.db.movement.createMany({
           data: chunk.map(({ id, entry }) => {
             const { direction, specific } = entryFor(entry);
-            return { ...movementRow(entry.type, direction, entry.input, specific, userId), id };
+            return { ...movementRow(entry.type, direction, entry.input, specific, userId, null), id };
           }),
         });
         written += result.count;
@@ -740,6 +805,8 @@ const IMPORT_CHUNK = 500;
  * The one shape a movement row is written in, by `insertMovement` and by `insertImportedMovements`,
  * so the two paths cannot store the same input differently (A4). The quantity is rounded here, at
  * the boundary, so the value stored, the value replayed and the value returned are one number.
+ * `clientCommandId` is the offline command being applied, from the tenant context (D-044, B2): set
+ * on every row the command writes, a multi-line transfer receive's TRANSFER_IN rows included.
  */
 function movementRow(
   type: MovementTypeValue,
@@ -747,9 +814,11 @@ function movementRow(
   input: MovementInput,
   specific: TypeSpecific,
   userId: string,
+  clientCommandId: string | null | undefined,
 ): Prisma.MovementUncheckedCreateInput {
   return tenantCreate<Prisma.MovementUncheckedCreateInput>({
     ...specific,
+    clientCommandId: clientCommandId ?? null,
     projectId: input.projectId,
     itemId: input.itemId,
     type,

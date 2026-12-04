@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getDeviceId } from './deviceId';
+import { db } from '../offline/db';
+import { getDeviceId, resolveDeviceId } from './deviceId';
 
 describe('getDeviceId', () => {
   beforeEach(() => localStorage.clear());
@@ -32,5 +33,60 @@ describe('getDeviceId', () => {
   it('still works where crypto.randomUUID is missing (plain-http LAN origins)', () => {
     vi.stubGlobal('crypto', { getRandomValues: (a: Uint8Array) => a.fill(7) });
     expect(getDeviceId()).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
+describe('resolveDeviceId (B5: IndexedDB with a localStorage mirror)', () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(() => vi.restoreAllMocks());
+  const stored = async () => (await db.session.get('deviceId'))?.value;
+
+  it('creates one id and writes it to both stores', async () => {
+    const id = await resolveDeviceId();
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(await stored()).toBe(id);
+    expect(localStorage.getItem('raseed.deviceId')).toBe(id);
+    expect(await resolveDeviceId()).toBe(id);
+  });
+
+  it('restores localStorage from IndexedDB', async () => {
+    await db.session.put({ key: 'deviceId', value: 'from-idb' });
+    expect(await resolveDeviceId()).toBe('from-idb');
+    expect(localStorage.getItem('raseed.deviceId')).toBe('from-idb');
+  });
+
+  it('restores IndexedDB from localStorage, keeping the id existing sessions are bound to', async () => {
+    localStorage.setItem('raseed.deviceId', 'from-local');
+    expect(await resolveDeviceId()).toBe('from-local');
+    expect(await stored()).toBe('from-local');
+  });
+
+  it('prefers IndexedDB when the two disagree, and repairs the mirror', async () => {
+    localStorage.setItem('raseed.deviceId', 'mirror');
+    await db.session.put({ key: 'deviceId', value: 'primary' });
+    expect(await resolveDeviceId()).toBe('primary');
+    expect(localStorage.getItem('raseed.deviceId')).toBe('primary');
+  });
+
+  it('creates a new id when both copies are gone', async () => {
+    const first = await resolveDeviceId();
+    localStorage.clear();
+    await db.session.delete('deviceId');
+    const second = await resolveDeviceId();
+    expect(second).not.toBe(first);
+    expect(await stored()).toBe(second);
+  });
+
+  it('gives concurrent first calls one id, not one each', async () => {
+    const [a, b] = await Promise.all([resolveDeviceId(), resolveDeviceId()]);
+    expect(a).toBe(b);
+    expect(await stored()).toBe(a);
+    expect(localStorage.getItem('raseed.deviceId')).toBe(a);
+  });
+
+  it('falls back to localStorage when IndexedDB fails', async () => {
+    vi.spyOn(db.session, 'get').mockRejectedValue(new Error('idb blocked'));
+    localStorage.setItem('raseed.deviceId', 'only-local');
+    expect(await resolveDeviceId()).toBe('only-local');
   });
 });

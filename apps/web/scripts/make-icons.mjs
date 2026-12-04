@@ -28,6 +28,7 @@ function svg(size, scale) {
 const targets = [
   { file: 'icon-192.png', size: 192, scale: 0.42 },
   { file: 'icon-512.png', size: 512, scale: 0.42 },
+  { file: 'apple-touch-icon.png', size: 180, scale: 0.42 },
   { file: 'icon-512-maskable.png', size: 512, scale: 0.26 },
 ];
 

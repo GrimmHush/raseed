@@ -9,11 +9,11 @@ const MARK = '';
  * reorder the punctuation around it, wherever the name falls in the sentence.
  */
 export function isolateName(
-  t: (key: string, options: Record<string, string>) => string,
+  t: (key: string, options: Record<string, string | number>) => string,
   key: string,
   name: string,
   /** Other placeholders of the sentence, already formatted. */
-  extra: Record<string, string> = {},
+  extra: Record<string, string | number> = {},
 ): ReactNode {
   const [before = '', after = ''] = t(key, { ...extra, name: MARK }).split(MARK);
   return (
