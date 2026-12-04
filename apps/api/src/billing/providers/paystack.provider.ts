@@ -14,8 +14,11 @@ import {
 
 /*
  * D-052 / Ruling M6-f / amendment A6: the Paystack adapter, written from Paystack's public docs
- * (read 2026-12-04; paystack.com/docs answered 403 to automated fetches, so the same content was
- * read from the docs-v2 mirror and from Paystack's own snippet repository that the docs render):
+ * (read 2026-12-04; most paystack.com/docs pages answered 403 to automated fetches, so the rest was
+ * read from the OLDER docs-v2 site and from Paystack's snippet repository, which the current docs
+ * render. Facts only on docs-v2 (initialize parameters, retry schedule, source IPs, test number) are
+ * unconfirmed against the current pages; where docs-v2 and the snippet repository disagree (its
+ * webhook sample hashes JSON.stringify(req.body) and compares with ==), the snippet repository wins):
  *   - https://paystack.com/docs/api/ (base URL https://api.paystack.co; amounts in the currency's
  *     subunit, x100; KES subunit "Cent", minimum Ksh. 3.00; {status, message, data} envelope)
  *   - https://paystack.com/docs/api/charge/ (POST /charge, Bearer SECRET_KEY; mobile_money
@@ -37,7 +40,8 @@ import {
  *   - https://github.com/PaystackOSS/doc-code-snippets (src/api/transactions/initialize,
  *     src/api/charges/create, src/doc/payments/payment-methods/mobile-*, src/doc/payments/webhooks/*;
  *     the 2026-11-02 verifying-transaction snippet compares x-paystack-signature over the RAW body,
- *     /^[0-9a-f]{128}$/, timingSafeEqual). Fixtures: __fixtures__/paystack-*.json.
+ *     /^[0-9a-f]{128}$/, timingSafeEqual). Fixtures: __fixtures__/paystack-*.json (response and event
+ *     values verbatim from the snippet repository, re-indented; the two request bodies composed).
  * Unverified against a live sandbox: there is no merchant account yet (HANDOVER Q4).
  */
 
