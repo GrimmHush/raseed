@@ -97,6 +97,12 @@ export default defineConfig({
       // `tsc --noEmit && vite build` from cold passes the 60s default, which would
       // read as a broken suite rather than as a slow build.
       timeout: 180_000,
+      // The bundle that ships is built with NODE_ENV=production. This process has
+      // loaded .env, whose NODE_ENV is development locally and test in CI, and a
+      // webServer inherits it: Vite would then build React's development bundle and
+      // Workbox an unminified sw.js, which scripts/check-sw.mjs (D-047) refuses, so
+      // the build failed before any spec ran (found in M5 Task 8).
+      env: { ...(process.env as Record<string, string>), NODE_ENV: 'production' },
     },
   ],
 });
