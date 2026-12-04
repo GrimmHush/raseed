@@ -38,6 +38,13 @@ export function SyncIssues() {
   const [reference, setReference] = useState<CachedReference | null>(null);
   const [persisted, setPersisted] = useState<boolean | null>(null);
 
+  // Another user's rows are never shown: the lists are emptied the moment the user changes (fix round 1).
+  useEffect(() => {
+    setPending([]);
+    setIssues(null);
+    setReference(null);
+  }, [userId]);
+
   const load = useCallback(async () => {
     if (!userId) return;
     const [mine, refused, cache] = await Promise.all([listMine(userId), listIssues(userId), readReference(userId).catch(() => null)]);
@@ -148,6 +155,8 @@ interface EntryFacts {
   project: string;
   /** The entry's own reason (a return's or an adjustment's), if any. */
   entryReason: string | null;
+  /** Type-specific fields for Copy details: direction, price or cost, expiry, issue tags (fix round 1). */
+  extra: [label: string, value: string][];
 }
 
 function useEntryFacts() {
@@ -170,6 +179,7 @@ function useEntryFacts() {
         date,
         project: transfer ? `${transfer.from.name} → ${transfer.to.name}` : t('offline:sync.unknownProject'),
         entryReason: null,
+        extra: [],
       };
     }
     const item = reference?.data.items.find((i) => i.id === p.itemId);
@@ -181,6 +191,18 @@ function useEntryFacts() {
     const entryReason = reasonKey
       ? [t(`movements:entry.returnReasons.${reasonKey}`, { defaultValue: reasonKey }), str(p.returnNote)].filter(Boolean).join(' — ')
       : str(p.reason);
+    const extra: [string, string][] = [];
+    if (p.direction === 'IN' || p.direction === 'OUT') extra.push([t('movements:entry.direction'), t(`movements:entry.directions.${p.direction}`)]);
+    const unitPrice = str(p.unitPrice);
+    if (unitPrice) extra.push([t('movements:entry.price'), unitPrice]);
+    const unitCost = str(p.unitCost);
+    if (unitCost) extra.push([t('movements:entry.cost'), unitCost]);
+    const expiry = str(p.expiryDate);
+    if (expiry) extra.push([t('movements:entry.expiry'), expiry]);
+    for (const tag of ['block', 'floor', 'apartment', 'element', 'supervisor'] as const) {
+      const value = str(p[tag]);
+      if (value) extra.push([t(`movements:entry.tags.${tag}`), value]);
+    }
     return {
       typeLabel,
       item: item ? `${item.code} ${locale === 'ar' ? item.nameAr : item.nameEn}` : t('offline:sync.unknownItem'),
@@ -189,6 +211,7 @@ function useEntryFacts() {
       date,
       project: project?.name ?? t('offline:sync.unknownProject'),
       entryReason,
+      extra,
     };
   }, [t, timeZone, locale]);
 }
@@ -204,6 +227,7 @@ function EntrySummary({ command, reference }: { command: Pick<OutboxCommand, 'ty
         {facts.date && <><span>{t('sync.date')}: </span><bdi dir="ltr">{facts.date}</bdi>{' · '}</>}
         <span>{t('sync.project')}: </span><bdi>{facts.project}</bdi>
       </p>
+      {facts.entryReason && <p className="text-slate-600"><span>{t('sync.entryReason')}: </span><bdi>{facts.entryReason}</bdi></p>}
     </div>
   );
 }
@@ -221,6 +245,8 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
   const facts = useEntryFacts()(issue.command, reference);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  // A second tap while a Retry or a request is in flight does nothing (state lags a fast double tap).
+  const inFlight = useRef(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [copied, setCopied] = useState<'done' | 'manual' | null>(null);
   const [approvalReason, setApprovalReason] = useState('');
@@ -255,7 +281,8 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
   const overPlanLines = canRequestApproval && Array.isArray(details.lines) ? (details.lines as OverPlanLine[]) : [];
 
   async function retry() {
-    if (!offlineCtx) return;
+    if (!offlineCtx || inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setFailure(null);
     try {
@@ -263,6 +290,7 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
     } catch (error) {
       setFailure(forError(error));
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }
@@ -284,6 +312,8 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
       return;
     }
     setApprovalReasonError(false);
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setFailure(null);
     try {
@@ -292,6 +322,7 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
     } catch (error) {
       setFailure(forError(error));
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }
@@ -302,6 +333,7 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
     ...(facts.qty ? [`${t('offline:sync.qty')}: ${facts.qty}`] : []),
     ...(facts.date ? [`${t('offline:sync.date')}: ${facts.date}`] : []),
     `${t('offline:sync.project')}: ${facts.project}`,
+    ...facts.extra.map(([label, value]) => `${label}: ${value}`),
     ...(facts.entryReason ? [`${t('offline:sync.entryReason')}: ${facts.entryReason}`] : []),
     `${t('offline:sync.refusedBecause')}: ${reasonText}`,
   ].join('\n');
@@ -369,7 +401,10 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
 
       <div className="flex flex-wrap gap-2">
         <Button variant="ghost" className="min-h-11" loading={busy} onClick={() => void retry()}>{t('offline:sync.retry')}</Button>
-        {isMovement && (
+        {isMovement && busy && (
+          <span aria-disabled="true" className="inline-flex min-h-11 items-center px-3 text-sm font-semibold text-slate-400">{t('offline:sync.editRetry')}</span>
+        )}
+        {isMovement && !busy && (
           <Link to={`/movements/new?retry=${encodeURIComponent(issue.id)}`} className="inline-flex min-h-11 items-center px-3 text-sm font-semibold text-brand-700 underline">
             {t('offline:sync.editRetry')}
           </Link>
@@ -377,7 +412,7 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
         {code === ERROR_CODES.BACKDATE_NOT_ALLOWED && (
           <Button variant="ghost" className="min-h-11" onClick={() => void copyDetails()}>{t('offline:sync.copy')}</Button>
         )}
-        <Button variant="ghost" className="min-h-11" onClick={() => setConfirming(true)}>{t('offline:sync.discard')}</Button>
+        <Button variant="ghost" className="min-h-11" disabled={busy} onClick={() => setConfirming(true)}>{t('offline:sync.discard')}</Button>
       </div>
 
       {confirming && (

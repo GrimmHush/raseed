@@ -68,6 +68,8 @@ export function ReturnSourcePicker({ projectId, itemId, unit, value, onChange }:
       >
         <option value="">{t('entry.source.none')}</option>
         {issues.map((issue) => <option key={issue.id} value={issue.id}>{label(issue)}</option>)}
+        {/* A prefilled source (Edit and retry of a sync issue) the list no longer holds: shown, so the user sees what will be sent and can clear it. */}
+        {value !== '' && !chosen && <option value={value}>{t('entry.source.notListed')}</option>}
       </SelectField>
       {chosen && (
         <p className="text-sm font-semibold text-slate-700">
