@@ -131,6 +131,18 @@ export class ItemsService {
   }
 
   /**
+   * The items with these codes, read in one query (the imports, D-041). Codes are stored as the
+   * create schema normalised them (trimmed, upper case), so pass them the same way.
+   */
+  findByCodes(codes: readonly string[]): Promise<{ id: string; code: string; active: boolean }[]> {
+    if (codes.length === 0) return Promise.resolve([]);
+    return this.prisma.db.item.findMany({
+      where: { code: { in: [...new Set(codes)] } },
+      select: { id: true, code: true, active: true },
+    });
+  }
+
+  /**
    * The item plus whether any movement exists for it (voided ones included), which is what freezes its
    * code (HANDOVER section 7.1). An existence probe (LIMIT 1), not a ledger replay: the web
    * form reads this to disable the code field, and the item card would replay every movement for it.

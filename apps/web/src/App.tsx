@@ -12,6 +12,8 @@ import { CustomFieldsSettings } from './routes/CustomFieldsSettings';
 import { Catalog } from './routes/Catalog';
 import { Dashboard } from './routes/Dashboard';
 import { EditRequests } from './routes/EditRequests';
+import { ImportGuide } from './routes/ImportGuide';
+import { Imports } from './routes/Imports';
 import { ItemCard } from './routes/ItemCard';
 import { ItemForm } from './routes/ItemForm';
 import { Login } from './routes/Login';
@@ -103,6 +105,16 @@ export const appRoutes: RouteObject[] = [
   { path: '/alerts', element: <RequireAuth><Alerts /></RequireAuth> },
   // Every role runs at least one report (D-031); the API scopes and refuses the rest.
   { path: '/reports', element: <RequireAuth><Reports /></RequireAuth> },
+  // Every import is the stores manager's (D-039): the API refuses every other role on every /imports route.
+  {
+    path: '/imports',
+    element: <RequireAuth><RequireRole roles={[Role.STORES_MANAGER]}><Imports /></RequireRole></RequireAuth>,
+  },
+  // The guide is read-only and calls no import route, so management may read it too (no nav entry for them).
+  {
+    path: '/imports/guide',
+    element: <RequireAuth><RequireRole roles={COMPANY_WIDE_ROLES}><ImportGuide /></RequireRole></RequireAuth>,
+  },
   { path: '/assets', element: <RequireAuth><Assets /></RequireAuth> },
   { path: '/assets/:id', element: <RequireAuth><AssetDetail /></RequireAuth> },
   { path: '/transfers/:id', element: <RequireAuth><TransferDetail /></RequireAuth> },

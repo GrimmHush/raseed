@@ -1,4 +1,4 @@
-import { ArgumentsHost, HttpStatus, NotFoundException } from '@nestjs/common';
+import { ArgumentsHost, HttpStatus, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
 import { z } from 'zod';
 import { ERROR_CODES } from '@raseed/shared';
 import { AllExceptionsFilter } from './all-exceptions.filter';
@@ -58,6 +58,13 @@ describe('AllExceptionsFilter', () => {
     filter.catch(new NotFoundException(), host);
     expect(status).toHaveBeenCalledWith(HttpStatus.NOT_FOUND);
     expect(json).toHaveBeenCalledWith({ code: 'NOT_FOUND' });
+  });
+
+  it('maps 413 (multer past its file size limit) to FILE_TOO_LARGE (D-039)', () => {
+    const { host, status, json } = hostFor();
+    filter.catch(new PayloadTooLargeException('File too large'), host);
+    expect(status).toHaveBeenCalledWith(HttpStatus.PAYLOAD_TOO_LARGE);
+    expect(json).toHaveBeenCalledWith({ code: 'FILE_TOO_LARGE' });
   });
 
   it('renders an unknown error as INTERNAL without leaking the message', () => {

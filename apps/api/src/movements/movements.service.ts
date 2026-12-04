@@ -501,21 +501,48 @@ export class MovementsService {
 
     try {
       return await this.prisma.db.movement.create({
-        data: tenantCreate<Prisma.MovementUncheckedCreateInput>({
-          ...specific,
-          projectId,
-          itemId,
-          type,
-          direction,
-          qty: qty.toString(),
-          occurredAt: input.occurredAt,
-          createdById: userId,
-        }),
+        data: movementRow(type, direction, input, specific, userId),
         select: { id: true },
       });
     } catch (error) {
       throw translate(error);
     }
+  }
+
+  /**
+   * D-043: the MOVEMENTS and OPENING_BALANCES imports' bulk write. Each row is mapped by the pure
+   * `entryFor` and built by `movementRow`, the very builder `insertMovement` uses, so an imported row
+   * equals, column for column, what `create` writes for the same input (A4): `direction`,
+   * `pricePending`, the per-type columns, `customFields`, `createdById` (the caller), and
+   * `editWindowFrom` left NULL. Written with `createMany` in chunks of 500, with each row's id fixed
+   * by the caller, so the ids the caller previewed are the ids written. Returns the rows written.
+   *
+   * PRECONDITION, which this method does not check: the caller holds the ledger lock of every ledger
+   * the rows touch (`ValuationService.lockLedgers`, one call, before it validated them), and has
+   * validated every row under that lock -- scope and project writable, item active on an inbound row,
+   * tags, custom fields, and the parse with `movementInputByType` -- and has decided on its negative
+   * positions. It takes no lock, checks nothing, writes no audit row and does not recompute: the
+   * caller recomputes every touched ledger once afterwards (`recompute`, or `assertNoNewNegatives`
+   * with the written ids), then writes its own audit row.
+   */
+  async insertImportedMovements(rows: readonly ImportedMovement[]): Promise<number> {
+    const { userId } = currentTenant();
+    let written = 0;
+    for (let i = 0; i < rows.length; i += IMPORT_CHUNK) {
+      const chunk = rows.slice(i, i + IMPORT_CHUNK);
+      try {
+        const result = await this.prisma.db.movement.createMany({
+          data: chunk.map(({ id, entry }) => {
+            const { direction, specific } = entryFor(entry);
+            return { ...movementRow(entry.type, direction, entry.input, specific, userId), id };
+          }),
+        });
+        written += result.count;
+      } catch (error) {
+        throw translate(error);
+      }
+    }
+    return written;
   }
 
   /**
@@ -698,6 +725,39 @@ export function entryFor(e: EntryInput): MovementEntry {
         },
       };
   }
+}
+
+/** A row of an import's bulk write (D-043): its id, fixed by the importer, and its validated entry. */
+export interface ImportedMovement {
+  id: string;
+  entry: EntryInput;
+}
+
+/** D-043: `createMany` chunk size. */
+const IMPORT_CHUNK = 500;
+
+/**
+ * The one shape a movement row is written in, by `insertMovement` and by `insertImportedMovements`,
+ * so the two paths cannot store the same input differently (A4). The quantity is rounded here, at
+ * the boundary, so the value stored, the value replayed and the value returned are one number.
+ */
+function movementRow(
+  type: MovementTypeValue,
+  direction: MovementDirectionValue,
+  input: MovementInput,
+  specific: TypeSpecific,
+  userId: string,
+): Prisma.MovementUncheckedCreateInput {
+  return tenantCreate<Prisma.MovementUncheckedCreateInput>({
+    ...specific,
+    projectId: input.projectId,
+    itemId: input.itemId,
+    type,
+    direction,
+    qty: roundQty(input.qty).toString(),
+    occurredAt: input.occurredAt,
+    createdById: userId,
+  });
 }
 
 /** The four fields every movement schema shares. */

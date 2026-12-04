@@ -35,6 +35,8 @@ describe('navigation targets', () => {
     expect(isRealRoute('/plan')).toBe(true);
     expect(isRealRoute('/assets')).toBe(true);
     expect(isRealRoute('/reports')).toBe(true);
+    expect(isRealRoute('/imports')).toBe(true);
+    expect(isRealRoute('/imports/guide')).toBe(true);
     expect(isRealRoute('/assets/a1')).toBe(true);
     expect(isRealRoute('/no/such/page')).toBe(false);
   });

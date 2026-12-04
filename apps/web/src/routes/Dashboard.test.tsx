@@ -99,6 +99,21 @@ describe('Dashboard', () => {
     expect(screen.queryByText('الأصناف الأكثر طلباً')).toBeNull();
   });
 
+  it.each(['MANAGEMENT', 'STORES_MANAGER'])('offers %s the import guide from the empty state', async (role) => {
+    const empty = { totalStockValue: '0', valueByProject: [], topMovers: [], bottomMovers: [], openAlertsCount: 0, inTransitValue: '0', provisional: false };
+    fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard' ? empty : { alerts: [], counts: {} }));
+    signIn(role);
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(await screen.findByRole('link', { name: 'تنقل بياناتك من Excel؟ اقرأ دليل الاستيراد' })).toHaveAttribute('href', '/imports/guide');
+  });
+
+  it.each(['STOREKEEPER', 'ACCOUNTANT'])('does not offer %s the import guide, which they cannot open', async (role) => {
+    signIn(role);
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(await screen.findByText('لا توجد بيانات بعد')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /دليل الاستيراد/ })).toBeNull();
+  });
+
   it('renders in English after switching', async () => {
     await setLocale('en');
     signIn('STOREKEEPER', 'en');

@@ -35,7 +35,7 @@ describe('AppNav', () => {
   it.each([
     ['STOREKEEPER', ['Dashboard', 'Items', 'Record movement', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Reports', 'Edit requests']],
     ['ACCOUNTANT', ['Dashboard', 'Items', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Reports']],
-    ['STORES_MANAGER', ['Dashboard', 'Items', 'Record movement', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Reports', 'Edit requests', 'Users', 'Projects']],
+    ['STORES_MANAGER', ['Dashboard', 'Items', 'Record movement', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Reports', 'Edit requests', 'Import', 'Users', 'Projects']],
     ['MANAGEMENT', ['Dashboard', 'Items', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Reports', 'Users', 'Projects', 'Company', 'Custom fields', 'Audit log']],
   ])('shows only the links %s may use', (role, expected) => {
     signInAs(role!);
@@ -75,6 +75,7 @@ describe('AppNav', () => {
       Alerts: '/alerts',
       Reports: '/reports',
       'Edit requests': '/edit-requests',
+      Import: '/imports',
       Users: '/settings/users',
       Projects: '/settings/projects',
     });

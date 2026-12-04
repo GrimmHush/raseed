@@ -70,6 +70,7 @@
     "category": "Category (optional)",
     "unitPrice": "Unit price",
     "totalQty": "Total units",
+    "totalQtyMax": "The total can be at most {{max}} units.",
     "notes": "Notes (optional)",
     "serials": "Serial numbers (optional)",
     "serialsHint": "One per line.",

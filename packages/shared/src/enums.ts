@@ -205,3 +205,68 @@ export const CustomFieldType = {
   SELECT: 'SELECT',
 } as const;
 export type CustomFieldTypeValue = (typeof CustomFieldType)[keyof typeof CustomFieldType];
+
+/** What a bulk import creates (D-039..D-041). Every kind is create-only. */
+export const ImportKind = {
+  ITEMS: 'ITEMS',
+  OPENING_BALANCES: 'OPENING_BALANCES',
+  MOVEMENTS: 'MOVEMENTS',
+  ASSETS: 'ASSETS',
+  PLAN_LINES: 'PLAN_LINES',
+} as const;
+export type ImportKindValue = (typeof ImportKind)[keyof typeof ImportKind];
+
+export const ImportStatus = {
+  INVALID: 'INVALID',
+  VALIDATED: 'VALIDATED',
+  COMMITTED: 'COMMITTED',
+} as const;
+export type ImportStatusValue = (typeof ImportStatus)[keyof typeof ImportStatus];
+
+/** The movement types a MOVEMENTS file may carry. Transfers are not importable (D-041). */
+export const MovementImportType = {
+  RECEIPT: 'RECEIPT',
+  ISSUE: 'ISSUE',
+  RETURN_FROM_SITE: 'RETURN_FROM_SITE',
+  RETURN_TO_SUPPLIER: 'RETURN_TO_SUPPLIER',
+  ADJUSTMENT_IN: 'ADJUSTMENT_IN',
+  ADJUSTMENT_OUT: 'ADJUSTMENT_OUT',
+} as const;
+export type MovementImportTypeValue = (typeof MovementImportType)[keyof typeof MovementImportType];
+
+/** Row and file level findings of an import (D-041, A1, A6). Severity is carried on the issue. */
+export const ImportIssueCode = {
+  REQUIRED: 'REQUIRED',
+  INVALID_NUMBER: 'INVALID_NUMBER',
+  INVALID_DATE: 'INVALID_DATE',
+  AMBIGUOUS_DATE: 'AMBIGUOUS_DATE',
+  DATE_IN_FUTURE: 'DATE_IN_FUTURE',
+  INVALID_VALUE: 'INVALID_VALUE',
+  TOO_LONG: 'TOO_LONG',
+  FORMULA_NOT_ALLOWED: 'FORMULA_NOT_ALLOWED',
+  UNKNOWN_ITEM: 'UNKNOWN_ITEM',
+  ITEM_INACTIVE: 'ITEM_INACTIVE',
+  DUPLICATE_IN_FILE: 'DUPLICATE_IN_FILE',
+  ALREADY_EXISTS: 'ALREADY_EXISTS',
+  TAG_NOT_IN_LIST: 'TAG_NOT_IN_LIST',
+  CUSTOM_FIELD_INVALID: 'CUSTOM_FIELD_INVALID',
+  NEGATIVE_BALANCE: 'NEGATIVE_BALANCE',
+  DUPLICATE_NAME: 'DUPLICATE_NAME',
+  NEW_CATEGORY: 'NEW_CATEGORY',
+  /** A file with the same rows was already committed for this kind and project (row 0, ERROR). */
+  ALREADY_IMPORTED: 'ALREADY_IMPORTED',
+  /** The skipped example row was edited; its values are not imported (WARNING). */
+  EXAMPLE_ROW_EDITED: 'EXAMPLE_ROW_EDITED',
+  /** A header the template does not know; its column is ignored (row 0, WARNING). */
+  UNKNOWN_COLUMN: 'UNKNOWN_COLUMN',
+  /** A value in a column the row's movement type does not store; it is ignored (WARNING, `detail.type`). */
+  NOT_FOR_TYPE: 'NOT_FOR_TYPE',
+  /** The job's project was archived after the upload; found by the commit (row 0, ERROR). */
+  PROJECT_ARCHIVED: 'PROJECT_ARCHIVED',
+  /**
+   * An Excel Date cell (`t:'d'`) whose day could be its month (day 12 or less, unlike the month): read
+   * as stored, never changed (WARNING, `detail { asStored, ifSwapped }`; Ruling T8-b).
+   */
+  DATE_MAY_BE_SWAPPED: 'DATE_MAY_BE_SWAPPED',
+} as const;
+export type ImportIssueCodeValue = (typeof ImportIssueCode)[keyof typeof ImportIssueCode];

@@ -251,7 +251,7 @@ Templates (downloadable .xlsx with headers in AR + EN, an example row, and a "ho
 4. Assets
 5. Plan lines (BOQ planned quantities)
 
-Flow: download template -> fill -> upload -> server validates every row -> preview with row-level errors (invalid date, unknown item code, missing qty, negative balance, duplicate code) -> user fixes and re-uploads -> confirm -> committed in one transaction (all or nothing) -> import report saved.
+Flow: download template -> fill -> upload -> server validates every row -> preview with row-level errors (invalid date, unknown item code, missing qty, negative balance (a warning the user acknowledges at confirm; D-042), duplicate code) -> user fixes and re-uploads -> confirm -> committed in one transaction (all or nothing) -> import report saved.
 
 Date parsing must accept `d/m/yy`, `d/m/yyyy`, `d\m\yy`, `d.m.yy`, Excel serial dates, and flag anything ambiguous or unparseable instead of guessing (the client's real data contains values like `21/8//26`, `18/8/8/26`, `RETURN`).
 
@@ -480,7 +480,7 @@ Each milestone ends with passing tests, a short demo note, and a commit. Do i18n
 - [x] Add/hide fields without affecting results
 - [x] Weighted average valuation
 - [x] 24h lock with manager approval
-- [ ] Excel import from previous systems + in-app guide
+- [x] Excel import from previous systems + in-app guide
 - [ ] No copyable file (SaaS)
 - [x] Master view for management only
 - [x] Arabic and English, user-switchable, full RTL
@@ -556,6 +556,19 @@ element and supervisor on the issue entry (D-036); neither reaches the valuation
 report calculation. Imports carry the custom columns in M4b; an item's own custom values show on its
 card and its edit form, and a receipt's or issue's on the entry screen (a movement's values are not shown
 after saving; they re-appear only when a correction pre-fills them), never as report columns; values are text, number, date or select only.
+
+The M4b tick carries its residue in the same way. **Excel import from previous systems + in-app
+guide** ships the stores manager's import centre (D-039 to D-043): five templates (items, opening
+balances, historical movements, assets, plan lines) downloaded with the company's custom columns, a
+preview that lists every issue by row and column and refuses nothing silently, an issue report as
+a workbook, a confirm that writes the whole file or nothing, imported negative history as a warning
+acknowledged at confirm (D-042), and the bilingual six-step guide at `/imports/guide`. The pilot's
+item directory and two of its logs import through it (`docs/M4B-CLOSEOUT.md`, "Pilot data").
+Transfers are not importable, and the free-text item mapping of the inter-site sheets (section 14)
+is M7's, with the migration script, as is the element-case mapping. Imports are create-only: no
+template updates an existing record. A project kind (opening balances, movements, plan lines) takes
+one project per file, chosen at upload. A file is capped at 5 MB and 5,000 data rows, refused above
+either, never truncated.
 
 ---
 

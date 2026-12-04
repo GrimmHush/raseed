@@ -26,7 +26,7 @@ const LEDGER_SELECT = {
   totalValue: true,
 } satisfies Prisma.MovementSelect;
 
-type LedgerRow = Prisma.MovementGetPayload<{ select: typeof LEDGER_SELECT }>;
+export type LedgerRow = Prisma.MovementGetPayload<{ select: typeof LEDGER_SELECT }>;
 
 /** One (projectId, itemId) ledger. */
 export interface LedgerKey {
@@ -477,6 +477,27 @@ export class ValuationService {
       WHERE "companyId" = ${companyId}::uuid AND "id" = ${itemId}::uuid
       FOR NO KEY UPDATE`;
     if (locked.length !== 1) throw DomainException.notFound('item');
+  }
+
+  /**
+   * Several ledgers' rows in ONE query, keyed by `ledgerKey`, each in the ledger order `readLedger`
+   * returns (a ledger with no rows maps to `[]`). For a caller that judges many ledgers at once (the
+   * MOVEMENTS import's negative preview, D-042): one round trip instead of one per ledger. Read-only;
+   * it takes no lock, so a caller that decides on the rows holds the locks (`lockLedgers`) itself.
+   */
+  async readLedgers(keys: readonly LedgerKey[]): Promise<Map<string, LedgerRow[]>> {
+    const ledgers = distinct(keys);
+    const out = new Map<string, LedgerRow[]>(ledgers.map((key) => [ledgerKey(key), []]));
+    if (ledgers.length === 0) return out;
+    const itemsByProject = new Map<string, string[]>();
+    for (const { projectId, itemId } of ledgers) itemsByProject.set(projectId, [...(itemsByProject.get(projectId) ?? []), itemId]);
+    const rows = await this.prisma.db.movement.findMany({
+      where: { OR: [...itemsByProject].map(([projectId, itemIds]) => ({ projectId, itemId: { in: itemIds } })) },
+      select: { ...LEDGER_SELECT, projectId: true, itemId: true },
+      orderBy: [{ occurredAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+    });
+    for (const { projectId, itemId, ...row } of rows) out.get(ledgerKey({ projectId, itemId }))?.push(row);
+    return out;
   }
 
   /**

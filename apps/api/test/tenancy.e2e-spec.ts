@@ -42,6 +42,27 @@ describe('PrismaService.runInTenant', () => {
     await prisma.onModuleDestroy();
   });
 
+  it('honours opts.timeoutMs (D-039): a 100 ms transaction outlived by its work is rolled back with an error', async () => {
+    const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    await expect(
+      prisma.runInTenant(
+        ctx(companyA),
+        async (db) => {
+          await pause(400);
+          return db.project.count();
+        },
+        { timeoutMs: 100 },
+      ),
+    ).rejects.toThrow();
+    // The same work fits the default.
+    await expect(
+      prisma.runInTenant(ctx(companyA), async (db) => {
+        await pause(400);
+        return db.project.count();
+      }),
+    ).resolves.toBe(1);
+  });
+
   it('creates rows with companyId injected, without the caller passing it', async () => {
     const project = await prisma.runInTenant(ctx(companyA), (db) => db.project.findFirstOrThrow({}));
     expect(project.companyId).toBe(companyA);

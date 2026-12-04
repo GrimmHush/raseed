@@ -11,6 +11,9 @@ import type {
   CreateFieldDefinitionInput,
   CustomFieldEntityValue,
   FieldDefinitionDto,
+  ImportJobDto,
+  ImportJobListItem,
+  ImportKindValue,
   UpdateFieldDefinitionInput,
   CreateItemInput,
   CreateProjectInput,
@@ -687,6 +690,25 @@ export function createApi(fetcher: Fetcher) {
     downloadItemCardPdf: (itemId: string, params: Omit<ItemCardParams, 'cursor'> = {}) =>
       fetcher<DownloadedFile>(`/items/${itemId}/card.pdf${qs({ ...params })}`),
     itemCard: (itemId: string, params: ItemCardParams = {}) => fetcher<ItemCard>(`/items/${itemId}/card${qs({ ...params })}`),
+    /** STORES_MANAGER only (D-039). The template in the caller's language, with the company's custom field columns. */
+    downloadImportTemplate: (kind: ImportKindValue) => fetcher<DownloadedFile>(`/imports/templates/${kind}.xlsx`),
+    /** multipart/form-data: `kind`, `projectId?` and the file part `file`. The job comes back with its issues. */
+    uploadImport: (form: FormData) => fetcher<ImportJobDto>('/imports', { method: 'POST', body: form }),
+    /** The newest jobs, with issue counts and no issues. */
+    listImports: () => fetcher<ImportJobListItem[]>('/imports'),
+    getImport: (id: string) => fetcher<ImportJobDto>(`/imports/${id}`),
+    /**
+     * 200 with the job: COMMITTED, or INVALID / VALIDATED with refreshed issues when the data changed
+     * since the upload (D-042, D-043). `acceptNegative` acknowledges the NEGATIVE_BALANCE warnings shown.
+     */
+    commitImport: (id: string, acceptNegative: boolean, negativeKey: string | null) =>
+      fetcher<ImportJobDto>(
+        `/imports/${id}/commit`,
+        // Ruling T6-c: an acknowledgement carries the displayed job's negativeKey, the set it covers.
+        json('POST', acceptNegative && negativeKey ? { acceptNegative: true, negativeKey } : { acceptNegative: false }),
+      ),
+    /** The job's rows with an Issues column; fixed, it uploads again. */
+    downloadImportIssues: (id: string) => fetcher<DownloadedFile>(`/imports/${id}/issues.xlsx`),
   };
 }
 
