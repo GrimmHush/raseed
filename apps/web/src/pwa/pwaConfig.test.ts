@@ -21,3 +21,10 @@ describe('VitePWA options (D-047)', () => {
     expect(w.runtimeCaching).toBeUndefined();
   });
 });
+
+describe('production build (M7)', () => {
+  it('ships no source maps', async () => {
+    const config = (await import('../../vite.config')).default as { build?: { sourcemap?: unknown } };
+    expect(config.build?.sourcemap).toBe(false);
+  });
+});

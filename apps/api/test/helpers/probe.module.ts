@@ -1,6 +1,7 @@
 import { Controller, Get, Module, Post } from '@nestjs/common';
 import { Role } from '@raseed/shared';
 import { AuditService } from '../../src/audit/audit.service';
+import { Public } from '../../src/auth/decorators/public.decorator';
 import { Roles } from '../../src/auth/decorators/roles.decorator';
 import { PrismaService } from '../../src/prisma/prisma.service';
 
@@ -23,6 +24,13 @@ export class ProbeController {
   @Roles(Role.MANAGEMENT, Role.STORES_MANAGER)
   restricted() {
     return { ok: true };
+  }
+
+  /** A public route that fails unexpectedly, for the request-log check (security-headers e2e). */
+  @Public()
+  @Post('boom')
+  boom() {
+    throw new Error('probe: deliberate 500');
   }
 
   /** Writes an audit row, proves it is visible in the transaction, then fails. */
