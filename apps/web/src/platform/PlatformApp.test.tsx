@@ -253,6 +253,9 @@ describe('PlatformApp', () => {
     it.each([
       ['not requested', row({ status: 'CANCELLED', exportRequestedAt: null, exportUsed: false })],
       ['already used', row({ status: 'CANCELLED', exportRequestedAt: '2026-12-02T08:00:00.000Z', exportUsed: true })],
+      // M1 (final review): the API refuses an export unless CANCELLED, so a requested export of a company that
+      // has since resubscribed is not offered.
+      ['requested but the company is not cancelled', row({ status: 'ACTIVE', exportRequestedAt: '2026-12-02T08:00:00.000Z', exportUsed: false })],
     ])('shows no export button when %s', async (_name, company) => {
       signedIn();
       stubDetail(company);

@@ -116,7 +116,7 @@ export function AuditLog() {
                     <Fragment key={row.id}>
                       <tr>
                         <td className={td}><bdi>{dayInZone(row.at, timeZone)}</bdi></td>
-                        <td className={td}>{row.actor ? <bdi>{row.actor.name}</bdi> : t('settings:audit.system')}</td>
+                        <td className={td}>{row.actor ? <bdi>{row.actor.name}</bdi> : t(byPlatformAdmin(row.after) ? 'settings:audit.platformAdmin' : 'settings:audit.system')}</td>
                         <td className={td}>{t(`settings:audit.actions.${row.action}`, { defaultValue: row.action })}</td>
                         <td className={td}><bdi>{row.entity}</bdi></td>
                         <td className={td}>
@@ -169,4 +169,9 @@ export function AuditLog() {
       </main>
     </div>
   );
+}
+
+/** M7: a row with no company user was the platform admin's when its `after` names one (D-053), else the system's. */
+function byPlatformAdmin(after: unknown): boolean {
+  return typeof after === 'object' && after !== null && typeof (after as Record<string, unknown>).platformAdminId === 'string';
 }

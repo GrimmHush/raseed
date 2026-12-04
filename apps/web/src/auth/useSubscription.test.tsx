@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { notifySubscriptionReadOnly } from '../api/client';
 import { initI18n, setLocale } from '../i18n';
@@ -9,7 +9,7 @@ import { referenceData, seedReference, seedSnapshot, unreachable } from '../test
 import { callsTo, reply, stubApi } from '../test/stubApi';
 import { READ_ONLY, meReply, sessionAs, sub } from '../test/subscriptionFixtures';
 import { AuthProvider } from './AuthProvider';
-import { SubscriptionProvider } from './SubscriptionProvider';
+import { SUBSCRIPTION_REFRESH_MS, SubscriptionProvider } from './SubscriptionProvider';
 import { useCanWrite, useSubscription } from './useSubscription';
 
 function Probe() {
@@ -73,5 +73,55 @@ describe('useSubscription (D-054)', () => {
     mount();
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.getByTestId('probe')).toHaveTextContent('unknown|true');
+  });
+
+  describe('M5: re-reads /me when the app comes back', () => {
+    const live = () => {
+      const mock = stubApi({
+        '/auth/refresh': sessionAs('MANAGEMENT'), '/me': meReply(sub()),
+        '/sync/reference': reply(200, referenceData()), '/sync/commands': reply(200, { results: [] }),
+      });
+      mount();
+      return mock;
+    };
+    const setVisibility = (state: 'visible' | 'hidden') => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+
+    it('when the tab becomes visible again (not when it is hidden)', async () => {
+      const mock = live();
+      await waitFor(() => expect(screen.getByTestId('probe')).toHaveTextContent('ACTIVE|true'));
+      const before = callsTo(mock, '/me').length;
+      setVisibility('hidden');
+      await new Promise((r) => setTimeout(r, 20));
+      expect(callsTo(mock, '/me').length).toBe(before);
+      setVisibility('visible');
+      await waitFor(() => expect(callsTo(mock, '/me').length).toBe(before + 1));
+    });
+
+    it('when the browser comes back online', async () => {
+      const mock = live();
+      await waitFor(() => expect(screen.getByTestId('probe')).toHaveTextContent('ACTIVE|true'));
+      const before = callsTo(mock, '/me').length;
+      window.dispatchEvent(new Event('online'));
+      await waitFor(() => expect(callsTo(mock, '/me').length).toBeGreaterThan(before));
+    });
+
+    it('every 5 minutes while visible, and not while hidden', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const mock = live();
+        await waitFor(() => expect(screen.getByTestId('probe')).toHaveTextContent('ACTIVE|true'));
+        const before = callsTo(mock, '/me').length;
+        await act(async () => { await vi.advanceTimersByTimeAsync(SUBSCRIPTION_REFRESH_MS); });
+        await waitFor(() => expect(callsTo(mock, '/me').length).toBe(before + 1));
+        vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+        await act(async () => { await vi.advanceTimersByTimeAsync(SUBSCRIPTION_REFRESH_MS); });
+        expect(callsTo(mock, '/me').length).toBe(before + 1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });
