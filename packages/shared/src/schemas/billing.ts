@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BillingInterval, PlanId, SubscriptionStatus } from '../enums';
+import { BillingInterval, InvoiceKind, InvoiceStatus, PlanId, SubscriptionStatus } from '../enums';
 
 /**
  * `GET /me`'s `company.subscription` (D-049): the subscription as resolved at the server's clock, not the
@@ -20,3 +20,136 @@ export const meSubscriptionSchema = z
   })
   .strict();
 export type MeSubscription = z.infer<typeof meSubscriptionSchema>;
+
+/** The invoice kinds a company can create itself; SETUP_FEE is the platform admin's (D-053). */
+const quotableKind = z.enum([InvoiceKind.SUBSCRIPTION, InvoiceKind.UPGRADE, InvoiceKind.EXTRA_SEAT]);
+const planId = z.nativeEnum(PlanId);
+const interval = z.nativeEnum(BillingInterval);
+/** Extra seats bought in one purchase (D-050). */
+export const EXTRA_SEATS_PURCHASE_MAX = 50;
+const seatQty = z.number().int().min(1).max(EXTRA_SEATS_PURCHASE_MAX);
+
+/** `POST /billing/checkout` (D-050): a new period. In ACTIVE the plan must stay the current one. */
+export const checkoutSchema = z.object({ planId, interval }).strict();
+export type CheckoutInput = z.infer<typeof checkoutSchema>;
+
+/** `POST /billing/upgrade` (D-050, ACTIVE only): a larger plan for the rest of the period. */
+export const upgradeSchema = z.object({ planId }).strict();
+export type UpgradeInput = z.infer<typeof upgradeSchema>;
+
+/** `POST /billing/extra-seats` (D-050, ACTIVE only): seats for one project for the rest of the period. */
+export const extraSeatsPurchaseSchema = z.object({ projectId: z.string().uuid(), qty: seatQty }).strict();
+export type ExtraSeatsPurchaseInput = z.infer<typeof extraSeatsPurchaseSchema>;
+
+/** `POST /billing/plan` (D-048, D-051): a free plan change in the trial, or a downgrade while ACTIVE. */
+export const planChangeSchema = z.object({ planId }).strict();
+export type PlanChangeInput = z.infer<typeof planChangeSchema>;
+
+/** `POST /billing/cancel` (D-051): immediate; the body must say so. */
+export const cancelSchema = z.object({ confirm: z.literal(true) }).strict();
+export type CancelInput = z.infer<typeof cancelSchema>;
+
+/**
+ * `GET /billing/quote` (D-050): what an invoice of this kind would cost now. Creates nothing. Query
+ * strings arrive as text, so `qty` is coerced. Each kind names the fields it needs.
+ */
+export const billingQuoteQuerySchema = z
+  .object({
+    kind: quotableKind,
+    planId: planId.optional(),
+    interval: interval.optional(),
+    projectId: z.string().uuid().optional(),
+    qty: z.coerce.number().pipe(seatQty).optional(),
+  })
+  .strict()
+  .superRefine((q, ctx) => {
+    const need = (field: keyof typeof q) => {
+      if (q[field] === undefined) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [field], message: 'required' });
+    };
+    if (q.kind === InvoiceKind.SUBSCRIPTION) (['planId', 'interval'] as const).forEach(need);
+    if (q.kind === InvoiceKind.UPGRADE) need('planId');
+    if (q.kind === InvoiceKind.EXTRA_SEAT) (['projectId', 'qty'] as const).forEach(need);
+  });
+export type BillingQuoteQuery = z.infer<typeof billingQuoteQuerySchema>;
+
+/** Shown as `INV-000123` (D-050). */
+export function formatInvoiceNumber(n: number): string {
+  return `INV-${String(n).padStart(6, '0')}`;
+}
+
+/** A row of the platform price list (`GET /billing/plans`). Prices are whole KES and come from the database. */
+export const billingPlanSchema = z
+  .object({
+    id: planId,
+    monthlyPriceKes: z.number().int().nonnegative(),
+    annualPriceKes: z.number().int().nonnegative(),
+    maxProjects: z.number().int().positive().nullable(),
+    seatsPerProject: z.number().int().positive(),
+    extraSeatPriceKes: z.number().int().nonnegative(),
+  })
+  .strict();
+export type BillingPlan = z.infer<typeof billingPlanSchema>;
+
+export const invoiceSchema = z
+  .object({
+    id: z.string().uuid(),
+    number: z.number().int().positive(),
+    /** `INV-000123`. */
+    displayNumber: z.string(),
+    kind: z.nativeEnum(InvoiceKind),
+    status: z.nativeEnum(InvoiceStatus),
+    amountKes: z.number().int().nonnegative(),
+    /** What paying it does: `{ planId, interval, ... }` per kind (D-050). */
+    effect: z.record(z.unknown()),
+    description: z.string(),
+    createdAt: z.string().datetime(),
+    paidAt: z.string().datetime().nullable(),
+    voidedAt: z.string().datetime().nullable(),
+  })
+  .strict();
+export type Invoice = z.infer<typeof invoiceSchema>;
+
+/** `GET /billing/quote`: the amount, and for a new period the dates it would cover if paid now. */
+export const billingQuoteSchema = z
+  .object({
+    kind: quotableKind,
+    amountKes: z.number().int().nonnegative(),
+    planId,
+    interval,
+    periodStartsAt: z.string().datetime().nullable(),
+    periodEndsAt: z.string().datetime().nullable(),
+  })
+  .strict();
+export type BillingQuote = z.infer<typeof billingQuoteSchema>;
+
+/** `GET /billing/summary`: the resolved subscription, its plan, usage, and the open invoices. */
+export const billingSummarySchema = z
+  .object({
+    subscription: meSubscriptionSchema
+      .extend({
+        cancelledAt: z.string().datetime().nullable(),
+        exportRequestedAt: z.string().datetime().nullable(),
+        exportUsed: z.boolean(),
+      })
+      .strict(),
+    plan: billingPlanSchema,
+    usage: z
+      .object({
+        projects: z.object({ used: z.number().int().nonnegative(), max: z.number().int().positive().nullable() }).strict(),
+        seats: z.array(
+          z
+            .object({
+              projectId: z.string().uuid(),
+              name: z.string(),
+              used: z.number().int().nonnegative(),
+              total: z.number().int().nonnegative(),
+              extraSeats: z.number().int().nonnegative(),
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
+    openInvoices: z.array(invoiceSchema),
+  })
+  .strict();
+export type BillingSummary = z.infer<typeof billingSummarySchema>;

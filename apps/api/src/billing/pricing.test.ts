@@ -1,0 +1,135 @@
+import { DAY_MS } from '@raseed/shared';
+import {
+  INTERVAL_MS,
+  extraSeatAmount,
+  newPeriod,
+  periodStart,
+  planPrice,
+  prorate,
+  seatMultiplier,
+  subscriptionAmount,
+  upgradeAmount,
+  type PlanPrices,
+} from './pricing';
+
+// The seeded price list (prisma/seed.ts). Prices come from rows; these are test rows, not constants of the code.
+const BASIC: PlanPrices = { monthlyPriceKes: 10_000, annualPriceKes: 100_000, extraSeatPriceKes: 2_000 };
+const PRO: PlanPrices = { monthlyPriceKes: 18_000, annualPriceKes: 180_000, extraSeatPriceKes: 2_000 };
+
+const NOW = new Date('2027-03-10T09:00:00.000Z');
+const at = (ms: number) => new Date(NOW.getTime() + ms);
+
+describe('pricing (D-050), integer shillings, one ceil division', () => {
+  describe('plan price and seat multiplier', () => {
+    it('reads the plan row for the interval', () => {
+      expect(planPrice(BASIC, 'MONTHLY')).toBe(10_000);
+      expect(planPrice(BASIC, 'ANNUAL')).toBe(100_000);
+    });
+    it('an annual extra seat is 12 x monthly (Ruling M6-a), not the 10x plan discount', () => {
+      expect(seatMultiplier('MONTHLY')).toBe(1);
+      expect(seatMultiplier('ANNUAL')).toBe(12);
+    });
+    it('proration intervals are 30 and 365 days (M-6k)', () => {
+      expect(INTERVAL_MS.MONTHLY).toBe(30 * DAY_MS);
+      expect(INTERVAL_MS.ANNUAL).toBe(365 * DAY_MS);
+    });
+  });
+
+  describe('new period (SUBSCRIPTION)', () => {
+    it('monthly: plan price plus active extra seats x seat price', () => {
+      expect(subscriptionAmount(BASIC, 'MONTHLY', 0)).toBe(10_000);
+      expect(subscriptionAmount(BASIC, 'MONTHLY', 2)).toBe(14_000);
+    });
+    it('annual: plan annual price plus seats at 12 x monthly', () => {
+      expect(subscriptionAmount(BASIC, 'ANNUAL', 2)).toBe(100_000 + 2 * 2_000 * 12);
+      expect(subscriptionAmount(PRO, 'ANNUAL', 0)).toBe(180_000);
+    });
+  });
+
+  describe('prorate', () => {
+    it('is exact when the division is exact', () => {
+      expect(prorate(8_000, 15 * DAY_MS, INTERVAL_MS.MONTHLY)).toBe(4_000);
+    });
+    it('rounds up to the next shilling', () => {
+      expect(prorate(8_000, 10 * DAY_MS, INTERVAL_MS.MONTHLY)).toBe(2_667); // 2666.67
+      expect(prorate(8_000, 1, INTERVAL_MS.MONTHLY)).toBe(1);
+    });
+    it('is never negative: nothing remaining, or a past end, is 0', () => {
+      expect(prorate(8_000, 0, INTERVAL_MS.MONTHLY)).toBe(0);
+      expect(prorate(8_000, -DAY_MS, INTERVAL_MS.MONTHLY)).toBe(0);
+      expect(prorate(-5, DAY_MS, INTERVAL_MS.MONTHLY)).toBe(0);
+    });
+    it('stays exact past 2^53 (50 annual seats over a year)', () => {
+      const full = 50 * 2_000 * 12; // 1,200,000
+      expect(prorate(full, INTERVAL_MS.ANNUAL, INTERVAL_MS.ANNUAL)).toBe(1_200_000);
+      expect(prorate(full, INTERVAL_MS.ANNUAL + 1, INTERVAL_MS.ANNUAL)).toBe(1_200_001);
+      expect(prorate(full, INTERVAL_MS.ANNUAL - 1, INTERVAL_MS.ANNUAL)).toBe(1_200_000);
+      // 1,234,567 x 11,622,958,903 is 1 more than a multiple of 365 days in ms (~1.4e16, past 2^53). A float
+      // product rounds that 1 away and `Math.ceil` gives 455,014; the exact answer rounds up to 455,015.
+      expect(prorate(1_234_567, 11_622_958_903, INTERVAL_MS.ANNUAL)).toBe(455_015);
+    });
+  });
+
+  describe('upgrade (UPGRADE)', () => {
+    it('charges the price difference for the remaining part of the interval', () => {
+      expect(upgradeAmount(BASIC, PRO, 'MONTHLY', at(15 * DAY_MS), NOW)).toBe(4_000);
+      expect(upgradeAmount(BASIC, PRO, 'ANNUAL', at(73 * DAY_MS), NOW)).toBe(16_000); // 80,000 x 73/365
+    });
+    it('after an early renewal the remainder exceeds one interval, and stays linear', () => {
+      expect(upgradeAmount(BASIC, PRO, 'MONTHLY', at(45 * DAY_MS), NOW)).toBe(12_000);
+    });
+    it('a day-0 upgrade in a 31-day month charges about 103% of the difference (M6-k)', () => {
+      expect(upgradeAmount(BASIC, PRO, 'MONTHLY', at(31 * DAY_MS), NOW)).toBe(Math.ceil((8_000 * 31) / 30));
+    });
+    it('is never negative', () => {
+      expect(upgradeAmount(PRO, BASIC, 'MONTHLY', at(15 * DAY_MS), NOW)).toBe(0);
+      expect(upgradeAmount(BASIC, PRO, 'MONTHLY', at(-DAY_MS), NOW)).toBe(0);
+    });
+  });
+
+  describe('extra seats (EXTRA_SEAT)', () => {
+    it('monthly: qty x seat price x remaining / 30 days', () => {
+      expect(extraSeatAmount(BASIC, 'MONTHLY', 2, at(15 * DAY_MS), NOW)).toBe(2_000);
+    });
+    it('annual: seats at 12 x monthly, prorated over 365 days, rounded up', () => {
+      expect(extraSeatAmount(BASIC, 'ANNUAL', 3, at(100 * DAY_MS), NOW)).toBe(19_727); // 72,000 x 100/365 = 19726.03
+    });
+  });
+
+  describe('period start per effective status', () => {
+    const periodEndsAt = new Date('2027-03-20T00:00:00.000Z');
+    const trialEndsAt = new Date('2027-03-14T00:00:00.000Z');
+
+    it('ACTIVE (early renewal): the current period end', () => {
+      expect(periodStart({ status: 'ACTIVE', trialEndsAt: null, periodEndsAt }, NOW)).toEqual(periodEndsAt);
+    });
+    it('GRACE: the missed period end, so the grace days are paid', () => {
+      const missed = new Date('2027-03-08T00:00:00.000Z');
+      expect(periodStart({ status: 'GRACE', trialEndsAt: null, periodEndsAt: missed }, NOW)).toEqual(missed);
+    });
+    it('TRIALING: max(now, trial end), so unused trial days are kept', () => {
+      expect(periodStart({ status: 'TRIALING', trialEndsAt, periodEndsAt: null }, NOW)).toEqual(trialEndsAt);
+      const ended = new Date('2027-03-01T00:00:00.000Z');
+      expect(periodStart({ status: 'TRIALING', trialEndsAt: ended, periodEndsAt: null }, NOW)).toEqual(NOW);
+    });
+    it.each(['READ_ONLY', 'CANCELLED'] as const)('%s: now', (status) => {
+      expect(periodStart({ status, trialEndsAt, periodEndsAt }, NOW)).toEqual(NOW);
+    });
+    it('falls back to now when the date the status needs is missing', () => {
+      expect(periodStart({ status: 'ACTIVE', trialEndsAt: null, periodEndsAt: null }, NOW)).toEqual(NOW);
+      expect(periodStart({ status: 'TRIALING', trialEndsAt: null, periodEndsAt: null }, NOW)).toEqual(NOW);
+    });
+    it('newPeriod ends one calendar interval after the start', () => {
+      expect(newPeriod({ status: 'TRIALING', trialEndsAt, periodEndsAt: null }, 'MONTHLY', NOW)).toEqual({
+        start: trialEndsAt,
+        end: new Date('2027-04-14T00:00:00.000Z'),
+      });
+      expect(newPeriod({ status: 'GRACE', trialEndsAt: null, periodEndsAt: new Date('2027-01-31T00:00:00.000Z') }, 'MONTHLY', NOW).end).toEqual(
+        new Date('2027-02-28T00:00:00.000Z'),
+      );
+      expect(newPeriod({ status: 'READ_ONLY', trialEndsAt: null, periodEndsAt: null }, 'ANNUAL', NOW).end).toEqual(
+        new Date('2028-03-10T09:00:00.000Z'),
+      );
+    });
+  });
+});

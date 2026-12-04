@@ -26,6 +26,10 @@ const NOT_WRITE_ALLOWLIST = [
   'POST /auth/logout',
   'PATCH /me/locale',
   'POST /sync/commands', // @ReadOnlyCheckedPerCommand: each command is refused, the request is not
+  // D-050/D-051 (Task 4): what a read-only or cancelled company needs to pay, cancel, or ask for its export.
+  'POST /billing/checkout',
+  'POST /billing/cancel',
+  'POST /billing/export-request',
 ];
 
 /** Any route serving a file. D-049: each must be `export`. */
@@ -152,6 +156,7 @@ describe('READ_ONLY enforcement (D-049)', () => {
         exempt: count('exempt'),
       };
       // At Task 3: 84 routes, 4 public; of the rest 30 read, 42 write, 5 export, 3 exempt.
+      // Task 4 adds 11 /billing routes (5 read, 3 write, 3 exempt): 95 routes; 35 read, 45 write, 5 export, 6 exempt.
       expect(counts.write).toBeGreaterThan(30);
       expect(counts.export).toBe(5);
       expect(counts.total).toBe(counts.public + counts.read + counts.write + counts.export + counts.exempt);

@@ -7,6 +7,88 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-051 — Downgrade and cancellation
+
+**Date:** 2026-12-04
+**Status:** Decided (M6, Task 4.)
+
+**Context.** D-048 lets a trial switch plans freely, but nothing moved a paid company to a smaller plan, cancelled a subscription, or recorded a cancelled company's one export request (HANDOVER §6).
+
+**Decision.**
+- **Downgrade** (`POST /billing/plan` with a smaller plan, MANAGEMENT, `write`):
+  - It takes effect immediately, with no refund for the rest of the period. **Ruling M6-d.**
+  - It is allowed only if `activeProjects ≤ newPlan.maxProjects` (null: unlimited) and every active project's active users ≤ `newPlan.seatsPerProject + extraSeats`.
+  - Otherwise it is refused `409 PLAN_DOWNGRADE_BLOCKED` with details `{ activeProjects, maxProjects, projects: [{ id, name }], seatOverflows: [{ projectId, used, total }] }`, which the UI shows as "archive these first". **As implemented**, `projects` lists every ACTIVE project, oldest first, when there are too many, and is empty when the project count fits.
+  - The check (`EntitlementsService.downgradeFit(plan)`) runs under the company lock.
+  - Allowed in TRIALING (any plan, free, D-048) and ACTIVE. In ACTIVE, a plan with a higher price at the current interval is refused `BILLING_ACTION_UNAVAILABLE { status, reason: 'USE_UPGRADE' }`; an equally priced plan counts as a downgrade. In GRACE it is refused `SUBSCRIPTION_RENEWAL_DUE`; in READ_ONLY and CANCELLED the read-only gate refuses it first (`SUBSCRIPTION_READ_ONLY`). The plan is chosen at checkout there.
+  - **As implemented**, any plan change (trial or downgrade) voids every OPEN SUBSCRIPTION, UPGRADE and EXTRA_SEAT invoice (audit `INVOICE_VOIDED`, reason `PLAN_CHANGED`), because they were priced on the old plan. A3 named the trial change and SUBSCRIPTION invoices; this is the superset.
+  - Audit `SUBSCRIPTION_PLAN_CHANGED` `{ before: { planId }, after: { planId, reason: TRIAL | DOWNGRADE } }`. The same action, with `reason: 'UPGRADE'`, records a paid upgrade (D-050).
+- **Cancellation** (`POST /billing/cancel`, MANAGEMENT, `@AllowWhenReadOnly()`, body `{ confirm: true }`, else 422):
+  - The status becomes CANCELLED immediately (§6 "on explicit cancellation"), with `cancelledAt = now` (the injectable clock).
+  - Every OPEN invoice is voided (reason `CANCELLED`). Data is kept and read-only.
+  - **Ruling M6-e:** cancellation is immediate, not at period end. The rest of a paid period is forfeited (client question).
+  - A second cancellation is refused `BILLING_ACTION_UNAVAILABLE { reason: 'ALREADY_CANCELLED' }`.
+  - A later checkout from CANCELLED restores ACTIVE, the period starting at the payment (D-050). `cancelledAt` is kept.
+  - Audit `SUBSCRIPTION_CANCELLED`.
+- **Export request** (`POST /billing/export-request`, MANAGEMENT, `@AllowWhenReadOnly()`, empty body): CANCELLED only, else `BILLING_ACTION_UNAVAILABLE { reason: 'NOT_CANCELLED' }`.
+  - `exportUsed` is checked first: refused `EXPORT_ALREADY_USED`.
+  - It sets `exportRequestedAt` (column added by D-048's migration) once, and is refused `EXPORT_ALREADY_REQUESTED` after that. Audit `EXPORT_REQUESTED`.
+- `POST /billing/plan`, `/cancel` and `/export-request` answer 200 with the billing summary (`billingSummarySchema`).
+
+**Consequences.**
+- A company over the smaller plan's limits must archive projects or deactivate users first; nothing is archived for it.
+- A cancelled company keeps every row; only a payment makes it writable again.
+
+---
+
+## D-050 — Pricing, invoices and what a payment does
+
+**Date:** 2026-12-04
+**Status:** Decided (M6, Task 4.)
+
+**Context.** D-048 moves a subscription through its states, and D-049 refuses a lapsed company's writes, but there was no way to pay: no quote, no invoice, and nothing that turned a payment into a renewal, an upgrade or seats.
+
+**Decision.**
+- **Tables** (D-048's migration): `invoices` (`number` is company-scoped from `companies.nextInvoiceNumber`, read and incremented under the company lock, shown as `INV-000123` by `formatInvoiceNumber`; `kind` SUBSCRIPTION | UPGRADE | EXTRA_SEAT | SETUP_FEE; `status` OPEN | PAID | VOID; `amountKes`; `effect` JSON; `description`) and `payments` (`invoiceId`, `amountKes`, `method`, `provider`, `providerRef`, `providerEventId`, `paidAt`, `recordedById`, `platformAdminId`, `note`). `createdAt`, `paidAt` and `voidedAt` are written from the injectable `Clock`, not the database default.
+- **Prices come from `plans`** (§5). `Plan.extraSeatPriceKes` is the monthly seat price. No price is a code constant.
+- **Quotes** (`apps/api/src/billing/pricing.ts`, pure, explicit `now`; integer shillings × milliseconds, one division, `ceil`, never negative; the product is computed in BigInt because 50 annual seats over a year passes 2^53):
+  - **New period (`SUBSCRIPTION`):** `planPrice(interval) + Σ(ACTIVE projects' extraSeats) × extraSeatPriceKes × (ANNUAL ? 12 : 1)`. **Ruling M6-a:** an annual seat is 12 × monthly; the 10× discount is for plans only.
+    - The period starts at: ACTIVE (early renewal) the current `periodEndsAt`; GRACE the missed `periodEndsAt` (grace days are paid); TRIALING `max(now, trialEndsAt)` (unused trial days are kept); READ_ONLY and CANCELLED `now`. It ends `addInterval(start, interval)`.
+    - In ACTIVE the plan must stay the current one (else `BILLING_ACTION_UNAVAILABLE { reason: 'PLAN_CHANGE_WHILE_ACTIVE' }`); the interval may change, and **as implemented** applies to the row when the invoice is paid. In every other state the checkout picks plan and interval; a plan other than the current one must fit usage (D-051), checked at checkout and again at payment.
+  - **Upgrade (`UPGRADE`, ACTIVE only):** `ceil((newPrice − oldPrice) × remainingMs / intervalMs)`; prices at the current interval; `remainingMs = periodEndsAt − now`, which may exceed one interval after an early renewal; `intervalMs` is 30 or 365 days. **M6-k:** periods are calendar months, so a day-0 upgrade in a 31-day month charges about 103% of the difference; accepted. A plan whose price is not higher is refused `BILLING_ACTION_UNAVAILABLE { reason: 'NOT_AN_UPGRADE' }`. In TRIALING it is refused `BILLING_ACTION_UNAVAILABLE { reason: 'TRIAL_PLAN_CHANGE_IS_FREE' }` (use `POST /billing/plan`). In GRACE it is refused `SUBSCRIPTION_RENEWAL_DUE { status }`; in READ_ONLY and CANCELLED the read-only gate answers `SUBSCRIPTION_READ_ONLY` first, because the route is `write`.
+  - **Extra seats (`EXTRA_SEAT`, ACTIVE only):** `ceil(qty × extraSeatPriceKes × (ANNUAL ? 12 : 1) × remainingMs / intervalMs)` for one ACTIVE project, `qty` 1..50. In TRIALING it is refused `BILLING_ACTION_UNAVAILABLE { reason: 'TRIAL_SEATS_ARE_FREE' }`; GRACE as for an upgrade.
+    - In TRIALING, extra seats change freely through `PATCH /projects/:id` (billed from the first checkout). Outside TRIALING (the effective status, read after the company lock) a PATCH that RAISES `extraSeats` is refused `409 EXTRA_SEATS_PAYMENT_REQUIRED { projectId, status }`. A reduction stays on PATCH (immediate, no refund, must fit). `assertExtraSeatsFit` now returns the value it read under the lock, which decides raise or reduction.
+  - **Setup fee (`SETUP_FEE`):** created only by the platform admin, already paid (D-053).
+  - `GET /billing/quote?kind=…` runs the same pricing and refusals and creates nothing.
+- **One open quote at a time.** Creating a SUBSCRIPTION, UPGRADE or EXTRA_SEAT invoice voids every other OPEN invoice of those kinds (`voidedAt`, audit `INVOICE_VOIDED`, reason `SUPERSEDED`). Each void is compare-and-set on `status = OPEN`.
+- **A3, stale quotes.** A trial PATCH that changes `extraSeats` voids the OPEN SUBSCRIPTION invoices (reason `EXTRA_SEATS_CHANGED`); **as implemented** a reduction outside the trial does too, so a payment never overpays. Archiving a project voids the OPEN SUBSCRIPTION invoices and that project's OPEN EXTRA_SEAT invoices (reason `PROJECT_ARCHIVED`). There is no unarchive path (ARCHIVED never reverts). A plan change voids as D-051 says. `archive()` now takes the company lock before its project row lock, the order the billing paths use.
+- **Applying a payment** (`BillingService.applyPayment(invoiceId, payment)`, in the caller's tenant transaction; Task 5 calls it from the webhook and the platform admin, this task's e2e calls it directly):
+  - With a `providerEventId` (which needs a `provider`), it first takes `pg_advisory_xact_lock(4046, hashtext(provider || ':' || eventId))` and returns `DUPLICATE` without writing if a payment with that event already exists (A1). Then it takes the company lock, then reads the invoice.
+  - The payment row is recorded first, always (audit `PAYMENT_RECORDED`).
+  - It applies only if the invoice is OPEN, `amountKes ≥ invoice.amountKes`, and the re-quote at `Clock.now()` from the row is no more than was paid (A3: SUBSCRIPTION recomputes from the effect's plan and interval and the current ACTIVE projects' seats; EXTRA_SEAT and, **as implemented**, UPGRADE recompute the proration over what is left of the period). The invoice moves OPEN → PAID compare-and-set (audit `INVOICE_PAID`), then:
+    - **SUBSCRIPTION:** status ACTIVE, `planId`/`interval` from the effect, `periodEndsAt = start + interval` with the start recomputed from the row's EFFECTIVE status at payment time (Review Focus 2: quoted in GRACE and paid after grace ended, or quoted in the trial and paid after it ended, starts at now), `graceEndsAt = null`, `cancelledAt` kept. Audit `SUBSCRIPTION_RENEWED`. A plan other than the row's must still fit (D-051).
+    - **UPGRADE:** `planId`, if the subscription is still ACTIVE, still on the plan and interval the quote was made from. Audit `SUBSCRIPTION_PLAN_CHANGED` (`reason: 'UPGRADE'`).
+    - **EXTRA_SEAT:** `project.extraSeats += qty`, if the project still exists and is ACTIVE. Audit `EXTRA_SEATS_PURCHASED`.
+  - Otherwise the payment stays recorded and **unapplied**, the invoice unchanged, with audit `PAYMENT_UNAPPLIED` and an outcome reason: `INVOICE_NOT_OPEN` (VOID or PAID), `SHORT_PAYMENT`, `PRICE_CHANGED` (details `{ quoted, required }`), `PLAN_DOWNGRADE_BLOCKED`, `SUBSCRIPTION_CHANGED`, `PROJECT_NOT_ACTIVE`. Refunds and credits are handled outside the app. **Ruling M6-b.**
+  - It returns `{ outcome: APPLIED | UNAPPLIED | DUPLICATE, paymentId, invoiceId, reason?, details? }`, so Task 5b only logs it. Audits carry `actorId = recordedById ?? null` (system).
+  - **As implemented, "payment time" is `Clock.now()` when it is applied,** not the stored `paidAt`. The two differ only for a payment recorded after the fact; using now means the clock that resolved the status also places the period.
+  - Two payments for one invoice (two events, or a webhook racing a manual payment) serialise on the company lock: one applies, the other is recorded unapplied (`INVOICE_NOT_OPEN`). The OPEN → PAID compare-and-set would hold that even without the lock.
+- **Routes** (`BillingController`, MANAGEMENT unless noted):
+  - `GET /billing/plans` (any role), `GET /billing/summary` (resolved subscription, plan, project and seat usage, open invoices), `GET /billing/quote`, `GET /billing/invoices`, `GET /billing/invoices/:id`: `read`.
+  - `POST /billing/checkout` (201, SUBSCRIPTION invoice), `POST /billing/cancel`, `POST /billing/export-request`: `@AllowWhenReadOnly()`, in the route-inventory allowlist.
+  - `POST /billing/upgrade` (201), `POST /billing/extra-seats` (201), `POST /billing/plan` (200): `write`.
+- **Error code added:** `BILLING_ACTION_UNAVAILABLE` (409, details `{ status, reason }`, en and ar) for the state refusals the brief left unnamed (listed above). The other codes are D-049's.
+- **Audit actions** labelled now (web `settings.json` and `report-labels.ts`): `SUBSCRIPTION_RENEWED`, `SUBSCRIPTION_PLAN_CHANGED`, `SUBSCRIPTION_CANCELLED`, `INVOICE_CREATED`, `INVOICE_VOIDED`, `INVOICE_PAID`, `PAYMENT_RECORDED`, `PAYMENT_UNAPPLIED`, `EXTRA_SEATS_PURCHASED`, `EXPORT_REQUESTED`, `EXPORT_FULFILLED`, `EXPORT_RESET`, `SETUP_FEE_RECORDED`. The last three are written by Tasks 5–6.
+- **No automatic charging.** Renewal is a checkout the company starts. **Ruling M6-c.**
+- **No tax lines.** Q8 (VAT/eTIMS) is open, so invoice amounts are the plan prices as stated.
+
+**Consequences.**
+- A price change in `plans` reaches the next quote; an open quote priced before it is not applied if it no longer covers the re-quote.
+- A stale invoice can be paid at the provider (a VOID invoice cannot be voided there), so unapplied payments need a platform-admin view (Task 6).
+- Invoice descriptions are short English text; the UI should render from `kind` and `effect`.
+
+---
+
 ## D-049 — READ_ONLY enforcement
 
 **Date:** 2026-12-04
