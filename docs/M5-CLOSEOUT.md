@@ -5,9 +5,9 @@ the ledger. Branch `m5-offline`, off `m4b-import-centre` at `647c954` (PR #6, th
 `master` once it merges). Its commits run from the plan (`ad8a0b3`) through the sync endpoint
 (Tasks 1a and 1b), the reference snapshot (Task 2), the local store and offline boot (Task 3), the
 outbox and sync engine (Task 4), offline entry (Task 5), the service worker (Task 6), the sync
-issues page (Task 7), and Task 8: two fixes found by the browser suite (`55def3c`, `5f8df5e`), the
-airplane-mode browser test (`cd7b222`) and this close-out (`git log --oneline 647c954..m5-offline`
-lists them). M5 is HANDOVER section 11: movement entry and transfer receipt work offline against a
+issues page (Task 7), Task 8: two fixes found by the browser suite (`55def3c`, `5f8df5e`), the
+airplane-mode browser test (`cd7b222`) and this close-out, then the final fix wave after the
+whole-branch review (`git log --oneline 647c954..m5-offline` lists them). M5 is HANDOVER section 11: movement entry and transfer receipt work offline against a
 cached reference, entries queue in an outbox, a sync endpoint applies them idempotently, and every
 refusal becomes a sync issue the user edits, retries or discards.
 
@@ -15,26 +15,31 @@ The binding spec is still `HANDOVER.md`. Where this file disagrees with it, HAND
 
 ## State of the suites
 
-Run on `cd7b222`, the browser test commit (this close-out is docs only). Each step was run
-separately, in this order, each green before the next: `pnpm lint`, `pnpm typecheck`, `pnpm build`,
+Run after the final fix wave, on the working tree committed unchanged as its code and test commits
+(the docs commit that records these counts changes no code). Each step was run separately, in this
+order, each green before the next: `pnpm lint`, `pnpm typecheck`, `pnpm build`,
 `pnpm --filter @raseed/shared test`, `pnpm --filter @raseed/api test`,
 `pnpm --filter @raseed/web test -- --maxWorkers=2 --minWorkers=1`, `pnpm --filter @raseed/api test:e2e`,
-`pnpm test:e2e:guard`, `pnpm test:e2e:browser`. The API e2e suite and the browser suite share the
-test database (the API suite truncates it), so run them one after the other, never at once.
+`pnpm test:e2e:guard`, `pnpm exec playwright test` (all specs). The API e2e suite and the browser
+suite share the test database (the API suite truncates it), so run them one after the other, never
+at once.
 
 | suite | count | command |
 |---|---|---|
 | lint, typecheck, build | clean (`logical-css: ok`, `check-sw: ok`) | `pnpm lint`, `pnpm typecheck`, `pnpm build` |
-| shared | 234 across 19 files | `pnpm --filter @raseed/shared test` |
-| api unit | 411 across 39 suites | `pnpm --filter @raseed/api test` |
-| web | 806 across 60 files | `pnpm --filter @raseed/web test -- --maxWorkers=2 --minWorkers=1` |
-| api e2e | 849 across 45 suites | `pnpm --filter @raseed/api test:e2e` |
+| shared | 236 across 19 files | `pnpm --filter @raseed/shared test` |
+| api unit | 412 across 39 suites | `pnpm --filter @raseed/api test` |
+| web | 819 across 60 files | `pnpm --filter @raseed/web test -- --maxWorkers=2 --minWorkers=1` |
+| api e2e | 852 across 45 suites | `pnpm --filter @raseed/api test:e2e` |
 | database guard | 5 | `pnpm test:e2e:guard` |
-| browser | 11 (the 10 from M0–M4b, plus 1 in `e2e/m5-offline.spec.ts`) | `pnpm test:e2e:browser` |
+| browser | 11 (the 10 from M0–M4b, plus 1 in `e2e/m5-offline.spec.ts`) | `pnpm exec playwright test` |
 
-2,316 tests (234 + 411 + 806 + 849 + 5 + 11), from 2,077 at the end of M4b. Lint to api e2e ran on
-the working tree that was then committed unchanged as `55def3c`, `5f8df5e` and `cd7b222`; the guard and
-the browser suite ran on `cd7b222` itself.
+2,335 tests (236 + 412 + 819 + 852 + 5 + 11), from 2,316 at Task 8 (`cd7b222`) and 2,077 at the
+end of M4b. The final wave added 19: shared 2 (forward-compatible result statuses), api unit 1 (413
+`REQUEST_TOO_LARGE` from the filter), web 13 (the engine's size split, halving, set-aside and
+unknown-status cases, the snapshot read inside the refresh, `SYNC_STUCK` and `SYNC_ID_CONFLICT` on
+the sync page, the changed-user refusal on movement entry and transfer receive, `expectUserId` on all
+seven entry calls), api e2e 3 (2 MB accepted on the sync route, 413 past it, 100 KB kept elsewhere).
 
 Two things the browser suite found in Task 8, each fixed in its own commit before the test:
 
@@ -145,6 +150,27 @@ print real PDFs and need the API's Chromium (`pnpm --filter @raseed/api exec pla
 
   The spec was shown RED by skipping step 3: the issue of 70 was then APPLIED.
 
+- **Final fix wave (after the whole-branch review).** Two Important findings fixed, with the minors
+  and Task 8's carry-overs:
+  - **A stuck head command no longer wedges the queue (I-1, Ruling F-1).** `POST /sync/commands`
+    parses bodies up to 2 MB (the 100 KB default stays everywhere else), and a body past its limit is
+    413 `REQUEST_TOO_LARGE` instead of 500 (D-044). Before, a 50-entry batch over 100 KB came back as
+    500, which the engine retried unchanged forever. The engine splits batches by UTF-8 size (about
+    1 MB) as well as count, halves a batch refused as a whole with a 4xx (not 401, 408 or 429), and
+    moves an entry refused alone, or left unanswered three runs in a row as the head, to the sync
+    issues as `SYNC_STUCK`, whole, with the last error (D-046).
+  - **Online entry refuses a changed user (I-2, Ruling F-2).** The six movement creates and transfer
+    receive carry `expectUserId`; a refresh that adopts another tab's sign-in refuses with
+    `USER_CHANGED` (shown; nothing recorded or queued) instead of replaying the entry as the other
+    user. A `SYNC_ID_CONFLICT` issue offers Discard, and Retry only behind a "may already be
+    recorded" confirmation (Ruling F-3).
+  - Minors: the reference refresh reads the sign-in snapshot inside its write transaction (M-1); the
+    D-047 wording of `check-sw` (it fails the build, never skips; M-2); result statuses a client does
+    not know leave the command queued (M-3); `retryIssue` requires the user (M-4); `SYNC_WRONG_DEVICE`
+    wording (M-5); the movements index note below (M-6). The browser spec takes the refused entry's
+    day from the command it sent, and asserts the issue of 70 was recorded before the issue of 60
+    (C-3).
+
 ## Decisions added this milestone
 
 `docs/DECISIONS.md` now runs D-001 to D-047. All four M5 entries are present, each as built:
@@ -186,18 +212,22 @@ print real PDFs and need the API's Chromium (`pnpm --filter @raseed/api exec pla
 2. **A native Arabic speaker's review of every new M5 string** (welcome, not blocking: D-029
    accepted the Arabic copy as is): `apps/web/src/locales/ar/offline.json` whole (with its six-form
    plurals), and in `errors.json` `SYNC_WRONG_DEVICE`, `SYNC_BATCH_TOO_LARGE`, `SYNC_UNKNOWN_TYPE`,
-   `SYNC_ID_CONFLICT`.
+   `SYNC_ID_CONFLICT`, and from the final fix wave `REQUEST_TOO_LARGE`, `SYNC_STUCK` and
+   `USER_CHANGED` (with `SYNC_WRONG_DEVICE` and `SYNC_ID_CONFLICT` reworded).
 3. **D-044 to D-047 as definitions to confirm with the client** (each stays as built under the same
    owner delegation as D-029 unless the client reverses it): offline covers movement entry and
    transfer receipt only (§11); the server is authoritative and nothing is dropped; only the user
    discards a sync issue; dispatch, corrections, edit requests and admin need a connection.
-4. **The controller's rulings, for you to check.** They were made during execution and are recorded
-   here in full, as the ledger has them, each with what it costs if it is wrong where one was given:
+4. **The controller's rulings, for you to check.** They were made during execution and are quoted
+   here verbatim from the ledger, each with what it costs if it is wrong where one was given. Where
+   the build went further than a ruling's words, an italic note after it says so; the ruling itself is
+   left as recorded (a "fix round" ruling was fixed in that round):
 
    Pre-flight:
    - **Ruling M5-P1:** back-date stays judged on server time at sync (§7.2 cannot be bypassed by device clock); client warns near the limit; client question recorded — cost if wrong: a grace-window rule later.
    - **Ruling M5-P2:** offline mode opens without authentication from a non-secret snapshot (no token at rest); server re-checks on sync — cost if wrong: add an offline PIN later.
-   - **Ruling M5-P3:** reference balances via one aggregate query, early check warns when cache older than 1 h — cost if wrong: a stricter check. (As built, the balances read `item_balances`, Ruling T2-a.)
+   - **Ruling M5-P3:** reference balances via one aggregate query, early check warns when cache older than 1 h — cost if wrong: a stricter check.
+     *As built:* the balances read `item_balances` (Ruling T2-a).
 
    Task 1a (sync table and endpoint):
    - **Ruling T1a-a:** audit_logs.requestId widened 64→128 (composite request:command id) — accepted.
@@ -207,13 +237,14 @@ print real PDFs and need the API's Chromium (`pnpm --filter @raseed/api exec pla
 
    Task 1b (`clientCommandId` on the online endpoints):
    - **Ruling T1b-a:** id reused by another user/type → 409 SYNC_ID_CONFLICT online, REJECTED in sync.
-   - **Ruling T1b-b:** same id on a different transfer's receive URL must be 409 SYNC_ID_CONFLICT, not the other transfer — went into the fix round (both paths). As built after fix round 2: a recorded id whose TRANSFER_RECEIVE payload names no string `transferId` is also REJECTED `SYNC_ID_CONFLICT`, never DUPLICATE, and transfer ids compare case-insensitively.
-   - **Ruling T1b-c:** corrections/imports accept but ignore clientCommandId (shared schema) — accepted, recorded in D-044; cost if wrong: replay protection for corrections later.
+   - **Ruling T1b-b:** same id on a different transfer's receive URL must be 409 SYNC_ID_CONFLICT, not the other transfer — goes into the fix round.
+     *As built after fix round 2:* a recorded id whose TRANSFER_RECEIVE payload names no string `transferId` is also REJECTED `SYNC_ID_CONFLICT`, never DUPLICATE, and transfer ids compare case-insensitively.
+   - **Ruling T1b-c:** corrections/imports accept but ignore clientCommandId (shared schema) — accepted, record in D-044; cost if wrong: replay protection for corrections later.
 
    Task 2 (reference snapshot):
-   - **Ruling T2-a:** balances must read item_balances (the stored figure availableQty reads), not re-sum movements — one rule per field; a second replay rule would drift. Fixed in the fix round.
+   - **Ruling T2-a:** balances must read item_balances (the stored figure availableQty reads), not re-sum movements — one rule per field; a second replay rule would drift. Fix round.
    - **Ruling T2-b:** returnable issues only for STOREKEEPER/STORES_MANAGER (online endpoint roles) — accepted.
-   - **Ruling T2-c:** offline return list 500/project, 90 days vs online 50/ledger — accepted, known gap below.
+   - **Ruling T2-c:** offline return list 500/project, 90 days vs online 50/ledger — accepted, known gap in close-out.
    - **Ruling T2-d:** active-item filter applied in memory, not SQL join (join measured 1.5 s) — accepted.
    - **Ruling T2-e:** perf asserts best of 3 requests (one unexplained 2 s outlier in a full run) — accepted; a real slow query still fails; cost if wrong: a missed one-off stall.
 
@@ -221,19 +252,19 @@ print real PDFs and need the API's Chromium (`pnpm --filter @raseed/api exec pla
    - **Ruling T3-a:** refresh UNAUTHENTICATED also clears snapshot+reference (outbox kept) — accepted; signed-out is signed-out.
    - **Ruling T3-b:** offline sign-out sets logoutPending; next online boot calls /auth/logout — accepted (shared phone).
    - **Ruling T3-c:** refresh NETWORK after 401 keeps session, throws NETWORK — accepted.
-   - **Ruling T3-d:** ask persistent storage also after a boot refresh when never asked — fixed in the fix round.
-   - **Ruling T3-e:** needs-connection page shows "Record a movement" only to entry roles — fixed in the fix round.
+   - **Ruling T3-d:** ask persistent storage also after a boot refresh when never asked — fix round.
+   - **Ruling T3-e:** needs-connection page shows "Record a movement" only to entry roles — fix round.
 
    Task 4 (outbox, engine, indicator):
-   - **Ruling T4-a:** staleness must be measured from a device-clock fetchedAt stored at download, not server asOf vs device now (clock-offset proof) — fixed in the fix round.
+   - **Ruling T4-a:** staleness must be measured from a device-clock fetchedAt stored at download, not server asOf vs device now (clock-offset proof) — fix round.
    - **Ruling T4-b:** accepted extras — refresh whenever signed in online; early check counts only signed-in user's queue; no cache → warn; any 401 stops engine; cut-short batch ends the run.
 
    Task 5 (offline entry):
    - **Ruling T5-a:** earlyBalanceCheck imported from outbox.ts — accepted.
    - **Ruling T5-b:** client id added only under OfflineProvider (always present in app) — accepted.
    - **Ruling T5-c:** after a NETWORK-failed POST the early check only warns — accepted (the POST may have landed).
-   - **Ruling T5-d:** REVERSED — transfer receive IS back-date checked (transfers.service.ts:278 → insertMovement:528); B6 warning applies to receive too — fixed in the fix round.
-   - **Ruling T5-e:** offline, /transfers must list cached incoming transfers so a storekeeper can reach one without a direct link — fixed in the fix round.
+   - **Ruling T5-d:** REVERSED — transfer receive IS back-date checked (transfers.service.ts:278 → insertMovement:528); B6 warning applies to receive too — fix round.
+   - **Ruling T5-e:** offline, /transfers must list cached incoming transfers so a storekeeper can reach one without a direct link — fix round.
    - **Ruling T5-f:** correct/request modes refuse while outbox non-empty ("sync first") — a replacement must not overtake queued entries; cost if wrong: a correction waits for a sync.
    - **Ruling T5-g:** hasPending storage error → true (queue), never let a direct POST jump.
 
@@ -249,12 +280,21 @@ print real PDFs and need the API's Chromium (`pnpm --filter @raseed/api exec pla
    - **Ruling T7-e:** Request approval on /sync exempt from sync-first (request about the refused entry itself).
    - **Ruling T7-f:** test-after with stash-proven RED accepted for Tasks 4–7 (recorded for the close-out).
 
-   Task 8 (this task), choices made in it:
-   - The outbox holds 11 commands at reconnect, not 10: the 10 movements of §16's row plus the
-     transfer receipt the brief adds. 10 apply and 1 is refused; after Edit and retry all 11 are in.
-   - The stores manager also receives 50 after the issue of 60, so the refusal is the added-negative
-     shape B8 names; without it the pre-check shape is the only one reachable (see step 6 above).
-   - Two fixes outside the test (`55def3c`, `5f8df5e`), each described under the suites above.
+   Task 8 (the airplane-mode test and close-out):
+   - **Ruling T8m-a:** three out-of-brief fixes accepted (browser build NODE_ENV=production; header wrap at 360px; lint:rtl ignores on /sync).
+   - **Ruling T8m-b:** setOffline sufficed in Chromium; no /api route block.
+   - **Ruling T8m-c:** tick HANDOVER §17 "Calculations protected (server-side only)" — every stored figure is computed and validated server-side; the offline client's balance check is advisory only (server re-checks every command). Goes in the final fix wave.
+     *Done in the final fix wave:* ticked in HANDOVER §17 (below, "What is deferred").
+   - Choices made in Task 8 itself: the outbox holds 11 commands at reconnect, not 10 (the 10
+     movements of §16's row plus the transfer receipt the brief adds; 10 apply and 1 is refused, and
+     after Edit and retry all 11 are in); the stores manager also receives 50 after the issue of 60, so
+     the refusal is the added-negative shape B8 names (see step 6 above).
+
+   Final fix wave:
+   - **Ruling F-1:** SYNC_STUCK after 3 runs stuck at the same head / single-command 4xx → issue (whole command kept) — cost if wrong: manual Retry for an entry the server would later accept.
+   - **Ruling F-2:** online entry POSTs carry expectUserId; changed user refuses — cost if wrong: one refused submit after a cross-tab sign-in.
+   - **Ruling F-3:** SYNC_ID_CONFLICT Retry behind a "may already be recorded" confirmation.
+
 5. **Deployment items, still M7 launch requirements** (unchanged from M4b): the shared rate-limit
    store, `TRUST_PROXY` at the platform's hop count, a per-account failed-login counter, and Chromium
    in the API's Docker image.
@@ -286,14 +326,23 @@ print real PDFs and need the API's Chromium (`pnpm --filter @raseed/api exec pla
 - **Not offline, by §11:** dispatch, corrections and edit requests, cancellation, reports, imports
   and every admin screen need a connection. HANDOVER §17's "Works online and offline" is ticked with
   that residue.
-- **"Calculations protected (server-side only)" in §17 is still unticked.** `docs/M4B-CLOSEOUT.md`
-  deferred it to M5 with the offline work. M5 keeps every calculation on the server (the client's
-  early balance check is advice; the server re-checks and is authoritative), but this task was asked
-  to tick only "Works online and offline", so the decision to tick it is left to you.
+- **"Calculations protected (server-side only)" in §17 is now ticked (Ruling T8m-c, final fix
+  wave).** `docs/M4B-CLOSEOUT.md` deferred it to M5 with the offline work. Every stored figure is
+  computed and validated server-side; the offline client's early balance check is advisory only, and
+  the server re-checks every synced command. HANDOVER §17 carries the note.
 - **M6**: subscriptions and READ_ONLY blocking. The sync endpoint is a write and will need the same
   guard as the online endpoints it calls (it runs their service methods, so a guard there covers it).
+  Mind the client (Ruling F-1): a READ_ONLY refusal must come back per command (REJECTED, as the
+  service-level guard would give), or as a status the engine treats as transient. A whole-request
+  403 or 402 would make the engine narrow every batch and set each queued entry aside as
+  `SYNC_STUCK`, one by one.
 - **M7**: the migration script, transfer and element-case mappings, the performance pass, backup and
   restore, and the Railway deployment with Chromium (unchanged from M4b).
+- **The movements index is built without `CONCURRENTLY` (final wave M-6).** The M5 migration
+  (`20261204090000_m5_sync_commands`) drops the global unique index on `movements.clientCommandId` and
+  creates `movements_companyId_clientCommandId_idx` with a plain `CREATE INDEX`, which blocks writes
+  to `movements` while it builds. That is fine at pilot size. The M7 production migration should
+  consider `CREATE INDEX CONCURRENTLY` (outside a transaction) if `movements` is large by then.
 
 ## To resume
 
