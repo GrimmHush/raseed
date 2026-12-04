@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- lang and dir are placeholders; i18n sets both before first paint. -->
-<html lang="ar" dir="rtl">
+<html lang="en" dir="ltr"> <!-- logical-css-ignore: static default document direction -->
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -8,10 +8,10 @@
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>Raseed</title>
     <script>
-      // Arabic is the static default above. Flip to English before first paint for
+      // English is the static default above. Flip to Arabic before first paint for
       // users who chose it; the key must match LOCALE_STORAGE_KEY (pinned by a test).
-      try { if (localStorage.getItem('raseed.locale') === 'en') {
-        document.documentElement.lang = 'en'; document.documentElement.dir = 'ltr'; /* logical-css-ignore: sets the document direction for English */
+      try { if (localStorage.getItem('raseed.locale') === 'ar') {
+        document.documentElement.lang = 'ar'; document.documentElement.dir = 'rtl'; /* logical-css-ignore: sets the document direction for Arabic */
       } } catch (e) {}
     </script>
   </head>
