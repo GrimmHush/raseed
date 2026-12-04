@@ -136,7 +136,18 @@ describe('parseEnv', () => {
       expect(() => parseEnv({ ...base, NODE_ENV: 'production', PAYMENT_PROVIDER: 'fake', FAKE_PAYMENT_SECRET: fakeSecret })).toThrow(
         /PAYMENT_PROVIDER: .*production/,
       );
-      expect(parseEnv({ ...base, NODE_ENV: 'production', PAYMENT_PROVIDER: 'paystack', PAYSTACK_SECRET_KEY: 'sk_live_x' }).NODE_ENV).toBe('production');
+      expect(
+        parseEnv({
+          ...base,
+          NODE_ENV: 'production',
+          TRUST_PROXY: '1',
+          CORS_ORIGINS: 'https://app.raseed.example',
+          PUBLIC_WEB_URL: 'https://app.raseed.example',
+          DATABASE_URL: `${base.DATABASE_URL}&connection_limit=10`,
+          PAYMENT_PROVIDER: 'paystack',
+          PAYSTACK_SECRET_KEY: 'sk_live_x',
+        }).NODE_ENV,
+      ).toBe('production');
     });
 
     it('M6: refuses fake unless NODE_ENV is EXPLICITLY development or test: an unset or empty NODE_ENV is refused', () => {
@@ -147,6 +158,86 @@ describe('parseEnv', () => {
       );
       // Without the fake provider an unset NODE_ENV still boots as development.
       expect(parseEnv({ ...base, PAYMENT_PROVIDER: 'paystack', PAYSTACK_SECRET_KEY: 'sk_test_x' }).NODE_ENV).toBe('development');
+    });
+  });
+  describe('production guard (M7)', () => {
+    const prod = {
+      ...base,
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgresql://raseed_app:p@db:5432/raseed?schema=public&connection_limit=10',
+      JWT_ACCESS_SECRET: 'a'.repeat(32),
+      JWT_REFRESH_SECRET: 'b'.repeat(32),
+      PLATFORM_JWT_SECRET: 'p'.repeat(32),
+      TRUST_PROXY: '1',
+      CORS_ORIGINS: 'https://app.raseed.example',
+      PUBLIC_WEB_URL: 'https://app.raseed.example',
+    };
+
+    it('accepts a sound production configuration', () => {
+      expect(parseEnv(prod).NODE_ENV).toBe('production');
+    });
+
+    it.each(['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET', 'PLATFORM_JWT_SECRET'])('refuses a dev-only %s in production', (name) => {
+      expect(() => parseEnv({ ...prod, [name]: `dev-only-${'x'.repeat(30)}` })).toThrow(new RegExp(`${name}: .*dev-only`));
+      // Outside production a dev-only secret is what the checked-in .env uses.
+      expect(parseEnv({ ...prod, NODE_ENV: 'development', [name]: `dev-only-${'x'.repeat(30)}` }).NODE_ENV).toBe('development');
+    });
+
+    it('refuses a secret shorter than 32 in production', () => {
+      expect(() => parseEnv({ ...prod, PLATFORM_JWT_SECRET: 'short' })).toThrow(/PLATFORM_JWT_SECRET/);
+    });
+
+    it('refuses two secrets that are equal', () => {
+      expect(() => parseEnv({ ...prod, JWT_REFRESH_SECRET: prod.JWT_ACCESS_SECRET })).toThrow(/must differ/);
+      expect(() => parseEnv({ ...prod, PLATFORM_JWT_SECRET: prod.JWT_ACCESS_SECRET })).toThrow(/PLATFORM_JWT_SECRET/);
+    });
+
+    it('refuses TRUST_PROXY=0 in production (behind a proxy every client shares one rate-limit bucket)', () => {
+      expect(() => parseEnv({ ...prod, TRUST_PROXY: '0' })).toThrow(/TRUST_PROXY: .*production/);
+      expect(() => parseEnv({ ...prod, TRUST_PROXY: undefined })).toThrow(/TRUST_PROXY: .*production/);
+      expect(() => parseEnv({ ...prod, TRUST_PROXY: '00' })).toThrow(/TRUST_PROXY: .*production/);
+      expect(() => parseEnv({ ...prod, TRUST_PROXY: ' 0' })).toThrow(/TRUST_PROXY/);
+      expect(parseEnv({ ...prod, TRUST_PROXY: '2' }).TRUST_PROXY).toBe(2);
+    });
+
+    it('refuses a non-https PUBLIC_WEB_URL or CORS origin in production', () => {
+      expect(() => parseEnv({ ...prod, PUBLIC_WEB_URL: 'http://app.raseed.example' })).toThrow(/PUBLIC_WEB_URL: .*https/);
+      expect(() => parseEnv({ ...prod, CORS_ORIGINS: 'https://app.raseed.example,http://other.example' })).toThrow(/CORS_ORIGINS: .*https/);
+    });
+
+    it('allows http only for the exact hosts localhost and 127.0.0.1 (the staging smoke test, A3)', () => {
+      const local = { ...prod, CORS_ORIGINS: 'http://localhost:8080', PUBLIC_WEB_URL: 'http://localhost:8080' };
+      expect(parseEnv(local).CORS_ORIGINS).toEqual(['http://localhost:8080']);
+      expect(parseEnv({ ...local, CORS_ORIGINS: 'http://127.0.0.1:8080' }).NODE_ENV).toBe('production');
+      expect(() => parseEnv({ ...local, PUBLIC_WEB_URL: 'http://localhost.evil.example' })).toThrow(/PUBLIC_WEB_URL/);
+      expect(() => parseEnv({ ...local, CORS_ORIGINS: 'http://localhost@evil.example' })).toThrow(/CORS_ORIGINS/);
+      expect(() => parseEnv({ ...local, PUBLIC_WEB_URL: 'http://staging.example:8080' })).toThrow(/PUBLIC_WEB_URL/);
+    });
+
+    it('refuses an app DATABASE_URL without connection_limit in production', () => {
+      expect(() => parseEnv({ ...prod, DATABASE_URL: 'postgresql://raseed_app:p@db:5432/raseed?schema=public' })).toThrow(/DATABASE_URL: .*connection_limit/);
+    });
+
+    it.each(['0', '00'])('refuses connection_limit=%s in production (a pool of zero serves nothing)', (zero) => {
+      expect(() => parseEnv({ ...prod, DATABASE_URL: `postgresql://raseed_app:p@db:5432/raseed?schema=public&connection_limit=${zero}` })).toThrow(/DATABASE_URL: .*connection_limit/);
+      expect(parseEnv({ ...prod, DATABASE_URL: 'postgresql://raseed_app:p@db:5432/raseed?connection_limit=1' }).NODE_ENV).toBe('production');
+    });
+
+    it('lists every problem at once', () => {
+      let message = '';
+      try {
+        parseEnv({
+          ...prod,
+          JWT_ACCESS_SECRET: `dev-only-${'x'.repeat(30)}`,
+          TRUST_PROXY: '0',
+          PUBLIC_WEB_URL: 'http://app.raseed.example',
+          CORS_ORIGINS: 'http://app.raseed.example',
+          DATABASE_URL: 'postgresql://raseed_app:p@db:5432/raseed',
+        });
+      } catch (e) {
+        message = (e as Error).message;
+      }
+      for (const name of ['JWT_ACCESS_SECRET', 'TRUST_PROXY', 'PUBLIC_WEB_URL', 'CORS_ORIGINS', 'DATABASE_URL']) expect(message).toContain(name);
     });
   });
 });

@@ -1,0 +1,22 @@
+# Build context for apps/api/Dockerfile and apps/web/Dockerfile (both build from the repo root).
+# Never ship: secrets, customer source data, script output, local builds and installs.
+.git
+.github
+.claude
+.superpowers
+.sdd-workspace-path
+.env
+.env.*
+**/.env
+**/.env.*
+docs
+out
+e2e
+test-results
+playwright-report
+coverage
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/*.log
+*.md

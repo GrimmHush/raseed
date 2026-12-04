@@ -1,14 +1,15 @@
+import path from 'node:path';
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
 import type ExcelJS from 'exceljs';
 import { dayInZone, parseImportDate, type ImportCell, type ImportIssue, type ImportKindValue } from '@raseed/shared';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { forgeAccess, makeTenant, type Tenant } from './helpers/tenants';
-import { cellsOf, readDirectory, readLog, templateWorkbook, type LogRows } from './helpers/pilot-to-template';
+import { cellsOf, readDirectory, readLog, templateWorkbook, type LogRows } from '../scripts/pilot/convert';
 
 /**
  * Pilot smoke (HANDOVER section 14, A6): the client's real workbooks, converted to the templates
- * cell for cell by `helpers/pilot-to-template.ts`, go through upload, the issue report, a fix pass
+ * cell for cell by `scripts/pilot/convert.ts`, go through upload, the issue report, a fix pass
  * and commit. Every expected count is measured from the source in this file, never hard-coded.
  * A fix pass touches only what the job's issues (the issue report's content) name.
  *
@@ -17,6 +18,8 @@ import { cellsOf, readDirectory, readLog, templateWorkbook, type LogRows } from 
  * consolidated log, where D-042's negative ledgers are.
  */
 
+/** The client's workbooks (HANDOVER section 14). */
+const PILOT_DIR = path.resolve(__dirname, '../../../docs/source');
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 /**
  * Ruling T8-c: the clock is pinned to the day the counts in docs/M4B-CLOSEOUT.md were measured, so the
@@ -156,7 +159,7 @@ describe('imports: the pilot workbooks end to end (section 14, A6)', () => {
   const errorRows = (issues: ImportIssue[]) => new Set(errors(issues).map((i) => i.row));
 
   it('ITEMS: the directory reports its blank names, then a fix pass of what the report names commits', async () => {
-    const dir = await readDirectory();
+    const dir = await readDirectory(PILOT_DIR);
     const blankName = dir.rows.filter((r) => isBlank(r['nameEn'])).length;
     const blankUnit = dir.rows.filter((r) => isBlank(r['unit'])).length;
 
@@ -258,11 +261,11 @@ describe('imports: the pilot workbooks end to end (section 14, A6)', () => {
 
   it('MOVEMENTS, OSTREA: the site log reports its dates and codes, then the rows without errors commit', async () => {
     // A6: the site log holds no negative ledger.
-    expect(await importLog('OSTREA', await readLog('OSTREA_SITE', null))).toEqual({ negatives: 0 });
+    expect(await importLog('OSTREA', await readLog(PILOT_DIR, 'OSTREA_SITE', null))).toEqual({ negatives: 0 });
   }, 300_000);
 
   it('MOVEMENTS, SYMPHONY: the consolidated log commits its negative history with the acknowledgement (D-042)', async () => {
-    const { negatives } = await importLog('SYMPHONY', await readLog('CONSOLIDATED', 'SYMPHONY'));
+    const { negatives } = await importLog('SYMPHONY', await readLog(PILOT_DIR, 'CONSOLIDATED', 'SYMPHONY'));
     expect(negatives).toBeGreaterThan(0);
   }, 300_000);
 });

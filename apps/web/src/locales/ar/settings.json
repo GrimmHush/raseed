@@ -34,6 +34,12 @@
     "limitReached": "بلغت الحد الأقصى للمشاريع في خطتك. رقِّ خطتك أو أرشف مشروعاً لإضافة آخر.",
     "manageLists": "القوائم",
     "manageListsLabel": "قوائم {{name}}",
+    "archive": "أرشفة",
+    "archiveLabel": "أرشفة {{name}}",
+    "archiveConfirmLabel": "تأكيد أرشفة {{name}}",
+    "archiveConfirm": "هل تريد أرشفة {{name}}؟ لن يُحتسب بعد ذلك ضمن خطتك ولن يمكن تعديله.",
+    "archiveConfirmButton": "أرشفة المشروع",
+    "archiveCancel": "إلغاء",
     "settingsLabel": "إعدادات {{name}}",
     "requireApprovalOverPlan": "الصرف فوق المخطط يحتاج موافقة",
     "storekeeperCanEnterPrices": "أمين المخزن يُدخل الأسعار"

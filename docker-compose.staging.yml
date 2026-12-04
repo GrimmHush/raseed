@@ -1,0 +1,77 @@
+# A local, production-shaped stack (M7): the two production images and Postgres, wired the way Railway
+# runs them. Two users, each under its own project name, so neither can touch the dev database
+# (raseed-postgres, host port 5433, volume raseed-pgdata) or the other's volume:
+#
+#   scripts/staging-up.sh / staging-down.sh   project raseed-staging: the persistent client-review stack
+#                                             behind a Cloudflare quick tunnel (docs/OPERATIONS.md)
+#   scripts/staging-smoke.sh                  project raseed-staging-smoke: throwaway, removed on exit
+#
+# Every password and secret is a variable the scripts generate (the review stack keeps its own in
+# out/staging/secrets.env); nothing is committed. Only the web origin is published (localhost:8080).
+# STAGING_PUBLIC_URL and STAGING_TRUST_PROXY default to the smoke test's values: curl plays Railway's
+# edge there, hence TRUST_PROXY=2.
+
+# Pinned, so the stack stays isolated even when -p is forgotten: without it, a bare
+# `docker compose -f docker-compose.staging.yml up` from the repo root would join the dev project
+# (both files define a `postgres` service) and recreate the dev database container.
+name: raseed-staging
+
+x-api-env: &api-env
+  NODE_ENV: production
+  PORT: '3000'
+  TRUST_PROXY: ${STAGING_TRUST_PROXY:-2}
+  DATABASE_URL: postgresql://raseed_app:${STAGING_APP_PASSWORD:?}@postgres:5432/raseed?schema=public&connection_limit=10
+  MIGRATION_DATABASE_URL: postgresql://raseed_owner:${STAGING_OWNER_PASSWORD:?}@postgres:5432/raseed?schema=public
+  AUTH_DATABASE_URL: postgresql://raseed_auth:${STAGING_AUTH_PASSWORD:?}@postgres:5432/raseed?schema=public&connection_limit=5
+  PLATFORM_DATABASE_URL: postgresql://raseed_platform:${STAGING_PLATFORM_PASSWORD:?}@postgres:5432/raseed?schema=public&connection_limit=5
+  JWT_ACCESS_SECRET: ${STAGING_JWT_ACCESS_SECRET:?}
+  JWT_REFRESH_SECRET: ${STAGING_JWT_REFRESH_SECRET:?}
+  PLATFORM_JWT_SECRET: ${STAGING_PLATFORM_JWT_SECRET:?}
+  CORS_ORIGINS: ${STAGING_PUBLIC_URL:-http://localhost:8080}
+  PUBLIC_WEB_URL: ${STAGING_PUBLIC_URL:-http://localhost:8080}
+  MAIL_FROM: no-reply@staging.example.com
+  # PAYMENT_PROVIDER unset: no card provider, manual payments only (config/env.ts).
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${STAGING_PG_PASSWORD:?}
+      POSTGRES_DB: raseed
+    volumes:
+      - staging-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d raseed']
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    image: raseed-staging-api
+    environment: *api-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    image: raseed-staging-web
+    environment:
+      PORT: '8080'
+      API_UPSTREAM: api:3000
+    # Loopback only: cloudflared and the smoke test connect from this machine. On all interfaces a LAN
+    # host could reach Caddy directly, one hop short of the measured chain, and choose its recorded IP.
+    ports:
+      - '127.0.0.1:8080:8080'
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  staging-pgdata:

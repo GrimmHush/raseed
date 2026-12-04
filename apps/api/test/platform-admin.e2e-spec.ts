@@ -9,6 +9,7 @@ import {
   ERROR_CODES,
   invoiceSchema,
   PLATFORM_TOKEN_TTL_SECONDS,
+  Role,
   platformCompanyDetailSchema,
   platformCompanyListSchema,
   platformLoginResultSchema,
@@ -16,6 +17,8 @@ import {
   platformUnmatchedEventsSchema,
   TRIAL_DAYS,
 } from '@raseed/shared';
+import { BillingService } from '../src/billing/billing.service';
+import { PrismaService } from '../src/prisma/prisma.service';
 import { PasswordService } from '../src/auth/password.service';
 import { resetEnvCache } from '../src/config/env';
 import { PlatformDirectoryService } from '../src/platform/platform-directory.service';
@@ -244,6 +247,68 @@ describe('platform admin (D-053)', () => {
       const paid = await ctx.owner.auditLog.findFirstOrThrow({ where: { companyId, action: 'INVOICE_PAID' } });
       expect(paid.actorId).toBeNull();
       expect(paid.requestId).not.toBeNull();
+    });
+
+    it('records the platform admin on every effect audit of a manual payment, and reads "Platform admin" in the audit log; a tenant-side payment reads "System"', async () => {
+      const token = await adminToken();
+      const manual = (inv: { id: string; amountKes: number }, amountKes: number, reference: string) =>
+        bearer(http().post(`/platform/companies/${companyId}/payments`), token)
+          .send({ invoiceId: inv.id, amountKes, method: 'BANK_TRANSFER', reference, paidAt: T0.toISOString() })
+          .expect(200);
+      const auth = (r: request.Test) => bearer(r, founder);
+
+      // SUBSCRIPTION: INVOICE_PAID + SUBSCRIPTION_RENEWED.
+      const first = await checkout();
+      expect(platformPaymentResultSchema.parse((await manual(first, first.amountKes, 'R-1')).body).outcome).toBe('APPLIED');
+      // UPGRADE: SUBSCRIPTION_PLAN_CHANGED.
+      const up = invoiceSchema.parse((await auth(http().post('/billing/upgrade')).send({ planId: 'PROFESSIONAL' }).expect(201)).body);
+      expect(platformPaymentResultSchema.parse((await manual(up, up.amountKes, 'R-2')).body).outcome).toBe('APPLIED');
+      // EXTRA_SEAT: EXTRA_SEATS_PURCHASED.
+      const project = await ctx.owner.project.create({ data: { companyId, name: 'Site A' } });
+      const seat = invoiceSchema.parse((await auth(http().post('/billing/extra-seats')).send({ projectId: project.id, qty: 1 }).expect(201)).body);
+      expect(platformPaymentResultSchema.parse((await manual(seat, seat.amountKes, 'R-3')).body).outcome).toBe('APPLIED');
+      // Short: PAYMENT_UNAPPLIED.
+      const short = invoiceSchema.parse((await auth(http().post('/billing/upgrade')).send({ planId: 'ENTERPRISE' }).expect(201)).body);
+      expect(platformPaymentResultSchema.parse((await manual(short, short.amountKes - 1, 'R-4')).body).outcome).toBe('UNAPPLIED');
+
+      const effectActions = ['PAYMENT_RECORDED', 'PAYMENT_UNAPPLIED', 'INVOICE_PAID', 'SUBSCRIPTION_RENEWED', 'SUBSCRIPTION_PLAN_CHANGED', 'EXTRA_SEATS_PURCHASED'];
+      const effects = () => ctx.owner.auditLog.findMany({ where: { companyId, action: { in: effectActions } }, orderBy: { at: 'asc' } });
+      const admin = await effects();
+      expect(new Set(admin.map((r) => r.action))).toEqual(new Set(effectActions));
+      for (const row of admin) {
+        expect(row.actorId).toBeNull();
+        expect(row.after).toMatchObject({ platformAdminId: adminId });
+      }
+
+      // The same payment through the tenant path (what a webhook does) carries no admin: it reads "System".
+      const tenantPaid = await ctx.app.get(PrismaService).runInTenant(
+        { companyId, userId: null, role: Role.MANAGEMENT, homeProjectId: null },
+        () => ctx.app.get(BillingService).applyPayment(short.id, { amountKes: short.amountKes, method: 'MPESA', paidAt: T0 }),
+      );
+      expect(tenantPaid.outcome).toBe('APPLIED');
+      const added = (await effects()).slice(admin.length);
+      expect(added.map((r) => r.action).sort()).toEqual(['INVOICE_PAID', 'PAYMENT_RECORDED', 'SUBSCRIPTION_PLAN_CHANGED']);
+      for (const row of added) expect(row.after).not.toHaveProperty('platformAdminId');
+
+      const labels: Record<string, string> = {
+        PAYMENT_RECORDED: 'Payment recorded',
+        PAYMENT_UNAPPLIED: 'Payment not applied',
+        INVOICE_PAID: 'Invoice paid',
+        SUBSCRIPTION_RENEWED: 'Subscription renewed',
+        SUBSCRIPTION_PLAN_CHANGED: 'Plan changed',
+        EXTRA_SEATS_PURCHASED: 'Extra seats purchased',
+      };
+      const rep = await bearer(http().get('/reports/AUDIT_LOG?from=2000-01-01&to=2099-12-31'), founder).expect(200);
+      const rows = rep.body.rows as Array<{ action: string; actor: string; entityId: string }>;
+      // Rows of one action can share an entity (the subscription), so compare the actors as a sorted list per key.
+      const key = (action: string, entityId: string) => `${action}|${entityId}`;
+      const reported = new Map<string, string[]>();
+      for (const r of rows) reported.set(key(r.action, r.entityId), [...(reported.get(key(r.action, r.entityId)) ?? []), r.actor].sort());
+      const expected = new Map<string, string[]>();
+      for (const [list, actor] of [[admin, 'Platform admin'], [added, 'System']] as const) {
+        for (const r of list) expected.set(key(labels[r.action]!, r.entityId!), [...(expected.get(key(labels[r.action]!, r.entityId!)) ?? []), actor].sort());
+      }
+      for (const [k, actors] of expected) expect({ k, actors: reported.get(k) }).toEqual({ k, actors });
     });
 
     it('a short payment is recorded unapplied (200 UNAPPLIED SHORT_PAYMENT) and changes nothing', async () => {

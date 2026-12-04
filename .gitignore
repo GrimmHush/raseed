@@ -38,6 +38,8 @@ apps/api/node_modules/.prisma/
 
 # import/export scratch output
 docs/source/output/
+# script output (pilot migration and the like)
+out/
 
 # SDD scratch (ledger, briefs, review packages)
 .superpowers/

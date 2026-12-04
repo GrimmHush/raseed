@@ -39,7 +39,7 @@ export class PlatformAuthGuard implements CanActivate {
     } catch {
       throw DomainException.unauthenticated();
     }
-    const admin = await this.directory.findAdmin({ id: claims.sub });
+    const admin = await this.directory.findAdminSession(claims.sub);
     if (!admin || !admin.active || admin.sessionVersion !== claims.sv) throw DomainException.unauthenticated();
     req.platformAdmin = { id: admin.id, email: admin.email, name: admin.name };
     return true;

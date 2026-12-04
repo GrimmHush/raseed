@@ -481,7 +481,7 @@ Each milestone ends with passing tests, a short demo note, and a commit. Do i18n
 - [x] Weighted average valuation
 - [x] 24h lock with manager approval
 - [x] Excel import from previous systems + in-app guide
-- [ ] No copyable file (SaaS)
+- [x] No copyable file (SaaS)
 - [x] Master view for management only
 - [x] Arabic and English, user-switchable, full RTL
 - [x] Plans, seat limits (3 per project + paid extras), single-device sessions
@@ -598,6 +598,30 @@ trial ends straight in READ_ONLY with no grace (M6-h) and cancellation is immedi
 client questions; reminders are in-app banners only (M6-i); a browser's print of a screen can be
 discouraged, not prevented (M6-j); and Paystack is unverified against a live sandbox
 (`docs/M6-CLOSEOUT.md`).
+
+The M7 tick carries its residue in the same way. **No copyable file (SaaS)** is closed by what the
+client is not given. There is no business logic or formula in the client: valuation, balances,
+limits and every refusal are computed in the API. The offline client's balance check is advisory, and
+the server re-checks every synced command (D-044, D-046). The production web bundle ships without
+source maps (`vite.config.ts`, pinned by a test). Data leaves only through role-checked exports, and
+those are refused in READ_ONLY (D-049). The residue: a browser can always save what it shows, and an
+offline-capable device keeps the reference data it needs in IndexedDB (D-045). That is the same
+residue as M6-j, and nothing stronger exists for a web app.
+
+M7 ships HANDOVER §16 row M7 (`docs/M7-CLOSEOUT.md`, D-056 to D-063). `pilot:migrate` turns the
+client's workbooks into import-ready templates, a data quality report that lists every change and
+every excluded row, and two mapping proposals (D-056); transfers are mapped, not imported (M7-e).
+`pilot:load` loads them through the real import centre as an HTTP client (D-057). The production API
+refuses a development-shaped environment (D-058), and the web origin sends HSTS, `nosniff`, frame and
+referrer headers (CSP is a known gap). Both §13 performance targets are measured and met (movement save
+p95 37 ms; item card over 10,000 movements about 250 ms), and backup and restore are documented and
+drilled (D-061). The API and Caddy web images, with Railway config and a local smoke test (D-059),
+close M3b's residue: the API image carries Chromium and Arabic fonts, and the smoke test prints an
+Arabic item-card PDF from it. The done-when, "client data live in a staging tenant", is met by the
+local production stack behind a Cloudflare quick tunnel, by the owner's decision (D-062, M7-a as
+amended): the pilot is loaded there (647 items, 1,983 movements, the company ACTIVE until 2027-03-11).
+The Railway deploy waits for shipping (`docs/DEPLOY-RAILWAY.md`); its edge hop count and console
+backups are unverified.
 
 ---
 

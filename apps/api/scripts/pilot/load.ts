@@ -1,0 +1,257 @@
+import { randomUUID } from 'node:crypto';
+import { readFile, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import type { MigrationSummary } from './index';
+
+/**
+ * M7 Task 3: loads Task 2's templates into a fresh staging tenant through the public HTTP API only
+ * (global fetch), the way a customer would: signup, a free plan change in the trial when the plan
+ * holds fewer projects than the pilot needs (D-048), the projects, a stores manager, then each
+ * template through the import centre. Optionally a platform admin's manual payments make the company
+ * ACTIVE past the 7-day trial (amendment A5).
+ *
+ * No exceljs here (and nothing that pulls it in): the production image runs this compiled with plain
+ * tsc. `import type` of the migration's summary is erased at compile time.
+ *
+ * Rulings (Task 3): the API cannot set a user's password, so the stores manager signs in with the
+ * temporary password `POST /users` returns; it is kept in memory, written only to
+ * `<outDir>/stores-manager-credentials.txt` (mode 0600) for the hand-over, and never printed.
+ * Signup refuses only a taken email or phone, so the same company name under a different owner email
+ * is NOT caught: it makes a second company.
+ */
+
+export interface LoadOptions {
+  baseUrl: string;
+  outDir: string;
+  companyName: string;
+  ownerEmail: string;
+  ownerPassword: string;
+  ownerName?: string;
+  storesManagerEmail: string;
+  storesManagerName?: string;
+  platformAdmin?: { email: string; password: string; months: number };
+  /** Progress lines; never carries a password. Defaults to nothing. */
+  log?: (line: string) => void;
+}
+
+export interface LoadResult {
+  companyId: string;
+  projects: Record<string, string>;
+  jobs: { file: string; status: 'COMMITTED'; rows: number; negatives: number }[];
+  /** The last paid period's end, or null when no platform admin was given. */
+  activatedUntil: string | null;
+  /** When the trial ends; without `platformAdmin` the tenant is READ_ONLY after it. */
+  trialEndsAt: string;
+  storesManagerCredentialsFile: string;
+}
+
+export type PilotLoadErrorCode =
+  | 'PILOT_COMPANY_EXISTS'
+  | 'PILOT_SUMMARY_INVALID'
+  | 'PILOT_IMPORT_NOT_VALIDATED' | 'PILOT_HTTP_FAILED' | 'PILOT_PAYMENT_UNAPPLIED';
+
+/** A script error (not an API code): the CLI prints the message and exits 1. */
+export class PilotLoadError extends Error {
+  constructor(
+    readonly code: PilotLoadErrorCode,
+    message: string,
+  ) {
+    super(`${code}: ${message}`);
+    this.name = 'PilotLoadError';
+  }
+}
+
+export const CREDENTIALS_FILE = 'stores-manager-credentials.txt';
+const REQUIRED_PROJECTS = 3;
+const REFRESH_COOKIE = 'raseed_rt';
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+interface ImportJob {
+  id: string;
+  status: string;
+  rowCount: number;
+  negativeKey?: string | null;
+  issues: { severity: string; code: string }[];
+}
+interface Invoice {
+  id: string;
+  amountKes: number;
+}
+interface Plan {
+  id: string;
+  maxProjects: number | null;
+  monthlyPriceKes: number;
+}
+interface BillingSummary {
+  subscription: { status: string; planId: string; trialEndsAt: string | null; periodEndsAt: string | null };
+  plan: Plan;
+}
+
+/**
+ * `base` + `route`, keeping any path on the base. `new URL('/auth/login', 'http://host/api')` drops `/api`, and the
+ * web origin serves the API under exactly that prefix (D-006), so `--url https://<web>/api` must work.
+ */
+export function apiUrl(base: string, route: string): string {
+  return `${base.replace(/\/+$/, '')}/${route.replace(/^\/+/, '')}`;
+}
+
+class Api {
+  constructor(private readonly baseUrl: string) {}
+
+  async request<T>(
+    method: string,
+    route: string,
+    opts: { token?: string; json?: unknown; form?: FormData; cookie?: string } = {},
+  ): Promise<{ status: number; body: T; setCookies: string[] }> {
+    const headers: Record<string, string> = {};
+    if (opts.token) headers['authorization'] = `Bearer ${opts.token}`;
+    if (opts.cookie) headers['cookie'] = opts.cookie;
+    let body: string | FormData | undefined;
+    if (opts.json !== undefined) {
+      headers['content-type'] = 'application/json';
+      body = JSON.stringify(opts.json);
+    } else if (opts.form) body = opts.form;
+    const res = await fetch(apiUrl(this.baseUrl, route), { method, headers, body });
+    const text = await res.text();
+    let parsed: unknown = null;
+    try {
+      parsed = text === '' ? null : JSON.parse(text);
+    } catch {
+      parsed = null;
+    }
+    return { status: res.status, body: parsed as T, setCookies: res.headers.getSetCookie() };
+  }
+
+  /** A 2xx body, or PILOT_HTTP_FAILED naming the route, the status and the API's error code (never the request). */
+  async ok<T>(method: string, route: string, opts: { token?: string; json?: unknown; form?: FormData; cookie?: string } = {}): Promise<T> {
+    const res = await this.request<T>(method, route, opts);
+    if (res.status < 200 || res.status > 299) throw httpFailed(method, route, res);
+    return res.body;
+  }
+
+  async download(route: string, token: string): Promise<Buffer> {
+    const res = await fetch(apiUrl(this.baseUrl, route), { headers: { authorization: `Bearer ${token}` } });
+    if (!res.ok) throw httpFailed('GET', route, { status: res.status, body: null });
+    return Buffer.from(await res.arrayBuffer());
+  }
+}
+
+/** The refresh cookie (`name=value`) from a response's Set-Cookie headers. */
+function refreshCookie(setCookies: string[]): string {
+  const found = setCookies.map((c) => c.split(';')[0]!).find((c) => c.startsWith(`${REFRESH_COOKIE}=`));
+  if (!found) throw new PilotLoadError('PILOT_HTTP_FAILED', 'the API sent no refresh cookie');
+  return found;
+}
+
+function httpFailed(method: string, route: string, res: { status: number; body: unknown }): PilotLoadError {
+  const code = (res.body as { code?: unknown } | null)?.code;
+  return new PilotLoadError('PILOT_HTTP_FAILED', `${method} ${route} answered ${res.status}${typeof code === 'string' ? ` ${code}` : ''}`);
+}
+
+export async function loadPilot(opts: LoadOptions): Promise<LoadResult> {
+  const log = opts.log ?? (() => undefined);
+  const api = new Api(opts.baseUrl);
+  const summary = JSON.parse(await readFile(path.join(opts.outDir, 'summary.json'), 'utf8')) as MigrationSummary;
+  const projectNames = [...new Set(summary.templates.flatMap((t) => (t.project === null ? [] : [t.project])))];
+  // The stores manager's home project is the first one (Q1: every seat belongs to a project).
+  if (projectNames.length === 0) throw new PilotLoadError('PILOT_SUMMARY_INVALID', `${path.join(opts.outDir, 'summary.json')} names no project`);
+
+  // 1. Signup: the first write. A taken owner email or phone means this tenant (or that person) already exists.
+  const signup = await api.request<{ accessToken: string; company: { id: string }; code?: string }>('POST', '/auth/signup', {
+    json: { companyName: opts.companyName, name: opts.ownerName ?? 'Pilot owner', email: opts.ownerEmail, password: opts.ownerPassword, locale: 'en' },
+  });
+  if (signup.status === 409 && (signup.body?.code === 'EMAIL_TAKEN' || signup.body?.code === 'PHONE_TAKEN')) {
+    throw new PilotLoadError('PILOT_COMPANY_EXISTS', `the owner ${opts.ownerEmail} already has an account; this run wrote nothing. If an earlier load stopped part-way, that company stays (it is harmless on staging): rerun with a new PILOT_OWNER_EMAIL and a new --company name (and a new PILOT_SM_EMAIL if that user was already created)`);
+  }
+  if (signup.status !== 201) throw httpFailed('POST', '/auth/signup', signup);
+  let owner = signup.body.accessToken;
+  let ownerCookie = refreshCookie(signup.setCookies);
+  const companyId = signup.body.company.id;
+  log(`signed up ${opts.companyName} (${companyId})`);
+
+  // 2. D-048: a free plan change in the trial when the plan holds fewer projects than the pilot.
+  let billing = await api.ok<BillingSummary>('GET', '/billing/summary', { token: owner });
+  const needed = Math.max(REQUIRED_PROJECTS, projectNames.length);
+  if (billing.plan.maxProjects !== null && billing.plan.maxProjects < needed) {
+    const { plans } = await api.ok<{ plans: Plan[] }>('GET', '/billing/plans', { token: owner });
+    const fit = plans.filter((p) => p.maxProjects === null || p.maxProjects >= needed).sort((a, b) => a.monthlyPriceKes - b.monthlyPriceKes)[0];
+    if (!fit) throw new PilotLoadError('PILOT_HTTP_FAILED', `no plan holds ${needed} projects`);
+    billing = await api.ok<BillingSummary>('POST', '/billing/plan', { token: owner, json: { planId: fit.id } });
+    log(`plan changed to ${fit.id} during the trial`);
+  }
+  const trialEndsAt = billing.subscription.trialEndsAt ?? '';
+
+  // 3. The projects, named as the templates are.
+  const projects: Record<string, string> = {};
+  for (const name of projectNames) {
+    projects[name] = (await api.ok<{ id: string }>('POST', '/projects', { token: owner, json: { name } })).id;
+    log(`project ${name} created`);
+    if (Object.keys(projects).length === 1) {
+      // The first project becomes the owner's home project, so the access token's claim is stale:
+      // refresh, as the web client does (the refresh re-reads the row).
+      const refreshed = await api.request<{ accessToken: string }>('POST', '/auth/refresh', { cookie: ownerCookie });
+      if (refreshed.status !== 200) throw httpFailed('POST', '/auth/refresh', refreshed);
+      owner = refreshed.body.accessToken;
+      ownerCookie = refreshCookie(refreshed.setCookies);
+    }
+  }
+
+  // 4. The stores manager (a different user from the owner, so the owner's session stays).
+  const created = await api.ok<{ user: { id: string }; temporaryPassword: string }>('POST', '/users', {
+    token: owner,
+    json: { name: opts.storesManagerName ?? 'Pilot stores manager', email: opts.storesManagerEmail, role: 'STORES_MANAGER', homeProjectId: projects[projectNames[0]!], locale: 'en' },
+  });
+  const storesManagerCredentialsFile = path.join(opts.outDir, CREDENTIALS_FILE);
+  // Removed first so the 0600 mode applies to a fresh file (the mode is best effort on Windows).
+  await rm(storesManagerCredentialsFile, { force: true });
+  await writeFile(storesManagerCredentialsFile, `email: ${opts.storesManagerEmail}\npassword: ${created.temporaryPassword}\n`, { mode: 0o600 });
+  log(`stores manager created; credentials written to ${storesManagerCredentialsFile}`);
+  const sm = (
+    await api.ok<{ accessToken: string }>('POST', '/auth/login', {
+      json: { identifier: opts.storesManagerEmail, password: created.temporaryPassword, deviceId: `pilot-load-${randomUUID()}` },
+    })
+  ).accessToken;
+
+  // 5. Each template through the import centre, items first.
+  const jobs: LoadResult['jobs'] = [];
+  for (const t of summary.templates) {
+    const form = new FormData();
+    form.append('kind', t.kind);
+    if (t.project !== null) form.append('projectId', projects[t.project]!);
+    form.append('file', new Blob([await readFile(path.join(opts.outDir, t.file))], { type: XLSX }), t.file);
+    const job = await api.ok<ImportJob>('POST', '/imports', { token: sm, form });
+    if (job.status !== 'VALIDATED') {
+      const issuesFile = path.join(opts.outDir, `${t.file}.issues.xlsx`);
+      await writeFile(issuesFile, await api.download(`/imports/${job.id}/issues.xlsx`, sm));
+      throw new PilotLoadError('PILOT_IMPORT_NOT_VALIDATED', `${t.file} is ${job.status}; the issue report is at ${issuesFile}`);
+    }
+    // D-042: negative history commits only with the acknowledgement bound to this validation.
+    const negatives = job.issues.filter((i) => i.code === 'NEGATIVE_BALANCE').length;
+    const body = negatives > 0 ? { acceptNegative: true, negativeKey: job.negativeKey } : {};
+    const done = await api.ok<ImportJob>('POST', `/imports/${job.id}/commit`, { token: sm, json: body });
+    if (done.status !== 'COMMITTED') throw new PilotLoadError('PILOT_HTTP_FAILED', `${t.file} commit ended ${done.status}`);
+    jobs.push({ file: t.file, status: 'COMMITTED', rows: done.rowCount, negatives });
+    log(`${t.file}: ${done.rowCount} rows committed${negatives > 0 ? `, ${negatives} negative-balance warnings accepted` : ''}`);
+  }
+
+  // 6. Amendment A5: monthly manual payments, each an early renewal stacked on the last (D-050).
+  let activatedUntil: string | null = null;
+  if (opts.platformAdmin) {
+    const { accessToken: admin } = await api.ok<{ accessToken: string }>('POST', '/platform/auth/login', {
+      json: { email: opts.platformAdmin.email, password: opts.platformAdmin.password },
+    });
+    for (let m = 1; m <= opts.platformAdmin.months; m++) {
+      const invoice = await api.ok<Invoice>('POST', '/billing/checkout', { token: owner, json: { planId: billing.subscription.planId, interval: 'MONTHLY' } });
+      const paid = await api.ok<{ outcome: string; reason?: string }>('POST', `/platform/companies/${companyId}/payments`, {
+        token: admin,
+        json: { invoiceId: invoice.id, amountKes: invoice.amountKes, method: 'BANK_TRANSFER', reference: `PILOT-STAGING-${m}`, paidAt: new Date().toISOString(), note: 'Staging activation (load-pilot)' },
+      });
+      if (paid.outcome !== 'APPLIED') throw new PilotLoadError('PILOT_PAYMENT_UNAPPLIED', `payment ${m} was not applied (${paid.reason ?? 'no reason'})`);
+    }
+    const after = await api.ok<BillingSummary>('GET', '/billing/summary', { token: owner });
+    activatedUntil = after.subscription.periodEndsAt;
+    log(`company ${after.subscription.status} until ${activatedUntil ?? '-'}`);
+  }
+
+  return { companyId, projects, jobs, activatedUntil, trialEndsAt, storesManagerCredentialsFile };
+}

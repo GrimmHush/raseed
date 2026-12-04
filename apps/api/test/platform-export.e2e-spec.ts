@@ -228,18 +228,56 @@ describe('platform full export (D-053)', () => {
     await seed();
     await cancelAndRequest();
     const service = ctx.app.get(FullExportService);
-    const saved = service.maxRowsPerSheet;
-    service.maxRowsPerSheet = 1;
+    const limit = jest.spyOn(service, 'maxRowsPerSheet', 'get').mockReturnValue(1);
     try {
       const res = await exportCall();
       expect(res.status).toBe(409);
       expect(JSON.parse(res.body.toString())).toMatchObject({ code: ERROR_CODES.EXPORT_TOO_LARGE });
     } finally {
-      service.maxRowsPerSheet = saved;
+      limit.mockRestore();
     }
     expect((await sub()).exportUsed).toBe(false);
     expect(service.maxRowsPerSheet).toBe(1_000_000);
   });
+
+  it('the row ceiling is a readonly constant: it cannot be reassigned at runtime', () => {
+    const service = ctx.app.get(FullExportService);
+    expect(() => {
+      (service as { maxRowsPerSheet: number }).maxRowsPerSheet = 1;
+    }).toThrow(TypeError);
+    expect(service.maxRowsPerSheet).toBe(1_000_000);
+  });
+
+  it('streams a sheet larger than one page: 2,500 movements come out as 2,500 rows, in order', async () => {
+    await seed();
+    const project = await ctx.owner.project.findFirstOrThrow({ where: { companyId } });
+    const item = await ctx.owner.item.findFirstOrThrow({ where: { companyId } });
+    const base = Date.parse('2026-01-01T00:00:00Z');
+    await ctx.owner.movement.createMany({
+      data: Array.from({ length: 2_500 }, (_, i) => ({
+        companyId,
+        projectId: project.id,
+        itemId: item.id,
+        type: 'RECEIPT' as const,
+        direction: 'IN' as const,
+        qty: '1',
+        unitPrice: '10',
+        occurredAt: new Date(base + i * 1_000),
+        createdById: founderId,
+      })),
+    });
+    await cancelAndRequest();
+    const res = await exportCall().expect(200);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(res.body as Buffer);
+    const movements = wb.getWorksheet('Movements')!;
+    expect(movements.actualRowCount - 1).toBe(await ctx.owner.movement.count({ where: { companyId } }));
+    expect(movements.actualRowCount - 1).toBe(2_501);
+    const headers = (movements.getRow(1).values as unknown[]).map((v) => (v === undefined ? '' : String(v)));
+    const at = headers.indexOf('Occurred at (UTC)');
+    const times = Array.from({ length: movements.actualRowCount - 1 }, (_, i) => (movements.getRow(i + 2).getCell(at).value as Date).getTime());
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+  }, 60_000);
 
   it('a tenant token cannot export (401)', async () => {
     await cancelAndRequest();
