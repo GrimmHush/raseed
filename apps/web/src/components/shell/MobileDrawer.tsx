@@ -7,7 +7,8 @@ import { BrandMark } from './BrandMark';
 /**
  * The phone navigation: a modal <dialog> sliding in from the inline-start side. The parent owns `open`;
  * Escape (cancel), a click on the backdrop and a click on a link all ask it to close. The links are mounted
- * only while open, so the nav (and its pending-count read) exists once on a phone and once on a desktop.
+ * only while open, so the drawer's copy of the nav (and its pending-count read) exists only while it is
+ * open; the Sidebar's copy is always mounted, hidden below lg by CSS.
  */
 export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation('common');

@@ -43,6 +43,24 @@ export function AppShell({ children }: { children: ReactNode }) {
     wasOpen.current = drawerOpen;
   }, [drawerOpen]);
 
+  // Rotating a tablet (or resizing) past lg while the drawer is open would leave a modal <dialog> that
+  // lg:hidden makes invisible, locking the page; close it as soon as the sidebar takes over.
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia('(min-width: 1024px)');
+    const onChange = (event: { matches: boolean }) => {
+      if (event.matches) setDrawerOpen(false);
+    };
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
+
+  // App screens must not keep the marketing title the landing page sets.
+  const appName = t('app.name');
+  useEffect(() => {
+    document.title = appName;
+  }, [appName]);
+
   // A route change closes the drawer (a link inside it, or the browser's back button).
   const lastPath = useRef(location.pathname);
   useEffect(() => {
