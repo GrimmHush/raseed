@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ASSET_TOTAL_QTY_MAX,
@@ -23,6 +23,7 @@ import { ReadOnlyReason } from './ReadOnlyReason';
 import { westernDigits } from './westernDigits';
 import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
+import { Dialog } from './ui/Dialog';
 import { Field } from './ui/Field';
 import { Input } from './ui/Input';
 import { SelectField } from './ui/SelectField';
@@ -33,13 +34,8 @@ export function InactiveBadge() {
   return <span className="inline-block whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">{t('inactive')}</span>;
 }
 
-/**
- * The native modal shell both asset dialogs share (the VoidDialog pattern): showModal in an effect and
- * no close() in its cleanup, because unmounting removes the element and a close() there would fire
- * `close` after StrictMode re-opens it. Mounted only while wanted, so each opening starts empty.
- */
-export function Modal({ titleId, title, onClose, onSubmit, children, confirm, saving }: {
-  titleId: string;
+/** The shell both asset dialogs share, on the common Dialog. Mounted only while wanted, so each opening starts empty. */
+export function Modal({ title, onClose, onSubmit, children, confirm, saving }: {
   title: string;
   onClose: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
@@ -48,28 +44,17 @@ export function Modal({ titleId, title, onClose, onSubmit, children, confirm, sa
   saving: boolean;
 }) {
   const { t } = useTranslation('common');
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
-  }, []);
   return (
-    <dialog
-      ref={ref}
-      aria-labelledby={titleId}
-      onClose={onClose}
-      className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-xl border border-slate-200 p-0 text-start shadow-xl backdrop:bg-slate-900/40"
-    >
-      <form onSubmit={onSubmit} noValidate className="space-y-4 p-5">
-        <h2 id={titleId} className="text-lg font-bold text-slate-900">{title}</h2>
+    <Dialog open onClose={onClose} title={title}>
+      <form onSubmit={onSubmit} noValidate className="space-y-4">
         {children}
         <ReadOnlyReason />
         <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="ghost" className="min-h-11" onClick={() => ref.current?.close()}>{t('actions.cancel')}</Button>
+          <Button variant="ghost" className="min-h-11" onClick={onClose}>{t('actions.cancel')}</Button>
           <Button type="submit" writes loading={saving} className="min-h-11">{confirm}</Button>
         </div>
       </form>
-    </dialog>
+    </Dialog>
   );
 }
 
@@ -141,7 +126,7 @@ export function AssignDialog({ assetId, assetName, projects, onClose, onDone }: 
 
   const active = projects.filter((p) => p.status === ProjectStatus.ACTIVE);
   return (
-    <Modal titleId="assign-title" title={t('assign.title', { name: assetName })} onClose={onClose} onSubmit={(e) => void submit(e)} confirm={t('assign.confirm')} saving={saving}>
+    <Modal title={t('assign.title', { name: assetName })} onClose={onClose} onSubmit={(e) => void submit(e)} confirm={t('assign.confirm')} saving={saving}>
       {failure && <Alert>{failure}</Alert>}
       <Field id="assign-qty" label={t('assign.qty')} error={errors.qty ? t('assign.invalid') : undefined}>
         <Input ltr className="min-h-11" inputMode="numeric" value={qty} onChange={(e) => setQty(westernDigits(e.target.value))} />
@@ -221,7 +206,7 @@ export function ReturnDialog({ assignmentId, qty, onClose, onDone }: {
   }
 
   return (
-    <Modal titleId="return-title" title={t('return.title', { qty: formatInt(qty, locale) })} onClose={onClose} onSubmit={(e) => void submit(e)} confirm={t('return.confirm')} saving={saving}>
+    <Modal title={t('return.title', { qty: formatInt(qty, locale) })} onClose={onClose} onSubmit={(e) => void submit(e)} confirm={t('return.confirm')} saving={saving}>
       {failure && <Alert>{failure}</Alert>}
       <SelectField id="return-condition" label={t('return.condition')} className="min-h-11" value={condition} onChange={(e) => setCondition(e.target.value as AssetConditionValue)}>
         {Object.values(AssetCondition).map((c) => <option key={c} value={c}>{t(`conditions.${c}`)}</option>)}
@@ -298,7 +283,7 @@ export function AssetFormDialog({ asset, details, onClose, onDone }: {
   }
 
   return (
-    <Modal titleId="asset-form-title" title={asset ? t('form.editTitle') : t('form.newTitle')} onClose={onClose} onSubmit={(e) => void submit(e)} confirm={t('form.save')} saving={saving}>
+    <Modal title={asset ? t('form.editTitle') : t('form.newTitle')} onClose={onClose} onSubmit={(e) => void submit(e)} confirm={t('form.save')} saving={saving}>
       {failure && <Alert>{failure}</Alert>}
       <Field id="asset-name" label={t('form.name')} error={errors.name}>
         <Input className="min-h-11" value={name} onChange={(e) => setName(e.target.value)} />
