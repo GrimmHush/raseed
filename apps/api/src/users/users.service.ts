@@ -14,7 +14,7 @@ import { DomainException } from '../common/errors/domain.exception';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
-import { currentTenant } from '../tenancy/tenant-context';
+import { currentTenant, requireUserId } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 
 /** Never selects passwordHash, sessionVersion or activeDeviceId: nothing here may reach a response. */
@@ -145,7 +145,7 @@ export class UsersService {
     // Lock first, read after: every decision below (is the user active, which project, how
     // full) comes from rows read while the company lock is held.
     await this.entitlements.lockCompany();
-    const actor = currentTenant();
+    const actorId = requireUserId();
     const before = await this.find(id);
 
     const role = input.role ?? (before.role as RoleValue);
@@ -155,7 +155,7 @@ export class UsersService {
     const homeChanged = homeProjectId !== before.homeProjectId;
 
     // Locking yourself out of the only account that can undo it is not a change to offer.
-    if (id === actor.userId && (roleChanged || !active)) {
+    if (id === actorId && (roleChanged || !active)) {
       throw DomainException.forbidden({ reason: 'SELF_CHANGE' });
     }
     // At least one active MANAGEMENT must survive (HANDOVER section 4: only MANAGEMENT can manage

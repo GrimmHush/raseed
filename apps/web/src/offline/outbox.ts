@@ -1,4 +1,4 @@
-import { dec, SyncCommandType } from '@raseed/shared';
+import { dec, ERROR_CODES, SyncCommandType } from '@raseed/shared';
 import { newId } from '../auth/deviceId';
 import { db, type OutboxCommand, type SyncIssue } from './db';
 import { cachedBalance, isReferenceStale, readReference, type CachedReference } from './reference';
@@ -169,7 +169,7 @@ export async function listIssues(userId: string): Promise<SyncIssue[]> {
 }
 
 /**
- * B3 Retry: the refused command's content queued again under a new id, at the end of the queue,
+ * B3 Retry: the refused command's content queued again under a new id (the same id for a SYNC_STUCK issue, F-8), at the end of the queue,
  * `occurredAt` untouched. The issue goes in the same transaction. `deviceId` is this device's now, so a
  * SYNC_WRONG_DEVICE issue can be retried. Only `userId`'s own issue is retried; another's answers null.
  */
@@ -177,7 +177,10 @@ export async function retryIssue(issueId: string, deviceId: string, userId: stri
   const command = await db.transaction('rw', db.outbox, db.issues, async () => {
     const issue = await db.issues.get(issueId);
     if (!issue || issue.userId !== userId) return null;
-    const row: OutboxCommand = { ...issue.command, id: newId(), createdAt: await nextCreatedAt(), deviceId };
+    // Ruling F-8: a head set aside after unanswered runs may be a POST that did land, so Retry keeps its id and the
+    // server answers DUPLICATE for it. Every other refusal was answered, so it goes again under a new id.
+    const id = issue.code === ERROR_CODES.SYNC_STUCK ? issue.command.id : newId();
+    const row: OutboxCommand = { ...issue.command, id, createdAt: await nextCreatedAt(), deviceId };
     await db.outbox.put(row);
     await db.issues.delete(issueId);
     return row;

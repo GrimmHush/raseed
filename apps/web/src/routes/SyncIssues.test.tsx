@@ -211,6 +211,33 @@ describe('SyncIssues (D-046, Task 7)', () => {
     expect(queued!.id).not.toBe(ISSUE_ID);
   });
 
+  it('a hand-typed ?retry= link of a SYNC_ID_CONFLICT issue asks "may already be recorded" first; Cancel returns to /sync, Retry anyway opens the form (F-9)', async () => {
+    await seedReference();
+    await seedIssue({ code: 'SYNC_ID_CONFLICT', details: {} });
+    await seedSnapshot('STOREKEEPER');
+    render_({ '/auth/refresh': unreachable, '/sync/commands': unreachable }, `/movements/new?retry=${ISSUE_ID}`);
+    const u = userEvent.setup();
+
+    const dialog = await screen.findByRole('dialog', { name: 'This entry may already be recorded' });
+    expect(within(dialog).getByText(/Check the item card first/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Quantity')).not.toBeInTheDocument();
+
+    await u.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('heading', { name: 'Sync' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Quantity')).not.toBeInTheDocument();
+    expect(await listIssues('u')).toHaveLength(1);
+  });
+
+  it('confirming the ?retry= link of a SYNC_ID_CONFLICT issue loads the form', async () => {
+    await seedReference();
+    await seedIssue({ code: 'SYNC_ID_CONFLICT', details: {} });
+    await seedSnapshot('STOREKEEPER');
+    render_({ '/auth/refresh': unreachable, '/sync/commands': unreachable }, `/movements/new?retry=${ISSUE_ID}`);
+    const u = userEvent.setup();
+    await u.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Retry anyway' }));
+    expect(await screen.findByLabelText('Quantity')).toHaveValue('8');
+  });
+
   it('PLAN_APPROVAL_REQUIRED offers Request approval, disabled offline', async () => {
     await seedReference();
     await seedIssue({ code: 'PLAN_APPROVAL_REQUIRED', details: { lines: [{ planLineId: 'pl1', planned: '10', actual: '9', requested: '8' }] } });

@@ -485,7 +485,7 @@ Each milestone ends with passing tests, a short demo note, and a commit. Do i18n
 - [x] Master view for management only
 - [x] Arabic and English, user-switchable, full RTL
 - [x] Plans, seat limits (3 per project + paid extras), single-device sessions
-- [ ] Trial 7d, grace 5d, read-only without download, cancellation one-time export
+- [x] Trial 7d, grace 5d, read-only without download, cancellation one-time export
 
 Two M1 ticks carry a stated residue, so the list is not read as promising more than it
 closed. **Error-reducing entry screen** ships the item picker, the available-quantity line
@@ -587,6 +587,17 @@ storage may clear queued entries under storage pressure.
 figure is computed and validated server-side. The offline client's early balance check is advisory
 only: the server re-checks every synced command by the same rules as the online endpoint (D-044,
 D-046).
+
+The M6 tick carries its residue in the same way. **Trial 7d, grace 5d, read-only without
+download, cancellation one-time export** ships the derived state machine on an injectable clock
+(D-048, tested with simulated clocks), READ_ONLY refusal of every write and every PDF/Excel export
+with a route inventory that fails on any unclassified route, per-command refusal in offline sync
+(D-049), billing with Paystack and a fake provider (D-050 to D-052), and the platform admin's
+one-time full export after cancellation (D-053; `e2e/m6-subscriptions.spec.ts`). The residue: the
+trial ends straight in READ_ONLY with no grace (M6-h) and cancellation is immediate (M6-e), both
+client questions; reminders are in-app banners only (M6-i); a browser's print of a screen can be
+discouraged, not prevented (M6-j); and Paystack is unverified against a live sandbox
+(`docs/M6-CLOSEOUT.md`).
 
 ---
 

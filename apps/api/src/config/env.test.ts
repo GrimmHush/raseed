@@ -4,8 +4,10 @@ const base = {
   DATABASE_URL: 'postgresql://raseed_app:p@localhost:5433/raseed_dev?schema=public',
   MIGRATION_DATABASE_URL: 'postgresql://raseed:p@localhost:5433/raseed_dev?schema=public',
   AUTH_DATABASE_URL: 'postgresql://raseed_auth:p@localhost:5433/raseed_dev?schema=public',
+  PLATFORM_DATABASE_URL: 'postgresql://raseed_platform:p@localhost:5433/raseed_dev?schema=public',
   JWT_ACCESS_SECRET: 'a'.repeat(32),
   JWT_REFRESH_SECRET: 'b'.repeat(32),
+  PLATFORM_JWT_SECRET: 'p'.repeat(32),
   CORS_ORIGINS: 'http://localhost:5173',
   PUBLIC_WEB_URL: 'http://localhost:5173',
   MAIL_FROM: 'no-reply@raseed.local',
@@ -66,6 +68,11 @@ describe('parseEnv', () => {
     expect(() => parseEnv(rest)).toThrow(/DATABASE_URL/);
   });
 
+  it('rejects a missing platform database url (D-055)', () => {
+    const { PLATFORM_DATABASE_URL, ...rest } = base;
+    expect(() => parseEnv(rest)).toThrow(/PLATFORM_DATABASE_URL/);
+  });
+
   it('rejects a short jwt secret', () => {
     expect(() => parseEnv({ ...base, JWT_ACCESS_SECRET: 'tooshort' })).toThrow(/JWT_ACCESS_SECRET/);
   });
@@ -77,11 +84,69 @@ describe('parseEnv', () => {
     );
   });
 
+  describe('platform admin token secret (D-053)', () => {
+    it('is required', () => {
+      const { PLATFORM_JWT_SECRET, ...rest } = base;
+      expect(() => parseEnv(rest)).toThrow(/PLATFORM_JWT_SECRET/);
+    });
+
+    it('needs 32+ characters, like the tenant secrets', () => {
+      expect(() => parseEnv({ ...base, PLATFORM_JWT_SECRET: 'tooshort' })).toThrow(/PLATFORM_JWT_SECRET/);
+    });
+
+    it.each(['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET'] as const)('must differ from %s', (key) => {
+      // One secret for both realms would make a tenant token verify as a platform token (and back).
+      expect(() => parseEnv({ ...base, PLATFORM_JWT_SECRET: base[key] })).toThrow(/PLATFORM_JWT_SECRET/);
+    });
+  });
+
   it('rejects an empty CORS allowlist', () => {
     expect(() => parseEnv({ ...base, CORS_ORIGINS: '  ,  ' })).toThrow(/CORS_ORIGINS/);
   });
 
   it('reports every problem at once rather than the first', () => {
     expect(() => parseEnv({ ...base, PORT: 'abc', MAIL_FROM: 'nope' })).toThrow(/PORT[\s\S]*MAIL_FROM|MAIL_FROM[\s\S]*PORT/);
+  });
+
+  describe('payment provider (D-052)', () => {
+    const fakeSecret = 'f'.repeat(32);
+
+    it('is optional: unset means no provider', () => {
+      expect(parseEnv(base).PAYMENT_PROVIDER).toBeUndefined();
+      expect(parseEnv({ ...base, PAYMENT_PROVIDER: '' }).PAYMENT_PROVIDER).toBeUndefined();
+    });
+
+    it('accepts fake with FAKE_PAYMENT_SECRET, and paystack with PAYSTACK_SECRET_KEY', () => {
+      expect(parseEnv({ ...base, NODE_ENV: 'development', PAYMENT_PROVIDER: 'fake', FAKE_PAYMENT_SECRET: fakeSecret }).PAYMENT_PROVIDER).toBe('fake');
+      expect(parseEnv({ ...base, NODE_ENV: 'test', PAYMENT_PROVIDER: 'fake', FAKE_PAYMENT_SECRET: fakeSecret }).PAYMENT_PROVIDER).toBe('fake');
+      expect(parseEnv({ ...base, PAYMENT_PROVIDER: 'paystack', PAYSTACK_SECRET_KEY: 'sk_test_x' }).PAYMENT_PROVIDER).toBe('paystack');
+    });
+
+    it('rejects an unknown provider', () => {
+      expect(() => parseEnv({ ...base, PAYMENT_PROVIDER: 'mpesa' })).toThrow(/PAYMENT_PROVIDER/);
+    });
+
+    it('requires FAKE_PAYMENT_SECRET (16+ chars) for fake and PAYSTACK_SECRET_KEY for paystack', () => {
+      expect(() => parseEnv({ ...base, NODE_ENV: 'test', PAYMENT_PROVIDER: 'fake' })).toThrow(/FAKE_PAYMENT_SECRET/);
+      expect(() => parseEnv({ ...base, NODE_ENV: 'test', PAYMENT_PROVIDER: 'fake', FAKE_PAYMENT_SECRET: 'short' })).toThrow(/FAKE_PAYMENT_SECRET/);
+      expect(() => parseEnv({ ...base, PAYMENT_PROVIDER: 'paystack' })).toThrow(/PAYSTACK_SECRET_KEY/);
+    });
+
+    it('refuses to boot with PAYMENT_PROVIDER=fake in production', () => {
+      expect(() => parseEnv({ ...base, NODE_ENV: 'production', PAYMENT_PROVIDER: 'fake', FAKE_PAYMENT_SECRET: fakeSecret })).toThrow(
+        /PAYMENT_PROVIDER: .*production/,
+      );
+      expect(parseEnv({ ...base, NODE_ENV: 'production', PAYMENT_PROVIDER: 'paystack', PAYSTACK_SECRET_KEY: 'sk_live_x' }).NODE_ENV).toBe('production');
+    });
+
+    it('M6: refuses fake unless NODE_ENV is EXPLICITLY development or test: an unset or empty NODE_ENV is refused', () => {
+      // NODE_ENV defaults to development for everything else, but a server started without it (a forgotten
+      // variable on a real host) must not get a provider that marks invoices paid on request.
+      expect(() => parseEnv({ ...base, PAYMENT_PROVIDER: 'fake', FAKE_PAYMENT_SECRET: fakeSecret })).toThrow(
+        /PAYMENT_PROVIDER: fake is refused unless NODE_ENV is explicitly development or test/,
+      );
+      // Without the fake provider an unset NODE_ENV still boots as development.
+      expect(parseEnv({ ...base, PAYMENT_PROVIDER: 'paystack', PAYSTACK_SECRET_KEY: 'sk_test_x' }).NODE_ENV).toBe('development');
+    });
   });
 });

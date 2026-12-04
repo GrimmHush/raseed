@@ -1,6 +1,7 @@
 import { Controller, Get, Param, Query, Res, StreamableFile } from '@nestjs/common';
 import type { Response } from 'express';
 import { isCompanyWideReport, reportIdSchema, reportQuerySchemaFor, type ReportIdValue } from '@raseed/shared';
+import { SubscriptionExport } from '../billing/subscription-access.decorators';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { renderExcel } from './excel.renderer';
 import { PdfRenderer } from './pdf.renderer';
@@ -11,8 +12,8 @@ import type { ReportResult } from './report.types';
 /**
  * GET /reports/:id returns the JSON `ReportResult` (D-030). Open to every authenticated role at
  * the guard: who may run which report, over which projects, is D-031 and depends on the
- * `projectId` asked for, so the service decides. A plain authenticated GET, so M6's READ_ONLY
- * guard will cover it.
+ * `projectId` asked for, so the service decides. The JSON route is a read, open in READ_ONLY; the PDF
+ * and Excel files are exports, refused then (D-049).
  */
 @Controller('reports')
 export class ReportsController {
@@ -27,6 +28,7 @@ export class ReportsController {
    * request transaction and rendered after it commits (`DeferredFile`).
    */
   @Get(':id.pdf')
+  @SubscriptionExport()
   async pdfFile(
     @Param('id', new ZodValidationPipe(reportIdSchema)) id: ReportIdValue,
     @Query() raw: unknown,
@@ -43,6 +45,7 @@ export class ReportsController {
    * swallowed as part of an id; it goes through the same `run`, so scope and 403 are the JSON route's.
    */
   @Get(':id.xlsx')
+  @SubscriptionExport()
   async xlsx(
     @Param('id', new ZodValidationPipe(reportIdSchema)) id: ReportIdValue,
     @Query() raw: unknown,

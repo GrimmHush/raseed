@@ -134,6 +134,8 @@ export type SyncTransferView = z.infer<typeof syncTransferViewSchema>;
 export const syncReferenceSchema = z
   .object({
     asOf: z.string().datetime(),
+    /** D-049: false in READ_ONLY and CANCELLED. Offline entry is disabled then; the server refuses each command. */
+    writable: z.boolean(),
     company: z
       .object({ name: z.string(), timezone: z.string(), backdateLimitDays: z.number().int(), hiddenIssueFields: z.array(z.string()) })
       .strict(),

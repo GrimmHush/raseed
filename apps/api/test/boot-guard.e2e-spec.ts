@@ -12,11 +12,17 @@ const adminUrl = process.env.TEST_ADMIN_DATABASE_URL as string;
 const ownerUrl = process.env.TEST_MIGRATION_DATABASE_URL as string;
 const appUrl = process.env.TEST_DATABASE_URL as string;
 const authUrl = process.env.TEST_AUTH_DATABASE_URL as string;
+const platformUrl = process.env.TEST_PLATFORM_DATABASE_URL as string;
 
-async function bootWith(urls: { database?: string; auth?: string }): Promise<void> {
-  const saved = { db: process.env.DATABASE_URL, auth: process.env.AUTH_DATABASE_URL };
+async function bootWith(urls: { database?: string; auth?: string; platform?: string }): Promise<void> {
+  const saved = {
+    db: process.env.DATABASE_URL,
+    auth: process.env.AUTH_DATABASE_URL,
+    platform: process.env.PLATFORM_DATABASE_URL,
+  };
   process.env.DATABASE_URL = urls.database ?? appUrl;
   process.env.AUTH_DATABASE_URL = urls.auth ?? authUrl;
+  process.env.PLATFORM_DATABASE_URL = urls.platform ?? platformUrl;
   resetEnvCache();
   try {
     const service = new PrismaService();
@@ -28,6 +34,7 @@ async function bootWith(urls: { database?: string; auth?: string }): Promise<voi
   } finally {
     process.env.DATABASE_URL = saved.db;
     process.env.AUTH_DATABASE_URL = saved.auth;
+    process.env.PLATFORM_DATABASE_URL = saved.platform;
     resetEnvCache();
   }
 }
@@ -62,7 +69,7 @@ afterAll(async () => {
 });
 
 describe('RLS-bypass boot guard', () => {
-  it('boots on the constrained app and auth roles', async () => {
+  it('boots on the constrained app, auth and platform roles', async () => {
     await expect(bootWith({})).resolves.toBeUndefined();
   });
 
@@ -85,6 +92,18 @@ describe('RLS-bypass boot guard', () => {
 
     it('refuses the schema owner', async () => {
       await expect(bootWith({ auth: ownerUrl })).rejects.toThrow(/AUTH_DATABASE_URL.*owns tenant tables/);
+    });
+  });
+
+  describe('PLATFORM_DATABASE_URL (D-055)', () => {
+    // Like the auth connection, the platform connection legitimately sees companies, so only
+    // the superuser, BYPASSRLS, ownership and catalog halves run for it.
+    it('refuses a superuser connection', async () => {
+      await expect(bootWith({ platform: adminUrl })).rejects.toThrow(/PLATFORM_DATABASE_URL.*is a superuser/);
+    });
+
+    it('refuses the schema owner', async () => {
+      await expect(bootWith({ platform: ownerUrl })).rejects.toThrow(/PLATFORM_DATABASE_URL.*owns tenant tables/);
     });
   });
 
@@ -139,6 +158,10 @@ describe('RLS-bypass boot guard', () => {
 
     it('refuses the member role on AUTH_DATABASE_URL too', async () => {
       await expect(bootWith({ auth: childUrl })).rejects.toThrow(/AUTH_DATABASE_URL.*BYPASSRLS/);
+    });
+
+    it('refuses the member role on PLATFORM_DATABASE_URL too', async () => {
+      await expect(bootWith({ platform: childUrl })).rejects.toThrow(/PLATFORM_DATABASE_URL.*BYPASSRLS/);
     });
   });
 

@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import request from 'supertest';
+import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { UNIT_COST_DP, dayInZone, dec, formatMoney, type RoleValue } from '@raseed/shared';
 import { AuditService } from '../src/audit/audit.service';
@@ -686,6 +687,25 @@ describe('reports', () => {
       expect(res.body).toMatchObject({ code: 'REPORT_TOO_LARGE', details: { limit: total - 1 } });
       expect(res.body.details.count).toBeGreaterThanOrEqual(total);
       expect(list).not.toHaveBeenCalled();
+    });
+
+    it('M7: a row without a company user reads "Platform admin" when after.platformAdminId is set, else "System" (en and ar)', async () => {
+      const at = new Date(Date.now() - 60_000);
+      await ctx.owner.auditLog.createMany({
+        data: [
+          { companyId, action: 'SUBSCRIPTION_STATUS_CHANGED', entity: 'Subscription', entityId: 'clock-row', after: { status: 'GRACE', source: 'clock' }, at },
+          { companyId, action: 'SETUP_FEE_RECORDED', entity: 'Invoice', entityId: 'admin-row', after: { platformAdminId: randomUUID() }, at },
+        ],
+      });
+      const byEntity = (rows: Result['rows'], id: string) => rows.find((x) => x.entityId === id)!;
+      const en = await report('AUDIT_LOG', wide(), founder.token);
+      expect(byEntity(en.rows, 'clock-row').actor).toBe('System');
+      expect(byEntity(en.rows, 'admin-row').actor).toBe('Platform admin');
+
+      await ctx.owner.user.update({ where: { id: founder.id }, data: { locale: 'ar' } });
+      const ar = await report('AUDIT_LOG', wide(), founder.token);
+      expect(byEntity(ar.rows, 'clock-row').actor).toBe('النظام');
+      expect(byEntity(ar.rows, 'admin-row').actor).toBe('مسؤول المنصة');
     });
 
     it('reads every page by keyset: more rows than one page of 200 come back whole', async () => {

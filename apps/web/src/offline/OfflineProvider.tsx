@@ -2,7 +2,7 @@ import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode,
 } from 'react';
 import { ERROR_CODES } from '@raseed/shared';
-import { ApiError } from '../api/client';
+import { ApiError, notifySubscriptionReadOnly } from '../api/client';
 import { useApi } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { resolveDeviceId } from '../auth/deviceId';
@@ -117,6 +117,8 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
         ? api.syncCommands(batch, { expectUserId: userId })
         : Promise.reject(new ApiError(ERROR_CODES.UNAUTHENTICATED, 401))),
       refreshReference: () => refreshCache(false),
+      // D-049: the sync paused on a read-only subscription; the banner and the screens re-read /me.
+      onReadOnly: notifySubscriptionReadOnly,
       onTick: () => { void refreshCache(true); },
       onChange: () => setEngineState({ syncing: engine.syncing, stopped: engine.stopped, lastError: engine.lastError }),
     });

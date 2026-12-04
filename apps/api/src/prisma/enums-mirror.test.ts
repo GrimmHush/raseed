@@ -20,6 +20,9 @@ describe('Prisma enums mirror the shared enums', () => {
     'AssetCondition',
     'ImportKind',
     'ImportStatus',
+    'InvoiceKind',
+    'InvoiceStatus',
+    'PaymentMethod',
   ] as const)('%s', (name) => {
     const db = (Db as unknown as Record<string, Record<string, string> | undefined>)[name];
     const shared = (Shared as unknown as Record<string, Record<string, string> | undefined>)[name];

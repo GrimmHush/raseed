@@ -8,6 +8,7 @@ import { serverFields, useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
 import { isolateName } from '../components/isolateName';
 import { ItemPicker } from '../components/ItemPicker';
+import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { earliestAllowedDay, instantFor } from '../components/movementBody';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
@@ -251,7 +252,8 @@ function DispatchForm({ projects, backdateLimitDays }: { projects: Project[]; ba
         </Button>
       </fieldset>
 
-      <Button type="submit" loading={saving} className="min-h-11 w-full">{t('transfers:new.submit')}</Button>
+      <ReadOnlyReason />
+      <Button type="submit" writes loading={saving} className="min-h-11 w-full">{t('transfers:new.submit')}</Button>
     </form>
   );
 }

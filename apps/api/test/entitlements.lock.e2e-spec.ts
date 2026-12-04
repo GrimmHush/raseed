@@ -77,7 +77,7 @@ describe('EntitlementsService company row lock', () => {
     for (const id of [companyA, companyB]) {
       await admin.company.create({ data: { id, name: `Lock ${id.slice(0, 4)}` } });
       await admin.subscription.create({
-        data: { companyId: id, planId: PlanId.PROFESSIONAL, interval: 'MONTHLY', status: 'ACTIVE' },
+        data: { companyId: id, planId: PlanId.PROFESSIONAL, interval: 'MONTHLY', status: 'ACTIVE', periodEndsAt: new Date(Date.now() + 365 * 86_400_000) },
       });
     }
   });

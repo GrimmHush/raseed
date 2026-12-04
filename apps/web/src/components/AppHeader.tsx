@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../auth/AuthProvider';
 import { AlertBanner } from './AlertBanner';
+import { SubscriptionBanner } from './SubscriptionBanner';
 import { AppNav } from './AppNav';
 import { LanguageToggle } from './LanguageToggle';
 import { SignOutButton } from './SignOutButton';
@@ -14,6 +15,7 @@ export function AppHeader() {
   return (
     <header className="border-b border-slate-200 bg-white">
       <UpdateBanner />
+      <SubscriptionBanner />
       <AlertBanner />
       {/* Wraps on a phone: with the sync indicator (D-046) the row is wider than 360px, and a header that
           cannot wrap makes every screen scroll sideways (section 8.4; m1-flow.spec.ts checks it). */}

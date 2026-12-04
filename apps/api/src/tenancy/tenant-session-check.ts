@@ -1,9 +1,27 @@
+import { HttpStatus } from '@nestjs/common';
 import type { Request } from 'express';
-import { ERROR_CODES } from '@raseed/shared';
+import { ERROR_CODES, subscriptionWritable, type SubscriptionStatusValue } from '@raseed/shared';
 import type { AccessPayload } from '../auth/token.service';
+import type { SubscriptionAccess } from '../billing/subscription-access.decorators';
 import { DomainException } from '../common/errors/domain.exception';
 import type { TenantContext } from './tenant-context';
 import type { TenantDb } from './tenant.extension';
+
+/** What `verify` needs to resolve the subscription: `SubscriptionService`, in the caller's transaction. */
+export interface SubscriptionReader {
+  current(): Promise<{ status: SubscriptionStatusValue } | null>;
+}
+
+/** D-049: the route's access class and the resolver. Omitted, `verify` checks the session only. */
+export interface SubscriptionGate {
+  access: SubscriptionAccess;
+  subscriptions: SubscriptionReader;
+}
+
+/** True for the refusal `verify` throws when a read-only company calls a write or export route. */
+export function isReadOnlyRefusal(error: unknown): error is DomainException {
+  return error instanceof DomainException && error.code === ERROR_CODES.SUBSCRIPTION_READ_ONLY;
+}
 
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -41,7 +59,7 @@ export const TenantSessionCheck = {
    * The token's claims against the user row, inside the request's transaction: active,
    * sessionVersion, activeDeviceId, role and homeProjectId. Must run before the handler's work.
    */
-  async verify(db: TenantDb, auth: AccessPayload): Promise<void> {
+  async verify(db: TenantDb, auth: AccessPayload, gate?: SubscriptionGate): Promise<void> {
     const user = await db.user.findUnique({
       where: { id: auth.sub },
       select: { sessionVersion: true, active: true, activeDeviceId: true, role: true, homeProjectId: true },
@@ -65,6 +83,32 @@ export const TenantSessionCheck = {
     // or log in again).
     if (user.role !== auth.role || user.homeProjectId !== auth.hpid) {
       throw DomainException.unauthenticated();
+    }
+
+    // D-049. After the session (a stale token is 401 first), resolve the subscription at the clock's
+    // now. `current()` writes an expired trial or lapsed period through to the row before the verdict.
+    // Reads and exempt routes are never refused, so they skip the lookup. A company with no row
+    // fails closed, as the state machine does for a row missing its dates.
+    if (gate && (gate.access === 'write' || gate.access === 'export')) {
+      const status = (await gate.subscriptions.current())?.status ?? 'READ_ONLY';
+      if (!subscriptionWritable(status)) {
+        throw new DomainException(ERROR_CODES.SUBSCRIPTION_READ_ONLY, HttpStatus.FORBIDDEN, { status });
+      }
+    }
+  },
+
+  /**
+   * `verify`, with its read-only refusal returned instead of thrown. A throw inside `runInTenant` rolls the
+   * transaction back, which would undo `current()`'s write-through and audit; returned, the caller lets the
+   * transaction commit and throws (or rejects the command) after it. Session failures still throw.
+   */
+  async verifyCommitting(db: TenantDb, auth: AccessPayload, gate: SubscriptionGate): Promise<DomainException | null> {
+    try {
+      await TenantSessionCheck.verify(db, auth, gate);
+      return null;
+    } catch (error) {
+      if (isReadOnlyRefusal(error)) return error;
+      throw error;
     }
   },
 };

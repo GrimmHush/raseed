@@ -1,42 +1,38 @@
 # Handover for the next agent
 
-Written 2026-12-04, after M4b (PR #6) and M5 (PR #7) merged to master. Read this file first. The
+Written 2026-12-04, after M4b (PR #6) and M5 (PR #7) merged to master; updated at the end of M6
+(branch `m6-subscriptions`, PR "M6: subscriptions"). Read this file first. The
 specification is `HANDOVER.md`: it is binding, and everything below explains how we have worked
 from it.
 
 ## 1. Where the build stands
 
 - **Merged to master:** M0, M1, M2, M3 (as M3a and M3b), M4 (as M4a and M4b), and M5.
-- **Next milestone: M6, subscriptions.** HANDOVER §16 lists its scope: trial, plans,
-  upgrade/downgrade, extra seats, payment provider, webhooks, grace, read-only enforcement
-  (including exports), cancellation export and platform admin. Its acceptance gate is "State
-  machine fully tested with simulated clocks". The rules are in HANDOVER §5 and §6, and HANDOVER
-  §18 Q4 (the payment provider) is open.
-- **After M6:** M7 brings the pilot migration script, hardening, a performance pass,
-  backup/restore and Railway deployment.
-- **Unticked items in HANDOVER §17:** "no copyable file" (M7) and the trial, grace and read-only
-  rules (M6). Check §17 before you claim one.
-- **Suites at M5 close:**
-  - shared 236, api unit 412, web 819, api e2e 852, guard 5, browser 11 (2,335 in all);
+- **M6, subscriptions:** complete on branch `m6-subscriptions`, awaiting the user's merge (PR
+  "M6: subscriptions"). `docs/M6-CLOSEOUT.md` is its record (D-048 to D-055). Paystack was chosen
+  for Q4 (Ruling M6-f) and is unverified against a live sandbox.
+- **Next milestone: M7:** the pilot migration script, hardening, a performance pass,
+  backup/restore and Railway deployment. `docs/OPERATIONS-M6.md` lists the operator steps the M6
+  schema needs (the `raseed_platform` role, env, first platform admin).
+- **Unticked items in HANDOVER §17:** "no copyable file" (M7). Check §17 before you claim one.
+- **Suites at M6 close:**
+  - shared 279, api unit 503, web 916, api e2e 1,051, guard 5, browser 12 (2,766 in all);
   - lint, typecheck and build clean.
 
-  `docs/M5-CLOSEOUT.md` has the table and the commands.
+  `docs/M6-CLOSEOUT.md` has the table and the commands.
 
 ## 2. Where to read
 
 | What | Where |
 |---|---|
 | The spec (binding) | `HANDOVER.md`: §16 build order, §17 acceptance checklist, §18 open questions, §19 working agreements |
-| Every design decision, newest first | `docs/DECISIONS.md`: D-001 to D-047, each with its consequences |
-| Per-milestone record: delivered, rulings, client questions, known gaps, deferred | `docs/M0-RULINGS.md`, `docs/M1-CLOSEOUT.md` … `docs/M5-CLOSEOUT.md` |
+| Every design decision, newest first | `docs/DECISIONS.md`: D-001 to D-055, each with its consequences |
+| Per-milestone record: delivered, rulings, client questions, known gaps, deferred | `docs/M0-RULINGS.md`, `docs/M1-CLOSEOUT.md` … `docs/M6-CLOSEOUT.md` |
 | Implementation plans (with binding amendments) | `docs/superpowers/plans/` |
 | Client source workbooks | `docs/source/` |
 
-Before you plan M6, read the "What is deferred" section of `docs/M5-CLOSEOUT.md`. It names three
-things M6 must handle:
-- the READ_ONLY guard on `/sync/commands`;
-- returning READ_ONLY per command, never as a whole-request 403 or 402;
-- fixing parked Rulings F-8 and F-9 early.
+Before you plan M7, read the "What is deferred" sections of `docs/M6-CLOSEOUT.md` (full-export
+memory, platform audit, deployment) and `docs/M5-CLOSEOUT.md`.
 
 ## 3. Stack and layout
 
@@ -134,7 +130,7 @@ Collected from the close-outs. The details are in each file's "Owed to you" sect
   - Q1: seats for company-wide roles.
   - Q2: the accountant's scope.
   - Q3: stores per project.
-  - Q4: the payment provider. **M6 needs this one.**
+  - Q4: the payment provider. M6 chose Paystack (Ruling M6-f); confirm, and supply the merchant account.
   - Q5: expiry versus batch tracking.
   - Q6: the cost basis for returns from site.
   - Q7: the product name and domain.
@@ -148,19 +144,19 @@ Collected from the close-outs. The details are in each file's "Owed to you" sect
 - **M5:** confirm D-044 to D-047, plus:
   - a back-date grace period for offline entries (M5-P1);
   - offline mode opening with no authentication versus an offline PIN (M5-P2).
-- **A native Arabic review** of the new strings from M4a, M4b and M5. It is welcome but not
+- **M6:** confirm D-048 to D-055, plus immediate cancellation (M6-e), no trial grace (M6-h),
+  annual seats at 12× (M6-a), Paystack's newer webhook signature scheme, and a web archive
+  button (F-c). See `docs/M6-CLOSEOUT.md` "Owed to you".
+- **A native Arabic review** of the new strings from M4a, M4b, M5 and M6. It is welcome but not
   blocking (D-029).
 
-## 8. Known gaps worth fixing early in M6
+## 8. Known gaps worth fixing early in M7
 
-- **Ruling F-8:** Retry of a `SYNC_STUCK` sync issue re-queues it under a new id. Make it keep the
-  original id (`apps/web/src/offline/outbox.ts` `retryIssue`), so a POST that already landed cannot
-  be doubled.
-- **Ruling F-9:** `/movements/new?retry=<id>` opens a `SYNC_ID_CONFLICT` issue without the F-3
-  confirmation. Refuse it, or gate it behind the confirmation.
-- **The other known gaps in `docs/M5-CLOSEOUT.md` and `docs/M4B-CLOSEOUT.md`** (browser eviction,
-  the offline return list, a duplicate approval request, the import streaming reader and others)
-  are accepted. Each comes with its cost.
+- **No archive control in the web app (Ruling F-c).** The API allows archive while read-only so an
+  over-limit company can renew on a smaller plan, but only the API or support can do it today.
+- **Platform-admin effect audits read "System"** (D-053): add `platformAdminId` to them.
+- **The other known gaps in `docs/M6-CLOSEOUT.md`, `docs/M5-CLOSEOUT.md` and `docs/M4B-CLOSEOUT.md`**
+  are accepted, each with its cost.
 
 ## 9. Agent memory
 

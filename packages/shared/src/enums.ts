@@ -27,6 +27,26 @@ export type SubscriptionStatusValue = (typeof SubscriptionStatus)[keyof typeof S
 export const BillingInterval = { MONTHLY: 'MONTHLY', ANNUAL: 'ANNUAL' } as const;
 export type BillingIntervalValue = (typeof BillingInterval)[keyof typeof BillingInterval];
 
+/** D-050: what an invoice pays for. Mirrors the Prisma enum. */
+export const InvoiceKind = {
+  SUBSCRIPTION: 'SUBSCRIPTION',
+  UPGRADE: 'UPGRADE',
+  EXTRA_SEAT: 'EXTRA_SEAT',
+  SETUP_FEE: 'SETUP_FEE',
+} as const;
+export type InvoiceKindValue = (typeof InvoiceKind)[keyof typeof InvoiceKind];
+
+export const InvoiceStatus = { OPEN: 'OPEN', PAID: 'PAID', VOID: 'VOID' } as const;
+export type InvoiceStatusValue = (typeof InvoiceStatus)[keyof typeof InvoiceStatus];
+
+export const PaymentMethod = {
+  MPESA: 'MPESA',
+  CARD: 'CARD',
+  BANK_TRANSFER: 'BANK_TRANSFER',
+  OTHER: 'OTHER',
+} as const;
+export type PaymentMethodValue = (typeof PaymentMethod)[keyof typeof PaymentMethod];
+
 export const ProjectStatus = { ACTIVE: 'ACTIVE', ARCHIVED: 'ARCHIVED' } as const;
 export type ProjectStatusValue = (typeof ProjectStatus)[keyof typeof ProjectStatus];
 
@@ -46,10 +66,7 @@ export function dirFor(locale: LocaleValue): 'rtl' | 'ltr' {
   return RTL_LOCALES.includes(locale) ? 'rtl' : 'ltr';
 }
 
-/** Trial length in days (HANDOVER section 6). */
-export const TRIAL_DAYS = 7;
-/** Grace period in days after a missed renewal (HANDOVER section 6). */
-export const GRACE_DAYS = 5;
+// TRIAL_DAYS and GRACE_DAYS live in subscription.ts beside the state machine (D-048).
 /** Seats included with every project (HANDOVER section 5). */
 export const SEATS_PER_PROJECT = 3;
 

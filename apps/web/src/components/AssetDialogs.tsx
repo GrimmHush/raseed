@@ -19,6 +19,7 @@ import { useApi, type Asset, type Project } from '../api/queries';
 import { useCompanyTimeZone } from '../auth/AuthProvider';
 import { serverFields, useErrorText } from '../auth/formErrors';
 import { instantFor } from './movementBody';
+import { ReadOnlyReason } from './ReadOnlyReason';
 import { westernDigits } from './westernDigits';
 import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
@@ -62,9 +63,10 @@ export function Modal({ titleId, title, onClose, onSubmit, children, confirm, sa
       <form onSubmit={onSubmit} noValidate className="space-y-4 p-5">
         <h2 id={titleId} className="text-lg font-bold text-slate-900">{title}</h2>
         {children}
+        <ReadOnlyReason />
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="ghost" className="min-h-11" onClick={() => ref.current?.close()}>{t('actions.cancel')}</Button>
-          <Button type="submit" loading={saving} className="min-h-11">{confirm}</Button>
+          <Button type="submit" writes loading={saving} className="min-h-11">{confirm}</Button>
         </div>
       </form>
     </dialog>

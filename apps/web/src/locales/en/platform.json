@@ -1,0 +1,129 @@
+{
+  "login": {
+    "title": "Platform sign-in",
+    "subtitle": "For Raseed operators only.",
+    "email": "Email",
+    "password": "Password",
+    "submit": "Sign in",
+    "expired": "Your session ended. Sign in again."
+  },
+  "nav": {
+    "title": "Platform console",
+    "companies": "Companies",
+    "signOut": "Sign out",
+    "back": "Back to companies"
+  },
+  "status": {
+    "TRIALING": "Trialing",
+    "ACTIVE": "Active",
+    "GRACE": "Grace period",
+    "READ_ONLY": "Read-only",
+    "CANCELLED": "Cancelled",
+    "none": "No subscription"
+  },
+  "interval": { "MONTHLY": "Monthly", "ANNUAL": "Annual" },
+  "method": { "BANK_TRANSFER": "Bank transfer", "OTHER": "Other", "MPESA": "M-Pesa", "CARD": "Card" },
+  "invoiceStatus": { "OPEN": "Open", "PAID": "Paid", "VOID": "Void" },
+  "kes": "KES {{amount}}",
+  "none": "None",
+  "loading": "Loading…",
+  "companies": {
+    "title": "Companies",
+    "empty": "There are no companies yet.",
+    "col": {
+      "name": "Company",
+      "status": "Status",
+      "plan": "Plan",
+      "endsAt": "Ends",
+      "daysLeft": "Days left",
+      "open": "Open invoices",
+      "export": "Export"
+    },
+    "daysLeft_zero": "{{count}} days",
+    "daysLeft_one": "1 day",
+    "daysLeft_two": "2 days",
+    "daysLeft_few": "{{count}} days",
+    "daysLeft_many": "{{count}} days",
+    "daysLeft_other": "{{count}} days",
+    "view": "Open"
+  },
+  "export": {
+    "none": "Not requested",
+    "requested": "Requested",
+    "used": "Used"
+  },
+  "events": {
+    "title": "Unmatched payment events",
+    "hint": "Webhook events whose reference matched no payment attempt, so no company. Newest first.",
+    "empty": "No unmatched events.",
+    "col": { "received": "Received", "provider": "Provider", "eventId": "Event", "reference": "Reference", "outcome": "Outcome" }
+  },
+  "detail": {
+    "loadFailed": "The company could not be loaded.",
+    "summary": "Subscription",
+    "created": "Created",
+    "periodEnds": "Period ends",
+    "trialEnds": "Trial ends",
+    "graceEnds": "Grace ends",
+    "cancelledAt": "Cancelled",
+    "counts": "Usage",
+    "projects": "Projects: {{active}} active of {{total}}",
+    "users": "Users: {{active}} active of {{total}}",
+    "seats": "Seat capacity: {{count}}",
+    "invoices": "Invoices",
+    "noInvoices": "No invoices.",
+    "payments": "Payments",
+    "noPayments": "No payments.",
+    "events": "Payment events",
+    "noEvents": "No payment events.",
+    "col": {
+      "number": "Number",
+      "kind": "Kind",
+      "status": "Status",
+      "amount": "Amount",
+      "date": "Date",
+      "method": "Method",
+      "reference": "Reference",
+      "applied": "Applied",
+      "note": "Note"
+    },
+    "applied": "Applied",
+    "unapplied": "Not applied: {{reason}}",
+    "record": {
+      "title": "Record a payment",
+      "hint": "A bank transfer or other payment received outside the card and M-Pesa flows.",
+      "noOpen": "There is no open invoice to pay.",
+      "invoice": "Invoice",
+      "amount": "Amount (KES)",
+      "method": "Method",
+      "reference": "Reference",
+      "paidAt": "Paid at",
+      "note": "Note (optional)",
+      "submit": "Record payment",
+      "done": "Payment recorded.",
+      "unapplied": "Payment recorded but not applied to the invoice."
+    },
+    "setupFee": {
+      "title": "Record a setup fee",
+      "hint": "Creates a paid setup-fee invoice. The amount sent is the one entered.",
+      "suggestWithout": "Without migration: KES {{amount}}",
+      "suggestWith": "With migration: KES {{amount}}",
+      "withMigration": "Includes data migration",
+      "amount": "Amount (KES)",
+      "submit": "Record setup fee",
+      "done": "Setup fee recorded."
+    },
+    "exportBox": {
+      "title": "Data export",
+      "requestedAt": "Requested {{day}}",
+      "fulfil": "Download export",
+      "used": "The one export has been provided.",
+      "notRequested": "The company has not requested its export.",
+      "reset": "Allow another export",
+      "resetTitle": "Allow another export?",
+      "resetBody": "This lets the company be given its one export again. Do it only when the first file was lost.",
+      "resetConfirm": "Allow another export",
+      "resetDone": "The export can be provided again."
+    }
+  }
+}

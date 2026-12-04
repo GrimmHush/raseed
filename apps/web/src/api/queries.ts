@@ -1,5 +1,16 @@
 import { useMemo, useRef } from 'react';
 import type {
+  BillingPlan,
+  BillingQuote,
+  BillingQuoteQuery,
+  BillingSummary,
+  CheckoutInput,
+  ExtraSeatsPurchaseInput,
+  Invoice,
+  PayInvoiceInput,
+  PayInvoiceResult,
+  PlanChangeInput,
+  UpgradeInput,
   DashboardResponse,
   AssetConditionValue,
   HideableIssueField,
@@ -606,6 +617,21 @@ export interface ReceiveTransferBody {
 export function createApi(fetcher: Fetcher) {
   return {
     me: () => fetcher<Me>('/me'),
+    // M6 billing (D-050 to D-052, D-054). The server decides every rule; these only send and receive.
+    billingPlans: () => fetcher<{ plans: BillingPlan[] }>('/billing/plans'),
+    billingSummary: () => fetcher<BillingSummary>('/billing/summary'),
+    billingQuote: (query: BillingQuoteQuery) => fetcher<BillingQuote>(`/billing/quote${qs(query)}`),
+    billingInvoices: () => fetcher<{ invoices: Invoice[] }>('/billing/invoices'),
+    billingInvoice: (id: string) => fetcher<Invoice>(`/billing/invoices/${id}`),
+    billingCheckout: (input: CheckoutInput) => fetcher<Invoice>('/billing/checkout', json('POST', input)),
+    billingUpgrade: (input: UpgradeInput) => fetcher<Invoice>('/billing/upgrade', json('POST', input)),
+    billingBuyExtraSeats: (input: ExtraSeatsPurchaseInput) => fetcher<Invoice>('/billing/extra-seats', json('POST', input)),
+    billingChangePlan: (input: PlanChangeInput) => fetcher<BillingSummary>('/billing/plan', json('POST', input)),
+    billingCancel: () => fetcher<BillingSummary>('/billing/cancel', json('POST', { confirm: true })),
+    billingRequestExport: () => fetcher<BillingSummary>('/billing/export-request', json('POST', {})),
+    billingPayInvoice: (id: string, input: PayInvoiceInput) => fetcher<PayInvoiceResult>(`/billing/invoices/${id}/pay`, json('POST', input)),
+    /** The fake provider's checkout page (dev and test only; the API answers 404 otherwise). */
+    billingFakeComplete: (ref: string) => fetcher<{ outcome: string }>('/billing/fake/complete', json('POST', { ref })),
     getCompany: () => fetcher<CompanySettings>('/company'),
     updateCompany: (input: UpdateCompanyInput) => fetcher<CompanySettings>('/company', json('PATCH', input)),
     /** Active and inactive definitions: a form shows the active ones, the settings screen lists all. */

@@ -101,6 +101,9 @@ const en = {
     generated: 'Generated',
     noRows: 'No rows for these filters.',
     inactive: 'Inactive',
+    /** The audit log's actor when no company user acted (M7): the clock or a webhook, or a platform admin. */
+    system: 'System',
+    platformAdmin: 'Platform admin',
     assetCondition: {
       GOOD: 'Good',
       NEEDS_MAINTENANCE: 'Needs maintenance',
@@ -189,6 +192,20 @@ const en = {
     PROJECT_CREATED: 'Project created',
     PROJECT_UPDATED: 'Project updated',
     PROJECT_ARCHIVED: 'Project archived',
+    SUBSCRIPTION_STATUS_CHANGED: 'Subscription status changed',
+    SUBSCRIPTION_RENEWED: 'Subscription renewed',
+    SUBSCRIPTION_PLAN_CHANGED: 'Plan changed',
+    SUBSCRIPTION_CANCELLED: 'Subscription cancelled',
+    INVOICE_CREATED: 'Invoice created',
+    INVOICE_VOIDED: 'Invoice voided',
+    INVOICE_PAID: 'Invoice paid',
+    PAYMENT_RECORDED: 'Payment recorded',
+    PAYMENT_UNAPPLIED: 'Payment not applied',
+    EXTRA_SEATS_PURCHASED: 'Extra seats purchased',
+    EXPORT_REQUESTED: 'Data export requested',
+    EXPORT_FULFILLED: 'Data export provided',
+    EXPORT_RESET: 'Data export reset',
+    SETUP_FEE_RECORDED: 'Setup fee recorded',
     TRANSFER_DISPATCHED: 'Transfer dispatched',
     TRANSFER_RECEIVED: 'Transfer received',
     TRANSFER_CANCELLED: 'Transfer cancelled',
@@ -292,6 +309,8 @@ const ar: ReportLabels = {
     generated: 'تاريخ الإنشاء',
     noRows: 'لا توجد بيانات لهذه المرشحات.',
     inactive: 'غير نشط',
+    system: 'النظام',
+    platformAdmin: 'مسؤول المنصة',
     assetCondition: {
       GOOD: 'جيد',
       NEEDS_MAINTENANCE: 'يحتاج صيانة',
@@ -378,6 +397,20 @@ const ar: ReportLabels = {
     PROJECT_CREATED: 'إنشاء مشروع',
     PROJECT_UPDATED: 'تعديل مشروع',
     PROJECT_ARCHIVED: 'أرشفة مشروع',
+    SUBSCRIPTION_STATUS_CHANGED: 'تغيير حالة الاشتراك',
+    SUBSCRIPTION_RENEWED: 'تجديد الاشتراك',
+    SUBSCRIPTION_PLAN_CHANGED: 'تغيير الخطة',
+    SUBSCRIPTION_CANCELLED: 'إلغاء الاشتراك',
+    INVOICE_CREATED: 'إنشاء فاتورة',
+    INVOICE_VOIDED: 'إلغاء فاتورة',
+    INVOICE_PAID: 'دفع فاتورة',
+    PAYMENT_RECORDED: 'تسجيل دفعة',
+    PAYMENT_UNAPPLIED: 'دفعة غير مطبّقة',
+    EXTRA_SEATS_PURCHASED: 'شراء مقاعد إضافية',
+    EXPORT_REQUESTED: 'طلب تصدير البيانات',
+    EXPORT_FULFILLED: 'تقديم تصدير البيانات',
+    EXPORT_RESET: 'إعادة تعيين تصدير البيانات',
+    SETUP_FEE_RECORDED: 'تسجيل رسوم الإعداد',
     TRANSFER_DISPATCHED: 'إرسال تحويل',
     TRANSFER_RECEIVED: 'استلام تحويل',
     TRANSFER_CANCELLED: 'إلغاء تحويل',
@@ -421,4 +454,15 @@ export function localName(
 /** An audit action's label in the reader's language; a code with no label is shown as is. */
 export function auditActionLabel(labels: ReportLabels, code: string): string {
   return (labels.auditActions as Record<string, string>)[code] ?? code;
+}
+
+/**
+ * M7 (M6 final review): who an audit row names. A company user by name; with no user, a platform admin's
+ * action (its `after` carries `platformAdminId`, D-053) or else the system (the subscription clock, a payment
+ * webhook).
+ */
+export function auditActorLabel(labels: ReportLabels, actorName: string | null, after: unknown): string {
+  if (actorName !== null) return actorName;
+  const byAdmin = typeof after === 'object' && after !== null && typeof (after as Record<string, unknown>).platformAdminId === 'string';
+  return byAdmin ? labels.words.platformAdmin : labels.words.system;
 }

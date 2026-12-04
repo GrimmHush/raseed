@@ -1,0 +1,89 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { z } from 'zod';
+import {
+  webhookSignatureInvalid,
+  type InitiateRequest,
+  type InitiateResult,
+  type ParsedWebhook,
+  type PaymentProvider,
+  type ProviderPaymentMethod,
+} from './payment-provider';
+
+/** The fake provider's signature header: hex HMAC-SHA256 of the raw body with FAKE_PAYMENT_SECRET. */
+export const FAKE_SIGNATURE_HEADER = 'x-fake-signature';
+
+/** The fake webhook body (D-052). `POST /billing/fake/complete` builds exactly this. */
+export const fakeWebhookSchema = z.object({
+  id: z.string().min(1).max(100),
+  reference: z.string().min(1).max(100),
+  amountKes: z.number().int().nonnegative(),
+  currency: z.string().min(1).max(10),
+  status: z.string().min(1).max(30),
+  method: z.enum(['MPESA', 'CARD']),
+  paidAt: z.string().datetime(),
+});
+export type FakeWebhookBody = z.infer<typeof fakeWebhookSchema>;
+
+/**
+ * D-052: `PAYMENT_PROVIDER=fake`, for development and tests; refused at boot in production
+ * (config/env.ts). CARD redirects to the web route `/billing/fake-checkout?ref=…`, MPESA answers
+ * STK_SENT; either is completed by `POST /billing/fake/complete`, which signs a webhook body with
+ * the secret and feeds it through the real webhook path.
+ */
+export class FakePaymentProvider implements PaymentProvider {
+  readonly id = 'fake' as const;
+  readonly requiresEmail = false;
+  readonly requiresMpesaPhone = false;
+  /**
+   * The method each reference was initiated with, so the completion reports it. payment_attempts
+   * has no method column; this is process memory, so after a restart a completion reports CARD.
+   * Only the fake needs it: a real provider's webhook carries the channel.
+   */
+  private readonly methods = new Map<string, ProviderPaymentMethod>();
+
+  constructor(
+    private readonly secret: string,
+    private readonly publicWebUrl: string,
+  ) {}
+
+  async initiate(req: InitiateRequest): Promise<InitiateResult> {
+    this.methods.set(req.reference, req.method);
+    if (req.method === 'MPESA') return { kind: 'STK_SENT' };
+    return { kind: 'REDIRECT', url: `${this.publicWebUrl.replace(/\/+$/, '')}/billing/fake-checkout?ref=${encodeURIComponent(req.reference)}` };
+  }
+
+  methodFor(reference: string): ProviderPaymentMethod {
+    return this.methods.get(reference) ?? 'CARD';
+  }
+
+  sign(rawBody: Buffer): string {
+    return createHmac('sha256', this.secret).update(rawBody).digest('hex');
+  }
+
+  parseWebhook(rawBody: Buffer, headers: Record<string, string | undefined>): ParsedWebhook | null {
+    const given = headers[FAKE_SIGNATURE_HEADER];
+    if (!given || !/^[0-9a-f]+$/i.test(given)) throw webhookSignatureInvalid();
+    const expected = Buffer.from(this.sign(rawBody), 'hex');
+    const actual = Buffer.from(given, 'hex');
+    // timingSafeEqual throws on unequal lengths: a short or long header is a bad signature, not a 500.
+    if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) throw webhookSignatureInvalid();
+
+    let json: unknown;
+    try {
+      json = JSON.parse(rawBody.toString('utf8'));
+    } catch {
+      return null; // signed but unreadable: ignorable, never applied
+    }
+    const body = fakeWebhookSchema.safeParse(json);
+    if (!body.success) return null;
+    return {
+      eventId: body.data.id,
+      reference: body.data.reference,
+      amountKes: body.data.amountKes,
+      currency: body.data.currency,
+      paid: body.data.status === 'paid',
+      method: body.data.method,
+      paidAt: new Date(body.data.paidAt),
+    };
+  }
+}

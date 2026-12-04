@@ -7,6 +7,436 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-054 — The web billing experience: banner, read-only UI, sync pause (M6, Task 7a)
+
+**Date:** 2026-12-04
+**Status:** Decided (M6, Task 7a). The billing page, fake checkout and the platform console pages are added by Tasks 7b and 8 under this number.
+
+**Context.** D-048 and D-049 make a lapsed company read-only on the server. The web app must say so, stop offering what the server will refuse, and keep an offline phone's queue from being set aside as sync issues for it.
+
+**Decision (web part).**
+- **`useSubscription()`** (`auth/useSubscription.ts`, filled by `SubscriptionProvider` inside `AuthProvider`). It reads `GET /me` when a session is had online and keeps `company.subscription` (`meSubscriptionSchema`) and `company.timezone`. `useCanWrite()` returns `writable`, **true while unknown** (loading, no /me yet, a failed read, no provider): the server decides, the UI only disables and explains. A failed read keeps what is known.
+- **Refetch.** `apiFetch` calls the listeners registered with `onSubscriptionReadOnly` whenever any answer is `SUBSCRIPTION_READ_ONLY`; the provider re-reads `/me`. The sync engine triggers the same listeners (below), so a command refused offline-then-online also brings the banner up.
+  - *Implemented in the final M6 review (M5):* the provider also re-reads `/me` when the tab becomes visible (`visibilitychange`), on the `online` event, and every `SUBSCRIPTION_REFRESH_MS` (= `SYNC_INTERVAL_MS`, 5 minutes) while the tab is visible, so a lapse or a payment made elsewhere shows without a reload. It is its own timer at the sync tick's cadence, not the sync engine's tick, because that engine runs only for the offline-capable roles. Nothing runs offline or signed out.
+- **Banner** (`SubscriptionBanner`, in `AppHeader`, above the alert strip, so on every signed-in screen):
+
+  | State | Shows | Dismissible |
+  |---|---|---|
+  | TRIALING, `daysLeft` 2 or fewer | amber "Trial ends in N days" | no |
+  | GRACE | red "Payment overdue: read-only in N days" | for the current company day only |
+  | READ_ONLY, CANCELLED | red "Your subscription has expired / is cancelled: the app is read-only." | no |
+  | ACTIVE, a longer trial | nothing | |
+
+  A GRACE dismissal is the localStorage key `raseed.graceBannerDismissed.<companyId>.<company day>`; "today" is `dayInZone(now, company.timezone from /me)` (D-024), so it returns at the company's midnight, not the phone's. MANAGEMENT gets a "Go to billing" link to `/settings/billing` (the route is Task 7b's); every other role reads "Ask your manager". The `trialDays` placeholder on the dashboard is removed. Copy is the `billing` namespace (en and ar, Arabic plurals in six forms, Western digits).
+- **Read-only sweep.** One shared mechanism: `Button writes` disables a button while `!useCanWrite()`, and `ReadOnlyReason` (one line, `data-testid="read-only-reason"`) says why. A link to a write-only screen is `WriteLink`, which becomes a link marked `aria-disabled` and goes nowhere. Swept, each with a test in `routes/readOnlySweep.test.tsx`: MovementEntry (submit, request approval), Catalog (Add item and Edit links), ItemForm (Save), CategoryPanel (Add category), Users (Add user, Edit, Deactivate, Reactivate), Projects (Add project and the two toggles), ProjectLists (Add, Remove), Plan (Add line, Edit, Delete), Assets and AssetDetail (New asset, Edit, Deactivate, Assign, Return), the asset dialogs (submit), TransferNew (Dispatch), TransferDetail (Confirm receipt, Cancel transfer), Imports (Upload, Confirm import), CompanySettings (Save), CustomFieldsSettings (Add field, Edit, dialog Save), EditRequests (Approve, Reject, Cancel request), VoidDialog (Void movement), ItemCard (the PDF button, with the download reason). A control missed here is harmless: the server refuses it.
+- **Downloads.** `useDownload.run` refuses when not writable with the "downloads are turned off" message and **makes no request** (D-049 refuses exports). Every report, card and import download goes through it.
+- **Print (M6-j).** `SubscriptionProvider` sets `data-readonly` on `<html>` while not writable, and `index.css` has `@media print { html[data-readonly] main { display: none; } }` (logical CSS rules are unaffected). Browser print cannot be prevented, only discouraged.
+- **Offline.** The reference snapshot already stores `GET /sync/reference`'s top-level `writable` whole. In offline mode (no /me) the provider reads it from the cached reference, so offline entry and receipt disable with the same reason. A snapshot cached before M6 has no `writable`, and a missing value counts as writable (the server refuses on sync).
+- **Sync pause (D-049).** In `offline/sync.ts` a per-command `REJECTED` with `SUBSCRIPTION_READ_ONLY` is **not** filed as a sync issue: the command stays in the outbox, answered for nothing, and the run stops (no later batch is sent). The engine calls `onReadOnly` (the provider re-reads `/me`, so the banner shows), does not count the entry towards the three-run SYNC_STUCK rule, and reports `retry`, so the normal backoff sends it again. Commands answered APPLIED earlier in the same batch are filed as usual. A whole-request `SUBSCRIPTION_READ_ONLY` (a gated route) is the same pause. Entries held through a long READ_ONLY can meet `BACKDATE_NOT_ALLOWED` when sync resumes (M6-n).
+
+**Consequences.**
+- Nothing here is authoritative: every refusal still comes from the API. The UI cannot unlock a write by guessing `writable`.
+- Plan Task 7a's "useDownload on READ_ONLY" is for exports only; an offline queue keeps its entries across any length of READ_ONLY and drains after payment.
+- Task 7b adds the billing page under D-054 and extends the `billing` namespace.
+
+**Decision (billing page, Task 7b).**
+- **Routes.** `/settings/billing` is MANAGEMENT only (`RequireRole`), with a Billing entry in the nav for MANAGEMENT. `/billing/fake-checkout?ref=…` is any signed-in user; its Pay button posts `POST /billing/fake/complete { ref }` and returns to `/settings/billing` (the API answers 404 unless `PAYMENT_PROVIDER=fake`, D-052).
+- **Page** (`routes/Billing.tsx`): status and days left, plan, interval and the date the trial, period or grace ends (company zone, D-024); usage (projects used of max, seats per project); the plan table from `GET /billing/plans` and the invoices from `GET /billing/invoices`. The server's `GET /billing/summary` is the source for the subscription shown (not `/me`), and is re-read after every action.
+- **Plan actions by status.** TRIALING: Choose (`POST /billing/plan`, free). ACTIVE: a plan with a higher monthly price shows Upgrade, any other shows Downgrade. Upgrade and extra seats read `GET /billing/quote` first and show the amount; only Confirm calls `POST /billing/upgrade` or `/extra-seats`, which creates an invoice and opens the pay panel. Downgrade calls `POST /billing/plan`; on `PLAN_DOWNGRADE_BLOCKED` the page lists the projects to archive and the seats to free from `details`. GRACE, READ_ONLY and CANCELLED: "Renew on this plan" per row (`POST /billing/checkout`). "Renew now" (current plan, chosen interval) is offered in every state, CANCELLED included: checkout is allowed in every status and from CANCELLED restores ACTIVE (D-051), so a cancelled company is never at a dead end. GRACE, READ_ONLY and CANCELLED also get "Renew on this plan" per row.
+  - **An open renewal is paid, not replaced (final M6 review, I3).** When the summary holds an OPEN SUBSCRIPTION invoice, the Renew section names it and offers Pay on it ("Pay the open renewal invoice INV-…"), and "Renew now" becomes the secondary button. The server's checkout is idempotent for the same plan, interval and price (D-050), so pressing "Renew now" anyway returns the same invoice. Extra seats: ACTIVE buys per project (1 to 50); TRIALING says seats change on the Projects screen, free in the trial.
+- **Paying** (`PayPanel`) is open to a read-only company because the server exempts pay, checkout, cancel and export-request (D-049). M-Pesa: phone, `STK_SENT`, then `GET /billing/invoices/:id` every 3 s, at most 40 polls (2 minutes), until PAID (the subscription and summary are re-read) or a timeout message that says the payment may still arrive. Card: `REDIRECT` goes to `window.location.assign(url)`.
+  - **The return (final M6 review, I1).** The provider sends the browser back to `/settings/billing?ref=<reference>` (D-052; Paystack adds `trxref` and `reference`). The page derives the invoice id from the reference (`rsd_<32 hex>_<n>`, `invoiceIdFromReference`), finds it among the invoices, and opens its pay panel already in the polling phase with "Confirming your payment with the provider…"; on PAID it re-reads the summary and `/me` (`refetchSubscription`). It reads `ref`, else `reference`, then drops the three parameters (replace), so a reload does not reopen the panel. A reference that names no invoice of the company opens nothing.
+  - `BILLING_EMAIL_REQUIRED` shows an email field and the same request is sent again with `email`. Only the plan change, upgrade, extra seats and the quote Confirm use `Button writes`, with `ReadOnlyReason` beside them.
+- **Cancel** needs the company name typed exactly (locale-independent), then `POST /billing/cancel { confirm: true }`. **Request data export** shows only when CANCELLED, not yet requested and not used (`POST /billing/export-request`).
+- Copy is the `billing` namespace (en and ar, six Arabic plural forms, Western digits); amounts are whole KES through `formatInt`. Nothing here decides: every refusal is the API's.
+
+---
+
+## D-053 — The platform-admin realm: sign-in, companies, manual payments, setup fees, the cancellation export
+
+**Date:** 2026-12-04
+**Status:** Decided (M6, Task 6). The console's web pages are D-054.
+
+**Context.** D-050 promised a setup fee "created only by the platform admin", D-051 a cancelled company's one export, and D-052 an operator view of unmatched and unapplied payments. D-055 gave the cross-tenant role that can find tenants. Nothing let an operator sign in, see the companies, record a bank transfer, or produce the export.
+
+**Decision.**
+- **Table `platform_admins`** (platform-global, D-048's migration; no schema change in this task): `id`, `email` unique, `name`, `passwordHash` (argon2id, the tenant `PasswordService`), `active`, `sessionVersion`, `createdAt`.
+  - Created only by `PLATFORM_ADMIN_PASSWORD='…' pnpm --filter @raseed/api platform:create-admin --email … --name …` (`apps/api/scripts/create-platform-admin.ts`). The password comes from the environment, never argv. Input is `platformAdminCreateSchema` (password 12–128, the tenant rule). A taken email is refused by a pre-check and again by the affected-row count of an `ON CONFLICT DO NOTHING` insert, never a `P2002` (D-004). There is no signup route.
+  - **As implemented, the script builds `PrismaService` and `PlatformDirectoryService` by hand** and calls `onModuleInit` (connect plus the boot guard) instead of a Nest application context: tsx (esbuild) emits no decorator metadata, so Nest's constructor injection cannot resolve them. `scripts/` is now in the api `tsconfig` include and the lint command (`no-console` off, like `prisma/`).
+- **Database role** is D-055's, as implemented there: `FOR SELECT` policies and SELECT grants on the five billing tables (the plan's `FOR ALL` was superseded by Ruling P-7), SELECT on `plans`, SELECT/INSERT/UPDATE on `platform_admins` and `payment_events`.
+- **Auth.**
+  - `POST /platform/auth/login { email, password }` (`platformLoginSchema`), `@Public()`, `ThrottlerGuard` on the `login` throttler with `signup` skipped: the same `AUTH_LOGIN_RATE_LIMIT`/`AUTH_LOGIN_RATE_TTL` per client IP as tenant login, on this route's own key. Wrong password or unknown email: 401 `INVALID_CREDENTIALS` (unknown email burns a dummy argon2 verify). Inactive: 401 `ACCOUNT_INACTIVE`, checked after the password. 200 `{ accessToken, expiresIn: 3600, admin }` (`platformLoginResultSchema`), no cookie.
+  - The token (`PlatformTokenService`): `{ sub, sv }` signed HS256 with **`PLATFORM_JWT_SECRET`**, `aud: 'raseed-platform'`, one hour. No refresh: sign in again. `PLATFORM_JWT_SECRET` is required, 32+ characters, and env.ts refuses it equal to either tenant secret. It is in `.env.example`, both CI `.env` blocks, `playwright.config.ts` and `test/setup-env.ts` (`??=`).
+  - **`@PlatformAuth()`** = `@Public()` + `PlatformAuthGuard`, on the `PlatformController` CLASS so a route added there cannot be public and unguarded. The guard verifies secret, audience and expiry, then reads the admin through `PlatformDirectoryService.findAdmin` and requires `active` and `sessionVersion === sv`. Any failure is 401 `UNAUTHENTICATED`. The admin is put on `req.platformAdmin`, never `req.auth`, so the tenant transaction interceptor and `RolesGuard` stay asleep.
+  - A tenant MANAGEMENT token on `/platform/companies` is 401 (wrong secret and no audience); a platform token on `/me` is 401 (the tenant `verifyAccess` uses another secret). Both proven in `platform-admin.e2e-spec.ts`, with the platform client refused (42501) on `movements` (Review Focus 6).
+- **Where each read and write runs (Ruling P-7).** Finding tenants — the company list, sign-in, webhook events — goes through `PlatformDirectoryService`. Everything inside one company runs in `runInTenant(systemTenantContext(companyId, requestId))` as the app role. Platform routes are `@Public()`, so the tenant interceptor opens no transaction for them; `PlatformService` opens its own (the `@TenantTransactionTimeout` decorator would do nothing here).
+- **Routes** (`PlatformController`; the four POSTs that touch a tenant are audited in it with `actorId` null and `after.platformAdminId`):
+  - `GET /platform/companies` (`platformCompanyListSchema`): name, created, **effective** status from `resolveSubscription(row, Clock.now())` — pure, so a stale TRIALING row past its trial lists READ_ONLY and is not written through (D-048) — plan, interval, trial and period end, grace end, days left, cancelled at, open invoice total, export requested and used. From the platform client only.
+  - `GET /platform/companies/:id` (`platformCompanyDetailSchema`): the row, plus invoices, payments (each with `applied` and `unappliedReason`, from its `PAYMENT_UNAPPLIED` audit: D-050's promised view of unapplied payments), project, user and seat counts (`seatCapacity` = Σ ACTIVE projects' `seatsPerProject + extraSeats`), read through `runInTenant`; and the webhook events whose reference is one of the company's payment attempts, through the directory. Unknown company 404; a malformed id 422.
+  - **Choice (brief):** UNMATCHED events have no company by definition (D-052 step 3), so they are a platform-wide list, **`GET /platform/payment-events/unmatched`** (`platformUnmatchedEventsSchema`, newest 500), not part of a company's detail.
+  - `POST /platform/companies/:id/payments { invoiceId, amountKes, method: BANK_TRANSFER | OTHER, reference, paidAt, note? }` (`platformManualPaymentSchema`) → `BillingService.applyPayment` with `recordedById` null, `platformAdminId`, `providerRef = reference`, no provider. A `paidAt` more than 5 minutes after the server's Clock (`PAID_AT_FUTURE_ALLOWANCE_MS`, room for clock skew) is refused 422 `VALIDATION_FAILED { fields: [{ path: 'paidAt', code: 'custom' }] }` before anything is read; the bound needs the Clock, so it is checked in `PlatformService`, not the zod schema. 200 with `{ outcome: APPLIED | UNAPPLIED, paymentId, invoiceId, reason?, details? }`; UNAPPLIED commits (the payment is kept). Another company's invoice is invisible in this tenant: 404, nothing recorded. `PAYMENT_RECORDED`'s `after` now carries `platformAdminId` when one is set; no new audit action.
+  - `POST /platform/companies/:id/setup-fee { withMigration, amountKes, reference, paidAt, method? }` (`platformSetupFeeSchema`) → `BillingService.recordSetupFee`: under `current()` then the company lock (the `applyPayment` order), a `SETUP_FEE` invoice for the amount entered (`effect: { withMigration }`), `INVOICE_CREATED`, then `applyPayment`, so it ends PAID with its payment, then `SETUP_FEE_RECORDED`. It voids no open quote. 201 with the invoice. **As implemented, `method` is optional (BANK_TRANSFER when omitted)** because `payments.method` is required and the brief's body named none. `SETUP_FEE_SUGGESTIONS_KES` (20,000 / 30,000) is for the UI; the amount is never a constant.
+    - *Implemented in the final M6 review (M2):* the same 5-minute future bound on `paidAt` as a manual payment (422 on `paidAt`, nothing recorded). A second setup fee whose `reference` this company already has on a SETUP_FEE invoice's payment is refused **409 `SETUP_FEE_ALREADY_RECORDED { reference, invoiceId }`** (new code, en and ar), decided under the company lock. A manual subscription payment stores its reference in the same column (`providerRef`) and does not count.
+  - `POST /platform/companies/:id/export` → 200 `.xlsx` (`Content-Disposition: attachment; filename="raseed-export-<id8>-<company day>.xlsx"`, `Cache-Control: no-store`). One transaction, system context, **120 s** (`FULL_EXPORT_TIMEOUT_MS`): resolve the subscription; refuse unless CANCELLED (`BILLING_ACTION_UNAVAILABLE { reason: NOT_CANCELLED }`), then `EXPORT_ALREADY_USED`, then `EXPORT_NOT_REQUESTED` (the order of D-051's request); set `exportUsed` compare-and-set (a concurrent export waits on the row and then finds it set); audit `EXPORT_FULFILLED`; build. A failed build rolls the flag back (e2e: `writeWorkbook` is made to reject after the flag is set, the audit row written and every sheet counted, before any sheet is written; the flag is false and no `EXPORT_FULFILLED` row remains). The bytes are sent after the commit. The path has no `.xlsx` suffix: it is a POST that spends the export, not one of D-049's tenant file routes.
+  - `POST /platform/companies/:id/export/reset` (**M6-l**, Ruling P-5): CANCELLED and `exportUsed` true → false, compare-and-set, audit `EXPORT_RESET { before: { exportUsed: true }, after: { exportUsed: false, platformAdminId } }`; 200 with the company row. Otherwise `BILLING_ACTION_UNAVAILABLE` with `NOT_CANCELLED` or `EXPORT_NOT_USED`.
+  - The five platform POSTs are in the route-inventory allowlist (public to the tenant guard): 106 routes, 14 public.
+- **The full export workbook** (`FullExportService`). Nineteen sheets, in this order, headers in English: Company, Projects, Users, Categories, Items, Movements, Balances, Transfers, Transfer lines, Plan lines, Project list entries, Project item settings, Assets, Asset assignments, Field definitions, Edit requests, Invoices, Payments, Audit log.
+  - **Ruling T6-b:** "Project list entries" (the project's blocks, elements and other lists) and "Project item settings" (the per-project minimums) were added to the plan's seventeen because they are customer data. Import jobs and sync commands stay out: they are technical metadata.
+  - Columns come from Prisma's DMMF (every scalar column but `companyId`, headers humanised: `createdAt` → "Created at"), so a column added later is exported. **Users is an allowlist** (id, name, email, phone, role, home project, locale, active, last login, created, updated): no hash, no `sessionVersion`, no `activeDeviceId`, and a new users column stays out until added.
+  - Items carry one `Custom: <label>` column per ITEM field definition, beside the raw JSON. Decimals are number cells (D-033). Instants are date-time cells (`yyyy-mm-dd hh:mm:ss`) written in UTC, and their headers say so (`Created at (UTC)`); a `@db.Date` column (an expiry date, an expected return) is a calendar day (`yyyy-mm-dd`) with no suffix. JSON and lists are text, text over Excel's 32,767 characters is cut and marked.
+  - Every sheet is `count()`ed first; one over **1,000,000 rows is refused `EXPORT_TOO_LARGE`** (409, `{ sheet, rows, max }`) before anything is written. Rows are read 2,000 at a time by cursor and written with exceljs `stream.xlsx.WorkbookWriter` into a buffer. Streaming the response is M7's.
+  - The e2e compares every sheet's row count with the database, with a second company holding a row in every table, so the counts also prove the export reads one tenant.
+- **`PlatformDirectoryService` now has eight call sites** ("cross-tenant call N of 8"): the three of D-055, plus `listCompanies` (4), `openInvoiceTotals` (5), `listEvents` (6), `findAdmin` (7), `createAdmin` (8). Only 4 and 5 read tenant tables, and both span every company. It moved into its own `PlatformDirectoryModule`, which `BillingModule` and the new `PlatformModule` both import (the console needs `BillingService`).
+- **The export after a resubscription (final M6 review, M1).** A SUBSCRIPTION payment applied from CANCELLED clears `exportRequestedAt` and `exportUsed` (D-050), so a later cancellation gets its one export again. The console offers "Download export" only to a CANCELLED company (it offered it to any requested, unused one; the API refuses it unless CANCELLED).
+- **Who an audit row names (final M6 review, M7).** A row with no company user (`actorId` null) reads "Platform admin" when its `after` carries `platformAdminId`, else "System" (the subscription clock, a payment webhook), in the audit report (`report-labels.ts` `words.system` / `words.platformAdmin`, en and ar) and on the web audit screen (`settings:audit.platformAdmin`). The effect rows of a manual payment (`INVOICE_PAID`, `SUBSCRIPTION_RENEWED`, …) carry no `platformAdminId` and read "System"; the `PAYMENT_RECORDED` row beside them names the admin.
+- **"All audited", as implemented.** The four POSTs that touch a tenant write tenant audit rows as above. Reads and sign-in touch no tenant and there is no platform audit table, so they are logged (`PlatformService`'s logger: admin id, company id, request id), not audited. No new error code or audit action: `EXPORT_FULFILLED`, `EXPORT_RESET` and `SETUP_FEE_RECORDED` were labelled in D-050.
+
+**Consequences.**
+- The export holds one pooled connection for up to 120 s; one at a time is the expected use.
+- A platform admin is revoked by setting `active` false or raising `sessionVersion` in SQL; there is no route for either yet.
+- Import jobs and sync commands are not exported (Ruling T6-b).
+
+---
+
+## D-052 — The payment provider seam, the fake provider and idempotent webhooks
+
+**Date:** 2026-12-04
+**Status:** Decided (M6, Task 5b; the Paystack adapter and the pay route's transaction split added by Task 5c).
+
+**Context.** D-050 can turn a payment into its effect (`BillingService.applyPayment`), but nothing took a payment: no provider, no pay button, no webhook. A webhook arrives with no tenant, may be replayed, and may race a manual payment or a write request.
+
+**Decision.**
+- **Interface** (`apps/api/src/billing/providers/payment-provider.ts`): `PaymentProvider { id: 'fake' | 'paystack'; requiresEmail; initiate(req) → { kind: 'STK_SENT' } | { kind: 'REDIRECT', url }; parseWebhook(rawBody, headers) → ParsedWebhook | null }`, as the plan wrote it. `parseWebhook` throws `WEBHOOK_SIGNATURE_INVALID` (401); null means an event the app ignores.
+  - **As implemented, `requiresEmail` is added** to the plan's interface, so the pay endpoint refuses `BILLING_EMAIL_REQUIRED` (422) without knowing provider names. Fake: false; Paystack: true.
+  - **Task 5c adds `requiresMpesaPhone`** on the same reasoning: an MPESA pay without `phone` through a provider that needs it is `422 VALIDATION_FAILED { fields: [{ path: 'phone', code: 'custom' }] }`, before any attempt is written. Fake: false (its MPESA still needs no phone); Paystack: true.
+- **Registry** (`provider.registry.ts`, `PaymentProviderRegistry`): reads `PAYMENT_PROVIDER` once when the app is built. `fake` builds `FakePaymentProvider`; `paystack` builds `PaystackPaymentProvider` (Task 5c: the real adapter, below; until then a stub that failed closed); unset gives no provider.
+- **Env** (`config/env.ts`): `PAYMENT_PROVIDER` (optional `fake | paystack`, empty = unset), `FAKE_PAYMENT_SECRET` (16+ chars, required with fake), `PAYSTACK_SECRET_KEY` (required with paystack). **Boot refuses `PAYMENT_PROVIDER=fake` unless `NODE_ENV` is explicitly `development` or `test`** (unit test). *Implemented in the final M6 review (M6):* the rule was "not production", but the schema defaults an unset `NODE_ENV` to development, so a host that forgot the variable would have booted with the fake. `parseEnv` now reads the raw `NODE_ENV` from the source, before the default; an unset one is refused with fake. The browser suite's API `webServer` sets `NODE_ENV=test`; CI's `.env` and jest already did. `PUBLIC_WEB_URL` was already required (M0) and stays so: it builds the callback and fake-checkout URLs. The e2e suite sets `PAYMENT_PROVIDER=fake` and a test secret in `test/setup-env.ts` (`??=`), mirrored in `playwright.config.ts` and both CI `.env` blocks.
+- **Pay endpoint** `POST /billing/invoices/:id/pay { method: MPESA | CARD, phone?, email? }` (`payInvoiceSchema`), MANAGEMENT, `@AllowWhenReadOnly()` (in the route-inventory allowlist), **200** with `payInvoiceResultSchema`.
+  - No provider: `503 PAYMENT_PROVIDER_UNAVAILABLE`. Unknown invoice 404; not OPEN: `409 INVOICE_NOT_PAYABLE { status }`.
+  - Under the company lock it writes a `payment_attempts` row with `providerRef = rsd_<invoice uuid without dashes>_<attempt n>` (n = attempts for the invoice + 1, so the lock makes it collision-free), sets the invoice's `provider`/`providerRef`, **commits**, then calls `initiate` with the callback URL `${PUBLIC_WEB_URL}/settings/billing?ref=…` (*implemented in the final M6 review, I1:* it was `/billing?ref=…`, a path the web does not route, so a card payment returned to the dashboard; Paystack appends `trxref` and `reference`, which the page also reads, D-054). Earlier refs stay in `payment_attempts`, so a webhook for any of them still finds the invoice.
+  - **No transaction is held across the provider call (Task 5c).** The route is `@ManualTenantTransaction()`. It is `exempt`, so the interceptor opens nothing (D-049's A4 pre-check is for `write`/`export` manual routes only) and the route classification is unchanged. `PaymentsService.pay` opens one short `runInTenant`: `TenantSessionCheck.verify(db, auth, { access: 'exempt' })` (the session check the interceptor used to run; no subscription lookup, as before), the company lock, the invoice checks, the attempt and the invoice ref; it commits, and only then calls `initiate`. If `initiate` fails, the attempt row remains: harmless, the next attempt is n+1 and a late webhook for it still matches. E2e (`payments-paystack.e2e-spec.ts`): inside the mocked `fetch`, no `runInTenant` is open and the attempt row and invoice ref are already visible through the admin client; a 503 leaves the attempt; a replaced session is 401 with no attempt and no call.
+  - It does not resolve the subscription (the route is exempt, so the gate has not either), and takes no subscription row lock.
+- **Fake provider** (`fake.provider.ts`): CARD → `REDIRECT ${PUBLIC_WEB_URL}/billing/fake-checkout?ref=<providerRef>`; MPESA → `STK_SENT`. Its webhook body is `{ id, reference, amountKes, currency, status, method, paidAt }`, signed HMAC-SHA256 hex with `FAKE_PAYMENT_SECRET` in `x-fake-signature`, compared with `timingSafeEqual` after a length check (a short header is 401, not 500). A signed body that is not that shape parses to null.
+  - `POST /billing/fake/complete { ref }` (`@Public()`, allowlisted): a guard answers **404 unless the provider is fake**, before the body is validated. It finds the attempt, reads the invoice amount in a system tenant context, builds and signs the body (fresh uuid event id, the attempt's method, `paidAt` from the Clock) and passes it to `PaymentWebhookService.handle` — the same code the HTTP route runs, not a self-call.
+  - **As implemented, the method comes from process memory:** `payment_attempts` has no method column, so the fake remembers each reference's method at `initiate`; after a restart a completion reports CARD. Only the fake needs this; a real provider's webhook carries the channel.
+- **Webhook** `POST /billing/webhooks/:provider` (`@Public()`, allowlisted, 200 `{ received: true }`; 404 for a provider that is not the configured one). Flow (`PaymentWebhookService`, A1):
+  1. `parseWebhook`. A bad or missing signature is 401 and nothing is recorded. Null: recorded `IGNORED` under the event id `ignored:<sha256(raw body), 48 hex>` (the event has no id the app reads), 200.
+  2. `PlatformDirectoryService.recordEvent(RECEIVED)`. A replayed `(provider, eventId)` is not a stop signal.
+  3. `findAttemptByRef`; none → `UNMATCHED`, 200.
+  4. Currency not KES, or not paid → `IGNORED`, 200.
+  5. `runInTenant(systemTenantContext(companyId))` → `applyPayment(invoiceId, { amountKes, method, provider, providerRef, providerEventId, paidAt, recordedById: null })`, which is idempotent by the payment row (A1: advisory lock 4046 and the `(companyId, provider, providerEventId)` unique).
+  6. After commit, `updateEventOutcome(APPLIED | UNAPPLIED)`. A replay (`applyPayment` answers DUPLICATE) does **not** overwrite the row: only if it is still `RECEIVED` (a crash lost the first delivery's update) is it set to the first payment's real outcome, which `applyPayment`'s DUPLICATE now carries as `original` (UNAPPLIED if that payment has a `PAYMENT_UNAPPLIED` audit, else APPLIED). DUPLICATE remains the replay's own returned and logged outcome.
+  - A failure in step 5 rolls back the payment with its effect and answers 500; the event stays `RECEIVED`, and the provider's retry applies once (e2e: an injected throw at `INVOICE_PAID`).
+  - **`updateEventOutcome` now throws** when no row matches (Task 5a review: it silently no-oped). The flow always records first, so a missing row is a bug; the 500 makes the provider retry, which A1 keeps idempotent.
+  - `updateEventOutcome(provider, eventId, outcome, { onlyIf })` is the conditional form the replay uses (still call 3 of 3); without `onlyIf` it throws on a missing row as above.
+  - The system context carries the webhook request's `requestId` (`systemTenantContext(companyId, requestId)`, from the controller through `handle` and `completeFake`), so the payment's audit rows name the request.
+  - Logs carry provider, event id, reference and outcome, never the body.
+- **Paystack adapter (Task 5c, Ruling M6-f, A6)** (`providers/paystack.provider.ts`). Written from Paystack's public docs, read 2026-12-04 and cited in the file header: https://paystack.com/docs/api/ (base URL, subunits ×100, KES subunit cent, envelope), https://paystack.com/docs/api/charge/ (`mobile_money.provider` values, charge statuses), https://docs-v2.paystack.com/docs/api/transaction/ (initialize parameters, 64-bit transaction ids), https://paystack.com/docs/v2/raw/ke/payments/channels/mpesa.md and …/mobile-money.md (Kenya M-PESA: KES, `+254…` phone, `pay_offline`, 180 s, `charge.success` with `channel: mobile_money`), https://docs-v2.paystack.com/docs/payments/webhooks/ (`x-paystack-signature`, HMAC-SHA512 with the secret key, 72 h retries, source IPs), https://docs-v2.paystack.com/docs/payments/test-payments/ (test M-Pesa number +254 710 000 000), and Paystack's snippet repository https://github.com/PaystackOSS/doc-code-snippets, from which the docs render their samples. paystack.com/docs pages other than the API introduction, the charge reference and the raw Kenya pages answered 403 (a Cloudflare challenge) to automated fetches. The rest came from the **older** docs-v2 site and the snippet repository: facts found only on docs-v2 (initialize parameters, retry schedule, source IPs, the test M-Pesa number) are unconfirmed against the current pages, and where the two disagree (docs-v2's webhook sample hashes `JSON.stringify(req.body)` and compares with `==`) the snippet repository's 2026-11-02 version is followed. Fixtures: `providers/__fixtures__/paystack-*.json`, the response and event values verbatim from the snippet repository (re-indented; three taken out of the repository's per-status wrapper), the two request bodies composed from the documented parameters.
+  - `initiate` CARD: `POST https://api.paystack.co/transaction/initialize` `{ email, amount: amountKes × 100, currency: 'KES', reference, callback_url, channels: ['card'] }` → `REDIRECT data.authorization_url` (must be an https URL). MPESA: `POST /charge` `{ email, amount, currency: 'KES', reference, mobile_money: { phone: '+254…', provider: 'mpesa' } }`; the phone is normalised to `+254…` (the docs' recommendation); `pay_offline`, `pending` and an immediate `success` are `STK_SENT` (payment is only ever taken from the signed webhook). Amounts are sent as JSON integers (the Kenya charge samples do; the reference types them "String").
+  - `Authorization: Bearer PAYSTACK_SECRET_KEY`; global `fetch` with a 10 s `AbortController` timeout that also covers reading the body. Logs carry the path, HTTP status, charge status and reference, never the key or a body.
+  - **Error mapping.** `503 PAYMENT_PROVIDER_UNAVAILABLE`: a network error, the timeout, HTTP 5xx, 429, 401/403 (our key is wrong: an operator problem, not the customer's), a body that is not Paystack's `{ status, message, data }` envelope, or a missing `authorization_url`/charge status. **New code `422 PAYMENT_REQUEST_DECLINED`** (en and ar): any other 4xx, `status: false`, a `failed` charge, or a status that asks for a step this app does not support (`send_otp`, `send_pin`, `open_url`, …). Nothing was charged; the user retries or pays another way.
+  - `parseWebhook`: `x-paystack-signature` must match `/^[0-9a-f]{128}$/i` (`Buffer.from(hex)` silently drops an odd or non-hex tail), then `timingSafeEqual` against HMAC-SHA512 of the **raw bytes** keyed with `PAYSTACK_SECRET_KEY`; otherwise 401 `WEBHOOK_SIGNATURE_INVALID`. `charge.success` → `{ reference: data.reference, amountKes: data.amount / 100, currency: data.currency, paid: data.status === 'success', method: data.channel === 'mobile_money' ? MPESA : CARD, paidAt: data.paid_at (or data.paidAt) }`. Null (recorded IGNORED, 200, so Paystack does not retry for 72 h): any other event, an unreadable body, a `charge.success` missing a field the app needs, **an amount that is not a multiple of 100** (invoices are whole shillings; never rounded), and **an amount that is not positive** (a zero amount would reach the `payments_amount_positive` CHECK and answer 500 on every retry for 72 h).
+  - **Event id.** Paystack events have no top-level id. `eventId = charge.success:<data.id>:<data.reference>`, cut to 100 characters (the column). `data.id` is the transaction id, so a redelivery of the event is the same id and A1 dedupes it; the reference, unique per Paystack transaction, keeps it unique even when a 64-bit id loses digits in `JSON.parse` (the docs say ids are unsigned 64-bit), and the cut keeps the id whole and 64+ reference characters.
+  - **Not covered, deliberately.** Paystack's snippet repository added on 2026-11-02 a newer `Paystack-Signature` header (`t=<unix>,v1=<kid>:<hex>`, HMAC-SHA512 over `t.` + raw body with a per-endpoint `whsec_…` secret, 300 s tolerance) for its new webhook-endpoints API. The same change kept (and hardened) the `x-paystack-signature` check above, which the webhooks page documents for the webhook URL set on the dashboard. Supporting the newer scheme needs a new env var (the endpoint secret) and is a later ruling. Polling `GET /transaction/verify/:reference` (the docs' fallback after the 180 s STK window) is not implemented: the webhook is the only path that marks a payment.
+  - **Unverified against a live sandbox** (no merchant account yet; HANDOVER Q4). Tests use the fixtures with a mocked `fetch`; no live call runs in tests or CI.
+- **Raw body (A9).** Neither `main.ts` nor `createTestApp` creates Nest with `rawBody: true`, so `req.rawBody` is not populated; checked, not assumed. Rather than switch it on for every route in two places, `configureApp` mounts body-parser's `raw` (any content type, 100 KB) on `/billing/webhooks` before Nest's JSON parser, which then leaves the body alone; `req.body` is the exact bytes. The e2e posts a body with odd spacing (re-serialising it would change it) and a body altered after signing (401).
+- **System tenant context (A8).** `TenantContext.userId` is `string | null`. `systemTenantContext(companyId, requestId?)` gives `userId: null, role: null, homeProjectId: null`. `requireUserId()` (`tenant-context.ts`) throws `INTERNAL` in a system context; **21 call sites** that need a real user now call it (assets issue and return, edit requests ×5, import upload and commit, corrections ×2, the item card, movements ×2, the report locale, transfers ×3, the sync ledger, the founder's home-project assignment, the users self-change guard), with no non-null `!`. `AuditService` already writes `actorId = context userId` when none is given, so a system context audits `actorId` null.
+- **Lock order (Task 4 review).** The read-only gate resolves the subscription (and may write it through, taking its row lock) before the handler takes the company lock. `applyPayment` took the company lock and then called `current()`: a webhook queued on the company lock ahead of a boundary-crossing write would, once granted, wait on the subscription row that write holds while the write waits on the company lock — 40P01. **`applyPayment` now calls `current()` before `lockCompany()`** (after the replay check), so every path locks subscription row, then company; the post-lock `current()` is still the read the decision uses. Its doc comment says callers must not take the company lock first. The webhook also retries the transaction once on 40P01 (`isDeadlock`: Prisma P2034 or 40P01) and logs a warning. The e2e holds the company row, queues the webhook first, then a `POST /projects` whose gate writes GRACE through; it deadlocked (the write answered 500) before the change and passes with no retry after it.
+
+**Consequences.**
+- A new provider is one adapter file plus a registry line; the route, flow and billing do not change.
+- **Implemented in the final M6 review (I4):** `BillingService.locked()`, the start of `checkout`, `upgrade`, `purchaseExtraSeats`, `changePlan`, `cancel` and `requestExport`, is now `current()`, then `lockCompany()`, then `current()` again (the read the decision uses), as `applyPayment` and `recordSetupFee` do. It was company lock, then `current()`, which the exempt routes (no gate before them) could invert against a webhook. `ProjectsService.update` resolves the subscription before `assertExtraSeatsFit` takes the company lock. Unit test: `billing.service.test.ts` asserts the call order.
+- `initiate` runs after the attempt has committed (Task 5c), so a provider charge always has an attempt whose reference the webhook finds. The cost is an attempt row for every failed `initiate`, which nothing reads as a payment.
+
+---
+
+## D-055 — A fourth database role for platform administration and payment webhooks
+
+**Date:** 2026-12-04
+**Status:** Accepted
+
+**Context.** Two M6 operations necessarily run before any tenant is known, or across all of
+them. A payment provider's webhook arrives carrying only its own reference, and the server must
+find which company and invoice that reference belongs to before it can open a tenant
+transaction. The platform-admin console (Task 6) lists every company with its subscription and
+open invoices. RLS keyed on `companyId` is fail-closed, so `raseed_app` sees nothing of either
+without a context, and relaxing a policy when the GUC is unset would void the mechanism (the
+argument of D-003). `raseed_auth` cannot be reused: it is reachable by unauthenticated login
+traffic, and widening it to the billing tables would hand the most exposed role the most
+sensitive reads.
+
+**Decision.** A fourth login role `raseed_platform` (`NOSUPERUSER NOBYPASSRLS NOCREATEDB
+NOCREATEROLE`), on its own connection `PLATFORM_DATABASE_URL` (`TEST_PLATFORM_DATABASE_URL`
+in the suite). Migration `20261204130000_m6_platform_role` gives it:
+
+- explicit `platform_directory` policies `FOR SELECT TO raseed_platform USING (true)` on
+  `companies`, `subscriptions`, `invoices`, `payments` and `payment_attempts`;
+- `SELECT` on those five and on `plans`;
+- `SELECT, INSERT, UPDATE` on the platform-global `payment_events` and `platform_admins`
+  (no `DELETE`);
+- nothing else. It is in no `ALTER DEFAULT PRIVILEGES`, so a table added later gives it nothing,
+  and the migration ends with an `aclexplode` check that fails on any other privilege, table- or
+  column-level.
+
+**It writes no tenant row (Ruling P-7).** The plan first said `FOR ALL`. Every tenant write a
+platform action causes — a manual payment, a setup fee, the export flag — goes through
+`BillingService` inside `runInTenant`, as `raseed_app` in a system context, under the ordinary
+tenant policies and the ordinary audit trail. The cross-tenant role therefore only needs to
+*find* tenants, and the policies are `FOR SELECT` to match the grants: a stray `GRANT UPDATE`
+would still meet no policy that lets a row through.
+
+**Creating the role.** `raseed_owner` runs migrations and has `NOCREATEROLE` (D-004), so the
+migration never creates a role — as m0 relied on `init-db.sql` for `raseed_auth`. A fresh volume
+gets it from `docker/init-db.sql`, CI from both jobs' "Create database roles" step in
+`.github/workflows/ci.yml`, and an existing volume from the idempotent
+`docker/m6-platform-role.sql`, run once per database as the bootstrap superuser. The migration
+opens with a guard that raises, naming that script, if the role is missing.
+
+*Implemented in the final M6 review (M4).* A failed migration is recorded as failed and `migrate
+deploy` will not run again until it is resolved, so the guard's message now also gives
+`prisma migrate resolve --rolled-back 20261204130000_m6_platform_role` before the re-run, and
+points production at `docs/OPERATIONS-M6.md` rather than the dev script. `docker/m6-platform-role.sql`
+says in its header that it is for development volumes only (the dev password, CONNECT on
+`raseed_dev`/`raseed_test`); production creates the role with a real password (or `ALTER ROLE`)
+and grants CONNECT on its own database. `docs/OPERATIONS-M6.md` is the operator runbook: the role,
+CONNECT and schema USAGE, `PLATFORM_DATABASE_URL`, `PLATFORM_JWT_SECRET`, `PAYMENT_PROVIDER` and its
+key, `PUBLIC_WEB_URL`, the migrations and seed, `platform:create-admin`, and the Paystack webhook URL
+`/billing/webhooks/paystack`. Editing the applied migration's text changes no schema; `db:deploy`
+and `migrate status` on the dev and test databases report nothing pending and no drift.
+
+**The table-scoped exemption.** As with D-003, the exemption is visible in `pg_policies` and
+reaches only the five billing-related tenant tables. The role is refused (42501) on `movements`,
+`users`, `audit_logs`, `projects`, `items` and every other tenant table, and on every write to
+the five; `test/platform-role.e2e-spec.ts` proves each, and pins the exact list of tables the
+role holds any privilege on.
+
+**The boot guard** checks this connection like the other two: not a superuser, not a member of a
+BYPASSRLS role, owns no tenant table, and every tenant table has RLS enabled and forced. Like the
+auth connection it skips the zero-rows half, since it legitimately sees companies.
+`test/boot-guard.e2e-spec.ts` drives the superuser, owner and inherited-BYPASSRLS refusals for
+`PLATFORM_DATABASE_URL`.
+
+**The lint discipline — D-003's, extended.** The client is one field,
+`PrismaService.unsafeCrossTenantPlatform`, on the same `@Global()` provider, so it is in reach of
+every module, exactly as `unsafeCrossTenantAuth` is. The root `.eslintrc.cjs` `no-restricted-syntax`
+rule (`CROSS_TENANT_CLIENT`) now builds the same six property-name selectors for both names from one
+function, so the two bans cannot drift. It loads in `apps/api`, `apps/web` and `e2e`.
+
+- **Exemptions are per name, not per rule.** Before this change `apps/api/.eslintrc.cjs` exempted
+  `auth.service.ts` with `'no-restricted-syntax': 'off'`. Extended naively, that would have let
+  `auth.service.ts` read the platform client, and an `'off'` for the platform file would let it
+  read the auth client. Each exempt file now re-declares the rule without its own name's six
+  selectors (`crossTenantRuleWithout`), which throws if it does not find exactly six — so
+  `src/platform/platform-directory.service.ts` may read `unsafeCrossTenantPlatform` and nothing
+  else, and `src/auth/auth.service.ts` may read `unsafeCrossTenantAuth` and nothing else.
+- **Proven, not inferred:** a probe reading `unsafeCrossTenantPlatform` failed `pnpm lint` in
+  `apps/api/src` (member, renaming destructure and computed-literal shapes), in `apps/api/test`
+  and in `e2e/`; the platform name read inside `auth.service.ts`, and the auth name read inside
+  `platform-directory.service.ts`, each failed too. The probes were then removed.
+- **The four exemptions inside `prisma.service.ts`** — construct, connect, the boot guard,
+  disconnect — carry their own `eslint-disable-next-line`, as for the auth client.
+- What the rule cannot see is unchanged from D-003 and applies here word for word: a key reached
+  indirectly (`x[NAME]`, concatenation, `Reflect.get`, `Object.getOwnPropertyDescriptor`) or a
+  helper that returns the client. Each takes a deliberate line.
+
+**The call sites.** `PlatformDirectoryService` (`src/platform/platform-directory.service.ts`, now in
+its own `PlatformDirectoryModule`) is the sole consumer. **It has eight call sites since D-053**
+(Ruling T6-d), each marked "cross-tenant call N of 8": the three below, plus D-053's
+`listCompanies`, `openInvoiceTotals`, `listEvents`, `findAdmin` and `createAdmin`. This task's three: `findAttemptByRef` (a `payment_attempts` lookup by the unique `(provider,
+providerRef)`), `recordEvent` (an `INSERT … ON CONFLICT DO NOTHING` into `payment_events`,
+reporting `inserted: false` for a replayed `(provider, eventId)` from the affected-row count,
+never from a `P2002`, whose `meta.target` is null here — D-004) and `updateEventOutcome`. Task 6
+added the platform-admin reads there (D-053); the count in the file's header is to be kept honest.
+
+**Consequences.** A fourth connection pool, a fourth URL every environment must set (the app
+refuses to boot without it), and a one-off provisioning step on any database that predates M6.
+The structural fix D-003 deferred — moving each client behind its own provider — would now
+retire two lint exemptions instead of one; it stays deferred for the same reason, the boot
+guard's shared `assertConstrained`.
+
+---
+
+## D-051 — Downgrade and cancellation
+
+**Date:** 2026-12-04
+**Status:** Decided (M6, Task 4.)
+
+**Context.** D-048 lets a trial switch plans freely, but nothing moved a paid company to a smaller plan, cancelled a subscription, or recorded a cancelled company's one export request (HANDOVER §6).
+
+**Decision.**
+- **Downgrade** (`POST /billing/plan` with a smaller plan, MANAGEMENT, `write`):
+  - It takes effect immediately, with no refund for the rest of the period. **Ruling M6-d.**
+  - It is allowed only if `activeProjects ≤ newPlan.maxProjects` (null: unlimited) and every active project's active users ≤ `newPlan.seatsPerProject + extraSeats`.
+  - Otherwise it is refused `409 PLAN_DOWNGRADE_BLOCKED` with details `{ activeProjects, maxProjects, projects: [{ id, name }], seatOverflows: [{ projectId, used, total }] }`, which the UI shows as "archive these first". **As implemented**, `projects` lists every ACTIVE project, oldest first, when there are too many, and is empty when the project count fits.
+  - The check (`EntitlementsService.downgradeFit(plan)`) runs under the company lock.
+  - Allowed in TRIALING (any plan, free, D-048) and ACTIVE. In ACTIVE, a plan with a higher price at the current interval is refused `BILLING_ACTION_UNAVAILABLE { status, reason: 'USE_UPGRADE' }`; an equally priced plan counts as a downgrade. In GRACE it is refused `SUBSCRIPTION_RENEWAL_DUE`; in READ_ONLY and CANCELLED the read-only gate refuses it first (`SUBSCRIPTION_READ_ONLY`). The plan is chosen at checkout there.
+  - **As implemented**, any plan change (trial or downgrade) voids every OPEN SUBSCRIPTION, UPGRADE and EXTRA_SEAT invoice (audit `INVOICE_VOIDED`, reason `PLAN_CHANGED`), because they were priced on the old plan. A3 named the trial change and SUBSCRIPTION invoices; this is the superset.
+  - Audit `SUBSCRIPTION_PLAN_CHANGED` `{ before: { planId }, after: { planId, reason: TRIAL | DOWNGRADE } }`. The same action, with `reason: 'UPGRADE'`, records a paid upgrade (D-050).
+- **Cancellation** (`POST /billing/cancel`, MANAGEMENT, `@AllowWhenReadOnly()`, body `{ confirm: true }`, else 422):
+  - The status becomes CANCELLED immediately (§6 "on explicit cancellation"), with `cancelledAt = now` (the injectable clock).
+  - Every OPEN invoice is voided (reason `CANCELLED`). Data is kept and read-only.
+  - **Ruling M6-e:** cancellation is immediate, not at period end. The rest of a paid period is forfeited (client question).
+  - A second cancellation is refused `BILLING_ACTION_UNAVAILABLE { reason: 'ALREADY_CANCELLED' }`.
+  - A later checkout from CANCELLED restores ACTIVE, the period starting at the payment (D-050). `cancelledAt` is kept.
+  - Audit `SUBSCRIPTION_CANCELLED`.
+- **Export request** (`POST /billing/export-request`, MANAGEMENT, `@AllowWhenReadOnly()`, empty body): CANCELLED only, else `BILLING_ACTION_UNAVAILABLE { reason: 'NOT_CANCELLED' }`.
+  - `exportUsed` is checked first: refused `EXPORT_ALREADY_USED`.
+  - It sets `exportRequestedAt` (column added by D-048's migration) once, and is refused `EXPORT_ALREADY_REQUESTED` after that. Audit `EXPORT_REQUESTED`.
+- `POST /billing/plan`, `/cancel` and `/export-request` answer 200 with the billing summary (`billingSummarySchema`).
+
+**Consequences.**
+- A company over the smaller plan's limits must archive projects or deactivate users first; nothing is archived for it.
+- *Implemented in the final M6 review (I2):* a READ_ONLY or CANCELLED company renewing on a smaller plan meets the same `PLAN_DOWNGRADE_BLOCKED` at checkout, and the archive route is now exempt from the read-only gate (D-049), so it can free the slot and renew. Deactivating a user is still a `write` and stays refused while read-only; a seat overflow is resolved after renewing on a plan that fits, or by the platform admin. The web app has no archive control yet (archiving is an API route only), so the "archive these first" prompt points at a step the UI cannot take; that is a gap to close with the Projects screen, not M6's.
+- *Implemented in the final M6 review (M1):* a SUBSCRIPTION payment applied from CANCELLED clears `exportRequestedAt` and `exportUsed` (D-050), so a later cancellation gets its one export again.
+- A cancelled company keeps every row; only a payment makes it writable again.
+
+---
+
+## D-050 — Pricing, invoices and what a payment does
+
+**Date:** 2026-12-04
+**Status:** Decided (M6, Task 4.)
+
+**Context.** D-048 moves a subscription through its states, and D-049 refuses a lapsed company's writes, but there was no way to pay: no quote, no invoice, and nothing that turned a payment into a renewal, an upgrade or seats.
+
+**Decision.**
+- **Tables** (D-048's migration): `invoices` (`number` is company-scoped from `companies.nextInvoiceNumber`, read and incremented under the company lock, shown as `INV-000123` by `formatInvoiceNumber`; `kind` SUBSCRIPTION | UPGRADE | EXTRA_SEAT | SETUP_FEE; `status` OPEN | PAID | VOID; `amountKes`; `effect` JSON; `description`) and `payments` (`invoiceId`, `amountKes`, `method`, `provider`, `providerRef`, `providerEventId`, `paidAt`, `recordedById`, `platformAdminId`, `note`). `createdAt`, `paidAt` and `voidedAt` are written from the injectable `Clock`, not the database default.
+- **Prices come from `plans`** (§5). `Plan.extraSeatPriceKes` is the monthly seat price. No price is a code constant.
+- **Quotes** (`apps/api/src/billing/pricing.ts`, pure, explicit `now`; integer shillings × milliseconds, one division, `ceil`, never negative; the product is computed in BigInt because 50 annual seats over a year passes 2^53):
+  - **New period (`SUBSCRIPTION`):** `planPrice(interval) + Σ(ACTIVE projects' extraSeats) × extraSeatPriceKes × (ANNUAL ? 12 : 1)`. **Ruling M6-a:** an annual seat is 12 × monthly; the 10× discount is for plans only.
+    - The period starts at: ACTIVE (early renewal) the current `periodEndsAt`; GRACE the missed `periodEndsAt` (grace days are paid); TRIALING `max(now, trialEndsAt)` (unused trial days are kept); READ_ONLY and CANCELLED `now`. It ends `addInterval(start, interval)`.
+    - In ACTIVE the plan must stay the current one (else `BILLING_ACTION_UNAVAILABLE { reason: 'PLAN_CHANGE_WHILE_ACTIVE' }`); the interval may change, and **as implemented** applies to the row when the invoice is paid. In every other state the checkout picks plan and interval; a plan other than the current one must fit usage (D-051), checked at checkout and again at payment.
+  - **Upgrade (`UPGRADE`, ACTIVE only):** `ceil((newPrice − oldPrice) × remainingMs / intervalMs)`; prices at the current interval; `remainingMs = periodEndsAt − now`, which may exceed one interval after an early renewal; `intervalMs` is 30 or 365 days. **M6-k:** periods are calendar months, so a day-0 upgrade in a 31-day month charges about 103% of the difference; accepted. A plan whose price is not higher is refused `BILLING_ACTION_UNAVAILABLE { reason: 'NOT_AN_UPGRADE' }`. In TRIALING it is refused `BILLING_ACTION_UNAVAILABLE { reason: 'TRIAL_PLAN_CHANGE_IS_FREE' }` (use `POST /billing/plan`). In GRACE it is refused `SUBSCRIPTION_RENEWAL_DUE { status }`; in READ_ONLY and CANCELLED the read-only gate answers `SUBSCRIPTION_READ_ONLY` first, because the route is `write`.
+  - **Extra seats (`EXTRA_SEAT`, ACTIVE only):** `ceil(qty × extraSeatPriceKes × (ANNUAL ? 12 : 1) × remainingMs / intervalMs)` for one ACTIVE project, `qty` 1..50. In TRIALING it is refused `BILLING_ACTION_UNAVAILABLE { reason: 'TRIAL_SEATS_ARE_FREE' }`; GRACE as for an upgrade.
+    - In TRIALING, extra seats change freely through `PATCH /projects/:id` (billed from the first checkout). Outside TRIALING (the effective status, read after the company lock) a PATCH that RAISES `extraSeats` is refused `409 EXTRA_SEATS_PAYMENT_REQUIRED { projectId, status }`. A reduction stays on PATCH (immediate, no refund, must fit). `assertExtraSeatsFit` now returns the value it read under the lock, which decides raise or reduction.
+  - **Setup fee (`SETUP_FEE`):** created only by the platform admin, already paid (D-053).
+  - `GET /billing/quote?kind=…` runs the same pricing and refusals and creates nothing.
+- **One open quote at a time.** Creating a SUBSCRIPTION, UPGRADE or EXTRA_SEAT invoice voids every other OPEN invoice of those kinds (`voidedAt`, audit `INVOICE_VOIDED`, reason `SUPERSEDED`). Each void is compare-and-set on `status = OPEN`.
+  - **The renewal checkout is idempotent (implemented in the final M6 review, I3).** `POST /billing/checkout` returns the existing OPEN SUBSCRIPTION invoice, as it is (no void, no new number, no audit), when its effect has the same plan and interval and its amount equals the re-priced amount. Voiding it would turn the late approval of an M-Pesa prompt already sent for it into an UNAPPLIED payment while the company stays read-only. Its stored period dates and description may be older than a fresh quote's; nothing reads them, because the payment recomputes the period from the row. Another plan, interval or price (for example a seat change made outside the void paths) still supersedes it. The web offers Pay on it in the Renew section (D-054). E2e: `billing.e2e-spec.ts` "I3".
+- **A3, stale quotes.** A trial PATCH that changes `extraSeats` voids the OPEN SUBSCRIPTION invoices (reason `EXTRA_SEATS_CHANGED`); **as implemented** a reduction outside the trial does too, so a payment never overpays. Archiving a project voids the OPEN SUBSCRIPTION invoices and that project's OPEN EXTRA_SEAT invoices (reason `PROJECT_ARCHIVED`). There is no unarchive path (ARCHIVED never reverts). A plan change voids as D-051 says. `archive()` now takes the company lock before its project row lock, the order the billing paths use.
+- **Applying a payment** (`BillingService.applyPayment(invoiceId, payment)`, in the caller's tenant transaction; Task 5 calls it from the webhook and the platform admin, this task's e2e calls it directly):
+  - With a `providerEventId` (which needs a `provider`), it first takes `pg_advisory_xact_lock(4046, hashtext(provider || ':' || eventId))` and returns `DUPLICATE` without writing if a payment with that event already exists (A1). Then it takes the company lock, then reads the invoice.
+  - The payment row is recorded first, always (audit `PAYMENT_RECORDED`).
+  - It applies only if the invoice is OPEN, `amountKes ≥ invoice.amountKes`, and the re-quote at `Clock.now()` from the row is no more than was paid (A3: SUBSCRIPTION recomputes from the effect's plan and interval and the current ACTIVE projects' seats; EXTRA_SEAT and, **as implemented**, UPGRADE recompute the proration over what is left of the period). The invoice moves OPEN → PAID compare-and-set (audit `INVOICE_PAID`), then:
+    - **SUBSCRIPTION:** status ACTIVE, `planId`/`interval` from the effect, `periodEndsAt = start + interval` with the start recomputed from the row's EFFECTIVE status at payment time (Review Focus 2: quoted in GRACE and paid after grace ended, or quoted in the trial and paid after it ended, starts at now), `graceEndsAt = null`, `cancelledAt` kept. Audit `SUBSCRIPTION_RENEWED`. A plan other than the row's must still fit (D-051). *Implemented in the final M6 review (M1):* applied from CANCELLED, it also clears `exportRequestedAt` and `exportUsed`, and the audit's `before`/`after` carry both; from any other status they are not written or audited.
+    - **UPGRADE:** `planId`, if the subscription is still ACTIVE, still on the plan and interval the quote was made from. Audit `SUBSCRIPTION_PLAN_CHANGED` (`reason: 'UPGRADE'`).
+    - **EXTRA_SEAT:** `project.extraSeats += qty`, if the project still exists and is ACTIVE. Audit `EXTRA_SEATS_PURCHASED`. *Implemented in the final M6 review (M3):* like an upgrade, only if the subscription is still ACTIVE on the plan and interval the quote was made for; otherwise `SUBSCRIPTION_CHANGED` (details `{ status, planId, interval, effectPlanId, effectInterval }`), checked before the project.
+  - Otherwise the payment stays recorded and **unapplied**, the invoice unchanged, with audit `PAYMENT_UNAPPLIED` and an outcome reason: `INVOICE_NOT_OPEN` (VOID or PAID), `SHORT_PAYMENT`, `PRICE_CHANGED` (details `{ quoted, required }`), `PLAN_DOWNGRADE_BLOCKED`, `SUBSCRIPTION_CHANGED`, `PROJECT_NOT_ACTIVE`. Refunds and credits are handled outside the app. **Ruling M6-b.**
+  - It returns `{ outcome: APPLIED | UNAPPLIED | DUPLICATE, paymentId, invoiceId, reason?, details? }`, so Task 5b only logs it. Audits carry `actorId = recordedById ?? null` (system).
+  - **As implemented, "payment time" is `Clock.now()` when it is applied,** not the stored `paidAt`. The two differ only for a payment recorded after the fact; using now means the clock that resolved the status also places the period.
+  - Two payments for one invoice (two events, or a webhook racing a manual payment) serialise on the company lock: one applies, the other is recorded unapplied (`INVOICE_NOT_OPEN`). The OPEN → PAID compare-and-set would hold that even without the lock.
+- **Routes** (`BillingController`, MANAGEMENT unless noted):
+  - `GET /billing/plans` (any role), `GET /billing/summary` (resolved subscription, plan, project and seat usage, open invoices), `GET /billing/quote`, `GET /billing/invoices`, `GET /billing/invoices/:id`: `read`.
+  - `POST /billing/checkout` (201, SUBSCRIPTION invoice), `POST /billing/cancel`, `POST /billing/export-request`: `@AllowWhenReadOnly()`, in the route-inventory allowlist.
+  - `POST /billing/upgrade` (201), `POST /billing/extra-seats` (201), `POST /billing/plan` (200): `write`.
+- **Error code added:** `BILLING_ACTION_UNAVAILABLE` (409, details `{ status, reason }`, en and ar) for the state refusals the brief left unnamed (listed above). The other codes are D-049's.
+- **Audit actions** labelled now (web `settings.json` and `report-labels.ts`): `SUBSCRIPTION_RENEWED`, `SUBSCRIPTION_PLAN_CHANGED`, `SUBSCRIPTION_CANCELLED`, `INVOICE_CREATED`, `INVOICE_VOIDED`, `INVOICE_PAID`, `PAYMENT_RECORDED`, `PAYMENT_UNAPPLIED`, `EXTRA_SEATS_PURCHASED`, `EXPORT_REQUESTED`, `EXPORT_FULFILLED`, `EXPORT_RESET`, `SETUP_FEE_RECORDED`. The last three are written by Tasks 5–6.
+- **No automatic charging.** Renewal is a checkout the company starts. **Ruling M6-c.**
+- **No tax lines.** Q8 (VAT/eTIMS) is open, so invoice amounts are the plan prices as stated.
+
+**Consequences.**
+- A price change in `plans` reaches the next quote; an open quote priced before it is not applied if it no longer covers the re-quote.
+- A stale invoice can be paid at the provider (a VOID invoice cannot be voided there), so unapplied payments need a platform-admin view (Task 6).
+- Invoice descriptions are short English text; the UI should render from `kind` and `effect`.
+
+---
+
+## D-049 — READ_ONLY enforcement
+
+**Date:** 2026-12-04
+**Status:** Decided (M6, Task 3.)
+
+**Context.** D-048 makes a lapsed company READ_ONLY (or CANCELLED), but nothing refused its writes. HANDOVER §6 says a read-only company may view its data but not change or export it, and the M5 hand-off asked that an offline queue never be refused as a whole or set aside as `SYNC_STUCK` for it.
+
+**Decision.**
+- **Access class per route** (`apps/api/src/billing/subscription-access.decorators.ts`, `classifyAccess`):
+  - `GET`/`HEAD` is `read`, unless the route carries `@SubscriptionExport()`, which makes it `export`.
+  - Any other method is `write`, unless the route carries `@AllowWhenReadOnly()`, which makes it `exempt`.
+  - `@ReadOnlyCheckedPerCommand()` (sync only) makes it `exempt` at the request level.
+  - The marks are read from the handler, then the controller (`getAllAndOverride`), like `@Roles`.
+- **Refusal.** In effective READ_ONLY or CANCELLED (`subscriptionWritable(status)` in `packages/shared/src/subscription.ts` is false), a `write` or `export` route is refused `403 SUBSCRIPTION_READ_ONLY` with details `{ status }`. The refusal comes from `TenantSessionCheck.verify(db, auth, gate)`, before the handler and after the session checks, so a stale token is still 401 first.
+  - **As implemented, the signature is `verify(db, auth, gate?)` with `gate = { access, subscriptions }`, not `verify(db, auth, access, now)`.** `TenantSessionCheck` is a static object, and the status must come from `SubscriptionService.current()`, whose compare-and-set write-through and audit need the service. It reads the clock itself, so no `now` is passed.
+  - **Commit, then refuse.** A throw inside `runInTenant` would roll back `current()`'s write-through. So the interceptor and sync call `TenantSessionCheck.verifyCommitting`, which returns the refusal instead of throwing it. The transaction commits, and the refusal is thrown (or the command rejected) after it. An expired trial's first request is a write: it is refused, and READ_ONLY is recorded and audited once.
+  - `read` and `exempt` routes skip the lookup and are never refused. D-048's "on every request" is therefore on every write and export request. `GET /me` and `GET /sync/reference` call `current()` themselves.
+  - A company with no subscription row is treated as READ_ONLY (fail closed, like D-048's missing dates). Only hand-made fixtures lack a row.
+- **Manual-transaction routes (A4, Ruling P-3).** For a `@ManualTenantTransaction` route that is `write` or `export` (the import upload), the interceptor opens one short `runInTenant` before `next.handle()`, verifies the session and the subscription, commits, and refuses there. A read-only upload is refused before multer reads its body (final M6 review, L1: `subscription-readonly.e2e-spec.ts` declares an over-5 MB multipart body, sends only 64 KB of it, and gets the 403 back; a writable company's request waits for the rest, which proves the order). The upload's own transaction passes `{ access: 'write' }` to `verify` again (defence in depth). `/sync/commands` is exempt at this step. D-039's A5 rule now reads "no transaction is open while the body streams or is parsed": the pre-check has committed by then, and `imports-upload.e2e-spec.ts` asserts that.
+- **Exempt routes:**
+  - auth signup, login and refresh are `@Public` (no company session); `POST /auth/logout` is `@AllowWhenReadOnly()`;
+  - `PATCH /me/locale` (a personal display setting, not company data);
+  - every `/billing/*` route the read-only company needs to pay or cancel (Task 4 marks them);
+  - `POST /projects/:id/archive` (*implemented in the final M6 review, I2*): still MANAGEMENT only. A lapsed company over the smaller plan's project limit is told at checkout to archive projects first (`PLAN_DOWNGRADE_BLOCKED`, D-051); archiving only reduces usage and deletes nothing, so it must stay possible while read-only. Every other project write stays `write`. E2e: `billing.e2e-spec.ts` "I2" for READ_ONLY and CANCELLED, and the allowlist line;
+  - `POST /sync/commands` (`@ReadOnlyCheckedPerCommand()`).
+- **Export routes** (all five file routes carry `@SubscriptionExport()`):
+  - `GET /reports/:id.pdf`, `GET /reports/:id.xlsx`;
+  - `GET /items/:itemId/card.pdf`;
+  - `GET /imports/templates/:kind.xlsx`, `GET /imports/:id/issues.xlsx`.
+  - Any future route whose path ends in `.pdf`, `.xlsx` or `.csv` must carry the decorator. The route-inventory test enforces it.
+- **Route-inventory test** (`apps/api/test/subscription-readonly.e2e-spec.ts`).
+  - It walks Nest's `DiscoveryService` and `MetadataScanner` for every controller route, reading the path, method, `@Public`, `@Roles` and the access marks.
+  - It asserts that every `.pdf`/`.xlsx`/`.csv` route is `export`.
+  - It asserts that the non-GET routes that are not `write` are exactly the allowlist in the test file. The allowlist holds only `@Public` routes and the exemptions above, by path.
+  - It drives a real request through each `write`/`export` route as a READ_ONLY company, and again as a CANCELLED one. Each request uses a token of a role the route admits (A4: one user per role, and the storekeeper has a home project). Path parameters are random uuids and the body is empty. It expects 403 `SUBSCRIPTION_READ_ONLY { status }`, not 404, 400 or 422.
+  - The same walk as a GRACE company expects no refusal and no 401.
+  - At Task 3 it found 84 routes: 4 public, 30 read, 42 write, 5 export, 3 exempt.
+- **Sync.** `/sync/commands` stays reachable. `SyncService` resolves the subscription in each command's transaction, after the session check and before the ledger. In READ_ONLY or CANCELLED, each command gets `REJECTED` `SUBSCRIPTION_READ_ONLY` `{ status }` without being applied or recorded in `sync_commands`. The refusal comes before the device, role and payload checks, so it is the one answer while read-only. Resent after payment, the same commands apply. The web sync engine treats that code as **pause** (Task 7a): it keeps the command queued (not a sync issue), stops the run, and shows the read-only banner. That satisfies the M5 hand-off: no whole-request 403, and nothing set aside as `SYNC_STUCK`.
+- **What the client sees.**
+  - `GET /me` returns `company.subscription` as exactly `meSubscriptionSchema` (`packages/shared/src/schemas/billing.ts`, strict): `{ status, planId, interval, trialEndsAt, periodEndsAt, graceEndsAt, daysLeft, writable }`, built from `current()`, not the stored row. It is null if the company has no subscription row.
+  - `writable` is false in READ_ONLY and CANCELLED.
+  - The reference snapshot (`/sync/reference`) carries the same `writable` at its top level, so offline entry knows.
+- **Printing (M6-j).** "No printing" is satisfied by refusing the PDF exports. The web app has no `window.print` call (checked at Task 3). Browser printing of a screen cannot be prevented; Task 7a hides `main` in `@media print` when not writable.
+- **Error codes.** The codes Tasks 3–6 refuse with are added now, append-only, with en and ar text: `SUBSCRIPTION_RENEWAL_DUE`, `EXTRA_SEATS_PAYMENT_REQUIRED`, `PLAN_DOWNGRADE_BLOCKED`, `EXPORT_ALREADY_REQUESTED`, `EXPORT_ALREADY_USED`, `EXPORT_NOT_REQUESTED`, `EXPORT_TOO_LARGE`, `PAYMENT_PROVIDER_UNAVAILABLE`, `BILLING_EMAIL_REQUIRED`, `WEBHOOK_SIGNATURE_INVALID`, `INVOICE_NOT_PAYABLE`.
+
+**Consequences.**
+- A new route is `write` (or `read` for a GET) by default, so it is refused in READ_ONLY without anyone remembering to do it. Exempting one means adding a decorator and an allowlist line in the test, which is a reviewed decision.
+- Every write and export request costs one more subscription read, and a write-through when a boundary has passed.
+- Fixtures that create ACTIVE subscriptions must give them a future `periodEndsAt` (Ruling T2-b), or they read as READ_ONLY.
+- `syncReferenceSchema` gained a required `writable`. A pre-M6 snapshot cached on a phone lacks it, and PWA builds older than M6 turn the sync refusal into a sync issue (M6-m).
+
+---
+
+## D-048 — The subscription state machine and the clock
+
+**Date:** 2026-12-04
+**Status:** Decided (M6, Task 2.)
+
+**Context.** HANDOVER §6 gives a 7-day trial, a 5-day grace period after a missed renewal, then read-only. Nothing moved a subscription between those states, and signup read `Date.now()` directly, so no test could reach a trial's end.
+
+**Decision.**
+- `resolveSubscription(row, now)` in `packages/shared/src/subscription.ts` returns `{ status, endsAt, daysLeft, graceEndsAt }`:
+
+  | Stored status | Condition at `now` | Effective status |
+  |---|---|---|
+  | TRIALING | `now < trialEndsAt` | TRIALING |
+  | TRIALING | `now ≥ trialEndsAt` | **READ_ONLY** (a trial is not a renewal: §6 grants grace only "after a missed renewal") |
+  | ACTIVE / GRACE | `now < periodEndsAt` | ACTIVE |
+  | ACTIVE / GRACE | `periodEndsAt ≤ now < periodEndsAt + 5 days` | GRACE (`graceEndsAt = periodEndsAt + 5 × 24 h`) |
+  | ACTIVE / GRACE / READ_ONLY | `now ≥ periodEndsAt + 5 days` | READ_ONLY |
+  | READ_ONLY | always | READ_ONLY (only a payment leaves it) |
+  | CANCELLED | always | CANCELLED (only a payment leaves it) |
+
+- Boundaries are half-open: at exactly `trialEndsAt` the trial has ended, and at exactly `periodEndsAt` grace has begun.
+- Durations are exact milliseconds (`TRIAL_DAYS = 7`, `GRACE_DAYS = 5`, `DAY_MS`), never company-zone days. `TRIAL_REMINDER_DAYS = 2` is for the banners. The constants moved from `enums.ts` to `subscription.ts`.
+- `addInterval(date, MONTHLY | ANNUAL)` adds a calendar month or year in UTC with the day clamped (31 Jan + 1 month = 28/29 Feb; 29 Feb + 1 year = 28 Feb).
+- `daysLeft` is `ceil((endsAt − now) / 24 h)`, 0 at or after the end.
+- As implemented: `endsAt` is the trial end (TRIALING), period end (ACTIVE) or grace end (GRACE), and null with a null `daysLeft` for READ_ONLY and CANCELLED. `graceEndsAt` is null for TRIALING and ACTIVE, `periodEndsAt + 5 d` for GRACE and for a period that ran out, and the stored value for a stored READ_ONLY or CANCELLED row. Resolving a written row again at the same instant gives the same result, so a write-through happens once. A TRIALING row with no `trialEndsAt`, or an ACTIVE or GRACE row with no `periodEndsAt`, resolves to READ_ONLY (fail closed, never throws).
+- **Write-through, compare-and-set (amendment A2).** `SubscriptionService.current()` (`apps/api/src/billing`) resolves inside the request's tenant transaction. If the effective status or `graceEndsAt` differs from the row, it runs `updateMany` where `id`, `status` and `periodEndsAt` equal what it read (a null period matches only null). One row updated: it audits `SUBSCRIPTION_STATUS_CHANGED` (before and after status and grace end, actor null, `after.source: 'clock'`). Zero rows: a concurrent change, such as a payment, won. It writes no audit, re-reads and resolves once more, and may write once more; after a second lost write it returns the re-read resolution unwritten. It takes no company lock, so two requests may both write the same value and the audit may show it twice. That is accepted.
+- `AuditService.record` takes an optional `actorId` (Ruling P-2): omitted means the context user, an explicit null means a system actor.
+- **Clock.** `apps/api/src/common/clock.ts` exports `@Injectable() class Clock { now(): Date }`, provided by the `@Global() ClockModule`. `test/helpers/clock.ts` exports `FakeClock`, which follows the wall clock until `set(date)` or `advance(ms)`, then stands still. `createTestApp` overrides `Clock` with it and exposes it as `ctx.clock`; `resetDb` resets it. Signup's `trialEndsAt` comes from `Clock`. `AlertsClock` is unchanged.
+- `GET /me` calls `current()` first, so it reports the effective status and the row is already up to date. Task 3 calls it from the session check on every request.
+- **Trial plan.** The trial runs on the plan the company has chosen (BASIC at signup), and that plan's limits apply. MANAGEMENT may switch plans freely during the trial (`POST /billing/plan`, no invoice, Task 4). A downgrade still needs usage to fit.
+- **Schema (migration `20261204120000_m6_billing`).**
+  - `subscriptions.exportRequestedAt`; `companies.nextInvoiceNumber` (default 1, incremented under the company lock).
+  - Tenant tables `invoices`, `payments` and `payment_attempts`, columns as D-050 lists them, with composite tenant references (D-014). Each has forced RLS with `tenant_isolation`, sits in `TENANT_MODELS` and is truncated by `resetDb`. Grants for `raseed_app` are revoked first, because the owner's default privileges grant everything, then re-granted: `invoices` SELECT, INSERT, UPDATE; `payments` and `payment_attempts` SELECT, INSERT. `raseed_auth` holds nothing, checked by the migration's DO-block.
+  - `payments` has nullable `provider` (VarChar 20) and `providerEventId`, unique on `(companyId, provider, providerEventId)` (Ruling P-1). `payment_attempts.providerRef` is unique per provider.
+  - Platform-global `payment_events` (PK `provider, eventId`) and `platform_admins` (unique email, `sessionVersion`). Neither has a tenant column; ALL is revoked from `raseed_app` and `raseed_auth`, and both are in `GLOBAL_MODELS`. The `raseed_platform` role and its policies come in Task 5.
+  - Enums `InvoiceKind`, `InvoiceStatus` and `PaymentMethod`, mirrored in `packages/shared/src/enums.ts`.
+  - CHECKs: invoice amount ≥ 0 and number > 0, payment amount > 0, `nextInvoiceNumber` > 0.
+  - `raseed_app` already held UPDATE on `subscriptions`; the migration grants it explicitly.
+
+**Consequences.** Status changes happen lazily, on the first request after a boundary, not at the boundary instant. A company nobody opens stays stored as TRIALING or ACTIVE past its end, so anything that reads `subscriptions.status` directly (for example a platform report) must resolve it with `resolveSubscription` too. Tests move time with `ctx.clock` instead of editing rows. Access tokens still expire on the wall clock.
+
+---
+
 ## D-047 — Service worker, caching and the update prompt
 
 **Date:** 2026-12-04
@@ -2065,7 +2495,9 @@ a comment in `AuthService` asking the reader to grep.
 What is true now: **a public field on a global provider, guarded by a lint rule that
 matches the field's name wherever it appears, and four audited call sites.** The rule is
 `no-restricted-syntax` in the **root** `.eslintrc.cjs` (`CROSS_TENANT_CLIENT`), disabled by an
-`overrides` entry in `apps/api/.eslintrc.cjs` only for `src/auth/auth.service.ts`.
+`overrides` entry in `apps/api/.eslintrc.cjs` only for `src/auth/auth.service.ts`. (Since D-055
+that override no longer switches the rule off: it re-declares it without this name's selectors,
+so `auth.service.ts` stays barred from the platform client.)
 
 It lives at the root because it did not, at first. The rule was defined in
 `apps/api/.eslintrc.cjs`, which covers only that package, while `pnpm lint` also lints `e2e/`

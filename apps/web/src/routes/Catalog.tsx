@@ -7,6 +7,8 @@ import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
 import { CategoryPanel } from '../components/CategoryPanel';
+import { ReadOnlyReason } from '../components/ReadOnlyReason';
+import { WriteLink } from '../components/WriteLink';
 import { displayName } from '../components/itemName';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -76,11 +78,12 @@ export function Catalog() {
         <div className="flex items-center justify-between gap-3">
           <h1 className="text-2xl font-bold text-slate-900">{t('catalog:title')}</h1>
           {canEdit && (
-            <Link to="/items/new" className="flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-600">
+            <WriteLink to="/items/new" className="flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-600">
               {t('catalog:add')}
-            </Link>
+            </WriteLink>
           )}
         </div>
+        {canEdit && <ReadOnlyReason />}
 
         <div className="max-w-md">
           <Field id="item-search" label={t('catalog:searchLabel')} hint={t('catalog:searchHint')}>
@@ -119,13 +122,13 @@ export function Catalog() {
                     {t('catalog:card')}
                   </Link>
                   {canEdit && (
-                    <Link
+                    <WriteLink
                       to={`/items/${item.id}/edit`}
                       aria-label={t('catalog:editLabel', { code: item.code })}
                       className="flex min-h-11 items-center px-2 text-sm font-semibold text-brand-700 hover:underline"
                     >
                       {t('catalog:edit')}
-                    </Link>
+                    </WriteLink>
                   )}
                 </div>
               </li>

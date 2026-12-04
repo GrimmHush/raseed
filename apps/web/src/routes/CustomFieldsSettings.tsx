@@ -15,6 +15,7 @@ import { useApi } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
+import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { fieldLabel } from '../components/CustomFieldInputs';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
@@ -64,6 +65,7 @@ export function CustomFieldsSettings() {
         <div className="space-y-1">
           <h1 className="text-2xl font-bold text-slate-900">{t('settings:customFields.title')}</h1>
           <p className="text-sm text-slate-600">{t('settings:customFields.intro')}</p>
+          <ReadOnlyReason />
         </div>
         {loadError && (
           <div className="space-y-2">
@@ -77,7 +79,7 @@ export function CustomFieldsSettings() {
             <section key={entity} aria-labelledby={`cf-${entity}`} className="space-y-3">
               <div className="flex items-center justify-between gap-3">
                 <h2 id={`cf-${entity}`} className="text-lg font-bold text-slate-900">{heading}</h2>
-                <Button className="min-h-11" aria-label={t('settings:customFields.addTo', { entity: heading })} onClick={() => setDialog({ entity })}>
+                <Button writes className="min-h-11" aria-label={t('settings:customFields.addTo', { entity: heading })} onClick={() => setDialog({ entity })}>
                   {t('settings:customFields.add')}
                 </Button>
               </div>
@@ -102,6 +104,7 @@ export function CustomFieldsSettings() {
                         )}
                         <Button
                           variant="ghost"
+                          writes
                           className="min-h-11"
                           aria-label={t('settings:customFields.editLabel', { label: fieldLabel(def, locale), interpolation: { escapeValue: false } })}
                           onClick={() => setDialog({ entity, def })}
@@ -284,7 +287,7 @@ function FieldDialog({ entity, def, onClose, onSaved }: {
         )}
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="ghost" className="min-h-11" onClick={() => ref.current?.close()}>{t('common:actions.cancel')}</Button>
-          <Button type="submit" loading={saving} className="min-h-11">{t('settings:customFields.form.save')}</Button>
+          <Button type="submit" writes loading={saving} className="min-h-11">{t('settings:customFields.form.save')}</Button>
         </div>
       </form>
     </dialog>
