@@ -73,7 +73,7 @@ export async function initI18n(): Promise<i18n> {
     await i18next.use(initReactI18next).init({
       resources,
       lng,
-      fallbackLng: Locale.AR,
+      fallbackLng: Locale.EN,
       defaultNS: 'common',
       ns: ['common', 'auth', 'errors', 'settings', 'catalog', 'movements', 'transfers', 'plan', 'assets', 'alerts', 'reports', 'imports', 'guide', 'offline', 'billing', 'platform', 'landing'],
       interpolation: { escapeValue: false },
