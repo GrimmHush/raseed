@@ -22,6 +22,7 @@ import { EntitlementsService } from '../entitlements/entitlements.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
+import { planView } from './plan-view';
 import { extraSeatAmount, newPeriod, planPrice, subscriptionAmount, upgradeAmount } from './pricing';
 import { SubscriptionService, type CurrentSubscription } from './subscription.service';
 
@@ -835,15 +836,4 @@ export class BillingService {
     const { _sum } = await this.prisma.db.project.aggregate({ where: { status: ProjectStatus.ACTIVE }, _sum: { extraSeats: true } });
     return _sum.extraSeats ?? 0;
   }
-}
-
-function planView(p: Plan) {
-  return {
-    id: p.id,
-    monthlyPriceKes: p.monthlyPriceKes,
-    annualPriceKes: p.annualPriceKes,
-    maxProjects: p.maxProjects,
-    seatsPerProject: p.seatsPerProject,
-    extraSeatPriceKes: p.extraSeatPriceKes,
-  };
 }

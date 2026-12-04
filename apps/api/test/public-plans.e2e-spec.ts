@@ -1,0 +1,83 @@
+import request from 'supertest';
+import type { INestApplication } from '@nestjs/common';
+import { z } from 'zod';
+import { billingPlanSchema, ERROR_CODES } from '@raseed/shared';
+import { resetEnvCache } from '../src/config/env';
+import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
+
+/**
+ * D-064: the landing page's price list is public and has its own throttle bucket, so a
+ * shared office IP reading prices cannot spend login attempts and the reverse.
+ */
+const PUBLIC_LIMIT = 3;
+const LOGIN_LIMIT = 2;
+
+const KEYS = ['PUBLIC_RATE_LIMIT', 'PUBLIC_RATE_TTL', 'AUTH_LOGIN_RATE_LIMIT', 'AUTH_LOGIN_RATE_TTL'] as const;
+
+describe('GET /public/plans (D-064)', () => {
+  let ctx: TestApp;
+  let app: INestApplication;
+  const saved: Partial<Record<(typeof KEYS)[number], string | undefined>> = {};
+
+  beforeAll(async () => {
+    // One process shared across spec files: put process.env back afterwards.
+    for (const key of KEYS) saved[key] = process.env[key];
+    process.env.PUBLIC_RATE_LIMIT = String(PUBLIC_LIMIT);
+    process.env.PUBLIC_RATE_TTL = '60';
+    process.env.AUTH_LOGIN_RATE_LIMIT = String(LOGIN_LIMIT);
+    process.env.AUTH_LOGIN_RATE_TTL = '60';
+    resetEnvCache();
+    ctx = await createTestApp();
+    app = ctx.app;
+  });
+
+  afterAll(async () => {
+    try {
+      await ctx.close();
+    } finally {
+      for (const key of KEYS) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+      resetEnvCache();
+    }
+  });
+
+  beforeEach(async () => {
+    await resetDb(ctx);
+    resetThrottle(ctx);
+  });
+
+  const read = () => request(app.getHttpServer()).get('/public/plans');
+  const badLogin = () =>
+    request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ identifier: 'nobody@example.com', password: 'wrong password entirely', deviceId: 'device-a' });
+
+  it('serves the price list without a session', async () => {
+    const res = await read();
+    expect(res.status).toBe(200);
+    const body = z.object({ plans: z.array(billingPlanSchema) }).strict().parse(res.body);
+    expect(body.plans.map((p) => p.id)).toEqual(['BASIC', 'PROFESSIONAL', 'ENTERPRISE']);
+    const basic = body.plans[0]!;
+    expect(basic.monthlyPriceKes).toBe(10000);
+    expect(basic.annualPriceKes).toBe(100000);
+  });
+
+  it('throttles on its own bucket', async () => {
+    for (let i = 0; i < PUBLIC_LIMIT; i += 1) expect((await read()).status).toBe(200);
+    const refused = await read();
+    expect(refused.status).toBe(429);
+    expect(refused.body).toEqual({ code: ERROR_CODES.RATE_LIMITED });
+  });
+
+  it('does not spend login attempts', async () => {
+    for (let i = 0; i < PUBLIC_LIMIT; i += 1) expect((await read()).status).toBe(200);
+    for (let i = 0; i < LOGIN_LIMIT; i += 1) expect((await badLogin()).status).toBe(401);
+  });
+
+  it('login does not spend public reads', async () => {
+    for (let i = 0; i < LOGIN_LIMIT; i += 1) expect((await badLogin()).status).toBe(401);
+    expect((await read()).status).toBe(200);
+  });
+});
