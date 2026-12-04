@@ -1,0 +1,73 @@
+import { render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as auth from '../../auth/AuthProvider';
+import { initI18n, setLocale } from '../../i18n';
+import { Landing } from './Landing';
+
+function mockAuth(notice: string | null = null) {
+  vi.spyOn(auth, 'useAuth').mockReturnValue({
+    session: null, loading: false, restoring: false, offline: false, notice,
+    signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(),
+  } as unknown as ReturnType<typeof auth.useAuth>);
+}
+
+const renderLanding = () => render(<MemoryRouter><Landing /></MemoryRouter>);
+
+describe('Landing', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+    mockAuth();
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('puts the language toggle at the end of the top bar', () => {
+    renderLanding();
+    const bar = screen.getByRole('banner');
+    const pricing = within(bar).getByRole('link', { name: 'Pricing' });
+    const toggle = within(bar).getByRole('button', { name: /Switch to/ });
+    const login = within(bar).getByRole('link', { name: 'Log in' });
+    expect(pricing.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(toggle.compareDocumentPosition(login) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('links the trial buttons to signup and log in to login', () => {
+    renderLanding();
+    for (const link of screen.getAllByRole('link', { name: /free trial/i })) {
+      expect(link).toHaveAttribute('href', '/signup');
+    }
+    expect(screen.getAllByRole('link', { name: /free trial/i }).length).toBeGreaterThanOrEqual(3);
+    for (const link of screen.getAllByRole('link', { name: 'Log in' })) {
+      expect(link).toHaveAttribute('href', '/login');
+    }
+    expect(within(screen.getByRole('banner')).getByRole('link', { name: 'Features' })).toHaveAttribute('href', '#features');
+    expect(within(screen.getByRole('banner')).getByRole('link', { name: 'Pricing' })).toHaveAttribute('href', '#pricing');
+  });
+
+  it('shows six feature cards and the pricing anchor', () => {
+    const { container } = renderLanding();
+    const features = container.querySelector('#features')!;
+    expect(within(features as HTMLElement).getAllByRole('heading', { level: 3 })).toHaveLength(6);
+    expect(container.querySelector('#pricing')).not.toBeNull();
+    expect(document.title).toBe('Raseed: construction stores and inventory, online and offline');
+  });
+
+  it('lets the visitor dismiss the signed-out notice', async () => {
+    mockAuth('UNAUTHENTICATED');
+    renderLanding();
+    expect(screen.getByRole('alert')).toHaveTextContent('Please log in to continue.');
+    screen.getByRole('button', { name: 'Dismiss this message' }).click();
+    expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('renders in Arabic with dir rtl', async () => {
+    await setLocale('ar');
+    renderLanding();
+    expect(document.documentElement.dir).toBe('rtl');
+    expect(screen.getByRole('heading', { name: 'اعرف ما في كل مخزن موقع، لحظة بلحظة.', level: 1 })).toBeInTheDocument();
+    expect(within(screen.getByRole('banner')).getByRole('link', { name: 'تسجيل الدخول' })).toHaveAttribute('href', '/login');
+  });
+});

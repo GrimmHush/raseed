@@ -13,7 +13,7 @@ import { AuditLog } from './routes/AuditLog';
 import { CompanySettings } from './routes/CompanySettings';
 import { CustomFieldsSettings } from './routes/CustomFieldsSettings';
 import { Catalog } from './routes/Catalog';
-import { Dashboard } from './routes/Dashboard';
+import { HomeGate } from './routes/HomeGate';
 import { EditRequests } from './routes/EditRequests';
 import { ImportGuide } from './routes/ImportGuide';
 import { Imports } from './routes/Imports';
@@ -41,7 +41,7 @@ import { PlatformApp } from './platform/PlatformApp';
 export const appRoutes: RouteObject[] = [
   { path: '/signup', element: <Signup /> },
   { path: '/login', element: <Login /> },
-  { path: '/', element: <RequireAuth><Dashboard /></RequireAuth> },
+  { path: '/', element: <HomeGate /> },
   {
     path: '/settings/projects',
     element: <RequireAuth><RequireRole roles={COMPANY_WIDE_ROLES}><Projects /></RequireRole></RequireAuth>,
