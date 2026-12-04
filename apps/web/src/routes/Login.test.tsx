@@ -47,6 +47,13 @@ describe('Login', () => {
     expect(await screen.findByRole('heading', { name: 'Log in', level: 1 })).toBeInTheDocument();
   });
 
+  it('links the logo back to the landing page', async () => {
+    stubApi();
+    await setLocale('en');
+    renderLogin();
+    expect(await screen.findByRole('link', { name: 'Raseed' })).toHaveAttribute('href', '/');
+  });
+
   it('posts the credentials with a persisted device id to the login endpoint', async () => {
     const api = stubApi({ '/auth/login': okSession });
     await setLocale('en');
