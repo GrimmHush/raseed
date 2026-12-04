@@ -67,6 +67,30 @@ describe('AppShell', () => {
     expect(menu).toHaveFocus();
   });
 
+  it('closes the drawer when the viewport grows to the sidebar width', () => {
+    let listener: ((e: { matches: boolean }) => void) | undefined;
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: (_: string, l: (e: { matches: boolean }) => void) => { listener = l; },
+      removeEventListener: () => { listener = undefined; },
+    }));
+    renderShell('MANAGEMENT');
+    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    act(() => listener?.({ matches: false })); // a shrink does nothing
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    act(() => listener?.({ matches: true })); // rotating a tablet past lg
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
+  it('sets the tab title to the app name', async () => {
+    document.title = 'Raseed: marketing title';
+    renderShell('MANAGEMENT');
+    await vi.waitFor(() => expect(document.title).toBe('Raseed'));
+  });
+
   it('closes the drawer on a backdrop click', () => {
     renderShell('MANAGEMENT');
     fireEvent.click(screen.getByRole('button', { name: 'Open menu' }));
