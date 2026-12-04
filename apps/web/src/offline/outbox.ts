@@ -227,10 +227,10 @@ export async function getIssue(userId: string, issueId: string): Promise<SyncIss
 }
 
 /** Only the user discards a refused entry (Global Constraints, "never drop"). */
-export async function discardIssue(issueId: string, userId?: string): Promise<void> {
+export async function discardIssue(issueId: string, userId: string): Promise<void> {
   const removed = await db.transaction('rw', db.issues, async () => {
     const issue = await db.issues.get(issueId);
-    if (!issue || (userId !== undefined && issue.userId !== userId)) return false;
+    if (!issue || issue.userId !== userId) return false;
     await db.issues.delete(issueId);
     return true;
   });

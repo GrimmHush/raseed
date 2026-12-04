@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { resolveDeviceId } from '../auth/deviceId';
@@ -362,6 +362,63 @@ describe('SyncIssues (D-046, Task 7)', () => {
     fireEvent.change(source, { target: { value: '' } });
     expect(source).toHaveValue('');
     expect(within(source).queryByRole('option', { name: 'Original issue (not in the current list)' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Edit and retry across issues (round 2)', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  const B_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  let go: NavigateFunction = () => undefined;
+  function Nav() {
+    go = useNavigate();
+    return null;
+  }
+
+  async function openAt(at: string) {
+    await seedSnapshot('STOREKEEPER');
+    stubApi({ '/auth/refresh': unreachable, '/sync/commands': unreachable });
+    render(
+      <AuthProvider>
+        <OfflineProvider>
+          <MemoryRouter initialEntries={[at]}>
+            <Nav />
+            <Routes><Route path="/movements/new" element={<MovementEntry />} /></Routes>
+          </MemoryRouter>
+        </OfflineProvider>
+      </AuthProvider>,
+    );
+  }
+
+  it('going from ?retry=A to ?retry=B shows B\u2019s values', async () => {
+    await seedReference();
+    await seedIssue();
+    const command = { id: B_ID, type: 'ISSUE', payload: { projectId: P1, itemId: I1, qty: '6', occurredAt: AT }, createdAt: new Date().toISOString(), userId: 'u', userName: 'Saif', deviceId: await resolveDeviceId() };
+    await db.issues.put({ id: B_ID, command, userId: 'u', code: 'INSUFFICIENT_STOCK', details: {}, createdAt: new Date().toISOString() });
+    await openAt(`/movements/new?retry=${ISSUE_ID}`);
+    expect(await screen.findByLabelText('Quantity')).toHaveValue('8');
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '1' } });
+    act(() => { void go(`/movements/new?retry=${B_ID}`); });
+    await waitFor(() => expect(screen.getByLabelText('Quantity')).toHaveValue('6'));
+  });
+
+  it('going from ?retry=A to a missing B shows no form, only the alert, and leaves A untouched', async () => {
+    await seedReference();
+    await seedIssue();
+    await openAt(`/movements/new?retry=${ISSUE_ID}`);
+    expect(await screen.findByLabelText('Quantity')).toHaveValue('8');
+    act(() => { void go('/movements/new?retry=missing-issue'); });
+    expect(await screen.findByText('This sync issue is no longer on this phone, or its entry cannot be edited here.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Quantity')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save and retry' })).not.toBeInTheDocument();
+    expect(await listIssues('u')).toHaveLength(1);
+    expect(await listMine('u')).toHaveLength(0);
   });
 });
 

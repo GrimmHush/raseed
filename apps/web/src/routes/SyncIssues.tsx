@@ -45,9 +45,13 @@ export function SyncIssues() {
     setReference(null);
   }, [userId]);
 
+  // The user the page shows now; a load that finishes after a user switch is dropped (round 2).
+  const currentUser = useRef(userId);
+  currentUser.current = userId;
   const load = useCallback(async () => {
     if (!userId) return;
     const [mine, refused, cache] = await Promise.all([listMine(userId), listIssues(userId), readReference(userId).catch(() => null)]);
+    if (currentUser.current !== userId) return;
     setPending(mine);
     setIssues(refused);
     setReference(cache);
