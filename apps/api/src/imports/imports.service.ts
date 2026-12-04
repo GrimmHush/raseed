@@ -23,7 +23,7 @@ import { ProjectAccessService } from '../projects/project-access.service';
 import { callerLocale } from '../reports/caller-locale';
 import { currentTenant, type TenantContext } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
-import { TenantSessionCheck } from '../tenancy/tenant-session-check';
+import { TenantSessionCheck, type SubscriptionGate } from '../tenancy/tenant-session-check';
 import { canonicalJson, sha256Hex } from './canonical-json';
 import { ImportPipelineRegistry } from './pipeline/registry';
 import type { ImportPipeline, ParsedRow, PipelineContext } from './pipeline/types';
@@ -54,6 +54,8 @@ export interface UploadedImportFile {
 export interface UploadSession {
   partial: Omit<TenantContext, 'db'>;
   auth: AccessPayload;
+  /** D-049 (Ruling P-3): the upload is a write; its own transaction re-checks read-only too. */
+  gate: SubscriptionGate;
 }
 
 /** Every column the API returns: never `rows` (D-039: the stored rows stay server-side). */
@@ -239,7 +241,7 @@ export class ImportsService {
     return this.prisma.runInTenant(
       session.partial,
       async (db) => {
-        await TenantSessionCheck.verify(db, session.auth);
+        await TenantSessionCheck.verify(db, session.auth, session.gate);
         if (projectId !== null) {
           await this.projects.assertCanAccess(projectId);
           await this.projects.assertWritable(projectId);

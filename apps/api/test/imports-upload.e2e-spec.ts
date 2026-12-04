@@ -119,6 +119,25 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
     for (const [k, v] of Object.entries(fields)) req = req.field(k, v);
     return file ? req.attach('file', file, { filename: name, contentType: XLSX }) : req;
   };
+  /**
+   * Every `runInTenant` call, and how many are open right now. D-049 (A4): the interceptor's read-only
+   * pre-check runs one short transaction before the body is read and commits it; A5's rule is that none
+   * is OPEN while the body streams or is parsed.
+   */
+  function watchTransactions() {
+    const original = prisma.runInTenant.bind(prisma);
+    const seen = { open: 0, calls: [] as Parameters<PrismaService['runInTenant']>[] };
+    const spy = jest.spyOn(prisma, 'runInTenant').mockImplementation((async (...args: Parameters<PrismaService['runInTenant']>) => {
+      seen.calls.push(args);
+      seen.open += 1;
+      try {
+        return await original(...args);
+      } finally {
+        seen.open -= 1;
+      }
+    }) as PrismaService['runInTenant']);
+    return { seen, restore: () => spy.mockRestore() };
+  }
   const commit = (t: string, id: string, body: object = {}) => request(server()).post(`/imports/${id}/commit`).set(auth(t)).send(body);
 
   async function roleToken(t: Tenant, role: RoleValue) {
@@ -269,8 +288,8 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       expect(res.body).toMatchObject({ status: 'INVALID', rowCount: 2, issues: [{ row: 3, column: 'code', code: 'REQUIRED', severity: 'ERROR' }] });
     });
 
-    it('a 6 MB file gives 413 FILE_TOO_LARGE and opens no transaction', async () => {
-      const spy = jest.spyOn(prisma, 'runInTenant');
+    it('a 6 MB file gives 413 FILE_TOO_LARGE; only the read-only pre-check opened a transaction, before the body', async () => {
+      const { seen, restore } = watchTransactions();
       const big = Buffer.concat([Buffer.from('PK\u0003\u0004'), Buffer.alloc(6 * 1024 * 1024, 7)]);
       const res = await upload(smA, big, { kind: 'ITEMS' }).catch((e: { response?: request.Response }) => {
         // The server may answer before the client has finished sending; the answer is what counts.
@@ -279,14 +298,18 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       });
       expect(res.status).toBe(413);
       expect(res.body).toEqual({ code: ERROR_CODES.FILE_TOO_LARGE });
-      expect(spy).not.toHaveBeenCalled();
+      restore();
+      // Only the A4 pre-check (the default timeout, not the upload's 60 s), already committed.
+      expect(seen.calls.map((c) => c[2])).toEqual([undefined]);
+      expect(seen.open).toBe(0);
     });
 
-    it('a .txt gives 422 IMPORT_FILE_INVALID, refused before any transaction', async () => {
-      const spy = jest.spyOn(prisma, 'runInTenant');
+    it("a .txt gives 422 IMPORT_FILE_INVALID, refused before the upload's transaction", async () => {
+      const { seen, restore } = watchTransactions();
       const res = await upload(smA, Buffer.from('code,name\nA-1,One\n'), { kind: 'ITEMS' }, 'items.txt').expect(422);
+      restore();
       expect(res.body).toEqual({ code: ERROR_CODES.IMPORT_FILE_INVALID });
-      expect(spy).not.toHaveBeenCalled();
+      expect(seen.calls.map((c) => c[2])).toEqual([undefined]);
       expect(await ctx.owner.importJob.count()).toBe(0);
     });
 
@@ -338,8 +361,8 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       expect(await ctx.owner.importJob.count()).toBe(1);
     });
 
-    it('A5: the body streams and is parsed with no transaction open; runInTenant runs once, after, with 60 s', async () => {
-      const spy = jest.spyOn(prisma, 'runInTenant');
+    it('A5: the body streams and is parsed with no transaction open; the upload transaction runs once, after, with 60 s', async () => {
+      const { seen, restore } = watchTransactions();
       const file = await twoRows();
       const boundary = `----raseed${Date.now()}`;
       const head = Buffer.from(
@@ -372,9 +395,10 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
         req.on('error', reject);
         req.write(body.subarray(0, half));
         setTimeout(() => {
-          // Half the file has arrived and the client is stalling: no transaction may be open yet.
+          // Half the file has arrived and the client is stalling: no transaction may be open. Only the
+          // A4 read-only pre-check has run, and it has committed.
           try {
-            expect(spy).not.toHaveBeenCalled();
+            expect({ open: seen.open, calls: seen.calls.length }).toEqual({ open: 0, calls: 1 });
           } catch (e) {
             reject(e);
           }
@@ -384,8 +408,8 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       const res = await done;
       expect(res.status).toBe(201);
       expect(JSON.parse(res.body)).toMatchObject({ status: 'VALIDATED', rowCount: 2, fileName: 'slow.xlsx' });
-      expect(spy).toHaveBeenCalledTimes(1);
-      expect(spy.mock.calls[0]![2]).toEqual({ timeoutMs: 60_000 });
+      restore();
+      expect(seen.calls.map((c) => c[2])).toEqual([undefined, { timeoutMs: 60_000 }]);
     });
 
     it('A5: the manual transaction still runs the session check: a replaced session gets 401 and no job', async () => {

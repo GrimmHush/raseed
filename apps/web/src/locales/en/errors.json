@@ -66,6 +66,17 @@
   "SYNC_ID_CONFLICT": "This entry's id was already used, so it may already be recorded. Check the item card before you enter it again.",
   "REQUEST_TOO_LARGE": "This request was too large for the server to accept.",
   "SYNC_STUCK": "The server did not accept this entry after several tries, so it was set aside to let your other entries sync. Retry sends it again; if it keeps failing, discard it and enter it again.",
+  "SUBSCRIPTION_RENEWAL_DUE": "Your subscription needs renewing first. Choose the plan you want when you renew.",
+  "EXTRA_SEATS_PAYMENT_REQUIRED": "Extra seats must be purchased. Buy them from the billing page.",
+  "PLAN_DOWNGRADE_BLOCKED": "Your company does not fit the smaller plan yet. Archive the listed projects or free up seats first.",
+  "EXPORT_ALREADY_REQUESTED": "Your data export has already been requested.",
+  "EXPORT_ALREADY_USED": "Your one data export has already been provided.",
+  "EXPORT_NOT_REQUESTED": "This company has not requested its data export.",
+  "EXPORT_TOO_LARGE": "The export is too large to produce. Contact support.",
+  "PAYMENT_PROVIDER_UNAVAILABLE": "Online payment is not available right now. Contact support to pay another way.",
+  "BILLING_EMAIL_REQUIRED": "Enter an email address for the payment receipt.",
+  "WEBHOOK_SIGNATURE_INVALID": "The payment notification could not be verified.",
+  "INVOICE_NOT_PAYABLE": "This invoice can no longer be paid. Refresh the billing page.",
   "USER_CHANGED": "Another account signed in on this phone (in another tab), so this was not recorded. Check who is signed in, then enter it again.",
   "NETWORK": "No connection. Check your network and try again."
 }

@@ -7,6 +7,58 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-049 — READ_ONLY enforcement
+
+**Date:** 2026-12-04
+**Status:** Decided (M6, Task 3.)
+
+**Context.** D-048 makes a lapsed company READ_ONLY (or CANCELLED), but nothing refused its writes. HANDOVER §6 says a read-only company may view its data but not change or export it, and the M5 hand-off asked that an offline queue never be refused as a whole or set aside as `SYNC_STUCK` for it.
+
+**Decision.**
+- **Access class per route** (`apps/api/src/billing/subscription-access.decorators.ts`, `classifyAccess`):
+  - `GET`/`HEAD` is `read`, unless the route carries `@SubscriptionExport()`, which makes it `export`.
+  - Any other method is `write`, unless the route carries `@AllowWhenReadOnly()`, which makes it `exempt`.
+  - `@ReadOnlyCheckedPerCommand()` (sync only) makes it `exempt` at the request level.
+  - The marks are read from the handler, then the controller (`getAllAndOverride`), like `@Roles`.
+- **Refusal.** In effective READ_ONLY or CANCELLED (`subscriptionWritable(status)` in `packages/shared/src/subscription.ts` is false), a `write` or `export` route is refused `403 SUBSCRIPTION_READ_ONLY` with details `{ status }`. The refusal comes from `TenantSessionCheck.verify(db, auth, gate)`, before the handler and after the session checks, so a stale token is still 401 first.
+  - **As implemented, the signature is `verify(db, auth, gate?)` with `gate = { access, subscriptions }`, not `verify(db, auth, access, now)`.** `TenantSessionCheck` is a static object, and the status must come from `SubscriptionService.current()`, whose compare-and-set write-through and audit need the service. It reads the clock itself, so no `now` is passed.
+  - **Commit, then refuse.** A throw inside `runInTenant` would roll back `current()`'s write-through. So the interceptor and sync call `TenantSessionCheck.verifyCommitting`, which returns the refusal instead of throwing it. The transaction commits, and the refusal is thrown (or the command rejected) after it. An expired trial's first request is a write: it is refused, and READ_ONLY is recorded and audited once.
+  - `read` and `exempt` routes skip the lookup and are never refused. D-048's "on every request" is therefore on every write and export request. `GET /me` and `GET /sync/reference` call `current()` themselves.
+  - A company with no subscription row is treated as READ_ONLY (fail closed, like D-048's missing dates). Only hand-made fixtures lack a row.
+- **Manual-transaction routes (A4, Ruling P-3).** For a `@ManualTenantTransaction` route that is `write` or `export` (the import upload), the interceptor opens one short `runInTenant` before `next.handle()`, verifies the session and the subscription, commits, and refuses there. A read-only upload is refused before multer reads its body. The upload's own transaction passes `{ access: 'write' }` to `verify` again (defence in depth). `/sync/commands` is exempt at this step. D-039's A5 rule now reads "no transaction is open while the body streams or is parsed": the pre-check has committed by then, and `imports-upload.e2e-spec.ts` asserts that.
+- **Exempt routes:**
+  - auth signup, login and refresh are `@Public` (no company session); `POST /auth/logout` is `@AllowWhenReadOnly()`;
+  - `PATCH /me/locale` (a personal display setting, not company data);
+  - every `/billing/*` route the read-only company needs to pay or cancel (Task 4 marks them);
+  - `POST /sync/commands` (`@ReadOnlyCheckedPerCommand()`).
+- **Export routes** (all five file routes carry `@SubscriptionExport()`):
+  - `GET /reports/:id.pdf`, `GET /reports/:id.xlsx`;
+  - `GET /items/:itemId/card.pdf`;
+  - `GET /imports/templates/:kind.xlsx`, `GET /imports/:id/issues.xlsx`.
+  - Any future route whose path ends in `.pdf`, `.xlsx` or `.csv` must carry the decorator. The route-inventory test enforces it.
+- **Route-inventory test** (`apps/api/test/subscription-readonly.e2e-spec.ts`).
+  - It walks Nest's `DiscoveryService` and `MetadataScanner` for every controller route, reading the path, method, `@Public`, `@Roles` and the access marks.
+  - It asserts that every `.pdf`/`.xlsx`/`.csv` route is `export`.
+  - It asserts that the non-GET routes that are not `write` are exactly the allowlist in the test file. The allowlist holds only `@Public` routes and the exemptions above, by path.
+  - It drives a real request through each `write`/`export` route as a READ_ONLY company, and again as a CANCELLED one. Each request uses a token of a role the route admits (A4: one user per role, and the storekeeper has a home project). Path parameters are random uuids and the body is empty. It expects 403 `SUBSCRIPTION_READ_ONLY { status }`, not 404, 400 or 422.
+  - The same walk as a GRACE company expects no refusal and no 401.
+  - At Task 3 it found 84 routes: 4 public, 30 read, 42 write, 5 export, 3 exempt.
+- **Sync.** `/sync/commands` stays reachable. `SyncService` resolves the subscription in each command's transaction, after the session check and before the ledger. In READ_ONLY or CANCELLED, each command gets `REJECTED` `SUBSCRIPTION_READ_ONLY` `{ status }` without being applied or recorded in `sync_commands`. The refusal comes before the device, role and payload checks, so it is the one answer while read-only. Resent after payment, the same commands apply. The web sync engine treats that code as **pause** (Task 7a): it keeps the command queued (not a sync issue), stops the run, and shows the read-only banner. That satisfies the M5 hand-off: no whole-request 403, and nothing set aside as `SYNC_STUCK`.
+- **What the client sees.**
+  - `GET /me` returns `company.subscription` as exactly `meSubscriptionSchema` (`packages/shared/src/schemas/billing.ts`, strict): `{ status, planId, interval, trialEndsAt, periodEndsAt, graceEndsAt, daysLeft, writable }`, built from `current()`, not the stored row. It is null if the company has no subscription row.
+  - `writable` is false in READ_ONLY and CANCELLED.
+  - The reference snapshot (`/sync/reference`) carries the same `writable` at its top level, so offline entry knows.
+- **Printing (M6-j).** "No printing" is satisfied by refusing the PDF exports. The web app has no `window.print` call (checked at Task 3). Browser printing of a screen cannot be prevented; Task 7a hides `main` in `@media print` when not writable.
+- **Error codes.** The codes Tasks 3–6 refuse with are added now, append-only, with en and ar text: `SUBSCRIPTION_RENEWAL_DUE`, `EXTRA_SEATS_PAYMENT_REQUIRED`, `PLAN_DOWNGRADE_BLOCKED`, `EXPORT_ALREADY_REQUESTED`, `EXPORT_ALREADY_USED`, `EXPORT_NOT_REQUESTED`, `EXPORT_TOO_LARGE`, `PAYMENT_PROVIDER_UNAVAILABLE`, `BILLING_EMAIL_REQUIRED`, `WEBHOOK_SIGNATURE_INVALID`, `INVOICE_NOT_PAYABLE`.
+
+**Consequences.**
+- A new route is `write` (or `read` for a GET) by default, so it is refused in READ_ONLY without anyone remembering to do it. Exempting one means adding a decorator and an allowlist line in the test, which is a reviewed decision.
+- Every write and export request costs one more subscription read, and a write-through when a boundary has passed.
+- Fixtures that create ACTIVE subscriptions must give them a future `periodEndsAt` (Ruling T2-b), or they read as READ_ONLY.
+- `syncReferenceSchema` gained a required `writable`. A pre-M6 snapshot cached on a phone lacks it, and PWA builds older than M6 turn the sync refusal into a sync issue (M6-m).
+
+---
+
 ## D-048 — The subscription state machine and the clock
 
 **Date:** 2026-12-04

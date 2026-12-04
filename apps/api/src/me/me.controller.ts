@@ -1,8 +1,9 @@
 import { Body, Controller, Get, Patch } from '@nestjs/common';
-import { updateLocaleSchema, type UpdateLocaleInput } from '@raseed/shared';
+import { subscriptionWritable, updateLocaleSchema, type MeSubscription, type UpdateLocaleInput } from '@raseed/shared';
 import { AuditService } from '../audit/audit.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { SubscriptionService } from '../billing/subscription.service';
+import { AllowWhenReadOnly } from '../billing/subscription-access.decorators';
+import { SubscriptionService, type CurrentSubscription } from '../billing/subscription.service';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -18,7 +19,7 @@ export class MeController {
   @Get()
   async me(@CurrentUser('userId') userId: string) {
     // D-048: the subscription as it is now. This writes an expired trial or a lapsed period
-    // through to the row first, and its effective status is what /me reports.
+    // through to the row first; the resolved view, not the stored row, is what /me reports (D-049).
     const current = await this.subscriptions.current();
     // passwordHash and sessionVersion are absent from the select, so they
     // cannot leak through this endpoint.
@@ -41,20 +42,16 @@ export class MeController {
             backdateLimitDays: true,
             // D-024: the zone the server counts days in, so the web card dates rows the way the API filters them.
             timezone: true,
-            subscription: {
-              select: { status: true, planId: true, trialEndsAt: true, periodEndsAt: true },
-            },
           },
         },
       },
     });
-    // Normally the write-through already updated the row read above; this covers a write that
-    // lost its compare-and-set twice, so the response is never staler than the clock.
-    if (current && me.company.subscription) me.company.subscription.status = current.status;
-    return me;
+    return { ...me, company: { ...me.company, subscription: current ? meSubscription(current) : null } };
   }
 
+  /** D-049: a personal display setting, not company data, so a read-only company may change it. */
   @Patch('locale')
+  @AllowWhenReadOnly()
   // The pipe sits on the param. ZodValidationPipe skips only `custom` params, so
   // a method-level @UsePipes would be safe here too, but it would also validate any
   // @Query/@Param against the body schema; the per-param form avoids that.
@@ -80,4 +77,22 @@ export class MeController {
     });
     return after;
   }
+}
+
+/** Exactly the `meSubscriptionSchema` keys (D-049): the row's id, cancellation and export state stay server-side. */
+function meSubscription(c: CurrentSubscription): Omit<MeSubscription, 'trialEndsAt' | 'periodEndsAt' | 'graceEndsAt'> & {
+  trialEndsAt: Date | null;
+  periodEndsAt: Date | null;
+  graceEndsAt: Date | null;
+} {
+  return {
+    status: c.status,
+    planId: c.planId as MeSubscription['planId'],
+    interval: c.interval,
+    trialEndsAt: c.trialEndsAt,
+    periodEndsAt: c.periodEndsAt,
+    graceEndsAt: c.graceEndsAt,
+    daysLeft: c.daysLeft,
+    writable: subscriptionWritable(c.status),
+  };
 }

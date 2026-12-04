@@ -145,6 +145,34 @@ export const ERROR_CODES = {
    * to the sync issues so it no longer holds up the entries behind it. details: { lastError: { code, status } }.
    */
   SYNC_STUCK: 'SYNC_STUCK',
+
+  /**
+   * M6 billing. SUBSCRIPTION_READ_ONLY (above) is HTTP 403 with details { status } on every write and
+   * export route when the effective subscription is READ_ONLY or CANCELLED, and REJECTED per command in a
+   * sync (D-049); the web client pauses its sync queue on it rather than raising a sync issue.
+   */
+  /** An upgrade was asked for in GRACE, READ_ONLY or CANCELLED: the renewal is paid first, choosing the plan at checkout. */
+  SUBSCRIPTION_RENEWAL_DUE: 'SUBSCRIPTION_RENEWAL_DUE',
+  /** Outside the trial, extra seats are bought (an invoice), not raised by editing the project. */
+  EXTRA_SEATS_PAYMENT_REQUIRED: 'EXTRA_SEATS_PAYMENT_REQUIRED',
+  /** The smaller plan does not fit. details: { activeProjects, maxProjects, projects: [{ id, name }], seatOverflows: [{ projectId, used, total }] }. */
+  PLAN_DOWNGRADE_BLOCKED: 'PLAN_DOWNGRADE_BLOCKED',
+  /** The cancelled company's one data export has already been requested. */
+  EXPORT_ALREADY_REQUESTED: 'EXPORT_ALREADY_REQUESTED',
+  /** The cancelled company's one data export has already been produced. */
+  EXPORT_ALREADY_USED: 'EXPORT_ALREADY_USED',
+  /** The platform tried to export a company that has not requested its export. */
+  EXPORT_NOT_REQUESTED: 'EXPORT_NOT_REQUESTED',
+  /** A sheet of the company export is over 1,000,000 rows. */
+  EXPORT_TOO_LARGE: 'EXPORT_TOO_LARGE',
+  /** No online payment provider is configured; only a manual payment can be recorded. */
+  PAYMENT_PROVIDER_UNAVAILABLE: 'PAYMENT_PROVIDER_UNAVAILABLE',
+  /** The payment provider needs an email and the user has none: the request must carry one. */
+  BILLING_EMAIL_REQUIRED: 'BILLING_EMAIL_REQUIRED',
+  /** A payment webhook's signature did not verify. Nothing is recorded. */
+  WEBHOOK_SIGNATURE_INVALID: 'WEBHOOK_SIGNATURE_INVALID',
+  /** The invoice is paid, voided or otherwise not open for payment. */
+  INVOICE_NOT_PAYABLE: 'INVOICE_NOT_PAYABLE',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
