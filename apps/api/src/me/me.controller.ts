@@ -2,6 +2,7 @@ import { Body, Controller, Get, Patch } from '@nestjs/common';
 import { updateLocaleSchema, type UpdateLocaleInput } from '@raseed/shared';
 import { AuditService } from '../audit/audit.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { SubscriptionService } from '../billing/subscription.service';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -10,14 +11,18 @@ export class MeController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly subscriptions: SubscriptionService,
   ) {}
 
   /** What the dashboard loads on boot: identity, company and entitlement summary. */
   @Get()
   async me(@CurrentUser('userId') userId: string) {
+    // D-048: the subscription as it is now. This writes an expired trial or a lapsed period
+    // through to the row first, and its effective status is what /me reports.
+    const current = await this.subscriptions.current();
     // passwordHash and sessionVersion are absent from the select, so they
     // cannot leak through this endpoint.
-    return this.prisma.db.user.findUniqueOrThrow({
+    const me = await this.prisma.db.user.findUniqueOrThrow({
       where: { id: userId },
       select: {
         id: true,
@@ -43,6 +48,10 @@ export class MeController {
         },
       },
     });
+    // Normally the write-through already updated the row read above; this covers a write that
+    // lost its compare-and-set twice, so the response is never staler than the clock.
+    if (current && me.company.subscription) me.company.subscription.status = current.status;
+    return me;
   }
 
   @Patch('locale')

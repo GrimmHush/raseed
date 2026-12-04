@@ -28,7 +28,10 @@ export const TENANT_MODELS: Record<string, 'id' | 'companyId'> = {
   FieldDefinition: 'companyId',
   ImportJob: 'companyId',
   SyncCommand: 'companyId',
+  Invoice: 'companyId',
+  Payment: 'companyId',
+  PaymentAttempt: 'companyId',
 };
 
 /** Models deliberately NOT tenant-scoped. Kept explicit so the guard test can tell "global" from "forgotten". */
-export const GLOBAL_MODELS: readonly string[] = ['Plan'];
+export const GLOBAL_MODELS: readonly string[] = ['Plan', 'PaymentEvent', 'PlatformAdmin'];

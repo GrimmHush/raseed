@@ -127,6 +127,7 @@
       "PROJECT_CREATED": "Project created",
       "PROJECT_UPDATED": "Project updated",
       "PROJECT_ARCHIVED": "Project archived",
+      "SUBSCRIPTION_STATUS_CHANGED": "Subscription status changed",
       "TRANSFER_DISPATCHED": "Transfer dispatched",
       "TRANSFER_RECEIVED": "Transfer received",
       "TRANSFER_CANCELLED": "Transfer cancelled",

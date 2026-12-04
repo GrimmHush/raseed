@@ -7,6 +7,49 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-048 — The subscription state machine and the clock
+
+**Date:** 2026-12-04
+**Status:** Decided (M6, Task 2.)
+
+**Context.** HANDOVER §6 gives a 7-day trial, a 5-day grace period after a missed renewal, then read-only. Nothing moved a subscription between those states, and signup read `Date.now()` directly, so no test could reach a trial's end.
+
+**Decision.**
+- `resolveSubscription(row, now)` in `packages/shared/src/subscription.ts` returns `{ status, endsAt, daysLeft, graceEndsAt }`:
+
+  | Stored status | Condition at `now` | Effective status |
+  |---|---|---|
+  | TRIALING | `now < trialEndsAt` | TRIALING |
+  | TRIALING | `now ≥ trialEndsAt` | **READ_ONLY** (a trial is not a renewal: §6 grants grace only "after a missed renewal") |
+  | ACTIVE / GRACE | `now < periodEndsAt` | ACTIVE |
+  | ACTIVE / GRACE | `periodEndsAt ≤ now < periodEndsAt + 5 days` | GRACE (`graceEndsAt = periodEndsAt + 5 × 24 h`) |
+  | ACTIVE / GRACE / READ_ONLY | `now ≥ periodEndsAt + 5 days` | READ_ONLY |
+  | READ_ONLY | always | READ_ONLY (only a payment leaves it) |
+  | CANCELLED | always | CANCELLED (only a payment leaves it) |
+
+- Boundaries are half-open: at exactly `trialEndsAt` the trial has ended, and at exactly `periodEndsAt` grace has begun.
+- Durations are exact milliseconds (`TRIAL_DAYS = 7`, `GRACE_DAYS = 5`, `DAY_MS`), never company-zone days. `TRIAL_REMINDER_DAYS = 2` is for the banners. The constants moved from `enums.ts` to `subscription.ts`.
+- `addInterval(date, MONTHLY | ANNUAL)` adds a calendar month or year in UTC with the day clamped (31 Jan + 1 month = 28/29 Feb; 29 Feb + 1 year = 28 Feb).
+- `daysLeft` is `ceil((endsAt − now) / 24 h)`, 0 at or after the end.
+- As implemented: `endsAt` is the trial end (TRIALING), period end (ACTIVE) or grace end (GRACE), and null with a null `daysLeft` for READ_ONLY and CANCELLED. `graceEndsAt` is null for TRIALING and ACTIVE, `periodEndsAt + 5 d` for GRACE and for a period that ran out, and the stored value for a stored READ_ONLY or CANCELLED row. Resolving a written row again at the same instant gives the same result, so a write-through happens once. A TRIALING row with no `trialEndsAt`, or an ACTIVE or GRACE row with no `periodEndsAt`, resolves to READ_ONLY (fail closed, never throws).
+- **Write-through, compare-and-set (amendment A2).** `SubscriptionService.current()` (`apps/api/src/billing`) resolves inside the request's tenant transaction. If the effective status or `graceEndsAt` differs from the row, it runs `updateMany` where `id`, `status` and `periodEndsAt` equal what it read (a null period matches only null). One row updated: it audits `SUBSCRIPTION_STATUS_CHANGED` (before and after status and grace end, actor null, `after.source: 'clock'`). Zero rows: a concurrent change, such as a payment, won. It writes no audit, re-reads and resolves once more, and may write once more; after a second lost write it returns the re-read resolution unwritten. It takes no company lock, so two requests may both write the same value and the audit may show it twice. That is accepted.
+- `AuditService.record` takes an optional `actorId` (Ruling P-2): omitted means the context user, an explicit null means a system actor.
+- **Clock.** `apps/api/src/common/clock.ts` exports `@Injectable() class Clock { now(): Date }`, provided by the `@Global() ClockModule`. `test/helpers/clock.ts` exports `FakeClock`, which follows the wall clock until `set(date)` or `advance(ms)`, then stands still. `createTestApp` overrides `Clock` with it and exposes it as `ctx.clock`; `resetDb` resets it. Signup's `trialEndsAt` comes from `Clock`. `AlertsClock` is unchanged.
+- `GET /me` calls `current()` first, so it reports the effective status and the row is already up to date. Task 3 calls it from the session check on every request.
+- **Trial plan.** The trial runs on the plan the company has chosen (BASIC at signup), and that plan's limits apply. MANAGEMENT may switch plans freely during the trial (`POST /billing/plan`, no invoice, Task 4). A downgrade still needs usage to fit.
+- **Schema (migration `20261204120000_m6_billing`).**
+  - `subscriptions.exportRequestedAt`; `companies.nextInvoiceNumber` (default 1, incremented under the company lock).
+  - Tenant tables `invoices`, `payments` and `payment_attempts`, columns as D-050 lists them, with composite tenant references (D-014). Each has forced RLS with `tenant_isolation`, sits in `TENANT_MODELS` and is truncated by `resetDb`. Grants for `raseed_app` are revoked first, because the owner's default privileges grant everything, then re-granted: `invoices` SELECT, INSERT, UPDATE; `payments` and `payment_attempts` SELECT, INSERT. `raseed_auth` holds nothing, checked by the migration's DO-block.
+  - `payments` has nullable `provider` (VarChar 20) and `providerEventId`, unique on `(companyId, provider, providerEventId)` (Ruling P-1). `payment_attempts.providerRef` is unique per provider.
+  - Platform-global `payment_events` (PK `provider, eventId`) and `platform_admins` (unique email, `sessionVersion`). Neither has a tenant column; ALL is revoked from `raseed_app` and `raseed_auth`, and both are in `GLOBAL_MODELS`. The `raseed_platform` role and its policies come in Task 5.
+  - Enums `InvoiceKind`, `InvoiceStatus` and `PaymentMethod`, mirrored in `packages/shared/src/enums.ts`.
+  - CHECKs: invoice amount ≥ 0 and number > 0, payment amount > 0, `nextInvoiceNumber` > 0.
+  - `raseed_app` already held UPDATE on `subscriptions`; the migration grants it explicitly.
+
+**Consequences.** Status changes happen lazily, on the first request after a boundary, not at the boundary instant. A company nobody opens stays stored as TRIALING or ACTIVE past its end, so anything that reads `subscriptions.status` directly (for example a platform report) must resolve it with `resolveSubscription` too. Tests move time with `ctx.clock` instead of editing rows. Access tokens still expire on the wall clock.
+
+---
+
 ## D-047 — Service worker, caching and the update prompt
 
 **Date:** 2026-12-04
