@@ -92,7 +92,8 @@ dump restored where those roles do not exist fails half-way (Review Focus 5).
   `pg_dump --format=custom`, keeping owners, grants and policies, from the `postgres:16` Docker image,
   so nothing is installed on the host. It is taken on demand before every release that carries a
   migration, because migrations are forward-only.
-  - The URL travels by environment variable, never on the command line.
+  - The script hands the URL to the dockerised client by environment variable, never on docker's
+    command line, and never prints it.
   - The script refuses to overwrite an existing file and reads the dump back before it reports
     success.
 - **Restore:** `scripts/restore.sh` refuses a database that is not empty. When fewer than four roles
@@ -194,7 +195,7 @@ deployed to Railway.
   `scripts/staging-smoke.sh` is the test: provisioning (twice), release, health, cache headers, SPA
   fallback, the 404 JSON for an unknown `/api` path, the security headers, the pilot load through
   `/api`, the audit IP, and an Arabic item-card PDF.
-- **CI builds both images** on every push (job `images`, no push). The perf spec stays out of CI.
+- **CI builds both images** on every pull request and every push to master (job `images`, no push). The perf spec stays out of CI.
 
 **Consequences.**
 - **The seed upserts plan prices on every deploy.** While prices live in code (HANDOVER §5), a price
@@ -335,7 +336,8 @@ A 409 `EMAIL_TAKEN` or `PHONE_TAKEN` at signup becomes `PILOT_COMPANY_EXISTS`, a
 - A confirmed `element` must match the logged text exactly, trailing spaces included.
 - `pilot:migrate` runs under `tsx --no-experimental-require-module`, because of exceljs under tsx on
   Node 24.
-- **Measured with it (Task 5), and D-012 stands:**
+- **Measured in the same milestone (Task 5, a synthetic 10,000-row ledger on the test database, not
+  the pilot), and D-012 stands:**
   - a movement save has p95 37 ms;
   - an item card over 10,000 movements returns in about 250 ms;
   - no index was added;

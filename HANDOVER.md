@@ -608,24 +608,20 @@ those are refused in READ_ONLY (D-049). The residue: a browser can always save w
 offline-capable device keeps the reference data it needs in IndexedDB (D-045). That is the same
 residue as M6-j, and nothing stronger exists for a web app.
 
-M7 ships HANDOVER §16 row M7 (`docs/M7-CLOSEOUT.md`, D-056 to D-063).
-- **Pilot migration.** `pilot:migrate` turns the client's workbooks into import-ready templates, a
-  data quality report that lists every change and every excluded row, and two mapping proposals
-  (D-056). Transfers are mapped, not imported (M7-e).
-- **Pilot load.** `pilot:load` loads them through the real import centre as an HTTP client (D-057).
-- **Hardening.** The production API refuses a development-shaped environment (D-058). The web origin
-  sends HSTS, `nosniff`, frame and referrer headers; CSP is a known gap.
-- **Performance.** Both §13 targets are measured and met (movement save p95 37 ms; item card over
-  10,000 movements about 250 ms).
-- **Backup and restore.** Both are documented and drilled (D-061).
-- **Production images.** API and Caddy web images, with Railway config and a local smoke test
-  (D-059). They close M3b's residue: the API image carries Chromium and Arabic fonts, and the smoke
-  test prints an Arabic item-card PDF from it.
-- **The done-when, "client data live in a staging tenant",** is met by the local production stack
-  behind a Cloudflare quick tunnel, by the owner's decision (D-062, M7-a as amended). The pilot is
-  loaded there: 647 items, 1,983 movements, the company ACTIVE until 2027-03-11. The Railway deploy
-  waits for shipping (`docs/DEPLOY-RAILWAY.md`). Its edge hop count and console backups are
-  unverified.
+M7 ships HANDOVER §16 row M7 (`docs/M7-CLOSEOUT.md`, D-056 to D-063). `pilot:migrate` turns the
+client's workbooks into import-ready templates, a data quality report that lists every change and
+every excluded row, and two mapping proposals (D-056); transfers are mapped, not imported (M7-e).
+`pilot:load` loads them through the real import centre as an HTTP client (D-057). The production API
+refuses a development-shaped environment (D-058), and the web origin sends HSTS, `nosniff`, frame and
+referrer headers (CSP is a known gap). Both §13 performance targets are measured and met (movement save
+p95 37 ms; item card over 10,000 movements about 250 ms), and backup and restore are documented and
+drilled (D-061). The API and Caddy web images, with Railway config and a local smoke test (D-059),
+close M3b's residue: the API image carries Chromium and Arabic fonts, and the smoke test prints an
+Arabic item-card PDF from it. The done-when, "client data live in a staging tenant", is met by the
+local production stack behind a Cloudflare quick tunnel, by the owner's decision (D-062, M7-a as
+amended): the pilot is loaded there (647 items, 1,983 movements, the company ACTIVE until 2027-03-11).
+The Railway deploy waits for shipping (`docs/DEPLOY-RAILWAY.md`); its edge hop count and console
+backups are unverified.
 
 ---
 
