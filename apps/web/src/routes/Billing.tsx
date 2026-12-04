@@ -198,7 +198,8 @@ export function Billing() {
   const cancelled = status === SubscriptionStatus.CANCELLED;
   const trialing = status === SubscriptionStatus.TRIALING;
   const active = status === SubscriptionStatus.ACTIVE;
-  const lapsed = status === SubscriptionStatus.GRACE || status === SubscriptionStatus.READ_ONLY;
+  // D-051: checkout is allowed in every status; from CANCELLED it restores ACTIVE.
+  const lapsed = status === SubscriptionStatus.GRACE || status === SubscriptionStatus.READ_ONLY || cancelled;
 
   return (
     <Shell title={t('billing:page.title')}>
@@ -246,14 +247,12 @@ export function Billing() {
         </div>
       </section>
 
-      {!cancelled && (
-        <section aria-labelledby="bill-renew" className={sectionClass}>
-          <h2 id="bill-renew" className="text-lg font-bold text-slate-900">{t('billing:renew.title')}</h2>
-          <p className="text-sm text-slate-600">{t('billing:renew.body')}</p>
-          <IntervalSelect value={interval} onChange={setRenewInterval} label={t('billing:renew.interval')} />
-          <Button loading={busy} onClick={() => void checkout(sub.planId, interval)}>{t('billing:actions.renewNow')}</Button>
-        </section>
-      )}
+      <section aria-labelledby="bill-renew" className={sectionClass}>
+        <h2 id="bill-renew" className="text-lg font-bold text-slate-900">{t('billing:renew.title')}</h2>
+        <p className="text-sm text-slate-600">{t('billing:renew.body')}</p>
+        <IntervalSelect value={interval} onChange={setRenewInterval} label={t('billing:renew.interval')} />
+        <Button loading={busy} onClick={() => void checkout(sub.planId, interval)}>{t('billing:actions.renewNow')}</Button>
+      </section>
 
       {pending && (
         <section aria-labelledby="bill-quote" className={`${sectionClass} border-brand-300`}>
