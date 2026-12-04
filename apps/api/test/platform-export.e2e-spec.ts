@@ -30,6 +30,8 @@ const EXPECTED_SHEETS = [
   'Transfers',
   'Transfer lines',
   'Plan lines',
+  'Project list entries',
+  'Project item settings',
   'Assets',
   'Asset assignments',
   'Field definitions',
@@ -93,6 +95,8 @@ describe('platform full export (D-053)', () => {
     const transfer = await o.transfer.create({ data: { companyId, fromProjectId: project.id, toProjectId: project2.id, occurredAt: new Date(), dispatchedById: founderId } });
     await o.transferLine.create({ data: { companyId, transferId: transfer.id, itemId: item.id, sentQty: '10' } });
     await o.planLine.create({ data: { companyId, projectId: project.id, itemId: item.id, plannedQty: '500' } });
+    await o.projectListEntry.create({ data: { companyId, projectId: project.id, kind: 'BLOCK', value: 'Block A' } });
+    await o.projectItemSetting.create({ data: { companyId, projectId: project.id, itemId: item.id, minQty: '20' } });
     const asset = await o.asset.create({ data: { companyId, name: 'Scaffold', unitPrice: '1500', totalQty: 10, serialNumbers: ['S1', 'S2'] } });
     await o.assetAssignment.create({ data: { companyId, assetId: asset.id, qty: 2, projectId: project.id, issuedAt: new Date(), issuedById: founderId } });
     await o.editRequest.create({ data: { companyId, projectId: project.id, movementId: movement.id, kind: 'VOID', reason: 'Twice', requestedById: founderId } });
@@ -123,6 +127,8 @@ describe('platform full export (D-053)', () => {
       Transfers: await o.transfer.count(w),
       'Transfer lines': await o.transferLine.count(w),
       'Plan lines': await o.planLine.count(w),
+      'Project list entries': await o.projectListEntry.count(w),
+      'Project item settings': await o.projectItemSetting.count(w),
       Assets: await o.asset.count(w),
       'Asset assignments': await o.assetAssignment.count(w),
       'Field definitions': await o.fieldDefinition.count(w),
@@ -188,6 +194,9 @@ describe('platform full export (D-053)', () => {
     const movements = wb.getWorksheet('Movements')!;
     const mvHeaders = (movements.getRow(1).values as unknown[]).map((v) => (v === undefined ? '' : String(v)));
     expect(movements.getRow(2).getCell(mvHeaders.indexOf('Qty')).value).toBe(100.5);
+    // Instants say they are UTC; a calendar date (expiry) does not.
+    expect(mvHeaders).toEqual(expect.arrayContaining(['Occurred at (UTC)', 'Created at (UTC)', 'Expiry date']));
+    expect(mvHeaders).not.toContain('Expiry date (UTC)');
 
     const after = await sub();
     expect(after.exportUsed).toBe(true);

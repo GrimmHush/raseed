@@ -13,6 +13,8 @@ interface Column {
   value: (row: Record<string, unknown>) => unknown;
   /** Prisma scalar type, which decides how the cell is written. */
   type: string;
+  /** A `@db.Date` column: a calendar day, not an instant, so no time and no "(UTC)". */
+  dateOnly?: boolean;
   isList: boolean;
 }
 
@@ -75,6 +77,15 @@ export const FULL_EXPORT_SHEETS: readonly SheetSpec[] = [
   { name: 'Transfers', model: 'Transfer', delegate: 'transfer', orderBy: createdThenId, cursorOf: byId },
   { name: 'Transfer lines', model: 'TransferLine', delegate: 'transferLine', orderBy: [{ transferId: 'asc' }, { id: 'asc' }], cursorOf: byId },
   { name: 'Plan lines', model: 'PlanLine', delegate: 'planLine', orderBy: createdThenId, cursorOf: byId },
+  // Ruling T6-b: company data D-053's first list missed. Import jobs and sync commands stay out (technical metadata).
+  { name: 'Project list entries', model: 'ProjectListEntry', delegate: 'projectListEntry', orderBy: createdThenId, cursorOf: byId },
+  {
+    name: 'Project item settings',
+    model: 'ProjectItemSetting',
+    delegate: 'projectItemSetting',
+    orderBy: [{ projectId: 'asc' }, { itemId: 'asc' }],
+    cursorOf: (row) => ({ projectId_itemId: { projectId: row.projectId, itemId: row.itemId } }),
+  },
   { name: 'Assets', model: 'Asset', delegate: 'asset', orderBy: createdThenId, cursorOf: byId },
   { name: 'Asset assignments', model: 'AssetAssignment', delegate: 'assetAssignment', orderBy: createdThenId, cursorOf: byId },
   { name: 'Field definitions', model: 'FieldDefinition', delegate: 'fieldDefinition', orderBy: [{ entity: 'asc' }, { sortOrder: 'asc' }, { id: 'asc' }], cursorOf: byId },
@@ -89,6 +100,7 @@ const PAGE = 2_000;
 /** Excel's longest cell text. A longer value (a large audit `before`/`after`) is cut, and says so. */
 const CELL_MAX = 32_767;
 const DATETIME_FMT = 'yyyy-mm-dd hh:mm:ss';
+const DATE_FMT = 'yyyy-mm-dd';
 
 /** `createdAt` -> `Created at`, `projectId` -> `Project ID`, `nameEn` -> `Name (English)`. */
 export function humanize(field: string): string {
@@ -181,7 +193,7 @@ export class FullExportService {
       ws.columns = columns.map((c) => ({
         header: c.header,
         width: Math.max(12, Math.min(40, c.header.length + 4)),
-        ...(c.type === 'DateTime' ? { style: { numFmt: DATETIME_FMT } } : {}),
+        ...(c.type === 'DateTime' ? { style: { numFmt: c.dateOnly ? DATE_FMT : DATETIME_FMT } } : {}),
       }));
       ws.getRow(1).font = { bold: true };
       ws.getRow(1).commit();
@@ -220,11 +232,17 @@ export class FullExportService {
           return f;
         })
       : scalars.filter((f) => f.name !== 'companyId');
-    return chosen.map((f) => ({
-      header: humanize(f.name),
-      type: f.type,
-      isList: f.isList,
-      value: (row) => row[f.name],
-    }));
+    return chosen.map((f) => {
+      const dateOnly = f.type === 'DateTime' && f.nativeType?.[0] === 'Date';
+      // Instants are written as UTC date-times; the header says so (a calendar date carries no zone).
+      const utc = f.type === 'DateTime' && !dateOnly;
+      return {
+        header: `${humanize(f.name)}${utc ? ' (UTC)' : ''}`,
+        type: f.type,
+        dateOnly,
+        isList: f.isList,
+        value: (row: Record<string, unknown>) => row[f.name],
+      };
+    });
   }
 }
