@@ -114,6 +114,8 @@ export interface MigrationResult {
   refused: Refusal[];
   elements: (ElementProposal & { confirmed: string })[];
   transferProposal: TransferProposal[];
+  /** The applied date-corrections.xlsx: source row id (`file|sheet|row`) -> confirmed day. A confirmed row is answered, whatever the day. */
+  confirmedDates: ReadonlyMap<string, string>;
 }
 
 const kept = (judged: readonly Judged[]) => judged.filter((j) => j.errors.length === 0).map((j) => j.row);
@@ -193,6 +195,7 @@ export async function migrate(sheets: PilotSheets, asOf: Date): Promise<Migratio
     refused,
     elements: proposals,
     transferProposal,
+    confirmedDates: dates.map,
   };
 }
 
