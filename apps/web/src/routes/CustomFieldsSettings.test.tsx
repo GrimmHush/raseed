@@ -43,6 +43,12 @@ describe('CustomFieldsSettings', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it('has one page heading', async () => {
+    open('MANAGEMENT');
+    await screen.findByRole('list', { name: 'Movement fields (receipts and issues)' });
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
   it('lists active and inactive definitions per entity', async () => {
     open('MANAGEMENT');
     const list = await screen.findByRole('list', { name: 'Movement fields (receipts and issues)' });

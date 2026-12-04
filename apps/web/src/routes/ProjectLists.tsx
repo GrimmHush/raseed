@@ -9,8 +9,11 @@ import { AppShell } from '../components/shell/AppShell';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { EmptyState } from '../components/ui/EmptyState';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { PageHeader } from '../components/ui/PageHeader';
 
 const KINDS = [ProjectListKind.BLOCK, ProjectListKind.FLOOR, ProjectListKind.ELEMENT] as const;
 
@@ -51,10 +54,10 @@ export function ProjectLists() {
         <Link to="/settings/projects" className="inline-block min-h-11 py-2.5 text-sm font-semibold text-brand-700 underline">
           {t('settings:lists.back')}
         </Link>
-        <h1 className="text-2xl font-bold text-slate-900">
-          {project ? t('settings:lists.title', { name: project.name, interpolation: { escapeValue: false } }) : t('settings:projects.title')}
-        </h1>
-        <p className="text-sm text-slate-600">{t('settings:lists.intro')}</p>
+        <PageHeader
+          title={project ? t('settings:lists.title', { name: project.name, interpolation: { escapeValue: false } }) : t('settings:projects.title')}
+          subtitle={t('settings:lists.intro')}
+        />
         <ReadOnlyReason />
 
         {loadError && (
@@ -86,7 +89,6 @@ function KindSection({ projectId, kind, lists, onChanged }: {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const entries = lists[kind];
-  const headingId = `list-${kind}`;
 
   async function onAdd(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -120,16 +122,15 @@ function KindSection({ projectId, kind, lists, onChanged }: {
   }
 
   return (
-    <section aria-labelledby={headingId} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
-      <h2 id={headingId} className="text-lg font-semibold text-slate-900">{t(`lists.${kind}`)}</h2>
+    <Card title={t(`lists.${kind}`)} className="space-y-3">
       {error && <Alert>{error}</Alert>}
       {entries.length === 0 ? (
-        <p className="text-sm text-slate-600">{t('lists.empty')}</p>
+        <EmptyState title={t('lists.empty')} />
       ) : (
         <ul className="divide-y divide-slate-100">
           {entries.map((entry) => (
             <li key={entry.id} className="flex items-center justify-between gap-3 py-1">
-              <bdi className="text-slate-900">{entry.value}</bdi>
+              <bdi className="text-ink">{entry.value}</bdi>
               <Button
                 variant="ghost"
                 writes
@@ -151,6 +152,6 @@ function KindSection({ projectId, kind, lists, onChanged }: {
         </div>
         <Button type="submit" writes loading={saving} className="mt-7 min-h-11">{t('lists.add')}</Button>
       </form>
-    </section>
+    </Card>
   );
 }
