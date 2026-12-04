@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../api/queries';
 import { useErrorText } from '../auth/formErrors';
@@ -6,6 +6,7 @@ import { isValidReason } from './movementBody';
 import { ReadOnlyReason } from './ReadOnlyReason';
 import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
+import { Dialog } from './ui/Dialog';
 import { Field } from './ui/Field';
 import { Input } from './ui/Input';
 
@@ -27,18 +28,10 @@ export function VoidDialog({ movementId, onClose, onVoided }: {
   const { t } = useTranslation(['movements', 'common']);
   const api = useApi();
   const { forError } = useErrorText();
-  const ref = useRef<HTMLDialogElement>(null);
   const [reason, setReason] = useState('');
   const [invalid, setInvalid] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
-    // No close on cleanup: unmounting removes the element, and a close() here would fire its `close`
-    // event after StrictMode's re-open and report a closing the user never asked for.
-  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -60,26 +53,20 @@ export function VoidDialog({ movementId, onClose, onVoided }: {
   }
 
   return (
-    <dialog
-      ref={ref}
-      aria-labelledby="void-title"
-      // Escape closes a native dialog; the parent's state must follow.
-      onClose={onClose}
-      className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-xl border border-slate-200 p-0 text-start shadow-xl backdrop:bg-slate-900/40"
-    >
-      <form onSubmit={(event) => void submit(event)} noValidate className="space-y-4 p-5">
-        <h2 id="void-title" className="text-lg font-bold text-slate-900">{t('movements:void.title')}</h2>
-        <p className="text-sm text-slate-600">{t('movements:void.body')}</p>
+    // Escape reaches onClose; the parent's state must follow.
+    <Dialog open onClose={onClose} title={t('movements:void.title')}>
+      <form onSubmit={(event) => void submit(event)} noValidate className="space-y-4">
+        <p className="text-sm text-ink-muted">{t('movements:void.body')}</p>
         {failure && <Alert>{failure}</Alert>}
         <Field id="void-reason" label={t('movements:void.reason')} error={invalid ? t('movements:void.reasonInvalid') : undefined}>
           <Input className="min-h-11" value={reason} onChange={(event) => setReason(event.target.value)} />
         </Field>
         <ReadOnlyReason />
         <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="ghost" className="min-h-11" onClick={() => ref.current?.close()}>{t('common:actions.cancel')}</Button>
+          <Button variant="ghost" className="min-h-11" onClick={onClose}>{t('common:actions.cancel')}</Button>
           <Button type="submit" writes loading={saving} className="min-h-11">{t('movements:void.confirm')}</Button>
         </div>
       </form>
-    </dialog>
+    </Dialog>
   );
 }
