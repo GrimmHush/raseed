@@ -211,6 +211,11 @@ describe('PaystackPaymentProvider.parseWebhook (D-052, Task 5c)', () => {
     expect(await codeOf(() => parse(raw.replace('"amount":100', '"amount":100000000'), signature))).toBe(ERROR_CODES.WEBHOOK_SIGNATURE_INVALID);
   });
 
+  it('a zero or negative amount is null (recorded IGNORED), never a payment the database refuses with a 500', () => {
+    expect(parse(event('charge-success-card', { amount: 0 }))).toBeNull();
+    expect(parse(event('charge-success-card', { amount: -100 }))).toBeNull();
+  });
+
   it('an amount that is not whole shillings (subunits not a multiple of 100) is null, never rounded', () => {
     expect(parse(event('charge-success-card', { amount: 1_250_050 }))).toBeNull();
     expect(parse(event('charge-success-card', { amount: 12.5 }))).toBeNull();

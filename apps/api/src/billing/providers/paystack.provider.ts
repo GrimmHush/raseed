@@ -73,7 +73,8 @@ const chargeSuccessSchema = z.object({
   data: z.object({
     id: z.union([z.number().int().nonnegative(), z.string().regex(/^\d{1,20}$/)]),
     reference: z.string().min(1).max(100),
-    amount: z.number().int().nonnegative(),
+    // Positive: a zero amount would reach payments_amount_positive and 500 on every retry for 72 h.
+    amount: z.number().int().positive(),
     currency: z.string().min(1).max(10),
     status: z.string().min(1).max(30),
     channel: z.string().max(30).nullish(),

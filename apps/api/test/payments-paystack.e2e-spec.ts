@@ -265,6 +265,20 @@ describe('payments through Paystack (D-052, Task 5c)', () => {
       expect(await ctx.owner.paymentEvent.count()).toBe(0);
     });
 
+    it('a signed charge.success with amount 0 for a real attempt is 200 and recorded IGNORED (no 500 retry loop)', async () => {
+      const inv = await checkout();
+      const initiate = mockFetch(() => jsonResponse(200, fixture('charge-mpesa-response')));
+      try {
+        await pay(inv.id, { method: 'MPESA', phone: '+254710000000' }).expect(200);
+      } finally {
+        initiate.restore();
+      }
+      await postWebhook(chargeSuccess(refOf(inv.id, 1), 0)).expect(200);
+      expect(await ctx.owner.paymentEvent.findMany({ where: { provider: 'paystack' } })).toEqual([expect.objectContaining({ outcome: 'IGNORED' })]);
+      expect(await ctx.owner.payment.count({ where: { companyId } })).toBe(0);
+      expect(await ctx.owner.invoice.findUniqueOrThrow({ where: { id: inv.id } })).toMatchObject({ status: 'OPEN' });
+    });
+
     it('another event type is 200 and recorded IGNORED', async () => {
       const raw = JSON.stringify({ event: 'transfer.success', data: { id: 1, reference: 'TRF_x' } });
       await postWebhook(raw).expect(200);
