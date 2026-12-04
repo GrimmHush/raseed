@@ -77,9 +77,9 @@ export function AddUserForm({ projectId, projectName, seatsFull, onCreated, onSe
   return (
     <form onSubmit={(event) => void onSubmit(event)} noValidate className="max-w-md space-y-3">
       {error && <Alert>{error}</Alert>}
-      <p className="text-sm text-slate-600">{isolateName(t, 'users.joins', projectName)}</p>
+      <p className="text-sm text-ink-muted">{isolateName(t, 'users.joins', projectName)}</p>
       {/* A standing fact, not an event: a plain note, so it is not announced as an alert on every load. */}
-      {seatsFull && <p className="text-sm font-medium text-amber-800">{t('users.seatsFull')}</p>}
+      {seatsFull && <p className="text-sm font-medium text-warning-700">{t('users.seatsFull')}</p>}
       <Field id="user-name" label={t('users.nameLabel')} error={fieldErrors['name']}>
         <Input name="name" value={name} disabled={seatsFull} autoComplete="off" onChange={(event) => setName(event.target.value)} />
       </Field>

@@ -44,7 +44,7 @@ describe('alerts', () => {
     render(<AuthProvider><MemoryRouter><AlertBanner /></MemoryRouter></AuthProvider>);
     const banner = await screen.findByTestId('alert-banner');
     expect(banner).toHaveTextContent('5 alerts need attention');
-    expect(banner.className).toContain('bg-red-');
+    expect(banner.className).toContain('bg-danger-700');
     expect(banner).toHaveAttribute('href', '/alerts');
   });
 

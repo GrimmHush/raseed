@@ -7,6 +7,8 @@ import { useSubscription } from '../auth/useSubscription';
 import { AppShell } from '../components/shell/AppShell';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { PageHeader } from '../components/ui/PageHeader';
 
 /**
  * D-052: the fake payment provider's checkout (PAYMENT_PROVIDER=fake, development and test only; the API
@@ -43,14 +45,16 @@ export function FakeCheckout() {
   return (
     <AppShell>
       <main className="mx-auto w-full max-w-xl space-y-4 p-4 sm:p-6">
-        <h1 className="text-2xl font-bold text-slate-900">{t('fake.title')}</h1>
-        <p className="text-slate-700">{t('fake.body')}</p>
-        {!ref && <Alert>{t('fake.missing')}</Alert>}
-        {error && <Alert>{error}</Alert>}
-        <div className="flex flex-wrap gap-2">
-          <Button loading={busy} disabled={!ref} onClick={() => void pay()}>{t('fake.pay')}</Button>
-          <Link to="/settings/billing" className="flex min-h-11 items-center px-3 text-sm font-semibold text-brand-700">{t('fake.back')}</Link>
-        </div>
+        <PageHeader title={t('fake.title')} />
+        <Card className="space-y-4">
+          <p className="text-ink">{t('fake.body')}</p>
+          {!ref && <Alert>{t('fake.missing')}</Alert>}
+          {error && <Alert>{error}</Alert>}
+          <div className="flex flex-wrap gap-2">
+            <Button loading={busy} disabled={!ref} onClick={() => void pay()}>{t('fake.pay')}</Button>
+            <Link to="/settings/billing" className="flex min-h-11 items-center px-3 text-sm font-semibold text-brand-700">{t('fake.back')}</Link>
+          </div>
+        </Card>
       </main>
     </AppShell>
   );

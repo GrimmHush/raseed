@@ -10,8 +10,10 @@ import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { PageHeader } from '../components/ui/PageHeader';
 
 const NUMBER_FIELDS = ['backdateLimitDays', 'expiryAlertDays', 'transferOverdueDays'] as const;
 type NumberField = (typeof NUMBER_FIELDS)[number];
@@ -111,7 +113,7 @@ export function CompanySettings() {
   return (
     <AppShell>
       <main className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-6">
-        <h1 className="text-2xl font-bold text-slate-900">{t('settings:company.title')}</h1>
+        <PageHeader title={t('settings:company.title')} />
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
@@ -119,35 +121,37 @@ export function CompanySettings() {
           </div>
         )}
         {values && (
-          <form onSubmit={(event) => void onSubmit(event)} noValidate className="space-y-4">
-            {formError && <Alert>{formError}</Alert>}
-            {saved && <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">{t('settings:company.saved')}</p>}
-            <Field id="company-timezone" label={t('settings:company.timezone')} hint={t('settings:company.timezoneHint')} error={errors.timezone}>
-              <Input ltr value={values.timezone} autoComplete="off" onChange={(event) => set('timezone', event.target.value)} />
-            </Field>
-            {NUMBER_FIELDS.map((key) => (
-              <Field key={key} id={`company-${key}`} label={numberLabel(key)} error={errors[key]}>
-                <Input ltr inputMode="numeric" value={values[key]} onChange={(event) => set(key, westernDigits(event.target.value))} />
+          <Card>
+            <form onSubmit={(event) => void onSubmit(event)} noValidate className="space-y-4">
+              {formError && <Alert>{formError}</Alert>}
+              {saved && <p role="status" className="rounded-lg border border-success-700/30 bg-success-50 px-3 py-2.5 text-sm text-success-700">{t('settings:company.saved')}</p>}
+              <Field id="company-timezone" label={t('settings:company.timezone')} hint={t('settings:company.timezoneHint')} error={errors.timezone}>
+                <Input ltr value={values.timezone} autoComplete="off" onChange={(event) => set('timezone', event.target.value)} />
               </Field>
-            ))}
-            <fieldset className="space-y-1">
-              <legend className="text-sm font-semibold text-slate-700">{t('settings:company.hiddenFields')}</legend>
-              <p className="text-xs text-slate-500">{t('settings:company.hiddenFieldsHint')}</p>
-              {HIDEABLE_ISSUE_FIELDS.map((field) => (
-                <label key={field} className="flex min-h-11 items-center gap-3 text-sm font-semibold text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={values.hiddenIssueFields.includes(field)}
-                    onChange={(event) => toggleHidden(field, event.target.checked)}
-                    className="size-5"
-                  />
-                  {t(`movements:entry.tags.${field}`)}
-                </label>
+              {NUMBER_FIELDS.map((key) => (
+                <Field key={key} id={`company-${key}`} label={numberLabel(key)} error={errors[key]}>
+                  <Input ltr inputMode="numeric" value={values[key]} onChange={(event) => set(key, westernDigits(event.target.value))} />
+                </Field>
               ))}
-            </fieldset>
-            <ReadOnlyReason />
-            <Button type="submit" writes loading={saving}>{t('common:actions.save')}</Button>
+              <fieldset className="space-y-1">
+                <legend className="text-sm font-semibold text-ink">{t('settings:company.hiddenFields')}</legend>
+                <p className="text-xs text-ink-subtle">{t('settings:company.hiddenFieldsHint')}</p>
+                {HIDEABLE_ISSUE_FIELDS.map((field) => (
+                  <label key={field} className="flex min-h-11 items-center gap-3 text-sm font-semibold text-ink">
+                    <input
+                      type="checkbox"
+                      checked={values.hiddenIssueFields.includes(field)}
+                      onChange={(event) => toggleHidden(field, event.target.checked)}
+                      className="size-5"
+                    />
+                    {t(`movements:entry.tags.${field}`)}
+                  </label>
+                ))}
+              </fieldset>
+              <ReadOnlyReason />
+              <Button type="submit" writes loading={saving}>{t('common:actions.save')}</Button>
           </form>
+          </Card>
         )}
       </main>
     </AppShell>

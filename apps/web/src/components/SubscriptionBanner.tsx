@@ -67,7 +67,7 @@ export function SubscriptionBanner() {
     setDismissedNow(dismissKey);
   }
 
-  const colour = tone === 'danger' ? 'bg-red-700 text-white' : 'bg-amber-100 text-amber-900';
+  const colour = tone === 'danger' ? 'bg-danger-700 text-white' : 'bg-warning-50 text-warning-700';
   return (
     <div
       role="status"

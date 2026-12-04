@@ -93,6 +93,12 @@ describe('Billing', () => {
   });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+  it('has one page heading', async () => {
+    open(PRO_ACTIVE);
+    await screen.findByText('20 days left');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
   it('shows the status, days left, plan, period end and usage', async () => {
     open(PRO_ACTIVE);
     expect(await screen.findByRole('heading', { name: 'Billing' })).toBeInTheDocument();

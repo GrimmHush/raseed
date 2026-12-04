@@ -10,9 +10,13 @@ import { useCanWrite } from '../auth/useSubscription';
 import { AppShell } from '../components/shell/AppShell';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { Alert } from '../components/ui/Alert';
+import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { EmptyState } from '../components/ui/EmptyState';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { PageHeader } from '../components/ui/PageHeader';
 
 type ProjectToggle = 'requireApprovalOverPlan' | 'storekeeperCanEnterPrices';
 const TOGGLES: readonly ProjectToggle[] = ['requireApprovalOverPlan', 'storekeeperCanEnterPrices'];
@@ -49,7 +53,7 @@ function ProjectSettings({ project, onSaved }: { project: Project; onSaved: (nex
       aria-label={t('projects.settingsLabel', { name: project.name, interpolation: { escapeValue: false } })}
     >
       {TOGGLES.map((key) => (
-        <label key={key} className="flex min-h-11 items-center gap-3 text-sm text-slate-700">
+        <label key={key} className="flex min-h-11 items-center gap-3 text-sm text-ink">
           <input
             type="checkbox"
             className="size-5"
@@ -96,7 +100,7 @@ function ArchiveProject({ project, onArchived }: { project: Project; onArchived:
       {error && <Alert>{error}</Alert>}
       {confirming ? (
         <div role="group" aria-label={t('projects.archiveConfirmLabel', name)} className="space-y-2">
-          <p className="text-sm text-slate-700">{t('projects.archiveConfirm', name)}</p>
+          <p className="text-sm text-ink">{t('projects.archiveConfirm', name)}</p>
           <div className="flex flex-wrap gap-2">
             <Button loading={busy} onClick={() => void archive()}>{t('projects.archiveConfirmButton')}</Button>
             <Button variant="ghost" disabled={busy} onClick={() => { setConfirming(false); setError(null); }}>
@@ -191,7 +195,7 @@ export function Projects() {
   return (
     <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
-        <h1 className="text-2xl font-bold text-slate-900">{t('settings:projects.title')}</h1>
+        <PageHeader title={t('settings:projects.title')} />
         {(canAdd || canEditSettings) && <ReadOnlyReason />}
 
         {loadError && (
@@ -202,7 +206,7 @@ export function Projects() {
         )}
 
         {usage && (
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-ink-muted">
             {/* `count` picks the plural form (Arabic has six); the digits shown are formatted separately. */}
             {usage.max === null
               ? t('settings:projects.usageUnlimited', { count: usage.used, used: formatInt(usage.used, locale) })
@@ -210,55 +214,59 @@ export function Projects() {
           </p>
         )}
 
-        {data && (data.projects.length === 0 ? (
-          <p className="text-slate-600">{t('settings:projects.empty')}</p>
-        ) : (
-          <ul aria-label={t('settings:projects.listLabel')} className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
-            {data.projects.map((project) => (
-              <li key={project.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
-                <bdi className="font-semibold text-slate-900">{project.name}</bdi>
-                {canManageLists && (
-                  <Link
-                    to={`/settings/projects/${project.id}/lists`}
-                    aria-label={t('settings:projects.manageListsLabel', { name: project.name, interpolation: { escapeValue: false } })}
-                    className="ms-auto inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline"
-                  >
-                    {t('settings:projects.manageLists')}
-                  </Link>
-                )}
-                {project.status === ProjectStatus.ARCHIVED && (
-                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
-                    {t('settings:projects.archived')}
-                  </span>
-                )}
-                {/* An archived project refuses every change (PROJECT_ARCHIVED), so it offers none. */}
-                {canEditSettings && project.status !== ProjectStatus.ARCHIVED && (
-                  <ProjectSettings project={project} onSaved={replaceProject} />
-                )}
-                {canAdd && project.status !== ProjectStatus.ARCHIVED && <ArchiveProject project={project} onArchived={archived} />}
-              </li>
-            ))}
-          </ul>
-        ))}
+        {data && (
+          <Card title={t('settings:projects.listLabel')}>
+            {data.projects.length === 0 ? (
+              <EmptyState title={t('settings:projects.empty')} />
+            ) : (
+              <ul aria-label={t('settings:projects.listLabel')} className="-mx-4 -mb-4 divide-y divide-slate-200 border-t border-slate-200">
+                {data.projects.map((project) => (
+                  <li key={project.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
+                    <bdi className="font-semibold text-ink">{project.name}</bdi>
+                    {canManageLists && (
+                      <Link
+                        to={`/settings/projects/${project.id}/lists`}
+                        aria-label={t('settings:projects.manageListsLabel', { name: project.name, interpolation: { escapeValue: false } })}
+                        className="ms-auto inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline"
+                      >
+                        {t('settings:projects.manageLists')}
+                      </Link>
+                    )}
+                    {project.status === ProjectStatus.ARCHIVED && (
+                      <Badge tone="neutral">{t('settings:projects.archived')}</Badge>
+                    )}
+                    {/* An archived project refuses every change (PROJECT_ARCHIVED), so it offers none. */}
+                    {canEditSettings && project.status !== ProjectStatus.ARCHIVED && (
+                      <ProjectSettings project={project} onSaved={replaceProject} />
+                    )}
+                    {canAdd && project.status !== ProjectStatus.ARCHIVED && <ArchiveProject project={project} onArchived={archived} />}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        )}
 
         {canAdd && data && (
-          <form onSubmit={(event) => void onSubmit(event)} noValidate className="max-w-md space-y-3">
-            {createError && <Alert>{createError}</Alert>}
-            <Field
-              id="project-name"
-              label={t('settings:projects.nameLabel')}
-              hint={limitReached ? t('settings:projects.limitReached') : undefined}
-              error={nameError}
-            >
-              <Input
-                name="name"
-                value={name}
-                disabled={limitReached}
-                onChange={(event) => setName(event.target.value)}
-              />
-            </Field>
-            <Button type="submit" writes loading={saving} disabled={limitReached}>{t('settings:projects.add')}</Button>
+          <Card>
+            <form onSubmit={(event) => void onSubmit(event)} noValidate className="max-w-md space-y-3">
+              {createError && <Alert>{createError}</Alert>}
+              <Field
+                id="project-name"
+                label={t('settings:projects.nameLabel')}
+                hint={limitReached ? t('settings:projects.limitReached') : undefined}
+                error={nameError}
+              >
+                <Input
+                  name="name"
+                  value={name}
+                  disabled={limitReached}
+                  onChange={(event) => setName(event.target.value)}
+                />
+              </Field>
+              <Button type="submit" writes loading={saving} disabled={limitReached}>{t('settings:projects.add')}</Button>
           </form>
+          </Card>
         )}
       </main>
     </AppShell>

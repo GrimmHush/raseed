@@ -282,7 +282,7 @@ test.describe.serial('M3a: plan, approval beyond plan, alerts and assets, in Ara
 
       const banner = page.getByTestId('alert-banner');
       await expect(banner).toBeVisible();
-      await expect(banner).toHaveClass(/bg-red-700/);
+      await expect(banner).toHaveClass(/bg-danger-700/);
       // The overrun is the company's only alert: the stock has a price and the request is decided.
       await expect(banner).toContainText(arAlerts.banner_one);
       await banner.click();

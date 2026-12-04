@@ -55,7 +55,7 @@ export function AlertBanner() {
       <Link
         to="/alerts"
         data-testid="alert-banner-unknown"
-        className="flex min-h-11 items-center bg-slate-100 px-4 text-sm text-slate-700 hover:bg-slate-200"
+        className="flex min-h-11 items-center bg-slate-100 px-4 text-sm text-ink-muted hover:bg-slate-200"
       >
         {t('unknown')}
       </Link>
@@ -65,7 +65,7 @@ export function AlertBanner() {
     <Link
       to="/alerts"
       data-testid="alert-banner"
-      className="flex min-h-11 items-center justify-between gap-3 bg-red-700 px-4 text-sm font-semibold text-white hover:bg-red-800"
+      className="flex min-h-11 items-center justify-between gap-3 bg-danger-700 px-4 text-sm font-semibold text-white hover:bg-danger-600"
     >
       <span>{t('banner', { count: total })}</span>
       <span className="underline">{t('view')}</span>
