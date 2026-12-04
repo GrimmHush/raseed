@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { BillingModule } from '../billing/billing.module';
 import { CustomFieldsModule } from '../custom-fields/custom-fields.module';
 import { MovementsModule } from '../movements/movements.module';
 import { ProjectListsModule } from '../project-lists/project-lists.module';
@@ -12,7 +13,7 @@ import { SyncService } from './sync.service';
 
 /** D-044, D-045. PrismaModule and AuditModule are global. */
 @Module({
-  imports: [MovementsModule, TransfersModule, SyncLedgerModule, ProjectsModule, ProjectListsModule, CustomFieldsModule, ValuationModule],
+  imports: [BillingModule, MovementsModule, TransfersModule, SyncLedgerModule, ProjectsModule, ProjectListsModule, CustomFieldsModule, ValuationModule],
   controllers: [SyncController],
   providers: [SyncService, SyncReferenceService],
 })

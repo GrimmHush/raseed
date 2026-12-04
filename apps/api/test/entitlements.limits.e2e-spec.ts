@@ -26,7 +26,7 @@ describe('EntitlementsService limits', () => {
     created.push(id);
     await admin.company.create({ data: { id, name: `Limits ${id.slice(0, 4)}` } });
     await admin.subscription.create({
-      data: { companyId: id, planId, interval: 'MONTHLY', status: 'ACTIVE' },
+      data: { companyId: id, planId, interval: 'MONTHLY', status: 'ACTIVE', periodEndsAt: new Date(Date.now() + 365 * 86_400_000) },
     });
     return id;
   }

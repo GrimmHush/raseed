@@ -5,6 +5,7 @@ import { ApiError } from '../api/client';
 import { useApi } from '../api/queries';
 import { useErrorText } from '../auth/formErrors';
 import { isolateName } from './isolateName';
+import { ReadOnlyReason } from './ReadOnlyReason';
 import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
 import { Field } from './ui/Field';
@@ -104,7 +105,8 @@ export function AddUserForm({ projectId, projectName, seatsFull, onCreated, onSe
       >
         {ROLES.map((r) => <option key={r} value={r}>{t(`users.roles.${r}`)}</option>)}
       </SelectField>
-      <Button type="submit" loading={saving} disabled={seatsFull} className="min-h-11">{t('users.add')}</Button>
+      <ReadOnlyReason />
+      <Button type="submit" writes loading={saving} disabled={seatsFull} className="min-h-11">{t('users.add')}</Button>
     </form>
   );
 }

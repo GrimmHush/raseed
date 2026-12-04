@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AssetsModule } from '../assets/assets.module';
+import { BillingModule } from '../billing/billing.module';
 import { CatalogModule } from '../catalog/catalog.module';
 import { CustomFieldsModule } from '../custom-fields/custom-fields.module';
 import { MovementsModule } from '../movements/movements.module';
@@ -21,7 +22,7 @@ import { ImportPipelineRegistry } from './pipeline/registry';
  * ImportKind).
  */
 @Module({
-  imports: [ProjectsModule, CustomFieldsModule, CatalogModule, AssetsModule, PlansModule, ProjectListsModule, MovementsModule, ValuationModule],
+  imports: [BillingModule, ProjectsModule, CustomFieldsModule, CatalogModule, AssetsModule, PlansModule, ProjectListsModule, MovementsModule, ValuationModule],
   controllers: [ImportsController],
   providers: [ImportsService, ImportPipelineRegistry, ItemsImportPipeline, AssetsImportPipeline, PlanLinesImportPipeline, MovementsImportPipeline, OpeningBalancesImportPipeline],
   exports: [ImportPipelineRegistry],

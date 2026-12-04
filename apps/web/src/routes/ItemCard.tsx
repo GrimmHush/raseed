@@ -5,10 +5,12 @@ import { COMPANY_WIDE_ROLES, CustomFieldEntity, formatInt, formatMoney, formatQt
 import { useApi, type CardRow, type ItemCard as ItemCardData, type ItemDetail, type Project } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
+import { useCanWrite } from '../auth/useSubscription';
 import { AppHeader } from '../components/AppHeader';
 import { CardTable, FIRST_PENDING_ROW_ID } from '../components/CardTable';
 import { CustomFieldList } from '../components/CustomFieldInputs';
 import { displayName } from '../components/itemName';
+import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { useDownload } from '../components/useDownload';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -93,6 +95,7 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
   const [priceNotice, setPriceNotice] = useState<string | null>(null);
   const latest = useRef(0);
   const pdf = useDownload();
+  const canWrite = useCanWrite();
   const clearPdf = pdf.clear;
 
   /**
@@ -188,9 +191,10 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
       {canAsk && (
         <div className="space-y-2">
           {/* The card's own filters, so the PDF is the window on screen (D-033). */}
-          <Button variant="ghost" className="min-h-11" disabled={pdf.busy} onClick={() => void pdf.run(() => api.downloadItemCardPdf(item.id, { projectId: pid, from: pFrom, to: pTo }))}>
+          <Button variant="ghost" className="min-h-11" disabled={pdf.busy || !canWrite} onClick={() => void pdf.run(() => api.downloadItemCardPdf(item.id, { projectId: pid, from: pFrom, to: pTo }))}>
             {t('card.pdf')}
           </Button>
+          <ReadOnlyReason kind="download" />
           {pdf.error && <Alert>{pdf.error}</Alert>}
         </div>
       )}

@@ -67,6 +67,7 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
           <div className="flex gap-1">
             <Button
               variant="ghost"
+              writes
               className="min-h-11"
               disabled={busy}
               aria-label={t('settings:users.editFor', { name: user.name })}
@@ -77,6 +78,7 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
             {user.active ? (
               <Button
                 variant="ghost"
+                writes
                 className="min-h-11"
                 disabled={busy}
                 aria-label={t('settings:users.deactivateFor', { name: user.name })}
@@ -87,6 +89,7 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
             ) : (
               <Button
                 variant="ghost"
+                writes
                 className="min-h-11"
                 disabled={busy}
                 aria-label={t('settings:users.reactivateFor', { name: user.name })}
@@ -119,7 +122,7 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
             {moveTargets.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </SelectField>
           <div className="flex gap-2">
-            <Button className="min-h-11" loading={busy} onClick={() => void save()}>
+            <Button writes className="min-h-11" loading={busy} onClick={() => void save()}>
               {t('common:actions.save')}
             </Button>
             <Button variant="ghost" className="min-h-11" onClick={() => setDraft(null)}>

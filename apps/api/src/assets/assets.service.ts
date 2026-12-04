@@ -14,7 +14,7 @@ import { AuditService } from '../audit/audit.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
-import { currentTenant } from '../tenancy/tenant-context';
+import { currentTenant, requireUserId } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 
 const ASSET_SELECT = {
@@ -212,7 +212,7 @@ export class AssetsService {
     if (input.qty > available) {
       throw DomainException.conflict(ERROR_CODES.ASSET_INSUFFICIENT_QTY, { available });
     }
-    const { userId } = currentTenant();
+    const userId = requireUserId();
     const row = await this.prisma.db.assetAssignment.create({
       data: tenantCreate<Prisma.AssetAssignmentUncheckedCreateInput>({
         assetId,
@@ -250,7 +250,7 @@ export class AssetsService {
       throw DomainException.conflict(ERROR_CODES.ASSET_ASSIGNMENT_RETURNED, { assignmentId: id });
     }
 
-    const { userId } = currentTenant();
+    const userId = requireUserId();
     const row = await this.prisma.db.assetAssignment.update({
       where: { id },
       data: {

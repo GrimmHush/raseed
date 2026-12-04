@@ -8,6 +8,7 @@ import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
 import { AssetFormDialog, InactiveBadge } from '../components/AssetDialogs';
 import { Alert } from '../components/ui/Alert';
+import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { Button } from '../components/ui/Button';
 
 /**
@@ -53,7 +54,8 @@ export function Assets() {
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <h1 className="text-2xl font-bold text-slate-900">{t('assets:title')}</h1>
         <p className="text-sm text-slate-600">{t('assets:intro')}</p>
-        {canWrite && <Button className="min-h-11" onClick={() => setCreating(true)}>{t('assets:form.new')}</Button>}
+        {canWrite && <Button writes className="min-h-11" onClick={() => setCreating(true)}>{t('assets:form.new')}</Button>}
+        {canWrite && <ReadOnlyReason />}
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>

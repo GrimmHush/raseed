@@ -18,6 +18,7 @@ import { ApiError } from '../api/client';
 import { useApi, type Project } from '../api/queries';
 import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
+import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { ImportHistory } from '../components/imports/ImportHistory';
 import { columnLabel, ImportPreview } from '../components/imports/ImportPreview';
 import { useDownload } from '../components/useDownload';
@@ -216,7 +217,8 @@ export function Imports() {
 
           {formErrors.map((message) => <Alert key={message}>{message}</Alert>)}
 
-          <Button type="submit" className="min-h-11" disabled={!canUpload} loading={uploading}>{t('upload')}</Button>
+          <ReadOnlyReason />
+          <Button type="submit" writes className="min-h-11" disabled={!canUpload} loading={uploading}>{t('upload')}</Button>
           {uploading && <p role="status" className="text-sm text-slate-600">{t('uploading')}</p>}
         </form>
 

@@ -8,6 +8,7 @@ import { useErrorText } from '../auth/formErrors';
 import { AppHeader } from '../components/AppHeader';
 import { AssetFormDialog, AssignDialog, InactiveBadge, ReturnDialog } from '../components/AssetDialogs';
 import { Alert } from '../components/ui/Alert';
+import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { Button } from '../components/ui/Button';
 
 /**
@@ -109,15 +110,16 @@ export function AssetDetail() {
               </h1>
               {canWrite && (
                 <div className="flex gap-2">
-                  <Button variant="ghost" className="min-h-11" onClick={() => setEditing(true)}>{t('assets:form.edit')}</Button>
-                  <Button variant="ghost" className="min-h-11" loading={toggling} onClick={() => void setActive(!asset.active)}>
+                  <Button variant="ghost" writes className="min-h-11" onClick={() => setEditing(true)}>{t('assets:form.edit')}</Button>
+                  <Button variant="ghost" writes className="min-h-11" loading={toggling} onClick={() => void setActive(!asset.active)}>
                     {t(asset.active ? 'assets:deactivate' : 'assets:reactivate')}
                   </Button>
                   {/* A deactivated asset refuses new assignments (ASSET_INACTIVE); it can still be returned and read. */}
-                  {asset.active && <Button className="min-h-11" onClick={() => setAssigning(true)}>{t('assets:assign.open')}</Button>}
+                  {asset.active && <Button writes className="min-h-11" onClick={() => setAssigning(true)}>{t('assets:assign.open')}</Button>}
                 </div>
               )}
             </div>
+            {canWrite && <ReadOnlyReason />}
             {toggleError && <Alert>{toggleError}</Alert>}
             {asset.category && <p className="text-sm text-slate-600"><bdi>{asset.category}</bdi></p>}
             <dl className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-white p-4 text-sm sm:grid-cols-3">
@@ -191,7 +193,7 @@ export function AssetDetail() {
                         {canWrite && (
                           <td className={td}>
                             {!a.returnedAt && (
-                              <Button variant="ghost" className="min-h-11" onClick={() => setReturning({ id: a.id, qty: a.qty })}>{t('assets:return.open')}</Button>
+                              <Button variant="ghost" writes className="min-h-11" onClick={() => setReturning({ id: a.id, qty: a.qty })}>{t('assets:return.open')}</Button>
                             )}
                           </td>
                         )}

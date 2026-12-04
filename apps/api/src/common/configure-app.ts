@@ -1,5 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
-import { json } from 'body-parser';
+import { json, raw } from 'body-parser';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { getEnv } from '../config/env';
@@ -19,6 +19,9 @@ import { AllExceptionsFilter } from './errors/all-exceptions.filter';
 /** D-044: a sync batch is up to 50 whole entries; the client keeps each request under about 1 MB. */
 export const SYNC_COMMANDS_BODY_LIMIT = '2mb';
 
+/** D-052: a provider webhook is a small JSON event; Nest's default JSON limit. */
+export const WEBHOOK_BODY_LIMIT = '100kb';
+
 export function configureApp(app: INestApplication): void {
   app.use(helmet());
   app.use(cookieParser());
@@ -29,6 +32,16 @@ export function configureApp(app: INestApplication): void {
   const syncJson = json({ limit: SYNC_COMMANDS_BODY_LIMIT });
   app.use('/sync/commands', function syncCommandsBody(req: unknown, res: unknown, next: () => void) {
     (syncJson as (req: unknown, res: unknown, next: () => void) => void)(req, res, next);
+  });
+  // D-052, A9: a payment webhook's signature is over the EXACT bytes the provider sent, so its body must
+  // never be parsed and re-serialised. Neither main.ts nor the e2e app creates Nest with `rawBody: true`,
+  // so `req.rawBody` is not populated; rather than switch that on for every route (and keep two
+  // NestFactory call sites in step), this path gets body-parser's `raw` for ANY content type, before
+  // Nest's JSON parser, which then sees the body already read and leaves it. `req.body` is a Buffer
+  // there. Named function for the same reason as the sync parser above.
+  const webhookRaw = raw({ type: () => true, limit: WEBHOOK_BODY_LIMIT });
+  app.use('/billing/webhooks', function paymentWebhookRawBody(req: unknown, res: unknown, next: () => void) {
+    (webhookRaw as (req: unknown, res: unknown, next: () => void) => void)(req, res, next);
   });
   app.enableCors({
     origin: getEnv().CORS_ORIGINS,

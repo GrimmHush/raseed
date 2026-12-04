@@ -6,6 +6,7 @@ import { useApi, type Project, type User, type UserList } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AddUserForm } from '../components/AddUserForm';
+import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { AppHeader } from '../components/AppHeader';
 import { isolateName } from '../components/isolateName';
 import { TemporaryPasswordDialog } from '../components/TemporaryPasswordDialog';
@@ -149,6 +150,7 @@ export function Users() {
             </div>
           )}
           {actionError && <Alert>{actionError}</Alert>}
+          {canManage && <ReadOnlyReason />}
           {reauthName && (
             <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
               {isolateName(t, 'settings:users.reauthNotice', reauthName)}

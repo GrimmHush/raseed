@@ -2,6 +2,7 @@ import { Body, Controller, HttpCode, Post, Req, Res, UseGuards, UsePipes } from 
 import { SkipThrottle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { loginSchema, signupSchema, type LoginInput, type SignupInput } from '@raseed/shared';
+import { AllowWhenReadOnly } from '../billing/subscription-access.decorators';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { getEnv } from '../config/env';
 import { AuthService, type AuthResult } from './auth.service';
@@ -69,6 +70,8 @@ export class AuthController {
     return this.publicPart(result);
   }
 
+  // D-049: a read-only company can still sign out.
+  @AllowWhenReadOnly()
   @Post('logout')
   @HttpCode(204)
   async logout(

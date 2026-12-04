@@ -1,0 +1,396 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthProvider } from '../auth/AuthProvider';
+import { SubscriptionProvider } from '../auth/SubscriptionProvider';
+import { initI18n, setLocale } from '../i18n';
+import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { CANCELLED, READ_ONLY, sub, meReply, sessionAs } from '../test/subscriptionFixtures';
+import { AppRoutes } from '../App';
+import { Billing } from './Billing';
+
+const P1 = '11111111-1111-4111-8111-111111111111';
+const P2 = '22222222-2222-4222-8222-222222222222';
+const INV = '33333333-3333-4333-8333-333333333333';
+
+const plans = {
+  plans: [
+    { id: 'BASIC', monthlyPriceKes: 5000, annualPriceKes: 50000, maxProjects: 2, seatsPerProject: 3, extraSeatPriceKes: 500 },
+    { id: 'PROFESSIONAL', monthlyPriceKes: 12000, annualPriceKes: 120000, maxProjects: 10, seatsPerProject: 5, extraSeatPriceKes: 400 },
+    { id: 'ENTERPRISE', monthlyPriceKes: 30000, annualPriceKes: 300000, maxProjects: null, seatsPerProject: 10, extraSeatPriceKes: 300 },
+  ],
+};
+const planRow = (id: string) => plans.plans.find((p) => p.id === id)!;
+
+/** The shared fixtures use a plan id the price list does not have; the billing screen needs a real one. */
+const real = (s: Record<string, unknown>) => ({ ...s, planId: plans.plans.some((p) => p.id === s.planId) ? s.planId : 'PROFESSIONAL' });
+
+const summaryOf = (raw: Record<string, unknown>, over: Record<string, unknown> = {}) => {
+  const subscription = real(raw);
+  return {
+  subscription: { ...subscription, cancelledAt: null, exportRequestedAt: null, exportUsed: false, ...over },
+  plan: planRow(String(subscription.planId)),
+  usage: {
+    projects: { used: 2, max: 10 },
+    seats: [
+      { projectId: P1, name: 'Westlands Tower', used: 3, total: 5, extraSeats: 0 },
+      { projectId: P2, name: 'Karen Villas', used: 5, total: 7, extraSeats: 2 },
+    ],
+  },
+  openInvoices: [],
+  };
+};
+
+const invoice = (over: Record<string, unknown> = {}) => ({
+  id: INV, number: 7, displayNumber: 'INV-000007', kind: 'SUBSCRIPTION', status: 'OPEN', amountKes: 12000,
+  effect: { planId: 'PROFESSIONAL', interval: 'MONTHLY' }, description: 'Professional, monthly',
+  createdAt: '2026-12-01T08:00:00.000Z', paidAt: null, voidedAt: null, ...over,
+});
+
+const PRO_ACTIVE = sub({ planId: 'PROFESSIONAL' });
+const PRO_TRIAL = sub({ planId: 'PROFESSIONAL', status: 'TRIALING', daysLeft: 9, trialEndsAt: '2026-12-13T00:00:00.000Z', periodEndsAt: null });
+
+function open(
+  subscription: Record<string, unknown>,
+  handlers: Parameters<typeof stubApi>[0] = {},
+  summaryOver: Record<string, unknown> = {},
+  invoices: unknown[] = [],
+  role = 'MANAGEMENT',
+  entry = '/settings/billing',
+) {
+  const mock = stubApi({
+    '/auth/refresh': sessionAs(role),
+    '/me': meReply(real(subscription)),
+    '/billing/plans': reply(200, plans),
+    '/billing/summary': reply(200, summaryOf(subscription, summaryOver)),
+    '/billing/invoices': reply(200, { invoices }),
+    ...handlers,
+  });
+  render(
+    <AuthProvider>
+      <SubscriptionProvider>
+        <MemoryRouter initialEntries={[entry]}>
+          <Routes>
+            <Route path="/settings/billing" element={<Billing />} />
+            <Route path="*" element={<p>elsewhere</p>} />
+          </Routes>
+        </MemoryRouter>
+      </SubscriptionProvider>
+    </AuthProvider>,
+  );
+  return mock;
+}
+const plansTable = () => within(screen.getByRole('table', { name: 'Plans' }));
+const rowOf = (name: RegExp) => plansTable().getByRole('row', { name });
+const posts = (mock: ReturnType<typeof stubApi>, path: string) => callsTo(mock, path).filter(([, init]) => init?.method === 'POST');
+
+describe('Billing', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it('shows the status, days left, plan, period end and usage', async () => {
+    open(PRO_ACTIVE);
+    expect(await screen.findByRole('heading', { name: 'Billing' })).toBeInTheDocument();
+    expect(await screen.findByText('20 days left')).toBeInTheDocument();
+    expect(screen.getByTestId('billing-status')).toHaveTextContent('Active');
+    expect(screen.getByTestId('billing-plan')).toHaveTextContent('Professional');
+    expect(screen.getByTestId('billing-plan')).toHaveTextContent('Monthly');
+    expect(screen.getByTestId('billing-period-end')).toHaveTextContent('2026-12-30');
+    expect(screen.getByTestId('billing-projects')).toHaveTextContent('2 of 10');
+    expect(screen.getByText('5 of 7 seats used', { exact: false }).closest('li')).toHaveTextContent('Karen Villas');
+  });
+
+  it('a trial switches plan with POST /billing/plan', async () => {
+    const mock = open(PRO_TRIAL, { '/billing/plan': reply(200, summaryOf({ ...PRO_TRIAL, planId: 'BASIC' })) });
+    const u = userEvent.setup();
+    await u.click(within((await screen.findByRole('table', { name: 'Plans' }), rowOf(/Basic/))).getByRole('button', { name: 'Choose' }));
+    await waitFor(() => expect(posts(mock, '/billing/plan')).toHaveLength(1));
+    expect(bodyOf(posts(mock, '/billing/plan')[0])).toEqual({ planId: 'BASIC' });
+    expect(within(rowOf(/Basic/)).queryByRole('button', { name: 'Choose' })).not.toBeInTheDocument();
+    expect(within(rowOf(/Basic/)).getByText('Current plan')).toBeInTheDocument();
+  });
+
+  it('an upgrade shows the prorated quote first and posts only when confirmed', async () => {
+    const mock = open(PRO_ACTIVE, {
+      '/billing/quote?kind=UPGRADE&planId=ENTERPRISE': reply(200, {
+        kind: 'UPGRADE', amountKes: 6500, planId: 'ENTERPRISE', interval: 'MONTHLY', periodStartsAt: null, periodEndsAt: '2026-12-30T00:00:00.000Z',
+      }),
+      '/billing/upgrade': reply(200, invoice({ kind: 'UPGRADE', amountKes: 6500, effect: { planId: 'ENTERPRISE' } })),
+    });
+    const u = userEvent.setup();
+    await u.click(within((await screen.findByRole('table', { name: 'Plans' }), rowOf(/Enterprise/))).getByRole('button', { name: 'Upgrade' }));
+    expect(await screen.findByText(/KES 6,500/)).toBeInTheDocument();
+    expect(posts(mock, '/billing/upgrade')).toHaveLength(0);
+    await u.click(screen.getByRole('button', { name: 'Confirm and create invoice' }));
+    await waitFor(() => expect(posts(mock, '/billing/upgrade')).toHaveLength(1));
+    expect(bodyOf(posts(mock, '/billing/upgrade')[0])).toEqual({ planId: 'ENTERPRISE' });
+    // The invoice that was created is offered for payment.
+    expect(await screen.findByRole('region', { name: 'Pay invoice INV-000007' })).toBeInTheDocument();
+  });
+
+  it('a blocked downgrade lists the projects to archive and the seats to free', async () => {
+    open(PRO_ACTIVE, {
+      '/billing/plan': reply(409, {
+        code: 'PLAN_DOWNGRADE_BLOCKED',
+        details: {
+          activeProjects: 5, maxProjects: 2, projects: [{ id: P1, name: 'Westlands Tower' }, { id: P2, name: 'Karen Villas' }],
+          seatOverflows: [{ projectId: P2, used: 5, total: 3 }],
+        },
+      }),
+    });
+    const u = userEvent.setup();
+    await u.click(within((await screen.findByRole('table', { name: 'Plans' }), rowOf(/Basic/))).getByRole('button', { name: 'Downgrade' }));
+    const blocked = await screen.findByTestId('downgrade-blocked');
+    expect(blocked).toHaveTextContent('Your company does not fit the smaller plan yet');
+    const list = within(blocked).getByRole('list', { name: 'Projects to archive first' });
+    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Westlands Tower', 'Karen Villas']);
+    expect(blocked).toHaveTextContent('Karen Villas: 5 seats used, 3 allowed');
+  });
+
+  it('M-Pesa: sends the request, polls every 3 s and refreshes /me when PAID', async () => {
+    let polls = 0;
+    const mock = open(PRO_ACTIVE, {
+      [`/billing/invoices/${INV}/pay`]: reply(200, { kind: 'STK_SENT' }),
+      [`/billing/invoices/${INV}`]: () => reply(200, invoice({ status: ++polls >= 2 ? 'PAID' : 'OPEN' })),
+    }, {}, [invoice()]);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const u = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+    await u.click(await screen.findByRole('button', { name: 'Pay INV-000007' }));
+    await u.type(screen.getByLabelText('M-Pesa phone number'), '0712345678');
+    await u.click(screen.getByRole('button', { name: 'Send payment request' }));
+    expect(bodyOf(posts(mock, `/billing/invoices/${INV}/pay`)[0])).toEqual({ method: 'MPESA', phone: '0712345678' });
+    expect(await screen.findByText(/Waiting for the M-Pesa prompt/)).toBeInTheDocument();
+    const meBefore = callsTo(mock, '/me').length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(polls).toBe(1);
+    expect(screen.queryByText('Payment received. Thank you.')).not.toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(polls).toBe(2);
+    expect(await screen.findByText('Payment received. Thank you.')).toBeInTheDocument();
+    expect(callsTo(mock, '/me').length).toBeGreaterThan(meBefore);
+  });
+
+  it('M-Pesa: gives up after 2 minutes with a timeout message', async () => {
+    let polls = 0;
+    open(PRO_ACTIVE, {
+      [`/billing/invoices/${INV}/pay`]: reply(200, { kind: 'STK_SENT' }),
+      [`/billing/invoices/${INV}`]: () => { polls += 1; return reply(200, invoice()); },
+    }, {}, [invoice()]);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const u = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+    await u.click(await screen.findByRole('button', { name: 'Pay INV-000007' }));
+    await u.type(screen.getByLabelText('M-Pesa phone number'), '0712345678');
+    await u.click(screen.getByRole('button', { name: 'Send payment request' }));
+    await screen.findByText(/Waiting for the M-Pesa prompt/);
+    await act(async () => { await vi.advanceTimersByTimeAsync(117_000); });
+    expect(screen.queryByText(/did not receive the payment confirmation/)).not.toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(screen.getByText(/did not receive the payment confirmation/)).toBeInTheDocument();
+    expect(polls).toBe(40);
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(polls).toBe(40);
+  });
+
+  it('card: redirects to the provider url', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    const mock = open(PRO_ACTIVE, {
+      [`/billing/invoices/${INV}/pay`]: reply(200, { kind: 'REDIRECT', url: 'https://pay.example/checkout/abc' }),
+    }, {}, [invoice()]);
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Pay INV-000007' }));
+    await u.click(screen.getByRole('radio', { name: 'Card' }));
+    await u.click(screen.getByRole('button', { name: 'Continue to card payment' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('https://pay.example/checkout/abc'));
+    expect(bodyOf(posts(mock, `/billing/invoices/${INV}/pay`)[0])).toEqual({ method: 'CARD' });
+  });
+
+  it('BILLING_EMAIL_REQUIRED asks for an email and resends with it', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    let n = 0;
+    const mock = open(PRO_ACTIVE, {
+      [`/billing/invoices/${INV}/pay`]: () => (++n === 1
+        ? reply(422, { code: 'BILLING_EMAIL_REQUIRED' })
+        : reply(200, { kind: 'REDIRECT', url: 'https://pay.example/c' })),
+    }, {}, [invoice()]);
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Pay INV-000007' }));
+    await u.click(screen.getByRole('radio', { name: 'Card' }));
+    await u.click(screen.getByRole('button', { name: 'Continue to card payment' }));
+    const email = await screen.findByLabelText('Email for the receipt');
+    expect(screen.getByText('Enter an email address for the payment receipt.')).toBeInTheDocument();
+    await u.type(email, 'boss@acme.co.ke');
+    await u.click(screen.getByRole('button', { name: 'Continue to card payment' }));
+    await waitFor(() => expect(assign).toHaveBeenCalled());
+    expect(bodyOf(posts(mock, `/billing/invoices/${INV}/pay`)[1])).toEqual({ method: 'CARD', email: 'boss@acme.co.ke' });
+  });
+
+  it('cancelling needs the company name typed', async () => {
+    const mock = open(PRO_ACTIVE, { '/billing/cancel': reply(200, summaryOf(CANCELLED)) });
+    const u = userEvent.setup();
+    const button = await screen.findByRole('button', { name: 'Cancel subscription' });
+    expect(button).toBeDisabled();
+    await u.type(screen.getByLabelText(/Type .*Nairobi Contractors Ltd.* to confirm/), 'Nairobi Contractors Ltd');
+    expect(button).toBeEnabled();
+    await u.click(button);
+    await waitFor(() => expect(posts(mock, '/billing/cancel')).toHaveLength(1));
+    expect(bodyOf(posts(mock, '/billing/cancel')[0])).toEqual({ confirm: true });
+  });
+
+  it('the data export is offered only when CANCELLED and not yet requested', async () => {
+    const mock = open(CANCELLED, { '/billing/export-request': reply(200, summaryOf(CANCELLED, { exportRequestedAt: '2026-12-04T08:00:00.000Z' })) });
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Request data export' }));
+    await waitFor(() => expect(posts(mock, '/billing/export-request')).toHaveLength(1));
+    expect(await screen.findByText(/Your data export has been requested/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Request data export' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['ACTIVE', PRO_ACTIVE, {}],
+    ['already requested', CANCELLED, { exportRequestedAt: '2026-12-04T08:00:00.000Z' }],
+    ['already used', CANCELLED, { exportUsed: true }],
+  ])('no export button when %s', async (_name, subscription, over) => {
+    open(subscription, {}, over);
+    await screen.findByRole('heading', { name: 'Billing' });
+    await screen.findByTestId('billing-status');
+    expect(screen.queryByRole('button', { name: 'Request data export' })).not.toBeInTheDocument();
+  });
+
+  it('read-only (READ_ONLY): paying and renewing stay open, plan changes are not offered', async () => {
+    open(READ_ONLY, {}, {}, [invoice()]);
+    const reason = await screen.findAllByTestId('read-only-reason');
+    expect(reason.length).toBeGreaterThan(0);
+    expect(within((await screen.findByRole('table', { name: 'Plans' }), rowOf(/Basic/))).queryByRole('button', { name: 'Downgrade' })).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Pay INV-000007' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Renew now' })).toBeEnabled();
+  });
+
+  it('ACTIVE but not writable: Upgrade, Downgrade and Buy are disabled with the reason', async () => {
+    open({ ...PRO_ACTIVE, writable: false });
+    await screen.findByRole('table', { name: 'Plans' });
+    expect(within(rowOf(/Enterprise/)).getByRole('button', { name: 'Upgrade' })).toBeDisabled();
+    expect(within(rowOf(/Basic/)).getByRole('button', { name: 'Downgrade' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Buy extra seats for Westlands Tower' })).toBeDisabled();
+    expect((await screen.findAllByTestId('read-only-reason')).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Renew now' })).toBeEnabled();
+  });
+
+  it('CANCELLED can resubscribe: Renew now and Renew on this plan post /billing/checkout', async () => {
+    const mock = open(CANCELLED, { '/billing/checkout': reply(200, invoice()) });
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Renew now' }));
+    await waitFor(() => expect(posts(mock, '/billing/checkout')).toHaveLength(1));
+    expect(bodyOf(posts(mock, '/billing/checkout')[0])).toEqual({ planId: 'PROFESSIONAL', interval: 'MONTHLY' });
+    await u.click(within(rowOf(/Basic/)).getByRole('button', { name: 'Renew on this plan' }));
+    await waitFor(() => expect(posts(mock, '/billing/checkout')).toHaveLength(2));
+    expect(bodyOf(posts(mock, '/billing/checkout')[1])).toEqual({ planId: 'BASIC', interval: 'MONTHLY' });
+  });
+
+  it('a role other than MANAGEMENT is sent away from /settings/billing and no billing call is made', async () => {
+    const mock = stubApi({ '/auth/refresh': sessionAs('STORES_MANAGER'), '/me': meReply(PRO_ACTIVE) });
+    render(
+      <AuthProvider>
+        <SubscriptionProvider>
+          <MemoryRouter initialEntries={['/settings/billing']}><AppRoutes /></MemoryRouter>
+        </SubscriptionProvider>
+      </AuthProvider>,
+    );
+    await screen.findByRole('link', { name: 'Dashboard' });
+    expect(screen.queryByRole('heading', { name: 'Billing' })).not.toBeInTheDocument();
+    expect(callsTo(mock, '/billing/summary')).toHaveLength(0);
+  });
+
+  it('ACTIVE extra seats: quotes, then posts, then offers the invoice', async () => {
+    const mock = open(PRO_ACTIVE, {
+      ['/billing/quote?kind=EXTRA_SEAT&projectId=' + P1 + '&qty=2']: reply(200, {
+        kind: 'EXTRA_SEAT', amountKes: 800, planId: 'PROFESSIONAL', interval: 'MONTHLY', periodStartsAt: null, periodEndsAt: '2026-12-30T00:00:00.000Z',
+      }),
+      '/billing/extra-seats': reply(200, invoice({ kind: 'EXTRA_SEAT', amountKes: 800, effect: { projectId: P1, qty: 2 } })),
+    });
+    const u = userEvent.setup();
+    const qty = await screen.findByLabelText('Extra seats for Westlands Tower');
+    await u.clear(qty);
+    await u.type(qty, '2');
+    await u.click(screen.getByRole('button', { name: 'Buy extra seats for Westlands Tower' }));
+    expect(await screen.findByText(/KES 800/)).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Confirm and create invoice' }));
+    await waitFor(() => expect(posts(mock, '/billing/extra-seats')).toHaveLength(1));
+    expect(bodyOf(posts(mock, '/billing/extra-seats')[0])).toEqual({ projectId: P1, qty: 2 });
+  });
+
+  it('TRIALING tells the user seats are changed on the Projects screen', async () => {
+    open(PRO_TRIAL);
+    expect(await screen.findByText(/free during the trial/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Extra seats for Westlands Tower')).not.toBeInTheDocument();
+  });
+
+  it('Renew now creates a checkout invoice for the current plan and chosen interval', async () => {
+    const mock = open(PRO_ACTIVE, { '/billing/checkout': reply(200, invoice()) });
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Renew now' }));
+    await waitFor(() => expect(posts(mock, '/billing/checkout')).toHaveLength(1));
+    expect(bodyOf(posts(mock, '/billing/checkout')[0])).toEqual({ planId: 'PROFESSIONAL', interval: 'MONTHLY' });
+    expect(await screen.findByRole('region', { name: 'Pay invoice INV-000007' })).toBeInTheDocument();
+  });
+
+  describe('I1: back from the card page (the provider returns to /settings/billing?ref=...)', () => {
+    const REF = `rsd_${INV.replace(/-/g, '')}_2`;
+
+    it.each([
+      ['ref (ours, with what Paystack appends)', `?ref=${REF}&trxref=${REF}&reference=${REF}`],
+      ['reference only', `?reference=${REF}`],
+    ])('%s: opens that invoice confirming the payment, polls, and re-reads /me when PAID', async (_name, query) => {
+      let polls = 0;
+      const mock = open(READ_ONLY, {
+        [`/billing/invoices/${INV}`]: () => reply(200, invoice({ status: ++polls >= 2 ? 'PAID' : 'OPEN' })),
+      }, {}, [invoice()], 'MANAGEMENT', `/settings/billing${query}`);
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const panel = await screen.findByRole('region', { name: 'Pay invoice INV-000007' });
+      expect(within(panel).getByText('Confirming your payment with the provider…')).toBeInTheDocument();
+      expect(within(panel).queryByRole('button', { name: 'Send payment request' })).not.toBeInTheDocument();
+      const meBefore = callsTo(mock, '/me').length;
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      expect(await screen.findByText('Payment received. Thank you.')).toBeInTheDocument();
+      expect(callsTo(mock, '/me').length).toBeGreaterThan(meBefore);
+      expect(posts(mock, `/billing/invoices/${INV}/pay`)).toHaveLength(0);
+    });
+
+    it('a reference that names no invoice of this company opens nothing', async () => {
+      open(READ_ONLY, {}, {}, [invoice()], 'MANAGEMENT', '/settings/billing?ref=rsd_ffffffffffffffffffffffffffffffff_1');
+      await screen.findByRole('table', { name: 'Plans' });
+      expect(screen.queryByRole('region', { name: /Pay invoice/ })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('I3: an open renewal invoice is paid, not replaced', () => {
+    it('READ_ONLY with an OPEN SUBSCRIPTION invoice: the Renew section offers Pay on it, which posts no checkout', async () => {
+      const mock = open(READ_ONLY, {
+        '/billing/checkout': reply(200, invoice()),
+        '/billing/summary': reply(200, { ...summaryOf(READ_ONLY), openInvoices: [invoice()] }),
+      }, {}, [invoice()]);
+      const u = userEvent.setup();
+      const renew = within(await screen.findByRole('region', { name: 'Renew or pay now' }));
+      expect(renew.getByText(/INV-000007/)).toBeInTheDocument();
+      await u.click(renew.getByRole('button', { name: 'Pay the open renewal invoice INV-000007' }));
+      expect(await screen.findByRole('region', { name: 'Pay invoice INV-000007' })).toBeInTheDocument();
+      expect(posts(mock, '/billing/checkout')).toHaveLength(0);
+    });
+
+    it('without an open renewal invoice the Renew section offers only Renew now', async () => {
+      open(READ_ONLY, {
+        '/billing/summary': reply(200, { ...summaryOf(READ_ONLY), openInvoices: [invoice({ kind: 'EXTRA_SEAT' })] }),
+      }, {}, [invoice({ kind: 'EXTRA_SEAT' })]);
+      const renew = within(await screen.findByRole('region', { name: 'Renew or pay now' }));
+      expect(renew.queryByRole('button', { name: /Pay the open renewal invoice/ })).not.toBeInTheDocument();
+      expect(renew.getByRole('button', { name: 'Renew now' })).toBeEnabled();
+    });
+  });
+});

@@ -7,6 +7,7 @@ import {
   type StockBalanceQuery,
 } from '@raseed/shared';
 import { z } from 'zod';
+import { SubscriptionExport } from '../billing/subscription-access.decorators';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { PrismaService } from '../prisma/prisma.service';
 import { callerLocale } from '../reports/caller-locale';
@@ -36,6 +37,7 @@ export class ItemCardController {
    * ASCII only.
    */
   @Get('items/:itemId/card.pdf')
+  @SubscriptionExport()
   async itemCardPdf(
     @Param('itemId', idParam) itemId: string,
     @Query(new ZodValidationPipe(itemCardQuerySchema)) query: ItemCardQuery,

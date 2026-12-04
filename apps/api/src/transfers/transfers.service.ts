@@ -25,7 +25,7 @@ import { CorrectionsService } from '../movements/corrections.service';
 import { MovementsService } from '../movements/movements.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
-import { currentTenant } from '../tenancy/tenant-context';
+import { currentTenant, requireUserId } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { ValuationService, ledgerKey, type LedgerKey } from '../valuation/valuation.service';
 
@@ -159,7 +159,7 @@ export class TransfersService {
     const keys: LedgerKey[] = input.lines.map((l) => ({ projectId: fromProjectId, itemId: l.itemId }));
     const available = await this.valuation.lockLedgers(keys);
 
-    const { userId } = currentTenant();
+    const userId = requireUserId();
     const transfer = await this.prisma.db.transfer.create({
       data: tenantCreate<Prisma.TransferUncheckedCreateInput>({
         fromProjectId,
@@ -293,7 +293,7 @@ export class TransfersService {
     }
 
     const status = complete ? TransferStatus.RECEIVED : TransferStatus.PARTIALLY_RECEIVED;
-    const { userId } = currentTenant();
+    const userId = requireUserId();
     await this.prisma.db.transfer.update({
       where: { id },
       data: { status, receivedAt: input.occurredAt, receivedById: userId },
@@ -342,7 +342,7 @@ export class TransfersService {
       voids.push(await this.corrections.voidTransferMovement(out, input.reason));
     }
 
-    const { userId } = currentTenant();
+    const userId = requireUserId();
     await this.prisma.db.transfer.update({
       where: { id },
       data: { status: TransferStatus.CANCELLED, cancelledAt: new Date(), cancelledById: userId, cancelReason: input.reason },

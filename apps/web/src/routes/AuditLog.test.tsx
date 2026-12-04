@@ -59,6 +59,24 @@ describe('Audit log', () => {
     expect(screen.getByText(/"name": "Zed"/)).toBeInTheDocument();
   });
 
+  it.each([
+    ['en', 'System', 'Platform admin'],
+    ['ar', 'النظام', 'مسؤول المنصة'],
+  ] as const)('M7 (%s): a row with no user names the platform admin when after.platformAdminId is set, else the system', async (locale, system, admin) => {
+    await setLocale(locale);
+    open('MANAGEMENT', {
+      '/audit-logs': reply(200, {
+        rows: [
+          row('clock', { action: 'SUBSCRIPTION_STATUS_CHANGED', actor: null, after: { status: 'GRACE', source: 'clock' } }),
+          row('admin', { action: 'SETUP_FEE_RECORDED', actor: null, after: { platformAdminId: 'pa-1', amountKes: 20000 } }),
+        ],
+        nextCursor: null,
+      }),
+    });
+    expect(await screen.findByText(admin)).toBeInTheDocument();
+    expect(screen.getByText(system)).toBeInTheDocument();
+  });
+
   it('Load more appends the next page', async () => {
     const mock = open('MANAGEMENT', {
       '/audit-logs?cursor=c1': reply(200, { rows: [row('a2', { action: 'USER_UPDATED' })], nextCursor: null }),

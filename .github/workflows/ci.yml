@@ -56,9 +56,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       # The compose init script does not run for a GitHub service container,
-      # so create the two non-owner roles and their grants here. Keep in step
+      # so create the non-owner roles and their grants here. Keep in step
       # with docker/init-db.sql.
-      # Four roles, mirroring docker/init-db.sql. `raseed` is POSTGRES_USER and
+      # Five roles, mirroring docker/init-db.sql. `raseed` is POSTGRES_USER and
       # therefore a superuser, so it is used only to provision and for test
       # fixtures -- never to serve requests, and never to own the schema, because
       # a superuser bypasses RLS unconditionally and FORCE cannot reach it.
@@ -77,15 +77,20 @@ jobs:
           -- company creation. Its reach comes from explicit grants in the
           -- migration, NOT from default privileges -- see below.
           CREATE ROLE raseed_auth  WITH LOGIN PASSWORD 'raseed_auth_ci'  NOBYPASSRLS;
+          -- Platform administration and payment webhooks (D-055): cross-tenant
+          -- reads of the billing tables through explicit platform_directory
+          -- policies. Like raseed_auth, its reach comes from the migration's
+          -- explicit grants, never from default privileges.
+          CREATE ROLE raseed_platform WITH LOGIN PASSWORD 'raseed_platform_ci' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
 
           ALTER SCHEMA public OWNER TO raseed_owner;
-          GRANT USAGE ON SCHEMA public TO raseed_app, raseed_auth;
+          GRANT USAGE ON SCHEMA public TO raseed_app, raseed_auth, raseed_platform;
 
           -- FOR ROLE raseed_owner, because that is the role that will create the
           -- tables. Declaring these for `raseed` would silently grant nothing.
-          -- raseed_app only: raseed_auth deliberately receives no default
-          -- privileges, so a tenant table added in a later milestone does not
-          -- hand full DML to the one role reachable by unauthenticated traffic.
+          -- raseed_app only: raseed_auth and raseed_platform deliberately receive
+          -- no default privileges, so a tenant table added in a later milestone
+          -- does not hand DML to a role that can see across tenants.
           ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
             GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO raseed_app;
           ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
@@ -107,16 +112,21 @@ jobs:
           DATABASE_URL="postgresql://raseed_app:raseed_app_ci@localhost:5432/raseed_test?schema=public&connection_limit=10"
           MIGRATION_DATABASE_URL="postgresql://raseed_owner:raseed_owner_ci@localhost:5432/raseed_test?schema=public"
           AUTH_DATABASE_URL="postgresql://raseed_auth:raseed_auth_ci@localhost:5432/raseed_test?schema=public"
+          PLATFORM_DATABASE_URL="postgresql://raseed_platform:raseed_platform_ci@localhost:5432/raseed_test?schema=public"
           ADMIN_DATABASE_URL="postgresql://raseed:raseed_ci@localhost:5432/raseed_test?schema=public"
           TEST_DATABASE_URL="postgresql://raseed_app:raseed_app_ci@localhost:5432/raseed_test?schema=public&connection_limit=10"
           TEST_MIGRATION_DATABASE_URL="postgresql://raseed_owner:raseed_owner_ci@localhost:5432/raseed_test?schema=public"
           TEST_AUTH_DATABASE_URL="postgresql://raseed_auth:raseed_auth_ci@localhost:5432/raseed_test?schema=public"
+          TEST_PLATFORM_DATABASE_URL="postgresql://raseed_platform:raseed_platform_ci@localhost:5432/raseed_test?schema=public"
           TEST_ADMIN_DATABASE_URL="postgresql://raseed:raseed_ci@localhost:5432/raseed_test?schema=public"
           JWT_ACCESS_SECRET=ci-access-secret-0123456789abcdefghijklmn
           JWT_REFRESH_SECRET=ci-refresh-secret-0123456789abcdefghijkl
+          PLATFORM_JWT_SECRET=ci-platform-secret-0123456789abcdefghijk
           CORS_ORIGINS=http://localhost:5173
           PUBLIC_WEB_URL=http://localhost:5173
           MAIL_FROM=no-reply@raseed.local
+          PAYMENT_PROVIDER=fake
+          FAKE_PAYMENT_SECRET=ci-fake-payment-secret-0123456789abcdef
           ENV
 
       # db:seed is NOT optional: PrismaService refuses to boot without the
@@ -159,8 +169,12 @@ jobs:
       # No inline env block: the suite reads the .env written above via
       # test/setup-env.ts. Duplicating the URLs here would let the two drift,
       # and the value that drifts is which database role connects.
+      # The suite runs in one process (--runInBand) and passed Node's default
+      # ~2 GB heap at about 41 of 53 suites once M6 added ~200 tests.
       - name: e2e
         run: pnpm --filter @raseed/api test:e2e
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
 
   browser:
     name: browser e2e (Playwright)
@@ -186,9 +200,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       # The compose init script does not run for a GitHub service container,
-      # so create the two non-owner roles and their grants here. Keep in step
+      # so create the non-owner roles and their grants here. Keep in step
       # with docker/init-db.sql.
-      # Four roles, mirroring docker/init-db.sql. `raseed` is POSTGRES_USER and
+      # Five roles, mirroring docker/init-db.sql. `raseed` is POSTGRES_USER and
       # therefore a superuser, so it is used only to provision and for test
       # fixtures -- never to serve requests, and never to own the schema, because
       # a superuser bypasses RLS unconditionally and FORCE cannot reach it.
@@ -207,15 +221,20 @@ jobs:
           -- company creation. Its reach comes from explicit grants in the
           -- migration, NOT from default privileges -- see below.
           CREATE ROLE raseed_auth  WITH LOGIN PASSWORD 'raseed_auth_ci'  NOBYPASSRLS;
+          -- Platform administration and payment webhooks (D-055): cross-tenant
+          -- reads of the billing tables through explicit platform_directory
+          -- policies. Like raseed_auth, its reach comes from the migration's
+          -- explicit grants, never from default privileges.
+          CREATE ROLE raseed_platform WITH LOGIN PASSWORD 'raseed_platform_ci' NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
 
           ALTER SCHEMA public OWNER TO raseed_owner;
-          GRANT USAGE ON SCHEMA public TO raseed_app, raseed_auth;
+          GRANT USAGE ON SCHEMA public TO raseed_app, raseed_auth, raseed_platform;
 
           -- FOR ROLE raseed_owner, because that is the role that will create the
           -- tables. Declaring these for `raseed` would silently grant nothing.
-          -- raseed_app only: raseed_auth deliberately receives no default
-          -- privileges, so a tenant table added in a later milestone does not
-          -- hand full DML to the one role reachable by unauthenticated traffic.
+          -- raseed_app only: raseed_auth and raseed_platform deliberately receive
+          -- no default privileges, so a tenant table added in a later milestone
+          -- does not hand DML to a role that can see across tenants.
           ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
             GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO raseed_app;
           ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
@@ -237,16 +256,21 @@ jobs:
           DATABASE_URL="postgresql://raseed_app:raseed_app_ci@localhost:5432/raseed_test?schema=public&connection_limit=10"
           MIGRATION_DATABASE_URL="postgresql://raseed_owner:raseed_owner_ci@localhost:5432/raseed_test?schema=public"
           AUTH_DATABASE_URL="postgresql://raseed_auth:raseed_auth_ci@localhost:5432/raseed_test?schema=public"
+          PLATFORM_DATABASE_URL="postgresql://raseed_platform:raseed_platform_ci@localhost:5432/raseed_test?schema=public"
           ADMIN_DATABASE_URL="postgresql://raseed:raseed_ci@localhost:5432/raseed_test?schema=public"
           TEST_DATABASE_URL="postgresql://raseed_app:raseed_app_ci@localhost:5432/raseed_test?schema=public&connection_limit=10"
           TEST_MIGRATION_DATABASE_URL="postgresql://raseed_owner:raseed_owner_ci@localhost:5432/raseed_test?schema=public"
           TEST_AUTH_DATABASE_URL="postgresql://raseed_auth:raseed_auth_ci@localhost:5432/raseed_test?schema=public"
+          TEST_PLATFORM_DATABASE_URL="postgresql://raseed_platform:raseed_platform_ci@localhost:5432/raseed_test?schema=public"
           TEST_ADMIN_DATABASE_URL="postgresql://raseed:raseed_ci@localhost:5432/raseed_test?schema=public"
           JWT_ACCESS_SECRET=ci-access-secret-0123456789abcdefghijklmn
           JWT_REFRESH_SECRET=ci-refresh-secret-0123456789abcdefghijkl
+          PLATFORM_JWT_SECRET=ci-platform-secret-0123456789abcdefghijk
           CORS_ORIGINS=http://localhost:5173
           PUBLIC_WEB_URL=http://localhost:5173
           MAIL_FROM=no-reply@raseed.local
+          PAYMENT_PROVIDER=fake
+          FAKE_PAYMENT_SECRET=ci-fake-payment-secret-0123456789abcdef
           ENV
 
       # db:seed is NOT optional: PrismaService refuses to boot without the

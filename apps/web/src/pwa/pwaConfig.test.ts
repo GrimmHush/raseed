@@ -15,6 +15,9 @@ describe('VitePWA options (D-047)', () => {
     expect(w.navigateFallback).toBe('index.html');
     expect(w.navigateFallbackDenylist!.some((re) => re.test('/api/x'))).toBe(true);
     expect(w.navigateFallbackDenylist!.some((re) => re.test('/items'))).toBe(false);
+    // The platform console is a normal online page: the shell must still answer /platform and /platform/login.
+    expect(w.navigateFallbackDenylist!.some((re) => re.test('/platform'))).toBe(false);
+    expect(w.navigateFallbackDenylist!.some((re) => re.test('/platform/login'))).toBe(false);
     expect(w.runtimeCaching).toBeUndefined();
   });
 });

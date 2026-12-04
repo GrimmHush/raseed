@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req } from '@nestjs/
 import type { Request } from 'express';
 import { ERROR_CODES, SYNC_BATCH_MAX, syncBatchSchema, type SyncReference, type SyncResponse } from '@raseed/shared';
 import { DomainException } from '../common/errors/domain.exception';
+import { ReadOnlyCheckedPerCommand } from '../billing/subscription-access.decorators';
 import { ManualTenantTransaction } from '../tenancy/transaction-timeout.decorator';
 import { SyncReferenceService } from './sync-reference.service';
 import { SyncService } from './sync.service';
@@ -35,6 +36,9 @@ export class SyncController {
   @Post('commands')
   @HttpCode(HttpStatus.OK)
   @ManualTenantTransaction()
+  // D-049: never refused as a whole; each command is REJECTED SUBSCRIPTION_READ_ONLY in READ_ONLY or
+  // CANCELLED, and the client keeps it queued until the company pays.
+  @ReadOnlyCheckedPerCommand()
   async commands(@Body() raw: unknown, @Req() req: Request): Promise<SyncResponse> {
     const auth = req.auth;
     if (!auth) throw DomainException.unauthenticated();

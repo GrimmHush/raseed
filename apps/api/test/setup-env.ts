@@ -4,13 +4,14 @@ config({ path: `${__dirname}/../../../.env` });
 
 // Point every connection at the test database. Loud failure beats quietly
 // running the suite -- which truncates tables -- against the dev database.
-const required = ['TEST_DATABASE_URL', 'TEST_MIGRATION_DATABASE_URL', 'TEST_AUTH_DATABASE_URL', 'TEST_ADMIN_DATABASE_URL'] as const;
+const required = ['TEST_DATABASE_URL', 'TEST_MIGRATION_DATABASE_URL', 'TEST_AUTH_DATABASE_URL', 'TEST_PLATFORM_DATABASE_URL', 'TEST_ADMIN_DATABASE_URL'] as const;
 for (const key of required) {
   if (!process.env[key]) throw new Error(`${key} must be set to run the e2e suite`);
 }
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 process.env.MIGRATION_DATABASE_URL = process.env.TEST_MIGRATION_DATABASE_URL;
 process.env.AUTH_DATABASE_URL = process.env.TEST_AUTH_DATABASE_URL;
+process.env.PLATFORM_DATABASE_URL = process.env.TEST_PLATFORM_DATABASE_URL;
 process.env.ADMIN_DATABASE_URL = process.env.TEST_ADMIN_DATABASE_URL;
 
 // ---- Auth rate limits (docs/DECISIONS.md D-008) ----
@@ -33,3 +34,14 @@ process.env.AUTH_LOGIN_RATE_LIMIT ??= '200';
 process.env.AUTH_LOGIN_RATE_TTL ??= '60';
 process.env.AUTH_SIGNUP_RATE_LIMIT ??= '200';
 process.env.AUTH_SIGNUP_RATE_TTL ??= '60';
+
+// ---- Payments (docs/DECISIONS.md D-052) ----
+// The suite runs against the fake provider, whose webhooks are HMAC-SHA256 signed with this
+// secret. A spec that needs another provider (or none) changes PAYMENT_PROVIDER, calls
+// resetEnvCache() before createTestApp(), and restores it afterwards (payments.e2e-spec.ts).
+process.env.PAYMENT_PROVIDER ??= 'fake';
+process.env.FAKE_PAYMENT_SECRET ??= 'test-fake-payment-secret-0123456789abcdef';
+
+// ---- Platform admin (docs/DECISIONS.md D-053) ----
+// Required at boot. A local .env sets its own; CI's .env block does too. This only fills a gap.
+process.env.PLATFORM_JWT_SECRET ??= 'test-platform-jwt-secret-0123456789abcdef';

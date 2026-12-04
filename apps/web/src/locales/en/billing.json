@@ -1,0 +1,156 @@
+{
+  "readOnly": {
+    "reason": "Your subscription is read-only, so changes are turned off.",
+    "download": "Your subscription is read-only, so downloads are turned off."
+  },
+  "banner": {
+    "trialing_one": "Trial ends in {{count}} day",
+    "trialing_other": "Trial ends in {{count}} days",
+    "grace_one": "Payment overdue: read-only in {{count}} day",
+    "grace_other": "Payment overdue: read-only in {{count}} days",
+    "readOnly": "Your subscription has expired: the app is read-only.",
+    "cancelled": "Your subscription is cancelled: the app is read-only.",
+    "goToBilling": "Go to billing",
+    "askManager": "Ask your manager",
+    "dismiss": "Dismiss"
+  },
+  "page": {
+    "title": "Billing",
+    "loading": "Loading billing…"
+  },
+  "status": {
+    "TRIALING": "Trial",
+    "ACTIVE": "Active",
+    "GRACE": "Payment overdue",
+    "READ_ONLY": "Read-only",
+    "CANCELLED": "Cancelled"
+  },
+  "daysLeft_one": "{{count}} day left",
+  "daysLeft_other": "{{count}} days left",
+  "summary": {
+    "title": "Your subscription",
+    "status": "Status",
+    "plan": "Plan",
+    "interval": "Billing period",
+    "periodEnd": "Period ends",
+    "trialEnds": "Trial ends",
+    "graceEnds": "Read-only from",
+    "projects": "Projects",
+    "projectsUsage": "{{used}} of {{max}}",
+    "projectsUnlimited": "{{used}} (no limit)",
+    "seats": "Seats per project",
+    "seatUsage": "{{used}} of {{total}} seats used"
+  },
+  "plans": {
+    "BASIC": "Basic",
+    "PROFESSIONAL": "Professional",
+    "ENTERPRISE": "Enterprise"
+  },
+  "interval": {
+    "MONTHLY": "Monthly",
+    "ANNUAL": "Annual"
+  },
+  "kes": "KES {{amount}}",
+  "table": {
+    "title": "Plans",
+    "plan": "Plan",
+    "monthly": "Monthly",
+    "annual": "Annual",
+    "projects": "Projects",
+    "seats": "Seats per project",
+    "extraSeat": "Extra seat",
+    "unlimited": "Unlimited",
+    "current": "Current plan",
+    "actions": "Actions"
+  },
+  "actions": {
+    "choose": "Choose",
+    "upgrade": "Upgrade",
+    "downgrade": "Downgrade",
+    "renewPlan": "Renew on this plan",
+    "renewNow": "Renew now"
+  },
+  "renew": {
+    "title": "Renew or pay now",
+    "body": "Start a new period on your current plan. You get an invoice to pay.",
+    "interval": "Billing period",
+    "openInvoice": "Invoice {{number}} for {{amount}} is open for this renewal. Pay it rather than renewing again: a payment already sent for it still counts.",
+    "payOpenLabel": "Pay the open renewal invoice {{number}}"
+  },
+  "quote": {
+    "upgradeTitle": "Upgrade to {{plan}}",
+    "upgradeAmount": "Prorated amount for the rest of this period: {{amount}}",
+    "seatsTitle_one": "Buy {{count}} extra seat for {{name}}",
+    "seatsTitle_other": "Buy {{count}} extra seats for {{name}}",
+    "seatsAmount": "Cost for the rest of this period: {{amount}}",
+    "confirm": "Confirm and create invoice",
+    "dismiss": "Cancel"
+  },
+  "downgrade": {
+    "projectsCount": "You have {{active}} active projects and the smaller plan allows {{max}}.",
+    "projectsList": "Projects to archive first",
+    "seatsList": "Seats to free first",
+    "seatOver": "{{name}}: {{used}} seats used, {{total}} allowed"
+  },
+  "seats": {
+    "title": "Extra seats",
+    "price": "An extra seat costs {{price}} for the rest of the period.",
+    "trialNote": "During the trial you change seats per project on the Projects screen. It is free during the trial.",
+    "qty": "Extra seats for {{name}}",
+    "buy": "Buy",
+    "buyLabel": "Buy extra seats for {{name}}",
+    "qtyInvalid": "Enter a whole number from 1 to {{max}}."
+  },
+  "invoices": {
+    "title": "Invoices",
+    "none": "No invoices yet.",
+    "number": "Invoice",
+    "description": "For",
+    "amount": "Amount",
+    "status": "Status",
+    "date": "Date",
+    "status_OPEN": "Open",
+    "status_PAID": "Paid",
+    "status_VOID": "Void",
+    "pay": "Pay",
+    "payLabel": "Pay {{number}}"
+  },
+  "pay": {
+    "region": "Pay invoice {{number}}",
+    "amount": "Amount due: {{amount}}",
+    "method": "Payment method",
+    "mpesa": "M-Pesa",
+    "card": "Card",
+    "phone": "M-Pesa phone number",
+    "phoneHint": "The number that gets the M-Pesa prompt, for example 0712345678.",
+    "phoneInvalid": "Enter a valid phone number.",
+    "email": "Email for the receipt",
+    "sendMpesa": "Send payment request",
+    "continueCard": "Continue to card payment",
+    "waiting": "Waiting for the M-Pesa prompt on your phone to be confirmed…",
+    "paid": "Payment received. Thank you.",
+    "timeout": "We did not receive the payment confirmation yet. If you approved the prompt, it may still arrive: refresh this page in a few minutes.",
+    "close": "Close",
+    "confirming": "Confirming your payment with the provider…"
+  },
+  "cancel": {
+    "title": "Cancel subscription",
+    "warning": "Cancelling takes effect at once and the app becomes read-only. Your data is kept, and you can ask for one export of it.",
+    "confirmLabel": "Type “{{name}}” to confirm",
+    "button": "Cancel subscription"
+  },
+  "export": {
+    "title": "Data export",
+    "intro": "A cancelled company can ask for one export of its data.",
+    "request": "Request data export",
+    "requested": "Your data export has been requested. We will contact you when it is ready.",
+    "used": "Your one data export has already been provided."
+  },
+  "fake": {
+    "title": "Test payment",
+    "body": "This is the test payment page, used in development only. Press Pay to complete the payment.",
+    "pay": "Pay",
+    "missing": "This payment link is missing its reference.",
+    "back": "Back to billing"
+  }
+}

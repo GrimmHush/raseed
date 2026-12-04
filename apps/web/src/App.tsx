@@ -1,8 +1,11 @@
-import { BrowserRouter, Navigate, useRoutes, type RouteObject } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useRoutes, type RouteObject } from 'react-router-dom';
 import { COMPANY_WIDE_ROLES, Role } from '@raseed/shared';
 import { AuthProvider } from './auth/AuthProvider';
+import { SubscriptionProvider } from './auth/SubscriptionProvider';
 import { RequireAuth } from './auth/RequireAuth';
 import { RequireRole } from './auth/RequireRole';
+import { Billing } from './routes/Billing';
+import { FakeCheckout } from './routes/FakeCheckout';
 import { Alerts } from './routes/Alerts';
 import { AssetDetail } from './routes/AssetDetail';
 import { Assets } from './routes/Assets';
@@ -29,6 +32,7 @@ import { TransferDetail } from './routes/TransferDetail';
 import { TransferNew } from './routes/TransferNew';
 import { Transfers } from './routes/Transfers';
 import { Users } from './routes/Users';
+import { PlatformApp } from './platform/PlatformApp';
 
 /**
  * The route table as data, so a test can ask which paths are real and which fall
@@ -66,6 +70,13 @@ export const appRoutes: RouteObject[] = [
     path: '/settings/custom-fields',
     element: <RequireAuth><RequireRole roles={[Role.MANAGEMENT]}><CustomFieldsSettings /></RequireRole></RequireAuth>,
   },
+  // Billing is management's alone (D-054). It stays reachable while the company is read-only: paying is exempt on the server.
+  {
+    path: '/settings/billing',
+    element: <RequireAuth><RequireRole roles={[Role.MANAGEMENT]}><Billing /></RequireRole></RequireAuth>,
+  },
+  // The fake payment provider's checkout (dev and test only; the API refuses it elsewhere, D-052).
+  { path: '/billing/fake-checkout', element: <RequireAuth><FakeCheckout /></RequireAuth> },
   // Every role reads the catalog; only the stores manager writes it (section 4), so the write screens are guarded.
   { path: '/items', element: <RequireAuth><Catalog /></RequireAuth> },
   { path: '/items/new', element: <RequireAuth><RequireRole roles={[Role.STORES_MANAGER]}><ItemForm /></RequireRole></RequireAuth> },
@@ -131,14 +142,28 @@ export function AppRoutes() {
   return useRoutes(appRoutes);
 }
 
-export function App() {
+/** Everything tenant: the session, the offline store and the subscription state. Never mounted under /platform. */
+function TenantApp() {
   return (
     <AuthProvider>
       <OfflineProvider>
-        <BrowserRouter>
+        <SubscriptionProvider>
           <AppRoutes />
-        </BrowserRouter>
+        </SubscriptionProvider>
       </OfflineProvider>
     </AuthProvider>
+  );
+}
+
+export function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        {/* D-054: the platform console is its own realm (own login, in-memory token), so it mounts
+            outside the tenant providers: no refresh call, no /me, no offline store. */}
+        <Route path="/platform/*" element={<PlatformApp />} />
+        <Route path="*" element={<TenantApp />} />
+      </Routes>
+    </BrowserRouter>
   );
 }

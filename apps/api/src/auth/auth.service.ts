@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
+  DAY_MS,
   ERROR_CODES,
   PlanId,
   Role,
@@ -11,6 +12,7 @@ import {
 } from '@raseed/shared';
 import { randomUUID } from 'node:crypto';
 import { AuditService, type AuditEntry } from '../audit/audit.service';
+import { Clock } from '../common/clock';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenantOrNull, type TenantContext } from '../tenancy/tenant-context';
@@ -36,7 +38,6 @@ export interface AuthRequestMeta {
   requestId?: string;
 }
 
-const DAY_MS = 86_400_000;
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Injectable()
@@ -46,6 +47,7 @@ export class AuthService {
     private readonly passwords: PasswordService,
     private readonly tokens: TokenService,
     private readonly audit: AuditService,
+    private readonly clock: Clock,
   ) {}
 
   private readonly logger = new Logger(AuthService.name);
@@ -82,7 +84,8 @@ export class AuthService {
     // nothing here, or in translateUniqueViolation, may tell them apart.
     await this.assertContactFree(input.email, input.phone);
 
-    const trialEndsAt = new Date(Date.now() + TRIAL_DAYS * DAY_MS);
+    // D-048: exact milliseconds from the injectable clock, so a test can move past the trial end.
+    const trialEndsAt = new Date(this.clock.now().getTime() + TRIAL_DAYS * DAY_MS);
     // Signup implies a login on this device. The client sends no device id on
     // signup, so bind to a generated one; the row and the tokens must agree on
     // it, or the first refresh would read as a replaced session.

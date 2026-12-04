@@ -59,6 +59,7 @@ const applyAll = (init: RequestInit) => {
 function reference(overrides: Partial<SyncReference> = {}, asOf = new Date().toISOString()): SyncReference {
   return {
     asOf,
+    writable: true,
     company: { name: 'X', timezone: 'Asia/Riyadh', backdateLimitDays: 3, hiddenIssueFields: [] },
     projects: [],
     projectLists: {},
@@ -459,6 +460,19 @@ describe('outbox and sync engine (D-046)', () => {
     expect(again!.id).not.toBe(c!.id);
     expect(await listIssues(U.id)).toEqual([]);
     expect((await listMine(U.id)).map((r) => r.id)).toEqual([again!.id]);
+  });
+
+  it('retrying a SYNC_STUCK issue keeps the original command id, so a POST that did land answers DUPLICATE (F-8)', async () => {
+    const [c] = await queue(1);
+    await db.outbox.delete(c!.id);
+    await db.issues.put({
+      id: c!.id, userId: U.id, code: 'SYNC_STUCK', command: c!, details: { lastError: { code: 'INTERNAL', status: 200 } }, createdAt: new Date().toISOString(),
+    });
+
+    const again = await retryIssue(c!.id, 'device-2', U.id);
+    expect(again).toMatchObject({ id: c!.id, type: 'ISSUE', payload: c!.payload, deviceId: 'device-2' });
+    expect(await listIssues(U.id)).toEqual([]);
+    expect((await listMine(U.id)).map((r) => r.id)).toEqual([c!.id]);
   });
 
   it('Edit and retry replaces the issue in one transaction; an issue already gone, or another user’s, queues nothing (Task 7)', async () => {
