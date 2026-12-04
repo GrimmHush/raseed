@@ -189,6 +189,12 @@ export const ERROR_CODES = {
    * another way.
    */
   PAYMENT_REQUEST_DECLINED: 'PAYMENT_REQUEST_DECLINED',
+  /**
+   * D-053 (M6 final review, M2): the platform admin recorded a setup fee whose reference this company already
+   * has on a setup fee. HTTP 409, details: { reference, invoiceId } (the existing SETUP_FEE invoice). Nothing
+   * is recorded.
+   */
+  SETUP_FEE_ALREADY_RECORDED: 'SETUP_FEE_ALREADY_RECORDED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

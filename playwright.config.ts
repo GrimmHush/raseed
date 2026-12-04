@@ -75,6 +75,9 @@ export default defineConfig({
         AUTH_LOGIN_RATE_TTL: '60',
         AUTH_SIGNUP_RATE_LIMIT: '50',
         AUTH_SIGNUP_RATE_TTL: '60',
+        // D-052: the fake provider is refused unless NODE_ENV is explicitly development or test (M6 final
+        // review). This API serves the test database, so it says so, whatever the shell or .env had.
+        NODE_ENV: 'test',
         // D-052: the browser suite pays through the fake provider, as apps/api/test/setup-env.ts does.
         PAYMENT_PROVIDER: process.env.PAYMENT_PROVIDER ?? 'fake',
         FAKE_PAYMENT_SECRET: process.env.FAKE_PAYMENT_SECRET ?? 'test-fake-payment-secret-0123456789abcdef',

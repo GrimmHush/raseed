@@ -195,6 +195,46 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       expect(await sub()).toMatchObject({ status: 'ACTIVE', periodEndsAt: addInterval(ctx.clock.now(), 'MONTHLY') });
     });
 
+    describe('I3: a repeated checkout for the same renewal is idempotent (D-050)', () => {
+      it('READ_ONLY: "Renew now" twice returns the same OPEN invoice, voids nothing, and the first prompt still applies', async () => {
+        const missed = new Date(T0.getTime() + 2 * DAY_MS);
+        await setActive('BASIC', missed);
+        ctx.clock.set(new Date(missed.getTime() + 6 * DAY_MS));
+        const first = await checkout('BASIC');
+        // The M-Pesa prompt for the first invoice is in flight; the user presses "Renew now" again later.
+        ctx.clock.advance(3_600_000);
+        const second = await checkout('BASIC');
+        expect(second).toMatchObject({ id: first.id, number: first.number, status: 'OPEN', amountKes: first.amountKes });
+        expect(await audits('INVOICE_VOIDED')).toHaveLength(0);
+        expect(await audits('INVOICE_CREATED')).toHaveLength(1);
+        expect(await ctx.owner.company.findUniqueOrThrow({ where: { id: companyId } })).toMatchObject({ nextInvoiceNumber: 2 });
+        // The late approval of the first prompt pays an invoice that is still open: applied, not UNAPPLIED.
+        expect(await pay(first.id, first.amountKes)).toMatchObject({ outcome: 'APPLIED' });
+        expect(await sub()).toMatchObject({ status: 'ACTIVE', periodEndsAt: addInterval(ctx.clock.now(), 'MONTHLY') });
+      });
+
+      it('another interval, another plan, or another price still supersedes the open invoice', async () => {
+        const missed = new Date(T0.getTime() + 2 * DAY_MS);
+        await setActive('BASIC', missed);
+        ctx.clock.set(new Date(missed.getTime() + 6 * DAY_MS));
+        const monthly = await checkout('BASIC');
+        const annual = await checkout('BASIC', 'ANNUAL');
+        expect(annual.id).not.toBe(monthly.id);
+        expect((await invoice(monthly.id)).status).toBe('VOID');
+
+        const pro = await checkout('PROFESSIONAL', 'ANNUAL');
+        expect(pro.id).not.toBe(annual.id);
+        expect((await invoice(annual.id)).status).toBe('VOID');
+
+        // A re-priced amount (an extra seat raised by owner SQL, so no void ran) is a new invoice too.
+        await makeProject('Site A', { extraSeats: 1 });
+        const repriced = await checkout('PROFESSIONAL', 'ANNUAL');
+        expect(repriced.id).not.toBe(pro.id);
+        expect(repriced.amountKes).toBeGreaterThan(pro.amountKes);
+        expect((await invoice(pro.id)).status).toBe('VOID');
+      });
+    });
+
     it('ACTIVE early renewal: the next period starts at the current end; the interval may change; the plan may not', async () => {
       const end = new Date(T0.getTime() + 10 * DAY_MS);
       await setActive('BASIC', end);
@@ -315,6 +355,43 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       expect((await sub()).planId).toBe('ENTERPRISE');
     });
 
+    describe('L2: the UPGRADE apply paths, each unapplied with its reason', () => {
+      const quoteUpgrade = async () => {
+        await setActive('PROFESSIONAL', new Date(T0.getTime() + 15 * DAY_MS));
+        return invoiceSchema.parse((await auth(http().post('/billing/upgrade')).send({ planId: 'ENTERPRISE' }).expect(201)).body);
+      };
+      const expectUnapplied = async (invId: string, amountKes: number, reason: string, details: Record<string, unknown>) => {
+        expect(await pay(invId, amountKes)).toMatchObject({ outcome: 'UNAPPLIED', reason, details });
+        expect((await invoice(invId)).status).toBe('OPEN');
+        const [unapplied] = await audits('PAYMENT_UNAPPLIED');
+        expect(unapplied!.after).toMatchObject({ reason, ...details });
+        expect(await audits('SUBSCRIPTION_PLAN_CHANGED')).toHaveLength(0);
+      };
+
+      it('SUBSCRIPTION_CHANGED: the plan changed by owner SQL between quote and payment', async () => {
+        const inv = await quoteUpgrade();
+        await ctx.owner.subscription.update({ where: { companyId }, data: { planId: 'BASIC' } });
+        await expectUnapplied(inv.id, inv.amountKes, 'SUBSCRIPTION_CHANGED', { planId: 'BASIC', fromPlanId: 'PROFESSIONAL' });
+        expect((await sub()).planId).toBe('BASIC');
+      });
+
+      it('SUBSCRIPTION_CHANGED: the interval changed by owner SQL between quote and payment', async () => {
+        const inv = await quoteUpgrade();
+        await ctx.owner.subscription.update({ where: { companyId }, data: { interval: 'ANNUAL' } });
+        await expectUnapplied(inv.id, inv.amountKes, 'SUBSCRIPTION_CHANGED', { interval: 'ANNUAL', fromPlanId: 'PROFESSIONAL' });
+        expect((await sub()).planId).toBe('PROFESSIONAL');
+      });
+
+      it('PRICE_CHANGED: the period end moved later (owner SQL), so the rest of the period costs more than was quoted', async () => {
+        const inv = await quoteUpgrade();
+        await ctx.owner.subscription.update({ where: { companyId }, data: { periodEndsAt: new Date(T0.getTime() + 25 * DAY_MS) } });
+        await expectUnapplied(inv.id, inv.amountKes, 'PRICE_CHANGED', { quoted: inv.amountKes, required: expect.any(Number) });
+        const [unapplied] = await audits('PAYMENT_UNAPPLIED');
+        expect((unapplied!.after as { required: number }).required).toBeGreaterThan(inv.amountKes);
+        expect((await sub()).planId).toBe('PROFESSIONAL');
+      });
+    });
+
     it('Review Focus 4: a downgrade between quote and payment leaves the upgrade unapplied', async () => {
       await setActive('PROFESSIONAL', new Date(T0.getTime() + 15 * DAY_MS));
       const inv = invoiceSchema.parse((await auth(http().post('/billing/upgrade')).send({ planId: 'ENTERPRISE' }).expect(201)).body);
@@ -373,6 +450,36 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       expect(await sub()).toMatchObject({ planId: 'BASIC', status: 'ACTIVE' });
     });
 
+    describe.each(['READ_ONLY', 'CANCELLED'] as const)('I2: a %s company over the smaller plan\'s project limit (D-049)', (status) => {
+      it('archives a project, then checks out on the smaller plan; other writes stay refused', async () => {
+        const missed = new Date(T0.getTime() + 2 * DAY_MS);
+        await setActive('PROFESSIONAL', missed);
+        if (status === 'CANCELLED') {
+          await ctx.owner.subscription.update({ where: { companyId }, data: { status: 'CANCELLED', cancelledAt: T0 } });
+        }
+        ctx.clock.set(new Date(missed.getTime() + 6 * DAY_MS));
+        await makeProject('Site A');
+        const b = await makeProject('Site B');
+
+        const blocked = await auth(http().post('/billing/checkout')).send({ planId: 'BASIC', interval: 'MONTHLY' }).expect(409);
+        expect(blocked.body.code).toBe(ERROR_CODES.PLAN_DOWNGRADE_BLOCKED);
+        expect((await auth(http().get('/billing/summary')).expect(200)).body.subscription.status).toBe(status);
+
+        // Archiving only reduces usage, so the read-only gate lets it through; it stays MANAGEMENT only.
+        expect((await auth(http().post(`/projects/${b.id}/archive`), tokens.STORES_MANAGER)).status).toBe(403);
+        await auth(http().post(`/projects/${b.id}/archive`)).expect(201);
+        expect((await ctx.owner.project.findUniqueOrThrow({ where: { id: b.id } })).status).toBe('ARCHIVED');
+        // Every other project write is still refused.
+        const rename = await auth(http().patch(`/projects/${b.id}`)).send({ name: 'Renamed' }).expect(403);
+        expect(rename.body.code).toBe(ERROR_CODES.SUBSCRIPTION_READ_ONLY);
+
+        const inv = await checkout('BASIC');
+        expect(inv).toMatchObject({ kind: 'SUBSCRIPTION', status: 'OPEN', amountKes: 10_000 });
+        expect(await pay(inv.id, 10_000)).toMatchObject({ outcome: 'APPLIED' });
+        expect(await sub()).toMatchObject({ status: 'ACTIVE', planId: 'BASIC' });
+      });
+    });
+
     it('ACTIVE: a larger plan is an upgrade, not a plan change', async () => {
       await setActive('BASIC', new Date(T0.getTime() + 15 * DAY_MS));
       const res = await auth(http().post('/billing/plan')).send({ planId: 'PROFESSIONAL' }).expect(409);
@@ -415,6 +522,42 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       expect(await pay(inv.id, inv.amountKes)).toMatchObject({ outcome: 'UNAPPLIED', reason: 'PROJECT_NOT_ACTIVE' });
     });
 
+    describe('M3: a seat purchase paid after the subscription changed is unapplied SUBSCRIPTION_CHANGED', () => {
+      const quoteSeats = async () => {
+        await setActive('PROFESSIONAL', new Date(T0.getTime() + 15 * DAY_MS));
+        const p = await makeProject('Site A', { extraSeats: 1 });
+        const inv = invoiceSchema.parse((await auth(http().post('/billing/extra-seats')).send({ projectId: p.id, qty: 2 }).expect(201)).body);
+        return { p, inv };
+      };
+      const expectChanged = async (p: { id: string }, invId: string, amountKes: number) => {
+        const outcome = await pay(invId, amountKes);
+        expect(outcome).toMatchObject({ outcome: 'UNAPPLIED', reason: 'SUBSCRIPTION_CHANGED' });
+        expect((await ctx.owner.project.findUniqueOrThrow({ where: { id: p.id } })).extraSeats).toBe(1);
+        expect((await invoice(invId)).status).toBe('OPEN');
+        expect(await audits('EXTRA_SEATS_PURCHASED')).toHaveLength(0);
+        const [unapplied] = await audits('PAYMENT_UNAPPLIED');
+        expect(unapplied!.after).toMatchObject({ reason: 'SUBSCRIPTION_CHANGED', planId: expect.any(String), interval: expect.any(String) });
+      };
+
+      it('the plan changed (owner SQL between quote and payment)', async () => {
+        const { p, inv } = await quoteSeats();
+        await ctx.owner.subscription.update({ where: { companyId }, data: { planId: 'ENTERPRISE' } });
+        await expectChanged(p, inv.id, inv.amountKes);
+      });
+
+      it('the interval changed', async () => {
+        const { p, inv } = await quoteSeats();
+        await ctx.owner.subscription.update({ where: { companyId }, data: { interval: 'ANNUAL' } });
+        await expectChanged(p, inv.id, inv.amountKes);
+      });
+
+      it('the subscription is no longer ACTIVE (GRACE)', async () => {
+        const { p, inv } = await quoteSeats();
+        ctx.clock.set(new Date(T0.getTime() + 16 * DAY_MS));
+        await expectChanged(p, inv.id, inv.amountKes);
+      });
+    });
+
     it('trial: the purchase route is not the way (seats are free); GRACE: renewal due', async () => {
       const p = await makeProject('Site A');
       const trial = await auth(http().post('/billing/extra-seats')).send({ projectId: p.id, qty: 1 }).expect(409);
@@ -445,6 +588,36 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       const again = await checkout('BASIC');
       await pay(again.id, 10_000);
       expect(await sub()).toMatchObject({ status: 'ACTIVE', periodEndsAt: addInterval(ctx.clock.now(), 'MONTHLY') });
+    });
+
+    it('M1: resubscribing from CANCELLED clears the export request and the used flag, audited; a later cancellation may ask again', async () => {
+      await setActive('BASIC', new Date(T0.getTime() + 15 * DAY_MS));
+      await auth(http().post('/billing/cancel')).send({ confirm: true }).expect(200);
+      await auth(http().post('/billing/export-request')).send({}).expect(200);
+      const requestedAt = ctx.clock.now();
+      await ctx.owner.subscription.update({ where: { companyId }, data: { exportUsed: true } });
+
+      ctx.clock.advance(DAY_MS);
+      const inv = await checkout('BASIC');
+      expect(await pay(inv.id, 10_000)).toMatchObject({ outcome: 'APPLIED' });
+      expect(await sub()).toMatchObject({ status: 'ACTIVE', exportRequestedAt: null, exportUsed: false });
+      const [renewed] = await audits('SUBSCRIPTION_RENEWED');
+      expect(renewed!.before).toMatchObject({ status: 'CANCELLED', exportRequestedAt: requestedAt.toISOString(), exportUsed: true });
+      expect(renewed!.after).toMatchObject({ status: 'ACTIVE', exportRequestedAt: null, exportUsed: false });
+
+      await auth(http().post('/billing/cancel')).send({ confirm: true }).expect(200);
+      await auth(http().post('/billing/export-request')).send({}).expect(200);
+    });
+
+    it('M1: a renewal that is not from CANCELLED leaves the export columns out of the audit', async () => {
+      const missed = new Date(T0.getTime() + 2 * DAY_MS);
+      await setActive('BASIC', missed);
+      ctx.clock.set(new Date(missed.getTime() + 6 * DAY_MS));
+      const inv = await checkout('BASIC');
+      await pay(inv.id, 10_000);
+      const [renewed] = await audits('SUBSCRIPTION_RENEWED');
+      expect(renewed!.after).not.toHaveProperty('exportUsed');
+      expect(renewed!.after).not.toHaveProperty('exportRequestedAt');
     });
 
     it('export request: CANCELLED only, once; refused once the export was used', async () => {

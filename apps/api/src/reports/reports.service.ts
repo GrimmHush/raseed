@@ -25,7 +25,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import { discrepancy, shortfall } from '../transfers/transfers.service';
-import { auditActionLabel, localName, reportLabels, type ColumnKey, type ReportLabels } from './report-labels';
+import { auditActionLabel, auditActorLabel, localName, reportLabels, type ColumnKey, type ReportLabels } from './report-labels';
 import { callerLocale } from './caller-locale';
 import { ReportLimits } from './report-limits';
 import { zonedStamp } from './zoned-stamp';
@@ -820,7 +820,7 @@ export class ReportsService {
         rows.push({
           id: r.id,
           at: zonedStamp(new Date(r.at), ctx.timezone),
-          actor: r.actor?.name ?? null,
+          actor: auditActorLabel(ctx.labels, r.actor ? r.actor.name : null, r.after),
           actionCode: r.action,
           action: auditActionLabel(ctx.labels, r.action),
           entity: r.entity,

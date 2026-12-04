@@ -173,11 +173,7 @@ export class PlatformService {
    * visible in this tenant: 404, nothing recorded.
    */
   async recordPayment(companyId: string, input: PlatformManualPaymentInput, actor: PlatformActor) {
-    const paidAt = new Date(input.paidAt);
-    if (paidAt.getTime() > this.clock.now().getTime() + PAID_AT_FUTURE_ALLOWANCE_MS) {
-      // The bound needs the server's Clock, so it is checked here rather than in the zod schema.
-      throw new DomainException(ERROR_CODES.VALIDATION_FAILED, HttpStatus.UNPROCESSABLE_ENTITY, { fields: [{ path: 'paidAt', code: 'custom' }] });
-    }
+    const paidAt = this.paidAtOrRefuse(input.paidAt);
     await this.companyOr404(companyId);
     const result = await this.prisma.runInTenant(systemTenantContext(companyId, actor.requestId), () =>
       // applyPayment takes its own locks (subscription row, then company); nothing here takes one first.
@@ -199,8 +195,20 @@ export class PlatformService {
     return result;
   }
 
+  /** A `paidAt` more than `PAID_AT_FUTURE_ALLOWANCE_MS` ahead of the server's clock is a typo: 422 on paidAt. */
+  private paidAtOrRefuse(value: string): Date {
+    const paidAt = new Date(value);
+    if (paidAt.getTime() > this.clock.now().getTime() + PAID_AT_FUTURE_ALLOWANCE_MS) {
+      // The bound needs the server's Clock, so it is checked here rather than in the zod schema.
+      throw new DomainException(ERROR_CODES.VALIDATION_FAILED, HttpStatus.UNPROCESSABLE_ENTITY, { fields: [{ path: 'paidAt', code: 'custom' }] });
+    }
+    return paidAt;
+  }
+
   /** `POST /platform/companies/:id/setup-fee`: a PAID `SETUP_FEE` invoice with its payment (D-050, D-053). */
   async recordSetupFee(companyId: string, input: PlatformSetupFeeInput, actor: PlatformActor) {
+    // M2 (final review): the same typo guard as a manual payment.
+    const paidAt = this.paidAtOrRefuse(input.paidAt);
     await this.companyOr404(companyId);
     return this.prisma.runInTenant(systemTenantContext(companyId, actor.requestId), () =>
       this.billing.recordSetupFee({
@@ -208,7 +216,7 @@ export class PlatformService {
         withMigration: input.withMigration,
         method: input.method ?? PaymentMethod.BANK_TRANSFER,
         reference: input.reference,
-        paidAt: new Date(input.paidAt),
+        paidAt,
         platformAdminId: actor.admin.id,
       }),
     );

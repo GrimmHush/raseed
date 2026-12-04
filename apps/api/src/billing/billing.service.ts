@@ -132,9 +132,10 @@ export function toInvoice(row: InvoiceRow) {
 /**
  * D-050/D-051: quotes, invoices, plan changes, cancellation, the export request, and `applyPayment`,
  * the one function that turns a payment into its effect. Everything runs in the caller's tenant
- * transaction. Every write takes the company lock first (`EntitlementsService.lockCompany`) and reads
- * the subscription, invoices and projects after it; the effective status always comes from
- * `SubscriptionService.current()`, never the stored column.
+ * transaction. Every write resolves the subscription (`SubscriptionService.current()`, which may write the
+ * row through), then takes the company lock (`EntitlementsService.lockCompany`), and reads the
+ * subscription, invoices and projects again after it: subscription row first, company second (see
+ * `applyPayment`). The effective status always comes from `current()`, never the stored column.
  */
 @Injectable()
 export class BillingService {
@@ -225,10 +226,25 @@ export class BillingService {
 
   // ---------------------------------------------------------------- invoices a company creates
 
-  /** `POST /billing/checkout`: a SUBSCRIPTION invoice for a new period. Allowed in every status. */
+  /**
+   * `POST /billing/checkout`: a SUBSCRIPTION invoice for a new period. Allowed in every status.
+   *
+   * Idempotent (D-050, I3): when an OPEN SUBSCRIPTION invoice already has the same plan, interval and
+   * re-priced amount, that invoice is returned as it is (no void, no new number). Voiding it would turn the
+   * late approval of an M-Pesa prompt already sent for it into an UNAPPLIED payment while the company stays
+   * read-only. Its stored period dates may be older than a fresh quote's; nothing reads them, because the
+   * payment recomputes the period from the row (`planEffect`). Another plan, interval or price supersedes it.
+   */
   async checkout(input: CheckoutInput) {
     const sub = await this.locked();
-    return this.createInvoice(await this.price({ kind: InvoiceKind.SUBSCRIPTION, ...input }, sub));
+    const priced = await this.price({ kind: InvoiceKind.SUBSCRIPTION, ...input }, sub);
+    const open = await this.prisma.db.invoice.findMany({ where: { status: 'OPEN', kind: InvoiceKind.SUBSCRIPTION }, orderBy: { number: 'desc' } });
+    const same = open.find((row) => {
+      const effect = row.effect as unknown as SubscriptionEffect;
+      return row.amountKes === priced.amountKes && effect.planId === priced.planId && effect.interval === priced.interval;
+    });
+    if (same) return toInvoice(same);
+    return this.createInvoice(priced);
   }
 
   /** `POST /billing/upgrade`: ACTIVE only. */
@@ -475,6 +491,16 @@ export class BillingService {
     await this.current();
     await this.entitlements.lockCompany();
     const db = this.prisma.db;
+    // M2 (final review): one setup fee per reference per company, decided under the company lock, so a
+    // double-submitted form cannot record the fee twice. Only SETUP_FEE invoices count: a manual
+    // subscription payment stores its bank reference in the same column.
+    const duplicate = await db.invoice.findFirst({
+      where: { kind: InvoiceKind.SETUP_FEE, payments: { some: { providerRef: input.reference } } },
+      select: { id: true },
+    });
+    if (duplicate) {
+      throw DomainException.conflict(ERROR_CODES.SETUP_FEE_ALREADY_RECORDED, { reference: input.reference, invoiceId: duplicate.id });
+    }
     const now = this.clock.now();
     const { companyId } = currentTenant();
     const { nextInvoiceNumber } = await db.company.update({
@@ -555,18 +581,34 @@ export class BillingService {
         }
         // The start is recomputed from the row at payment time (Review Focus 2), not taken from the quote.
         const period = newPeriod(sub, effect.interval, now);
+        // M1 (final review): a company resubscribing from CANCELLED starts afresh, so a later cancellation
+        // gets its one export again. Only then are the export columns written and audited.
+        const fromCancelled = sub.status === 'CANCELLED';
         return {
           run: async (actorId) => {
             await db.subscription.updateMany({
               where: { id: sub.id },
-              data: { status: 'ACTIVE', planId: plan.id, interval: effect.interval, periodEndsAt: period.end, graceEndsAt: null },
+              data: {
+                status: 'ACTIVE',
+                planId: plan.id,
+                interval: effect.interval,
+                periodEndsAt: period.end,
+                graceEndsAt: null,
+                ...(fromCancelled ? { exportRequestedAt: null, exportUsed: false } : {}),
+              },
             });
             await this.audit.record({
               action: 'SUBSCRIPTION_RENEWED',
               entity: 'Subscription',
               entityId: sub.id,
               actorId,
-              before: { status: sub.status, planId: sub.planId, interval: sub.interval, periodEndsAt: sub.periodEndsAt?.toISOString() ?? null },
+              before: {
+                status: sub.status,
+                planId: sub.planId,
+                interval: sub.interval,
+                periodEndsAt: sub.periodEndsAt?.toISOString() ?? null,
+                ...(fromCancelled ? { exportRequestedAt: sub.exportRequestedAt?.toISOString() ?? null, exportUsed: sub.exportUsed } : {}),
+              },
               after: {
                 status: 'ACTIVE',
                 planId: plan.id,
@@ -574,6 +616,7 @@ export class BillingService {
                 periodStartsAt: period.start.toISOString(),
                 periodEndsAt: period.end.toISOString(),
                 invoiceId: invoice.id,
+                ...(fromCancelled ? { exportRequestedAt: null, exportUsed: false } : {}),
               },
             });
           },
@@ -606,12 +649,20 @@ export class BillingService {
       }
       case 'EXTRA_SEAT': {
         const effect = invoice.effect as unknown as ExtraSeatEffect;
+        // M3 (final review): priced for one ACTIVE plan and interval, like an upgrade. A seat bought for a
+        // subscription that has since lapsed or changed plan or interval is not applied.
+        if (sub.status !== 'ACTIVE' || sub.planId !== effect.planId || sub.interval !== effect.interval || !sub.periodEndsAt) {
+          return {
+            reason: 'SUBSCRIPTION_CHANGED',
+            details: { status: sub.status, planId: sub.planId, interval: sub.interval, effectPlanId: effect.planId, effectInterval: effect.interval },
+          };
+        }
         const project = await db.project.findFirst({ where: { id: effect.projectId }, select: { id: true, status: true, extraSeats: true } });
         if (!project || project.status !== ProjectStatus.ACTIVE) {
           return { reason: 'PROJECT_NOT_ACTIVE', details: { projectId: effect.projectId } };
         }
         const plan = await this.plan(effect.planId);
-        const required = sub.periodEndsAt ? extraSeatAmount(plan, effect.interval, effect.qty, sub.periodEndsAt, now) : 0;
+        const required = extraSeatAmount(plan, effect.interval, effect.qty, sub.periodEndsAt, now);
         if (required > paidKes) return { reason: 'PRICE_CHANGED', details: { quoted: invoice.amountKes, required } };
         return {
           run: async (actorId) => {
@@ -749,8 +800,14 @@ export class BillingService {
     if (!fit.fits) throw DomainException.conflict(ERROR_CODES.PLAN_DOWNGRADE_BLOCKED, fit.details);
   }
 
-  /** Company lock, then the resolved subscription: the start of every billing write. */
+  /**
+   * The start of every billing write: the resolved subscription, then the company lock, then the
+   * subscription re-read under the lock, which is the read every decision uses. LOCK ORDER (see
+   * `applyPayment`): `current()` may write the subscription row through and so take its row lock, so it
+   * runs before the company lock is taken, never while holding it (I4, final M6 review).
+   */
   private async locked(): Promise<CurrentSubscription> {
+    await this.current();
     await this.entitlements.lockCompany();
     return this.current();
   }

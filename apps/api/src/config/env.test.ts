@@ -117,7 +117,8 @@ describe('parseEnv', () => {
     });
 
     it('accepts fake with FAKE_PAYMENT_SECRET, and paystack with PAYSTACK_SECRET_KEY', () => {
-      expect(parseEnv({ ...base, PAYMENT_PROVIDER: 'fake', FAKE_PAYMENT_SECRET: fakeSecret }).PAYMENT_PROVIDER).toBe('fake');
+      expect(parseEnv({ ...base, NODE_ENV: 'development', PAYMENT_PROVIDER: 'fake', FAKE_PAYMENT_SECRET: fakeSecret }).PAYMENT_PROVIDER).toBe('fake');
+      expect(parseEnv({ ...base, NODE_ENV: 'test', PAYMENT_PROVIDER: 'fake', FAKE_PAYMENT_SECRET: fakeSecret }).PAYMENT_PROVIDER).toBe('fake');
       expect(parseEnv({ ...base, PAYMENT_PROVIDER: 'paystack', PAYSTACK_SECRET_KEY: 'sk_test_x' }).PAYMENT_PROVIDER).toBe('paystack');
     });
 
@@ -126,8 +127,8 @@ describe('parseEnv', () => {
     });
 
     it('requires FAKE_PAYMENT_SECRET (16+ chars) for fake and PAYSTACK_SECRET_KEY for paystack', () => {
-      expect(() => parseEnv({ ...base, PAYMENT_PROVIDER: 'fake' })).toThrow(/FAKE_PAYMENT_SECRET/);
-      expect(() => parseEnv({ ...base, PAYMENT_PROVIDER: 'fake', FAKE_PAYMENT_SECRET: 'short' })).toThrow(/FAKE_PAYMENT_SECRET/);
+      expect(() => parseEnv({ ...base, NODE_ENV: 'test', PAYMENT_PROVIDER: 'fake' })).toThrow(/FAKE_PAYMENT_SECRET/);
+      expect(() => parseEnv({ ...base, NODE_ENV: 'test', PAYMENT_PROVIDER: 'fake', FAKE_PAYMENT_SECRET: 'short' })).toThrow(/FAKE_PAYMENT_SECRET/);
       expect(() => parseEnv({ ...base, PAYMENT_PROVIDER: 'paystack' })).toThrow(/PAYSTACK_SECRET_KEY/);
     });
 
@@ -136,6 +137,16 @@ describe('parseEnv', () => {
         /PAYMENT_PROVIDER: .*production/,
       );
       expect(parseEnv({ ...base, NODE_ENV: 'production', PAYMENT_PROVIDER: 'paystack', PAYSTACK_SECRET_KEY: 'sk_live_x' }).NODE_ENV).toBe('production');
+    });
+
+    it('M6: refuses fake unless NODE_ENV is EXPLICITLY development or test: an unset or empty NODE_ENV is refused', () => {
+      // NODE_ENV defaults to development for everything else, but a server started without it (a forgotten
+      // variable on a real host) must not get a provider that marks invoices paid on request.
+      expect(() => parseEnv({ ...base, PAYMENT_PROVIDER: 'fake', FAKE_PAYMENT_SECRET: fakeSecret })).toThrow(
+        /PAYMENT_PROVIDER: fake is refused unless NODE_ENV is explicitly development or test/,
+      );
+      // Without the fake provider an unset NODE_ENV still boots as development.
+      expect(parseEnv({ ...base, PAYMENT_PROVIDER: 'paystack', PAYSTACK_SECRET_KEY: 'sk_test_x' }).NODE_ENV).toBe('development');
     });
   });
 });

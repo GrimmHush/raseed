@@ -27,14 +27,14 @@ const cardReq: InitiateRequest = {
   amountKes: 12_500,
   method: 'CARD',
   email: 'founder@example.com',
-  callbackUrl: 'https://app.raseed.test/billing?ref=rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_1',
+  callbackUrl: 'https://app.raseed.test/settings/billing?ref=rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_1',
 };
 const mpesaReq: InitiateRequest = {
   ...cardReq,
   reference: 'rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_2',
   method: 'MPESA',
   phone: '0710 000 000',
-  callbackUrl: 'https://app.raseed.test/billing?ref=rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_2',
+  callbackUrl: 'https://app.raseed.test/settings/billing?ref=rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_2',
 };
 
 async function codeOf(fn: () => unknown): Promise<string | undefined> {
