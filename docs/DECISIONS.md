@@ -28,7 +28,9 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
   review by the owner's Arabic-speaking partner before it is treated as final.
 
 **Consequences.** A bookmarked `/` for a logged-out user no longer lands on the login form; the Log in
-link is one click away in the top bar. The pricing section is Task 7 (D-064).
+link is one click away in the top bar. An unknown path, or a deliberate sign-out while on `/`, now lands a logged-out visitor on Landing (the
+`*` route redirects to `/`). Every other protected route still redirects to `/login` through `RequireAuth`.
+The pricing section is Task 7 (D-064).
 
 ---
 
