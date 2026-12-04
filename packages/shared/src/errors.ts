@@ -134,6 +134,17 @@ export const ERROR_CODES = {
    * T1b-a). Not applied, and the recorded result is not disclosed. HTTP 409 online; REJECTED in a sync.
    */
   SYNC_ID_CONFLICT: 'SYNC_ID_CONFLICT',
+  /**
+   * A request body is larger than its route accepts (D-044: 2 MB for POST /sync/commands, the 100 KB
+   * default elsewhere). HTTP 413, nothing read. The sync client narrows its batch and sends again.
+   */
+  REQUEST_TOO_LARGE: 'REQUEST_TOO_LARGE',
+  /**
+   * Client-side only, never sent by the server (D-046, Ruling F-1): a queued entry the server kept leaving
+   * unanswered (three runs in a row stopped at it), or refused at request level when sent alone, is moved
+   * to the sync issues so it no longer holds up the entries behind it. details: { lastError: { code, status } }.
+   */
+  SYNC_STUCK: 'SYNC_STUCK',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

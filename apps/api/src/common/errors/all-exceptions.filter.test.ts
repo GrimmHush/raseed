@@ -67,6 +67,17 @@ describe('AllExceptionsFilter', () => {
     expect(json).toHaveBeenCalledWith({ code: 'FILE_TOO_LARGE' });
   });
 
+  it('maps a JSON body past its route limit (body-parser) to 413 REQUEST_TOO_LARGE, not INTERNAL (D-044 final wave)', () => {
+    const { host, status, json } = hostFor();
+    const tooLarge = Object.assign(new Error('request entity too large'), {
+      type: 'entity.too.large', status: 413, statusCode: 413, expose: true, length: 3_000_000, limit: 2_097_152,
+    });
+    filter.catch(tooLarge, host);
+    expect(status).toHaveBeenCalledWith(HttpStatus.PAYLOAD_TOO_LARGE);
+    expect(json).toHaveBeenCalledWith({ code: 'REQUEST_TOO_LARGE' });
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
   it('renders an unknown error as INTERNAL without leaking the message', () => {
     const { host, status, json } = hostFor();
     filter.catch(new Error('connection string postgresql://user:secret@host/db'), host);

@@ -557,6 +557,29 @@ describe('sync commands', () => {
     expect(await ctx.owner.movement.count({ where: { companyId: c.companyId } })).toBe(0);
   });
 
+  describe('request size (D-044, final wave I-1): POST /sync/commands parses bodies up to 2 MB', () => {
+    const padded = (bytes: number) => command('TELEPORT', { pad: 'x'.repeat(bytes) });
+
+    it('accepts a 50-command batch past the 100 KB default, and judges every command', async () => {
+      const batch = Array.from({ length: 50 }, () => padded(4_000));
+      expect(JSON.stringify({ commands: batch }).length).toBeGreaterThan(150_000);
+      const res = await sync(batch, c.skA.token).expect(200);
+      const results = res.body.results as SyncResult[];
+      expect(results).toHaveLength(50);
+      expect(results.every((r) => r.status === 'REJECTED' && r.code === ERROR_CODES.SYNC_UNKNOWN_TYPE)).toBe(true);
+    });
+
+    it('refuses a body past 2 MB with 413', async () => {
+      const res = await sync([padded(2_200_000)], c.skA.token).expect(413);
+      expect(res.body).toEqual({ code: ERROR_CODES.REQUEST_TOO_LARGE });
+    });
+
+    it('keeps the 100 KB default on every other route', async () => {
+      const res = await http().post('/auth/login').send({ email: 'x@example.com', password: 'x'.repeat(150_000), deviceId: DEVICE }).expect(413);
+      expect(res.body).toEqual({ code: ERROR_CODES.REQUEST_TOO_LARGE });
+    });
+  });
+
   it('refuses a malformed envelope with 422 VALIDATION_FAILED', async () => {
     const res = await sync([{ ...receiptCmd('1'), id: 'not-a-uuid' }], c.skA.token).expect(422);
     expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
