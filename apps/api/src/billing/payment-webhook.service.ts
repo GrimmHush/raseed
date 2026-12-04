@@ -13,7 +13,11 @@ import { PaymentProviderRegistry } from './providers/provider.registry';
 /** What a webhook did, as written to `payment_events.outcome` (D-052, A1). */
 export type WebhookOutcome = 'APPLIED' | 'UNAPPLIED' | 'DUPLICATE' | 'UNMATCHED' | 'IGNORED';
 
-/** Postgres 40P01, as Prisma reports it from an interactive transaction. */
+/**
+ * Postgres 40P01, as Prisma reports it from an interactive transaction. P2034 ("write conflict or a
+ * deadlock") is accepted too, though it also covers serialization failures: harmless here, because the
+ * caller retries only once and the apply is idempotent by the payment row (A1).
+ */
 export function isDeadlock(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
   if (code === 'P2034' || code === '40P01') return true;
@@ -47,7 +51,12 @@ export class PaymentWebhookService {
     private readonly providers: PaymentProviderRegistry,
   ) {}
 
-  async handle(providerId: string, rawBody: Buffer, headers: Record<string, string | undefined>): Promise<{ outcome: WebhookOutcome }> {
+  async handle(
+    providerId: string,
+    rawBody: Buffer,
+    headers: Record<string, string | undefined>,
+    requestId?: string,
+  ): Promise<{ outcome: WebhookOutcome }> {
     const provider = this.providers.byId(providerId);
     if (!provider) throw DomainException.notFound('payment provider');
 
@@ -62,8 +71,15 @@ export class PaymentWebhookService {
     }
 
     await this.directory.recordEvent({ provider: provider.id, eventId: event.eventId, reference: event.reference, outcome: 'RECEIVED' });
-    const outcome = await this.decide(provider, event);
-    await this.directory.updateEventOutcome(provider.id, event.eventId, outcome);
+    const { outcome, original } = await this.decide(provider, event, requestId);
+    if (outcome === 'DUPLICATE') {
+      // A replay never overwrites what the event already records. Only a row a crash left at RECEIVED
+      // (the first delivery committed but its outcome update was lost) gets the first payment's real
+      // outcome. DUPLICATE stays this delivery's own answer, returned and logged.
+      await this.directory.updateEventOutcome(provider.id, event.eventId, original ?? 'APPLIED', { onlyIf: 'RECEIVED' });
+    } else {
+      await this.directory.updateEventOutcome(provider.id, event.eventId, outcome);
+    }
     this.logger.log(`webhook provider=${provider.id} eventId=${event.eventId} reference=${event.reference} outcome=${outcome}`);
     return { outcome };
   }
@@ -73,14 +89,14 @@ export class PaymentWebhookService {
    * this attempt, for the invoice's amount, signs it with FAKE_PAYMENT_SECRET, and hands it to
    * `handle` exactly as the HTTP route would.
    */
-  async completeFake(reference: string): Promise<{ outcome: WebhookOutcome }> {
+  async completeFake(reference: string, requestId?: string): Promise<{ outcome: WebhookOutcome }> {
     const fake = this.providers.fake();
     if (!fake) throw DomainException.notFound('route');
     const owner = await this.directory.findAttemptByRef(fake.id, reference);
     if (!owner) throw DomainException.notFound('payment attempt');
     // The amount is read as the tenant, in a system context: the platform role's reads stay in
     // PlatformDirectoryService, with its call count.
-    const invoice = await this.prisma.runInTenant(systemTenantContext(owner.companyId), (db) =>
+    const invoice = await this.prisma.runInTenant(systemTenantContext(owner.companyId, requestId), (db) =>
       db.invoice.findFirst({ where: { id: owner.invoiceId }, select: { amountKes: true } }),
     );
     if (!invoice) throw DomainException.notFound('invoice');
@@ -95,15 +111,20 @@ export class PaymentWebhookService {
       paidAt: this.clock.now().toISOString(),
     };
     const raw = Buffer.from(JSON.stringify(body), 'utf8');
-    return this.handle(fake.id, raw, { [FAKE_SIGNATURE_HEADER]: fake.sign(raw) });
+    return this.handle(fake.id, raw, { [FAKE_SIGNATURE_HEADER]: fake.sign(raw) }, requestId);
   }
 
-  private async decide(provider: PaymentProvider, event: ParsedWebhook): Promise<WebhookOutcome> {
+  /** The delivery's outcome, and for a replay what the first delivery's payment did. */
+  private async decide(
+    provider: PaymentProvider,
+    event: ParsedWebhook,
+    requestId: string | undefined,
+  ): Promise<{ outcome: WebhookOutcome; original?: 'APPLIED' | 'UNAPPLIED' }> {
     const owner = await this.directory.findAttemptByRef(provider.id, event.reference);
-    if (!owner) return 'UNMATCHED';
-    if (event.currency !== 'KES' || !event.paid) return 'IGNORED';
-    const result = await this.apply(provider, event, owner);
-    return result.outcome;
+    if (!owner) return { outcome: 'UNMATCHED' };
+    if (event.currency !== 'KES' || !event.paid) return { outcome: 'IGNORED' };
+    const result = await this.apply(provider, event, owner, requestId);
+    return result.outcome === 'DUPLICATE' ? { outcome: 'DUPLICATE', original: result.original } : { outcome: result.outcome };
   }
 
   /**
@@ -111,9 +132,9 @@ export class PaymentWebhookService {
    * the read-only gate uses, so a boundary-crossing write cannot deadlock with it; the retry covers
    * anything that still does (a whole-transaction retry is safe: A1 makes the apply idempotent).
    */
-  private async apply(provider: PaymentProvider, event: ParsedWebhook, owner: AttemptOwner): Promise<PaymentOutcome> {
+  private async apply(provider: PaymentProvider, event: ParsedWebhook, owner: AttemptOwner, requestId: string | undefined): Promise<PaymentOutcome> {
     const run = () =>
-      this.prisma.runInTenant(systemTenantContext(owner.companyId), () =>
+      this.prisma.runInTenant(systemTenantContext(owner.companyId, requestId), () =>
         this.billing.applyPayment(owner.invoiceId, {
           amountKes: event.amountKes,
           method: event.method,

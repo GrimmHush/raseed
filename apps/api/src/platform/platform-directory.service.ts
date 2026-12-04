@@ -69,17 +69,24 @@ export class PlatformDirectoryService {
   }
 
   /**
-   * Sets the outcome of a recorded event once the tenant transaction has committed. THROWS when no
-   * row matches (D-052, Task 5a review): the webhook flow always records RECEIVED first, so a missing
-   * row is a bug, not a case to paper over with an upsert. The webhook then answers 500 and the
-   * provider retries; the payment row keeps the retry idempotent (A1).
+   * Sets the outcome of a recorded event once the tenant transaction has committed.
+   *
+   * Unconditional (no `onlyIf`): THROWS when no row matches (D-052, Task 5a review). The webhook flow
+   * always records RECEIVED first, so a missing row is a bug, not a case to paper over with an upsert;
+   * the webhook then answers 500 and the provider retries, which the payment row keeps idempotent (A1).
+   *
+   * With `onlyIf`, the row changes only while its outcome is still that value, and the result says
+   * whether it did; no throw. A replay uses it to fill in an outcome a crash lost (RECEIVED) without
+   * overwriting one already written.
    */
-  async updateEventOutcome(provider: string, eventId: string, outcome: string): Promise<void> {
+  async updateEventOutcome(provider: string, eventId: string, outcome: string, opts?: { onlyIf: string }): Promise<boolean> {
     // cross-tenant call 3 of 3 (payment_events, platform-global; UPDATE one row by its key).
     const { count } = await this.prisma.unsafeCrossTenantPlatform.paymentEvent.updateMany({
-      where: { provider, eventId },
+      where: { provider, eventId, ...(opts ? { outcome: opts.onlyIf } : {}) },
       data: { outcome },
     });
+    if (opts) return count === 1;
     if (count !== 1) throw new Error(`payment event ${provider}/${eventId} was not recorded; cannot set outcome ${outcome}`);
+    return true;
   }
 }

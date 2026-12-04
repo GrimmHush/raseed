@@ -51,7 +51,7 @@ export class PaymentWebhookController {
   @HttpCode(200)
   async webhook(@Param('provider', providerParam) provider: string, @Req() req: Request) {
     const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-    await this.webhooks.handle(provider, raw, flatHeaders(req));
+    await this.webhooks.handle(provider, raw, flatHeaders(req), req.requestId);
     return { received: true };
   }
 
@@ -60,7 +60,7 @@ export class PaymentWebhookController {
   @Public()
   @UseGuards(FakeProviderOnly)
   @HttpCode(200)
-  complete(@Body(new ZodValidationPipe(fakeCompleteSchema)) body: FakeCompleteInput) {
-    return this.webhooks.completeFake(body.ref);
+  complete(@Body(new ZodValidationPipe(fakeCompleteSchema)) body: FakeCompleteInput, @Req() req: Request) {
+    return this.webhooks.completeFake(body.ref, req.requestId);
   }
 }

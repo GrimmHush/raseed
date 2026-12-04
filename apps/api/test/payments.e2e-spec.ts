@@ -183,20 +183,54 @@ describe('payments: pay endpoint, fake provider, webhooks (D-052)', () => {
       const raw = webhookBody({ reference: refOf(inv.id, 1), amountKes: inv.amountKes });
       // Re-serialising the parsed body would change the bytes and fail the signature.
       expect(JSON.stringify(JSON.parse(raw))).not.toBe(raw);
-      await postWebhook(raw).expect(200);
+      const requestId = randomUUID();
+      await postWebhook(raw).set('x-request-id', requestId).expect(200);
       expect(await invoice(inv.id)).toMatchObject({ status: 'PAID' });
+      // The system context carries the webhook request's id onto its audit rows.
+      const audits = await ctx.owner.auditLog.findMany({ where: { companyId, action: { in: ['PAYMENT_RECORDED', 'INVOICE_PAID', 'SUBSCRIPTION_RENEWED'] } } });
+      expect(audits).toHaveLength(3);
+      expect(audits.map((a) => [a.action, a.requestId, a.actorId])).toEqual(
+        expect.arrayContaining([
+          ['PAYMENT_RECORDED', requestId, null],
+          ['INVOICE_PAID', requestId, null],
+          ['SUBSCRIPTION_RENEWED', requestId, null],
+        ]),
+      );
     });
 
-    it('the same signed body twice: one payment; the second outcome is DUPLICATE', async () => {
+    it('the same signed body twice: one payment; the replay leaves the event APPLIED', async () => {
       const inv = await checkout();
       await pay(inv.id).expect(200);
       const id = randomUUID();
       const raw = webhookBody({ id, reference: refOf(inv.id, 1), amountKes: inv.amountKes });
       await postWebhook(raw).expect(200);
-      expect(await event(id)).toMatchObject({ outcome: 'APPLIED' });
+      const first = await event(id);
+      expect(first).toMatchObject({ outcome: 'APPLIED' });
       await postWebhook(raw).expect(200);
       expect(await payments()).toHaveLength(1);
-      expect(await event(id)).toMatchObject({ outcome: 'DUPLICATE' });
+      // DUPLICATE is the replay's own outcome (returned and logged); the row keeps what happened.
+      expect(await event(id)).toMatchObject({ outcome: 'APPLIED', updatedAt: first!.updatedAt });
+    });
+
+    it('a replay after a lost outcome update (row still RECEIVED) writes the original outcome', async () => {
+      const inv = await checkout();
+      await pay(inv.id).expect(200);
+      await pay(inv.id, { method: 'MPESA' }).expect(200);
+      const a = randomUUID();
+      const b = randomUUID();
+      const rawA = webhookBody({ id: a, reference: refOf(inv.id, 1), amountKes: inv.amountKes, method: 'CARD' });
+      const rawB = webhookBody({ id: b, reference: refOf(inv.id, 2), amountKes: inv.amountKes });
+      await postWebhook(rawA).expect(200);
+      await postWebhook(rawB).expect(200);
+      // Simulate a crash between the tenant commit and the outcome update.
+      await ctx.owner.$executeRaw`UPDATE payment_events SET outcome = 'RECEIVED' WHERE provider = 'fake' AND "eventId" IN (${a}, ${b})`;
+      expect(await event(a)).toMatchObject({ outcome: 'RECEIVED' });
+
+      await postWebhook(rawA).expect(200);
+      await postWebhook(rawB).expect(200);
+      expect(await payments()).toHaveLength(2);
+      expect(await event(a)).toMatchObject({ outcome: 'APPLIED' });
+      expect(await event(b)).toMatchObject({ outcome: 'UNAPPLIED' });
     });
 
     it('two attempts both paid (two event ids): one applied, the other recorded UNAPPLIED', async () => {
