@@ -1,6 +1,14 @@
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
 import { syncReferenceSchema, type RoleValue, type SyncReference } from '@raseed/shared';
+import { Prisma } from '@prisma/client';
+import { CustomFieldsService } from '../src/custom-fields/custom-fields.service';
+import { MovementsService } from '../src/movements/movements.service';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { ProjectListsService } from '../src/project-lists/project-lists.service';
+import { SyncReferenceService } from '../src/sync/sync-reference.service';
+import { TransfersService } from '../src/transfers/transfers.service';
+import { ValuationService } from '../src/valuation/valuation.service';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { forgeAccess } from './helpers/tenants';
 
@@ -11,6 +19,23 @@ const DEVICE = 'device-x';
 const PERF_BUDGET_MS = 1_000;
 
 const perf = process.env.SKIP_PERF === '1' ? it.skip : it;
+type AnyFn = (...args: unknown[]) => unknown;
+
+/** Wraps an instance method to sum the time spent in it (the imports-perf pattern). */
+function timeMethod<T extends object>(target: T, name: keyof T & string) {
+  const stats = { calls: 0, ms: 0 };
+  const original = (target[name] as (...args: unknown[]) => Promise<unknown>).bind(target);
+  jest.spyOn(target, name as never).mockImplementation((async (...args: unknown[]) => {
+    const t0 = performance.now();
+    try {
+      return await original(...args);
+    } finally {
+      stats.calls += 1;
+      stats.ms += performance.now() - t0;
+    }
+  }) as never);
+  return stats;
+}
 
 interface Company {
   companyId: string;
@@ -39,6 +64,7 @@ describe('sync reference snapshot', () => {
     app = ctx.app;
   });
   afterAll(() => ctx.close());
+  afterEach(() => jest.restoreAllMocks());
 
   const http = () => request(app.getHttpServer());
   const post = (path: string, body: object, t: string) => http().post(path).set('authorization', `Bearer ${t}`).send(body);
@@ -345,10 +371,47 @@ describe('sync reference snapshot', () => {
       }),
     });
 
+    // Where the time goes, logged on every run: each snapshot part, the whole service, and the request
+    // around it (interceptor, transaction, serialisation). The raw SQL each request runs is captured so
+    // an over-budget run can print its plans (below): a slow environment is diagnosed from the log.
+    const timing = {
+      snapshot: timeMethod(ctx.app.get(SyncReferenceService, { strict: false }), 'snapshot'),
+      balances: timeMethod(ctx.app.get(ValuationService, { strict: false }), 'ledgerQuantities'),
+      returnable: timeMethod(ctx.app.get(MovementsService, { strict: false }), 'returnableIssuesIn'),
+      transfers: timeMethod(ctx.app.get(TransfersService, { strict: false }), 'inTransitTo'),
+      lists: timeMethod(ctx.app.get(ProjectListsService, { strict: false }), 'listsOf'),
+      fields: timeMethod(ctx.app.get(CustomFieldsService, { strict: false }), 'listActive'),
+    };
+    const rawSql = new Map<string, { sql: Prisma.Sql; ms: number; calls: number }>();
+    const prisma = ctx.app.get(PrismaService, { strict: false });
+    const dbGetter = Object.getOwnPropertyDescriptor(PrismaService.prototype, 'db')!.get!;
+    jest.spyOn(prisma, 'db', 'get').mockImplementation(function (this: PrismaService) {
+      const db = dbGetter.call(this) as Record<string, unknown>;
+      return new Proxy(db, {
+        get(target, prop) {
+          const value = Reflect.get(target, prop, target) as unknown;
+          if (prop !== '$queryRaw' || typeof value !== 'function') return typeof value === 'function' ? (value as AnyFn).bind(target) : value;
+          return async (strings: TemplateStringsArray, ...values: unknown[]) => {
+            const sql = Prisma.sql(strings, ...values);
+            const t0 = performance.now();
+            try {
+              return await (value as AnyFn).call(target, strings, ...values);
+            } finally {
+              const key = sql.sql.replace(/\s+/g, ' ').slice(0, 80);
+              const entry = rawSql.get(key) ?? { sql, ms: 0, calls: 0 };
+              entry.ms += performance.now() - t0;
+              entry.calls += 1;
+              rawSql.set(key, entry);
+            }
+          };
+        },
+      }) as never;
+    });
+
     await get('/sync/reference', a.sm).expect(200); // warm-up: the first request pays for connection and plan setup
-    // Best of three, all logged: in two of four full e2e runs a single timed request took 1.5-2 s,
-    // where alone and in the other runs it took 80-120 ms. A slow plan or query would be slow all
-    // three times and still fail; a one-off stall of the machine does not.
+    for (const t of Object.values(timing)) Object.assign(t, { calls: 0, ms: 0 });
+    for (const entry of rawSql.values()) Object.assign(entry, { calls: 0, ms: 0 });
+    // Best of three, all logged, against machine noise; a slow plan or query is slow all three times.
     const runs: { ms: number; res: request.Response }[] = [];
     for (let k = 0; k < 3; k++) {
       const t0 = performance.now();
@@ -359,11 +422,56 @@ describe('sync reference snapshot', () => {
     const res = runs[0]!.res;
     // eslint-disable-next-line no-console -- the measured time is this spec's output (D-045, B8)
     console.log(`[perf] GET /sync/reference 2,000 items x 5 projects: best ${ms} ms of [${runs.map((r) => r.ms).join(', ')}] (budget ${PERF_BUDGET_MS}), ${Math.round(res.text.length / 1024)} KiB`);
+    const per = (t: { ms: number }) => Math.round(t.ms / runs.length);
+    const parts = per(timing.balances) + per(timing.returnable) + per(timing.transfers) + per(timing.lists) + per(timing.fields);
+    // eslint-disable-next-line no-console -- the breakdown is this spec's diagnosis (D-045)
+    console.log(
+      `[perf] per request (mean of ${runs.length}): request ${Math.round(runs.reduce((n, r) => n + r.ms, 0) / runs.length)} ms, snapshot ${per(timing.snapshot)} ms ` +
+        `(balances ${per(timing.balances)}, returnable ${per(timing.returnable)}, transfers ${per(timing.transfers)}, lists ${per(timing.lists)}, fields ${per(timing.fields)}, ` +
+        `projects/company/items ${per(timing.snapshot) - parts}); raw SQL: ${[...rawSql].map(([k, e]) => `${Math.round(e.ms / runs.length)} ms "${k}"`).join('; ')}`,
+    );
+    if (ms >= PERF_BUDGET_MS) {
+      // Over budget: the plans of the raw SQL as the app role runs it, and the planner's view of the tables.
+      const sm = await ctx.owner.user.findFirstOrThrow({ where: { companyId, role: 'STORES_MANAGER' } });
+      const plans = await prisma.runInTenant({ companyId, userId: sm.id, role: 'STORES_MANAGER', homeProjectId: sm.homeProjectId }, async (db) => {
+        const out: string[] = [];
+        for (const [key, { sql }] of rawSql) {
+          const rows = await db.$queryRawUnsafe<{ 'QUERY PLAN': string }[]>(`EXPLAIN (ANALYZE, BUFFERS) ${sql.text}`, ...sql.values);
+          out.push(`-- ${key}\n${rows.map((r) => r['QUERY PLAN']).join('\n')}`);
+        }
+        return out;
+      });
+      const stats = await ctx.owner.$queryRawUnsafe(
+        `SELECT c.relname, c.reltuples::float8 AS reltuples, c.relpages, s.n_live_tup::int AS n_live_tup, s.last_analyze, s.last_autoanalyze, s.autoanalyze_count::int AS autoanalyze_count
+         FROM pg_class c JOIN pg_stat_user_tables s ON s.relid = c.oid
+         WHERE c.relname IN ('movements', 'item_balances', 'items', 'projects', 'transfers', 'project_list_entries', 'field_definitions')`,
+      );
+      // eslint-disable-next-line no-console -- the over-budget diagnosis (D-045)
+      console.log(`[perf] OVER BUDGET. Table statistics:\n${JSON.stringify(stats, null, 1)}\n[perf] Plans:\n${plans.join('\n\n')}`);
+    }
 
     const snap = syncReferenceSchema.parse(res.body);
     expect(snap.items).toHaveLength(2_000);
     expect(snap.balances).toHaveLength(10_000);
     expect(snap.returnableIssues).toHaveLength(2_000);
     expect(ms).toBeLessThan(PERF_BUDGET_MS);
+
+    // The same snapshot with Postgres JIT forced on, as it is wherever the planner's estimate passes
+    // `jit_above_cost` (CI's fresh statistics did). A query that rescans a subplan per row pays for JIT
+    // on every rescan: the first returnable-issues query took 1.9 s here, against 2.8 s in CI.
+    jest.restoreAllMocks();
+    const sm = await ctx.owner.user.findFirstOrThrow({ where: { companyId, role: 'STORES_MANAGER' } });
+    const service = ctx.app.get(SyncReferenceService, { strict: false });
+    const jit = await prisma.runInTenant({ companyId, userId: sm.id, role: 'STORES_MANAGER', homeProjectId: sm.homeProjectId }, async (db) => {
+      const available = (await db.$queryRawUnsafe<{ available: boolean }[]>('SELECT pg_jit_available() AS available'))[0]?.available ?? false;
+      await db.$executeRawUnsafe('SET LOCAL jit = on');
+      await db.$executeRawUnsafe('SET LOCAL jit_above_cost = 0');
+      const t0 = performance.now();
+      await service.snapshot();
+      return { available, ms: Math.round(performance.now() - t0) };
+    });
+    // eslint-disable-next-line no-console -- the measured time is this spec's output (D-045)
+    console.log(`[perf] snapshot with JIT forced (jit available: ${jit.available}): ${jit.ms} ms (budget ${PERF_BUDGET_MS})`);
+    expect(jit.ms).toBeLessThan(PERF_BUDGET_MS);
   });
 });
