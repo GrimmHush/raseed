@@ -132,6 +132,10 @@ export class ProjectsService {
     // Everything compared or audited below is read after it.
     const { extraSeats } = input;
     if (extraSeats !== undefined) {
+      // Lock order (BillingService.applyPayment): the subscription row before the company lock. The
+      // read-only gate has already resolved it for this write route; resolving again here keeps a
+      // boundary crossed since then from being written through while the company lock is held.
+      await this.subscriptions.current();
       const { previous } = await this.entitlements.assertExtraSeatsFit(id, extraSeats);
       // D-050: outside the trial a raise is bought (POST /billing/extra-seats), not edited. Decided
       // from the value read under the lock, and from the effective status, not the stored one.

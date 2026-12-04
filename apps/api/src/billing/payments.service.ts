@@ -87,7 +87,7 @@ export class PaymentsService {
         method: input.method,
         ...(input.phone ? { phone: input.phone } : {}),
         email,
-        callbackUrl: `${getEnv().PUBLIC_WEB_URL.replace(/\/+$/, '')}/billing?ref=${encodeURIComponent(reference)}`,
+        callbackUrl: `${getEnv().PUBLIC_WEB_URL.replace(/\/+$/, '')}/settings/billing?ref=${encodeURIComponent(reference)}`,
       };
     });
 

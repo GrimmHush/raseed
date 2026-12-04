@@ -1,9 +1,11 @@
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
+import { request as httpRequest, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { RequestMethod } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { DiscoveryModule, DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
-import { DAY_MS, ERROR_CODES, meSubscriptionSchema, Role, TRIAL_DAYS, type RoleValue } from '@raseed/shared';
+import { DAY_MS, ERROR_CODES, IMPORT_MAX_FILE_BYTES, meSubscriptionSchema, Role, TRIAL_DAYS, type RoleValue } from '@raseed/shared';
 import { IS_PUBLIC_KEY } from '../src/auth/decorators/public.decorator';
 import { ROLES_KEY } from '../src/auth/decorators/roles.decorator';
 import { classifyAccess, marksOf, type SubscriptionAccess } from '../src/billing/subscription-access.decorators';
@@ -30,6 +32,8 @@ const NOT_WRITE_ALLOWLIST = [
   'POST /billing/checkout',
   'POST /billing/cancel',
   'POST /billing/export-request',
+  // D-049 (I2, final review): archiving only reduces usage; a lapsed company must free a slot to renew smaller.
+  'POST /projects/:id/archive',
   // D-052 (Task 5b): paying is what a read-only company needs most; the provider-facing routes are @Public.
   'POST /billing/invoices/:id/pay',
   'POST /billing/webhooks/:provider', // @Public: a provider's webhook, signature-verified
@@ -277,6 +281,60 @@ describe('READ_ONLY enforcement (D-049)', () => {
         .field('kind', 'ITEMS')
         .attach('file', Buffer.from('not a workbook'), 'catalog.xlsx');
       refused(res);
+      expect(await ctx.owner.importJob.count({ where: { companyId } })).toBe(0);
+    });
+
+    it('L1: an upload over the 5 MB limit is refused 403 SUBSCRIPTION_READ_ONLY, not 413: the gate answers before the body is read', async () => {
+      // A raw request that declares the whole multipart length but sends only its first 64 KB, then waits. The
+      // answer can only arrive if the gate refuses before multer reads the body: reading the body would wait for
+      // bytes that never come, and multer's limit would answer 413 only after 5 MB.
+      const boundary = 'raseed-l1-boundary';
+      const CRLF = String.fromCharCode(13, 10);
+      const head = Buffer.from(
+        [
+          `--${boundary}`,
+          'Content-Disposition: form-data; name="kind"',
+          '',
+          'ITEMS',
+          `--${boundary}`,
+          'Content-Disposition: form-data; name="file"; filename="catalog.xlsx"',
+          'Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          '',
+          '',
+        ].join(CRLF),
+      );
+      const fileBytes = IMPORT_MAX_FILE_BYTES + 1024 * 1024;
+      const tail = Buffer.from(`${CRLF}--${boundary}--${CRLF}`);
+      const server = ctx.app.getHttpServer() as Server;
+      if (!server.listening) await new Promise<void>((resolve) => server.listen(0, resolve));
+      const { port } = server.address() as AddressInfo;
+      const answer = await new Promise<{ status: number; body: unknown }>((resolve, reject) => {
+        const req = httpRequest({
+          host: '127.0.0.1',
+          port,
+          method: 'POST',
+          path: '/imports',
+          headers: {
+            Authorization: `Bearer ${tokens.STORES_MANAGER}`,
+            'Content-Type': `multipart/form-data; boundary=${boundary}`,
+            'Content-Length': String(head.length + fileBytes + tail.length),
+          },
+        });
+        const timer = setTimeout(() => { req.destroy(); reject(new Error('no answer before the body was sent: the body is read before the gate')); }, 10_000);
+        req.on('response', (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => chunks.push(c));
+          res.on('end', () => {
+            clearTimeout(timer);
+            req.destroy();
+            resolve({ status: res.statusCode ?? 0, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) });
+          });
+        });
+        req.on('error', (e) => { clearTimeout(timer); reject(e); });
+        req.write(head);
+        req.write(Buffer.alloc(64 * 1024, 0x41)); // the rest of the declared body is never sent
+      });
+      expect(answer).toEqual({ status: 403, body: { code: ERROR_CODES.SUBSCRIPTION_READ_ONLY, details: { status } } });
       expect(await ctx.owner.importJob.count({ where: { companyId } })).toBe(0);
     });
 

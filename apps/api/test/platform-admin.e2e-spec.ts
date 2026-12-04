@@ -313,6 +313,37 @@ describe('platform admin (D-053)', () => {
       expect((await ctx.owner.subscription.findFirstOrThrow({ where: { companyId } })).status).toBe('TRIALING');
     });
 
+    it('M2: refuses a paidAt more than 5 minutes in the future: 422 VALIDATION_FAILED on paidAt, nothing recorded', async () => {
+      const token = await adminToken();
+      const body = { withMigration: false, amountKes: 20_000, reference: 'FUTURE-FEE' };
+      const res = await bearer(http().post(`/platform/companies/${companyId}/setup-fee`), token)
+        .send({ ...body, paidAt: new Date(T0.getTime() + 5 * 60_000 + 1_000).toISOString() })
+        .expect(422);
+      expect(res.body).toEqual({ code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'paidAt', code: 'custom' }] } });
+      expect(await ctx.owner.invoice.count({ where: { companyId } })).toBe(0);
+      expect(await ctx.owner.payment.count()).toBe(0);
+      await bearer(http().post(`/platform/companies/${companyId}/setup-fee`), token)
+        .send({ ...body, paidAt: new Date(T0.getTime() + 4 * 60_000).toISOString() })
+        .expect(201);
+    });
+
+    it('M2: a second setup fee with the same reference for the company is 409 SETUP_FEE_ALREADY_RECORDED', async () => {
+      const token = await adminToken();
+      const body = { withMigration: false, amountKes: 20_000, reference: 'EQUITY-77', paidAt: T0.toISOString() };
+      const first = invoiceSchema.parse((await bearer(http().post(`/platform/companies/${companyId}/setup-fee`), token).send(body).expect(201)).body);
+      const res = await bearer(http().post(`/platform/companies/${companyId}/setup-fee`), token).send(body).expect(409);
+      expect(res.body).toEqual({ code: ERROR_CODES.SETUP_FEE_ALREADY_RECORDED, details: { reference: 'EQUITY-77', invoiceId: first.id } });
+      expect(await ctx.owner.invoice.count({ where: { companyId, kind: 'SETUP_FEE' } })).toBe(1);
+      expect(await ctx.owner.payment.count({ where: { companyId } })).toBe(1);
+
+      // A manual subscription payment carrying the same bank reference is not a setup fee: it does not block.
+      const inv = invoiceSchema.parse((await bearer(http().post('/billing/checkout'), founder).send({ planId: 'BASIC', interval: 'MONTHLY' }).expect(201)).body);
+      await bearer(http().post(`/platform/companies/${companyId}/payments`), token)
+        .send({ invoiceId: inv.id, amountKes: inv.amountKes, method: 'BANK_TRANSFER', reference: 'EQUITY-78', paidAt: T0.toISOString() })
+        .expect(200);
+      await bearer(http().post(`/platform/companies/${companyId}/setup-fee`), token).send({ ...body, reference: 'EQUITY-78' }).expect(201);
+    });
+
     it('takes the amount entered, not a constant; an unknown company is 404', async () => {
       const token = await adminToken();
       const res = await bearer(http().post(`/platform/companies/${companyId}/setup-fee`), token)

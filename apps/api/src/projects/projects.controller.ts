@@ -8,6 +8,7 @@ import {
 } from '@raseed/shared';
 import { z } from 'zod';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { AllowWhenReadOnly } from '../billing/subscription-access.decorators';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { ProjectsService } from './projects.service';
 
@@ -44,8 +45,14 @@ export class ProjectsController {
     return this.projects.update(id, body);
   }
 
+  /**
+   * D-049 exemption (I2, final M6 review): a READ_ONLY or CANCELLED company renewing on a smaller plan is
+   * told to archive projects first (PLAN_DOWNGRADE_BLOCKED). Archiving only reduces usage and never
+   * deletes data, so the read-only gate lets it through. Still MANAGEMENT only.
+   */
   @Post(':id/archive')
   @Roles(Role.MANAGEMENT)
+  @AllowWhenReadOnly()
   @HttpCode(201)
   archive(@Param('id', idParam) id: string) {
     return this.projects.archive(id);

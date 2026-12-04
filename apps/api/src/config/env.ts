@@ -73,7 +73,8 @@ const envSchema = z
     /**
      * The payment provider (D-052). Unset (or empty): none -- the pay endpoint answers
      * PAYMENT_PROVIDER_UNAVAILABLE and only manual payments work. `fake` is for development and
-     * tests and is refused in production; `paystack` is the first real provider (Task 5c).
+     * tests, refused unless NODE_ENV is explicitly `development` or `test` (`parseEnv`); `paystack` is the
+     * first real provider (Task 5c).
      */
     PAYMENT_PROVIDER: z.preprocess((v) => (v === '' ? undefined : v), z.enum(['fake', 'paystack']).optional()),
     /** HMAC-SHA256 key of the fake provider's webhooks. Required when PAYMENT_PROVIDER=fake. */
@@ -90,10 +91,7 @@ const envSchema = z
       // D-053: one secret for both realms would let a token cross between them.
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['PLATFORM_JWT_SECRET'], message: 'must differ from JWT_ACCESS_SECRET and JWT_REFRESH_SECRET' });
     }
-    if (v.PAYMENT_PROVIDER === 'fake' && v.NODE_ENV === 'production') {
-      // D-052: the fake provider marks invoices paid on request. It must never serve real tenants.
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['PAYMENT_PROVIDER'], message: 'fake is refused when NODE_ENV=production' });
-    }
+    // The fake provider's NODE_ENV rule is in parseEnv: it needs the raw value, before the default.
     if (v.PAYMENT_PROVIDER === 'fake' && !v.FAKE_PAYMENT_SECRET) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['FAKE_PAYMENT_SECRET'], message: 'required when PAYMENT_PROVIDER=fake' });
     }
@@ -104,14 +102,24 @@ const envSchema = z
 
 export type Env = z.infer<typeof envSchema>;
 
+/**
+ * D-052 (M6 final review, M6): the fake provider marks invoices paid on request, so it must never serve real
+ * tenants. It is allowed only when NODE_ENV is EXPLICITLY `development` or `test` in the source, not merely
+ * "not production": the schema defaults an unset NODE_ENV to development, and a real host that forgot the
+ * variable must not boot with it. Read from the raw source, because the parsed value carries that default.
+ */
+const FAKE_PROVIDER_NODE_ENVS: ReadonlySet<string> = new Set(['development', 'test']);
+
 export function parseEnv(source: NodeJS.ProcessEnv | Record<string, string | undefined>): Env {
   const result = envSchema.safeParse(source);
-  if (result.success) return result.data;
-
   // Boot must fail with every problem listed, not just the first, so a
   // misconfigured deploy is fixed in one pass. Values are never printed --
   // these are secrets.
-  const lines = result.error.issues.map((i) => `  ${i.path.join('.') || '(root)'}: ${i.message}`);
+  const lines = result.success ? [] : result.error.issues.map((i) => `  ${i.path.join('.') || '(root)'}: ${i.message}`);
+  if (source.PAYMENT_PROVIDER === 'fake' && !FAKE_PROVIDER_NODE_ENVS.has(source.NODE_ENV ?? '')) {
+    lines.push('  PAYMENT_PROVIDER: fake is refused unless NODE_ENV is explicitly development or test (never in production)');
+  }
+  if (result.success && lines.length === 0) return result.data;
   throw new Error(`Invalid environment configuration:\n${lines.join('\n')}`);
 }
 

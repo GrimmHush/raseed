@@ -101,6 +101,9 @@ const en = {
     generated: 'Generated',
     noRows: 'No rows for these filters.',
     inactive: 'Inactive',
+    /** The audit log's actor when no company user acted (M7): the clock or a webhook, or a platform admin. */
+    system: 'System',
+    platformAdmin: 'Platform admin',
     assetCondition: {
       GOOD: 'Good',
       NEEDS_MAINTENANCE: 'Needs maintenance',
@@ -306,6 +309,8 @@ const ar: ReportLabels = {
     generated: 'تاريخ الإنشاء',
     noRows: 'لا توجد بيانات لهذه المرشحات.',
     inactive: 'غير نشط',
+    system: 'النظام',
+    platformAdmin: 'مسؤول المنصة',
     assetCondition: {
       GOOD: 'جيد',
       NEEDS_MAINTENANCE: 'يحتاج صيانة',
@@ -449,4 +454,15 @@ export function localName(
 /** An audit action's label in the reader's language; a code with no label is shown as is. */
 export function auditActionLabel(labels: ReportLabels, code: string): string {
   return (labels.auditActions as Record<string, string>)[code] ?? code;
+}
+
+/**
+ * M7 (M6 final review): who an audit row names. A company user by name; with no user, a platform admin's
+ * action (its `after` carries `platformAdminId`, D-053) or else the system (the subscription clock, a payment
+ * webhook).
+ */
+export function auditActorLabel(labels: ReportLabels, actorName: string | null, after: unknown): string {
+  if (actorName !== null) return actorName;
+  const byAdmin = typeof after === 'object' && after !== null && typeof (after as Record<string, unknown>).platformAdminId === 'string';
+  return byAdmin ? labels.words.platformAdmin : labels.words.system;
 }

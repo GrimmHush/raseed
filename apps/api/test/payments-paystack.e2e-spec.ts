@@ -129,7 +129,8 @@ describe('payments through Paystack (D-052, Task 5c)', () => {
         amount: inv.amountKes * 100,
         currency: 'KES',
         reference: ref,
-        callback_url: `${process.env.PUBLIC_WEB_URL!.replace(/\/+$/, '')}/billing?ref=${ref}`,
+        // I1 (final review): the web's billing page is /settings/billing; there is no /billing route.
+        callback_url: `${process.env.PUBLIC_WEB_URL!.replace(/\/+$/, '')}/settings/billing?ref=${ref}`,
         channels: ['card'],
       });
       expect(await attempts(inv.id)).toEqual([expect.objectContaining({ provider: 'paystack', providerRef: ref })]);
