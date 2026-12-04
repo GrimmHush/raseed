@@ -188,7 +188,7 @@ async function sheetHtml(buffer: Buffer, lang: Lang, fileName: string): Promise<
 async function signIn(page: Page, lang: Lang, who: Credentials): Promise<void> {
   const copy = COPY[lang];
   await page.goto('/login');
-  // The login screen speaks the browser's stored choice (Arabic by default), whichever language is next.
+  // The login screen speaks the browser's stored choice (Arabic here: the config pins it), whichever language is next.
   const auth = (await page.locator('html').getAttribute('lang')) === 'en' ? enAuth : arAuth;
   await page.getByLabel(auth.login.identifier, { exact: true }).fill(who.email);
   await page.getByLabel(auth.login.password, { exact: true }).fill(who.password);

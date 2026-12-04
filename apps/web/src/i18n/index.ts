@@ -48,7 +48,7 @@ function isLocale(value: unknown): value is LocaleValue {
   return typeof value === 'string' && (LOCALES as readonly string[]).includes(value);
 }
 
-/** Stored choice wins; otherwise Arabic, matching Company.defaultLocale. */
+/** Stored choice wins; otherwise English (spec 2026-12-04). */
 export function detectLocale(): LocaleValue {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
@@ -56,7 +56,7 @@ export function detectLocale(): LocaleValue {
   } catch {
     // Private mode or blocked storage: fall through to the default.
   }
-  return Locale.AR;
+  return Locale.EN;
 }
 
 export function applyDocumentDirection(locale: LocaleValue): void {

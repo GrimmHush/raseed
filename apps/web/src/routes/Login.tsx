@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { loginSchema } from '@raseed/shared';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
@@ -15,7 +15,7 @@ const loginFormSchema = loginSchema.omit({ deviceId: true });
 
 export function Login() {
   const { t } = useTranslation(['auth', 'common']);
-  const { login, loading, notice } = useAuth();
+  const { login, loading, notice, session, restoring } = useAuth();
   const { forCode, forError, forIssues } = useErrorText();
   const navigate = useNavigate();
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -44,6 +44,8 @@ export function Login() {
       setFormError(forError(error));
     }
   }
+
+  if (session && !restoring) return <Navigate to="/" replace />;
 
   return (
     <AuthScreen

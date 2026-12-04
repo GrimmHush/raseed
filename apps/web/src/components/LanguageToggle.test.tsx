@@ -9,6 +9,7 @@ import { LanguageToggle } from './LanguageToggle';
 describe('LanguageToggle', () => {
   beforeEach(async () => {
     localStorage.clear();
+    localStorage.setItem('raseed.locale', 'ar'); // written Arabic-first; the product default is English
     await initI18n();
     stubApi();
   });

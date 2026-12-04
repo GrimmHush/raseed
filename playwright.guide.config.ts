@@ -22,6 +22,7 @@ export default defineConfig({
       viewport: { width: 1280, height: 800 },
       deviceScaleFactor: 1,
       locale: lang,
+      storageState: './e2e/arabic-first.storage.json',
       launchOptions: { args: [`--lang=${lang}`] },
     },
   })),

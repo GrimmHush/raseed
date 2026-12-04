@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as auth from '../auth/AuthProvider';
 import { AuthProvider } from '../auth/AuthProvider';
@@ -25,6 +25,7 @@ const okSession = reply(200, {
 describe('Login', () => {
   beforeEach(async () => {
     localStorage.clear();
+    localStorage.setItem('raseed.locale', 'ar'); // written Arabic-first; the product default is English
     await initI18n();
   });
   afterEach(() => {
@@ -32,8 +33,9 @@ describe('Login', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders the Arabic heading by default', async () => {
+  it('renders the Arabic heading when Arabic is chosen', async () => {
     stubApi();
+    await setLocale('ar');
     renderLogin();
     expect(await screen.findByRole('heading', { name: 'تسجيل الدخول', level: 1 })).toBeInTheDocument();
   });
@@ -72,7 +74,8 @@ describe('Login', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
 
     await waitFor(() => expect(callsTo(api, '/auth/login')).toHaveLength(1));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Log in' })).not.toBeDisabled());
+    // A signed-in Login redirects away, so settling means the form is gone.
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument());
     expect(JSON.stringify({ ...localStorage })).not.toContain('secret-access-token');
   });
 
@@ -90,6 +93,7 @@ describe('Login', () => {
 
   it('shows the Arabic text for the same code, not the generic error', async () => {
     stubApi({ '/auth/login': reply(401, { code: 'INVALID_CREDENTIALS' }) });
+    await setLocale('ar');
     renderLogin();
 
     await userEvent.type(screen.getByLabelText('البريد الإلكتروني أو الهاتف'), 'saif@example.com');
@@ -118,6 +122,7 @@ describe('Login', () => {
 
   it('does not force an email keyboard on a field that also takes a phone number', async () => {
     stubApi();
+    await setLocale('ar');
     renderLogin();
     expect(await screen.findByLabelText('البريد الإلكتروني أو الهاتف')).not.toHaveAttribute('inputmode', 'email');
   });
@@ -134,5 +139,22 @@ describe('Login', () => {
     });
     renderLogin();
     expect(await screen.findByRole('alert')).toHaveTextContent(text);
+  });
+
+  it('sends a signed-in user to the dashboard', async () => {
+    vi.spyOn(auth, 'useAuth').mockReturnValue({
+      session: { accessToken: 't', user: { id: 'u', name: 'Saif', role: 'MANAGEMENT', locale: 'en', homeProjectId: null }, company: { id: 'c', name: 'X', defaultLocale: 'en' } },
+      loading: false, restoring: false, offline: false, notice: null,
+      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(),
+    } as unknown as ReturnType<typeof auth.useAuth>);
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route path="/" element={<p>home</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('home')).toBeInTheDocument();
   });
 });
