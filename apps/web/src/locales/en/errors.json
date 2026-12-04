@@ -66,5 +66,6 @@
   "SYNC_ID_CONFLICT": "This entry's id was already used, so it may already be recorded. Check the item card before you enter it again.",
   "REQUEST_TOO_LARGE": "This request was too large for the server to accept.",
   "SYNC_STUCK": "The server did not accept this entry after several tries, so it was set aside to let your other entries sync. Retry sends it again; if it keeps failing, discard it and enter it again.",
+  "USER_CHANGED": "Another account signed in on this phone (in another tab), so this was not recorded. Check who is signed in, then enter it again.",
   "NETWORK": "No connection. Check your network and try again."
 }

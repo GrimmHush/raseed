@@ -88,6 +88,29 @@ describe('TransferDetail offline (D-046, Task 5)', () => {
     expect(command!.payload).toEqual({ transferId: T1, ...body });
   });
 
+  it('online: a receive refused because the session became another user’s is not replayed and not queued (Ruling F-2)', async () => {
+    let switched = false;
+    const ali = reply(200, { accessToken: 't2', user: { id: 'u2', name: 'Ali', role: 'STOREKEEPER', locale: 'en', homeProjectId: P1 }, company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: 'Africa/Nairobi' } });
+    const saif = sessionReply('STOREKEEPER');
+    const { mock } = render_({
+      '/auth/refresh': () => (switched ? ali : saif),
+      '/sync/reference': reply(200, referenceData()),
+      '/sync/commands': reply(200, { results: [] }),
+      [`/transfers/${T1}`]: reply(200, incoming),
+      [`/transfers/${T1}/receive`]: () => {
+        switched = true;
+        return reply(401, { code: 'UNAUTHENTICATED' });
+      },
+    });
+    const u = userEvent.setup();
+    await screen.findByLabelText(/Cement/);
+    await u.click(screen.getByRole('button', { name: 'Confirm receipt' }));
+    expect(await screen.findByText(/Another account signed in on this phone/)).toBeInTheDocument();
+    expect(posts(mock, `/transfers/${T1}/receive`)).toHaveLength(1);
+    expect(await listMine('u')).toHaveLength(0);
+    expect(await listMine('u2')).toHaveLength(0);
+  });
+
   it('once the queued receipt has synced, the transfer is read again and the form does not come back', async () => {
     let reads = 0;
     const done = { ...incoming, status: 'RECEIVED', canReceive: false, canCancel: false, receivedAt: new Date().toISOString(), receivedBy: { id: 'u', name: 'Saif' }, lines: [{ ...incoming.lines[0]!, receivedQty: '10', shortQty: '0', shortValue: '0.00' }] };

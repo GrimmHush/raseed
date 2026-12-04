@@ -533,15 +533,18 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
         if (!(await queue(built.type, built.body, id, true))) return;
       } else {
         const body = offlineCtx ? { ...built.body, clientCommandId: id } : built.body;
+        // Ruling F-2: sent only as the user who submitted it. A session that has become another user's refuses it
+        // with USER_CHANGED (shown, nothing queued) rather than recording it under their name.
+        const as = userId ? { expectUserId: userId } : undefined;
         let unreachable = false;
         const ok = await send(() => {
           switch (built.type) {
-            case MovementType.ISSUE: return api.createIssue(body as IssueBody);
-            case MovementType.RECEIPT: return api.createReceipt(body as ReceiptBody);
-            case MovementType.RETURN_FROM_SITE: return api.createReturnFromSite(body as ReturnFromSiteBody);
-            case MovementType.RETURN_TO_SUPPLIER: return api.createReturnToSupplier(body as ReturnToSupplierBody);
-            case MovementType.ADJUSTMENT: return api.createAdjustment(body as AdjustmentBody);
-            default: return api.createOpeningBalance(body as OpeningBalanceBody);
+            case MovementType.ISSUE: return api.createIssue(body as IssueBody, as);
+            case MovementType.RECEIPT: return api.createReceipt(body as ReceiptBody, as);
+            case MovementType.RETURN_FROM_SITE: return api.createReturnFromSite(body as ReturnFromSiteBody, as);
+            case MovementType.RETURN_TO_SUPPLIER: return api.createReturnToSupplier(body as ReturnToSupplierBody, as);
+            case MovementType.ADJUSTMENT: return api.createAdjustment(body as AdjustmentBody, as);
+            default: return api.createOpeningBalance(body as OpeningBalanceBody, as);
           }
         }, offlineCtx ? () => { unreachable = true; } : undefined);
         if (unreachable) {

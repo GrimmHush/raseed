@@ -637,12 +637,14 @@ export function createApi(fetcher: Fetcher) {
     /** A blank or null name clears it; an omitted field is left as it is. */
     updateItem: (id: string, input: UpdateItemInput) => fetcher<Item>(`/catalog/items/${id}`, json('PATCH', input)),
     createCategory: (input: CreateCategoryInput) => fetcher<Category>('/catalog/categories', json('POST', input)),
-    createReceipt: (input: ReceiptBody) => fetcher<Movement>('/movements/receipt', json('POST', input)),
-    createIssue: (input: IssueBody) => fetcher<Movement>('/movements/issue', json('POST', input)),
-    createOpeningBalance: (input: OpeningBalanceBody) => fetcher<Movement>('/movements/opening-balance', json('POST', input)),
-    createReturnFromSite: (input: ReturnFromSiteBody) => fetcher<Movement>('/movements/return-from-site', json('POST', input)),
-    createReturnToSupplier: (input: ReturnToSupplierBody) => fetcher<Movement>('/movements/return-to-supplier', json('POST', input)),
-    createAdjustment: (input: AdjustmentBody) => fetcher<Movement>('/movements/adjustment', json('POST', input)),
+    // An entry POST carries `expectUserId` (the session user at submit, Ruling F-2): a session that became another
+    // user's (a sign-in in another tab, adopted by a token refresh) refuses it with USER_CHANGED instead of sending it.
+    createReceipt: (input: ReceiptBody, options?: FetchOptions) => fetcher<Movement>('/movements/receipt', json('POST', input), options),
+    createIssue: (input: IssueBody, options?: FetchOptions) => fetcher<Movement>('/movements/issue', json('POST', input), options),
+    createOpeningBalance: (input: OpeningBalanceBody, options?: FetchOptions) => fetcher<Movement>('/movements/opening-balance', json('POST', input), options),
+    createReturnFromSite: (input: ReturnFromSiteBody, options?: FetchOptions) => fetcher<Movement>('/movements/return-from-site', json('POST', input), options),
+    createReturnToSupplier: (input: ReturnToSupplierBody, options?: FetchOptions) => fetcher<Movement>('/movements/return-to-supplier', json('POST', input), options),
+    createAdjustment: (input: AdjustmentBody, options?: FetchOptions) => fetcher<Movement>('/movements/adjustment', json('POST', input), options),
     returnableIssues: (projectId: string, itemId: string) =>
       fetcher<ReturnableIssue[]>(`/movements/returnable-issues${qs({ projectId, itemId })}`),
     /** Void plus replacement in one step. The API has no single-movement GET, so a caller prefills from the row it already holds. */
@@ -686,7 +688,8 @@ export function createApi(fetcher: Fetcher) {
     transferDestinations: (fromProjectId: string) => fetcher<TransferProjectRef[]>(`/transfers/destinations${qs({ fromProjectId })}`),
     getTransfer: (id: string) => fetcher<TransferView>(`/transfers/${id}`),
     dispatchTransfer: (input: DispatchTransferBody) => fetcher<TransferView>('/transfers', json('POST', input)),
-    receiveTransfer: (id: string, input: ReceiveTransferBody) => fetcher<TransferView>(`/transfers/${id}/receive`, json('POST', input)),
+    receiveTransfer: (id: string, input: ReceiveTransferBody, options?: FetchOptions) =>
+      fetcher<TransferView>(`/transfers/${id}/receive`, json('POST', input), options),
     cancelTransfer: (id: string, input: { reason: string }) => fetcher<TransferView>(`/transfers/${id}/cancel`, json('POST', input)),
     /** JSON `ReportResult` (D-030). Period reports need `from`/`to` company days. */
     getReport: (id: ReportIdValue, params: ReportQuery = {}) => fetcher<ReportResult>(`/reports/${id}${qs({ ...params })}`),
