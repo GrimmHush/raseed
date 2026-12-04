@@ -17,7 +17,8 @@
 # TRUST_PROXY: the chain is client -> Cloudflare edge -> cloudflared (host) -> Docker's port
 # forwarding -> Caddy -> API. The edge appends the client's address to X-Forwarded-For and Caddy
 # appends its peer (Docker's gateway), so the API skips two hops: TRUST_PROXY=2 (measured, see
-# docs/OPERATIONS.md). Every start checks it with a forged X-Forwarded-For and warns if it is wrong.
+# docs/OPERATIONS.md). Every start checks it with a forged X-Forwarded-For (as the platform admin):
+# a forgeable value exits 1, a too-low one is repeated in the final banner.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -99,6 +100,9 @@ if [ ! -f "$SECRETS" ]; then
 fi
 # shellcheck disable=SC1090
 source "$SECRETS"
+if [ -n "${STAGING_TRUST_PROXY:-}" ] && [ "$STAGING_TRUST_PROXY" != "$TRUST_PROXY_DEFAULT" ]; then
+  warn "STAGING_TRUST_PROXY=$STAGING_TRUST_PROXY from your environment overrides the measured $TRUST_PROXY_DEFAULT (unset it to go back)."
+fi
 export STAGING_TRUST_PROXY=${STAGING_TRUST_PROXY:-$TRUST_PROXY_DEFAULT}
 
 if [ ! -f "$OWNER_FILE" ]; then
@@ -133,25 +137,31 @@ old_pid=$(cat "$CF_PID" 2>/dev/null || true)
 if tunnel_alive "$old_pid" && [ -s "$URL_FILE" ]; then
   URL=$(cat "$URL_FILE")
   step "the tunnel is already running (PID $old_pid): $URL"
-  NEW_TUNNEL=0
 else
   step "starting a Cloudflare quick tunnel to $LOCAL_ORIGIN"
   rm -f "$CF_PID" "$URL_FILE"
   : >"$CF_LOG"
   nohup "$CF" tunnel --no-autoupdate --url "$LOCAL_ORIGIN" >"$CF_LOG" 2>&1 </dev/null &
   cf_shell_pid=$!
+  # Any failure before the PID file is written must not leave an orphan tunnel the next run cannot see.
+  abandon_tunnel() { kill "$cf_shell_pid" 2>/dev/null || true; tail -20 "$CF_LOG" >&2; fail "$1"; }
   for _ in $(seq 1 60); do
     URL=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$CF_LOG" | head -1 || true)
     if [ -n "$URL" ] && grep -q 'Registered tunnel connection' "$CF_LOG"; then break; fi
-    kill -0 "$cf_shell_pid" 2>/dev/null || { tail -20 "$CF_LOG" >&2; fail "cloudflared exited (log: $CF_LOG)"; }
+    kill -0 "$cf_shell_pid" 2>/dev/null || abandon_tunnel "cloudflared exited (log: $CF_LOG)"
     sleep 1
   done
   [ -n "$URL" ] && grep -q 'Registered tunnel connection' "$CF_LOG" \
-    || { tail -20 "$CF_LOG" >&2; fail "no registered trycloudflare.com URL within 60 s (log: $CF_LOG)"; }
-  if is_windows; then cat "/proc/$cf_shell_pid/winpid" >"$CF_PID"; else echo "$cf_shell_pid" >"$CF_PID"; fi
+    || abandon_tunnel "no registered trycloudflare.com URL within 60 s (log: $CF_LOG)"
+  # On Windows staging-down.sh needs the Windows PID (taskkill); Git Bash shows it in /proc.
+  cf_pid=$cf_shell_pid
+  if is_windows; then
+    cf_pid=$(cat "/proc/$cf_shell_pid/winpid" 2>/dev/null || true)
+    [ -n "$cf_pid" ] || abandon_tunnel "could not read cloudflared's Windows PID; the tunnel was stopped, rerun this script"
+  fi
+  echo "$cf_pid" >"$CF_PID"
   echo "$URL" >"$URL_FILE"
-  pass "tunnel up: $URL (PID $(cat "$CF_PID"), log $CF_LOG)"
-  NEW_TUNNEL=1
+  pass "tunnel up: $URL (PID $cf_pid, log $CF_LOG)"
 fi
 export STAGING_PUBLIC_URL=$URL
 
@@ -195,31 +205,42 @@ if [ ! -f "$STATE/loaded" ]; then
   pass "pilot loaded"
 fi
 
-# ---- 6. the client address the audit log records ----
-if [ "$NEW_TUNNEL" = 1 ]; then
-  step "audit IP check through the tunnel (a login with a forged X-Forwarded-For: $FORGED_IP)"
-  # A login ends the owner's sessions on other devices; with a new URL the client signs in again anyway.
+# ---- 6. the client address the API records (TRUST_PROXY), on every start ----
+# The probe is the platform admin: its own realm, an identity the client is never given, so the check
+# neither depends on a tenant password the client may change nor ends a tenant user's session. Its
+# sign-in log line carries req.ip, the address audit rows and rate-limit buckets get. Advisory: a
+# probe that cannot run is reported and skipped. Only a forgeable address (D-007) stops the script.
+step "TRUST_PROXY check through the tunnel (platform admin sign-in with a forged X-Forwarded-For: $FORGED_IP)"
+IP_NOTE=
+ip_check() {
+  local public_ip rid body code seen
   public_ip=$(curl -4 -s --max-time 10 https://api.ipify.org || true)
-  body=$(node -e "process.stdout.write(JSON.stringify({identifier:process.env.PILOT_OWNER_EMAIL,password:process.env.PILOT_OWNER_PASSWORD,deviceId:'staging-ip-check'}))")
-  code=$(curl -4 -s -o /dev/null -w '%{http_code}' -X POST "$URL/api/auth/login" \
-    -H 'content-type: application/json' -H "X-Forwarded-For: $FORGED_IP" --data "$body")
-  [ "$code" = 200 ] || fail "the owner's login through the tunnel answered $code"
-  audit_ip=$(staging_psql "SELECT coalesce(ip, 'null') FROM audit_logs WHERE action = 'USER_LOGGED_IN' ORDER BY at DESC LIMIT 1" | tr -d '\r')
-  echo "  recorded audit IP: $audit_ip   (this workstation's public IPv4: ${public_ip:-unknown})"
-  if [ "$audit_ip" = "$FORGED_IP" ]; then
-    warn "the audit log recorded the FORGED address: the API trusts one hop too many, so any client can choose
-  its recorded address and rate-limit bucket. Lower TRUST_PROXY by one: bash scripts/staging-down.sh, then
-  STAGING_TRUST_PROXY=$((STAGING_TRUST_PROXY - 1)) bash scripts/staging-up.sh"
+  rid=$(node -e "process.stdout.write(require('node:crypto').randomUUID())")
+  body=$(node -e "process.stdout.write(JSON.stringify({email:process.env.PILOT_PLATFORM_EMAIL,password:process.env.PILOT_PLATFORM_PASSWORD}))")
+  code=$(curl -4 -s -o /dev/null -w '%{http_code}' --max-time 20 -X POST "$URL/api/platform/auth/login" \
+    -H 'content-type: application/json' -H "x-request-id: $rid" -H "X-Forwarded-For: $FORGED_IP" --data "$body" || true)
+  if [ "$code" != 200 ]; then IP_NOTE="TRUST_PROXY check skipped: the platform admin sign-in through the tunnel answered ${code:-no response}"; return; fi
+  # The log entry is multi-line JSON: "ip" is the line just before "requestId".
+  seen=$("${COMPOSE[@]}" logs --no-log-prefix --since 5m api 2>/dev/null | tr -d '\r' | grep -B1 "\"requestId\": \"$rid\"" \
+    | sed -n 's/.*"ip": "\([^"]*\)".*/\1/p' | tail -1 || true)
+  if [ -z "$seen" ]; then IP_NOTE="TRUST_PROXY check skipped: the API logged no address for the probe sign-in"; return; fi
+  echo "  address the API recorded: $seen   (this workstation's public IPv4: ${public_ip:-unknown})"
+  if [ "$seen" = "$FORGED_IP" ]; then
+    echo "FAIL: TRUST_PROXY=$STAGING_TRUST_PROXY trusts one hop too many: the API recorded the FORGED address, so any" >&2
+    echo "  client can choose the address on its audit rows and its rate-limit bucket (D-007). The stack is up with" >&2
+    echo "  this value; fix it now: bash scripts/staging-up.sh (measured default $TRUST_PROXY_DEFAULT), or" >&2
+    echo "  STAGING_TRUST_PROXY=$((STAGING_TRUST_PROXY - 1)) bash scripts/staging-up.sh. The tunnel and URL are kept." >&2
+    exit 1
   elif [ -z "$public_ip" ]; then
-    warn "could not read this workstation's public IP (api.ipify.org); compare $audit_ip with it by hand."
-  elif [ "$audit_ip" = "$public_ip" ]; then
-    pass "the audit log records the workstation's public IP (TRUST_PROXY=$STAGING_TRUST_PROXY is right)"
+    IP_NOTE="TRUST_PROXY check skipped: could not read this workstation's public IP (api.ipify.org); the API recorded $seen"
+  elif [ "$seen" = "$public_ip" ]; then
+    pass "the API records the workstation's public IP (TRUST_PROXY=$STAGING_TRUST_PROXY is right)"
   else
-    warn "the audit log recorded $audit_ip, not this workstation's public IP $public_ip: a Cloudflare, Docker or
-  private address means the API trusts too few hops and every client shares one rate-limit bucket. Raise
-  TRUST_PROXY by one: bash scripts/staging-down.sh, then STAGING_TRUST_PROXY=$((STAGING_TRUST_PROXY + 1)) bash scripts/staging-up.sh"
+    IP_NOTE="TRUST_PROXY=$STAGING_TRUST_PROXY is too low: the API recorded $seen (a proxy/Docker address), not the client's $public_ip, so every client shares one rate-limit bucket. Fix: STAGING_TRUST_PROXY=$((STAGING_TRUST_PROXY + 1)) bash scripts/staging-up.sh"
   fi
-fi
+}
+ip_check
+[ -z "$IP_NOTE" ] || warn "$IP_NOTE"
 
 # ---- 7. what to hand over ----
 cat <<EOF
@@ -229,9 +250,11 @@ cat <<EOF
   URL (give this to the client):   $URL
   Owner login (MANAGEMENT):        $OWNER_FILE
   Stores manager login:            $PILOT_OUT/stores-manager-credentials.txt
-  Platform admin ($URL/platform):  $SECRETS (PILOT_PLATFORM_EMAIL / PILOT_PLATFORM_PASSWORD)
+  Platform admin (yours, not the client's; also the TRUST_PROXY probe):
+                                   $SECRETS (PILOT_PLATFORM_EMAIL / PILOT_PLATFORM_PASSWORD)
 
   The URL lives as long as this tunnel: a restart (or a reboot of this machine) gives a new one.
   Stop, keeping the data:          bash scripts/staging-down.sh
   Start again (new URL):           bash scripts/staging-up.sh
 EOF
+if [ -n "$IP_NOTE" ]; then printf '\n  !! %s\n' "$IP_NOTE"; fi

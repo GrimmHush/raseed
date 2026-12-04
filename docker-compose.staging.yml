@@ -65,8 +65,10 @@ services:
     environment:
       PORT: '8080'
       API_UPSTREAM: api:3000
+    # Loopback only: cloudflared and the smoke test connect from this machine. On all interfaces a LAN
+    # host could reach Caddy directly, one hop short of the measured chain, and choose its recorded IP.
     ports:
-      - '8080:8080'
+      - '127.0.0.1:8080:8080'
     depends_on:
       api:
         condition: service_healthy
