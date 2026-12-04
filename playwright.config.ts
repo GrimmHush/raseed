@@ -80,6 +80,9 @@ export default defineConfig({
         FAKE_PAYMENT_SECRET: process.env.FAKE_PAYMENT_SECRET ?? 'test-fake-payment-secret-0123456789abcdef',
         // D-053: the platform-admin token secret, required at boot, as apps/api/test/setup-env.ts sets it.
         PLATFORM_JWT_SECRET: process.env.PLATFORM_JWT_SECRET ?? 'test-platform-jwt-secret-0123456789abcdef',
+        // D-052: the fake provider's card redirect is PUBLIC_WEB_URL + /billing/fake-checkout, so it must be the
+        // origin this suite serves (vite preview on :5173, use.baseURL above), whatever .env says.
+        PUBLIC_WEB_URL: 'http://localhost:5173',
       },
     },
     {
