@@ -1,0 +1,487 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link, useLocation } from 'react-router-dom';
+import { dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, Role, SyncCommandType, type LocaleValue } from '@raseed/shared';
+import { useApi, type IssueBody, type OverPlanLine } from '../api/queries';
+import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
+import { useErrorText } from '../auth/formErrors';
+import { AppHeader } from '../components/AppHeader';
+import { isolateName } from '../components/isolateName';
+import { isValidReason, movementFieldErrors, nearBackdateLimit } from '../components/movementBody';
+import { Alert } from '../components/ui/Alert';
+import { Button } from '../components/ui/Button';
+import { Field } from '../components/ui/Field';
+import { Input } from '../components/ui/Input';
+import type { OutboxCommand, SyncIssue } from '../offline/db';
+import { useOffline } from '../offline/OfflineProvider';
+import { listIssues, listMine, onOutboxChange } from '../offline/outbox';
+import { readReference, type CachedReference } from '../offline/reference';
+import { readStoragePersisted } from '../offline/session';
+
+const ENTRY_TYPES = new Set<string>(ENTRY_MOVEMENT_TYPES);
+
+/**
+ * The sync page (D-046, Task 7): the signed-in user's entries waiting to sync, other users' waiting
+ * counts, and the entries the server refused (sync issues), each with its reason and the actions
+ * Retry, Edit and retry, Discard and, for an over-plan issue, Request approval. Works offline: names
+ * come from the reference cache, never from the server.
+ */
+export function SyncIssues() {
+  const { t } = useTranslation(['offline', 'common']);
+  const { session } = useAuth();
+  const offlineCtx = useOffline();
+  const { forCode } = useErrorText();
+  const userId = session?.user.id;
+  const notice = (useLocation().state as { notice?: string } | null)?.notice;
+  const [pending, setPending] = useState<OutboxCommand[]>([]);
+  const [issues, setIssues] = useState<SyncIssue[] | null>(null);
+  const [reference, setReference] = useState<CachedReference | null>(null);
+  const [persisted, setPersisted] = useState<boolean | null>(null);
+
+  // Another user's rows are never shown: the lists are emptied the moment the user changes (fix round 1).
+  useEffect(() => {
+    setPending([]);
+    setIssues(null);
+    setReference(null);
+  }, [userId]);
+
+  // The user the page shows now; a load that finishes after a user switch is dropped (round 2).
+  const currentUser = useRef(userId);
+  currentUser.current = userId;
+  const load = useCallback(async () => {
+    if (!userId) return;
+    const [mine, refused, cache] = await Promise.all([listMine(userId), listIssues(userId), readReference(userId).catch(() => null)]);
+    if (currentUser.current !== userId) return;
+    setPending(mine);
+    setIssues(refused);
+    setReference(cache);
+  }, [userId]);
+
+  useEffect(() => {
+    void load();
+    return onOutboxChange(() => { void load(); });
+  }, [load]);
+
+  useEffect(() => {
+    readStoragePersisted().then(setPersisted, () => setPersisted(null));
+  }, []);
+
+  const online = offlineCtx?.online ?? true;
+  const lastError = offlineCtx?.lastError ?? null;
+  const backdateLimit = reference?.data.company.backdateLimitDays ?? null;
+
+  return (
+    <>
+      <AppHeader />
+      <main className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6">
+        <h1 className="text-2xl font-bold text-slate-900">{t('sync.title')}</h1>
+
+        {notice === 'requeued' && (
+          <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">{t('sync.requeued')}</p>
+        )}
+        {persisted === false && <p className="text-sm text-amber-900" data-testid="storage-notice">{t('sync.notPersisted')}</p>}
+
+        <section aria-labelledby="sync-status" className="space-y-2">
+          <h2 id="sync-status" className="sr-only">{t('sync.statusTitle')}</h2>
+          <p className="text-sm text-slate-700">{online ? t('indicator.online') : t('sync.offline')}</p>
+          {offlineCtx?.stopped && <Alert tone="warning">{t('sync.signInAgain')}</Alert>}
+          {!offlineCtx?.stopped && lastError && (
+            <Alert tone="warning">
+              {lastError.status === 0
+                ? t('sync.lastError.network')
+                : lastError.status >= 500
+                  ? t('sync.lastError.server')
+                  : t('sync.lastError.refused', { reason: forCode(lastError.code) })}
+            </Alert>
+          )}
+          {offlineCtx && (
+            <Button
+              variant="ghost"
+              className="min-h-11"
+              loading={offlineCtx.syncing}
+              disabled={!online || offlineCtx.stopped || pending.length === 0}
+              onClick={() => void offlineCtx.syncNow()}
+            >
+              {t('syncFirst.action')}
+            </Button>
+          )}
+        </section>
+
+        <section aria-labelledby="sync-pending" className="space-y-2">
+          <h2 id="sync-pending" className="text-lg font-semibold text-slate-900">{t('sync.pendingTitle')}</h2>
+          {pending.length === 0
+            ? <p className="text-sm text-slate-600">{t('sync.pendingEmpty')}</p>
+            : (
+              <ul className="space-y-2">
+                {pending.map((command) => (
+                  <li key={command.id} className="rounded-lg border border-slate-200 bg-white p-3 text-sm">
+                    <EntrySummary command={command} reference={reference} />
+                    {nearLimit(command, backdateLimit, session?.user.role, session?.company.timezone) && (
+                      <p className="mt-1 font-semibold text-amber-900">{t('queued.backdate')}</p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          {(offlineCtx?.waitingFor ?? []).map((w) => (
+            <p key={w.userId} className="text-sm text-slate-600">{isolateName(t, 'offline:sync.waitingFor', w.userName, { count: w.count })}</p>
+          ))}
+        </section>
+
+        <section aria-labelledby="sync-issues" className="space-y-3">
+          <h2 id="sync-issues" className="text-lg font-semibold text-slate-900">{t('sync.issuesTitle')}</h2>
+          {issues !== null && issues.length === 0 && <p className="text-sm text-slate-600">{t('sync.issuesEmpty')}</p>}
+          {issues?.map((issue) => <IssueCard key={issue.id} issue={issue} reference={reference} online={online} />)}
+        </section>
+      </main>
+    </>
+  );
+}
+
+/** B6: a pending movement whose day is within one company day of the back-date boundary (not for a stores manager). */
+function nearLimit(command: OutboxCommand, limit: number | null, role: string | undefined, timeZone: string | undefined): boolean {
+  if (limit === null || role === Role.STORES_MANAGER || !timeZone) return false;
+  const occurredAt = (command.payload as { occurredAt?: unknown } | null)?.occurredAt;
+  return typeof occurredAt === 'string' && nearBackdateLimit(occurredAt, new Date(), limit, timeZone);
+}
+
+// ---- what an entry is, in words -------------------------------------------------------------------
+
+interface EntryFacts {
+  typeLabel: string;
+  /** Item code and name, or the "not saved on this phone" fallback. */
+  item: string;
+  /** Qty with its unit, or null (a transfer receipt has lines). */
+  qty: string | null;
+  qtyNumber: string | null;
+  unit: string | null;
+  date: string | null;
+  project: string;
+  /** The entry's own reason (a return's or an adjustment's), if any. */
+  entryReason: string | null;
+  /** Type-specific fields for Copy details: direction, price or cost, expiry, issue tags (fix round 1). */
+  extra: [label: string, value: string][];
+}
+
+function useEntryFacts() {
+  const { t, i18n } = useTranslation(['offline', 'movements']);
+  const timeZone = useCompanyTimeZone();
+  const locale = i18n.language as LocaleValue;
+  return useCallback((command: Pick<OutboxCommand, 'type' | 'payload'>, reference: CachedReference | null): EntryFacts => {
+    const p = (command.payload ?? {}) as Record<string, unknown>;
+    const str = (v: unknown) => (typeof v === 'string' && v !== '' ? v : null);
+    const occurredAt = str(p.occurredAt);
+    const date = occurredAt ? dayInZone(occurredAt, timeZone) : null;
+    if (command.type === SyncCommandType.TRANSFER_RECEIVE) {
+      const transfer = reference?.data.incomingTransfers.find((x) => x.id === p.transferId);
+      return {
+        typeLabel: t('offline:sync.transferReceipt'),
+        item: transfer
+          ? transfer.lines.map((l) => `${l.item.code} ${locale === 'ar' ? l.item.nameAr : l.item.nameEn}`).join(locale === 'ar' ? '، ' : ', ')
+          : t('offline:sync.transferUnknown'),
+        qty: null, qtyNumber: null, unit: null,
+        date,
+        project: transfer ? `${transfer.from.name} → ${transfer.to.name}` : t('offline:sync.unknownProject'),
+        entryReason: null,
+        extra: [],
+      };
+    }
+    const item = reference?.data.items.find((i) => i.id === p.itemId);
+    const project = reference?.data.projects.find((x) => x.id === p.projectId);
+    const qtyNumber = str(p.qty);
+    const unit = item?.unit ?? null;
+    const typeLabel = ENTRY_TYPES.has(command.type) ? t(`movements:types.${command.type}`) : command.type;
+    const reasonKey = str(p.returnReason);
+    const entryReason = reasonKey
+      ? [t(`movements:entry.returnReasons.${reasonKey}`, { defaultValue: reasonKey }), str(p.returnNote)].filter(Boolean).join(' — ')
+      : str(p.reason);
+    const extra: [string, string][] = [];
+    if (p.direction === 'IN' || p.direction === 'OUT') extra.push([t('movements:entry.direction'), t(`movements:entry.directions.${p.direction}`)]);
+    const unitPrice = str(p.unitPrice);
+    if (unitPrice) extra.push([t('movements:entry.price'), unitPrice]);
+    const unitCost = str(p.unitCost);
+    if (unitCost) extra.push([t('movements:entry.cost'), unitCost]);
+    const expiry = str(p.expiryDate);
+    if (expiry) extra.push([t('movements:entry.expiry'), expiry]);
+    for (const tag of ['block', 'floor', 'apartment', 'element', 'supervisor'] as const) {
+      const value = str(p[tag]);
+      if (value) extra.push([t(`movements:entry.tags.${tag}`), value]);
+    }
+    return {
+      typeLabel,
+      item: item ? `${item.code} ${locale === 'ar' ? item.nameAr : item.nameEn}` : t('offline:sync.unknownItem'),
+      qty: qtyNumber ? `${formatQty(qtyNumber, locale)}${unit ? ` ${unit}` : ''}` : null,
+      qtyNumber, unit,
+      date,
+      project: project?.name ?? t('offline:sync.unknownProject'),
+      entryReason,
+      extra,
+    };
+  }, [t, timeZone, locale]);
+}
+
+function EntrySummary({ command, reference }: { command: Pick<OutboxCommand, 'type' | 'payload'>; reference: CachedReference | null }) {
+  const { t } = useTranslation('offline');
+  const facts = useEntryFacts()(command, reference);
+  return (
+    <div className="space-y-0.5">
+      <p className="font-semibold text-slate-900">{facts.typeLabel}: <bdi>{facts.item}</bdi></p>
+      <p className="text-slate-600">
+        {facts.qty && <><span>{t('sync.qty')}: </span><bdi dir="ltr" /* logical-css-ignore: a quantity is direction-fixed content */>{facts.qty}</bdi>{' · '}</>}
+        {facts.date && <><span>{t('sync.date')}: </span><bdi dir="ltr" /* logical-css-ignore: a day is direction-fixed content */>{facts.date}</bdi>{' · '}</>}
+        <span>{t('sync.project')}: </span><bdi>{facts.project}</bdi>
+      </p>
+      {facts.entryReason && <p className="text-slate-600"><span>{t('sync.entryReason')}: </span><bdi>{facts.entryReason}</bdi></p>}
+    </div>
+  );
+}
+
+// ---- one refused entry ----------------------------------------------------------------------------
+
+const asString = (v: unknown): string | null => (typeof v === 'string' ? v : null);
+
+function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: CachedReference | null; online: boolean }) {
+  const { t, i18n } = useTranslation(['offline', 'movements', 'common']);
+  const { forCode, forError } = useErrorText();
+  const api = useApi();
+  const offlineCtx = useOffline();
+  const locale = i18n.language as LocaleValue;
+  const facts = useEntryFacts()(issue.command, reference);
+  const [confirming, setConfirming] = useState<'discard' | 'retry' | null>(null);
+  const [busy, setBusy] = useState(false);
+  // A second tap while a Retry or a request is in flight does nothing (state lags a fast double tap).
+  const inFlight = useRef(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [copied, setCopied] = useState<'done' | 'manual' | null>(null);
+  const [approvalReason, setApprovalReason] = useState('');
+  const [approvalReasonError, setApprovalReasonError] = useState(false);
+
+  const code = issue.code;
+  const details = issue.details ?? {};
+  // Ruling F-3: an id the server already holds may be this very entry, recorded; it is retried only after
+  // the user confirms, and never edited into a new one from here.
+  const idConflict = code === ERROR_CODES.SYNC_ID_CONFLICT;
+  const isMovement = ENTRY_TYPES.has(issue.command.type) && !idConflict;
+  const canRequestApproval = code === ERROR_CODES.PLAN_APPROVAL_REQUIRED && issue.command.type === SyncCommandType.ISSUE;
+  const reasonText = reasonFor();
+
+  /** The reason in words: the errors.json text, with the figures or guidance the code calls for (B6, B8). */
+  function reasonFor(): string {
+    if (code === ERROR_CODES.INSUFFICIENT_STOCK) {
+      const available = asString(details.available);
+      const requested = asString(details.requested);
+      if (available !== null && requested !== null) {
+        return t('offline:reasons.insufficient', {
+          available: formatQty(available, locale), requested: formatQty(requested, locale), unit: facts.unit ?? '',
+        }).replace(/\s+([.،,])/g, '$1').replace(/\s{2,}/g, ' ').trim();
+      }
+      if (Array.isArray(details.addedAt)) return t('offline:reasons.insufficientLater', { date: facts.date ?? '' });
+    }
+    if (code === ERROR_CODES.BACKDATE_NOT_ALLOWED) return t('offline:reasons.BACKDATE_NOT_ALLOWED');
+    if (code === ERROR_CODES.SYNC_WRONG_DEVICE) return t('offline:reasons.SYNC_WRONG_DEVICE');
+    if (code === ERROR_CODES.SYNC_ID_CONFLICT) return t('offline:reasons.SYNC_ID_CONFLICT');
+    if (code === ERROR_CODES.SYNC_STUCK) {
+      const last = (details.lastError ?? {}) as { code?: unknown };
+      return t('offline:reasons.SYNC_STUCK', { reason: forCode(typeof last.code === 'string' ? last.code : ERROR_CODES.INTERNAL) });
+    }
+    return forCode(code);
+  }
+
+  // A VALIDATION_FAILED refusal names its fields; the entry form's words for them are reused.
+  const fieldTexts = Object.keys(movementFieldErrors(issue.fields ?? [])).map((key) => t(`movements:entry.errors.${key}`));
+  const overPlanLines = canRequestApproval && Array.isArray(details.lines) ? (details.lines as OverPlanLine[]) : [];
+
+  async function retry() {
+    setConfirming(null);
+    if (!offlineCtx || inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setFailure(null);
+    try {
+      await offlineCtx.retryIssue(issue.id);
+    } catch (error) {
+      setFailure(forError(error));
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function discard() {
+    setConfirming(null);
+    if (!offlineCtx) return;
+    try {
+      await offlineCtx.discardIssue(issue.id);
+    } catch (error) {
+      setFailure(forError(error));
+    }
+  }
+
+  /** D-026 as online: the refused issue body, unchanged, filed as an ISSUE edit request; the issue goes once it is filed. */
+  async function requestApproval() {
+    if (!isValidReason(approvalReason)) {
+      setApprovalReasonError(true);
+      return;
+    }
+    setApprovalReasonError(false);
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setFailure(null);
+    try {
+      await api.createEditRequest({ kind: 'ISSUE', reason: approvalReason.trim(), proposed: issue.command.payload as IssueBody });
+      await offlineCtx?.discardIssue(issue.id);
+    } catch (error) {
+      setFailure(forError(error));
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  const summary = [
+    `${t('offline:sync.type')}: ${facts.typeLabel}`,
+    `${t('offline:sync.item')}: ${facts.item}`,
+    ...(facts.qty ? [`${t('offline:sync.qty')}: ${facts.qty}`] : []),
+    ...(facts.date ? [`${t('offline:sync.date')}: ${facts.date}`] : []),
+    `${t('offline:sync.project')}: ${facts.project}`,
+    ...facts.extra.map(([label, value]) => `${label}: ${value}`),
+    ...(facts.entryReason ? [`${t('offline:sync.entryReason')}: ${facts.entryReason}`] : []),
+    `${t('offline:sync.refusedBecause')}: ${reasonText}`,
+  ].join('\n');
+
+  /** B6 "Copy details": the summary on the clipboard; without a clipboard, shown for the user to copy by hand. */
+  async function copyDetails() {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('no clipboard');
+      await navigator.clipboard.writeText(summary);
+      setCopied('done');
+    } catch {
+      setCopied('manual');
+    }
+  }
+
+  return (
+    <article aria-label={facts.typeLabel} className="space-y-3 rounded-lg border border-amber-300 bg-amber-50/40 p-3 text-sm" data-testid="sync-issue">
+      <EntrySummary command={issue.command} reference={reference} />
+      <div className="space-y-1 text-amber-900">
+        <p className="font-semibold">{reasonText}</p>
+        {fieldTexts.length > 0 && (
+          <ul className="list-disc ps-5">{fieldTexts.map((text) => <li key={text}>{text}</li>)}</ul>
+        )}
+        {overPlanLines.length > 0 && (
+          <ul className="list-disc ps-5" data-testid="over-plan-lines">
+            {overPlanLines.map((line) => (
+              <li key={line.planLineId}>
+                {t('movements:entry.overPlan.line', {
+                  planned: formatQty(line.planned, locale), actual: formatQty(line.actual, locale), requested: formatQty(line.requested, locale),
+                })}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {failure && <Alert>{failure}</Alert>}
+
+      {canRequestApproval && (
+        <div className="space-y-2">
+          <Field id={`approval-reason-${issue.id}`} label={t('movements:entry.overPlan.reason')} error={approvalReasonError ? t('movements:entry.errors.changeReason') : undefined}>
+            <Input className="min-h-11" value={approvalReason} onChange={(event) => { setApprovalReason(event.target.value); setApprovalReasonError(false); }} />
+          </Field>
+          {!online && <p className="text-xs text-slate-600">{t('offline:sync.approvalNeedsConnection')}</p>}
+          <Button className="min-h-11" loading={busy} disabled={!online} onClick={() => void requestApproval()}>
+            {t('movements:entry.overPlan.request')}
+          </Button>
+        </div>
+      )}
+
+      {copied === 'done' && <p role="status" className="text-emerald-900">{t('offline:sync.copied')}</p>}
+      {copied === 'manual' && (
+        <div className="space-y-1.5">
+          <label htmlFor={`copy-${issue.id}`} className="block text-sm font-semibold text-slate-700">{t('offline:sync.copyManual')}</label>
+          <textarea
+            id={`copy-${issue.id}`}
+            readOnly
+            dir="auto"
+            rows={7}
+            value={summary}
+            onFocus={(event) => event.currentTarget.select()}
+            className="w-full rounded-lg border border-slate-300 bg-white p-2 text-sm"
+          />
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        <Button variant="ghost" className="min-h-11" loading={busy} onClick={() => (idConflict ? setConfirming('retry') : void retry())}>
+          {t('offline:sync.retry')}
+        </Button>
+        {isMovement && busy && (
+          <span aria-disabled="true" className="inline-flex min-h-11 items-center px-3 text-sm font-semibold text-slate-400">{t('offline:sync.editRetry')}</span>
+        )}
+        {isMovement && !busy && (
+          <Link to={`/movements/new?retry=${encodeURIComponent(issue.id)}`} className="inline-flex min-h-11 items-center px-3 text-sm font-semibold text-brand-700 underline">
+            {t('offline:sync.editRetry')}
+          </Link>
+        )}
+        {code === ERROR_CODES.BACKDATE_NOT_ALLOWED && (
+          <Button variant="ghost" className="min-h-11" onClick={() => void copyDetails()}>{t('offline:sync.copy')}</Button>
+        )}
+        <Button variant="ghost" className="min-h-11" disabled={busy} onClick={() => setConfirming('discard')}>{t('offline:sync.discard')}</Button>
+      </div>
+
+      {confirming === 'discard' && (
+        <ConfirmDialog
+          id={`discard-${issue.id}`}
+          title={t('offline:sync.discardTitle')}
+          body={t('offline:sync.discardBody')}
+          confirm={t('offline:sync.discardConfirm')}
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => void discard()}
+        />
+      )}
+      {confirming === 'retry' && (
+        <ConfirmDialog
+          id={`retry-${issue.id}`}
+          title={t('offline:sync.idConflictTitle')}
+          body={t('offline:sync.idConflictBody')}
+          confirm={t('offline:sync.idConflictConfirm')}
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => void retry()}
+        />
+      )}
+    </article>
+  );
+}
+
+/**
+ * Discard, and Retry of a SYNC_ID_CONFLICT, ask first, in the page (the native <dialog> pattern of the
+ * sign-out warning), never window.confirm.
+ */
+function ConfirmDialog({ id, title, body, confirm, onCancel, onConfirm }: {
+  id: string; title: string; body: string; confirm: string; onCancel: () => void; onConfirm: () => void;
+}) {
+  const { t } = useTranslation(['offline', 'common']);
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (dialog && !dialog.open) dialog.showModal();
+  }, []);
+  const titleId = `${id}-title`;
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby={titleId}
+      onClose={onCancel}
+      className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-xl border border-slate-200 p-0 text-start shadow-xl backdrop:bg-slate-900/40"
+    >
+      <div className="space-y-4 p-5">
+        <h2 id={titleId} className="text-lg font-bold text-slate-900">{title}</h2>
+        <p className="text-sm text-slate-600">{body}</p>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="ghost" className="min-h-11" onClick={() => ref.current?.close()}>{t('common:actions.cancel')}</Button>
+          <Button className="min-h-11" onClick={onConfirm}>{confirm}</Button>
+        </div>
+      </div>
+    </dialog>
+  );
+}

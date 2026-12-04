@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import type { LocaleValue } from '@raseed/shared';
 import { useApi, type Item, type ItemPage } from '../api/queries';
 import { useErrorText } from '../auth/formErrors';
+import { itemFromCache, useCacheRead } from '../offline/cache';
+import { searchItems } from '../offline/search';
 import { displayName } from './itemName';
 import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
@@ -22,12 +24,14 @@ interface ItemPickerProps {
  * Finds one item among hundreds by code, English name or Arabic name at once. Nothing is listed until
  * something is typed: a phone screen showing the first fifty of 647 codes helps nobody, and a typed
  * term narrows it faster than scrolling does. The term goes to the server as typed, which escapes % and _.
+ * Offline (or when the search fails with NETWORK) the cached catalogue is searched instead (D-046).
  */
 export function ItemPicker({ selected, onSelect, onClear, error }: ItemPickerProps) {
   const { t, i18n } = useTranslation('movements');
   const api = useApi();
   const { forError } = useErrorText();
   const locale = i18n.language as LocaleValue;
+  const { read } = useCacheRead();
 
   const [text, setText] = useState('');
   const [term, setTerm] = useState('');
@@ -50,7 +54,11 @@ export function ItemPicker({ selected, onSelect, onClear, error }: ItemPickerPro
     }
     void (async () => {
       try {
-        const next = await api.listItems({ q: term });
+        const next = await read<ItemPage>(() => api.listItems({ q: term }), (reference) => {
+          const found = searchItems(reference.data.items, term);
+          // No cursor to follow: the flag only says that more matched than are listed.
+          return { items: found.items.map(itemFromCache), nextCursor: found.more ? 'more' : null };
+        });
         if (run !== latest.current) return;
         setPage(next);
         setLoadError(null);
@@ -58,7 +66,7 @@ export function ItemPicker({ selected, onSelect, onClear, error }: ItemPickerPro
         if (run === latest.current) setLoadError(forError(failure));
       }
     })();
-  }, [api, forError, term]);
+  }, [api, forError, term, read]);
 
   if (selected) {
     return (

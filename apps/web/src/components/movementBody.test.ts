@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dayInZone } from '@raseed/shared';
-import { buildEntry, earliestAllowedDay, exceedsAvailable, instantFor, movementFieldErrors, type EntryValues } from './movementBody';
+import { buildEntry, earliestAllowedDay, exceedsAvailable, instantFor, movementFieldErrors, nearBackdateLimit, type EntryValues } from './movementBody';
 
 /** The company zone for the arithmetic cases below. */
 const TZ = 'UTC';
@@ -155,5 +155,25 @@ describe('movementFieldErrors', () => {
     expect(out.ok && out.body).not.toHaveProperty('unitCost');
     expect(out.ok && out.changeReason).toBe('Miscounted');
     expect(buildEntry({ ...adj, direction: 'IN', changeReason: undefined }, NOW, TZ)).toMatchObject({ ok: true, body: { unitCost: '5' } });
+  });
+});
+
+describe('nearBackdateLimit (B6)', () => {
+  it('is true on the boundary day and the day after it, false inside them, in the company zone', () => {
+    // Today is 2026-11-11 in UTC; a limit of 7 makes 2026-11-04 the earliest allowed day.
+    expect(nearBackdateLimit('2026-11-04T12:00:00.000Z', NOW, 7, TZ)).toBe(true);
+    expect(nearBackdateLimit('2026-11-05T12:00:00.000Z', NOW, 7, TZ)).toBe(true);
+    expect(nearBackdateLimit('2026-11-06T12:00:00.000Z', NOW, 7, TZ)).toBe(false);
+    expect(nearBackdateLimit(NOW.toISOString(), NOW, 7, TZ)).toBe(false);
+  });
+
+  it('with a limit of 0 every entry is near it: a next-day sync of today is already past the limit', () => {
+    expect(nearBackdateLimit(NOW.toISOString(), NOW, 0, TZ)).toBe(true);
+  });
+
+  it('reads the day in the company zone, not UTC', () => {
+    // 22:30 UTC on the 5th is already the 6th in Nairobi: inside the window there.
+    expect(nearBackdateLimit('2026-11-05T22:30:00.000Z', NOW, 7, 'Africa/Nairobi')).toBe(false);
+    expect(nearBackdateLimit('2026-11-05T22:30:00.000Z', NOW, 7, 'UTC')).toBe(true);
   });
 });

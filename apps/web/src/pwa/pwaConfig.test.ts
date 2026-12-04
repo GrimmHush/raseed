@@ -1,0 +1,20 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest';
+import { pwaOptions } from '../../vite.config';
+
+// The built sw.js itself is checked by scripts/check-sw.mjs, which runs in `pnpm build` (and so in CI).
+// This test pins the options that produce it and always runs.
+describe('VitePWA options (D-047)', () => {
+  it('registers in prompt mode with the plugin injecting nothing', () => {
+    expect(pwaOptions.registerType).toBe('prompt');
+    expect(pwaOptions.injectRegister).toBe(false);
+  });
+
+  it('falls back to index.html except for /api, and caches no API response', () => {
+    const w = pwaOptions.workbox!;
+    expect(w.navigateFallback).toBe('index.html');
+    expect(w.navigateFallbackDenylist!.some((re) => re.test('/api/x'))).toBe(true);
+    expect(w.navigateFallbackDenylist!.some((re) => re.test('/items'))).toBe(false);
+    expect(w.runtimeCaching).toBeUndefined();
+  });
+});

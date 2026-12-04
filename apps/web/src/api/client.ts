@@ -6,6 +6,42 @@ import { ERROR_CODES } from '@raseed/shared';
 // must reverse-proxy the API at /api on the web origin.
 const BASE = '/api';
 
+/** The code of a request that never reached the server (offline, DNS). Not an API code: client-side only. */
+export const NETWORK_ERROR = 'NETWORK';
+
+/**
+ * Client-side only, status 401: a call made for one user found the session now belongs to another
+ * (a refresh or reconnect adopted a sign-in made in another tab). Nothing was sent (D-046).
+ */
+export const USER_CHANGED = 'USER_CHANGED';
+
+/** What `authedFetch` can be told beyond the request itself. */
+export interface FetchOptions {
+  /**
+   * The user the call is made for. If the session (as held, or after a refresh or reconnect) is
+   * another user's, the call is refused with USER_CHANGED before anything is sent.
+   */
+  expectUserId?: string;
+}
+
+/**
+ * Runs `request` with an AbortSignal that fires after `ms`, and clears the timer once the request
+ * settles. Built on setTimeout rather than `AbortSignal.timeout`, which not every supported browser
+ * has (and which no test clock can drive). An aborted fetch surfaces as NETWORK.
+ */
+export async function withTimeout<T>(ms: number, request: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await request(controller.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** D-046: a sync or refresh call that hangs on a half-open site connection is given up after this. */
+export const REQUEST_TIMEOUT_MS = 60_000;
+
 export class ApiError extends Error {
   constructor(
     readonly code: string,
@@ -59,7 +95,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, accessTo
   } catch {
     // Offline or DNS failure. A distinct code so the UI can say "no
     // connection" rather than "something went wrong".
-    throw new ApiError('NETWORK', 0);
+    throw new ApiError(NETWORK_ERROR, 0);
   }
 
   if (!response.ok) {

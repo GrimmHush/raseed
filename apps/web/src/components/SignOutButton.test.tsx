@@ -1,0 +1,78 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthProvider, useAuth } from '../auth/AuthProvider';
+import { initI18n, setLocale } from '../i18n';
+import { db } from '../offline/db';
+import { readSnapshot } from '../offline/session';
+import { callsTo, reply, stubApi } from '../test/stubApi';
+import { SignOutButton } from './SignOutButton';
+
+const session = {
+  accessToken: 'tok1',
+  user: { id: 'u', name: 'Saif', role: 'STOREKEEPER', locale: 'en', homeProjectId: 'p1' },
+  company: { id: 'c', name: 'X', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
+};
+const command = (id: string, userId: string, userName: string) => ({
+  id, type: 'ISSUE', payload: {}, createdAt: '2026-12-04T09:00:00.000Z', userId, userName, deviceId: 'd',
+});
+
+function State() {
+  const { session: s } = useAuth();
+  return <p data-testid="state">{s ? 'in' : 'out'}</p>;
+}
+
+async function signedIn() {
+  const api = stubApi({ '/auth/refresh': reply(200, session), '/auth/logout': reply(204) });
+  render(<AuthProvider><State /><SignOutButton /></AuthProvider>);
+  await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('in'));
+  await waitFor(async () => expect(await readSnapshot()).not.toBeNull());
+  return api;
+}
+
+describe('SignOutButton', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('signs out at once when nothing of the user is queued', async () => {
+    await db.outbox.put(command('other', 'u2', 'Amina')); // another user's entry does not count
+    const api = await signedIn();
+    await userEvent.click(screen.getByRole('button', { name: 'Log out' }));
+    await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('out'));
+    expect(callsTo(api, '/auth/logout')).toHaveLength(1);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('warns that 2 queued entries stay on the phone, then keeps them while clearing the snapshot and reference', async () => {
+    await db.outbox.bulkPut([command('c1', 'u', 'Saif'), command('c2', 'u', 'Saif')]);
+    const api = await signedIn();
+    await db.reference.put({ key: 'current', value: { asOf: 'x' } });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Log out' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('2 entries are waiting to sync');
+    expect(callsTo(api, '/auth/logout')).toHaveLength(0);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Log out anyway' }));
+    await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('out'));
+    expect(callsTo(api, '/auth/logout')).toHaveLength(1);
+    await waitFor(async () => expect(await readSnapshot()).toBeNull());
+    expect(await db.reference.count()).toBe(0);
+    expect(await db.outbox.count()).toBe(2);
+  });
+
+  it('cancels from the warning and stays signed in', async () => {
+    await db.outbox.put(command('c1', 'u', 'Saif'));
+    const api = await signedIn();
+    await userEvent.click(screen.getByRole('button', { name: 'Log out' }));
+    await screen.findByRole('dialog');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByTestId('state')).toHaveTextContent('in');
+    expect(callsTo(api, '/auth/logout')).toHaveLength(0);
+  });
+});

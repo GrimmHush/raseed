@@ -1,9 +1,11 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpStatus, Param, Post, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import {
   cancelTransferSchema,
   dispatchTransferSchema,
   receiveTransferSchema,
   Role,
+  SyncCommandType,
   transferDestinationsQuerySchema,
   transferListQuerySchema,
   type CancelTransferInput,
@@ -15,6 +17,7 @@ import {
 import { z } from 'zod';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { SyncCommandLedger } from '../sync/sync-command-ledger.service';
 import { TransfersService } from './transfers.service';
 
 const idParam = new ZodValidationPipe(z.string().uuid());
@@ -27,7 +30,10 @@ const idParam = new ZodValidationPipe(z.string().uuid());
  */
 @Controller('transfers')
 export class TransfersController {
-  constructor(private readonly transfers: TransfersService) {}
+  constructor(
+    private readonly transfers: TransfersService,
+    private readonly ledger: SyncCommandLedger,
+  ) {}
 
   @Post()
   @Roles(Role.STOREKEEPER, Role.STORES_MANAGER)
@@ -54,8 +60,28 @@ export class TransfersController {
 
   @Post(':id/receive')
   @Roles(Role.STOREKEEPER, Role.STORES_MANAGER)
-  receive(@Param('id', idParam) id: string, @Body(new ZodValidationPipe(receiveTransferSchema)) body: ReceiveTransferInput) {
-    return this.transfers.receive(id, body);
+  /**
+   * An optional `clientCommandId` makes the receipt idempotent (D-044, Task 1b, B1): the ledger's
+   * lock comes before the transfer row lock, and a replay of a recorded id answers 200 with the
+   * transfer re-read, in the same shape as the first answer. A recorded id that named another
+   * transfer is 409 `SYNC_ID_CONFLICT` (Ruling T1b-b).
+   */
+  async receive(
+    @Param('id', idParam) id: string,
+    @Body(new ZodValidationPipe(receiveTransferSchema)) body: ReceiveTransferInput,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { clientCommandId, ...input } = body;
+    const { replayed, result } = await this.ledger.online(
+      clientCommandId,
+      SyncCommandType.TRANSFER_RECEIVE,
+      () => this.transfers.receive(id, input),
+      (resultId) => this.transfers.detail(resultId),
+      // Ruling T1b-b: a recorded id names this transfer, or it is a conflict.
+      id,
+    );
+    if (replayed) res.status(HttpStatus.OK);
+    return result;
   }
 
   @Post(':id/cancel')

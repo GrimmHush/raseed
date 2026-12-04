@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpStatus, Param, Patch, Post, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import {
   createAdjustmentSchema,
   createReturnFromSiteSchema,
@@ -6,8 +7,11 @@ import {
   createIssueSchema,
   createOpeningBalanceSchema,
   createReceiptSchema,
+  RETURNABLE_ISSUE_READERS,
   Role,
+  SyncCommandType,
   setReceiptPriceSchema,
+  type SyncCommandTypeValue,
   correctMovementSchema,
   voidMovementSchema,
   type CorrectMovementInput,
@@ -23,6 +27,7 @@ import {
 import { z } from 'zod';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { SyncCommandLedger } from '../sync/sync-command-ledger.service';
 import { CorrectionsService } from './corrections.service';
 import { MovementsService } from './movements.service';
 
@@ -30,6 +35,8 @@ const returnableQuery = new ZodValidationPipe(
   z.object({ projectId: z.string().uuid(), itemId: z.string().uuid() }),
 );
 const idParam = new ZodValidationPipe(z.string().uuid());
+
+type Movement = Awaited<ReturnType<MovementsService['read']>>;
 
 /**
  * The three movement types M1 exposes, plus the late price entry (HANDOVER section 7.2).
@@ -41,50 +48,76 @@ export class MovementsController {
   constructor(
     private readonly movements: MovementsService,
     private readonly corrections: CorrectionsService,
+    private readonly ledger: SyncCommandLedger,
   ) {}
+
+  /**
+   * One movement entry with its optional `clientCommandId` (D-044, Task 1b, B1). The id goes to the
+   * ledger, never to the service, which reads it only from the tenant context. A first call answers
+   * 201 with the movement; a replay of a recorded id answers 200 with the original movement, re-read
+   * by id, in the same shape.
+   */
+  private async entered<I extends { clientCommandId?: string | undefined }>(
+    type: SyncCommandTypeValue,
+    body: I,
+    res: Response,
+    create: (input: Omit<I, 'clientCommandId'>) => Promise<Movement>,
+  ): Promise<Movement> {
+    const { clientCommandId, ...input } = body;
+    const { replayed, result } = await this.ledger.online(clientCommandId, type, () => create(input), (id) => this.movements.read(id));
+    if (replayed) res.status(HttpStatus.OK);
+    return result;
+  }
 
   /** An opening balance states stock that arrived before the system did, so it is the manager's. */
   @Post('opening-balance')
   @Roles(Role.STORES_MANAGER)
   openingBalance(
     @Body(new ZodValidationPipe(createOpeningBalanceSchema)) body: CreateOpeningBalanceInput,
+    @Res({ passthrough: true }) res: Response,
   ) {
-    return this.movements.createOpeningBalance(body);
+    return this.entered(SyncCommandType.OPENING_BALANCE, body, res, (input) => this.movements.createOpeningBalance(input));
   }
 
   @Post('receipt')
   @Roles(Role.STOREKEEPER, Role.STORES_MANAGER)
-  receipt(@Body(new ZodValidationPipe(createReceiptSchema)) body: CreateReceiptInput) {
-    return this.movements.createReceipt(body);
+  receipt(@Body(new ZodValidationPipe(createReceiptSchema)) body: CreateReceiptInput, @Res({ passthrough: true }) res: Response) {
+    return this.entered(SyncCommandType.RECEIPT, body, res, (input) => this.movements.createReceipt(input));
   }
 
   @Post('issue')
   @Roles(Role.STOREKEEPER, Role.STORES_MANAGER)
-  issue(@Body(new ZodValidationPipe(createIssueSchema)) body: CreateIssueInput) {
-    return this.movements.createIssue(body);
+  issue(@Body(new ZodValidationPipe(createIssueSchema)) body: CreateIssueInput, @Res({ passthrough: true }) res: Response) {
+    return this.entered(SyncCommandType.ISSUE, body, res, (input) => this.movements.createIssue(input));
   }
 
   @Post('return-from-site')
   @Roles(Role.STOREKEEPER, Role.STORES_MANAGER)
-  returnFromSite(@Body(new ZodValidationPipe(createReturnFromSiteSchema)) body: CreateReturnFromSiteInput) {
-    return this.movements.createReturnFromSite(body);
+  returnFromSite(
+    @Body(new ZodValidationPipe(createReturnFromSiteSchema)) body: CreateReturnFromSiteInput,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.entered(SyncCommandType.RETURN_FROM_SITE, body, res, (input) => this.movements.createReturnFromSite(input));
   }
 
   @Post('return-to-supplier')
   @Roles(Role.STOREKEEPER, Role.STORES_MANAGER)
-  returnToSupplier(@Body(new ZodValidationPipe(createReturnToSupplierSchema)) body: CreateReturnToSupplierInput) {
-    return this.movements.createReturnToSupplier(body);
+  returnToSupplier(
+    @Body(new ZodValidationPipe(createReturnToSupplierSchema)) body: CreateReturnToSupplierInput,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.entered(SyncCommandType.RETURN_TO_SUPPLIER, body, res, (input) => this.movements.createReturnToSupplier(input));
   }
 
   /** A stock-count correction changes the ledger without a document, so it is the manager's. */
   @Post('adjustment')
   @Roles(Role.STORES_MANAGER)
-  adjustment(@Body(new ZodValidationPipe(createAdjustmentSchema)) body: CreateAdjustmentInput) {
-    return this.movements.createAdjustment(body);
+  adjustment(@Body(new ZodValidationPipe(createAdjustmentSchema)) body: CreateAdjustmentInput, @Res({ passthrough: true }) res: Response) {
+    return this.entered(SyncCommandType.ADJUSTMENT, body, res, (input) => this.movements.createAdjustment(input));
   }
 
   @Get('returnable-issues')
-  @Roles(Role.STOREKEEPER, Role.STORES_MANAGER)
+  @Roles(...RETURNABLE_ISSUE_READERS)
   returnableIssues(@Query(returnableQuery) q: { projectId: string; itemId: string }) {
     return this.movements.returnableIssues(q.projectId, q.itemId);
   }

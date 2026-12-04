@@ -1,0 +1,99 @@
+{
+  "needsConnection": {
+    "title": "Needs a connection",
+    "body": "This page needs an internet connection. You are offline: you can still record movements and receive transfers, and they will sync when the connection returns.",
+    "recordMovement": "Record a movement",
+    "sync": "Waiting to sync",
+    "incomingTransfers": "Incoming transfers"
+  },
+  "sync": {
+    "idConflictConfirm": "Retry anyway",
+    "idConflictBody": "Its id was already used on the server. Check the item card first: if the movement is there, discard this entry instead. Retry sends it again under a new id, and may record it twice.",
+    "idConflictTitle": "This entry may already be recorded",
+    "title": "Sync",
+    "statusTitle": "Sync status",
+    "offline": "Offline — entries will sync when the connection returns.",
+    "requeued": "Queued again. It will sync as soon as it can.",
+    "notPersisted": "This browser did not grant persistent storage: it may clear entries waiting on this phone if storage runs low. Sync as soon as you can.",
+    "signInAgain": "Sign in again to sync. Your entries stay on this phone until then.",
+    "lastError": {
+      "network": "The last sync could not reach the server. It will try again shortly.",
+      "server": "The server had a problem with the last sync. It will try again shortly.",
+      "refused": "The last sync was refused: {{reason}} Your entries stay on this phone."
+    },
+    "pendingTitle": "Waiting to sync",
+    "pendingEmpty": "Nothing is waiting to sync.",
+    "waitingFor_one": "{{count}} entry waiting for {{name}} to sign in",
+    "waitingFor_other": "{{count}} entries waiting for {{name}} to sign in",
+    "issuesTitle": "Refused by the server",
+    "issuesEmpty": "No sync issues.",
+    "type": "Type",
+    "item": "Item",
+    "qty": "Quantity",
+    "date": "Date",
+    "project": "Project",
+    "entryReason": "Entry reason",
+    "refusedBecause": "Refused because",
+    "transferReceipt": "Transfer receipt",
+    "transferUnknown": "Transfer not saved on this phone",
+    "unknownItem": "Item not saved on this phone",
+    "unknownProject": "Project not saved on this phone",
+    "retry": "Retry",
+    "editRetry": "Edit and retry",
+    "discard": "Discard",
+    "discardTitle": "Discard this entry?",
+    "discardBody": "It will be removed from this phone and never sent. This cannot be undone.",
+    "discardConfirm": "Discard",
+    "copy": "Copy details",
+    "copied": "Details copied. Send them to a stores manager.",
+    "copyManual": "Copy these details and send them to a stores manager:",
+    "approvalNeedsConnection": "Requesting approval needs a connection."
+  },
+  "signOut": {
+    "title": "Entries waiting to sync",
+    "body_one": "{{count}} entry is waiting to sync. It stays on this phone, unsent, until you sign in again.",
+    "body_other": "{{count}} entries are waiting to sync. They stay on this phone, unsent, until you sign in again.",
+    "confirm": "Log out anyway"
+  },
+  "indicator": {
+    "label": "Sync status:",
+    "online": "Online",
+    "offline": "Offline",
+    "waiting_one": "{{count}} waiting to sync",
+    "waiting_other": "{{count}} waiting to sync",
+    "issues_one": "{{count}} sync issue",
+    "issues_other": "{{count}} sync issues"
+  },
+  "queued": {
+    "saved": "Saved on this phone — will sync when online",
+    "staleBalance": "Balance may be out of date — it will be checked when it syncs.",
+    "backdate": "This may be refused when it syncs; a stores manager can record it."
+  },
+  "transfer": {
+    "notCached": "This transfer is not saved on this phone. Open it again when you are online."
+  },
+  "syncFirst": {
+    "body": "Sync your waiting entries first. A correction or edit request is sent only once the entries recorded before it have synced.",
+    "action": "Sync now"
+  },
+  "transfers": {
+    "title": "Incoming transfers",
+    "offlineNote": "Offline: these are the transfers waiting to be received, as saved on this phone.",
+    "empty": "No incoming transfers are saved on this phone."
+  },
+  "reasons": {
+    "SYNC_STUCK": "This entry was set aside so your other entries could sync: the server did not take it after several tries. Last error: {{reason}} Retry sends it again; if it keeps failing, discard it and enter it again.",
+    "insufficient": "Not enough stock: {{available}} {{unit}} available, {{requested}} {{unit}} requested.",
+    "insufficientLater": "Not enough stock: recorded on {{date}}, this entry would leave a later movement of this item short (the stock would go below zero after it).",
+    "BACKDATE_NOT_ALLOWED": "By the time it synced, this date was older than your back-dating limit. A stores manager must record it: copy the details and send them.",
+    "SYNC_WRONG_DEVICE": "This entry was saved under a different device id (this phone's storage was reset, or it came from another device). Retry sends it again from this phone.",
+    "SYNC_ID_CONFLICT": "This entry's id was already used, so it may already be recorded. Check the item card first, and discard this entry if the movement is there."
+  },
+  "retry": {
+    "title": "Edit and retry",
+    "submit": "Save and retry",
+    "missing": "This sync issue is no longer on this phone, or its entry cannot be edited here.",
+    "gone": "This sync issue was already retried or discarded. Nothing was queued.",
+    "back": "Back to sync"
+  }
+}

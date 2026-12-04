@@ -426,6 +426,21 @@ export class TransfersService {
     return view;
   }
 
+  /**
+   * Every DISPATCHED transfer into one of `projectIds`, as `detail` shows each one (D-045, the offline
+   * reference snapshot): one query, mapped through the same view, so `canReceive` is the one rule. No
+   * access check: the caller passes only projects the reader reaches.
+   */
+  async inTransitTo(projectIds: readonly string[]) {
+    if (projectIds.length === 0) return [];
+    const rows = await this.prisma.db.transfer.findMany({
+      where: { status: TransferStatus.DISPATCHED, toProjectId: { in: [...projectIds] } },
+      select: DETAIL_SELECT,
+      orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
+    });
+    return rows.map((row) => this.toView(row));
+  }
+
   private async view(id: string) {
     const row = await this.prisma.db.transfer.findFirst({ where: { id }, select: DETAIL_SELECT });
     if (!row) throw DomainException.notFound('transfer');

@@ -27,12 +27,15 @@ import type {
   ReportQuery,
   RoleValue,
   SetReceiptPriceInput,
+  SyncBatch,
+  SyncReference,
+  SyncResponse,
   UpdateCompanyInput,
   UpdateItemInput,
   UpdateUserInput,
 } from '@raseed/shared';
 import { useAuth } from '../auth/AuthProvider';
-import type { DownloadedFile } from './client';
+import { REQUEST_TIMEOUT_MS, withTimeout, type DownloadedFile, type FetchOptions } from './client';
 
 /** How a column's values are shown (D-030). The web formats; it never computes. */
 export type ReportColumnKind = 'text' | 'qty' | 'money' | 'percent' | 'date' | 'datetime' | 'int';
@@ -65,7 +68,7 @@ export interface ReportResult {
  *    job, through `useErrorText`;
  *  - no business logic: a method sends and receives, nothing more.
  */
-export type Fetcher = <T>(path: string, init?: RequestInit) => Promise<T>;
+export type Fetcher = <T>(path: string, init?: RequestInit, options?: FetchOptions) => Promise<T>;
 
 const json = (method: 'POST' | 'PATCH' | 'PUT', body: unknown): RequestInit => ({
   method,
@@ -215,6 +218,8 @@ interface MovementBody {
   itemId: string;
   qty: string;
   occurredAt: string;
+  /** D-044/D-046: the client command id of an online entry, reused if it has to be queued. Never in a queued payload. */
+  clientCommandId?: string;
 }
 export type ReceiptBody = MovementBody & { unitPrice?: string; expiryDate?: string; customFields?: Record<string, string | null> };
 /** The tags are left out when blank: the server treats "" as a real value (422 against a non-empty list). */
@@ -594,6 +599,8 @@ export interface DispatchTransferBody {
 export interface ReceiveTransferBody {
   occurredAt: string;
   lines: { lineId: string; receivedQty: string }[];
+  /** D-044/D-046: the client command id of an online receipt, reused if it has to be queued. */
+  clientCommandId?: string;
 }
 
 export function createApi(fetcher: Fetcher) {
@@ -630,12 +637,14 @@ export function createApi(fetcher: Fetcher) {
     /** A blank or null name clears it; an omitted field is left as it is. */
     updateItem: (id: string, input: UpdateItemInput) => fetcher<Item>(`/catalog/items/${id}`, json('PATCH', input)),
     createCategory: (input: CreateCategoryInput) => fetcher<Category>('/catalog/categories', json('POST', input)),
-    createReceipt: (input: ReceiptBody) => fetcher<Movement>('/movements/receipt', json('POST', input)),
-    createIssue: (input: IssueBody) => fetcher<Movement>('/movements/issue', json('POST', input)),
-    createOpeningBalance: (input: OpeningBalanceBody) => fetcher<Movement>('/movements/opening-balance', json('POST', input)),
-    createReturnFromSite: (input: ReturnFromSiteBody) => fetcher<Movement>('/movements/return-from-site', json('POST', input)),
-    createReturnToSupplier: (input: ReturnToSupplierBody) => fetcher<Movement>('/movements/return-to-supplier', json('POST', input)),
-    createAdjustment: (input: AdjustmentBody) => fetcher<Movement>('/movements/adjustment', json('POST', input)),
+    // An entry POST carries `expectUserId` (the session user at submit, Ruling F-2): a session that became another
+    // user's (a sign-in in another tab, adopted by a token refresh) refuses it with USER_CHANGED instead of sending it.
+    createReceipt: (input: ReceiptBody, options?: FetchOptions) => fetcher<Movement>('/movements/receipt', json('POST', input), options),
+    createIssue: (input: IssueBody, options?: FetchOptions) => fetcher<Movement>('/movements/issue', json('POST', input), options),
+    createOpeningBalance: (input: OpeningBalanceBody, options?: FetchOptions) => fetcher<Movement>('/movements/opening-balance', json('POST', input), options),
+    createReturnFromSite: (input: ReturnFromSiteBody, options?: FetchOptions) => fetcher<Movement>('/movements/return-from-site', json('POST', input), options),
+    createReturnToSupplier: (input: ReturnToSupplierBody, options?: FetchOptions) => fetcher<Movement>('/movements/return-to-supplier', json('POST', input), options),
+    createAdjustment: (input: AdjustmentBody, options?: FetchOptions) => fetcher<Movement>('/movements/adjustment', json('POST', input), options),
     returnableIssues: (projectId: string, itemId: string) =>
       fetcher<ReturnableIssue[]>(`/movements/returnable-issues${qs({ projectId, itemId })}`),
     /** Void plus replacement in one step. The API has no single-movement GET, so a caller prefills from the row it already holds. */
@@ -679,7 +688,8 @@ export function createApi(fetcher: Fetcher) {
     transferDestinations: (fromProjectId: string) => fetcher<TransferProjectRef[]>(`/transfers/destinations${qs({ fromProjectId })}`),
     getTransfer: (id: string) => fetcher<TransferView>(`/transfers/${id}`),
     dispatchTransfer: (input: DispatchTransferBody) => fetcher<TransferView>('/transfers', json('POST', input)),
-    receiveTransfer: (id: string, input: ReceiveTransferBody) => fetcher<TransferView>(`/transfers/${id}/receive`, json('POST', input)),
+    receiveTransfer: (id: string, input: ReceiveTransferBody, options?: FetchOptions) =>
+      fetcher<TransferView>(`/transfers/${id}/receive`, json('POST', input), options),
     cancelTransfer: (id: string, input: { reason: string }) => fetcher<TransferView>(`/transfers/${id}/cancel`, json('POST', input)),
     /** JSON `ReportResult` (D-030). Period reports need `from`/`to` company days. */
     getReport: (id: ReportIdValue, params: ReportQuery = {}) => fetcher<ReportResult>(`/reports/${id}${qs({ ...params })}`),
@@ -709,6 +719,12 @@ export function createApi(fetcher: Fetcher) {
       ),
     /** The job's rows with an Issues column; fixed, it uploads again. */
     downloadImportIssues: (id: string) => fetcher<DownloadedFile>(`/imports/${id}/issues.xlsx`),
+    /** D-044: at most SYNC_BATCH_MAX queued commands; one result per command the server got to, in order. */
+    syncCommands: (batch: SyncBatch, options?: FetchOptions) =>
+      withTimeout(REQUEST_TIMEOUT_MS, (signal) => fetcher<SyncResponse>('/sync/commands', { ...json('POST', batch), signal }, options)),
+    /** D-045: the offline reference snapshot for the caller's scope. */
+    syncReference: (options?: FetchOptions) =>
+      withTimeout(REQUEST_TIMEOUT_MS, (signal) => fetcher<SyncReference>('/sync/reference', { signal }, options)),
   };
 }
 
@@ -724,5 +740,6 @@ export function useApi(): Api {
   const { authedFetch } = useAuth();
   const latest = useRef<Fetcher>(authedFetch);
   latest.current = authedFetch;
-  return useMemo(() => createApi((path, init) => latest.current(path, init)), []);
+  // Options are passed only when given, so a call without them looks exactly as it always did.
+  return useMemo(() => createApi((path, init, options) => (options ? latest.current(path, init, options) : latest.current(path, init))), []);
 }

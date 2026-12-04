@@ -4,6 +4,7 @@ import { dayInZone, formatQty, type LocaleValue } from '@raseed/shared';
 import { useApi, type ReturnableIssue } from '../api/queries';
 import { useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
+import { returnableFromCache, useCacheRead } from '../offline/cache';
 import { isolateName } from './isolateName';
 import { Alert } from './ui/Alert';
 import { SelectField } from './ui/SelectField';
@@ -21,7 +22,8 @@ interface ReturnSourcePickerProps {
 /**
  * Which issue a return from site is charged against. Optional: "Not from a specific issue" is a valid choice and is
  * always offered, even when the list cannot be loaded. Choosing an issue shows how much of it can still come back;
- * the server enforces that cap (RETURN_EXCEEDS_ISSUED), this only tells the user before they type.
+ * the server enforces that cap (RETURN_EXCEEDS_ISSUED), this only tells the user before they type. Offline (or on a
+ * NETWORK failure) the list is the cached one (B4): the same query, over the last 90 days.
  */
 export function ReturnSourcePicker({ projectId, itemId, unit, value, onChange }: ReturnSourcePickerProps) {
   const { t, i18n } = useTranslation('movements');
@@ -29,6 +31,7 @@ export function ReturnSourcePicker({ projectId, itemId, unit, value, onChange }:
   const { forError } = useErrorText();
   const locale = i18n.language as LocaleValue;
   const timeZone = useCompanyTimeZone();
+  const { read } = useCacheRead();
   const [issues, setIssues] = useState<ReturnableIssue[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const latest = useRef(0);
@@ -38,11 +41,11 @@ export function ReturnSourcePicker({ projectId, itemId, unit, value, onChange }:
     setIssues([]);
     setLoadError(null);
     if (!projectId || !itemId) return;
-    api.returnableIssues(projectId, itemId).then(
+    read(() => api.returnableIssues(projectId, itemId), (reference) => returnableFromCache(reference, projectId, itemId)).then(
       (list) => { if (run === latest.current) setIssues(list); },
       (failure) => { if (run === latest.current) setLoadError(forError(failure)); },
     );
-  }, [api, forError, projectId, itemId]);
+  }, [api, forError, projectId, itemId, read]);
 
   const chosen = issues.find((issue) => issue.id === value) ?? null;
   const label = (issue: ReturnableIssue) =>
@@ -65,6 +68,8 @@ export function ReturnSourcePicker({ projectId, itemId, unit, value, onChange }:
       >
         <option value="">{t('entry.source.none')}</option>
         {issues.map((issue) => <option key={issue.id} value={issue.id}>{label(issue)}</option>)}
+        {/* A prefilled source (Edit and retry of a sync issue) the list no longer holds: shown, so the user sees what will be sent and can clear it. */}
+        {value !== '' && !chosen && <option value={value}>{t('entry.source.notListed')}</option>}
       </SelectField>
       {chosen && (
         <p className="text-sm font-semibold text-slate-700">

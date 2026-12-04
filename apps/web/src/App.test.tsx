@@ -5,6 +5,7 @@ import { AppRoutes, appRoutes } from './App';
 import { AuthProvider } from './auth/AuthProvider';
 import { NAV_ENTRIES } from './components/AppNav';
 import { initI18n, setLocale } from './i18n';
+import { db } from './offline/db';
 import { reply, stubApi } from './test/stubApi';
 
 /**
@@ -180,5 +181,81 @@ describe('route guards', () => {
   it.each(['STOREKEEPER', 'STORES_MANAGER'])('lets %s open movement entry', async (role) => {
     openMovements(role);
     expect(await screen.findByRole('heading', { name: 'Record movement', level: 1 })).toBeInTheDocument();
+  });
+});
+
+describe('offline mode routes (D-046)', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+    localStorage.setItem('raseed.deviceId', 'device-1');
+    await db.session.bulkPut([
+      { key: 'deviceId', value: 'device-1' },
+      {
+        key: 'snapshot',
+        value: {
+          user: { id: 'u', name: 'Saif', role: 'STOREKEEPER', locale: 'en', homeProjectId: 'p1' },
+          company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
+          deviceId: 'device-1',
+          savedAt: '2026-12-04T08:00:00.000Z',
+        },
+      },
+    ]);
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const openOffline = (path: string) => render(
+    <AuthProvider>
+      <MemoryRouter initialEntries={[path]}><AppRoutes /></MemoryRouter>
+    </AuthProvider>,
+  );
+
+  it.each(['/reports', '/', '/transfers/new', '/movements/m1/correct', '/items'])('shows "needs connection" at %s', async (path) => {
+    openOffline(path);
+    expect(await screen.findByRole('heading', { name: 'Needs a connection', level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Record a movement' })).toHaveAttribute('href', '/movements/new');
+    expect(screen.getByRole('link', { name: 'Incoming transfers' })).toHaveAttribute('href', '/transfers');
+  });
+
+  it.each(['ACCOUNTANT', 'MANAGEMENT'])('offers %s no movement link, which their role could not open (T3-e)', async (role) => {
+    const row = await db.session.get('snapshot');
+    const snapshot = row!.value as { user: Record<string, unknown> };
+    await db.session.put({ key: 'snapshot', value: { ...snapshot, user: { ...snapshot.user, role } } });
+    openOffline('/reports');
+    expect(await screen.findByRole('heading', { name: 'Needs a connection', level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Record a movement' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Incoming transfers' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Waiting to sync' })).toHaveAttribute('href', '/sync');
+  });
+
+  it('shows "needs connection" in Arabic too', async () => {
+    await setLocale('ar');
+    openOffline('/reports');
+    expect(await screen.findByRole('heading', { name: 'يتطلب اتصالًا بالإنترنت', level: 1 })).toBeInTheDocument();
+  });
+
+  it('lets movement entry open', async () => {
+    openOffline('/movements/new');
+    expect(await screen.findByRole('heading', { name: 'Record movement', level: 1 })).toBeInTheDocument();
+  });
+
+  it('lets the sync page open', async () => {
+    openOffline('/sync');
+    expect(await screen.findByRole('heading', { name: 'Sync', level: 1 })).toBeInTheDocument();
+  });
+
+  it('lets the transfers list open, as the cached incoming transfers (fix round 1)', async () => {
+    openOffline('/transfers');
+    expect(await screen.findByRole('heading', { name: 'Incoming transfers', level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Needs a connection', level: 1 })).not.toBeInTheDocument();
+  });
+
+  it('lets a transfer open', async () => {
+    openOffline('/transfers/t1');
+    // The header shows the snapshot's company once the session settled; the page itself is Task 5's.
+    expect(await screen.findByText('Nairobi Contractors Ltd')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Needs a connection', level: 1 })).not.toBeInTheDocument();
   });
 });
