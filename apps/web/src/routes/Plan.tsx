@@ -288,7 +288,7 @@ export function Plan() {
                       key={row.planLineId}
                       data-testid="plan-row"
                       data-overrun={row.overrun ? 'true' : 'false'}
-                      className={row.overrun ? 'bg-danger-50 font-semibold [&>td]:text-danger-700 [&>th]:text-danger-700' : undefined}
+                      className={row.overrun ? 'bg-danger-50 font-semibold text-danger-700' : undefined}
                     >
                       <th scope="row" className={`${TD} text-start align-top font-medium`}>
                         <bdi className="font-mono">{row.item.code}</bdi> <bdi>{displayName(row.item, locale)}</bdi>

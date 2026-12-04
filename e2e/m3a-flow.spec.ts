@@ -272,7 +272,7 @@ test.describe.serial('M3a: plan, approval beyond plan, alerts and assets, in Ara
       await page.getByRole('link', { name: arCommon.nav.plan, exact: true }).click();
       const row = page.getByTestId('plan-row');
       await expect(row).toHaveAttribute('data-overrun', 'true');
-      await expect(row).toHaveClass(/bg-red-50/);
+      await expect(row).toHaveClass(/bg-danger-50/);
       await expect(row).toContainText(arPlan.overrun);
       // Block, element, planned, issued, returned, actual, remaining.
       const cells = row.getByRole('cell');
