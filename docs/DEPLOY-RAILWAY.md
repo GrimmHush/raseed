@@ -137,7 +137,33 @@ to `API_UPSTREAM` with the prefix stripped, `no-cache` on `index.html`, `sw.js`,
    curl -s https://<web domain>/api/health            # {"status":"ok","db":"up"}
    curl -sI https://<web domain>/ | grep -i cache-control   # no-cache
    ```
-4. On staging, sign up a throwaway company in the browser to prove the flow end to end. There is no
+4. **Check the client IP that reaches the audit log (`TRUST_PROXY`).** `TRUST_PROXY=2` assumes
+   Railway's edge is exactly one hop in front of Caddy and that it appends the client's address to
+   `X-Forwarded-For`. The local smoke test cannot check that, so check it once on every new
+   environment. From a workstation, as a MANAGEMENT user of any company (on production, the first
+   real owner), send a forged header with each call:
+   ```bash
+   WEB=https://<web domain>
+   curl -s https://api.ipify.org; echo        # this workstation's public IP: the value to expect
+   TOKEN=$(curl -s -X POST "$WEB/api/auth/login" -H 'content-type: application/json' \
+     -H 'X-Forwarded-For: 198.51.100.9' \
+     --data '{"identifier":"<email>","password":"<password>","deviceId":"deploy-check"}' \
+     | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).accessToken')
+   curl -s -X PATCH "$WEB/api/me/locale" -H "authorization: Bearer $TOKEN" \
+     -H 'content-type: application/json' -H 'X-Forwarded-For: 198.51.100.9' --data '{"locale":"en"}'
+   curl -s "$WEB/api/audit-logs?entity=User&limit=5" -H "authorization: Bearer $TOKEN" \
+     | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).rows.map(r => r.action + " " + r.ip).join("\n")'
+   ```
+   The `USER_LOCALE_CHANGED` and `USER_LOGGED_IN` rows must show the **workstation's public IP**.
+   This login ends that user's session on other devices, so sign in again in the browser afterwards.
+   - **`198.51.100.9`:** the API trusts one hop too many, so any client can choose its recorded
+     address and its rate-limit bucket. Lower `TRUST_PROXY` by one and redeploy the api.
+   - **A Railway or private address** (`10.x`, `100.64.x`, `fd…`, or an address that is the same for
+     every client): the API trusts too few hops, so every client shares one rate-limit bucket. Raise
+     `TRUST_PROXY` by one and redeploy.
+   - **Repeat the check after any change**, including adding a CDN or another proxy. Record the value
+     that worked in the environment's notes.
+5. On staging, sign up a throwaway company in the browser to prove the flow end to end. There is no
    delete route for a company, so do NOT do this on production; there, the first company is the
    real one (section 8, or the customer's own signup).
 
