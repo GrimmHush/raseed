@@ -62,8 +62,12 @@ export type UnappliedReason =
 export type PaymentOutcome =
   | { outcome: 'APPLIED'; paymentId: string; invoiceId: string }
   | { outcome: 'UNAPPLIED'; paymentId: string; invoiceId: string; reason: UnappliedReason; details: Record<string, unknown> }
-  /** The same provider event was already recorded: nothing is written again. */
-  | { outcome: 'DUPLICATE'; paymentId: string; invoiceId: string };
+  /**
+   * The same provider event was already recorded: nothing is written again. `original` is what that
+   * first payment did, read from its own transaction's audit (a `PAYMENT_UNAPPLIED` row for it, or not),
+   * so a replay can restore an event outcome a crash lost (D-052).
+   */
+  | { outcome: 'DUPLICATE'; paymentId: string; invoiceId: string; original: 'APPLIED' | 'UNAPPLIED' };
 
 interface SubscriptionEffect {
   planId: string;
@@ -371,7 +375,12 @@ export class BillingService {
     if (eventId !== null) {
       await db.$executeRaw`SELECT pg_advisory_xact_lock(${PAYMENT_LOCK_CLASS}::int, hashtext(${`${provider}:${eventId}`}))`;
       const seen = await db.payment.findFirst({ where: { provider, providerEventId: eventId }, select: { id: true, invoiceId: true } });
-      if (seen) return { outcome: 'DUPLICATE', paymentId: seen.id, invoiceId: seen.invoiceId };
+      if (seen) {
+        // PAYMENT_UNAPPLIED is written in the same transaction as the payment row whenever it does not
+        // apply, so its absence means the payment applied.
+        const unapplied = await db.auditLog.findFirst({ where: { action: 'PAYMENT_UNAPPLIED', entity: 'Payment', entityId: seen.id }, select: { id: true } });
+        return { outcome: 'DUPLICATE', paymentId: seen.id, invoiceId: seen.invoiceId, original: unapplied ? 'UNAPPLIED' : 'APPLIED' };
+      }
     }
 
     // Subscription row first (see LOCK ORDER above); the decision re-reads it under the company lock.
