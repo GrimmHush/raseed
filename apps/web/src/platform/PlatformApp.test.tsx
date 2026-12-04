@@ -1,0 +1,294 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { initI18n, setLocale } from '../i18n';
+import { bodyOf, callsTo, fileReply, reply, spyOnSave, stubApi } from '../test/stubApi';
+import { App } from '../App';
+import { PlatformApp } from './PlatformApp';
+import { getPlatformToken, resetPlatformSession, setPlatformSession } from './platformClient';
+
+const COMPANY = '11111111-1111-4111-8111-111111111111';
+const INVOICE = '22222222-2222-4222-8222-222222222222';
+const TOKEN = 'platform-secret-token';
+
+const row = (over: Record<string, unknown> = {}) => ({
+  id: COMPANY,
+  name: 'Acme Builders',
+  createdAt: '2026-10-01T08:00:00.000Z',
+  status: 'ACTIVE',
+  planId: 'PROFESSIONAL',
+  interval: 'MONTHLY',
+  trialEndsAt: null,
+  periodEndsAt: '2026-12-20T00:00:00.000Z',
+  graceEndsAt: null,
+  daysLeft: 16,
+  cancelledAt: null,
+  openInvoiceTotalKes: 15000,
+  exportRequestedAt: null,
+  exportUsed: false,
+  ...over,
+});
+
+const detail = (company = row()) => ({
+  company,
+  invoices: [
+    {
+      id: INVOICE, number: 7, displayNumber: 'INV-000007', kind: 'SUBSCRIPTION', status: 'OPEN', amountKes: 15000,
+      effect: {}, description: 'Professional, monthly', createdAt: '2026-12-01T08:00:00.000Z', paidAt: null, voidedAt: null,
+    },
+  ],
+  payments: [],
+  paymentEvents: [],
+  counts: { projects: 4, activeProjects: 3, users: 9, activeUsers: 8, seatCapacity: 30 },
+});
+
+const unmatched = { events: [{ provider: 'paystack', eventId: 'evt_1', reference: 'ref-zzz', outcome: 'UNMATCHED', receivedAt: '2026-12-03T10:00:00.000Z' }] };
+const list = (...companies: unknown[]) => reply(200, { companies });
+
+function renderAt(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/platform/*" element={<PlatformApp />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+function signedIn() {
+  setPlatformSession(TOKEN, { id: 'a', email: 'op@raseed.test', name: 'Op' });
+}
+
+describe('PlatformApp', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    resetPlatformSession();
+    await initI18n();
+    await setLocale('en');
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  describe('sign-in', () => {
+    it('keeps the token in memory only and sends it as a Bearer token', async () => {
+      const api = stubApi({
+        '/platform/auth/login': reply(200, { accessToken: TOKEN, expiresIn: 3600, admin: { id: 'a', email: 'op@raseed.test', name: 'Op' } }),
+        '/platform/companies': list(row()),
+        '/platform/payment-events/unmatched': reply(200, { events: [] }),
+      });
+      renderAt('/platform/login');
+
+      await userEvent.type(screen.getByLabelText('Email'), 'op@raseed.test');
+      await userEvent.type(screen.getByLabelText('Password'), 'a long operator password');
+      await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+      expect(await screen.findByText('Acme Builders')).toBeInTheDocument();
+      expect(bodyOf(callsTo(api, '/platform/auth/login')[0])).toEqual({ email: 'op@raseed.test', password: 'a long operator password' });
+      expect(getPlatformToken()).toBe(TOKEN);
+      expect(JSON.stringify({ ...localStorage })).not.toContain(TOKEN);
+      expect(JSON.stringify({ ...sessionStorage })).not.toContain(TOKEN);
+      const headers = (callsTo(api, '/platform/companies')[0]![1] as RequestInit).headers as Record<string, string>;
+      expect(headers['authorization']).toBe(`Bearer ${TOKEN}`);
+    });
+
+    it('shows a translated error for wrong credentials and keeps no token', async () => {
+      stubApi({ '/platform/auth/login': reply(401, { code: 'INVALID_CREDENTIALS' }) });
+      renderAt('/platform/login');
+      await userEvent.type(screen.getByLabelText('Email'), 'op@raseed.test');
+      await userEvent.type(screen.getByLabelText('Password'), 'wrong');
+      await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Incorrect login details.');
+      expect(getPlatformToken()).toBeNull();
+    });
+
+    it('sends a signed-out visitor to the login page', async () => {
+      stubApi();
+      renderAt('/platform');
+      expect(await screen.findByRole('heading', { name: 'Platform sign-in' })).toBeInTheDocument();
+    });
+
+    it('goes back to the login page when the API answers 401', async () => {
+      signedIn();
+      stubApi({
+        '/platform/companies': reply(401, { code: 'UNAUTHENTICATED' }),
+        '/platform/payment-events/unmatched': reply(401, { code: 'UNAUTHENTICATED' }),
+      });
+      renderAt('/platform');
+      expect(await screen.findByRole('heading', { name: 'Platform sign-in' })).toBeInTheDocument();
+      expect(getPlatformToken()).toBeNull();
+    });
+
+    it('does not start the tenant session: no refresh and no /me call', async () => {
+      const api = stubApi();
+      renderAt('/platform/login');
+      await screen.findByRole('heading', { name: 'Platform sign-in' });
+      expect(api.mock.calls.filter(([url]) => /\/auth\/refresh|\/me/.test(String(url)))).toHaveLength(0);
+    });
+  });
+
+  describe('companies', () => {
+    it('lists each company with its status, days left and the unmatched events', async () => {
+      signedIn();
+      stubApi({
+        '/platform/companies': list(
+          row(),
+          row({ id: '33333333-3333-4333-8333-333333333333', name: 'Trial Co', status: 'TRIALING', daysLeft: 1 }),
+          row({ id: '44444444-4444-4444-8444-444444444444', name: 'Late Co', status: 'READ_ONLY', daysLeft: null, openInvoiceTotalKes: 0 }),
+          row({ id: '55555555-5555-4555-8555-555555555555', name: 'Gone Co', status: 'CANCELLED', daysLeft: null }),
+        ),
+        '/platform/payment-events/unmatched': reply(200, unmatched),
+      });
+      renderAt('/platform');
+
+      const rows = await screen.findAllByRole('row');
+      const text = (name: string) => rows.find((r) => r.textContent?.includes(name))!.textContent;
+      expect(text('Acme Builders')).toContain('Active');
+      expect(text('Acme Builders')).toContain('16 days');
+      expect(text('Acme Builders')).toContain('KES 15,000');
+      expect(text('Trial Co')).toContain('Trialing');
+      expect(text('Trial Co')).toContain('1 day');
+      expect(text('Late Co')).toContain('Read-only');
+      expect(text('Gone Co')).toContain('Cancelled');
+      expect(await screen.findByText('ref-zzz')).toBeInTheDocument();
+    });
+
+    it('renders Arabic status text and plural forms with Western digits', async () => {
+      await setLocale('ar');
+      signedIn();
+      stubApi({
+        '/platform/companies': list(row({ status: 'GRACE', daysLeft: 3 }), row({ id: '33333333-3333-4333-8333-333333333333', name: 'B', daysLeft: 2 })),
+        '/platform/payment-events/unmatched': reply(200, { events: [] }),
+      });
+      renderAt('/platform');
+      const rows = await screen.findAllByRole('row');
+      expect(rows.some((r) => r.textContent?.includes('فترة سماح') && r.textContent.includes('3 أيام'))).toBe(true);
+      expect(rows.some((r) => r.textContent?.includes('يومان'))).toBe(true);
+    });
+  });
+
+  describe('company detail', () => {
+    function stubDetail(company = row(), extra: NonNullable<Parameters<typeof stubApi>[0]> = {}) {
+      return stubApi({
+        [`/platform/companies/${COMPANY}`]: reply(200, detail(company)),
+        ...extra,
+      });
+    }
+
+    it('validates the payment form before sending anything', async () => {
+      signedIn();
+      const api = stubDetail();
+      renderAt(`/platform/companies/${COMPANY}`);
+      await screen.findByRole('heading', { name: 'Record a payment' });
+      const section = screen.getByRole('region', { name: 'Record a payment' });
+      await userEvent.click(within(section).getByRole('button', { name: 'Record payment' }));
+      expect(await within(section).findByText('Please check the highlighted fields.')).toBeInTheDocument();
+      expect(callsTo(api, `/payments`)).toHaveLength(0);
+    });
+
+    it('records a payment and refreshes the company', async () => {
+      signedIn();
+      const api = stubDetail(row(), {
+        [`/platform/companies/${COMPANY}/payments`]: reply(200, { outcome: 'APPLIED', paymentId: INVOICE, invoiceId: INVOICE }),
+      });
+      renderAt(`/platform/companies/${COMPANY}`);
+      await screen.findByRole('heading', { name: 'Record a payment' });
+      const detailCalls = () => callsTo(api, `/platform/companies/${COMPANY}`).length;
+      expect(detailCalls()).toBe(1);
+
+      const section = screen.getByRole('region', { name: 'Record a payment' });
+      await userEvent.type(within(section).getByLabelText('Reference'), 'BANK-123');
+      await userEvent.click(within(section).getByRole('button', { name: 'Record payment' }));
+
+      await waitFor(() => expect(callsTo(api, '/payments')).toHaveLength(1));
+      const body = bodyOf(callsTo(api, '/payments')[0]);
+      expect(body).toMatchObject({ invoiceId: INVOICE, amountKes: 15000, method: 'BANK_TRANSFER', reference: 'BANK-123' });
+      expect(typeof body['paidAt']).toBe('string');
+      expect(await screen.findByText('Payment recorded.')).toBeInTheDocument();
+      await waitFor(() => expect(detailCalls()).toBe(2));
+    });
+
+    it('suggests 20,000 and 30,000 for a setup fee and sends the amount entered', async () => {
+      signedIn();
+      const api = stubDetail(row(), {
+        [`/platform/companies/${COMPANY}/setup-fee`]: reply(201, { id: INVOICE }),
+      });
+      renderAt(`/platform/companies/${COMPANY}`);
+      await screen.findByRole('heading', { name: 'Record a setup fee' });
+      const section = screen.getByRole('region', { name: 'Record a setup fee' });
+      const amount = within(section).getByLabelText('Amount (KES)');
+
+      await userEvent.click(within(section).getByRole('button', { name: /20,000/ }));
+      expect(amount).toHaveValue('20000');
+      expect(within(section).getByLabelText('Includes data migration')).not.toBeChecked();
+
+      await userEvent.click(within(section).getByRole('button', { name: /30,000/ }));
+      expect(amount).toHaveValue('30000');
+      expect(within(section).getByLabelText('Includes data migration')).toBeChecked();
+
+      await userEvent.type(within(section).getByLabelText('Reference'), 'SF-1');
+      await userEvent.click(within(section).getByRole('button', { name: 'Record setup fee' }));
+      await waitFor(() => expect(callsTo(api, '/setup-fee')).toHaveLength(1));
+      expect(bodyOf(callsTo(api, '/setup-fee')[0])).toMatchObject({ withMigration: true, amountKes: 30000, reference: 'SF-1' });
+      expect(await screen.findByText('Setup fee recorded.')).toBeInTheDocument();
+    });
+
+    it('offers the export only when it was requested and is unused, and downloads it', async () => {
+      signedIn();
+      const requested = row({ status: 'CANCELLED', exportRequestedAt: '2026-12-02T08:00:00.000Z', exportUsed: false });
+      const api = stubDetail(requested, {
+        [`/platform/companies/${COMPANY}/export`]: fileReply('raseed-export-11111111-2026-12-04.xlsx', 'application/vnd.ms-excel'),
+      });
+      const { saved } = spyOnSave();
+      renderAt(`/platform/companies/${COMPANY}`);
+      await userEvent.click(await screen.findByRole('button', { name: 'Download export' }));
+      await waitFor(() => expect(saved).toEqual(['raseed-export-11111111-2026-12-04.xlsx']));
+      expect(callsTo(api, '/export')).toHaveLength(1);
+      expect((callsTo(api, '/export')[0]![1] as RequestInit).method).toBe('POST');
+    });
+
+    it.each([
+      ['not requested', row({ status: 'CANCELLED', exportRequestedAt: null, exportUsed: false })],
+      ['already used', row({ status: 'CANCELLED', exportRequestedAt: '2026-12-02T08:00:00.000Z', exportUsed: true })],
+    ])('shows no export button when %s', async (_name, company) => {
+      signedIn();
+      stubDetail(company);
+      renderAt(`/platform/companies/${COMPANY}`);
+      await screen.findByRole('heading', { name: 'Data export' });
+      expect(screen.queryByRole('button', { name: 'Download export' })).not.toBeInTheDocument();
+    });
+
+    it('resets a used export only after a confirmation', async () => {
+      signedIn();
+      const used = row({ status: 'CANCELLED', exportRequestedAt: '2026-12-02T08:00:00.000Z', exportUsed: true });
+      const api = stubDetail(used, { [`/platform/companies/${COMPANY}/export/reset`]: reply(200, row({ status: 'CANCELLED' })) });
+      renderAt(`/platform/companies/${COMPANY}`);
+      await userEvent.click(await screen.findByRole('button', { name: 'Allow another export' }));
+      expect(callsTo(api, '/export/reset')).toHaveLength(0);
+      const dialog = await screen.findByRole('dialog');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Allow another export' }));
+      await waitFor(() => expect(callsTo(api, '/export/reset')).toHaveLength(1));
+      expect(await screen.findByText('The export can be provided again.')).toBeInTheDocument();
+    });
+
+    it('offers no reset for an unused export or a company that is not cancelled', async () => {
+      signedIn();
+      stubDetail(row({ status: 'ACTIVE', exportUsed: true }));
+      renderAt(`/platform/companies/${COMPANY}`);
+      await screen.findByRole('heading', { name: 'Data export' });
+      expect(screen.queryByRole('button', { name: 'Allow another export' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('is mounted by App outside the tenant providers: no refresh, no /me', async () => {
+    const api = stubApi();
+    window.history.pushState({}, '', '/platform/login');
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Platform sign-in' })).toBeInTheDocument();
+    expect(api.mock.calls.filter(([url]) => /\/auth\/refresh|\/me/.test(String(url)))).toHaveLength(0);
+    window.history.pushState({}, '', '/');
+  });
+});

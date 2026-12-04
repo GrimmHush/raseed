@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, useRoutes, type RouteObject } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useRoutes, type RouteObject } from 'react-router-dom';
 import { COMPANY_WIDE_ROLES, Role } from '@raseed/shared';
 import { AuthProvider } from './auth/AuthProvider';
 import { SubscriptionProvider } from './auth/SubscriptionProvider';
@@ -32,6 +32,7 @@ import { TransferDetail } from './routes/TransferDetail';
 import { TransferNew } from './routes/TransferNew';
 import { Transfers } from './routes/Transfers';
 import { Users } from './routes/Users';
+import { PlatformApp } from './platform/PlatformApp';
 
 /**
  * The route table as data, so a test can ask which paths are real and which fall
@@ -141,16 +142,28 @@ export function AppRoutes() {
   return useRoutes(appRoutes);
 }
 
-export function App() {
+/** Everything tenant: the session, the offline store and the subscription state. Never mounted under /platform. */
+function TenantApp() {
   return (
     <AuthProvider>
       <OfflineProvider>
         <SubscriptionProvider>
-          <BrowserRouter>
-            <AppRoutes />
-          </BrowserRouter>
+          <AppRoutes />
         </SubscriptionProvider>
       </OfflineProvider>
     </AuthProvider>
+  );
+}
+
+export function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        {/* D-054: the platform console is its own realm (own login, in-memory token), so it mounts
+            outside the tenant providers: no refresh call, no /me, no offline store. */}
+        <Route path="/platform/*" element={<PlatformApp />} />
+        <Route path="*" element={<TenantApp />} />
+      </Routes>
+    </BrowserRouter>
   );
 }
