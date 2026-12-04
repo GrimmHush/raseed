@@ -5,7 +5,7 @@ import { ApiError } from '../api/client';
 import { useApi, type CompanySettings as Settings } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
@@ -109,8 +109,7 @@ export function CompanySettings() {
   const numberLabel = (key: NumberField) => t(`settings:company.${key}`);
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-6">
         <h1 className="text-2xl font-bold text-slate-900">{t('settings:company.title')}</h1>
         {loadError && (
@@ -151,6 +150,6 @@ export function CompanySettings() {
           </form>
         )}
       </main>
-    </div>
+    </AppShell>
   );
 }

@@ -14,7 +14,7 @@ import { ApiError } from '../api/client';
 import { useApi } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { fieldLabel } from '../components/CustomFieldInputs';
 import { westernDigits } from '../components/westernDigits';
@@ -59,8 +59,8 @@ export function CustomFieldsSettings() {
   if (!session) return null;
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <>
+      <AppShell>
       <main className="mx-auto w-full max-w-3xl space-y-8 p-4 sm:p-6">
         <div className="space-y-1">
           <h1 className="text-2xl font-bold text-slate-900">{t('settings:customFields.title')}</h1>
@@ -120,6 +120,7 @@ export function CustomFieldsSettings() {
           );
         })}
       </main>
+      </AppShell>
       {dialog && (
         <FieldDialog
           // A different definition is a different form.
@@ -130,7 +131,7 @@ export function CustomFieldsSettings() {
           onSaved={() => { setDialog(null); void load(); }}
         />
       )}
-    </div>
+    </>
   );
 }
 

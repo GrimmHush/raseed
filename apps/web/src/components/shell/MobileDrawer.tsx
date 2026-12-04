@@ -1,0 +1,55 @@
+import { useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useAuth } from '../../auth/AuthProvider';
+import { AppNavLinks } from '../AppNav';
+import { BrandMark } from './BrandMark';
+
+/**
+ * The phone navigation: a modal <dialog> sliding in from the inline-start side. The parent owns `open`;
+ * Escape (cancel), a click on the backdrop and a click on a link all ask it to close. The links are mounted
+ * only while open, so the nav (and its pending-count read) exists once on a phone and once on a desktop.
+ */
+export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { t } = useTranslation('common');
+  const { session } = useAuth();
+  const ref = useRef<HTMLDialogElement>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    else if (!open && dialog.open) dialog.close();
+  }, [open]);
+
+  return (
+    <dialog
+      ref={ref}
+      aria-label={t('nav.label')}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      // A close the parent did not ask for still reaches its state; one it asked for does not echo back.
+      onClose={() => { if (openRef.current) onClose(); }}
+      // The <dialog> fills the viewport box it is laid out in, so a click whose target is the dialog itself
+      // landed on its backdrop, not on the panel inside.
+      onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+      className="m-0 ms-0 me-auto h-dvh max-h-none w-72 max-w-[85vw] overflow-y-auto bg-brand-gradient p-0 text-white shadow-raised backdrop:bg-slate-900/50 lg:hidden"
+    >
+      {open && (
+        <div className="flex min-h-full flex-col gap-6 p-4">
+          <div className="flex items-center gap-3 px-1">
+            <BrandMark />
+            <div className="min-w-0">
+              <p className="text-lg font-bold leading-tight">{t('app.name')}</p>
+              <p className="truncate text-sm text-white/80"><bdi>{session?.company.name}</bdi></p>
+            </div>
+          </div>
+          <AppNavLinks onNavigate={onClose} />
+        </div>
+      )}
+    </dialog>
+  );
+}

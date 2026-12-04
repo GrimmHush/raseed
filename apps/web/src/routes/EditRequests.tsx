@@ -4,7 +4,7 @@ import { dayInZone, dec, EditRequestStatus, formatMoney, formatQty, Role, type L
 import { useApi, type EditRequestMovement, type EditRequestView, type Item } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { displayName } from '../components/itemName';
 import { Alert } from '../components/ui/Alert';
@@ -346,8 +346,7 @@ export function EditRequests() {
   const announce = () => window.dispatchEvent(new Event(EDIT_REQUESTS_CHANGED));
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <h1 className="text-2xl font-bold text-slate-900">{t('movements:editRequests.title')}</h1>
         <ReadOnlyReason />
@@ -382,6 +381,6 @@ export function EditRequests() {
         )}
         {cursor && <Button variant="ghost" className="min-h-11" loading={loadingMore} onClick={() => void loadMore()}>{t('movements:card.loadMore')}</Button>}
       </main>
-    </div>
+    </AppShell>
   );
 }

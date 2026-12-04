@@ -20,7 +20,7 @@ import {
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { newId } from '../auth/deviceId';
 import { customFieldIssues, serverFields, useErrorText } from '../auth/formErrors';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { CustomFieldInputs, customFieldsBody, customFieldValues, useCustomFieldDefinitions, type CustomFieldIssue } from '../components/CustomFieldInputs';
 import { isolateName } from '../components/isolateName';
@@ -222,8 +222,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
   const confirming = retrying && ready && Boolean(retry?.idConflict) && confirmedId !== retryId;
   const title = mode === 'correct' ? 'movements:entry.mode.correctTitle' : mode === 'request' ? 'movements:entry.mode.requestTitle' : retrying ? 'offline:retry.title' : 'movements:entry.title';
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-6">
         <h1 className="text-2xl font-bold text-slate-900">{t(title)}</h1>
         {mode !== 'create' && !movement && <Alert>{t('movements:entry.mode.prefillMissing')}</Alert>}
@@ -254,7 +253,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
           ? <p className="text-slate-600">{t('movements:entry.noProjects')}</p>
           : <EntryForm key={retrying ? retry?.issueId : undefined} projects={projects} backdateLimitDays={backdateLimitDays} hiddenIssueFields={hiddenIssueFields} mode={mode} movement={movement} initialItem={prefillItem} retry={retrying ? retry : null} />)}
       </main>
-    </div>
+    </AppShell>
   );
 }
 

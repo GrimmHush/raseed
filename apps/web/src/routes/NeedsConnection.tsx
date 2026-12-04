@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Role } from '@raseed/shared';
 import { useAuth } from '../auth/AuthProvider';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 
 /** The roles movement entry admits (its route's RequireRole), which are also the roles that receive transfers. */
 const MOVEMENT_ROLES: readonly string[] = [Role.STOREKEEPER, Role.STORES_MANAGER];
@@ -13,8 +13,7 @@ export function NeedsConnection() {
   const { session } = useAuth();
   const canRecord = !!session && MOVEMENT_ROLES.includes(session.user.role);
   return (
-    <>
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-4 p-4 sm:p-6">
         <h1 className="text-2xl font-bold text-slate-900">{t('needsConnection.title')}</h1>
         <p className="text-slate-600">{t('needsConnection.body')}</p>
@@ -34,6 +33,6 @@ export function NeedsConnection() {
           </Link>
         </div>
       </main>
-    </>
+    </AppShell>
   );
 }

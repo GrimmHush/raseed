@@ -5,7 +5,7 @@ import { Role, type LocaleValue } from '@raseed/shared';
 import { useApi, type ItemPage } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { CategoryPanel } from '../components/CategoryPanel';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { WriteLink } from '../components/WriteLink';
@@ -72,8 +72,7 @@ export function Catalog() {
   const canEdit = session.user.role === Role.STORES_MANAGER;
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <div className="flex items-center justify-between gap-3">
           <h1 className="text-2xl font-bold text-slate-900">{t('catalog:title')}</h1>
@@ -142,6 +141,6 @@ export function Catalog() {
 
         <CategoryPanel />
       </main>
-    </div>
+    </AppShell>
   );
 }

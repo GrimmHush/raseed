@@ -7,7 +7,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AddUserForm } from '../components/AddUserForm';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { isolateName } from '../components/isolateName';
 import { TemporaryPasswordDialog } from '../components/TemporaryPasswordDialog';
 import { UserRow, type UserChanges } from '../components/UserRow';
@@ -138,8 +138,8 @@ export function Users() {
 
   return (
     <>
-      <div ref={pageRef} className="min-h-dvh">
-        <AppHeader />
+      <AppShell>
+        <div ref={pageRef}>
         <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
           <h1 className="text-2xl font-bold text-slate-900">{t('settings:users.title')}</h1>
 
@@ -221,7 +221,8 @@ export function Users() {
             />
           )}
         </main>
-      </div>
+        </div>
+      </AppShell>
 
       {issued && (
         <TemporaryPasswordDialog userName={issued.name} password={issued.password} onDone={closePasswordDialog} />

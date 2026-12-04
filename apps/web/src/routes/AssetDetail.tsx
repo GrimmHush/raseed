@@ -5,7 +5,7 @@ import { AssetCondition, dayInZone, formatInt, formatMoney, Role, type LocaleVal
 import { useApi, type AssetDetail as AssetDetailData, type Project } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { AssetFormDialog, AssignDialog, InactiveBadge, ReturnDialog } from '../components/AssetDialogs';
 import { Alert } from '../components/ui/Alert';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
@@ -91,8 +91,7 @@ export function AssetDetail() {
   const th = 'px-3 py-2 text-start text-xs font-semibold text-slate-600';
   const td = 'px-3 py-2 text-start align-top tabular-nums';
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <Link className="text-sm text-brand-700 underline" to="/assets">{t('assets:back')}</Link>
         {loadError && (
@@ -231,6 +230,6 @@ export function AssetDetail() {
           </>
         )}
       </main>
-    </div>
+    </AppShell>
   );
 }

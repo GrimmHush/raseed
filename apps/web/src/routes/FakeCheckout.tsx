@@ -4,7 +4,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useApi } from '../api/queries';
 import { useErrorText } from '../auth/formErrors';
 import { useSubscription } from '../auth/useSubscription';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 
@@ -41,8 +41,7 @@ export function FakeCheckout() {
   }
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-xl space-y-4 p-4 sm:p-6">
         <h1 className="text-2xl font-bold text-slate-900">{t('fake.title')}</h1>
         <p className="text-slate-700">{t('fake.body')}</p>
@@ -53,6 +52,6 @@ export function FakeCheckout() {
           <Link to="/settings/billing" className="flex min-h-11 items-center px-3 text-sm font-semibold text-brand-700">{t('fake.back')}</Link>
         </div>
       </main>
-    </div>
+    </AppShell>
   );
 }

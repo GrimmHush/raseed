@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { dayInZone, zonedDayBounds } from '@raseed/shared';
 import { useApi, type AuditRow } from '../api/queries';
 import { useErrorText } from '../auth/formErrors';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { useCompanyTimeZone } from '../auth/AuthProvider';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -73,8 +73,7 @@ export function AuditLog() {
   const td = 'px-3 py-2 align-top text-sm text-slate-800';
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-5 p-4 sm:p-6">
         <h1 className="text-2xl font-bold text-slate-900">{t('settings:audit.title')}</h1>
 
@@ -167,7 +166,7 @@ export function AuditLog() {
           </Button>
         )}
       </main>
-    </div>
+    </AppShell>
   );
 }
 

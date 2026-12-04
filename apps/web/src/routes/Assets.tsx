@@ -5,7 +5,7 @@ import { formatInt, formatMoney, Role, type LocaleValue } from '@raseed/shared';
 import { useApi, type Asset } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { AssetFormDialog, InactiveBadge } from '../components/AssetDialogs';
 import { Alert } from '../components/ui/Alert';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
@@ -49,8 +49,7 @@ export function Assets() {
   const th = 'px-3 py-2 text-start text-xs font-semibold text-slate-600';
   const td = 'px-3 py-2 text-start align-top tabular-nums';
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <h1 className="text-2xl font-bold text-slate-900">{t('assets:title')}</h1>
         <p className="text-sm text-slate-600">{t('assets:intro')}</p>
@@ -100,6 +99,6 @@ export function Assets() {
         )}
         {creating && <AssetFormDialog onClose={() => setCreating(false)} onDone={() => { setCreating(false); void load(); }} />}
       </main>
-    </div>
+    </AppShell>
   );
 }

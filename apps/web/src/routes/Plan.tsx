@@ -5,7 +5,7 @@ import { createPlanLineSchema, formatQty, Role, updatePlanLineSchema, type Local
 import { useApi, type Item, type PlanVsActualRow, type Project, type ProjectLists } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { displayName } from '../components/itemName';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { ItemPicker } from '../components/ItemPicker';
@@ -239,8 +239,7 @@ export function Plan() {
   const th = 'px-3 py-2 text-start text-xs font-semibold text-slate-600';
   const td = 'px-3 py-2 text-start align-top tabular-nums';
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <h1 className="text-2xl font-bold text-slate-900">{t('plan:title')}</h1>
         <p className="text-sm text-slate-600">{t('plan:intro')}</p>
@@ -309,6 +308,6 @@ export function Plan() {
 
         {canEdit && projectId && <AddLine projectId={projectId} onAdded={load} />}
       </main>
-    </div>
+    </AppShell>
   );
 }

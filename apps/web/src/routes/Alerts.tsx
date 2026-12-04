@@ -5,7 +5,7 @@ import { AlertType, formatInt, formatMoney, formatQty, type LocaleValue } from '
 import { useApi, type AlertRow } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { displayName } from '../components/itemName';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -89,8 +89,7 @@ export function Alerts() {
   };
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <h1 className="text-2xl font-bold text-slate-900">{t('alerts:title')}</h1>
         <p className="text-sm text-slate-600">{t('alerts:intro')}</p>
@@ -129,6 +128,6 @@ export function Alerts() {
           </section>
         ))}
       </main>
-    </div>
+    </AppShell>
   );
 }

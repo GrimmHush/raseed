@@ -149,7 +149,7 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
                 className={row.voided ? 'text-slate-400 line-through' : 'text-slate-800'}
               >
                 <td className={td}>{dayInZone(row.occurredAt, timeZone)}</td>
-                {/* A project name is user data of unknown direction, so it is isolated as AppHeader isolates a company name. */}
+                {/* A project name is user data of unknown direction, so it is isolated as AppShell isolates a company name. */}
                 {projectName && <td className={td}><bdi>{projectName(row.projectId)}</bdi></td>}
                 <td className={td}>
                   <div className="space-y-1">

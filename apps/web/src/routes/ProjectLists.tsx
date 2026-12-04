@@ -5,7 +5,7 @@ import { createProjectListEntrySchema, ProjectListKind, type ProjectListKindValu
 import { useApi, type Project, type ProjectLists as Lists } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -46,8 +46,7 @@ export function ProjectLists() {
   if (!session) return null;
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6">
         <Link to="/settings/projects" className="inline-block min-h-11 py-2.5 text-sm font-semibold text-brand-700 underline">
           {t('settings:lists.back')}
@@ -69,7 +68,7 @@ export function ProjectLists() {
           <KindSection key={kind} projectId={projectId} kind={kind} lists={lists} onChanged={load} />
         ))}
       </main>
-    </div>
+    </AppShell>
   );
 }
 
