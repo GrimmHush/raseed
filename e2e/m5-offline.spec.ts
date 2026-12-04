@@ -285,7 +285,11 @@ test.describe.serial('M5: airplane mode, in Arabic', () => {
 
   test('ten movements and a transfer receipt recorded offline sync on reconnect, and the one refused is edited and retried', async () => {
     test.slow();
-    const today = new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const companyDay = (instant: string) =>
+      new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(instant));
+    // The stores manager's online issue of 60, and the refused offline issue of 70, as recorded (C-3).
+    let issue60At = '';
+    let refusedDay = '';
 
     await test.step('the storekeeper signs in online; the reference cache loads and the service worker takes control', async () => {
       await signIn(page, seeded.storekeeper);
@@ -343,9 +347,10 @@ test.describe.serial('M5: airplane mode, in Arabic', () => {
 
     await test.step('meanwhile the stores manager, online, issues 60 bags and then receives 50 (B8\'s "14:00")', async () => {
       await asUser(seeded.storesManager, `e2e-sm-meanwhile-${Date.now()}`, async (api, auth) => {
+        issue60At = new Date().toISOString();
         await json(await api.post('/movements/issue', {
           headers: auth,
-          data: { projectId: seeded.projectId, itemId: seeded.cementId, qty: '60', occurredAt: new Date().toISOString() },
+          data: { projectId: seeded.projectId, itemId: seeded.cementId, qty: '60', occurredAt: issue60At },
         }), 201);
         await json(await api.post('/movements/receipt', {
           headers: auth,
@@ -389,6 +394,14 @@ test.describe.serial('M5: airplane mode, in Arabic', () => {
       // The added-negative shape: the pre-check passed (80 + 20 on hand), the replay at 70's instant did not.
       const refused = body.results[1]!;
       expect(refused.code).toBe('INSUFFICIENT_STOCK');
+      // The refusal rests on the ordering: the offline issue of 70 was recorded (occurredAt) before the stores
+      // manager's issue of 60, so replayed at its own instant it leaves the later 60 short.
+      const sent = response.request().postDataJSON() as { commands: { payload: { qty?: string; occurredAt: string } }[] };
+      const refusedCommand = sent.commands[1]!.payload;
+      expect(refusedCommand.qty).toBe('70');
+      expect(Date.parse(refusedCommand.occurredAt)).toBeLessThan(Date.parse(issue60At));
+      // The day the sync page names is the refused entry's own company day, not the day the test started.
+      refusedDay = companyDay(refusedCommand.occurredAt);
       expect(refused.details).toMatchObject({ negativeAt: expect.any(Array), addedAt: expect.any(Array) });
       expect(refused.details).not.toHaveProperty('available');
 
@@ -402,7 +415,7 @@ test.describe.serial('M5: airplane mode, in Arabic', () => {
       await expect(page.getByRole('heading', { name: arOffline.sync.title, exact: true })).toBeVisible();
       const issue = page.getByTestId('sync-issue');
       await expect(issue).toHaveCount(1);
-      await expect(issue).toContainText(interpolate(arOffline.reasons.insufficientLater, { date: today }));
+      await expect(issue).toContainText(interpolate(arOffline.reasons.insufficientLater, { date: refusedDay }));
       await expect(issue).toContainText(CEMENT.code);
 
       await issue.getByRole('link', { name: arOffline.sync.editRetry, exact: true }).click();
