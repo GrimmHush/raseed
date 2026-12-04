@@ -650,6 +650,7 @@ export function createApi(fetcher: Fetcher) {
       fetcher<void>(`/projects/${projectId}/lists/${id}`, { method: 'DELETE' }),
     createProject: (input: CreateProjectInput) => fetcher<Project>('/projects', json('POST', input)),
     updateProject: (id: string, input: UpdateProjectInput) => fetcher<Project>(`/projects/${id}`, json('PATCH', input)),
+    archiveProject: (id: string) => fetcher<Project>(`/projects/${id}/archive`, { method: 'POST' }),
     listUsers: (projectId?: string) => fetcher<UserList>(`/users${qs({ projectId })}`),
     createUser: (input: CreateUserInput) => fetcher<CreatedUser>('/users', json('POST', input)),
     updateUser: (id: string, input: UpdateUserInput) => fetcher<UserChange>(`/users/${id}`, json('PATCH', input)),
