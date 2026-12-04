@@ -28,8 +28,8 @@ module.exports = {
   },
   overrides: [
     {
-      // CLI script: console output is its interface.
-      files: ['prisma/**'],
+      // CLI scripts: console output is their interface.
+      files: ['prisma/**', 'scripts/**'],
       rules: { 'no-console': 'off' },
     },
     {
@@ -42,8 +42,9 @@ module.exports = {
       rules: { 'no-restricted-syntax': crossTenantRuleWithout('unsafeCrossTenantAuth') },
     },
     {
-      // The sole legitimate consumer of unsafeCrossTenantPlatform (D-055). Three call sites,
-      // each marked and audited. The auth client stays banned here.
+      // The sole legitimate consumer of unsafeCrossTenantPlatform (D-055). Eight call sites since
+      // D-053 (the platform-admin console), each marked "N of 8" and audited. The auth client stays
+      // banned here.
       files: ['src/platform/platform-directory.service.ts'],
       rules: { 'no-restricted-syntax': crossTenantRuleWithout('unsafeCrossTenantPlatform') },
     },

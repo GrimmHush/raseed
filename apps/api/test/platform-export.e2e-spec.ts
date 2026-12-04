@@ -1,0 +1,262 @@
+import request from 'supertest';
+import ExcelJS from 'exceljs';
+import { ERROR_CODES, platformLoginResultSchema } from '@raseed/shared';
+import { PasswordService } from '../src/auth/password.service';
+import { FULL_EXPORT_SHEETS, FullExportService } from '../src/platform/full-export.service';
+import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
+import { insertLedgerFixture, insertM3aFixture, insertTransferFixture } from './helpers/ledger-fixture';
+
+const PASSWORD = 'correct horse battery';
+const ADMIN_EMAIL = 'ops@raseed.test';
+const ADMIN_PASSWORD = 'platform admin passphrase';
+const DEVICE = 'device-export';
+
+/** Collects a binary response body into a Buffer (supertest buffers text only by default). */
+function binary(res: request.Response, cb: (err: Error | null, body: Buffer) => void): void {
+  const chunks: Buffer[] = [];
+  res.on('data', (c: Buffer) => chunks.push(c));
+  res.on('end', () => cb(null, Buffer.concat(chunks)));
+}
+
+/** The sheet names D-053 lists, in order. */
+const EXPECTED_SHEETS = [
+  'Company',
+  'Projects',
+  'Users',
+  'Categories',
+  'Items',
+  'Movements',
+  'Balances',
+  'Transfers',
+  'Transfer lines',
+  'Plan lines',
+  'Assets',
+  'Asset assignments',
+  'Field definitions',
+  'Edit requests',
+  'Invoices',
+  'Payments',
+  'Audit log',
+];
+
+/**
+ * D-053, M6-l, Ruling P-5: the cancelled company's one full Excel export, built by the platform admin as the
+ * tenant (system context, 120 s), with `exportUsed` set in the same transaction; and the reset.
+ */
+describe('platform full export (D-053)', () => {
+  let ctx: TestApp;
+  let companyId: string;
+  let founderId: string;
+  let founder: string;
+  let adminId: string;
+  let token: string;
+
+  const http = () => request(ctx.app.getHttpServer());
+  const bearer = (r: request.Test, t: string) => r.set('Authorization', `Bearer ${t}`);
+  const exportCall = () => bearer(http().post(`/platform/companies/${companyId}/export`), token).buffer(true).parse(binary);
+  const sub = () => ctx.owner.subscription.findFirstOrThrow({ where: { companyId } });
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+  });
+  afterAll(() => ctx.close());
+
+  beforeEach(async () => {
+    await resetDb(ctx);
+    resetThrottle(ctx);
+    const admin = await ctx.owner.platformAdmin.create({
+      data: { email: ADMIN_EMAIL, name: 'Ops', passwordHash: await new PasswordService().hash(ADMIN_PASSWORD) },
+    });
+    adminId = admin.id;
+    token = platformLoginResultSchema.parse((await http().post('/platform/auth/login').send({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD }).expect(200)).body).accessToken;
+    const email = 'founder@export.test';
+    const signup = await http().post('/auth/signup').send({ companyName: 'Export Co', name: 'Founder', email, password: PASSWORD, locale: 'en' }).expect(201);
+    companyId = signup.body.company.id;
+    founder = (await http().post('/auth/login').send({ identifier: email, password: PASSWORD, deviceId: DEVICE }).expect(200)).body.accessToken;
+    founderId = (await ctx.owner.user.findFirstOrThrow({ where: { companyId } })).id;
+  });
+
+  /** A row in every exported table, for the export company. */
+  const seed = async () => {
+    const o = ctx.owner;
+    const project = await o.project.create({ data: { companyId, name: 'Site A' } });
+    const project2 = await o.project.create({ data: { companyId, name: 'Site B' } });
+    await o.user.create({ data: { companyId, role: 'STOREKEEPER', name: 'Keeper', email: 'keeper@export.test', passwordHash: 'secret-hash-value', homeProjectId: project.id, sessionVersion: 7, activeDeviceId: 'dev-1' } });
+    const category = await o.category.create({ data: { companyId, nameEn: 'Cement' } });
+    await o.fieldDefinition.create({ data: { companyId, entity: 'ITEM', key: 'brand', labelEn: 'Brand', type: 'TEXT' } });
+    const item = await o.item.create({ data: { companyId, code: 'CEM-1', nameEn: 'Cement', categoryId: category.id, unit: 'bag', customFields: { brand: 'Bamburi' } } });
+    await o.item.create({ data: { companyId, code: 'SND-1', nameEn: 'Sand', categoryId: category.id, unit: 't' } });
+    const movement = await o.movement.create({
+      data: { companyId, projectId: project.id, itemId: item.id, type: 'RECEIPT', direction: 'IN', qty: '100.5', unitPrice: '800', occurredAt: new Date(), createdById: founderId },
+    });
+    await o.itemBalance.create({ data: { companyId, projectId: project.id, itemId: item.id, qty: '100.5', avgCost: '800', value: '80400' } });
+    const transfer = await o.transfer.create({ data: { companyId, fromProjectId: project.id, toProjectId: project2.id, occurredAt: new Date(), dispatchedById: founderId } });
+    await o.transferLine.create({ data: { companyId, transferId: transfer.id, itemId: item.id, sentQty: '10' } });
+    await o.planLine.create({ data: { companyId, projectId: project.id, itemId: item.id, plannedQty: '500' } });
+    const asset = await o.asset.create({ data: { companyId, name: 'Scaffold', unitPrice: '1500', totalQty: 10, serialNumbers: ['S1', 'S2'] } });
+    await o.assetAssignment.create({ data: { companyId, assetId: asset.id, qty: 2, projectId: project.id, issuedAt: new Date(), issuedById: founderId } });
+    await o.editRequest.create({ data: { companyId, projectId: project.id, movementId: movement.id, kind: 'VOID', reason: 'Twice', requestedById: founderId } });
+    // An open quote (voided by the cancellation below) and a paid setup fee, so Invoices and Payments are not empty.
+    await bearer(http().post('/billing/checkout'), founder).send({ planId: 'BASIC', interval: 'MONTHLY' }).expect(201);
+    await bearer(http().post(`/platform/companies/${companyId}/setup-fee`), token)
+      .send({ withMigration: false, amountKes: 20_000, reference: 'SETUP-1', paidAt: new Date().toISOString() })
+      .expect(201);
+  };
+
+  const cancelAndRequest = async () => {
+    await bearer(http().post('/billing/cancel'), founder).send({ confirm: true }).expect(200);
+    await bearer(http().post('/billing/export-request'), founder).send({}).expect(200);
+  };
+
+  /** What each sheet must hold: the export company's rows of its table, counted on the admin connection. */
+  const dbCounts = async (): Promise<Record<string, number>> => {
+    const o = ctx.owner;
+    const w = { where: { companyId } };
+    return {
+      Company: 1,
+      Projects: await o.project.count(w),
+      Users: await o.user.count(w),
+      Categories: await o.category.count(w),
+      Items: await o.item.count(w),
+      Movements: await o.movement.count(w),
+      Balances: await o.itemBalance.count(w),
+      Transfers: await o.transfer.count(w),
+      'Transfer lines': await o.transferLine.count(w),
+      'Plan lines': await o.planLine.count(w),
+      Assets: await o.asset.count(w),
+      'Asset assignments': await o.assetAssignment.count(w),
+      'Field definitions': await o.fieldDefinition.count(w),
+      'Edit requests': await o.editRequest.count(w),
+      Invoices: await o.invoice.count(w),
+      Payments: await o.payment.count(w),
+      'Audit log': await o.auditLog.count(w),
+    };
+  };
+
+  it('is refused before the company asked for it: not cancelled is BILLING_ACTION_UNAVAILABLE, cancelled but not requested is EXPORT_NOT_REQUESTED', async () => {
+    const active = await exportCall().expect(409);
+    expect(active.body.toString()).toContain(ERROR_CODES.BILLING_ACTION_UNAVAILABLE);
+    await bearer(http().post('/billing/cancel'), founder).send({ confirm: true }).expect(200);
+    const res = await exportCall().expect(409);
+    expect(JSON.parse(res.body.toString())).toEqual({ code: ERROR_CODES.EXPORT_NOT_REQUESTED });
+    expect((await sub()).exportUsed).toBe(false);
+  });
+
+  it('is allowed once after the request: every D-053 sheet, row counts matching the DB, exportUsed set; then EXPORT_ALREADY_USED', async () => {
+    // A second company with a row in every table: the counts below also prove the export reads one tenant.
+    const other = await insertLedgerFixture(ctx.owner);
+    await insertTransferFixture(ctx.owner, other);
+    await insertM3aFixture(ctx.owner, other);
+    await seed();
+    await cancelAndRequest();
+
+    const res = await exportCall().expect(200);
+    expect(res.headers['content-type']).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    expect(res.headers['content-disposition']).toMatch(/^attachment; filename="raseed-export-.+\.xlsx"$/);
+    expect(res.headers['cache-control']).toBe('no-store');
+
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(res.body as Buffer);
+    expect(wb.worksheets.map((ws) => ws.name)).toEqual(EXPECTED_SHEETS);
+    expect(FULL_EXPORT_SHEETS.map((s) => s.name)).toEqual(EXPECTED_SHEETS);
+
+    const expected = await dbCounts();
+    const actual = Object.fromEntries(wb.worksheets.map((ws) => [ws.name, ws.actualRowCount - 1]));
+    expect(actual).toEqual(expected);
+    for (const name of EXPECTED_SHEETS.filter((n) => n !== 'Company')) {
+      expect({ name, rows: expected[name]! > 0 }).toEqual({ name, rows: true });
+    }
+
+    // Users: no hash, no session fields.
+    const users = wb.getWorksheet('Users')!;
+    const userHeaders = (users.getRow(1).values as unknown[]).filter(Boolean).map(String);
+    expect(userHeaders).toEqual(expect.arrayContaining(['ID', 'Name', 'Email', 'Role']));
+    for (const banned of ['Password hash', 'Session version', 'Active device ID']) expect(userHeaders).not.toContain(banned);
+    const flat = JSON.stringify(users.getSheetValues());
+    expect(flat).not.toContain('secret-hash-value');
+    expect(flat).not.toContain('dev-1');
+
+    // Items: one column per custom field definition, holding the item's value.
+    const items = wb.getWorksheet('Items')!;
+    const itemHeaders = (items.getRow(1).values as unknown[]).map((v) => (v === undefined ? '' : String(v)));
+    const brandCol = itemHeaders.indexOf('Custom: Brand');
+    expect(brandCol).toBeGreaterThan(0);
+    const cem = items.getRows(2, items.actualRowCount - 1)!.find((r) => r.values && (r.values as unknown[]).includes('CEM-1'))!;
+    expect(cem.getCell(brandCol).value).toBe('Bamburi');
+
+    // Movements: the quantity is a number cell.
+    const movements = wb.getWorksheet('Movements')!;
+    const mvHeaders = (movements.getRow(1).values as unknown[]).map((v) => (v === undefined ? '' : String(v)));
+    expect(movements.getRow(2).getCell(mvHeaders.indexOf('Qty')).value).toBe(100.5);
+
+    const after = await sub();
+    expect(after.exportUsed).toBe(true);
+    const audit = await ctx.owner.auditLog.findFirstOrThrow({ where: { companyId, action: 'EXPORT_FULFILLED' } });
+    expect(audit.actorId).toBeNull();
+    expect(audit.after).toMatchObject({ platformAdminId: adminId });
+
+    const again = await exportCall().expect(409);
+    expect(JSON.parse(again.body.toString())).toEqual({ code: ERROR_CODES.EXPORT_ALREADY_USED });
+  });
+
+  it('a failed build leaves exportUsed false and writes no EXPORT_FULFILLED', async () => {
+    await cancelAndRequest();
+    const service = ctx.app.get(FullExportService);
+    const spy = jest.spyOn(service, 'writeWorkbook').mockRejectedValueOnce(new Error('injected build failure'));
+    try {
+      await exportCall().expect(500);
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await sub()).exportUsed).toBe(false);
+    expect(await ctx.owner.auditLog.count({ where: { companyId, action: 'EXPORT_FULFILLED' } })).toBe(0);
+    // Nothing was spent: the export still works.
+    await exportCall().expect(200);
+    expect((await sub()).exportUsed).toBe(true);
+  });
+
+  it('a sheet over the row limit is refused EXPORT_TOO_LARGE, and exportUsed stays false', async () => {
+    await seed();
+    await cancelAndRequest();
+    const service = ctx.app.get(FullExportService);
+    const saved = service.maxRowsPerSheet;
+    service.maxRowsPerSheet = 1;
+    try {
+      const res = await exportCall();
+      expect(res.status).toBe(409);
+      expect(JSON.parse(res.body.toString())).toMatchObject({ code: ERROR_CODES.EXPORT_TOO_LARGE });
+    } finally {
+      service.maxRowsPerSheet = saved;
+    }
+    expect((await sub()).exportUsed).toBe(false);
+    expect(service.maxRowsPerSheet).toBe(1_000_000);
+  });
+
+  it('a tenant token cannot export (401)', async () => {
+    await cancelAndRequest();
+    await bearer(http().post(`/platform/companies/${companyId}/export`), founder).expect(401);
+    expect((await sub()).exportUsed).toBe(false);
+  });
+
+  describe('reset (M6-l, Ruling P-5)', () => {
+    it('turns exportUsed back to false, audited EXPORT_RESET with the platform admin; the export then works again', async () => {
+      await cancelAndRequest();
+      await exportCall().expect(200);
+      const res = await bearer(http().post(`/platform/companies/${companyId}/export/reset`), token).send({}).expect(200);
+      expect(res.body).toMatchObject({ id: companyId, exportUsed: false });
+      expect((await sub()).exportUsed).toBe(false);
+      const audit = await ctx.owner.auditLog.findFirstOrThrow({ where: { companyId, action: 'EXPORT_RESET' } });
+      expect(audit.actorId).toBeNull();
+      expect(audit.after).toMatchObject({ platformAdminId: adminId, exportUsed: false });
+      expect(audit.before).toMatchObject({ exportUsed: true });
+      await exportCall().expect(200);
+    });
+
+    it('is refused when the export has not been used (BILLING_ACTION_UNAVAILABLE EXPORT_NOT_USED) or the company is not cancelled', async () => {
+      await cancelAndRequest();
+      const res = await bearer(http().post(`/platform/companies/${companyId}/export/reset`), token).send({}).expect(409);
+      expect(res.body).toEqual({ code: ERROR_CODES.BILLING_ACTION_UNAVAILABLE, details: { status: 'CANCELLED', reason: 'EXPORT_NOT_USED' } });
+      expect(await ctx.owner.auditLog.count({ where: { companyId, action: 'EXPORT_RESET' } })).toBe(0);
+    });
+  });
+});

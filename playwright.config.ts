@@ -78,6 +78,8 @@ export default defineConfig({
         // D-052: the browser suite pays through the fake provider, as apps/api/test/setup-env.ts does.
         PAYMENT_PROVIDER: process.env.PAYMENT_PROVIDER ?? 'fake',
         FAKE_PAYMENT_SECRET: process.env.FAKE_PAYMENT_SECRET ?? 'test-fake-payment-secret-0123456789abcdef',
+        // D-053: the platform-admin token secret, required at boot, as apps/api/test/setup-env.ts sets it.
+        PLATFORM_JWT_SECRET: process.env.PLATFORM_JWT_SECRET ?? 'test-platform-jwt-secret-0123456789abcdef',
       },
     },
     {

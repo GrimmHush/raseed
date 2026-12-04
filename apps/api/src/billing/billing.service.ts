@@ -409,7 +409,15 @@ export class BillingService {
       entity: 'Payment',
       entityId: recorded.id,
       actorId,
-      after: { invoiceId, amountKes: payment.amountKes, method: payment.method, provider, providerRef: payment.providerRef ?? null },
+      after: {
+        invoiceId,
+        amountKes: payment.amountKes,
+        method: payment.method,
+        provider,
+        providerRef: payment.providerRef ?? null,
+        // D-053: a platform admin's manual payment names the admin (the actor is null: no company user).
+        ...(payment.platformAdminId ? { platformAdminId: payment.platformAdminId } : {}),
+      },
     });
 
     const unapplied = async (reason: UnappliedReason, details: Record<string, unknown> = {}): Promise<PaymentOutcome> => {
@@ -444,6 +452,84 @@ export class BillingService {
     });
     await apply.run(actorId);
     return { outcome: 'APPLIED', paymentId: recorded.id, invoiceId };
+  }
+
+  /**
+   * D-053: a setup fee, recorded by the platform admin. Creates a `SETUP_FEE` invoice for the amount entered
+   * (no price is a constant), audits `SETUP_FEE_RECORDED`, and pays it through `applyPayment`, so it ends PAID
+   * with its payment row and the ordinary `INVOICE_CREATED` / `PAYMENT_RECORDED` / `INVOICE_PAID` trail. Unlike
+   * a quote it voids nothing: a setup fee is not one of the company's open quotes.
+   *
+   * In the caller's tenant transaction (a system context). Lock order as `applyPayment`: the subscription row
+   * (`current()`), then the company lock (the invoice number is read and incremented under it); `applyPayment`
+   * takes both again, which the same transaction already holds.
+   */
+  async recordSetupFee(input: {
+    amountKes: number;
+    withMigration: boolean;
+    method: PaymentMethodValue;
+    reference: string;
+    paidAt: Date;
+    platformAdminId: string;
+  }): Promise<ReturnType<typeof toInvoice>> {
+    await this.current();
+    await this.entitlements.lockCompany();
+    const db = this.prisma.db;
+    const now = this.clock.now();
+    const { companyId } = currentTenant();
+    const { nextInvoiceNumber } = await db.company.update({
+      where: { id: companyId },
+      data: { nextInvoiceNumber: { increment: 1 } },
+      select: { nextInvoiceNumber: true },
+    });
+    const effect = { withMigration: input.withMigration };
+    const row = await db.invoice.create({
+      data: tenantCreate<Prisma.InvoiceUncheckedCreateInput>({
+        number: nextInvoiceNumber - 1,
+        kind: InvoiceKind.SETUP_FEE,
+        status: 'OPEN',
+        amountKes: input.amountKes,
+        effect,
+        description: input.withMigration ? 'Setup fee (with data migration)' : 'Setup fee',
+        createdAt: now,
+      }),
+    });
+    await this.audit.record({
+      action: 'INVOICE_CREATED',
+      entity: 'Invoice',
+      entityId: row.id,
+      actorId: null,
+      after: { number: row.number, kind: row.kind, amountKes: row.amountKes, effect, platformAdminId: input.platformAdminId },
+    });
+    const paid = await this.applyPayment(row.id, {
+      amountKes: input.amountKes,
+      method: input.method,
+      providerRef: input.reference,
+      paidAt: input.paidAt,
+      recordedById: null,
+      platformAdminId: input.platformAdminId,
+    });
+    // A fresh OPEN invoice paid in full under the lock this transaction holds cannot be refused.
+    if (paid.outcome !== 'APPLIED') {
+      throw new DomainException(ERROR_CODES.INTERNAL, HttpStatus.INTERNAL_SERVER_ERROR, { reason: 'setup fee did not apply' });
+    }
+    await this.audit.record({
+      action: 'SETUP_FEE_RECORDED',
+      entity: 'Invoice',
+      entityId: row.id,
+      actorId: null,
+      after: {
+        invoiceId: row.id,
+        paymentId: paid.paymentId,
+        number: row.number,
+        amountKes: input.amountKes,
+        withMigration: input.withMigration,
+        method: input.method,
+        reference: input.reference,
+        platformAdminId: input.platformAdminId,
+      },
+    });
+    return toInvoice(await db.invoice.findFirstOrThrow({ where: { id: row.id } }));
   }
 
   /**
