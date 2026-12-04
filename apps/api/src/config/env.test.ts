@@ -7,6 +7,7 @@ const base = {
   PLATFORM_DATABASE_URL: 'postgresql://raseed_platform:p@localhost:5433/raseed_dev?schema=public',
   JWT_ACCESS_SECRET: 'a'.repeat(32),
   JWT_REFRESH_SECRET: 'b'.repeat(32),
+  PLATFORM_JWT_SECRET: 'p'.repeat(32),
   CORS_ORIGINS: 'http://localhost:5173',
   PUBLIC_WEB_URL: 'http://localhost:5173',
   MAIL_FROM: 'no-reply@raseed.local',
@@ -81,6 +82,22 @@ describe('parseEnv', () => {
     expect(() => parseEnv({ ...base, JWT_REFRESH_SECRET: base.JWT_ACCESS_SECRET })).toThrow(
       /must differ/,
     );
+  });
+
+  describe('platform admin token secret (D-053)', () => {
+    it('is required', () => {
+      const { PLATFORM_JWT_SECRET, ...rest } = base;
+      expect(() => parseEnv(rest)).toThrow(/PLATFORM_JWT_SECRET/);
+    });
+
+    it('needs 32+ characters, like the tenant secrets', () => {
+      expect(() => parseEnv({ ...base, PLATFORM_JWT_SECRET: 'tooshort' })).toThrow(/PLATFORM_JWT_SECRET/);
+    });
+
+    it.each(['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET'] as const)('must differ from %s', (key) => {
+      // One secret for both realms would make a tenant token verify as a platform token (and back).
+      expect(() => parseEnv({ ...base, PLATFORM_JWT_SECRET: base[key] })).toThrow(/PLATFORM_JWT_SECRET/);
+    });
   });
 
   it('rejects an empty CORS allowlist', () => {

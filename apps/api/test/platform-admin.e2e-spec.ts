@@ -1,0 +1,352 @@
+import request from 'supertest';
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { JwtService } from '@nestjs/jwt';
+import { PrismaClient } from '@prisma/client';
+import {
+  DAY_MS,
+  ERROR_CODES,
+  invoiceSchema,
+  PLATFORM_TOKEN_TTL_SECONDS,
+  platformCompanyDetailSchema,
+  platformCompanyListSchema,
+  platformLoginResultSchema,
+  platformPaymentResultSchema,
+  platformUnmatchedEventsSchema,
+  TRIAL_DAYS,
+} from '@raseed/shared';
+import { PasswordService } from '../src/auth/password.service';
+import { resetEnvCache } from '../src/config/env';
+import { PlatformDirectoryService } from '../src/platform/platform-directory.service';
+import { createPlatformAdmin } from '../scripts/create-platform-admin';
+import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
+import { pgRejection } from './helpers/pg-error';
+
+const PASSWORD = 'correct horse battery';
+const ADMIN_EMAIL = 'ops@raseed.test';
+const ADMIN_PASSWORD = 'platform admin passphrase';
+const DEVICE = 'device-platform';
+const T0 = new Date('2027-03-01T08:00:00.000Z');
+
+/**
+ * D-053 (Task 6): the platform-admin realm. Its own table, token secret and audience; platform routes are
+ * `@Public()` to the tenant guard and carry `@PlatformAuth()`. Every tenant write a platform action causes runs
+ * through `runInTenant` in a system context (Ruling P-7) and audits `actorId` null with `after.platformAdminId`.
+ */
+describe('platform admin (D-053)', () => {
+  let ctx: TestApp;
+  let passwords: PasswordService;
+  let adminId: string;
+  let companyId: string;
+  let founder: string;
+
+  const http = () => request(ctx.app.getHttpServer());
+  const bearer = (r: request.Test, token: string) => r.set('Authorization', `Bearer ${token}`);
+
+  const login = (email = ADMIN_EMAIL, password = ADMIN_PASSWORD) => http().post('/platform/auth/login').send({ email, password });
+  const adminToken = async () => platformLoginResultSchema.parse((await login().expect(200)).body).accessToken;
+
+  const signup = async (companyName: string, email: string) => {
+    const res = await http().post('/auth/signup').send({ companyName, name: 'Founder', email, password: PASSWORD, locale: 'en' }).expect(201);
+    const tok = await http().post('/auth/login').send({ identifier: email, password: PASSWORD, deviceId: DEVICE }).expect(200);
+    return { companyId: res.body.company.id as string, token: tok.body.accessToken as string };
+  };
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    passwords = new PasswordService();
+  });
+  afterAll(() => ctx.close());
+
+  beforeEach(async () => {
+    await resetDb(ctx);
+    resetThrottle(ctx);
+    ctx.clock.set(T0);
+    const admin = await ctx.owner.platformAdmin.create({
+      data: { email: ADMIN_EMAIL, name: 'Ops', passwordHash: await passwords.hash(ADMIN_PASSWORD) },
+    });
+    adminId = admin.id;
+    ({ companyId, token: founder } = await signup('Platform Co', 'founder@platform.test'));
+  });
+
+  describe('login', () => {
+    it('returns a one-hour platform token with aud raseed-platform and no refresh cookie', async () => {
+      const res = await login().expect(200);
+      const body = platformLoginResultSchema.parse(res.body);
+      expect(body.admin).toEqual({ id: adminId, email: ADMIN_EMAIL, name: 'Ops' });
+      expect(body.expiresIn).toBe(PLATFORM_TOKEN_TTL_SECONDS);
+      expect(res.headers['set-cookie']).toBeUndefined();
+      const claims = new JwtService().decode(body.accessToken) as Record<string, unknown>;
+      expect(claims).toMatchObject({ sub: adminId, aud: 'raseed-platform', sv: 0 });
+      expect((claims.exp as number) - (claims.iat as number)).toBe(3_600);
+      // Not signed with the tenant secret.
+      expect(() => new JwtService().verify(body.accessToken, { secret: process.env.JWT_ACCESS_SECRET! })).toThrow();
+      expect(() => new JwtService().verify(body.accessToken, { secret: process.env.PLATFORM_JWT_SECRET!, audience: 'raseed-platform' })).not.toThrow();
+    });
+
+    it('a wrong password, an unknown email and a tenant user are 401 INVALID_CREDENTIALS', async () => {
+      for (const [email, password] of [
+        [ADMIN_EMAIL, 'not the passphrase'],
+        ['nobody@raseed.test', ADMIN_PASSWORD],
+        ['founder@platform.test', PASSWORD],
+      ] as const) {
+        const res = await login(email, password).expect(401);
+        expect(res.body.code).toBe(ERROR_CODES.INVALID_CREDENTIALS);
+      }
+    });
+
+    it('an inactive admin cannot sign in (401 ACCOUNT_INACTIVE, after the password)', async () => {
+      await ctx.owner.platformAdmin.update({ where: { id: adminId }, data: { active: false } });
+      expect((await login().expect(401)).body.code).toBe(ERROR_CODES.ACCOUNT_INACTIVE);
+      expect((await login(ADMIN_EMAIL, 'wrong passphrase!').expect(401)).body.code).toBe(ERROR_CODES.INVALID_CREDENTIALS);
+    });
+
+    it('validates the body (422)', async () => {
+      await http().post('/platform/auth/login').send({ email: 'not-an-email', password: 'x' }).expect(422);
+    });
+
+    it('is rate-limited like tenant login: the request past AUTH_LOGIN_RATE_LIMIT is 429 RATE_LIMITED', async () => {
+      const saved = process.env.AUTH_LOGIN_RATE_LIMIT;
+      process.env.AUTH_LOGIN_RATE_LIMIT = '3';
+      resetEnvCache();
+      try {
+        for (let i = 0; i < 3; i++) await login(ADMIN_EMAIL, 'wrong passphrase!').expect(401);
+        const refused = await login().expect(429);
+        expect(refused.body.code).toBe(ERROR_CODES.RATE_LIMITED);
+      } finally {
+        process.env.AUTH_LOGIN_RATE_LIMIT = saved;
+        resetEnvCache();
+        resetThrottle(ctx);
+      }
+    });
+  });
+
+  describe('cross-realm tokens (Review Focus 6)', () => {
+    it('a platform token on GET /me is 401', async () => {
+      const token = await adminToken();
+      expect((await bearer(http().get('/me'), token).expect(401)).body.code).toBe(ERROR_CODES.UNAUTHENTICATED);
+    });
+
+    it('a tenant MANAGEMENT token on GET /platform/companies is 401', async () => {
+      await bearer(http().get('/me'), founder).expect(200);
+      expect((await bearer(http().get('/platform/companies'), founder).expect(401)).body.code).toBe(ERROR_CODES.UNAUTHENTICATED);
+    });
+
+    it('no token, a token for the wrong audience, and a token signed with the tenant secret are 401', async () => {
+      await http().get('/platform/companies').expect(401);
+      const jwt = new JwtService();
+      const claims = { sub: adminId, sv: 0 };
+      const wrongAud = jwt.sign(claims, { secret: process.env.PLATFORM_JWT_SECRET!, audience: 'raseed', expiresIn: 60 });
+      const tenantSecret = jwt.sign(claims, { secret: process.env.JWT_ACCESS_SECRET!, audience: 'raseed-platform', expiresIn: 60 });
+      await bearer(http().get('/platform/companies'), wrongAud).expect(401);
+      await bearer(http().get('/platform/companies'), tenantSecret).expect(401);
+    });
+
+    it('the platform database client cannot read movements (permission denied)', async () => {
+      const platform = new PrismaClient({ datasourceUrl: process.env.TEST_PLATFORM_DATABASE_URL });
+      try {
+        const { code } = await pgRejection(platform.$queryRawUnsafe('SELECT count(*) FROM movements'));
+        expect(code).toBe('42501');
+      } finally {
+        await platform.$disconnect();
+      }
+    });
+
+    it('a token is refused once the admin is deactivated or its sessionVersion moves', async () => {
+      const token = await adminToken();
+      await bearer(http().get('/platform/companies'), token).expect(200);
+      await ctx.owner.platformAdmin.update({ where: { id: adminId }, data: { sessionVersion: 1 } });
+      await bearer(http().get('/platform/companies'), token).expect(401);
+      const fresh = await adminToken();
+      await bearer(http().get('/platform/companies'), fresh).expect(200);
+      await ctx.owner.platformAdmin.update({ where: { id: adminId }, data: { active: false } });
+      await bearer(http().get('/platform/companies'), fresh).expect(401);
+    });
+  });
+
+  describe('companies', () => {
+    it('lists every company with its RESOLVED status: a stale TRIALING row past its trial shows READ_ONLY, and is not written', async () => {
+      const other = await signup('Other Co', 'founder@other.test');
+      ctx.clock.advance(TRIAL_DAYS * DAY_MS + 1);
+      const token = await adminToken();
+      const res = await bearer(http().get('/platform/companies'), token).expect(200);
+      const { companies } = platformCompanyListSchema.parse(res.body);
+      expect(companies.map((c) => c.id).sort()).toEqual([companyId, other.companyId].sort());
+      const row = companies.find((c) => c.id === companyId)!;
+      expect(row).toMatchObject({ name: 'Platform Co', status: 'READ_ONLY', planId: 'BASIC', interval: 'MONTHLY', openInvoiceTotalKes: 0, exportUsed: false, exportRequestedAt: null });
+      expect(row.trialEndsAt).not.toBeNull();
+      // The listing resolves; it never writes the row through (that is the tenant request's job, D-048).
+      expect((await ctx.owner.subscription.findFirstOrThrow({ where: { companyId } })).status).toBe('TRIALING');
+      expect(await ctx.owner.auditLog.count({ where: { action: 'SUBSCRIPTION_STATUS_CHANGED' } })).toBe(0);
+    });
+
+    it('shows the open invoice total', async () => {
+      const inv = invoiceSchema.parse((await bearer(http().post('/billing/checkout'), founder).send({ planId: 'BASIC', interval: 'MONTHLY' }).expect(201)).body);
+      const token = await adminToken();
+      const { companies } = platformCompanyListSchema.parse((await bearer(http().get('/platform/companies'), token).expect(200)).body);
+      expect(companies.find((c) => c.id === companyId)!.openInvoiceTotalKes).toBe(inv.amountKes);
+    });
+
+    it('detail: invoices, payments, the company webhook events, and project, user and seat counts', async () => {
+      const project = await ctx.owner.project.create({ data: { companyId, name: 'Site A', extraSeats: 2 } });
+      await ctx.owner.project.create({ data: { companyId, name: 'Old site', status: 'ARCHIVED' } });
+      const inv = invoiceSchema.parse((await bearer(http().post('/billing/checkout'), founder).send({ planId: 'BASIC', interval: 'MONTHLY' }).expect(201)).body);
+      await ctx.owner.paymentAttempt.create({ data: { companyId, invoiceId: inv.id, provider: 'fake', providerRef: 'ref-detail' } });
+      await ctx.owner.paymentEvent.create({ data: { provider: 'fake', eventId: 'evt-company', reference: 'ref-detail', outcome: 'UNAPPLIED' } });
+      await ctx.owner.paymentEvent.create({ data: { provider: 'fake', eventId: 'evt-stray', reference: 'ref-nobody', outcome: 'UNMATCHED' } });
+      const token = await adminToken();
+      const res = await bearer(http().get(`/platform/companies/${companyId}`), token).expect(200);
+      const detail = platformCompanyDetailSchema.parse(res.body);
+      expect(detail.company.id).toBe(companyId);
+      expect(detail.invoices.map((i) => i.id)).toEqual([inv.id]);
+      expect(detail.payments).toEqual([]);
+      expect(detail.paymentEvents.map((e) => e.eventId)).toEqual(['evt-company']);
+      const plan = await ctx.owner.plan.findUniqueOrThrow({ where: { id: 'BASIC' } });
+      expect(detail.counts).toEqual({ projects: 2, activeProjects: 1, users: 1, activeUsers: 1, seatCapacity: plan.seatsPerProject + project.extraSeats });
+    });
+
+    it('detail of an unknown company is 404', async () => {
+      const token = await adminToken();
+      expect((await bearer(http().get(`/platform/companies/${randomUUID()}`), token).expect(404)).body.code).toBe(ERROR_CODES.NOT_FOUND);
+      await bearer(http().get('/platform/companies/not-a-uuid'), token).expect(422);
+    });
+
+    it('unmatched webhook events have no company: they are a platform-wide list', async () => {
+      await ctx.owner.paymentEvent.create({ data: { provider: 'fake', eventId: 'evt-stray', reference: 'ref-nobody', outcome: 'UNMATCHED' } });
+      await ctx.owner.paymentEvent.create({ data: { provider: 'fake', eventId: 'evt-ok', reference: 'ref-x', outcome: 'APPLIED' } });
+      const token = await adminToken();
+      const { events } = platformUnmatchedEventsSchema.parse((await bearer(http().get('/platform/payment-events/unmatched'), token).expect(200)).body);
+      expect(events.map((e) => e.eventId)).toEqual(['evt-stray']);
+    });
+  });
+
+  describe('manual payments', () => {
+    const checkout = async () =>
+      invoiceSchema.parse((await bearer(http().post('/billing/checkout'), founder).send({ planId: 'BASIC', interval: 'MONTHLY' }).expect(201)).body);
+
+    it('a bank transfer pays the invoice: ACTIVE, with a tenant audit row whose actorId is null and after.platformAdminId is set', async () => {
+      const inv = await checkout();
+      ctx.clock.advance(TRIAL_DAYS * DAY_MS + 1); // READ_ONLY: a manual payment is how such a company comes back
+      const token = await adminToken();
+      const res = await bearer(http().post(`/platform/companies/${companyId}/payments`), token)
+        .send({ invoiceId: inv.id, amountKes: inv.amountKes, method: 'BANK_TRANSFER', reference: 'EQUITY-0001', paidAt: T0.toISOString(), note: 'Received at Equity' })
+        .expect(200);
+      expect(platformPaymentResultSchema.parse(res.body)).toMatchObject({ outcome: 'APPLIED', invoiceId: inv.id });
+      const sub = await ctx.owner.subscription.findFirstOrThrow({ where: { companyId } });
+      expect(sub.status).toBe('ACTIVE');
+      expect((await ctx.owner.invoice.findUniqueOrThrow({ where: { id: inv.id } })).status).toBe('PAID');
+      const payment = await ctx.owner.payment.findFirstOrThrow({ where: { companyId } });
+      expect(payment).toMatchObject({ platformAdminId: adminId, recordedById: null, method: 'BANK_TRANSFER', providerRef: 'EQUITY-0001', note: 'Received at Equity', provider: null });
+      const recorded = await ctx.owner.auditLog.findFirstOrThrow({ where: { companyId, action: 'PAYMENT_RECORDED' } });
+      expect(recorded.actorId).toBeNull();
+      expect(recorded.after).toMatchObject({ platformAdminId: adminId, invoiceId: inv.id });
+      const paid = await ctx.owner.auditLog.findFirstOrThrow({ where: { companyId, action: 'INVOICE_PAID' } });
+      expect(paid.actorId).toBeNull();
+      expect(paid.requestId).not.toBeNull();
+    });
+
+    it('a short payment is recorded unapplied (200 UNAPPLIED SHORT_PAYMENT) and changes nothing', async () => {
+      const inv = await checkout();
+      const token = await adminToken();
+      const res = await bearer(http().post(`/platform/companies/${companyId}/payments`), token)
+        .send({ invoiceId: inv.id, amountKes: inv.amountKes - 1, method: 'OTHER', reference: 'CASH-1', paidAt: T0.toISOString() })
+        .expect(200);
+      expect(platformPaymentResultSchema.parse(res.body)).toMatchObject({ outcome: 'UNAPPLIED', reason: 'SHORT_PAYMENT' });
+      expect((await ctx.owner.invoice.findUniqueOrThrow({ where: { id: inv.id } })).status).toBe('OPEN');
+      const detail = platformCompanyDetailSchema.parse((await bearer(http().get(`/platform/companies/${companyId}`), token).expect(200)).body);
+      expect(detail.payments).toHaveLength(1);
+      expect(detail.payments[0]).toMatchObject({ applied: false, unappliedReason: 'SHORT_PAYMENT', platformAdminId: adminId });
+    });
+
+    it("another company's invoice is 404 and records nothing; an unknown company is 404; a card method is 422", async () => {
+      const other = await signup('Other Co', 'founder@other.test');
+      const theirs = invoiceSchema.parse((await bearer(http().post('/billing/checkout'), other.token).send({ planId: 'BASIC', interval: 'MONTHLY' }).expect(201)).body);
+      const token = await adminToken();
+      const body = { invoiceId: theirs.id, amountKes: theirs.amountKes, method: 'BANK_TRANSFER', reference: 'X-1', paidAt: T0.toISOString() };
+      await bearer(http().post(`/platform/companies/${companyId}/payments`), token).send(body).expect(404);
+      await bearer(http().post(`/platform/companies/${randomUUID()}/payments`), token).send(body).expect(404);
+      await bearer(http().post(`/platform/companies/${companyId}/payments`), token).send({ ...body, method: 'CARD' }).expect(422);
+      expect(await ctx.owner.payment.count()).toBe(0);
+    });
+
+    it('is not reachable with a tenant token (401)', async () => {
+      const inv = await checkout();
+      await bearer(http().post(`/platform/companies/${companyId}/payments`), founder)
+        .send({ invoiceId: inv.id, amountKes: inv.amountKes, method: 'BANK_TRANSFER', reference: 'X-1', paidAt: T0.toISOString() })
+        .expect(401);
+      expect(await ctx.owner.payment.count()).toBe(0);
+    });
+  });
+
+  describe('setup fee', () => {
+    it('creates a PAID SETUP_FEE invoice with its payment, audited with the platform admin, and leaves open quotes alone', async () => {
+      const quote = invoiceSchema.parse((await bearer(http().post('/billing/checkout'), founder).send({ planId: 'BASIC', interval: 'MONTHLY' }).expect(201)).body);
+      const token = await adminToken();
+      const res = await bearer(http().post(`/platform/companies/${companyId}/setup-fee`), token)
+        .send({ withMigration: true, amountKes: 30_000, reference: 'EQUITY-SETUP', paidAt: T0.toISOString() })
+        .expect(201);
+      const invoice = invoiceSchema.parse(res.body);
+      expect(invoice).toMatchObject({ kind: 'SETUP_FEE', status: 'PAID', amountKes: 30_000 });
+      expect(invoice.effect).toMatchObject({ withMigration: true });
+      const payment = await ctx.owner.payment.findFirstOrThrow({ where: { companyId, invoiceId: invoice.id } });
+      expect(payment).toMatchObject({ amountKes: 30_000, method: 'BANK_TRANSFER', platformAdminId: adminId, providerRef: 'EQUITY-SETUP' });
+      const audit = await ctx.owner.auditLog.findFirstOrThrow({ where: { companyId, action: 'SETUP_FEE_RECORDED' } });
+      expect(audit.actorId).toBeNull();
+      expect(audit.after).toMatchObject({ platformAdminId: adminId, invoiceId: invoice.id, amountKes: 30_000, withMigration: true });
+      expect((await ctx.owner.invoice.findUniqueOrThrow({ where: { id: quote.id } })).status).toBe('OPEN');
+      expect((await ctx.owner.subscription.findFirstOrThrow({ where: { companyId } })).status).toBe('TRIALING');
+    });
+
+    it('takes the amount entered, not a constant; an unknown company is 404', async () => {
+      const token = await adminToken();
+      const res = await bearer(http().post(`/platform/companies/${companyId}/setup-fee`), token)
+        .send({ withMigration: false, amountKes: 17_500, reference: 'R-2', paidAt: T0.toISOString(), method: 'OTHER' })
+        .expect(201);
+      expect(invoiceSchema.parse(res.body).amountKes).toBe(17_500);
+      await bearer(http().post(`/platform/companies/${randomUUID()}/setup-fee`), token)
+        .send({ withMigration: false, amountKes: 20_000, reference: 'R-3', paidAt: T0.toISOString() })
+        .expect(404);
+    });
+  });
+
+  describe('create-admin script', () => {
+    it('creates an admin through PlatformDirectoryService, and refuses a duplicate email', async () => {
+      const directory = ctx.app.get(PlatformDirectoryService);
+      const created = await createPlatformAdmin({ email: 'New@Raseed.test', name: 'New Admin', password: 'a long admin passphrase' }, { directory, passwords });
+      const row = await ctx.owner.platformAdmin.findUniqueOrThrow({ where: { id: created.id } });
+      expect(row).toMatchObject({ email: 'new@raseed.test', name: 'New Admin', active: true, sessionVersion: 0 });
+      expect(row.passwordHash.startsWith('$argon2id$')).toBe(true);
+      await expect(
+        createPlatformAdmin({ email: 'new@raseed.test', name: 'Again', password: 'a long admin passphrase' }, { directory, passwords }),
+      ).rejects.toThrow(/already exists/);
+      expect(await ctx.owner.platformAdmin.count({ where: { email: 'new@raseed.test' } })).toBe(1);
+      // The new admin can sign in.
+      await login('new@raseed.test', 'a long admin passphrase').expect(200);
+    });
+
+    it('refuses a short password', async () => {
+      const directory = ctx.app.get(PlatformDirectoryService);
+      await expect(createPlatformAdmin({ email: 'short@raseed.test', name: 'Short', password: 'short' }, { directory, passwords })).rejects.toThrow();
+      expect(await ctx.owner.platformAdmin.count({ where: { email: 'short@raseed.test' } })).toBe(0);
+    });
+
+    it('runs as a CLI: --email/--name with PLATFORM_ADMIN_PASSWORD; a second run with the same email exits non-zero', () => {
+      const apiRoot = join(__dirname, '..');
+      const run = () =>
+        spawnSync(process.execPath, [require.resolve('tsx/cli'), 'scripts/create-platform-admin.ts', '--email', 'cli@raseed.test', '--name', 'CLI Admin'], {
+          cwd: apiRoot,
+          env: { ...process.env, PLATFORM_ADMIN_PASSWORD: 'a long cli passphrase' },
+          encoding: 'utf8',
+          timeout: 60_000,
+        });
+      const first = run();
+      expect({ status: first.status, stderr: first.stderr }).toEqual({ status: 0, stderr: expect.any(String) });
+      expect(first.stdout).toContain('cli@raseed.test');
+      const second = run();
+      expect(second.status).not.toBe(0);
+      expect(second.stderr).toMatch(/already exists/);
+      return ctx.owner.platformAdmin.count({ where: { email: 'cli@raseed.test' } }).then((n) => expect(n).toBe(1));
+    }, 120_000);
+  });
+});

@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { EntitlementsModule } from '../entitlements/entitlements.module';
-import { PlatformModule } from '../platform/platform.module';
+import { PlatformDirectoryModule } from '../platform/platform-directory.module';
 import { BillingController } from './billing.controller';
 import { BillingService } from './billing.service';
 import { FakeProviderOnly, PaymentWebhookController } from './payment-webhook.controller';
@@ -14,7 +14,7 @@ import { SubscriptionService } from './subscription.service';
  * D-051), and payments through a provider with idempotent webhooks (D-052). Imported by ProjectsModule for invoice voiding, so it must never import ProjectsModule.
  */
 @Module({
-  imports: [EntitlementsModule, PlatformModule],
+  imports: [EntitlementsModule, PlatformDirectoryModule],
   controllers: [BillingController, PaymentWebhookController],
   providers: [SubscriptionService, BillingService, PaymentProviderRegistry, PaymentsService, PaymentWebhookService, FakeProviderOnly],
   exports: [SubscriptionService, BillingService],

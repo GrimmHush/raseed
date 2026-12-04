@@ -1,0 +1,312 @@
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import {
+  dayInZone,
+  ERROR_CODES,
+  PaymentMethod,
+  PLATFORM_TOKEN_TTL_SECONDS,
+  ProjectStatus,
+  resolveSubscription,
+  type PlatformAdmin,
+  type PlatformCompanyRow,
+  type PlatformLoginInput,
+  type PlatformManualPaymentInput,
+  type PlatformSetupFeeInput,
+} from '@raseed/shared';
+import { AuditService } from '../audit/audit.service';
+import { PasswordService } from '../auth/password.service';
+import { BillingService, toInvoice } from '../billing/billing.service';
+import { SubscriptionService, type CurrentSubscription } from '../billing/subscription.service';
+import { Clock } from '../common/clock';
+import { DomainException } from '../common/errors/domain.exception';
+import { PrismaService } from '../prisma/prisma.service';
+import { systemTenantContext } from '../tenancy/tenant-context';
+import { FullExportService } from './full-export.service';
+import { PlatformDirectoryService, type DirectoryCompany, type DirectoryPaymentEvent } from './platform-directory.service';
+import { PlatformTokenService } from './platform-token.service';
+
+/** D-053: the full export's transaction timeout. It holds one pooled connection for at most this long. */
+export const FULL_EXPORT_TIMEOUT_MS = 120_000;
+
+/** Who acts and on which request: every platform write names the admin in its tenant audit row. */
+export interface PlatformActor {
+  admin: PlatformAdmin;
+  requestId?: string;
+}
+
+function unavailable(status: string, reason: string): DomainException {
+  return DomainException.conflict(ERROR_CODES.BILLING_ACTION_UNAVAILABLE, { status, reason });
+}
+
+/**
+ * D-053: the platform-admin console. Two kinds of work, kept apart (Ruling P-7):
+ *
+ * - **Finding tenants** -- the company list, sign-in, webhook events -- goes through PlatformDirectoryService,
+ *   the only reader of the cross-tenant platform client (D-055).
+ * - **Anything inside one tenant** -- the company detail, a manual payment, a setup fee, the export and its
+ *   reset -- runs in `runInTenant(systemTenantContext(companyId, requestId))`, as the app role under the
+ *   ordinary RLS policies. Writes audit with `actorId` null (no company user acted) and `after.platformAdminId`.
+ *
+ * Platform routes are `@Public()` to the tenant guard, so the tenant interceptor opens no transaction for them;
+ * each method here opens its own.
+ */
+@Injectable()
+export class PlatformService {
+  private readonly logger = new Logger(PlatformService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly clock: Clock,
+    private readonly directory: PlatformDirectoryService,
+    private readonly passwords: PasswordService,
+    private readonly tokens: PlatformTokenService,
+    private readonly billing: BillingService,
+    private readonly subscriptions: SubscriptionService,
+    private readonly audit: AuditService,
+    private readonly fullExport: FullExportService,
+  ) {}
+
+  // ---------------------------------------------------------------- sign-in
+
+  /** `POST /platform/auth/login`: argon2 against platform_admins; a one-hour token, no refresh. */
+  async login(input: PlatformLoginInput, meta: { ip?: string; requestId?: string } = {}) {
+    const admin = await this.directory.findAdmin({ email: input.email });
+    if (!admin) {
+      // Comparable CPU, so a missing account is not detectable by timing (as tenant login).
+      await this.passwords.dummyVerify(input.password);
+      throw DomainException.unauthenticated(ERROR_CODES.INVALID_CREDENTIALS);
+    }
+    if (!(await this.passwords.verify(admin.passwordHash, input.password))) {
+      throw DomainException.unauthenticated(ERROR_CODES.INVALID_CREDENTIALS);
+    }
+    // After the password, so a guess cannot learn which admins exist but are deactivated.
+    if (!admin.active) throw DomainException.unauthenticated(ERROR_CODES.ACCOUNT_INACTIVE);
+    this.logger.log({ msg: 'platform admin signed in', platformAdminId: admin.id, ip: meta.ip, requestId: meta.requestId });
+    return {
+      accessToken: this.tokens.sign({ sub: admin.id, sv: admin.sessionVersion }),
+      expiresIn: PLATFORM_TOKEN_TTL_SECONDS,
+      admin: { id: admin.id, email: admin.email, name: admin.name },
+    };
+  }
+
+  // ---------------------------------------------------------------- reads
+
+  /** `GET /platform/companies`: every company, its status RESOLVED at the Clock (D-048), never written through. */
+  async listCompanies(): Promise<{ companies: PlatformCompanyRow[] }> {
+    const companies = await this.directory.listCompanies();
+    const totals = await this.directory.openInvoiceTotals(companies.map((c) => c.id));
+    const now = this.clock.now();
+    return { companies: companies.map((c) => companyRow(c, totals.get(c.id) ?? 0, now)) };
+  }
+
+  /** `GET /platform/companies/:id`: the row, plus invoices, payments, counts (in the tenant) and its webhook events. */
+  async getCompany(companyId: string, actor: PlatformActor) {
+    const company = await this.companyOr404(companyId);
+    const inTenant = await this.prisma.runInTenant(systemTenantContext(companyId, actor.requestId), async (db) => {
+      const invoices = await db.invoice.findMany({ orderBy: [{ number: 'desc' }] });
+      const payments = await db.payment.findMany({ orderBy: [{ paidAt: 'desc' }, { id: 'asc' }] });
+      const unapplied = payments.length
+        ? await db.auditLog.findMany({
+            where: { action: 'PAYMENT_UNAPPLIED', entity: 'Payment', entityId: { in: payments.map((p) => p.id) } },
+            select: { entityId: true, after: true },
+          })
+        : [];
+      const reasons = new Map(unapplied.map((a) => [a.entityId, String((a.after as { reason?: unknown } | null)?.reason ?? 'UNKNOWN')]));
+      const attempts = await db.paymentAttempt.findMany({ select: { providerRef: true } });
+      const projects = await db.project.findMany({ select: { status: true, extraSeats: true } });
+      const users = await db.user.findMany({ select: { active: true } });
+      const plan = company.subscription ? await db.plan.findUnique({ where: { id: company.subscription.planId } }) : null;
+      const active = projects.filter((p) => p.status === ProjectStatus.ACTIVE);
+      return {
+        invoices: invoices.map(toInvoice),
+        payments: payments.map((p) => ({
+          id: p.id,
+          invoiceId: p.invoiceId,
+          amountKes: p.amountKes,
+          method: p.method,
+          provider: p.provider,
+          providerRef: p.providerRef,
+          paidAt: p.paidAt,
+          recordedById: p.recordedById,
+          platformAdminId: p.platformAdminId,
+          note: p.note,
+          applied: !reasons.has(p.id),
+          unappliedReason: reasons.get(p.id) ?? null,
+        })),
+        refs: attempts.map((a) => a.providerRef),
+        counts: {
+          projects: projects.length,
+          activeProjects: active.length,
+          users: users.length,
+          activeUsers: users.filter((u) => u.active).length,
+          seatCapacity: plan ? active.reduce((sum, p) => sum + plan.seatsPerProject + p.extraSeats, 0) : 0,
+        },
+      };
+    });
+    const events = await this.directory.listEvents({ references: inTenant.refs });
+    const totals = await this.directory.openInvoiceTotals([companyId]);
+    this.logger.log({ msg: 'platform company viewed', platformAdminId: actor.admin.id, companyId, requestId: actor.requestId });
+    return {
+      company: companyRow(company, totals.get(companyId) ?? 0, this.clock.now()),
+      invoices: inTenant.invoices,
+      payments: inTenant.payments,
+      paymentEvents: events.map(eventView),
+      counts: inTenant.counts,
+    };
+  }
+
+  /**
+   * `GET /platform/payment-events/unmatched`: webhook events whose reference matched no payment attempt. They
+   * have no company by definition (D-052 step 3), so they are a platform-wide list, not part of a company's detail.
+   */
+  async unmatchedEvents() {
+    return { events: (await this.directory.listEvents({ outcome: 'UNMATCHED' })).map(eventView) };
+  }
+
+  // ---------------------------------------------------------------- writes (each in the tenant, system context)
+
+  /**
+   * `POST /platform/companies/:id/payments`: a manual payment through `applyPayment` (D-050). UNAPPLIED is a
+   * normal answer (the payment is kept and the transaction commits). An invoice of another company is not
+   * visible in this tenant: 404, nothing recorded.
+   */
+  async recordPayment(companyId: string, input: PlatformManualPaymentInput, actor: PlatformActor) {
+    await this.companyOr404(companyId);
+    const result = await this.prisma.runInTenant(systemTenantContext(companyId, actor.requestId), () =>
+      // applyPayment takes its own locks (subscription row, then company); nothing here takes one first.
+      this.billing.applyPayment(input.invoiceId, {
+        amountKes: input.amountKes,
+        method: input.method,
+        providerRef: input.reference,
+        paidAt: new Date(input.paidAt),
+        recordedById: null,
+        platformAdminId: actor.admin.id,
+        note: input.note ?? null,
+      }),
+    );
+    if (result.outcome === 'DUPLICATE') {
+      // Only a provider event can be a duplicate; a manual payment carries none.
+      throw new DomainException(ERROR_CODES.INTERNAL, HttpStatus.INTERNAL_SERVER_ERROR, { reason: 'manual payment reported DUPLICATE' });
+    }
+    this.logger.log({ msg: 'platform manual payment', platformAdminId: actor.admin.id, companyId, outcome: result.outcome, requestId: actor.requestId });
+    return result;
+  }
+
+  /** `POST /platform/companies/:id/setup-fee`: a PAID `SETUP_FEE` invoice with its payment (D-050, D-053). */
+  async recordSetupFee(companyId: string, input: PlatformSetupFeeInput, actor: PlatformActor) {
+    await this.companyOr404(companyId);
+    return this.prisma.runInTenant(systemTenantContext(companyId, actor.requestId), () =>
+      this.billing.recordSetupFee({
+        amountKes: input.amountKes,
+        withMigration: input.withMigration,
+        method: input.method ?? PaymentMethod.BANK_TRANSFER,
+        reference: input.reference,
+        paidAt: new Date(input.paidAt),
+        platformAdminId: actor.admin.id,
+      }),
+    );
+  }
+
+  /**
+   * `POST /platform/companies/:id/export` (D-053, M6-l): the cancelled company's one full export.
+   *
+   * In ONE tenant transaction (system context, 120 s): resolve the subscription; refuse unless CANCELLED
+   * (`BILLING_ACTION_UNAVAILABLE NOT_CANCELLED`), not yet used (`EXPORT_ALREADY_USED`) and requested
+   * (`EXPORT_NOT_REQUESTED`); set `exportUsed` by compare-and-set (a concurrent export waits on the row lock and
+   * then finds it set); audit `EXPORT_FULFILLED`; build the workbook. A failed build rolls the flag back. The
+   * bytes are sent after the commit, so a served workbook always has its flag; a download lost on the admin's
+   * side is what the reset is for.
+   */
+  async exportCompany(companyId: string, actor: PlatformActor): Promise<{ file: Buffer; fileName: string }> {
+    const company = await this.companyOr404(companyId);
+    const { file, zone } = await this.prisma.runInTenant(
+      systemTenantContext(companyId, actor.requestId),
+      async (db) => {
+        const sub = await this.currentOrFail();
+        if (sub.status !== 'CANCELLED') throw unavailable(sub.status, 'NOT_CANCELLED');
+        if (sub.exportUsed) throw DomainException.conflict(ERROR_CODES.EXPORT_ALREADY_USED);
+        if (!sub.exportRequestedAt) throw DomainException.conflict(ERROR_CODES.EXPORT_NOT_REQUESTED);
+        const { count } = await db.subscription.updateMany({ where: { id: sub.id, exportUsed: false }, data: { exportUsed: true } });
+        if (count !== 1) throw DomainException.conflict(ERROR_CODES.EXPORT_ALREADY_USED);
+        await this.audit.record({
+          action: 'EXPORT_FULFILLED',
+          entity: 'Subscription',
+          entityId: sub.id,
+          actorId: null,
+          before: { exportUsed: false },
+          after: { exportUsed: true, exportRequestedAt: sub.exportRequestedAt.toISOString(), platformAdminId: actor.admin.id },
+        });
+        const zoneRow = await db.company.findFirst({ select: { timezone: true } });
+        return { file: await this.fullExport.build(), zone: zoneRow?.timezone ?? 'Africa/Nairobi' };
+      },
+      { timeoutMs: FULL_EXPORT_TIMEOUT_MS },
+    );
+    this.logger.log({ msg: 'platform full export served', platformAdminId: actor.admin.id, companyId, bytes: file.length, requestId: actor.requestId });
+    return { file, fileName: `raseed-export-${company.id.slice(0, 8)}-${dayInZone(this.clock.now(), zone)}.xlsx` };
+  }
+
+  /**
+   * `POST /platform/companies/:id/export/reset` (M6-l, Ruling P-5): a CANCELLED company whose export was used
+   * gets it back (a download the admin lost). Compare-and-set `exportUsed` true -> false; audit `EXPORT_RESET`.
+   */
+  async resetExport(companyId: string, actor: PlatformActor): Promise<PlatformCompanyRow> {
+    await this.companyOr404(companyId);
+    await this.prisma.runInTenant(systemTenantContext(companyId, actor.requestId), async (db) => {
+      const sub = await this.currentOrFail();
+      if (sub.status !== 'CANCELLED') throw unavailable(sub.status, 'NOT_CANCELLED');
+      const { count } = await db.subscription.updateMany({ where: { id: sub.id, exportUsed: true }, data: { exportUsed: false } });
+      if (count !== 1) throw unavailable(sub.status, 'EXPORT_NOT_USED');
+      await this.audit.record({
+        action: 'EXPORT_RESET',
+        entity: 'Subscription',
+        entityId: sub.id,
+        actorId: null,
+        before: { exportUsed: true },
+        after: { exportUsed: false, platformAdminId: actor.admin.id },
+      });
+    });
+    const company = await this.companyOr404(companyId);
+    const totals = await this.directory.openInvoiceTotals([companyId]);
+    return companyRow(company, totals.get(companyId) ?? 0, this.clock.now());
+  }
+
+  // ---------------------------------------------------------------- helpers
+
+  private async companyOr404(companyId: string): Promise<DirectoryCompany> {
+    const [company] = await this.directory.listCompanies({ id: companyId });
+    if (!company) throw DomainException.notFound('company');
+    return company;
+  }
+
+  private async currentOrFail(): Promise<CurrentSubscription> {
+    const sub = await this.subscriptions.current();
+    if (!sub) throw new DomainException(ERROR_CODES.INTERNAL, HttpStatus.INTERNAL_SERVER_ERROR, { reason: 'company has no subscription' });
+    return sub;
+  }
+}
+
+/** The listing row: the stored subscription resolved at `now` (D-048), with nothing written. */
+function companyRow(c: DirectoryCompany, openInvoiceTotalKes: number, now: Date): PlatformCompanyRow {
+  const s = c.subscription;
+  const resolved = s ? resolveSubscription(s, now) : null;
+  const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
+  return {
+    id: c.id,
+    name: c.name,
+    createdAt: c.createdAt.toISOString(),
+    status: resolved?.status ?? null,
+    planId: (s?.planId ?? null) as PlatformCompanyRow['planId'],
+    interval: s?.interval ?? null,
+    trialEndsAt: iso(s?.trialEndsAt),
+    periodEndsAt: iso(s?.periodEndsAt),
+    graceEndsAt: iso(resolved?.graceEndsAt),
+    daysLeft: resolved?.daysLeft ?? null,
+    cancelledAt: iso(s?.cancelledAt),
+    openInvoiceTotalKes,
+    exportRequestedAt: iso(s?.exportRequestedAt),
+    exportUsed: s?.exportUsed ?? false,
+  };
+}
+
+function eventView(e: DirectoryPaymentEvent) {
+  return { provider: e.provider, eventId: e.eventId, reference: e.reference, outcome: e.outcome, receivedAt: e.receivedAt.toISOString() };
+}

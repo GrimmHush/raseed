@@ -41,3 +41,7 @@ process.env.AUTH_SIGNUP_RATE_TTL ??= '60';
 // resetEnvCache() before createTestApp(), and restores it afterwards (payments.e2e-spec.ts).
 process.env.PAYMENT_PROVIDER ??= 'fake';
 process.env.FAKE_PAYMENT_SECRET ??= 'test-fake-payment-secret-0123456789abcdef';
+
+// ---- Platform admin (docs/DECISIONS.md D-053) ----
+// Required at boot. A local .env sets its own; CI's .env block does too. This only fills a gap.
+process.env.PLATFORM_JWT_SECRET ??= 'test-platform-jwt-secret-0123456789abcdef';

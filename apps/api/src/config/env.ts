@@ -32,6 +32,12 @@ const envSchema = z
     JWT_REFRESH_SECRET: z.string().min(32, 'JWT_REFRESH_SECRET must be at least 32 characters'),
     JWT_ACCESS_TTL: z.coerce.number().int().positive().default(900),
     JWT_REFRESH_TTL: z.coerce.number().int().positive().default(2_592_000),
+    /**
+     * The platform-admin console's access-token secret (D-053). Its own realm: tokens carry
+     * `aud: 'raseed-platform'` and live one hour, with no refresh. It must differ from both tenant
+     * secrets (refined below), so a tenant token can never verify as a platform token or the reverse.
+     */
+    PLATFORM_JWT_SECRET: z.string().min(32, 'PLATFORM_JWT_SECRET must be at least 32 characters'),
 
     /**
      * Rate limits on the two unauthenticated auth routes (docs/DECISIONS.md D-008).
@@ -80,6 +86,10 @@ const envSchema = z
     path: ['JWT_REFRESH_SECRET'],
   })
   .superRefine((v, ctx) => {
+    if (v.PLATFORM_JWT_SECRET === v.JWT_ACCESS_SECRET || v.PLATFORM_JWT_SECRET === v.JWT_REFRESH_SECRET) {
+      // D-053: one secret for both realms would let a token cross between them.
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['PLATFORM_JWT_SECRET'], message: 'must differ from JWT_ACCESS_SECRET and JWT_REFRESH_SECRET' });
+    }
     if (v.PAYMENT_PROVIDER === 'fake' && v.NODE_ENV === 'production') {
       // D-052: the fake provider marks invoices paid on request. It must never serve real tenants.
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['PAYMENT_PROVIDER'], message: 'fake is refused when NODE_ENV=production' });
