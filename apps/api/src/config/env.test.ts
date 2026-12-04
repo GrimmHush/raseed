@@ -4,6 +4,7 @@ const base = {
   DATABASE_URL: 'postgresql://raseed_app:p@localhost:5433/raseed_dev?schema=public',
   MIGRATION_DATABASE_URL: 'postgresql://raseed:p@localhost:5433/raseed_dev?schema=public',
   AUTH_DATABASE_URL: 'postgresql://raseed_auth:p@localhost:5433/raseed_dev?schema=public',
+  PLATFORM_DATABASE_URL: 'postgresql://raseed_platform:p@localhost:5433/raseed_dev?schema=public',
   JWT_ACCESS_SECRET: 'a'.repeat(32),
   JWT_REFRESH_SECRET: 'b'.repeat(32),
   CORS_ORIGINS: 'http://localhost:5173',
@@ -64,6 +65,11 @@ describe('parseEnv', () => {
   it('rejects a missing database url', () => {
     const { DATABASE_URL, ...rest } = base;
     expect(() => parseEnv(rest)).toThrow(/DATABASE_URL/);
+  });
+
+  it('rejects a missing platform database url (D-055)', () => {
+    const { PLATFORM_DATABASE_URL, ...rest } = base;
+    expect(() => parseEnv(rest)).toThrow(/PLATFORM_DATABASE_URL/);
   });
 
   it('rejects a short jwt secret', () => {

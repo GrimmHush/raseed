@@ -22,6 +22,15 @@ CREATE ROLE raseed_app WITH LOGIN PASSWORD 'raseed_app_dev' NOBYPASSRLS;
 -- the m0_rls migration, which cover companies/subscriptions/users only.
 CREATE ROLE raseed_auth WITH LOGIN PASSWORD 'raseed_auth_dev' NOBYPASSRLS;
 
+-- Platform administration and payment webhooks (D-055): cross-tenant READS of
+-- companies/subscriptions/invoices/payments/payment_attempts through explicit
+-- platform_directory policies, plus the platform-global payment_events and
+-- platform_admins. NOBYPASSRLS, no default privileges: the m6_platform_role
+-- migration grants exactly what it needs. docker/m6-platform-role.sql creates it
+-- on a volume that predates M6.
+CREATE ROLE raseed_platform WITH LOGIN PASSWORD 'raseed_platform_dev'
+  NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+
 -- Dev database is created by POSTGRES_DB; the test database is not.
 CREATE DATABASE raseed_test OWNER raseed;
 
@@ -30,10 +39,12 @@ ALTER SCHEMA public OWNER TO raseed_owner;
 GRANT CONNECT ON DATABASE raseed_dev TO raseed_owner;
 GRANT CONNECT ON DATABASE raseed_dev TO raseed_app;
 GRANT CONNECT ON DATABASE raseed_dev TO raseed_auth;
+GRANT CONNECT ON DATABASE raseed_dev TO raseed_platform;
 GRANT USAGE ON SCHEMA public TO raseed_app;
 GRANT USAGE ON SCHEMA public TO raseed_auth;
+GRANT USAGE ON SCHEMA public TO raseed_platform;
 -- Tables are created by raseed_owner, so default privileges are declared for it.
--- raseed_auth deliberately gets NO default privileges: it is reachable by
+-- raseed_auth and raseed_platform deliberately get NO default privileges: it is reachable by
 -- unauthenticated traffic, so the m0_rls migration grants it exactly what the
 -- login/signup path needs and nothing on any future table.
 ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
@@ -46,8 +57,10 @@ ALTER SCHEMA public OWNER TO raseed_owner;
 GRANT CONNECT ON DATABASE raseed_test TO raseed_owner;
 GRANT CONNECT ON DATABASE raseed_test TO raseed_app;
 GRANT CONNECT ON DATABASE raseed_test TO raseed_auth;
+GRANT CONNECT ON DATABASE raseed_test TO raseed_platform;
 GRANT USAGE ON SCHEMA public TO raseed_app;
 GRANT USAGE ON SCHEMA public TO raseed_auth;
+GRANT USAGE ON SCHEMA public TO raseed_platform;
 ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO raseed_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
