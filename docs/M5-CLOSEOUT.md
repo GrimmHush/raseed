@@ -312,6 +312,11 @@ print real PDFs and need the API's Chromium (`pnpm --filter @raseed/api exec pla
   - **Ruling F-9:** a hand-typed `/movements/new?retry=<id>` opens a `SYNC_ID_CONFLICT` issue for
     Edit and retry without the F-3 confirmation. The link is hidden. Cost if wrong: the same
     doubling as F-3, reachable only by URL. Fix with F-8.
+  - **Rulings F-4 to F-7** (accepted from the fix wave):
+    - **F-4:** an over-limit body gets a new code, `REQUEST_TOO_LARGE` (413), instead of a 500.
+    - **F-5:** any whole-batch 4xx that keeps happening halves the batch. 408 and 429 count as temporary.
+    - **F-6:** a whole-request 4xx that keeps happening, such as a proxy error or a future M6 read-only refusal, sets entries aside one at a time as `SYNC_STUCK`. M6 should refuse per command instead.
+    - **F-7:** the three-runs rule has no minimum time, so manual triggers can set an entry aside within seconds. This stays within F-1's cost.
   - **Ruling F-10:** after a narrowed batch succeeds, the batch size stays small for the rest of
     that run. Only efficiency is affected.
 
