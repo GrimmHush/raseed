@@ -170,22 +170,30 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
   }, [api, forError, prefillItemId]);
 
   // Edit and retry: the issue is read from this phone, and its item through the cache when offline (the route is offlineOk).
+  // Loaded once per issue and user (fix round 1): `read` changes identity on every online/offline flip, and a re-run would
+  // remount the form from the original payload and throw the user's edits away. So `read` is held in a ref, a loaded
+  // issue is never loaded again, and `retry` is never cleared by a re-run.
   const userId = session?.user.id;
+  const readRef = useRef(read);
+  readRef.current = read;
+  const loadedRetry = useRef<string | null>(null);
   useEffect(() => {
     if (!retrying || !retryId || !userId) return;
+    const key = `${userId}:${retryId}`;
+    if (loadedRetry.current === key) return;
     let live = true;
-    setRetry(null);
     setRetryError(false);
     void (async () => {
       try {
         const issue = await getIssue(userId, retryId);
         if (!issue || !ENTRY_TYPES.has(issue.command.type)) throw new Error('not an entry this form records');
         const prefill = prefillFromCommand(issue.id, issue.command.type, issue.command.payload);
-        const found = await read(() => api.getItem(prefill.itemId), (r) => {
+        const found = await readRef.current(() => api.getItem(prefill.itemId), (r) => {
           const cached = r.data.items.find((i) => i.id === prefill.itemId);
           return cached ? itemFromCache(cached) : null;
         });
         if (!live) return;
+        loadedRetry.current = key;
         setPrefillItem(found);
         setRetry({ issueId: issue.id, prefill });
       } catch {
@@ -193,7 +201,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
       }
     })();
     return () => { live = false; };
-  }, [api, read, retrying, retryId, userId]);
+  }, [api, retrying, retryId, userId]);
 
   const ready = retrying ? Boolean(retry && prefillItem) : mode === 'create' || Boolean(movement && prefillItem);
 
@@ -219,7 +227,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
         )}
         {session && projects && ready && (projects.length === 0
           ? <p className="text-slate-600">{t('movements:entry.noProjects')}</p>
-          : <EntryForm projects={projects} backdateLimitDays={backdateLimitDays} hiddenIssueFields={hiddenIssueFields} mode={mode} movement={movement} initialItem={prefillItem} retry={retrying ? retry : null} />)}
+          : <EntryForm key={retrying ? retry?.issueId : undefined} projects={projects} backdateLimitDays={backdateLimitDays} hiddenIssueFields={hiddenIssueFields} mode={mode} movement={movement} initialItem={prefillItem} retry={retrying ? retry : null} />)}
       </main>
     </div>
   );

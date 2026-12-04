@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,10 +7,10 @@ import { resolveDeviceId } from '../auth/deviceId';
 import { initI18n, setLocale } from '../i18n';
 import { db, type SyncIssue } from '../offline/db';
 import { OfflineProvider } from '../offline/OfflineProvider';
-import { enqueueCommand, listIssues, listMine } from '../offline/outbox';
+import { discardIssue, enqueueCommand, listIssues, listMine } from '../offline/outbox';
 import { I1, P1, localDate, referenceData, seedReference, seedSnapshot, sessionReply, unreachable } from '../test/offlineFixtures';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
-import { MovementEntry } from './MovementEntry';
+import { MovementEntry, prefillFromCommand } from './MovementEntry';
 import { SyncIssues } from './SyncIssues';
 
 /** Yesterday, in the company's day, at a set instant: Edit and retry must keep it exactly (B3). */
@@ -51,14 +51,27 @@ async function openOffline(role = 'STOREKEEPER') {
   return render_({ '/auth/refresh': unreachable, '/sync/commands': unreachable });
 }
 
-function openOnline(handlers: Parameters<typeof stubApi>[0] = {}) {
+function openOnline(handlers: Parameters<typeof stubApi>[0] = {}, at = '/sync') {
   return render_({
     '/auth/refresh': sessionReply('STOREKEEPER'),
     '/sync/reference': reply(200, referenceData()),
     '/sync/commands': reply(200, { results: [] }),
     ...handlers,
-  });
+  }, at);
 }
+
+const ITEM = { id: I1, code: 'CEM-01', nameEn: 'Cement', nameAr: 'أسمنت', categoryId: 'c', unit: 'bag', minQty: null, tracksExpiry: false, dimensions: null, pcsPerBox: null, m2PerBox: null, imageUrl: null, notes: null, customFields: null, active: true, createdAt: '', updatedAt: '' };
+
+/** Every read the entry screen makes online. */
+const ENTRY_READS: Parameters<typeof stubApi>[0] = {
+  '/projects': reply(200, { projects: [{ id: P1, name: 'Westlands', status: 'ACTIVE', extraSeats: 0, storekeeperCanEnterPrices: false, requireApprovalOverPlan: false, createdAt: '', updatedAt: '' }] }),
+  '/me': reply(200, { company: { backdateLimitDays: 7 } }),
+  '/company': reply(200, { hiddenIssueFields: [] }),
+  '/custom-fields?entity=MOVEMENT': reply(200, []),
+  [`/projects/${P1}/lists`]: reply(200, { BLOCK: [], FLOOR: [], ELEMENT: [] }),
+  [`/stock/balance?itemId=${I1}&projectId=${P1}`]: reply(200, { qty: '5', avgCost: '10', value: '0', provisional: false }),
+  [`/catalog/items/${I1}`]: reply(200, ITEM),
+};
 
 const issueCard = () => screen.findByTestId('sync-issue');
 
@@ -250,5 +263,123 @@ describe('SyncIssues (D-046, Task 7)', () => {
     expect(within(card).getByText('الكمية غير كافية: المتاح 5 bag، والمطلوب 8 bag.')).toBeInTheDocument();
     expect(card.textContent).toContain('أسمنت');
     expect(document.body.textContent).not.toMatch(/[٠-٩۰-۹]/);
+  });
+
+  // ---- fix round 1 ----------------------------------------------------------------------------
+
+  it('Edit and retry keeps the user\u2019s edits when the connection changes (the form is loaded once per issue)', async () => {
+    await seedReference();
+    await seedIssue();
+    openOnline(ENTRY_READS, `/movements/new?retry=${ISSUE_ID}`);
+    expect(await screen.findByLabelText('Quantity')).toHaveValue('8');
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '3' } });
+
+    const onLine = vi.spyOn(navigator, 'onLine', 'get');
+    onLine.mockReturnValue(false);
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(screen.getByLabelText('Quantity')).toHaveValue('3');
+
+    onLine.mockReturnValue(true);
+    act(() => { window.dispatchEvent(new Event('online')); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(screen.getByLabelText('Quantity')).toHaveValue('3');
+  });
+
+  it('a double tap on Retry queues once; while it is in flight, Discard and Edit and retry are disabled', async () => {
+    await seedReference();
+    await seedIssue();
+    await openOffline();
+    const card = await issueCard();
+    const retry = within(card).getByRole('button', { name: 'Retry' });
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    expect(within(card).getByRole('button', { name: 'Discard' })).toBeDisabled();
+    expect(within(card).queryByRole('link', { name: 'Edit and retry' })).not.toBeInTheDocument();
+    await waitFor(async () => expect(await listIssues('u')).toHaveLength(0));
+    expect(await listMine('u')).toHaveLength(1);
+  });
+
+  it('discardIssue removes only the given user\u2019s issue', async () => {
+    await seedIssue();
+    await discardIssue(ISSUE_ID, 'someone-else');
+    expect(await listIssues('u')).toHaveLength(1);
+    await discardIssue(ISSUE_ID, 'u');
+    expect(await listIssues('u')).toHaveLength(0);
+  });
+
+  it('Copy details carries the issue tags and price; the card shows the entry reason', async () => {
+    await seedReference();
+    await seedIssue(
+      { code: 'BACKDATE_NOT_ALLOWED', details: {} },
+      { block: 'Block A', floor: 'F2', apartment: '2B', element: 'Slab', supervisor: 'Omar' },
+    );
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await openOffline();
+    const card = await issueCard();
+    fireEvent.click(within(card).getByRole('button', { name: 'Copy details' }));
+    await within(card).findByText('Details copied. Send them to a stores manager.');
+    const text = (writeText.mock.calls[0] as unknown as [string])[0];
+    for (const line of ['Block: Block A', 'Floor: F2', 'Apartment: 2B', 'Element: Slab', 'Supervisor: Omar']) expect(text).toContain(line);
+  });
+
+  it('Copy details carries an adjustment\u2019s direction and cost, and a receipt\u2019s price and expiry', async () => {
+    await seedReference();
+    await seedIssue({ code: 'BACKDATE_NOT_ALLOWED', details: {} }, { direction: 'IN', unitCost: '12.5', reason: 'Count found more' }, 'ADJUSTMENT');
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    await openOffline();
+    const card = await issueCard();
+    expect(within(card).getByText('Count found more')).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('button', { name: 'Copy details' }));
+    const box = (await within(card).findByLabelText('Copy these details and send them to a stores manager:')) as HTMLTextAreaElement;
+    expect(box.value).toContain('Direction: In (adds stock)');
+    expect(box.value).toContain('Unit cost (KES): 12.5');
+    expect(box.value).toContain('Entry reason: Count found more');
+  });
+
+  it('Copy details carries a receipt’s price and expiry', async () => {
+    await seedReference();
+    await seedIssue({ code: 'BACKDATE_NOT_ALLOWED', details: {} }, { unitPrice: '40', expiryDate: '2027-03-01' }, 'RECEIPT');
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    await openOffline();
+    const card = await issueCard();
+    fireEvent.click(within(card).getByRole('button', { name: 'Copy details' }));
+    const box = (await within(card).findByLabelText('Copy these details and send them to a stores manager:')) as HTMLTextAreaElement;
+    expect(box.value).toContain('Unit price (KES): 40');
+    expect(box.value).toContain('Expiry date: 2027-03-01');
+  });
+
+  it('Edit and retry of a return whose source the list no longer holds shows it, and it can be cleared', async () => {
+    await seedReference();
+    const GONE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    await seedIssue({ code: 'RETURN_EXCEEDS_ISSUED', details: {} }, { qty: '2', returnReason: 'EXCESS', sourceMovementId: GONE }, 'RETURN_FROM_SITE');
+    await seedSnapshot('STOREKEEPER');
+    render_({ '/auth/refresh': unreachable, '/sync/commands': unreachable }, `/movements/new?retry=${ISSUE_ID}`);
+    const source = await screen.findByLabelText('Returning from');
+    expect(source).toHaveValue(GONE);
+    expect(within(source).getByRole('option', { name: 'Original issue (not in the current list)' })).toBeInTheDocument();
+    fireEvent.change(source, { target: { value: '' } });
+    expect(source).toHaveValue('');
+    expect(within(source).queryByRole('option', { name: 'Original issue (not in the current list)' })).not.toBeInTheDocument();
+  });
+});
+
+describe('prefillFromCommand (Edit and retry, fix round 1)', () => {
+  const base = { projectId: P1, itemId: I1, qty: '4', occurredAt: AT };
+  const cases: [string, Record<string, unknown>, Record<string, unknown>][] = [
+    ['RECEIPT', { unitPrice: '40', expiryDate: '2027-03-01', customFields: { gate: 'South' } },
+      { unitPrice: '40', expiryDate: '2027-03-01', customFields: { gate: 'South' } }],
+    ['ISSUE', { block: 'A', floor: '2', apartment: '2B', element: 'Slab', supervisor: 'Omar', customFields: { gate: 'North' } },
+      { block: 'A', floor: '2', apartment: '2B', element: 'Slab', supervisor: 'Omar', customFields: { gate: 'North' } }],
+    ['RETURN_FROM_SITE', { returnReason: 'OTHER', returnNote: 'Wrong size', sourceMovementId: 'src-1' },
+      { returnReason: 'OTHER', returnNote: 'Wrong size', sourceMovementId: 'src-1' }],
+    ['RETURN_TO_SUPPLIER', { returnReason: 'DAMAGED' }, { returnReason: 'DAMAGED', sourceMovementId: undefined }],
+    ['ADJUSTMENT', { direction: 'OUT', reason: 'Count short' }, { direction: 'OUT', reason: 'Count short', unitCost: null }],
+    ['OPENING_BALANCE', { unitCost: '12.5' }, { unitCost: '12.5', direction: 'IN' }],
+  ];
+  it.each(cases)('%s', (type, payload, expected) => {
+    const prefill = prefillFromCommand('iss', type, { ...base, ...payload });
+    expect(prefill).toMatchObject({ id: 'iss', type, projectId: P1, itemId: I1, qty: '4', occurredAt: AT, ...expected });
   });
 });

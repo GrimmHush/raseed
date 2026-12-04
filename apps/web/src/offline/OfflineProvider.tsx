@@ -151,7 +151,8 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     return command;
   }, [userId]);
 
-  const discardIssue = useCallback((issueId: string) => outboxDiscardIssue(issueId), []);
+  // Only the signed-in user's own issue is removed (fix round 1).
+  const discardIssue = useCallback((issueId: string) => (userId ? outboxDiscardIssue(issueId, userId) : Promise.resolve()), [userId]);
 
   const hasPending = useCallback(() => (userId ? outboxHasPending(userId) : Promise.resolve(false)), [userId]);
 
