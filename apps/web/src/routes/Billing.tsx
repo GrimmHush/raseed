@@ -330,7 +330,7 @@ export function Billing() {
           <table aria-label={t('billing:table.title')} className={TABLE}>
             <thead>
               <tr>
-                <th scope="col" className="{TH}">{t('billing:table.plan')}</th>
+                <th scope="col" className={TH}>{t('billing:table.plan')}</th>
                 <th scope="col" className={`${TH} text-end`}>{t('billing:table.monthly')}</th>
                 <th scope="col" className={`${TH} text-end`}>{t('billing:table.annual')}</th>
                 <th scope="col" className={`${TH} text-end`}>{t('billing:table.projects')}</th>
