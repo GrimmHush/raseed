@@ -43,8 +43,11 @@ Two things the browser suite found in Task 8, each fixed in its own commit befor
   inherited it. Vite then built React's development bundle and Workbox an unminified `sw.js`, which
   `scripts/check-sw.mjs` (D-047, added in Task 6) refuses by its exact minified text, so
   `pnpm test:e2e:browser` failed at build before any spec ran, locally and (by the same path) in CI.
-  The web webServer now builds with `NODE_ENV=production`, which is also what ships. Task 6 had run
-  only `auth-session.spec.ts` against a separately built preview, so nothing caught it.
+  The web webServer now builds with `NODE_ENV=production`, which is also what ships
+  (`playwright.guide.config.ts` inherits the base config's webServers, so `pnpm guide:screenshots`
+  gets the same fix). Confirmed: `NODE_ENV=test pnpm --filter @raseed/web build` fails `check-sw`,
+  and the plain build passes. Task 6 ran `auth-session.spec.ts` at `452c0ea`; `check-sw` joined the
+  web build in its fix round (`30f5ffd`), and the browser suite was not re-run after that.
 - **`5f8df5e` fix(web): the header made every screen scroll sideways on a phone.** The sync
   indicator (Task 4) widened the header row to 428 px at 360 px; `m1-flow.spec.ts`'s phone check
   failed on the entry screen and the item card. The row now wraps. The same commit adds the
@@ -84,7 +87,7 @@ print real PDFs and need the API's Chromium (`pnpm --filter @raseed/api exec pla
 - **Reference snapshot (D-045, Task 2).** `GET /sync/reference`: company settings, accessible
   projects and their lists, active items, custom fields, balances (read from `item_balances`, the
   figure `availableQty` reads; Ruling T2-a), incoming DISPATCHED transfers, returnable issues for the
-  return picker (B4) and `asOf`, in one read-only transaction. The perf test asserts under 1 s for
+  return picker (B4) and `asOf`, in the ordinary request transaction. The perf test asserts under 1 s for
   2,000 items by 5 projects (about 90 ms measured).
 - **Local store and offline boot (D-046, Task 3).** IndexedDB (Dexie, database `raseed`): a
   non-secret session snapshot (no token at rest), the device id (mirrored to localStorage, B5),
@@ -148,10 +151,11 @@ print real PDFs and need the API's Chromium (`pnpm --filter @raseed/api exec pla
 
 - **D-044** the sync endpoint and per-command idempotency: `sync_commands`, lock, check, apply,
   insert (B1), per-command transactions and roles, `clientCommandId` on the online endpoints (B9),
-  device ownership, server-time back-dating. Quoted: "A row is written ONLY when the command's effect
-  is written, in the same transaction, so 'recorded' ⇔ 'applied'."
-- **D-045** the offline reference snapshot. Quoted: "It is read-only, in one tenant transaction"
-  and "The client replaces its cache atomically per refresh."
+  device ownership, server-time back-dating. Quoted: "A row is written only when the command's effect
+  is written, in the same transaction, so "recorded" means "applied"."
+- **D-045** the offline reference snapshot. Quoted: "open to every authenticated role, in the
+  interceptor's ordinary request transaction" and "a ledger with no row has never moved and holds
+  qty 0"
 - **D-046** the offline session, outbox and sync on the client, with the entry screens and the sync
   page. Quoted: "Offline mode opens with no authentication (B7). Anyone holding the unlocked phone
   sees the cached reference data and can queue entries under the snapshot's user. Those entries sync
@@ -253,8 +257,7 @@ print real PDFs and need the API's Chromium (`pnpm --filter @raseed/api exec pla
    - Two fixes outside the test (`55def3c`, `5f8df5e`), each described under the suites above.
 5. **Deployment items, still M7 launch requirements** (unchanged from M4b): the shared rate-limit
    store, `TRUST_PROXY` at the platform's hop count, a per-account failed-login counter, and Chromium
-   in the API's Docker image. M5 adds one: the deployed web must serve `sw.js` with no long-lived
-   HTTP cache, or a phone keeps an old worker past the update banner.
+   in the API's Docker image.
 
 ## Known gaps in the record itself
 
@@ -270,9 +273,8 @@ print real PDFs and need the API's Chromium (`pnpm --filter @raseed/api exec pla
   error), the issue stays and a second tap files a second request. The stores manager sees two.
 - **Tasks 4 to 7 were test-after (Ruling T7-f).** Their tests were written after the first
   implementation pass and proved RED by stashing the implementation, not written first.
-- **An open form does not pick up a cache refresh.** The entry screen reads projects, lists, custom
-  fields and the balance when it mounts (and the balance when the item changes); a reference refresh
-  that lands while it is open is seen only after navigating away and back.
+- **An open form does not pick up a cache refresh.** A reference refresh that lands while an entry
+  form is open does not update what the form already read from the cache.
 - **The outgoing-transfer list is not offline.** Offline, `/transfers` lists only the cached
   incoming transfers; dispatching (`/transfers/new`) and the outgoing tab need a connection (§11
   asks only for receipt).
@@ -291,8 +293,7 @@ print real PDFs and need the API's Chromium (`pnpm --filter @raseed/api exec pla
 - **M6**: subscriptions and READ_ONLY blocking. The sync endpoint is a write and will need the same
   guard as the online endpoints it calls (it runs their service methods, so a guard there covers it).
 - **M7**: the migration script, transfer and element-case mappings, the performance pass, backup and
-  restore, and the Railway deployment with Chromium (unchanged from M4b), plus the `sw.js` cache
-  header above.
+  restore, and the Railway deployment with Chromium (unchanged from M4b).
 
 ## To resume
 
