@@ -57,6 +57,7 @@ function open(
   summaryOver: Record<string, unknown> = {},
   invoices: unknown[] = [],
   role = 'MANAGEMENT',
+  entry = '/settings/billing',
 ) {
   const mock = stubApi({
     '/auth/refresh': sessionAs(role),
@@ -69,7 +70,7 @@ function open(
   render(
     <AuthProvider>
       <SubscriptionProvider>
-        <MemoryRouter initialEntries={['/settings/billing']}>
+        <MemoryRouter initialEntries={[entry]}>
           <Routes>
             <Route path="/settings/billing" element={<Billing />} />
             <Route path="*" element={<p>elsewhere</p>} />
@@ -337,5 +338,59 @@ describe('Billing', () => {
     await waitFor(() => expect(posts(mock, '/billing/checkout')).toHaveLength(1));
     expect(bodyOf(posts(mock, '/billing/checkout')[0])).toEqual({ planId: 'PROFESSIONAL', interval: 'MONTHLY' });
     expect(await screen.findByRole('region', { name: 'Pay invoice INV-000007' })).toBeInTheDocument();
+  });
+
+  describe('I1: back from the card page (the provider returns to /settings/billing?ref=...)', () => {
+    const REF = `rsd_${INV.replace(/-/g, '')}_2`;
+
+    it.each([
+      ['ref (ours, with what Paystack appends)', `?ref=${REF}&trxref=${REF}&reference=${REF}`],
+      ['reference only', `?reference=${REF}`],
+    ])('%s: opens that invoice confirming the payment, polls, and re-reads /me when PAID', async (_name, query) => {
+      let polls = 0;
+      const mock = open(READ_ONLY, {
+        [`/billing/invoices/${INV}`]: () => reply(200, invoice({ status: ++polls >= 2 ? 'PAID' : 'OPEN' })),
+      }, {}, [invoice()], 'MANAGEMENT', `/settings/billing${query}`);
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const panel = await screen.findByRole('region', { name: 'Pay invoice INV-000007' });
+      expect(within(panel).getByText('Confirming your payment with the provider…')).toBeInTheDocument();
+      expect(within(panel).queryByRole('button', { name: 'Send payment request' })).not.toBeInTheDocument();
+      const meBefore = callsTo(mock, '/me').length;
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      expect(await screen.findByText('Payment received. Thank you.')).toBeInTheDocument();
+      expect(callsTo(mock, '/me').length).toBeGreaterThan(meBefore);
+      expect(posts(mock, `/billing/invoices/${INV}/pay`)).toHaveLength(0);
+    });
+
+    it('a reference that names no invoice of this company opens nothing', async () => {
+      open(READ_ONLY, {}, {}, [invoice()], 'MANAGEMENT', '/settings/billing?ref=rsd_ffffffffffffffffffffffffffffffff_1');
+      await screen.findByRole('table', { name: 'Plans' });
+      expect(screen.queryByRole('region', { name: /Pay invoice/ })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('I3: an open renewal invoice is paid, not replaced', () => {
+    it('READ_ONLY with an OPEN SUBSCRIPTION invoice: the Renew section offers Pay on it, which posts no checkout', async () => {
+      const mock = open(READ_ONLY, {
+        '/billing/checkout': reply(200, invoice()),
+        '/billing/summary': reply(200, { ...summaryOf(READ_ONLY), openInvoices: [invoice()] }),
+      }, {}, [invoice()]);
+      const u = userEvent.setup();
+      const renew = within(await screen.findByRole('region', { name: 'Renew or pay now' }));
+      expect(renew.getByText(/INV-000007/)).toBeInTheDocument();
+      await u.click(renew.getByRole('button', { name: 'Pay the open renewal invoice INV-000007' }));
+      expect(await screen.findByRole('region', { name: 'Pay invoice INV-000007' })).toBeInTheDocument();
+      expect(posts(mock, '/billing/checkout')).toHaveLength(0);
+    });
+
+    it('without an open renewal invoice the Renew section offers only Renew now', async () => {
+      open(READ_ONLY, {
+        '/billing/summary': reply(200, { ...summaryOf(READ_ONLY), openInvoices: [invoice({ kind: 'EXTRA_SEAT' })] }),
+      }, {}, [invoice({ kind: 'EXTRA_SEAT' })]);
+      const renew = within(await screen.findByRole('region', { name: 'Renew or pay now' }));
+      expect(renew.queryByRole('button', { name: /Pay the open renewal invoice/ })).not.toBeInTheDocument();
+      expect(renew.getByRole('button', { name: 'Renew now' })).toBeEnabled();
+    });
   });
 });

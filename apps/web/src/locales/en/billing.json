@@ -73,7 +73,9 @@
   "renew": {
     "title": "Renew or pay now",
     "body": "Start a new period on your current plan. You get an invoice to pay.",
-    "interval": "Billing period"
+    "interval": "Billing period",
+    "openInvoice": "Invoice {{number}} for {{amount}} is open for this renewal. Pay it rather than renewing again: a payment already sent for it still counts.",
+    "payOpenLabel": "Pay the open renewal invoice {{number}}"
   },
   "quote": {
     "upgradeTitle": "Upgrade to {{plan}}",
@@ -128,7 +130,8 @@
     "waiting": "Waiting for the M-Pesa prompt on your phone to be confirmed…",
     "paid": "Payment received. Thank you.",
     "timeout": "We did not receive the payment confirmation yet. If you approved the prompt, it may still arrive: refresh this page in a few minutes.",
-    "close": "Close"
+    "close": "Close",
+    "confirming": "Confirming your payment with the provider…"
   },
   "cancel": {
     "title": "Cancel subscription",

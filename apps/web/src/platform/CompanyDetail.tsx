@@ -247,7 +247,8 @@ function ExportBox({ company, onDone }: { company: PlatformCompanyRow; onDone: (
   const [message, setMessage] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const cancelled = company.status === SubscriptionStatus.CANCELLED;
-  const canExport = company.exportRequestedAt !== null && !company.exportUsed;
+  // The API exports only a CANCELLED company (D-051); a resubscribed one keeps no stale offer (M1).
+  const canExport = cancelled && company.exportRequestedAt !== null && !company.exportUsed;
   const canReset = company.exportUsed && cancelled;
 
   async function fulfil() {

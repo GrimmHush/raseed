@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router-dom';
 import {
   BillingInterval,
   DEFAULT_TIMEZONE,
@@ -40,6 +41,17 @@ interface PendingQuote {
   confirm: () => Promise<Invoice>;
 }
 
+/**
+ * D-052: a provider reference is `rsd_<invoice uuid without dashes>_<attempt>`. A card payment returns to
+ * `/settings/billing?ref=<reference>` (Paystack appends `trxref` and `reference`, the same value), so the
+ * invoice is found from it without another lookup. Anything else names no invoice.
+ */
+export function invoiceIdFromReference(reference: string | null): string | null {
+  const hex = /^rsd_([0-9a-f]{32})_[0-9]+$/i.exec(reference ?? '')?.[1]?.toLowerCase();
+  if (!hex) return null;
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 interface DowngradeBlock {
   activeProjects?: number;
   maxProjects?: number | null;
@@ -66,6 +78,10 @@ export function Billing() {
   const [blocked, setBlocked] = useState<DowngradeBlock | null>(null);
   const [pending, setPending] = useState<PendingQuote | null>(null);
   const [payTarget, setPayTarget] = useState<Invoice | null>(null);
+  // I1: opened from a provider's return, the panel starts in the polling phase (the payment is in flight).
+  const [returning, setReturning] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const returnRef = params.get('ref') ?? params.get('reference');
   const [busy, setBusy] = useState(false);
   const [renewInterval, setRenewInterval] = useState<BillingIntervalValue | null>(null);
   const [qty, setQty] = useState<Record<string, string>>({});
@@ -85,6 +101,23 @@ export function Billing() {
     }
   }, [api, forError]);
   useEffect(() => { if (signedIn) void load(); }, [signedIn, load]);
+
+  // I1: back from the card page. Once the invoices are read, open the one the reference names, polling until
+  // it is PAID (then `onPaid` re-reads the summary and /me). The query is dropped so a reload does not reopen it.
+  useEffect(() => {
+    if (!returnRef || !summary) return;
+    const id = invoiceIdFromReference(returnRef);
+    const target = id ? invoices.find((inv) => inv.id === id) : undefined;
+    if (target) {
+      setPayTarget(target);
+      setReturning(true);
+    }
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      for (const key of ['ref', 'reference', 'trxref']) next.delete(key);
+      return next;
+    }, { replace: true });
+  }, [returnRef, summary, invoices, setParams]);
 
   const reloadAfterPayment = useCallback(async () => {
     await load();
@@ -116,6 +149,7 @@ export function Billing() {
 
   const offerInvoice = (invoice: Invoice) => {
     setPending(null);
+    setReturning(false);
     setPayTarget(invoice);
     void load();
   };
@@ -200,6 +234,9 @@ export function Billing() {
   const active = status === SubscriptionStatus.ACTIVE;
   // D-051: checkout is allowed in every status; from CANCELLED it restores ACTIVE.
   const lapsed = status === SubscriptionStatus.GRACE || status === SubscriptionStatus.READ_ONLY || cancelled;
+  // I3 (D-050): an open renewal invoice is paid, not replaced -- its M-Pesa prompt may already be on a phone.
+  const openRenewal = summary.openInvoices.find((inv) => inv.kind === InvoiceKind.SUBSCRIPTION && inv.status === InvoiceStatus.OPEN) ?? null;
+  const openPay = (invoice: Invoice) => { setReturning(false); setPayTarget(invoice); };
 
   return (
     <Shell title={t('billing:page.title')}>
@@ -207,10 +244,11 @@ export function Billing() {
 
       {payTarget && (
         <PayPanel
-          key={payTarget.id}
+          key={`${payTarget.id}:${returning ? 'return' : 'pay'}`}
           invoice={payTarget}
           kes={kes}
-          onClose={() => setPayTarget(null)}
+          returning={returning}
+          onClose={() => { setPayTarget(null); setReturning(false); }}
           onPaid={reloadAfterPayment}
         />
       )}
@@ -250,8 +288,27 @@ export function Billing() {
       <section aria-labelledby="bill-renew" className={sectionClass}>
         <h2 id="bill-renew" className="text-lg font-bold text-slate-900">{t('billing:renew.title')}</h2>
         <p className="text-sm text-slate-600">{t('billing:renew.body')}</p>
+        {openRenewal && (
+          <div className="space-y-2 rounded-lg border border-brand-200 bg-brand-50 p-3">
+            <p className="text-sm text-slate-800">
+              {t('billing:renew.openInvoice', { number: openRenewal.displayNumber, amount: kes(openRenewal.amountKes) })}
+            </p>
+            <Button
+              aria-label={t('billing:renew.payOpenLabel', { number: openRenewal.displayNumber })}
+              onClick={() => openPay(openRenewal)}
+            >
+              {t('billing:invoices.pay')}
+            </Button>
+          </div>
+        )}
         <IntervalSelect value={interval} onChange={setRenewInterval} label={t('billing:renew.interval')} />
-        <Button loading={busy} onClick={() => void checkout(sub.planId, interval)}>{t('billing:actions.renewNow')}</Button>
+        <Button
+          variant={openRenewal ? 'ghost' : undefined}
+          loading={busy}
+          onClick={() => void checkout(sub.planId, interval)}
+        >
+          {t('billing:actions.renewNow')}
+        </Button>
       </section>
 
       {pending && (
@@ -387,7 +444,7 @@ export function Billing() {
                     <td className="p-2">{t(`billing:invoices.status_${inv.status}`)}</td>
                     <td className="p-2">
                       {inv.status === InvoiceStatus.OPEN && (
-                        <Button aria-label={t('billing:invoices.payLabel', { number: inv.displayNumber })} onClick={() => setPayTarget(inv)}>
+                        <Button aria-label={t('billing:invoices.payLabel', { number: inv.displayNumber })} onClick={() => openPay(inv)}>
                           {t('billing:invoices.pay')}
                         </Button>
                       )}
@@ -523,9 +580,11 @@ function DowngradeBlocked({ block, summary }: { block: DowngradeBlock; summary: 
 type Phase = 'form' | 'waiting' | 'paid' | 'timeout';
 
 /** Pays one OPEN invoice: M-Pesa (phone, then waits and polls) or card (redirects). Open to a read-only company (D-049). */
-function PayPanel({ invoice, kes, onClose, onPaid }: {
+function PayPanel({ invoice, kes, returning = false, onClose, onPaid }: {
   invoice: Invoice;
   kes: (n: number) => string;
+  /** I1: back from the provider's page; the payment is already in flight, so the panel only confirms it. */
+  returning?: boolean;
   onClose: () => void;
   onPaid: () => Promise<void>;
 }) {
@@ -539,7 +598,7 @@ function PayPanel({ invoice, kes, onClose, onPaid }: {
   const [phoneError, setPhoneError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [phase, setPhase] = useState<Phase>('form');
+  const [phase, setPhase] = useState<Phase>(returning ? 'waiting' : 'form');
   const paidRef = useRef(onPaid);
   paidRef.current = onPaid;
 
@@ -638,7 +697,7 @@ function PayPanel({ invoice, kes, onClose, onPaid }: {
           </div>
         </form>
       )}
-      {phase === 'waiting' && <p role="status" className="text-slate-700">{t('billing:pay.waiting')}</p>}
+      {phase === 'waiting' && <p role="status" className="text-slate-700">{t(returning ? 'billing:pay.confirming' : 'billing:pay.waiting')}</p>}
       {phase === 'paid' && (
         <>
           <p role="status" className="font-semibold text-green-800">{t('billing:pay.paid')}</p>

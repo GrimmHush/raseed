@@ -91,6 +91,7 @@
       "details": "Details"
     },
     "system": "System",
+    "platformAdmin": "Platform admin",
     "show": "Show changes",
     "hide": "Hide changes",
     "before": "Before",

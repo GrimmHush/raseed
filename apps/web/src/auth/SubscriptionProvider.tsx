@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { MeSubscription } from '@raseed/shared';
 import { onSubscriptionReadOnly } from '../api/client';
 import { readReference } from '../offline/reference';
+import { SYNC_INTERVAL_MS } from '../offline/sync';
 import { useAuth } from './AuthProvider';
 import { SubscriptionContext, type SubscriptionValue } from './useSubscription';
 
@@ -10,8 +11,17 @@ interface MeAnswer {
 }
 
 /**
+ * M5 (final M6 review): /me is also re-read on this cadence while the tab is visible. It is the sync
+ * engine's 5-minute tick, kept as a separate timer because the sync engine runs only for the offline-capable
+ * roles, and a subscription can lapse (or be paid on another device) for every role.
+ */
+export const SUBSCRIPTION_REFRESH_MS = SYNC_INTERVAL_MS;
+
+/**
  * Holds the company's subscription for the signed-in user (D-054). It reads GET /me when a session is
- * had online and again whenever any API call is answered SUBSCRIPTION_READ_ONLY. In offline mode there is
+ * had online, again whenever any API call is answered SUBSCRIPTION_READ_ONLY, and (M5) when the tab becomes
+ * visible, when the browser comes back online, and every `SUBSCRIPTION_REFRESH_MS` while visible, so a
+ * subscription that lapsed or was paid elsewhere shows without a reload. In offline mode there is
  * no /me: `writable` comes from the cached reference snapshot, and a snapshot cached before M6 has none,
  * which counts as writable (the server refuses the entry on sync anyway).
  */
@@ -50,6 +60,22 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   }, [userId, offline, refetch]);
 
   useEffect(() => onSubscriptionReadOnly(() => { void refetch(); }), [refetch]);
+
+  // M5: coming back to the app, or back online, or a long visible stretch, may each have crossed a boundary.
+  useEffect(() => {
+    if (!userId || offline) return undefined;
+    const visible = () => document.visibilityState !== 'hidden';
+    const onVisibility = () => { if (visible()) void refetch(); };
+    const onOnline = () => { void refetch(); };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onOnline);
+    const timer = setInterval(() => { if (visible()) void refetch(); }, SUBSCRIPTION_REFRESH_MS);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onOnline);
+      clearInterval(timer);
+    };
+  }, [userId, offline, refetch]);
 
   useEffect(() => {
     if (!offline || !userId) {
