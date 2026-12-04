@@ -307,51 +307,68 @@ export class MovementsService {
   }
 
   /**
-   * `returnableIssues` for many projects at once, in ONE query (D-045, Amendment B4): the offline
-   * reference snapshot's copy of what the ReturnSourcePicker lists. The same predicate and order as
+   * `returnableIssues` for many projects at once (D-045, Amendment B4): the offline reference
+   * snapshot's copy of what the ReturnSourcePicker lists. The same predicate and order as
    * `returnableIssues` (a live ISSUE, its quantity less the live RETURN_FROM_SITE rows naming it,
    * above zero; newest first by occurredAt, createdAt, id) and the same fields plus the ledger, over
    * every item, limited to issues on or after `since` and to `perProject` rows per project. No
    * access check: the caller passes only projects the reader reaches.
+   *
+   * Two single-table reads joined here, not one SQL join, on purpose. The first form was a LATERAL
+   * sum per issue, rescanned once per issue; where Postgres JIT-compiled it (an estimated cost over
+   * `jit_above_cost`, as CI's fresh statistics gave) each rescan paid for it, 1.6-2.8 s for 2,000
+   * issues instead of 10 ms. A scan and a GROUP BY have no rescans and no join for the planner to
+   * choose badly. The returns are read for the same projects: a return names an issue of its own
+   * project and item (`assertReturnable`), so none in another project can name one of these.
    */
   async returnableIssuesIn(projectIds: readonly string[], since: Date, perProject: number) {
     if (projectIds.length === 0) return [];
     const { companyId } = currentTenant();
-    const rows = await this.prisma.db.$queryRaw<
-      { projectId: string; itemId: string; id: string; occurredAt: Date; qty: string; returnedQty: string; block: string | null; element: string | null }[]
+    const scope = [...projectIds];
+    const issues = await this.prisma.db.$queryRaw<
+      { projectId: string; itemId: string; id: string; occurredAt: Date; qty: string; block: string | null; element: string | null }[]
     >`
-      SELECT "projectId", "itemId", id, "occurredAt", qty, "returnedQty", block, element FROM (
-        SELECT i."projectId"::text AS "projectId", i."itemId"::text AS "itemId", i.id::text AS id, i."occurredAt",
-          i.qty::text AS qty, r.returned::text AS "returnedQty", i.block, i.element,
-          ROW_NUMBER() OVER (PARTITION BY i."projectId" ORDER BY i."occurredAt" DESC, i."createdAt" DESC, i.id DESC) AS n
-        FROM "movements" i
-        CROSS JOIN LATERAL (
-          SELECT COALESCE(SUM(s.qty), 0) AS returned FROM "movements" s
-          WHERE s."companyId" = i."companyId" AND s."sourceMovementId" = i.id
-            AND s."type" = 'RETURN_FROM_SITE' AND s."voided" = false
-        ) r
-        WHERE i."companyId" = ${companyId}::uuid
-          AND i."projectId" = ANY(${[...projectIds]}::uuid[])
-          AND i."type" = 'ISSUE' AND i."voided" = false
-          AND i."occurredAt" >= ${since}
-          AND i.qty - r.returned > 0
-      ) ranked
-      WHERE n <= ${perProject}
-      ORDER BY "projectId", n`;
-    return rows.map((r) => {
-      const returned = dec(r.returnedQty);
-      return {
-        projectId: r.projectId,
-        itemId: r.itemId,
-        id: r.id,
-        occurredAt: r.occurredAt.toISOString(),
-        qty: dec(r.qty).toString(),
+      SELECT "projectId"::text AS "projectId", "itemId"::text AS "itemId", id::text AS id, "occurredAt",
+        qty::text AS qty, block, element
+      FROM "movements"
+      WHERE "companyId" = ${companyId}::uuid
+        AND "projectId" = ANY(${scope}::uuid[])
+        AND "type" = 'ISSUE' AND "voided" = false
+        AND "occurredAt" >= ${since}
+      ORDER BY "projectId", "occurredAt" DESC, "createdAt" DESC, id DESC`;
+    if (issues.length === 0) return [];
+    const returnedRows = await this.prisma.db.$queryRaw<{ id: string; returned: string }[]>`
+      SELECT "sourceMovementId"::text AS id, SUM(qty)::text AS returned
+      FROM "movements"
+      WHERE "companyId" = ${companyId}::uuid
+        AND "projectId" = ANY(${scope}::uuid[])
+        AND "type" = 'RETURN_FROM_SITE' AND "voided" = false
+        AND "sourceMovementId" IS NOT NULL
+      GROUP BY "sourceMovementId"`;
+    const returnedBy = new Map(returnedRows.map((r) => [r.id, dec(r.returned)]));
+
+    const out = [];
+    const taken = new Map<string, number>();
+    for (const issue of issues) {
+      const count = taken.get(issue.projectId) ?? 0;
+      if (count >= perProject) continue;
+      const returned = returnedBy.get(issue.id) ?? dec(0);
+      const returnable = dec(issue.qty).minus(returned);
+      if (returnable.lessThanOrEqualTo(0)) continue;
+      taken.set(issue.projectId, count + 1);
+      out.push({
+        projectId: issue.projectId,
+        itemId: issue.itemId,
+        id: issue.id,
+        occurredAt: issue.occurredAt.toISOString(),
+        qty: dec(issue.qty).toString(),
         returnedQty: returned.toString(),
-        returnableQty: dec(r.qty).minus(returned).toString(),
-        block: r.block,
-        element: r.element,
-      };
-    });
+        returnableQty: returnable.toString(),
+        block: issue.block,
+        element: issue.element,
+      });
+    }
+    return out;
   }
 
   /**
