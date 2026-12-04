@@ -42,9 +42,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
     if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
       // Only unexpected failures are logged at error level, and only here --
       // the response itself never carries the message, which may contain a
-      // connection string or a user's data (HANDOVER section 13).
+      // connection string or a user's data (HANDOVER section 13). The path only: a query string may
+      // carry an email or token.
       this.logger.error(
-        `[${request?.requestId ?? 'no-request-id'}] ${request?.method ?? ''} ${request?.url ?? ''} -> ${body.code}`,
+        `[${request?.requestId ?? 'no-request-id'}] ${request?.method ?? ''} ${(request?.url ?? '').split('?')[0]} -> ${body.code}`,
         exception instanceof Error ? (exception.stack ?? exception.message) : String(exception),
       );
     }

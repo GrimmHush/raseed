@@ -52,4 +52,22 @@ describe('security headers and request logging (M7)', () => {
     expect(logged).toContain('POST /__probe/boom');
     for (const secret of ['SECRET-TOKEN-VALUE', 'hunter2-SECRET', 'person@example.com']) expect(logged).not.toContain(secret);
   });
+
+  it('a 500 logs the path only, never the query string', async () => {
+    const lines: string[] = [];
+    const spy = jest.spyOn(Logger.prototype, 'error').mockImplementation((...args: unknown[]) => {
+      lines.push(args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' '));
+    });
+    let res: request.Response;
+    try {
+      res = await http().post('/__probe/boom?email=a@b.c&token=x').send({});
+    } finally {
+      spy.mockRestore();
+    }
+    expect(res.status).toBe(500);
+    const logged = lines.join('\n');
+    expect(logged).toContain('POST /__probe/boom');
+    expect(logged).not.toContain('a@b.c');
+    expect(logged).not.toContain('token=x');
+  });
 });
