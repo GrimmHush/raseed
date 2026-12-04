@@ -143,7 +143,7 @@ function productionProblems(source: NodeJS.ProcessEnv | Record<string, string | 
       if (a !== undefined && a === source[secrets[j]!]) out.push(`  ${secrets[j]}: must differ from ${secrets[i]}`);
     }
   }
-  if (source.TRUST_PROXY === undefined || source.TRUST_PROXY === '0') {
+  if (source.TRUST_PROXY === undefined || Number(source.TRUST_PROXY) === 0) {
     out.push('  TRUST_PROXY: must be the real proxy hop count (1 or more) in production; 0 puts every client in one rate-limit bucket');
   }
   const web = source.PUBLIC_WEB_URL;
@@ -151,7 +151,7 @@ function productionProblems(source: NodeJS.ProcessEnv | Record<string, string | 
   const origins = (source.CORS_ORIGINS ?? '').split(',').map((o) => o.trim()).filter(Boolean);
   if (origins.some((o) => !isAcceptableOrigin(o))) out.push('  CORS_ORIGINS: every origin must be https:// in production');
   const db = source.DATABASE_URL;
-  if (db !== undefined && db !== '' && !/[?&]connection_limit=\d+/.test(db)) {
+  if (db !== undefined && db !== '' && !/[?&]connection_limit=[1-9]\d*(?:&|$)/.test(db)) {
     out.push('  DATABASE_URL: must set connection_limit in production (it bounds in-flight requests)');
   }
   return out;
