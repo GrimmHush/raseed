@@ -21,6 +21,24 @@
     "imports": { "title": "Bring your Excel sheets", "body": "Import your item list and history from spreadsheets in a few steps." },
     "roles": { "title": "A role for everyone", "body": "Storekeepers, stores manager and management each see what they need." }
   },
+  "plans": { "BASIC": "Basic", "PROFESSIONAL": "Professional", "ENTERPRISE": "Enterprise" },
+  "pricing": {
+    "title": "Pricing",
+    "twoMonthsFree": "Pay annually and get 2 months free.",
+    "intervalLabel": "Billing period",
+    "monthly": "Monthly",
+    "annual": "Annual",
+    "popular": "Popular",
+    "price": "KES {{amount}}",
+    "perMonth": "per month",
+    "perYear": "per year",
+    "oneProject": "1 project",
+    "upToProjects": "Up to {{n}} projects",
+    "unlimitedProjects": "Unlimited projects",
+    "seats": "{{n}} users per project",
+    "extraSeat": "Extra users: KES {{price}} per user per month",
+    "unavailable": "See current prices after you sign up."
+  },
   "final": { "title": "Ready to see your stores clearly?", "cta": "Start free trial" },
   "footer": { "rights": "© {{year}} {{name}}" },
   "meta": {

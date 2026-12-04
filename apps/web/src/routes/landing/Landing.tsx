@@ -7,6 +7,7 @@ import { Alert } from '../../components/ui/Alert';
 import { LandingFeatures } from './LandingFeatures';
 import { LandingFooter } from './LandingFooter';
 import { LandingHero } from './LandingHero';
+import { LandingPricing } from './LandingPricing';
 import { LandingTopBar, TRIAL_LINK } from './LandingTopBar';
 
 /** The public page at `/` for everyone not logged in (D-065). */
@@ -45,8 +46,7 @@ export function Landing() {
       <main>
         <LandingHero />
         <LandingFeatures />
-        {/* Task 7 replaces this with <LandingPricing />. */}
-        <section id="pricing" />
+        <LandingPricing />
         <section className="bg-brand-gradient text-white">
           <div className="mx-auto flex max-w-6xl flex-col items-center gap-4 px-4 py-12 text-center sm:px-6">
             <h2 className="text-2xl font-bold">{t('landing:final.title')}</h2>
