@@ -237,7 +237,7 @@ function ItemEditor({ itemId, categories, initial, initialCustom, codeLockedAtSt
         >
           <Input value={values.nameAr} onChange={(event) => set('nameAr', event.target.value)} />
         </Field>
-        {errors.names && <p id="item-names-error" role="alert" className="text-sm font-medium text-red-700">{errors.names}</p>}
+        {errors.names && <p id="item-names-error" role="alert" className="text-sm font-medium text-danger-700">{errors.names}</p>}
       </div>
 
       <SelectField

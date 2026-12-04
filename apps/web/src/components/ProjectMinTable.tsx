@@ -85,8 +85,8 @@ export function ProjectMinTable({ itemId }: { itemId: string }) {
                   {t('form.projectMins.saveShort')}
                 </Button>
               </div>
-              {s.error && <p role="alert" className="text-sm font-medium text-red-700">{s.error}</p>}
-              {s.saved && <p role="status" className="text-sm text-emerald-800">{t('form.projectMins.saved')}</p>}
+              {s.error && <p role="alert" className="text-sm font-medium text-danger-700">{s.error}</p>}
+              {s.saved && <p role="status" className="text-sm text-success-700">{t('form.projectMins.saved')}</p>}
             </li>
           );
         })}

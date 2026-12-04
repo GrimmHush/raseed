@@ -212,7 +212,7 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
       {/* Outside the loaded card: the re-read it announces clears `data` first, and a notice that
           blinks out while the server answers reads as nothing having happened. */}
       {priceNotice && (
-        <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">
+        <p role="status" className="rounded-lg border border-success-600/30 bg-success-50 px-3 py-2.5 text-sm text-success-700">
           {priceNotice}
         </p>
       )}
@@ -232,7 +232,7 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
           </section>
 
           {data.pricePendingCount > 0 && (
-            <div className="space-y-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+            <div className="space-y-1 rounded-lg border border-warning-600/30 bg-warning-50 px-3 py-2.5 text-sm text-warning-700">
               <p role="status">
                 {t('card.provisional', { count: data.pricePendingCount, n: formatInt(data.pricePendingCount, locale) })}
               </p>

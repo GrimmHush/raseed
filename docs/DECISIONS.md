@@ -22,9 +22,10 @@ the kit would bring back the mixed blues, greys and one-off spacings the redesig
 - Status and category labels use `Badge`, with a status tone. Nothing hand-rolls a pill.
 - Tables use the class strings in `table.ts` (`TH`, `TD`, `TD_NUM`, and the row and wrapper classes).
 - Dialogs use `Dialog`, not a hand-made overlay.
-- No ad-hoc colours: no hex values, no raw Tailwind palette classes such as `bg-red-700` or
-  `text-blue-600`. Use the tokens (`brand`, `surface`, `ink`, and the `danger`, `warning` and `success`
-  scales). Charts use brand teal.
+- No ad-hoc colours: no hex values, and no raw Tailwind palette classes for status or brand
+  (`bg-red-700`, `text-blue-600`, `text-emerald-800` and the like). Status uses the `danger`, `warning`,
+  `success` and `info` scales; brand uses `brand`, `surface` and `ink`. Neutral `slate-*` is allowed for
+  borders, dividers and quiet backgrounds. Charts use brand teal.
 - Spacing and shape come from the tokens (`rounded-card`, `rounded-control`, `shadow-card`).
 - Logical CSS only (`pnpm lint:rtl`), as before.
 - Browser specs assert token classes (`bg-danger-700`), never palette classes, and find navigation

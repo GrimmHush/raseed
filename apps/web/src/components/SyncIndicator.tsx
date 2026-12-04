@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import { Badge } from './ui/Badge';
 import { useOffline } from '../offline/OfflineProvider';
 
 /**
@@ -19,14 +20,12 @@ export function SyncIndicator() {
     >
       <span className="sr-only">{t('indicator.label')}</span>
       <span className="flex items-center gap-1.5">
-        <span aria-hidden className={`size-2 rounded-full ${online ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+        <span aria-hidden className={`size-2 rounded-full ${online ? 'bg-success-500' : 'bg-slate-400'}`} />
         <span data-testid="sync-status">{online ? t('indicator.online') : t('indicator.offline')}</span>
       </span>
       {pending > 0 && <span data-testid="sync-pending">{t('indicator.waiting', { count: pending })}</span>}
       {issues > 0 && (
-        <span data-testid="sync-issues" className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
-          {t('indicator.issues', { count: issues })}
-        </span>
+        <span data-testid="sync-issues"><Badge tone="warning">{t('indicator.issues', { count: issues })}</Badge></span>
       )}
     </Link>
   );

@@ -666,7 +666,7 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
   if (done) {
     return (
       <div className="space-y-3">
-        <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">
+        <p role="status" className="rounded-lg border border-success-600/30 bg-success-50 px-3 py-2.5 text-sm text-success-700">
           {t(mode === 'correct' ? 'movements:entry.mode.correctSaved' : 'movements:entry.mode.requestSaved')}
         </p>
         {item && <Link to={`/items/${item.id}/card`} className="inline-block min-h-11 py-2.5 text-sm font-semibold text-brand-700 underline">{t('movements:entry.mode.back')}</Link>}
@@ -678,17 +678,17 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
     <form onSubmit={(event) => void onSubmit(event)} noValidate className="space-y-5">
       {formError && <Alert>{formError}</Alert>}
       {syncFirst && (
-        <div role="alert" className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+        <div role="alert" className="space-y-2 rounded-lg border border-warning-600/30 bg-warning-50 px-3 py-2.5 text-sm text-warning-700">
           <p>{t('offline:syncFirst.body')}</p>
           <Button variant="ghost" className="min-h-11" loading={offlineCtx?.syncing} onClick={() => void syncWaiting()}>{t('offline:syncFirst.action')}</Button>
         </div>
       )}
-      {saved && <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">{t('movements:entry.saved')}</p>}
+      {saved && <p role="status" className="rounded-lg border border-success-600/30 bg-success-50 px-3 py-2.5 text-sm text-success-700">{t('movements:entry.saved')}</p>}
       {queued && (
-        <div role="status" className="space-y-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">
+        <div role="status" className="space-y-1 rounded-lg border border-success-600/30 bg-success-50 px-3 py-2.5 text-sm text-success-700">
           <p>{t('offline:queued.saved')}</p>
-          {queued.stale && <p className="font-semibold text-amber-900">{t('offline:queued.staleBalance')}</p>}
-          {queued.backdate && <p className="font-semibold text-amber-900">{t('offline:queued.backdate')}</p>}
+          {queued.stale && <p className="font-semibold text-warning-700">{t('offline:queued.staleBalance')}</p>}
+          {queued.backdate && <p className="font-semibold text-warning-700">{t('offline:queued.backdate')}</p>}
         </div>
       )}
 
@@ -741,7 +741,7 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
             <option value="">{t('movements:entry.projectPlaceholder')}</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </SelectField>
-          {errors.project && <p role="alert" className="text-xs font-medium text-red-700">{errorText('project')}</p>}
+          {errors.project && <p role="alert" className="text-xs font-medium text-danger-700">{errorText('project')}</p>}
 
           <ItemPicker selected={item} onSelect={(picked) => { setItem(picked); setExpiryDate(''); setSourceId(''); edited(); }} onClear={() => { commandId.current = null; setItem(null); setExpiryDate(''); setSourceId(''); }} error={errorText('item')} />
           {item && available !== null && (
@@ -774,7 +774,7 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
             <Input ltr className="min-h-11" inputMode="decimal" value={qty} onChange={(event) => { setQty(westernDigits(event.target.value)); edited(); }} />
           </Field>
           {overPlan && (
-            <section aria-labelledby="over-plan-title" className="space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+            <section aria-labelledby="over-plan-title" className="space-y-3 rounded-lg border border-warning-600/30 bg-warning-50 p-3 text-sm text-warning-700">
               <h2 id="over-plan-title" className="font-semibold">{t('movements:entry.overPlan.title')}</h2>
               <p>{t('movements:entry.overPlan.intro')}</p>
               <ul className="list-disc space-y-1 ps-5" data-testid="over-plan-lines">
@@ -795,7 +795,7 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
             </section>
           )}
           {overIssue && item && shownAvailable !== null && (
-            <p id={warningId} role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+            <p id={warningId} role="status" className="rounded-lg border border-warning-600/30 bg-warning-50 px-3 py-2.5 text-sm text-warning-700">
               {isolateName(t, 'movements:entry.overIssue', item.unit, { qty: formatQty(shownAvailable, locale) })}
             </p>
           )}

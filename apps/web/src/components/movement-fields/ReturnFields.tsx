@@ -22,7 +22,7 @@ export function ReturnFields({ reason, note, onReason, onNote, reasonError, note
         <option value="">{t('entry.returnReasonPlaceholder')}</option>
         {Object.values(ReturnReason).map((value) => <option key={value} value={value}>{t(`entry.returnReasons.${value}`)}</option>)}
       </SelectField>
-      {reasonError && <p role="alert" className="text-xs font-medium text-red-700">{reasonError}</p>}
+      {reasonError && <p role="alert" className="text-xs font-medium text-danger-700">{reasonError}</p>}
       <Field id="movement-return-note" label={t('entry.returnNote')} error={noteError}>
         <Input className="min-h-11" value={note} onChange={(event) => onNote(event.target.value)} />
       </Field>
