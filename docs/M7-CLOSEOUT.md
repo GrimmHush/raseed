@@ -134,7 +134,7 @@ lint's own 15:
   - The web port is bound to loopback only.
   - It is live now, with the pilot loaded. The URL changes per run, so it is not written here: it is
     in `out/staging/url`.
-- **CI.** A new `images` job builds both Docker images on every push. Nothing is pushed.
+- **CI.** A new `images` job builds both Docker images on every pull request and every push to master. Nothing is pushed.
 - **HANDOVER §17.** "No copyable file (SaaS)" is ticked, with its residue. Every §17 line is now
   ticked.
 
@@ -239,8 +239,8 @@ Each was accepted in its task's review. Each is short, with its cost if wrong.
         None is confirmed yet.
       - `date-corrections.xlsx`: column `confirmed date` on the `Dates to confirm` rows. There are
         249 SYMPHONY and 25 PAVO template rows that may be day/month swapped.
-   2. **The 194 items with no unit.** They import as `TBC`. The same 194 have no description, and 22
-      have placeholder names.
+   2. **The 194 items with no unit.** They import as `TBC`. The report also counts 194 items with an
+      empty description and 22 with placeholder names (`Items needing details`).
    3. **The 119 excluded rows** (OSTREA 14, SYMPHONY 105, each with the import's error). Should they
       be fixed by hand, or stay dropped (M7-b)?
    4. **Receipts with no price:** 122 OSTREA, 79 SYMPHONY and 45 PAVO kept receipts are pending a
@@ -261,8 +261,8 @@ Each was accepted in its task's review. Each is short, with its cost if wrong.
       counted from the trial's end, which is how the loader stacks them. If testing runs longer, the
       owner starts a renewal on the billing page and you record it as a manual payment in the
       platform console (`/platform`), as the loader does.
-   4. **Railway, when shipping.** Follow `docs/DEPLOY-RAILWAY.md`. It needs the Railway login, the
-      paid project and real secrets. At the first deploy, check what could not be checked locally:
+   4. **Railway, when shipping.** Follow `docs/DEPLOY-RAILWAY.md`. The Railway CLI is installed and logged
+      in; what is owed is your go-ahead on the project name and its cost, and the real secrets. At the first deploy, check what could not be checked locally:
       - **the client-IP hop count:** §5 step 4, the audit IP with a forged `X-Forwarded-For`
         (`TRUST_PROXY=2` is reasoned, not measured, on Railway);
       - **the Postgres major version:** `SHOW server_version`. Set `PG_IMAGE=postgres:<major>` for
@@ -396,7 +396,7 @@ Each was triaged and left, with what it costs.
   - the archive button and the effect audits (M6): done;
   - `CREATE INDEX CONCURRENTLY` (M5): no index was needed, and `docs/OPERATIONS.md` §4 records the
     rule for one;
-  - the M6 CLI spawn test's need for a fresh shared `dist`: unchanged;
+  - the M6 CLI spawn test's need for a fresh shared `dist`: not revisited in M7;
   - the M6 deployment steps: covered by `provision-roles.sql`, the env guard and the runbooks.
 - **HANDOVER §17** is fully ticked.
 
