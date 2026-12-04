@@ -70,4 +70,12 @@ describe('Landing', () => {
     expect(screen.getByRole('heading', { name: 'اعرف ما في كل مخزن موقع، لحظة بلحظة.', level: 1 })).toBeInTheDocument();
     expect(within(screen.getByRole('banner')).getByRole('link', { name: 'تسجيل الدخول' })).toHaveAttribute('href', '/login');
   });
+
+  it('puts the previous tab title back on unmount', () => {
+    document.title = 'Before';
+    const { unmount } = renderLanding();
+    expect(document.title).not.toBe('Before');
+    unmount();
+    expect(document.title).toBe('Before');
+  });
 });

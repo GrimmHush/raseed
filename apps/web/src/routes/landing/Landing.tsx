@@ -18,8 +18,13 @@ export function Landing() {
   const [dismissed, setDismissed] = useState(false);
 
   const title = t('landing:meta.title');
+  // Restores the previous title on unmount so app screens do not inherit the marketing title.
   useEffect(() => {
+    const previous = document.title;
     document.title = title;
+    return () => {
+      document.title = previous;
+    };
   }, [title]);
 
   return (
