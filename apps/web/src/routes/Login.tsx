@@ -9,6 +9,7 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { Splash } from './HomeGate';
 
 // deviceId belongs to the provider, not the form: the user never types it.
 const loginFormSchema = loginSchema.omit({ deviceId: true });
@@ -45,7 +46,9 @@ export function Login() {
     }
   }
 
-  if (session && !restoring) return <Navigate to="/" replace />;
+  // The installed app starts here (start_url), so a signed-in user must not see the form while the session restores.
+  if (restoring) return <Splash />;
+  if (session) return <Navigate to="/" replace />;
 
   return (
     <AuthScreen

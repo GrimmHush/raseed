@@ -5,7 +5,7 @@ import { Dashboard } from './Dashboard';
 import { Landing } from './landing/Landing';
 
 /** The logo on the page background while the boot-time refresh settles, so a visitor never sees a flash of the wrong page. */
-function Splash() {
+export function Splash() {
   const { t } = useTranslation('common');
   return (
     <div role="status" aria-label={t('app.loading')} className="flex min-h-screen items-center justify-center bg-surface">

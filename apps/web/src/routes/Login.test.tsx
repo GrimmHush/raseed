@@ -59,7 +59,7 @@ describe('Login', () => {
     await setLocale('en');
     renderLogin();
 
-    await userEvent.type(screen.getByLabelText('Email or phone'), '  Saif@Example.com ');
+    await userEvent.type(await screen.findByLabelText('Email or phone'), '  Saif@Example.com ');
     await userEvent.type(screen.getByLabelText('Password'), 'correct horse battery');
     await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
 
@@ -76,7 +76,7 @@ describe('Login', () => {
     await setLocale('en');
     renderLogin();
 
-    await userEvent.type(screen.getByLabelText('Email or phone'), 'saif@example.com');
+    await userEvent.type(await screen.findByLabelText('Email or phone'), 'saif@example.com');
     await userEvent.type(screen.getByLabelText('Password'), 'correct horse battery');
     await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
 
@@ -91,7 +91,7 @@ describe('Login', () => {
     await setLocale('en');
     renderLogin();
 
-    await userEvent.type(screen.getByLabelText('Email or phone'), 'saif@example.com');
+    await userEvent.type(await screen.findByLabelText('Email or phone'), 'saif@example.com');
     await userEvent.type(screen.getByLabelText('Password'), 'wrong password here');
     await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
 
@@ -103,7 +103,7 @@ describe('Login', () => {
     await setLocale('ar');
     renderLogin();
 
-    await userEvent.type(screen.getByLabelText('البريد الإلكتروني أو الهاتف'), 'saif@example.com');
+    await userEvent.type(await screen.findByLabelText('البريد الإلكتروني أو الهاتف'), 'saif@example.com');
     await userEvent.type(screen.getByLabelText('كلمة المرور'), 'wrong password here');
     await userEvent.click(screen.getByRole('button', { name: 'تسجيل الدخول' }));
 
@@ -117,7 +117,7 @@ describe('Login', () => {
     await setLocale('en');
     renderLogin();
 
-    await userEvent.type(screen.getByLabelText('Email or phone'), 'sa');
+    await userEvent.type(await screen.findByLabelText('Email or phone'), 'sa');
     await userEvent.type(screen.getByLabelText('Password'), 'short');
     await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
 
@@ -163,5 +163,17 @@ describe('Login', () => {
       </MemoryRouter>,
     );
     expect(await screen.findByText('home')).toBeInTheDocument();
+  });
+
+  it('shows the splash, not the form, while the session restores', async () => {
+    await setLocale('en');
+    vi.spyOn(auth, 'useAuth').mockReturnValue({
+      session: null, loading: false, restoring: true, offline: false, notice: null,
+      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(),
+    });
+    renderLogin();
+    expect(await screen.findByRole('status', { name: 'Loading' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Log in' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument();
   });
 });
