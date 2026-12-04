@@ -169,8 +169,12 @@ jobs:
       # No inline env block: the suite reads the .env written above via
       # test/setup-env.ts. Duplicating the URLs here would let the two drift,
       # and the value that drifts is which database role connects.
+      # The suite runs in one process (--runInBand) and passed Node's default
+      # ~2 GB heap at about 41 of 53 suites once M6 added ~200 tests.
       - name: e2e
         run: pnpm --filter @raseed/api test:e2e
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
 
   browser:
     name: browser e2e (Playwright)
