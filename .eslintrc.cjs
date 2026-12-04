@@ -1,10 +1,11 @@
 /**
  * `prisma.unsafeCrossTenantAuth` is the cross-tenant pre-authentication client (the
  * `raseed_auth` role, docs/DECISIONS.md D-003). It runs outside every tenant policy, so it
- * is the one object here that can see across companies. `PrismaService` is a `@Global()`
- * provider, which puts the field within reach of every module that injects it; this rule is
- * what keeps the four audited call sites in `src/auth/auth.service.ts` the only ones, and it
- * fails the build rather than asking a reviewer to grep.
+ * is one of the two objects here that can see across companies (the other is below).
+ * `PrismaService` is a `@Global()` provider, which puts the field within reach of every
+ * module that injects it; this rule is what keeps the four audited call sites in
+ * `src/auth/auth.service.ts` the only ones, and it fails the build rather than asking a
+ * reviewer to grep.
  *
  * IT MATCHES THE PROPERTY NAME, NOT THE OBJECT. An earlier version matched the object
  * expression (`this.prisma.*`, `prisma.*`) and three shapes walked straight past it:
@@ -30,44 +31,48 @@
  * -- moving the client into `AuthModule` behind its own provider -- is the structural fix,
  * deferred in D-003 with its reason.
  */
-const CROSS_TENANT_MESSAGE =
-  'prisma.unsafeCrossTenantAuth is the CROSS-TENANT pre-authentication client (raseed_auth, docs/DECISIONS.md D-003) and bypasses Row Level Security. Only apps/api/src/auth/auth.service.ts may read it. Use this.prisma.db for the request\'s tenant-scoped client, or this.prisma.runInTenant to open one.';
+/**
+ * The same ban, for the same reasons, guards the second cross-tenant client:
+ * `prisma.unsafeCrossTenantPlatform` (the `raseed_platform` role, D-055), readable only in
+ * `apps/api/src/platform/platform-directory.service.ts`. Each name gets the six selectors above,
+ * built by one function so the two can never drift apart.
+ *
+ * EXEMPTIONS ARE PER NAME, NOT PER RULE. apps/api/.eslintrc.cjs exempts each sole consumer by
+ * re-declaring this rule WITHOUT that one name's selectors -- never by turning the rule off,
+ * which would let auth.service.ts read the platform client and platform-directory.service.ts
+ * the auth client. It finds a name's selectors by the name inside the selector string, which
+ * is why each selector below spells the name out.
+ */
+const CROSS_TENANT_FIELDS = {
+  unsafeCrossTenantAuth:
+    "prisma.unsafeCrossTenantAuth is the CROSS-TENANT pre-authentication client (raseed_auth, docs/DECISIONS.md D-003) and bypasses Row Level Security. Only apps/api/src/auth/auth.service.ts may read it. Use this.prisma.db for the request's tenant-scoped client, or this.prisma.runInTenant to open one.",
+  unsafeCrossTenantPlatform:
+    "prisma.unsafeCrossTenantPlatform is the CROSS-TENANT platform client (raseed_platform, docs/DECISIONS.md D-055) and reads every company's billing rows outside Row Level Security. Only apps/api/src/platform/platform-directory.service.ts may read it: add a method there, or use this.prisma.db / this.prisma.runInTenant for tenant-scoped work.",
+};
 
-const CROSS_TENANT_CLIENT = [
-  {
-    // `a.unsafeCrossTenantAuth`, `this.prisma.unsafeCrossTenantAuth`,
-    // `app.get(PrismaService).unsafeCrossTenantAuth`, `p.unsafeCrossTenantAuth` after an alias.
-    selector: "MemberExpression[property.name='unsafeCrossTenantAuth']",
-    message: CROSS_TENANT_MESSAGE,
-  },
-  {
+function crossTenantSelectors(name, message) {
+  return [
+    // `a.NAME`, `this.prisma.NAME`, `app.get(PrismaService).NAME`, `p.NAME` after an alias.
+    { selector: `MemberExpression[property.name='${name}']`, message },
     // The computed form, which is a Literal rather than an Identifier.
-    selector: "MemberExpression[computed=true][property.value='unsafeCrossTenantAuth']",
-    message: CROSS_TENANT_MESSAGE,
-  },
-  {
+    { selector: `MemberExpression[computed=true][property.value='${name}']`, message },
     // A single-part template literal has `quasis`, so neither `name` nor `value` matches it.
-    selector:
-      "MemberExpression[computed=true] > TemplateLiteral > TemplateElement[value.raw='unsafeCrossTenantAuth']",
-    message: CROSS_TENANT_MESSAGE,
-  },
-  {
-    // `const { unsafeCrossTenantAuth } = ...` and `const { unsafeCrossTenantAuth: db } = ...`.
-    // An ObjectPattern is not a MemberExpression, so it needs its own selector.
-    selector: "ObjectPattern > Property[key.name='unsafeCrossTenantAuth']",
-    message: CROSS_TENANT_MESSAGE,
-  },
-  {
-    selector: "ObjectPattern > Property[key.value='unsafeCrossTenantAuth']",
-    message: CROSS_TENANT_MESSAGE,
-  },
-  {
-    // `const { [`unsafeCrossTenantAuth`]: db } = ...` -- a computed template-literal key.
-    selector:
-      "ObjectPattern > Property[computed=true] > TemplateLiteral > TemplateElement[value.raw='unsafeCrossTenantAuth']",
-    message: CROSS_TENANT_MESSAGE,
-  },
-];
+    { selector: `MemberExpression[computed=true] > TemplateLiteral > TemplateElement[value.raw='${name}']`, message },
+    // `const { NAME } = ...` and `const { NAME: db } = ...`. An ObjectPattern is not a
+    // MemberExpression, so it needs its own selector.
+    { selector: `ObjectPattern > Property[key.name='${name}']`, message },
+    { selector: `ObjectPattern > Property[key.value='${name}']`, message },
+    // `const { [`NAME`]: db } = ...` -- a computed template-literal key.
+    {
+      selector: `ObjectPattern > Property[computed=true] > TemplateLiteral > TemplateElement[value.raw='${name}']`,
+      message,
+    },
+  ];
+}
+
+const CROSS_TENANT_CLIENT = Object.entries(CROSS_TENANT_FIELDS).flatMap(([name, message]) =>
+  crossTenantSelectors(name, message),
+);
 
 module.exports = {
   root: true,

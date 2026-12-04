@@ -7,6 +7,99 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-055 — A fourth database role for platform administration and payment webhooks
+
+**Date:** 2026-12-04
+**Status:** Accepted
+
+**Context.** Two M6 operations necessarily run before any tenant is known, or across all of
+them. A payment provider's webhook arrives carrying only its own reference, and the server must
+find which company and invoice that reference belongs to before it can open a tenant
+transaction. The platform-admin console (Task 6) lists every company with its subscription and
+open invoices. RLS keyed on `companyId` is fail-closed, so `raseed_app` sees nothing of either
+without a context, and relaxing a policy when the GUC is unset would void the mechanism (the
+argument of D-003). `raseed_auth` cannot be reused: it is reachable by unauthenticated login
+traffic, and widening it to the billing tables would hand the most exposed role the most
+sensitive reads.
+
+**Decision.** A fourth login role `raseed_platform` (`NOSUPERUSER NOBYPASSRLS NOCREATEDB
+NOCREATEROLE`), on its own connection `PLATFORM_DATABASE_URL` (`TEST_PLATFORM_DATABASE_URL`
+in the suite). Migration `20261204130000_m6_platform_role` gives it:
+
+- explicit `platform_directory` policies `FOR SELECT TO raseed_platform USING (true)` on
+  `companies`, `subscriptions`, `invoices`, `payments` and `payment_attempts`;
+- `SELECT` on those five and on `plans`;
+- `SELECT, INSERT, UPDATE` on the platform-global `payment_events` and `platform_admins`
+  (no `DELETE`);
+- nothing else. It is in no `ALTER DEFAULT PRIVILEGES`, so a table added later gives it nothing,
+  and the migration ends with an `aclexplode` check that fails on any other privilege, table- or
+  column-level.
+
+**It writes no tenant row (Ruling P-7).** The plan first said `FOR ALL`. Every tenant write a
+platform action causes — a manual payment, a setup fee, the export flag — goes through
+`BillingService` inside `runInTenant`, as `raseed_app` in a system context, under the ordinary
+tenant policies and the ordinary audit trail. The cross-tenant role therefore only needs to
+*find* tenants, and the policies are `FOR SELECT` to match the grants: a stray `GRANT UPDATE`
+would still meet no policy that lets a row through.
+
+**Creating the role.** `raseed_owner` runs migrations and has `NOCREATEROLE` (D-004), so the
+migration never creates a role — as m0 relied on `init-db.sql` for `raseed_auth`. A fresh volume
+gets it from `docker/init-db.sql`, CI from both jobs' "Create database roles" step in
+`.github/workflows/ci.yml`, and an existing volume from the idempotent
+`docker/m6-platform-role.sql`, run once per database as the bootstrap superuser. The migration
+opens with a guard that raises, naming that script, if the role is missing.
+
+**The table-scoped exemption.** As with D-003, the exemption is visible in `pg_policies` and
+reaches only the five billing-related tenant tables. The role is refused (42501) on `movements`,
+`users`, `audit_logs`, `projects`, `items` and every other tenant table, and on every write to
+the five; `test/platform-role.e2e-spec.ts` proves each, and pins the exact list of tables the
+role holds any privilege on.
+
+**The boot guard** checks this connection like the other two: not a superuser, not a member of a
+BYPASSRLS role, owns no tenant table, and every tenant table has RLS enabled and forced. Like the
+auth connection it skips the zero-rows half, since it legitimately sees companies.
+`test/boot-guard.e2e-spec.ts` drives the superuser, owner and inherited-BYPASSRLS refusals for
+`PLATFORM_DATABASE_URL`.
+
+**The lint discipline — D-003's, extended.** The client is one field,
+`PrismaService.unsafeCrossTenantPlatform`, on the same `@Global()` provider, so it is in reach of
+every module, exactly as `unsafeCrossTenantAuth` is. The root `.eslintrc.cjs` `no-restricted-syntax`
+rule (`CROSS_TENANT_CLIENT`) now builds the same six property-name selectors for both names from one
+function, so the two bans cannot drift. It loads in `apps/api`, `apps/web` and `e2e`.
+
+- **Exemptions are per name, not per rule.** Before this change `apps/api/.eslintrc.cjs` exempted
+  `auth.service.ts` with `'no-restricted-syntax': 'off'`. Extended naively, that would have let
+  `auth.service.ts` read the platform client, and an `'off'` for the platform file would let it
+  read the auth client. Each exempt file now re-declares the rule without its own name's six
+  selectors (`crossTenantRuleWithout`), which throws if it does not find exactly six — so
+  `src/platform/platform-directory.service.ts` may read `unsafeCrossTenantPlatform` and nothing
+  else, and `src/auth/auth.service.ts` may read `unsafeCrossTenantAuth` and nothing else.
+- **Proven, not inferred:** a probe reading `unsafeCrossTenantPlatform` failed `pnpm lint` in
+  `apps/api/src` (member, renaming destructure and computed-literal shapes), in `apps/api/test`
+  and in `e2e/`; the platform name read inside `auth.service.ts`, and the auth name read inside
+  `platform-directory.service.ts`, each failed too. The probes were then removed.
+- **The four exemptions inside `prisma.service.ts`** — construct, connect, the boot guard,
+  disconnect — carry their own `eslint-disable-next-line`, as for the auth client.
+- What the rule cannot see is unchanged from D-003 and applies here word for word: a key reached
+  indirectly (`x[NAME]`, concatenation, `Reflect.get`, `Object.getOwnPropertyDescriptor`) or a
+  helper that returns the client. Each takes a deliberate line.
+
+**The call sites.** `PlatformDirectoryService` (`src/platform/platform-directory.service.ts`, in
+`PlatformModule`) is the sole consumer, with **three** call sites, each marked "cross-tenant call
+N of 3": `findAttemptByRef` (a `payment_attempts` lookup by the unique `(provider,
+providerRef)`), `recordEvent` (an `INSERT … ON CONFLICT DO NOTHING` into `payment_events`,
+reporting `inserted: false` for a replayed `(provider, eventId)` from the affected-row count,
+never from a `P2002`, whose `meta.target` is null here — D-004) and `updateEventOutcome`. Task 6
+adds the platform-admin reads there; the count in the file's header is to be kept honest.
+
+**Consequences.** A fourth connection pool, a fourth URL every environment must set (the app
+refuses to boot without it), and a one-off provisioning step on any database that predates M6.
+The structural fix D-003 deferred — moving each client behind its own provider — would now
+retire two lint exemptions instead of one; it stays deferred for the same reason, the boot
+guard's shared `assertConstrained`.
+
+---
+
 ## D-051 — Downgrade and cancellation
 
 **Date:** 2026-12-04
@@ -2242,7 +2335,9 @@ a comment in `AuthService` asking the reader to grep.
 What is true now: **a public field on a global provider, guarded by a lint rule that
 matches the field's name wherever it appears, and four audited call sites.** The rule is
 `no-restricted-syntax` in the **root** `.eslintrc.cjs` (`CROSS_TENANT_CLIENT`), disabled by an
-`overrides` entry in `apps/api/.eslintrc.cjs` only for `src/auth/auth.service.ts`.
+`overrides` entry in `apps/api/.eslintrc.cjs` only for `src/auth/auth.service.ts`. (Since D-055
+that override no longer switches the rule off: it re-declares it without this name's selectors,
+so `auth.service.ts` stays barred from the platform client.)
 
 It lives at the root because it did not, at first. The rule was defined in
 `apps/api/.eslintrc.cjs`, which covers only that package, while `pnpm lint` also lints `e2e/`

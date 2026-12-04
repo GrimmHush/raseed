@@ -17,6 +17,7 @@ const required = [
   'TEST_DATABASE_URL',
   'TEST_MIGRATION_DATABASE_URL',
   'TEST_AUTH_DATABASE_URL',
+  'TEST_PLATFORM_DATABASE_URL',
   'TEST_ADMIN_DATABASE_URL',
 ] as const;
 for (const key of required) {
@@ -58,6 +59,7 @@ export default defineConfig({
         DATABASE_URL: process.env.TEST_DATABASE_URL!,
         MIGRATION_DATABASE_URL: process.env.TEST_MIGRATION_DATABASE_URL!,
         AUTH_DATABASE_URL: process.env.TEST_AUTH_DATABASE_URL!,
+        PLATFORM_DATABASE_URL: process.env.TEST_PLATFORM_DATABASE_URL!,
         ADMIN_DATABASE_URL: process.env.TEST_ADMIN_DATABASE_URL!,
         // Auth rate limits RAISED, not switched off (docs/DECISIONS.md D-008):
         // ThrottlerGuard still runs on every signup and login here. The specs make

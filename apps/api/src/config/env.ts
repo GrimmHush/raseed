@@ -20,6 +20,13 @@ const envSchema = z
     DATABASE_URL: z.string().min(1),
     MIGRATION_DATABASE_URL: z.string().min(1),
     AUTH_DATABASE_URL: z.string().min(1),
+    /**
+     * The platform connection (raseed_platform, D-055): payment webhooks and the platform-admin
+     * console. Reads companies/subscriptions/invoices/payments/payment_attempts across tenants and
+     * writes only the platform-global payment_events and platform_admins. The boot guard checks it
+     * like the other two.
+     */
+    PLATFORM_DATABASE_URL: z.string().min(1),
 
     JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
     JWT_REFRESH_SECRET: z.string().min(32, 'JWT_REFRESH_SECRET must be at least 32 characters'),

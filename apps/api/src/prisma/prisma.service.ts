@@ -33,7 +33,7 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    *
    * PrismaModule is @Global(), so this field is in reach of every module that
    * injects PrismaService. The thing that stops a fifth call site is the
-   * `no-restricted-syntax` rule in apps/api/.eslintrc.cjs, which fails the build
+   * `no-restricted-syntax` rule in the root .eslintrc.cjs, which fails the build
    * on any read of this name outside src/auth/auth.service.ts -- including the
    * three shapes just listed. The four exemptions in THIS file are the ones the
    * declaration cannot avoid (construct, connect, check, disconnect) and are
@@ -41,16 +41,40 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    */
   readonly unsafeCrossTenantAuth: PrismaClient;
 
+  /**
+   * CROSS-TENANT. The second object in the codebase that can see across tenants (D-055).
+   *
+   * Platform client (raseed_platform), for payment webhooks and the platform-admin console:
+   * it must find which company a payment reference belongs to before any tenant is known, and
+   * list companies, subscriptions and invoices for the operator. It READS companies,
+   * subscriptions, invoices, payments and payment_attempts in every company through the
+   * platform_directory policies, reads plans, and reads and writes only the platform-global
+   * payment_events and platform_admins. It writes no tenant row: a tenant write that a platform
+   * action causes goes through BillingService inside runInTenant, as the app role. It runs with
+   * no tenant context and no tenancy extension.
+   *
+   * The same discipline as `unsafeCrossTenantAuth` above, for the same reasons: an alarming name
+   * unique in this codebase, banned by property name in the root .eslintrc.cjs everywhere except
+   * src/platform/platform-directory.service.ts (the sole consumer), and four line-level
+   * exemptions here that the declaring class cannot avoid: construct, connect, check,
+   * disconnect.
+   */
+  readonly unsafeCrossTenantPlatform: PrismaClient;
+
   constructor() {
     const env = getEnv();
     this.raw = new PrismaClient({ datasourceUrl: env.DATABASE_URL });
     // eslint-disable-next-line no-restricted-syntax -- the declaring class constructs it
     this.unsafeCrossTenantAuth = new PrismaClient({ datasourceUrl: env.AUTH_DATABASE_URL });
+    // eslint-disable-next-line no-restricted-syntax -- the declaring class constructs it (D-055)
+    this.unsafeCrossTenantPlatform = new PrismaClient({ datasourceUrl: env.PLATFORM_DATABASE_URL });
   }
 
   async onModuleInit(): Promise<void> {
     // eslint-disable-next-line no-restricted-syntax -- the declaring class owns its connection
     await Promise.all([this.raw.$connect(), this.unsafeCrossTenantAuth.$connect()]);
+    // eslint-disable-next-line no-restricted-syntax -- the declaring class owns its connection (D-055)
+    await this.unsafeCrossTenantPlatform.$connect();
     await this.assertCannotBypassRls();
     await this.assertPlansSeeded();
   }
@@ -60,8 +84,9 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    * pointing at a privileged role is a silent security downgrade -- the app
    * behaves perfectly while tenants see each other -- so this fails loudly.
    *
-   * Enforced, for BOTH the request connection (DATABASE_URL) and the
-   * pre-authentication connection (AUTH_DATABASE_URL):
+   * Enforced, for ALL THREE connections -- the request connection (DATABASE_URL),
+   * the pre-authentication connection (AUTH_DATABASE_URL) and the platform
+   * connection (PLATFORM_DATABASE_URL, D-055):
    *   1. the role is not a superuser;
    *   2. it is not, and is not a member of, a BYPASSRLS role (pg_roles'
    *      rolbypassrls misses inherited BYPASSRLS, so membership is checked);
@@ -71,8 +96,8 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    *   3b. every tenant table has RLS enabled AND forced, read from the catalog
    *      so it holds on an empty database, where a row count proves nothing.
    * And for DATABASE_URL only:
-   *   4. with no tenant context it sees zero rows of `companies`. (The
-   *      cross-tenant client is exempt: it legitimately sees companies.)
+   *   4. with no tenant context it sees zero rows of `companies`. (The two
+   *      cross-tenant clients are exempt: they legitimately see companies.)
    *
    * Fail-closed: any error in a check aborts boot, and only an explicit safe
    * answer passes. Deliberately has no override environment variable -- an
@@ -83,6 +108,8 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     await this.assertConstrained(this.raw, 'DATABASE_URL', true);
     // eslint-disable-next-line no-restricted-syntax -- the boot guard must check this connection too
     await this.assertConstrained(this.unsafeCrossTenantAuth, 'AUTH_DATABASE_URL', false);
+    // eslint-disable-next-line no-restricted-syntax -- the boot guard must check this connection too (D-055)
+    await this.assertConstrained(this.unsafeCrossTenantPlatform, 'PLATFORM_DATABASE_URL', false);
   }
 
   /**
@@ -185,8 +212,13 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     }
   }
   async onModuleDestroy(): Promise<void> {
-    // eslint-disable-next-line no-restricted-syntax -- the declaring class closes its connection
-    await Promise.all([this.raw.$disconnect(), this.unsafeCrossTenantAuth.$disconnect()]);
+    await Promise.all([
+      this.raw.$disconnect(),
+      // eslint-disable-next-line no-restricted-syntax -- the declaring class closes its connection
+      this.unsafeCrossTenantAuth.$disconnect(),
+      // eslint-disable-next-line no-restricted-syntax -- the declaring class closes its connection (D-055)
+      this.unsafeCrossTenantPlatform.$disconnect(),
+    ]);
   }
 
   /** The current request's scoped client. Throws TENANT_CONTEXT_MISSING outside a tenant context. */
