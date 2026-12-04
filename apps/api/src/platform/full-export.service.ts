@@ -95,8 +95,10 @@ export const FULL_EXPORT_SHEETS: readonly SheetSpec[] = [
   { name: 'Audit log', model: 'AuditLog', delegate: 'auditLog', orderBy: [{ at: 'asc' }, { id: 'asc' }], cursorOf: byId },
 ];
 
-/** Rows read per query: bounded memory per page, few round trips. */
-const PAGE = 2_000;
+/** D-053's ceiling per sheet, `EXPORT_TOO_LARGE` above it. */
+const MAX_ROWS_PER_SHEET = 1_000_000;
+/** Rows read per query, in a deterministic key order: bounded memory per page, no IN-list of ids. */
+const PAGE = 1_000;
 /** Excel's longest cell text. A longer value (a large audit `before`/`after`) is cut, and says so. */
 const CELL_MAX = 32_767;
 const DATETIME_FMT = 'yyyy-mm-dd hh:mm:ss';
@@ -136,14 +138,17 @@ function clip(text: string): string {
  * the tenancy extension and RLS like any request, and the `exportUsed` flag set in the same transaction rolls
  * back with a failed build.
  *
- * Built with exceljs's streaming `WorkbookWriter` into a buffer, a page of rows at a time. Not streamed to the
- * client: D-053 caps each sheet at 1,000,000 rows (`EXPORT_TOO_LARGE`, counted before anything is written),
- * far beyond pilot size; streaming the response is M7's.
+ * Built with exceljs's streaming `WorkbookWriter`, a page of rows at a time, each row committed as it is added
+ * (M7), so memory holds one page plus the zipped output so far. The result is still returned as a buffer: the
+ * transaction must finish (and `exportUsed` commit) before any byte reaches the client. D-053 caps each sheet at
+ * 1,000,000 rows (`EXPORT_TOO_LARGE`, counted before anything is written).
  */
 @Injectable()
 export class FullExportService {
-  /** D-053's ceiling. An instance field so the e2e can prove the refusal without a million rows. */
-  maxRowsPerSheet = 1_000_000;
+  /** D-053's ceiling. A getter, so it is readonly at runtime too; the e2e spies on it to prove the refusal without a million rows. */
+  get maxRowsPerSheet(): number {
+    return MAX_ROWS_PER_SHEET;
+  }
 
   constructor(private readonly prisma: PrismaService) {}
 

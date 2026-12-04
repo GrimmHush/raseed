@@ -40,6 +40,8 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  // M7: the production bundle ships no source maps (they would publish the source). Stated, not left to the default.
+  build: { sourcemap: false },
   server: {
     port: 5173,
     // Proxying in dev keeps the API same-origin, so the httpOnly refresh
