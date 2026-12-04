@@ -5,7 +5,7 @@ import { dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, Role, SyncComm
 import { useApi, type IssueBody, type OverPlanLine } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { isolateName } from '../components/isolateName';
 import { isValidReason, movementFieldErrors, nearBackdateLimit } from '../components/movementBody';
 import { Alert } from '../components/ui/Alert';
@@ -72,8 +72,7 @@ export function SyncIssues() {
   const backdateLimit = reference?.data.company.backdateLimitDays ?? null;
 
   return (
-    <>
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6">
         <h1 className="text-2xl font-bold text-slate-900">{t('sync.title')}</h1>
 
@@ -135,7 +134,7 @@ export function SyncIssues() {
           {issues?.map((issue) => <IssueCard key={issue.id} issue={issue} reference={reference} online={online} />)}
         </section>
       </main>
-    </>
+    </AppShell>
   );
 }
 

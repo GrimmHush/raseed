@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { formatInt, IMPORT_MAX_FILE_BYTES, IMPORT_MAX_ROWS, IMPORT_TEMPLATES, ImportKind, Role, type ImportKindValue, type LocaleValue } from '@raseed/shared';
 import { useAuth } from '../auth/AuthProvider';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 
 const STEPS = [1, 2, 3, 4, 5, 6] as const;
 const RULES = ['dates', 'numbers', 'booleans', 'formulas'] as const;
@@ -29,8 +29,7 @@ export function ImportGuide() {
   const limits = { rows: formatInt(IMPORT_MAX_ROWS, locale), mb: formatInt(IMPORT_MAX_FILE_BYTES / (1024 * 1024), locale) };
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <h1 className="text-2xl font-bold text-slate-900">{t('title')}</h1>
         <p className="text-slate-700">{t('intro')}</p>
@@ -125,6 +124,6 @@ export function ImportGuide() {
           <p className="text-slate-700">{t('order.day')}</p>
         </section>
       </main>
-    </div>
+    </AppShell>
   );
 }

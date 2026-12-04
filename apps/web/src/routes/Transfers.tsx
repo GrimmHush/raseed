@@ -5,7 +5,7 @@ import { COMPANY_WIDE_ROLES, dayInZone, Role } from '@raseed/shared';
 import { useApi, type Project, type TransferListItem, type TransferPage } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { TransferStatusBadge } from '../components/TransferStatusBadge';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -95,8 +95,7 @@ export function Transfers() {
   const tabs: Tab[] = offline ? [] : companyWide ? ['all', 'incoming', 'outgoing'] : ['incoming', 'outgoing'];
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-3xl space-y-5 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-bold text-slate-900">{offline ? t('offline:transfers.title') : t('transfers:title')}</h1>
@@ -167,6 +166,6 @@ export function Transfers() {
           </Button>
         )}
       </main>
-    </div>
+    </AppShell>
   );
 }

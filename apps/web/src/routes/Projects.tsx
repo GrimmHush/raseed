@@ -7,7 +7,7 @@ import { useApi, type Project, type ProjectList } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { useCanWrite } from '../auth/useSubscription';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -189,8 +189,7 @@ export function Projects() {
   }
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <h1 className="text-2xl font-bold text-slate-900">{t('settings:projects.title')}</h1>
         {(canAdd || canEditSettings) && <ReadOnlyReason />}
@@ -262,6 +261,6 @@ export function Projects() {
           </form>
         )}
       </main>
-    </div>
+    </AppShell>
   );
 }

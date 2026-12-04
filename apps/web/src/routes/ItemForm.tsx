@@ -6,7 +6,7 @@ import { ApiError } from '../api/client';
 import { useApi, type Category, type Item, type ItemDetail } from '../api/queries';
 import { customFieldIssues, itemFieldErrors, serverFields, useErrorText, type FieldErrors } from '../auth/formErrors';
 import { useAuth } from '../auth/AuthProvider';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { CustomFieldInputs, customFieldsBody, customFieldValues, useCustomFieldDefinitions, type CustomFieldIssue } from '../components/CustomFieldInputs';
 import { displayName } from '../components/itemName';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
@@ -76,8 +76,7 @@ export function ItemForm() {
   const ready = categories !== null && (!id || current !== null);
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-2xl space-y-6 p-4 sm:p-6">
         <h1 className="text-2xl font-bold text-slate-900">{t(id ? 'catalog:form.editTitle' : 'catalog:form.addTitle')}</h1>
         {loadError && (
@@ -98,7 +97,7 @@ export function ItemForm() {
           />
         )}
       </main>
-    </div>
+    </AppShell>
   );
 }
 

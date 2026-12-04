@@ -22,7 +22,7 @@ import { useApi } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { useSubscription } from '../auth/useSubscription';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
@@ -495,13 +495,12 @@ export function Billing() {
 
 function Shell({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-4xl space-y-6 p-4 sm:p-6">
         <h1 className="text-2xl font-bold text-slate-900">{title}</h1>
         {children}
       </main>
-    </div>
+    </AppShell>
   );
 }
 

@@ -17,7 +17,7 @@ import {
 import { ApiError } from '../api/client';
 import { useApi, type Project } from '../api/queries';
 import { useErrorText } from '../auth/formErrors';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { ImportHistory } from '../components/imports/ImportHistory';
 import { columnLabel, ImportPreview } from '../components/imports/ImportPreview';
@@ -173,8 +173,7 @@ export function Imports() {
   };
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <h1 className="text-2xl font-bold text-slate-900">{t('title')}</h1>
         <p className="text-sm text-slate-700">{t('intro')}</p>
@@ -227,6 +226,6 @@ export function Imports() {
         {historyError && <Alert>{historyError}</Alert>}
         <ImportHistory items={history} projectNames={projectNames} userNames={userNames} onOpen={(id) => void openJob(id)} />
       </main>
-    </div>
+    </AppShell>
   );
 }

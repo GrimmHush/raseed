@@ -7,7 +7,7 @@ import { useApi, type TransferLineView, type TransferView } from '../api/queries
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { newId } from '../auth/deviceId';
 import { serverFields, useErrorText } from '../auth/formErrors';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { displayName } from '../components/itemName';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { instantFor, isValidReason, nearBackdateLimit } from '../components/movementBody';
@@ -92,8 +92,7 @@ export function TransferDetail() {
   }, [queued, load]);
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-3xl space-y-5 p-4 sm:p-6">
         <Link to="/transfers" className="inline-block min-h-11 py-2.5 text-sm font-semibold text-brand-700 underline">{t('transfers:detail.back')}</Link>
         {loadError && (
@@ -135,7 +134,7 @@ export function TransferDetail() {
           </>
         )}
       </main>
-    </div>
+    </AppShell>
   );
 }
 

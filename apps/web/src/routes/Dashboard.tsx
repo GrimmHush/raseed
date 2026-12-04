@@ -5,7 +5,7 @@ import { COMPANY_WIDE_ROLES, DASHBOARD_MOVER_DAYS, formatInt, formatMoney, forma
 import { useApi } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { BarChart } from '../components/charts/BarChart';
 import { displayName } from '../components/itemName';
 import { isolateName } from '../components/isolateName';
@@ -61,8 +61,7 @@ export function Dashboard() {
   ];
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <h1 className="text-2xl font-bold text-slate-900">{t('common:dashboard.title')}</h1>
         <p className="text-slate-600">{isolateName(t, 'common:dashboard.welcome', session.user.name)}</p>
@@ -128,6 +127,6 @@ export function Dashboard() {
           </div>
         ) : null}
       </main>
-    </div>
+    </AppShell>
   );
 }

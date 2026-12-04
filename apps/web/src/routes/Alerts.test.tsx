@@ -102,7 +102,7 @@ describe('alerts', () => {
       '/alerts': () => (++n === 1 ? body(ALERTS) : (new Promise(() => {}) as never)),
     });
     function Go() { const nav = useNavigate(); return <button onClick={() => void nav('/b')}>go</button>; }
-    // Two routes, two header instances: navigating remounts the banner, as every screen's AppHeader does.
+    // Two routes, two header instances: navigating remounts the banner, as every screen's AppShell does.
     render(
       <AuthProvider>
         <MemoryRouter initialEntries={['/a']}>

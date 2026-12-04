@@ -5,7 +5,7 @@ import { dayInZone, dispatchTransferSchema, formatQty, ProjectStatus, Role, type
 import { useApi, type Item, type Project, type TransferProjectRef } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { serverFields, useErrorText } from '../auth/formErrors';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { isolateName } from '../components/isolateName';
 import { ItemPicker } from '../components/ItemPicker';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
@@ -76,8 +76,7 @@ export function TransferNew() {
   }, [api, forError, attempt]);
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-6">
         <h1 className="text-2xl font-bold text-slate-900">{t('transfers:new.title')}</h1>
         {loadError && (
@@ -88,7 +87,7 @@ export function TransferNew() {
         )}
         {session && projects && <DispatchForm projects={projects} backdateLimitDays={backdateLimitDays} />}
       </main>
-    </div>
+    </AppShell>
   );
 }
 

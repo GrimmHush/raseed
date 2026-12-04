@@ -6,7 +6,7 @@ import { useApi, type CardRow, type ItemCard as ItemCardData, type ItemDetail, t
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { useCanWrite } from '../auth/useSubscription';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { CardTable, FIRST_PENDING_ROW_ID } from '../components/CardTable';
 import { CustomFieldList } from '../components/CustomFieldInputs';
 import { displayName } from '../components/itemName';
@@ -54,8 +54,7 @@ export function ItemCard() {
   const current = item && item.id === id ? item : null;
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <Link to="/items" className="flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 hover:underline">
           {t('movements:card.back')}
@@ -71,7 +70,7 @@ export function ItemCard() {
         {/* The role is known before the scope is chosen: the scope is picked once, from the role, when the body mounts. */}
         {session && current && projects && <CardBody key={current.id} item={current} projects={projects} />}
       </main>
-    </div>
+    </AppShell>
   );
 }
 

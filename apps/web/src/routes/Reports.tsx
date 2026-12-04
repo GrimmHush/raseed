@@ -19,7 +19,7 @@ import {
 import { useApi, type Project, type ReportColumn, type ReportResult } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { displayName } from '../components/itemName';
 import { useDownload } from '../components/useDownload';
 import { Alert } from '../components/ui/Alert';
@@ -63,13 +63,12 @@ export function Reports() {
   const { session } = useAuth();
   const role = session?.user.role as RoleValue | undefined;
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <h1 className="text-2xl font-bold text-slate-900">{t('title')}</h1>
         {role && session && <ReportsBody role={role} homeProjectId={session.user.homeProjectId} />}
       </main>
-    </div>
+    </AppShell>
   );
 }
 
