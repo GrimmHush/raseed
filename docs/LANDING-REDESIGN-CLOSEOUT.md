@@ -62,16 +62,91 @@ Each of these is reversible and cheap to change.
 
 ## Minor items not fixed
 
-The review rounds parked these. None blocks release; they are listed so they are not lost:
-- Password dialog has lost `aria-describedby` (Dialog could take a `describedBy` prop).
-- The pending-count request is made twice on phones (sidebar always mounted); resizing to desktop with the
-  drawer open leaves the page inert.
-- Drawer: roving tab index and arrow keys are missing on the billing interval radio group.
-- Plan and asset numeric cells are end-aligned under start-aligned headers.
-- Alerts row dividers are invisible (danger-50 on danger-50); the subscription warning banner is less
-  visible than before (contrast 4.8:1, was 9:1).
-- `document.title` is not restored when the landing page unmounts.
-- Several small duplications (brand block in Sidebar and MobileDrawer, `MOVEMENT_ROLES` defined twice).
+Parked by the review rounds, grouped by task. None blocks release; they are listed so they are not lost.
+(The chart bar colour was fixed by ruling T9-a and is not listed.)
+
+**Task 1 (language default, Arabic-first test pin)**
+- A login test for restoring the stored language is missing.
+- A redundant `setLocale` call in a test.
+- The Signup test title is misleading.
+- The guide config's `en` project used the Arabic storage state (fixed in Task 12).
+
+**Task 2 (public plans endpoint)**
+- A comment line in `auth.throttle.ts` (line 15) is too long.
+- No test shows the platform-login and public throttle buckets are isolated.
+- The `PlanIdValue` cast is unchecked.
+
+**Task 3 (tokens and base components)**
+- `lucide-react` is not pinned to an exact version.
+- Button tests only assert that the classes differ.
+- No counter-case for a writable subscription.
+- The Alert success tone is untested.
+- The primary button hover (brand-600) has about 3.7:1 contrast; consider brand-800.
+- No test pins the white background on an invalid Input.
+
+**Task 4 (UI kit)**
+- `TemporaryPasswordDialog` lost its `aria-describedby`; consider a `describedBy` prop on Dialog.
+- `ConfirmDialog` has a dead `id` prop and call sites still pass it.
+- `Badge` duplicates the `InactiveBadge` in AssetDialogs.
+- Modal and VoidDialog bypass the footer slot.
+- Cancel plus a native close can call `onClose` twice (harmless for current callers).
+
+**Task 5 (app shell)**
+- The pending count is fetched twice on phones (the sidebar is always mounted), and a comment about it is wrong.
+- Resizing to desktop width with the drawer open leaves the page inert; consider closing on a media-query change.
+- The brand block is duplicated in Sidebar and MobileDrawer.
+- `MOVEMENT_ROLES` is defined twice.
+- The comment in `Users.tsx` about inert overstates.
+- No test for a route change without a click closing the drawer.
+- Children are not re-indented inside the shell.
+- The drawer dialog and the nav share an accessible name.
+- Printing a wide paper shows the sidebar (cosmetic).
+
+**Task 6 (landing page)**
+- `document.title` is not restored on unmount.
+- The hero preview hard-codes "KES 14.2M"; use `formatMoney` or add a comment.
+- The white call-to-action styling is duplicated with `!` overrides; extract a shared constant.
+- The notice banner sits outside `<main>`.
+- The dismissed state does not reset when the notice changes.
+- The Arabic footer adds "all rights reserved" (for partner review).
+- The Task 6 report lacked command output.
+- Task 6 also surfaced a `dec(): undefined` throw in `formatMoney` on the Dashboard against the local API; it was parked for Task 9 and final verification and was not seen again in the Task 12 browser runs.
+
+**Task 7 (landing pricing)**
+- The Monthly/Annual radio group on the landing pricing section lacks a roving tab index and arrow-key support.
+- An empty plans list shows no cards and no "unavailable" line.
+- The interval toggle is shown in the failed state.
+- Only a 500 failure is tested (429, network and schema failures are not).
+- No unmount test.
+- Arabic "حتى n مشاريع" is ungrammatical for n above 10.
+
+**Task 8 (login and signup)**
+- The absolutely positioned language toggle may overlap the logo at very narrow widths (checked fine at 360px).
+- White-on-gradient contrast is unchecked.
+
+**Task 9 (dashboard, items, catalog)**
+- `StatTile` lost its dimmed loading dash.
+- `ItemCard`'s `!canAsk` EmptyState sits outside the Card.
+- `ItemForm` is not re-indented.
+- The Catalog list is hand-styled with slate borders.
+- The Dashboard empty-state heading is left-aligned while its body is centred.
+
+**Task 10 (transfers, plan, assets, alerts, reports, imports, sync)**
+- Plan and Assets numeric cells (`TD_NUM`) are end-aligned under start-aligned headers.
+- Alerts row dividers are invisible (danger-50 on danger-50).
+- `AssetDetail`'s h1 lost its `<bdi>` (`PageHeader.title` is a string).
+- No single-h1 test for `AssetDetail`.
+- ImportGuide card titles are smaller than the step headings.
+
+**Task 11 (settings, billing)**
+- The `SubscriptionBanner` warning is now warning-50: contrast fell from 9:1 to 4.8:1; consider warning-100 or a border.
+- `AlertBanner` hover is lighter (danger-600).
+- The Billing invoice date cell lost `tabular-nums`.
+- `CompanySettings` and `Projects` have `</form>` indentation off.
+- `AuditLog` duplicates the Card classes by hand.
+
+**Task 12 (browser suite)**
+- `Billing.test.tsx` timed out once in a full `pnpm test` run under load (a 26-test file that took about 9.6 s); it passed alone and on a full rerun.
 
 ## Left on the owner's machine
 
