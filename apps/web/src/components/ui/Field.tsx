@@ -27,7 +27,7 @@ export function Field({ id, label, hint, error, invalid, describedBy: extra, chi
     .join(' ');
   return (
     <div className="space-y-1.5">
-      <label htmlFor={id} className="block text-sm font-semibold text-slate-700">
+      <label htmlFor={id} className="block text-sm font-semibold text-ink-muted">
         {label}
       </label>
       {/* Wired here rather than by each caller, so hints and errors are always
@@ -38,10 +38,10 @@ export function Field({ id, label, hint, error, invalid, describedBy: extra, chi
         'aria-describedby': describedBy || undefined,
       })}
       {hint && (
-        <p id={`${id}-hint`} className="text-xs text-slate-500">{hint}</p>
+        <p id={`${id}-hint`} className="text-xs text-ink-subtle">{hint}</p>
       )}
       {error && (
-        <p id={`${id}-error`} className="text-xs font-medium text-red-700">{error}</p>
+        <p id={`${id}-error`} className="text-xs font-medium text-danger-700">{error}</p>
       )}
     </div>
   );
