@@ -172,6 +172,45 @@ describe('SyncIssues (D-046, Task 7)', () => {
     expect(queued!.deviceId).toBe(await resolveDeviceId());
   });
 
+  it('SYNC_STUCK says the entry was set aside after several tries, with the last error; Retry and Edit and retry are offered (Ruling F-1)', async () => {
+    await seedReference();
+    await seedIssue({ code: 'SYNC_STUCK', details: { lastError: { code: 'REQUEST_TOO_LARGE', status: 413 } } });
+    await openOffline();
+    const u = userEvent.setup();
+    const card = await issueCard();
+    expect(within(card).getByText(/set aside so your other entries could sync/)).toBeInTheDocument();
+    expect(within(card).getByText(/too large for the server to accept/)).toBeInTheDocument();
+    expect(within(card).getByRole('link', { name: 'Edit and retry' })).toBeInTheDocument();
+    await u.click(within(card).getByRole('button', { name: 'Retry' }));
+    await waitFor(async () => expect(await listIssues('u')).toHaveLength(0));
+    expect((await listMine('u'))[0]!.payload).toEqual({ projectId: P1, itemId: I1, qty: '8', occurredAt: AT });
+  });
+
+  it('SYNC_ID_CONFLICT offers Discard, and Retry only behind a "may already be recorded" confirmation; no Edit and retry (Ruling F-3)', async () => {
+    await seedReference();
+    await seedIssue({ code: 'SYNC_ID_CONFLICT', details: {} });
+    await openOffline();
+    const u = userEvent.setup();
+    const card = await issueCard();
+    expect(within(card).getByText(/may already be recorded/)).toBeInTheDocument();
+    expect(within(card).queryByRole('link', { name: 'Edit and retry' })).not.toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Discard' })).toBeInTheDocument();
+
+    // Retry asks first; Cancel queues nothing.
+    await u.click(within(card).getByRole('button', { name: 'Retry' }));
+    const dialog = await screen.findByRole('dialog', { name: 'This entry may already be recorded' });
+    expect(within(dialog).getByText(/Check the item card first/)).toBeInTheDocument();
+    await u.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(await listMine('u')).toEqual([]);
+    expect(await listIssues('u')).toHaveLength(1);
+
+    await u.click(within(card).getByRole('button', { name: 'Retry' }));
+    await u.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Retry anyway' }));
+    await waitFor(async () => expect(await listIssues('u')).toHaveLength(0));
+    const [queued] = await listMine('u');
+    expect(queued!.id).not.toBe(ISSUE_ID);
+  });
+
   it('PLAN_APPROVAL_REQUIRED offers Request approval, disabled offline', async () => {
     await seedReference();
     await seedIssue({ code: 'PLAN_APPROVAL_REQUIRED', details: { lines: [{ planLineId: 'pl1', planned: '10', actual: '9', requested: '8' }] } });
@@ -247,10 +286,11 @@ describe('SyncIssues (D-046, Task 7)', () => {
     expect(screen.getByText('No sync issues.')).toBeInTheDocument();
   });
 
-  it('shows a whole-batch refusal of the last sync', async () => {
+  it('shows a whole-batch refusal of the last sync (a transient one: a lasting 4xx sets the entry aside, Ruling F-1)', async () => {
     await enqueueCommand({ type: 'ISSUE', payload: { projectId: P1, itemId: I1, qty: '2', occurredAt: AT }, userId: 'u', userName: 'Saif', deviceId: await resolveDeviceId() });
-    openOnline({ '/sync/commands': reply(422, { code: 'SYNC_BATCH_TOO_LARGE' }) });
-    expect(await screen.findByText(/The last sync was refused: Too many entries were sent at once/)).toBeInTheDocument();
+    openOnline({ '/sync/commands': reply(429, { code: 'RATE_LIMITED' }) });
+    expect(await screen.findByText(/The last sync was refused: /)).toBeInTheDocument();
+    expect(await listMine('u')).toHaveLength(1);
   });
 
   it('Arabic renders RTL with Western digits', async () => {

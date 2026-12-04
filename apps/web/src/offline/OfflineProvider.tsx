@@ -27,9 +27,9 @@ export interface OfflineValue {
   /** The server refused this session: nothing more syncs until the user signs in again. */
   stopped: boolean;
   /**
-   * Why the last sync left entries queued (a whole-request failure: NETWORK, a 5xx, or a 4xx such as
-   * SYNC_BATCH_TOO_LARGE); null after any sync whose requests were answered, even in part. For the sync
-   * page (Task 7).
+   * Why the last sync left entries queued (a whole-request failure: NETWORK, a timeout, a 5xx, or a 408 or
+   * 429; any other 4xx narrows the batch and sets a lone refused entry aside as SYNC_STUCK); null after any
+   * sync whose requests were answered, even in part. For the sync page (Task 7).
    */
   lastError: SyncFailure | null;
   /** "Sync now": runs at once, whatever the backoff. */

@@ -9,7 +9,7 @@ import {
 } from './outbox';
 import { isReferenceStale, readGeneration, readReference, refreshReference } from './reference';
 import { clearSessionData, saveSnapshot, settled } from './session';
-import { createSyncEngine, withSyncLock, type SyncEngineDeps } from './sync';
+import { createSyncEngine, SYNC_BATCH_BYTES, withSyncLock, type SyncEngineDeps } from './sync';
 
 const P = '11111111-1111-4111-8111-111111111111';
 const ITEM = '22222222-2222-4222-8222-222222222222';
@@ -305,12 +305,13 @@ describe('outbox and sync engine (D-046)', () => {
     vi.restoreAllMocks();
   });
 
-  it('reports a whole-request 4xx as the last error and keeps everything', async () => {
+  it('reports a transient whole-request 4xx (429) as the last error and keeps everything', async () => {
     await queue(1);
-    stubApi({ '/sync/commands': reply(422, { code: 'SYNC_BATCH_TOO_LARGE' }) });
+    stubApi({ '/sync/commands': reply(429, { code: 'RATE_LIMITED' }) });
     const e = engine();
     await expect(e.syncNow()).resolves.toBe('retry');
-    expect(e.lastError).toEqual({ code: 'SYNC_BATCH_TOO_LARGE', status: 422 });
+    expect(e.lastError).toEqual({ code: 'RATE_LIMITED', status: 429 });
+    expect(await listIssues(U.id)).toEqual([]);
     expect(e.stopped).toBe(false);
     expect(await listMine(U.id)).toHaveLength(1);
     // A run that gets every answer clears it.
@@ -318,6 +319,128 @@ describe('outbox and sync engine (D-046)', () => {
     await e.syncNow();
     expect(e.lastError).toBeNull();
     e.dispose();
+  });
+
+  describe('a head command the server will not take never wedges the queue (final wave I-1, Ruling F-1)', () => {
+    const big = (chars: number, ch = 'x') => ({ ...issuePayload(), note: ch.repeat(chars) });
+    const sentIds = (fetch: ReturnType<typeof stubApi>) => callsTo(fetch, '/sync/commands').map((c) => (bodyOf(c).commands as { id: string }[]).map((x) => x.id));
+
+    it('splits batches by UTF-8 size as well as count: three 600 KB Arabic entries go one per request', async () => {
+      const rows = [];
+      for (let i = 0; i < 3; i += 1) {
+        // 300,000 characters, 600,000 bytes: by string length two would fit under 1 MB, by bytes only one.
+        rows.push(await enqueueCommand({ type: 'ISSUE', payload: big(300_000, 'ع'), userId: U.id, userName: U.name, deviceId: DEVICE }));
+      }
+      const fetch = stubApi({ '/sync/commands': applyAll });
+      await expect(engine().syncNow()).resolves.toBe('synced');
+      expect(sentIds(fetch)).toEqual(rows.map((r) => [r.id]));
+      expect(SYNC_BATCH_BYTES).toBeLessThanOrEqual(1_000_000);
+    });
+
+    it('halves the batch on a 413, down to one, and sends everything in order', async () => {
+      const rows = await queue(4);
+      const fetch = stubApi({
+        '/sync/commands': (init) => ((JSON.parse(init.body as string) as { commands: unknown[] }).commands.length > 1
+          ? reply(413, { code: 'REQUEST_TOO_LARGE' })
+          : applyAll(init)),
+      });
+      await expect(engine().syncNow()).resolves.toBe('synced');
+      expect(sentIds(fetch).map((b) => b.length)).toEqual([4, 2, 1, 1, 1, 1]);
+      expect(sentIds(fetch).slice(2).flat()).toEqual(rows.map((r) => r.id));
+      expect(await listIssues(U.id)).toEqual([]);
+    });
+
+    it('a single command refused at request level (413) becomes a SYNC_STUCK issue, whole, and the entries behind it sync', async () => {
+      const [huge] = [await enqueueCommand({ type: 'ISSUE', payload: big(10), userId: U.id, userName: U.name, deviceId: DEVICE })];
+      const [after] = await queue(1);
+      stubApi({
+        '/sync/commands': (init) => ((JSON.parse(init.body as string) as { commands: { id: string }[] }).commands.some((c) => c.id === huge!.id)
+          ? reply(413, { code: 'REQUEST_TOO_LARGE' })
+          : applyAll(init)),
+      });
+      const e = engine();
+      await expect(e.syncNow()).resolves.toBe('synced');
+      expect(await listMine(U.id)).toEqual([]);
+      const issues = await listIssues(U.id);
+      expect(issues).toHaveLength(1);
+      expect(issues[0]).toMatchObject({
+        id: huge!.id, userId: U.id, code: 'SYNC_STUCK', command: huge, details: { lastError: { code: 'REQUEST_TOO_LARGE', status: 413 } },
+      });
+      expect(after).toBeDefined();
+      expect(e.lastError).toBeNull();
+      // Never dropped: Retry queues it again.
+      expect(await retryIssue(huge!.id, DEVICE, U.id)).toMatchObject({ payload: huge!.payload });
+      e.dispose();
+    });
+
+    it('a malformed envelope (422 for the whole batch) narrows until the offender is alone, then sets only it aside', async () => {
+      const [a] = await queue(1);
+      const bad = await enqueueCommand({ type: 'ISSUE', payload: issuePayload(), userId: U.id, userName: U.name, deviceId: DEVICE });
+      const [c] = await queue(1);
+      const fetch = stubApi({
+        '/sync/commands': (init) => ((JSON.parse(init.body as string) as { commands: { id: string }[] }).commands.some((x) => x.id === bad.id)
+          ? reply(422, { code: 'VALIDATION_FAILED', details: { fields: [{ path: 'commands.0.deviceId', code: 'too_big' }] } })
+          : applyAll(init)),
+      });
+      await expect(engine().syncNow()).resolves.toBe('synced');
+      expect(sentIds(fetch)).toEqual([[a!.id, bad.id, c!.id], [a!.id], [bad.id], [c!.id]]);
+      expect(await listIssues(U.id)).toEqual([expect.objectContaining({ id: bad.id, code: 'SYNC_STUCK', details: { lastError: { code: 'VALIDATION_FAILED', status: 422 } } })]);
+    });
+
+    it('a 429 or 408 is transient: a single command stays queued', async () => {
+      await queue(1);
+      stubApi({ '/sync/commands': reply(408, { code: 'INTERNAL' }) });
+      const e = engine();
+      await expect(e.syncNow()).resolves.toBe('retry');
+      expect(await listMine(U.id)).toHaveLength(1);
+      expect(await listIssues(U.id)).toEqual([]);
+      e.dispose();
+    });
+
+    it('three runs in a row stopped at the same head command set it aside; network failures between them do not count', async () => {
+      const [head, ...rest] = await queue(3);
+      let network = false;
+      const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+        if (network) throw new TypeError('offline');
+        const { commands } = JSON.parse(init.body as string) as { commands: { id: string }[] };
+        // The server stops the batch on an unexpected error at the head: no result for anything.
+        return commands[0]!.id === head!.id ? reply(200, { results: [] }) : applyAll(init);
+      });
+      vi.stubGlobal('fetch', fetch);
+      const e = engine();
+
+      await expect(e.syncNow()).resolves.toBe('retry');
+      await expect(e.syncNow()).resolves.toBe('retry');
+      network = true;
+      await expect(e.syncNow()).resolves.toBe('retry');
+      network = false;
+      expect(await listMine(U.id)).toHaveLength(3);
+      expect(await listIssues(U.id)).toEqual([]);
+
+      await expect(e.syncNow()).resolves.toBe('synced');
+      expect(await listMine(U.id)).toEqual([]);
+      const issues = await listIssues(U.id);
+      expect(issues).toEqual([expect.objectContaining({ id: head!.id, code: 'SYNC_STUCK', command: head, details: { lastError: { code: 'INTERNAL', status: 200 } } })]);
+      expect(rest).toHaveLength(2);
+      e.dispose();
+    });
+
+    it('a result status this build does not know leaves that command queued (forward compatibility, M-3), and nothing behind it skips ahead', async () => {
+      const [a, b] = await queue(2);
+      const fetch = stubApi({ '/sync/commands': reply(200, { results: [{ id: a!.id, status: 'DEFERRED' }, { id: b!.id, status: 'APPLIED' }] }) });
+      const e = engine();
+      await expect(e.syncNow()).resolves.toBe('retry');
+      // b was answered and leaves; a waits for a later run.
+      expect((await listMine(U.id)).map((r) => r.id)).toEqual([a!.id]);
+      expect(await listIssues(U.id)).toEqual([]);
+      expect(callsTo(fetch, '/sync/commands')).toHaveLength(1);
+      // Deliberate: an answer this build cannot read counts as no answer, so the third run in a row sets it aside.
+      await expect(e.syncNow()).resolves.toBe('retry');
+      await expect(e.syncNow()).resolves.toBe('synced');
+      expect(await listMine(U.id)).toEqual([]);
+      expect(await listIssues(U.id)).toEqual([expect.objectContaining({ id: a!.id, code: 'SYNC_STUCK' })]);
+      e.dispose();
+    });
   });
 
   it('keeps createdAt strictly increasing under a frozen clock', async () => {
@@ -331,7 +454,7 @@ describe('outbox and sync engine (D-046)', () => {
     stubApi({ '/sync/commands': reply(200, { results: [{ id: c!.id, status: 'REJECTED', code: 'INSUFFICIENT_STOCK' }] }) });
     await engine().syncNow();
 
-    const again = await retryIssue(c!.id, 'device-2');
+    const again = await retryIssue(c!.id, 'device-2', U.id);
     expect(again).toMatchObject({ type: 'ISSUE', payload: c!.payload, userId: U.id, userName: 'Saif', deviceId: 'device-2' });
     expect(again!.id).not.toBe(c!.id);
     expect(await listIssues(U.id)).toEqual([]);

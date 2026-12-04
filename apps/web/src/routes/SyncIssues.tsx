@@ -247,7 +247,7 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
   const offlineCtx = useOffline();
   const locale = i18n.language as LocaleValue;
   const facts = useEntryFacts()(issue.command, reference);
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<'discard' | 'retry' | null>(null);
   const [busy, setBusy] = useState(false);
   // A second tap while a Retry or a request is in flight does nothing (state lags a fast double tap).
   const inFlight = useRef(false);
@@ -258,7 +258,10 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
 
   const code = issue.code;
   const details = issue.details ?? {};
-  const isMovement = ENTRY_TYPES.has(issue.command.type);
+  // Ruling F-3: an id the server already holds may be this very entry, recorded; it is retried only after
+  // the user confirms, and never edited into a new one from here.
+  const idConflict = code === ERROR_CODES.SYNC_ID_CONFLICT;
+  const isMovement = ENTRY_TYPES.has(issue.command.type) && !idConflict;
   const canRequestApproval = code === ERROR_CODES.PLAN_APPROVAL_REQUIRED && issue.command.type === SyncCommandType.ISSUE;
   const reasonText = reasonFor();
 
@@ -277,6 +280,10 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
     if (code === ERROR_CODES.BACKDATE_NOT_ALLOWED) return t('offline:reasons.BACKDATE_NOT_ALLOWED');
     if (code === ERROR_CODES.SYNC_WRONG_DEVICE) return t('offline:reasons.SYNC_WRONG_DEVICE');
     if (code === ERROR_CODES.SYNC_ID_CONFLICT) return t('offline:reasons.SYNC_ID_CONFLICT');
+    if (code === ERROR_CODES.SYNC_STUCK) {
+      const last = (details.lastError ?? {}) as { code?: unknown };
+      return t('offline:reasons.SYNC_STUCK', { reason: forCode(typeof last.code === 'string' ? last.code : ERROR_CODES.INTERNAL) });
+    }
     return forCode(code);
   }
 
@@ -285,6 +292,7 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
   const overPlanLines = canRequestApproval && Array.isArray(details.lines) ? (details.lines as OverPlanLine[]) : [];
 
   async function retry() {
+    setConfirming(null);
     if (!offlineCtx || inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
@@ -300,7 +308,7 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
   }
 
   async function discard() {
-    setConfirming(false);
+    setConfirming(null);
     if (!offlineCtx) return;
     try {
       await offlineCtx.discardIssue(issue.id);
@@ -404,7 +412,9 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
       )}
 
       <div className="flex flex-wrap gap-2">
-        <Button variant="ghost" className="min-h-11" loading={busy} onClick={() => void retry()}>{t('offline:sync.retry')}</Button>
+        <Button variant="ghost" className="min-h-11" loading={busy} onClick={() => (idConflict ? setConfirming('retry') : void retry())}>
+          {t('offline:sync.retry')}
+        </Button>
         {isMovement && busy && (
           <span aria-disabled="true" className="inline-flex min-h-11 items-center px-3 text-sm font-semibold text-slate-400">{t('offline:sync.editRetry')}</span>
         )}
@@ -416,25 +426,47 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
         {code === ERROR_CODES.BACKDATE_NOT_ALLOWED && (
           <Button variant="ghost" className="min-h-11" onClick={() => void copyDetails()}>{t('offline:sync.copy')}</Button>
         )}
-        <Button variant="ghost" className="min-h-11" disabled={busy} onClick={() => setConfirming(true)}>{t('offline:sync.discard')}</Button>
+        <Button variant="ghost" className="min-h-11" disabled={busy} onClick={() => setConfirming('discard')}>{t('offline:sync.discard')}</Button>
       </div>
 
-      {confirming && (
-        <ConfirmDiscard id={issue.id} onCancel={() => setConfirming(false)} onConfirm={() => void discard()} />
+      {confirming === 'discard' && (
+        <ConfirmDialog
+          id={`discard-${issue.id}`}
+          title={t('offline:sync.discardTitle')}
+          body={t('offline:sync.discardBody')}
+          confirm={t('offline:sync.discardConfirm')}
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => void discard()}
+        />
+      )}
+      {confirming === 'retry' && (
+        <ConfirmDialog
+          id={`retry-${issue.id}`}
+          title={t('offline:sync.idConflictTitle')}
+          body={t('offline:sync.idConflictBody')}
+          confirm={t('offline:sync.idConflictConfirm')}
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => void retry()}
+        />
       )}
     </article>
   );
 }
 
-/** Discard asks first, in the page (the native <dialog> pattern of the sign-out warning), never window.confirm. */
-function ConfirmDiscard({ id, onCancel, onConfirm }: { id: string; onCancel: () => void; onConfirm: () => void }) {
+/**
+ * Discard, and Retry of a SYNC_ID_CONFLICT, ask first, in the page (the native <dialog> pattern of the
+ * sign-out warning), never window.confirm.
+ */
+function ConfirmDialog({ id, title, body, confirm, onCancel, onConfirm }: {
+  id: string; title: string; body: string; confirm: string; onCancel: () => void; onConfirm: () => void;
+}) {
   const { t } = useTranslation(['offline', 'common']);
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current;
     if (dialog && !dialog.open) dialog.showModal();
   }, []);
-  const titleId = `discard-title-${id}`;
+  const titleId = `${id}-title`;
   return (
     <dialog
       ref={ref}
@@ -443,11 +475,11 @@ function ConfirmDiscard({ id, onCancel, onConfirm }: { id: string; onCancel: () 
       className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-xl border border-slate-200 p-0 text-start shadow-xl backdrop:bg-slate-900/40"
     >
       <div className="space-y-4 p-5">
-        <h2 id={titleId} className="text-lg font-bold text-slate-900">{t('offline:sync.discardTitle')}</h2>
-        <p className="text-sm text-slate-600">{t('offline:sync.discardBody')}</p>
+        <h2 id={titleId} className="text-lg font-bold text-slate-900">{title}</h2>
+        <p className="text-sm text-slate-600">{body}</p>
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="ghost" className="min-h-11" onClick={() => ref.current?.close()}>{t('common:actions.cancel')}</Button>
-          <Button className="min-h-11" onClick={onConfirm}>{t('offline:sync.discardConfirm')}</Button>
+          <Button className="min-h-11" onClick={onConfirm}>{confirm}</Button>
         </div>
       </div>
     </dialog>

@@ -171,12 +171,12 @@ export async function listIssues(userId: string): Promise<SyncIssue[]> {
 /**
  * B3 Retry: the refused command's content queued again under a new id, at the end of the queue,
  * `occurredAt` untouched. The issue goes in the same transaction. `deviceId` is this device's now, so a
- * SYNC_WRONG_DEVICE issue can be retried.
+ * SYNC_WRONG_DEVICE issue can be retried. Only `userId`'s own issue is retried; another's answers null.
  */
-export async function retryIssue(issueId: string, deviceId: string, userId?: string): Promise<OutboxCommand | null> {
+export async function retryIssue(issueId: string, deviceId: string, userId: string): Promise<OutboxCommand | null> {
   const command = await db.transaction('rw', db.outbox, db.issues, async () => {
     const issue = await db.issues.get(issueId);
-    if (!issue || (userId !== undefined && issue.userId !== userId)) return null;
+    if (!issue || issue.userId !== userId) return null;
     const row: OutboxCommand = { ...issue.command, id: newId(), createdAt: await nextCreatedAt(), deviceId };
     await db.outbox.put(row);
     await db.issues.delete(issueId);

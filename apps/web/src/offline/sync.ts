@@ -1,5 +1,6 @@
 import {
-  ERROR_CODES, SYNC_BATCH_MAX, SyncResultStatus, syncResponseSchema, type SyncBatch, type SyncResponse, type SyncResult,
+  ERROR_CODES, SYNC_BATCH_MAX, SyncResultStatus, syncResponseSchema, type SyncBatch, type SyncCommand, type SyncResponse,
+  type SyncResultReceived,
 } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { newId } from '../auth/deviceId';
@@ -8,13 +9,22 @@ import { listMine, notifyOutboxChange } from './outbox';
 import { markReferenceStaleInTransaction } from './reference';
 
 /**
- * The sync engine (D-046). Sends the signed-in user's queued entries, oldest first, in batches of
- * SYNC_BATCH_MAX, and files each answer:
+ * The sync engine (D-046). Sends the signed-in user's queued entries, oldest first, in batches of at
+ * most SYNC_BATCH_MAX entries and about SYNC_BATCH_BYTES of JSON, and files each answer:
  *
  *   APPLIED, DUPLICATE        the entry leaves the outbox
  *   REJECTED                  the entry moves to the sync issues, with code, details and fields
  *   no result, network, 5xx   the entry stays queued; the engine backs off 30 s, doubling to 5 min
+ *   a status it does not know the entry stays queued, like no result (forward compatibility)
  *   session refused (401)     the engine stops for this session; everything is kept
+ *
+ * Never wedged (final wave I-1, Ruling F-1). A request refused as a whole with a 4xx other than a session
+ * refusal, 408 or 429 (a 413 too large, a 422 envelope) is sent again at half the size, down to one entry;
+ * one entry refused that way alone moves to the sync issues as SYNC_STUCK. So does a head entry that three
+ * runs in a row stopped at (the server answered the request but not it). Network failures, 5xx and other
+ * tabs' runs neither count towards the three nor reset them. The count lives in this engine, so a reload
+ * starts it again. A SYNC_STUCK issue keeps the whole command and the last error, so Retry, Edit and retry
+ * and Discard work as for any refusal; nothing is dropped.
  *
  * It runs on `online`, at start when online, after a queued submit, every 5 minutes while online with
  * entries queued, and on "Sync now". One runner across tabs (B1): `navigator.locks`, or a localStorage
@@ -24,6 +34,10 @@ import { markReferenceStaleInTransaction } from './reference';
 export const SYNC_BACKOFF_START_MS = 30_000;
 export const SYNC_BACKOFF_MAX_MS = 5 * 60_000;
 export const SYNC_INTERVAL_MS = 5 * 60_000;
+/** A batch's JSON is kept under this many UTF-8 bytes (one entry larger still goes alone); the server takes 2 MB. */
+export const SYNC_BATCH_BYTES = 1_000_000;
+/** Runs in a row stopped at the same head entry before it is set aside as SYNC_STUCK. */
+export const SYNC_STUCK_RUNS = 3;
 const LOCK_NAME = 'raseed-sync';
 
 export type RunOutcome =
@@ -91,7 +105,10 @@ const defaultOnline = () => typeof navigator === 'undefined' || navigator.onLine
  * Files one batch's answers in a single transaction. Answers for ids that were not sent are ignored.
  * `complete` is false when some sent entry got no answer: the server stopped the batch there.
  */
-async function applyResults(batch: OutboxCommand[], results: SyncResult[]): Promise<{ complete: boolean; applied: boolean }> {
+async function applyResults(
+  batch: OutboxCommand[],
+  results: SyncResultReceived[],
+): Promise<{ complete: boolean; applied: boolean; firstUnanswered: OutboxCommand | null }> {
   const sent = new Map(batch.map((c) => [c.id, c]));
   const answered = new Set<string>();
   let applied = false;
@@ -100,6 +117,8 @@ async function applyResults(batch: OutboxCommand[], results: SyncResult[]): Prom
     for (const result of results) {
       const command = sent.get(result.id);
       if (!command || answered.has(result.id)) continue;
+      // A status this build does not know is no answer: the entry stays queued (M-3).
+      if (!KNOWN_STATUSES.has(result.status)) continue;
       answered.add(result.id);
       if (result.status === SyncResultStatus.APPLIED || result.status === SyncResultStatus.DUPLICATE) {
         applied = true;
@@ -123,39 +142,123 @@ async function applyResults(batch: OutboxCommand[], results: SyncResult[]): Prom
     if (applied) await markReferenceStaleInTransaction();
   });
   if (answered.size > 0) notifyOutboxChange();
-  return { complete: batch.every((c) => answered.has(c.id)), applied };
+  const firstUnanswered = batch.find((c) => !answered.has(c.id)) ?? null;
+  return { complete: firstUnanswered === null, applied, firstUnanswered };
 }
 
-/** One pass over the user's queue. The queue is read once, then sent in order, batch after batch. */
+const KNOWN_STATUSES = new Set<string>(Object.values(SyncResultStatus));
+
+/**
+ * Ruling F-1: moves an entry the server will not take to the sync issues as SYNC_STUCK, whole, with the
+ * last error, so the entries behind it can sync. Only the user discards it.
+ */
+async function setAside(command: OutboxCommand, lastError: SyncFailure): Promise<void> {
+  const moved = await db.transaction('rw', db.outbox, db.issues, async () => {
+    if (!(await db.outbox.get(command.id))) return false;
+    const issue: SyncIssue = {
+      id: command.id,
+      command,
+      userId: command.userId,
+      code: ERROR_CODES.SYNC_STUCK,
+      details: { lastError: { code: lastError.code, status: lastError.status } },
+      createdAt: new Date().toISOString(),
+    };
+    await db.issues.put(issue);
+    await db.outbox.delete(command.id);
+    return true;
+  });
+  if (moved) notifyOutboxChange();
+}
+
+const wireOf = ({ id, type, payload, createdAt, deviceId }: OutboxCommand): SyncCommand => ({ id, type, payload, createdAt, deviceId });
+
+const encoder = new TextEncoder();
+/** UTF-8 bytes, not string length: Arabic text is two bytes a character. */
+const bytesOf = (command: SyncCommand) => encoder.encode(JSON.stringify(command)).length;
+
+/** The next batch from `queue`: at most `cap` entries and about SYNC_BATCH_BYTES, and never empty. */
+function takeBatch(queue: OutboxCommand[], cap: number): OutboxCommand[] {
+  const batch: OutboxCommand[] = [];
+  let bytes = 0;
+  for (const command of queue) {
+    if (batch.length >= cap) break;
+    const size = bytesOf(wireOf(command)) + 1;
+    if (batch.length > 0 && bytes + size > SYNC_BATCH_BYTES) break;
+    batch.push(command);
+    bytes += size;
+  }
+  return batch;
+}
+
+/**
+ * A whole-request refusal that says this request will never be taken as sent: a 4xx other than a session
+ * refusal (handled before), a timeout (408) or a rate limit (429).
+ */
+const isRequestRefusal = (error: unknown) =>
+  error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429;
+
+/** How many runs in a row stopped at the same head entry (in-memory, per engine). */
+interface StuckCount { id: string | null; runs: number }
+
 const failureOf = (error: unknown): SyncFailure =>
   error instanceof ApiError ? { code: error.code, status: error.status } : { code: ERROR_CODES.INTERNAL, status: 0 };
 
 interface RunResult { outcome: RunOutcome; applied: boolean; failure: SyncFailure | null }
 
-async function runOnce(deps: SyncEngineDeps, ended: () => boolean): Promise<RunResult> {
-  const mine = await listMine(deps.userId);
+/**
+ * One pass over the user's queue. The queue is read once (and again after an entry is set aside), then
+ * sent in order, batch after batch.
+ */
+async function runOnce(deps: SyncEngineDeps, ended: () => boolean, stuck: StuckCount): Promise<RunResult> {
+  let mine = await listMine(deps.userId);
   if (mine.length === 0) return { outcome: 'idle', applied: false, failure: null };
   let applied = false;
-  for (let start = 0; start < mine.length; start += SYNC_BATCH_MAX) {
+  let cap = SYNC_BATCH_MAX;
+  let start = 0;
+  while (start < mine.length) {
     // A disposed engine (its user signed out, or another signed in) sends nothing more: the next
     // batch would go out under whatever session is current, not the one these entries belong to.
     if (ended()) return { outcome: 'stopped', applied, failure: null };
-    const batch = mine.slice(start, start + SYNC_BATCH_MAX);
+    const batch = takeBatch(mine.slice(start), cap);
     let response: unknown;
     try {
-      response = await deps.sendCommands({
-        commands: batch.map(({ id, type, payload, createdAt, deviceId }) => ({ id, type, payload, createdAt, deviceId })),
-      });
+      response = await deps.sendCommands({ commands: batch.map(wireOf) });
     } catch (error) {
-      // Whole-request failure: nothing was answered, so nothing changes here.
-      return { outcome: isSessionRefusal(error) ? 'stopped' : 'retry', applied, failure: failureOf(error) };
+      if (isSessionRefusal(error)) return { outcome: 'stopped', applied, failure: failureOf(error) };
+      if (isRequestRefusal(error)) {
+        // Refused as a whole (too large, a malformed envelope): narrow it until the entry it is about is alone.
+        if (batch.length > 1) {
+          cap = Math.max(1, Math.floor(batch.length / 2));
+          continue;
+        }
+        await setAside(batch[0]!, failureOf(error));
+        start += 1;
+        cap = SYNC_BATCH_MAX;
+        continue;
+      }
+      // Whole-request failure (network, timeout, 5xx): nothing was answered, so nothing changes here.
+      return { outcome: 'retry', applied, failure: failureOf(error) };
     }
     const parsed = syncResponseSchema.safeParse(response);
     if (!parsed.success) return { outcome: 'retry', applied, failure: { code: ERROR_CODES.INTERNAL, status: 200 } };
     const filed = await applyResults(batch, parsed.data.results);
     applied ||= filed.applied;
-    // Never skip ahead: a later entry may depend on the one that went unanswered (B3).
-    if (!filed.complete) return { outcome: 'retry', applied, failure: null };
+    if (filed.firstUnanswered) {
+      const head = filed.firstUnanswered;
+      stuck.runs = stuck.id === head.id ? stuck.runs + 1 : 1;
+      stuck.id = head.id;
+      // Never skip ahead: a later entry may depend on the one that went unanswered (B3) ...
+      if (stuck.runs < SYNC_STUCK_RUNS) return { outcome: 'retry', applied, failure: null };
+      // ... unless the server has left it unanswered run after run (Ruling F-1).
+      await setAside(head, { code: ERROR_CODES.INTERNAL, status: 200 });
+      stuck.id = null;
+      stuck.runs = 0;
+      mine = await listMine(deps.userId);
+      start = 0;
+      cap = SYNC_BATCH_MAX;
+      continue;
+    }
+    start += batch.length;
   }
   return { outcome: 'synced', applied, failure: null };
 }
@@ -225,6 +328,7 @@ export function createSyncEngine(deps: SyncEngineDeps): SyncEngine {
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let intervalTimer: ReturnType<typeof setInterval> | null = null;
   let lastError: SyncFailure | null = null;
+  const stuck: StuckCount = { id: null, runs: 0 };
 
   const clearRetry = () => {
     if (retryTimer !== null) clearTimeout(retryTimer);
@@ -254,7 +358,7 @@ export function createSyncEngine(deps: SyncEngineDeps): SyncEngine {
       }
       let result: RunResult | typeof BUSY;
       try {
-        result = await withSyncLock(() => runOnce(deps, () => disposed || stopped));
+        result = await withSyncLock(() => runOnce(deps, () => disposed || stopped, stuck));
       } catch (error) {
         // Filing the answers failed (storage): nothing was removed, so try again later.
         result = { outcome: 'retry', applied: false, failure: failureOf(error) };
