@@ -7,6 +7,7 @@ import { SubscriptionProvider } from '../auth/SubscriptionProvider';
 import { initI18n, setLocale } from '../i18n';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { CANCELLED, READ_ONLY, sub, meReply, sessionAs } from '../test/subscriptionFixtures';
+import { AppRoutes } from '../App';
 import { Billing } from './Billing';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
@@ -261,13 +262,48 @@ describe('Billing', () => {
     expect(screen.queryByRole('button', { name: 'Request data export' })).not.toBeInTheDocument();
   });
 
-  it('read-only: plan changes are disabled with the reason, but paying stays open', async () => {
+  it('read-only (READ_ONLY): paying and renewing stay open, plan changes are not offered', async () => {
     open(READ_ONLY, {}, {}, [invoice()]);
     const reason = await screen.findAllByTestId('read-only-reason');
     expect(reason.length).toBeGreaterThan(0);
     expect(within((await screen.findByRole('table', { name: 'Plans' }), rowOf(/Basic/))).queryByRole('button', { name: 'Downgrade' })).toBeNull();
     expect(await screen.findByRole('button', { name: 'Pay INV-000007' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Renew now' })).toBeEnabled();
+  });
+
+  it('ACTIVE but not writable: Upgrade, Downgrade and Buy are disabled with the reason', async () => {
+    open({ ...PRO_ACTIVE, writable: false });
+    await screen.findByRole('table', { name: 'Plans' });
+    expect(within(rowOf(/Enterprise/)).getByRole('button', { name: 'Upgrade' })).toBeDisabled();
+    expect(within(rowOf(/Basic/)).getByRole('button', { name: 'Downgrade' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Buy extra seats for Westlands Tower' })).toBeDisabled();
+    expect((await screen.findAllByTestId('read-only-reason')).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Renew now' })).toBeEnabled();
+  });
+
+  it('CANCELLED can resubscribe: Renew now and Renew on this plan post /billing/checkout', async () => {
+    const mock = open(CANCELLED, { '/billing/checkout': reply(200, invoice()) });
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Renew now' }));
+    await waitFor(() => expect(posts(mock, '/billing/checkout')).toHaveLength(1));
+    expect(bodyOf(posts(mock, '/billing/checkout')[0])).toEqual({ planId: 'PROFESSIONAL', interval: 'MONTHLY' });
+    await u.click(within(rowOf(/Basic/)).getByRole('button', { name: 'Renew on this plan' }));
+    await waitFor(() => expect(posts(mock, '/billing/checkout')).toHaveLength(2));
+    expect(bodyOf(posts(mock, '/billing/checkout')[1])).toEqual({ planId: 'BASIC', interval: 'MONTHLY' });
+  });
+
+  it('a role other than MANAGEMENT is sent away from /settings/billing and no billing call is made', async () => {
+    const mock = stubApi({ '/auth/refresh': sessionAs('STORES_MANAGER'), '/me': meReply(PRO_ACTIVE) });
+    render(
+      <AuthProvider>
+        <SubscriptionProvider>
+          <MemoryRouter initialEntries={['/settings/billing']}><AppRoutes /></MemoryRouter>
+        </SubscriptionProvider>
+      </AuthProvider>,
+    );
+    await screen.findByRole('link', { name: 'Dashboard' });
+    expect(screen.queryByRole('heading', { name: 'Billing' })).not.toBeInTheDocument();
+    expect(callsTo(mock, '/billing/summary')).toHaveLength(0);
   });
 
   it('ACTIVE extra seats: quotes, then posts, then offers the invoice', async () => {
