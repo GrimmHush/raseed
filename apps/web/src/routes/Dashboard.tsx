@@ -10,8 +10,11 @@ import { BarChart } from '../components/charts/BarChart';
 import { displayName } from '../components/itemName';
 import { isolateName } from '../components/isolateName';
 import { Alert } from '../components/ui/Alert';
-
-const TILE = 'rounded-xl border border-slate-200 bg-white p-4';
+import { Badge } from '../components/ui/Badge';
+import { Card } from '../components/ui/Card';
+import { EmptyState } from '../components/ui/EmptyState';
+import { PageHeader } from '../components/ui/PageHeader';
+import { StatTile } from '../components/ui/StatTile';
 
 export function Dashboard() {
   const { t, i18n } = useTranslation(['common']);
@@ -53,47 +56,37 @@ export function Dashboard() {
     });
   const dir = locale === 'ar' ? 'rtl' : 'ltr';
 
-  const tiles: { key: string; value: string; to?: string }[] = [
+  const tiles: { key: string; value: string; to?: string; tone?: 'default' | 'danger' }[] = [
     { key: 'stockValue', value: data ? money(data.totalStockValue) : dash },
     { key: 'projects', value: data ? formatInt(data.valueByProject.length, locale) : dash },
-    { key: 'openAlerts', value: data ? formatInt(data.openAlertsCount, locale) : dash, to: '/alerts' },
+    { key: 'openAlerts', value: data ? formatInt(data.openAlertsCount, locale) : dash, to: '/alerts', tone: data && data.openAlertsCount > 0 ? 'danger' : 'default' },
     { key: 'inTransit', value: data ? money(data.inTransitValue) : dash },
   ];
 
   return (
     <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
-        <h1 className="text-2xl font-bold text-slate-900">{t('common:dashboard.title')}</h1>
-        <p className="text-slate-600">{isolateName(t, 'common:dashboard.welcome', session.user.name)}</p>
+        <PageHeader title={t('common:dashboard.title')} subtitle={isolateName(t, 'common:dashboard.welcome', session.user.name)} />
 
         {loadError && <Alert tone="error">{loadError}</Alert>}
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {tiles.map((tile) => {
-            const body = (
-              <>
-                <p className="text-sm text-slate-500">{t(`common:dashboard.${tile.key}`)}</p>
-                <p className={`mt-1 text-2xl font-bold tabular-nums ${data ? 'text-slate-900' : 'text-slate-400'}`}>{tile.value}</p>
-                {data?.provisional && (tile.key === 'stockValue' || tile.key === 'inTransit') && (
-                  <span data-testid="provisional-badge" className="mt-1 inline-block rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-900">
-                    {t('common:dashboard.provisional')}
-                  </span>
-                )}
-              </>
-            );
-            return tile.to ? (
-              <Link key={tile.key} to={tile.to} className={`${TILE} block hover:border-slate-400`}>{body}</Link>
-            ) : (
-              <div key={tile.key} className={TILE}>{body}</div>
-            );
-          })}
+          {tiles.map((tile) => (
+            <div key={tile.key} className="space-y-1">
+              <StatTile label={t(`common:dashboard.${tile.key}`)} value={tile.value} to={tile.to} tone={tile.tone} />
+              {data?.provisional && (tile.key === 'stockValue' || tile.key === 'inTransit') && (
+                <span data-testid="provisional-badge" className="block">
+                  <Badge tone="warning">{t('common:dashboard.provisional')}</Badge>
+                </span>
+              )}
+            </div>
+          ))}
         </div>
 
         {data && data.valueByProject.length > 0 ? (
           <>
-            <section className={TILE}>
-              <h2 className="text-lg font-semibold text-slate-800">{t('common:dashboard.valueByProject')}</h2>
-              <ul className="mt-2 divide-y divide-slate-100 text-sm">
+            <Card title={t('common:dashboard.valueByProject')}>
+              <ul className="divide-y divide-slate-100 text-sm">
                 {data.valueByProject.map((p) => (
                   <li key={p.projectId} className="flex justify-between gap-3 py-1.5">
                     <bdi>{p.name}</bdi>
@@ -101,30 +94,31 @@ export function Dashboard() {
                   </li>
                 ))}
               </ul>
-            </section>
+            </Card>
             <div className="grid gap-4 lg:grid-cols-2">
               {(['topMovers', 'bottomMovers'] as const).map((k) => (
-                <section key={k} className={TILE}>
-                  <h2 className="text-lg font-semibold text-slate-800">{t(`common:dashboard.${k}`)}</h2>
-                  <p className="mb-3 text-xs text-slate-500">{t('common:dashboard.moversCaption', { days: formatInt(DASHBOARD_MOVER_DAYS, locale) })}</p>
+                <Card key={k} title={t(`common:dashboard.${k}`)}>
+                  <p className="mb-3 text-xs text-ink-muted">{t('common:dashboard.moversCaption', { days: formatInt(DASHBOARD_MOVER_DAYS, locale) })}</p>
                   <BarChart rows={rowsOf(data[k])} dir={dir} emptyText={t('common:dashboard.noMovers')} />
-                </section>
+                </Card>
               ))}
             </div>
           </>
         ) : !companyWide || data ? (
           // A scoped role is never served the figures; a company with no project yet has none to chart
           // (HANDOVER section 16, M0: "empty dashboard"). The tiles above still carry the server's zeros.
-          <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center">
-            <h2 className="text-lg font-semibold text-slate-800">{t('common:dashboard.emptyTitle')}</h2>
-            <p className="mx-auto mt-1 max-w-sm text-sm text-slate-600">{t('common:dashboard.emptyBody')}</p>
-            {/* Only the roles that may open the guide (STORES_MANAGER, MANAGEMENT) are offered it. */}
-            {companyWide && (
-              <Link to="/imports/guide" className="mt-3 inline-block text-sm font-semibold text-brand-700 underline hover:text-brand-600">
-                {t('common:dashboard.importGuide')}
-              </Link>
-            )}
-          </div>
+          // The card title is the heading; the body text is the EmptyState's own line.
+          <Card title={t('common:dashboard.emptyTitle')}>
+            <EmptyState
+              title={t('common:dashboard.emptyBody')}
+              /* Only the roles that may open the guide (STORES_MANAGER, MANAGEMENT) are offered it. */
+              action={companyWide ? (
+                <Link to="/imports/guide" className="text-sm font-semibold text-brand-700 underline hover:text-brand-600">
+                  {t('common:dashboard.importGuide')}
+                </Link>
+              ) : undefined}
+            />
+          </Card>
         ) : null}
       </main>
     </AppShell>

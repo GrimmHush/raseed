@@ -44,6 +44,9 @@ import {
 } from '../components/movementBody';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { EmptyState } from '../components/ui/EmptyState';
+import { PageHeader } from '../components/ui/PageHeader';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { SelectField } from '../components/ui/SelectField';
@@ -224,7 +227,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
   return (
     <AppShell>
       <main className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-6">
-        <h1 className="text-2xl font-bold text-slate-900">{t(title)}</h1>
+        <PageHeader title={t(title)} />
         {mode !== 'create' && !movement && <Alert>{t('movements:entry.mode.prefillMissing')}</Alert>}
         {prefillError && <Alert>{prefillError}</Alert>}
         {retrying && retryError && (
@@ -250,8 +253,8 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
           />
         )}
         {session && projects && ready && !confirming && (projects.length === 0
-          ? <p className="text-slate-600">{t('movements:entry.noProjects')}</p>
-          : <EntryForm key={retrying ? retry?.issueId : undefined} projects={projects} backdateLimitDays={backdateLimitDays} hiddenIssueFields={hiddenIssueFields} mode={mode} movement={movement} initialItem={prefillItem} retry={retrying ? retry : null} />)}
+          ? <Card><EmptyState title={t('movements:entry.noProjects')} /></Card>
+          : <Card><EntryForm key={retrying ? retry?.issueId : undefined} projects={projects} backdateLimitDays={backdateLimitDays} hiddenIssueFields={hiddenIssueFields} mode={mode} movement={movement} initialItem={prefillItem} retry={retrying ? retry : null} /></Card>)}
       </main>
     </AppShell>
   );
@@ -691,7 +694,7 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
 
       {mode === 'request' && (
         <fieldset className="space-y-2">
-          <legend className="text-sm font-semibold text-slate-700">{t('movements:entry.mode.kind')}</legend>
+          <legend className="text-sm font-semibold text-ink">{t('movements:entry.mode.kind')}</legend>
           {(['CORRECT', 'VOID'] as const).map((option) => (
             <label key={option} className="flex min-h-11 items-center gap-2 text-base">
               <input type="radio" name="edit-kind" checked={kind === option} onChange={() => { setKind(option); setErrors({}); edited(); }} />
@@ -742,7 +745,7 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
 
           <ItemPicker selected={item} onSelect={(picked) => { setItem(picked); setExpiryDate(''); setSourceId(''); edited(); }} onClear={() => { commandId.current = null; setItem(null); setExpiryDate(''); setSourceId(''); }} error={errorText('item')} />
           {item && available !== null && (
-            <p className="text-sm font-semibold text-slate-700">
+            <p className="text-sm font-semibold text-ink">
               {isolateName(t, 'movements:entry.available', item.unit, { qty: formatQty(available, locale) })}
             </p>
           )}

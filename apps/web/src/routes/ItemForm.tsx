@@ -14,6 +14,8 @@ import { ProjectMinTable } from '../components/ProjectMinTable';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { PageHeader } from '../components/ui/PageHeader';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { SelectField } from '../components/ui/SelectField';
@@ -78,7 +80,7 @@ export function ItemForm() {
   return (
     <AppShell>
       <main className="mx-auto w-full max-w-2xl space-y-6 p-4 sm:p-6">
-        <h1 className="text-2xl font-bold text-slate-900">{t(id ? 'catalog:form.editTitle' : 'catalog:form.addTitle')}</h1>
+        <PageHeader title={t(id ? 'catalog:form.editTitle' : 'catalog:form.addTitle')} />
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
@@ -208,6 +210,7 @@ function ItemEditor({ itemId, categories, initial, initialCustom, codeLockedAtSt
 
   return (
     <div className="space-y-8">
+    <Card>
     <form onSubmit={(event) => void onSubmit(event)} noValidate className="space-y-4">
       {formError && <Alert>{formError}</Alert>}
       <Field
@@ -266,7 +269,7 @@ function ItemEditor({ itemId, categories, initial, initialCustom, codeLockedAtSt
       />
 
       <div>
-        <label className="flex min-h-11 items-center gap-3 text-sm font-semibold text-slate-700">
+        <label className="flex min-h-11 items-center gap-3 text-sm font-semibold text-ink">
           <input
             type="checkbox"
             checked={values.tracksExpiry}
@@ -276,12 +279,12 @@ function ItemEditor({ itemId, categories, initial, initialCustom, codeLockedAtSt
           />
           {t('catalog:form.tracksExpiry')}
         </label>
-        <p id="item-expiry-hint" className="text-xs text-slate-500">{t('catalog:form.tracksExpiryHint')}</p>
+        <p id="item-expiry-hint" className="text-xs text-ink-subtle">{t('catalog:form.tracksExpiryHint')}</p>
       </div>
 
       {itemId && (
         <div>
-          <label className="flex min-h-11 items-center gap-3 text-sm font-semibold text-slate-700">
+          <label className="flex min-h-11 items-center gap-3 text-sm font-semibold text-ink">
             <input
               type="checkbox"
               checked={values.active}
@@ -291,7 +294,7 @@ function ItemEditor({ itemId, categories, initial, initialCustom, codeLockedAtSt
             />
             {t('catalog:form.active')}
           </label>
-          <p id="item-active-hint" className="text-xs text-slate-500">{t('catalog:form.activeHint')}</p>
+          <p id="item-active-hint" className="text-xs text-ink-subtle">{t('catalog:form.activeHint')}</p>
         </div>
       )}
 
@@ -303,6 +306,7 @@ function ItemEditor({ itemId, categories, initial, initialCustom, codeLockedAtSt
         </Link>
       </div>
     </form>
+    </Card>
     {/* Outside the form: each row saves itself, and Enter in a row must not submit the item. */}
     {itemId && session?.user.role === Role.STORES_MANAGER && <ProjectMinTable itemId={itemId} />}
     </div>
