@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useApi } from '../api/queries';
 import { useErrorText } from '../auth/formErrors';
+import { useSubscription } from '../auth/useSubscription';
 import { AppHeader } from '../components/AppHeader';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
@@ -10,13 +11,14 @@ import { Button } from '../components/ui/Button';
 /**
  * D-052: the fake payment provider's checkout (PAYMENT_PROVIDER=fake, development and test only; the API
  * answers 404 anywhere else). "Pay" completes the attempt with the `ref` in the address, through the real
- * webhook path, and returns to the billing page.
+ * webhook path, re-reads the subscription and returns to the billing page.
  */
 export function FakeCheckout() {
   const { t } = useTranslation('billing');
   const api = useApi();
   const navigate = useNavigate();
   const { forError } = useErrorText();
+  const { refetch: refetchSubscription } = useSubscription();
   const [params] = useSearchParams();
   const ref = params.get('ref');
   const [busy, setBusy] = useState(false);
@@ -28,6 +30,9 @@ export function FakeCheckout() {
     setBusy(true);
     try {
       await api.billingFakeComplete(ref);
+      // The banner and every `writes` control read /me through the provider (D-054), not the billing summary:
+      // re-read it, or a company that just paid its way out of READ_ONLY stays read-only until a reload.
+      await refetchSubscription();
       void navigate('/settings/billing');
     } catch (e) {
       setError(forError(e));
