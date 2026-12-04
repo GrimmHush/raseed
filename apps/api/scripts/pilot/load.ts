@@ -161,7 +161,7 @@ export async function loadPilot(opts: LoadOptions): Promise<LoadResult> {
     json: { companyName: opts.companyName, name: opts.ownerName ?? 'Pilot owner', email: opts.ownerEmail, password: opts.ownerPassword, locale: 'en' },
   });
   if (signup.status === 409 && (signup.body?.code === 'EMAIL_TAKEN' || signup.body?.code === 'PHONE_TAKEN')) {
-    throw new PilotLoadError('PILOT_COMPANY_EXISTS', `the owner ${opts.ownerEmail} already has an account; nothing was written`);
+    throw new PilotLoadError('PILOT_COMPANY_EXISTS', `the owner ${opts.ownerEmail} already has an account; this run wrote nothing. If an earlier load stopped part-way, that company stays (it is harmless on staging): rerun with a new PILOT_OWNER_EMAIL and a new --company name (and a new PILOT_SM_EMAIL if that user was already created)`);
   }
   if (signup.status !== 201) throw httpFailed('POST', '/auth/signup', signup);
   let owner = signup.body.accessToken;

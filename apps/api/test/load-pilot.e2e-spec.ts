@@ -139,7 +139,7 @@ describe('load-pilot: the pilot templates into a staging tenant (Task 3)', () =>
       log: () => undefined,
     });
     await expect(again).rejects.toBeInstanceOf(PilotLoadError);
-    await expect(again).rejects.toMatchObject({ code: 'PILOT_COMPANY_EXISTS' });
+    await expect(again).rejects.toMatchObject({ code: 'PILOT_COMPANY_EXISTS', message: expect.stringMatching(/new PILOT_OWNER_EMAIL.*--company/) });
     expect(await ctx.owner.company.count()).toBe(before);
   }, 60_000);
 

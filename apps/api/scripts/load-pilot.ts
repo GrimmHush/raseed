@@ -26,7 +26,11 @@ The stores manager's temporary password is written to <out>/stores-manager-crede
 no password is ever printed.
 
 Refused with PILOT_COMPANY_EXISTS when the owner's email (or phone) already has an account. A company
-name is NOT unique: the same name under a different owner email makes a second company.`;
+name is NOT unique: the same name under a different owner email makes a second company.
+
+Recovering from a load that stopped part-way: signup is the first write, so the half-loaded company and its
+owner stay (there is no delete route; they are harmless on staging). Fix the cause, then rerun with a NEW
+PILOT_OWNER_EMAIL and a new --company name (and a new PILOT_SM_EMAIL if the stores manager was already created).`;
 
 function repoRoot(from: string): string {
   for (let dir = path.resolve(from); ; dir = path.dirname(dir)) {
