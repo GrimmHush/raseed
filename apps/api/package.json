@@ -17,7 +17,8 @@
     "db:seed": "dotenv -e ../../.env -- tsx prisma/seed.ts",
     "db:generate": "dotenv -e ../../.env -- prisma generate",
     "db:studio": "dotenv -e ../../.env -- prisma studio",
-    "platform:create-admin": "dotenv -e ../../.env -- tsx scripts/create-platform-admin.ts"
+    "platform:create-admin": "dotenv -e ../../.env -- tsx scripts/create-platform-admin.ts",
+    "pilot:migrate": "tsx --no-experimental-require-module scripts/migrate-pilot.ts"
   },
   "prisma": {
     "seed": "dotenv -e ../../.env -- tsx prisma/seed.ts"
