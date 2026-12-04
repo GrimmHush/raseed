@@ -7,6 +7,31 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-065 — Logged-out `/` is the landing page, for everyone
+
+**Date:** 2026-12-05
+**Status:** Decided (landing page and redesign, Task 6).
+
+**Context.** `/` redirected a visitor without a session to `/login`, so the product had no public face.
+
+**Decision.**
+- `/` mounts `HomeGate`. While the boot-time refresh runs it shows a `Splash` (logo, `role="status"`).
+  A non-null session (an offline snapshot session too) renders `Dashboard` inside the same `RequireAuth`
+  as before, so offline mode behaves as it did. Anyone else sees `Landing`. Every other route keeps `RequireAuth`.
+- The signed-out notice (`SESSION_REPLACED`, `ACCOUNT_INACTIVE`, `UNAUTHENTICATED`) moves with the visitor:
+  Landing shows it as a dismissible warning `Alert` under the top bar, with a Log in link, using the same
+  `errors` text as Login.
+- The PWA `start_url` is `/login`, so an installed app opens at the sign-in screen, not the marketing page.
+- English is the default language (the stored choice still wins); `index.html` carries the English title,
+  description and Open Graph tags.
+- The Arabic landing text (`locales/ar/landing.json`) is a draft written by the implementer. It awaits
+  review by the owner's Arabic-speaking partner before it is treated as final.
+
+**Consequences.** A bookmarked `/` for a logged-out user no longer lands on the login form; the Log in
+link is one click away in the top bar. The pricing section is Task 7 (D-064).
+
+---
+
 ## D-064 — The landing page reads prices from a public endpoint with its own throttle bucket
 
 **Date:** 2026-12-04

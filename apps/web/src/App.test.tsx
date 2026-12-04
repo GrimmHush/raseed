@@ -70,6 +70,17 @@ describe('route guards', () => {
     );
   };
 
+  it('shows the landing page, not the login screen, at / when signed out', async () => {
+    stubApi({ '/auth/refresh': reply(401, { code: 'UNAUTHENTICATED' }) });
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/']}><AppRoutes /></MemoryRouter>
+      </AuthProvider>,
+    );
+    expect(await screen.findByRole('heading', { name: "Know what's in every site store, right now.", level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Log in', level: 1 })).not.toBeInTheDocument();
+  });
+
   it.each(['STOREKEEPER', 'ACCOUNTANT'])('sends %s from the projects settings to the dashboard', async (role) => {
     open(role);
     expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();

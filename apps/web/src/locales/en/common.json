@@ -1,5 +1,5 @@
 {
-  "app": { "name": "Raseed", "tagline": "Warehouse and projects inventory" },
+  "app": { "name": "Raseed", "tagline": "Warehouse and projects inventory", "loading": "Loading" },
   "update": { "available": "New version available", "reload": "Reload", "confirmDirty": "You have unsaved input on this page. Reload anyway and lose it?", "offlineReady": "Ready to work offline", "dismiss": "Dismiss" },
   "nav": { "open": "Open menu", "settingsGroup": "Settings", "transfers": "Transfers", "plan": "Plan", "reports": "Reports", "alerts": "Alerts", "assets": "Assets", "label": "Main navigation", "dashboard": "Dashboard", "items": "Items", "movements": "Record movement", "users": "Users", "imports": "Import", "editRequests": "Edit requests", "pendingCount": "{{n}} pending", "projects": "Projects", "audit": "Audit log", "company": "Company", "customFields": "Custom fields", "billing": "Billing", "logout": "Log out" },
   "language": { "label": "Language", "en": "English", "ar": "العربية", "switchTo": "Switch to {{language}}" },
