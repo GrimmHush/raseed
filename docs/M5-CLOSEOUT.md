@@ -301,6 +301,20 @@ print real PDFs and need the API's Chromium (`pnpm --filter @raseed/api exec pla
 
 ## Known gaps in the record itself
 
+- **Parked after the final re-review (Rulings F-8 to F-10).** The re-review of the final fix wave
+  found no Critical or Important breakage. It found three Minor items, parked here because the
+  process allows no second fix wave:
+  - **Ruling F-8:** Retry of a `SYNC_STUCK` issue re-queues under a new id (`outbox.ts` `retryIssue`).
+    A head set aside after three unanswered runs may carry the id of a direct POST that already
+    landed, so Retry could record it twice. This is unlikely, because the server's duplicate check
+    runs before apply. Cost if wrong: one doubled entry, which a void corrects. Fix early in M6:
+    Retry of `SYNC_STUCK` keeps the original id.
+  - **Ruling F-9:** a hand-typed `/movements/new?retry=<id>` opens a `SYNC_ID_CONFLICT` issue for
+    Edit and retry without the F-3 confirmation. The link is hidden. Cost if wrong: the same
+    doubling as F-3, reachable only by URL. Fix with F-8.
+  - **Ruling F-10:** after a narrowed batch succeeds, the batch size stays small for the rest of
+    that run. Only efficiency is affected.
+
 - **Browser eviction (B5, D-046).** If the browser refuses persistent storage, it may clear
   IndexedDB, outbox included, under storage pressure. The sync page says so when persistence was
   refused; nothing can prevent it.
