@@ -57,7 +57,7 @@ export async function markReferenceStaleInTransaction(): Promise<void> {
  *
  * The response is not parsed with the strict shared schema at run time: an app shell older than the
  * server would then refuse a snapshot that only gained a field. The write goes through the local
- * write chain and re-checks, just before the put, that this device's snapshot still names `userId`.
+ * write chain and re-checks, inside the write transaction, that this device's snapshot still names `userId`.
  * A refresh that comes back after a sign-out (or a switch of user) therefore writes nothing.
  *
  * Throws what the fetch throws; the caller decides whether a failure matters.
@@ -69,16 +69,19 @@ export async function refreshReference(fetchReference: () => Promise<SyncReferen
   if (!data || typeof data.asOf !== 'string') return false;
   let written = false;
   await queueLocalWrite(async () => {
-    const snapshot = await readSnapshot();
-    if (snapshot?.user.id !== userId) return;
-    await db.transaction('rw', db.reference, db.session, async () => {
+    written = await db.transaction('rw', db.reference, db.session, async () => {
+      // Read inside the write transaction (M-1): another tab's sign-out is its own transaction over the same
+      // tables, so it either committed before this one (no snapshot: nothing written) or waits for it (and
+      // then clears what this wrote).
+      const snapshot = await readSnapshot();
+      if (snapshot?.user.id !== userId) return false;
       const now = await readGeneration();
       await db.reference.clear();
       // A sync applied entries while this was in flight: the data may predate them.
       const value: CachedReference = { userId, asOf: data.asOf, fetchedAt: now === generation ? startedAt : null, data };
       await db.reference.put({ key: ROW, value });
+      return true;
     });
-    written = true;
   });
   return written;
 }

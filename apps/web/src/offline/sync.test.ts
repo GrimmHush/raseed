@@ -645,5 +645,16 @@ describe('outbox and sync engine (D-046)', () => {
       await expect(refreshReference(async () => reference(), U.id)).resolves.toBe(false);
       expect(await db.reference.count()).toBe(0);
     });
+
+    it('writes nothing when another tab signs out just before the write commits (the snapshot is read inside the transaction, M-1)', async () => {
+      await signedInSnapshot();
+      const real = db.transaction.bind(db) as (...args: unknown[]) => Promise<unknown>;
+      // Another tab's sign-out commits between this tab's check and its write (Dexie queues the two transactions).
+      vi.spyOn(db, 'transaction').mockImplementationOnce(((...args: unknown[]) =>
+        db.session.delete('snapshot').then(() => real(...args))) as never);
+      await expect(refreshReference(async () => reference(), U.id)).resolves.toBe(false);
+      expect(await db.reference.count()).toBe(0);
+      vi.restoreAllMocks();
+    });
   });
 });
