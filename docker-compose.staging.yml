@@ -1,0 +1,66 @@
+# A local, production-shaped stack for scripts/staging-smoke.sh (M7): the two production images and
+# Postgres, wired the way Railway runs them. Always run it under its own project name, so it can never
+# touch the dev database (raseed-postgres, host port 5433, volume raseed-pgdata):
+#
+#   docker compose -f docker-compose.staging.yml -p raseed-staging ...
+#
+# Every password and secret is a variable the smoke script generates for one run; nothing is committed.
+# Only the web origin is published (localhost:8080). curl plays Railway's edge, hence TRUST_PROXY=2.
+
+x-api-env: &api-env
+  NODE_ENV: production
+  PORT: '3000'
+  TRUST_PROXY: '2'
+  DATABASE_URL: postgresql://raseed_app:${STAGING_APP_PASSWORD:?}@postgres:5432/raseed?schema=public&connection_limit=10
+  MIGRATION_DATABASE_URL: postgresql://raseed_owner:${STAGING_OWNER_PASSWORD:?}@postgres:5432/raseed?schema=public
+  AUTH_DATABASE_URL: postgresql://raseed_auth:${STAGING_AUTH_PASSWORD:?}@postgres:5432/raseed?schema=public&connection_limit=5
+  PLATFORM_DATABASE_URL: postgresql://raseed_platform:${STAGING_PLATFORM_PASSWORD:?}@postgres:5432/raseed?schema=public&connection_limit=5
+  JWT_ACCESS_SECRET: ${STAGING_JWT_ACCESS_SECRET:?}
+  JWT_REFRESH_SECRET: ${STAGING_JWT_REFRESH_SECRET:?}
+  PLATFORM_JWT_SECRET: ${STAGING_PLATFORM_JWT_SECRET:?}
+  CORS_ORIGINS: http://localhost:8080
+  PUBLIC_WEB_URL: http://localhost:8080
+  MAIL_FROM: no-reply@staging.example.com
+  # PAYMENT_PROVIDER unset: no card provider, manual payments only (config/env.ts).
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${STAGING_PG_PASSWORD:?}
+      POSTGRES_DB: raseed
+    volumes:
+      - staging-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d raseed']
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    image: raseed-staging-api
+    environment: *api-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    image: raseed-staging-web
+    environment:
+      PORT: '8080'
+      API_UPSTREAM: api:3000
+    ports:
+      - '8080:8080'
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  staging-pgdata:

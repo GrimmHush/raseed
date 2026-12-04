@@ -1,0 +1,198 @@
+#!/usr/bin/env bash
+# M7 staging smoke test: builds the production images, runs them with docker-compose.staging.yml,
+# loads the pilot through the web origin and checks the deployment end to end.
+#
+#   bash scripts/staging-smoke.sh            # from the repo root; needs Docker, pnpm, node, curl
+#   STAGING_KEEP=1 bash scripts/staging-smoke.sh   # leave the stack up afterwards (for debugging)
+#
+# It mirrors the Railway order (docs/DEPLOY-RAILWAY.md): Postgres, provision-roles.sql, the release
+# command (migrations + plan seed) in a one-off API container, then the API and web services.
+# Every secret is generated here, for this run only. Exits non-zero on the first failure and removes
+# its own compose project (containers AND volume) on exit. It never touches the dev database.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+PROJECT=raseed-staging
+COMPOSE=(docker compose -f docker-compose.staging.yml -p "$PROJECT")
+WEB=http://localhost:8080
+EDGE_IP=203.0.113.7
+WORK=$(mktemp -d)
+
+cleanup() {
+  local status=$?
+  if [ "$status" -ne 0 ]; then
+    echo "---- FAILED (exit $status); last API and web logs ----" >&2
+    "${COMPOSE[@]}" logs --tail 60 api web >&2 2>/dev/null || true
+  fi
+  if [ "${STAGING_KEEP:-}" = "1" ]; then
+    echo "STAGING_KEEP=1: leaving $PROJECT up; remove with: ${COMPOSE[*]} down -v" >&2
+  else
+    "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
+  fi
+  rm -rf "$WORK"
+  exit "$status"
+}
+trap cleanup EXIT
+
+step() { printf '\n==> %s\n' "$*"; }
+fail() { echo "FAIL: $*" >&2; exit 1; }
+pass() { echo "  ok  $*"; }
+secret() { node -e "process.stdout.write(require('node:crypto').randomBytes(Number(process.argv[1])).toString(process.argv[2]))" "$1" "$2"; }
+# json <file> <js expression over `j`>: prints the value (a string as-is, anything else as JSON).
+json() { node -e "const j=JSON.parse(require('node:fs').readFileSync(process.argv[1],'utf8'));const v=(${2});process.stdout.write(typeof v==='string'?v:JSON.stringify(v))" "$1"; }
+# header <file> <name>: one response header's value from a `curl -D` dump, lowercase name.
+header() { tr -d '\r' <"$1" | awk -v n="$2" 'BEGIN{IGNORECASE=1} tolower($0) ~ "^"n":" {sub(/^[^:]*:[ ]*/,""); v=$0} END{print v}'; }
+
+# ---- generated secrets (hex: safe inside a connection URL) ----
+export STAGING_PG_PASSWORD; STAGING_PG_PASSWORD=$(secret 24 hex)
+export STAGING_OWNER_PASSWORD; STAGING_OWNER_PASSWORD=$(secret 24 hex)
+export STAGING_APP_PASSWORD; STAGING_APP_PASSWORD=$(secret 24 hex)
+export STAGING_AUTH_PASSWORD; STAGING_AUTH_PASSWORD=$(secret 24 hex)
+export STAGING_PLATFORM_PASSWORD; STAGING_PLATFORM_PASSWORD=$(secret 24 hex)
+export STAGING_JWT_ACCESS_SECRET; STAGING_JWT_ACCESS_SECRET=$(secret 48 base64)
+export STAGING_JWT_REFRESH_SECRET; STAGING_JWT_REFRESH_SECRET=$(secret 48 base64)
+export STAGING_PLATFORM_JWT_SECRET; STAGING_PLATFORM_JWT_SECRET=$(secret 48 base64)
+
+PILOT_COMPANY="Staging Pilot $(secret 3 hex)"
+export PILOT_OWNER_EMAIL="owner-$(secret 4 hex)@staging.example.com"
+export PILOT_OWNER_PASSWORD; PILOT_OWNER_PASSWORD="Pw-$(secret 12 hex)"
+export PILOT_SM_EMAIL="stores-$(secret 4 hex)@staging.example.com"
+export PILOT_PLATFORM_EMAIL="ops-$(secret 4 hex)@staging.example.com"
+export PILOT_PLATFORM_PASSWORD; PILOT_PLATFORM_PASSWORD="Pw-$(secret 12 hex)"
+export PILOT_ACTIVATE_MONTHS=1
+
+# ---- 1. images ----
+step "building the images"
+"${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
+build_start=$(date +%s)
+"${COMPOSE[@]}" build
+echo "  build took $(( $(date +%s) - build_start ))s"
+docker image ls --format '  {{.Repository}}:{{.Tag}} {{.Size}}' | grep "$PROJECT" || true
+
+# ---- 2. database, roles, release ----
+step "starting Postgres"
+"${COMPOSE[@]}" up -d --wait postgres
+
+step "provisioning the four roles (docker/provision-roles.sql)"
+provision() {
+  "${COMPOSE[@]}" exec -T postgres psql -U postgres -d raseed -v ON_ERROR_STOP=1 -q \
+    -v owner_password="$STAGING_OWNER_PASSWORD" -v app_password="$STAGING_APP_PASSWORD" \
+    -v auth_password="$STAGING_AUTH_PASSWORD" -v platform_password="$STAGING_PLATFORM_PASSWORD" \
+    <docker/provision-roles.sql
+}
+provision
+provision # idempotent: a second run must succeed too
+pass "provision-roles.sql ran twice"
+
+step "release: migrations and the plan seed (one-off API container, the Railway pre-deploy command)"
+"${COMPOSE[@]}" run --rm --no-deps api npm run --silent db:release
+
+# ---- 3. services ----
+step "starting the API and web services"
+"${COMPOSE[@]}" up -d --wait api web
+
+# ---- 4. the web origin ----
+step "checking the web origin $WEB"
+curl -sS -o "$WORK/index.html" -D "$WORK/h" -w '%{http_code}' "$WEB/" >"$WORK/code"
+[ "$(cat "$WORK/code")" = 200 ] || fail "GET / answered $(cat "$WORK/code")"
+grep -qi '<!doctype html' "$WORK/index.html" || fail "GET / is not HTML"
+[ "$(header "$WORK/h" cache-control)" = "no-cache" ] || fail "GET / cache-control is '$(header "$WORK/h" cache-control)'"
+pass "GET / 200 HTML, cache-control no-cache"
+
+code=$(curl -sS -o "$WORK/spa.html" -D "$WORK/h" -w '%{http_code}' "$WEB/some/spa/path")
+[ "$code" = 200 ] && grep -qi '<!doctype html' "$WORK/spa.html" || fail "GET /some/spa/path answered $code, not the app shell"
+[ "$(header "$WORK/h" cache-control)" = "no-cache" ] || fail "the SPA fallback is cached: '$(header "$WORK/h" cache-control)'"
+pass "GET /some/spa/path 200 HTML (SPA fallback, no-cache)"
+
+for f in sw.js manifest.webmanifest; do
+  code=$(curl -sS -o /dev/null -D "$WORK/h" -w '%{http_code}' "$WEB/$f")
+  [ "$code" = 200 ] && [ "$(header "$WORK/h" cache-control)" = "no-cache" ] || fail "GET /$f answered $code with cache-control '$(header "$WORK/h" cache-control)'"
+done
+pass "GET /sw.js and /manifest.webmanifest no-cache"
+
+code=$(curl -sS -o "$WORK/health.json" -D "$WORK/h" -w '%{http_code}' "$WEB/api/health")
+[ "$code" = 200 ] || fail "GET /api/health answered $code"
+header "$WORK/h" content-type | grep -q 'application/json' || fail "GET /api/health is not JSON"
+[ "$(json "$WORK/health.json" 'j.status + "/" + j.db + "/" + (j.database ?? "-")')" = "ok/up/-" ] || fail "health body $(cat "$WORK/health.json")"
+pass "GET /api/health 200 JSON, db up, no database name (production)"
+
+code=$(curl -sS -o "$WORK/404.json" -D "$WORK/h" -w '%{http_code}' "$WEB/api/does-not-exist")
+[ "$code" = 404 ] || fail "GET /api/does-not-exist answered $code"
+header "$WORK/h" content-type | grep -q 'application/json' || fail "GET /api/does-not-exist is not JSON: $(head -c 200 "$WORK/404.json")"
+pass "GET /api/does-not-exist 404 JSON (not the SPA)"
+
+asset=$(grep -o '/assets/[^"]*\.js' "$WORK/index.html" | head -1)
+[ -n "$asset" ] || fail "index.html names no /assets/*.js"
+code=$(curl -sS -o /dev/null -D "$WORK/h" -w '%{http_code}' "$WEB$asset")
+[ "$code" = 200 ] || fail "GET $asset answered $code"
+header "$WORK/h" cache-control | grep -q 'immutable' || fail "GET $asset cache-control '$(header "$WORK/h" cache-control)'"
+pass "GET $asset 200, cache-control immutable"
+
+# ---- 5. tools in the image, then the pilot ----
+step "compiled scripts in the API image"
+"${COMPOSE[@]}" run --rm --no-deps -T api node dist/scripts/load-pilot.js --help >"$WORK/help.txt"
+grep -q '^Usage:' "$WORK/help.txt" || fail "node dist/scripts/load-pilot.js --help printed no usage"
+pass "node dist/scripts/load-pilot.js --help"
+"${COMPOSE[@]}" run --rm --no-deps -T -e PLATFORM_ADMIN_PASSWORD="$PILOT_PLATFORM_PASSWORD" api \
+  node dist/scripts/create-platform-admin.js --email "$PILOT_PLATFORM_EMAIL" --name "Staging ops"
+pass "platform admin created with node dist/scripts/create-platform-admin.js"
+
+step "pilot:migrate on the host (reads docs/source, writes out/pilot)"
+pnpm --filter @raseed/api pilot:migrate
+
+step "pilot:load through the web origin ($WEB/api)"
+pnpm --filter @raseed/api pilot:load --url "$WEB/api" --company "$PILOT_COMPANY"
+pass "pilot loaded through $WEB/api"
+
+# ---- 6. client IP through Caddy (TRUST_PROXY=2; curl plays Railway's edge) ----
+step "the audit row records the edge's client address"
+device="staging-smoke-$(secret 4 hex)"
+code=$(curl -sS -o "$WORK/login.json" -w '%{http_code}' -X POST "$WEB/api/auth/login" \
+  -H 'content-type: application/json' -H "X-Forwarded-For: $EDGE_IP" \
+  --data "{\"identifier\":\"$PILOT_OWNER_EMAIL\",\"password\":\"$PILOT_OWNER_PASSWORD\",\"deviceId\":\"$device\"}")
+[ "$code" = 200 ] || fail "login answered $code"
+token=$(json "$WORK/login.json" 'j.accessToken')
+auth=(-H "authorization: Bearer $token")
+# The audited change: the owner's own locale, to Arabic (USER_LOCALE_CHANGED). It also makes the PDF below Arabic.
+code=$(curl -sS -o /dev/null -w '%{http_code}' -X PATCH "$WEB/api/me/locale" "${auth[@]}" \
+  -H 'content-type: application/json' -H "X-Forwarded-For: $EDGE_IP" --data '{"locale":"ar"}')
+[ "$code" = 200 ] || fail "PATCH /api/me/locale answered $code"
+curl -sS -f -o "$WORK/audit.json" "${auth[@]}" "$WEB/api/audit-logs?entity=User&limit=20"
+ip=$(json "$WORK/audit.json" '(j.rows.find(r => r.action === "USER_LOCALE_CHANGED") ?? {}).ip ?? "missing"')
+[ "$ip" = "$EDGE_IP" ] || fail "USER_LOCALE_CHANGED audit row ip is '$ip', expected $EDGE_IP"
+pass "USER_LOCALE_CHANGED audit row ip = $EDGE_IP (audit log API)"
+db_ip=$("${COMPOSE[@]}" exec -T postgres psql -U postgres -d raseed -tAc \
+  "SELECT ip FROM audit_logs WHERE action = 'USER_LOCALE_CHANGED' ORDER BY at DESC LIMIT 1")
+[ "$db_ip" = "$EDGE_IP" ] || fail "audit_logs.ip is '$db_ip' in the database"
+pass "audit_logs.ip = $EDGE_IP (psql)"
+
+# ---- 7. an Arabic PDF (Chromium in the API image) ----
+step "an Arabic item-card PDF"
+curl -sS -f -o "$WORK/items.json" "${auth[@]}" "$WEB/api/catalog/items?limit=1"
+item=$(json "$WORK/items.json" 'j.items[0]?.id ?? ""')
+[ -n "$item" ] || fail "the pilot tenant has no items"
+code=$(curl -sS -o "$WORK/card.pdf" -D "$WORK/h" -w '%{http_code}' "${auth[@]}" "$WEB/api/items/$item/card.pdf")
+[ "$code" = 200 ] || fail "card.pdf answered $code: $(head -c 300 "$WORK/card.pdf")"
+header "$WORK/h" content-type | grep -q 'application/pdf' || fail "card.pdf content-type '$(header "$WORK/h" content-type)'"
+size=$(wc -c <"$WORK/card.pdf" | tr -d ' ')
+[ "$size" -gt 10240 ] || fail "card.pdf is only $size bytes"
+pass "GET /api/items/<id>/card.pdf application/pdf, $size bytes"
+# One line on purpose: Windows' .cmd shims (pnpm, tsx) cut a multi-line argument at the first newline.
+pdf_path="$(cd "$WORK" && (pwd -W 2>/dev/null || pwd))/card.pdf"
+arabic=$(pnpm --silent --filter @raseed/api exec tsx -e "import { readFileSync } from 'node:fs'; import { pdfText } from './test/helpers/pdf-text'; pdfText(readFileSync(process.argv[1] as string)).then((t) => process.stdout.write(String((t.match(/[\u0600-\u06FF]/g) ?? []).length)));" "$pdf_path")
+[ "${arabic:-0}" -gt 20 ] || fail "card.pdf carries $arabic Arabic letters"
+pass "card.pdf text has $arabic Arabic letters"
+
+# ---- 8. a client-forged X-Forwarded-For entry is ignored ----
+step "a forged X-Forwarded-For prefix does not reach the audit row"
+# What the edge forwards when a client sends its own header: the forged value, then the real address.
+code=$(curl -sS -o /dev/null -w '%{http_code}' -X PATCH "$WEB/api/me/locale" "${auth[@]}" \
+  -H 'content-type: application/json' -H "X-Forwarded-For: 198.51.100.9, $EDGE_IP" --data '{"locale":"en"}')
+[ "$code" = 200 ] || fail "PATCH /api/me/locale answered $code"
+db_ip=$("${COMPOSE[@]}" exec -T postgres psql -U postgres -d raseed -tAc \
+  "SELECT ip FROM audit_logs WHERE action = 'USER_LOCALE_CHANGED' ORDER BY at DESC LIMIT 1")
+[ "$db_ip" = "$EDGE_IP" ] || fail "with a forged prefix the audit row ip is '$db_ip'"
+pass "forged prefix ignored: audit_logs.ip = $EDGE_IP"
+
+step "PASS: staging smoke test"
