@@ -1,5 +1,7 @@
 # Operations: putting M6 (subscriptions) on a server
 
+> Superseded by `docs/OPERATIONS.md`, which absorbs this runbook; read that one first.
+
 A short runbook for an existing deployment that is moving to M6. It covers the fourth database role,
 the new environment variables, the migrations, the first platform admin and the Paystack webhook.
 D-052, D-053 and D-055 in `docs/DECISIONS.md` give the reasons.
