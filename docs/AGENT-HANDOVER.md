@@ -1,17 +1,15 @@
 # Handover for the next agent
 
 Written 2026-12-04, after M4b (PR #6) and M5 (PR #7) merged to master; updated at the end of M6
-(PR #8, merged) and again at the end of M7 (branch `m7-pilot-deploy`, PR "M7: pilot migration,
-hardening, deployment"). Read this file first. The
+(PR #8, merged) and again at the end of M7 (PR #9, merged as c409355). Read this file first. The
 specification is `HANDOVER.md`: it is binding, and everything below explains how we have worked
 from it.
 
 ## 1. Where the build stands
 
-- **Merged to master:** M0, M1, M2, M3 (as M3a and M3b), M4 (as M4a and M4b), M5 and M6.
-- **M7, pilot migration, hardening, performance, backup and deployment:** complete on branch
-  `m7-pilot-deploy`, awaiting the user's merge (PR "M7: pilot migration, hardening, deployment").
-  `docs/M7-CLOSEOUT.md` is its record (D-056 to D-063).
+- **Merged to master:** M0, M1, M2, M3 (as M3a and M3b), M4 (as M4a and M4b), M5, M6 and M7
+  (pilot migration, hardening, performance, backup and deployment; PR #9, merge c409355).
+  `docs/M7-CLOSEOUT.md` is M7's record (D-056 to D-063). Every milestone in HANDOVER §16 is done.
 - **No Railway deploy in M7 (owner decision, 2026-12-04).** The client tests on the local
   production stack behind a Cloudflare quick tunnel (D-062). It is live on the owner's workstation
   with the pilot loaded: 647 items, 1,983 movements, ACTIVE until 2027-03-11. Railway is for
