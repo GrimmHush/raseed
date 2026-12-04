@@ -39,9 +39,12 @@ describe('pilot migration on the real workbooks (Task 2)', () => {
   beforeAll(async () => {
     for (let i = 0; i < 2; i++) dirs.push(await mkdtemp(path.join(os.tmpdir(), 'raseed-pilot-')));
     [first, second] = dirs as [string, string];
-    // The real mappings folder may not exist; a missing folder means no confirmed files.
-    summary = await runMigration({ sourceDir: SOURCE, mappingsDir: path.join(SOURCE, 'mappings'), outDir: first, asOf: AS_OF });
-    await runMigration({ sourceDir: SOURCE, mappingsDir: path.join(SOURCE, 'mappings'), outDir: second, asOf: AS_OF });
+    // An empty mappings folder: no confirmed files, so the counts below do not move when the client's
+    // confirmed files are committed under docs/source/mappings (their effect is covered by the unit tests).
+    const mappings = await mkdtemp(path.join(os.tmpdir(), 'raseed-pilot-mappings-'));
+    dirs.push(mappings);
+    summary = await runMigration({ sourceDir: SOURCE, mappingsDir: mappings, outDir: first, asOf: AS_OF });
+    await runMigration({ sourceDir: SOURCE, mappingsDir: mappings, outDir: second, asOf: AS_OF });
   }, 300_000);
   afterAll(async () => {
     for (const d of dirs) await rm(d, { recursive: true, force: true });
