@@ -2,14 +2,25 @@ import type { ButtonHTMLAttributes } from 'react';
 import { useCanWrite } from '../../auth/useSubscription';
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: 'primary' | 'ghost';
+  variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
+  size?: 'sm' | 'md';
   loading?: boolean;
   /** D-054: this button changes data, so a read-only subscription disables it (the screen says why with ReadOnlyReason). */
   writes?: boolean;
 }
 
+const VARIANTS = {
+  primary: 'bg-brand-700 text-white hover:bg-brand-600 disabled:bg-slate-300',
+  secondary: 'border border-slate-300 bg-white text-ink hover:bg-surface disabled:opacity-50',
+  ghost: 'text-brand-700 hover:bg-brand-50 disabled:opacity-50',
+  danger: 'bg-danger-600 text-white hover:bg-danger-700 disabled:bg-slate-300',
+} as const;
+
+const SIZES = { sm: 'px-3 py-1.5 text-sm', md: 'px-4 py-2.5 text-sm' } as const;
+
 export function Button({
   variant = 'primary',
+  size = 'md',
   loading,
   writes,
   disabled,
@@ -19,17 +30,14 @@ export function Button({
   ...props
 }: ButtonProps) {
   const canWrite = useCanWrite();
-  const styles =
-    variant === 'primary'
-      ? 'bg-brand-700 text-white hover:bg-brand-600 disabled:bg-slate-300'
-      : 'text-brand-700 hover:bg-brand-50 disabled:opacity-50';
+  const styles = VARIANTS[variant];
   return (
     <button
       type={type}
       // aria-busy rather than swapping the label, so the accessible name is stable.
       aria-busy={loading || undefined}
       disabled={loading || disabled || (writes && !canWrite)}
-      className={`rounded-lg px-4 py-2.5 text-sm font-semibold transition ${styles} ${className}`}
+      className={`rounded-control font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 ${SIZES[size]} ${styles} ${className}`}
       {...props}
     >
       {children}
