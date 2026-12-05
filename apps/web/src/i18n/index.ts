@@ -20,6 +20,8 @@ import arGuide from '../locales/ar/guide.json';
 import enOffline from '../locales/en/offline.json';
 import enBilling from '../locales/en/billing.json';
 import arBilling from '../locales/ar/billing.json';
+import enLanding from '../locales/en/landing.json';
+import arLanding from '../locales/ar/landing.json';
 import enPlatform from '../locales/en/platform.json';
 import arPlatform from '../locales/ar/platform.json';
 import arOffline from '../locales/ar/offline.json';
@@ -40,15 +42,15 @@ export const LOCALE_STORAGE_KEY = 'raseed.locale';
 const STORAGE_KEY = LOCALE_STORAGE_KEY;
 
 const resources = {
-  en: { common: enCommon, auth: enAuth, errors: enErrors, settings: enSettings, catalog: enCatalog, movements: enMovements, transfers: enTransfers, plan: enPlan, assets: enAssets, alerts: enAlerts, reports: enReports, imports: enImports, guide: enGuide, offline: enOffline, billing: enBilling, platform: enPlatform },
-  ar: { common: arCommon, auth: arAuth, errors: arErrors, settings: arSettings, catalog: arCatalog, movements: arMovements, transfers: arTransfers, plan: arPlan, assets: arAssets, alerts: arAlerts, reports: arReports, imports: arImports, guide: arGuide, offline: arOffline, billing: arBilling, platform: arPlatform },
+  en: { common: enCommon, auth: enAuth, errors: enErrors, settings: enSettings, catalog: enCatalog, movements: enMovements, transfers: enTransfers, plan: enPlan, assets: enAssets, alerts: enAlerts, reports: enReports, imports: enImports, guide: enGuide, offline: enOffline, billing: enBilling, platform: enPlatform, landing: enLanding },
+  ar: { common: arCommon, auth: arAuth, errors: arErrors, settings: arSettings, catalog: arCatalog, movements: arMovements, transfers: arTransfers, plan: arPlan, assets: arAssets, alerts: arAlerts, reports: arReports, imports: arImports, guide: arGuide, offline: arOffline, billing: arBilling, platform: arPlatform, landing: arLanding },
 } as const;
 
 function isLocale(value: unknown): value is LocaleValue {
   return typeof value === 'string' && (LOCALES as readonly string[]).includes(value);
 }
 
-/** Stored choice wins; otherwise Arabic, matching Company.defaultLocale. */
+/** Stored choice wins; otherwise English (spec 2026-12-04). */
 export function detectLocale(): LocaleValue {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
@@ -56,7 +58,7 @@ export function detectLocale(): LocaleValue {
   } catch {
     // Private mode or blocked storage: fall through to the default.
   }
-  return Locale.AR;
+  return Locale.EN;
 }
 
 export function applyDocumentDirection(locale: LocaleValue): void {
@@ -71,9 +73,9 @@ export async function initI18n(): Promise<i18n> {
     await i18next.use(initReactI18next).init({
       resources,
       lng,
-      fallbackLng: Locale.AR,
+      fallbackLng: Locale.EN,
       defaultNS: 'common',
-      ns: ['common', 'auth', 'errors', 'settings', 'catalog', 'movements', 'transfers', 'plan', 'assets', 'alerts', 'reports', 'imports', 'guide', 'offline', 'billing', 'platform'],
+      ns: ['common', 'auth', 'errors', 'settings', 'catalog', 'movements', 'transfers', 'plan', 'assets', 'alerts', 'reports', 'imports', 'guide', 'offline', 'billing', 'platform', 'landing'],
       interpolation: { escapeValue: false },
       returnNull: false,
     });

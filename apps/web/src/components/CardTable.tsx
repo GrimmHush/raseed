@@ -7,6 +7,7 @@ import type { MovementPrefill } from './movementBody';
 import { PriceEntry } from './PriceEntry';
 import { VoidDialog } from './VoidDialog';
 import { Button } from './ui/Button';
+import { Badge } from './ui/Badge';
 
 const DASH = '—';
 
@@ -20,11 +21,6 @@ export const FIRST_PENDING_ROW_ID = 'card-first-price-pending';
 /** A receipt whose price the ledger is still waiting for. A voided one is not counted and not offered. */
 const needsPrice = (row: CardRow): boolean =>
   row.pricePending && !row.voided && row.type === MovementType.RECEIPT;
-
-function Badge({ tone, children }: { tone: 'slate' | 'amber'; children: string }) {
-  const colours = tone === 'amber' ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-700';
-  return <span className={`inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${colours}`}>{children}</span>;
-}
 
 /**
  * The ledger itself. Every figure is the server's: the running balance in particular is computed by
@@ -149,17 +145,17 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
                 className={row.voided ? 'text-slate-400 line-through' : 'text-slate-800'}
               >
                 <td className={td}>{dayInZone(row.occurredAt, timeZone)}</td>
-                {/* A project name is user data of unknown direction, so it is isolated as AppHeader isolates a company name. */}
+                {/* A project name is user data of unknown direction, so it is isolated as AppShell isolates a company name. */}
                 {projectName && <td className={td}><bdi>{projectName(row.projectId)}</bdi></td>}
                 <td className={td}>
                   <div className="space-y-1">
                     <span className="block">{t(`types.${row.type}`)}</span>
                     {/* Inline-block badges: a parent's line-through is not drawn through them, and they are what explains it. */}
                     <span className="flex flex-wrap gap-1">
-                      {row.voided && <Badge tone="slate">{t('card.voided')}</Badge>}
-                      {!row.inBalance && <Badge tone="slate">{t('card.notCounted')}</Badge>}
-                      {row.negative && <Badge tone="amber">{t('card.negative')}</Badge>}
-                      {row.pricePending && <Badge tone="amber">{t('card.pricePending')}</Badge>}
+                      {row.voided && <Badge tone="neutral">{t('card.voided')}</Badge>}
+                      {!row.inBalance && <Badge tone="neutral">{t('card.notCounted')}</Badge>}
+                      {row.negative && <Badge tone="warning">{t('card.negative')}</Badge>}
+                      {row.pricePending && <Badge tone="warning">{t('card.pricePending')}</Badge>}
                     </span>
                     {row.voided && row.voidReason && (
                       // Inline-block: the row's line-through stops at it, and the reason is what the strike-through needs.

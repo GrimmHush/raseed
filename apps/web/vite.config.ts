@@ -12,12 +12,14 @@ export const pwaOptions: Partial<VitePWAOptions> = {
   // cached API response must never read as live (D-047).
   workbox: { navigateFallback: 'index.html', navigateFallbackDenylist: [/^\/api\//] },
   manifest: {
+    // Keeps the identity of any existing install now that start_url is /login (F-2).
+    id: '/',
     name: 'Raseed',
     short_name: 'Raseed',
     description: 'Warehouse and projects inventory',
-    lang: 'ar',
-    dir: 'rtl',
-    start_url: '/',
+    lang: 'en',
+    dir: 'ltr',
+    start_url: '/login',
     display: 'standalone',
     background_color: '#ffffff',
     theme_color: '#0f766e',

@@ -17,6 +17,19 @@ describe('FakeCheckout', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+  it('has one page heading', async () => {
+    stubApi({ '/auth/refresh': sessionAs('MANAGEMENT') });
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/billing/fake-checkout?ref=rsd_a_1']}>
+          <Routes><Route path="/billing/fake-checkout" element={<FakeCheckout />} /></Routes>
+        </MemoryRouter>
+      </AuthProvider>,
+    );
+    await screen.findByRole('button', { name: 'Pay' });
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
   it('Pay posts the ref and returns to the billing page', async () => {
     const mock = stubApi({ '/auth/refresh': sessionAs('MANAGEMENT'), '/billing/fake/complete': reply(200, { outcome: 'APPLIED' }) });
     render(

@@ -5,13 +5,17 @@ import { Role, type LocaleValue } from '@raseed/shared';
 import { useApi, type ItemPage } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { CategoryPanel } from '../components/CategoryPanel';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { WriteLink } from '../components/WriteLink';
 import { displayName } from '../components/itemName';
 import { Alert } from '../components/ui/Alert';
+import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { EmptyState } from '../components/ui/EmptyState';
+import { PageHeader } from '../components/ui/PageHeader';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 
@@ -72,17 +76,16 @@ export function Catalog() {
   const canEdit = session.user.role === Role.STORES_MANAGER;
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
-        <div className="flex items-center justify-between gap-3">
-          <h1 className="text-2xl font-bold text-slate-900">{t('catalog:title')}</h1>
-          {canEdit && (
+        <PageHeader
+          title={t('catalog:title')}
+          actions={canEdit && (
             <WriteLink to="/items/new" className="flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-600">
               {t('catalog:add')}
             </WriteLink>
           )}
-        </div>
+        />
         {canEdit && <ReadOnlyReason />}
 
         <div className="max-w-md">
@@ -99,20 +102,18 @@ export function Catalog() {
         )}
 
         {page && (page.items.length === 0 ? (
-          <p className="text-slate-600">{term ? t('catalog:noResults') : t('catalog:empty')}</p>
+          <Card><EmptyState title={term ? t('catalog:noResults') : t('catalog:empty')} /></Card>
         ) : (
-          <ul aria-label={t('catalog:listLabel')} className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+          <ul aria-label={t('catalog:listLabel')} className="divide-y divide-slate-200 rounded-card border border-slate-200 bg-white shadow-card">
             {page.items.map((item) => (
               <li key={item.id} className="flex min-h-14 items-center justify-between gap-3 p-4">
                 <div className="min-w-0">
-                  <bdi className="block font-mono text-sm font-semibold text-slate-900">{item.code}</bdi>
-                  <bdi className="block truncate text-slate-700">{displayName(item, locale)}</bdi>
+                  <bdi className="block font-mono text-sm font-semibold text-ink">{item.code}</bdi>
+                  <bdi className="block truncate text-ink-muted">{displayName(item, locale)}</bdi>
                 </div>
                 <div className="flex shrink-0 items-center gap-3">
                   {!item.active && (
-                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
-                      {t('catalog:inactive')}
-                    </span>
+                    <Badge tone="neutral">{t('catalog:inactive')}</Badge>
                   )}
                   <Link
                     to={`/items/${item.id}/card`}
@@ -142,6 +143,6 @@ export function Catalog() {
 
         <CategoryPanel />
       </main>
-    </div>
+    </AppShell>
   );
 }

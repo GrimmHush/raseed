@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { loginSchema } from '@raseed/shared';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
@@ -9,13 +9,14 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { Splash } from './HomeGate';
 
 // deviceId belongs to the provider, not the form: the user never types it.
 const loginFormSchema = loginSchema.omit({ deviceId: true });
 
 export function Login() {
   const { t } = useTranslation(['auth', 'common']);
-  const { login, loading, notice } = useAuth();
+  const { login, loading, notice, session, restoring } = useAuth();
   const { forCode, forError, forIssues } = useErrorText();
   const navigate = useNavigate();
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -44,6 +45,10 @@ export function Login() {
       setFormError(forError(error));
     }
   }
+
+  // The installed app starts here (start_url), so a signed-in user must not see the form while the session restores.
+  if (restoring) return <Splash />;
+  if (session) return <Navigate to="/" replace />;
 
   return (
     <AuthScreen

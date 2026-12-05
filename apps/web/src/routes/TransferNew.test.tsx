@@ -69,6 +69,12 @@ describe('TransferNew', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it('has one page heading', async () => {
+    open('STOREKEEPER');
+    await screen.findByLabelText('To project');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
   it("a storekeeper's dispatch form fixes the source to the home project and excludes it from destinations", async () => {
     open('STOREKEEPER');
     const to = await screen.findByLabelText('To project');

@@ -66,6 +66,12 @@ describe('Imports', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+  it('has one page heading', async () => {
+    open();
+    await screen.findByLabelText('What to import');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
   it('offers the five kinds, and a project picker of active projects for the project kinds', async () => {
     const user = userEvent.setup();
     open();

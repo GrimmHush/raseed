@@ -14,14 +14,18 @@ import { ApiError } from '../api/client';
 import { useApi } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { fieldLabel } from '../components/CustomFieldInputs';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
+import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { EmptyState } from '../components/ui/EmptyState';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
 
 const ENTITIES = [CustomFieldEntity.ITEM, CustomFieldEntity.MOVEMENT] as const;
@@ -59,14 +63,11 @@ export function CustomFieldsSettings() {
   if (!session) return null;
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
-      <main className="mx-auto w-full max-w-3xl space-y-8 p-4 sm:p-6">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-bold text-slate-900">{t('settings:customFields.title')}</h1>
-          <p className="text-sm text-slate-600">{t('settings:customFields.intro')}</p>
-          <ReadOnlyReason />
-        </div>
+    <>
+      <AppShell>
+      <main className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6">
+        <PageHeader title={t('settings:customFields.title')} subtitle={t('settings:customFields.intro')} />
+        <ReadOnlyReason />
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
@@ -76,32 +77,30 @@ export function CustomFieldsSettings() {
         {lists && ENTITIES.map((entity) => {
           const heading = t(`settings:customFields.entities.${entity}`);
           return (
-            <section key={entity} aria-labelledby={`cf-${entity}`} className="space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <h2 id={`cf-${entity}`} className="text-lg font-bold text-slate-900">{heading}</h2>
+            <Card
+              key={entity}
+              title={heading}
+              actions={
                 <Button writes className="min-h-11" aria-label={t('settings:customFields.addTo', { entity: heading })} onClick={() => setDialog({ entity })}>
                   {t('settings:customFields.add')}
                 </Button>
-              </div>
+              }
+            >
               {lists[entity].length === 0 ? (
-                <p className="text-slate-600">{t('settings:customFields.empty')}</p>
+                <EmptyState title={t('settings:customFields.empty')} />
               ) : (
-                <ul aria-label={heading} className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+                <ul aria-label={heading} className="-mx-4 -mb-4 divide-y divide-slate-200 border-t border-slate-200">
                   {lists[entity].map((def) => (
                     <li key={def.id} className="flex min-h-14 items-center justify-between gap-3 p-4">
                       <div className="min-w-0">
-                        <bdi className="block truncate font-semibold text-slate-900">{fieldLabel(def, locale)}</bdi>
-                        <p className="text-sm text-slate-600">
+                        <bdi className="block truncate font-semibold text-ink">{fieldLabel(def, locale)}</bdi>
+                        <p className="text-sm text-ink-muted">
                           <bdi className="font-mono">{def.key}</bdi> · {t(`settings:customFields.types.${def.type}`)}
                           {def.required && ` · ${t('settings:customFields.required')}`}
                         </p>
                       </div>
                       <div className="flex shrink-0 items-center gap-3">
-                        {!def.active && (
-                          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
-                            {t('settings:customFields.inactive')}
-                          </span>
-                        )}
+                        {!def.active && <Badge tone="neutral">{t('settings:customFields.inactive')}</Badge>}
                         <Button
                           variant="ghost"
                           writes
@@ -116,10 +115,11 @@ export function CustomFieldsSettings() {
                   ))}
                 </ul>
               )}
-            </section>
+            </Card>
           );
         })}
       </main>
+      </AppShell>
       {dialog && (
         <FieldDialog
           // A different definition is a different form.
@@ -130,7 +130,7 @@ export function CustomFieldsSettings() {
           onSaved={() => { setDialog(null); void load(); }}
         />
       )}
-    </div>
+    </>
   );
 }
 
@@ -224,10 +224,10 @@ function FieldDialog({ entity, def, onClose, onSaved }: {
       ref={ref}
       aria-labelledby="cf-dialog-title"
       onClose={onClose}
-      className="m-auto max-h-[90dvh] w-[min(32rem,calc(100%-2rem))] rounded-xl border border-slate-200 p-0 text-start shadow-xl backdrop:bg-slate-900/40"
+      className="m-auto max-h-[90dvh] w-[min(32rem,calc(100%-2rem))] rounded-card border border-slate-200 p-0 text-start shadow-xl backdrop:bg-slate-900/40"
     >
       <form onSubmit={(event) => void submit(event)} noValidate className="space-y-4 p-5">
-        <h2 id="cf-dialog-title" className="text-lg font-bold text-slate-900">
+        <h2 id="cf-dialog-title" className="text-lg font-bold text-ink">
           {t(def ? 'settings:customFields.form.editTitle' : 'settings:customFields.form.createTitle')}
         </h2>
         {formError && <Alert>{formError}</Alert>}
@@ -255,7 +255,7 @@ function FieldDialog({ entity, def, onClose, onSaved }: {
         </SelectField>
         {isSelect && (
           <div className="space-y-1.5">
-            <label htmlFor="cf-options" className="block text-sm font-semibold text-slate-700">{t('settings:customFields.form.options')}</label>
+            <label htmlFor="cf-options" className="block text-sm font-semibold text-ink">{t('settings:customFields.form.options')}</label>
             <textarea
               id="cf-options"
               rows={4}
@@ -265,11 +265,11 @@ function FieldDialog({ entity, def, onClose, onSaved }: {
               onChange={(event) => setOptions(event.target.value)}
               className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-start text-base outline-none transition focus:ring-2 focus:ring-brand-500/40"
             />
-            <p id="cf-options-hint" className="text-xs text-slate-500">{t('settings:customFields.form.optionsHint')}</p>
-            {errors.options && <p role="alert" className="text-xs font-medium text-red-700">{errors.options}</p>}
+            <p id="cf-options-hint" className="text-xs text-ink-subtle">{t('settings:customFields.form.optionsHint')}</p>
+            {errors.options && <p role="alert" className="text-xs font-medium text-danger-700">{errors.options}</p>}
           </div>
         )}
-        <label className="flex min-h-11 items-center gap-3 text-sm font-semibold text-slate-700">
+        <label className="flex min-h-11 items-center gap-3 text-sm font-semibold text-ink">
           <input type="checkbox" checked={required} onChange={(event) => setRequired(event.target.checked)} className="size-5" />
           {t('settings:customFields.form.required')}
         </label>
@@ -278,11 +278,11 @@ function FieldDialog({ entity, def, onClose, onSaved }: {
         </Field>
         {def && (
           <div>
-            <label className="flex min-h-11 items-center gap-3 text-sm font-semibold text-slate-700">
+            <label className="flex min-h-11 items-center gap-3 text-sm font-semibold text-ink">
               <input type="checkbox" checked={active} aria-describedby="cf-active-hint" onChange={(event) => setActive(event.target.checked)} className="size-5" />
               {t('settings:customFields.form.active')}
             </label>
-            <p id="cf-active-hint" className="text-xs text-slate-500">{t('settings:customFields.form.activeHint')}</p>
+            <p id="cf-active-hint" className="text-xs text-ink-subtle">{t('settings:customFields.form.activeHint')}</p>
           </div>
         )}
         <div className="flex flex-wrap justify-end gap-2">

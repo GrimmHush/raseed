@@ -16,19 +16,19 @@ interface SelectFieldProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>,
 export function SelectField({ id, label, hint, children, className = '', ...props }: SelectFieldProps) {
   return (
     <div className="space-y-1.5">
-      <label htmlFor={id} className="block text-sm font-semibold text-slate-700">
+      <label htmlFor={id} className="block text-sm font-semibold text-ink-muted">
         {label}
       </label>
       <select
         id={id}
         aria-describedby={hint ? `${id}-hint` : undefined}
         // text-start, not a physical alignment: in Arabic this must align to the right.
-        className={`w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-start text-base outline-none transition focus:ring-2 focus:ring-brand-500/40 ${className}`}
+        className={`w-full rounded-control border border-slate-300 bg-white px-3 py-2.5 text-start text-base outline-none transition focus-visible:ring-2 focus-visible:ring-brand-600 ${className}`}
         {...props}
       >
         {children}
       </select>
-      {hint && <p id={`${id}-hint`} className="text-xs text-slate-500">{hint}</p>}
+      {hint && <p id={`${id}-hint`} className="text-xs text-ink-subtle">{hint}</p>}
     </div>
   );
 }

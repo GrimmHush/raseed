@@ -2,7 +2,10 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { formatInt, IMPORT_MAX_FILE_BYTES, IMPORT_MAX_ROWS, IMPORT_TEMPLATES, ImportKind, Role, type ImportKindValue, type LocaleValue } from '@raseed/shared';
 import { useAuth } from '../auth/AuthProvider';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
+import { Card } from '../components/ui/Card';
+import { PageHeader } from '../components/ui/PageHeader';
+import { TABLE, TABLE_WRAP, TD, TH } from '../components/ui/table';
 
 const STEPS = [1, 2, 3, 4, 5, 6] as const;
 const RULES = ['dates', 'numbers', 'booleans', 'formulas'] as const;
@@ -11,7 +14,7 @@ const ORDER: ImportKindValue[] = [ImportKind.ITEMS, ImportKind.OPENING_BALANCES,
 /** The kinds whose templates carry company custom field columns (D-041, A6). */
 const WITH_CUSTOM = new Set<ImportKindValue>([ImportKind.ITEMS, ImportKind.MOVEMENTS]);
 
-const SECTION = 'rounded-xl border border-slate-200 bg-white p-4 sm:p-6';
+const SECTION = 'rounded-card border border-slate-200 bg-white p-4 shadow-card sm:p-6';
 
 /**
  * The in-app import guide (HANDOVER section 10): six steps with screenshots in the reader's language,
@@ -29,16 +32,17 @@ export function ImportGuide() {
   const limits = { rows: formatInt(IMPORT_MAX_ROWS, locale), mb: formatInt(IMPORT_MAX_FILE_BYTES / (1024 * 1024), locale) };
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
-        <h1 className="text-2xl font-bold text-slate-900">{t('title')}</h1>
-        <p className="text-slate-700">{t('intro')}</p>
-        {canImport && (
-          <Link to="/imports" className="inline-flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-600">
-            {t('openCentre')}
-          </Link>
-        )}
+        <PageHeader
+          title={t('title')}
+          subtitle={t('intro')}
+          actions={canImport && (
+            <Link to="/imports" className="inline-flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-600">
+              {t('openCentre')}
+            </Link>
+          )}
+        />
 
         <ol aria-label={t('stepsLabel')} className="space-y-6">
           {STEPS.map((n) => {
@@ -46,10 +50,10 @@ export function ImportGuide() {
             return (
               <li key={n} className={SECTION}>
                 <p className="text-sm font-semibold text-brand-700">{t('step', { n: formatInt(n, locale) })}</p>
-                <h2 className="mt-1 text-lg font-bold text-slate-900">{title}</h2>
-                <p className="mt-2 text-slate-700">{t(`steps.${n}.body`)}</p>
+                <h2 className="mt-1 text-lg font-bold text-ink">{title}</h2>
+                <p className="mt-2 text-ink-muted">{t(`steps.${n}.body`)}</p>
                 {n === 3 && (
-                  <ul className="mt-2 list-disc space-y-1 ps-6 text-sm text-slate-700">
+                  <ul className="mt-2 list-disc space-y-1 ps-6 text-sm text-ink-muted">
                     {RULES.map((rule) => <li key={rule}>{t(`steps.3.rules.${rule}`, rule === 'formulas' ? limits : undefined)}</li>)}
                   </ul>
                 )}
@@ -59,72 +63,67 @@ export function ImportGuide() {
                   width={1280}
                   height={800}
                   loading="lazy"
-                  className="mt-4 h-auto w-full rounded-lg border border-slate-200"
+                  className="mt-4 h-auto w-full rounded-control border border-slate-200"
                 />
               </li>
             );
           })}
         </ol>
 
-        <section aria-labelledby="guide-columns" className={`${SECTION} space-y-6`}>
-          <div>
-            <h2 id="guide-columns" className="text-xl font-bold text-slate-900">{t('columns.title')}</h2>
-            <p className="mt-1 text-sm text-slate-700">{t('columns.intro')}</p>
-          </div>
+        <Card title={t('columns.title')} className="space-y-6">
+          <p className="text-sm text-ink-muted">{t('columns.intro')}</p>
           {ORDER.map((kind) => {
             const template = IMPORT_TEMPLATES[kind];
             return (
               <div key={kind} className="space-y-2">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <caption className="pb-2 text-start text-lg font-semibold text-slate-800">{t(`imports:kinds.${kind}`)}</caption>
-                    <thead className="bg-slate-50">
+                <div className={TABLE_WRAP}>
+                  <table className={TABLE}>
+                    <caption className="pb-2 text-start text-lg font-semibold text-ink">{t(`imports:kinds.${kind}`)}</caption>
+                    <thead>
                       <tr>
-                        <th scope="col" className="px-3 py-2 text-start font-semibold text-slate-700">{t('columns.column')}</th>
-                        <th scope="col" className="px-3 py-2 text-start font-semibold text-slate-700">{t('columns.status')}</th>
-                        <th scope="col" className="px-3 py-2 text-start font-semibold text-slate-700">{t('columns.help')}</th>
+                        <th scope="col" className={TH}>{t('columns.column')}</th>
+                        <th scope="col" className={TH}>{t('columns.status')}</th>
+                        <th scope="col" className={TH}>{t('columns.help')}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody>
                       {template.columns.map((c) => (
                         <tr key={c.key}>
-                          <td className="px-3 py-2 align-top font-semibold text-slate-900">
+                          <td className={`${TD} align-top font-semibold`}>
                             <span>{ar ? c.labelAr : c.labelEn}</span>
-                            {c.required && <span aria-hidden="true" className="text-red-700"> *</span>}
+                            {c.required && <span aria-hidden="true" className="text-danger-700"> *</span>}
                           </td>
-                          <td className={`px-3 py-2 align-top ${c.required ? 'font-semibold text-red-800' : 'text-slate-600'}`}>
+                          <td className={`${TD} align-top ${c.required ? 'font-semibold text-danger-700' : 'text-ink-muted'}`}>
                             {c.required ? t('columns.required') : t('columns.optional')}
                           </td>
-                          <td className="px-3 py-2 align-top text-slate-700">{ar ? c.helpAr : c.helpEn}</td>
+                          <td className={`${TD} align-top text-ink-muted`}>{ar ? c.helpAr : c.helpEn}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
-                {template.needsProject && <p className="text-sm text-slate-600">{t('columns.needsProject')}</p>}
-                {WITH_CUSTOM.has(kind) && <p className="text-sm text-slate-600">{t('columns.custom')}</p>}
+                {template.needsProject && <p className="text-sm text-ink-muted">{t('columns.needsProject')}</p>}
+                {WITH_CUSTOM.has(kind) && <p className="text-sm text-ink-muted">{t('columns.custom')}</p>}
               </div>
             );
           })}
-        </section>
+        </Card>
 
-        <section aria-labelledby="guide-notes" className={`${SECTION} space-y-2`}>
-          <h2 id="guide-notes" className="text-xl font-bold text-slate-900">{t('notes.title')}</h2>
-          <ul className="list-disc space-y-1 ps-6 text-slate-700">
+        <Card title={t('notes.title')} className="space-y-2">
+          <ul className="list-disc space-y-1 ps-6 text-ink-muted">
             <li>{t('notes.openingDate')}</li>
             <li>{t('notes.reimport')}</li>
           </ul>
-        </section>
+        </Card>
 
-        <section aria-labelledby="guide-order" className={`${SECTION} space-y-2`}>
-          <h2 id="guide-order" className="text-xl font-bold text-slate-900">{t('order.title')}</h2>
-          <p className="text-slate-700">{t('order.intro')}</p>
-          <ol className="list-decimal space-y-1 ps-6 text-slate-800">
+        <Card title={t('order.title')} className="space-y-2">
+          <p className="text-ink-muted">{t('order.intro')}</p>
+          <ol className="list-decimal space-y-1 ps-6 text-ink">
             {ORDER.map((kind) => <li key={kind}>{t(`imports:kinds.${kind}`)}</li>)}
           </ol>
-          <p className="text-slate-700">{t('order.day')}</p>
-        </section>
+          <p className="text-ink-muted">{t('order.day')}</p>
+        </Card>
       </main>
-    </div>
+    </AppShell>
   );
 }

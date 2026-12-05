@@ -75,6 +75,12 @@ describe('ItemCard', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+  it('has one page heading', async () => {
+    open('STORES_MANAGER', { [CARD]: card([row('m1')], { balance: { ...bal('90', '700', '63000'), provisional: false } }) });
+    await screen.findByTestId('balance-qty');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
   it('carries the balance on the testids the milestone acceptance spec reads', async () => {
     open('STORES_MANAGER', { [CARD]: card([row('m1')], { balance: { ...bal('90', '700', '63000'), provisional: false } }) });
     // Exact text, not a substring: the hook holds the figure and nothing else.

@@ -32,6 +32,8 @@ const LIMIT_KEYS = [
   'AUTH_LOGIN_RATE_TTL',
   'AUTH_SIGNUP_RATE_LIMIT',
   'AUTH_SIGNUP_RATE_TTL',
+  'PUBLIC_RATE_LIMIT',
+  'PUBLIC_RATE_TTL',
 ] as const;
 
 describe('auth rate limiting (D-008)', () => {
@@ -47,6 +49,8 @@ describe('auth rate limiting (D-008)', () => {
     process.env.AUTH_LOGIN_RATE_TTL = '60';
     process.env.AUTH_SIGNUP_RATE_LIMIT = String(SIGNUP_LIMIT);
     process.env.AUTH_SIGNUP_RATE_TTL = '60';
+    process.env.PUBLIC_RATE_LIMIT = '3';
+    process.env.PUBLIC_RATE_TTL = '60';
     resetEnvCache();
     ctx = await createTestApp();
     app = ctx.app;

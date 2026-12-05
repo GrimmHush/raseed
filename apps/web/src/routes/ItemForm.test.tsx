@@ -67,6 +67,12 @@ describe('ItemForm', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+  it('has one page heading', async () => {
+    open('/items/new', {});
+    await screen.findByLabelText('Item code');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
   describe('creating', () => {
     async function fillRequired(u: ReturnType<typeof userEvent.setup>, code = 'cem-01') {
       await u.type(await screen.findByLabelText('Item code'), code);

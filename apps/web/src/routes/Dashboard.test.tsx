@@ -32,6 +32,7 @@ describe('Dashboard', () => {
   };
   beforeEach(async () => {
     localStorage.clear();
+    localStorage.setItem('raseed.locale', 'ar'); // written Arabic-first; the product default is English
     await initI18n();
     fetcher = vi.fn((path: string) => Promise.resolve(path === '/dashboard' ? dashboard : { alerts: [], counts: {} }));
     vi.spyOn(auth, 'useAuth').mockReturnValue({
@@ -40,6 +41,25 @@ describe('Dashboard', () => {
     });
   });
   afterEach(() => vi.restoreAllMocks());
+
+  it('has one page heading', async () => {
+    signIn('MANAGEMENT', 'en');
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    await screen.findByText('1,234,567.50');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
+  it('marks open alerts as a danger tile only when there are some', async () => {
+    await setLocale('en');
+    signIn('MANAGEMENT', 'en');
+    const view = render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect((await screen.findByText('7')).className).toContain('text-danger-700');
+    view.unmount();
+    fetcher.mockImplementation((path: string) => Promise.resolve(path === '/dashboard' ? { ...dashboard, openAlertsCount: 0 } : { alerts: [], counts: {} }));
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    await screen.findByText('1,234,567.50');
+    expect(screen.getByText('Open alerts').nextElementSibling!.className).not.toContain('text-danger-700');
+  });
 
   it('greets the user by name in Arabic', async () => {
     render(<MemoryRouter><Dashboard /></MemoryRouter>);

@@ -31,6 +31,7 @@ const created = reply(201, {
 describe('Signup', () => {
   beforeEach(async () => {
     localStorage.clear();
+    localStorage.setItem('raseed.locale', 'ar'); // written Arabic-first; the product default is English
     await initI18n();
   });
   afterEach(() => vi.unstubAllGlobals());

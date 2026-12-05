@@ -7,6 +7,92 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-066 — Design-kit rules for every screen after the redesign
+
+**Date:** 2026-12-05
+**Status:** Decided (landing page and redesign, Task 12).
+
+**Context.** The redesign gave the app one teal look: tokens in `tailwind.config.ts`, a sidebar and
+drawer shell (`AppShell`), and a small kit in `apps/web/src/components/ui/`. Screens that go around
+the kit would bring back the mixed blues, greys and one-off spacings the redesign removed.
+
+**Decision.** A new or changed screen follows these rules:
+- The page title and its actions come from `PageHeader`. One `<h1>` per page.
+- Grouped content sits in `Card`. Counts and figures use `StatTile`. Empty lists use `EmptyState`.
+- Status and category labels use `Badge`, with a status tone. Nothing hand-rolls a pill.
+- Tables use the class strings in `table.ts` (`TH`, `TD`, `TD_NUM`, and the row and wrapper classes).
+- Dialogs use `Dialog`, not a hand-made overlay.
+- No ad-hoc colours: no hex values, and no raw Tailwind palette classes for status or brand
+  (`bg-red-700`, `text-blue-600`, `text-emerald-800` and the like). Status uses the `danger`, `warning`,
+  `success` and `info` scales; brand uses `brand`, `surface` and `ink`. Neutral `slate-*` is allowed for
+  borders, dividers and quiet backgrounds. Charts use brand teal.
+- Spacing and shape come from the tokens (`rounded-card`, `rounded-control`, `shadow-card`).
+- Logical CSS only (`pnpm lint:rtl`), as before.
+- Browser specs assert token classes (`bg-danger-700`), never palette classes, and find navigation
+  by role and name so they hold at desktop (sidebar) and phone (drawer) widths.
+
+**Consequences.** A reviewer can reject a screen on these rules alone. The kit is the place to change
+the look: a change to a token or a kit component reaches every screen. The kit is not yet enforced by
+a lint rule; that is review work for now.
+
+---
+
+## D-065 — Logged-out `/` is the landing page, for everyone
+
+**Date:** 2026-12-05
+**Status:** Decided (landing page and redesign, Task 6).
+
+**Context.** `/` redirected a visitor without a session to `/login`, so the product had no public face.
+
+**Decision.**
+- `/` mounts `HomeGate`. While the boot-time refresh runs it shows a `Splash` (logo, `role="status"`).
+  A non-null session (an offline snapshot session too) renders `Dashboard` inside the same `RequireAuth`
+  as before, so offline mode behaves as it did. Anyone else sees `Landing`. Every other route keeps `RequireAuth`.
+- The signed-out notice (`SESSION_REPLACED`, `ACCOUNT_INACTIVE`, `UNAUTHENTICATED`) moves with the visitor:
+  Landing shows it as a dismissible warning `Alert` under the top bar, with a Log in link, using the same
+  `errors` text as Login.
+- The PWA `start_url` is `/login`, so an installed app opens at the sign-in screen, not the marketing page.
+- English is the default language (the stored choice still wins); `index.html` carries the English title,
+  description and Open Graph tags.
+- The Arabic landing text (`locales/ar/landing.json`) is a draft written by the implementer. It awaits
+  review by the owner's Arabic-speaking partner before it is treated as final.
+
+**Consequences.** A bookmarked `/` for a logged-out user no longer lands on the login form; the Log in
+link is one click away in the top bar. An unknown path, or a deliberate sign-out while on `/`, now lands a logged-out visitor on Landing (the
+`*` route redirects to `/`). Every other protected route still redirects to `/login` through `RequireAuth`.
+The pricing section is Task 7 (D-064).
+
+---
+
+## D-064 — The landing page reads prices from a public endpoint with its own throttle bucket
+
+**Date:** 2026-12-04
+**Status:** Decided (landing page and redesign, Task 2).
+
+**Context.** The public landing page shows a pricing section. Prices live in the `plans` table, never
+in constants, and until now only `GET /billing/plans` served them, behind a session. A visitor has
+none. The `plans` table has no RLS (migration m0_rls) and holds no tenant data.
+
+**Decision.** Add `GET /public/plans` (`@Public()`, `{ plans: BillingPlan[] }`, same shape and order
+as `GET /billing/plans`; `planView` moved to `billing/plan-view.ts` so both share it). It reads through
+`PrismaService.raw`, never `unsafeCrossTenantAuth`. It is throttled on a third named bucket, `public`
+(`PUBLIC_RATE_LIMIT` / `PUBLIC_RATE_TTL`, default 60 requests per 60 s per client IP). Login, signup
+and the platform-admin login skip it, and `/public/plans` skips theirs.
+
+**Why its own bucket.** The buckets are keyed on `req.ip`, so people behind one office address share
+them. A page that is open to the world and fetches on every visit must not use up that address's login
+attempts (10 per 60 s), and a burst of failed logins must not take the price list away. The default is
+generous because a reload or two per visitor is normal and the response is a few hundred bytes of
+public data.
+
+**Consequences.**
+- Every route that uses `ThrottlerGuard` must now skip the buckets it does not use, including the
+  third one. A new throttled route that forgets `[PUBLIC_THROTTLER]: true` would also spend public reads.
+- The buckets are per process like the others (D-008). The landing page must stay readable when this
+  endpoint fails or answers 429; it shows plan names and limits without prices.
+
+---
+
 ## D-063 — The platform admin's sign-in log line keeps its IP: a deliberate §13 exception (M7, Ruling T9-a)
 
 **Date:** 2026-12-04

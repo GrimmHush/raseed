@@ -40,6 +40,12 @@ describe('CompanySettings', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+  it('has one page heading', async () => {
+    open({ '/company': reply(200, company()) });
+    await screen.findByLabelText('Timezone');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
   it('management saves a timezone and the session takes it at once', async () => {
     const mock = open({
       '/company': (init) => (init.method === 'PATCH' ? reply(200, company({ timezone: 'Asia/Dubai' })) : reply(200, company())),

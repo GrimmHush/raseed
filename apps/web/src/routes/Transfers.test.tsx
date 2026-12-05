@@ -38,6 +38,12 @@ describe('Transfers list', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it('has one page heading', async () => {
+    open('STOREKEEPER', { '/transfers?direction=incoming': page(row()), '/transfers?direction=outgoing': page() });
+    await screen.findByText('In transit');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
   it('a storekeeper has Incoming and Outgoing tabs and no All tab', async () => {
     const mock = open('STOREKEEPER', { '/transfers?direction=incoming': page(row()), '/transfers?direction=outgoing': page() });
     expect(await screen.findByText('In transit')).toBeInTheDocument();
@@ -61,7 +67,7 @@ describe('Transfers list', () => {
     });
     const badge = await screen.findByText(/ناقص/);
     expect(badge.textContent).toBe('ناقص 1,234.50');
-    expect(badge.className).toContain('bg-red-100');
+    expect(badge.className).toContain('bg-danger-50');
     expect(badge.textContent).not.toMatch(/[٠-٩]/);
   });
 
@@ -69,8 +75,8 @@ describe('Transfers list', () => {
     open('MANAGEMENT', {
       '/transfers': page(row({ id: 'a' }), row({ id: 'b', status: 'RECEIVED' }), row({ id: 'c', status: 'CANCELLED' })),
     });
-    await waitFor(() => expect(screen.getByText('In transit').className).toContain('amber'));
-    expect(screen.getByText('Received').className).toContain('emerald');
+    await waitFor(() => expect(screen.getByText('In transit').className).toContain('warning'));
+    expect(screen.getByText('Received').className).toContain('success');
     expect(screen.getByText('Cancelled').className).toContain('slate');
   });
 });

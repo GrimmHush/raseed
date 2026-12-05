@@ -250,7 +250,7 @@ test.describe.serial('M2: transfers and approved corrections, in Arabic', () => 
 
       // The received transfer: the short line stays highlighted, with the server's short quantity and value.
       const shortRow = page.getByRole('row').filter({ hasText: ITEM_CODE });
-      await expect(shortRow).toHaveClass(/bg-red-50/);
+      await expect(shortRow).toHaveClass(/bg-danger-50/);
       // Item, sent, received, short, short value.
       const cells = shortRow.getByRole('cell');
       await expect(cells.nth(2)).toContainText('35');
@@ -265,7 +265,7 @@ test.describe.serial('M2: transfers and approved corrections, in Arabic', () => 
       await page.getByRole('link', { name: arCommon.nav.transfers }).click();
       const badge = page.getByRole('list').getByText(shortBadge, { exact: true });
       await expect(badge).toBeVisible();
-      await expect(badge).toHaveClass(/bg-red-100/);
+      await expect(badge).toHaveClass(/bg-danger-50/);
     });
 
     await test.step('A holds 60 and B holds 35, both at A\'s unit cost', async () => {

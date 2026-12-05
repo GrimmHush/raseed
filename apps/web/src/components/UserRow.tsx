@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ProjectStatus, type RoleValue, Role } from '@raseed/shared';
 import type { Project, User } from '../api/queries';
+import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { SelectField } from './ui/SelectField';
 
@@ -51,14 +52,12 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 space-y-0.5">
           <div className="flex flex-wrap items-center gap-2">
-            <bdi className="font-semibold text-slate-900">{user.name}</bdi>
+            <bdi className="font-semibold text-ink">{user.name}</bdi>
             {!user.active && (
-              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
-                {t('settings:users.inactive')}
-              </span>
+              <Badge tone="neutral">{t('settings:users.inactive')}</Badge>
             )}
           </div>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-ink-muted">
             {t(`settings:users.roles.${user.role}`)}
             {contact && <> · <bdi>{contact}</bdi></>}
           </p>
