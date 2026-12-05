@@ -22,13 +22,17 @@ import { useApi } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { useSubscription } from '../auth/useSubscription';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
+import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { PageHeader } from '../components/ui/PageHeader';
+import { TABLE, TABLE_WRAP, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
 
 /** M-Pesa confirmation is polled every 3 s for up to 2 minutes (D-054). */
 export const POLL_INTERVAL_MS = 3000;
@@ -58,8 +62,6 @@ interface DowngradeBlock {
   projects?: { id: string; name: string }[];
   seatOverflows?: { projectId: string; used: number; total: number }[];
 }
-
-const sectionClass = 'space-y-3 rounded-xl border border-slate-200 bg-white p-4';
 
 /** Management's billing page (D-054). It shows and starts; every rule is the server's. */
 export function Billing() {
@@ -218,7 +220,7 @@ export function Billing() {
     );
   }
   if (!summary || !plans) {
-    return <Shell title={t('billing:page.title')}><p className="text-slate-600">{t('billing:page.loading')}</p></Shell>;
+    return <Shell title={t('billing:page.title')}><p className="text-ink-muted">{t('billing:page.loading')}</p></Shell>;
   }
 
   const sub = summary.subscription;
@@ -253,11 +255,12 @@ export function Billing() {
         />
       )}
 
-      <section aria-labelledby="bill-summary" className={sectionClass}>
-        <h2 id="bill-summary" className="text-lg font-bold text-slate-900">{t('billing:summary.title')}</h2>
+      <Card title={t('billing:summary.title')} className="space-y-3">
         <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
           <Item label={t('billing:summary.status')} testId="billing-status">
-            {t(`billing:status.${status}`)}
+            <Badge tone={status === SubscriptionStatus.ACTIVE ? 'success' : status === SubscriptionStatus.TRIALING ? 'info' : status === SubscriptionStatus.GRACE ? 'warning' : 'danger'}>
+              {t(`billing:status.${status}`)}
+            </Badge>
             {sub.daysLeft !== null && <> · <span>{t('billing:daysLeft', { count: sub.daysLeft })}</span></>}
           </Item>
           <Item label={t('billing:summary.plan')} testId="billing-plan">
@@ -274,8 +277,8 @@ export function Billing() {
           </Item>
         </dl>
         <div>
-          <h3 className="text-sm font-semibold text-slate-700">{t('billing:summary.seats')}</h3>
-          <ul className="mt-1 space-y-1 text-sm text-slate-700">
+          <h3 className="text-sm font-semibold text-ink">{t('billing:summary.seats')}</h3>
+          <ul className="mt-1 space-y-1 text-sm text-ink">
             {summary.usage.seats.map((seat) => (
               <li key={seat.projectId}>
                 <bdi>{seat.name}</bdi>: {t('billing:summary.seatUsage', { used: formatInt(seat.used, locale), total: formatInt(seat.total, locale) })}
@@ -283,14 +286,13 @@ export function Billing() {
             ))}
           </ul>
         </div>
-      </section>
+      </Card>
 
-      <section aria-labelledby="bill-renew" className={sectionClass}>
-        <h2 id="bill-renew" className="text-lg font-bold text-slate-900">{t('billing:renew.title')}</h2>
-        <p className="text-sm text-slate-600">{t('billing:renew.body')}</p>
+      <Card title={t('billing:renew.title')} className="space-y-3">
+        <p className="text-sm text-ink-muted">{t('billing:renew.body')}</p>
         {openRenewal && (
           <div className="space-y-2 rounded-lg border border-brand-200 bg-brand-50 p-3">
-            <p className="text-sm text-slate-800">
+            <p className="text-sm text-ink">
               {t('billing:renew.openInvoice', { number: openRenewal.displayNumber, amount: kes(openRenewal.amountKes) })}
             </p>
             <Button
@@ -309,34 +311,32 @@ export function Billing() {
         >
           {t('billing:actions.renewNow')}
         </Button>
-      </section>
+      </Card>
 
       {pending && (
-        <section aria-labelledby="bill-quote" className={`${sectionClass} border-brand-300`}>
-          <h2 id="bill-quote" className="text-lg font-bold text-slate-900">{pending.title}</h2>
-          <p className="text-slate-800">{pending.amountText}</p>
+        <Card title={pending.title} className="space-y-3 !border-brand-300">
+          <p className="text-ink">{pending.amountText}</p>
           <div className="flex flex-wrap gap-2">
             <Button writes loading={busy} onClick={() => void confirmPending()}>{t('billing:quote.confirm')}</Button>
             <Button variant="ghost" onClick={() => setPending(null)}>{t('billing:quote.dismiss')}</Button>
           </div>
-        </section>
+        </Card>
       )}
 
-      <section aria-labelledby="bill-plans" className={sectionClass}>
-        <h2 id="bill-plans" className="text-lg font-bold text-slate-900">{t('billing:table.title')}</h2>
+      <Card title={t('billing:table.title')} className="space-y-3">
         <ReadOnlyReason />
         {blocked && <DowngradeBlocked block={blocked} summary={summary} />}
-        <div className="overflow-x-auto">
-          <table aria-label={t('billing:table.title')} className="w-full text-sm">
+        <div className={TABLE_WRAP}>
+          <table aria-label={t('billing:table.title')} className={TABLE}>
             <thead>
-              <tr className="text-slate-600">
-                <th scope="col" className="p-2 text-start">{t('billing:table.plan')}</th>
-                <th scope="col" className="p-2 text-start">{t('billing:table.monthly')}</th>
-                <th scope="col" className="p-2 text-start">{t('billing:table.annual')}</th>
-                <th scope="col" className="p-2 text-start">{t('billing:table.projects')}</th>
-                <th scope="col" className="p-2 text-start">{t('billing:table.seats')}</th>
-                <th scope="col" className="p-2 text-start">{t('billing:table.extraSeat')}</th>
-                <th scope="col" className="p-2 text-start"><span className="sr-only">{t('billing:table.actions')}</span></th>
+              <tr>
+                <th scope="col" className={TH}>{t('billing:table.plan')}</th>
+                <th scope="col" className={TH_NUM}>{t('billing:table.monthly')}</th>
+                <th scope="col" className={TH_NUM}>{t('billing:table.annual')}</th>
+                <th scope="col" className={TH_NUM}>{t('billing:table.projects')}</th>
+                <th scope="col" className={TH_NUM}>{t('billing:table.seats')}</th>
+                <th scope="col" className={TH_NUM}>{t('billing:table.extraSeat')}</th>
+                <th scope="col" className={TH}><span className="sr-only">{t('billing:table.actions')}</span></th>
               </tr>
             </thead>
             <tbody>
@@ -344,17 +344,17 @@ export function Billing() {
                 const isCurrent = plan.id === sub.planId;
                 const larger = plan.monthlyPriceKes > current.monthlyPriceKes;
                 return (
-                  <tr key={plan.id} className="border-t border-slate-100">
-                    <th scope="row" className="p-2 text-start font-semibold">
+                  <tr key={plan.id}>
+                    <th scope="row" className={`${TD} text-start font-semibold`}>
                       {planName(plan.id)}
-                      {isCurrent && <span className="ms-2 rounded bg-brand-50 px-1.5 text-xs text-brand-700">{t('billing:table.current')}</span>}
+                      {isCurrent && <span className="ms-2"><Badge tone="info">{t('billing:table.current')}</Badge></span>}
                     </th>
-                    <td className="p-2 tabular-nums">{kes(plan.monthlyPriceKes)}</td>
-                    <td className="p-2 tabular-nums">{kes(plan.annualPriceKes)}</td>
-                    <td className="p-2 tabular-nums">{plan.maxProjects === null ? t('billing:table.unlimited') : formatInt(plan.maxProjects, locale)}</td>
-                    <td className="p-2 tabular-nums">{formatInt(plan.seatsPerProject, locale)}</td>
-                    <td className="p-2 tabular-nums">{kes(plan.extraSeatPriceKes)}</td>
-                    <td className="p-2">
+                    <td className={TD_NUM}>{kes(plan.monthlyPriceKes)}</td>
+                    <td className={TD_NUM}>{kes(plan.annualPriceKes)}</td>
+                    <td className={TD_NUM}>{plan.maxProjects === null ? t('billing:table.unlimited') : formatInt(plan.maxProjects, locale)}</td>
+                    <td className={TD_NUM}>{formatInt(plan.seatsPerProject, locale)}</td>
+                    <td className={TD_NUM}>{kes(plan.extraSeatPriceKes)}</td>
+                    <td className={TD}>
                       {trialing && !isCurrent && (
                         <Button writes loading={busy} onClick={() => void choosePlan(plan.id)}>{t('billing:actions.choose')}</Button>
                       )}
@@ -374,15 +374,14 @@ export function Billing() {
             </tbody>
           </table>
         </div>
-      </section>
+      </Card>
 
       {(trialing || active) && (
-        <section aria-labelledby="bill-seats" className={sectionClass}>
-          <h2 id="bill-seats" className="text-lg font-bold text-slate-900">{t('billing:seats.title')}</h2>
-          {trialing && <p className="text-sm text-slate-700">{t('billing:seats.trialNote')}</p>}
+        <Card title={t('billing:seats.title')} className="space-y-3">
+          {trialing && <p className="text-sm text-ink">{t('billing:seats.trialNote')}</p>}
           {active && (
             <>
-              <p className="text-sm text-slate-600">{t('billing:seats.price', { price: kes(current.extraSeatPriceKes) })}</p>
+              <p className="text-sm text-ink-muted">{t('billing:seats.price', { price: kes(current.extraSeatPriceKes) })}</p>
               <ReadOnlyReason />
               <ul className="space-y-3">
                 {summary.usage.seats.map((seat) => (
@@ -414,35 +413,38 @@ export function Billing() {
               </ul>
             </>
           )}
-        </section>
+        </Card>
       )}
 
-      <section aria-labelledby="bill-invoices" className={sectionClass}>
-        <h2 id="bill-invoices" className="text-lg font-bold text-slate-900">{t('billing:invoices.title')}</h2>
+      <Card title={t('billing:invoices.title')} className="space-y-3">
         {invoices.length === 0 ? (
-          <p className="text-sm text-slate-600">{t('billing:invoices.none')}</p>
+          <p className="text-sm text-ink-muted">{t('billing:invoices.none')}</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table aria-label={t('billing:invoices.title')} className="w-full text-sm">
+          <div className={TABLE_WRAP}>
+            <table aria-label={t('billing:invoices.title')} className={TABLE}>
               <thead>
-                <tr className="text-slate-600">
-                  <th scope="col" className="p-2 text-start">{t('billing:invoices.number')}</th>
-                  <th scope="col" className="p-2 text-start">{t('billing:invoices.description')}</th>
-                  <th scope="col" className="p-2 text-start">{t('billing:invoices.date')}</th>
-                  <th scope="col" className="p-2 text-start">{t('billing:invoices.amount')}</th>
-                  <th scope="col" className="p-2 text-start">{t('billing:invoices.status')}</th>
-                  <th scope="col" className="p-2" />
+                <tr>
+                  <th scope="col" className={TH}>{t('billing:invoices.number')}</th>
+                  <th scope="col" className={TH}>{t('billing:invoices.description')}</th>
+                  <th scope="col" className={TH}>{t('billing:invoices.date')}</th>
+                  <th scope="col" className={TH_NUM}>{t('billing:invoices.amount')}</th>
+                  <th scope="col" className={TH}>{t('billing:invoices.status')}</th>
+                  <th scope="col" className={TH} />
                 </tr>
               </thead>
               <tbody>
                 {invoices.map((inv) => (
-                  <tr key={inv.id} className="border-t border-slate-100">
-                    <th scope="row" className="p-2 text-start font-semibold"><bdi>{inv.displayNumber}</bdi></th>
-                    <td className="p-2"><bdi>{inv.description}</bdi></td>
-                    <td className="p-2 tabular-nums">{day(inv.createdAt)}</td>
-                    <td className="p-2 tabular-nums">{kes(inv.amountKes)}</td>
-                    <td className="p-2">{t(`billing:invoices.status_${inv.status}`)}</td>
-                    <td className="p-2">
+                  <tr key={inv.id}>
+                    <th scope="row" className={`${TD} text-start font-semibold`}><bdi>{inv.displayNumber}</bdi></th>
+                    <td className={TD}><bdi>{inv.description}</bdi></td>
+                    <td className={TD}>{day(inv.createdAt)}</td>
+                    <td className={TD_NUM}>{kes(inv.amountKes)}</td>
+                    <td className={TD}>
+                      <Badge tone={inv.status === InvoiceStatus.PAID ? 'success' : inv.status === InvoiceStatus.OPEN ? 'warning' : 'neutral'}>
+                        {t(`billing:invoices.status_${inv.status}`)}
+                      </Badge>
+                    </td>
+                    <td className={TD}>
                       {inv.status === InvoiceStatus.OPEN && (
                         <Button aria-label={t('billing:invoices.payLabel', { number: inv.displayNumber })} onClick={() => openPay(inv)}>
                           {t('billing:invoices.pay')}
@@ -455,12 +457,11 @@ export function Billing() {
             </table>
           </div>
         )}
-      </section>
+      </Card>
 
       {!cancelled && (
-        <section aria-labelledby="bill-cancel" className={sectionClass}>
-          <h2 id="bill-cancel" className="text-lg font-bold text-slate-900">{t('billing:cancel.title')}</h2>
-          <p className="text-sm text-slate-600">{t('billing:cancel.warning')}</p>
+        <Card title={t('billing:cancel.title')} className="space-y-3">
+          <p className="text-sm text-ink-muted">{t('billing:cancel.warning')}</p>
           <Field id="cancel-confirm" label={t('billing:cancel.confirmLabel', { name: session.company.name })}>
             <Input value={typedName} onChange={(e) => setTypedName(e.target.value)} autoComplete="off" />
           </Field>
@@ -471,23 +472,22 @@ export function Billing() {
           >
             {t('billing:cancel.button')}
           </Button>
-        </section>
+        </Card>
       )}
 
       {cancelled && (
-        <section aria-labelledby="bill-export" className={sectionClass}>
-          <h2 id="bill-export" className="text-lg font-bold text-slate-900">{t('billing:export.title')}</h2>
+        <Card title={t('billing:export.title')} className="space-y-3">
           {sub.exportUsed ? (
-            <p className="text-sm text-slate-700">{t('billing:export.used')}</p>
+            <p className="text-sm text-ink">{t('billing:export.used')}</p>
           ) : sub.exportRequestedAt ? (
-            <p className="text-sm text-slate-700">{t('billing:export.requested')}</p>
+            <p className="text-sm text-ink">{t('billing:export.requested')}</p>
           ) : (
             <>
-              <p className="text-sm text-slate-600">{t('billing:export.intro')}</p>
+              <p className="text-sm text-ink-muted">{t('billing:export.intro')}</p>
               <Button loading={busy} onClick={() => void requestExport()}>{t('billing:export.request')}</Button>
             </>
           )}
-        </section>
+        </Card>
       )}
     </Shell>
   );
@@ -495,21 +495,20 @@ export function Billing() {
 
 function Shell({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-4xl space-y-6 p-4 sm:p-6">
-        <h1 className="text-2xl font-bold text-slate-900">{title}</h1>
+        <PageHeader title={title} />
         {children}
       </main>
-    </div>
+    </AppShell>
   );
 }
 
 function Item({ label, testId, children }: { label: string; testId: string; children: ReactNode }) {
   return (
     <div>
-      <dt className="text-xs font-semibold text-slate-500">{label}</dt>
-      <dd data-testid={testId} className="text-slate-900">{children}</dd>
+      <dt className="text-xs font-semibold text-ink-subtle">{label}</dt>
+      <dd data-testid={testId} className="text-ink">{children}</dd>
     </div>
   );
 }
@@ -554,7 +553,7 @@ function DowngradeBlocked({ block, summary }: { block: DowngradeBlock; summary: 
   const locale = i18n.language as LocaleValue;
   const nameOf = (projectId: string) => summary.usage.seats.find((s) => s.projectId === projectId)?.name ?? projectId;
   return (
-    <div data-testid="downgrade-blocked" className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+    <div data-testid="downgrade-blocked" className="space-y-2 rounded-lg border border-warning-700/30 bg-warning-50 p-3 text-sm text-warning-700">
       <p>{t('errors:PLAN_DOWNGRADE_BLOCKED')}</p>
       {block.activeProjects !== undefined && block.maxProjects != null && (
         <p>{t('billing:downgrade.projectsCount', { active: formatInt(block.activeProjects, locale), max: formatInt(block.maxProjects, locale) })}</p>
@@ -666,13 +665,12 @@ function PayPanel({ invoice, kes, returning = false, onClose, onPaid }: {
 
   const label = t('billing:pay.region', { number: invoice.displayNumber });
   return (
-    <section aria-label={label} className="space-y-3 rounded-xl border border-brand-300 bg-white p-4">
-      <h2 className="text-lg font-bold text-slate-900">{label}</h2>
-      <p className="text-slate-800">{t('billing:pay.amount', { amount: kes(invoice.amountKes) })}</p>
+    <Card title={label} className="space-y-3 !border-brand-300">
+      <p className="text-ink">{t('billing:pay.amount', { amount: kes(invoice.amountKes) })}</p>
       {phase === 'form' && (
         <form onSubmit={(e) => void submit(e)} className="space-y-3" noValidate>
           <fieldset className="flex flex-wrap gap-4">
-            <legend className="mb-1 text-sm font-semibold text-slate-700">{t('billing:pay.method')}</legend>
+            <legend className="mb-1 text-sm font-semibold text-ink">{t('billing:pay.method')}</legend>
             {(['MPESA', 'CARD'] as const).map((m) => (
               <label key={m} className="flex min-h-11 items-center gap-2">
                 <input type="radio" name={`method-${invoice.id}`} checked={method === m} onChange={() => setMethod(m)} />
@@ -697,10 +695,10 @@ function PayPanel({ invoice, kes, returning = false, onClose, onPaid }: {
           </div>
         </form>
       )}
-      {phase === 'waiting' && <p role="status" className="text-slate-700">{t(returning ? 'billing:pay.confirming' : 'billing:pay.waiting')}</p>}
+      {phase === 'waiting' && <p role="status" className="text-ink">{t(returning ? 'billing:pay.confirming' : 'billing:pay.waiting')}</p>}
       {phase === 'paid' && (
         <>
-          <p role="status" className="font-semibold text-green-800">{t('billing:pay.paid')}</p>
+          <p role="status" className="font-semibold text-success-700">{t('billing:pay.paid')}</p>
           <Button variant="ghost" onClick={onClose}>{t('billing:pay.close')}</Button>
         </>
       )}
@@ -710,6 +708,6 @@ function PayPanel({ invoice, kes, returning = false, onClose, onPaid }: {
           <Button variant="ghost" onClick={onClose}>{t('billing:pay.close')}</Button>
         </>
       )}
-    </section>
+    </Card>
   );
 }

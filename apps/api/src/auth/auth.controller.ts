@@ -6,7 +6,7 @@ import { AllowWhenReadOnly } from '../billing/subscription-access.decorators';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { getEnv } from '../config/env';
 import { AuthService, type AuthResult } from './auth.service';
-import { LOGIN_THROTTLER, SIGNUP_THROTTLER } from './auth.throttle';
+import { LOGIN_THROTTLER, PUBLIC_THROTTLER, SIGNUP_THROTTLER } from './auth.throttle';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { Public } from './decorators/public.decorator';
 
@@ -26,7 +26,7 @@ export class AuthController {
   @Public()
   @Post('signup')
   @UseGuards(ThrottlerGuard)
-  @SkipThrottle({ [LOGIN_THROTTLER]: true })
+  @SkipThrottle({ [LOGIN_THROTTLER]: true, [PUBLIC_THROTTLER]: true })
   @UsePipes(new ZodValidationPipe(signupSchema))
   async signup(
     @Body() body: SignupInput,
@@ -43,7 +43,7 @@ export class AuthController {
   @Post('login')
   @HttpCode(200)
   @UseGuards(ThrottlerGuard)
-  @SkipThrottle({ [SIGNUP_THROTTLER]: true })
+  @SkipThrottle({ [SIGNUP_THROTTLER]: true, [PUBLIC_THROTTLER]: true })
   @UsePipes(new ZodValidationPipe(loginSchema))
   async login(
     @Body() body: LoginInput,

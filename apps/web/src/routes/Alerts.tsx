@@ -5,10 +5,13 @@ import { AlertType, formatInt, formatMoney, formatQty, type LocaleValue } from '
 import { useApi, type AlertRow } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { displayName } from '../components/itemName';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { EmptyState } from '../components/ui/EmptyState';
+import { PageHeader } from '../components/ui/PageHeader';
 
 const KNOWN: readonly string[] = Object.values(AlertType);
 
@@ -89,31 +92,29 @@ export function Alerts() {
   };
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
-        <h1 className="text-2xl font-bold text-slate-900">{t('alerts:title')}</h1>
-        <p className="text-sm text-slate-600">{t('alerts:intro')}</p>
+        <PageHeader title={t('alerts:title')} subtitle={t('alerts:intro')} />
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
             <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
           </div>
         )}
-        {alerts && alerts.length === 0 && <p className="text-slate-600">{t('alerts:empty')}</p>}
+        {alerts && alerts.length === 0 && <Card><EmptyState title={t('alerts:empty')} /></Card>}
         {[...groups.entries()].filter(([, rows]) => rows.length > 0).map(([type, rows]) => (
-          <section key={type} data-testid="alert-group" aria-labelledby={`alert-h-${type}`} className="space-y-2">
-            <h2 id={`alert-h-${type}`} className="text-lg font-semibold text-red-800">
+          <section key={type} data-testid="alert-group" aria-labelledby={`alert-h-${type}`} className="space-y-2 rounded-card border border-slate-200 bg-white p-4 shadow-card">
+            <h2 id={`alert-h-${type}`} className="text-base font-semibold text-danger-700">
               {KNOWN.includes(type) ? t(`alerts:types.${type}`) : t('alerts:unknownType', { type })}
               <span className="ms-2 text-sm tabular-nums">({rows.length})</span>
             </h2>
-            <ul className="divide-y divide-red-100 rounded-xl border border-red-300 bg-red-50">
+            <ul className="divide-y divide-danger-50 rounded-control border border-danger-50 bg-danger-50">
               {rows.map((a, i) => {
                 const to = targetOf(a);
                 const name = a.itemId ? displayName({ nameEn: a.itemNameEn ?? null, nameAr: a.itemNameAr ?? null }, locale) : '';
                 const label = a.itemCode ? `${a.itemCode}${name ? ` ${name}` : ''}` : name || t('alerts:open');
                 return (
-                  <li key={i} data-testid="alert-row" className="px-3 py-2.5 text-sm text-red-900">
+                  <li key={i} data-testid="alert-row" className="px-3 py-2.5 text-sm text-danger-700">
                     <div className="space-y-0.5">
                       {to ? (
                         <Link to={to} className="font-semibold underline"><bdi>{label}</bdi></Link>
@@ -129,6 +130,6 @@ export function Alerts() {
           </section>
         ))}
       </main>
-    </div>
+    </AppShell>
   );
 }

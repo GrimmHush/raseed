@@ -1,0 +1,48 @@
+{
+  "nav": { "label": "Sections", "features": "Features", "pricing": "Pricing", "login": "Log in", "trial": "Start free trial" },
+  "notice": { "dismiss": "Dismiss this message" },
+  "hero": {
+    "title": "Know what's in every site store, right now.",
+    "body": "Raseed tracks materials across all your projects and warehouses. Storekeepers record movements on their phones, even with no signal. Management sees live stock and value everywhere.",
+    "cta": "Start your 7-day free trial",
+    "small": "No card needed · English and Arabic"
+  },
+  "preview": {
+    "stockValue": "Stock value",
+    "projects": "Projects",
+    "alerts": "Open alerts",
+    "byProject": "Value by project"
+  },
+  "features": {
+    "offline": { "title": "Works offline on site", "body": "Receipts and issues are saved on the phone and sync when the signal comes back." },
+    "transfers": { "title": "Transfers between projects", "body": "Send materials from one store to another and track them until they arrive." },
+    "reports": { "title": "Reports in PDF and Excel", "body": "Stock, value and movement reports per project, in English or Arabic." },
+    "alerts": { "title": "Low-stock alerts", "body": "Set minimums per project and see what needs ordering before work stops." },
+    "imports": { "title": "Bring your Excel sheets", "body": "Import your item list and history from spreadsheets in a few steps." },
+    "roles": { "title": "A role for everyone", "body": "Storekeepers, stores manager and management each see what they need." }
+  },
+  "plans": { "BASIC": "Basic", "PROFESSIONAL": "Professional", "ENTERPRISE": "Enterprise" },
+  "pricing": {
+    "title": "Pricing",
+    "twoMonthsFree": "Pay annually and get 2 months free.",
+    "intervalLabel": "Billing period",
+    "monthly": "Monthly",
+    "annual": "Annual",
+    "popular": "Popular",
+    "price": "KES {{amount}}",
+    "perMonth": "per month",
+    "perYear": "per year",
+    "oneProject": "1 project",
+    "upToProjects": "Up to {{n}} projects",
+    "unlimitedProjects": "Unlimited projects",
+    "seats": "{{n}} users per project",
+    "extraSeat": "Extra users: KES {{price}} per user per month",
+    "unavailable": "See current prices after you sign up."
+  },
+  "final": { "title": "Ready to see your stores clearly?", "cta": "Start free trial" },
+  "footer": { "rights": "© {{year}} {{name}}" },
+  "meta": {
+    "title": "Raseed: construction stores and inventory, online and offline",
+    "description": "Track materials across every project and warehouse. Works offline on site, in English and Arabic. 7-day free trial."
+  }
+}

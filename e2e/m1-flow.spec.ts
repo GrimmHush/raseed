@@ -39,6 +39,16 @@ async function expectNoHorizontalScroll(page: Page, where: string): Promise<void
   expect.soft(scrollWidth, `${where} scrolls sideways at ${PHONE.width}px`).toBeLessThanOrEqual(clientWidth);
 }
 
+/**
+ * Follows a main-navigation link. Below the lg breakpoint the links live in a drawer behind the
+ * menu button; at desktop width the sidebar is always there, so the button is not rendered visible.
+ */
+async function goTo(page: Page, name: string): Promise<void> {
+  const menu = page.getByRole('button', { name: arCommon.nav.open, exact: true });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole('link', { name, exact: true }).click();
+}
+
 interface Entry {
   /** The type as the select offers it, in Arabic. */
   type: string;
@@ -119,7 +129,7 @@ test('a company can go from signup to a valued item card in Arabic', async ({ pa
     // ignores Escape, backdrop clicks and any close button, and asks before an unload:
     // read it, tick the confirmation, press Done. Never navigate while it is open.
     const dialog = page.getByRole('dialog');
-    temporaryPassword = (await dialog.locator('#temporary-password-body code').innerText()).trim();
+    temporaryPassword = (await dialog.locator('code').innerText()).trim();
     expect(temporaryPassword).toHaveLength(16);
     await dialog.getByLabel(arSettings.users.password.confirm, { exact: true }).check();
     await dialog.getByRole('button', { name: arSettings.users.password.done, exact: true }).click();
@@ -143,7 +153,7 @@ test('a company can go from signup to a valued item card in Arabic', async ({ pa
   });
 
   await test.step('the stores manager adds the category and CEMENT-01', async () => {
-    await page.getByRole('link', { name: arCommon.nav.items }).click();
+    await goTo(page, arCommon.nav.items);
     await page.getByLabel(arCatalog.form.nameEn, { exact: true }).fill('Cement');
     await page.getByLabel(arCatalog.form.nameAr, { exact: true }).fill(CATEGORY_AR);
     await page.getByRole('button', { name: arCatalog.categories.add }).click();
@@ -174,7 +184,7 @@ test('a company can go from signup to a valued item card in Arabic', async ({ pa
   });
 
   await test.step('the item card values what is left', async () => {
-    await page.getByRole('link', { name: arCommon.nav.items }).click();
+    await goTo(page, arCommon.nav.items);
     await page
       .getByRole('link', { name: interpolate(arCatalog.cardLabel, { code: ITEM_CODE }), exact: true })
       .click();
@@ -204,7 +214,7 @@ test('a company can go from signup to a valued item card in Arabic', async ({ pa
     // Section 14: most of the pilot customer's receipts arrive with no price at all.
     await enterMovement(page, { type: arMovements.types.RECEIPT, qty: '10', available: '90' });
 
-    await page.getByRole('link', { name: arCommon.nav.items }).click();
+    await goTo(page, arCommon.nav.items);
     await page
       .getByRole('link', { name: interpolate(arCatalog.cardLabel, { code: ITEM_CODE }), exact: true })
       .click();

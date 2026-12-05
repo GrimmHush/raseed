@@ -28,6 +28,8 @@ describe('parseEnv', () => {
     expect(env.AUTH_LOGIN_RATE_TTL).toBe(60);
     expect(env.AUTH_SIGNUP_RATE_LIMIT).toBe(5);
     expect(env.AUTH_SIGNUP_RATE_TTL).toBe(900);
+    expect(env.PUBLIC_RATE_LIMIT).toBe(60);
+    expect(env.PUBLIC_RATE_TTL).toBe(60);
   });
 
   it('reads the auth rate limits from the environment', () => {

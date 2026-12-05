@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink } from 'react-router-dom';
+import {
+  ArrowLeftRight, Bell, Boxes, Building2, ClipboardList, FileBarChart, FileClock, FolderKanban, LayoutDashboard,
+  Package, PencilLine, Receipt, Settings2, Truck, Upload, Users,
+  type LucideIcon,
+} from 'lucide-react';
 import { COMPANY_WIDE_ROLES, formatInt, Role, type LocaleValue } from '@raseed/shared';
 import { useApi } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
@@ -11,33 +16,37 @@ export interface NavEntry {
   labelKey: string;
   /** Absent means every signed-in role. */
   roles?: readonly string[];
+  /** `settings` entries sit under their own heading in the sidebar and drawer. */
+  group: 'main' | 'settings';
+  icon: LucideIcon;
 }
 
 // Mirrors who the API lets in (HANDOVER section 4). Hiding a link is a courtesy:
 // the API refusal is the guarantee, and the routes behind these links do not
 // rely on this list.
 export const NAV_ENTRIES: readonly NavEntry[] = [
-  { to: '/', labelKey: 'nav.dashboard' },
-  { to: '/items', labelKey: 'nav.items' },
-  { to: '/movements/new', labelKey: 'nav.movements', roles: [Role.STOREKEEPER, Role.STORES_MANAGER] },
-  { to: '/transfers', labelKey: 'nav.transfers' },
-  { to: '/plan', labelKey: 'nav.plan' },
-  { to: '/assets', labelKey: 'nav.assets' },
-  { to: '/alerts', labelKey: 'nav.alerts' },
+  { to: '/', labelKey: 'nav.dashboard', group: 'main', icon: LayoutDashboard },
+  { to: '/items', labelKey: 'nav.items', group: 'main', icon: Package },
+  { to: '/movements/new', labelKey: 'nav.movements', roles: [Role.STOREKEEPER, Role.STORES_MANAGER], group: 'main', icon: ArrowLeftRight },
+  { to: '/transfers', labelKey: 'nav.transfers', group: 'main', icon: Truck },
+  { to: '/plan', labelKey: 'nav.plan', group: 'main', icon: ClipboardList },
+  { to: '/assets', labelKey: 'nav.assets', group: 'main', icon: Boxes },
+  { to: '/alerts', labelKey: 'nav.alerts', group: 'main', icon: Bell },
   // Every role may run at least one report (D-031); the picker lists only theirs.
-  { to: '/reports', labelKey: 'nav.reports' },
-  { to: '/edit-requests', labelKey: 'nav.editRequests', roles: [Role.STOREKEEPER, Role.STORES_MANAGER] },
+  { to: '/reports', labelKey: 'nav.reports', group: 'main', icon: FileBarChart },
+  { to: '/edit-requests', labelKey: 'nav.editRequests', roles: [Role.STOREKEEPER, Role.STORES_MANAGER], group: 'main', icon: PencilLine },
   // Import is never a way round the catalog rule (D-029, D-039): the stores manager's alone.
-  { to: '/imports', labelKey: 'nav.imports', roles: [Role.STORES_MANAGER] },
-  { to: '/settings/users', labelKey: 'nav.users', roles: COMPANY_WIDE_ROLES },
-  { to: '/settings/projects', labelKey: 'nav.projects', roles: COMPANY_WIDE_ROLES },
-  { to: '/settings/company', labelKey: 'nav.company', roles: [Role.MANAGEMENT] },
-  { to: '/settings/custom-fields', labelKey: 'nav.customFields', roles: [Role.MANAGEMENT] },
-  { to: '/settings/billing', labelKey: 'nav.billing', roles: [Role.MANAGEMENT] },
-  { to: '/settings/audit', labelKey: 'nav.audit', roles: [Role.MANAGEMENT] },
+  { to: '/imports', labelKey: 'nav.imports', roles: [Role.STORES_MANAGER], group: 'main', icon: Upload },
+  { to: '/settings/users', labelKey: 'nav.users', roles: COMPANY_WIDE_ROLES, group: 'settings', icon: Users },
+  { to: '/settings/projects', labelKey: 'nav.projects', roles: COMPANY_WIDE_ROLES, group: 'settings', icon: FolderKanban },
+  { to: '/settings/company', labelKey: 'nav.company', roles: [Role.MANAGEMENT], group: 'settings', icon: Building2 },
+  { to: '/settings/custom-fields', labelKey: 'nav.customFields', roles: [Role.MANAGEMENT], group: 'settings', icon: Settings2 },
+  { to: '/settings/billing', labelKey: 'nav.billing', roles: [Role.MANAGEMENT], group: 'settings', icon: Receipt },
+  { to: '/settings/audit', labelKey: 'nav.audit', roles: [Role.MANAGEMENT], group: 'settings', icon: FileClock },
 ];
 
-export function AppNav() {
+/** The grouped, role-filtered links, with the manager's pending edit-request badge. Sidebar and drawer both render it. */
+export function AppNavLinks({ onNavigate }: { onNavigate?: () => void } = {}) {
   const { t, i18n } = useTranslation('common');
   const locale = i18n.language as LocaleValue;
   const { session } = useAuth();
@@ -66,30 +75,46 @@ export function AppNav() {
 
   const visible = NAV_ENTRIES.filter((entry) => !entry.roles || (role !== undefined && entry.roles.includes(role)));
 
+  const groups = [
+    { key: 'main', heading: null, entries: visible.filter((e) => e.group === 'main') },
+    { key: 'settings', heading: t('nav.settingsGroup'), entries: visible.filter((e) => e.group === 'settings') },
+  ].filter((g) => g.entries.length > 0);
+
   return (
-    <nav aria-label={t('nav.label')} className="mx-auto w-full max-w-5xl overflow-x-auto px-4">
-      <ul className="flex gap-1">
-        {visible.map((entry) => (
-          <li key={entry.to}>
-            <NavLink
-              to={entry.to}
-              end={entry.to === '/'}
-              className={({ isActive }) =>
-                `flex min-h-11 items-center whitespace-nowrap border-b-2 px-3 text-sm font-semibold ${
-                  isActive ? 'border-brand-700 text-brand-700' : 'border-transparent text-slate-600 hover:text-slate-900'
-                }`}
-            >
-              {t(entry.labelKey)}
-              {entry.to === '/edit-requests' && isManager && pending > 0 && (
-                <span
-                  data-testid="pending-badge"
-                  aria-label={t('nav.pendingCount', { n: formatInt(pending, locale) })}
-                  className="ms-1.5 rounded-full bg-brand-700 px-1.5 text-xs font-bold text-white tabular-nums"
-                >
-                  {formatInt(pending, locale)}
-                </span>
-              )}
-            </NavLink>
+    <nav aria-label={t('nav.label')}>
+      <ul className="space-y-4">
+        {groups.map((group) => (
+          <li key={group.key}>
+            {group.heading && (
+              <p className="mb-1 px-3 text-xs font-semibold uppercase tracking-wide text-white/70">{group.heading}</p>
+            )}
+            <ul className="space-y-0.5">
+              {group.entries.map((entry) => (
+                <li key={entry.to}>
+                  <NavLink
+                    to={entry.to}
+                    end={entry.to === '/'}
+                    onClick={onNavigate}
+                    className={({ isActive }) =>
+                      `flex min-h-11 items-center gap-3 rounded-control px-3 text-sm text-white hover:bg-white/10 ${
+                        isActive ? 'bg-white/20 font-semibold' : ''
+                      }`}
+                  >
+                    <entry.icon aria-hidden className="h-5 w-5 shrink-0" />
+                    <span className="min-w-0 flex-1">{t(entry.labelKey)}</span>
+                    {entry.to === '/edit-requests' && isManager && pending > 0 && (
+                      <span
+                        data-testid="pending-badge"
+                        aria-label={t('nav.pendingCount', { n: formatInt(pending, locale) })}
+                        className="ms-1.5 rounded-full bg-white px-1.5 text-xs font-bold text-brand-700 tabular-nums"
+                      >
+                        {formatInt(pending, locale)}
+                      </span>
+                    )}
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
           </li>
         ))}
       </ul>

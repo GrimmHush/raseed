@@ -1,6 +1,9 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
+import { Check } from 'lucide-react';
 import { LanguageToggle } from './LanguageToggle';
+import { BrandMark } from './shell/BrandMark';
 
 interface AuthScreenProps {
   title: string;
@@ -11,25 +14,53 @@ interface AuthScreenProps {
   children: ReactNode;
 }
 
-/** The page frame signup and login share: brand, language toggle, heading, footer link. */
+const FEATURE_KEYS = ['offline', 'transfers', 'reports'] as const;
+
+/**
+ * The page frame signup and login share. From `lg` a brand panel sits beside the form card;
+ * below it only the logo bar and the card show. The logo is one link, restyled per breakpoint.
+ */
 export function AuthScreen({ title, subtitle, alerts, footer, children }: AuthScreenProps) {
-  const { t } = useTranslation('common');
+  const { t } = useTranslation(['common', 'landing']);
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-6 p-6">
-      <div className="flex items-center justify-between">
-        <span className="text-lg font-bold text-brand-700">{t('app.name')}</span>
+    <div className="relative grid min-h-dvh grid-rows-[auto_1fr] lg:grid-cols-2 lg:grid-rows-1">
+      <div className="absolute end-4 top-4 z-10">
         <LanguageToggle />
       </div>
+      <aside className="flex flex-col gap-10 px-6 pb-2 pt-5 lg:justify-center lg:bg-brand-gradient lg:p-12 lg:text-white">
+        <Link
+          to="/"
+          className="flex items-center gap-2 self-start text-lg font-bold text-brand-700 lg:text-2xl lg:text-white"
+        >
+          <BrandMark />
+          <span>{t('common:app.name')}</span>
+        </Link>
+        <div className="hidden space-y-6 lg:block">
+          <p className="max-w-sm text-3xl font-bold leading-tight">{t('common:app.tagline')}</p>
+          <ul className="space-y-3">
+            {FEATURE_KEYS.map((key) => (
+              <li key={key} className="flex items-center gap-3 text-base text-white/90">
+                <Check aria-hidden className="h-5 w-5 shrink-0" />
+                {t(`landing:features.${key}.title`)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </aside>
 
-      <div className="space-y-1">
-        <h1 className="text-2xl font-bold text-slate-900">{title}</h1>
-        {subtitle && <p className="text-sm text-slate-600">{subtitle}</p>}
-      </div>
+      <main className="flex flex-col px-4 py-6 lg:justify-center lg:px-12">
+        <div className="mx-auto w-full max-w-md space-y-6 rounded-card bg-white p-6 shadow-card lg:p-8">
+          <div className="space-y-1">
+            <h1 className="text-2xl font-bold text-ink">{title}</h1>
+            {subtitle && <p className="text-sm text-ink-muted">{subtitle}</p>}
+          </div>
 
-      {alerts}
-      {children}
+          {alerts}
+          {children}
 
-      <p className="text-center text-sm text-slate-600">{footer}</p>
-    </main>
+          <p className="text-center text-sm text-ink-muted">{footer}</p>
+        </div>
+      </main>
+    </div>
   );
 }

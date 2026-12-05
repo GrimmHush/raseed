@@ -27,7 +27,7 @@ export function BarChart({ rows, dir, emptyText }: { rows: BarChartRow[]; dir: '
           <li key={r.id} className="grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-3 text-sm">
             <span className="truncate text-slate-800" title={r.label}><bdi>{r.label}</bdi></span>
             <svg role="img" aria-label={r.ariaLabel} width="100%" height="12" className="block">
-              <rect data-testid="bar" x={dir === 'rtl' ? `${100 - pct}%` : '0%'} y="0" width={`${pct}%`} height="12" rx="4" fill="#2563eb" />
+              <rect data-testid="bar" x={dir === 'rtl' ? `${100 - pct}%` : '0%'} y="0" width={`${pct}%`} height="12" rx="4" fill="#0f766e" />
             </svg>
             <span className="tabular-nums text-slate-700">{r.display}</span>
           </li>

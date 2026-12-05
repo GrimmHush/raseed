@@ -118,7 +118,7 @@ export function CategoryPanel() {
           >
             <Input value={nameAr} onChange={(event) => setNameAr(event.target.value)} />
           </Field>
-          {namesError && <p id="category-names-error" role="alert" className="text-sm font-medium text-red-700">{namesError}</p>}
+          {namesError && <p id="category-names-error" role="alert" className="text-sm font-medium text-danger-700">{namesError}</p>}
           <ReadOnlyReason />
           <Button type="submit" writes loading={saving}>{t('catalog:categories.add')}</Button>
         </form>

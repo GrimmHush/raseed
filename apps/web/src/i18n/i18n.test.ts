@@ -10,10 +10,16 @@ describe('i18n', () => {
     await initI18n();
   });
 
-  it('defaults to Arabic when nothing is stored', async () => {
+  it('defaults to English when nothing is stored', async () => {
     // beforeEach already initialised i18n; start from a clean slate inside the test.
-    await setLocale('en');
+    await setLocale('ar');
     localStorage.clear();
+    const i18n = await initI18n();
+    expect(i18n.language).toBe('en');
+  });
+
+  it('keeps a stored Arabic choice', async () => {
+    localStorage.setItem('raseed.locale', 'ar');
     const i18n = await initI18n();
     expect(i18n.language).toBe('ar');
   });
@@ -46,7 +52,7 @@ describe('i18n', () => {
   it('ignores a stored locale that is not supported', async () => {
     localStorage.setItem('raseed.locale', 'fr');
     const i18n = await initI18n();
-    expect(i18n.language).toBe('ar');
+    expect(i18n.language).toBe('en');
   });
 
   it('resolves a real Arabic string, not the key', async () => {

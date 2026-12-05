@@ -1,0 +1,117 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link, useLocation } from 'react-router-dom';
+import { Menu } from 'lucide-react';
+import { Role } from '@raseed/shared';
+import { useAuth } from '../../auth/AuthProvider';
+import { AlertBanner } from '../AlertBanner';
+import { LanguageToggle } from '../LanguageToggle';
+import { SignOutButton } from '../SignOutButton';
+import { SubscriptionBanner } from '../SubscriptionBanner';
+import { SyncIndicator } from '../SyncIndicator';
+import { UpdateBanner } from '../UpdateBanner';
+import { BrandMark } from './BrandMark';
+import { MobileDrawer } from './MobileDrawer';
+import { Sidebar } from './Sidebar';
+
+/** The roles movement entry admits; for them recording a movement stays one tap away on a phone. */
+const MOVEMENT_ROLES: readonly string[] = [Role.STOREKEEPER, Role.STORES_MANAGER];
+
+/**
+ * Every signed-in screen's frame: a sidebar at lg and up, a menu button and drawer below it, the top bar
+ * controls, the banners, then the route's own <main>. (The offline screens use it too: nothing in it
+ * needs the network.)
+ */
+export function AppShell({ children }: { children: ReactNode }) {
+  const { t } = useTranslation('common');
+  const { session } = useAuth();
+  const location = useLocation();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const menuRef = useRef<HTMLButtonElement>(null);
+  const canRecord = !!session && MOVEMENT_ROLES.includes(session.user.role);
+
+  function closeDrawer() {
+    setDrawerOpen(false);
+  }
+
+  // Focus goes back to the menu button only once the modal <dialog> has really closed: while it is modal
+  // everything outside it is inert and a focus() is ignored. MobileDrawer's effect (a child's, so it runs
+  // first) calls close() on this same render, so by the time this effect runs the page is live again.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (wasOpen.current && !drawerOpen) menuRef.current?.focus();
+    wasOpen.current = drawerOpen;
+  }, [drawerOpen]);
+
+  // Rotating a tablet (or resizing) past lg while the drawer is open would leave a modal <dialog> that
+  // lg:hidden makes invisible, locking the page; close it as soon as the sidebar takes over.
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia('(min-width: 1024px)');
+    const onChange = (event: { matches: boolean }) => {
+      if (event.matches) setDrawerOpen(false);
+    };
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
+
+  // App screens must not keep the marketing title the landing page sets.
+  const appName = t('app.name');
+  useEffect(() => {
+    document.title = appName;
+  }, [appName]);
+
+  // A route change closes the drawer (a link inside it, or the browser's back button).
+  const lastPath = useRef(location.pathname);
+  useEffect(() => {
+    if (lastPath.current === location.pathname) return;
+    lastPath.current = location.pathname;
+    setDrawerOpen(false);
+  }, [location.pathname]);
+
+  return (
+    <div className="min-h-dvh bg-surface lg:flex">
+      <Sidebar />
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Wraps on a phone: the menu button, the sync indicator and the controls are wider than 360px
+            together, and a bar that cannot wrap makes every screen scroll sideways (m1-flow.spec.ts checks it). */}
+        <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-200 bg-white px-3 py-2">
+          <button
+            ref={menuRef}
+            type="button"
+            aria-label={t('nav.open')}
+            aria-haspopup="dialog"
+            aria-expanded={drawerOpen}
+            onClick={() => setDrawerOpen(true)}
+            className="flex h-11 w-11 items-center justify-center rounded-control text-ink hover:bg-surface lg:hidden"
+          >
+            <Menu aria-hidden className="h-6 w-6" />
+          </button>
+          <Link to="/" className="flex items-center lg:hidden">
+            <BrandMark />
+            <span className="sr-only">{t('app.name')}</span>
+          </Link>
+          {canRecord && (
+            <Link
+              to="/movements/new"
+              data-testid="topbar-record-movement"
+              className="flex min-h-11 items-center rounded-control bg-brand-700 px-3 text-sm font-semibold text-white hover:bg-brand-600 lg:hidden"
+            >
+              {t('nav.movements')}
+            </Link>
+          )}
+          <div className="ms-auto flex flex-wrap items-center gap-2">
+            <SyncIndicator />
+            <LanguageToggle />
+            <SignOutButton />
+          </div>
+        </header>
+        <UpdateBanner />
+        <SubscriptionBanner />
+        <AlertBanner />
+        {children}
+      </div>
+      <MobileDrawer open={drawerOpen} onClose={closeDrawer} />
+    </div>
+  );
+}

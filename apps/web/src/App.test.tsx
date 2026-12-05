@@ -70,6 +70,38 @@ describe('route guards', () => {
     );
   };
 
+  it('shows the landing page, not the login screen, at / when signed out', async () => {
+    stubApi({ '/auth/refresh': reply(401, { code: 'UNAUTHENTICATED' }) });
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/']}><AppRoutes /></MemoryRouter>
+      </AuthProvider>,
+    );
+    expect(await screen.findByRole('heading', { name: "Know what's in every site store, right now.", level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Log in', level: 1 })).not.toBeInTheDocument();
+  });
+
+  it('shows the landing page at an unknown path when signed out (the catch-all goes to /)', async () => {
+    stubApi({ '/auth/refresh': reply(401, { code: 'UNAUTHENTICATED' }) });
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/no-such-page']}><AppRoutes /></MemoryRouter>
+      </AuthProvider>,
+    );
+    expect(await screen.findByRole('heading', { name: "Know what's in every site store, right now.", level: 1 })).toBeInTheDocument();
+  });
+
+  it('still sends a signed-out visitor from a protected route to the login screen', async () => {
+    stubApi({ '/auth/refresh': reply(401, { code: 'UNAUTHENTICATED' }) });
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/items']}><AppRoutes /></MemoryRouter>
+      </AuthProvider>,
+    );
+    expect(await screen.findByRole('heading', { name: 'Log in', level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: "Know what's in every site store, right now." })).not.toBeInTheDocument();
+  });
+
   it.each(['STOREKEEPER', 'ACCOUNTANT'])('sends %s from the projects settings to the dashboard', async (role) => {
     open(role);
     expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();

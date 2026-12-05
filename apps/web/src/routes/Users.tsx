@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { flushSync } from 'react-dom';
 import { ERROR_CODES, formatInt, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useApi, type Project, type User, type UserList } from '../api/queries';
@@ -7,12 +8,15 @@ import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AddUserForm } from '../components/AddUserForm';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { isolateName } from '../components/isolateName';
 import { TemporaryPasswordDialog } from '../components/TemporaryPasswordDialog';
 import { UserRow, type UserChanges } from '../components/UserRow';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { EmptyState } from '../components/ui/EmptyState';
+import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
 
 interface Issued { name: string; password: string }
@@ -97,9 +101,11 @@ export function Users() {
     // In this order, and synchronously: focus() on an element inside an inert subtree is ignored,
     // so inert must be lifted before focus is handed back, whatever order effects would run in.
     pageRef.current?.removeAttribute('inert');
+    // The dialog is a native modal: while it is in the top layer the page behind it cannot take focus, so
+    // it must be gone (flushed out of the tree) before focus is handed back.
+    flushSync(() => setIssued(null));
     openerRef.current?.focus();
     openerRef.current = null;
-    setIssued(null);
   }
 
   function chooseProject(id: string) {
@@ -138,10 +144,10 @@ export function Users() {
 
   return (
     <>
-      <div ref={pageRef} className="min-h-dvh">
-        <AppHeader />
+      <AppShell>
+        <div ref={pageRef}>
         <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
-          <h1 className="text-2xl font-bold text-slate-900">{t('settings:users.title')}</h1>
+          <PageHeader title={t('settings:users.title')} />
 
           {loadError && (
             <div className="space-y-2">
@@ -152,76 +158,87 @@ export function Users() {
           {actionError && <Alert>{actionError}</Alert>}
           {canManage && <ReadOnlyReason />}
           {reauthName && (
-            <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+            <p role="status" className="rounded-lg border border-warning-700/30 bg-warning-50 px-3 py-2.5 text-sm text-warning-700">
               {isolateName(t, 'settings:users.reauthNotice', reauthName)}
             </p>
           )}
 
-          {projects && projects.length > 0 && (
-            <div className="max-w-xs">
-              <SelectField
-                id="users-project"
-                label={t('settings:users.projectLabel')}
-                value={projectId}
-                onChange={(event) => chooseProject(event.target.value)}
-              >
-                {/* Archived data stays readable (section 5.5), so an archived project stays selectable, marked. */}
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.status === ProjectStatus.ARCHIVED ? `${p.name} (${t('settings:projects.archived')})` : p.name}
-                  </option>
-                ))}
-              </SelectField>
-            </div>
+          {((projects && projects.length > 0) || data) && (
+            <Card className="space-y-3">
+              {projects && projects.length > 0 && (
+                <div className="max-w-xs">
+                  <SelectField
+                    id="users-project"
+                    label={t('settings:users.projectLabel')}
+                    value={projectId}
+                    onChange={(event) => chooseProject(event.target.value)}
+                  >
+                    {/* Archived data stays readable (section 5.5), so an archived project stays selectable, marked. */}
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.status === ProjectStatus.ARCHIVED ? `${p.name} (${t('settings:projects.archived')})` : p.name}
+                      </option>
+                    ))}
+                  </SelectField>
+                </div>
+              )}
+
+              {data && (seats ? (
+                <p className="text-sm font-semibold text-ink">
+                  {/* `count` picks the plural form (Arabic has six); the digits shown are formatted separately. */}
+                  {t('settings:users.seats', { count: seats.total, used: formatInt(seats.used, locale), total: formatInt(seats.total, locale) })}
+                </p>
+              ) : (
+                // seats null is not a failure: no project exists to count seats in yet.
+                <p className="text-sm text-ink-muted">{t('settings:users.seatsNone')}</p>
+              ))}
+            </Card>
           )}
 
-          {data && (seats ? (
-            <p className="text-sm font-semibold text-slate-700">
-              {/* `count` picks the plural form (Arabic has six); the digits shown are formatted separately. */}
-              {t('settings:users.seats', { count: seats.total, used: formatInt(seats.used, locale), total: formatInt(seats.total, locale) })}
-            </p>
-          ) : (
-            // seats null is not a failure: no project exists to count seats in yet.
-            <p className="text-sm text-slate-600">{t('settings:users.seatsNone')}</p>
-          ))}
-
-          {data && (data.users.length === 0 ? (
-            <p className="text-slate-600">{t('settings:users.empty')}</p>
-          ) : (
-            <ul aria-label={t('settings:users.listLabel')} className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
-              {data.users.map((u) => (
-                <UserRow
-                  key={u.id}
-                  user={u}
-                  projects={projects ?? []}
-                  // POST/PATCH /users are MANAGEMENT-only, and the API refuses changing yourself.
-                  canManage={canManage && u.id !== session.user.id}
-                  fallbackProjectId={projectId}
-                  busy={busyId === u.id}
-                  onUpdate={(target, changes: UserChanges) => act(target, () => api.updateUser(target.id, changes))}
-                  onDeactivate={(target) => act(target, () => api.deactivateUser(target.id))}
-                  onReactivate={(target) => act(target, () => api.reactivateUser(target.id))}
-                />
-              ))}
-            </ul>
-          ))}
+          {data && (
+            <Card title={t('settings:users.listLabel')}>
+              {data.users.length === 0 ? (
+                <EmptyState title={t('settings:users.empty')} />
+              ) : (
+                <ul aria-label={t('settings:users.listLabel')} className="-mx-4 -mb-4 divide-y divide-slate-200 border-t border-slate-200">
+                  {data.users.map((u) => (
+                    <UserRow
+                      key={u.id}
+                      user={u}
+                      projects={projects ?? []}
+                      // POST/PATCH /users are MANAGEMENT-only, and the API refuses changing yourself.
+                      canManage={canManage && u.id !== session.user.id}
+                      fallbackProjectId={projectId}
+                      busy={busyId === u.id}
+                      onUpdate={(target, changes: UserChanges) => act(target, () => api.updateUser(target.id, changes))}
+                      onDeactivate={(target) => act(target, () => api.deactivateUser(target.id))}
+                      onReactivate={(target) => act(target, () => api.reactivateUser(target.id))}
+                    />
+                  ))}
+                </ul>
+              )}
+            </Card>
+          )}
 
           {/* Nowhere to put a user in an archived project: the server refuses writes to it. */}
           {canManage && data && selected && selected.status === ProjectStatus.ACTIVE && (
-            <AddUserForm
-              projectId={selected.id}
-              projectName={selected.name}
-              seatsFull={seatsFull}
-              onCreated={async ({ name, password, opener }) => {
-                openerRef.current = opener;
-                setIssued({ name, password });
-                await loadUsers();
-              }}
-              onSeatLimit={loadUsers}
-            />
+            <Card>
+              <AddUserForm
+                projectId={selected.id}
+                projectName={selected.name}
+                seatsFull={seatsFull}
+                onCreated={async ({ name, password, opener }) => {
+                  openerRef.current = opener;
+                  setIssued({ name, password });
+                  await loadUsers();
+                }}
+                onSeatLimit={loadUsers}
+              />
+            </Card>
           )}
         </main>
-      </div>
+        </div>
+      </AppShell>
 
       {issued && (
         <TemporaryPasswordDialog userName={issued.name} password={issued.password} onDone={closePasswordDialog} />

@@ -49,6 +49,12 @@ describe('Catalog', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+  it('has one page heading', async () => {
+    open('STORES_MANAGER', { '/catalog/items': MIXED });
+    await screen.findByRole('link', { name: 'Item card for CEM-01' });
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
   it.each(['STOREKEEPER', 'ACCOUNTANT', 'STORES_MANAGER'])('links every item to its card for %s', async (role) => {
     // Reading a ledger is open to every role; the card screen decides what scope it may ask for.
     open(role, { '/catalog/items': MIXED });

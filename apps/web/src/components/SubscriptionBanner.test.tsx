@@ -48,6 +48,7 @@ describe('SubscriptionBanner (D-054)', () => {
     open(TRIAL_2);
     expect(await screen.findByText('Trial ends in 2 days')).toBeInTheDocument();
     expect(screen.getByTestId('subscription-banner')).toHaveAttribute('data-tone', 'warning');
+    expect(screen.getByTestId('subscription-banner')).toHaveClass('bg-warning-50', 'text-warning-700');
   });
 
   it('uses the singular for one day', async () => {
@@ -60,6 +61,7 @@ describe('SubscriptionBanner (D-054)', () => {
     open(GRACE_3);
     expect(await screen.findByText('Payment overdue: read-only in 3 days')).toBeInTheDocument();
     expect(screen.getByTestId('subscription-banner')).toHaveAttribute('data-tone', 'danger');
+    expect(screen.getByTestId('subscription-banner')).toHaveClass('bg-danger-700', 'text-white');
     await u.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByTestId('subscription-banner')).not.toBeInTheDocument();
   });

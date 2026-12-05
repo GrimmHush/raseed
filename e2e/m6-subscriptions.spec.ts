@@ -119,7 +119,7 @@ test('a trial lapses to read-only, is paid by card, and the platform admin sees 
         .selectOption({ label: arSettings.users.roles.STORES_MANAGER });
       await founder.getByRole('button', { name: arSettings.users.add }).click();
       const dialog = founder.getByRole('dialog');
-      managerPassword = (await dialog.locator('#temporary-password-body code').innerText()).trim();
+      managerPassword = (await dialog.locator('code').innerText()).trim();
       expect(managerPassword).toHaveLength(16);
       await dialog.getByLabel(arSettings.users.password.confirm, { exact: true }).check();
       await dialog.getByRole('button', { name: arSettings.users.password.done, exact: true }).click();

@@ -6,7 +6,7 @@ import { useApi, type CardRow, type ItemCard as ItemCardData, type ItemDetail, t
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { useCanWrite } from '../auth/useSubscription';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { CardTable, FIRST_PENDING_ROW_ID } from '../components/CardTable';
 import { CustomFieldList } from '../components/CustomFieldInputs';
 import { displayName } from '../components/itemName';
@@ -14,6 +14,9 @@ import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { useDownload } from '../components/useDownload';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { EmptyState } from '../components/ui/EmptyState';
+import { PageHeader } from '../components/ui/PageHeader';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { SelectField } from '../components/ui/SelectField';
@@ -54,13 +57,12 @@ export function ItemCard() {
   const current = item && item.id === id ? item : null;
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <Link to="/items" className="flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 hover:underline">
           {t('movements:card.back')}
         </Link>
-        <h1 className="text-2xl font-bold text-slate-900">{t('movements:card.title')}</h1>
+        <PageHeader title={t('movements:card.title')} />
         {loadError && (
           <div className="space-y-2">
             <Alert>{loadError}</Alert>
@@ -71,7 +73,7 @@ export function ItemCard() {
         {/* The role is known before the scope is chosen: the scope is picked once, from the role, when the body mounts. */}
         {session && current && projects && <CardBody key={current.id} item={current} projects={projects} />}
       </main>
-    </div>
+    </AppShell>
   );
 }
 
@@ -166,12 +168,13 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
 
   return (
     <div className="space-y-6">
-      <div>
-        <bdi className="block font-mono text-sm font-semibold text-slate-900">{item.code}</bdi>
-        <bdi className="block text-lg text-slate-700">{displayName(item, locale)}</bdi>
-      </div>
-
-      <CustomFieldList entity={CustomFieldEntity.ITEM} values={item.customFields} />
+      <Card className="space-y-3">
+        <div>
+          <bdi className="block font-mono text-sm font-semibold text-ink">{item.code}</bdi>
+          <bdi className="block text-lg text-ink-muted">{displayName(item, locale)}</bdi>
+        </div>
+        <CustomFieldList entity={CustomFieldEntity.ITEM} values={item.customFields} />
+      </Card>
 
       <div className="grid gap-3 sm:grid-cols-3">
         <SelectField id="card-project" label={t('card.project')} className="min-h-11" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
@@ -186,7 +189,7 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
         </Field>
       </div>
 
-      {!canAsk && <p className="text-slate-600">{t('card.noProject')}</p>}
+      {!canAsk && <EmptyState title={t('card.noProject')} />}
 
       {canAsk && (
         <div className="space-y-2">
@@ -209,7 +212,7 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
       {/* Outside the loaded card: the re-read it announces clears `data` first, and a notice that
           blinks out while the server answers reads as nothing having happened. */}
       {priceNotice && (
-        <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-900">
+        <p role="status" className="rounded-lg border border-success-600/30 bg-success-50 px-3 py-2.5 text-sm text-success-700">
           {priceNotice}
         </p>
       )}
@@ -229,7 +232,7 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
           </section>
 
           {data.pricePendingCount > 0 && (
-            <div className="space-y-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+            <div className="space-y-1 rounded-lg border border-warning-600/30 bg-warning-50 px-3 py-2.5 text-sm text-warning-700">
               <p role="status">
                 {t('card.provisional', { count: data.pricePendingCount, n: formatInt(data.pricePendingCount, locale) })}
               </p>
@@ -249,7 +252,7 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
           )}
 
           {data.rows.length === 0 ? (
-            <p className="text-slate-600">{t('card.empty')}</p>
+            <Card><EmptyState title={t('card.empty')} /></Card>
           ) : (
             <CardTable
               rows={data.rows}
@@ -282,12 +285,12 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
 /** The testid element holds the figure alone: a spec asserting "90" must not have to strip a unit from "90 bag". */
 function Figure({ label, value, testId, unit }: { label: string; value: string; testId: string; unit?: string }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-3">
-      <p className="text-xs font-semibold text-slate-600">{label}</p>
-      <p className="text-lg font-bold text-slate-900">
+    <Card>
+      <p className="text-xs font-semibold text-ink-muted">{label}</p>
+      <p className="text-lg font-bold text-ink">
         <span data-testid={testId} className="tabular-nums">{value}</span>
-        {unit && <bdi className="ms-1 text-sm font-semibold text-slate-600">{unit}</bdi>}
+        {unit && <bdi className="ms-1 text-sm font-semibold text-ink-muted">{unit}</bdi>}
       </p>
-    </div>
+    </Card>
   );
 }

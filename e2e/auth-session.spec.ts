@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import arAuth from '../apps/web/src/locales/ar/auth.json' with { type: 'json' };
 import arCommon from '../apps/web/src/locales/ar/common.json' with { type: 'json' };
 import enCommon from '../apps/web/src/locales/en/common.json' with { type: 'json' };
+import arLanding from '../apps/web/src/locales/ar/landing.json' with { type: 'json' };
 import arErrors from '../apps/web/src/locales/ar/errors.json' with { type: 'json' };
 
 // Every user-visible string is read from the catalogue the app renders from, so
@@ -75,6 +76,8 @@ test('logging in on a second device signs the first one out with a translated me
     // the browser, so sign out and in again: that is when the web app generates
     // and stores this device's own id (apps/web/src/auth/deviceId.ts).
     await firstPage.getByRole('button', { name: arCommon.nav.logout }).click();
+    // Signing out lands on the landing page; wait for it, or the next goto races the sign-out request.
+    await expect(firstPage.getByRole('heading', { level: 1, name: arLanding.hero.title })).toBeVisible();
     await logIn(firstPage, email);
 
     const secondPage = await second.newPage();

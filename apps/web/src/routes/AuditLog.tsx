@@ -3,10 +3,14 @@ import { useTranslation } from 'react-i18next';
 import { dayInZone, zonedDayBounds } from '@raseed/shared';
 import { useApi, type AuditRow } from '../api/queries';
 import { useErrorText } from '../auth/formErrors';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { useCompanyTimeZone } from '../auth/AuthProvider';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { EmptyState } from '../components/ui/EmptyState';
+import { PageHeader } from '../components/ui/PageHeader';
+import { TABLE, TABLE_WRAP, TD, TH } from '../components/ui/table';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 
@@ -69,16 +73,14 @@ export function AuditLog() {
       return next;
     });
 
-  const th = 'px-3 py-2 text-start text-xs font-semibold text-slate-600';
-  const td = 'px-3 py-2 align-top text-sm text-slate-800';
+  const td = `${TD} align-top`;
 
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-5 p-4 sm:p-6">
-        <h1 className="text-2xl font-bold text-slate-900">{t('settings:audit.title')}</h1>
+        <PageHeader title={t('settings:audit.title')} />
 
-        <div className="grid gap-3 sm:grid-cols-3">
+        <Card className="grid gap-3 sm:grid-cols-3">
           <Field id="audit-entity" label={t('settings:audit.filter.entity')}>
             <Input value={entity} onChange={(event) => setEntity(event.target.value)} className="min-h-11" />
           </Field>
@@ -88,7 +90,7 @@ export function AuditLog() {
           <Field id="audit-to" label={t('settings:audit.filter.to')}>
             <Input type="date" ltr value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} className="min-h-11" />
           </Field>
-        </div>
+        </Card>
 
         {error && (
           <div className="space-y-2">
@@ -96,20 +98,20 @@ export function AuditLog() {
             <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
           </div>
         )}
-        {rows && rows.length === 0 && !error && <p className="text-slate-600">{t('settings:audit.empty')}</p>}
+        {rows && rows.length === 0 && !error && <Card><EmptyState title={t('settings:audit.empty')} /></Card>}
         {rows && rows.length > 0 && (
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-            <table className="w-full">
-              <thead className="border-b border-slate-200 bg-slate-50">
+          <div className={`${TABLE_WRAP} rounded-card border border-slate-200 bg-white shadow-card`}>
+            <table className={TABLE}>
+              <thead className="bg-slate-50">
                 <tr>
-                  <th scope="col" className={th}>{t('settings:audit.col.time')}</th>
-                  <th scope="col" className={th}>{t('settings:audit.col.actor')}</th>
-                  <th scope="col" className={th}>{t('settings:audit.col.action')}</th>
-                  <th scope="col" className={th}>{t('settings:audit.col.entity')}</th>
-                  <th scope="col" className={th}>{t('settings:audit.col.details')}</th>
+                  <th scope="col" className={TH}>{t('settings:audit.col.time')}</th>
+                  <th scope="col" className={TH}>{t('settings:audit.col.actor')}</th>
+                  <th scope="col" className={TH}>{t('settings:audit.col.action')}</th>
+                  <th scope="col" className={TH}>{t('settings:audit.col.entity')}</th>
+                  <th scope="col" className={TH}>{t('settings:audit.col.details')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody>
                 {rows.map((row) => {
                   const expanded = open.has(row.id);
                   return (
@@ -136,10 +138,10 @@ export function AuditLog() {
                             <div className="grid gap-3 sm:grid-cols-2">
                               {(['before', 'after'] as const).map((side) => (
                                 <div key={side}>
-                                  <p className="text-xs font-semibold text-slate-600">{t(`settings:audit.${side}`)}</p>
+                                  <p className="text-xs font-semibold text-ink-muted">{t(`settings:audit.${side}`)}</p>
                                   <pre
                                     dir="ltr" // logical-css-ignore: JSON is direction-fixed content
-                                    className="mt-1 overflow-x-auto whitespace-pre-wrap break-words text-start text-xs text-slate-800"
+                                    className="mt-1 overflow-x-auto whitespace-pre-wrap break-words text-start text-xs text-ink"
                                   >
                                     {json(row[side]) || t('settings:audit.none')}
                                   </pre>
@@ -167,7 +169,7 @@ export function AuditLog() {
           </Button>
         )}
       </main>
-    </div>
+    </AppShell>
   );
 }
 

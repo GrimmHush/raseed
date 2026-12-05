@@ -10,6 +10,14 @@ describe('VitePWA options (D-047)', () => {
     expect(pwaOptions.injectRegister).toBe(false);
   });
 
+  it('opens the installed app on the login screen, in English', () => {
+    expect(pwaOptions.manifest).toMatchObject({ start_url: '/login', lang: 'en', dir: 'ltr' });
+  });
+
+  it('keeps the app identity at / now that start_url is /login', () => {
+    expect(pwaOptions.manifest).toMatchObject({ id: '/' });
+  });
+
   it('falls back to index.html except for /api, and caches no API response', () => {
     const w = pwaOptions.workbox!;
     expect(w.navigateFallback).toBe('index.html');

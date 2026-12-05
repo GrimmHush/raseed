@@ -44,7 +44,7 @@ describe('alerts', () => {
     render(<AuthProvider><MemoryRouter><AlertBanner /></MemoryRouter></AuthProvider>);
     const banner = await screen.findByTestId('alert-banner');
     expect(banner).toHaveTextContent('5 alerts need attention');
-    expect(banner.className).toContain('bg-red-');
+    expect(banner.className).toContain('bg-danger-700');
     expect(banner).toHaveAttribute('href', '/alerts');
   });
 
@@ -102,7 +102,7 @@ describe('alerts', () => {
       '/alerts': () => (++n === 1 ? body(ALERTS) : (new Promise(() => {}) as never)),
     });
     function Go() { const nav = useNavigate(); return <button onClick={() => void nav('/b')}>go</button>; }
-    // Two routes, two header instances: navigating remounts the banner, as every screen's AppHeader does.
+    // Two routes, two header instances: navigating remounts the banner, as every screen's AppShell does.
     render(
       <AuthProvider>
         <MemoryRouter initialEntries={['/a']}>
@@ -154,6 +154,12 @@ describe('alerts', () => {
     stubApi({ '/auth/refresh': session, '/alerts': body(alerts) });
     render(<AuthProvider><MemoryRouter initialEntries={['/alerts']}><Routes><Route path="/alerts" element={<Alerts />} /></Routes></MemoryRouter></AuthProvider>);
   }
+
+  it('has one page heading', async () => {
+    openPage(ALERTS);
+    await screen.findAllByTestId('alert-group');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
 
   it('page groups by type with translated headings and links', async () => {
     openPage(ALERTS);

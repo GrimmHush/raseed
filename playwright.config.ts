@@ -43,6 +43,8 @@ export default defineConfig({
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL: 'http://localhost:5173',
+    // The specs were written Arabic-first; the product default is now English (spec 2026-12-04).
+    storageState: './e2e/arabic-first.storage.json',
     trace: 'retain-on-failure',
   },
   projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],

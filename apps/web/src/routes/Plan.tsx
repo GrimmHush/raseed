@@ -5,16 +5,21 @@ import { createPlanLineSchema, formatQty, Role, updatePlanLineSchema, type Local
 import { useApi, type Item, type PlanVsActualRow, type Project, type ProjectLists } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
 import { displayName } from '../components/itemName';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { ItemPicker } from '../components/ItemPicker';
 import { IssueFields, NO_TAGS, type TagField, type Tags } from '../components/movement-fields/IssueFields';
 import { Alert } from '../components/ui/Alert';
+import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { EmptyState } from '../components/ui/EmptyState';
+import { PageHeader } from '../components/ui/PageHeader';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { SelectField } from '../components/ui/SelectField';
+import { TABLE, TABLE_WRAP, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
 import { westernDigits } from '../components/westernDigits';
 
 const PLAN_TAGS: readonly TagField[] = ['block', 'element'];
@@ -153,25 +158,26 @@ function AddLine({ projectId, onAdded }: { projectId: string; onAdded: () => Pro
   }
 
   return (
-    <form onSubmit={(event) => void onSubmit(event)} noValidate className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
-      <h2 className="text-lg font-semibold text-slate-900">{t('addTitle')}</h2>
-      {error && <Alert>{error}</Alert>}
-      <ItemPicker selected={item} onSelect={setItem} onClear={() => setItem(null)} error={errors.itemId} />
-      {lists && (
-        <IssueFields
-          fields={PLAN_TAGS}
-          lists={lists}
-          tags={tags}
-          onChange={(field, value) => setTags((current) => ({ ...current, [field]: value }))}
-          refused={{}}
-        />
-      )}
-      <p className="text-xs text-slate-500">{t('tagsHint')}</p>
-      <Field id="plan-qty" label={t('planned')} error={errors.plannedQty}>
-        <Input ltr className="min-h-11" inputMode="decimal" value={qty} onChange={(event) => setQty(westernDigits(event.target.value))} />
-      </Field>
-      <Button type="submit" writes loading={saving} className="min-h-11">{t('add')}</Button>
-    </form>
+    <Card title={t('addTitle')}>
+      <form onSubmit={(event) => void onSubmit(event)} noValidate className="space-y-4">
+        {error && <Alert>{error}</Alert>}
+        <ItemPicker selected={item} onSelect={setItem} onClear={() => setItem(null)} error={errors.itemId} />
+        {lists && (
+          <IssueFields
+            fields={PLAN_TAGS}
+            lists={lists}
+            tags={tags}
+            onChange={(field, value) => setTags((current) => ({ ...current, [field]: value }))}
+            refused={{}}
+          />
+        )}
+        <p className="text-xs text-ink-muted">{t('tagsHint')}</p>
+        <Field id="plan-qty" label={t('planned')} error={errors.plannedQty}>
+          <Input ltr className="min-h-11" inputMode="decimal" value={qty} onChange={(event) => setQty(westernDigits(event.target.value))} />
+        </Field>
+        <Button type="submit" writes loading={saving} className="min-h-11">{t('add')}</Button>
+      </form>
+    </Card>
   );
 }
 
@@ -236,17 +242,13 @@ export function Plan() {
 
   if (!session) return null;
 
-  const th = 'px-3 py-2 text-start text-xs font-semibold text-slate-600';
-  const td = 'px-3 py-2 text-start align-top tabular-nums';
   return (
-    <div className="min-h-dvh">
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
-        <h1 className="text-2xl font-bold text-slate-900">{t('plan:title')}</h1>
-        <p className="text-sm text-slate-600">{t('plan:intro')}</p>
+        <PageHeader title={t('plan:title')} subtitle={t('plan:intro')} />
         {canEdit && <ReadOnlyReason />}
 
-        {projects && projects.length === 0 && <p className="text-slate-600">{t('plan:noProjects')}</p>}
+        {projects && projects.length === 0 && <Card><EmptyState title={t('plan:noProjects')} /></Card>}
         {projects && projects.length > 1 && (
           <SelectField id="plan-project" label={t('plan:project')} className="min-h-11" value={projectId} onChange={(event) => { setRows(null); setLoadError(null); setProjectId(event.target.value); }}>
             <option value="">{t('plan:projectPlaceholder')}</option>
@@ -261,54 +263,56 @@ export function Plan() {
           </div>
         )}
 
-        {rows && rows.length === 0 && <p className="text-slate-600">{t('plan:empty')}</p>}
+        {rows && rows.length === 0 && <Card><EmptyState title={t('plan:empty')} /></Card>}
         {rows && rows.length > 0 && (
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-            <table className="w-full text-sm">
-              <thead>
-                <tr>
-                  <th scope="col" className={th}>{t('plan:item')}</th>
-                  <th scope="col" className={th}>{t('plan:block')}</th>
-                  <th scope="col" className={th}>{t('plan:element')}</th>
-                  <th scope="col" className={th}>{t('plan:planned')}</th>
-                  <th scope="col" className={th}>{t('plan:issued')}</th>
-                  <th scope="col" className={th}>{t('plan:returned')}</th>
-                  <th scope="col" className={th}>{t('plan:actual')}</th>
-                  <th scope="col" className={th}>{t('plan:remaining')}</th>
-                  <th scope="col" className={th}>{t('plan:pctUsed')}</th>
-                  {canEdit && <th scope="col" className={th}><span className="sr-only">{t('plan:actions')}</span></th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {rows.map((row) => (
-                  <tr
-                    key={row.planLineId}
-                    data-testid="plan-row"
-                    data-overrun={row.overrun ? 'true' : 'false'}
-                    className={row.overrun ? 'bg-red-50 font-semibold text-red-800' : 'text-slate-900'}
-                  >
-                    <th scope="row" className={`${td} font-medium`}>
-                      <bdi className="font-mono">{row.item.code}</bdi> <bdi>{displayName(row.item, locale)}</bdi>
-                      {row.overrun && <span className="ms-2 rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold">{t('plan:overrun')}</span>}
-                    </th>
-                    <td className={td}>{row.block ? <bdi>{row.block}</bdi> : t('plan:any')}</td>
-                    <td className={td}>{row.element ? <bdi>{row.element}</bdi> : t('plan:any')}</td>
-                    <td className={td}>{formatQty(row.planned, locale)} <bdi>{row.item.unit}</bdi></td>
-                    <td className={td}>{formatQty(row.issued, locale)}</td>
-                    <td className={td}>{formatQty(row.returned, locale)}</td>
-                    <td className={td}>{formatQty(row.actual, locale)}</td>
-                    <td className={td}>{formatQty(row.remaining, locale)}</td>
-                    <td className={td}>{t('plan:percent', { value: formatQty(row.pctUsed, locale) })}</td>
-                    {canEdit && <td className={td}><LineActions row={row} onChanged={load} /></td>}
+          <Card className="!p-0">
+            <div className={TABLE_WRAP}>
+              <table className={TABLE}>
+                <thead>
+                  <tr>
+                    <th scope="col" className={TH}>{t('plan:item')}</th>
+                    <th scope="col" className={TH}>{t('plan:block')}</th>
+                    <th scope="col" className={TH}>{t('plan:element')}</th>
+                    <th scope="col" className={TH_NUM}>{t('plan:planned')}</th>
+                    <th scope="col" className={TH_NUM}>{t('plan:issued')}</th>
+                    <th scope="col" className={TH_NUM}>{t('plan:returned')}</th>
+                    <th scope="col" className={TH_NUM}>{t('plan:actual')}</th>
+                    <th scope="col" className={TH_NUM}>{t('plan:remaining')}</th>
+                    <th scope="col" className={TH_NUM}>{t('plan:pctUsed')}</th>
+                    {canEdit && <th scope="col" className={TH}><span className="sr-only">{t('plan:actions')}</span></th>}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <tr
+                      key={row.planLineId}
+                      data-testid="plan-row"
+                      data-overrun={row.overrun ? 'true' : 'false'}
+                      className={row.overrun ? 'bg-danger-50 font-semibold text-danger-700' : undefined}
+                    >
+                      <th scope="row" className={`${TD} text-start align-top font-medium`}>
+                        <bdi className="font-mono">{row.item.code}</bdi> <bdi>{displayName(row.item, locale)}</bdi>
+                        {row.overrun && <span className="ms-2"><Badge tone="danger">{t('plan:overrun')}</Badge></span>}
+                      </th>
+                      <td className={`${TD} align-top`}>{row.block ? <bdi>{row.block}</bdi> : t('plan:any')}</td>
+                      <td className={`${TD} align-top`}>{row.element ? <bdi>{row.element}</bdi> : t('plan:any')}</td>
+                      <td className={`${TD_NUM} align-top`}>{formatQty(row.planned, locale)} <bdi>{row.item.unit}</bdi></td>
+                      <td className={`${TD_NUM} align-top`}>{formatQty(row.issued, locale)}</td>
+                      <td className={`${TD_NUM} align-top`}>{formatQty(row.returned, locale)}</td>
+                      <td className={`${TD_NUM} align-top`}>{formatQty(row.actual, locale)}</td>
+                      <td className={`${TD_NUM} align-top`}>{formatQty(row.remaining, locale)}</td>
+                      <td className={`${TD_NUM} align-top`}>{t('plan:percent', { value: formatQty(row.pctUsed, locale) })}</td>
+                      {canEdit && <td className={`${TD} align-top`}><LineActions row={row} onChanged={load} /></td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
         )}
 
         {canEdit && projectId && <AddLine projectId={projectId} onAdded={load} />}
       </main>
-    </div>
+    </AppShell>
   );
 }

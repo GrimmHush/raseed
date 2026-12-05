@@ -61,6 +61,9 @@ const envSchema = z
     AUTH_LOGIN_RATE_TTL: z.coerce.number().int().positive().default(60),
     AUTH_SIGNUP_RATE_LIMIT: z.coerce.number().int().positive().default(5),
     AUTH_SIGNUP_RATE_TTL: z.coerce.number().int().positive().default(900),
+    /** `GET /public/plans`, the landing page's price list: its own bucket (D-064). */
+    PUBLIC_RATE_LIMIT: z.coerce.number().int().positive().default(60),
+    PUBLIC_RATE_TTL: z.coerce.number().int().positive().default(60),
 
     CORS_ORIGINS: z
       .string()

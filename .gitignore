@@ -44,3 +44,4 @@ out/
 # SDD scratch (ledger, briefs, review packages)
 .superpowers/
 .sdd-workspace-path
+.playwright-mcp/

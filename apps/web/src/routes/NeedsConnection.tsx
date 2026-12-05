@@ -2,7 +2,9 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Role } from '@raseed/shared';
 import { useAuth } from '../auth/AuthProvider';
-import { AppHeader } from '../components/AppHeader';
+import { AppShell } from '../components/shell/AppShell';
+import { Card } from '../components/ui/Card';
+import { PageHeader } from '../components/ui/PageHeader';
 
 /** The roles movement entry admits (its route's RequireRole), which are also the roles that receive transfers. */
 const MOVEMENT_ROLES: readonly string[] = [Role.STOREKEEPER, Role.STORES_MANAGER];
@@ -13,27 +15,28 @@ export function NeedsConnection() {
   const { session } = useAuth();
   const canRecord = !!session && MOVEMENT_ROLES.includes(session.user.role);
   return (
-    <>
-      <AppHeader />
+    <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-4 p-4 sm:p-6">
-        <h1 className="text-2xl font-bold text-slate-900">{t('needsConnection.title')}</h1>
-        <p className="text-slate-600">{t('needsConnection.body')}</p>
-        <div className="flex flex-wrap gap-3">
-          {canRecord && (
-            <Link to="/movements/new" className="rounded-lg bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-600">
-              {t('needsConnection.recordMovement')}
+        <PageHeader title={t('needsConnection.title')} />
+        <Card className="space-y-4">
+          <p className="text-ink-muted">{t('needsConnection.body')}</p>
+          <div className="flex flex-wrap gap-3">
+            {canRecord && (
+              <Link to="/movements/new" className="rounded-lg bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-600">
+                {t('needsConnection.recordMovement')}
+              </Link>
+            )}
+            {canRecord && (
+              <Link to="/transfers" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-50">
+                {t('needsConnection.incomingTransfers')}
+              </Link>
+            )}
+            <Link to="/sync" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-50">
+              {t('needsConnection.sync')}
             </Link>
-          )}
-          {canRecord && (
-            <Link to="/transfers" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-50">
-              {t('needsConnection.incomingTransfers')}
-            </Link>
-          )}
-          <Link to="/sync" className="rounded-lg px-4 py-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-50">
-            {t('needsConnection.sync')}
-          </Link>
-        </div>
+          </div>
+        </Card>
       </main>
-    </>
+    </AppShell>
   );
 }

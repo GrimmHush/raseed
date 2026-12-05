@@ -54,6 +54,12 @@ describe('Plan', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it('has one page heading', async () => {
+    open('ACCOUNTANT', { [VS]: reply(200, { rows: [row()] }) });
+    await screen.findAllByTestId('plan-row');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
   it('plan table shows planned/actual/remaining/% from the server; overrun rows red; no client arithmetic', async () => {
     // The figures are deliberately not self-consistent (remaining is not planned - actual): whatever the
     // server says is what is shown, and a client that calculated anything would show something else.
@@ -73,9 +79,9 @@ describe('Plan', () => {
     expect(cells(rows[1]!)).toEqual(['Block A', 'All', '10 bag', '14', '1', '13', '-3', '130%']);
     expect(cells(rows[2]!)).toEqual(['All', 'All', '50 bag', '1', '0', '1', '77', '9.5%']);
     expect(rows[1]).toHaveAttribute('data-overrun', 'true');
-    expect(rows[1]!.className).toContain('text-red-800');
+    expect(rows[1]!.className).toContain('bg-danger-50');
     expect(rows[0]).toHaveAttribute('data-overrun', 'false');
-    expect(rows[0]!.className).not.toContain('red');
+    expect(rows[0]!.className).not.toContain('danger');
     expect(within(rows[1]!).getByText('Over plan')).toBeInTheDocument();
     // Reading only: no controls for a role that may not edit.
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();

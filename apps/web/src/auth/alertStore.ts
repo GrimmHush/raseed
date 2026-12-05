@@ -1,5 +1,5 @@
 /**
- * Last known alert total, shared by every banner instance: each screen renders its own AppHeader,
+ * Last known alert total, shared by every banner instance: each screen renders its own AppShell,
  * so the banner remounts on every navigation and must start from what the previous one knew.
  * The total belongs to one user in one company: it is stored with that owner and read back only for
  * the same owner, and AuthProvider clears it whenever the session ends or a different user is adopted.

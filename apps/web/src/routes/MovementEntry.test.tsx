@@ -86,6 +86,12 @@ describe('MovementEntry', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+  it('has one page heading', async () => {
+    open('STOREKEEPER');
+    await screen.findByLabelText('Movement type');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
   it('a storekeeper sees Return from site and Return to supplier and no Adjustment or Opening balance', async () => {
     open('STOREKEEPER');
     expect(optionsOf(await screen.findByLabelText('Movement type'))).toEqual(['Receipt', 'Issue', 'Return from site', 'Return to supplier', 'Transfer']);
