@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { createProjectSchema, ERROR_CODES, formatInt, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
+import { createProjectSchema, ERROR_CODES, formatInt, PlanId, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useApi, type Project, type ProjectList } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
-import { useCanWrite } from '../auth/useSubscription';
+import { useCanWrite, useSubscription } from '../auth/useSubscription';
 import { AppShell } from '../components/shell/AppShell';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { Alert } from '../components/ui/Alert';
@@ -123,6 +123,7 @@ export function Projects() {
   const api = useApi();
   const { forError, forIssues } = useErrorText();
   const locale = i18n.language as LocaleValue;
+  const { subscription } = useSubscription();
 
   const [data, setData] = useState<ProjectList | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -254,7 +255,13 @@ export function Projects() {
               <Field
                 id="project-name"
                 label={t('settings:projects.nameLabel')}
-                hint={limitReached ? t('settings:projects.limitReached') : undefined}
+                hint={limitReached ? (
+                  <>
+                    {t('settings:projects.limitReached')}{' '}
+                    <Link to="/settings/billing" className="font-semibold text-brand-700 underline">{t('settings:projects.buyExtra')}</Link>
+                    {subscription?.planId !== PlanId.ENTERPRISE && <> {t('settings:projects.limitUpgrade')}</>}
+                  </>
+                ) : undefined}
                 error={nameError}
               >
                 <Input

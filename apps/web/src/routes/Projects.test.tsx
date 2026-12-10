@@ -8,7 +8,9 @@ import { AuthProvider } from '../auth/AuthProvider';
 import { SubscriptionProvider } from '../auth/SubscriptionProvider';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { Projects } from './Projects';
-import { meReply, READ_ONLY } from '../test/subscriptionFixtures';
+import { meReply, READ_ONLY, sub } from '../test/subscriptionFixtures';
+
+const ACTIVE = sub({ planId: 'PROFESSIONAL' });
 
 const project = (id: string, name: string, status = 'ACTIVE') => ({
   id, name, status, extraSeats: 0, storekeeperCanEnterPrices: false,
@@ -102,6 +104,36 @@ describe('Projects', () => {
     expect(screen.getByText(/project limit is reached/)).toBeInTheDocument();
     expect(screen.getByLabelText('Project name')).toBeDisabled();
     expect(posts(fetchMock)).toHaveLength(0);
+  });
+
+  it.each([
+    ['BASIC', true],
+    ['PROFESSIONAL', true],
+    ['ENTERPRISE', false],
+  ])('at the limit on %s, links to billing to buy an extra project (upgrade offered: %s)', async (planId, upgrade) => {
+    stubApi({
+      '/auth/refresh': sessionAs('MANAGEMENT'),
+      '/me': meReply({ ...ACTIVE, planId }),
+      '/projects': reply(200, { projects: TWO, usage: { used: 3, max: 3 }, extraProjects: 0 }),
+    });
+    renderScreen();
+    const link = await screen.findByRole('link', { name: 'Buy an extra project' });
+    expect(link).toHaveAttribute('href', '/settings/billing');
+    expect(screen.getByRole('button', { name: 'Add project' })).toBeDisabled();
+    await waitFor(() => {
+      if (upgrade) expect(screen.getByText(/upgrade to a larger plan/i)).toBeInTheDocument();
+      else expect(screen.queryByText(/upgrade/i)).not.toBeInTheDocument();
+    });
+  });
+
+  it('shows no billing link while there is room', async () => {
+    stubApi({
+      '/auth/refresh': sessionAs('MANAGEMENT'),
+      '/projects': reply(200, { projects: TWO, usage: { used: 2, max: 3 } }),
+    });
+    renderScreen();
+    await screen.findByRole('button', { name: 'Add project' });
+    expect(screen.queryByRole('link', { name: 'Buy an extra project' })).not.toBeInTheDocument();
   });
 
   it('treats a plan with no limit as unlimited, not as already full', async () => {

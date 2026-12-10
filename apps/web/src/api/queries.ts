@@ -5,6 +5,8 @@ import type {
   BillingQuoteQuery,
   BillingSummary,
   CheckoutInput,
+  ExtraProjectsPurchaseInput,
+  ExtraProjectsSetInput,
   ExtraSeatsPurchaseInput,
   Invoice,
   PayInvoiceInput,
@@ -118,6 +120,8 @@ export interface Project {
 export interface ProjectUsage {
   used: number;
   max: number | null;
+  /** Projects bought beyond the plan's own limit (M8); `max` already includes them. */
+  extraProjects?: number;
 }
 
 export interface ProjectList {
@@ -626,6 +630,8 @@ export function createApi(fetcher: Fetcher) {
     billingCheckout: (input: CheckoutInput) => fetcher<Invoice>('/billing/checkout', json('POST', input)),
     billingUpgrade: (input: UpgradeInput) => fetcher<Invoice>('/billing/upgrade', json('POST', input)),
     billingBuyExtraSeats: (input: ExtraSeatsPurchaseInput) => fetcher<Invoice>('/billing/extra-seats', json('POST', input)),
+    billingBuyExtraProjects: (qty: number) => fetcher<Invoice>('/billing/extra-projects', json('POST', { qty } satisfies ExtraProjectsPurchaseInput)),
+    billingSetExtraProjects: (extraProjects: number) => fetcher<{ extraProjects: number }>('/billing/extra-projects', json('PUT', { extraProjects } satisfies ExtraProjectsSetInput)),
     billingChangePlan: (input: PlanChangeInput) => fetcher<BillingSummary>('/billing/plan', json('POST', input)),
     billingCancel: () => fetcher<BillingSummary>('/billing/cancel', json('POST', { confirm: true })),
     billingRequestExport: () => fetcher<BillingSummary>('/billing/export-request', json('POST', {})),

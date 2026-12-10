@@ -18,7 +18,7 @@ const plans = {
   plans: [
     { id: 'BASIC', monthlyPriceKes: 5000, annualPriceKes: 50000, maxProjects: 2, seatsPerProject: 3, extraSeatPriceKes: 500, extraProjectPriceKes: 5000, monthlyPriceUsd: 0, annualPriceUsd: 0, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
     { id: 'PROFESSIONAL', monthlyPriceKes: 12000, annualPriceKes: 120000, maxProjects: 10, seatsPerProject: 5, extraSeatPriceKes: 400, extraProjectPriceKes: 5000, monthlyPriceUsd: 0, annualPriceUsd: 0, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
-    { id: 'ENTERPRISE', monthlyPriceKes: 30000, annualPriceKes: 300000, maxProjects: null, seatsPerProject: 10, extraSeatPriceKes: 300, extraProjectPriceKes: 5000, monthlyPriceUsd: 0, annualPriceUsd: 0, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
+    { id: 'ENTERPRISE', monthlyPriceKes: 30000, annualPriceKes: 300000, maxProjects: 5, seatsPerProject: 10, extraSeatPriceKes: 300, extraProjectPriceKes: 5000, monthlyPriceUsd: 0, annualPriceUsd: 0, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
   ],
 };
 const planRow = (id: string) => plans.plans.find((p) => p.id === id)!;
@@ -335,6 +335,95 @@ describe('Billing', () => {
     open(PRO_TRIAL);
     expect(await screen.findByText(/free during the trial/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Extra seats for Westlands Tower')).not.toBeInTheDocument();
+  });
+
+  describe('extra projects (M8)', () => {
+    const ENT_ACTIVE = sub({ planId: 'ENTERPRISE' });
+    const BASIC_ACTIVE = sub({ planId: 'BASIC' });
+
+    it.each([['BASIC', BASIC_ACTIVE], ['PROFESSIONAL', PRO_ACTIVE], ['ENTERPRISE', ENT_ACTIVE]])('%s shows the section with the price and the purchased count', async (_id, subscription) => {
+      open(subscription, {}, { extraProjects: 3 });
+      expect(await screen.findByRole('heading', { name: 'Extra projects' })).toBeInTheDocument();
+      expect(screen.getByText(/KES 5,000 per project per month/)).toBeInTheDocument();
+      expect(screen.getByText('3 purchased')).toBeInTheDocument();
+    });
+
+    it('the plans table has an extra-project column with each price', async () => {
+      open(PRO_ACTIVE);
+      await screen.findByRole('table', { name: 'Plans' });
+      expect(screen.getByRole('columnheader', { name: 'Extra project' })).toBeInTheDocument();
+      for (const name of [/Basic/, /Professional/, /Enterprise/]) {
+        expect(within(rowOf(name)).getAllByText('KES 5,000').length).toBeGreaterThan(0);
+      }
+      expect(within(rowOf(/Enterprise/)).queryByText('Unlimited')).not.toBeInTheDocument();
+    });
+
+    it('ACTIVE: buying 2 quotes, posts qty 2 once confirmed, then offers the invoice', async () => {
+      const mock = open(PRO_ACTIVE, {
+        '/billing/quote?kind=EXTRA_PROJECT&qty=2': reply(200, {
+          kind: 'EXTRA_PROJECT', amountKes: 10000, planId: 'PROFESSIONAL', interval: 'MONTHLY', periodStartsAt: null, periodEndsAt: '2026-12-30T00:00:00.000Z',
+        }),
+        '/billing/extra-projects': reply(200, invoice({ kind: 'EXTRA_PROJECT', amountKes: 10000, effect: { qty: 2 } })),
+      });
+      const u = userEvent.setup();
+      const qty = await screen.findByLabelText('Extra projects to buy');
+      await u.clear(qty);
+      await u.type(qty, '2');
+      await u.click(screen.getByRole('button', { name: 'Buy extra projects' }));
+      expect(await screen.findByText(/KES 10,000/, { selector: 'p' })).toBeInTheDocument();
+      expect(posts(mock, '/billing/extra-projects')).toHaveLength(0);
+      await u.click(screen.getByRole('button', { name: 'Confirm and create invoice' }));
+      await waitFor(() => expect(posts(mock, '/billing/extra-projects')).toHaveLength(1));
+      expect(bodyOf(posts(mock, '/billing/extra-projects')[0])).toEqual({ qty: 2 });
+      expect(await screen.findByRole('region', { name: 'Pay invoice INV-000007' })).toBeInTheDocument();
+    });
+
+    it('refuses a quantity outside 1 to 50 without a call', async () => {
+      const mock = open(PRO_ACTIVE);
+      const u = userEvent.setup();
+      const qty = await screen.findByLabelText('Extra projects to buy');
+      await u.clear(qty);
+      await u.type(qty, '51');
+      await u.click(screen.getByRole('button', { name: 'Buy extra projects' }));
+      expect(await screen.findByText('Enter a whole number from 1 to 50.')).toBeInTheDocument();
+      expect(callsTo(mock, '/billing/quote')).toHaveLength(0);
+    });
+
+    it('TRIALING: the number is saved through PUT /billing/extra-projects, with no payment', async () => {
+      const mock = open(PRO_TRIAL, {
+        '/billing/extra-projects': reply(200, { extraProjects: 4 }),
+      });
+      const u = userEvent.setup();
+      const field = await screen.findByLabelText('Number of extra projects');
+      await u.clear(field);
+      await u.type(field, '4');
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(callsTo(mock, '/billing/extra-projects').filter(([, i]) => i?.method === 'PUT')).toHaveLength(1));
+      expect(bodyOf(callsTo(mock, '/billing/extra-projects')[0])).toEqual({ extraProjects: 4 });
+      expect(screen.queryByRole('button', { name: 'Buy extra projects' })).not.toBeInTheDocument();
+    });
+
+    it('shows the server refusal when lowering below the projects in use', async () => {
+      open(PRO_TRIAL, {
+        '/billing/extra-projects': reply(409, { code: 'EXTRA_PROJECTS_IN_USE', details: { active: 12, max: 11 } }),
+      }, { extraProjects: 2 });
+      const u = userEvent.setup();
+      const field = await screen.findByLabelText('Number of extra projects');
+      await u.clear(field);
+      await u.type(field, '0');
+      await u.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+    });
+
+    it('ACTIVE with extra projects: lowering is offered and saves through PUT', async () => {
+      const mock = open(PRO_ACTIVE, { '/billing/extra-projects': reply(200, { extraProjects: 1 }) }, { extraProjects: 3 });
+      const u = userEvent.setup();
+      const field = await screen.findByLabelText('Lower the number of extra projects');
+      await u.clear(field);
+      await u.type(field, '1');
+      await u.click(screen.getByRole('button', { name: 'Lower' }));
+      await waitFor(() => expect(bodyOf(callsTo(mock, '/billing/extra-projects')[0])).toEqual({ extraProjects: 1 }));
+    });
   });
 
   it('Renew now creates a checkout invoice for the current plan and chosen interval', async () => {

@@ -1,4 +1,4 @@
-import { cloneElement, type ReactElement } from 'react';
+import { cloneElement, type ReactElement, type ReactNode } from 'react';
 
 interface ControlProps {
   id?: string;
@@ -9,7 +9,7 @@ interface ControlProps {
 interface FieldProps {
   id: string;
   label: string;
-  hint?: string;
+  hint?: ReactNode;
   error?: string;
   /** Marks the control invalid for a problem shown outside this Field (a message shared by several controls). */
   invalid?: boolean;
