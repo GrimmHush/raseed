@@ -3,6 +3,7 @@
 ## Devices
 - [ ] Tested on a low-end Android (2 to 3GB RAM, Android 11+), a mid-range Android, an iPhone, a Windows laptop
 - [ ] Desktop/laptop is a first-class target (sidebar layout at 1024px and up, installable from Chrome/Edge); the manual and landing page say "Works on computer and phone from any browser" *(added 2026-12-10, partner feedback)*
+  - M8 evidence: the manual says «يعمل على الكمبيوتر والهاتف من أي متصفح» in chapter 1 and in the install section (git-ignored `out/manual/`). Still open: the landing page has no such sentence yet (no locale string).
 - [ ] Usable at 360px width in portrait; landscape does not break
 - [ ] Inputs do not trigger iOS zoom (16px minimum font on inputs)
 - [ ] Safe-area insets respected (`env(safe-area-inset-*)`)
@@ -37,5 +38,6 @@
 - [ ] Install and run on Android and iOS; screenshot home screen icon and splash
 - [ ] Airplane mode launch from home screen works on both
 - [ ] Offline entry and sync verified on a Windows laptop (Chrome and Edge, installed and in a tab) *(added 2026-12-10, partner feedback)*
+  - M8 evidence (`4952a7a`): `e2e/m8-partner-feedback.spec.ts` (e) records an issue offline at 1440x900 in Chromium in a tab, and the outbox drains on reconnect. Still open: Edge, and the installed app, by hand on a real laptop.
 - [ ] Ship a test update; confirm update prompt and no lost form data
 - [ ] Screenshots at 360px on low-end Android for every storekeeper screen

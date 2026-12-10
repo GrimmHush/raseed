@@ -14,7 +14,8 @@ The app itself should not be indexed. A separate marketing site sells Raseed. Fo
 - [ ] Problems it solves (spreadsheets, lost materials, inter-site transfers, no live stock value) in the customer's words
 - [ ] Feature sections: offline site entry, transfers, weighted-average valuation, plan vs actual, Arabic and English, roles
 - [ ] Pricing page matching the DB plans, with annual savings and extra seat price; VAT stated
-- [ ] Landing and Billing prices shown in USD ("$X, or the equivalent in local currency"), ENTERPRISE as "up to 5 projects", a $40/month extra project on every plan, and a $15/month extra user; fixed USD rather than auto-converting by visitor country *(added 2026-12-10, partner feedback)*
+- [x] Landing and Billing prices shown in USD ("$X, or the equivalent in local currency"), ENTERPRISE as "up to 5 projects", a $40/month extra project on every plan, and a $15/month extra user; fixed USD rather than auto-converting by visitor country *(added 2026-12-10, partner feedback)*
+  - M8 evidence (`43109ec`, `6d24e6f`, D-072): the landing page shows USD only, ENTERPRISE "Up to 5 projects", and footnotes for $15 per user and $40 per project. Billing shows KES with `≈ $X` under each price (R6: invoices stay in KES). Fixed USD. Tests: `LandingPricing.test.tsx`, `Landing.test.tsx`, browser `landing.spec.ts`.
 - [ ] Turkish (or other) site language for the new markets **[owner]** *(added 2026-12-10, partner feedback)*
 - [ ] Setup service and migration offer explained
 - [ ] Real screenshots in both languages
@@ -40,4 +41,5 @@ The app itself should not be indexed. A separate marketing site sells Raseed. Fo
 - [ ] Marketing site passes the website checklists' verify sections
 - [ ] Pricing page values compared to DB plans; identical
 - [ ] USD reference prices compared to the KES plan prices at the agreed rate; landing, Billing, manual and sales summary all show the same numbers *(added 2026-12-10, partner feedback)*
+  - M8 evidence: the landing page, Billing (`≈ $`) and the manual all show 75/140/230, 750/1,400/2,300, $15 and $40 (D-072). Still open: the partner's sales summary does not exist yet.
 - [ ] App subdomain returns `noindex`

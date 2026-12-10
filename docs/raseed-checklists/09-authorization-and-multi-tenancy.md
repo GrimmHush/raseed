@@ -29,6 +29,7 @@ The worst possible bug in Raseed is one company seeing another company's stock o
 - [ ] Role changes take effect immediately (re-checked per request, not only from token claims), or token invalidated on change
 - [ ] A user cannot change their own role or elevate others beyond their own role
 - [ ] STORES_MANAGER sees the Users screen read-only (list only; add, edit, deactivate, reactivate are MANAGEMENT only, enforced by `@Roles`), and the UI and user manual say "view only" *(added 2026-12-10, partner feedback)*
+  - M8 evidence: the API already enforces MANAGEMENT-only writes with `@Roles`. `Users.test.tsx` "a STORES_MANAGER sees no action" (`d58f828`). The manual says the screen is for viewing only (chapters 2 and 4). Still open: the UI itself does not say "view only".
 
 ## Plan and seat limits [v1]
 - [ ] Limits checked inside a transaction with `SELECT ... FOR UPDATE` on the company row
@@ -36,7 +37,8 @@ The worst possible bug in Raseed is one company seeing another company's stock o
 - [ ] Seat counting rule follows Q1 decision **[owner]**
 - [ ] Reactivating a user re-checks seat availability
 - [ ] Downgrade blocked unless usage fits
-- [ ] Project limit = plan `maxProjects` + purchased extra projects, checked under the company lock; ENTERPRISE is no longer unlimited *(added 2026-12-10, partner feedback)*
+- [x] Project limit = plan `maxProjects` + purchased extra projects, checked under the company lock; ENTERPRISE is no longer unlimited *(added 2026-12-10, partner feedback)*
+  - M8 evidence (`0f2b318`, `ebc70f0`, D-067): `assertCanAddProject` counts `maxProjects + extraProjects` under the company lock. Tests: `entitlements.limits.e2e-spec.ts` (ENTERPRISE refuses the 6th; 1 extra allows the 6th; 5 parallel creations at 5 of 6 give exactly 1), `projects.e2e-spec.ts` "caps at 5".
 
 ## Subscription state enforcement [v1]
 - [ ] Global guard rejects all mutating endpoints and all export/print endpoints when READ_ONLY, with `SUBSCRIPTION_READ_ONLY`

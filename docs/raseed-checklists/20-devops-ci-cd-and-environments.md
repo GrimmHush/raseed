@@ -37,6 +37,7 @@
 - [ ] Custom domains: `app.<domain>`, `api.<domain>`, marketing at root **[owner: Q7 domain]**
 - [ ] DNS, TLS, and email authentication (SPF, DKIM, DMARC) for transactional email
 - [ ] Hosting confirmed on Railway for shipping (owner, 2026-12-10; Cloudflare Workers/Neon/Oracle alternative considered and rejected); transactional email through Resend *(added 2026-12-10, partner feedback)*
+  - M8 evidence: Railway confirmed by the owner (2026-12-10). The Resend provider is built (D-075). Still open: email is unset on staging and Railway until a domain is verified.
 - [ ] Infrastructure and env var inventory documented
 
 ## Cost

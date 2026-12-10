@@ -73,7 +73,8 @@ Users are storekeepers on site (phones, gloves, sun, bad network), accountants (
 - [ ] Component library (shadcn/ui or Radix-based) with app-specific variants: money, quantity, status badge, alert, movement type badge
 - [ ] Movement types and statuses have consistent colors and icons app-wide, never color alone
 - [ ] Money always formatted the same way (KES, thousands separators, 2 decimals) through one helper
-- [ ] The money helper takes the currency from the company setting instead of assuming KES *(added 2026-12-10, partner feedback)*
+- [x] The money helper takes the currency from the company setting instead of assuming KES *(added 2026-12-10, partner feedback)*
+  - M8 evidence (`50b5481`, D-073): `formatMoney` prints the digits only, with no currency word. The currency next to an amount comes from `useCompanyCurrency()` (session, then the cached reference offline, then KES). Tests: `MovementEntry.test.tsx` (EGP «سعر الوحدة (جنيه)»; a session without a currency falls back to KES) and `ItemCard.test.tsx`.
 - [ ] Quantities formatted with unit through one helper
 - [ ] Light theme default (outdoor readability); dark theme optional
 - [ ] High contrast suitable for direct sunlight on site
