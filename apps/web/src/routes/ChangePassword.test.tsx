@@ -6,6 +6,7 @@ import { AppRoutes } from '../App';
 import { AuthProvider, useAuth } from '../auth/AuthProvider';
 import { RequireAuth } from '../auth/RequireAuth';
 import { initI18n, setLocale } from '../i18n';
+import { db } from '../offline/db';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { ChangePassword } from './ChangePassword';
 
@@ -121,6 +122,49 @@ describe('ChangePassword', () => {
     expect(await screen.findByRole('heading', { name: 'تغيير كلمة المرور', level: 1 })).toBeInTheDocument();
     expect(screen.getAllByRole('navigation').length).toBeGreaterThan(0);
     expect(screen.getByLabelText('كلمة المرور الحالية')).toBeInTheDocument();
+  });
+});
+
+describe('ChangePassword from offline mode (a flagged snapshot)', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('ar');
+    localStorage.setItem('raseed.deviceId', 'device-1');
+    await db.session.bulkPut([
+      { key: 'deviceId', value: 'device-1' },
+      {
+        key: 'snapshot',
+        value: {
+          user: { id: 'u', name: 'Amina', role: 'STOREKEEPER', locale: 'ar', homeProjectId: null, mustChangePassword: true },
+          company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'ar', timezone: 'Africa/Nairobi' },
+          deviceId: 'device-1',
+          savedAt: '2026-12-10T08:00:00.000Z',
+        },
+      },
+    ]);
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it('warns, but a submit still reconnects and changes the password once the signal is back (no online event needed)', async () => {
+    let up = false;
+    const live = stubApi({
+      '/auth/refresh': () => (up ? reply(200, sessionBody('t1', true)) : Promise.reject(new TypeError('offline'))),
+      '/auth/change-password': reply(200, sessionBody('t2', false)),
+    });
+    const u = userEvent.setup();
+    renderScreen();
+    expect(await screen.findByText('اتصل بالإنترنت لتغيير كلمة المرور.')).toBeInTheDocument();
+
+    up = true;
+    await u.type(screen.getByLabelText('كلمة المرور المؤقتة'), TEMP);
+    await u.type(screen.getByLabelText('كلمة المرور الجديدة'), NEW);
+    await u.type(screen.getByLabelText('تأكيد كلمة المرور الجديدة'), NEW);
+    await u.click(screen.getByRole('button', { name: 'تغيير كلمة المرور' }));
+
+    expect(await screen.findByTestId('home')).toHaveTextContent('t2:false');
+    expect(callsTo(live, '/auth/refresh')).toHaveLength(2);
+    expect((callsTo(live, '/auth/change-password')[0]?.[1]?.headers as Record<string, string>).authorization).toBe('Bearer t1');
   });
 });
 

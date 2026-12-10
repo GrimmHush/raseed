@@ -121,7 +121,9 @@ function ChangePasswordForm({ forced, offline }: { forced: boolean; offline: boo
       <Field id="confirmPassword" label={t('auth:changePassword.confirm')} error={fieldErrors.confirmPassword}>
         <Input name="confirmPassword" type="password" autoComplete="new-password" required />
       </Field>
-      <Button type="submit" loading={busy} disabled={offline} className="min-h-11 w-full">
+      {/* Not disabled offline: the submit goes through authedFetch, which reconnects first. The sync engine
+          (held back while flagged) is not there to do it, and the browser's online event may never come. */}
+      <Button type="submit" loading={busy} className="min-h-11 w-full">
         {t('auth:changePassword.submit')}
       </Button>
     </form>
