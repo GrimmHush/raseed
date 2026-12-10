@@ -70,6 +70,7 @@
   "EXTRA_SEATS_PAYMENT_REQUIRED": "Extra seats must be purchased. Buy them from the billing page.",
   "EXTRA_PROJECTS_PAYMENT_REQUIRED": "Extra projects must be purchased. Buy them from the billing page.",
   "EXTRA_PROJECTS_IN_USE": "You have more active projects than that limit allows. Archive projects first.",
+  "EXTRA_PROJECTS_MAX": "A company can have at most 500 extra projects.",
   "PLAN_DOWNGRADE_BLOCKED": "Your company does not fit the smaller plan yet. Archive the listed projects or free up seats first.",
   "EXPORT_ALREADY_REQUESTED": "Your data export has already been requested.",
   "EXPORT_ALREADY_USED": "Your one data export has already been provided.",

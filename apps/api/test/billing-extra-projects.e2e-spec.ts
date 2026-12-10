@@ -175,6 +175,31 @@ describe('billing: extra projects (M8 R1-R5)', () => {
       expect(await ctx.owner.invoice.count({ where: { companyId } })).toBe(0);
     });
 
+    it('T4-b: the total is capped at 500: 460 + 41 is refused EXTRA_PROJECTS_MAX, 460 + 40 is invoiced', async () => {
+      await setActive('BASIC', new Date(T0.getTime() + 15 * DAY_MS), 'MONTHLY', 460);
+      const over = await purchase(41).expect(409);
+      expect([over.body.code, over.body.details]).toEqual([ERROR_CODES.EXTRA_PROJECTS_MAX, { current: 460, qty: 41, max: 500 }]);
+      const overQuote = await auth(http().get('/billing/quote?kind=EXTRA_PROJECT&qty=41')).expect(409);
+      expect(overQuote.body.code).toBe(ERROR_CODES.EXTRA_PROJECTS_MAX);
+      expect(await ctx.owner.invoice.count({ where: { companyId } })).toBe(0);
+
+      const inv = invoiceSchema.parse((await purchase(40).expect(201)).body);
+      expect(inv).toMatchObject({ kind: 'EXTRA_PROJECT', amountKes: 100_000 }); // 40 x 5,000 x 15/30
+      // Past the cap at payment (owner SQL): recorded unapplied, nothing changes.
+      await setExtraProjects(461);
+      expect(await payDirect(inv.id, inv.amountKes)).toMatchObject({
+        outcome: 'UNAPPLIED',
+        reason: 'EXTRA_PROJECTS_MAX',
+        details: { current: 461, qty: 40, max: 500 },
+      });
+      expect((await sub()).extraProjects).toBe(461);
+      await setExtraProjects(460);
+      // A fresh quote at the cap exactly applies.
+      const fresh = invoiceSchema.parse((await purchase(40).expect(201)).body);
+      expect(await payDirect(fresh.id, fresh.amountKes)).toMatchObject({ outcome: 'APPLIED' });
+      expect((await sub()).extraProjects).toBe(500);
+    });
+
     it('validates the body and the quote query', async () => {
       await setActive('BASIC', new Date(T0.getTime() + 15 * DAY_MS));
       await purchase(0).expect(422);
@@ -242,14 +267,45 @@ describe('billing: extra projects (M8 R1-R5)', () => {
       expect((await quote('kind=SUBSCRIPTION&planId=BASIC&interval=MONTHLY')).amountKes).toBe(15_000);
     });
 
-    it('READ_ONLY: both routes are refused SUBSCRIPTION_READ_ONLY', async () => {
-      await setExtraProjects(1);
-      ctx.clock.set(new Date(trialEndsAt.getTime() + DAY_MS));
-      for (const res of [await purchase(1), await setCount(0), await setCount(2)]) {
-        expect(res.status).toBe(403);
-        expect(res.body.code).toBe(ERROR_CODES.SUBSCRIPTION_READ_ONLY);
-      }
-      expect((await sub()).extraProjects).toBe(1);
+    describe('T4-a: a lapsed company may lower (to renew smaller), never raise or buy', () => {
+      const checkoutBasic = async () =>
+        invoiceSchema.parse((await auth(http().post('/billing/checkout')).send({ planId: 'BASIC', interval: 'MONTHLY' }).expect(201)).body);
+
+      const lapsedCase = async (status: 'READ_ONLY' | 'CANCELLED') => {
+        await setExtraProjects(2);
+        const [, second] = await makeProjects(2);
+        ctx.clock.set(new Date(trialEndsAt.getTime() + DAY_MS));
+        if (status === 'CANCELLED') await auth(http().post('/billing/cancel')).send({ confirm: true }).expect(200);
+        const renewal = await checkoutBasic();
+        expect(renewal.amountKes).toBe(20_000); // 10,000 + 2 x 5,000
+
+        // The purchase and a raise keep the read-only refusal.
+        for (const res of [await purchase(1), await setCount(3)]) {
+          expect([res.status, res.body.code]).toEqual([403, ERROR_CODES.SUBSCRIPTION_READ_ONLY]);
+        }
+        expect((await setCount(3)).body.details).toEqual({ status });
+        // A lower below ACTIVE usage: 2 active, BASIC allows 1, so at least 1 extra is in use.
+        const inUse = await setCount(0).expect(409);
+        expect([inUse.body.code, inUse.body.details]).toEqual([ERROR_CODES.EXTRA_PROJECTS_IN_USE, { active: 2, max: 1 }]);
+        expect(await invoice(renewal.id)).toMatchObject({ status: 'OPEN' });
+
+        // A fitting lower applies, voids the open renewal, and the next checkout prices the lower count.
+        expect((await setCount(1).expect(200)).body).toEqual({ extraProjects: 1 });
+        expect(await invoice(renewal.id)).toMatchObject({ status: 'VOID' });
+        expect((await audits('INVOICE_VOIDED')).map((a) => (a.after as { reason: string }).reason)).toContain('EXTRA_PROJECTS_CHANGED');
+        expect((await quote('kind=SUBSCRIPTION&planId=BASIC&interval=MONTHLY')).amountKes).toBe(15_000);
+
+        // Archive (also exempt, D-049 I2), then lower to 0 and renew at the plan price.
+        await auth(http().post(`/projects/${second}/archive`)).send({}).expect(201);
+        await setCount(0).expect(200);
+        const smaller = await checkoutBasic();
+        expect(smaller.amountKes).toBe(10_000);
+        expect(await payDirect(smaller.id, 10_000)).toMatchObject({ outcome: 'APPLIED' });
+        expect(await sub()).toMatchObject({ status: 'ACTIVE', extraProjects: 0 });
+      };
+
+      it('READ_ONLY', () => lapsedCase('READ_ONLY'));
+      it('CANCELLED', () => lapsedCase('CANCELLED'));
     });
 
     it('both routes are MANAGEMENT only', async () => {

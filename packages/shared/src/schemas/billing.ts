@@ -43,7 +43,7 @@ export type ExtraSeatsPurchaseInput = z.infer<typeof extraSeatsPurchaseSchema>;
 
 /** Extra projects bought in one purchase (M8). */
 export const EXTRA_PROJECTS_PURCHASE_MAX = 50;
-/** The most extra projects a subscription can carry (M8). */
+/** The most extra projects a subscription can carry (M8): the PUT's maximum and the purchases' total (T4-b). */
 export const EXTRA_PROJECTS_MAX = 500;
 
 /** `POST /billing/extra-projects` (M8 R4, ACTIVE only): projects beyond the plan's limit for the rest of the period. */
@@ -52,7 +52,8 @@ export type ExtraProjectsPurchaseInput = z.infer<typeof extraProjectsPurchaseSch
 
 /**
  * `PUT /billing/extra-projects` (M8 R4): set the count. A raise is free only while TRIALING (outside the
- * trial it is bought); a lower is allowed whenever the ACTIVE projects still fit.
+ * trial it is bought; in READ_ONLY and CANCELLED it is refused SUBSCRIPTION_READ_ONLY); a lower is allowed in
+ * every status, READ_ONLY and CANCELLED included (T4-a), whenever the ACTIVE projects still fit.
  */
 export const extraProjectsSetSchema = z.object({ extraProjects: z.number().int().min(0).max(EXTRA_PROJECTS_MAX) }).strict();
 export type ExtraProjectsSetInput = z.infer<typeof extraProjectsSetSchema>;

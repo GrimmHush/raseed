@@ -34,6 +34,9 @@ const NOT_WRITE_ALLOWLIST = [
   'POST /billing/export-request',
   // D-049 (I2, final review): archiving only reduces usage; a lapsed company must free a slot to renew smaller.
   'POST /projects/:id/archive',
+  // D-049 / Ruling T4-a (M8): lowering extra projects only reduces what a renewal bills, like archiving; the
+  // service refuses a raise in READ_ONLY or CANCELLED with the same SUBSCRIPTION_READ_ONLY.
+  'PUT /billing/extra-projects',
   // D-052 (Task 5b): paying is what a read-only company needs most; the provider-facing routes are @Public.
   'POST /billing/invoices/:id/pay',
   'POST /billing/webhooks/:provider', // @Public: a provider's webhook, signature-verified
