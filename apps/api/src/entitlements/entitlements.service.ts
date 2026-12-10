@@ -96,7 +96,7 @@ export class EntitlementsService {
 
   /**
    * D-051: whether the company's current usage fits another plan's limits. Fits when the ACTIVE
-   * projects are within `maxProjects` (null: unlimited) and every ACTIVE project's active users are
+   * projects are within `maxProjects + extraProjects` (null: unlimited) and every ACTIVE project's active users are
    * within `seatsPerProject + extraSeats`. When the projects do not fit, `projects` lists every ACTIVE
    * project (oldest first) for the "archive these first" prompt; otherwise it is empty.
    *
@@ -105,6 +105,9 @@ export class EntitlementsService {
   async downgradeFit(plan: { maxProjects: number | null; seatsPerProject: number }): Promise<DowngradeFit> {
     await this.lockCompany();
     const db = this.prisma.db;
+    // R5: purchased extra projects carry across plan changes, so the target limit includes them.
+    const { extraProjects } = await this.plan();
+    const maxProjects = plan.maxProjects === null ? null : plan.maxProjects + extraProjects;
     const active = await db.project.findMany({
       where: { status: ProjectStatus.ACTIVE },
       select: { id: true, name: true, extraSeats: true },
@@ -119,12 +122,12 @@ export class EntitlementsService {
     const seatOverflows = active
       .map((p) => ({ projectId: p.id, used: usedBy.get(p.id) ?? 0, total: plan.seatsPerProject + p.extraSeats }))
       .filter((s) => s.used > s.total);
-    const tooMany = plan.maxProjects !== null && active.length > plan.maxProjects;
+    const tooMany = maxProjects !== null && active.length > maxProjects;
     return {
       fits: !tooMany && seatOverflows.length === 0,
       details: {
         activeProjects: active.length,
-        maxProjects: plan.maxProjects,
+        maxProjects,
         projects: tooMany ? active.map((p) => ({ id: p.id, name: p.name })) : [],
         seatOverflows,
       },
@@ -143,11 +146,11 @@ export class EntitlementsService {
   }
 
   /** For the UI's "Add project" disabled state. Takes no lock. `max: null` means unlimited. */
-  async projectUsage(): Promise<{ used: number; max: number | null }> {
-    const { maxProjects } = await this.plan();
+  async projectUsage(): Promise<{ used: number; max: number | null; extraProjects: number }> {
+    const { maxProjects, extraProjects } = await this.plan();
     // Archived projects free their slot (HANDOVER section 5.5).
     const used = await this.prisma.db.project.count({ where: { status: 'ACTIVE' } });
-    return { used, max: maxProjects };
+    return { used, max: maxProjects === null ? null : maxProjects + extraProjects, extraProjects };
   }
 
   /**
@@ -178,12 +181,13 @@ export class EntitlementsService {
     }
   }
 
-  private async plan(): Promise<{ maxProjects: number | null; seatsPerProject: number }> {
+  /** The plan's limits and the subscription's purchased extra projects, in one query. */
+  private async plan(): Promise<{ maxProjects: number | null; seatsPerProject: number; extraProjects: number }> {
     const subscription = await this.prisma.db.subscription.findFirst({
-      select: { plan: { select: { maxProjects: true, seatsPerProject: true } } },
+      select: { extraProjects: true, plan: { select: { maxProjects: true, seatsPerProject: true } } },
     });
     // Every company gets a subscription at signup; absence is a data fault, not a limit.
     if (!subscription) throw new DomainException(ERROR_CODES.INTERNAL, HttpStatus.INTERNAL_SERVER_ERROR);
-    return subscription.plan;
+    return { ...subscription.plan, extraProjects: subscription.extraProjects };
   }
 }
