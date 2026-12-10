@@ -21,8 +21,9 @@
 #      object and ping <heartbeat>/fail; the missing recipient is refused before any dump starts;
 #   6. extract-tenant.sh: one company's CSVs, nobody else's id in them, the table set equals
 #      TENANT_MODELS; PROTECTED_DB_HOST and a non-UUID company id are refused;
-#   7. synthetic.sh against a stub API: 200s exit 0, a 500 or a bad login exits 1 and pings /fail, and the
-#      password and token never appear in its output.
+#   7. synthetic.sh against a stub API that validates the login body like loginSchema (a missing deviceId
+#      is a 422): 200s exit 0, a 500 or a bad login exits 1 and pings /fail, and the password and token
+#      never appear in its output.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -125,8 +126,6 @@ for _ in 1 2; do # idempotent: the second run must succeed and change nothing
 done
 check=$(backup_role_check "$src_url")
 [ "$check" = ok ] || fail "on $src_db: $check"
-missing=$(q "$src_url" "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT has_table_privilege('raseed_backup', c.oid, 'SELECT')")
-[ "$missing" = 0 ] || fail "raseed_backup lacks SELECT on $missing public tables"
 pass "raseed_backup: LOGIN BYPASSRLS NOSUPERUSER, SELECT on every public table and nothing else (ran twice)"
 unset BACKUP_PASSWORD
 
@@ -211,11 +210,9 @@ forced=$(grep -c '|t|t|' "$WORK/rls.restored" || true)
 pass "FORCE RLS on $forced tables; flags, owners, policies and grants identical to the source"
 check=$(backup_role_check "$fresh")
 [ "$check" = ok ] || fail "restored copy: $check"
-missing=$(q "$fresh" "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT has_table_privilege('raseed_backup', c.oid, 'SELECT')")
-[ "$missing" = 0 ] || fail "restored raseed_backup lacks SELECT on $missing tables"
 roles=$(q "$fresh" "SELECT count(*) FROM pg_roles WHERE rolname IN ('raseed_owner','raseed_app','raseed_auth','raseed_platform') AND NOT rolsuper AND NOT rolbypassrls")
 [ "$roles" = 4 ] || fail "expected 4 non-superuser NOBYPASSRLS app roles in the restored copy, found $roles"
-pass "the four app roles NOBYPASSRLS; raseed_backup restored with SELECT only (grants came with the dump)"
+pass "the four app roles NOBYPASSRLS; raseed_backup restored with SELECT on every table and nothing else"
 docker rm -f "$container" >/dev/null
 
 # ---- 5. failure cases ----
@@ -300,13 +297,31 @@ pass "a non-empty output directory is refused"
 
 # ---- 7. synthetic.sh ----
 step "synthetic.sh against the stub API"
-# run_synth <mode> <heartbeat name> [password]
+# run_synth <mode> <heartbeat name> [password [extra docker args...]]
 run_synth() {
-  SYNTHETIC_BASE_URL="$stub/$1" SYNTHETIC_EMAIL=$STUB_IDENTIFIER SYNTHETIC_PASSWORD=${3:-$STUB_PASSWORD} \
-    SYNTHETIC_HEARTBEAT_URL="$stub/hb/$2" \
-    ops -e SYNTHETIC_BASE_URL -e SYNTHETIC_EMAIL -e SYNTHETIC_PASSWORD -e SYNTHETIC_HEARTBEAT_URL "$IMAGE" /ops/synthetic.sh
+  local mode=$1 hb=$2 pw=${3:-$STUB_PASSWORD}
+  shift 2
+  [ "$#" -eq 0 ] || shift
+  SYNTHETIC_BASE_URL="$stub/$mode" SYNTHETIC_EMAIL=$STUB_IDENTIFIER SYNTHETIC_PASSWORD=$pw \
+    SYNTHETIC_HEARTBEAT_URL="$stub/hb/$hb" \
+    ops -e SYNTHETIC_BASE_URL -e SYNTHETIC_EMAIL -e SYNTHETIC_PASSWORD -e SYNTHETIC_HEARTBEAT_URL "$@" "$IMAGE" /ops/synthetic.sh
 }
 no_secrets() { ! grep -qF -e "$STUB_PASSWORD" -e "$STUB_TOKEN" "$1" || fail "synthetic.sh printed the password or the token ($1)"; }
+
+# The stub must refuse what the real API refuses (loginSchema), or this section proves nothing about the
+# body synthetic.sh sends: a login without deviceId (or with a blank one) is a 422.
+# stub_login <json body>: the stub's HTTP status for that login body, posted from the host (to the
+# dashfail prefix, whose login is the same, so the /ok request log stays synthetic.sh's alone).
+stub_login() {
+  node -e 'fetch(process.argv[1], { method: "POST", headers: { "content-type": "application/json" }, body: process.argv[2] })
+    .then((r) => process.stdout.write(String(r.status)), (e) => { console.error(e.message); process.exit(1); })' \
+    "http://127.0.0.1:$(cat "$WORK/stub.port")/dashfail/api/auth/login" "$1"
+}
+idpw="\"identifier\":\"$STUB_IDENTIFIER\",\"password\":\"$STUB_PASSWORD\""
+[ "$(stub_login "{$idpw}")" = 422 ] || fail "the stub accepted a login without deviceId"
+[ "$(stub_login "{$idpw,\"deviceId\":\"  \"}")" = 422 ] || fail "the stub accepted a blank deviceId"
+[ "$(stub_login "{$idpw,\"deviceId\":\"d-1\"}")" = 200 ] || fail "the stub refused a complete login body"
+pass "the stub refuses a login without a non-empty deviceId (422), as loginSchema does"
 
 run_synth ok syn-ok >"$WORK/syn-ok.out" 2>&1 || { cat "$WORK/syn-ok.out" >&2; fail "synthetic.sh failed against a healthy stub"; }
 sed 's/^/      /' "$WORK/syn-ok.out"
@@ -316,6 +331,11 @@ done
 ! hit "GET /hb/syn-ok/fail" || fail "synthetic.sh pinged /fail on success"
 no_secrets "$WORK/syn-ok.out"
 pass "all 200: exit 0; ready, login, dashboard with the bearer token; heartbeat pinged; no secret printed"
+
+run_synth ok syn-emptydev "$STUB_PASSWORD" -e SYNTHETIC_DEVICE_ID= >"$WORK/syn-emptydev.out" 2>&1 \
+  || { cat "$WORK/syn-emptydev.out" >&2; fail "synthetic.sh failed with SYNTHETIC_DEVICE_ID set but empty"; }
+hit "GET /hb/syn-emptydev" || fail "synthetic.sh with an empty SYNTHETIC_DEVICE_ID did not ping success"
+pass "an empty SYNTHETIC_DEVICE_ID falls back to the default device id (the login is not a 422)"
 
 for c in "down syn-down" "dashfail syn-dash" "ok syn-badpw wrong-password-$(rand 4)"; do
   read -r mode hb pw <<<"$c"

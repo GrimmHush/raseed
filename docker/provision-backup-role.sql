@@ -16,7 +16,11 @@
 -- Idempotent, in the style of provision-roles.sql: an existing role is left as it is (its password is
 -- NOT changed; rotate with ALTER ROLE raseed_backup PASSWORD ...), and every grant can be repeated.
 -- Generate the password with `openssl rand -hex 24` (hex keeps it safe inside a connection URL).
--- scripts/restore.sh runs this too, before pg_restore, because a dump carries GRANTs to raseed_backup.
+-- scripts/restore.sh runs this too, twice: before pg_restore, because a dump carries GRANTs to
+-- raseed_backup (the role must exist), and after it, because GRANT ... ON ALL TABLES only reaches tables
+-- that exist and the default privileges below do not cover tables pg_restore creates (it creates them as
+-- the superuser and then ALTERs the owner), so a dump without raseed_backup grants would leave it unable
+-- to read anything.
 
 \set ON_ERROR_STOP on
 
