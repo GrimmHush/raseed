@@ -206,14 +206,42 @@ movement save afterwards, off-hours.
 A full-ledger PDF of 10,000 rows is refused with `REPORT_TOO_LARGE` (D-032, 5,000-row cap); use a date
 window.
 
-## 8. Before and after a deploy, in short
+## 8. Releasing, and before and after a deploy
 
-1. Run `bash scripts/staging-smoke.sh` if the images changed (`docs/DEPLOY-RAILWAY.md` section 10).
-2. Release carries a migration: take the section 2 dump first.
-3. Deploy; the pre-deploy command runs migrations. Check `GET /api/health` and sign in.
-4. Trouble: section 3 step 6 and `docs/DEPLOY-RAILWAY.md` section 9.
+**Railway deploys from the `release` branch, not `master`** (since 2026-12-10). Merging a pull request
+to master deploys nothing. A release moves `release` forward to a tested master commit, so testers see
+one update per batch. Each update brings one set of migrations and one "new version" prompt in the app.
+
+- **Watch patterns:**
+  - the api rebuilds only when `apps/api/**`, `packages/**`, the root `package.json`,
+    `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `tsconfig*.json` or `docker/**` change;
+  - the web app rebuilds on `apps/web/**`, `packages/**` and the same root files.
+
+  A docs-only release deploys nothing.
+- **CI runs once per change**, on the pull request, and docs-only pull requests skip it
+  (`.github/workflows/ci.yml`). Its jobs take about 15 minutes per run against GitHub's free private-repo
+  minutes. Run it by hand from the Actions tab (`workflow_dispatch`) when needed.
+
+To release:
+
+1. Check that every PR merged since the last release was green, and list the migrations they bring:
+   `git diff --stat origin/release origin/master -- apps/api/prisma/migrations`.
+2. Run `bash scripts/staging-smoke.sh` if the images changed (`docs/DEPLOY-RAILWAY.md` section 10).
+3. If the release carries a migration, take the section 2 dump first.
+4. Move the branch forward. It must be a fast-forward, never a force push:
+   `git fetch origin && git push origin origin/master:release`.
+5. Railway builds the changed services, and the api's pre-deploy runs the migrations. Then check
+   `curl -s https://raseedstock.com/api/health` and sign in.
+6. **Rolling back:** redeploy the previous deployment in Railway (`docs/DEPLOY-RAILWAY.md` section 9).
+   Do not move `release` backwards.
+
+If something goes wrong, see section 3 step 6 and `docs/DEPLOY-RAILWAY.md` section 9.
 
 ## 9. Local staging for client review
+
+**Retired 2026-12-10.** Testers use https://raseedstock.com (Railway) now. The stack was stopped with
+`staging-down.sh`; its volume and `out/staging/` are kept, and its data was copied to Railway. What
+follows is how it worked, kept in case it is needed again.
 
 Until the Railway deploy (Ruling M7-j), the pilot client tests on this workstation: the production
 images and Postgres from `docker-compose.staging.yml` (project `raseed-staging`), published through a
