@@ -36,20 +36,24 @@ would not protect anyone whose password had leaked.
 **Consequences.**
 - Review Focus 2 holds. A second tab, after a change in the first, gets `SESSION_REPLACED` and the
   "opened on another device" notice, with no loop (`ChangePassword.test.tsx`).
-- **Known gap 1, recommended for the final fix wave.** A request sent with the old token that lands
-  after the change can still come back `SESSION_REPLACED`, or `PASSWORD_CHANGE_REQUIRED` from before
-  the change, and end or re-flag the brand-new session in that tab. The fix is a session-generation
-  counter that ignores auth errors from superseded generations.
-- **Known gap 2, recommended for the final fix wave.** The self-service change, MANAGEMENT's reset
-  and an email edit do not void outstanding reset links. A new forgot request and a successful reset
-  do.
+- **Gap 1, closed in the final fix wave (`6c40385`).** A request sent with the old token that lands
+  after the change could come back `SESSION_REPLACED`, or `PASSWORD_CHANGE_REQUIRED` from before the
+  change, and end or re-flag the brand-new session in that tab. `authedFetch` now keeps a session
+  generation, bumped synchronously whenever a session is accepted or ends; a session refusal from a
+  superseded generation ends, flags and refreshes nothing, and the call is replayed once with the
+  current token if the session is still the same user's (these refusals are decided before any work,
+  so a replay never doubles a write).
+- **Gap 2, closed in the final fix wave (`ae0d605`).** The self-service change, MANAGEMENT's reset and
+  a deactivation now void outstanding reset links in their own transaction, as a new forgot request
+  and a successful reset already did. There is no email-edit route; one added later must void them
+  too.
 - **Known gap 3.** A tab that receives `SESSION_REPLACED` clears the offline snapshot it shares with
   the tab that made the change. This predates M8.
-- Only a reset through a link sends a "password changed" email. The self-service change notifies on
-  screen only (`changePassword.signsOut`).
-- Commits: `991e193`, `267870a`, `d58f828`, `fe7c5c1`, `f7377e4`, `c03315a`.
+- A reset through a link and a self-service change send the "password changed" email (the latter since
+  `ae0d605`), to users with an email, never awaited. A MANAGEMENT reset sends none.
+- Commits: `991e193`, `267870a`, `d58f828`, `fe7c5c1`, `f7377e4`, `c03315a`, `ae0d605`, `6c40385`.
 - Tests: `test/password-change.e2e-spec.ts`, `test/password-reset.e2e-spec.ts`,
-  `apps/web/src/routes/ChangePassword.test.tsx`.
+  `apps/web/src/routes/ChangePassword.test.tsx`, `apps/web/src/auth/AuthProvider.test.tsx`.
 
 ---
 
