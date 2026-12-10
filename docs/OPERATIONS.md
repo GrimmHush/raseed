@@ -7,7 +7,9 @@ M6 runbook (`docs/OPERATIONS-M6.md`, kept for its history).
 
 ## 1. Database roles and environment
 
-Four roles, none a superuser, all NOBYPASSRLS (the boot guard refuses to start otherwise):
+Four app roles, none a superuser, all NOBYPASSRLS (the boot guard refuses to start otherwise), plus a fifth,
+`raseed_backup`, which is the one deliberate exception: BYPASSRLS, SELECT only, for the offsite backup job
+(D-082). It is never an app role and never goes on `api`; the boot guard refuses it there.
 
 | Role | Used by | Env var | Notes |
 |---|---|---|---|
@@ -15,6 +17,7 @@ Four roles, none a superuser, all NOBYPASSRLS (the boot guard refuses to start o
 | `raseed_app` | the API at runtime | `DATABASE_URL` | owns nothing; subject to RLS |
 | `raseed_auth` | login lookups and signup | `AUTH_DATABASE_URL` | reaches only the `auth_bootstrap` policies |
 | `raseed_platform` | platform admin, payment webhooks | `PLATFORM_DATABASE_URL` | D-055; the migration grants it exactly what it needs |
+| `raseed_backup` | the offsite backup cron service only | `BACKUP_DATABASE_URL` (on that service, not `api`) | BYPASSRLS, NOSUPERUSER, SELECT only; `docker/provision-backup-role.sql`, D-082 |
 
 `docker/provision-roles.sql` creates them (idempotent; passwords as psql variables, never in the repo).
 Do not grant `raseed_auth` or `raseed_platform` anything by hand, and never reuse the published dev
@@ -28,7 +31,9 @@ API environment (validated at boot; every problem is listed at once):
 | `NODE_ENV` | `production` |
 | `DATABASE_URL`, `AUTH_DATABASE_URL`, `PLATFORM_DATABASE_URL`, `MIGRATION_DATABASE_URL` | one URL per role above |
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `PLATFORM_JWT_SECRET` | 32+ random characters, all three different |
-| `TRUST_PROXY` | the real proxy hop count (1 or more in production) |
+| `TRUST_PROXY` | the real proxy hop count (1 or more in production). **Railway: 3** (D-077). Local stacks: 2. |
+| `LOG_LEVEL` | optional: `fatal`, `error`, `warn`, `info` (default), `debug`, `trace`, `silent` (D-078) |
+| `SENTRY_DSN`, `SENTRY_ENVIRONMENT` | optional: error tracking is off without a DSN; a malformed DSN is refused at boot; use an EU DSN (D-079) |
 | `PAYMENT_PROVIDER` | `paystack`, or unset for manual payments only. `fake` is refused outside development and test. |
 | `PAYSTACK_SECRET_KEY` | required with `paystack`; signs API calls and verifies webhooks |
 | `PUBLIC_WEB_URL` | the web app's public origin; card payments return to `<PUBLIC_WEB_URL>/settings/billing?ref=...` |
@@ -51,11 +56,25 @@ Create the role (`docker/provision-roles.sql`), then
    and keep the retention your plan allows (7 days is the floor for a pilot).
 2. Know what they are: a copy of the volume, kept inside Railway, restored in place. They protect
    against a bad deploy or a deleted table. They do not protect against losing the Railway project, so
-   also take an off-platform dump now and then (below) and keep it somewhere that is not Railway.
+   also keep an offsite backup (next subsection).
 3. To restore from the console: Postgres service, **Backups**, pick the backup, **Restore**. This
    overwrites the live volume with that backup, so stop the `api` service first (scale to zero or
    remove its deployment), and start it again after checking the data. Anything written after the
    backup is lost.
+
+### Offsite backups (nightly, encrypted, another provider)
+
+A Railway cron service (`docker/ops/backup.sh`, 00:30 UTC) dumps the whole database with the
+`raseed_backup` role, encrypts it with `age` to a public key, and uploads it to a bucket at a provider
+other than Railway: `daily/YYYY-MM-DD.dump.age`, and on the 1st `monthly/YYYY-MM.dump.age`. Bucket
+lifecycle rules delete `daily/` after 35 days and `monthly/` after 400 (defaults, owner to confirm). A
+Better Stack heartbeat (`backup`, 24 h period, 2 h grace) alerts when a night is missed or the job fails.
+The age PRIVATE key is offline in the password manager; without it no offsite backup can be read. Setup and
+variables: `docs/runbooks/monitoring.md`. Design: D-082. Targets (RPO 24 h, RTO 4 h) are proposed defaults
+awaiting the owner (D-084).
+
+Uploaded files are not backed up because the app does not store any: import workbooks are read in memory and
+only their hash and parsed rows are kept (D-082).
 
 ### An on-demand `pg_dump` before every migration deploy
 
@@ -76,35 +95,14 @@ bash scripts/backup.sh "$DATABASE_PUBLIC_URL" out/backups/pre-<release>-$(date +
   commit it.
 - The script refuses to overwrite an existing file, and reads the dump back before it reports success.
 
-## 3. Restore, step by step
+## 3. Restore
 
-Always restore into a NEW, EMPTY database, never over a live one. The old one stays as the fallback.
-
-1. Stop the `api` service so nothing writes while you work.
-2. Create an empty database on the target server (a new Railway Postgres service, or `CREATE DATABASE
-   raseed_restored` on the same one) and note its superuser URL.
-3. Roles are per server. If the target server has no `raseed_*` roles (a brand-new Postgres), export
-   four fresh passwords; `restore.sh` runs `docker/provision-roles.sql` for you. If the roles already
-   exist, nothing is needed and nothing is changed.
-
-   ```bash
-   export OWNER_PASSWORD=$(openssl rand -hex 24) APP_PASSWORD=$(openssl rand -hex 24) \
-          AUTH_PASSWORD=$(openssl rand -hex 24) PLATFORM_PASSWORD=$(openssl rand -hex 24)
-   ```
-4. Restore:
-
-   ```bash
-   bash scripts/restore.sh "<superuser URL of the empty database>" out/backups/<file>.dump
-   ```
-
-   It refuses a database that already has tables, runs `pg_restore --exit-on-error` (the first error
-   stops it, nothing is skipped), then prints `count(*)` for `companies`, `movements` and `audit_logs`.
-   Compare them with what you expect from the source.
-5. Point the API at the restored database: update the four URLs to the new database name (and, on a new
-   server, the new role passwords from step 3). Start `api`, then check `GET /api/health` and sign in.
-6. Roll back a bad migration deploy this way: restore the pre-deploy dump, redeploy the previous API
-   image (`docs/DEPLOY-RAILWAY.md` section 9), and resolve the failed migration if Prisma recorded one.
-   `_prisma_migrations` comes back with the dump, so Prisma sees the schema as it was.
+The step-by-step restore (Railway volume, offsite with `age -d`, one tenant's extraction, and the drill
+log) is in **`docs/runbooks/restore.md`**. The rules in short: restore into a NEW, EMPTY database, never over
+a live one; stop `api` first; roles are per server, so `scripts/restore.sh` creates the four app roles from
+`OWNER_PASSWORD`, `APP_PASSWORD`, `AUTH_PASSWORD` and `PLATFORM_PASSWORD` when they are missing, and it
+always makes sure `raseed_backup` exists (optional `BACKUP_PASSWORD`; otherwise a throwaway password).
+Rolling back a bad migration deploy: `docs/runbooks/rollback.md`.
 
 ### The drill: proof that this works
 
@@ -122,12 +120,16 @@ Needs Docker and `pnpm db:up`; about 40 seconds. It backs up the source with `ba
   `raseed_app` can log in.
 - **For both copies:** per-table row counts for every table in `public` equal the source; every
   RLS-enabled table is FORCE RLS; RLS flags, policy counts and grants are identical to the source; the
-  four roles are non-superuser and non-BYPASSRLS.
+  four app roles are non-superuser and non-BYPASSRLS, and `raseed_backup` is BYPASSRLS, not superuser,
+  with SELECT only.
 
 It only reads the source, drops only its own scratch database and container (removed on exit, also on
 failure), and exits non-zero on the first difference. Run it after any change to the scripts, to
 `docker/provision-roles.sql`, or to how tables are owned. Run it against a copy of production data
-before relying on it for a real recovery.
+before relying on it for a real recovery. `bash scripts/ops-job-test.sh` (about a minute) proves the offsite
+path: it encrypts a backup with `age`, uploads it to a local stub, decrypts it and restores it with the real
+`restore.sh`, and covers extraction and the synthetic check. Drill results are logged in
+`docs/runbooks/restore.md`.
 
 ## 4. Migrations on large tables
 
@@ -168,16 +170,34 @@ status.
 
 ## 6. Logs
 
-The API logs to stdout (Railway's log viewer). Every request has an id: the `x-request-id` response
-header, or the caller's if it is a well-formed UUID. Error lines read
-`[<request id>] <METHOD> <path> -> <error code>`. Audit-write failures are logged with the same id.
+The API logs JSON to stdout, one object per line (Railway's log viewer; D-078). Set `LOG_LEVEL` to change
+the level (default `info`). Every request has an id: the `x-request-id` response header, or the caller's if
+it is a well-formed UUID; it is the `reqId` field.
 
-- Logs carry the request id, method, path and error code. They do not carry email, phone, names,
-  passwords, tokens or request bodies. If a support request quotes an `x-request-id` (the web app shows
-  it on an error), search for it.
+- **Request lines:** `{level,time,pid,hostname,reqId,[companyId,userId],method,path,route,statusCode,responseTime,userAgent,msg}`.
+  `companyId` and `userId` appear only on authenticated requests. `path` has no query string; `route` is the
+  route pattern. Level 40 for a 4xx, 50 for a 5xx.
+- **Error lines** (5xx only): `{reqId,method,path,code,err{type,message,stack}}`. Prisma errors are
+  reduced to class, code and target fields, because their message would embed values.
+- `/health`, `/health/live` and `/health/ready` are not logged.
+- **Find a request** from the id the app shows on an error: search the log viewer for the `reqId` value,
+  and the same id is a tag in Sentry (`requestId`).
+- Logs do not carry email, phone, names, passwords, tokens, cookies, request bodies or query strings (the
+  line is built from a whitelist). Audit-write failures are logged with the same id.
 - The audit log (Settings, Audit) is the record of who did what; its `ip` is the client address as seen
-  through `TRUST_PROXY`. On Railway behind Caddy that is `TRUST_PROXY=2`.
-- `GET /api/health` is `{status, db}`; in production it does not name the database.
+  through `TRUST_PROXY`. On Railway (Railway's edge counts as two hops, then Caddy) that is `TRUST_PROXY=3`
+  (D-077); local stacks use 2.
+- **Retention:** Railway keeps logs for a period that depends on the plan; a log drain is an owner choice and
+  is not set up. Errors are kept in Sentry, and who-did-what in the audit log.
+
+**Health endpoints.** `GET /api/health` is `{status, db}` (in production it does not name the database); the
+Railway deploy gate uses it. `GET /api/health/live` is `{"status":"ok"}` with no database call. `GET
+/api/health/ready` runs `SELECT 1` with a 2 second timeout and answers `503
+{"status":"unavailable","db":"down"}` when it fails; uptime monitors use it (D-080).
+
+**Monitoring and alerts:** `docs/runbooks/monitoring.md` (Sentry, Better Stack, the two cron services).
+Other runbooks are in `docs/runbooks/`: restore, rollback, payment outage, stuck sync, replay failure,
+credential rotation, region outage.
 
 ## 7. Performance targets and how to re-run them
 
@@ -235,7 +255,7 @@ To release:
 6. **Rolling back:** redeploy the previous deployment in Railway (`docs/DEPLOY-RAILWAY.md` section 9).
    Do not move `release` backwards.
 
-If something goes wrong, see section 3 step 6 and `docs/DEPLOY-RAILWAY.md` section 9.
+If something goes wrong, see `docs/runbooks/rollback.md` and `docs/DEPLOY-RAILWAY.md` section 9.
 
 ## 9. Local staging for client review
 

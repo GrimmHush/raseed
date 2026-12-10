@@ -1,0 +1,129 @@
+# Runbook: restore the database
+
+Owner: whoever is on call. Read `docs/OPERATIONS.md` section 2 for how backups are made. Related:
+`docs/runbooks/rollback.md` (a bad deploy), `docs/runbooks/region-outage.md` (Railway is gone).
+
+**Targets (proposed defaults, awaiting the owner [owner]):** RPO 24 hours (the nightly offsite backup;
+Railway's daily volume backup is the same order), RTO 4 hours. They are measured against the drill log at
+the bottom of this file. Change them in `docs/DECISIONS.md` D-084 when the owner decides.
+
+**The rules, always:**
+- Restore into a NEW, EMPTY database. Never over a live one. The old one stays as the fallback.
+- A dump holds every tenant's data and is encrypted offsite. Never email, commit or paste one.
+- `out/` is git-ignored. Work under `out/` on the workstation.
+- Docker must be running (the scripts use the `postgres:16` image so the client matches the server).
+
+## 1. Which restore do I need?
+
+| Situation | Use |
+|---|---|
+| A bad deploy or a deleted table, Railway and its volume are fine | A. Railway volume backup |
+| The Postgres volume or the project is lost, or you want a copy to inspect | B. Offsite backup |
+| One customer needs their data back, everyone else must stay untouched | C. Single tenant (extraction only; the merge is not built) |
+
+## A. Railway volume backup
+
+1. Postgres service, **Backups**, pick the backup, **Restore**. This overwrites the live volume, so stop
+   the `api` service first (scale to zero, or remove its deployment). Anything written after the backup
+   is lost.
+2. Start `api` again, check `curl -s https://raseedstock.com/api/health/ready` returns
+   `{"status":"ok","db":"up"}`, sign in, and look at the numbers you expect.
+3. If the Backups tab shows nothing, the volume backups were never enabled (owner item). Go to B.
+
+## B. Offsite backup (encrypted, another provider)
+
+Objects are `daily/YYYY-MM-DD.dump.age` and `monthly/YYYY-MM.dump.age` in the bucket (D-082). They are
+`pg_dump --format=custom` output encrypted with `age` to the owner's public key. Decrypting needs the
+private key, which is kept offline in the password manager. **Without that key no offsite backup can be
+read.**
+
+1. List and fetch (rclone is installed on the workstation, or run it from the ops image, see below).
+   Set the remote through the environment so nothing is written to disk; the values are the bucket's
+   S3 endpoint and a read-only key, from the password manager:
+
+   ```bash
+   export RCLONE_CONFIG="" RCLONE_CONFIG_OFFSITE_TYPE=s3 RCLONE_CONFIG_OFFSITE_PROVIDER=Cloudflare \
+          RCLONE_CONFIG_OFFSITE_ENDPOINT=<S3 endpoint> \
+          RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID=<key id> RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY=<secret>
+   rclone lsl offsite:<bucket>/<prefix>/daily/          # the newest object is the one you want
+   mkdir -p out/backups
+   rclone copyto offsite:<bucket>/<prefix>/daily/<YYYY-MM-DD>.dump.age out/backups/<YYYY-MM-DD>.dump.age
+   ```
+
+   (`<prefix>` is the path part of `BACKUP_BUCKET_PATH`. Without rclone on the workstation, run the
+   same commands inside the ops image:
+   `docker build -f docker/ops/Dockerfile -t raseed-ops .` then
+   `docker run --rm -it --entrypoint sh -v "$PWD/out:/out" -e RCLONE_CONFIG_OFFSITE_TYPE=s3 ... raseed-ops`.)
+2. Decrypt with the private key. Put the key file in `out/` only for this step and delete it afterwards:
+
+   ```bash
+   age -d -i out/age-key.txt -o out/backups/<YYYY-MM-DD>.dump out/backups/<YYYY-MM-DD>.dump.age
+   rm out/age-key.txt
+   ```
+
+   `age` reads the identity file; on Windows use the `age` release binary or the ops image. A wrong key
+   fails with "no identity matched any of the file's recipients".
+3. Check the file is a Postgres dump before restoring: it starts with `PGDMP`
+   (`head -c 5 out/backups/<YYYY-MM-DD>.dump`).
+4. Create an EMPTY database on the target server (a new Railway Postgres service, or
+   `CREATE DATABASE raseed_restored` on an existing one) and note its superuser URL.
+5. Roles are per server. `restore.sh` runs `docker/provision-roles.sql` itself when any of the four app
+   roles is missing, and then needs four passwords from the environment. It always makes sure
+   `raseed_backup` exists too (D-082); `BACKUP_PASSWORD` is optional, and without it the role gets a
+   throwaway password nobody knows (set the real one later with `ALTER ROLE raseed_backup WITH PASSWORD ...`).
+
+   ```bash
+   export OWNER_PASSWORD=$(openssl rand -hex 24) APP_PASSWORD=$(openssl rand -hex 24) \
+          AUTH_PASSWORD=$(openssl rand -hex 24) PLATFORM_PASSWORD=$(openssl rand -hex 24)
+   # export BACKUP_PASSWORD=$(openssl rand -hex 24)    # optional
+   ```
+6. Restore. It refuses a database that already has tables, runs `pg_restore --exit-on-error`, then prints
+   `count(*)` for `companies`, `movements` and `audit_logs`:
+
+   ```bash
+   bash scripts/restore.sh "<superuser URL of the empty database>" out/backups/<YYYY-MM-DD>.dump
+   ```
+
+   Compare the counts with what you expect. A dump taken before `raseed_backup` existed restores without
+   its grants: re-run `psql ... -v backup_password=... -f docker/provision-backup-role.sql` against the
+   restored database (the script is idempotent).
+7. Point the API at the restored database: update the four URLs (`DATABASE_URL`, `AUTH_DATABASE_URL`,
+   `PLATFORM_DATABASE_URL`, `MIGRATION_DATABASE_URL`) to the new database and, on a new server, to the new
+   role passwords from step 5. Redeploy `api`, then check `/api/health/ready` and sign in.
+8. Delete the plaintext dump: `rm out/backups/<YYYY-MM-DD>.dump`.
+9. Write a line in the drill log below, even for a real restore.
+
+## C. Single tenant (one customer's data)
+
+**Built:** extraction to CSV from a side database. **Not built:** merging that data back into production.
+Treat the merge as a manual, supervised job and write its plan with the owner before running it.
+
+1. Do B steps 1 to 6 into a SIDE database (never production). Use a new Postgres service or a scratch
+   database; never the production host.
+2. Extract the company (UUID from the platform console, or `SELECT id, name FROM companies` on the side
+   database):
+
+   ```bash
+   export PROTECTED_DB_HOST=<production Postgres host>     # the script refuses a URL on this host
+   bash scripts/extract-tenant.sh "<superuser URL of the SIDE database>" <companyId> out/extract-<name>
+   ```
+
+   It writes `companies.csv` and one CSV per table that has a `"companyId"` column, from a read-only
+   session. `users.csv` and `password_reset_tokens.csv` hold hashes: delete them before sharing the folder
+   with anyone.
+3. To give the customer their data, the CSVs (items, movements, invoices, and so on) are the deliverable.
+   To put it back, plan with the owner: ledger tables are append-only and `movements` has no UPDATE
+   privilege, so a merge is an INSERT of missing rows in dependency order as `raseed_owner`, followed by a
+   valuation recompute per ledger (see `docs/runbooks/replay-failure.md`). Do not improvise it.
+4. Delete the side database and the extract folder when done.
+
+## Drill log
+
+A drill proves the procedure and the timing. Run one before the pilot goes live and then every quarter.
+Columns: date, the backup used, wall-clock duration, the checks that passed, who ran it.
+
+| Date | Backup used | Duration | Checks | By |
+|---|---|---|---|---|
+| 2026-12-11 | local: `raseed_test` dumped by `backup.sh` (restore A on the same cluster, B into a role-less container) | 31 s (whole drill, both copies) | row counts equal for all public tables; FORCE RLS flags, policies and grants identical; four app roles non-superuser and NOBYPASSRLS; `raseed_backup` is BYPASSRLS, SELECT only; `raseed_app` logs in | M9 Task 7 (agent) |
+| 2026-12-11 | local: ops image, `raseed_test` encrypted by `docker/ops/backup.sh` to a throwaway age key and a local object store stub, decrypted and restored with the real `restore.sh` | 54 s (whole test) | `scripts/ops-job-test.sh`: daily and 1st-of-month monthly objects, no plaintext, decrypt + restore into a role-less server, counts and RLS/grants identical, failure paths, extraction, synthetic check | M9 Task 7 (agent) |
+| (owed) | a REAL offsite backup from the bucket, restored into a scratch database | | counts, RLS, sign in on a scratch API | (owner go required: it pulls production data to a workstation) |

@@ -7,6 +7,256 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-084 — RPO 24 h and RTO 4 h as proposed defaults (M9, owner decision pending)
+
+**Date:** 2026-12-11
+**Status:** Proposed. **[owner]** The owner has not set either number; these are what the M9 backup design
+meets, recorded so the runbooks have something to measure against.
+
+**Context.** Checklist 17 asks for an RPO (data loss tolerated) and an RTO (downtime tolerated). The
+nightly offsite backup (D-082) and Railway's daily volume backup both give at most a day of loss. The
+restore drill (`docs/runbooks/restore.md`) takes under a minute locally for a small database, and a
+real recovery adds fetch, decrypt, redeploy and DNS.
+
+**Decision.** **RPO 24 hours, RTO 4 hours**, as defaults the owner can change.
+- An RPO under 24 hours needs more frequent logical backups or WAL archiving (point-in-time recovery).
+  Neither is built. Railway's Postgres does not give PITR by default; check the plan before promising it.
+- The offsite retention (35 daily, 400 monthly) is also a default awaiting the owner (D-082).
+
+**Consequences.**
+- The restore runbook and the region-outage runbook quote these numbers and mark them **[owner]**.
+- A real offsite restore drill (owed, needs the owner's go) is what turns the RTO from a guess into a
+  measurement. Until it runs, the RTO is unproven for production-size data.
+
+---
+
+## D-083 — A dedicated synthetic test tenant, probed every 15 minutes (M9)
+
+**Date:** 2026-12-11
+**Status:** Decided. The tenant and user are created by the owner; the script is built.
+
+**Context.** `/health` says the process and database are up. It does not say a user can sign in and load
+the dashboard through the web origin, the proxy chain and the auth path. Checklist 16 asks for a scripted
+login and dashboard load every 15 minutes on a test tenant.
+
+**Decision.** A Railway cron service (`docker/ops/synthetic.sh`, schedule `*/15 * * * *`) calls
+`GET /api/health/ready`, `POST /api/auth/login` and `GET /api/dashboard` as one dedicated user in one
+dedicated company, and pings a Better Stack heartbeat (`/fail` on a failure).
+- **The user must be dedicated.** A login ends that user's other session (the single active device rule),
+  so a real person's account would be signed out every 15 minutes.
+- Each run writes a login audit row (about 96 a day) in that tenant. This is accepted: it is a test
+  tenant, and audit rows are small.
+- The script keeps the password and token out of every argument list, and prints only the step, status and
+  time. It sends no email and no real data.
+
+**Consequences.**
+- The test tenant appears in the platform console and any company counts. It must not be given real data
+  and must stay out of customer-facing numbers (analytics, when they exist).
+- A password rotation (`docs/runbooks/credential-rotation.md`) of this user needs the cron service variable
+  updated too.
+- **Cost, with D-082:** the two cron services bill only while running. The synthetic job is about 96 short
+  runs a day and the backup one run a day. On a small container this is an estimate of well under $1 a
+  month (a few tens of vCPU-minutes and a few GB-minutes of memory a day), against the $30 workspace hard
+  stop and the $15 alert (`docs/DEPLOY-RAILWAY.md` section 11). It is an estimate, not a measurement:
+  read the Railway usage page a week after the services go live and correct this entry.
+
+---
+
+## D-082 — Encrypted offsite backups to another provider; `raseed_backup` and `age` (M9)
+
+**Date:** 2026-12-11
+**Status:** Decided, except the retention defaults, which wait for the owner **[owner]**.
+
+**Context.** Railway's volume backups live inside Railway: they do not survive losing the project or the
+account (`docs/OPERATIONS.md` section 2). Checklist 17 asks for an independent, encrypted, offsite backup.
+
+**Decision.**
+- **A cron service** (`docker/ops/backup.sh`, image `docker/ops/Dockerfile`, `30 0 * * *` UTC) streams
+  `pg_dump --format=custom` through `age` to a temporary file and uploads it with `rclone` to an
+  S3-compatible bucket at a provider other than Railway (Cloudflare R2 suggested). It writes to
+  `.incoming/<name>`, then moves it to `daily/YYYY-MM-DD.dump.age`, and on the 1st also to
+  `monthly/YYYY-MM.dump.age`. A final key never holds a partial file. A failure pings `/fail`.
+- **Encryption:** `age` to a public key held on Railway. The private key is generated on the owner's
+  machine and kept offline in the password manager. The service cannot decrypt its own backups, so a
+  compromised Railway project cannot read old ones. **Losing the private key makes every offsite backup
+  unreadable.**
+- **A role of its own, `raseed_backup`** (`docker/provision-backup-role.sql`): LOGIN, NOSUPERUSER,
+  NOCREATEDB, NOCREATEROLE and **BYPASSRLS**, with only CONNECT, USAGE and SELECT. `pg_dump` runs with
+  row security off, so a role subject to FORCE RLS fails or sees no tenant rows. This is the one role that
+  reads every tenant. It is not an app role: the boot guard still refuses BYPASSRLS on every app URL, and
+  it must never be set on `api`. `restore.sh` makes sure the role exists after a restore
+  (`BACKUP_PASSWORD` optional), so a recovered server has it.
+- **Retention is the bucket's lifecycle rules, not the script:** `daily/` 35 days, `monthly/` 400 days,
+  `.incoming/` 1 day. These are defaults pending the owner's retention policy **[owner]**.
+- **Uploaded files and import originals are not in the backup because they are not stored.** An import
+  reads the workbook into memory (multer `memoryStorage`), keeps its hash and parsed rows
+  (`import_jobs.fileSha256`, `rows`), and discards the file. Item `imageUrl` is a link, not a stored image.
+  If file storage is ever added it needs its own backup (checklist 17).
+- **Single-tenant recovery:** `scripts/extract-tenant.sh` writes one company's rows to CSV from a side
+  database. The merge back into production is **not built**.
+- **Monitoring:** a Better Stack heartbeat `backup` (period 24 h, grace 2 h).
+
+**Consequences.**
+- The CI `images` job builds the ops image. The image runs as a non-root user and is 624 MB (the Postgres
+  base is 435 MB); a smaller Alpine plus `postgresql16-client` base would cut it and was not taken because
+  the brief named `postgres:16-alpine`.
+- `docs/OPERATIONS.md` section 1 now lists five roles. The restore drill asserts `raseed_backup` is
+  BYPASSRLS, not superuser and SELECT-only.
+- A restore from a dump taken before this role existed has no `raseed_backup` grants; re-run the provision
+  script (`docs/runbooks/restore.md` B step 6).
+- The pg_dump connection string is on the dump's command line inside the single-purpose container, the
+  same exposure as `scripts/backup.sh`.
+- Until the owner provides the bucket, key pair and go, nothing runs; the services are not created. A
+  real offsite restore drill is owed.
+
+---
+
+## D-081 — Content-Security-Policy on the web origin, and the moved boot script (M9)
+
+**Date:** 2026-12-11
+**Status:** Decided. Enforced (not report-only) from the first release that carries it.
+
+**Context.** The web origin had HSTS, nosniff, frame and referrer headers but no CSP (audit gap 6). A
+CSP limits what an injected script can do. The one inline script in `index.html` (it sets the document
+language and direction before first paint) would have forced `'unsafe-inline'`.
+
+**Decision.**
+- `apps/web/security-headers.ts` holds the policy; Caddy sends it on every document response and Vite's
+  preview sends it too, so the browser suite runs under the shipped policy. `script-src 'self'`, and
+  `connect-src` allows the API origin, the payment provider and `https://*.ingest.de.sentry.io` only.
+- **The inline script moved to `/locale-boot.js`**, a classic blocking script in `<head>`, served
+  `no-cache`, in the service worker's precache, and **pinned by `scripts/check-sw.mjs`**: the web build
+  fails if `sw.js` does not precache it (an offline first load would otherwise break).
+- **The browser suite fails on any violation.** A fixture in `e2e/fixtures.ts` instruments every context
+  (including those opened in `beforeAll`) and asserts none after each test; a self-check spec proves the
+  detector is live. No `'unsafe-inline'` was needed for styles (`style-src 'self'` held across the suite).
+- `scripts/staging-smoke.sh` asserts the exact header on `/`, an SPA path and `/sw.js`.
+
+**Consequences.**
+- The suite proves no violation on the paths specs exercise. Paths that inject styles at runtime and no
+  spec covers, Sentry's own `connect-src` (the suite builds without a DSN), and violations inside service
+  worker or worker contexts are not proven. **After the first release with the CSP**, check live with the
+  console open: login, Arabic, a PDF export, an Excel export, a test-mode Paystack checkout. Rollback is
+  redeploying the previous `web` deployment (`docs/runbooks/rollback.md`).
+- Any new third-party origin (a font, an analytics script) needs a CSP change and a suite run first.
+- A different Sentry region needs a CSP change too.
+
+---
+
+## D-080 — Liveness and readiness endpoints; `/health` kept as it is (M9)
+
+**Date:** 2026-12-11
+**Status:** Decided.
+
+**Context.** `/health` runs one database query and Railway's deploy gate depends on it, as do
+`staging-smoke.sh` and the browser suite's test-database guard. A monitor needs a cheap "the process is up"
+and a "the database answers" that fails fast.
+
+**Decision.**
+- **`GET /health` is unchanged.**
+- **`GET /health/live`** answers `200 {"status":"ok"}` and touches nothing else, so a database outage never
+  makes a restart look necessary.
+- **`GET /health/ready`** runs `SELECT 1` raced against a 2 second timer. On a failure or timeout it
+  answers `503 {"status":"unavailable","db":"down"}`, exactly. The response is set directly, not thrown,
+  so the error filter does not rewrite it or report it as a 5xx. The underlying error is dropped (it may
+  carry a connection string).
+- All three are public, unthrottled and not logged. The Better Stack monitor and the synthetic check use
+  `/ready`.
+
+**Consequences.**
+- A query that times out is not cancelled; it keeps its pooled connection until it settles. A statement
+  timeout is audit gap 21.
+- The queue half of checklist 16's "ready checks DB and queue" does not apply: there is no job queue.
+- The `/health` Railway check stays on `/health`.
+
+---
+
+## D-079 — Sentry as a subprocessor: EU region, scrubbing, 5xx only, off by default (M9)
+
+**Date:** 2026-12-11
+**Status:** Decided. Sentry is a new subprocessor and goes on the subprocessor list (audit gap 11).
+
+**Context.** On Railway an exception is invisible unless someone reads logs (audit gap 2). Error tracking
+needs a third party that receives stack traces, and the never-send rule is global: no passwords, tokens,
+`authorization`, `cookie` or `set-cookie`, request or response bodies, query strings, email, phone or
+names. Only request id, `companyId`, `userId`, route, method, status and duration may go.
+
+**Decision.**
+- **Provider and region:** Sentry, **EU region** (`*.ingest.de.sentry.io`), because the pilot is in Kenya
+  and the EU keeps the data under GDPR-grade terms. The web CSP allows that host only (D-081). **The EU
+  region is a documented requirement and is not enforced:** the API accepts any well-formed DSN. A DSN on
+  another host would be sent to, and the API would not complain. Deferred.
+- **Off by default.** No `SENTRY_DSN`, no initialisation. A malformed DSN is refused at boot. A web build
+  without `VITE_SENTRY_DSN` contains no Sentry code at all (the import is behind a build-time constant);
+  with one, a chunk of about 97 KB raw and 33 KB gzipped is added and precached.
+- **5xx only.** The exception filter reports status 500 and up. A 4xx is the user's mistake and sends
+  nothing. A throwing reporter is caught; the request still answers.
+- **Scrubbing before send** (`sentry-scrub.ts`, `scrubWebEvent`): bodies, cookies, query strings and every
+  header except user agent and request id are dropped; the user is reduced to its id; emails, bearer tokens
+  and URL credentials are pattern-scrubbed from text; stack-frame source lines and variables are removed;
+  `extra` is dropped. The SDK is configured with `dataCollection` all off (v11 has no `sendDefaultPii`),
+  tracing 0, no session replay or user feedback, and the console integration removed.
+- **Prisma errors are reduced** to their class, code and the field names of `meta.target`, because their
+  free-text message embeds argument values (names, phones) that patterns cannot catch. The same reduction
+  feeds the log line (D-078).
+- **No React error boundary** (ruling R4): a boundary would be new UI and copy. Sentry's global handlers
+  capture uncaught errors and unhandled rejections, which includes React 18 render errors. A render crash
+  still blanks the page, as before, but is now reported.
+- **Source maps** are built only with `SENTRY_AUTH_TOKEN`, uploaded as hidden maps, and deleted from the
+  image after upload; `check-no-sourcemaps` fails the build if a `.map` remains. A token build without
+  `VITE_RELEASE` fails by design.
+- **`SENTRY_AUTH_TOKEN` as a Docker build `ARG`** stays in the **build stage's layers and cache**, visible in
+  `docker history` of that stage, not in the runtime image. A BuildKit secret mount
+  (`RUN --mount=type=secret`) would keep it out of the layers. Railway passes service variables to the
+  build as `ARG`s; **whether Railway offers a build secret mount instead was not verified here** (no
+  Railway access in this task): check Railway's Dockerfile documentation before the first token build, and
+  switch if it does. Until then, keep the token to the minimum scopes and revoke it if the build cache
+  could be exposed (`docs/runbooks/credential-rotation.md`).
+
+**Consequences.**
+- Deferred minors, accepted: the API sends the container host name (`server_name`); text in
+  `logentry.params` is not scrubbed; `toSafeError` does not walk `cause` or `AggregateError`, so a wrapped
+  Prisma error could reach the linked-errors list; non-Error promise rejection values on the web are only
+  pattern-scrubbed; the URL-credential pattern misses a raw `/` or whitespace in the user info.
+- The source-map upload path and the real SDK in a browser were not exercised (no token or network).
+  The first token build on Railway is the test: confirm in Sentry that a stack is source-mapped and carries
+  no personal data (checklist 16 "Verify before done", owner).
+- Add Sentry to the subprocessor list before public signup.
+
+---
+
+## D-078 — Structured JSON request logs, with a redaction policy (M9)
+
+**Date:** 2026-12-11
+**Status:** Decided.
+
+**Context.** Nest's default text logger gave one line per error and nothing per request. Railway's log
+viewer and any later log drain search JSON far better, and the request id already exists
+(`x-request-id`).
+
+**Decision.**
+- **`nestjs-pino` 4.6.1 (pino-http 10.5, pino 9.14), one JSON object per line.** The line is built from a
+  whitelist, never from the request or response objects. Request lines:
+  `{level,time,pid,hostname,reqId,[companyId,userId],method,path,route,statusCode,responseTime,userAgent,msg}`.
+  `companyId` and `userId` come from `req.auth` and appear only when authenticated. Level 40 for 4xx, 50
+  for 5xx. `path` is the path without the query string; `route` is the pattern.
+- **The error line** from the exception filter (5xx only) is `{reqId,method,path,code,err{type,message,stack}}`.
+  Prisma errors are reduced to class, code and target fields (D-079).
+- **`/health*` is not logged** (an uptime monitor would drown the log).
+- **Redaction policy:** passwords, tokens, the `authorization`, `cookie` and `set-cookie` headers, request
+  and response bodies, query strings, email, phone and names are never logged. The whitelist is the
+  mechanism; pino's `redact` paths are a backup. This is the same list as D-079.
+- **`LOG_LEVEL`** (`fatal` to `trace`, or `silent`), default `info`, `silent` under `NODE_ENV=test`.
+
+**Consequences.**
+- `docs/OPERATIONS.md` section 6 documents the shape and how to find a request by id.
+- Deferred minors: the `err.message` of a non-Prisma error may still carry free text from the thrown error;
+  some redact paths are dead; no unit test for the `LOG_LEVEL` env; a jest "worker failed to exit" warning
+  was seen and not investigated.
+- A thrown non-Error value is logged as the filter received it (unchanged from before).
+
+---
+
 ## D-077 — `TRUST_PROXY=3` on Railway, measured (first deploy)
 
 **Date:** 2026-12-10
