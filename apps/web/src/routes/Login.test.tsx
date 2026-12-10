@@ -47,6 +47,13 @@ describe('Login', () => {
     expect(await screen.findByRole('heading', { name: 'Log in', level: 1 })).toBeInTheDocument();
   });
 
+  it('links to the forgot-password page', async () => {
+    stubApi();
+    await setLocale('en');
+    renderLogin();
+    expect(await screen.findByRole('link', { name: 'Forgot your password?' })).toHaveAttribute('href', '/forgot-password');
+  });
+
   it('links the logo back to the landing page', async () => {
     stubApi();
     await setLocale('en');

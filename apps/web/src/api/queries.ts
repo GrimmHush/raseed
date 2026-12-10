@@ -1,6 +1,8 @@
 import { useMemo, useRef } from 'react';
 import type {
   ChangePasswordInput,
+  ForgotPasswordInput,
+  ResetPasswordInput,
   ResetPasswordResult,
   BillingPlan,
   BillingQuote,
@@ -51,7 +53,7 @@ import type {
   UpdateUserInput,
 } from '@raseed/shared';
 import { useAuth, type Session } from '../auth/AuthProvider';
-import { REQUEST_TIMEOUT_MS, withTimeout, type DownloadedFile, type FetchOptions } from './client';
+import { REQUEST_TIMEOUT_MS, apiFetch, withTimeout, type DownloadedFile, type FetchOptions } from './client';
 
 /** How a column's values are shown (D-030). The web formats; it never computes. */
 export type ReportColumnKind = 'text' | 'qty' | 'money' | 'percent' | 'date' | 'datetime' | 'int';
@@ -788,3 +790,9 @@ export function useApi(): Api {
   // Options are passed only when given, so a call without them looks exactly as it always did.
   return useMemo(() => createApi((path, init, options) => (options ? latest.current(path, init, options) : latest.current(path, init))), []);
 }
+
+/** M8 Task 12: the two public password-reset calls. No session exists, so they bypass authedFetch. Always 202 / 204. */
+export const publicApi = {
+  forgotPassword: (input: ForgotPasswordInput) => apiFetch<unknown>('/auth/forgot-password', { method: 'POST', body: JSON.stringify(input) }),
+  resetPassword: (input: ResetPasswordInput) => apiFetch<void>('/auth/reset-password', { method: 'POST', body: JSON.stringify(input) }),
+};
