@@ -3,6 +3,10 @@
 The runbook for a Raseed deployment on Railway (M7): one project with three services, Postgres, `api`
 and `web`. The same steps make a staging environment and the production one. Do them in order.
 
+**Live since 2026-12-10.** Project `raseed`, region Amsterdam, at https://raseedstock.com. That first
+deploy corrected this runbook in three places: the proxy hop count is 3 (D-077), Railway has retired
+config-as-code, and dashboard variable edits stay staged until you press Deploy (section 11).
+
 The production images are `apps/api/Dockerfile` and `apps/web/Dockerfile`. `scripts/staging-smoke.sh`
 runs both images locally the way this runbook wires them, so run it before a first deploy and after any
 change to the images (see section 10).
@@ -18,11 +22,12 @@ api ──> Postgres (private network), as four roles (raseed_owner, raseed_app,
 
 - **One public domain, the web service's.** The web app always calls `/api` on its own origin
   (D-006), so the API needs no public domain at all, and the refresh cookie stays same-origin.
-- **Two proxies sit in front of the API**, Railway's edge and the web service's Caddy, so the API runs
-  with `TRUST_PROXY=2` (D-007). Caddy trusts every peer for `X-Forwarded-For` (the web service is only
-  reachable through the edge), keeps the edge's header and appends the edge's address. The API takes the
-  address the edge recorded. Get this wrong and every audit row and every login rate-limit bucket
-  carries a proxy's address instead of the client's.
+- **Three hops sit in front of the API on Railway**, so the API runs with `TRUST_PROXY=3` (D-077,
+  measured 2026-12-10). Railway's edge adds two hops, and the web service's Caddy adds one. D-060 had
+  reasoned 2. Caddy trusts every peer for `X-Forwarded-For` (the web service is only reachable through
+  the edge), keeps the edge's header and appends its peer's address. Get this wrong and every audit row
+  and every login rate-limit bucket carries a proxy's address instead of the client's: at 2, Railway
+  recorded a different `152.233.x.x` edge address on each request.
 - **No secret is in the repo or an image.** Every value below is set in Railway's variables.
 
 ## 1. Create the project and Postgres
@@ -30,7 +35,14 @@ api ──> Postgres (private network), as four roles (raseed_owner, raseed_app,
 1. In Railway, create a new project from the GitHub repository (`master` for production, the release
    branch for staging). Remove any service Railway auto-creates from the repo root; sections 3 and 4
    create the two services explicitly.
-2. Add a **PostgreSQL** service (Postgres 16). Turn on its volume backups (see `docs/OPERATIONS.md`).
+2. Add a **PostgreSQL** service, and turn on its volume backups (see `docs/OPERATIONS.md`).
+   - **Pin Postgres 16.** Railway's template now deploys `ghcr.io/railwayapp-templates/postgres-ssl:18`.
+     Before anything is stored, set the service's image to `…/postgres-ssl:16`, the version CI and the
+     local stacks run.
+   - **Put every service in one region** (Amsterdam, `ams`, for Kenya), including the database's volume.
+     The template creates its volume in the workspace's default region (US East the first time). On an
+     empty database: delete that volume, create one at `/var/lib/postgresql/data` in the right region,
+     then deploy.
 3. From the Postgres service's **Variables**, note `PGHOST`, `PGPORT`, `PGDATABASE` and the superuser
    `postgres` password. The private host is `postgres.railway.internal` (port 5432); the public TCP
    proxy (`DATABASE_PUBLIC_URL`) is only for the one-off commands below.
@@ -56,6 +68,13 @@ psql "$DATABASE_PUBLIC_URL" -v ON_ERROR_STOP=1 \
   -f docker/provision-roles.sql
 ```
 
+- **No public URL until you make one.** The Postgres service has no `DATABASE_PUBLIC_URL` until a TCP
+  proxy exists: `railway tcp-proxy create --service Postgres --port 5432`. **Delete it when the one-off
+  work is done** (`railway tcp-proxy delete <id> --service Postgres --yes`). It exposes the superuser
+  to the internet.
+- **Without a local `psql`,** Docker's image works:
+  `docker run --rm -v "$PWD/docker:/sql:ro" -e PGPASSWORD=… postgres:16 psql "host=<proxy> port=<port> user=postgres dbname=railway sslmode=require" …  -f /sql/provision-roles.sql`
+  (on Git Bash set `MSYS_NO_PATHCONV=1`).
 - **Idempotent:** a second run changes nothing. A role that exists keeps its password; rotate one with
   `ALTER ROLE raseed_app WITH PASSWORD '…'` and then update the matching URL in section 3.
 - **No hand grants:** the migrations grant table privileges. Do not grant `raseed_auth` or
@@ -69,12 +88,28 @@ Create a service from the same repository and set, under **Settings**:
 | Setting | Value |
 |---|---|
 | Root directory | empty (the repository root: both Dockerfiles build from it) |
-| Config-as-code file | `/apps/api/railway.json` |
+| Dockerfile path | `apps/api/Dockerfile` |
+| Pre-deploy command | `npm run db:release` |
+| Health check | `/health`, timeout 120 s; restart on failure, at most 5 times |
+| Region | the same as Postgres (`ams`) |
 | Public networking | none. The API is reached through the web service. |
 | Private networking | service name `api`, so it is `api.railway.internal` |
 
-`apps/api/railway.json` selects the Dockerfile builder with `apps/api/Dockerfile`, health check
-`/health`, and the pre-deploy command `npm run db:release`, which is
+**Config-as-code is retired.** Railway no longer accepts a config-as-code file: setting one answers
+"Config as Code (railway.json / railway.toml) is deprecated". So set the values above directly, in the
+dashboard or through the CLI's GraphQL access:
+
+```bash
+railway api 'mutation { serviceInstanceUpdate(serviceId: "<api id>", environmentId: "<env id>", input: {
+  dockerfilePath: "apps/api/Dockerfile", preDeployCommand: ["npm run db:release"],
+  healthcheckPath: "/health", healthcheckTimeout: 120, restartPolicyType: ON_FAILURE,
+  restartPolicyMaxRetries: 5, multiRegionConfig: { ams: { numReplicas: 1 } } }) }'
+```
+
+`apps/api/railway.json` stays in the repository as the record of those values. Railway's replacement,
+`.railway/railway.ts`, is not adopted yet.
+
+The pre-deploy command `npm run db:release` is
 `prisma migrate deploy && node dist/prisma/seed.js`: the migrations, then the plan rows (signup needs
 them; the seed is an upsert and safe on every deploy). The schema's `directUrl =
 env("MIGRATION_DATABASE_URL")` sends the migrations through `raseed_owner`, so no override is needed.
@@ -88,7 +123,7 @@ section 2. `<host>` is `postgres.railway.internal:5432` and `<db>` is `${{Postgr
 |---|---|---|
 | `NODE_ENV` | `production` | Fixed. The image sets it too; production turns on the boot guard's extra refusals. |
 | `PORT` | `3000` | Fixed; the web service's `API_UPSTREAM` uses it. |
-| `TRUST_PROXY` | `2` | Fixed: Railway's edge + Caddy. Re-count if a CDN is ever put in front (D-007). |
+| `TRUST_PROXY` | `3` | Measured on Railway (D-077): Railway's edge counts as two hops, plus Caddy. Re-check with section 5 step 4 on every new environment and after any CDN or proxy change. |
 | `DATABASE_URL` | `postgresql://raseed_app:<APP>@<host>/<db>?schema=public&connection_limit=10` | Section 2. `connection_limit` is required in production: it is the ceiling on in-flight requests. |
 | `MIGRATION_DATABASE_URL` | `postgresql://raseed_owner:<OWNER>@<host>/<db>?schema=public` | Section 2. Migrations and the seed only. |
 | `AUTH_DATABASE_URL` | `postgresql://raseed_auth:<AUTH>@<host>/<db>?schema=public&connection_limit=5` | Section 2. Login lookup and signup. |
@@ -98,7 +133,7 @@ section 2. `<host>` is `postgres.railway.internal:5432` and `<db>` is `${{Postgr
 | `PLATFORM_JWT_SECRET` | 32+ random characters, different from both | `openssl rand -base64 48` (D-053) |
 | `JWT_ACCESS_TTL`, `JWT_REFRESH_TTL` | omit (900 s and 30 days) | Defaults. |
 | `AUTH_LOGIN_RATE_LIMIT`, `AUTH_LOGIN_RATE_TTL`, `AUTH_SIGNUP_RATE_LIMIT`, `AUTH_SIGNUP_RATE_TTL`, `PUBLIC_RATE_LIMIT`, `PUBLIC_RATE_TTL` | omit (10/60 s, 5/900 s, 60/60 s) | Defaults (D-008, D-064). |
-| `CORS_ORIGINS` | `https://<web domain>` | Section 4's public domain. https only in production. |
+| `CORS_ORIGINS` | `https://<web domain>`, comma-separated if several | Section 4's domains, https only in production. Live: `https://raseedstock.com,https://www.raseedstock.com,https://web-production-b9b533dd.up.railway.app`. |
 | `PUBLIC_WEB_URL` | `https://<web domain>` | Same. Card payments return to `<PUBLIC_WEB_URL>/settings/billing?ref=…`. |
 | `MAIL_FROM` | for example `no-reply@<your domain>` | Your mail domain. |
 | `PAYMENT_PROVIDER` | `paystack`, or unset for manual payments only | `fake` is refused in production. |
@@ -119,6 +154,22 @@ email"). A DMARC record (`_dmarc`, TXT, for example `v=DMARC1; p=none;`) is reco
 trust the domain. Reset links are built on `PUBLIC_WEB_URL` (`<PUBLIC_WEB_URL>/reset-password?token=…`),
 valid 30 minutes and single use.
 
+How the live setup was done (2026-12-10), with the Resend CLI signed in through `npx resend-cli@latest login --web`:
+- **Domain:** a sending subdomain, `mail.raseedstock.com`, in region `eu-west-1`:
+  `resend domains create --name mail.raseedstock.com --region eu-west-1`.
+- **DNS records:**
+  - `resend._domainkey.mail` TXT (DKIM);
+  - `send.mail` MX `10 feedback-smtp.eu-west-1.amazonses.com`;
+  - `send.mail` TXT `v=spf1 include:amazonses.com ~all`;
+  - `rsend.mail` CNAME `send.forge.rmta.net`.
+- **The root domain's records stay strict:** `v=spf1 -all`, a null MX, and `_dmarc` `p=reject`.
+  DKIM on the subdomain aligns with the `From` address, so Resend's mail passes DMARC, and nobody can
+  send as `@raseedstock.com`.
+- **The API key** is a `sending_access` key scoped to that domain, piped straight into the variable
+  without printing it:
+  `resend api-keys create … --json | … | railway variable set RESEND_API_KEY --stdin --service api`.
+- **Sender:** `EMAIL_FROM=Raseed <no-reply@mail.raseedstock.com>`.
+
 ## 4. The `web` service
 
 Create a second service from the same repository:
@@ -126,8 +177,24 @@ Create a second service from the same repository:
 | Setting | Value |
 |---|---|
 | Root directory | empty (the repository root) |
-| Config-as-code file | `/apps/web/railway.json` |
-| Public networking | generate a Railway domain, or add your custom domain. This is `<web domain>`. |
+| Dockerfile path | `apps/web/Dockerfile` (set directly, as for the api; `apps/web/railway.json` records it) |
+| Health check | `/`, timeout 60 s; restart on failure, at most 5 times |
+| Region | the same as the api (`ams`) |
+| Public networking | generate a Railway domain (`railway domain --service web --port 8080`), and add your custom domain. This is `<web domain>`. |
+
+**Custom domain.** `railway domain raseedstock.com --service web --port 8080` prints the records to
+create; do the same for `www`. Each name needs two records at the DNS host: one routing it to its own
+`….up.railway.app` target, and one TXT that proves ownership.
+
+| Name | Type | Value |
+|---|---|---|
+| `@` | ALIAS (or CNAME with flattening) | `<target>.up.railway.app` |
+| `www` | CNAME | `<target>.up.railway.app` |
+| `_railway-verify` | TXT | `railway-verify=…` |
+| `_railway-verify.www` | TXT | `railway-verify=…` |
+
+Hostinger supports ALIAS at the root, so no move to Cloudflare was needed. Remove the parking `A` record
+first. Railway issues the HTTPS certificates itself once the records resolve, which took minutes.
 
 | Variable | Value | Where it comes from |
 |---|---|---|
@@ -149,10 +216,10 @@ to `API_UPSTREAM` with the prefix stripped, `no-cache` on `index.html`, `sw.js`,
    curl -s https://<web domain>/api/health            # {"status":"ok","db":"up"}
    curl -sI https://<web domain>/ | grep -i cache-control   # no-cache
    ```
-4. **Check the client IP that reaches the audit log (`TRUST_PROXY`).** `TRUST_PROXY=2` assumes
-   Railway's edge is exactly one hop in front of Caddy and that it appends the client's address to
-   `X-Forwarded-For`. The local smoke test cannot check that, so check it once on every new
-   environment. From a workstation, as a MANAGEMENT user of any company (on production, the first
+4. **Check the client IP that reaches the audit log (`TRUST_PROXY`).** `TRUST_PROXY=3` is what this
+   check found on Railway on 2026-12-10 (D-077). At 2, each request recorded a different `152.233.x.x`
+   address, which is Railway's edge. The local smoke test cannot check this, so check it once on every
+   new environment. From a workstation, as a MANAGEMENT user of any company (on production, the first
    real owner), send a forged header with each call:
    ```bash
    WEB=https://<web domain>
@@ -192,6 +259,15 @@ PLATFORM_ADMIN_PASSWORD='<a strong password>' node dist/scripts/create-platform-
 The password comes from the environment, never the command line. A second run with the same email is
 refused. The admin signs in at `https://<web domain>/platform`.
 
+`railway ssh` needs two things set up once per workstation:
+- **A registered SSH key:**
+  `ssh-keygen -t ed25519`, then `railway ssh keys add --key "<path to id_ed25519.pub>" --name <name>`.
+  On Windows, give the full Windows path.
+- **Railway's host key in `known_hosts`:** `ssh-keyscan ssh.railway.com >> ~/.ssh/known_hosts`.
+  Without it, the command fails with "Host key verification failed".
+
+It also runs non-interactively: `railway ssh --service api -- sh -c "PLATFORM_ADMIN_PASSWORD='…' node dist/scripts/create-platform-admin.js --email … --name …"`.
+
 ## 7. The Paystack webhook
 
 In the Paystack dashboard (where the API keys are), set the webhook URL to:
@@ -229,6 +305,27 @@ pnpm --filter @raseed/api pilot:load --url https://<web domain>/api --company "<
 - **Rate limit:** the signup limit is 5 per 15 minutes per address. A failed load followed by
   retries from the same workstation can hit it; wait out the window.
 
+### Moving an existing environment's data in
+
+That is how the local client-review stack's data reached Railway on 2026-12-10. Do it after the first
+api deploy, so the migrations and the plan seed have run. Then copy the data only, without the
+`plans` rows, which the seed owns with the current prices and limits, and without Prisma's migration
+history:
+
+```bash
+docker exec raseed-staging-postgres-1 pg_dump -U postgres -d raseed --data-only --disable-triggers \
+  --no-owner --no-privileges --exclude-table-data=public.plans \
+  --exclude-table-data=public._prisma_migrations -f /tmp/data.sql
+# restore as `postgres` through a temporary TCP proxy, in one transaction
+psql "<superuser URL>" -v ON_ERROR_STOP=1 --single-transaction -f data.sql
+```
+
+- **Superuser only.** `--disable-triggers` needs the superuser, which also bypasses FORCE RLS. That is
+  why this is the one restore that runs as `postgres`.
+- **An older source schema works.** Each `COPY` names its columns, so columns that only exist in the
+  newer schema take their defaults.
+- **Afterwards:** compare row counts with the source, and delete the TCP proxy.
+
 ## 9. Rolling back
 
 - **Code:** in the service's **Deployments**, redeploy the previous successful deployment (its image is
@@ -258,3 +355,20 @@ checks through the web origin: the app shell and its cache headers, `/api/health
 client address the edge sent (`X-Forwarded-For` through Caddy with `TRUST_PROXY=2`), and an Arabic
 item-card PDF from the image's Chromium. It removes its containers and volume on exit
 (`STAGING_KEEP=1` leaves them up).
+
+## 11. Changing variables later
+
+- **Dashboard edits are staged.** A variable added or changed in the dashboard does nothing until you
+  press **Deploy** on the "N changes" bar at the top of the project canvas. On 2026-12-10 the Paystack
+  key sat staged and unseen by the API. Check what is waiting with
+  `railway api '{ environmentStagedChanges(environmentId: "<env id>") { status patch } }'` (values come
+  back masked), and apply it with
+  `railway api 'mutation { environmentPatchCommitStaged(environmentId: "<env id>", commitMessage: "…") }'`.
+- **The CLI applies at once.** `railway variable set …` redeploys the service unless given
+  `--skip-deploys`. For a secret, pipe it with `--stdin`, so it never appears in a command line or the
+  shell history.
+- **Add a variable to the service, not as a shared variable.** A shared variable reaches a service only
+  when that service references it.
+- **Spending limits:** the workspace has an alert at $15 a month and a hard stop at $30
+  (`railway usage limit set --target workspace --soft 15 --hard 30`). The hard stop takes every service
+  down, so raise it before it bites.
