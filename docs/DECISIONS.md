@@ -46,6 +46,12 @@ dedicated company, and pings a Better Stack heartbeat (`/fail` on a failure).
   so a real person's account would be signed out every 15 minutes.
 - Each run writes a login audit row (about 96 a day) in that tenant. This is accepted: it is a test
   tenant, and audit rows are small.
+- **The login carries a device id.** The login schema requires a non-empty `deviceId`, so the body is
+  `{identifier, password, deviceId}` with `deviceId` from `SYNTHETIC_DEVICE_ID`, defaulting to the fixed
+  `raseed-synthetic-check` when unset or empty. A fixed value keeps the user on one device across runs.
+  The first build sent no `deviceId`, and every run would have been a 422 ping to `/fail`.
+  `scripts/ops-job-test.sh` now runs the script against a stub that validates the body in the shape of
+  the login schema (a missing or blank `deviceId` is a 422), so the same omission fails the test.
 - The script keeps the password and token out of every argument list, and prints only the step, status and
   time. It sends no email and no real data.
 
@@ -84,8 +90,9 @@ account (`docs/OPERATIONS.md` section 2). Checklist 17 asks for an independent, 
   NOCREATEDB, NOCREATEROLE and **BYPASSRLS**, with only CONNECT, USAGE and SELECT. `pg_dump` runs with
   row security off, so a role subject to FORCE RLS fails or sees no tenant rows. This is the one role that
   reads every tenant. It is not an app role: the boot guard still refuses BYPASSRLS on every app URL, and
-  it must never be set on `api`. `restore.sh` makes sure the role exists after a restore
-  (`BACKUP_PASSWORD` optional), so a recovered server has it.
+  it must never be set on `api`. `restore.sh` makes sure the role exists before `pg_restore` and grants
+  it SELECT on every restored table and sequence after (`BACKUP_PASSWORD` optional), so a recovered server
+  has it and the next backup can read it.
 - **Retention is the bucket's lifecycle rules, not the script:** `daily/` 35 days, `monthly/` 400 days,
   `.incoming/` 1 day. These are defaults pending the owner's retention policy **[owner]**.
 - **Uploaded files and import originals are not in the backup because they are not stored.** An import
@@ -100,10 +107,13 @@ account (`docs/OPERATIONS.md` section 2). Checklist 17 asks for an independent, 
 - The CI `images` job builds the ops image. The image runs as a non-root user and is 624 MB (the Postgres
   base is 435 MB); a smaller Alpine plus `postgresql16-client` base would cut it and was not taken because
   the brief named `postgres:16-alpine`.
-- `docs/OPERATIONS.md` section 1 now lists five roles. The restore drill asserts `raseed_backup` is
-  BYPASSRLS, not superuser and SELECT-only.
-- A restore from a dump taken before this role existed has no `raseed_backup` grants; re-run the provision
-  script (`docs/runbooks/restore.md` B step 6).
+- `docs/OPERATIONS.md` section 1 now lists five roles. The restore drill and `ops-job-test.sh` assert
+  `raseed_backup` is BYPASSRLS, not superuser, holds SELECT on every public table and sequence, and holds
+  nothing else (`backup_role_check` in `scripts/lib/pg-compare.sh`).
+- A dump taken before this role existed carries no `raseed_backup` grants, and the provision script run
+  before `pg_restore` grants nothing on an empty database (nor do the default privileges: `pg_restore`
+  creates tables as the superuser, then changes the owner). So `restore.sh` runs the idempotent provision
+  script again after `pg_restore`. The drill's restore uses such a dump, so it covers this.
 - The pg_dump connection string is on the dump's command line inside the single-purpose container, the
   same exposure as `scripts/backup.sh`.
 - Until the owner provides the bucket, key pair and go, nothing runs; the services are not created. A
@@ -184,10 +194,14 @@ names. Only request id, `companyId`, `userId`, route, method, status and duratio
 **Decision.**
 - **Provider and region:** Sentry, **EU region** (`*.ingest.de.sentry.io`), because the pilot is in Kenya
   and the EU keeps the data under GDPR-grade terms. The web CSP allows that host only (D-081). **The EU
-  region is a documented requirement and is not enforced:** the API accepts any well-formed DSN. A DSN on
-  another host would be sent to, and the API would not complain. Deferred.
+  region is enforced:** the API refuses at boot a `SENTRY_DSN` whose host does not end in
+  `.ingest.de.sentry.io` (`apps/api/src/config/env.ts`, with a message naming the EU requirement), and
+  the web build fails on a `VITE_SENTRY_DSN` on any other host (`apps/web/sentry-dsn.ts`, called from
+  `vite.config.ts`).
 - **Off by default.** No `SENTRY_DSN`, no initialisation. A malformed DSN is refused at boot. A web build
-  without `VITE_SENTRY_DSN` contains no Sentry code at all (the import is behind a build-time constant);
+  without `VITE_SENTRY_DSN` contains no Sentry code at all (the import is behind a build-time constant;
+  `scripts/check-no-sourcemaps.mjs`, which runs on every web build, fails a DSN-less build in which any
+  text file in `dist` mentions `sentry.io` or `@sentry/`);
   with one, a chunk of about 97 KB raw and 33 KB gzipped is added and precached.
 - **5xx only.** The exception filter reports status 500 and up. A 4xx is the user's mistake and sends
   nothing. A throwing reporter is caught; the request still answers.
@@ -198,7 +212,11 @@ names. Only request id, `companyId`, `userId`, route, method, status and duratio
   tracing 0, no session replay or user feedback, and the console integration removed.
 - **Prisma errors are reduced** to their class, code and the field names of `meta.target`, because their
   free-text message embeds argument values (names, phones) that patterns cannot catch. The same reduction
-  feeds the log line (D-078).
+  feeds the log line (D-078), including the two swallowed-failure log lines outside the filter (the
+  auth-event audit write in `auth.service.ts` and an unexpected sync command failure in `sync.service.ts`,
+  both through `safeTrace`). Sentry's global unhandled-rejection and uncaught-exception handlers bypass the
+  filter, so `scrubEvent` also replaces the value of any `PrismaClient*Error` exception with its type name
+  (and the code, when the original exception has one), keeping a value already in the reduced shape.
 - **No React error boundary** (ruling R4): a boundary would be new UI and copy. Sentry's global handlers
   capture uncaught errors and unhandled rejections, which includes React 18 render errors. A render crash
   still blanks the page, as before, but is now reported.
