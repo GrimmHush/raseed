@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initI18n, setLocale } from '../i18n';
 import { db } from '../offline/db';
 import { isLogoutPending, readSnapshot, readStoragePersisted, setLogoutPending, settled } from '../offline/session';
-import { callsTo, reply, stubApi } from '../test/stubApi';
+import { callsTo, deferred, reply, stubApi, type Reply } from '../test/stubApi';
 import { AuthProvider, useAuth } from './AuthProvider';
 
 const session = (token: string, locale: 'en' | 'ar' = 'en') => ({
@@ -478,6 +478,70 @@ describe('AuthProvider', () => {
       await captured!('/me/locale');
       // The reconnect's refresh only: the stale callback must see that offline mode has ended.
       expect(callsTo(api, '/auth/refresh')).toHaveLength(1);
+    });
+  });
+
+  describe('final review I2: a refusal of a token the provider has since replaced', () => {
+    function RaceProbe() {
+      const { session: s, notice, authedFetch, acceptSession } = useAuth();
+      return (
+        <div>
+          <p data-testid="state">{s ? `in:${s.accessToken}` : 'out'}</p>
+          <p data-testid="flag">{s?.user.mustChangePassword ? 'flagged' : 'clear'}</p>
+          <p data-testid="notice">{notice ?? 'none'}</p>
+          <button onClick={() => void authedFetch('/held')
+            .then(() => { held = 'ok'; })
+            .catch((e: { code?: string }) => { held = `err:${e.code ?? '?'}`; })}>hold</button>
+          <button onClick={() => acceptSession({ ...session('tok2'), company: { ...session('tok2').company, timezone: 'Africa/Nairobi' } })}>changed</button>
+        </div>
+      );
+    }
+    let held = 'pending';
+
+    for (const code of ['SESSION_REPLACED', 'PASSWORD_CHANGE_REQUIRED'] as const) {
+      it(`keeps the new session after a change-password when the held call answers ${code}, and replays it once with the new token`, async () => {
+        held = 'pending';
+        const first = deferred<Reply>();
+        let n = 0;
+        const flagged = { ...session('tok1'), user: { ...session('tok1').user, mustChangePassword: code === 'PASSWORD_CHANGE_REQUIRED' } };
+        const api = stubApi({
+          '/auth/login': reply(200, flagged),
+          '/held': () => (n++ === 0 ? first.promise : reply(200, {})),
+        });
+        render(<AuthProvider><Probe /><RaceProbe /></AuthProvider>);
+        await waitFor(() => expect(screen.getAllByTestId('state')[0]).toHaveTextContent('out'));
+        await userEvent.click(screen.getByText('login'));
+        await waitFor(() => expect(screen.getAllByTestId('state')[0]).toHaveTextContent('in:tok1'));
+
+        await userEvent.click(screen.getByText('hold'));
+        await waitFor(() => expect(callsTo(api, '/held')).toHaveLength(1));
+        // The change-password answer is accepted while the call made with tok1 is still in flight.
+        await userEvent.click(screen.getByText('changed'));
+        await waitFor(() => expect(screen.getAllByTestId('state')[0]).toHaveTextContent('in:tok2'));
+
+        first.resolve(reply(code === 'SESSION_REPLACED' ? 401 : 403, { code }));
+        await waitFor(() => expect(callsTo(api, '/held')).toHaveLength(2));
+        await waitFor(() => expect(held).toBe('ok'));
+        expect((callsTo(api, '/held')[1]![1] as RequestInit).headers).toMatchObject({ authorization: 'Bearer tok2' });
+        expect(screen.getAllByTestId('state')[0]).toHaveTextContent('in:tok2');
+        expect(screen.getAllByTestId('notice')[0]).toHaveTextContent('none');
+        expect(screen.getByTestId('flag')).toHaveTextContent('clear');
+        // No refresh beyond the boot attempt.
+        expect(callsTo(api, '/auth/refresh')).toHaveLength(1);
+        expect(await readSnapshot()).not.toBeNull();
+      });
+    }
+
+    it('control: the same refusal with no newer session still signs out', async () => {
+      held = 'pending';
+      stubApi({ '/auth/login': reply(200, session('tok1')), '/held': reply(401, { code: 'SESSION_REPLACED' }) });
+      render(<AuthProvider><Probe /><RaceProbe /></AuthProvider>);
+      await waitFor(() => expect(screen.getAllByTestId('state')[0]).toHaveTextContent('out'));
+      await userEvent.click(screen.getByText('login'));
+      await waitFor(() => expect(screen.getAllByTestId('state')[0]).toHaveTextContent('in:tok1'));
+      await userEvent.click(screen.getByText('hold'));
+      await waitFor(() => expect(screen.getAllByTestId('state')[0]).toHaveTextContent('out'));
+      expect(held).toBe('err:SESSION_REPLACED');
     });
   });
 });
