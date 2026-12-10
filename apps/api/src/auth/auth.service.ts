@@ -352,11 +352,24 @@ export class AuthService {
         data: { passwordHash, mustChangePassword: false, sessionVersion: { increment: 1 } },
       });
       if (count !== 1) throw DomainException.unauthenticated(ERROR_CODES.SESSION_REPLACED);
+      // Final review I1: a reset link requested before the change dies with it, in the same transaction
+      // (after the user row is locked by the update above: the lock order forgot and reset use).
+      await db.passwordResetToken.updateMany({ where: { userId: auth.sub, usedAt: null }, data: { usedAt: this.clock.now() } });
       return db.user.findUniqueOrThrow({ where: { id: auth.sub }, include: { company: true } });
     });
 
     // D-009: after the commit, best-effort. Never the password or the hash.
     await this.auditAuthEvent(context, { action: 'USER_PASSWORD_CHANGED', entity: 'User', entityId: auth.sub });
+
+    // Final review I3 / checklist 08 item 9: the out-of-band notice, as after a reset link. Sent after the
+    // commit and never awaited, so it cannot fail or slow the change; a user without an email gets none.
+    const provider = this.email.provider();
+    if (provider && updated.email) {
+      this.deliver(provider, { to: updated.email, ...passwordChangedEmail(updated.locale) }, 'password changed', updated.id, {
+        requestId: context.requestId,
+        ip: context.ip,
+      });
+    }
 
     return this.issue(updated.company, updated, auth.did, updated.sessionVersion);
   }

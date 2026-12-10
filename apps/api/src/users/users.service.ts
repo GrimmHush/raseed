@@ -205,6 +205,9 @@ export class UsersService {
     if (Object.keys(data).length === 0) return { user: before, reauthRequired: false };
 
     const user = await this.prisma.db.user.update({ where: { id: before.id }, data, select: USER_SELECT });
+    // Final review I1: deactivating kills any outstanding reset link, so a reactivation within its 30
+    // minutes does not bring it back. After the user row update, the lock order forgot and reset use.
+    if (activeChanged && !active) await this.voidResetLinks(before.id);
     if (Object.keys(now).length > 0) {
       await this.audit.record({
         action: 'USER_UPDATED',
@@ -245,6 +248,8 @@ export class UsersService {
       data: { passwordHash, mustChangePassword: true, sessionVersion: { increment: 1 } },
       select: { id: true },
     });
+    // Final review I1: an older reset link must not quietly undo the reset the manager just made.
+    await this.voidResetLinks(target.id);
     await this.audit.record({ action: 'USER_PASSWORD_RESET', entity: 'User', entityId: target.id });
     return { temporaryPassword };
   }
@@ -257,6 +262,11 @@ export class UsersService {
   /** Takes a seat again, so it is refused when the project is full. */
   reactivate(id: string) {
     return this.update(id, { active: true });
+  }
+
+  /** Spends every unused reset link of the user (raseed_app holds UPDATE on "usedAt" only). */
+  private async voidResetLinks(userId: string): Promise<void> {
+    await this.prisma.db.passwordResetToken.updateMany({ where: { userId, usedAt: null }, data: { usedAt: new Date() } });
   }
 
   private async find(id: string) {
