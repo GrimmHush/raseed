@@ -26,7 +26,10 @@ export function buildSentryOptions(env: Pick<Env, 'SENTRY_DSN' | 'SENTRY_ENVIRON
     },
     integrations: (defaults) => [
       // Console breadcrumbs would carry whatever anything logged.
-      ...defaults.filter((i) => i.name !== 'Console' && i.name !== 'RequestData'),
+      // 'strict' keeps Node's behaviour: log, flush, exit 1, so Railway restarts the process. The default
+      // 'warn' mode keeps the process alive and prints the raw `reason.stack`, which bypasses toSafeError.
+      ...defaults.filter((i) => i.name !== 'Console' && i.name !== 'RequestData' && i.name !== 'OnUnhandledRejection'),
+      Sentry.onUnhandledRejectionIntegration({ mode: 'strict' }),
       Sentry.requestDataIntegration({ include: { data: false, cookies: false, query_string: false, headers: false, ip: false } }),
     ],
     beforeSend: scrubEvent,
