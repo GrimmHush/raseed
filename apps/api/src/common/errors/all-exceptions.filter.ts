@@ -44,10 +44,13 @@ export class AllExceptionsFilter implements ExceptionFilter {
       // the response itself never carries the message, which may contain a
       // connection string or a user's data (HANDOVER section 13). The path only: a query string may
       // carry an email or token.
-      this.logger.error(
-        `[${request?.requestId ?? 'no-request-id'}] ${request?.method ?? ''} ${(request?.url ?? '').split('?')[0]} -> ${body.code}`,
-        exception instanceof Error ? (exception.stack ?? exception.message) : String(exception),
-      );
+      this.logger.error({
+        reqId: request?.requestId,
+        method: request?.method,
+        path: (request?.url ?? '').split('?')[0],
+        code: body.code,
+        err: exception,
+      });
     }
 
     http.getResponse<{ status: (code: number) => { json: (b: ErrorBody) => void } }>()

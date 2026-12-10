@@ -1,0 +1,61 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Params } from 'nestjs-pino';
+import type { DestinationStream } from 'pino';
+import type { Env } from '../../config/env';
+
+type LoggedRequest = IncomingMessage & {
+  id?: unknown;
+  requestId?: string;
+  originalUrl?: string;
+  auth?: { sub: string; cid: string };
+  route?: { path?: string };
+  baseUrl?: string;
+};
+
+/** The path without its query string: a query may carry an email or a token. */
+function pathOf(req: LoggedRequest): string {
+  return (req.originalUrl ?? req.url ?? '').split('?')[0] ?? '';
+}
+
+function flatten(req: LoggedRequest, res: ServerResponse, val: { responseTime?: number }): object {
+  return {
+    reqId: req.id,
+    method: req.method,
+    path: pathOf(req),
+    route: req.route?.path === undefined ? undefined : `${req.baseUrl ?? ''}${req.route.path}`,
+    statusCode: res.statusCode,
+    responseTime: val.responseTime,
+    userAgent: req.headers?.['user-agent'],
+  };
+}
+
+/**
+ * pino-http options for the request log (M9, checklist 16): one JSON line per request, the request id
+ * `RequestIdMiddleware` already set, and nothing else a caller controls. Serializers are whitelists, so
+ * a header, body or query string is never logged even if a new one appears; `redact` is the backup.
+ */
+export function buildPinoHttpOptions(env: Pick<Env, 'NODE_ENV' | 'LOG_LEVEL'>, stream?: DestinationStream): Params {
+  return {
+    pinoHttp: {
+      level: env.LOG_LEVEL ?? (env.NODE_ENV === 'test' ? 'silent' : 'info'),
+      stream,
+      genReqId: (req) => (req as LoggedRequest).requestId ?? 'no-request-id',
+      customProps: (req) => {
+        const { auth } = req as LoggedRequest;
+        return auth ? { companyId: auth.cid, userId: auth.sub } : {};
+      },
+      // Whitelist, not blacklist: pino-http's default req/res serializers would log every header. The
+      // line is flattened below instead, so these two keys stay out of it.
+      serializers: { req: () => undefined, res: () => undefined },
+      customSuccessObject: (req, res, val) => flatten(req as LoggedRequest, res, val),
+      customErrorObject: (req, res, _err, val) => flatten(req as LoggedRequest, res, val),
+      redact: {
+        paths: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]', 'req.body', 'res.body'],
+        remove: true,
+      },
+      // The healthcheck fires every few seconds; it would drown the log.
+      autoLogging: { ignore: (req) => ((req as LoggedRequest).originalUrl ?? req.url ?? '').startsWith('/health') },
+      customLogLevel: (_req, res, err) => (err || res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : 'info'),
+    },
+  };
+}
