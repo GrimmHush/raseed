@@ -62,6 +62,19 @@ export const changePasswordSchema = z
 
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 
+/**
+ * M8 Task 11 (R8): POST /auth/forgot-password. Email only; the answer is 202 {} whatever the address, so the
+ * form cannot tell a registered address from an unknown one.
+ */
+export const forgotPasswordSchema = z.object({ email: z.string().trim().toLowerCase().email().max(254) }).strict();
+
+export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
+
+/** M8 Task 11: POST /auth/reset-password. The token is the link's 32 random bytes, base64url (43 characters). */
+export const resetPasswordSchema = z.object({ token: z.string().min(20).max(100), newPassword: passwordField }).strict();
+
+export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
+
 /** M8 Task 9: what POST /users/:id/reset-password answers, once. The password is never stored in clear, logged or audited. */
 export interface ResetPasswordResult {
   temporaryPassword: string;

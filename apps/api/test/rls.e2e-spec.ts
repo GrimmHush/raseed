@@ -358,6 +358,86 @@ describe('Postgres Row Level Security', () => {
     });
   });
 
+  // M8 Task 11: reset-link tokens. raseed_auth reads them by hash (the reset form has no tenant), and
+  // nothing else: issuing, voiding and redeeming happen in the tenant context as raseed_app.
+  describe('M8 table: password_reset_tokens', () => {
+    let a: LedgerFixture;
+    let b: LedgerFixture;
+    const table = 'password_reset_tokens';
+    const hashA = 'a'.repeat(64);
+    const inTenant = <T>(companyId: string, fn: (tx: Prisma.TransactionClient) => Promise<T>) =>
+      app.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('app.current_company_id', ${companyId}, true)`;
+        return fn(tx);
+      });
+
+    beforeAll(async () => {
+      a = await insertLedgerFixture(admin);
+      b = await insertLedgerFixture(admin);
+      await admin.$executeRaw`INSERT INTO password_reset_tokens (id, "companyId", "userId", "tokenHash", "expiresAt")
+                              VALUES (gen_random_uuid(), ${a.companyId}::uuid, ${a.userId}::uuid, ${hashA}, now() + interval '30 minutes')`;
+    });
+    afterAll(async () => {
+      await deleteLedgerFixture(admin, a);
+      await deleteLedgerFixture(admin, b);
+    });
+
+    it(`company B reads none of company A rows from ${table}, while A reads its own`, async () => {
+      const seenByB = await inTenant(b.companyId, (tx) => tx.$queryRawUnsafe<unknown[]>(`SELECT "companyId" FROM "${table}"`));
+      expect(seenByB).toHaveLength(0);
+      const seenByA = await inTenant(a.companyId, (tx) => tx.$queryRawUnsafe<unknown[]>(`SELECT "companyId" FROM "${table}"`));
+      expect(seenByA).toHaveLength(1);
+    });
+
+    it('company B cannot insert a token for company A, nor void one', async () => {
+      const refusal = await pgRejection(
+        inTenant(b.companyId, (tx) =>
+          tx.$executeRaw`INSERT INTO password_reset_tokens (id, "companyId", "userId", "tokenHash", "expiresAt")
+                         VALUES (gen_random_uuid(), ${a.companyId}::uuid, ${a.userId}::uuid, ${'b'.repeat(64)}, now())`,
+        ),
+      );
+      expect(refusal.code).toBe('42501');
+      const voided = await inTenant(b.companyId, (tx) => tx.$executeRaw`UPDATE password_reset_tokens SET "usedAt" = now()`);
+      expect(voided).toBe(0);
+    });
+
+    it('raseed_app may set usedAt only: no DELETE, no rewrite of the hash or the expiry', async () => {
+      for (const sql of [
+        `DELETE FROM password_reset_tokens`,
+        `UPDATE password_reset_tokens SET "tokenHash" = '${'c'.repeat(64)}'`,
+        `UPDATE password_reset_tokens SET "expiresAt" = now() + interval '1 day'`,
+      ]) {
+        const refusal = await pgRejection(inTenant(a.companyId, (tx) => tx.$executeRawUnsafe(sql)));
+        expect({ sql, code: refusal.code }).toEqual({ sql, code: '42501' });
+      }
+      const rollback = new Error('rollback');
+      await expect(
+        inTenant(a.companyId, async (tx) => {
+          expect(await tx.$executeRaw`UPDATE password_reset_tokens SET "usedAt" = now()`).toBe(1);
+          throw rollback;
+        }),
+      ).rejects.toBe(rollback);
+    });
+
+    it('raseed_auth reads tokens across tenants by hash, and can write nothing', async () => {
+      const auth = new PrismaClient({ datasourceUrl: authUrl });
+      try {
+        const rows = await auth.$queryRaw<{ companyId: string }[]>`SELECT "companyId"::text FROM password_reset_tokens WHERE "tokenHash" = ${hashA}`;
+        expect(rows).toEqual([{ companyId: a.companyId }]);
+        for (const sql of [
+          `INSERT INTO password_reset_tokens (id, "companyId", "userId", "tokenHash", "expiresAt")
+           VALUES (gen_random_uuid(), '${a.companyId}', '${a.userId}', '${'d'.repeat(64)}', now())`,
+          `UPDATE password_reset_tokens SET "usedAt" = now()`,
+          `DELETE FROM password_reset_tokens`,
+        ]) {
+          await expect(auth.$executeRawUnsafe(sql)).rejects.toThrow(/permission denied/i);
+        }
+      } finally {
+        await auth.$disconnect();
+      }
+    });
+  });
+
   describe('coverage guard: every tenant table must be protected', () => {
     // Derived from the live catalog, never hardcoded, so it also catches tables
     // that do not exist yet: a future migration that adds a table with a

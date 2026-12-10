@@ -31,6 +31,7 @@ x-api-env: &api-env
   PUBLIC_WEB_URL: ${STAGING_PUBLIC_URL:-http://localhost:8080}
   MAIL_FROM: no-reply@staging.example.com
   # PAYMENT_PROVIDER unset: no card provider, manual payments only (config/env.ts).
+  # EMAIL_PROVIDER unset (M8 Task 11, R9): forgot-password answers 202 and sends nothing until a domain exists.
 
 services:
   postgres:

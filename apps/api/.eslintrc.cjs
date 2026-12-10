@@ -33,7 +33,7 @@ module.exports = {
       rules: { 'no-console': 'off' },
     },
     {
-      // The sole legitimate consumer of unsafeCrossTenantAuth (D-003). Four call sites, each
+      // The sole legitimate consumer of unsafeCrossTenantAuth (D-003). Six call sites (M8 Task 11 added 5 and 6), each
       // marked and audited. src/prisma/prisma.service.ts is NOT exempted as a file: the uses
       // the declaring class cannot avoid carry their own eslint-disable-next-line, so each
       // one stays visible and another could not be added there by accident either.

@@ -1,5 +1,12 @@
 import { z } from 'zod';
 
+/** `user@domain` or `Display Name <user@domain>`: the two forms Resend's `from` accepts. */
+function isSenderAddress(value: string): boolean {
+  const email = z.string().email();
+  const named = /^[^<>]+<([^<>\s]+)>$/.exec(value.trim());
+  return email.safeParse(named ? named[1] : value.trim()).success;
+}
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -84,6 +91,24 @@ const envSchema = z
     FAKE_PAYMENT_SECRET: z.string().min(16, 'FAKE_PAYMENT_SECRET must be at least 16 characters').optional(),
     /** Paystack's secret key (API calls and the webhook HMAC). Required when PAYMENT_PROVIDER=paystack. */
     PAYSTACK_SECRET_KEY: z.string().min(1).optional(),
+
+    /**
+     * The email provider (M8 Task 11, R9). Unset (or empty): none -- POST /auth/forgot-password still
+     * answers 202 and sends nothing. `fake` records messages in memory, for development and tests, and is
+     * refused unless NODE_ENV is explicitly `development` or `test` (`parseEnv`), as fake payments are;
+     * `resend` sends through Resend's HTTP API and needs RESEND_API_KEY and EMAIL_FROM.
+     */
+    EMAIL_PROVIDER: z.preprocess((v) => (v === '' ? undefined : v), z.enum(['fake', 'resend']).optional()),
+    /** Resend's API key. Required when EMAIL_PROVIDER=resend. */
+    RESEND_API_KEY: z.string().min(1).optional(),
+    /**
+     * The sender of every email: `no-reply@<domain>` or `Raseed <no-reply@<domain>>`, on a domain verified
+     * in Resend. Required when EMAIL_PROVIDER=resend. Separate from the older MAIL_FROM, which nothing sends
+     * from.
+     */
+    EMAIL_FROM: z
+      .preprocess((v) => (v === '' ? undefined : v), z.string().max(320).optional())
+      .refine((v) => v === undefined || isSenderAddress(v), 'must be an address, or "Name <address>"'),
   })
   .refine((v) => v.JWT_ACCESS_SECRET !== v.JWT_REFRESH_SECRET, {
     message: 'JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must differ',
@@ -100,6 +125,13 @@ const envSchema = z
     }
     if (v.PAYMENT_PROVIDER === 'paystack' && !v.PAYSTACK_SECRET_KEY) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['PAYSTACK_SECRET_KEY'], message: 'required when PAYMENT_PROVIDER=paystack' });
+    }
+    // The fake email provider's NODE_ENV rule is in parseEnv too, for the same reason.
+    if (v.EMAIL_PROVIDER === 'resend' && !v.RESEND_API_KEY) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['RESEND_API_KEY'], message: 'required when EMAIL_PROVIDER=resend' });
+    }
+    if (v.EMAIL_PROVIDER === 'resend' && !v.EMAIL_FROM) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['EMAIL_FROM'], message: 'required when EMAIL_PROVIDER=resend' });
     }
   });
 
@@ -168,6 +200,11 @@ export function parseEnv(source: NodeJS.ProcessEnv | Record<string, string | und
   const lines = result.success ? [] : result.error.issues.map((i) => `  ${i.path.join('.') || '(root)'}: ${i.message}`);
   if (source.PAYMENT_PROVIDER === 'fake' && !FAKE_PROVIDER_NODE_ENVS.has(source.NODE_ENV ?? '')) {
     lines.push('  PAYMENT_PROVIDER: fake is refused unless NODE_ENV is explicitly development or test (never in production)');
+  }
+  // M8 Task 11 (R9): the fake email provider writes reset links into process memory instead of a mailbox;
+  // the same explicit-NODE_ENV rule as fake payments, so production (or a forgotten NODE_ENV) refuses it.
+  if (source.EMAIL_PROVIDER === 'fake' && !FAKE_PROVIDER_NODE_ENVS.has(source.NODE_ENV ?? '')) {
+    lines.push('  EMAIL_PROVIDER: fake is refused unless NODE_ENV is explicitly development or test (never in production)');
   }
   if (source.NODE_ENV === 'production') lines.push(...productionProblems(source));
   if (result.success && lines.length === 0) return result.data;

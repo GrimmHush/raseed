@@ -36,6 +36,11 @@ export const ERROR_CODES = {
   WRONG_CURRENT_PASSWORD: 'WRONG_CURRENT_PASSWORD',
   /** M8 Task 9: HTTP 409. MANAGEMENT cannot reset their own password through the reset route; they change it instead. */
   CANNOT_RESET_OWN_PASSWORD: 'CANNOT_RESET_OWN_PASSWORD',
+  /**
+   * M8 Task 11: HTTP 400 from POST /auth/reset-password only. The link is unknown, used, voided by a newer
+   * request, past its 30 minutes, or its user is deactivated; one code for all, so the answer reveals nothing.
+   */
+  RESET_LINK_INVALID: 'RESET_LINK_INVALID',
 
   PLAN_PROJECT_LIMIT: 'PLAN_PROJECT_LIMIT',
   SEAT_LIMIT: 'SEAT_LIMIT',

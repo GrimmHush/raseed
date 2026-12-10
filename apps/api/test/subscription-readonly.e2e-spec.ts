@@ -24,6 +24,8 @@ const NOT_WRITE_ALLOWLIST = [
   'POST /auth/signup',
   'POST /auth/login',
   'POST /auth/refresh',
+  'POST /auth/forgot-password', // M8 Task 11
+  'POST /auth/reset-password', // M8 Task 11
   // D-049 exemptions.
   'POST /auth/logout',
   'POST /auth/change-password', // M8 Task 9: a personal credential, not company data

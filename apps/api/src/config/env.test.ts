@@ -162,6 +162,38 @@ describe('parseEnv', () => {
       expect(parseEnv({ ...base, PAYMENT_PROVIDER: 'paystack', PAYSTACK_SECRET_KEY: 'sk_test_x' }).NODE_ENV).toBe('development');
     });
   });
+  describe('email provider (M8 Task 11, R9)', () => {
+    const resend = { EMAIL_PROVIDER: 'resend', RESEND_API_KEY: 're_test_x', EMAIL_FROM: 'Raseed <no-reply@raseed.example>' };
+
+    it('is optional: unset or empty means no provider', () => {
+      expect(parseEnv(base).EMAIL_PROVIDER).toBeUndefined();
+      expect(parseEnv({ ...base, EMAIL_PROVIDER: '' }).EMAIL_PROVIDER).toBeUndefined();
+    });
+
+    it('accepts fake in development or test, and resend with RESEND_API_KEY and EMAIL_FROM', () => {
+      expect(parseEnv({ ...base, NODE_ENV: 'test', EMAIL_PROVIDER: 'fake' }).EMAIL_PROVIDER).toBe('fake');
+      expect(parseEnv({ ...base, NODE_ENV: 'development', EMAIL_PROVIDER: 'fake' }).EMAIL_PROVIDER).toBe('fake');
+      const env = parseEnv({ ...base, ...resend });
+      expect(env).toMatchObject({ EMAIL_PROVIDER: 'resend', RESEND_API_KEY: 're_test_x', EMAIL_FROM: 'Raseed <no-reply@raseed.example>' });
+      expect(parseEnv({ ...base, ...resend, EMAIL_FROM: 'no-reply@raseed.example' }).EMAIL_FROM).toBe('no-reply@raseed.example');
+    });
+
+    it('rejects an unknown provider', () => {
+      expect(() => parseEnv({ ...base, EMAIL_PROVIDER: 'smtp' })).toThrow(/EMAIL_PROVIDER/);
+    });
+
+    it('requires RESEND_API_KEY and a valid EMAIL_FROM for resend', () => {
+      expect(() => parseEnv({ ...base, ...resend, RESEND_API_KEY: undefined })).toThrow(/RESEND_API_KEY: required when EMAIL_PROVIDER=resend/);
+      expect(() => parseEnv({ ...base, ...resend, EMAIL_FROM: undefined })).toThrow(/EMAIL_FROM: required when EMAIL_PROVIDER=resend/);
+      expect(() => parseEnv({ ...base, ...resend, EMAIL_FROM: 'not an address' })).toThrow(/EMAIL_FROM/);
+    });
+
+    it('refuses fake in production, and unless NODE_ENV is explicitly development or test', () => {
+      expect(() => parseEnv({ ...base, NODE_ENV: 'production', EMAIL_PROVIDER: 'fake' })).toThrow(/EMAIL_PROVIDER: fake is refused/);
+      expect(() => parseEnv({ ...base, EMAIL_PROVIDER: 'fake' })).toThrow(/EMAIL_PROVIDER: fake is refused/);
+    });
+  });
+
   describe('production guard (M7)', () => {
     const prod = {
       ...base,

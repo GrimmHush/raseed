@@ -208,3 +208,43 @@ describe('RLS-bypass boot guard', () => {
     });
   });
 });
+
+/**
+ * M8 Task 11 (R9): the email provider is checked when the environment is parsed, which main.ts does
+ * before the app is created. Production refuses the fake provider (as D-052/D-058 refuse fake payments),
+ * and `resend` without its key refuses to boot anywhere.
+ */
+describe('email provider boot guard (M8 Task 11)', () => {
+  const bootEnv = (overrides: Record<string, string | undefined>): (() => unknown) => () => {
+    const saved: Record<string, string | undefined> = {};
+    for (const key of Object.keys(overrides)) saved[key] = process.env[key];
+    try {
+      for (const [key, value] of Object.entries(overrides)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      resetEnvCache();
+      return new PrismaService();
+    } finally {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      resetEnvCache();
+    }
+  };
+
+  it('control: the suite environment (EMAIL_PROVIDER=fake under NODE_ENV=test) boots', () => {
+    expect(bootEnv({})).not.toThrow();
+  });
+
+  it('refuses NODE_ENV=production with EMAIL_PROVIDER=fake, naming EMAIL_PROVIDER', () => {
+    expect(bootEnv({ NODE_ENV: 'production', EMAIL_PROVIDER: 'fake' })).toThrow(/EMAIL_PROVIDER: fake is refused/);
+  });
+
+  it('refuses EMAIL_PROVIDER=resend without RESEND_API_KEY', () => {
+    expect(bootEnv({ EMAIL_PROVIDER: 'resend', RESEND_API_KEY: undefined, EMAIL_FROM: 'no-reply@raseed.example' })).toThrow(
+      /RESEND_API_KEY: required when EMAIL_PROVIDER=resend/,
+    );
+  });
+});
