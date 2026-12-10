@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import type { CurrencyValue } from '@raseed/shared';
 import { reportLabels } from './report-labels';
 import type { ReportColumn, ReportColumnKind, ReportResult } from './report.types';
 
@@ -52,7 +53,14 @@ function format(cell: ExcelJS.Cell, kind: ReportColumnKind): void {
   cell.numFmt = kind === 'date' ? DATE_FMT : kind === 'datetime' ? DATETIME_FMT : NUM_FMT[kind];
 }
 
-function writeSheet(wb: ExcelJS.Workbook, name: string, result: ReportResult, rows: ReportResult['rows'], withTotals: boolean): void {
+function writeSheet(
+  wb: ExcelJS.Workbook,
+  name: string,
+  result: ReportResult,
+  rows: ReportResult['rows'],
+  withTotals: boolean,
+  currency?: CurrencyValue,
+): void {
   const rtl = result.locale === 'ar';
   const ws = wb.addWorksheet(name, {
     views: [{ state: 'frozen', ySplit: 1, ...(rtl ? { rightToLeft: true } : {}) }],
@@ -95,6 +103,12 @@ function writeSheet(wb: ExcelJS.Workbook, name: string, result: ReportResult, ro
     ws.addRow([]);
     for (const note of result.notes) ws.addRow([note]).font = { italic: true };
   }
+  // M8 R7: the company currency, named once at the end of the report (the header row stays the column labels).
+  if (withTotals && currency) {
+    const labels = reportLabels(result.locale);
+    ws.addRow([]);
+    ws.addRow([`${labels.words.currency}: ${labels.currency[currency]}`]).font = { italic: true };
+  }
 }
 
 /**
@@ -103,7 +117,7 @@ function writeSheet(wb: ExcelJS.Workbook, name: string, result: ReportResult, ro
  * material (totals, the provisional note, notes) goes on the LAST section's sheet only, as in the PDF
  * and on screen, so summing the workbook never counts the totals twice.
  */
-export async function renderExcel(result: ReportResult): Promise<Buffer> {
+export async function renderExcel(result: ReportResult, ctx?: { currency: CurrencyValue }): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Raseed';
   wb.created = new Date(result.generatedAt);
@@ -116,10 +130,11 @@ export async function renderExcel(result: ReportResult): Promise<Buffer> {
         result,
         result.rows.filter((r) => r.section === s.key),
         i === all.length - 1,
+        ctx?.currency,
       );
     });
   } else {
-    writeSheet(wb, sheetName(result.title, taken), result, result.rows, true);
+    writeSheet(wb, sheetName(result.title, taken), result, result.rows, true, ctx?.currency);
   }
   return Buffer.from(await wb.xlsx.writeBuffer());
 }

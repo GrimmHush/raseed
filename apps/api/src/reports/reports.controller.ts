@@ -53,7 +53,7 @@ export class ReportsController {
   ): Promise<StreamableFile> {
     const query = new ZodValidationPipe(reportQuerySchemaFor(id)).transform(raw);
     const result = await this.reports.run(id, query, await this.reports.callerLocale());
-    const file = await renderExcel(result);
+    const file = await renderExcel(result, { currency: await this.reports.companyCurrency() });
     const day = await this.reports.companyDay(result.generatedAt);
     res.set({
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

@@ -76,6 +76,8 @@ export const ERROR_CODES = {
   /** The project cannot be archived while transfers to or from it are still in transit. */
   PROJECT_HAS_TRANSFERS_IN_TRANSIT: 'PROJECT_HAS_TRANSFERS_IN_TRANSIT',
 
+  /** The company currency cannot change once the company has movements. HTTP 409, details: { movements }. */
+  CURRENCY_LOCKED: 'CURRENCY_LOCKED',
   /** The timezone is not a known IANA zone name. */
   INVALID_TIMEZONE: 'INVALID_TIMEZONE',
   /** The project already has this block, floor or element value. */

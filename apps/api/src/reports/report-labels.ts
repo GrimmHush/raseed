@@ -2,6 +2,7 @@ import {
   Locale,
   ReportId,
   type AssetConditionValue,
+  type CurrencyValue,
   type LocaleValue,
   type MovementTypeValue,
   type ReportIdValue,
@@ -99,6 +100,7 @@ const en = {
     planNote: 'Plan vs actual is cumulative to date; it does not depend on a period.',
     allProjects: 'All projects',
     generated: 'Generated',
+    currency: 'Currency',
     noRows: 'No rows for these filters.',
     inactive: 'Inactive',
     /** The audit log's actor when no company user acted (M7): the clock or a webhook, or a platform admin. */
@@ -161,6 +163,8 @@ const en = {
     } satisfies Record<MovementTypeValue, string>,
   },
   /** The audit log's action labels (same words as the web's audit screen); an unknown code is shown as is. */
+  /** M8 R7: the company currency as a word, the ISO code in English and the local name in Arabic. */
+  currency: { KES: 'KES', EGP: 'EGP', TRY: 'TRY', USD: 'USD' } as Record<CurrencyValue, string>,
   auditActions: {
     CATEGORY_CREATED: 'Category created',
     CATEGORY_UPDATED: 'Category updated',
@@ -309,6 +313,7 @@ const ar: ReportLabels = {
     planNote: 'المخطط مقابل الفعلي تراكمي حتى اليوم ولا يعتمد على فترة.',
     allProjects: 'كل المشاريع',
     generated: 'تاريخ الإنشاء',
+    currency: 'العملة',
     noRows: 'لا توجد بيانات لهذه المرشحات.',
     inactive: 'غير نشط',
     system: 'النظام',
@@ -368,6 +373,7 @@ const ar: ReportLabels = {
       VOID: 'إلغاء',
     },
   },
+  currency: { KES: 'شلن', EGP: 'جنيه', TRY: 'ليرة', USD: 'دولار' },
   auditActions: {
     CATEGORY_CREATED: 'إنشاء فئة',
     CATEGORY_UPDATED: 'تعديل فئة',

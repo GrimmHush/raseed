@@ -38,6 +38,7 @@
   "TRANSFER_NOT_IN_TRANSIT": "This transfer is no longer in transit.",
   "TRANSFER_LINES_MISMATCH": "The received lines do not match the dispatched lines.",
   "PROJECT_HAS_TRANSFERS_IN_TRANSIT": "This project has transfers in transit. Receive or cancel them first.",
+  "CURRENCY_LOCKED": "The currency cannot be changed once the company has movements.",
   "INVALID_TIMEZONE": "That timezone is not recognised.",
   "PROJECT_LIST_VALUE_TAKEN": "That value is already in the list.",
   "TAG_NOT_IN_PROJECT_LIST": "That value is not in this project's list.",

@@ -42,6 +42,8 @@ export class MeController {
             backdateLimitDays: true,
             // D-024: the zone the server counts days in, so the web card dates rows the way the API filters them.
             timezone: true,
+            // M8 R7: the label amounts carry; billing stays KES.
+            currency: true,
           },
         },
       },

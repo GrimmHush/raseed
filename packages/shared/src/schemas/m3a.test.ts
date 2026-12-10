@@ -30,6 +30,10 @@ describe('M3a schemas', () => {
     expect(updateCompanySchema.safeParse({ timezone: 'Africa/Nairobi' }).success).toBe(true);
     expect(updateCompanySchema.safeParse({ expiryAlertDays: 0 }).success).toBe(false);
   });
+  it('updateCompanySchema takes only KES, EGP, TRY or USD as currency', () => {
+    for (const currency of ['KES', 'EGP', 'TRY', 'USD']) expect(updateCompanySchema.safeParse({ currency }).success).toBe(true);
+    for (const currency of ['EUR', 'kes', '', null]) expect(updateCompanySchema.safeParse({ currency }).success).toBe(false);
+  });
   it('createPlanLineSchema needs a positive qty', () => {
     const b = { projectId: id, itemId: id };
     expect(createPlanLineSchema.safeParse({ ...b, plannedQty: '0' }).success).toBe(false);

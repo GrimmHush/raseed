@@ -120,6 +120,17 @@ describe('sync commands', () => {
     c = await setupCompany('a');
   });
 
+  it('a RECEIPT queued before the company currency changed is accepted after it, amount unchanged (M8 R7)', async () => {
+    const queued = receiptCmd('10');
+    await http().patch('/company').set('authorization', `Bearer ${c.mgmt.token}`).send({ currency: 'EGP' }).expect(200);
+    const res = await sync([queued], c.skA.token).expect(200);
+    expect((res.body.results as SyncResult[])[0]).toMatchObject({ status: 'APPLIED' });
+    const m = await ctx.owner.movement.findFirstOrThrow({ where: { companyId: c.companyId } });
+    expect(m.unitPrice?.toFixed(0)).toBe('800');
+    // The first movement now locks the currency.
+    await http().patch('/company').set('authorization', `Bearer ${c.mgmt.token}`).send({ currency: 'USD' }).expect(409);
+  });
+
   it('applies commands in order, each judged on its own: receipt 10, issue 4, issue 20 leaves 6', async () => {
     const batch = [receiptCmd('10'), issueCmd('4'), issueCmd('20')];
     const res = await sync(batch, c.skA.token).expect(200);

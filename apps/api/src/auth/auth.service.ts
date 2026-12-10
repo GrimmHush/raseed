@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   DAY_MS,
+  type CurrencyValue,
   ERROR_CODES,
   PlanId,
   Role,
@@ -24,7 +25,7 @@ export interface AuthResult {
   refreshToken: string;
   user: { id: string; name: string; role: RoleValue; locale: string; homeProjectId: string | null };
   /** `timezone` (D-024): the company zone the web dates the card in, as the API filters it. */
-  company: { id: string; name: string; defaultLocale: string; timezone: string };
+  company: { id: string; name: string; defaultLocale: string; timezone: string; currency: CurrencyValue };
 }
 
 /**
@@ -391,7 +392,7 @@ export class AuthService {
   }
 
   private issue(
-    company: { id: string; name: string; defaultLocale: string; timezone: string },
+    company: { id: string; name: string; defaultLocale: string; timezone: string; currency: string },
     user: { id: string; name: string; role: RoleValue; locale: string; homeProjectId: string | null },
     deviceId: string,
     sessionVersion: number,
@@ -422,7 +423,7 @@ export class AuthService {
         locale: user.locale,
         homeProjectId: user.homeProjectId,
       },
-      company: { id: company.id, name: company.name, defaultLocale: company.defaultLocale, timezone: company.timezone },
+      company: { id: company.id, name: company.name, defaultLocale: company.defaultLocale, timezone: company.timezone, currency: company.currency as CurrencyValue },
     };
   }
 }
