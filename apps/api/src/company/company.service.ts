@@ -36,9 +36,10 @@ export class CompanyService {
   /** Audited inside the request transaction with the changed fields only, before and after. */
   async update(input: UpdateCompanyInput) {
     const { companyId } = currentTenant();
-    // R7: the currency is a label with no conversion, so it may change only while nothing carries an
-    // amount. Counted under the company lock: a movement committing concurrently either lands first
-    // (this refuses) or waits behind the lock (it commits after the new label).
+    // R7: the currency is a label with no conversion, so it may change only while the company has no
+    // movements. The company lock serialises concurrent settings updates; movement creation does not
+    // take it (T7-a), and a movement committing concurrently is harmless because the currency is only
+    // a label and no amount is converted.
     if (input.currency !== undefined) {
       await this.entitlements.lockCompany();
       const current = await this.prisma.db.company.findFirstOrThrow({ select: { currency: true } });
