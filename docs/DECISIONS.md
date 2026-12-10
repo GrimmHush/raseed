@@ -12,7 +12,7 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 **Date:** 2026-12-10
 **Status:** Decided (M8 plan, Ruling R10). Built in Tasks 9 to 12.
 
-**Context.** Until M8 nobody could change a password, so `sessionVersion` (D-008, single active device)
+**Context.** Until M8 nobody could change a password, so `sessionVersion` (HANDOVER's single active device rule)
 was bumped only by sign-ins and user edits. A changed password that left another device signed in
 would not protect anyone whose password had leaked.
 
@@ -102,7 +102,7 @@ a verified address yet.
 confirmation.
 
 **Context.** Audit gaps 1 and 33: a user could not change their own password or recover a forgotten
-one, and MANAGEMENT's temporary password (D-015) was never forced to change. The pilot's stores
+one, and MANAGEMENT's temporary password (D-011) was never forced to change. The pilot's stores
 manager was stuck on a temporary password (M7 T3-a). Many storekeepers sign in by phone and have no
 email.
 
