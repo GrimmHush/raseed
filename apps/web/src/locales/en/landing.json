@@ -8,7 +8,7 @@
     "small": "No card needed · English and Arabic"
   },
   "preview": {
-    "stockValue": "Stock value",
+    "items": "Items tracked",
     "projects": "Projects",
     "alerts": "Open alerts",
     "byProject": "Value by project"

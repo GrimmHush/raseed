@@ -33,6 +33,13 @@ describe('Landing', () => {
     expect(toggle.compareDocumentPosition(login) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it.each(['en', 'ar'] as const)('shows no KES amount anywhere on the page, hero preview included (%s)', async (lng) => {
+    await setLocale(lng);
+    const { container } = renderLanding();
+    expect(container.textContent).not.toMatch(/KES|شلن/);
+    expect(container.textContent).toContain('1,240');
+  });
+
   it('links the trial buttons to signup and log in to login', () => {
     renderLanding();
     for (const link of screen.getAllByRole('link', { name: /free trial/i })) {
