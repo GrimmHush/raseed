@@ -302,4 +302,10 @@ describe('error tracking boot guard (M9)', () => {
       /SENTRY_DSN: must look like https:\/\/<public-key>@<host>\/<project-id>/,
     );
   });
+
+  it('refuses a well-formed SENTRY_DSN outside the EU region (D-079)', () => {
+    expect(bootEnv({ ...production, SENTRY_DSN: 'https://abc123@o0.ingest.us.sentry.io/4500' })).toThrow(
+      /SENTRY_DSN: must be an EU-region DSN/,
+    );
+  });
 });

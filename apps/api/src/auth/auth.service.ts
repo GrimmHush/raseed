@@ -18,6 +18,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { AuditService, type AuditEntry } from '../audit/audit.service';
 import { Clock } from '../common/clock';
 import { DomainException } from '../common/errors/domain.exception';
+import { safeTrace } from '../common/errors/safe-error';
 import { getEnv } from '../config/env';
 import type { EmailMessage, EmailProvider } from '../email/email-provider';
 import { EmailRegistry } from '../email/email.registry';
@@ -270,7 +271,8 @@ export class AuthService {
     } catch (error) {
       this.logger.error(
         `[${context.requestId ?? 'no-request-id'}] audit row ${entry.action} for company ${context.companyId} was not written`,
-        error instanceof Error ? (error.stack ?? error.message) : String(error),
+        // Never the raw message: a Prisma error's prints the call's argument values (M9).
+        safeTrace(error),
       );
     }
   }

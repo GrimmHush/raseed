@@ -40,3 +40,14 @@ export function toSafeError(err: unknown): unknown {
   safe.stack = frames.startsWith('\n') ? `${name}: ${message}${frames}` : `${name}: ${message}`;
   return safe;
 }
+
+/**
+ * The trace string for Nest's `logger.error(message, trace)`: the stack of `toSafeError(err)` (so a
+ * Prisma error is its class, code and target fields plus the frames), the message when there is no
+ * stack, `String(err)` for a non-error. nestjs-pino turns a string trace with frames into `err`; an Error
+ * object in that position would be dropped, which is why this returns a string.
+ */
+export function safeTrace(err: unknown): string {
+  const safe = toSafeError(err);
+  return safe instanceof Error ? (safe.stack ?? safe.message) : String(safe);
+}

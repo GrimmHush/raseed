@@ -99,4 +99,40 @@ describe('scrubEvent', () => {
   it('drops extra data', () => {
     expect(scrubEvent(event({ extra: { body: 'x' } }))!.extra).toBeUndefined();
   });
+
+  describe('Prisma client errors (the global unhandled-rejection path bypasses the filter)', () => {
+    const raw = 'Invalid `prisma.customer.create()` invocation:\n{\n  data: {\n    name: "Wanjiru Kamau",\n    phone: "+254712345678"\n  }\n}';
+    const prismaEvent = (type: string, value: string) => event({ exception: { values: [{ type, value, stacktrace: { frames: [{ function: 'f' }] } }] } });
+
+    it.each(['PrismaClientValidationError', 'PrismaClientKnownRequestError', 'PrismaClientUnknownRequestError', 'PrismaClientInitializationError', 'PrismaClientRustPanicError'])(
+      'replaces the raw message of a %s with its type name, keeping the frames',
+      (type) => {
+        const ex = scrubEvent(prismaEvent(type, raw))!.exception!.values![0]!;
+        expect(ex.value).toBe(type);
+        expect(ex.type).toBe(type);
+        expect(ex.stacktrace!.frames).toEqual([{ function: 'f' }]);
+      },
+    );
+
+    it('adds the error code from the original exception when the hint carries one', () => {
+      const original = Object.assign(new Error(raw), { name: 'PrismaClientKnownRequestError', code: 'P2002', meta: { target: ['phone'] } });
+      const ex = scrubEvent(prismaEvent('PrismaClientKnownRequestError', raw), { originalException: original })!.exception!.values![0]!;
+      expect(ex.value).toBe('PrismaClientKnownRequestError code=P2002');
+    });
+
+    it('keeps a value toSafeError already reduced (the filter path), code and target included', () => {
+      const safe = 'PrismaClientKnownRequestError code=P2002 target=email,companyId';
+      expect(scrubEvent(prismaEvent('PrismaClientKnownRequestError', safe))!.exception!.values![0]!.value).toBe(safe);
+    });
+
+    it('does not touch other error types', () => {
+      expect(scrubEvent(prismaEvent('PrismaLikeButNotError', 'x'))!.exception!.values![0]!.value).toBe('x');
+      expect(scrubEvent(prismaEvent('TypeError', 'y'))!.exception!.values![0]!.value).toBe('y');
+    });
+
+    it('never lets the argument values through', () => {
+      const out = JSON.stringify(scrubEvent(prismaEvent('PrismaClientValidationError', raw)));
+      for (const secret of ['Wanjiru', '254712345678', 'prisma.customer.create']) expect(out).not.toContain(secret);
+    });
+  });
 });
