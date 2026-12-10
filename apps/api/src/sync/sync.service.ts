@@ -22,6 +22,7 @@ import type { AccessPayload } from '../auth/token.service';
 import { ROLES_KEY } from '../auth/decorators/roles.decorator';
 import { SubscriptionService } from '../billing/subscription.service';
 import { DomainException } from '../common/errors/domain.exception';
+import { safeTrace } from '../common/errors/safe-error';
 import { MovementsController } from '../movements/movements.controller';
 import { MovementsService } from '../movements/movements.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -232,7 +233,8 @@ export class SyncService {
         }
         this.logger.error(
           `[${base.requestId ?? 'no-request-id'}] sync command ${command.id} (${type.data}) failed unexpectedly; batch stopped`,
-          error instanceof Error ? (error.stack ?? error.message) : String(error),
+          // Never the raw message: a Prisma error's prints the call's argument values (M9).
+          safeTrace(error),
         );
         break;
       }

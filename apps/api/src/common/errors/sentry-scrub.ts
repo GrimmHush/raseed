@@ -1,4 +1,4 @@
-import type { Breadcrumb, ErrorEvent } from '@sentry/node';
+import type { Breadcrumb, ErrorEvent, EventHint } from '@sentry/node';
 
 /**
  * What may leave the process for Sentry (M9, checklist 16). The allowed ids are request id, companyId,
@@ -41,7 +41,24 @@ function scrubBreadcrumb(crumb: Breadcrumb): Breadcrumb {
   return out;
 }
 
-export function scrubEvent(event: ErrorEvent): ErrorEvent | null {
+const PRISMA_CLIENT_ERROR = /^PrismaClient\w*Error$/;
+
+/**
+ * An exception value of a `PrismaClient*Error`. Its message prints the whole call with the argument
+ * values (names, phones), which scrubText cannot recognise. The exception filter already reduces these
+ * with toSafeError, but Sentry's global handlers (an unhandled rejection, an uncaught exception) report the
+ * raw error and bypass the filter, so the value is cut here too: the type name, plus the code when the
+ * original exception carries one. A value already in toSafeError's shape (`<type>[ code=..][ target=..]`)
+ * is kept, so the filter path loses nothing.
+ */
+function prismaValue(type: string, value: string, original: unknown): string {
+  const safeShape = new RegExp(`^${type}(?: code=[A-Za-z0-9_]+)?(?: target=[\\w,.]+)?$`);
+  if (safeShape.test(value)) return value;
+  const code = typeof original === 'object' && original !== null ? (original as { code?: unknown }).code : undefined;
+  return typeof code === 'string' && /^[A-Za-z0-9_]+$/.test(code) ? `${type} code=${code}` : type;
+}
+
+export function scrubEvent(event: ErrorEvent, hint?: EventHint): ErrorEvent | null {
   const out: ErrorEvent = { ...event };
 
   if (out.request) {
@@ -69,7 +86,12 @@ export function scrubEvent(event: ErrorEvent): ErrorEvent | null {
       ...out.exception,
       values: out.exception.values.map((ex) => {
         const next = { ...ex };
-        if (next.value !== undefined) next.value = scrubText(next.value);
+        if (next.value !== undefined) {
+          next.value =
+            typeof next.type === 'string' && PRISMA_CLIENT_ERROR.test(next.type)
+              ? prismaValue(next.type, next.value, hint?.originalException)
+              : scrubText(next.value);
+        }
         if (next.stacktrace?.frames) {
           // `vars` are local variable values and the context lines are source text: either can hold a
           // credential (the real SDK event carried the throwing line verbatim). File, function and line stay.

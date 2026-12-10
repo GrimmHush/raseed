@@ -8,16 +8,25 @@ function isSenderAddress(value: string): boolean {
 }
 
 const SENTRY_DSN_MESSAGE = 'must look like https://<public-key>@<host>/<project-id>';
+const SENTRY_EU_HOST = '.ingest.de.sentry.io';
+const SENTRY_EU_MESSAGE = `must be an EU-region DSN (host *${SENTRY_EU_HOST}): events may only go to Sentry's EU region (D-079)`;
 
-/** A Sentry DSN: http(s), a public key as the user, a host, and a project id path. Never echoed: it is a credential. */
-function isSentryDsn(value: string): boolean {
-  let url: URL;
+/**
+ * A Sentry DSN: http(s), a public key as the user, a host, and a project id path; and the host is Sentry's
+ * EU ingest (Global Constraints, D-079: the pilot's data stays under GDPR-grade terms, and the web CSP
+ * allows only that host). Never echoed: it is a credential.
+ */
+function checkSentryDsn(value: string, ctx: z.RefinementCtx): void {
+  let url: URL | undefined;
   try {
     url = new URL(value);
   } catch {
-    return false;
+    url = undefined;
   }
-  return (url.protocol === 'https:' || url.protocol === 'http:') && url.username !== '' && url.hostname !== '' && /^\/(?:.+\/)?\d+$/.test(url.pathname);
+  const wellFormed =
+    url !== undefined && (url.protocol === 'https:' || url.protocol === 'http:') && url.username !== '' && url.hostname !== '' && /^\/(?:.+\/)?\d+$/.test(url.pathname);
+  if (!wellFormed) ctx.addIssue({ code: z.ZodIssueCode.custom, message: SENTRY_DSN_MESSAGE });
+  else if (!url!.hostname.endsWith(SENTRY_EU_HOST)) ctx.addIssue({ code: z.ZodIssueCode.custom, message: SENTRY_EU_MESSAGE });
 }
 
 const envSchema = z
@@ -33,9 +42,10 @@ const envSchema = z
 
     /**
      * Error tracking (M9, checklist 16). Unset (or empty): off, and production boot is unaffected. A
-     * DSN is `https://<public-key>@<host>/<project-id>`; the EU project's host is *.ingest.de.sentry.io.
+     * DSN is `https://<public-key>@<host>/<project-id>`, and the host must be the EU ingest
+     * (*.ingest.de.sentry.io); any other host is refused at boot (D-079).
      */
-    SENTRY_DSN: z.preprocess((v) => (v === '' ? undefined : v), z.string().refine(isSentryDsn, SENTRY_DSN_MESSAGE).optional()),
+    SENTRY_DSN: z.preprocess((v) => (v === '' ? undefined : v), z.string().superRefine(checkSentryDsn).optional()),
     /** The Sentry environment tag. Unset: NODE_ENV. */
     SENTRY_ENVIRONMENT: z.preprocess((v) => (v === '' ? undefined : v), z.string().max(64).optional()),
     /** The release Sentry groups errors under. Railway sets it to the deployed commit; unset: `dev`. */

@@ -1,10 +1,17 @@
-import { HttpStatus } from '@nestjs/common';
+import { HttpStatus, Logger } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { ERROR_CODES } from '@raseed/shared';
+import { ERROR_CODES, type SyncCommand } from '@raseed/shared';
+import type { Request } from 'express';
 import { z, ZodError } from 'zod';
 import { Roles } from '../auth/decorators/roles.decorator';
+import type { AccessPayload } from '../auth/token.service';
+import type { SubscriptionService } from '../billing/subscription.service';
 import { DomainException } from '../common/errors/domain.exception';
-import { NO_TRANSFER_NAMED, namedResult, PayloadRejected, rejectionOf, rolesOf } from './sync.service';
+import type { MovementsService } from '../movements/movements.service';
+import type { PrismaService } from '../prisma/prisma.service';
+import type { TransfersService } from '../transfers/transfers.service';
+import type { SyncCommandLedger } from './sync-command-ledger.service';
+import { NO_TRANSFER_NAMED, namedResult, PayloadRejected, rejectionOf, rolesOf, SyncService } from './sync.service';
 
 describe('rolesOf', () => {
   class Routes {
@@ -86,5 +93,49 @@ describe('namedResult (Ruling T1b-b)', () => {
 
   it('other types name nothing', () => {
     expect(namedResult('RECEIPT', { transferId: id })).toBeUndefined();
+  });
+});
+
+describe('SyncService.run: an unexpected failure is logged without the raw Prisma message (M9 safe errors)', () => {
+  it('stops the batch and logs the class and code, never the argument values', async () => {
+    const prismaError = Object.assign(
+      new Error('Invalid `prisma.movement.create()` invocation:\n{ data: { note: "for Wanjiru Kamau +254712345678" } }'),
+      { name: 'PrismaClientKnownRequestError', code: 'P2034' },
+    );
+    const runInTenant = jest
+      .fn()
+      .mockResolvedValueOnce(undefined) // the session check before the loop
+      .mockRejectedValueOnce(prismaError); // the first command's transaction
+    const service = new SyncService(
+      { runInTenant } as unknown as PrismaService,
+      {} as SyncCommandLedger,
+      {} as MovementsService,
+      {} as TransfersService,
+      new Reflector(),
+      {} as SubscriptionService,
+    );
+    const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    try {
+      const auth = {
+        sub: '10000000-0000-4000-8000-000000000001',
+        cid: '20000000-0000-4000-8000-000000000001',
+        role: 'STOREKEEPER',
+        did: 'device-a',
+      } as unknown as AccessPayload;
+      const commands = [
+        { id: 'a0000000-0000-4000-8000-000000000001', type: 'RECEIPT', payload: {} },
+        { id: 'a0000000-0000-4000-8000-000000000002', type: 'RECEIPT', payload: {} },
+      ] as unknown as SyncCommand[];
+      const results = await service.run(commands, { requestId: 'req-1' } as unknown as Request, auth);
+
+      expect(results).toEqual([]);
+      expect(logged).toHaveBeenCalledTimes(1);
+      expect(logged.mock.calls[0]![0]).toContain('batch stopped');
+      const trace = logged.mock.calls[0]![1] as string;
+      expect(trace.startsWith('PrismaClientKnownRequestError: PrismaClientKnownRequestError code=P2034')).toBe(true);
+      expect(JSON.stringify(logged.mock.calls)).not.toMatch(/Wanjiru|254712345678|prisma\.movement/);
+    } finally {
+      logged.mockRestore();
+    }
   });
 });

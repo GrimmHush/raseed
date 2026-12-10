@@ -300,5 +300,20 @@ describe('parseEnv', () => {
         expect(message).toMatch(/SENTRY_DSN: must look like https:\/\/<public-key>@<host>\/<project-id>/);
       },
     );
+
+    // Global Constraints / D-079: events go to Sentry's EU region only.
+    it.each(['https://abc@o0.ingest.sentry.io/4500', 'https://abc@o0.ingest.us.sentry.io/4500', 'https://abc@sentry.example.com/1', 'https://abc@ingest.de.sentry.io.evil.test/1'])(
+      'refuses the well-formed but non-EU DSN %s, naming the EU requirement',
+      (bad) => {
+        let message = '';
+        try {
+          parseEnv({ ...base, SENTRY_DSN: bad });
+        } catch (e) {
+          message = (e as Error).message;
+        }
+        expect(message).toMatch(/SENTRY_DSN: must be an EU-region DSN \(host \*\.ingest\.de\.sentry\.io/);
+        expect(message).not.toContain('abc@');
+      },
+    );
   });
 });

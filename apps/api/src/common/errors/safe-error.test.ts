@@ -1,4 +1,4 @@
-import { toSafeError } from './safe-error';
+import { safeTrace, toSafeError } from './safe-error';
 
 class PrismaClientValidationError extends Error {
   override name = 'PrismaClientValidationError';
@@ -36,5 +36,25 @@ describe('toSafeError', () => {
     expect(out.message).toBe('PrismaClientKnownRequestError code=P2002 target=email,companyId');
     expect(out.meta).toBeUndefined();
     expect(`${out.message}${out.stack}`).not.toContain('Wanjiru');
+  });
+});
+
+describe('safeTrace (the stack string a Nest Logger.error(message, trace) call takes)', () => {
+  it('is the reduced stack of a Prisma error: class and code, frames, no argument values', () => {
+    const err = new PrismaClientKnownRequestError(validationMessage, 'P2002', { target: ['phone'] });
+    const trace = safeTrace(err);
+    expect(trace.startsWith('PrismaClientKnownRequestError: PrismaClientKnownRequestError code=P2002 target=phone')).toBe(true);
+    expect(trace).toMatch(/\n\s+at /);
+    for (const secret of ['Wanjiru', '254712345678', 'prisma.customer.create']) expect(trace).not.toContain(secret);
+  });
+
+  it('is the stack of any other error, the message when there is no stack, and String() of a non-error', () => {
+    const e = new Error('boom');
+    expect(safeTrace(e)).toBe(e.stack);
+    const noStack = new Error('no stack');
+    noStack.stack = undefined;
+    expect(safeTrace(noStack)).toBe('no stack');
+    expect(safeTrace('plain')).toBe('plain');
+    expect(safeTrace(42)).toBe('42');
   });
 });
