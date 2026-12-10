@@ -17,8 +17,9 @@ import { markReferenceStaleInTransaction } from './reference';
  *   no result, network, 5xx   the entry stays queued; the engine backs off 30 s, doubling to 5 min
  *   a status it does not know the entry stays queued, like no result (forward compatibility)
  *   REJECTED SUBSCRIPTION_READ_ONLY  the entry stays queued (no issue), the run stops, /me is re-read (D-049)
- *   403 PASSWORD_CHANGE_REQUIRED     the whole push refused (M8 Task 9): everything stays queued, the run stops;
- *                                    the provider holds the engine back until the password is changed
+ *   403 PASSWORD_CHANGE_REQUIRED     the whole push refused (M8 Task 9): everything stays queued, nothing is
+ *                                    narrowed or set aside, and the engine retries with its usual back-off; the
+ *                                    provider holds the engine back until the password is changed
  *   session refused (401)     the engine stops for this session; everything is kept
  *
  * Never wedged (final wave I-1, Ruling F-1). A request refused as a whole with a 4xx other than a session
