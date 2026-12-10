@@ -39,6 +39,7 @@ describe('navigation targets', () => {
     expect(isRealRoute('/imports')).toBe(true);
     expect(isRealRoute('/imports/guide')).toBe(true);
     expect(isRealRoute('/assets/a1')).toBe(true);
+    expect(isRealRoute('/account/password')).toBe(true);
     expect(isRealRoute('/no/such/page')).toBe(false);
   });
 });
@@ -216,6 +217,68 @@ describe('route guards', () => {
   });
 });
 
+describe('forced change of a temporary password (M8 Task 10)', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('ar');
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const flagged = (role = 'STOREKEEPER') => reply(200, {
+    accessToken: 't',
+    user: { id: 'u', name: 'Amina', role, locale: 'ar', homeProjectId: null, mustChangePassword: true },
+    company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'ar', timezone: 'Africa/Nairobi' },
+  });
+
+  const session = (role: string) =>
+    reply(200, {
+      accessToken: 't',
+      user: { id: 'u', name: 'Saif', role, locale: 'ar', homeProjectId: null },
+      company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'ar' },
+    });
+
+  it.each(['/items', '/', '/settings/users', '/movements/new', '/sync'])('sends a user who must change the password from %s to the change screen, with no navigation', async (path) => {
+    stubApi({ '/auth/refresh': flagged('MANAGEMENT') });
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={[path]}><AppRoutes /></MemoryRouter>
+      </AuthProvider>,
+    );
+    expect(await screen.findByRole('heading', { name: 'تغيير كلمة المرور المؤقتة', level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+  });
+
+  it('flags the session when any query answers 403 PASSWORD_CHANGE_REQUIRED, and sends the user to the change screen', async () => {
+    stubApi({
+      '/auth/refresh': session('MANAGEMENT'),
+      '/projects': reply(403, { code: 'PASSWORD_CHANGE_REQUIRED' }),
+    });
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/settings/projects']}><AppRoutes /></MemoryRouter>
+      </AuthProvider>,
+    );
+    expect(await screen.findByRole('heading', { name: 'تغيير كلمة المرور المؤقتة', level: 1 })).toBeInTheDocument();
+  });
+
+  it('a 403 FORBIDDEN is not the password gate: the session is not flagged', async () => {
+    stubApi({
+      '/auth/refresh': session('MANAGEMENT'),
+      '/projects': reply(403, { code: 'FORBIDDEN' }),
+    });
+    render(
+      <AuthProvider>
+        <MemoryRouter initialEntries={['/settings/projects']}><AppRoutes /></MemoryRouter>
+      </AuthProvider>,
+    );
+    expect(await screen.findByRole('heading', { name: 'المشاريع', level: 1 })).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByRole('heading', { name: 'تغيير كلمة المرور المؤقتة', level: 1 })).not.toBeInTheDocument();
+  });
+
+});
+
 describe('offline mode routes (D-046)', () => {
   beforeEach(async () => {
     localStorage.clear();
@@ -266,6 +329,16 @@ describe('offline mode routes (D-046)', () => {
     await setLocale('ar');
     openOffline('/reports');
     expect(await screen.findByRole('heading', { name: 'يتطلب اتصالًا بالإنترنت', level: 1 })).toBeInTheDocument();
+  });
+
+  it('sends a snapshot user who must change the password to the change screen, even offline', async () => {
+    const row = await db.session.get('snapshot');
+    const snapshot = row!.value as { user: Record<string, unknown> };
+    await db.session.put({ key: 'snapshot', value: { ...snapshot, user: { ...snapshot.user, mustChangePassword: true } } });
+    openOffline('/movements/new');
+    expect(await screen.findByRole('heading', { name: 'Change your temporary password', level: 1 })).toBeInTheDocument();
+    expect(screen.getByText('Connect to the internet to change your password.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Record movement', level: 1 })).not.toBeInTheDocument();
   });
 
   it('lets movement entry open', async () => {

@@ -5,7 +5,7 @@ import { initI18n } from '../i18n';
 import { callsTo, reply, stubApi } from '../test/stubApi';
 import { resolveDeviceId } from '../auth/deviceId';
 import { OfflineProvider, useOffline } from './OfflineProvider';
-import { enqueueCommand, hasPending } from './outbox';
+import { enqueueCommand, hasPending, listIssues } from './outbox';
 import { readReference } from './reference';
 import { saveSnapshot, settled } from './session';
 
@@ -189,5 +189,69 @@ describe('OfflineProvider (D-046)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('OfflineProvider while the password must change (M8 Task 10, Review Focus 1)', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  const flagged = { ...session, user: { ...session.user, mustChangePassword: true } };
+  const changed = { ...session, accessToken: 'tok-new', user: { ...session.user, locale: 'en' as const, mustChangePassword: false } };
+
+  function GateProbe() {
+    const { session: s, acceptSession } = useAuth();
+    return (
+      <>
+        <p data-testid="flag">{s ? String(s.user.mustChangePassword ?? false) : 'out'}</p>
+        <button type="button" onClick={() => acceptSession(changed)}>changed</button>
+      </>
+    );
+  }
+  const renderGate = () => render(<AuthProvider><OfflineProvider><GateProbe /></OfflineProvider></AuthProvider>);
+
+  it('sends nothing while the session is flagged, then syncs the kept outbox once the password is changed', async () => {
+    await enqueueCommand({ type: 'ISSUE', payload: { qty: '1' }, userId: 'u1', userName: 'Saif', deviceId: 'd' });
+    const fetch = stubApi({
+      '/auth/refresh': reply(200, flagged),
+      '/sync/reference': reply(200, snapshot),
+      '/sync/commands': (init) => {
+        const { commands } = JSON.parse(init.body as string) as { commands: { id: string }[] };
+        return reply(200, { results: commands.map((c) => ({ id: c.id, status: 'APPLIED', resultId: 'm' })) });
+      },
+    });
+    renderGate();
+    await waitFor(() => expect(screen.getByTestId('flag')).toHaveTextContent('true'));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(callsTo(fetch, '/sync/commands')).toHaveLength(0);
+    expect(callsTo(fetch, '/sync/reference')).toHaveLength(0);
+    expect(await hasPending('u1')).toBe(true);
+
+    act(() => { screen.getByRole('button', { name: 'changed' }).click(); });
+    await waitFor(() => expect(callsTo(fetch, '/sync/commands')).toHaveLength(1));
+    expect((callsTo(fetch, '/sync/commands')[0]?.[1]?.headers as Record<string, string>).authorization).toBe('Bearer tok-new');
+    await waitFor(async () => expect(await hasPending('u1')).toBe(false));
+  });
+
+  it('a push refused PASSWORD_CHANGE_REQUIRED keeps the outbox, files no issue and flags the session', async () => {
+    await enqueueCommand({ type: 'ISSUE', payload: { qty: '1' }, userId: 'u1', userName: 'Saif', deviceId: 'd' });
+    await enqueueCommand({ type: 'ISSUE', payload: { qty: '2' }, userId: 'u1', userName: 'Saif', deviceId: 'd' });
+    const fetch = stubApi({
+      '/auth/refresh': reply(200, session),
+      '/sync/reference': reply(200, snapshot),
+      '/sync/commands': reply(403, { code: 'PASSWORD_CHANGE_REQUIRED' }),
+    });
+    renderGate();
+    await waitFor(() => expect(screen.getByTestId('flag')).toHaveTextContent('true'));
+    expect(callsTo(fetch, '/sync/commands')).toHaveLength(1);
+    expect(await hasPending('u1')).toBe(true);
+    expect(await listIssues('u1')).toEqual([]);
   });
 });

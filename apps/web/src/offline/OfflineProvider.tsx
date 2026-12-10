@@ -78,6 +78,9 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   const online = navOnline && !offline;
   const userId = session?.user.id ?? null;
   const userName = session?.user.name ?? '';
+  // M8 Task 10 (Review Focus 1): while a temporary password must change, the server refuses every push and
+  // reference read. No engine runs meanwhile (the outbox is untouched); clearing the flag starts one.
+  const gated = session?.user.mustChangePassword === true;
   const [counts, setCounts] = useState({ pending: 0, issues: 0, waitingFor: [] as WaitingFor[] });
   const [engineState, setEngineState] = useState<{ syncing: boolean; stopped: boolean; lastError: SyncFailure | null }>(
     { syncing: false, stopped: false, lastError: null },
@@ -104,13 +107,13 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   }, [refreshCounts]);
 
   const refreshCache = useCallback(async (onlyIfStale: boolean) => {
-    if (!userId) return;
+    if (!userId || gated) return;
     if (onlyIfStale && !isReferenceStale(await readReference(userId))) return;
     await refreshReference(() => api.syncReference({ expectUserId: userId }), userId).catch(() => false);
-  }, [api, userId]);
+  }, [api, userId, gated]);
 
   useEffect(() => {
-    if (!userId) return undefined;
+    if (!userId || gated) return undefined;
     const engine = createSyncEngine({
       userId,
       sendCommands: (batch) => (currentUser.current === userId
@@ -129,7 +132,7 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
       engine.dispose();
       if (engineRef.current === engine) engineRef.current = null;
     };
-  }, [api, userId, refreshCache]);
+  }, [api, userId, gated, refreshCache]);
 
   // A session had online (sign-in, a boot refresh, leaving offline mode): fill or renew the cache.
   useEffect(() => {

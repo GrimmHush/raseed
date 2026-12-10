@@ -453,7 +453,7 @@ describe('Users', () => {
       const dialog = await screen.findByRole('dialog');
       expect(within(dialog).getByText(PASSWORD)).toBeInTheDocument();
       expect(dialog).toHaveTextContent('will not be shown again');
-      expect(dialog).toHaveTextContent('If you lose it, deactivate this user and create the account again');
+      expect(dialog).toHaveTextContent("If you lose it, reset this user's password to get a new one.");
 
       // Dismiss it deliberately.
       await u.click(within(dialog).getByRole('checkbox'));
@@ -567,6 +567,69 @@ describe('Users', () => {
       const afterwards = new Event('beforeunload', { cancelable: true });
       fireEvent(window, afterwards);
       expect(afterwards.defaultPrevented).toBe(false);
+    });
+  });
+
+  describe('reset password (M8 Task 10, R8)', () => {
+    const RESET = `/users/${AMINA.id}/reset-password`;
+
+    it('offers MANAGEMENT a reset on other users only', async () => {
+      manage([ME, AMINA, OTIENO], { used: 2, total: 3 });
+      renderScreen();
+      expect(await screen.findByRole('button', { name: 'Reset password for Amina Wanjiru' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Reset password for Otieno Odhiambo' })).toBeInTheDocument();
+      // The API refuses resetting yourself: your own password is changed from the account menu.
+      expect(screen.queryByRole('button', { name: 'Reset password for Saif' })).not.toBeInTheDocument();
+    });
+
+    it('asks first, then shows the temporary password the server returned', async () => {
+      const mock = manage([ME, AMINA], { used: 2, total: 3 }, { [RESET]: reply(201, { temporaryPassword: PASSWORD }) });
+      renderScreen();
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('button', { name: 'Reset password for Amina Wanjiru' }));
+
+      const confirm = await screen.findByRole('dialog', { name: 'Reset the password for Amina Wanjiru?' });
+      expect(confirm).toHaveTextContent('signed out on every device');
+      expect(callsTo(mock, RESET)).toHaveLength(0);
+      await u.click(within(confirm).getByRole('button', { name: 'Reset password' }));
+
+      const dialog = await screen.findByRole('dialog', { name: 'Temporary password for Amina Wanjiru' });
+      expect(within(dialog).getByText(PASSWORD)).toBeInTheDocument();
+      expect(callsTo(mock, RESET)).toHaveLength(1);
+      expect(callsTo(mock, RESET)[0]?.[1]?.method).toBe('POST');
+
+      await u.click(within(dialog).getByRole('checkbox'));
+      await u.click(within(dialog).getByRole('button', { name: 'Done' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(document.body).not.toHaveTextContent(PASSWORD);
+    });
+
+    it('cancelling the question sends nothing', async () => {
+      const mock = manage([ME, AMINA], { used: 2, total: 3 }, { [RESET]: reply(201, { temporaryPassword: PASSWORD }) });
+      renderScreen();
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('button', { name: 'Reset password for Amina Wanjiru' }));
+      const confirm = await screen.findByRole('dialog', { name: 'Reset the password for Amina Wanjiru?' });
+      await u.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(callsTo(mock, RESET)).toHaveLength(0);
+    });
+
+    it('shows a refusal as an error', async () => {
+      manage([ME, AMINA], { used: 2, total: 3 }, { [RESET]: reply(409, { code: 'CANNOT_RESET_OWN_PASSWORD' }) });
+      renderScreen();
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('button', { name: 'Reset password for Amina Wanjiru' }));
+      const confirm = await screen.findByRole('dialog', { name: 'Reset the password for Amina Wanjiru?' });
+      await u.click(within(confirm).getByRole('button', { name: 'Reset password' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(enErrors.CANNOT_RESET_OWN_PASSWORD);
+    });
+
+    it('offers a STORES_MANAGER no reset (view only)', async () => {
+      stubApi({ '/auth/refresh': sessionAs('STORES_MANAGER'), '/projects': PROJECTS, [LIST]: list([ME, AMINA], { used: 2, total: 3 }) });
+      renderScreen();
+      expect(await screen.findByText('Amina Wanjiru')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Reset password/ })).not.toBeInTheDocument();
     });
   });
 

@@ -13,9 +13,9 @@ interface Props {
 }
 
 /**
- * Shows a new user's temporary password. The API returns it once and there is no
- * mail transport, so the manager reads it to the user out of band; a manager who
- * loses it has to deactivate the user and create another. That is why this is hard
+ * Shows a temporary password, for a new user or after a reset (M8 Task 10). The API returns it once
+ * and there is no mail transport, so the manager reads it to the user out of band; a manager who
+ * loses it has to reset the password again. That is why this is hard
  * to dismiss by accident: no Escape (Dialog's cancel goes to a no-op), no backdrop click, no close button, and the
  * only way out is to confirm the password has been recorded. While it is open the
  * browser also asks before the page is closed or reloaded.
