@@ -16,6 +16,7 @@ A 7-day trial is short. The first session decides whether a company converts.
 - [ ] Short role-specific guides: storekeeper (one page, mostly pictures), accountant, stores manager, management
 - [ ] Short video walkthroughs (under 2 minutes each) in Arabic and English **[owner]**
 - [ ] Arabic user manual (PDF) kept in step with the app: cover/TOC glyphs fixed, terms unified (06), desktop sentence (05), offline on desktop (07), Users screen view-only for STORES_MANAGER (09), password recovery and temporary-password change (08), current prices in USD and the 5-project Enterprise limit (13) *(added 2026-12-10, partner feedback)*
+  - M8 evidence (Task 14, git-ignored `out/manual/`, 46 pages): terms unified; the desktop sentence; offline on a computer; Users for viewing only for STORES_MANAGER; the password section with screenshots 44–49; USD prices, Enterprise up to 5 projects and extra projects on every plan; the company currency note. `check-labels` 0 missing. Still open: the cover/TOC glyph defect was not reproduced and is waiting for the partner's viewer (see 06).
 - [ ] Short sales summary (3 to 4 pages) sent to prospects before the full manual; partner's draft reviewed against what the app actually does (no promises of features not yet built) **[owner: draft]** *(added 2026-12-10, partner feedback)*
 
 ## Support channels

@@ -7,7 +7,9 @@
 - [ ] Passwords never logged, never returned, never in error messages
 - [ ] Constant-time comparison for any token or secret
 - [ ] Every user can change their own password (current password required); other sessions invalidated and the user notified *(added 2026-12-10, partner feedback)*
-- [ ] A temporary password issued by MANAGEMENT must be changed at first login (`mustChangePassword`): the API refuses other routes until it is changed *(added 2026-12-10, partner feedback)*
+  - M8 evidence (`991e193`, `d58f828`, D-076): `POST /auth/change-password` requires the current password and bumps `sessionVersion`. Other devices get `SESSION_REPLACED`, and this one gets fresh tokens. The screen warns «سيُسجَّل خروج حسابك من الأجهزة الأخرى.». Tests: `test/password-change.e2e-spec.ts`, `ChangePassword.test.tsx`. Still open: no email notifies the user of a self-service change (only a reset through a link sends one).
+- [x] A temporary password issued by MANAGEMENT must be changed at first login (`mustChangePassword`): the API refuses other routes until it is changed *(added 2026-12-10, partner feedback)*
+  - M8 evidence (`991e193`, `267870a`, `d58f828`, D-074): `users.mustChangePassword`. `TenantSessionCheck.verify` refuses with 403 `PASSWORD_CHANGE_REQUIRED` outside 4 allowlisted routes. Tests: `test/password-gate.e2e-spec.ts` (route inventory), `test/password-change.e2e-spec.ts`, `App.test.tsx` redirects, browser `m8-partner-feedback.spec.ts` (a).
 
 ## Login [v1]
 - [ ] Login with email or phone; phone normalized to E.164 (+254...)
@@ -39,7 +41,9 @@
 - [ ] User notified when password changes
 - [ ] MANAGEMENT can reset a storekeeper's password (audited), since many site staff will lack email
 - [ ] Email provider: Resend (free tier, 3,000 emails/month), sending from the product domain with SPF/DKIM/DMARC *(added 2026-12-10, partner feedback)*
-- [ ] User manual has a section on recovering a forgotten password and changing the temporary password after first login *(added 2026-12-10, partner feedback)*
+  - M8 evidence (`f7377e4`, D-075): the `EMAIL_PROVIDER=fake|resend|unset` seam and `ResendEmailProvider` are built; production refuses `fake`. Still open **[owner]**: the domain (Q7), SPF/DKIM/DMARC in Resend, and a live send.
+- [x] User manual has a section on recovering a forgotten password and changing the temporary password after first login *(added 2026-12-10, partner feedback)*
+  - M8 evidence (Task 14, git-ignored `out/manual/`): chapter 3 «كلمة المرور: التغيير والاستعادة» covers the first sign-in change, a change at any time and a forgotten password. Chapter 4 covers MANAGEMENT's reset. Fresh screenshots 44–49.
 
 ## Invitations
 - [ ] Invite links single-use, expiring, bound to company, project, and role
@@ -60,7 +64,8 @@
 
 ## Verify before done
 - [ ] Test suite covers: wrong password, lockout, token expiry, refresh rotation, refresh reuse detection, SESSION_REPLACED, reset flow, invite expiry
-- [ ] Tests cover self password change and the forced first-login change of a temporary password *(added 2026-12-10, partner feedback)*
+- [x] Tests cover self password change and the forced first-login change of a temporary password *(added 2026-12-10, partner feedback)*
+  - M8 evidence: `test/password-change.e2e-spec.ts`, `test/password-gate.e2e-spec.ts`, `test/password-reset.e2e-spec.ts`, `offline/syncPasswordGate.test.ts`, `ChangePassword.test.tsx`, browser `e2e/m8-partner-feedback.spec.ts` (a) and `e2e/m1-flow.spec.ts` (through the change screen).
 - [ ] Manual check: access token absent from localStorage and sessionStorage
 - [ ] Cookie attributes screenshot from DevTools
 - [ ] Rate limit test output

@@ -33,7 +33,7 @@ Method: read `docs/AGENT-HANDOVER.md`, `docs/M7-CLOSEOUT.md` (Owed to you, Known
 
 | # | Gap | Checklist | Notes |
 |---|---|---|---|
-| 1 | No way for a user to change their own password, and no "forgot password" | 08 | The pilot's stores manager is stuck on a temporary password (M7 T3-a). Needed before handover, not only for GA. |
+| 1 | No way for a user to change their own password, and no "forgot password" | 08 | The pilot's stores manager is stuck on a temporary password (M7 T3-a). Needed before handover, not only for GA. **Done in M8** (branch `m8-partner-feedback`, final review pending): self-service change, forced first-login change, MANAGEMENT reset, and forgot-password by email (`991e193`, `267870a`, `d58f828`, `fe7c5c1`, `f7377e4`, `c03315a`, `c655cc6`, `4952a7a`; D-074, D-075, D-076). The live Resend send waits on the domain. |
 | 2 | No error tracking (Sentry or similar) and logs are Nest's default text format | 16 | On Railway, an exception is invisible unless someone reads logs. Add error tracking with PII scrubbing and JSON logs with the existing request ID. |
 | 3 | No uptime or synthetic monitoring | 16 | Add when the Railway deploy exists: API `/health`, web, webhook endpoint. |
 | 4 | Railway first-deploy checks not done | 17, 20 | Hop count, Postgres major, volume backups and the restore walk-through, private network, first `pg_dump` (M7 "Owed to you" 2.4). |
@@ -76,15 +76,22 @@ Method: read `docs/AGENT-HANDOVER.md`, `docs/M7-CLOSEOUT.md` (Owed to you, Known
 
 Checked against the code on 2026-12-10 (`ca0ddb0`). Gap 1 above already covers password change and reset; the feedback adds a forced change of the temporary password at first login.
 
+**Status after M8** (branch `m8-partner-feedback`, commits `2f3a930..4952a7a`, final review pending):
+- gaps 1, 29–31, 33 and 34 are done;
+- gap 35 is mostly done;
+- gaps 32, 36 and 37 are still open.
+
+Details are in `docs/M8-CLOSEOUT.md`.
+
 | # | Gap | Checklist | Notes |
 |---|---|---|---|
-| 29 | ENTERPRISE is unlimited; it should be capped at 5 projects at the same 30,000 KES, and every plan should be able to buy extra projects (5,000 KES/month each) on the Billing page | 09, 13 | Modelled on extra seats: price column, prorated invoice kind, company counter, `assertCanAddProject` counts it. No grandfathering (not live, owner 2026-12-10). Owner: annual multiplier. |
-| 30 | Prices exist only in KES; the partner wants USD shown ("or the equivalent in local currency"): $75/$140/$230 a month, $40 extra project, $15 extra user | 13, 23 | The USD list matches the KES prices at about 129 KES/USD. Showing it is small; real USD billing waits on Paystack (gap 32). |
-| 31 | Currency is hardcoded to KES («سعر الوحدة (شلن)», `amountKes`) | 01, 06 | A per-company currency (KES, EGP, TRY, USD) for labels, PDFs and exports; no conversion inside a company. Timezone per company too. |
+| 29 | ENTERPRISE is unlimited; it should be capped at 5 projects at the same 30,000 KES, and every plan should be able to buy extra projects (5,000 KES/month each) on the Billing page | 09, 13 | Modelled on extra seats: price column, prorated invoice kind, company counter, `assertCanAddProject` counts it. No grandfathering (not live, owner 2026-12-10). Owner: annual multiplier. **Done in M8**: ENTERPRISE `maxProjects` 5; extra projects on every plan at 5,000 KES, bought, lowered and renewed like seats; annual 12× (`0f2b318`, `ebc70f0`, `1eb2e33`, `cb24d25`, `40e4041`, `c2a9124`; D-067 to D-071). The owner gives the final yes on 12×. |
+| 30 | Prices exist only in KES; the partner wants USD shown ("or the equivalent in local currency"): $75/$140/$230 a month, $40 extra project, $15 extra user | 13, 23 | The USD list matches the KES prices at about 129 KES/USD. Showing it is small; real USD billing waits on Paystack (gap 32). **Done in M8**: USD on the landing page (no KES) and `≈ $` on Billing; every invoice stays in KES (`0f2b318`, `43109ec`, `6d24e6f`; D-072). Real USD billing is still gap 32. |
+| 31 | Currency is hardcoded to KES («سعر الوحدة (شلن)», `amountKes`) | 01, 06 | A per-company currency (KES, EGP, TRY, USD) for labels, PDFs and exports; no conversion inside a company. Timezone per company too. **Done in M8**: `companies.currency` (KES, EGP, TRY, USD) for labels, PDFs and Excel, locked after the first movement, no conversion (`d8b0623`, `d8e08d8`, `50b5481`; D-073). Timezone was already per company (D-024). |
 | 32 | Payments only in KES through a Kenyan Paystack account; M-Pesa is Kenya-only | 13 | Test Egyptian and Turkish cards; confirm USD with Paystack or add a second provider. Owner decision on invoice currency. |
-| 33 | Temporary password is never forced to change | 08 | Add `mustChangePassword`; together with gap 1 this needs Resend for reset email. |
-| 34 | Terms differ: «المؤسسات»/«المؤسسية» and «قيد الشحن»/«قيد النقل» | 06 | Inconsistent in the manual and in `locales/ar` («قيد النقل» once). |
-| 35 | Manual fixes: broken glyphs on the cover and TOC, desktop sentence, offline on desktop, Users screen view-only for STORES_MANAGER, password section, new prices | 05, 06, 07, 09, 21 | Source in `out/manual/src/` (git-ignored). The app already does what the manual should say about desktop, offline and view-only. |
+| 33 | Temporary password is never forced to change | 08 | Add `mustChangePassword`; together with gap 1 this needs Resend for reset email. **Done in M8**: `mustChangePassword` with the API gate and the forced web screen (`991e193`, `d58f828`, `006acb2`, `fe7c5c1`; D-074). |
+| 34 | Terms differ: «المؤسسات»/«المؤسسية» and «قيد الشحن»/«قيد النقل» | 06 | Inconsistent in the manual and in `locales/ar` («قيد النقل» once). **Done in M8**: «المؤسسات» and «قيد الشحن» everywhere, with a test banning the other forms (`0dc90a4`). The manual was updated in Task 14. |
+| 35 | Manual fixes: broken glyphs on the cover and TOC, desktop sentence, offline on desktop, Users screen view-only for STORES_MANAGER, password section, new prices | 05, 06, 07, 09, 21 | Source in `out/manual/src/` (git-ignored). The app already does what the manual should say about desktop, offline and view-only. **Mostly done in M8 (Task 14, git-ignored)**: terms, the desktop sentence, offline on a computer, Users for viewing only, the password section with new screenshots, USD prices, and the currency note. The cover/TOC glyph defect was not reproduced (clean in pdfium and pdf.js; no system-font fallback), so the partner needs to name the viewer. |
 | 36 | Short sales summary (3 to 4 pages) for the first prospect | 21, 23 | The partner's draft has to be reviewed against what the app actually does. |
 | 37 | Selling in Egypt and Turkey | 15, 21, 23 | Egypt PDPL 151/2020 and Turkey KVKK, trademark in Turkey, support coverage, a possible Turkish language. Owner and lawyer items. |
 

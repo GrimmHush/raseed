@@ -14,7 +14,8 @@ Scope in v1: movement entry and transfer receive confirmation work offline. Repo
 - [ ] Refreshed on login, on reconnect, on app focus, and periodically; last refresh time shown
 - [ ] Local data scoped to user and company; cleared on logout and on user switch
 - [ ] Schema versioned with Dexie migrations
-- [ ] Offline works the same on desktop and phone (no device gating); users told the app must be opened online once on each device first, in the manual too *(added 2026-12-10, partner feedback)*
+- [x] Offline works the same on desktop and phone (no device gating); users told the app must be opened online once on each device first, in the manual too *(added 2026-12-10, partner feedback)*
+  - M8 evidence: there is no device gating in code. Browser `e2e/m8-partner-feedback.spec.ts` (e) runs at desktop 1440x900 (`4952a7a`). Manual chapter 7 says offline works the same on a computer after one online visit on each device (Task 14).
 
 ## Outbox [v1]
 - [ ] Every offline write is a command `{ id: uuid, type, payload, createdAt, userId, deviceId }`
