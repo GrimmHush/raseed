@@ -98,23 +98,43 @@ pass "GET / 200 HTML, cache-control no-cache"
 [ "$(header "$WORK/h" x-frame-options)" = "DENY" ] || fail "GET / x-frame-options is '$(header "$WORK/h" x-frame-options)'"
 [ -n "$(header "$WORK/h" referrer-policy)" ] || fail "GET / sends no referrer-policy"
 pass "GET / HSTS, nosniff, frame protection, referrer-policy"
+# The Content-Security-Policy is exact, and the same on the document, an SPA route and the service worker
+# (the browser applies a worker's own response headers to the worker). Node strips the types of the .ts file.
+CSP=$(node --input-type=module -e "import { CONTENT_SECURITY_POLICY } from './apps/web/security-headers.ts'; process.stdout.write(CONTENT_SECURITY_POLICY);")
+[ -n "$CSP" ] || fail "could not read CONTENT_SECURITY_POLICY from apps/web/security-headers.ts"
+[ "$(header "$WORK/h" content-security-policy)" = "$CSP" ] || fail "GET / content-security-policy is '$(header "$WORK/h" content-security-policy)'"
+pass "GET / Content-Security-Policy is exact"
 
 code=$(curl -sS -o "$WORK/spa.html" -D "$WORK/h" -w '%{http_code}' "$WEB/some/spa/path")
 [ "$code" = 200 ] && grep -qi '<!doctype html' "$WORK/spa.html" || fail "GET /some/spa/path answered $code, not the app shell"
 [ "$(header "$WORK/h" cache-control)" = "no-cache" ] || fail "the SPA fallback is cached: '$(header "$WORK/h" cache-control)'"
-pass "GET /some/spa/path 200 HTML (SPA fallback, no-cache)"
+[ "$(header "$WORK/h" content-security-policy)" = "$CSP" ] || fail "GET /some/spa/path content-security-policy is '$(header "$WORK/h" content-security-policy)'"
+pass "GET /some/spa/path 200 HTML (SPA fallback, no-cache), Content-Security-Policy is exact"
 
 for f in sw.js manifest.webmanifest; do
   code=$(curl -sS -o /dev/null -D "$WORK/h" -w '%{http_code}' "$WEB/$f")
   [ "$code" = 200 ] && [ "$(header "$WORK/h" cache-control)" = "no-cache" ] || fail "GET /$f answered $code with cache-control '$(header "$WORK/h" cache-control)'"
+  [ "$f" != sw.js ] || [ "$(header "$WORK/h" content-security-policy)" = "$CSP" ] || fail "GET /sw.js content-security-policy is '$(header "$WORK/h" content-security-policy)'"
 done
-pass "GET /sw.js and /manifest.webmanifest no-cache"
+pass "GET /sw.js and /manifest.webmanifest no-cache; /sw.js Content-Security-Policy is exact"
+
+# The locale boot is a file, not an inline script (the CSP allows no inline script), and it must revalidate.
+code=$(curl -sS -o "$WORK/boot.js" -D "$WORK/h" -w '%{http_code}' "$WEB/locale-boot.js")
+[ "$code" = 200 ] && [ "$(header "$WORK/h" cache-control)" = "no-cache" ] || fail "GET /locale-boot.js answered $code with cache-control '$(header "$WORK/h" cache-control)'"
+header "$WORK/h" content-type | grep -qi 'javascript' || fail "GET /locale-boot.js content-type '$(header "$WORK/h" content-type)'"
+grep -q 'raseed.locale' "$WORK/boot.js" || fail "GET /locale-boot.js is not the locale boot script"
+grep -qi '<script src="/locale-boot.js"></script>' "$WORK/index.html" || fail "index.html does not load /locale-boot.js"
+! grep -oi '<script[^>]*>' "$WORK/index.html" | grep -qvi 'src=' || fail "index.html has an inline script"
+pass "GET /locale-boot.js 200 JavaScript, no-cache; index.html loads it"
 
 code=$(curl -sS -o "$WORK/health.json" -D "$WORK/h" -w '%{http_code}' "$WEB/api/health")
 [ "$code" = 200 ] || fail "GET /api/health answered $code"
 header "$WORK/h" content-type | grep -q 'application/json' || fail "GET /api/health is not JSON"
 [ "$(json "$WORK/health.json" 'j.status + "/" + j.db + "/" + (j.database ?? "-")')" = "ok/up/-" ] || fail "health body $(cat "$WORK/health.json")"
 pass "GET /api/health 200 JSON, db up, no database name (production)"
+# The API's responses are not the document: Caddy's policy is not applied to /api/* (helmet sends its own there).
+[ "$(header "$WORK/h" content-security-policy)" != "$CSP" ] || fail "GET /api/health carries the web origin's Content-Security-Policy"
+pass "GET /api/health does not carry the web origin's Content-Security-Policy"
 
 code=$(curl -sS -o "$WORK/404.json" -D "$WORK/h" -w '%{http_code}' "$WEB/api/does-not-exist")
 [ "$code" = 404 ] || fail "GET /api/does-not-exist answered $code"

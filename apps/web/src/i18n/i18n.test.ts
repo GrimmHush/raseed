@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import indexHtml from '../../index.html?raw';
+import localeBoot from '../../public/locale-boot.js?raw';
 import { LOCALE_STORAGE_KEY, applyDocumentDirection, initI18n, setLocale } from './index';
 
 describe('i18n', () => {
@@ -61,7 +61,7 @@ describe('i18n', () => {
     expect(value).not.toBe('app.name');
   });
 
-  it('uses the storage key that the inline script in index.html reads', () => {
-    expect(indexHtml).toContain(`localStorage.getItem('${LOCALE_STORAGE_KEY}')`);
+  it('uses the storage key that the boot script (public/locale-boot.js) reads', () => {
+    expect(localeBoot).toContain(`localStorage.getItem('${LOCALE_STORAGE_KEY}')`);
   });
 });
