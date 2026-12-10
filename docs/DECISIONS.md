@@ -232,6 +232,13 @@ names. Only request id, `companyId`, `userId`, route, method, status and duratio
   could be exposed (`docs/runbooks/credential-rotation.md`).
 
 **Consequences.**
+- **Unhandled rejections still crash the process.** Sentry 11's default `OnUnhandledRejection` mode is `warn`,
+  which registers a listener (so Node no longer exits) and prints the raw `reason.stack`, bypassing `toSafeError`.
+  `instrument.ts` replaces it with `onUnhandledRejectionIntegration({ mode: 'strict' })`: capture, flush, exit 1,
+  and Railway restarts the process, as without a DSN. Strict prints the reason with `console.error` (stack plus
+  inspected properties). Without a DSN Node's own crash prints the full stack too, so this is parity, not new
+  exposure; the SDK has no hook to print a safe form instead, and it is not monkey-patched. The Sentry event is
+  still scrubbed by `scrubEvent`. Covered by `src/instrument.test.ts`.
 - Deferred minors, accepted: the API sends the container host name (`server_name`); text in
   `logentry.params` is not scrubbed; `toSafeError` does not walk `cause` or `AggregateError`, so a wrapped
   Prisma error could reach the linked-errors list; non-Error promise rejection values on the web are only

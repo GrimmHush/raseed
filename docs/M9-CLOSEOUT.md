@@ -72,8 +72,6 @@ None of these block the merge. Items 1–7 are needed before the new monitoring 
    token for source-map upload. Then set:
    - on `api`: `SENTRY_DSN`;
    - on `web` (build variables): `VITE_SENTRY_DSN`, `SENTRY_AUTH_TOKEN`, `SENTRY_ORG` and `SENTRY_PROJECT`.
-   Before you enable it, check how Sentry 11's unhandled-rejection integration changes crash-and-restart
-   behaviour (final review, "declined to judge").
 2. **Better Stack account (free tier).** Set up the monitors, the two heartbeats, your phone for alerts,
    and optionally a status page. `docs/runbooks/monitoring.md` lists each one.
 3. **An S3-compatible bucket** at a provider other than Railway (Cloudflare R2 suggested). It needs a
@@ -109,16 +107,20 @@ None of these block the merge. Items 1–7 are needed before the new monitoring 
   - The ops test does not cover a failed upload. It shares the trap path with the bad-URL case.
   - The CSP fixture does not assert `afterAll` violations.
   - The ops stub restates `loginSchema` rather than importing it.
+  - The API unit run prints a Jest "worker failed to exit gracefully" warning, not investigated.
 - **Privacy, low exposure:**
   - `toSafeError` does not walk `cause` chains. Nothing in the code wraps errors with `cause` today.
   - `server_name` is the container hostname.
   - `logentry.params` is not scrubbed.
   - Non-Error rejection values are pattern-scrubbed only.
   - `password_reset_tokens` is exported by `extract-tenant.sh`. Strip it before sharing.
+  - The pino `redact` paths are dead backup code: the serializers already drop headers and bodies.
+  - In a linked-error chain, `scrubEvent` can stamp the outer error's Prisma `code` on an inner value. This mislabels; it does not leak.
 - **Ops:**
   - `pg_dump` sees the backup password in its argv inside the container.
   - The ops image is 624 MB (alpine plus `postgresql16-client` would be smaller).
-  - The `extract-tenant.sh` host guard fails open on an unparsable URL. The session is read-only.
+  - The `extract-tenant.sh` host guard fails open on an unparsable URL, and it keys on host alone. Railway's TCP-proxy hosts are shared, so host plus port is the better key. The session is read-only.
+  - The rotation block in `docs/runbooks/monitoring.md` does not repeat how to rebuild `BACKUP_DATABASE_URL` or the `unset` of the password variables.
   - The provision script does not assert the attributes of an existing `raseed_backup`.
   - The drill no longer compares grant options (`is_grantable`); the ops test still compares exactly.
 - **Config:**
