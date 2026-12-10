@@ -29,7 +29,7 @@ it, HANDOVER wins.
 | 13 | Browser end-to-end tests for M8, specs (a) to (f) | `4952a7a` | — |
 | 14 | The decisions, checklist evidence, this file, and the Arabic manual (git-ignored) | this commit | — |
 
-**Data changes.** Five migrations, all additive. None needs a data fix, because the app is not live
+**Data changes.** Four migrations, all additive. None needs a data fix, because the app is not live
 (D-069).
 - `20261210090000_m8_plans_extra_projects`: the `EXTRA_PROJECT` invoice kind, the plan USD and
   extra-project price columns, `subscriptions.extraProjects`, and ENTERPRISE `maxProjects` = 5.
@@ -157,7 +157,9 @@ Two notes for running them:
    - set `EMAIL_PROVIDER=resend`, `RESEND_API_KEY` and `EMAIL_FROM` on staging and Railway;
    - send one real reset email and check it: it arrives in the inbox, not spam; Arabic, right to left;
      the link works once and within 30 minutes.
-   - Until then, staging users recover a password through MANAGEMENT's reset.
+   - Until then, staging users recover a password through MANAGEMENT's reset. On staging today,
+     forgot-password shows its confirmation but sends no mail (`EMAIL_PROVIDER` is unset), although
+     manual chapter 3 describes the email.
 5. **T9-e:** today any MANAGEMENT user can reset another MANAGEMENT user's password, the founder
    included, and sees the new temporary password. Confirm that, or say whether it should be
    restricted (founder only, or no MANAGEMENT targets).
@@ -198,6 +200,8 @@ Two notes for running them:
   - no email notifies a self-service change (08);
   - the Users screen does not itself say "view only" (09);
   - M-Pesa is still offered to every company (13);
+  - the app never says that each device needs one online visit before offline use; only the manual
+    says so (07);
   - the manual glyph defect is waiting on the partner (06, 21).
 - **Out of scope and planned separately:**
   - ship blockers, audit gaps 2–6: error tracking and JSON logs, uptime monitoring, the Railway
