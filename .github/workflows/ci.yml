@@ -1,9 +1,16 @@
 name: CI
 
+# CI runs once per change, on its pull request. A merge to master does not run it again: the PR's run
+# already tested that change, and nothing deploys from master. Railway deploys from the `release`
+# branch, which is fast-forwarded to a tested master commit (docs/OPERATIONS.md, "Releasing").
+# Docs-only pull requests skip CI. workflow_dispatch allows a manual run of any branch.
 on:
-  push:
-    branches: [main, master]
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'out/**'
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
