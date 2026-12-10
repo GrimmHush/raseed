@@ -5,6 +5,7 @@ import arCommon from '../apps/web/src/locales/ar/common.json' with { type: 'json
 import arMovements from '../apps/web/src/locales/ar/movements.json' with { type: 'json' };
 import arReports from '../apps/web/src/locales/ar/reports.json' with { type: 'json' };
 import arSettings from '../apps/web/src/locales/ar/settings.json' with { type: 'json' };
+import { settleTemporaryPassword } from './temporary-password.ts';
 
 // M4a's flow end to end, in Arabic, against the built bundle (playwright.config.ts): MANAGEMENT
 // defines an item field "brand" and a required movement field "gate" (A or B) and hides the
@@ -70,7 +71,8 @@ async function seed(): Promise<Seeded> {
         await api.post('/users', { headers: auth, data: { name: `M4a ${slug}`, email, role, homeProjectId: projectId } }),
         201,
       );
-      return { email, password: created.temporaryPassword };
+      // M8: the temporary password must change before the API admits anything else.
+      return { email, password: await settleTemporaryPassword(api, email, created.temporaryPassword, `e2e-settle-${stamp}-${slug}`) };
     };
     const storekeeper = await user('sk', 'STOREKEEPER');
     const storesManager = await user('stores', 'STORES_MANAGER');

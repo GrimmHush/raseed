@@ -4,6 +4,10 @@ import arCatalog from '../apps/web/src/locales/ar/catalog.json' with { type: 'js
 import arCommon from '../apps/web/src/locales/ar/common.json' with { type: 'json' };
 import arMovements from '../apps/web/src/locales/ar/movements.json' with { type: 'json' };
 import arSettings from '../apps/web/src/locales/ar/settings.json' with { type: 'json' };
+import { completeForcedChange } from './temporary-password.ts';
+
+// The price label names the company currency (M8, R7); a new company's is KES.
+const PRICE_LABEL = arMovements.entry.price.replace('{{currency}}', arCommon.currency.KES);
 
 // Every user-visible string is read from the catalogue the app renders from, as in
 // auth-session.spec.ts, so a wording change cannot make a working product look broken.
@@ -76,7 +80,7 @@ async function enterMovement(page: Page, entry: Entry): Promise<void> {
 
   await page.getByLabel(arMovements.entry.qty, { exact: true }).fill(entry.qty);
   if (entry.price !== undefined) {
-    await page.getByLabel(arMovements.entry.price, { exact: true }).fill(entry.price);
+    await page.getByLabel(PRICE_LABEL, { exact: true }).fill(entry.price);
   }
 
   // The notice alone would also be satisfied by the notice left over from the previous
@@ -147,8 +151,10 @@ test('a company can go from signup to a valued item card in Arabic', async ({ pa
     await page.getByLabel(arAuth.login.identifier, { exact: true }).fill(managerEmail);
     await page.getByLabel(arAuth.login.password, { exact: true }).fill(temporaryPassword);
     await page.getByRole('button', { name: arAuth.login.submit }).click();
-    // D-011: there is no forced change on first login, so the temporary password lands
-    // the new user on the dashboard.
+    // M8 (R8, superseding D-011's "no forced change"): a temporary password lands the new user on the
+    // change screen, with no navigation, whatever they open; choosing their own password goes home.
+    await expect(page.getByRole('navigation')).toHaveCount(0);
+    await completeForcedChange(page, temporaryPassword);
     await expect(page.getByRole('heading', { name: arCommon.dashboard.title })).toBeVisible();
   });
 
@@ -242,7 +248,7 @@ test('a company can go from signup to a valued item card in Arabic', async ({ pa
     await expect(page.locator('#card-first-price-pending')).toBeFocused();
 
     await page.getByRole('button', { name: arMovements.card.price.action, exact: true }).click();
-    await page.getByLabel(arMovements.card.price.label, { exact: true }).fill('900');
+    await page.getByLabel(arMovements.card.price.label.replace('{{currency}}', arCommon.currency.KES), { exact: true }).fill('900');
 
     const priced = page.waitForResponse(
       (r) => /\/api\/movements\/[^/]+\/price$/.test(r.url()) && r.request().method() === 'PATCH',

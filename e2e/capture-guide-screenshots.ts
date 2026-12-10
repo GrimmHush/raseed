@@ -8,6 +8,7 @@ import arImports from '../apps/web/src/locales/ar/imports.json' with { type: 'js
 import enAuth from '../apps/web/src/locales/en/auth.json' with { type: 'json' };
 import enCommon from '../apps/web/src/locales/en/common.json' with { type: 'json' };
 import enImports from '../apps/web/src/locales/en/imports.json' with { type: 'json' };
+import { settleTemporaryPassword } from './temporary-password.ts';
 
 // Captures the import guide's twelve screenshots (HANDOVER section 10): apps/web/public/guide/{en,ar}/step-{1..6}.png.
 // Run with `pnpm guide:screenshots` (playwright.guide.config.ts), which builds and previews the app
@@ -92,7 +93,8 @@ async function seed(lang: Lang): Promise<{ manager: Credentials; bad: Buffer; fi
       await api.post('/users', { headers: auth, data: { name: copy.manager, email: managerEmail, role: 'STORES_MANAGER', homeProjectId: projectId, locale: lang } }),
       201,
     );
-    const manager = { email: managerEmail, password: created.temporaryPassword };
+    // M8: the temporary password must change before the API admits anything else (and before the screenshots).
+    const manager = { email: managerEmail, password: await settleTemporaryPassword(api, managerEmail, created.temporaryPassword, `guide-settle-${stamp}`) };
 
     const sm = await bearer(api, manager, `guide-seed-${stamp}`);
     const category = await json<{ id: string }>(await api.post('/catalog/categories', { headers: sm, data: copy.category }), 201);

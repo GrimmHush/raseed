@@ -6,6 +6,10 @@ import arMovements from '../apps/web/src/locales/ar/movements.json' with { type:
 import arOffline from '../apps/web/src/locales/ar/offline.json' with { type: 'json' };
 import arTransfers from '../apps/web/src/locales/ar/transfers.json' with { type: 'json' };
 import { databaseNameFromUrl } from './assert-test-database.ts';
+import { settleTemporaryPassword } from './temporary-password.ts';
+
+// The price label names the company currency (M8, R7); a new company's is KES.
+const PRICE_LABEL = arMovements.entry.price.replace('{{currency}}', arCommon.currency.KES);
 
 // M5's airplane-mode test (HANDOVER section 16, row M5: "record 10 movements offline, reconnect, all
 // sync or surface issues"), in Arabic, against the built bundle and its service worker
@@ -164,7 +168,8 @@ async function seed(admin: AdminClient): Promise<Seeded> {
         await api.post('/users', { headers: founder, data: { name: `M5 ${slug}`, email, role, homeProjectId: projectId } }),
         201,
       );
-      return { email, password: created.temporaryPassword };
+      // M8: the temporary password must change before the API admits anything else.
+      return { email, password: await settleTemporaryPassword(api, email, created.temporaryPassword, `e2e-settle-${stamp}-${slug}`) };
     };
     const storekeeper = await user('sk', 'STOREKEEPER');
     const storesManager = await user('stores', 'STORES_MANAGER');
@@ -227,7 +232,7 @@ async function recordOffline(page: Page, entry: Entry, expectWaiting: number): P
   await page.getByLabel(arMovements.picker.label, { exact: true }).fill(entry.item.code);
   await page.getByRole('list', { name: arMovements.picker.results }).getByRole('button', { name: entry.item.code }).click();
   await page.getByLabel(arMovements.entry.qty, { exact: true }).fill(entry.qty);
-  if (entry.price !== undefined) await page.getByLabel(arMovements.entry.price, { exact: true }).fill(entry.price);
+  if (entry.price !== undefined) await page.getByLabel(PRICE_LABEL, { exact: true }).fill(entry.price);
   if (entry.returnReason !== undefined) {
     // The source list is read from the reference cache offline (B4); its one entry is the seeded issue of 10.
     const source = page.getByLabel(arMovements.entry.source.label, { exact: true });
