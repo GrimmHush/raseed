@@ -142,7 +142,7 @@ section 2. `<host>` is `postgres.railway.internal:5432` and `<db>` is `${{Postgr
 | `RESEND_API_KEY` | `re_…` | Resend dashboard, API keys (a sending-only key is enough). Required with `resend`. |
 | `EMAIL_FROM` | `Raseed <no-reply@<your domain>>` or `no-reply@<your domain>` | An address on a domain verified in Resend (see below). Required with `resend`. `MAIL_FROM` is older and sends nothing; keep it set. |
 | `LOG_LEVEL` | optional: `fatal`, `error`, `warn`, `info` (default), `debug`, `trace`, `silent` | M9 (D-078). Logs are JSON, one object per line. |
-| `SENTRY_DSN` | optional: an EU DSN (`https://…@….ingest.de.sentry.io/…`) | M9 (D-079). Unset means error tracking is off; a malformed value is refused at boot. Sentry project `raseed-api`. |
+| `SENTRY_DSN` | optional: an EU DSN (`https://…@….ingest.de.sentry.io/…`) | M9 (D-079). Unset means error tracking is off; a malformed value or a non-EU host is refused at boot. Sentry project `raseed-api`. |
 | `SENTRY_ENVIRONMENT` | optional, default `NODE_ENV` | M9. |
 | `RAILWAY_GIT_COMMIT_SHA` | set by Railway; do not set it | M9. The Sentry release (default `dev` when absent). |
 
@@ -204,7 +204,7 @@ first. Railway issues the HTTPS certificates itself once the records resolve, wh
 |---|---|---|
 | `PORT` | `8080` | Fixed (Railway routes the public domain to it). |
 | `API_UPSTREAM` | `api.railway.internal:3000` | The api service's private name and `PORT`. |
-| `VITE_SENTRY_DSN` | optional: an EU DSN for project `raseed-web` | M9 (D-079). Baked into the bundle at build time and passed as a Docker `ARG`. Empty means the build contains no Sentry code. |
+| `VITE_SENTRY_DSN` | optional: an EU DSN for project `raseed-web` | M9 (D-079). Baked into the bundle at build time and passed as a Docker `ARG`. Empty means the build contains no Sentry code; a non-EU host fails the build. |
 | `VITE_SENTRY_ENVIRONMENT` | optional | M9. Build argument. |
 | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | optional, as a set | M9. Source-map upload at build time only. With the token set the build also needs `RAILWAY_GIT_COMMIT_SHA` (Railway sets it) or it fails. The token stays in the build stage's layers, not in the runtime image (D-079). |
 

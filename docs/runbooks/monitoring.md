@@ -93,7 +93,8 @@ password into a shell variable FIRST: you need it twice (the role, then `BACKUP_
 generated inline on the psql line is gone once the command ends. The workstation is Windows, so run psql
 from the `postgres:16` image (a temporary TCP proxy gives the public host and port, `docs/DEPLOY-RAILWAY.md`
 section 2; delete the proxy afterwards). The SQL goes in on stdin and both passwords travel as environment
-variables, so none of them is on a command line:
+variables, so neither is on the host command line or in shell history (psql inside the throwaway
+container does receive the value as an argument):
 
 ```bash
 BACKUP_PW=$(openssl rand -hex 24)      # hex, so it is safe inside a URL; put it in the password manager now
@@ -145,8 +146,8 @@ Variables: `SYNTHETIC_BASE_URL` (`https://raseedstock.com`), `SYNTHETIC_EMAIL`, 
 - **Device id.** The login body is `{identifier, password, deviceId}`: the API's login schema requires a
   non-empty `deviceId` (sessions are bound to one device), and a login without one is a 422 that would
   ping `/fail` on every run. The script sends `SYNTHETIC_DEVICE_ID`, or `raseed-synthetic-check` when it
-  is unset or empty. Leave it unset; the fixed value keeps the synthetic user on one "device" run after
-  run, so its device history shows one entry.
+  is unset or empty. Leave it unset; the fixed value keeps the synthetic user on one device id run after
+  run.
 
 - **Use a DEDICATED tenant and user (D-083), never a real one.** Each login ends that user's other
   session (the single active device rule), so sharing an account with a person signs them out every 15
