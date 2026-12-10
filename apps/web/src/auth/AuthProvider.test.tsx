@@ -532,6 +532,39 @@ describe('AuthProvider', () => {
       });
     }
 
+    for (const outcome of ['a 500', 'a stale session'] as const) {
+      it(`keeps the new session when the refresh of an expired call answers ${outcome} after a change-password`, async () => {
+        held = 'pending';
+        const refresh = deferred<Reply>();
+        let boot = true;
+        let n = 0;
+        const api = stubApi({
+          '/auth/login': reply(200, session('tok1')),
+          '/auth/refresh': () => {
+            if (boot) { boot = false; return reply(401, { code: 'UNAUTHENTICATED' }); }
+            return refresh.promise;
+          },
+          '/held': () => (n++ === 0 ? reply(401, { code: 'UNAUTHENTICATED' }) : reply(200, {})),
+        });
+        render(<AuthProvider><Probe /><RaceProbe /></AuthProvider>);
+        await waitFor(() => expect(screen.getAllByTestId('state')[0]).toHaveTextContent('out'));
+        await userEvent.click(screen.getByText('login'));
+        await waitFor(() => expect(screen.getAllByTestId('state')[0]).toHaveTextContent('in:tok1'));
+
+        await userEvent.click(screen.getByText('hold'));
+        // The call expired and its refresh is out when the change-password answer is accepted.
+        await waitFor(() => expect(callsTo(api, '/auth/refresh')).toHaveLength(2));
+        await userEvent.click(screen.getByText('changed'));
+        await waitFor(() => expect(screen.getAllByTestId('state')[0]).toHaveTextContent('in:tok2'));
+
+        refresh.resolve(outcome === 'a 500' ? reply(500, { code: 'INTERNAL' }) : reply(200, session('stale')));
+        await waitFor(() => expect(held).toBe('ok'));
+        expect((callsTo(api, '/held')[1]![1] as RequestInit).headers).toMatchObject({ authorization: 'Bearer tok2' });
+        expect(screen.getAllByTestId('state')[0]).toHaveTextContent('in:tok2');
+        expect(screen.getAllByTestId('notice')[0]).toHaveTextContent('none');
+      });
+    }
+
     it('control: the same refusal with no newer session still signs out', async () => {
       held = 'pending';
       stubApi({ '/auth/login': reply(200, session('tok1')), '/held': reply(401, { code: 'SESSION_REPLACED' }) });
