@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import { VitePWA, type VitePWAOptions } from 'vite-plugin-pwa';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
 import { fileURLToPath } from 'node:url';
+import { CONTENT_SECURITY_POLICY, SECURITY_HEADERS } from './security-headers';
 
 // Source maps exist only to be uploaded to Sentry (M9, checklist 16): built hidden, uploaded, then deleted
 // from dist. Without the upload token no map is built. scripts/check-no-sourcemaps.mjs enforces it.
@@ -85,5 +86,7 @@ export default defineConfig({
   preview: {
     port: 5173,
     strictPort: true,
+    // The browser suite runs under the policy that ships (M9, checklist 10); Caddy sends the same in production.
+    headers: { ...SECURITY_HEADERS, 'Content-Security-Policy': CONTENT_SECURITY_POLICY },
   },
 });

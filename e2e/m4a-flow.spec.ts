@@ -1,4 +1,5 @@
-import { expect, request, test, type APIRequestContext, type Download, type Page } from '@playwright/test';
+import { request, type APIRequestContext, type Download, type Page } from '@playwright/test';
+import { expect, test } from './fixtures.ts';
 import { readFile } from 'node:fs/promises';
 import arAuth from '../apps/web/src/locales/ar/auth.json' with { type: 'json' };
 import arCommon from '../apps/web/src/locales/ar/common.json' with { type: 'json' };
