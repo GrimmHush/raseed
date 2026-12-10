@@ -31,6 +31,6 @@
     }
   },
   "actions": { "save": "Save", "cancel": "Cancel", "retry": "Retry" },
-  "currency": { "kes": "KES" },
+  "currency": { "KES": "KES", "EGP": "EGP", "TRY": "TRY", "USD": "USD" },
   "state": { "loading": "Loading…", "offline": "Offline" }
 }

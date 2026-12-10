@@ -31,6 +31,6 @@
     }
   },
   "actions": { "save": "حفظ", "cancel": "إلغاء", "retry": "إعادة المحاولة" },
-  "currency": { "kes": "شلن" },
+  "currency": { "KES": "شلن", "EGP": "جنيه", "TRY": "ليرة", "USD": "دولار" },
   "state": { "loading": "جارٍ التحميل…", "offline": "غير متصل" }
 }

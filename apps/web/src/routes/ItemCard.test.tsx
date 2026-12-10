@@ -88,6 +88,19 @@ describe('ItemCard', () => {
     expect(screen.getByTestId('balance-value').textContent).toBe('63,000.00');
   });
 
+  it('shows the balance unit in the company currency, KES when the session has none', async () => {
+    await setLocale('ar');
+    open('STORES_MANAGER', { [CARD]: card([row('m1')]), '/auth/refresh': reply(200, { accessToken: 't', user: { id: 'u', name: 'Saif', role: 'STORES_MANAGER', locale: 'ar', homeProjectId: P1 }, company: { id: 'c', name: 'N', defaultLocale: 'en', timezone: 'Africa/Nairobi', currency: 'EGP' } }) });
+    await screen.findByTestId('balance-value');
+    expect(screen.getByTestId('balance-value').parentElement).toHaveTextContent('جنيه');
+  });
+
+  it('falls back to KES for a session without a currency', async () => {
+    open('STORES_MANAGER', { [CARD]: card([row('m1')]) });
+    await screen.findByTestId('balance-value');
+    expect(screen.getByTestId('balance-value').parentElement).toHaveTextContent('KES');
+  });
+
   it('shows the running balance column with Western digits in Arabic', async () => {
     await setLocale('ar');
     open('STORES_MANAGER', {

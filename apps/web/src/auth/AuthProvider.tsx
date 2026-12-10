@@ -1,7 +1,7 @@
 import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode,
 } from 'react';
-import { DEFAULT_TIMEZONE, ERROR_CODES, type LoginInput, type SignupInput } from '@raseed/shared';
+import { DEFAULT_CURRENCY, DEFAULT_TIMEZONE, ERROR_CODES, type CurrencyValue, type LoginInput, type SignupInput } from '@raseed/shared';
 import {
   ApiError, NETWORK_ERROR, REQUEST_TIMEOUT_MS, USER_CHANGED, apiFetch, withTimeout, type FetchOptions,
 } from '../api/client';
@@ -25,6 +25,8 @@ interface SessionCompany {
   defaultLocale: string;
   /** D-024: the IANA zone the server counts days in; the item card dates its rows in it. */
   timezone: string;
+  /** The label shown beside amounts. Absent in a session or snapshot from before the setting existed: read as KES. */
+  currency?: CurrencyValue;
 }
 export interface Session {
   /** Empty in offline mode (D-046): the session then comes from the IndexedDB snapshot, which holds no token. */
@@ -66,7 +68,7 @@ interface AuthValue {
    * Takes company settings the user just saved into the session, so the new timezone applies at once
    * rather than after the next refresh.
    */
-  updateSessionCompany: (patch: Partial<Pick<SessionCompany, 'name' | 'timezone'>>) => void;
+  updateSessionCompany: (patch: Partial<Pick<SessionCompany, 'name' | 'timezone' | 'currency'>>) => void;
 }
 
 const AuthContext = createContext<AuthValue | null>(null);
@@ -319,7 +321,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [authedFetch, setOffline]);
 
-  const updateSessionCompany = useCallback((patch: Partial<Pick<SessionCompany, 'name' | 'timezone'>>) => {
+  const updateSessionCompany = useCallback((patch: Partial<Pick<SessionCompany, 'name' | 'timezone' | 'currency'>>) => {
     setSession((current) => (current ? { ...current, company: { ...current.company, ...patch } } : current));
   }, []);
 
@@ -343,4 +345,12 @@ export function useAuth(): AuthValue {
  */
 export function useCompanyTimeZone(): string {
   return useAuth().session?.company.timezone ?? DEFAULT_TIMEZONE;
+}
+
+/**
+ * The company's currency label (a label only: nothing is converted). A session, snapshot or cached
+ * reference from before the setting existed carries none: it reads as KES.
+ */
+export function useCompanyCurrency(): CurrencyValue {
+  return useAuth().session?.company.currency ?? DEFAULT_CURRENCY;
 }

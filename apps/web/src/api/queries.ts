@@ -23,6 +23,7 @@ import type {
   CreateCategoryInput,
   CreateFieldDefinitionInput,
   CustomFieldEntityValue,
+  CurrencyValue,
   FieldDefinitionDto,
   ImportJobDto,
   ImportJobListItem,
@@ -431,13 +432,15 @@ export interface ItemCardParams {
 
 /** The part of GET /me a screen reads. The back-dating limit lets a date input bound itself; the server's refusal stays the guarantee. */
 export interface Me {
-  company: { backdateLimitDays: number };
+  company: { backdateLimitDays: number; /** Absent from an older server. */ currency?: CurrencyValue };
 }
 
 /** GET and PATCH /company: the name and the settings every day computation reads. */
 export interface CompanySettings {
   name: string;
   timezone: string;
+  /** Absent from an older server: read as KES. */
+  currency?: CurrencyValue;
   backdateLimitDays: number;
   expiryAlertDays: number;
   transferOverdueDays: number;
