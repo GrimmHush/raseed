@@ -4,13 +4,13 @@ import { ERROR_CODES } from '@raseed/shared';
 import { AllExceptionsFilter } from './all-exceptions.filter';
 import { DomainException } from './domain.exception';
 
-function hostFor() {
+function hostFor(url = '/x') {
   const json = jest.fn();
   const status = jest.fn().mockReturnValue({ json });
   const host = {
     switchToHttp: () => ({
       getResponse: () => ({ status }),
-      getRequest: () => ({ requestId: 'req-1', method: 'POST', url: '/x' }),
+      getRequest: () => ({ requestId: 'req-1', method: 'POST', url }),
     }),
   } as unknown as ArgumentsHost;
   return { host, status, json };
@@ -89,8 +89,18 @@ describe('AllExceptionsFilter', () => {
 
   it('logs an unknown error with the request id so it can be correlated', () => {
     const { host } = hostFor();
+    const boom = new Error('boom');
+    filter.catch(boom, host);
+    expect(logger.error).toHaveBeenLastCalledWith({
+      reqId: 'req-1', method: 'POST', path: '/x', code: 'INTERNAL', err: boom,
+    });
+  });
+
+  it('logs the path only, never the query string', () => {
+    const { host } = hostFor('/x?email=a@b.c&token=t');
     filter.catch(new Error('boom'), host);
-    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('req-1'), expect.any(String));
+    expect(JSON.stringify(logger.error.mock.calls)).not.toContain('a@b.c');
+    expect(logger.error.mock.calls[0]![0]).toMatchObject({ path: '/x' });
   });
 
   it('does not log a domain exception at error level', () => {

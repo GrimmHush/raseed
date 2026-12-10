@@ -13,6 +13,12 @@ const envSchema = z
     PORT: z.coerce.number().int().positive().default(3000),
 
     /**
+     * Log level of the structured request/error logs (M9). Unset means `info`, or `silent` under
+     * NODE_ENV=test so the suites stay quiet; resolved in `buildPinoHttpOptions`.
+     */
+    LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
+
+    /**
      * Number of reverse-proxy hops whose X-Forwarded-For to trust (Express
      * `trust proxy`). Digits only: a bare 'true' would trust every hop and let a
      * client choose the IP recorded in the audit log, so it is rejected at boot.
