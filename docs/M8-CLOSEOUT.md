@@ -8,9 +8,10 @@ plus this documentation commit. `git log --oneline master..m8-partner-feedback` 
 **Status:**
 - All 14 tasks are implemented. Tasks 1 to 13 each passed their task review. Task 14 (this
   documentation) had one review finding, R2 still listed as owed, which is fixed here.
-- **The whole-branch final review has not run yet.** Its fix wave is still to come, and the branch is not
-  merged.
-- The two deferred items marked "recommend fix" (see Known gaps) are meant for that wave.
+- The whole-branch final review ran: "with fixes", 3 Important, 0 Critical. Its fix wave
+  (`ae0d605`..`eefc4b4`) passed a scoped re-review. The leftover minors are listed under Known gaps.
+- Suites after the fix wave: API e2e 1159/1159, API unit 552, shared 280, web 1079, browser 21/21.
+- **The branch is not merged or pushed.** That waits on the owner.
 
 M8 does what the business partner asked for on 2026-12-10, mapped to `docs/raseed-checklists/00-AUDIT.md`
 gaps 1 and 29 to 35, plus the items in checklists 01, 05 to 09, 13, 20, 21 and 23 tagged *(added
@@ -184,6 +185,27 @@ Two notes for running them:
     a reactivation does not revive one). There is no email-edit route; whoever adds one must void them
     there too. Test: `test/password-change.e2e-spec.ts`.
   - **No email on a self-service change (08), `ae0d605`.** It now sends the "password changed" email.
+- **Left after the fix wave** (final review and its re-review):
+  - **Email copy, fix before Resend goes live.** The "password changed" email says every device was signed
+    out, but after a self-service change the device that made the change stays signed in. It should say
+    "every other device".
+  - If a refusal lands between the server committing a password change and the response arriving, the
+    screen briefly flickers through /login, then recovers. The outbox is kept.
+  - D-076 and the `authedFetch` comment say a replayed refusal "never doubles a write". For a sync push
+    refused part-way through a batch, what actually prevents doubling is the ledger's per-command
+    idempotency.
+  - A refusal on a superseded `reconnect` is rethrown, not replayed.
+  - A refresh started before a change but delivered after it may leave an old refresh cookie, which signs
+    the user out at the next refresh.
+  - `forgotPassword` checks `active` before locking the user row, so it can race a deactivation.
+  - Lowering extra projects takes one click, with no confirmation or "no refund" warning.
+  - MANAGEMENT cannot reset a password while the company is read-only, though users can still change
+    their own.
+  - On staging, forgot-password says a link was sent, but nothing goes out until an email provider is
+    configured.
+  - MANAGEMENT's reset sends no email.
+  - Stale comments in `queries.ts` and `SubscriptionProvider.tsx` still say `authedFetch` changes with
+    every token refresh.
 - **Other deferred minors.** The ledger lists all of them by task; the main ones:
   - extra-seat lowering in READ_ONLY has the same lapse question as T4-a;
   - a GRACE raise through `PUT` says "buy from billing", but buying in GRACE is
