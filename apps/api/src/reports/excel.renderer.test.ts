@@ -80,6 +80,36 @@ describe('renderExcel', () => {
     expect(en.worksheets[0]!.getRow(en.worksheets[0]!.rowCount).getCell(1).value).toBe('Currency: USD');
   });
 
+  it('a sectioned report names the currency below the data of every sheet, in Arabic and English', async () => {
+    const sectioned: ReportResult = {
+      ...base,
+      id: 'MOVERS',
+      title: 'Fast and slow movers',
+      sections: [
+        { key: 'FAST', label: 'Fast movers' },
+        { key: 'SLOW', label: 'Slow movers' },
+      ],
+      rows: [
+        { section: 'FAST', name: 'A', value: '1' },
+        { section: 'SLOW', name: 'C', value: '3' },
+      ],
+      totals: { value: '4' },
+      notes: ['A movers note'],
+    };
+    for (const [locale, currency, line] of [
+      ['ar', 'EGP', 'العملة: جنيه'],
+      ['en', 'TRY', 'Currency: TRY'],
+    ] as const) {
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load((await renderExcel({ ...sectioned, locale }, { currency })) as unknown as ArrayBuffer);
+      expect(wb.worksheets).toHaveLength(2);
+      for (const ws of wb.worksheets) {
+        expect(ws.getRow(ws.rowCount).getCell(1).value).toBe(line);
+        expect(ws.getRow(1).getCell(1).value).not.toBe(line);
+      }
+    }
+  });
+
   it('renders one sheet per section, rows in the server order, totals once', async () => {
     const r: ReportResult = {
       ...base,

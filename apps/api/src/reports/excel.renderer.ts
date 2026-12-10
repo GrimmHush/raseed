@@ -103,8 +103,8 @@ function writeSheet(
     ws.addRow([]);
     for (const note of result.notes) ws.addRow([note]).font = { italic: true };
   }
-  // M8 R7: the company currency, named once at the end of the report (the header row stays the column labels).
-  if (withTotals && currency) {
+  // M8 R7: the company currency, named below the data of every sheet (the header row stays the column labels).
+  if (currency) {
     const labels = reportLabels(result.locale);
     ws.addRow([]);
     ws.addRow([`${labels.words.currency}: ${labels.currency[currency]}`]).font = { italic: true };
