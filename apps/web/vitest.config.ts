@@ -8,7 +8,7 @@ export default mergeConfig(
       environment: 'jsdom',
       globals: true,
       setupFiles: ['./src/test/setup.ts'],
-      include: ['src/**/*.test.{ts,tsx}', 'security-headers.test.ts'],
+      include: ['src/**/*.test.{ts,tsx}', 'security-headers.test.ts', 'sentry-dsn.test.ts'],
     },
   }),
 );
