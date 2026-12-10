@@ -3,6 +3,9 @@ import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { ERROR_CODES, type SyncResult } from '@raseed/shared';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
+import { EmailRegistry } from '../src/email/email.registry';
+import { FakeEmailProvider } from '../src/email/fake.provider';
+import { passwordChangedEmail } from '../src/email/templates';
 
 const PASSWORD = 'correct horse battery';
 const NEW_PASSWORD = 'a brand new passphrase';
@@ -220,6 +223,81 @@ describe('password change and reset', () => {
     it('an unknown or foreign id is 404', async () => {
       const res = await bearer(http().post(`/users/${randomUUID()}/reset-password`), founderToken).send({});
       expect(res.status).toBe(404);
+    });
+  });
+
+  describe('final review I1 and I3: an outstanding reset link dies with any other password change', () => {
+    let fake: FakeEmailProvider;
+    let link: string;
+    const forgot = (email: string) => http().post('/auth/forgot-password').send({ email });
+    const reset = (token: string) => http().post('/auth/reset-password').send({ token, newPassword: 'the attacker passphrase' });
+    const expectLinkDead = async () => {
+      const res = await reset(link);
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ code: ERROR_CODES.RESET_LINK_INVALID });
+      expect((await login(keeper.email, 'the attacker passphrase')).status).toBe(401);
+    };
+
+    beforeEach(async () => {
+      const provider = app.get(EmailRegistry).provider();
+      if (!(provider instanceof FakeEmailProvider)) throw new Error('the suite expects EMAIL_PROVIDER=fake');
+      fake = provider;
+      fake.sent.length = 0;
+      await forgot(keeper.email).expect(202);
+      const m = /\/reset-password\?token=([A-Za-z0-9_-]+)/.exec(fake.sent[0]?.text ?? '');
+      if (!m) throw new Error('no reset link was sent');
+      link = m[1]!;
+      fake.sent.length = 0;
+    });
+
+    it('a self-service change voids the link and sends one "password changed" email without the password', async () => {
+      const temp = (await login(keeper.email, keeper.temporaryPassword).expect(200)).body.accessToken;
+      await changePassword(temp, { currentPassword: keeper.temporaryPassword, newPassword: NEW_PASSWORD }).expect(200);
+
+      expect(fake.sent).toHaveLength(1);
+      const [mail] = fake.sent;
+      expect(mail!.to).toBe(keeper.email);
+      const { locale } = await ctx.owner.user.findUniqueOrThrow({ where: { id: keeper.id } });
+      expect(mail!.subject).toBe(passwordChangedEmail(locale).subject);
+      for (const part of [mail!.subject, mail!.text, mail!.html]) {
+        expect(part).not.toContain(NEW_PASSWORD);
+        expect(part).not.toContain(keeper.temporaryPassword);
+        expect(part).not.toMatch(/token=/);
+      }
+
+      await expectLinkDead();
+      await login(keeper.email, NEW_PASSWORD).expect(200);
+    });
+
+    it('a self-service change by a user without an email sends nothing', async () => {
+      await ctx.owner.user.update({ where: { id: keeper.id }, data: { email: null, phone: '+254712345670' } });
+      const temp = (await login('+254712345670', keeper.temporaryPassword).expect(200)).body.accessToken;
+      await changePassword(temp, { currentPassword: keeper.temporaryPassword, newPassword: NEW_PASSWORD }).expect(200);
+      expect(fake.sent).toHaveLength(0);
+    });
+
+    it('a MANAGEMENT reset voids the link', async () => {
+      const res = await bearer(http().post(`/users/${keeper.id}/reset-password`), founderToken).send({}).expect(201);
+      await expectLinkDead();
+      await login(keeper.email, res.body.temporaryPassword).expect(200);
+    });
+
+    it('a deactivation voids the link, so a reactivation does not bring it back', async () => {
+      await bearer(http().post(`/users/${keeper.id}/deactivate`), founderToken).send({}).expect(201);
+      await bearer(http().post(`/users/${keeper.id}/reactivate`), founderToken).send({}).expect(201);
+      await expectLinkDead();
+      await login(keeper.email, keeper.temporaryPassword).expect(200);
+    });
+
+    it('a deactivation through PATCH active:false voids the link too', async () => {
+      await bearer(http().patch(`/users/${keeper.id}`), founderToken).send({ active: false }).expect(200);
+      await bearer(http().patch(`/users/${keeper.id}`), founderToken).send({ active: true }).expect(200);
+      await expectLinkDead();
+    });
+
+    it('control: an unrelated user edit leaves the link working', async () => {
+      await bearer(http().patch(`/users/${keeper.id}`), founderToken).send({ locale: 'ar' }).expect(200);
+      await reset(link).expect(204);
     });
   });
 
