@@ -33,6 +33,13 @@ export class ProbeController {
     throw new Error('probe: deliberate 500');
   }
 
+  /** A 500 whose message carries a connection string, for the Sentry scrub check. */
+  @Public()
+  @Post('boom-with-secret')
+  boomWithSecret() {
+    throw new Error('could not connect to postgres://raseed_app:pw@host/db');
+  }
+
   /** Writes an audit row, proves it is visible in the transaction, then fails. */
   @Post('audit-then-throw')
   async auditThenThrow() {
