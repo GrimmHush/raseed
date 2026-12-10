@@ -92,4 +92,23 @@ export const test = base.extend<{ cspReport: void }, { cspBrowser: void }>({
   },
 });
 
+/** For the fixture's own self-check (csp-fixture.spec.ts): how many violations the listeners have reported so far. */
+export function cspViolationCount(): number {
+  return report.violations.length;
+}
+
+/** Removes and returns the reported violations, so the teardown assertion sees an empty report. Self-check only. */
+export function takeCspViolations(): string[] {
+  return report.violations.splice(0);
+}
+
+/** The same for the console-message source. Self-check only. */
+export function cspConsoleCount(): number {
+  return report.consoleMessages.length;
+}
+
+export function takeCspConsoleMessages(): string[] {
+  return report.consoleMessages.splice(0);
+}
+
 export { expect };

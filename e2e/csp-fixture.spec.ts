@@ -1,37 +1,56 @@
-import { expect, test } from './fixtures.ts';
 import type { BrowserContext, Page } from '@playwright/test';
+import { cspConsoleCount, cspViolationCount, expect, takeCspConsoleMessages, takeCspViolations, test } from './fixtures.ts';
 
 // Self-check of e2e/fixtures.ts: the CSP listener must be live, including in a context made in beforeAll
-// (as m5-offline does). Each test provokes a known violation and is marked test.fail(): it passes only
-// because the fixture's teardown assertion fails. If the listener were dead, "expected to fail but passed"
-// would fail the suite.
+// (as m5-offline does). These are ordinary tests: each provokes a known violation, waits until the
+// FIXTURE has recorded it (its Node-side report, not anything the page-side listener owns), takes it out
+// of the report and asserts it. A dead listener times out the wait and fails the suite; an unrelated
+// failure (no app, a bad navigation) fails on the navigation assertion first.
+async function load(page: Page): Promise<void> {
+  const response = await page.goto('/');
+  expect(response?.ok(), 'the app is being served').toBe(true);
+}
+
 async function provokeInlineScript(page: Page): Promise<void> {
-  await page.goto('/');
   await page.evaluate(() => {
     const s = document.createElement('script');
     s.textContent = '1';
     document.head.appendChild(s);
   });
-  // The violation event is queued; let it reach the Node side before teardown.
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __cspViolations?: string[] }).__cspViolations?.length ?? 0)).toBeGreaterThan(0);
 }
 
-test('CSP fixture: a violation on the default page fails the test', async ({ page }) => {
-  test.fail();
+/** Both sources the fixture watches must have seen it (the browser also logs every enforced block). */
+async function expectScriptViolation(): Promise<void> {
+  await expect.poll(cspViolationCount).toBeGreaterThan(0);
+  await expect.poll(cspConsoleCount).toBeGreaterThan(0);
+  expect(takeCspViolations().join('\n')).toMatch(/^script-src/m);
+  expect(takeCspConsoleMessages().join('\n')).toMatch(/Content Security Policy/i);
+}
+
+test('CSP fixture: a violation on the default page reaches the report', async ({ page }) => {
+  await load(page);
   await provokeInlineScript(page);
+  await expectScriptViolation();
 });
 
 test.describe.serial('CSP fixture: a context made in beforeAll', () => {
   let context: BrowserContext;
-  test.beforeAll(async ({ browser }) => {
-    context = await browser.newContext({ baseURL: 'http://localhost:5173' });
+  test.beforeAll(async ({ browser, baseURL }) => {
+    context = await browser.newContext({ baseURL });
+    const page = await context.newPage();
+    await load(page);
+    await provokeInlineScript(page);
   });
   test.afterAll(async () => {
     await context?.close();
   });
 
-  test('a violation in it fails the test', async () => {
-    test.fail();
-    await provokeInlineScript(await context.newPage());
+  test('a violation raised during beforeAll reaches the first test', async () => {
+    await expectScriptViolation();
+  });
+
+  test('and the report is empty again for the next test', async ({ page }) => {
+    await load(page);
+    expect(cspViolationCount() + cspConsoleCount()).toBe(0);
   });
 });
