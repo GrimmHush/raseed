@@ -44,14 +44,14 @@ would not protect anyone whose password had leaked.
   current token if the session is still the same user's (these refusals are decided before any work,
   so a replay never doubles a write).
 - **Gap 2, closed in the final fix wave (`ae0d605`).** The self-service change, MANAGEMENT's reset and
-  a deactivation now void outstanding reset links in their own transaction, as a new forgot request
+  a deactivation now void outstanding reset links in the same transaction as the change, as a new forgot request
   and a successful reset already did. There is no email-edit route; one added later must void them
   too.
 - **Known gap 3.** A tab that receives `SESSION_REPLACED` clears the offline snapshot it shares with
   the tab that made the change. This predates M8.
 - A reset through a link and a self-service change send the "password changed" email (the latter since
   `ae0d605`), to users with an email, never awaited. A MANAGEMENT reset sends none.
-- Commits: `991e193`, `267870a`, `d58f828`, `fe7c5c1`, `f7377e4`, `c03315a`, `ae0d605`, `6c40385`.
+- Commits: `991e193`, `267870a`, `d58f828`, `fe7c5c1`, `f7377e4`, `c03315a`, `ae0d605`, `6c40385`, `c9e4833`.
 - Tests: `test/password-change.e2e-spec.ts`, `test/password-reset.e2e-spec.ts`,
   `apps/web/src/routes/ChangePassword.test.tsx`, `apps/web/src/auth/AuthProvider.test.tsx`.
 
