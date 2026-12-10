@@ -16,15 +16,17 @@ import { test as base, expect, type Browser, type BrowserContext } from '@playwr
 
 type Report = { violations: string[]; consoleMessages: string[] };
 
-/** The report of the running test. One worker runs one test at a time (playwright.config.ts: workers 1). */
-let current: Report | undefined;
+/**
+ * One report for the worker, never undefined: a context a spec opens in beforeAll (m5-offline does) is
+ * created before any test-scoped fixture runs, so a per-test report would not exist yet. What such a
+ * context reports lands here and fails the next test's teardown assertion. One worker runs one test at
+ * a time (playwright.config.ts: workers 1).
+ */
+const report: Report = { violations: [], consoleMessages: [] };
 const instrumented = new WeakSet<BrowserContext>();
 
 async function instrument(context: BrowserContext): Promise<void> {
   if (instrumented.has(context)) return;
-  instrumented.add(context);
-  const report = current;
-  if (!report) return;
   await context.exposeFunction('__reportCspViolation', (summary: string) => {
     report.violations.push(summary);
   });
@@ -39,6 +41,8 @@ async function instrument(context: BrowserContext): Promise<void> {
   context.on('console', (msg) => {
     if (/Content Security Policy/i.test(msg.text())) report.consoleMessages.push(msg.text());
   });
+  // Marked only once the listeners are in, so a context is never counted as done without them.
+  instrumented.add(context);
 }
 
 function wrapBrowser(browser: Browser): () => void {
@@ -60,8 +64,9 @@ function wrapBrowser(browser: Browser): () => void {
   };
 }
 
-export const test = base.extend<{ cspReport: Report }, { cspBrowser: void }>({
-  // Worker-scoped: wraps the shared browser once, so every context created from it is instrumented.
+export const test = base.extend<{ cspReport: void }, { cspBrowser: void }>({
+  // Worker-scoped: wraps the shared browser once, so every context created from it is instrumented,
+  // including those made in beforeAll.
   cspBrowser: [
     async ({ browser }, use) => {
       const unwrap = wrapBrowser(browser);
@@ -72,12 +77,11 @@ export const test = base.extend<{ cspReport: Report }, { cspBrowser: void }>({
   ],
   cspReport: [
     async ({ cspBrowser: _wrapped }, use) => {
-      const report: Report = { violations: [], consoleMessages: [] };
-      current = report;
-      await use(report);
-      current = undefined;
-      expect(report.violations, 'securitypolicyviolation events').toEqual([]);
-      expect(report.consoleMessages, 'Content Security Policy console messages').toEqual([]);
+      await use();
+      const violations = report.violations.splice(0);
+      const consoleMessages = report.consoleMessages.splice(0);
+      expect(violations, 'securitypolicyviolation events').toEqual([]);
+      expect(consoleMessages, 'Content Security Policy console messages').toEqual([]);
     },
     { auto: true },
   ],
