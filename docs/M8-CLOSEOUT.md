@@ -174,13 +174,16 @@ Two notes for running them:
 
 ## Known gaps
 
-- **Recommended for the final fix wave:**
-  - **The old-token race (T10).** A request sent before a password change that lands after it can sign
-    out (`SESSION_REPLACED`) or re-flag (`PASSWORD_CHANGE_REQUIRED`) the new session in the same tab.
-    The fix is a session-generation counter in `acceptSession`/`setSession`, and `authedFetch` would
-    ignore auth errors from superseded generations. It needs a test.
-  - **Reset links survive other password changes (T11).** The self-service change, MANAGEMENT's reset
-    and an email edit do not void outstanding reset links.
+- **Closed by the final fix wave** (final review I1–I3, M3):
+  - **The old-token race (T10), `6c40385`.** `authedFetch` keeps a session generation, bumped whenever
+    another session is accepted or the session ends. A session refusal of a token already replaced no
+    longer ends or re-flags the new session: the call is replayed once with the current token (same
+    user only). Test: `AuthProvider.test.tsx`.
+  - **Reset links survive other password changes (T11), `ae0d605`.** The self-service change,
+    MANAGEMENT's reset and a deactivation now void outstanding reset links in the same transaction (so
+    a reactivation does not revive one). There is no email-edit route; whoever adds one must void them
+    there too. Test: `test/password-change.e2e-spec.ts`.
+  - **No email on a self-service change (08), `ae0d605`.** It now sends the "password changed" email.
 - **Other deferred minors.** The ledger lists all of them by task; the main ones:
   - extra-seat lowering in READ_ONLY has the same lapse question as T4-a;
   - a GRACE raise through `PUT` says "buy from billing", but buying in GRACE is
@@ -196,7 +199,6 @@ Two notes for running them:
 - **Checklist items left open with partial evidence:**
   - the landing page has no computer-and-phone sentence (05);
   - Edge and the installed app have not been checked by hand on a laptop (05);
-  - no email notifies a self-service change (08);
   - the Users screen does not itself say "view only" (09);
   - M-Pesa is still offered to every company (13);
   - the app never says that each device needs one online visit before offline use; only the manual

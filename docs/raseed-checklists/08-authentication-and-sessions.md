@@ -6,8 +6,8 @@
 - [ ] Checked against breached-password list (HIBP k-anonymity API or local top list)
 - [ ] Passwords never logged, never returned, never in error messages
 - [ ] Constant-time comparison for any token or secret
-- [ ] Every user can change their own password (current password required); other sessions invalidated and the user notified *(added 2026-12-10, partner feedback)*
-  - M8 evidence (`991e193`, `d58f828`, D-076): `POST /auth/change-password` requires the current password and bumps `sessionVersion`. Other devices get `SESSION_REPLACED`, and this one gets fresh tokens. The screen warns «سيُسجَّل خروج حسابك من الأجهزة الأخرى.». Tests: `test/password-change.e2e-spec.ts`, `ChangePassword.test.tsx`. Still open: no email notifies the user of a self-service change (only a reset through a link sends one).
+- [x] Every user can change their own password (current password required); other sessions invalidated and the user notified *(added 2026-12-10, partner feedback)*
+  - M8 evidence (`991e193`, `d58f828`, `ae0d605`, `6c40385`, D-076): `POST /auth/change-password` requires the current password and bumps `sessionVersion`. Other devices get `SESSION_REPLACED`, and this one gets fresh tokens. The screen warns «سيُسجَّل خروج حسابك من الأجهزة الأخرى.». A user with an email also gets the "password changed" email (final review I3; fire-and-forget, never the password), and any outstanding reset link dies with the change (I1). A request still in flight with the old token no longer signs out or re-flags the new session (I2). Tests: `test/password-change.e2e-spec.ts` (the fake provider records exactly one email; a phone-only user gets none), `ChangePassword.test.tsx`, `AuthProvider.test.tsx`.
 - [x] A temporary password issued by MANAGEMENT must be changed at first login (`mustChangePassword`): the API refuses other routes until it is changed *(added 2026-12-10, partner feedback)*
   - M8 evidence (`991e193`, `267870a`, `d58f828`, D-074): `users.mustChangePassword`. `TenantSessionCheck.verify` refuses with 403 `PASSWORD_CHANGE_REQUIRED` outside 4 allowlisted routes. Tests: `test/password-gate.e2e-spec.ts` (route inventory), `test/password-change.e2e-spec.ts`, `App.test.tsx` redirects, browser `m8-partner-feedback.spec.ts` (a).
 
@@ -38,7 +38,8 @@
 - [ ] Reset tokens single-use, short expiry (15 to 30 minutes), stored hashed
 - [ ] Same response whether or not the account exists
 - [ ] Reset invalidates all sessions (increments `sessionVersion`)
-- [ ] User notified when password changes
+- [x] User notified when password changes
+  - M8 evidence (`f7377e4`, `ae0d605`, D-076): the "password changed" email (EN/AR, `passwordChangedEmail`) goes out after a reset through a link and after a self-service change, to users with an email, after the commit and never awaited. Tests: `test/password-reset.e2e-spec.ts`, `test/password-change.e2e-spec.ts`. A MANAGEMENT reset sends none: the manager hands the temporary password over in person, and most site staff have no email. A live send waits on the provider (Q7).
 - [ ] MANAGEMENT can reset a storekeeper's password (audited), since many site staff will lack email
 - [ ] Email provider: Resend (free tier, 3,000 emails/month), sending from the product domain with SPF/DKIM/DMARC *(added 2026-12-10, partner feedback)*
   - M8 evidence (`f7377e4`, D-075): the `EMAIL_PROVIDER=fake|resend|unset` seam and `ResendEmailProvider` are built; production refuses `fake`. Still open **[owner]**: the domain (Q7), SPF/DKIM/DMARC in Resend, and a live send.
