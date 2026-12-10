@@ -1,0 +1,107 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { ERROR_CODES, resetPasswordSchema } from '@raseed/shared';
+import { ApiError } from '../api/client';
+import { publicApi } from '../api/queries';
+import { useErrorText } from '../auth/formErrors';
+import { AuthScreen } from '../components/AuthScreen';
+import { Alert } from '../components/ui/Alert';
+import { Button } from '../components/ui/Button';
+import { Field } from '../components/ui/Field';
+import { Input } from '../components/ui/Input';
+
+type Stage = 'form' | 'done' | 'invalid';
+
+/**
+ * M8 Task 12: sets a new password from the emailed link (/reset-password?token=...). The token is read once
+ * into state and the URL is replaced at once, so it does not stay in the address bar or the history entry.
+ * A dead or missing link, and a 400 RESET_LINK_INVALID, end in the same screen: ask for a new one.
+ */
+export function ResetPassword() {
+  const { t } = useTranslation(['auth', 'common']);
+  const { forError, forIssues } = useErrorText();
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const [token] = useState(() => params.get('token') ?? '');
+  const [stage, setStage] = useState<Stage>(token ? 'form' : 'invalid');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (params.has('token')) void navigate('/reset-password', { replace: true });
+  }, [params, navigate]);
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFormError(null);
+    const data = new FormData(event.currentTarget);
+    const newPassword = String(data.get('newPassword') ?? '');
+    const confirmPassword = String(data.get('confirmPassword') ?? '');
+
+    const parsed = resetPasswordSchema.safeParse({ token, newPassword });
+    const errors: Record<string, string> = {};
+    if (!parsed.success) {
+      const found = forIssues(parsed.error.issues);
+      if (found['newPassword']) errors['newPassword'] = found['newPassword'];
+      // A malformed token (hand-edited link) is a dead link, not a field the user can fix.
+      if (found['token']) { setStage('invalid'); return; }
+    }
+    if (newPassword !== confirmPassword) errors['confirmPassword'] = t('auth:resetPassword.mismatch');
+    setFieldErrors(errors);
+    if (!parsed.success || Object.keys(errors).length > 0) return;
+
+    setBusy(true);
+    try {
+      await publicApi.resetPassword(parsed.data);
+      setStage('done');
+    } catch (error) {
+      if (error instanceof ApiError && error.code === ERROR_CODES.RESET_LINK_INVALID) setStage('invalid');
+      else setFormError(forError(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const loginLink = (
+    <Link to="/login" className="font-semibold text-brand-700 underline">{t('auth:resetPassword.login')}</Link>
+  );
+
+  if (stage === 'done') {
+    return (
+      <AuthScreen title={t('auth:resetPassword.title')} footer={loginLink}>
+        <p role="status" className="text-sm leading-relaxed">{t('auth:resetPassword.done')}</p>
+      </AuthScreen>
+    );
+  }
+  if (stage === 'invalid') {
+    return (
+      <AuthScreen
+        title={t('auth:resetPassword.title')}
+        alerts={<Alert>{t('auth:resetPassword.linkInvalid')}</Alert>}
+        footer={<Link to="/forgot-password" className="font-semibold text-brand-700 underline">{t('auth:resetPassword.askNew')}</Link>}
+      >
+        {null}
+      </AuthScreen>
+    );
+  }
+
+  return (
+    <AuthScreen
+      title={t('auth:resetPassword.title')}
+      alerts={formError ? <Alert>{formError}</Alert> : undefined}
+      footer={loginLink}
+    >
+      <form onSubmit={(e) => void onSubmit(e)} noValidate className="space-y-4">
+        <Field id="newPassword" label={t('auth:resetPassword.new')} hint={t('auth:resetPassword.hint')} error={fieldErrors['newPassword']}>
+          <Input name="newPassword" type="password" autoComplete="new-password" required />
+        </Field>
+        <Field id="confirmPassword" label={t('auth:resetPassword.confirm')} error={fieldErrors['confirmPassword']}>
+          <Input name="confirmPassword" type="password" autoComplete="new-password" required />
+        </Field>
+        <Button type="submit" loading={busy} className="w-full">{t('auth:resetPassword.submit')}</Button>
+      </form>
+    </AuthScreen>
+  );
+}
