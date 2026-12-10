@@ -17,7 +17,7 @@ test.describe('landing page', () => {
     await expect(page.getByRole('heading', { level: 1, name: enLanding.hero.title })).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     // Prices come from GET /public/plans.
-    await expect(page.locator('#pricing').getByText(/KES/).first()).toBeVisible();
+    await expect(page.locator('#pricing').getByText(/\$\d+/).first()).toBeVisible();
 
     await page.getByRole('link', { name: enLanding.hero.cta }).click();
     await expect(page).toHaveURL(/\/signup$/);
@@ -49,7 +49,7 @@ for (const lang of ['en', 'ar'] as const) {
       await page.goto('/');
       await expect(page.locator('html')).toHaveAttribute('lang', lang);
       // Measure after the plans have loaded: the cards are the tallest and widest thing in the section.
-      await expect(page.locator('#pricing').getByText(/\d{1,3}(,\d{3})+/).first()).toBeVisible();
+      await expect(page.locator('#pricing').getByText(/\$\d+|\d+ دولارًا/).first()).toBeVisible();
       const width = await page.evaluate(() => document.documentElement.scrollWidth);
       expect(width).toBeLessThanOrEqual(360);
     });

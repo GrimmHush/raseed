@@ -29,9 +29,10 @@ export function LandingPricing() {
   const rows: { id: BillingPlan['id']; plan: BillingPlan | null }[] = plans
     ? plans.map((plan) => ({ id: plan.id, plan }))
     : PLAN_IDS.map((id) => ({ id, plan: null }));
-  const extra = plans && plans.length > 0 && plans.every((p) => p.extraSeatPriceKes === plans[0]!.extraSeatPriceKes)
-    ? plans[0]!.extraSeatPriceKes
-    : null;
+  const sameAcross = (pick: (p: BillingPlan) => number): number | null =>
+    plans && plans.length > 0 && plans.every((p) => pick(p) === pick(plans[0]!)) ? pick(plans[0]!) : null;
+  const extra = sameAcross((p) => p.extraSeatPriceUsd);
+  const extraProject = sameAcross((p) => p.extraProjectPriceUsd);
 
   return (
     <section id="pricing" aria-labelledby="pricing-title" className="bg-surface">
@@ -66,9 +67,10 @@ export function LandingPricing() {
                 {plan && (
                   <p>
                     <span className="text-2xl font-bold text-ink">
-                      {t('pricing.price', { amount: formatInt(interval === 'monthly' ? plan.monthlyPriceKes : plan.annualPriceKes, locale) })}
+                      {t('pricing.price', { amount: formatInt(interval === 'monthly' ? plan.monthlyPriceUsd : plan.annualPriceUsd, locale) })}
                     </span>{' '}
                     <span className="text-sm text-ink-muted">{t(interval === 'monthly' ? 'pricing.perMonth' : 'pricing.perYear')}</span>
+                    <span className="mt-1 block text-xs text-ink-muted">{t('pricing.localCurrency')}</span>
                   </p>
                 )}
                 {plan && (
@@ -90,6 +92,9 @@ export function LandingPricing() {
         </div>
         {extra !== null && (
           <p className="mt-4 text-center text-sm text-ink-muted">{t('pricing.extraSeat', { price: formatInt(extra, locale) })}</p>
+        )}
+        {extraProject !== null && (
+          <p className="mt-1 text-center text-sm text-ink-muted">{t('pricing.extraProject', { price: formatInt(extraProject, locale) })}</p>
         )}
         {failed && <p className="mt-4 text-center text-sm text-ink-muted">{t('pricing.unavailable')}</p>}
       </div>

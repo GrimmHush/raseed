@@ -63,6 +63,7 @@
     "ANNUAL": "سنوي"
   },
   "kes": "{{amount}} شلن كيني",
+  "usdApprox": "≈ {{amount}} دولارًا",
   "table": {
     "title": "الباقات",
     "plan": "الباقة",
