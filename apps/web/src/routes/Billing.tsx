@@ -5,6 +5,8 @@ import {
   BillingInterval,
   DEFAULT_TIMEZONE,
   ERROR_CODES,
+  EXTRA_PROJECTS_MAX,
+  EXTRA_PROJECTS_PURCHASE_MAX,
   EXTRA_SEATS_PURCHASE_MAX,
   InvoiceKind,
   InvoiceStatus,
@@ -89,6 +91,10 @@ export function Billing() {
   const [qty, setQty] = useState<Record<string, string>>({});
   const [qtyError, setQtyError] = useState<string | null>(null);
   const [typedName, setTypedName] = useState('');
+  const [projQty, setProjQty] = useState('1');
+  const [projQtyError, setProjQtyError] = useState(false);
+  const [projSet, setProjSet] = useState<string | null>(null);
+  const [projSetError, setProjSetError] = useState<string | null>(null);
 
   const signedIn = session !== null;
   const load = useCallback(async () => {
@@ -191,6 +197,37 @@ export function Billing() {
         amountText: t('billing:quote.seatsAmount', { amount: kes(quote.amountKes) }),
         confirm: () => api.billingBuyExtraSeats({ projectId, qty: count }),
       });
+    });
+  };
+
+  const quoteProjects = () => {
+    const count = Number(westernDigits(projQty).trim());
+    if (!Number.isInteger(count) || count < 1 || count > EXTRA_PROJECTS_PURCHASE_MAX) {
+      setProjQtyError(true);
+      return Promise.resolve();
+    }
+    setProjQtyError(false);
+    return act(async () => {
+      const quote = await api.billingQuote({ kind: InvoiceKind.EXTRA_PROJECT, qty: count });
+      setPending({
+        title: t('billing:quote.projectsTitle', { count }),
+        amountText: t('billing:quote.projectsAmount', { amount: kes(quote.amountKes) }),
+        confirm: () => api.billingBuyExtraProjects(count),
+      });
+    });
+  };
+
+  /** Saves the purchased count: any value while TRIALING, lowering only afterwards (the server decides). */
+  const saveProjects = (value: number | null, limit: number, message: string) => {
+    if (value === null || !Number.isInteger(value) || value < 0 || value > limit) {
+      setProjSetError(message);
+      return Promise.resolve();
+    }
+    setProjSetError(null);
+    return act(async () => {
+      await api.billingSetExtraProjects(value);
+      setProjSet(null);
+      await load();
     });
   };
 
@@ -336,6 +373,7 @@ export function Billing() {
                 <th scope="col" className={TH_NUM}>{t('billing:table.projects')}</th>
                 <th scope="col" className={TH_NUM}>{t('billing:table.seats')}</th>
                 <th scope="col" className={TH_NUM}>{t('billing:table.extraSeat')}</th>
+                <th scope="col" className={TH_NUM}>{t('billing:table.extraProject')}</th>
                 <th scope="col" className={TH}><span className="sr-only">{t('billing:table.actions')}</span></th>
               </tr>
             </thead>
@@ -354,6 +392,7 @@ export function Billing() {
                     <td className={TD_NUM}>{plan.maxProjects === null ? t('billing:table.unlimited') : formatInt(plan.maxProjects, locale)}</td>
                     <td className={TD_NUM}>{formatInt(plan.seatsPerProject, locale)}</td>
                     <td className={TD_NUM}>{kes(plan.extraSeatPriceKes)}</td>
+                    <td className={TD_NUM}>{kes(plan.extraProjectPriceKes)}</td>
                     <td className={TD}>
                       {trialing && !isCurrent && (
                         <Button writes loading={busy} onClick={() => void choosePlan(plan.id)}>{t('billing:actions.choose')}</Button>
@@ -415,6 +454,57 @@ export function Billing() {
           )}
         </Card>
       )}
+
+      <Card title={t('billing:extraProjects.title')} className="space-y-3">
+        <p className="text-sm text-ink-muted">{t('billing:extraProjects.price', { price: kes(current.extraProjectPriceKes) })}</p>
+        <p className="text-sm font-semibold text-ink">{t('billing:extraProjects.purchased', { n: formatInt(sub.extraProjects, locale) })}</p>
+        {trialing && <p className="text-sm text-ink">{t('billing:extraProjects.trialNote')}</p>}
+        <ReadOnlyReason />
+        {active && (
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-40">
+              <Field
+                id="project-qty"
+                label={t('billing:extraProjects.qty')}
+                error={projQtyError ? t('billing:extraProjects.qtyInvalid', { max: EXTRA_PROJECTS_PURCHASE_MAX }) : undefined}
+              >
+                <Input inputMode="numeric" value={projQty} onChange={(e) => setProjQty(e.target.value)} />
+              </Field>
+            </div>
+            <Button writes loading={busy} aria-label={t('billing:extraProjects.buyLabel')} onClick={() => void quoteProjects()}>
+              {t('billing:extraProjects.buy')}
+            </Button>
+          </div>
+        )}
+        {(trialing || sub.extraProjects > 0) && (
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="w-40">
+                <Field
+                  id="project-set"
+                  label={t(trialing ? 'billing:extraProjects.setLabel' : 'billing:extraProjects.lowerLabel')}
+                  error={projSetError ?? undefined}
+                >
+                  <Input inputMode="numeric" value={projSet ?? String(sub.extraProjects)} onChange={(e) => setProjSet(e.target.value)} />
+                </Field>
+              </div>
+              <Button
+                writes={!trialing}
+                loading={busy}
+                onClick={() => {
+                  const raw = westernDigits(projSet ?? String(sub.extraProjects)).trim();
+                  const value = /^[0-9]+$/.test(raw) ? Number(raw) : null;
+                  const limit = trialing ? EXTRA_PROJECTS_MAX : sub.extraProjects;
+                  void saveProjects(value, limit, t(trialing ? 'billing:extraProjects.setInvalid' : 'billing:extraProjects.lowerInvalid', { max: limit }));
+                }}
+              >
+                {t(trialing ? 'billing:extraProjects.save' : 'billing:extraProjects.lower')}
+              </Button>
+            </div>
+            {!trialing && <p className="text-xs text-ink-subtle">{t('billing:extraProjects.lowerNote')}</p>}
+          </div>
+        )}
+      </Card>
 
       <Card title={t('billing:invoices.title')} className="space-y-3">
         {invoices.length === 0 ? (

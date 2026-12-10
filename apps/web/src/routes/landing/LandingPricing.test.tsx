@@ -10,7 +10,7 @@ import { LandingPricing } from './LandingPricing';
 const SEED: BillingPlan[] = [
   { id: 'BASIC', monthlyPriceKes: 10000, annualPriceKes: 100000, maxProjects: 1, seatsPerProject: 3, extraSeatPriceKes: 2000, extraProjectPriceKes: 5000, monthlyPriceUsd: 0, annualPriceUsd: 0, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
   { id: 'PROFESSIONAL', monthlyPriceKes: 18000, annualPriceKes: 180000, maxProjects: 3, seatsPerProject: 3, extraSeatPriceKes: 2000, extraProjectPriceKes: 5000, monthlyPriceUsd: 0, annualPriceUsd: 0, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
-  { id: 'ENTERPRISE', monthlyPriceKes: 30000, annualPriceKes: 300000, maxProjects: null, seatsPerProject: 3, extraSeatPriceKes: 2000, extraProjectPriceKes: 5000, monthlyPriceUsd: 0, annualPriceUsd: 0, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
+  { id: 'ENTERPRISE', monthlyPriceKes: 30000, annualPriceKes: 300000, maxProjects: 5, seatsPerProject: 3, extraSeatPriceKes: 2000, extraProjectPriceKes: 5000, monthlyPriceUsd: 0, annualPriceUsd: 0, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
 ];
 
 const renderPricing = () => render(<MemoryRouter><LandingPricing /></MemoryRouter>);
@@ -57,11 +57,11 @@ describe('LandingPricing', () => {
     expect(screen.queryByText('Pay annually and get 2 months free.')).not.toBeInTheDocument();
   });
 
-  it('shows unlimited projects for enterprise', async () => {
+  it('shows the project limit of every plan, Enterprise included', async () => {
     stubPlans(SEED);
     renderPricing();
     await screen.findByText('KES 30,000');
-    expect(screen.getByText('Unlimited projects')).toBeInTheDocument();
+    expect(screen.getByText('Up to 5 projects')).toBeInTheDocument();
     expect(screen.getByText('1 project')).toBeInTheDocument();
     expect(screen.getByText('Up to 3 projects')).toBeInTheDocument();
     expect(screen.getAllByText('3 users per project')).toHaveLength(3);
