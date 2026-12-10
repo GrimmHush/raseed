@@ -1,43 +1,82 @@
 # Handover for the next agent
 
 Written 2026-12-04, after M4b (PR #6) and M5 (PR #7) merged to master; updated at the end of M6
-(PR #8, merged) and again at the end of M7 (PR #9, merged as c409355). Read this file first. The
+(PR #8, merged), at the end of M7 (PR #9, merged as c409355), and on 2026-12-10 after M8 and the
+first Railway deploy. Read this file first. The
 specification is `HANDOVER.md`: it is binding, and everything below explains how we have worked
 from it.
 
-## 1. Where the build stands
+## 1. Where the build stands (updated 2026-12-10)
 
-- **Merged to master:** M0, M1, M2, M3 (as M3a and M3b), M4 (as M4a and M4b), M5, M6 and M7
-  (pilot migration, hardening, performance, backup and deployment; PR #9, merge c409355).
-  `docs/M7-CLOSEOUT.md` is M7's record (D-056 to D-063). Every milestone in HANDOVER §16 is done.
-- **No Railway deploy in M7 (owner decision, 2026-12-04).** The client tests on the local
-  production stack behind a Cloudflare quick tunnel (D-062). It is live on the owner's workstation
-  with the pilot loaded: 647 items, 1,983 movements, ACTIVE until 2027-03-11. Railway is for
-  shipping (`docs/DEPLOY-RAILWAY.md`). Its first-deploy checks are listed in the close-out's
-  "Owed to you".
-- **Next: post-pilot work and shipping to Railway.** Expect the client's confirmed mapping files and
-  date answers, then transfer import (M7-e). Also pending: the platform audit table (M7-i), a web
-  CSP, and the shared rate-limit store before a second API instance (D-029).
-- **HANDOVER §17 is fully ticked.** Each tick carries its residue paragraph.
-- **Suites at M7 close:**
-  - shared 279, api unit 531, web 922, api e2e 1,067, guard 5, browser 12 (2,816 in all; plus the RTL lint's 15);
-  - lint, typecheck and build clean.
+- **Merged to master:** M0 to M7, the landing page and redesign (PR #11), and **M8, the partner
+  feedback** (PR #12, merge `5985637`). M8 covered:
+  - plans and prices: Enterprise up to 5 projects, extra projects on every plan, USD display prices;
+  - a currency per company;
+  - passwords: change, forced change of temporary passwords, MANAGEMENT reset, and forgot or reset by
+    email through Resend.
 
-  `docs/M7-CLOSEOUT.md` has the table and the commands.
+  `docs/M8-CLOSEOUT.md` is its record (D-067 to D-076), including "Owed to you" and "Known gaps". Since
+  then: the Railway runbook from the first live deploy (PR #13, D-077) and the release flow (PR #14).
+- **LIVE on Railway since 2026-12-10, at https://raseedstock.com** (www too).
+  - **Project `raseed`, region Amsterdam:** Postgres 16, `api` and `web`, built from GitHub.
+  - **Railway deploys from the `release` branch, not master.** Merging to master deploys nothing. A
+    release is `git push origin origin/master:release`, fast-forward only. `docs/OPERATIONS.md` §8 has
+    the steps: list the migrations, take a dump first if one ships, push, check `/api/health`. Each
+    service has watch patterns, so a docs-only release builds nothing.
+
+    That was confirmed with `daca6c6`. A release that changes code has **not yet been seen to
+    trigger a deploy**: confirm it at the first code release.
+  - **`TRUST_PROXY=3` on Railway** (D-077, measured).
+  - **Local client-review staging is retired.** It was stopped with `staging-down.sh`; its volume and
+    `out/staging/` are kept, and its data was copied to Railway: the pilot company and 1,983
+    movements, with the old logins.
+  - **The platform admin** is the owner's email. Its password is in git-ignored
+    `out/railway/platform-admin.txt`; the owner should move it to a password manager.
+  - **Spending limits:** alert at $15 a month, hard stop at $30.
+- **Email:** Resend is live, with domain `mail.raseedstock.com` (eu-west-1), sending as
+  `Raseed <no-reply@mail.raseedstock.com>`. DNS is on Hostinger. The root domain keeps `spf -all` and
+  DMARC reject.
+- **Payments:** Paystack in **TEST** mode. The webhook is
+  `https://raseedstock.com/api/billing/webhooks/paystack`. A card payment was tested end to end: the
+  pilot company bought +1 extra project, and the invoice is PAID. Going live needs Paystack's
+  business verification, then an `sk_live_` key. M-Pesa through Paystack is untested.
+- **Tools on the owner's machine:**
+  - Railway CLI, logged in, plus an SSH key registered for `railway ssh`;
+  - Resend CLI, logged in;
+  - the Hostinger MCP plugin, which edits DNS: its destructive operations need the owner's
+    permission each time.
+
+  Dashboard variable edits in Railway stay STAGED until Deploy is pressed (`docs/DEPLOY-RAILWAY.md` §11).
+- **CI** runs on pull requests only and skips docs-only PRs. It takes about 15 minutes per run against
+  GitHub's free private-repo minutes, and the owner watches those minutes and Railway usage. **Batch
+  work into milestone-sized PRs**, not one per checklist item.
+- **Next: work through `docs/raseed-checklists/`**, starting with the ship blockers: audit gaps 2–6
+  in `00-AUDIT.md`. That means error tracking and JSON logs (16), uptime monitoring (16), Railway
+  backups with a restore drill (17), and a web CSP (10). Do them as one milestone, a plan through
+  superpowers:writing-plans and then subagent-driven development, before real customers.
+- **Waiting on the owner:**
+  - an answer from Paystack, and the Egypt and Turkey payments question: Paystack can't cover those
+    countries; a merchant of record such as Paddle or Polar is the likely route, and it depends on
+    where the company is registered;
+  - a trademark check on the name "Raseed": billing products with the same name exist in India and
+    Pakistan;
+  - ruling T9-e (can MANAGEMENT reset another MANAGEMENT?);
+  - the partner's sales-summary draft;
+  - which PDF viewer showed the broken manual glyphs.
 
 ## 2. Where to read
 
 | What | Where |
 |---|---|
 | The spec (binding) | `HANDOVER.md`: §16 build order, §17 acceptance checklist, §18 open questions, §19 working agreements |
-| Every design decision, newest first | `docs/DECISIONS.md`: D-001 to D-063, each with its consequences |
-| Per-milestone record: delivered, rulings, client questions, known gaps, deferred | `docs/M0-RULINGS.md`, `docs/M1-CLOSEOUT.md` … `docs/M7-CLOSEOUT.md` |
+| Every design decision, newest first | `docs/DECISIONS.md`: D-001 to D-077, each with its consequences |
+| Per-milestone record: delivered, rulings, client questions, known gaps, deferred | `docs/M0-RULINGS.md`, `docs/M1-CLOSEOUT.md` … `docs/M8-CLOSEOUT.md` |
 | Operating a deployment: roles, backups, restore, logs, perf, local staging | `docs/OPERATIONS.md` (`docs/OPERATIONS-M6.md` is M6's older note) |
 | Deploying to Railway | `docs/DEPLOY-RAILWAY.md` |
 | Implementation plans (with binding amendments) | `docs/superpowers/plans/` |
 | Client source workbooks | `docs/source/` |
 
-Before you plan the next milestone, read `docs/M7-CLOSEOUT.md`: its "Owed to you", "Known gaps"
+Before you plan the next milestone, read `docs/M8-CLOSEOUT.md` (and `docs/M7-CLOSEOUT.md`): its "Owed to you", "Known gaps"
 and "What is deferred" sections.
 
 ## 3. Stack and layout
