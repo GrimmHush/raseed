@@ -1,9 +1,14 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA, type VitePWAOptions } from 'vite-plugin-pwa';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
 import { fileURLToPath } from 'node:url';
 import { CONTENT_SECURITY_POLICY, SECURITY_HEADERS } from './security-headers';
+import { assertEuSentryDsn } from './sentry-dsn';
+
+// Sentry's EU region only (D-079): a DSN on another host fails the build. The Docker build passes the DSN in
+// the environment; loadEnv also reads an apps/web/.env.production, should one ever hold it.
+assertEuSentryDsn(loadEnv('production', fileURLToPath(new URL('.', import.meta.url)), 'VITE_SENTRY_DSN').VITE_SENTRY_DSN);
 
 // Source maps exist only to be uploaded to Sentry (M9, checklist 16): built hidden, uploaded, then deleted
 // from dist. Without the upload token no map is built. scripts/check-no-sourcemaps.mjs enforces it.
