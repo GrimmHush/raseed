@@ -7,6 +7,32 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-077 — `TRUST_PROXY=3` on Railway, measured (first deploy)
+
+**Date:** 2026-12-10
+**Status:** Decided. It amends D-060's "Railway: 2", which was reasoned, not measured.
+
+**Context.** D-060 set 2 for Railway: Railway's edge, then Caddy. It left the value for the first
+deploy to verify with `docs/DEPLOY-RAILWAY.md` §5 step 4. That check ran on 2026-12-10 against the
+live `raseed` project (Amsterdam). It signed in and changed the locale with a forged
+`X-Forwarded-For: 198.51.100.9`, then read the audit IP.
+
+**Decision.** **Railway runs with `TRUST_PROXY=3`.**
+- At 2, every row recorded a Railway edge address (`152.233.x.x`), different on each request. Every
+  client would have shared rate-limit buckets keyed on edge addresses, and the audit log would have
+  shown no client.
+- At 3, the row recorded the workstation's public IP, and the forged value was ignored.
+- So Railway's edge counts as two hops, plus Caddy as the third.
+
+**Consequences.**
+- The runbook's variables table and §5 step 4 say 3.
+- `.env.example` and the local stacks keep 2, because local staging and the smoke test have no
+  Railway edge (D-060, D-062).
+- Re-run §5 step 4 on every new Railway environment, and after any change of edge, CDN or proxy.
+  Railway can change its edge without notice, so re-check after Railway networking announcements.
+
+---
+
 ## D-076 — A password change signs out every other device (M8, R10)
 
 **Date:** 2026-12-10
@@ -624,7 +650,8 @@ dump restored where those roles do not exist fails half-way (Review Focus 5).
 
 **Date:** 2026-12-04
 **Status:** Decided. It amends D-007, D-008 and D-029's "Railway: 1 hop". The value 2 was measured for
-the tunnel. It is reasoned, not measured, for Railway.
+the tunnel. It is reasoned, not measured, for Railway. **Superseded for Railway by D-077: the
+measured value there is 3.**
 
 **Context.** D-007 and D-008 set `TRUST_PROXY` to the real hop count, and their text says
 "Railway = 1", for a single API service behind Railway's edge. M7 put Caddy in front of the API
