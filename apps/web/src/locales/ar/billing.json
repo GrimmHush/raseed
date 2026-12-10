@@ -56,7 +56,7 @@
   "plans": {
     "BASIC": "الأساسية",
     "PROFESSIONAL": "الاحترافية",
-    "ENTERPRISE": "المؤسسية"
+    "ENTERPRISE": "المؤسسات"
   },
   "interval": {
     "MONTHLY": "شهري",
