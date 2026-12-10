@@ -157,7 +157,7 @@ describe('password-change gate (M8 Task 9): route inventory', () => {
     await auth(http().patch('/me/locale'), tokens.STOREKEEPER).send({ locale: 'ar' }).expect(200);
     // Past the gate: the forged user's hash is not a real one, so the current password is wrong.
     const change = await auth(http().post('/auth/change-password'), tokens.STOREKEEPER).send({ currentPassword: PASSWORD, newPassword: 'another long passphrase' });
-    expect(change.body.code).not.toBe(ERROR_CODES.PASSWORD_CHANGE_REQUIRED);
+    expect({ status: change.status, body: change.body }).toEqual({ status: 401, body: { code: ERROR_CODES.WRONG_CURRENT_PASSWORD } });
     await auth(http().post('/auth/logout'), tokens.STOREKEEPER).expect(204);
   });
 });
