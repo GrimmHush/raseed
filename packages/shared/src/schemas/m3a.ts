@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import {
   AssetCondition,
+  Currency,
   HIDEABLE_ISSUE_FIELDS,
   ProjectListKind,
   type AssetConditionValue,
+  type CurrencyValue,
   type ProjectListKindValue,
 } from '../enums';
 import { QTY_DP, UNIT_COST_DP } from '../money';
@@ -18,6 +20,8 @@ export const updateCompanySchema = z.object({
     .trim()
     .refine(isValidTimeZone, { message: 'Unknown timezone' })
     .optional(),
+  /** M8 R7: only while the company has no movements (CURRENCY_LOCKED after). */
+  currency: z.enum(Object.values(Currency) as [CurrencyValue, ...CurrencyValue[]]).optional(),
   backdateLimitDays: z.number().int().min(0).max(365).optional(),
   expiryAlertDays: z.number().int().min(1).max(365).optional(),
   transferOverdueDays: z.number().int().min(1).max(90).optional(),

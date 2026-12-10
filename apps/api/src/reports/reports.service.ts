@@ -11,6 +11,7 @@ import {
   isPeriodReport,
   zonedDayBounds,
   type AuditListQuery,
+  type CurrencyValue,
   type Decimal,
   type LocaleValue,
   type ReportQuery,
@@ -185,6 +186,12 @@ export class ReportsService {
   async companyDay(instant: string): Promise<string> {
     const { timezone } = await this.prisma.db.company.findFirstOrThrow({ select: { timezone: true } });
     return dayInZone(instant, timezone);
+  }
+
+  /** M8 R7: the label the company's amounts carry, for the Excel export. */
+  async companyCurrency(): Promise<CurrencyValue> {
+    const { currency } = await this.prisma.db.company.findFirstOrThrow({ select: { currency: true } });
+    return currency as CurrencyValue;
   }
 
   async run(id: ReportIdValue, query: ReportQuery, locale: LocaleValue): Promise<ReportResult> {

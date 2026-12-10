@@ -1,10 +1,16 @@
 import { useMemo, useRef } from 'react';
 import type {
+  ChangePasswordInput,
+  ForgotPasswordInput,
+  ResetPasswordInput,
+  ResetPasswordResult,
   BillingPlan,
   BillingQuote,
   BillingQuoteQuery,
   BillingSummary,
   CheckoutInput,
+  ExtraProjectsPurchaseInput,
+  ExtraProjectsSetInput,
   ExtraSeatsPurchaseInput,
   Invoice,
   PayInvoiceInput,
@@ -21,6 +27,7 @@ import type {
   CreateCategoryInput,
   CreateFieldDefinitionInput,
   CustomFieldEntityValue,
+  CurrencyValue,
   FieldDefinitionDto,
   ImportJobDto,
   ImportJobListItem,
@@ -45,8 +52,8 @@ import type {
   UpdateItemInput,
   UpdateUserInput,
 } from '@raseed/shared';
-import { useAuth } from '../auth/AuthProvider';
-import { REQUEST_TIMEOUT_MS, withTimeout, type DownloadedFile, type FetchOptions } from './client';
+import { useAuth, type Session } from '../auth/AuthProvider';
+import { REQUEST_TIMEOUT_MS, apiFetch, withTimeout, type DownloadedFile, type FetchOptions } from './client';
 
 /** How a column's values are shown (D-030). The web formats; it never computes. */
 export type ReportColumnKind = 'text' | 'qty' | 'money' | 'percent' | 'date' | 'datetime' | 'int';
@@ -118,6 +125,8 @@ export interface Project {
 export interface ProjectUsage {
   used: number;
   max: number | null;
+  /** Projects bought beyond the plan's own limit (M8); `max` already includes them. */
+  extraProjects?: number;
 }
 
 export interface ProjectList {
@@ -427,13 +436,15 @@ export interface ItemCardParams {
 
 /** The part of GET /me a screen reads. The back-dating limit lets a date input bound itself; the server's refusal stays the guarantee. */
 export interface Me {
-  company: { backdateLimitDays: number };
+  company: { backdateLimitDays: number; /** Absent from an older server. */ currency?: CurrencyValue };
 }
 
 /** GET and PATCH /company: the name and the settings every day computation reads. */
 export interface CompanySettings {
   name: string;
   timezone: string;
+  /** Absent from an older server: read as KES. */
+  currency?: CurrencyValue;
   backdateLimitDays: number;
   expiryAlertDays: number;
   transferOverdueDays: number;
@@ -617,6 +628,11 @@ export interface ReceiveTransferBody {
 export function createApi(fetcher: Fetcher) {
   return {
     me: () => fetcher<Me>('/me'),
+    /**
+     * M8 Task 9/10: the signed-in user's own change. Answers like login (a new token for this device; the
+     * refresh cookie is set by the same response); a wrong current password is 401 WRONG_CURRENT_PASSWORD.
+     */
+    changePassword: (input: ChangePasswordInput) => fetcher<Session>('/auth/change-password', json('POST', input)),
     // M6 billing (D-050 to D-052, D-054). The server decides every rule; these only send and receive.
     billingPlans: () => fetcher<{ plans: BillingPlan[] }>('/billing/plans'),
     billingSummary: () => fetcher<BillingSummary>('/billing/summary'),
@@ -626,6 +642,8 @@ export function createApi(fetcher: Fetcher) {
     billingCheckout: (input: CheckoutInput) => fetcher<Invoice>('/billing/checkout', json('POST', input)),
     billingUpgrade: (input: UpgradeInput) => fetcher<Invoice>('/billing/upgrade', json('POST', input)),
     billingBuyExtraSeats: (input: ExtraSeatsPurchaseInput) => fetcher<Invoice>('/billing/extra-seats', json('POST', input)),
+    billingBuyExtraProjects: (qty: number) => fetcher<Invoice>('/billing/extra-projects', json('POST', { qty } satisfies ExtraProjectsPurchaseInput)),
+    billingSetExtraProjects: (extraProjects: number) => fetcher<{ extraProjects: number }>('/billing/extra-projects', json('PUT', { extraProjects } satisfies ExtraProjectsSetInput)),
     billingChangePlan: (input: PlanChangeInput) => fetcher<BillingSummary>('/billing/plan', json('POST', input)),
     billingCancel: () => fetcher<BillingSummary>('/billing/cancel', json('POST', { confirm: true })),
     billingRequestExport: () => fetcher<BillingSummary>('/billing/export-request', json('POST', {})),
@@ -657,6 +675,8 @@ export function createApi(fetcher: Fetcher) {
     // These two POST with no body and answer 201 (NestJS's POST default), with the same shape as an update.
     deactivateUser: (id: string) => fetcher<UserChange>(`/users/${id}/deactivate`, { method: 'POST' }),
     reactivateUser: (id: string) => fetcher<UserChange>(`/users/${id}/reactivate`, { method: 'POST' }),
+    /** M8 Task 9 (R8): MANAGEMENT's reset of another user. The temporary password is answered once, never stored here. */
+    resetUserPassword: (id: string) => fetcher<ResetPasswordResult>(`/users/${id}/reset-password`, { method: 'POST' }),
     listCategories: () => fetcher<Category[]>('/catalog/categories'),
     listItems: (params: ItemListParams = {}) => fetcher<ItemPage>(`/catalog/items${qs({ ...params })}`),
     getItem: (id: string) => fetcher<ItemDetail>(`/catalog/items/${id}`),
@@ -770,3 +790,9 @@ export function useApi(): Api {
   // Options are passed only when given, so a call without them looks exactly as it always did.
   return useMemo(() => createApi((path, init, options) => (options ? latest.current(path, init, options) : latest.current(path, init))), []);
 }
+
+/** M8 Task 12: the two public password-reset calls. No session exists, so they bypass authedFetch. Always 202 / 204. */
+export const publicApi = {
+  forgotPassword: (input: ForgotPasswordInput) => apiFetch<unknown>('/auth/forgot-password', { method: 'POST', body: JSON.stringify(input) }),
+  resetPassword: (input: ResetPasswordInput) => apiFetch<void>('/auth/reset-password', { method: 'POST', body: JSON.stringify(input) }),
+};

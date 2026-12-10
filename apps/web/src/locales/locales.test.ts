@@ -67,6 +67,17 @@ const pluralBases = (obj: Record<string, unknown>) =>
   [...new Set(flatten(obj).filter((k) => PLURAL_SUFFIX.test(k)).map((k) => k.replace(PLURAL_SUFFIX, '')))];
 
 describe('locale catalogues', () => {
+  it('uses one Arabic term per concept', () => {
+    const files = import.meta.glob('./ar/*.json', { eager: true, import: 'default' }) as Record<string, Record<string, unknown>>;
+    expect(Object.keys(files).length).toBeGreaterThan(0);
+    const offenders = Object.entries(files).flatMap(([file, cat]) =>
+      leaves(cat)
+        .filter(([, v]) => typeof v === 'string' && /المؤسسية|قيد النقل/.test(v))
+        .map(([k, v]) => `${file} ${k}: ${v}`),
+    );
+    expect(offenders).toEqual([]);
+  });
+
   // Plural forms differ by language (English has two, Arabic six), so parity is
   // on the key with its plural suffix removed; the next test checks each form set.
   it.each(pairs)('%s has identical keys in both languages', (_name, en, ar) => {

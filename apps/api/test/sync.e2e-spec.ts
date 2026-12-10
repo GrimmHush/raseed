@@ -120,6 +120,17 @@ describe('sync commands', () => {
     c = await setupCompany('a');
   });
 
+  it('a RECEIPT queued before the company currency changed is accepted after it, amount unchanged (M8 R7)', async () => {
+    const queued = receiptCmd('10');
+    await http().patch('/company').set('authorization', `Bearer ${c.mgmt.token}`).send({ currency: 'EGP' }).expect(200);
+    const res = await sync([queued], c.skA.token).expect(200);
+    expect((res.body.results as SyncResult[])[0]).toMatchObject({ status: 'APPLIED' });
+    const m = await ctx.owner.movement.findFirstOrThrow({ where: { companyId: c.companyId } });
+    expect(m.unitPrice?.toFixed(0)).toBe('800');
+    // The first movement now locks the currency.
+    await http().patch('/company').set('authorization', `Bearer ${c.mgmt.token}`).send({ currency: 'USD' }).expect(409);
+  });
+
   it('applies commands in order, each judged on its own: receipt 10, issue 4, issue 20 leaves 6', async () => {
     const batch = [receiptCmd('10'), issueCmd('4'), issueCmd('20')];
     const res = await sync(batch, c.skA.token).expect(200);
@@ -426,17 +437,18 @@ describe('sync commands', () => {
   it('a session failure inside a later command refuses the request with 401; earlier commands stay applied', async () => {
     const real = TenantSessionCheck.verify.bind(TenantSessionCheck);
     let calls = 0;
-    // Call 1 is the pre-loop check, call 2 command 1's transaction, call 3 command 2's.
+    // Call 1 is the interceptor's pre-check (M8 Task 9), call 2 the pre-loop check, call 3 command 1's
+    // transaction, call 4 command 2's.
     const spy = jest.spyOn(TenantSessionCheck, 'verify').mockImplementation(async (db, auth) => {
       calls += 1;
-      if (calls === 3) throw DomainException.unauthenticated(ERROR_CODES.SESSION_REPLACED);
+      if (calls === 4) throw DomainException.unauthenticated(ERROR_CODES.SESSION_REPLACED);
       return real(db, auth);
     });
     try {
       const batch = [receiptCmd('10'), receiptCmd('5'), receiptCmd('1')];
       const res = await sync(batch, c.skA.token).expect(401);
       expect(res.body.code).toBe(ERROR_CODES.SESSION_REPLACED);
-      expect(calls).toBe(3);
+      expect(calls).toBe(4);
       expect(await qtyOf()).toBe('10');
       expect((await syncRows()).map((r) => r.id)).toEqual([batch[0]!.id]);
       // The retry, with the session good again, answers DUPLICATE for command 1 and applies the rest.

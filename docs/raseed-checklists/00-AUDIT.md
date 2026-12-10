@@ -1,0 +1,100 @@
+# Audit: Raseed against these checklists
+
+Snapshot of `master` at `ca0ddb0`, 2026-12-07, after M7. Every milestone in HANDOVER §16 is merged and §17 is fully ticked. This file records what the checklists ask for that the code already does, and what is still missing. It is a starting point for planning, not a substitute for running each checklist's **Verify before done** section.
+
+Method: read `docs/AGENT-HANDOVER.md`, `docs/M7-CLOSEOUT.md` (Owed to you, Known gaps), `docs/DECISIONS.md`, CI, and spot-checked the code. Items not listed below were not checked individually.
+
+## Already strong (evidence in the repo)
+
+| Area | What is in place | Where |
+|---|---|---|
+| Tenancy | FORCE RLS, `raseed_app` role with NOBYPASSRLS, tenant transaction per request, CI asserts the owner cannot bypass RLS, cross-tenant FK tests | `apps/api/src/tenancy/`, `test/rls.e2e-spec.ts`, `test/tenant-isolation.e2e-spec.ts`, `test/cross-tenant-fk.e2e-spec.ts`, `ci.yml` |
+| Ledger integrity | Append-only ledger enforced by the database, valuation replay as a pure function, deterministic movement order | `test/append-only.e2e-spec.ts`, `src/valuation/replay.ts`, `movement-order.ts` |
+| Read-only enforcement | Every route classified; a route-inventory test proves writes and exports are refused | `billing/subscription-access.decorators.ts`, `test/subscription-readonly.e2e-spec.ts` |
+| PDF rendering | JavaScript disabled, every non-`data:` request aborted (blocks SSRF), HTML escaped, `<bdi>` for bidi | `reports/pdf/browser-pool.ts`, `report.template.ts` |
+| Excel exports | Text written as strings, never formulas | `reports/excel.renderer.ts` |
+| Passwords | argon2id at the OWASP baseline (19 MiB, t=2, p=1) | `auth/password.service.ts` |
+| Sessions | Single active device via `sessionVersion`, access and refresh secrets separate, algorithm pinned | `auth/token.service.ts`, `auth.service.ts` |
+| Boot safety | Production refuses dev-shaped secrets, http origins, `TRUST_PROXY=0`, fake payments | D-058, `test/boot-guard.e2e-spec.ts` |
+| HTTP security | helmet on the API; HSTS, nosniff, frame and referrer headers on the web origin | `test/security-headers.e2e-spec.ts`, `test/http-security.e2e-spec.ts`, `apps/web/Caddyfile` |
+| Rate limiting | Auth throttling, separate bucket for public plans | `auth/auth.throttle.ts`, `test/auth-throttle.e2e-spec.ts`, D-064 |
+| Offline sync | Idempotent command ledger, read-only pause, stuck-command rule, browser offline test | `sync/`, `e2e/m5-offline.spec.ts` |
+| Payments | Provider seam, signed webhooks over raw body, idempotent by event, deadlock-safe lock order | D-052, `test/payments*.e2e-spec.ts` |
+| i18n and RTL | Logical-CSS lint in CI, key parity tests, six Arabic plural forms, Western digits, `<bdi>` widely | `scripts/check-logical-css.mjs`, `locales/locales.test.ts` |
+| Item card | Cursor pagination on the ledger | `movements/item-card.service.ts` |
+| PWA | Update banner that protects dirty forms, `storage.persist()` | `apps/web/src/pwa/` |
+| Backups | `backup.sh`, `restore.sh`, a scripted restore drill | `scripts/`, D-061, `docs/OPERATIONS.md` |
+| CI | Lint, typecheck, unit, API e2e on real Postgres, browser e2e, production build, both Docker images | `.github/workflows/ci.yml` |
+| Pilot migration | Reports and excludes, never fixes silently | D-056, `scripts/migrate-pilot.ts` |
+
+## Gaps
+
+### Priority 1: before shipping to Railway with the pilot client
+
+| # | Gap | Checklist | Notes |
+|---|---|---|---|
+| 1 | No way for a user to change their own password, and no "forgot password" | 08 | The pilot's stores manager is stuck on a temporary password (M7 T3-a). Needed before handover, not only for GA. **Done in M8** (branch `m8-partner-feedback`, final review pending): self-service change, forced first-login change, MANAGEMENT reset, and forgot-password by email (`991e193`, `267870a`, `d58f828`, `fe7c5c1`, `f7377e4`, `c03315a`, `c655cc6`, `4952a7a`; D-074, D-075, D-076). The live Resend send waits on the domain. |
+| 2 | No error tracking (Sentry or similar) and logs are Nest's default text format | 16 | On Railway, an exception is invisible unless someone reads logs. Add error tracking with PII scrubbing and JSON logs with the existing request ID. |
+| 3 | No uptime or synthetic monitoring | 16 | Add when the Railway deploy exists: API `/health`, web, webhook endpoint. |
+| 4 | Railway first-deploy checks not done | 17, 20 | Hop count, Postgres major, volume backups and the restore walk-through, private network, first `pg_dump` (M7 "Owed to you" 2.4). |
+| 5 | Local staging has no backups | 17 | The client's test data lives on one Docker volume (M7 known gap). A scheduled `pg_dump` closes it. |
+| 6 | No Content-Security-Policy on the web origin | 10 | Known gap. Vite's build plus `registerSW.js` as a file allows a hash-free `script-src 'self'`; test the service worker registration under the policy. |
+
+### Priority 2: before public signups (general availability)
+
+| # | Gap | Checklist | Notes |
+|---|---|---|---|
+| 7 | No 2FA, including for the platform admin | 08 | Platform admin first: it can see every company. |
+| 8 | No per-account failed-login counter; rate-limit store is in memory | 08, 10 | Must be shared (Redis or Postgres) before a second API instance (D-029). |
+| 9 | No signup abuse protection (CAPTCHA/Turnstile, email or phone verification) | 10, 21 | Prevents trial farming once signup is public. |
+| 10 | No breached-password check | 08 | HIBP k-anonymity range API, no personal data leaves. |
+| 11 | No Terms of Service, Privacy Policy, DPA, subprocessor list | 15 | Also the ODPC registration question and Q8 (VAT, eTIMS). Owner and lawyer items. |
+| 12 | Platform audit table deferred | 09, 24 | Platform sign-ins exist only in logs (M7-i, D-063). |
+| 13 | Tenancy tests are hand-written per endpoint | 09, 18 | The read-only suite already enumerates routes. Reuse that inventory so every new endpoint is automatically tested for cross-tenant and cross-project access. |
+| 14 | No automated accessibility tests | 02, 18 | Add `@axe-core/playwright` to the existing browser suite, both languages. |
+| 15 | No dependency or secret scanning | 10, 20 | Dependabot or Renovate, `pnpm audit` in CI, gitleaks on history and PRs. |
+| 16 | Paystack unverified against a live sandbox | 13 | Plus the webhook signature scheme decision. |
+| 17 | Plan seed overwrites prices on every deploy | 13 | Known gap; decide whether prices stay in code or move to admin-managed DB values. |
+| 18 | Status page and support channels not set up | 16, 21 | WhatsApp support number, help centre, status page. |
+
+### Priority 3: strengthen over time
+
+| # | Gap | Checklist | Notes |
+|---|---|---|---|
+| 19 | No property-based tests for valuation | 11, 18 | fast-check over random receipt/issue/void/back-date sequences: no negative stock, replay equals incremental. Cheap, high value. |
+| 20 | Refresh tokens are stateless JWTs without rotation or reuse detection | 08 | Mitigated by `sessionVersion` and single-device sessions. Record the trade-off as a D-entry; revisit if tokens are ever stolen in practice. |
+| 21 | No DB-level `statement_timeout` | 04 | Transaction timeouts exist per route; a role-level statement timeout is a backstop. |
+| 22 | First save on a bulk-unvalued 10k ledger takes about 9.4 s | 04 | Known gap; only after SQL bulk inserts. |
+| 23 | No OpenAPI spec | 12 | Low priority while the only client is the PWA and schemas are shared. Useful if integrations come. |
+| 24 | No `security.txt` | 10 | Five-minute fix once the domain (Q7) exists. |
+| 25 | No Android install prompt or iOS install guide | 05 | Helps storekeepers get the app onto their home screens. |
+| 26 | Ageing toolchain | 19, 24 | ESLint 8 is end-of-life; React 19, NestJS 11, Prisma 6.x latest, Vite 7 available. Plan upgrades between milestones, one at a time. |
+| 27 | No product analytics | 22 | Activation and conversion metrics matter once there is more than one tenant. |
+| 28 | Native Arabic review of strings from M4a to M7 | 06 | Welcome, not blocking (D-029). |
+
+### Added 2026-12-10: business partner's feedback on the Arabic manual
+
+Checked against the code on 2026-12-10 (`ca0ddb0`). Gap 1 above already covers password change and reset; the feedback adds a forced change of the temporary password at first login.
+
+**Status after M8** (branch `m8-partner-feedback`, commits `2f3a930..4952a7a`, final review pending):
+- gaps 1, 29–31, 33 and 34 are done;
+- gap 35 is mostly done;
+- gaps 32, 36 and 37 are still open.
+
+Details are in `docs/M8-CLOSEOUT.md`.
+
+| # | Gap | Checklist | Notes |
+|---|---|---|---|
+| 29 | ENTERPRISE is unlimited; it should be capped at 5 projects at the same 30,000 KES, and every plan should be able to buy extra projects (5,000 KES/month each) on the Billing page | 09, 13 | Modelled on extra seats: price column, prorated invoice kind, company counter, `assertCanAddProject` counts it. No grandfathering (not live, owner 2026-12-10). Owner: annual multiplier. **Done in M8**: ENTERPRISE `maxProjects` 5; extra projects on every plan at 5,000 KES, bought, lowered and renewed like seats; annual 12× (`0f2b318`, `ebc70f0`, `1eb2e33`, `cb24d25`, `40e4041`, `c2a9124`; D-067 to D-071). |
+| 30 | Prices exist only in KES; the partner wants USD shown ("or the equivalent in local currency"): $75/$140/$230 a month, $40 extra project, $15 extra user | 13, 23 | The USD list matches the KES prices at about 129 KES/USD. Showing it is small; real USD billing waits on Paystack (gap 32). **Done in M8**: USD on the landing page (no KES) and `≈ $` on Billing; every invoice stays in KES (`0f2b318`, `43109ec`, `6d24e6f`; D-072). Real USD billing is still gap 32. |
+| 31 | Currency is hardcoded to KES («سعر الوحدة (شلن)», `amountKes`) | 01, 06 | A per-company currency (KES, EGP, TRY, USD) for labels, PDFs and exports; no conversion inside a company. Timezone per company too. **Done in M8**: `companies.currency` (KES, EGP, TRY, USD) for labels, PDFs and Excel, locked after the first movement, no conversion (`d8b0623`, `d8e08d8`, `50b5481`; D-073). Timezone was already per company (D-024). |
+| 32 | Payments only in KES through a Kenyan Paystack account; M-Pesa is Kenya-only | 13 | Test Egyptian and Turkish cards; confirm USD with Paystack or add a second provider. Owner decision on invoice currency. |
+| 33 | Temporary password is never forced to change | 08 | Add `mustChangePassword`; together with gap 1 this needs Resend for reset email. **Done in M8**: `mustChangePassword` with the API gate and the forced web screen (`991e193`, `d58f828`, `006acb2`, `fe7c5c1`; D-074). |
+| 34 | Terms differ: «المؤسسات»/«المؤسسية» and «قيد الشحن»/«قيد النقل» | 06 | Inconsistent in the manual and in `locales/ar` («قيد النقل» once). **Done in M8**: «المؤسسات» and «قيد الشحن» everywhere, with a test banning the other forms (`0dc90a4`). The manual was updated in Task 14. |
+| 35 | Manual fixes: broken glyphs on the cover and TOC, desktop sentence, offline on desktop, Users screen view-only for STORES_MANAGER, password section, new prices | 05, 06, 07, 09, 21 | Source in `out/manual/src/` (git-ignored). The app already does what the manual should say about desktop, offline and view-only. **Mostly done in M8 (Task 14, git-ignored)**: terms, the desktop sentence, offline on a computer, Users for viewing only, the password section with new screenshots, USD prices, and the currency note. The cover/TOC glyph defect was not reproduced (clean in pdfium and pdf.js; no system-font fallback), so the partner needs to name the viewer. |
+| 36 | Short sales summary (3 to 4 pages) for the first prospect | 21, 23 | The partner's draft has to be reviewed against what the app actually does. |
+| 37 | Selling in Egypt and Turkey | 15, 21, 23 | Egypt PDPL 151/2020 and Turkey KVKK, trademark in Turkey, support coverage, a possible Turkish language. Owner and lawyer items. |
+
+## Open owner and client decisions (not code)
+
+HANDOVER §18 Q1 to Q8 (Q4 Paystack chosen, merchant account pending; Q7 product name and domain blocks several items above), confirmations of D-035 to D-063, the pilot mapping files, the 119 excluded rows, and a stable staging URL. Full list: `docs/AGENT-HANDOVER.md` §7 and `docs/M7-CLOSEOUT.md` "Owed to you".

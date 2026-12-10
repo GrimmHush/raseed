@@ -6,6 +6,7 @@ import {
   SYNC_RETURNABLE_DAYS,
   SYNC_RETURNABLE_PER_PROJECT,
   subscriptionWritable,
+  type CurrencyValue,
   type SyncReference,
 } from '@raseed/shared';
 import { SubscriptionService } from '../billing/subscription.service';
@@ -50,7 +51,7 @@ export class SyncReferenceService {
     const { role } = currentTenant();
 
     const company = await db.company.findFirstOrThrow({
-      select: { name: true, timezone: true, backdateLimitDays: true, hiddenIssueFields: true },
+      select: { name: true, timezone: true, currency: true, backdateLimitDays: true, hiddenIssueFields: true },
     });
     const items = await db.item.findMany({
       where: { active: true },
@@ -78,7 +79,7 @@ export class SyncReferenceService {
     return {
       asOf: asOf.toISOString(),
       writable: subscription !== null && subscriptionWritable(subscription.status),
-      company,
+      company: { ...company, currency: company.currency as CurrencyValue },
       projects,
       projectLists: Object.fromEntries(lists),
       items: items.map((i) => ({ ...i, customFields: (i.customFields as Record<string, string | null> | null) ?? null })),

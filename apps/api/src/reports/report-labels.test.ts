@@ -18,6 +18,15 @@ describe('audit action labels', () => {
   });
 });
 
+describe('currency labels', () => {
+  it('names every currency in both languages: the ISO code in English, the local word in Arabic', () => {
+    expect(reportLabels(Locale.EN).currency).toEqual({ KES: 'KES', EGP: 'EGP', TRY: 'TRY', USD: 'USD' });
+    expect(reportLabels(Locale.AR).currency).toEqual({ KES: 'شلن', EGP: 'جنيه', TRY: 'ليرة', USD: 'دولار' });
+    expect(reportLabels(Locale.AR).words.currency).toBe('العملة');
+    expect(reportLabels(Locale.EN).words.currency).toBe('Currency');
+  });
+});
+
 describe('item card PDF labels', () => {
   const webMovements = (locale: string) =>
     JSON.parse(readFileSync(join(__dirname, '../../../web/src/locales', locale, 'movements.json'), 'utf8')) as {

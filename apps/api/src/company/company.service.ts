@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import type { UpdateCompanyInput } from '@raseed/shared';
+import { ERROR_CODES, type UpdateCompanyInput } from '@raseed/shared';
+import { DomainException } from '../common/errors/domain.exception';
+import { EntitlementsService } from '../entitlements/entitlements.service';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
@@ -8,6 +10,7 @@ import { currentTenant } from '../tenancy/tenant-context';
 const COMPANY_SELECT = {
   name: true,
   timezone: true,
+  currency: true,
   backdateLimitDays: true,
   expiryAlertDays: true,
   transferOverdueDays: true,
@@ -23,6 +26,7 @@ export class CompanyService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly entitlements: EntitlementsService,
   ) {}
 
   get() {
@@ -32,6 +36,18 @@ export class CompanyService {
   /** Audited inside the request transaction with the changed fields only, before and after. */
   async update(input: UpdateCompanyInput) {
     const { companyId } = currentTenant();
+    // R7: the currency is a label with no conversion, so it may change only while the company has no
+    // movements. The company lock serialises concurrent settings updates; movement creation does not
+    // take it (T7-a), and a movement committing concurrently is harmless because the currency is only
+    // a label and no amount is converted.
+    if (input.currency !== undefined) {
+      await this.entitlements.lockCompany();
+      const current = await this.prisma.db.company.findFirstOrThrow({ select: { currency: true } });
+      if (input.currency !== current.currency) {
+        const movements = await this.prisma.db.movement.count();
+        if (movements > 0) throw DomainException.conflict(ERROR_CODES.CURRENCY_LOCKED, { movements });
+      }
+    }
     const before = await this.get();
     const after = await this.prisma.db.company.update({ where: { id: companyId }, data: input, select: COMPANY_SELECT });
     const changed = (Object.keys(input) as (keyof UpdateCompanyInput)[]).filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]));

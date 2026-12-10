@@ -107,6 +107,8 @@ export class UsersService {
           name: input.name,
           ...(first === 'email' ? { email: input.email } : { phone: input.phone }),
           passwordHash,
+          // M8 Task 9: a temporary password, changed at first sign-in before anything else.
+          mustChangePassword: true,
           ...(input.locale ? { locale: input.locale } : {}),
         }),
         select: USER_SELECT,
@@ -155,7 +157,9 @@ export class UsersService {
     const homeChanged = homeProjectId !== before.homeProjectId;
 
     // Locking yourself out of the only account that can undo it is not a change to offer.
-    if (id === actorId && (roleChanged || !active)) {
+    // Compared on the ROW id, never the path param: z.string().uuid() accepts any case and Postgres matches
+    // uuids case-insensitively, so a re-cased own id would otherwise slip past (Task 9 review, r1).
+    if (before.id === actorId && (roleChanged || !active)) {
       throw DomainException.forbidden({ reason: 'SELF_CHANGE' });
     }
     // At least one active MANAGEMENT must survive (HANDOVER section 4: only MANAGEMENT can manage
@@ -200,12 +204,15 @@ export class UsersService {
 
     if (Object.keys(data).length === 0) return { user: before, reauthRequired: false };
 
-    const user = await this.prisma.db.user.update({ where: { id }, data, select: USER_SELECT });
+    const user = await this.prisma.db.user.update({ where: { id: before.id }, data, select: USER_SELECT });
+    // Final review I1: deactivating kills any outstanding reset link, so a reactivation within its 30
+    // minutes does not bring it back. After the user row update, the lock order forgot and reset use.
+    if (activeChanged && !active) await this.voidResetLinks(before.id);
     if (Object.keys(now).length > 0) {
       await this.audit.record({
         action: 'USER_UPDATED',
         entity: 'User',
-        entityId: id,
+        entityId: before.id,
         before: was as Prisma.InputJsonObject,
         after: now as Prisma.InputJsonObject,
       });
@@ -214,12 +221,37 @@ export class UsersService {
       await this.audit.record({
         action: active ? 'USER_REACTIVATED' : 'USER_DEACTIVATED',
         entity: 'User',
-        entityId: id,
+        entityId: before.id,
         before: { active: before.active },
         after: { active },
       });
     }
     return { user, reauthRequired: roleChanged || homeChanged };
+  }
+
+  /**
+   * M8 Task 9 (R8): MANAGEMENT gives a user a new temporary password, for one who forgot theirs (a phone-only
+   * user has no email to reset through). Returned once, never stored in clear, logged or audited. The user is
+   * signed out everywhere (sessionVersion) and must change it at the next sign-in. Not for oneself: a manager
+   * changes their own password through POST /auth/change-password. An inactive user may be reset; they still
+   * cannot sign in until reactivated.
+   */
+  async resetPassword(id: string): Promise<{ temporaryPassword: string }> {
+    // The row first, then the self-check on its canonical id: the path param may be a re-cased uuid that
+    // Postgres still matches (Task 9 review, r1). A foreign or unknown id is NOT_FOUND before anything else.
+    const target = await this.find(id);
+    if (target.id === requireUserId()) throw DomainException.conflict(ERROR_CODES.CANNOT_RESET_OWN_PASSWORD);
+    const temporaryPassword = generateTemporaryPassword();
+    const passwordHash = await this.passwords.hash(temporaryPassword);
+    await this.prisma.db.user.update({
+      where: { id: target.id },
+      data: { passwordHash, mustChangePassword: true, sessionVersion: { increment: 1 } },
+      select: { id: true },
+    });
+    // Final review I1: an older reset link must not quietly undo the reset the manager just made.
+    await this.voidResetLinks(target.id);
+    await this.audit.record({ action: 'USER_PASSWORD_RESET', entity: 'User', entityId: target.id });
+    return { temporaryPassword };
   }
 
   /** Frees the seat (HANDOVER section 5.5); the row and its history stay. */
@@ -230,6 +262,11 @@ export class UsersService {
   /** Takes a seat again, so it is refused when the project is full. */
   reactivate(id: string) {
     return this.update(id, { active: true });
+  }
+
+  /** Spends every unused reset link of the user (raseed_app holds UPDATE on "usedAt" only). */
+  private async voidResetLinks(userId: string): Promise<void> {
+    await this.prisma.db.passwordResetToken.updateMany({ where: { userId, usedAt: null }, data: { usedAt: new Date() } });
   }
 
   private async find(id: string) {

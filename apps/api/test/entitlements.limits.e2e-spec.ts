@@ -75,14 +75,94 @@ describe('EntitlementsService limits', () => {
       const c = await makeCompany(PlanId.BASIC);
       await makeProject(c, { status: 'ARCHIVED' });
       await expect(prisma.runInTenant(ctx(c), () => entitlements.assertCanAddProject())).resolves.toBeUndefined();
-      expect(await prisma.runInTenant(ctx(c), () => entitlements.projectUsage())).toEqual({ used: 0, max: 1 });
+      expect(await prisma.runInTenant(ctx(c), () => entitlements.projectUsage())).toEqual({ used: 0, max: 1, extraProjects: 0 });
     });
 
-    it('treats a null maxProjects as unlimited (ENTERPRISE)', async () => {
+    const setExtra = (c: string, extraProjects: number) =>
+      admin.subscription.update({ where: { companyId: c }, data: { extraProjects } });
+    const tryAdd = (c: string) => prisma.runInTenant(ctx(c), () => entitlements.assertCanAddProject());
+
+    it('caps ENTERPRISE at 5 projects, and purchased extras raise the cap (M8)', async () => {
       const c = await makeCompany(PlanId.ENTERPRISE);
+      for (let i = 0; i < 4; i++) await makeProject(c);
+      await expect(tryAdd(c)).resolves.toBeUndefined();
+      expect(await prisma.runInTenant(ctx(c), () => entitlements.projectUsage())).toEqual({ used: 4, max: 5, extraProjects: 0 });
+      await makeProject(c);
+      await expect(tryAdd(c)).rejects.toMatchObject({
+        code: ERROR_CODES.PLAN_PROJECT_LIMIT,
+        status: 409,
+        details: { used: 5, max: 5, upgrade: true },
+      });
+      await setExtra(c, 1);
+      expect(await prisma.runInTenant(ctx(c), () => entitlements.projectUsage())).toEqual({ used: 5, max: 6, extraProjects: 1 });
+      await expect(tryAdd(c)).resolves.toBeUndefined();
+      await makeProject(c);
+      await expect(tryAdd(c)).rejects.toMatchObject({ code: ERROR_CODES.PLAN_PROJECT_LIMIT });
+    });
+
+    it('BASIC with extra projects: 1 + 2 extra allows three, refuses the fourth', async () => {
+      const c = await makeCompany(PlanId.BASIC);
+      await makeProject(c);
+      await expect(tryAdd(c)).rejects.toMatchObject({ code: ERROR_CODES.PLAN_PROJECT_LIMIT });
+      await setExtra(c, 2);
+      await expect(tryAdd(c)).resolves.toBeUndefined();
+      await makeProject(c);
+      await expect(tryAdd(c)).resolves.toBeUndefined();
+      await makeProject(c);
+      await expect(tryAdd(c)).rejects.toMatchObject({
+        code: ERROR_CODES.PLAN_PROJECT_LIMIT,
+        details: { used: 3, max: 3, upgrade: true },
+      });
+    });
+
+    it('a company over its limit keeps reading and is only refused new projects', async () => {
+      const c = await makeCompany(PlanId.BASIC);
+      for (let i = 0; i < 3; i++) await makeProject(c);
+      expect(await prisma.runInTenant(ctx(c), () => entitlements.projectUsage())).toEqual({ used: 3, max: 1, extraProjects: 0 });
+      await expect(tryAdd(c)).rejects.toMatchObject({ code: ERROR_CODES.PLAN_PROJECT_LIMIT });
+    });
+
+    it('five parallel creates with one slot left give exactly one success', async () => {
+      const c = await makeCompany(PlanId.ENTERPRISE);
+      await setExtra(c, 1); // limit 6
       for (let i = 0; i < 5; i++) await makeProject(c);
-      await expect(prisma.runInTenant(ctx(c), () => entitlements.assertCanAddProject())).resolves.toBeUndefined();
-      expect(await prisma.runInTenant(ctx(c), () => entitlements.projectUsage())).toEqual({ used: 5, max: null });
+      const attempt = () =>
+        prisma.runInTenant(ctx(c), async () => {
+          await entitlements.assertCanAddProject();
+          // Insert in the same transaction, as the real caller does.
+          await prisma.db.project.create({ data: { companyId: c, name: `P ${randomUUID()}` } });
+        });
+      const results = await Promise.allSettled([attempt(), attempt(), attempt(), attempt(), attempt()]);
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      for (const r of results.filter((x) => x.status === 'rejected')) {
+        expect((r as PromiseRejectedResult).reason).toMatchObject({ code: ERROR_CODES.PLAN_PROJECT_LIMIT });
+      }
+      expect(await admin.project.count({ where: { companyId: c, status: 'ACTIVE' } })).toBe(6);
+    });
+  });
+
+  describe('downgradeFit', () => {
+    const fit = (c: string, plan: { maxProjects: number | null; seatsPerProject: number }) =>
+      prisma.runInTenant(ctx(c), () => entitlements.downgradeFit(plan));
+    const pro = { maxProjects: 3, seatsPerProject: 3 };
+
+    it('compares active projects with the target maxProjects plus extraProjects', async () => {
+      const c = await makeCompany(PlanId.ENTERPRISE);
+      await admin.subscription.update({ where: { companyId: c }, data: { extraProjects: 2 } });
+      for (let i = 0; i < 6; i++) await makeProject(c);
+      const over = await fit(c, pro);
+      expect(over.fits).toBe(false);
+      expect(over.details).toMatchObject({ activeProjects: 6, maxProjects: 5 });
+      expect(over.details.projects).toHaveLength(6);
+      await admin.project.updateMany({ where: { companyId: c }, data: { status: 'ARCHIVED' } });
+      for (let i = 0; i < 5; i++) await makeProject(c);
+      expect((await fit(c, pro)).fits).toBe(true);
+    });
+
+    it('keeps null as unlimited', async () => {
+      const c = await makeCompany(PlanId.BASIC);
+      for (let i = 0; i < 4; i++) await makeProject(c);
+      expect((await fit(c, { maxProjects: null, seatsPerProject: 3 })).fits).toBe(true);
     });
   });
 

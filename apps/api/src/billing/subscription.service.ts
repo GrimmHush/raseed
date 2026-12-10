@@ -17,6 +17,7 @@ export interface SubscriptionRow {
   cancelledAt: Date | null;
   exportUsed: boolean;
   exportRequestedAt: Date | null;
+  extraProjects: number;
 }
 
 /** The stored row with the effective status, end and days left at the clock's `now`. */
@@ -33,6 +34,7 @@ const SELECT = {
   cancelledAt: true,
   exportUsed: true,
   exportRequestedAt: true,
+  extraProjects: true,
 } as const;
 
 const sameInstant = (a: Date | null, b: Date | null) => (a === null || b === null ? a === b : a.getTime() === b.getTime());

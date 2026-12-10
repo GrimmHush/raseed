@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ERROR_CODES, setReceiptPriceSchema } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useApi, type CardRow } from '../api/queries';
+import { useCompanyCurrency } from '../auth/AuthProvider';
 import { serverFields, useErrorText } from '../auth/formErrors';
 import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
@@ -36,6 +37,7 @@ export function PriceEntry({
 }) {
   const { t } = useTranslation(['movements', 'common']);
   const api = useApi();
+  const currency = useCompanyCurrency();
   const { forError } = useErrorText();
   const [text, setText] = useState('');
   const [invalid, setInvalid] = useState(false);
@@ -75,7 +77,7 @@ export function PriceEntry({
   return (
     <form onSubmit={(event) => void submit(event)} noValidate className="max-w-xs space-y-3">
       {failure && <Alert>{failure}</Alert>}
-      <Field id={id} label={t('movements:card.price.label')} error={invalid ? t('movements:card.price.invalid') : undefined}>
+      <Field id={id} label={t('movements:card.price.label', { currency: t(`common:currency.${currency}`) })} error={invalid ? t('movements:card.price.invalid') : undefined}>
         {/* Opened by an explicit click, so taking focus is what the user asked for. A phone keypad for
             a price (section 8.4), and an Arabic keyboard's digits normalised as they are typed, so
             what the field shows is already the Western digits section 12 requires. */}

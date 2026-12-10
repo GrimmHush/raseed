@@ -8,7 +8,7 @@
     "small": "No card needed · English and Arabic"
   },
   "preview": {
-    "stockValue": "Stock value",
+    "items": "Items tracked",
     "projects": "Projects",
     "alerts": "Open alerts",
     "byProject": "Value by project"
@@ -29,14 +29,16 @@
     "monthly": "Monthly",
     "annual": "Annual",
     "popular": "Popular",
-    "price": "KES {{amount}}",
+    "price": "${{amount}}",
+    "localCurrency": "or the equivalent in local currency",
     "perMonth": "per month",
     "perYear": "per year",
     "oneProject": "1 project",
     "upToProjects": "Up to {{n}} projects",
     "unlimitedProjects": "Unlimited projects",
     "seats": "{{n}} users per project",
-    "extraSeat": "Extra users: KES {{price}} per user per month",
+    "extraSeat": "Extra user: ${{price}} per month",
+    "extraProject": "Extra project: ${{price}} per month",
     "unavailable": "See current prices after you sign up."
   },
   "final": { "title": "Ready to see your stores clearly?", "cta": "Start free trial" },

@@ -18,9 +18,9 @@
     "noProjects": "There is no active project to record against.",
     "qty": "Quantity",
     "date": "Date",
-    "price": "Unit price (KES)",
+    "price": "Unit price ({{currency}})",
     "priceHint": "Leave blank if you do not know it yet. The receipt will wait for a price.",
-    "cost": "Unit cost (KES)",
+    "cost": "Unit cost ({{currency}})",
     "expiry": "Expiry date",
     "expiryHint": "Optional. Leave blank if this delivery has no expiry date.",
     "available": "Available: {{qty}} {{name}}",
@@ -123,7 +123,7 @@
     "actions": "Actions",
     "price": {
       "action": "Enter price",
-      "label": "Unit price (KES)",
+      "label": "Unit price ({{currency}})",
       "save": "Save price",
       "saved": "Price saved. The movements from it onward have been revalued.",
       "invalid": "Enter a valid price."

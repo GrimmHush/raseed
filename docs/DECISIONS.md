@@ -7,6 +7,423 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-076 — A password change signs out every other device (M8, R10)
+
+**Date:** 2026-12-10
+**Status:** Decided (M8 plan, Ruling R10). Built in Tasks 9 to 12.
+
+**Context.** Until M8 nobody could change a password, so `sessionVersion` (HANDOVER's single active device rule)
+was bumped only by sign-ins and user edits. A changed password that left another device signed in
+would not protect anyone whose password had leaked.
+
+**Decision.**
+- **Every password change bumps `users.sessionVersion`** in the same transaction as the new hash.
+  This covers the self-service change (`POST /auth/change-password`), the reset link
+  (`POST /auth/reset-password`) and MANAGEMENT's reset (`POST /users/:id/reset-password`). Any older
+  access or refresh token then answers 401 `SESSION_REPLACED`.
+- **The self-service change keeps the calling device signed in.** The update is conditional on the
+  token's `sv` (Ruling T9-g: of two concurrent changes, the second gets `SESSION_REPLACED`). The route
+  returns the login-shaped body and a fresh refresh cookie for the same `activeDeviceId`, and the web
+  client adopts it through `acceptSession` without a new sign-in.
+- **A reset link signs out every device, this one too** (Ruling T11-g). It clears `activeDeviceId`
+  and issues no tokens.
+- **The change route is gated like sign-in.** It is `@AllowWhenReadOnly`,
+  `@AllowWhenPasswordChangeRequired` and `@ManualTenantTransaction`, and it is throttled on the
+  `login` bucket, per IP (Ruling T9-a). A wrong current password is 401 `WRONG_CURRENT_PASSWORD`. The
+  web client does not treat that as a session failure, because it refreshes only on
+  `UNAUTHENTICATED`.
+
+**Consequences.**
+- Review Focus 2 holds. A second tab, after a change in the first, gets `SESSION_REPLACED` and the
+  "opened on another device" notice, with no loop (`ChangePassword.test.tsx`).
+- **Gap 1, closed in the final fix wave (`6c40385`).** A request sent with the old token that lands
+  after the change could come back `SESSION_REPLACED`, or `PASSWORD_CHANGE_REQUIRED` from before the
+  change, and end or re-flag the brand-new session in that tab. `authedFetch` now keeps a session
+  generation, bumped synchronously whenever a session is accepted or ends; a session refusal from a
+  superseded generation ends, flags and refreshes nothing, and the call is replayed once with the
+  current token if the session is still the same user's (these refusals are decided before any work,
+  so a replay never doubles a write).
+- **Gap 2, closed in the final fix wave (`ae0d605`).** The self-service change, MANAGEMENT's reset and
+  a deactivation now void outstanding reset links in the same transaction as the change, as a new forgot request
+  and a successful reset already did. There is no email-edit route; one added later must void them
+  too.
+- **Known gap 3.** A tab that receives `SESSION_REPLACED` clears the offline snapshot it shares with
+  the tab that made the change. This predates M8.
+- A reset through a link and a self-service change send the "password changed" email (the latter since
+  `ae0d605`), to users with an email, never awaited. A MANAGEMENT reset sends none.
+- Commits: `991e193`, `267870a`, `d58f828`, `fe7c5c1`, `f7377e4`, `c03315a`, `ae0d605`, `6c40385`, `c9e4833`.
+- Tests: `test/password-change.e2e-spec.ts`, `test/password-reset.e2e-spec.ts`,
+  `apps/web/src/routes/ChangePassword.test.tsx`, `apps/web/src/auth/AuthProvider.test.tsx`.
+
+---
+
+## D-075 — Email provider seam: `EMAIL_PROVIDER` is `fake`, `resend` or unset (M8, R9)
+
+**Date:** 2026-12-10
+**Status:** Decided (M8 plan, Ruling R9). Built in Task 11. **[owner]** The live Resend test waits on
+a domain (Q7).
+
+**Context.** Forgot-password (D-074) needs email. The owner chose Resend, whose free tier is 3,000
+emails a month (checklists 08 and 20). There is still no domain (D-002), so nothing can be sent from
+a verified address yet.
+
+**Decision.**
+- **`apps/api/src/email/`** follows the shape of `PaymentProviderRegistry`.
+  - `EMAIL_PROVIDER=fake` keeps sent mail in memory, for tests and local work.
+  - `EMAIL_PROVIDER=resend` POSTs to `https://api.resend.com/emails` with a Bearer key and a 10 s
+    timeout. Errors carry the status only, never the body, the key or the recipient.
+  - Unset (empty also counts as unset): forgot-password still answers 202. It writes no token and
+    sends nothing, and logs a warning without the token (Ruling T11-d).
+- **Boot guard.** `resend` requires `RESEND_API_KEY` and `EMAIL_FROM` (`addr` or `Name <addr>`).
+  `fake` is refused unless `NODE_ENV` is explicitly `development` or `test`. That is the same line
+  that refuses fake payments (D-052, D-058), so production refuses `fake`.
+- **`EMAIL_FROM` is a new variable, and `MAIL_FROM` stays** (Ruling T11-a). `MAIL_FROM` is required
+  by the env schema and set in CI, `.env` and staging, but nothing sends with it. Renaming it would
+  break existing configs, so the docs say which one sends.
+- **Staging stays unset** until a domain exists. `scripts/staging-up.sh` and
+  `docker-compose.staging.yml` changed only in comments.
+- **Delivery is fire-and-forget after the commit.** The provider's latency and failures never reach
+  the response.
+
+**Consequences.**
+- Until a domain is verified in Resend, nobody on staging can recover a password by email. MANAGEMENT
+  resets instead (D-074).
+- **Owed by the owner:** register the domain (Q7); verify it in Resend with SPF, DKIM and DMARC; set
+  `EMAIL_PROVIDER=resend`, `RESEND_API_KEY` and `EMAIL_FROM` on staging and Railway; then send one real
+  reset email and check that it arrives (inbox, not spam), in Arabic and right to left.
+- `.env.example`'s `fake` block gives no way to read the link during manual testing (deferred minor).
+- Commits: `f7377e4`, `c03315a`.
+- Tests: `test/boot-guard.e2e-spec.ts` (fake refused in production; resend without a key);
+  `src/config/env.test.ts` (5 email-provider cases); `src/email/resend.provider.test.ts`; and the
+  EMAIL_PROVIDER-unset suite in `test/password-reset.e2e-spec.ts`.
+
+---
+
+## D-074 — Password recovery: email link for email users, MANAGEMENT reset for everyone (M8, R8)
+
+**Date:** 2026-12-10
+**Status:** Decided (M8 plan, Ruling R8). Built in Tasks 9 to 12. **[owner]** Ruling T9-e needs
+confirmation.
+
+**Context.** Audit gaps 1 and 33: a user could not change their own password or recover a forgotten
+one, and MANAGEMENT's temporary password (D-011) was never forced to change. The pilot's stores
+manager was stuck on a temporary password (M7 T3-a). Many storekeepers sign in by phone and have no
+email.
+
+**Decision.**
+- **Forced first-login change.** `users.mustChangePassword` is set when MANAGEMENT creates a user or
+  resets a password. `TenantSessionCheck.verify` refuses a flagged user with 403
+  `PASSWORD_CHANGE_REQUIRED` everywhere except four routes marked
+  `@AllowWhenPasswordChangeRequired`: `POST /auth/change-password`, `POST /auth/logout`, `GET /me`
+  and `PATCH /me/locale`.
+  - The check fails closed: services that call `verify` themselves (sync, imports, pay) pass no
+    allowance.
+  - The manual-route pre-check now runs for every access class, so a flagged user is answered before
+    any body is parsed (Ruling T9-b).
+  - The gate comes after the session and role checks and before the subscription check (Ruling T9-c).
+    A flagged user in a READ_ONLY company is told the one thing they can fix.
+  - A route-inventory test pins the allowlist to exactly those four.
+- **Offline (Review Focus 1, Ruling T10-a).** A flagged user is sent to the change screen even
+  offline, and offline entry stays blocked until the change is made online. The flag only arises at
+  an online sign-in or reset. A sync push from a flagged session is refused as a whole and kept, with
+  no issue filed. It is retried after the change, and the same command id is then APPLIED.
+- **Forgot-password works by email only.**
+  - `POST /auth/forgot-password` always answers 202 with the same body.
+  - A token is 32 random bytes, sent base64url in the link
+    `${PUBLIC_WEB_URL}/reset-password?token=…` and stored as a SHA-256 digest in
+    `password_reset_tokens` (FORCE RLS, `tenant_isolation`). It is valid 30 minutes and used once.
+  - A new request voids the user's earlier unused tokens. Voided and redeemed links are not told
+    apart: both set `usedAt` (Ruling T11-e).
+  - Both routes take the user row lock first (Ruling T11-h), so concurrent requests cannot deadlock.
+  - An unknown address runs a dummy argon2 verify to blunt timing. The small residual from one short
+    transaction is accepted (Ruling T11-b).
+  - A token-write failure is logged and still answers 202, so a 500 cannot reveal which addresses
+    exist (Ruling T11-c).
+  - A deactivated user's link answers 400 (Ruling T11-i).
+  - The web pages are `/forgot-password` and `/reset-password`. The reset page reads the token once
+    and strips it from the URL. A dead link shows «انتهت صلاحية الرابط أو استُخدم».
+- **Phone-only users** see "ask your company's administrator". MANAGEMENT resets their password with
+  `POST /users/:id/reset-password`: a 16-character temporary password shown once, the flag set, and
+  `sessionVersion` bumped.
+  - The call is refused on oneself, comparing the row id rather than the path parameter
+    (`267870a`).
+  - A reset of an inactive user is allowed.
+  - The audit is `USER_PASSWORD_RESET`, with no password.
+  - A reset through a link is audited `USER_PASSWORD_CHANGED` with `{via: 'RESET_LINK'}`
+    (Ruling T11-f).
+
+**Consequences.**
+- **[owner] T9-e:** any MANAGEMENT user can reset another MANAGEMENT user, the founder included, and
+  sees the new temporary password. Owner to confirm this, or restrict it to the founder or to
+  non-MANAGEMENT targets.
+- The pilot loader now changes the stores manager's password, imports, then resets it. The
+  credentials file therefore holds a flagged temporary password, and the forced change happens at
+  hand-over.
+- Deferred minors (final review):
+  - forgot, reset and change are throttled per IP only (mail-bomb, NAT at onboarding);
+  - no company-status check on forgot or reset;
+  - the reset button shows on inactive users;
+  - the unknown-email wall-clock assertion may flake on slow CI.
+- Commits: `991e193`, `0379bbc`, `267870a`, `d58f828`, `006acb2`, `fe7c5c1`, `f7377e4`, `c03315a`,
+  `c655cc6`, `4952a7a`.
+- Tests:
+  - `test/password-change.e2e-spec.ts` (12 tests plus the re-cased self-id case);
+  - `test/password-gate.e2e-spec.ts` (route inventory);
+  - `test/password-reset.e2e-spec.ts` (16 tests, plus the reset-versus-forgot race);
+  - `rls.e2e-spec.ts` "M8 table: password_reset_tokens";
+  - `apps/web/src/offline/syncPasswordGate.test.ts`, `ChangePassword.test.tsx`,
+    `ForgotPassword.test.tsx`, `ResetPassword.test.tsx`;
+  - browser `e2e/m8-partner-feedback.spec.ts` (a)+(b).
+
+---
+
+## D-073 — Company currency is a label, changeable until the first movement (M8, R7)
+
+**Date:** 2026-12-10
+**Status:** Decided (M8 plan, Ruling R7). Built in Tasks 7 and 8.
+
+**Context.** Audit gap 31: «سعر الوحدة (شلن)» and other labels said KES in every company. The
+partner sells in Egypt and Turkey.
+
+**Decision.**
+- **`companies.currency`** is `VARCHAR(3) NOT NULL DEFAULT 'KES'`, with a CHECK for exactly
+  `KES | EGP | TRY | USD`.
+  - Arabic labels: «شلن», «جنيه», «ليرة», «دولار». English labels: the ISO code.
+  - It travels with login, refresh, signup, `/me` and the sync reference.
+- **It changes labels only and never converts.**
+  - The web entry, price and item-card labels interpolate `{{currency}}` through
+    `useCompanyCurrency()`. Offline, the label comes from the cached reference, and the fallback is
+    KES.
+  - PDFs carry «العملة: …» in the header. Excel carries the currency line below the data on every
+    sheet (`d8e08d8`).
+  - Import templates carry no currency word.
+- **MANAGEMENT may change it only while the company has no movements.** `CompanyService.update` takes
+  the company lock and counts movements. If there are any, it answers 409 `CURRENCY_LOCKED
+  {movements}`. Re-sending the current value is allowed. The change is audited as `COMPANY_UPDATED`.
+- **Billing screens and subscription invoices stay in KES** (D-072).
+- **A movement created alongside a currency change is harmless** (Ruling T7-a), because the currency
+  is a label. Movement creation does not take the company lock for this, and the code comment does
+  not claim race safety.
+- **Review Focus 5.** A currency change made after the first offline receipt was queued, but before
+  it synced, goes through: the server decides from movements in the database, and there are none. The
+  queued receipt then syncs with the amount it was typed with, unconverted, and is shown with the new
+  label. Further changes are then locked.
+
+**Consequences.**
+- Choose the currency before entering opening balances. The manual (chapter 4) says so.
+- The settings select is not disabled in advance. A locked company learns it on save, and the select
+  reverts.
+- Commits: `d8b0623`, `d8e08d8`, `50b5481`.
+- Tests:
+  - `test/company.e2e-spec.ts`: change, lock 409 with the count, EUR 422, roles 403, the DB CHECK,
+    and Review Focus 5 (a receipt queued before the change, accepted after it at 800, then locked);
+  - `excel.renderer.test.ts` (the line on both sheets, AR and EN);
+  - web `MovementEntry`, `ItemCard` and `CompanySettings` tests (EGP «سعر الوحدة (جنيه)»; offline from
+    the cached reference; `CURRENCY_LOCKED` revert);
+  - browser `e2e/m8-partner-feedback.spec.ts` (d).
+
+---
+
+## D-072 — USD prices are display only; every invoice and charge stays in KES (M8, R6)
+
+**Date:** 2026-12-10
+**Status:** Decided (M8 plan, Ruling R6). Built in Tasks 2 and 6. **[owner]** Real USD billing waits
+on Paystack (checklist 13).
+
+**Context.** Audit gap 30: the partner wants prices shown in USD, "or the equivalent in local
+currency". The Paystack merchant account is Kenyan and charges KES (D-052).
+
+**Decision.**
+- **The USD reference prices live on the `plans` row**, in whole dollars: `monthlyPriceUsd`,
+  `annualPriceUsd`, `extraSeatPriceUsd` and `extraProjectPriceUsd`.
+  - BASIC 75/750, PROFESSIONAL 140/1,400, ENTERPRISE 230/2,300.
+  - An extra seat is 15 a month and an extra project 40 a month.
+  - At about 129 KES/USD they match the KES prices.
+- **The landing page shows USD only, with no KES.**
+  - EN: "$75/month, or the equivalent in local currency". AR: «75 دولارًا شهريًا أو ما يعادلها
+    بالعملة المحلية».
+  - ENTERPRISE reads "Up to 5 projects", and the extra user and extra project appear as footnotes.
+  - The hero preview's KES tile is gone (`6d24e6f`).
+  - The prices are fixed USD, not converted by visitor country.
+- **The Billing page shows KES**, with `≈ $X` under each price.
+- **Every invoice, payment, proration and Paystack charge stays in KES.**
+
+**Consequences.**
+- **Owed by the owner:**
+  - ask Paystack whether the Kenyan account can charge USD, or choose a second provider for
+    USD/EGP/TRY;
+  - decide the invoice currency;
+  - test real Egyptian and Turkish cards against the Kenyan account.
+- **For the partner's review:** after 1,400 and 2,300 the formally correct Arabic is the genitive
+  «دولار». The app shows «دولارًا» everywhere; the manual's price table uses «دولار» there.
+- Commits: `0f2b318`, `43109ec`, `6d24e6f`.
+- Tests: `test/seed.e2e-spec.ts`, `prisma/seed.test.ts`, `LandingPricing.test.tsx`, `Landing.test.tsx`
+  (no `KES|شلن` anywhere on the page, AR and EN), `Billing.test.tsx`, browser `e2e/landing.spec.ts` and
+  `e2e/m8-partner-feedback.spec.ts` (f).
+
+---
+
+## D-071 — Extra projects carry across plan changes (M8, R5)
+
+**Date:** 2026-12-10
+**Status:** Decided (M8 plan, Ruling R5). Built in Tasks 3 and 4.
+
+**Context.** Every plan now offers extra projects (D-067), so a plan change must decide what happens
+to the ones bought.
+
+**Decision.**
+- **A plan change never resets `subscriptions.extraProjects`.**
+- **The target plan must fit `maxProjects + extraProjects`.** `downgradeFit` counts the extras, and
+  a misfit answers `PLAN_DOWNGRADE_BLOCKED` with the effective maximum.
+- **An unpaid EXTRA_PROJECT invoice does not carry.** It is in `QUOTE_KINDS`, so a plan change voids
+  it. One paid after a plan or interval change, or after lapsing, is unapplied
+  `SUBSCRIPTION_CHANGED`: the price can differ by plan later (D-067), so the purchase is priced for
+  one ACTIVE plan and interval, like a seat.
+
+**Consequences.**
+- ENTERPRISE with 2 extras and 6 active projects cannot drop to PROFESSIONAL (max 5). With 5 active it
+  can, keeps its 2 extras, and renews at 28,000.
+- Commits: `ebc70f0`, `1eb2e33`.
+- Tests: `entitlements.limits.e2e-spec.ts` (downgradeFit with extras) and
+  `billing-extra-projects.e2e-spec.ts` (the R5 cases, and a plan change voiding an open EXTRA_PROJECT
+  invoice).
+
+---
+
+## D-070 — `subscriptions.extraProjects` follows extra seats (M8, R4)
+
+**Date:** 2026-12-10
+**Status:** Decided (M8 plan, Ruling R4, with sub-rulings T4-a, T4-b and T5-a). Built in Tasks 4 and 5.
+
+**Context.** Extra projects need a counter, a way to buy them, a way to lower them and a place in the
+renewal. Extra seats (D-050) already solve the same problem.
+
+**Decision.**
+- **The counter.** `subscriptions.extraProjects` is an integer with a CHECK of at least 0.
+- **While TRIALING** it is raised and lowered freely with `PUT /billing/extra-projects`
+  (`{extraProjects: 0..500}`). Each change voids the open SUBSCRIPTION invoices as
+  `EXTRA_PROJECTS_CHANGED`, as the seat PATCH does (A3).
+- **Outside the trial a raise is bought.**
+  - `POST /billing/extra-projects` (`{qty: 1..50}`, MANAGEMENT, ACTIVE only) writes an
+    `EXTRA_PROJECT` invoice, prorated to the period end with `extraProjectAmount`.
+  - On payment the effect re-checks the plan, interval and price under the company lock, then adds
+    `qty`. The audit is `EXTRA_PROJECTS_PURCHASED`.
+  - A raise through `PUT` outside the trial answers 409 `EXTRA_PROJECTS_PAYMENT_REQUIRED`.
+  - The web shows the quote and a confirm step before it posts, like seats (Ruling T5-a).
+- **A lower is allowed at any time if the active projects still fit.** Otherwise it answers 409
+  `EXTRA_PROJECTS_IN_USE {active, max}`, where `max` = `maxProjects` + the requested count. There is
+  no refund.
+  - **Ruling T4-a:** the `PUT` is `@AllowWhenReadOnly`, so a lapsed (READ_ONLY or CANCELLED) company
+    can lower before it renews, as it can archive (D-049 I2). A raise there is still 403
+    `SUBSCRIPTION_READ_ONLY`. Without this, a company that raised extras free in the trial would have
+    to pay for them to come back.
+- **Ruling T4-b:** the total is capped at 500, the `PUT` maximum. A purchase that would pass it
+  answers 409 `EXTRA_PROJECTS_MAX`, and so does a payment applied after the count moved.
+- **Renewals.** Every SUBSCRIPTION renewal amount includes the extras:
+  `subscriptionAmount(plan, interval, seats, extraProjects)`.
+- **One open quote at a time.** `EXTRA_PROJECT` is in `QUOTE_KINDS`, so a seat, upgrade, renewal or
+  extra-project quote supersedes the others (Review Focus 4). Every decision reads under the company
+  lock.
+
+**Consequences.**
+- The web Billing page has an "Extra projects" card on every plan and status. While ACTIVE it shows
+  Buy, while TRIALING a free number field, and while lapsed a Lower field that stays enabled. The
+  Projects page at the limit links to Billing.
+- The extra-project purchase is hidden while TRIALING (the free `PUT` is the path there). The browser
+  spec forces ACTIVE with SQL to test buying.
+- Deferred minors (final review):
+  - a GRACE raise through `PUT` says "buy from billing", but a purchase in GRACE is
+    `SUBSCRIPTION_RENEWAL_DUE`;
+  - the quote `qty` is bounded by the seat maximum (both are 50);
+  - no e2e for paying an EXTRA_PROJECT invoice through the platform admin's manual payment;
+  - the SUBSCRIPTION effect does not record the extras count it priced;
+  - an extra seat cannot be lowered in READ_ONLY (the same lapse question, out of M8 scope).
+- Commits: `1eb2e33`, `cb24d25`, `40e4041`, `c2a9124`.
+- Tests:
+  - `test/billing-extra-projects.e2e-spec.ts` (23 tests, plus `T4-a … READ_ONLY`, `T4-a … CANCELLED`
+    and `T4-b`, including two ordered races between a lower and a project creation on the held company
+    lock);
+  - `test/subscription-readonly.e2e-spec.ts` (allowlist);
+  - `Billing.test.tsx` (READ_ONLY lowering).
+
+---
+
+## D-069 — No grandfathering for the ENTERPRISE cap (M8, R3)
+
+**Date:** 2026-12-10
+**Status:** Decided by the owner (2026-12-10, M8 plan Ruling R3).
+
+**Context.** ENTERPRISE was unlimited, and it is now capped at 5 projects (D-067). A company already
+over the new limit would need a rule.
+
+**Decision.**
+- **No grandfathering and no data fix.** The app is not live, and no company is over its limit.
+  Migration `20261210090000_m8_plans_extra_projects` only sets ENTERPRISE `maxProjects` to 5.
+- **A company over its limit for any other reason keeps its projects.** It cannot add one until
+  active projects < `maxProjects + extraProjects`.
+
+**Consequences.**
+- Checklist 13's grandfathering item is N/A.
+- If a real company is ever over the limit, it is told to archive or to buy extra projects.
+- Commits: `0f2b318`, `ebc70f0`.
+- Tests: `entitlements.limits.e2e-spec.ts` ("over-limit company keeps its projects and is refused new
+  ones").
+
+---
+
+## D-068 — An annual extra project costs 12 times the monthly price (M8, R2)
+
+**Date:** 2026-12-10
+**Status:** Decided by the owner (2026-12-10, M8 plan Ruling R2: "yes 12x is fine").
+
+**Context.** Plans give two months free on an annual interval (annual = 10 × monthly). Extra seats on
+an annual subscription cost 12 × the monthly seat price (M6-a). Extra projects needed one of the two.
+
+**Decision.** On an annual subscription an extra project is priced at 12 × `extraProjectPriceKes`,
+like seats, in renewals and in prorated purchases (`extraProjectAmount`).
+
+**Consequences.**
+- PROFESSIONAL annual with 73 days left: one extra project is quoted 12,000. The renewal with one
+  extra is 240,000 (180,000 + 60,000).
+- Changing to 10× later is a one-line change in `pricing.ts` plus its tests.
+- Commit: `1eb2e33`.
+- Tests: `billing-extra-projects.e2e-spec.ts` ("R2 annual") and `src/billing/pricing.test.ts`.
+
+---
+
+## D-067 — Extra projects on every plan; ENTERPRISE capped at 5 (M8, R1)
+
+**Date:** 2026-12-10
+**Status:** Decided by the owner (2026-12-10, M8 plan Ruling R1).
+
+**Context.** Audit gap 29: the partner asked for ENTERPRISE capped at 5 projects at the same 30,000
+KES. The owner extended paid extra projects to every plan.
+
+**Decision.**
+- **Every plan can buy extra projects** beyond its `maxProjects`.
+- **The price lives on each plan row** (`plans.extraProjectPriceKes`), 5,000 KES a month on all three
+  today. It can differ by plan later without a code change.
+- **ENTERPRISE `maxProjects` is 5.** BASIC stays 1 and PROFESSIONAL 3.
+- **The project limit is `maxProjects + subscriptions.extraProjects`.** `assertCanAddProject` checks
+  it under the company lock, and the billing summary and `GET /projects` usage report it.
+- **Prices** (whole KES, seeded by `prisma/seed.ts` and set by the migration):
+  - BASIC 10,000/100,000, PROFESSIONAL 18,000/180,000, ENTERPRISE 30,000/300,000;
+  - an extra seat 2,000 a month and an extra project 5,000 a month.
+
+**Consequences.**
+- `null` (unlimited) is still handled in code, but no seeded plan uses it.
+- The web Projects page, at the limit, offers "buy an extra project" and links to Billing.
+- Commits: `0f2b318`, `ebc70f0`, `1eb2e33`, `cb24d25`, `40e4041`, `c2a9124`.
+- Tests:
+  - `entitlements.limits.e2e-spec.ts`: ENTERPRISE refuses the 6th project; 1 extra allows the 6th and
+    refuses the 7th; BASIC + 2 allows 3; 5 parallel creations at 5 of 6 give exactly 1 success;
+  - `projects.e2e-spec.ts` ("caps at 5", the 6th POST 409);
+  - `billing-extra-projects.e2e-spec.ts` (BASIC: the 2nd project refused, then allowed after paying
+    2,500 prorated);
+  - browser `e2e/m8-partner-feedback.spec.ts` (c).
+
+---
+
 ## D-066 — Design-kit rules for every screen after the redesign
 
 **Date:** 2026-12-05

@@ -76,6 +76,10 @@ export function Login() {
           <Input name="password" type="password" autoComplete="current-password" required />
         </Field>
 
+        <p className="text-sm">
+          <Link to="/forgot-password" className="font-semibold text-brand-700 underline">{t('auth:login.forgot')}</Link>
+        </p>
+
         <Button type="submit" loading={loading} className="w-full">
           {t('auth:login.submit')}
         </Button>

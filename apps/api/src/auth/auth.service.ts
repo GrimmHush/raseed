@@ -1,30 +1,40 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   DAY_MS,
+  type CurrencyValue,
   ERROR_CODES,
   PlanId,
   Role,
   TRIAL_DAYS,
+  type ChangePasswordInput,
+  type ForgotPasswordInput,
   type LoginInput,
+  type ResetPasswordInput,
   type RoleValue,
   type SignupInput,
 } from '@raseed/shared';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { AuditService, type AuditEntry } from '../audit/audit.service';
 import { Clock } from '../common/clock';
 import { DomainException } from '../common/errors/domain.exception';
+import { getEnv } from '../config/env';
+import type { EmailMessage, EmailProvider } from '../email/email-provider';
+import { EmailRegistry } from '../email/email.registry';
+import { passwordChangedEmail, passwordResetEmail, RESET_LINK_MINUTES } from '../email/templates';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenantOrNull, type TenantContext } from '../tenancy/tenant-context';
+import { TenantSessionCheck } from '../tenancy/tenant-session-check';
 import { PasswordService } from './password.service';
-import { TokenService, type RefreshPayload } from './token.service';
+import { TokenService, type AccessPayload, type RefreshPayload } from './token.service';
 
 export interface AuthResult {
   accessToken: string;
   refreshToken: string;
-  user: { id: string; name: string; role: RoleValue; locale: string; homeProjectId: string | null };
+  /** `mustChangePassword` (M8 Task 9): a temporary password; every route but four answers PASSWORD_CHANGE_REQUIRED until it changes. */
+  user: { id: string; name: string; role: RoleValue; locale: string; homeProjectId: string | null; mustChangePassword: boolean };
   /** `timezone` (D-024): the company zone the web dates the card in, as the API filters it. */
-  company: { id: string; name: string; defaultLocale: string; timezone: string };
+  company: { id: string; name: string; defaultLocale: string; timezone: string; currency: CurrencyValue };
 }
 
 /**
@@ -40,6 +50,12 @@ export interface AuthRequestMeta {
 
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Globals: 32 random bytes in the link, SHA-256 hex in the table, 30 minutes, single use. */
+const RESET_TOKEN_BYTES = 32;
+const RESET_LINK_MS = RESET_LINK_MINUTES * 60 * 1000;
+const sha256Hex = (value: string): string => createHash('sha256').update(value, 'utf8').digest('hex');
+const resetLinkInvalid = () => new DomainException(ERROR_CODES.RESET_LINK_INVALID, HttpStatus.BAD_REQUEST);
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -48,6 +64,7 @@ export class AuthService {
     private readonly tokens: TokenService,
     private readonly audit: AuditService,
     private readonly clock: Clock,
+    private readonly email: EmailRegistry,
   ) {}
 
   private readonly logger = new Logger(AuthService.name);
@@ -55,11 +72,13 @@ export class AuthService {
   /**
    * Creates company + trial subscription + first MANAGEMENT user (HANDOVER section 8.1).
    *
-   * prisma.unsafeCrossTenantAuth (the raseed_auth role, D-003) has FOUR call
-   * sites in this file, each marked "cross-tenant call N of 4": signup's
-   * transaction (1), login's lookup (2), and the two probes in assertContactFree
-   * (3, 4). The probes are one helper (findTakenContact), also used after a
-   * P2002. Everything else here uses runInTenant.
+   * prisma.unsafeCrossTenantAuth (the raseed_auth role, D-003) has SIX call
+   * sites in this file, each marked "cross-tenant call N of 6": signup's
+   * transaction (1), login's lookup (2), the two probes in assertContactFree
+   * (3, 4), forgot-password's user lookup by email (5) and reset-password's token
+   * lookup by digest (6). The probes are one helper (findTakenContact), also used
+   * after a P2002. 5 and 6 are reads only (raseed_auth holds SELECT alone on
+   * password_reset_tokens). Everything else here uses runInTenant.
    *
    * This file is the ONLY place that name may be read: apps/api/.eslintrc.cjs
    * disables its `no-restricted-syntax` ban here and nowhere else, and the rule
@@ -68,7 +87,7 @@ export class AuthService {
    * Adding one HERE still costs nothing but a reviewer's attention -- keep the
    * count in this comment honest.
    *
-   * Call 1 of 4: no tenant context can exist before the company row does.
+   * Call 1 of 6: no tenant context can exist before the company row does.
    * Because this client has no tenancy extension, companyId is passed explicitly
    * on each insert.
    */
@@ -93,7 +112,7 @@ export class AuthService {
     const sessionVersion = 1;
 
     try {
-      // cross-tenant call 1 of 4 (signup transaction; INSERT only).
+      // cross-tenant call 1 of 6 (signup transaction; INSERT only).
       const { company, user } = await this.prisma.unsafeCrossTenantAuth.$transaction(async (tx) => {
         const company = await tx.company.create({
           data: { name: input.companyName, defaultLocale: input.locale },
@@ -166,7 +185,7 @@ export class AuthService {
   }
 
   async login(input: LoginInput, meta: AuthRequestMeta = {}): Promise<AuthResult> {
-    // cross-tenant call 2 of 4: the login form has no company selector, so the
+    // cross-tenant call 2 of 6: the login form has no company selector, so the
     // account must be found across every tenant. This read is the only thing the
     // client does here; the write below is tenant-scoped.
     const isEmail = input.identifier.includes('@');
@@ -303,6 +322,209 @@ export class AuthService {
   }
 
   /**
+   * M8 Task 9 / R10: the signed-in user's own password change. Returns fresh tokens for the calling device
+   * (the controller sets its refresh cookie); every other token dies with the sessionVersion bump.
+   *
+   * Runs as a @ManualTenantTransaction route, mirroring login: one tenant transaction verifies the session
+   * (allowed while the password must change), compares the current password, and writes the hash, the
+   * cleared flag and the sessionVersion increment together; the audit row follows in its own transaction
+   * through the D-009 swallow path, so an audit fault never fails a change that has committed.
+   */
+  async changePassword(
+    auth: AccessPayload,
+    context: Omit<TenantContext, 'db'>,
+    input: ChangePasswordInput,
+  ): Promise<AuthResult> {
+    // Hashed before the transaction: argon2 depends on nothing the transaction reads, and paying it on
+    // both arms keeps a wrong current password from answering faster than a right one.
+    const passwordHash = await this.passwords.hash(input.newPassword);
+
+    const updated = await this.prisma.runInTenant(context, async (db) => {
+      await TenantSessionCheck.verify(db, auth, undefined, { allowPasswordChangeRequired: true });
+      const row = await db.user.findUniqueOrThrow({ where: { id: auth.sub }, select: { passwordHash: true } });
+      if (!(await this.passwords.verify(row.passwordHash, input.currentPassword))) {
+        throw DomainException.unauthenticated(ERROR_CODES.WRONG_CURRENT_PASSWORD);
+      }
+      // Conditional on the version verify just read: of two concurrent changes from one session, the
+      // second finds the version moved and is SESSION_REPLACED instead of minting a second set of tokens.
+      const { count } = await db.user.updateMany({
+        where: { id: auth.sub, sessionVersion: auth.sv },
+        data: { passwordHash, mustChangePassword: false, sessionVersion: { increment: 1 } },
+      });
+      if (count !== 1) throw DomainException.unauthenticated(ERROR_CODES.SESSION_REPLACED);
+      // Final review I1: a reset link requested before the change dies with it, in the same transaction
+      // (after the user row is locked by the update above: the lock order forgot and reset use).
+      await db.passwordResetToken.updateMany({ where: { userId: auth.sub, usedAt: null }, data: { usedAt: this.clock.now() } });
+      return db.user.findUniqueOrThrow({ where: { id: auth.sub }, include: { company: true } });
+    });
+
+    // D-009: after the commit, best-effort. Never the password or the hash.
+    await this.auditAuthEvent(context, { action: 'USER_PASSWORD_CHANGED', entity: 'User', entityId: auth.sub });
+
+    // Final review I3 / checklist 08 item 9: the out-of-band notice, as after a reset link. Sent after the
+    // commit and never awaited, so it cannot fail or slow the change; a user without an email gets none.
+    const provider = this.email.provider();
+    if (provider && updated.email) {
+      this.deliver(provider, { to: updated.email, ...passwordChangedEmail(updated.locale) }, 'password changed', updated.id, {
+        requestId: context.requestId,
+        ip: context.ip,
+      });
+    }
+
+    return this.issue(updated.company, updated, auth.did, updated.sessionVersion);
+  }
+
+  /**
+   * M8 Task 11 (R8, R9): POST /auth/forgot-password. Resolves with nothing whatever the address, so the
+   * controller always answers 202 {}: a registered, unknown, deactivated or phone-only address, and an unset
+   * provider, look the same from outside.
+   *
+   * Timing: every arm pays one `dummyVerify` (the argon2 cost login's miss arm pays), and the email is sent
+   * after the response, never awaited, so the provider's network time cannot tell the arms apart. The
+   * residual difference is the one short tenant transaction that writes the token (Sub-ruling T11-b).
+   *
+   * Every failure after the lookup (the token write, the send) is logged at error level and swallowed: a
+   * 500 only for registered addresses would itself be an oracle. Neither the token nor the link is logged.
+   */
+  async forgotPassword(input: ForgotPasswordInput, meta: AuthRequestMeta = {}): Promise<void> {
+    // cross-tenant call 5 of 6: the form has no company selector, as login's does not. Read only.
+    const found = await this.prisma.unsafeCrossTenantAuth.user.findFirst({
+      where: { email: input.email },
+      select: { id: true, companyId: true, role: true, homeProjectId: true, active: true, locale: true, email: true },
+    });
+    await this.passwords.dummyVerify(input.email);
+    if (!found || !found.active || !found.email) return;
+
+    const provider = this.email.provider();
+    if (!provider) {
+      // R9: no provider configured (staging until a domain exists). Nothing to send, so no token either.
+      this.logger.warn(`[${meta.requestId ?? 'no-request-id'}] forgot-password: EMAIL_PROVIDER is unset; no email sent`);
+      return;
+    }
+
+    const token = randomBytes(RESET_TOKEN_BYTES).toString('base64url');
+    const now = this.clock.now();
+    try {
+      await this.prisma.runInTenant(
+        { companyId: found.companyId, userId: found.id, role: found.role, homeProjectId: found.homeProjectId, requestId: meta.requestId, ip: meta.ip },
+        async (db) => {
+          // Serialises two concurrent requests for one user, so the second's void sees the first's token
+          // and at most one link is ever live.
+          await db.$executeRaw`SELECT 1 FROM users WHERE id = ${found.id}::uuid FOR UPDATE`;
+          // A new request voids the earlier unused links (globals), so only the newest one works.
+          await db.passwordResetToken.updateMany({ where: { userId: found.id, usedAt: null }, data: { usedAt: now } });
+          await db.passwordResetToken.create({
+            data: {
+              companyId: found.companyId,
+              userId: found.id,
+              tokenHash: sha256Hex(token),
+              createdAt: now,
+              expiresAt: new Date(now.getTime() + RESET_LINK_MS),
+            },
+          });
+        },
+      );
+    } catch (error) {
+      this.logger.error(
+        `[${meta.requestId ?? 'no-request-id'}] forgot-password: the reset token for user ${found.id} was not written`,
+        // The name and code only: a Prisma message can echo the arguments, which hold the digest.
+        error instanceof Prisma.PrismaClientKnownRequestError ? `${error.name} ${error.code}` : error instanceof Error ? error.name : 'error',
+      );
+      return;
+    }
+
+    const link = `${getEnv().PUBLIC_WEB_URL.replace(/\/+$/, '')}/reset-password?token=${token}`;
+    this.deliver(provider, { to: found.email, ...passwordResetEmail(found.locale, link) }, 'password reset', found.id, meta);
+  }
+
+  /**
+   * M8 Task 11 (R10): POST /auth/reset-password. Spends the link and sets the new password; every device is
+   * signed out (sessionVersion moves) and a temporary password's forced change is cleared. Any link that is
+   * unknown, used, voided, expired, or whose user is deactivated answers 400 RESET_LINK_INVALID, never 500.
+   *
+   * The token row is read by digest across tenants (call 6), then ONE tenant transaction claims it with a
+   * conditional update (`usedAt` still null, not yet expired), so of two concurrent uses exactly one wins,
+   * and writes the hash, the cleared flag and the sessionVersion bump. The audit row and the "password
+   * changed" email follow after the commit and can fail without undoing it.
+   */
+  async resetPassword(input: ResetPasswordInput, meta: AuthRequestMeta = {}): Promise<void> {
+    // Hashed first, on every arm: an unknown link should not answer faster than a valid one.
+    const passwordHash = await this.passwords.hash(input.newPassword);
+
+    // cross-tenant call 6 of 6: the reset form has no tenant; the digest is unique across companies. Read only.
+    const row = await this.prisma.unsafeCrossTenantAuth.passwordResetToken.findUnique({
+      where: { tokenHash: sha256Hex(input.token) },
+      select: { id: true, companyId: true, userId: true, usedAt: true, expiresAt: true, user: { select: { role: true, homeProjectId: true } } },
+    });
+    const now = this.clock.now();
+    if (!row || row.usedAt !== null || row.expiresAt.getTime() <= now.getTime()) throw resetLinkInvalid();
+
+    const context = {
+      companyId: row.companyId,
+      userId: row.userId,
+      role: row.user.role,
+      homeProjectId: row.user.homeProjectId,
+      requestId: meta.requestId,
+      ip: meta.ip,
+    };
+    const user = await this.prisma.runInTenant(context, async (db) => {
+      // The user row first, as forgotPassword locks it first: one lock order for both, so a reset racing a
+      // new forgot request for the same user waits instead of deadlocking (40P01 would surface as a 500).
+      await db.$executeRaw`SELECT 1 FROM users WHERE id = ${row.userId}::uuid FOR UPDATE`;
+      // The claim. Conditional on the state read above, so a concurrent use, a newer request that voided
+      // this link, or an expiry in between leaves count 0.
+      const claimed = await db.passwordResetToken.updateMany({
+        where: { id: row.id, usedAt: null, expiresAt: { gt: now } },
+        data: { usedAt: now },
+      });
+      if (claimed.count !== 1) throw resetLinkInvalid();
+      const current = await db.user.findUnique({ where: { id: row.userId }, select: { active: true } });
+      // Throwing rolls the claim back; the link stays refused while the user is inactive.
+      if (!current?.active) throw resetLinkInvalid();
+      // Any other link of this user dies with the reset.
+      await db.passwordResetToken.updateMany({ where: { userId: row.userId, usedAt: null }, data: { usedAt: now } });
+      return db.user.update({
+        where: { id: row.userId },
+        data: { passwordHash, mustChangePassword: false, sessionVersion: { increment: 1 }, activeDeviceId: null },
+        select: { id: true, email: true, locale: true },
+      });
+    });
+
+    // D-009: after the commit, best-effort. Never the token, the password or the hash.
+    await this.auditAuthEvent(context, {
+      action: 'USER_PASSWORD_CHANGED',
+      entity: 'User',
+      entityId: user.id,
+      after: { via: 'RESET_LINK' },
+    });
+
+    const provider = this.email.provider();
+    if (provider && user.email) {
+      this.deliver(provider, { to: user.email, ...passwordChangedEmail(user.locale) }, 'password changed', user.id, meta);
+    }
+  }
+
+  /**
+   * Sends without awaiting, so the provider's latency and failures never reach the response. `send` runs
+   * synchronously up to its first await, so the fake has recorded the message before this returns. A
+   * failure is logged at error level by kind and user id only: never the recipient, the link or the body.
+   */
+  private deliver(provider: EmailProvider, msg: EmailMessage, kind: string, userId: string, meta: AuthRequestMeta): void {
+    let pending: Promise<void>;
+    try {
+      pending = provider.send(msg);
+    } catch (error) {
+      pending = Promise.reject(error);
+    }
+    pending.catch((error: unknown) => {
+      this.logger.error(
+        `[${meta.requestId ?? 'no-request-id'}] ${kind} email for user ${userId} was not sent`,
+        error instanceof Error ? error.message : String(error),
+      );
+    });
+  }
+
+  /**
    * Clears the device binding. The old token still fails, because sessionVersion moves.
    * Audited (M0-RULINGS ruling 38): the row is written from inside whichever tenant
    * context actually exists, because AuditService reads currentTenant(). No role is
@@ -340,11 +562,11 @@ export class AuthService {
 
   /** Both reads here are cross-tenant calls 3 and 4. Email is checked first. */
   private async findTakenContact(email?: string, phone?: string): Promise<'email' | 'phone' | null> {
-    // cross-tenant call 3 of 4: email existence probe.
+    // cross-tenant call 3 of 6: email existence probe.
     if (email && (await this.prisma.unsafeCrossTenantAuth.user.findFirst({ where: { email }, select: { id: true } }))) {
       return 'email';
     }
-    // cross-tenant call 4 of 4: phone existence probe.
+    // cross-tenant call 4 of 6: phone existence probe.
     if (phone && (await this.prisma.unsafeCrossTenantAuth.user.findFirst({ where: { phone }, select: { id: true } }))) {
       return 'phone';
     }
@@ -391,8 +613,8 @@ export class AuthService {
   }
 
   private issue(
-    company: { id: string; name: string; defaultLocale: string; timezone: string },
-    user: { id: string; name: string; role: RoleValue; locale: string; homeProjectId: string | null },
+    company: { id: string; name: string; defaultLocale: string; timezone: string; currency: string },
+    user: { id: string; name: string; role: RoleValue; locale: string; homeProjectId: string | null; mustChangePassword: boolean },
     deviceId: string,
     sessionVersion: number,
   ): AuthResult {
@@ -421,8 +643,9 @@ export class AuthService {
         role: user.role,
         locale: user.locale,
         homeProjectId: user.homeProjectId,
+        mustChangePassword: user.mustChangePassword,
       },
-      company: { id: company.id, name: company.name, defaultLocale: company.defaultLocale, timezone: company.timezone },
+      company: { id: company.id, name: company.name, defaultLocale: company.defaultLocale, timezone: company.timezone, currency: company.currency as CurrencyValue },
     };
   }
 }

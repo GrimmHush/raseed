@@ -58,7 +58,8 @@ export function AuthScreen({ title, subtitle, alerts, footer, children }: AuthSc
           {alerts}
           {children}
 
-          <p className="text-center text-sm text-ink-muted">{footer}</p>
+          {/* A div, not a p: the change-password screen's footer is the sign-out button and its dialog. */}
+          <div className="text-center text-sm text-ink-muted">{footer}</div>
         </div>
       </main>
     </div>

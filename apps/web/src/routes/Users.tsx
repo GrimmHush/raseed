@@ -7,6 +7,7 @@ import { useApi, type Project, type User, type UserList } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AddUserForm } from '../components/AddUserForm';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { AppShell } from '../components/shell/AppShell';
 import { isolateName } from '../components/isolateName';
@@ -42,6 +43,9 @@ export function Users() {
   const [busyId, setBusyId] = useState<string | null>(null);
   // The one place the temporary password lives: component state, cleared on Done.
   const [issued, setIssued] = useState<Issued | null>(null);
+  // M8 Task 10 (R8): the user whose password the manager asked to reset, until confirmed or cancelled.
+  const [resetting, setResetting] = useState<User | null>(null);
+  const resetOpenerRef = useRef<HTMLElement | null>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   // Where focus was when the user was added, to return to when the password dialog closes.
   const openerRef = useRef<HTMLElement | null>(null);
@@ -106,6 +110,24 @@ export function Users() {
     flushSync(() => setIssued(null));
     openerRef.current?.focus();
     openerRef.current = null;
+  }
+
+  /** R8: a new temporary password for another user, shown once in the same dialog as after creating one. */
+  async function resetPassword(target: User) {
+    setResetting(null);
+    setActionError(null);
+    setReauthName(null);
+    setBusyId(target.id);
+    try {
+      const { temporaryPassword } = await api.resetUserPassword(target.id);
+      // Focus goes back to the row's reset button when the password dialog closes.
+      openerRef.current = resetOpenerRef.current;
+      setIssued({ name: target.name, password: temporaryPassword });
+    } catch (error) {
+      setActionError(forError(error));
+    } finally {
+      setBusyId(null);
+    }
   }
 
   function chooseProject(id: string) {
@@ -213,6 +235,10 @@ export function Users() {
                       onUpdate={(target, changes: UserChanges) => act(target, () => api.updateUser(target.id, changes))}
                       onDeactivate={(target) => act(target, () => api.deactivateUser(target.id))}
                       onReactivate={(target) => act(target, () => api.reactivateUser(target.id))}
+                      onResetPassword={(target) => {
+                        resetOpenerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+                        setResetting(target);
+                      }}
                     />
                   ))}
                 </ul>
@@ -240,6 +266,15 @@ export function Users() {
         </div>
       </AppShell>
 
+      {resetting && (
+        <ConfirmDialog
+          title={t('settings:users.reset.title', { name: resetting.name })}
+          body={t('settings:users.reset.body')}
+          confirm={t('settings:users.reset.confirm')}
+          onCancel={() => setResetting(null)}
+          onConfirm={() => void resetPassword(resetting)}
+        />
+      )}
       {issued && (
         <TemporaryPasswordDialog userName={issued.name} password={issued.password} onDone={closePasswordDialog} />
       )}

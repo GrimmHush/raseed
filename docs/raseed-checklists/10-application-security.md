@@ -1,0 +1,74 @@
+# 10 Application Security
+
+Reference: OWASP Top 10 (2025), OWASP API Security Top 10 (2023), OWASP ASVS Level 2.
+
+## Input and output [v1]
+- [ ] Zod validation on every endpoint (body, query, params), shared schemas from `packages/shared`
+- [ ] Unknown fields stripped or rejected (no mass assignment of `companyId`, `role`, `unitCost`, `voided`)
+- [ ] String length, numeric range, and array size limits on every field
+- [ ] Request body size limit at the HTTP layer
+- [ ] React escaping relied on; no `dangerouslySetInnerHTML` with user data
+- [ ] Prisma parameterization used; any raw SQL uses tagged templates, never string building
+
+## PDF rendering (Playwright + Chromium) [v1]
+- [ ] User content (item names, notes, supplier names) HTML-escaped in templates
+- [ ] Chromium page has JavaScript disabled for rendering, or templates contain no user-controlled script contexts
+- [ ] All network requests from the rendering page blocked except local fonts/assets (request interception), preventing SSRF to internal services or cloud metadata
+- [ ] Rendering runs with a timeout, memory limit, and in a job queue, not inline in the request
+- [ ] Chromium kept updated (security patches)
+
+## File uploads (Excel import, item images) [v1]
+- [ ] Size limits enforced before parsing
+- [ ] File type checked by content (magic bytes), not extension or MIME header
+- [ ] Excel parsed with row and column limits; protects against zip bombs (xlsx is a zip)
+- [ ] Uploaded files stored outside the web root in private object storage, keyed by `companyId`
+- [ ] Downloads served via short-lived signed URLs after authorization
+- [ ] Images re-encoded server-side (strips metadata and payloads)
+
+## Exports [v1]
+- [ ] CSV/Excel formula injection prevented: cells starting with `=`, `+`, `-`, `@`, tab, or carriage return are prefixed or stored as text
+- [ ] Exports include only data within the caller's scope
+
+## HTTP security
+- [ ] helmet configured: HSTS, `X-Content-Type-Options`, `Referrer-Policy`, `frame-ancestors 'none'`
+- [ ] Content-Security-Policy for the web app: `default-src 'self'`, no `unsafe-inline` scripts, `connect-src` limited to the API origin and payment provider, `object-src 'none'`, `base-uri 'self'`
+- [ ] CORS allowlist of exact origins; credentials only for those origins
+- [ ] API responses `Cache-Control: no-store`
+- [ ] TLS everywhere; HTTP redirects to HTTPS
+
+## Rate limiting and abuse
+- [ ] Global rate limit per IP and per user; stricter on auth, signup, reset, import, export, and sync
+- [ ] Signup abuse controls (CAPTCHA/Turnstile, email/phone verification) to stop fake trial farming
+- [ ] Expensive endpoints (reports, exports) limited per tenant
+
+## Secrets and configuration
+- [ ] Secrets in Railway environment variables; validated at boot with Zod (app refuses to start on missing/invalid config)
+- [ ] No secrets in the repo, client bundle, logs, or error responses
+- [ ] Separate secrets per environment
+- [ ] Git history scanned (gitleaks); pre-commit or CI secret scanning on
+- [ ] Payment provider keys and webhook secrets rotated on any suspicion of exposure
+
+## Error handling
+- [ ] Production errors return stable codes and generic messages; no stack traces or SQL
+- [ ] Unhandled errors logged with request ID and reported to error tracking
+
+## Dependencies and supply chain
+- [ ] Lockfile committed; `pnpm install --frozen-lockfile` in CI
+- [ ] `pnpm audit` and Dependabot/Renovate; zero high/critical at release
+- [ ] New dependencies reviewed (maintenance, downloads, install scripts)
+- [ ] Docker base images pinned and updated; containers run as non-root
+- [ ] SBOM generated for releases (optional before GA)
+
+## Security process
+- [ ] Threat model written for: tenancy, offline sync, payments webhooks, imports, PDF rendering
+- [ ] `security.txt` and a responsible disclosure email
+- [ ] Security review of each milestone's diff before merge
+- [ ] External penetration test or at least an OWASP ZAP baseline scan before GA
+
+## Verify before done
+- [ ] OWASP ZAP baseline scan against staging; report
+- [ ] securityheaders.com grade A for the web app origin
+- [ ] Formula injection test: export an item named `=HYPERLINK("http://evil","x")`; confirm it renders as text
+- [ ] PDF SSRF test: item named with `<img src="http://169.254.169.254/">`; confirm no request leaves the renderer
+- [ ] Mass assignment test: send `companyId`, `role`, `unitCost` in bodies; confirm ignored or rejected
+- [ ] `pnpm audit` and gitleaks output attached

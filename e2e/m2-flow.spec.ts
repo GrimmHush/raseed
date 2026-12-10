@@ -5,6 +5,10 @@ import arCommon from '../apps/web/src/locales/ar/common.json' with { type: 'json
 import arMovements from '../apps/web/src/locales/ar/movements.json' with { type: 'json' };
 import arTransfers from '../apps/web/src/locales/ar/transfers.json' with { type: 'json' };
 import { databaseNameFromUrl } from './assert-test-database.ts';
+import { settleTemporaryPassword } from './temporary-password.ts';
+
+// The price label names the company currency (M8, R7); a new company's is KES.
+const PRICE_LABEL = arMovements.entry.price.replace('{{currency}}', arCommon.currency.KES);
 
 // M2's two flows end to end, in Arabic, against the built bundle (playwright.config.ts): a
 // two-step transfer with a shortfall, and a correction past the 24h window approved by a stores
@@ -114,7 +118,8 @@ async function seed(admin: AdminClient): Promise<Seeded> {
         await api.post('/users', { headers: founder, data: { name: `M2 ${slug}`, email, role, homeProjectId } }),
         201,
       );
-      return { email, password: created.temporaryPassword };
+      // M8: the temporary password must change before the API admits anything else.
+      return { email, password: await settleTemporaryPassword(api, email, created.temporaryPassword, `e2e-settle-${stamp}-${slug}`) };
     };
     const storekeeperA = await user('sk-a', 'STOREKEEPER', projectA);
     const storekeeperB = await user('sk-b', 'STOREKEEPER', projectB);
@@ -168,7 +173,7 @@ async function enterMovement(page: Page, entry: { type: string; qty: string; pri
   // A storekeeper's only project is her home project, so the project select has already chosen it.
   await pickItem(page);
   await page.getByLabel(arMovements.entry.qty, { exact: true }).fill(entry.qty);
-  if (entry.price !== undefined) await page.getByLabel(arMovements.entry.price, { exact: true }).fill(entry.price);
+  if (entry.price !== undefined) await page.getByLabel(PRICE_LABEL, { exact: true }).fill(entry.price);
   const created = page.waitForResponse(
     (r) => /\/api\/movements\/(receipt|issue)$/.test(r.url()) && r.request().method() === 'POST',
   );

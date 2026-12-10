@@ -86,6 +86,27 @@ describe('MovementEntry', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+  describe('company currency label', () => {
+    const sessionIn = (currency?: string) => reply(200, {
+      accessToken: 't',
+      user: { id: 'u', name: 'Saif', role: 'STORES_MANAGER', locale: 'en', homeProjectId: P1 },
+      company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: COMPANY_ZONE, ...(currency ? { currency } : {}) },
+    });
+    it('labels the receipt price in the session currency, in English', async () => {
+      open('STORES_MANAGER', { '/auth/refresh': sessionIn('EGP') });
+      expect(await screen.findByLabelText('Unit price (EGP)')).toBeInTheDocument();
+    });
+    it('labels it in Arabic', async () => {
+      await setLocale('ar');
+      open('STORES_MANAGER', { '/auth/refresh': sessionIn('EGP') });
+      expect(await screen.findByLabelText('سعر الوحدة (جنيه)')).toBeInTheDocument();
+    });
+    it('falls back to KES when the session carries no currency (an old session)', async () => {
+      open('STORES_MANAGER', { '/auth/refresh': sessionIn() });
+      expect(await screen.findByLabelText('Unit price (KES)')).toBeInTheDocument();
+    });
+  });
+
   it('has one page heading', async () => {
     open('STOREKEEPER');
     await screen.findByLabelText('Movement type');
