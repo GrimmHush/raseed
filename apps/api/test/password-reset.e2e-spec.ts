@@ -208,6 +208,18 @@ describe('forgot-password and reset-password (M8 Task 11)', () => {
       expect(results.filter((r) => r.status === 400).every((r) => r.body.code === ERROR_CODES.RESET_LINK_INVALID)).toBe(true);
     });
 
+    it('a reset racing new forgot requests for the same user: reset is only ever 204 or 400, never a 500 (no deadlock)', async () => {
+      for (let round = 0; round < 8; round++) {
+        await forgot(founderEmail).expect(202);
+        const fresh = tokenOf(fake.sent[fake.sent.length - 1]!.text);
+        const [r, f1, f2] = await Promise.all([reset(fresh, `racing passphrase ${round}`), forgot(founderEmail), forgot(founderEmail)]);
+        expect([204, 400]).toContain(r.status);
+        expect([f1.status, f2.status]).toEqual([202, 202]);
+      }
+      // Every forgot that raced still wrote its token (a swallowed deadlock would leave fewer rows).
+      expect(await ctx.owner.passwordResetToken.count({ where: { userId: founderId } })).toBe(1 + 8 * 3);
+    });
+
     it('an older link after a newer request: 400 RESET_LINK_INVALID, and the newer link works (Review Focus 3)', async () => {
       await forgot(founderEmail).expect(202);
       const newer = tokenOf(fake.sent[0]!.text);

@@ -455,6 +455,9 @@ export class AuthService {
       ip: meta.ip,
     };
     const user = await this.prisma.runInTenant(context, async (db) => {
+      // The user row first, as forgotPassword locks it first: one lock order for both, so a reset racing a
+      // new forgot request for the same user waits instead of deadlocking (40P01 would surface as a 500).
+      await db.$executeRaw`SELECT 1 FROM users WHERE id = ${row.userId}::uuid FOR UPDATE`;
       // The claim. Conditional on the state read above, so a concurrent use, a newer request that voided
       // this link, or an expiry in between leaves count 0.
       const claimed = await db.passwordResetToken.updateMany({
