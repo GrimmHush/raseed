@@ -6,7 +6,7 @@ first Railway deploy. Read this file first. The
 specification is `HANDOVER.md`: it is binding, and everything below explains how we have worked
 from it.
 
-## 1. Where the build stands (updated 2026-12-10)
+## 1. Where the build stands (updated 2026-12-11)
 
 - **Merged to master:** M0 to M7, the landing page and redesign (PR #11), and **M8, the partner
   feedback** (PR #12, merge `5985637`). M8 covered:
@@ -50,10 +50,14 @@ from it.
 - **CI** runs on pull requests only and skips docs-only PRs. It takes about 15 minutes per run against
   GitHub's free private-repo minutes, and the owner watches those minutes and Railway usage. **Batch
   work into milestone-sized PRs**, not one per checklist item.
-- **Next: work through `docs/raseed-checklists/`**, starting with the ship blockers: audit gaps 2–6
-  in `00-AUDIT.md`. That means error tracking and JSON logs (16), uptime monitoring (16), Railway
-  backups with a restore drill (17), and a web CSP (10). Do them as one milestone, a plan through
-  superpowers:writing-plans and then subagent-driven development, before real customers.
+- **M9, the ship blockers (audit gaps 2–6), is built on branch `m9-ship-blockers`, not yet merged** (2026-12-11).
+  It adds JSON logs, `/health/live` and `/health/ready`, opt-in Sentry for the API and web (EU only),
+  an enforced web CSP, an ops image (nightly encrypted offsite backup, synthetic login check, tenant
+  extraction) and `docs/runbooks/`. `docs/M9-CLOSEOUT.md` is its record (D-078 to D-084). Its "Owed to
+  you" lists the accounts the owner must create (Sentry, Better Stack, an offsite bucket, an `age` key)
+  before the cron services are added on Railway.
+- **Next, after M9 merges:** carry on through `docs/raseed-checklists/` in audit order: the Priority 2
+  gaps (7–18) before public signups, then the files from 01 onward, batched into milestone PRs.
 - **Waiting on the owner:**
   - an answer from Paystack, and the Egypt and Turkey payments question: Paystack can't cover those
     countries; a merchant of record such as Paddle or Polar is the likely route, and it depends on
