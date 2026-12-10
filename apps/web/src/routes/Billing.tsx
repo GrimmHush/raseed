@@ -135,6 +135,12 @@ export function Billing() {
   if (!session) return null;
 
   const kes = (amount: number) => t('billing:kes', { amount: formatInt(amount, locale) });
+  const priceCell = (amountKes: number, amountUsd: number) => (
+    <>
+      {kes(amountKes)}
+      <span className="block text-xs text-ink-subtle"><bdi>{t('billing:usdApprox', { amount: formatInt(amountUsd, locale) })}</bdi></span>
+    </>
+  );
   const day = (iso: string) => dayInZone(iso, timeZone ?? session.company.timezone ?? DEFAULT_TIMEZONE);
   const planName = (id: string) => t(`billing:plans.${id}`);
 
@@ -387,12 +393,12 @@ export function Billing() {
                       {planName(plan.id)}
                       {isCurrent && <span className="ms-2"><Badge tone="info">{t('billing:table.current')}</Badge></span>}
                     </th>
-                    <td className={TD_NUM}>{kes(plan.monthlyPriceKes)}</td>
-                    <td className={TD_NUM}>{kes(plan.annualPriceKes)}</td>
+                    <td className={TD_NUM}>{priceCell(plan.monthlyPriceKes, plan.monthlyPriceUsd)}</td>
+                    <td className={TD_NUM}>{priceCell(plan.annualPriceKes, plan.annualPriceUsd)}</td>
                     <td className={TD_NUM}>{plan.maxProjects === null ? t('billing:table.unlimited') : formatInt(plan.maxProjects, locale)}</td>
                     <td className={TD_NUM}>{formatInt(plan.seatsPerProject, locale)}</td>
-                    <td className={TD_NUM}>{kes(plan.extraSeatPriceKes)}</td>
-                    <td className={TD_NUM}>{kes(plan.extraProjectPriceKes)}</td>
+                    <td className={TD_NUM}>{priceCell(plan.extraSeatPriceKes, plan.extraSeatPriceUsd)}</td>
+                    <td className={TD_NUM}>{priceCell(plan.extraProjectPriceKes, plan.extraProjectPriceUsd)}</td>
                     <td className={TD}>
                       {trialing && !isCurrent && (
                         <Button writes loading={busy} onClick={() => void choosePlan(plan.id)}>{t('billing:actions.choose')}</Button>

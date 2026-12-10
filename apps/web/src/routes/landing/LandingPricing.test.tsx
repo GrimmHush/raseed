@@ -8,9 +8,9 @@ import { reply, stubApi } from '../../test/stubApi';
 import { LandingPricing } from './LandingPricing';
 
 const SEED: BillingPlan[] = [
-  { id: 'BASIC', monthlyPriceKes: 10000, annualPriceKes: 100000, maxProjects: 1, seatsPerProject: 3, extraSeatPriceKes: 2000, extraProjectPriceKes: 5000, monthlyPriceUsd: 0, annualPriceUsd: 0, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
-  { id: 'PROFESSIONAL', monthlyPriceKes: 18000, annualPriceKes: 180000, maxProjects: 3, seatsPerProject: 3, extraSeatPriceKes: 2000, extraProjectPriceKes: 5000, monthlyPriceUsd: 0, annualPriceUsd: 0, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
-  { id: 'ENTERPRISE', monthlyPriceKes: 30000, annualPriceKes: 300000, maxProjects: 5, seatsPerProject: 3, extraSeatPriceKes: 2000, extraProjectPriceKes: 5000, monthlyPriceUsd: 0, annualPriceUsd: 0, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
+  { id: 'BASIC', monthlyPriceKes: 10000, annualPriceKes: 100000, maxProjects: 1, seatsPerProject: 3, extraSeatPriceKes: 2000, extraProjectPriceKes: 5000, monthlyPriceUsd: 75, annualPriceUsd: 750, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
+  { id: 'PROFESSIONAL', monthlyPriceKes: 18000, annualPriceKes: 180000, maxProjects: 3, seatsPerProject: 3, extraSeatPriceKes: 2000, extraProjectPriceKes: 5000, monthlyPriceUsd: 140, annualPriceUsd: 1400, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
+  { id: 'ENTERPRISE', monthlyPriceKes: 30000, annualPriceKes: 300000, maxProjects: 5, seatsPerProject: 3, extraSeatPriceKes: 2000, extraProjectPriceKes: 5000, monthlyPriceUsd: 230, annualPriceUsd: 2300, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
 ];
 
 const renderPricing = () => render(<MemoryRouter><LandingPricing /></MemoryRouter>);
@@ -24,26 +24,30 @@ describe('LandingPricing', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-  it("shows each plan's monthly price from the API", async () => {
+  it("shows each plan's USD monthly price with the local-currency line, and no KES", async () => {
     stubPlans(SEED);
-    renderPricing();
-    expect(await screen.findByText('KES 10,000')).toBeInTheDocument();
-    expect(screen.getByText('KES 18,000')).toBeInTheDocument();
-    expect(screen.getByText('KES 30,000')).toBeInTheDocument();
+    const { container } = renderPricing();
+    expect(await screen.findByText('$75')).toBeInTheDocument();
+    expect(screen.getByText('$140')).toBeInTheDocument();
+    expect(screen.getByText('$230')).toBeInTheDocument();
+    expect(screen.getAllByText('or the equivalent in local currency')).toHaveLength(3);
     expect(screen.getByRole('radio', { name: 'Monthly' })).toBeChecked();
     expect(screen.getByText('Popular')).toBeInTheDocument();
-    expect(screen.getByText('Extra users: KES 2,000 per user per month')).toBeInTheDocument();
+    expect(screen.getByText('Extra user: $15 per month')).toBeInTheDocument();
+    expect(screen.getByText('Extra project: $40 per month')).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Start free trial' })).toHaveLength(3);
+    expect(container.textContent).not.toMatch(/KES/);
   });
 
-  it('switches to annual prices', async () => {
+  it('switches to annual USD prices', async () => {
     stubPlans(SEED);
     renderPricing();
-    await screen.findByText('KES 10,000');
+    await screen.findByText('$75');
     await userEvent.click(screen.getByRole('radio', { name: 'Annual' }));
-    expect(screen.getByText('KES 100,000')).toBeInTheDocument();
-    expect(screen.getByText('KES 300,000')).toBeInTheDocument();
-    expect(screen.queryByText('KES 10,000')).not.toBeInTheDocument();
+    expect(screen.getByText('$750')).toBeInTheDocument();
+    expect(screen.getByText('$1,400')).toBeInTheDocument();
+    expect(screen.getByText('$2,300')).toBeInTheDocument();
+    expect(screen.queryByText('$75')).not.toBeInTheDocument();
   });
 
   it('claims two months free only when it is true', async () => {
@@ -53,14 +57,14 @@ describe('LandingPricing', () => {
     first.unmount();
     stubPlans(SEED.map((p) => (p.id === 'ENTERPRISE' ? { ...p, annualPriceKes: 330000 } : p)));
     renderPricing();
-    await screen.findByText('KES 30,000');
+    await screen.findByText('$230');
     expect(screen.queryByText('Pay annually and get 2 months free.')).not.toBeInTheDocument();
   });
 
   it('shows the project limit of every plan, Enterprise included', async () => {
     stubPlans(SEED);
     renderPricing();
-    await screen.findByText('KES 30,000');
+    await screen.findByText('$230');
     expect(screen.getByText('Up to 5 projects')).toBeInTheDocument();
     expect(screen.getByText('1 project')).toBeInTheDocument();
     expect(screen.getByText('Up to 3 projects')).toBeInTheDocument();
@@ -68,10 +72,11 @@ describe('LandingPricing', () => {
   });
 
   it('omits the extra-user line when seat prices differ', async () => {
-    stubPlans(SEED.map((p) => (p.id === 'BASIC' ? { ...p, extraSeatPriceKes: 2500, extraProjectPriceKes: 5000, monthlyPriceUsd: 0, annualPriceUsd: 0, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 } : p)));
+    stubPlans(SEED.map((p) => (p.id === 'BASIC' ? { ...p, extraSeatPriceUsd: 20 } : p)));
     renderPricing();
-    await screen.findByText('KES 10,000');
-    expect(screen.queryByText(/Extra users/)).not.toBeInTheDocument();
+    await screen.findByText('$75');
+    expect(screen.queryByText(/Extra user:/)).not.toBeInTheDocument();
+    expect(screen.getByText('Extra project: $40 per month')).toBeInTheDocument();
   });
 
   it('still renders when the price list fails', async () => {
@@ -90,7 +95,7 @@ describe('LandingPricing', () => {
     await setLocale('ar');
     stubPlans(SEED);
     const { container } = renderPricing();
-    await vi.waitFor(() => expect(container.textContent).toContain('10,000'));
+    await vi.waitFor(() => expect(container.textContent).toContain('75 دولارًا'));
     expect(container.textContent).not.toMatch(/[٠-٩۰-۹]/);
   });
 });

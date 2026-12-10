@@ -16,9 +16,9 @@ const INV = '33333333-3333-4333-8333-333333333333';
 
 const plans = {
   plans: [
-    { id: 'BASIC', monthlyPriceKes: 5000, annualPriceKes: 50000, maxProjects: 2, seatsPerProject: 3, extraSeatPriceKes: 500, extraProjectPriceKes: 5000, monthlyPriceUsd: 0, annualPriceUsd: 0, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
-    { id: 'PROFESSIONAL', monthlyPriceKes: 12000, annualPriceKes: 120000, maxProjects: 10, seatsPerProject: 5, extraSeatPriceKes: 400, extraProjectPriceKes: 5000, monthlyPriceUsd: 0, annualPriceUsd: 0, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
-    { id: 'ENTERPRISE', monthlyPriceKes: 30000, annualPriceKes: 300000, maxProjects: 5, seatsPerProject: 10, extraSeatPriceKes: 300, extraProjectPriceKes: 5000, monthlyPriceUsd: 0, annualPriceUsd: 0, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
+    { id: 'BASIC', monthlyPriceKes: 5000, annualPriceKes: 50000, maxProjects: 2, seatsPerProject: 3, extraSeatPriceKes: 500, extraProjectPriceKes: 5000, monthlyPriceUsd: 75, annualPriceUsd: 750, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
+    { id: 'PROFESSIONAL', monthlyPriceKes: 12000, annualPriceKes: 120000, maxProjects: 10, seatsPerProject: 5, extraSeatPriceKes: 400, extraProjectPriceKes: 5000, monthlyPriceUsd: 140, annualPriceUsd: 1400, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
+    { id: 'ENTERPRISE', monthlyPriceKes: 30000, annualPriceKes: 300000, maxProjects: 5, seatsPerProject: 10, extraSeatPriceKes: 300, extraProjectPriceKes: 5000, monthlyPriceUsd: 230, annualPriceUsd: 2300, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
   ],
 };
 const planRow = (id: string) => plans.plans.find((p) => p.id === id)!;
@@ -346,6 +346,19 @@ describe('Billing', () => {
       expect(await screen.findByRole('heading', { name: 'Extra projects' })).toBeInTheDocument();
       expect(screen.getByText(/KES 5,000 per project per month/)).toBeInTheDocument();
       expect(screen.getByText('3 purchased')).toBeInTheDocument();
+    });
+
+    it('every plan row shows the KES price with the USD reference under it', async () => {
+      open(PRO_ACTIVE);
+      await screen.findByRole('table', { name: 'Plans' });
+      const ent = within(rowOf(/Enterprise/));
+      expect(ent.getByText('KES 30,000')).toBeInTheDocument();
+      expect(ent.getByText('≈ $230')).toBeInTheDocument();
+      expect(ent.getByText('≈ $2,300')).toBeInTheDocument();
+      expect(within(rowOf(/Basic/)).getByText('≈ $75')).toBeInTheDocument();
+      expect(within(rowOf(/Professional/)).getByText('≈ $1,400')).toBeInTheDocument();
+      expect(ent.getByText('≈ $40')).toBeInTheDocument();
+      expect(ent.getByText('≈ $15')).toBeInTheDocument();
     });
 
     it('the plans table has an extra-project column with each price', async () => {

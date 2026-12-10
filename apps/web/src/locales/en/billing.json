@@ -51,6 +51,7 @@
     "ANNUAL": "Annual"
   },
   "kes": "KES {{amount}}",
+  "usdApprox": "≈ ${{amount}}",
   "table": {
     "title": "Plans",
     "plan": "Plan",
