@@ -163,6 +163,8 @@
       "USER_UPDATED": "User updated",
       "USER_HOME_PROJECT_ASSIGNED": "Home project assigned",
       "USER_LOCALE_CHANGED": "Language changed",
+      "USER_PASSWORD_CHANGED": "Password changed",
+      "USER_PASSWORD_RESET": "Password reset",
       "USER_LOGGED_IN": "Signed in",
       "USER_LOGGED_OUT": "Signed out"
     }

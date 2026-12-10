@@ -107,6 +107,8 @@ export class UsersService {
           name: input.name,
           ...(first === 'email' ? { email: input.email } : { phone: input.phone }),
           passwordHash,
+          // M8 Task 9: a temporary password, changed at first sign-in before anything else.
+          mustChangePassword: true,
           ...(input.locale ? { locale: input.locale } : {}),
         }),
         select: USER_SELECT,
@@ -220,6 +222,27 @@ export class UsersService {
       });
     }
     return { user, reauthRequired: roleChanged || homeChanged };
+  }
+
+  /**
+   * M8 Task 9 (R8): MANAGEMENT gives a user a new temporary password, for one who forgot theirs (a phone-only
+   * user has no email to reset through). Returned once, never stored in clear, logged or audited. The user is
+   * signed out everywhere (sessionVersion) and must change it at the next sign-in. Not for oneself: a manager
+   * changes their own password through POST /auth/change-password. An inactive user may be reset; they still
+   * cannot sign in until reactivated.
+   */
+  async resetPassword(id: string): Promise<{ temporaryPassword: string }> {
+    if (id === requireUserId()) throw DomainException.conflict(ERROR_CODES.CANNOT_RESET_OWN_PASSWORD);
+    await this.find(id);
+    const temporaryPassword = generateTemporaryPassword();
+    const passwordHash = await this.passwords.hash(temporaryPassword);
+    await this.prisma.db.user.update({
+      where: { id },
+      data: { passwordHash, mustChangePassword: true, sessionVersion: { increment: 1 } },
+      select: { id: true },
+    });
+    await this.audit.record({ action: 'USER_PASSWORD_RESET', entity: 'User', entityId: id });
+    return { temporaryPassword };
   }
 
   /** Frees the seat (HANDOVER section 5.5); the row and its history stay. */

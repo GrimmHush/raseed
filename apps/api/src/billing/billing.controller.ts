@@ -86,9 +86,10 @@ export class BillingController {
 
   /**
    * D-052: start paying an OPEN invoice through the configured provider. 200 with what the client does
-   * next. `@ManualTenantTransaction` (Task 5c): the interceptor opens no transaction (the route is
-   * exempt, so no A4 pre-check either); the service checks the session in its own short transaction,
-   * commits, and then calls the provider.
+   * next. `@ManualTenantTransaction` (Task 5c): the interceptor holds no transaction across the handler. It
+   * runs one short session pre-check (M8 Task 9: a user who must change a temporary password is refused
+   * there; the route is exempt, so no subscription lookup); the service checks the session again in its own
+   * short transaction, commits, and then calls the provider.
    */
   @Post('invoices/:id/pay')
   @HttpCode(200)

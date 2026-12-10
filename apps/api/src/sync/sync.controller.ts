@@ -30,8 +30,9 @@ export class SyncController {
   }
 
   /**
-   * @ManualTenantTransaction: the global interceptor opens no transaction; the service opens one per
-   * command. 200 with one result per command processed, in order.
+   * @ManualTenantTransaction: the global interceptor holds no transaction across the handler (it runs one
+   * short session pre-check, which refuses a user who must change a temporary password, M8 Task 9, before
+   * any command is read); the service opens one per command. 200 with one result per command processed, in order.
    */
   @Post('commands')
   @HttpCode(HttpStatus.OK)

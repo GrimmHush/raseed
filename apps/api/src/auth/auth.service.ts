@@ -7,6 +7,7 @@ import {
   PlanId,
   Role,
   TRIAL_DAYS,
+  type ChangePasswordInput,
   type LoginInput,
   type RoleValue,
   type SignupInput,
@@ -17,13 +18,15 @@ import { Clock } from '../common/clock';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenantOrNull, type TenantContext } from '../tenancy/tenant-context';
+import { TenantSessionCheck } from '../tenancy/tenant-session-check';
 import { PasswordService } from './password.service';
-import { TokenService, type RefreshPayload } from './token.service';
+import { TokenService, type AccessPayload, type RefreshPayload } from './token.service';
 
 export interface AuthResult {
   accessToken: string;
   refreshToken: string;
-  user: { id: string; name: string; role: RoleValue; locale: string; homeProjectId: string | null };
+  /** `mustChangePassword` (M8 Task 9): a temporary password; every route but four answers PASSWORD_CHANGE_REQUIRED until it changes. */
+  user: { id: string; name: string; role: RoleValue; locale: string; homeProjectId: string | null; mustChangePassword: boolean };
   /** `timezone` (D-024): the company zone the web dates the card in, as the API filters it. */
   company: { id: string; name: string; defaultLocale: string; timezone: string; currency: CurrencyValue };
 }
@@ -304,6 +307,46 @@ export class AuthService {
   }
 
   /**
+   * M8 Task 9 / R10: the signed-in user's own password change. Returns fresh tokens for the calling device
+   * (the controller sets its refresh cookie); every other token dies with the sessionVersion bump.
+   *
+   * Runs as a @ManualTenantTransaction route, mirroring login: one tenant transaction verifies the session
+   * (allowed while the password must change), compares the current password, and writes the hash, the
+   * cleared flag and the sessionVersion increment together; the audit row follows in its own transaction
+   * through the D-009 swallow path, so an audit fault never fails a change that has committed.
+   */
+  async changePassword(
+    auth: AccessPayload,
+    context: Omit<TenantContext, 'db'>,
+    input: ChangePasswordInput,
+  ): Promise<AuthResult> {
+    // Hashed before the transaction: argon2 depends on nothing the transaction reads, and paying it on
+    // both arms keeps a wrong current password from answering faster than a right one.
+    const passwordHash = await this.passwords.hash(input.newPassword);
+
+    const updated = await this.prisma.runInTenant(context, async (db) => {
+      await TenantSessionCheck.verify(db, auth, undefined, { allowPasswordChangeRequired: true });
+      const row = await db.user.findUniqueOrThrow({ where: { id: auth.sub }, select: { passwordHash: true } });
+      if (!(await this.passwords.verify(row.passwordHash, input.currentPassword))) {
+        throw DomainException.unauthenticated(ERROR_CODES.WRONG_CURRENT_PASSWORD);
+      }
+      // Conditional on the version verify just read: of two concurrent changes from one session, the
+      // second finds the version moved and is SESSION_REPLACED instead of minting a second set of tokens.
+      const { count } = await db.user.updateMany({
+        where: { id: auth.sub, sessionVersion: auth.sv },
+        data: { passwordHash, mustChangePassword: false, sessionVersion: { increment: 1 } },
+      });
+      if (count !== 1) throw DomainException.unauthenticated(ERROR_CODES.SESSION_REPLACED);
+      return db.user.findUniqueOrThrow({ where: { id: auth.sub }, include: { company: true } });
+    });
+
+    // D-009: after the commit, best-effort. Never the password or the hash.
+    await this.auditAuthEvent(context, { action: 'USER_PASSWORD_CHANGED', entity: 'User', entityId: auth.sub });
+
+    return this.issue(updated.company, updated, auth.did, updated.sessionVersion);
+  }
+
+  /**
    * Clears the device binding. The old token still fails, because sessionVersion moves.
    * Audited (M0-RULINGS ruling 38): the row is written from inside whichever tenant
    * context actually exists, because AuditService reads currentTenant(). No role is
@@ -393,7 +436,7 @@ export class AuthService {
 
   private issue(
     company: { id: string; name: string; defaultLocale: string; timezone: string; currency: string },
-    user: { id: string; name: string; role: RoleValue; locale: string; homeProjectId: string | null },
+    user: { id: string; name: string; role: RoleValue; locale: string; homeProjectId: string | null; mustChangePassword: boolean },
     deviceId: string,
     sessionVersion: number,
   ): AuthResult {
@@ -422,6 +465,7 @@ export class AuthService {
         role: user.role,
         locale: user.locale,
         homeProjectId: user.homeProjectId,
+        mustChangePassword: user.mustChangePassword,
       },
       company: { id: company.id, name: company.name, defaultLocale: company.defaultLocale, timezone: company.timezone, currency: company.currency as CurrencyValue },
     };

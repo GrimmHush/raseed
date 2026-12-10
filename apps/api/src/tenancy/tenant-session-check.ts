@@ -18,6 +18,15 @@ export interface SubscriptionGate {
   subscriptions: SubscriptionReader;
 }
 
+/**
+ * M8 Task 9: what the route allows beyond the defaults. Omitted, the strictest rules apply: a user with
+ * `mustChangePassword` is refused. Only the interceptor passes `allowPasswordChangeRequired`, read from the
+ * route's `@AllowWhenPasswordChangeRequired()`; the manual-transaction services never do.
+ */
+export interface SessionCheckOptions {
+  allowPasswordChangeRequired?: boolean;
+}
+
 /** True for the refusal `verify` throws when a read-only company calls a write or export route. */
 export function isReadOnlyRefusal(error: unknown): error is DomainException {
   return error instanceof DomainException && error.code === ERROR_CODES.SUBSCRIPTION_READ_ONLY;
@@ -57,12 +66,20 @@ export const TenantSessionCheck = {
 
   /**
    * The token's claims against the user row, inside the request's transaction: active,
-   * sessionVersion, activeDeviceId, role and homeProjectId. Must run before the handler's work.
+   * sessionVersion, activeDeviceId, role and homeProjectId, then mustChangePassword (M8 Task 9) and the
+   * subscription. Must run before the handler's work.
    */
-  async verify(db: TenantDb, auth: AccessPayload, gate?: SubscriptionGate): Promise<void> {
+  async verify(db: TenantDb, auth: AccessPayload, gate?: SubscriptionGate, options: SessionCheckOptions = {}): Promise<void> {
     const user = await db.user.findUnique({
       where: { id: auth.sub },
-      select: { sessionVersion: true, active: true, activeDeviceId: true, role: true, homeProjectId: true },
+      select: {
+        sessionVersion: true,
+        active: true,
+        activeDeviceId: true,
+        role: true,
+        homeProjectId: true,
+        mustChangePassword: true,
+      },
     });
 
     // Null means the token's company does not match the user's row, so
@@ -85,6 +102,14 @@ export const TenantSessionCheck = {
       throw DomainException.unauthenticated();
     }
 
+    // M8 Task 9: a temporary password must be changed before anything else. Fails closed: refused unless
+    // the caller says the route is one of the four allowed. After the session checks (a stale token is
+    // still 401 first) and before the subscription, so a flagged user is told the one thing they can fix.
+    // Thrown, never returned by verifyCommitting: a sync push is refused whole, with nothing recorded.
+    if (user.mustChangePassword && options.allowPasswordChangeRequired !== true) {
+      throw new DomainException(ERROR_CODES.PASSWORD_CHANGE_REQUIRED, HttpStatus.FORBIDDEN);
+    }
+
     // D-049. After the session (a stale token is 401 first), resolve the subscription at the clock's
     // now. `current()` writes an expired trial or lapsed period through to the row before the verdict.
     // Reads and exempt routes are never refused, so they skip the lookup. A company with no row
@@ -102,9 +127,14 @@ export const TenantSessionCheck = {
    * transaction back, which would undo `current()`'s write-through and audit; returned, the caller lets the
    * transaction commit and throws (or rejects the command) after it. Session failures still throw.
    */
-  async verifyCommitting(db: TenantDb, auth: AccessPayload, gate: SubscriptionGate): Promise<DomainException | null> {
+  async verifyCommitting(
+    db: TenantDb,
+    auth: AccessPayload,
+    gate: SubscriptionGate,
+    options: SessionCheckOptions = {},
+  ): Promise<DomainException | null> {
     try {
-      await TenantSessionCheck.verify(db, auth, gate);
+      await TenantSessionCheck.verify(db, auth, gate, options);
       return null;
     } catch (error) {
       if (isReadOnlyRefusal(error)) return error;
