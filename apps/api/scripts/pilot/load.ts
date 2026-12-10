@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { MigrationSummary } from './index';
@@ -16,6 +16,8 @@ import type { MigrationSummary } from './index';
  * Rulings (Task 3): the API cannot set a user's password, so the stores manager signs in with the
  * temporary password `POST /users` returns; it is kept in memory, written only to
  * `<outDir>/stores-manager-credentials.txt` (mode 0600) for the hand-over, and never printed.
+ * M8 Task 9: that temporary password must be changed first, so the loader changes it to an unseen
+ * throwaway, imports, and then the owner resets it; the file holds the reset's temporary password.
  * Signup refuses only a taken email or phone, so the same company name under a different owner email
  * is NOT caught: it makes a second company.
  */
@@ -201,14 +203,19 @@ export async function loadPilot(opts: LoadOptions): Promise<LoadResult> {
     token: owner,
     json: { name: opts.storesManagerName ?? 'Pilot stores manager', email: opts.storesManagerEmail, role: 'STORES_MANAGER', homeProjectId: projects[projectNames[0]!], locale: 'en' },
   });
-  const storesManagerCredentialsFile = path.join(opts.outDir, CREDENTIALS_FILE);
-  // Removed first so the 0600 mode applies to a fresh file (the mode is best effort on Windows).
-  await rm(storesManagerCredentialsFile, { force: true });
-  await writeFile(storesManagerCredentialsFile, `email: ${opts.storesManagerEmail}\npassword: ${created.temporaryPassword}\n`, { mode: 0o600 });
-  log(`stores manager created; credentials written to ${storesManagerCredentialsFile}`);
-  const sm = (
+  log('stores manager created');
+  const smTemp = (
     await api.ok<{ accessToken: string }>('POST', '/auth/login', {
       json: { identifier: opts.storesManagerEmail, password: created.temporaryPassword, deviceId: `pilot-load-${randomUUID()}` },
+    })
+  ).accessToken;
+  // M8 Task 9: a temporary password must be changed before any other route answers. The loader changes it to a
+  // throwaway nobody ever sees, imports as the stores manager, and then has the owner reset it (step 5b), so the
+  // person who takes over still gets a temporary password and the forced change at their first sign-in.
+  const sm = (
+    await api.ok<{ accessToken: string }>('POST', '/auth/change-password', {
+      token: smTemp,
+      json: { currentPassword: created.temporaryPassword, newPassword: randomBytes(24).toString('base64url') },
     })
   ).accessToken;
 
@@ -233,6 +240,16 @@ export async function loadPilot(opts: LoadOptions): Promise<LoadResult> {
     jobs.push({ file: t.file, status: 'COMMITTED', rows: done.rowCount, negatives });
     log(`${t.file}: ${done.rowCount} rows committed${negatives > 0 ? `, ${negatives} negative-balance warnings accepted` : ''}`);
   }
+
+  // 5b. The owner resets the stores manager's password: a fresh temporary one, changed at first sign-in. Written
+  // only now, so the file never holds a password that no longer works. A load that stops before this leaves the
+  // stores manager with the throwaway: the owner resets it from Users.
+  const reset = await api.ok<{ temporaryPassword: string }>('POST', `/users/${created.user.id}/reset-password`, { token: owner });
+  const storesManagerCredentialsFile = path.join(opts.outDir, CREDENTIALS_FILE);
+  // Removed first so the 0600 mode applies to a fresh file (the mode is best effort on Windows).
+  await rm(storesManagerCredentialsFile, { force: true });
+  await writeFile(storesManagerCredentialsFile, `email: ${opts.storesManagerEmail}\npassword: ${reset.temporaryPassword}\n`, { mode: 0o600 });
+  log(`stores manager credentials written to ${storesManagerCredentialsFile} (a temporary password, changed at first sign-in)`);
 
   // 6. Amendment A5: monthly manual payments, each an early renewal stacked on the last (D-050).
   let activatedUntil: string | null = null;

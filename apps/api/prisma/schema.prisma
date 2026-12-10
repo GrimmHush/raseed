@@ -254,6 +254,10 @@ model User {
   /// Incremented on every login; old tokens then fail with SESSION_REPLACED.
   sessionVersion Int       @default(0)
   activeDeviceId String?   @db.VarChar(200)
+  /// M8 Task 9: set by a temporary password (creation or a MANAGEMENT reset), cleared by the
+  /// user's own change. While true, TenantSessionCheck refuses every route not marked
+  /// @AllowWhenPasswordChangeRequired() with 403 PASSWORD_CHANGE_REQUIRED.
+  mustChangePassword Boolean @default(false)
   lastLoginAt    DateTime?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt

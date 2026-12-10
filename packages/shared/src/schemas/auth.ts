@@ -12,7 +12,7 @@ export const phoneField = z.string().trim().regex(E164, 'Phone must be E.164, e.
 // 12 chars minimum: the client's storekeepers type on phones, so a long
 // passphrase beats a short one with character-class rules. Capped at 128 so a
 // huge body cannot be used to burn argon2 CPU.
-const passwordField = z.string().min(12).max(128);
+export const passwordField = z.string().min(12).max(128);
 
 export const signupSchema = z
   .object({
@@ -44,3 +44,25 @@ export const loginSchema = z.object({
 });
 
 export type LoginInput = z.infer<typeof loginSchema>;
+
+/**
+ * M8 Task 9: the signed-in user's own change (POST /auth/change-password). The current password is only
+ * compared, so it is not held to `passwordField` (a hash set before the 12-character rule still matches).
+ */
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1).max(128),
+    newPassword: passwordField,
+  })
+  .strict()
+  .refine((v) => v.newPassword !== v.currentPassword, {
+    message: 'The new password must differ from the current one',
+    path: ['newPassword'],
+  });
+
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+
+/** M8 Task 9: what POST /users/:id/reset-password answers, once. The password is never stored in clear, logged or audited. */
+export interface ResetPasswordResult {
+  temporaryPassword: string;
+}

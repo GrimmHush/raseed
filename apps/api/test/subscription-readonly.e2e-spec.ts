@@ -26,6 +26,7 @@ const NOT_WRITE_ALLOWLIST = [
   'POST /auth/refresh',
   // D-049 exemptions.
   'POST /auth/logout',
+  'POST /auth/change-password', // M8 Task 9: a personal credential, not company data
   'PATCH /me/locale',
   'POST /sync/commands', // @ReadOnlyCheckedPerCommand: each command is refused, the request is not
   // D-050/D-051 (Task 4): what a read-only or cancelled company needs to pay, cancel, or ask for its export.

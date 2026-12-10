@@ -175,6 +175,8 @@
       "USER_UPDATED": "تعديل مستخدم",
       "USER_HOME_PROJECT_ASSIGNED": "تعيين المشروع الرئيسي",
       "USER_LOCALE_CHANGED": "تغيير اللغة",
+      "USER_PASSWORD_CHANGED": "تغيير كلمة المرور",
+      "USER_PASSWORD_RESET": "إعادة تعيين كلمة المرور",
       "USER_LOGGED_IN": "تسجيل الدخول",
       "USER_LOGGED_OUT": "تسجيل الخروج"
     }

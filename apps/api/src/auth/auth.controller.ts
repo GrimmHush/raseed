@@ -1,14 +1,27 @@
 import { Body, Controller, HttpCode, Post, Req, Res, UseGuards, UsePipes } from '@nestjs/common';
 import { SkipThrottle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
-import { loginSchema, signupSchema, type LoginInput, type SignupInput } from '@raseed/shared';
+import {
+  changePasswordSchema,
+  loginSchema,
+  Role,
+  signupSchema,
+  type ChangePasswordInput,
+  type LoginInput,
+  type SignupInput,
+} from '@raseed/shared';
 import { AllowWhenReadOnly } from '../billing/subscription-access.decorators';
+import { DomainException } from '../common/errors/domain.exception';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { getEnv } from '../config/env';
+import { TenantSessionCheck } from '../tenancy/tenant-session-check';
+import { ManualTenantTransaction } from '../tenancy/transaction-timeout.decorator';
 import { AuthService, type AuthResult } from './auth.service';
 import { LOGIN_THROTTLER, PUBLIC_THROTTLER, SIGNUP_THROTTLER } from './auth.throttle';
+import { AllowWhenPasswordChangeRequired } from './decorators/allow-when-password-change-required.decorator';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { Public } from './decorators/public.decorator';
+import { Roles } from './decorators/roles.decorator';
 
 const REFRESH_COOKIE = 'raseed_rt';
 /** Must be '/' (see setRefreshCookie and D-006); shared so set and clear cannot drift. */
@@ -70,8 +83,40 @@ export class AuthController {
     return this.publicPart(result);
   }
 
-  // D-049: a read-only company can still sign out.
+  /**
+   * M8 Task 9 / R10: the signed-in user's own change; the way out of a temporary password. Answers like
+   * login (fresh tokens, the refresh cookie for this device); every other device is signed out.
+   *
+   * - Every role, and allowed while the password must change and while the company is read-only (a
+   *   personal credential, not company data).
+   * - @ManualTenantTransaction: the service verifies the session, writes in one transaction, then audits
+   *   after the commit (D-009), as login does.
+   * - Throttled on the `login` bucket (Ruling T9-a): a wrong current password is an online guessing
+   *   surface for whoever holds an access token.
+   */
+  @Post('change-password')
+  @HttpCode(200)
+  @Roles(Role.STOREKEEPER, Role.ACCOUNTANT, Role.STORES_MANAGER, Role.MANAGEMENT)
   @AllowWhenReadOnly()
+  @AllowWhenPasswordChangeRequired()
+  @ManualTenantTransaction()
+  @UseGuards(ThrottlerGuard)
+  @SkipThrottle({ [SIGNUP_THROTTLER]: true, [PUBLIC_THROTTLER]: true })
+  async changePassword(
+    @Body(new ZodValidationPipe(changePasswordSchema)) body: ChangePasswordInput,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const auth = req.auth;
+    if (!auth) throw DomainException.unauthenticated();
+    const result = await this.auth.changePassword(auth, TenantSessionCheck.contextFor(req, auth), body);
+    this.setRefreshCookie(res, result.refreshToken);
+    return this.publicPart(result);
+  }
+
+  // D-049: a read-only company can still sign out. M8 Task 9: so can a user who must change a password.
+  @AllowWhenReadOnly()
+  @AllowWhenPasswordChangeRequired()
   @Post('logout')
   @HttpCode(204)
   async logout(
