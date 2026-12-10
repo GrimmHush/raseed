@@ -77,6 +77,13 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+  it('offline, the price label takes the currency from the cached reference (the snapshot predates the setting)', async () => {
+    await setLocale('ar');
+    await seedReference(referenceData({ company: { name: 'X', timezone: 'Asia/Riyadh', currency: 'EGP', backdateLimitDays: 7, hiddenIssueFields: [] } }));
+    await openOffline('STORES_MANAGER');
+    expect(await screen.findByLabelText('سعر الوحدة (جنيه)')).toBeInTheDocument();
+  });
+
   it('renders from the cache, finds items by code and by Arabic name, and queues an issue whose payload is the online body', async () => {
     await seedReference();
     const mock = await openOffline();

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, Role, SyncCommandType, type LocaleValue } from '@raseed/shared';
 import { useApi, type IssueBody, type OverPlanLine } from '../api/queries';
+import { DEFAULT_CURRENCY } from '@raseed/shared';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
@@ -167,11 +168,14 @@ interface EntryFacts {
 }
 
 function useEntryFacts() {
-  const { t, i18n } = useTranslation(['offline', 'movements']);
+  const { t, i18n } = useTranslation(['offline', 'movements', 'common']);
   const timeZone = useCompanyTimeZone();
+  const sessionCurrency = useAuth().session?.company.currency;
   const locale = i18n.language as LocaleValue;
   return useCallback((command: Pick<OutboxCommand, 'type' | 'payload'>, reference: CachedReference | null): EntryFacts => {
     const p = (command.payload ?? {}) as Record<string, unknown>;
+    // A queued entry shows the company's current label: it is a label, never converted.
+    const currency = t(`common:currency.${sessionCurrency ?? reference?.data.company.currency ?? DEFAULT_CURRENCY}`);
     const str = (v: unknown) => (typeof v === 'string' && v !== '' ? v : null);
     const occurredAt = str(p.occurredAt);
     const date = occurredAt ? dayInZone(occurredAt, timeZone) : null;
@@ -201,9 +205,9 @@ function useEntryFacts() {
     const extra: [string, string][] = [];
     if (p.direction === 'IN' || p.direction === 'OUT') extra.push([t('movements:entry.direction'), t(`movements:entry.directions.${p.direction}`)]);
     const unitPrice = str(p.unitPrice);
-    if (unitPrice) extra.push([t('movements:entry.price'), unitPrice]);
+    if (unitPrice) extra.push([t('movements:entry.price', { currency }), unitPrice]);
     const unitCost = str(p.unitCost);
-    if (unitCost) extra.push([t('movements:entry.cost'), unitCost]);
+    if (unitCost) extra.push([t('movements:entry.cost', { currency }), unitCost]);
     const expiry = str(p.expiryDate);
     if (expiry) extra.push([t('movements:entry.expiry'), expiry]);
     for (const tag of ['block', 'floor', 'apartment', 'element', 'supervisor'] as const) {
@@ -220,7 +224,7 @@ function useEntryFacts() {
       entryReason,
       extra,
     };
-  }, [t, timeZone, locale]);
+  }, [t, timeZone, locale, sessionCurrency]);
 }
 
 function EntrySummary({ command, reference }: { command: Pick<OutboxCommand, 'type' | 'payload'>; reference: CachedReference | null }) {

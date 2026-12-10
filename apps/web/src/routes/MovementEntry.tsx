@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { CustomFieldEntity, dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, MovementType, type HideableIssueField, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
+import { CustomFieldEntity, dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, MovementType, type CurrencyValue, type HideableIssueField, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import {
   useApi,
@@ -17,7 +17,7 @@ import {
   type ReturnFromSiteBody,
   type ReturnToSupplierBody,
 } from '../api/queries';
-import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
+import { useAuth, useCompanyCurrency, useCompanyTimeZone } from '../auth/AuthProvider';
 import { newId } from '../auth/deviceId';
 import { customFieldIssues, serverFields, useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
@@ -135,6 +135,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [backdateLimitDays, setBackdateLimitDays] = useState<number | null>(null);
   const [hiddenIssueFields, setHiddenIssueFields] = useState<HideableIssueField[]>([]);
+  const [readCurrency, setReadCurrency] = useState<CurrencyValue | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [prefillItem, setPrefillItem] = useState<Item | null>(null);
   const [prefillError, setPrefillError] = useState<string | null>(null);
@@ -144,8 +145,9 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
     let live = true;
     // The limit only bounds the date input. Failing to read it must not stop a movement being entered:
     // the server enforces the limit either way.
-    read(async () => (await api.me()).company.backdateLimitDays, (r) => r.data.company.backdateLimitDays)
-      .then((days) => { if (live) setBackdateLimitDays(days); })
+    // The same read carries the currency label beside prices; unread (an older server or cache has none), the session's applies.
+    read(async () => (await api.me()).company, (r) => r.data.company)
+      .then((company) => { if (live) { setBackdateLimitDays(company.backdateLimitDays); setReadCurrency(company.currency ?? null); } })
       .catch(() => undefined);
     // Which issue fields the company hides (D-036); every role may read it. Unread, nothing is hidden: presentation only.
     read(async () => (await api.getCompany()).hiddenIssueFields ?? [], (r) => r.data.company.hiddenIssueFields as HideableIssueField[])
@@ -254,7 +256,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
         )}
         {session && projects && ready && !confirming && (projects.length === 0
           ? <Card><EmptyState title={t('movements:entry.noProjects')} /></Card>
-          : <Card><EntryForm key={retrying ? retry?.issueId : undefined} projects={projects} backdateLimitDays={backdateLimitDays} hiddenIssueFields={hiddenIssueFields} mode={mode} movement={movement} initialItem={prefillItem} retry={retrying ? retry : null} /></Card>)}
+          : <Card><EntryForm key={retrying ? retry?.issueId : undefined} projects={projects} backdateLimitDays={backdateLimitDays} readCurrency={readCurrency} hiddenIssueFields={hiddenIssueFields} mode={mode} movement={movement} initialItem={prefillItem} retry={retrying ? retry : null} /></Card>)}
       </main>
     </AppShell>
   );
@@ -266,6 +268,8 @@ interface Cached { key: string; qty: string }
 interface EntryFormProps {
   projects: Project[];
   backdateLimitDays: number | null;
+  /** The currency read online or from the cached reference; the session's is used until it arrives. */
+  readCurrency: CurrencyValue | null;
   hiddenIssueFields: readonly HideableIssueField[];
   mode: EntryMode;
   movement: MovementPrefill | undefined;
@@ -274,7 +278,7 @@ interface EntryFormProps {
   retry?: { issueId: string; prefill: RetryPrefill } | null;
 }
 
-function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movement, initialItem, retry }: EntryFormProps) {
+function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueFields, mode, movement, initialItem, retry }: EntryFormProps) {
   const { t, i18n } = useTranslation(['movements', 'common', 'offline']);
   const { session } = useAuth();
   const api = useApi();
@@ -292,6 +296,8 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
   const [item, setItem] = useState<Item | null>(initialItem);
   const [qty, setQty] = useState(prefill?.qty ?? '');
   const timeZone = useCompanyTimeZone();
+  const sessionCurrency = useCompanyCurrency();
+  const currency = t(`common:currency.${readCurrency ?? sessionCurrency}`);
   const [date, setDate] = useState(() => dayInZone(prefill ? prefill.occurredAt : new Date(), timeZone));
   const [expiryDate, setExpiryDate] = useState(prefill?.expiryDate ?? '');
   const [price, setPrice] = useState(prefill?.unitPrice ?? prefill?.unitCost ?? '');
@@ -824,7 +830,7 @@ function EntryForm({ projects, backdateLimitDays, hiddenIssueFields, mode, movem
           {priceOffered && (
             <Field
               id="movement-price"
-              label={t(type === MovementType.RECEIPT ? 'movements:entry.price' : 'movements:entry.cost')}
+              label={t(type === MovementType.RECEIPT ? 'movements:entry.price' : 'movements:entry.cost', { currency })}
               hint={type === MovementType.RECEIPT ? t('movements:entry.priceHint') : undefined}
               error={errorText('price')}
             >

@@ -3,6 +3,8 @@
     "title": "Company settings",
     "loadFailed": "Company settings could not be loaded.",
     "timezone": "Timezone",
+    "currency": "Currency",
+    "currencyHint": "Only changes the label shown beside amounts. No conversion. It can be changed until the first movement is recorded.",
     "timezoneHint": "An IANA name such as Africa/Nairobi. Every day in the app is counted in this zone.",
     "backdateLimitDays": "Back-dating limit (days)",
     "expiryAlertDays": "Expiry alert (days before)",
