@@ -86,6 +86,13 @@ export const billingPlanSchema = z
     maxProjects: z.number().int().positive().nullable(),
     seatsPerProject: z.number().int().positive(),
     extraSeatPriceKes: z.number().int().nonnegative(),
+    /** The MONTHLY price of one extra project, on every plan (M8). */
+    extraProjectPriceKes: z.number().int().nonnegative(),
+    /** USD reference prices, whole dollars, display only: invoices and charges stay in KES (M8 R6). */
+    monthlyPriceUsd: z.number().int().nonnegative(),
+    annualPriceUsd: z.number().int().nonnegative(),
+    extraSeatPriceUsd: z.number().int().nonnegative(),
+    extraProjectPriceUsd: z.number().int().nonnegative(),
   })
   .strict();
 export type BillingPlan = z.infer<typeof billingPlanSchema>;
@@ -130,6 +137,8 @@ export const billingSummarySchema = z
         cancelledAt: z.string().datetime().nullable(),
         exportRequestedAt: z.string().datetime().nullable(),
         exportUsed: z.boolean(),
+        /** Projects bought beyond the plan's limit (M8). */
+        extraProjects: z.number().int().nonnegative(),
       })
       .strict(),
     plan: billingPlanSchema,

@@ -187,10 +187,11 @@ export class BillingService {
         cancelledAt: sub.cancelledAt,
         exportRequestedAt: sub.exportRequestedAt,
         exportUsed: sub.exportUsed,
+        extraProjects: sub.extraProjects,
       },
       plan: planView(plan),
       usage: {
-        projects: { used: projects.length, max: plan.maxProjects },
+        projects: { used: projects.length, max: plan.maxProjects === null ? null : plan.maxProjects + sub.extraProjects },
         seats: projects.map((p) => ({
           projectId: p.id,
           name: p.name,
@@ -579,7 +580,7 @@ export class BillingService {
       case 'SUBSCRIPTION': {
         const effect = invoice.effect as unknown as SubscriptionEffect;
         const plan = await this.plan(effect.planId);
-        const required = subscriptionAmount(plan, effect.interval, await this.activeExtraSeats());
+        const required = subscriptionAmount(plan, effect.interval, await this.activeExtraSeats(), sub.extraProjects);
         if (required > paidKes) return { reason: 'PRICE_CHANGED', details: { quoted: invoice.amountKes, required } };
         if (plan.id !== sub.planId) {
           const fit = await this.entitlements.downgradeFit(plan);
@@ -689,6 +690,9 @@ export class BillingService {
           },
         };
       }
+      case 'EXTRA_PROJECT':
+        // Task 4 (M8) creates and applies these; nothing issues one yet, so an open one has nothing to apply.
+        return { run: async () => undefined };
       case 'SETUP_FEE':
         // Created already paid by the platform admin (D-053); an open one has nothing to apply.
         return { run: async () => undefined };
@@ -712,7 +716,7 @@ export class BillingService {
         const period = newPeriod(sub, interval, now);
         return {
           kind: 'SUBSCRIPTION',
-          amountKes: subscriptionAmount(plan, interval, seats),
+          amountKes: subscriptionAmount(plan, interval, seats, sub.extraProjects),
           planId: plan.id,
           interval,
           periodStartsAt: period.start,

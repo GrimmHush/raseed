@@ -78,11 +78,11 @@ describe('EntitlementsService limits', () => {
       expect(await prisma.runInTenant(ctx(c), () => entitlements.projectUsage())).toEqual({ used: 0, max: 1 });
     });
 
-    it('treats a null maxProjects as unlimited (ENTERPRISE)', async () => {
+    it('caps ENTERPRISE at 5 projects (M8)', async () => {
       const c = await makeCompany(PlanId.ENTERPRISE);
-      for (let i = 0; i < 5; i++) await makeProject(c);
+      for (let i = 0; i < 4; i++) await makeProject(c);
       await expect(prisma.runInTenant(ctx(c), () => entitlements.assertCanAddProject())).resolves.toBeUndefined();
-      expect(await prisma.runInTenant(ctx(c), () => entitlements.projectUsage())).toEqual({ used: 5, max: null });
+      expect(await prisma.runInTenant(ctx(c), () => entitlements.projectUsage())).toEqual({ used: 4, max: 5 });
     });
   });
 

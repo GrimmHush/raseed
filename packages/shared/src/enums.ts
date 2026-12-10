@@ -32,6 +32,7 @@ export const InvoiceKind = {
   SUBSCRIPTION: 'SUBSCRIPTION',
   UPGRADE: 'UPGRADE',
   EXTRA_SEAT: 'EXTRA_SEAT',
+  EXTRA_PROJECT: 'EXTRA_PROJECT',
   SETUP_FEE: 'SETUP_FEE',
 } as const;
 export type InvoiceKindValue = (typeof InvoiceKind)[keyof typeof InvoiceKind];

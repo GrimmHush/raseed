@@ -8,9 +8,9 @@ import { reply, stubApi } from '../../test/stubApi';
 import { LandingPricing } from './LandingPricing';
 
 const SEED: BillingPlan[] = [
-  { id: 'BASIC', monthlyPriceKes: 10000, annualPriceKes: 100000, maxProjects: 1, seatsPerProject: 3, extraSeatPriceKes: 2000 },
-  { id: 'PROFESSIONAL', monthlyPriceKes: 18000, annualPriceKes: 180000, maxProjects: 3, seatsPerProject: 3, extraSeatPriceKes: 2000 },
-  { id: 'ENTERPRISE', monthlyPriceKes: 30000, annualPriceKes: 300000, maxProjects: null, seatsPerProject: 3, extraSeatPriceKes: 2000 },
+  { id: 'BASIC', monthlyPriceKes: 10000, annualPriceKes: 100000, maxProjects: 1, seatsPerProject: 3, extraSeatPriceKes: 2000, extraProjectPriceKes: 5000, monthlyPriceUsd: 0, annualPriceUsd: 0, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
+  { id: 'PROFESSIONAL', monthlyPriceKes: 18000, annualPriceKes: 180000, maxProjects: 3, seatsPerProject: 3, extraSeatPriceKes: 2000, extraProjectPriceKes: 5000, monthlyPriceUsd: 0, annualPriceUsd: 0, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
+  { id: 'ENTERPRISE', monthlyPriceKes: 30000, annualPriceKes: 300000, maxProjects: null, seatsPerProject: 3, extraSeatPriceKes: 2000, extraProjectPriceKes: 5000, monthlyPriceUsd: 0, annualPriceUsd: 0, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
 ];
 
 const renderPricing = () => render(<MemoryRouter><LandingPricing /></MemoryRouter>);
@@ -68,7 +68,7 @@ describe('LandingPricing', () => {
   });
 
   it('omits the extra-user line when seat prices differ', async () => {
-    stubPlans(SEED.map((p) => (p.id === 'BASIC' ? { ...p, extraSeatPriceKes: 2500 } : p)));
+    stubPlans(SEED.map((p) => (p.id === 'BASIC' ? { ...p, extraSeatPriceKes: 2500, extraProjectPriceKes: 5000, monthlyPriceUsd: 0, annualPriceUsd: 0, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 } : p)));
     renderPricing();
     await screen.findByText('KES 10,000');
     expect(screen.queryByText(/Extra users/)).not.toBeInTheDocument();
