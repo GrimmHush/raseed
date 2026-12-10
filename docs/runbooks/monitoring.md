@@ -5,8 +5,9 @@ accounts to run: with no DSN and no heartbeat URL, error tracking and heartbeats
 
 ## Sentry (errors)
 
-Region: **EU** (`*.ingest.de.sentry.io`). The CSP allows only that host (D-081). The API does not enforce
-the region on the DSN host (a known gap, D-079): use an EU DSN.
+Region: **EU** (`*.ingest.de.sentry.io`). The CSP allows only that host (D-081). Both sides enforce it
+(D-079): the API refuses at boot a `SENTRY_DSN` whose host is not `*.ingest.de.sentry.io`, and the web
+build fails on a `VITE_SENTRY_DSN` on any other host. Create the projects in the EU region.
 
 | Project | Platform | Variable | Where |
 |---|---|---|---|
@@ -87,15 +88,48 @@ Variables (set with `--stdin` or the dashboard; never in git):
 
 Leave `BACKUP_DATE` unset in production (it exists for tests).
 
-One-time, with the owner's go: create the role on production as the Postgres superuser, with a password
-you generate and keep in the password manager:
+One-time, with the owner's go: create the role on production as the Postgres superuser. Generate the
+password into a shell variable FIRST: you need it twice (the role, then `BACKUP_DATABASE_URL`), and a value
+generated inline on the psql line is gone once the command ends. The workstation is Windows, so run psql
+from the `postgres:16` image (a temporary TCP proxy gives the public host and port, `docs/DEPLOY-RAILWAY.md`
+section 2; delete the proxy afterwards). The SQL goes in on stdin and both passwords travel as environment
+variables, so none of them is on a command line:
 
 ```bash
-psql "$DATABASE_PUBLIC_URL" -v backup_password="$(openssl rand -hex 24)" -f docker/provision-backup-role.sql
+BACKUP_PW=$(openssl rand -hex 24)      # hex, so it is safe inside a URL; put it in the password manager now
+export BACKUP_PW
+read -rs PGPASSWORD; export PGPASSWORD # the Postgres superuser's password, typed, not echoed
+docker run --rm -i -e PGPASSWORD -e BACKUP_PW postgres:16 \
+  sh -c 'psql "host=<proxy host> port=<proxy port> user=postgres dbname=railway sslmode=require" \
+         -v ON_ERROR_STOP=1 -v backup_password="$BACKUP_PW" -f -' \
+  < docker/provision-backup-role.sql
 ```
 
-(Capture the value in a shell variable first if you need it for `BACKUP_DATABASE_URL`; the script grants
-CONNECT, USAGE and SELECT only and sets default privileges for tables `raseed_owner` creates later.)
+The script grants CONNECT, USAGE and SELECT only, and sets default privileges for tables `raseed_owner`
+creates later. Then build the backup service's URL from the same variable, with the private host (the job
+runs inside Railway), and paste it into the `backup` service's `BACKUP_DATABASE_URL`:
+
+```bash
+printf 'postgresql://raseed_backup:%s@postgres.railway.internal:5432/railway\n' "$BACKUP_PW"
+unset BACKUP_PW PGPASSWORD
+```
+
+(`railway` is `${{Postgres.PGDATABASE}}`; use the real name if it differs.) **Rotation**, or after a
+restore that created the role with a throwaway password (`docs/runbooks/restore.md` B7): the script never
+changes an existing role's password, so set the new one with `ALTER ROLE` the same way, then update
+`BACKUP_DATABASE_URL`:
+
+```bash
+BACKUP_PW=$(openssl rand -hex 24); export BACKUP_PW
+read -rs PGPASSWORD; export PGPASSWORD
+printf '%s\n' "ALTER ROLE raseed_backup WITH PASSWORD :'backup_password';" \
+  | docker run --rm -i -e PGPASSWORD -e BACKUP_PW postgres:16 \
+      sh -c 'psql "host=<proxy host> port=<proxy port> user=postgres dbname=railway sslmode=require" \
+             -v ON_ERROR_STOP=1 -v backup_password="$BACKUP_PW" -f -'
+```
+
+(`:'backup_password'` is expanded by psql only in a script read with `-f`, not in `-c`, which is why the
+statement goes in on stdin.)
 
 Check it: redeploy the service to run it now, wait for `backup: done` in the service log and the heartbeat to
 turn green, and list the bucket (`rclone lsl offsite:<bucket>/<prefix>/daily/`). The backup writes
@@ -106,7 +140,13 @@ turn green, and list the bucket (`rclone lsl offsite:<bucket>/<prefix>/daily/`).
 ### Synthetic service
 
 Variables: `SYNTHETIC_BASE_URL` (`https://raseedstock.com`), `SYNTHETIC_EMAIL`, `SYNTHETIC_PASSWORD`,
-`SYNTHETIC_HEARTBEAT_URL`.
+`SYNTHETIC_HEARTBEAT_URL`, and optionally `SYNTHETIC_DEVICE_ID`.
+
+- **Device id.** The login body is `{identifier, password, deviceId}`: the API's login schema requires a
+  non-empty `deviceId` (sessions are bound to one device), and a login without one is a 422 that would
+  ping `/fail` on every run. The script sends `SYNTHETIC_DEVICE_ID`, or `raseed-synthetic-check` when it
+  is unset or empty. Leave it unset; the fixed value keeps the synthetic user on one "device" run after
+  run, so its device history shows one entry.
 
 - **Use a DEDICATED tenant and user (D-083), never a real one.** Each login ends that user's other
   session (the single active device rule), so sharing an account with a person signs them out every 15

@@ -69,8 +69,8 @@ read.**
    `CREATE DATABASE raseed_restored` on an existing one) and note its superuser URL.
 5. Roles are per server. `restore.sh` runs `docker/provision-roles.sql` itself when any of the four app
    roles is missing, and then needs four passwords from the environment. It always makes sure
-   `raseed_backup` exists too (D-082); `BACKUP_PASSWORD` is optional, and without it the role gets a
-   throwaway password nobody knows (set the real one later with `ALTER ROLE raseed_backup WITH PASSWORD ...`).
+   `raseed_backup` exists too, and grants it SELECT on everything it restored (D-082); `BACKUP_PASSWORD`
+   is optional, and without it a NEW role gets a throwaway password nobody knows (step 7 replaces it).
 
    ```bash
    export OWNER_PASSWORD=$(openssl rand -hex 24) APP_PASSWORD=$(openssl rand -hex 24) \
@@ -84,12 +84,25 @@ read.**
    bash scripts/restore.sh "<superuser URL of the empty database>" out/backups/<YYYY-MM-DD>.dump
    ```
 
-   Compare the counts with what you expect. A dump taken before `raseed_backup` existed restores without
-   its grants: re-run `psql ... -v backup_password=... -f docker/provision-backup-role.sql` against the
-   restored database (the script is idempotent).
+   Compare the counts with what you expect. `restore.sh` re-runs `docker/provision-backup-role.sql` after
+   `pg_restore`, so `raseed_backup` can read every restored table even from a dump taken before that role
+   existed; nothing to do by hand.
 7. Point the API at the restored database: update the four URLs (`DATABASE_URL`, `AUTH_DATABASE_URL`,
    `PLATFORM_DATABASE_URL`, `MIGRATION_DATABASE_URL`) to the new database and, on a new server, to the new
    role passwords from step 5. Redeploy `api`, then check `/api/health/ready` and sign in.
+
+   **Then the backup job.** If the restored database replaces production, the nightly backup must follow
+   it, or it keeps dumping the old one (or fails):
+   - On a NEW server without `BACKUP_PASSWORD` in step 5, `raseed_backup` has a throwaway password. Set
+     a real one with `ALTER ROLE` from the `postgres:16` image (the workstation is Windows; do not use a
+     host psql), exactly as in `docs/runbooks/monitoring.md`, "Backup service", **Rotation**: generate
+     `BACKUP_PW` first, pipe `ALTER ROLE raseed_backup WITH PASSWORD :'backup_password';` into
+     `docker run --rm -i -e PGPASSWORD -e BACKUP_PW postgres:16 sh -c 'psql "<superuser conninfo of the
+     new server>" -v ON_ERROR_STOP=1 -v backup_password="$BACKUP_PW" -f -'`.
+   - Update `BACKUP_DATABASE_URL` on the `backup` cron service to
+     `postgresql://raseed_backup:<BACKUP_PW>@<new private host>:5432/<database>` (on the same server
+     with a new database name, change only the database name; the role and its password are unchanged).
+   - Run the `backup` service once and wait for its heartbeat, as monitoring.md describes.
 8. Delete the plaintext dump: `rm out/backups/<YYYY-MM-DD>.dump`.
 9. Write a line in the drill log below, even for a real restore.
 

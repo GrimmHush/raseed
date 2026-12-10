@@ -24,3 +24,10 @@ the code, or the code plus a migration. Decide which first.
 CSP specific: if the browser console shows `Content-Security-Policy` violations after a release (a
 blocked feature), redeploy the previous `web` deployment, then fix `apps/web/security-headers.ts` and add
 the path to the browser suite before releasing again (D-081).
+
+**A web rollback is not instant for installed PWAs.** The service worker uses `registerType: 'prompt'`
+(D-047): a client that already runs the bad version keeps its cached shell until the user accepts the
+update. The redeployed old version arrives as a "New version available" banner, and nothing changes until
+the user presses **Reload** on it (a plain browser refresh does not swap the service worker). Tell affected
+users to press Reload on that banner. This holds for the CSP too: the shell (`index.html`) is served from
+the precache, so the rolled-back policy and code reach an installed client only after that Reload.
