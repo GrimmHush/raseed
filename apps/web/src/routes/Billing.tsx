@@ -489,7 +489,6 @@ export function Billing() {
                 </Field>
               </div>
               <Button
-                writes={!trialing}
                 loading={busy}
                 onClick={() => {
                   const raw = westernDigits(projSet ?? String(sub.extraProjects)).trim();
