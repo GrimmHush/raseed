@@ -7,7 +7,7 @@
 # The URL must be a superuser's (Railway: postgres, via DATABASE_PUBLIC_URL; local: ADMIN_DATABASE_URL),
 # because the dump covers every table under FORCE ROW LEVEL SECURITY, which only a superuser reads in full.
 # There is deliberately no --no-owner or --no-acl: the dump records raseed_owner as owner and the
-# grants to the other three roles, and scripts/restore.sh makes those roles exist before restoring.
+# grants to the other roles (raseed_backup included), and scripts/restore.sh makes those roles exist before restoring.
 # Runs pg_dump from the postgres:16 image (docs/OPERATIONS.md). Never prints the URL or its password.
 set -euo pipefail
 

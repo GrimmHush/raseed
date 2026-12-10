@@ -1,0 +1,339 @@
+#!/usr/bin/env bash
+# Local test of the ops image (docker/ops): the encrypted offsite backup job, the synthetic login check,
+# and scripts/extract-tenant.sh. Docker-based and not in CI.
+#
+#   bash scripts/ops-job-test.sh
+#
+# Needs Docker, Node and the local Postgres (pnpm db:up). The superuser URL comes from ADMIN_DATABASE_URL
+# (environment, else .env); the source database is raseed_test (OPS_SOURCE_DB to change it), which it
+# only READS, apart from creating the raseed_backup role on it for the duration of the run (the role must
+# not exist beforehand). On exit, also on failure, it drops that role (DROP OWNED BY, then DROP ROLE),
+# stops its stub server, removes its throwaway Postgres container and deletes its temp directory.
+#
+#   1. builds the image; it runs as a non-root user;
+#   2. provisions raseed_backup on the source with docker/provision-backup-role.sql;
+#   3. backup.sh into a local rclone "offsite" remote, with a fresh age identity, on the 1st of a month
+#      (daily + monthly) and on another day (daily only); no .incoming leftovers; the heartbeat pinged;
+#   4. decrypts the daily object and restores it with the real scripts/restore.sh into a throwaway
+#      postgres:16 container with no roles; per-table row counts, RLS flags, policies and grants equal
+#      the source, and raseed_backup is restored with only SELECT;
+#   5. failures: a bad BACKUP_DATABASE_URL and a missing BACKUP_AGE_RECIPIENT exit non-zero, write no
+#      object and ping <heartbeat>/fail; the missing recipient is refused before any dump starts;
+#   6. extract-tenant.sh: one company's CSVs, nobody else's id in them, the table set equals
+#      TENANT_MODELS; PROTECTED_DB_HOST and a non-UUID company id are refused;
+#   7. synthetic.sh against a stub API: 200s exit 0, a 500 or a bad login exits 1 and pings /fail, and the
+#      password and token never appear in its output.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+here=$PWD
+# shellcheck source=lib/pg-docker.sh
+. "$here/scripts/lib/pg-docker.sh"
+# shellcheck source=lib/pg-compare.sh
+. "$here/scripts/lib/pg-compare.sh"
+
+step() { printf '\n==> %s\n' "$*"; }
+fail() { echo "FAIL: $*" >&2; exit 1; }
+pass() { echo "  ok  $*"; }
+
+for f in docker/ops/Dockerfile docker/ops/backup.sh docker/ops/synthetic.sh docker/provision-backup-role.sql \
+  docker/ops/railway.backup.json docker/ops/railway.synthetic.json scripts/extract-tenant.sh scripts/restore.sh; do
+  [ -f "$f" ] || fail "$f is missing"
+done
+
+admin=${ADMIN_DATABASE_URL:-}
+if [ -z "$admin" ] && [ -f .env ]; then
+  admin=$(grep -E '^ADMIN_DATABASE_URL=' .env | head -1 | sed -E 's/^ADMIN_DATABASE_URL=//; s/^"//; s/"$//')
+fi
+[ -n "$admin" ] || fail "ADMIN_DATABASE_URL is not set (environment or .env)"
+src_db=${OPS_SOURCE_DB:-raseed_test}
+src_url=$(pg_with_db "$admin" "$src_db")
+IMAGE=raseed-ops:test
+
+rand() { node -e "process.stdout.write(require('node:crypto').randomBytes(+process.argv[1]).toString('hex'))" "$1"; }
+# winpath <path>: a host path docker accepts in -v (Git Bash paths are not converted: MSYS_NO_PATHCONV=1).
+winpath() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+
+WORK=$(mktemp -d)
+container="raseed-ops-pg-$(rand 4)"
+stub_pid=
+role_created=0
+
+drop_backup_role() {
+  [ "$role_created" = 1 ] || return 0
+  pgrun "$src_url" "psql \"\$DATABASE_URL\" -v ON_ERROR_STOP=1 -qc 'DROP OWNED BY raseed_backup' -c 'DROP ROLE raseed_backup'" </dev/null >/dev/null
+  role_created=0
+}
+cleanup() {
+  local status=$?
+  [ -z "$stub_pid" ] || kill "$stub_pid" >/dev/null 2>&1 || true
+  docker rm -f "$container" >/dev/null 2>&1 || true
+  drop_backup_role 2>/dev/null || echo "WARNING: could not drop raseed_backup on $src_db; drop it by hand" >&2
+  rm -rf "$WORK"
+  [ "$status" -eq 0 ] || echo "---- ops-job-test FAILED (exit $status) ----" >&2
+  exit "$status"
+}
+trap cleanup EXIT
+
+# The request log of the stub, and helpers over it.
+REQLOG="$WORK/requests.log"
+: >"$REQLOG"
+hit() { grep -qxF "$1" "$REQLOG"; }
+
+# ---- 1. image ----
+step "build the ops image ($IMAGE)"
+docker build -q -f docker/ops/Dockerfile -t "$IMAGE" . >"$WORK/build.log" 2>&1 || { cat "$WORK/build.log" >&2; fail "docker build failed"; }
+uid=$(docker run --rm "$IMAGE" id -u)
+[ "$uid" != 0 ] || fail "the image runs as root"
+pass "built; runs as uid $uid; $(docker image ls "$IMAGE" --format '{{.Size}}')"
+docker run --rm "$IMAGE" sh -c 'pg_dump --version; age --version; rclone version | head -1; curl --version | head -1; jq --version' | sed 's/^/      /'
+
+# ---- stub server: heartbeat + fake API ----
+STUB_IDENTIFIER="synthetic-$(rand 3)@example.test"
+STUB_PASSWORD="pw-$(rand 12)"
+STUB_TOKEN="tok-$(rand 16)"
+export STUB_IDENTIFIER STUB_PASSWORD STUB_TOKEN
+case "${OSTYPE:-}" in msys* | cygwin*) bind=127.0.0.1 ;; *) bind=0.0.0.0 ;; esac
+node scripts/lib/ops-stub.mjs "$(winpath "$REQLOG")" "$(winpath "$WORK/stub.port")" "$bind" &
+stub_pid=$!
+for _ in $(seq 1 50); do [ -s "$WORK/stub.port" ] && break; sleep 0.1; done
+[ -s "$WORK/stub.port" ] || fail "the stub server did not start"
+stub="http://host.docker.internal:$(cat "$WORK/stub.port")"
+
+# ops <docker run args...>: the image, able to reach the host as host.docker.internal.
+ops() { docker run --rm --add-host=host.docker.internal:host-gateway "$@"; }
+
+# ---- 2. raseed_backup on the source ----
+step "source: $src_db; provision raseed_backup (docker/provision-backup-role.sql)"
+q "$src_url" "SELECT 1" >/dev/null || fail "cannot connect to $src_db"
+[ "$(q "$src_url" "SELECT count(*) FROM pg_roles WHERE rolname = 'raseed_backup'")" = 0 ] \
+  || fail "raseed_backup already exists on the local cluster; this test creates and drops its own (drop it first: DROP OWNED BY raseed_backup in each database, then DROP ROLE)"
+rls "$src_url" >"$WORK/rls.before"
+
+if pgrun "$src_url" 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f -' <docker/provision-backup-role.sql >/dev/null 2>&1; then
+  fail "provision-backup-role.sql succeeded without -v backup_password"
+fi
+[ "$(q "$src_url" "SELECT count(*) FROM pg_roles WHERE rolname = 'raseed_backup'")" = 0 ] || { role_created=1; fail "provision-backup-role.sql created the role before refusing"; }
+pass "provision-backup-role.sql refuses a missing -v backup_password and creates nothing"
+
+backup_pw=$(rand 24)
+BACKUP_PASSWORD=$backup_pw
+export BACKUP_PASSWORD
+role_created=1
+for _ in 1 2; do # idempotent: the second run must succeed and change nothing
+  pgrun "$src_url" 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -v backup_password="$BACKUP_PASSWORD" -f -' <docker/provision-backup-role.sql >/dev/null
+done
+check=$(backup_role_check "$src_url")
+[ "$check" = ok ] || fail "on $src_db: $check"
+missing=$(q "$src_url" "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT has_table_privilege('raseed_backup', c.oid, 'SELECT')")
+[ "$missing" = 0 ] || fail "raseed_backup lacks SELECT on $missing public tables"
+pass "raseed_backup: LOGIN BYPASSRLS NOSUPERUSER, SELECT on every public table and nothing else (ran twice)"
+unset BACKUP_PASSWORD
+
+# Source snapshot, as the superuser, now that the grants to raseed_backup are part of it.
+counts "$src_url" >"$WORK/counts.source"
+rls "$src_url" >"$WORK/rls.source"
+[ -s "$WORK/counts.source" ] || fail "the source has no tables in public"
+
+# The URL the job uses: raseed_backup over the host's published port.
+backup_url() { pg_with_db "$(pg_url "$admin" | sed -E "s#^(postgres(ql)?://)[^@]*@#\1raseed_backup:$1@#")" "$src_db"; }
+
+# ---- 3. backup.sh ----
+step "backup.sh into a local rclone remote (age-encrypted)"
+docker run --rm "$IMAGE" age-keygen >"$WORK/identity.txt" 2>/dev/null
+recipient=$(sed -n 's/^# public key: //p' "$WORK/identity.txt")
+case "$recipient" in age1*) ;; *) fail "age-keygen gave no public key" ;; esac
+mkdir -p "$WORK/bucket" "$WORK/bucket-bad" "$WORK/bucket-norecip"
+chmod 0777 "$WORK" "$WORK/bucket" "$WORK/bucket-bad" "$WORK/bucket-norecip"
+chmod 0644 "$WORK/identity.txt"
+
+# run_backup <bucket dir> <heartbeat name> <date> [extra docker args...]
+run_backup() {
+  local bucket=$1 hb=$2 day=$3
+  shift 3
+  ops -v "$(winpath "$bucket"):/bucket" \
+    -e RCLONE_CONFIG_OFFSITE_TYPE=local -e BACKUP_BUCKET_PATH=offsite:/bucket/prod \
+    -e BACKUP_HEARTBEAT_URL="$stub/hb/$hb" -e BACKUP_DATE="$day" "$@" "$IMAGE" /ops/backup.sh
+}
+
+BACKUP_DATABASE_URL=$(backup_url "$backup_pw") BACKUP_AGE_RECIPIENT=$recipient \
+  run_backup "$WORK/bucket" first 2026-12-01 -e BACKUP_DATABASE_URL -e BACKUP_AGE_RECIPIENT >"$WORK/backup1.out" 2>&1 \
+  || { cat "$WORK/backup1.out" >&2; fail "backup.sh failed on the 1st"; }
+sed 's/^/      /' "$WORK/backup1.out"
+[ -s "$WORK/bucket/prod/daily/2026-12-01.dump.age" ] || fail "no daily/2026-12-01.dump.age"
+[ -s "$WORK/bucket/prod/monthly/2026-12.dump.age" ] || fail "no monthly/2026-12.dump.age on the 1st"
+hit "GET /hb/first" || fail "backup.sh did not ping the heartbeat on success"
+! hit "GET /hb/first/fail" || fail "backup.sh pinged /fail on success"
+pass "daily/2026-12-01.dump.age and monthly/2026-12.dump.age written; heartbeat pinged"
+
+BACKUP_DATABASE_URL=$(backup_url "$backup_pw") BACKUP_AGE_RECIPIENT=$recipient \
+  run_backup "$WORK/bucket" second 2026-12-02 -e BACKUP_DATABASE_URL -e BACKUP_AGE_RECIPIENT >"$WORK/backup2.out" 2>&1 \
+  || { cat "$WORK/backup2.out" >&2; fail "backup.sh failed on the 2nd"; }
+[ -s "$WORK/bucket/prod/daily/2026-12-02.dump.age" ] || fail "no daily/2026-12-02.dump.age"
+[ "$(find "$WORK/bucket/prod/monthly" -type f | wc -l | tr -d ' ')" = 1 ] || fail "a monthly object was written on the 2nd"
+hit "GET /hb/second" || fail "no heartbeat on the second run"
+leftovers=$(find "$WORK/bucket" -path '*/.incoming/*' -type f | wc -l | tr -d ' ')
+[ "$leftovers" = 0 ] || fail "$leftovers objects left under .incoming"
+head -c 21 "$WORK/bucket/prod/daily/2026-12-01.dump.age" | grep -q 'age-encryption.org/v1' || fail "the object is not an age file"
+if grep -qa 'PGDMP' "$WORK/bucket/prod/daily/2026-12-01.dump.age"; then fail "the object contains a plaintext pg_dump header"; fi
+pass "the 2nd writes only a daily object; nothing left under .incoming; objects are age-encrypted"
+
+# ---- 4. decrypt and restore with the real restore.sh into a server with no roles ----
+step "decrypt, then restore.sh into a fresh postgres:16 container (no raseed_* roles)"
+docker run --rm -v "$(winpath "$WORK"):/work" "$IMAGE" age -d -i /work/identity.txt /work/bucket/prod/daily/2026-12-01.dump.age >"$WORK/restored.dump"
+head -c 5 "$WORK/restored.dump" | grep -q PGDMP || fail "the decrypted object is not a pg_dump custom-format file"
+pass "decrypted ($(wc -c <"$WORK/restored.dump" | tr -d ' ') bytes)"
+
+pgpw=$(rand 24)
+port=$(node -e "const s=require('node:net').createServer().listen(0,()=>{process.stdout.write(String(s.address().port));s.close()})")
+docker run -d --name "$container" -e POSTGRES_PASSWORD="$pgpw" -e POSTGRES_DB=raseed -p "127.0.0.1:$port:5432" "$PG_IMAGE" >/dev/null
+fresh="postgresql://postgres:$pgpw@localhost:$port/raseed"
+for _ in $(seq 1 60); do
+  if docker exec "$container" pg_isready -U postgres -d raseed >/dev/null 2>&1 \
+    && [ "$(docker exec "$container" psql -U postgres -d raseed -tAc 'SELECT 1' 2>/dev/null || true)" = 1 ]; then break; fi
+  sleep 1
+done
+[ "$(q "$fresh" "SELECT count(*) FROM pg_roles WHERE rolname LIKE 'raseed\_%'")" = 0 ] || fail "the throwaway server already has raseed_* roles"
+
+export OWNER_PASSWORD APP_PASSWORD AUTH_PASSWORD PLATFORM_PASSWORD
+OWNER_PASSWORD=$(rand 24); APP_PASSWORD=$(rand 24); AUTH_PASSWORD=$(rand 24); PLATFORM_PASSWORD=$(rand 24)
+env -u BACKUP_PASSWORD bash scripts/restore.sh "$fresh" "$WORK/restored.dump" | tee "$WORK/restore.out" | sed 's/^/      /'
+grep -q 'throwaway password' "$WORK/restore.out" || fail "restore.sh did not create raseed_backup with a throwaway password"
+counts "$fresh" >"$WORK/counts.restored"
+diff -u "$WORK/counts.source" "$WORK/counts.restored" >&2 || fail "per-table row counts differ from the source"
+pass "row counts match the source for all $(wc -l <"$WORK/counts.source" | tr -d ' ') public tables"
+rls "$fresh" >"$WORK/rls.restored"
+diff -u "$WORK/rls.source" "$WORK/rls.restored" >&2 || fail "RLS flags, policies or grants differ from the source"
+unforced=$(q "$fresh" "SELECT coalesce(string_agg(relname, ','), '') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity AND NOT c.relforcerowsecurity")
+[ -z "$unforced" ] || fail "RLS enabled but not FORCED on: $unforced"
+forced=$(grep -c '|t|t|' "$WORK/rls.restored" || true)
+[ "$forced" -gt 0 ] || fail "no table has FORCE RLS in the restored copy"
+pass "FORCE RLS on $forced tables; flags, owners, policies and grants identical to the source"
+check=$(backup_role_check "$fresh")
+[ "$check" = ok ] || fail "restored copy: $check"
+missing=$(q "$fresh" "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT has_table_privilege('raseed_backup', c.oid, 'SELECT')")
+[ "$missing" = 0 ] || fail "restored raseed_backup lacks SELECT on $missing tables"
+roles=$(q "$fresh" "SELECT count(*) FROM pg_roles WHERE rolname IN ('raseed_owner','raseed_app','raseed_auth','raseed_platform') AND NOT rolsuper AND NOT rolbypassrls")
+[ "$roles" = 4 ] || fail "expected 4 non-superuser NOBYPASSRLS app roles in the restored copy, found $roles"
+pass "the four app roles NOBYPASSRLS; raseed_backup restored with SELECT only (grants came with the dump)"
+docker rm -f "$container" >/dev/null
+
+# ---- 5. failure cases ----
+step "backup.sh failure cases"
+if BACKUP_DATABASE_URL=$(backup_url "wrong-$(rand 4)") BACKUP_AGE_RECIPIENT=$recipient \
+  run_backup "$WORK/bucket-bad" badurl 2026-12-01 -e BACKUP_DATABASE_URL -e BACKUP_AGE_RECIPIENT >"$WORK/bad.out" 2>&1; then
+  fail "backup.sh succeeded with a bad BACKUP_DATABASE_URL"
+fi
+[ "$(find "$WORK/bucket-bad" -type f | wc -l | tr -d ' ')" = 0 ] || fail "a bad BACKUP_DATABASE_URL still wrote an object"
+hit "GET /hb/badurl/fail" || fail "a bad BACKUP_DATABASE_URL did not ping /fail"
+! hit "GET /hb/badurl" || fail "a bad BACKUP_DATABASE_URL pinged success"
+if grep -qF "wrong-" "$WORK/bad.out"; then fail "backup.sh printed the database password"; fi
+pass "bad BACKUP_DATABASE_URL: exit non-zero, no object, /fail pinged, password not printed"
+
+if BACKUP_DATABASE_URL=$(backup_url "$backup_pw") \
+  run_backup "$WORK/bucket-norecip" norecip 2026-12-01 -e BACKUP_DATABASE_URL >"$WORK/norecip.out" 2>&1; then
+  fail "backup.sh succeeded without BACKUP_AGE_RECIPIENT"
+fi
+grep -q 'BACKUP_AGE_RECIPIENT' "$WORK/norecip.out" || fail "the refusal does not name BACKUP_AGE_RECIPIENT: $(cat "$WORK/norecip.out")"
+if grep -q 'dumping' "$WORK/norecip.out"; then fail "backup.sh started a dump without a recipient"; fi
+[ "$(find "$WORK/bucket-norecip" -type f | wc -l | tr -d ' ')" = 0 ] || fail "a missing recipient still wrote an object"
+hit "GET /hb/norecip/fail" || fail "a missing recipient did not ping /fail"
+pass "missing BACKUP_AGE_RECIPIENT: refused before dumping, no object, /fail pinged"
+
+if BACKUP_DATABASE_URL=$(backup_url "$backup_pw") BACKUP_AGE_RECIPIENT="not-an-age-key" \
+  run_backup "$WORK/bucket-norecip" badrecip 2026-12-01 -e BACKUP_DATABASE_URL -e BACKUP_AGE_RECIPIENT >"$WORK/badrecip.out" 2>&1; then
+  fail "backup.sh accepted a recipient that is not an age1 key"
+fi
+hit "GET /hb/badrecip/fail" || fail "a malformed recipient did not ping /fail"
+pass "a recipient that is not an age1... key is refused"
+
+# ---- 6. extract-tenant.sh ----
+step "extract-tenant.sh against $src_db"
+ncompanies=$(q "$src_url" "SELECT count(*) FROM companies")
+[ "$ncompanies" -ge 2 ] || fail "$src_db has $ncompanies companies; the isolation check needs at least 2 (run the API e2e suite once to seed it)"
+cid=$(q "$src_url" "SELECT c.id FROM companies c LEFT JOIN movements m ON m.\\\"companyId\\\" = c.id GROUP BY c.id ORDER BY count(m.id) DESC, c.id LIMIT 1")
+bash scripts/extract-tenant.sh "$src_url" "$cid" "$WORK/extract" | sed 's/^/      /'
+[ "$(wc -l <"$WORK/extract/companies.csv" | tr -d ' ')" = 2 ] || fail "companies.csv does not hold exactly one row"
+grep -qF "$cid" "$WORK/extract/companies.csv" || fail "companies.csv is not the chosen company"
+q "$src_url" "SELECT id FROM companies WHERE id <> '$cid'" >"$WORK/others.txt"
+if grep -rlF -f "$WORK/others.txt" "$WORK/extract" >"$WORK/leaks.txt"; then
+  fail "another company's id appears in: $(tr '\n' ' ' <"$WORK/leaks.txt")"
+fi
+pass "companies.csv has 1 row; none of the other $(wc -l <"$WORK/others.txt" | tr -d ' ') companies' ids appear in any CSV"
+want=$(node -e '
+  const fs = require("node:fs");
+  const models = fs.readFileSync("apps/api/src/tenancy/tenant-models.ts", "utf8");
+  const block = models.slice(models.indexOf("TENANT_MODELS"), models.indexOf("};"));
+  const names = [...block.matchAll(/^\s+(\w+): \x27(id|companyId)\x27/gm)].map((m) => m[1]);
+  const schema = fs.readFileSync("apps/api/prisma/schema.prisma", "utf8");
+  const tables = names.map((n) => {
+    const body = schema.split(new RegExp("^model " + n + " \\{", "m"))[1];
+    if (!body) throw new Error("model " + n + " not in schema.prisma");
+    const map = /@@map\("([^"]+)"\)/.exec(body.slice(0, body.indexOf("\n}")));
+    return map ? map[1] : n;
+  });
+  process.stdout.write(tables.sort().join("\n") + "\n");
+')
+got=$(cd "$WORK/extract" && ls -1 ./*.csv | sed 's#^\./##; s#\.csv$##' | sort)
+[ "$(printf '%s\n' "$want" | wc -l | tr -d ' ')" -gt 10 ] || fail "could not read TENANT_MODELS"
+diff -u <(printf '%s\n' "$want") <(printf '%s\n' "$got") >&2 || fail "the extracted table set differs from TENANT_MODELS (left: expected, right: extracted)"
+pass "the table set equals TENANT_MODELS ($(printf '%s\n' "$got" | wc -l | tr -d ' ') tables, companies included)"
+if grep -q '^movements$' <<<"$got" && [ "$(q "$src_url" "SELECT count(*) FROM movements WHERE \\\"companyId\\\" = '$cid'")" -gt 0 ]; then
+  [ "$(wc -l <"$WORK/extract/movements.csv" | tr -d ' ')" -gt 1 ] || fail "movements.csv is empty though the company has movements"
+  pass "movements.csv carries the company's movements"
+fi
+
+host=$(printf '%s' "$src_url" | sed -E 's#^postgres(ql)?://([^@/]*@)?([^:/?]*).*#\3#')
+if PROTECTED_DB_HOST=$(printf '%s' "$host" | tr '[:lower:]' '[:upper:]') bash scripts/extract-tenant.sh "$src_url" "$cid" "$WORK/extract-protected" >/dev/null 2>"$WORK/protected.err"; then
+  fail "extract-tenant.sh ran against PROTECTED_DB_HOST"
+fi
+[ ! -e "$WORK/extract-protected" ] || fail "the refused extraction created its output directory"
+pass "PROTECTED_DB_HOST=$host (any case) is refused before anything is written"
+if bash scripts/extract-tenant.sh "$src_url" "x'; SELECT 1; --" "$WORK/extract-bad" >/dev/null 2>&1; then
+  fail "extract-tenant.sh accepted a company id that is not a UUID"
+fi
+pass "a company id that is not a UUID is refused"
+if bash scripts/extract-tenant.sh "$src_url" "$cid" "$WORK/extract" >/dev/null 2>&1; then
+  fail "extract-tenant.sh wrote into a directory that is not empty"
+fi
+pass "a non-empty output directory is refused"
+
+# ---- 7. synthetic.sh ----
+step "synthetic.sh against the stub API"
+# run_synth <mode> <heartbeat name> [password]
+run_synth() {
+  SYNTHETIC_BASE_URL="$stub/$1" SYNTHETIC_EMAIL=$STUB_IDENTIFIER SYNTHETIC_PASSWORD=${3:-$STUB_PASSWORD} \
+    SYNTHETIC_HEARTBEAT_URL="$stub/hb/$2" \
+    ops -e SYNTHETIC_BASE_URL -e SYNTHETIC_EMAIL -e SYNTHETIC_PASSWORD -e SYNTHETIC_HEARTBEAT_URL "$IMAGE" /ops/synthetic.sh
+}
+no_secrets() { ! grep -qF -e "$STUB_PASSWORD" -e "$STUB_TOKEN" "$1" || fail "synthetic.sh printed the password or the token ($1)"; }
+
+run_synth ok syn-ok >"$WORK/syn-ok.out" 2>&1 || { cat "$WORK/syn-ok.out" >&2; fail "synthetic.sh failed against a healthy stub"; }
+sed 's/^/      /' "$WORK/syn-ok.out"
+for r in "GET /ok/api/health/ready" "POST /ok/api/auth/login" "GET /ok/api/dashboard" "GET /hb/syn-ok"; do
+  hit "$r" || fail "synthetic.sh did not make: $r"
+done
+! hit "GET /hb/syn-ok/fail" || fail "synthetic.sh pinged /fail on success"
+no_secrets "$WORK/syn-ok.out"
+pass "all 200: exit 0; ready, login, dashboard with the bearer token; heartbeat pinged; no secret printed"
+
+for c in "down syn-down" "dashfail syn-dash" "ok syn-badpw wrong-password-$(rand 4)"; do
+  read -r mode hb pw <<<"$c"
+  status=0
+  run_synth "$mode" "$hb" ${pw:+"$pw"} >"$WORK/$hb.out" 2>&1 || status=$?
+  [ "$status" = 1 ] || { cat "$WORK/$hb.out" >&2; fail "synthetic.sh ($hb) exited $status, expected 1"; }
+  hit "GET /hb/$hb/fail" || fail "synthetic.sh ($hb) did not ping /fail"
+  ! hit "GET /hb/$hb" || fail "synthetic.sh ($hb) pinged success"
+  no_secrets "$WORK/$hb.out"
+  pass "$hb: exit 1, /fail pinged, no secret printed ($(grep -m1 -v -e FAILED -e "^synthetic: [a-z]* 2" "$WORK/$hb.out"))"
+done
+
+# ---- teardown, checked ----
+step "teardown: drop raseed_backup from $src_db"
+drop_backup_role
+[ "$(q "$src_url" "SELECT count(*) FROM pg_roles WHERE rolname = 'raseed_backup'")" = 0 ] || fail "raseed_backup is still there"
+rls "$src_url" >"$WORK/rls.after"
+diff -u "$WORK/rls.before" "$WORK/rls.after" >&2 || fail "$src_db's RLS flags, policies or grants changed"
+pass "raseed_backup dropped; $src_db's flags, policies and grants are as they were"
+
+step "PASS: ops image (backup, restore, extraction, synthetic)"

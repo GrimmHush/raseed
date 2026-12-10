@@ -7,7 +7,8 @@
 # restore without them fails on the first ownership statement, so this script first runs
 # docker/provision-roles.sql when any of the four roles is missing. That needs the passwords, from the
 # environment (never arguments): OWNER_PASSWORD, APP_PASSWORD, AUTH_PASSWORD, PLATFORM_PASSWORD.
-# When all four roles already exist the passwords are not needed and are not touched.
+# When all four roles already exist the passwords are not needed and are not touched. A fifth role,
+# raseed_backup, is then made to exist too (BACKUP_PASSWORD optional; see below).
 #
 # Then pg_restore --exit-on-error (the first problem stops it; nothing is skipped silently), then
 # SELECT count(*) on companies, movements and audit_logs, printed. Runs from the postgres:16 image.
@@ -44,6 +45,22 @@ else
   pgrun "$url" 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -v owner_password="$OWNER_PASSWORD" -v app_password="$APP_PASSWORD" -v auth_password="$AUTH_PASSWORD" -v platform_password="$PLATFORM_PASSWORD" -f -' \
     <"$here/../docker/provision-roles.sql"
 fi
+
+# raseed_backup (the offsite backup job's read-only BYPASSRLS login) is a fifth role: a production dump
+# carries GRANT ... TO raseed_backup and default privileges for it, so pg_restore --exit-on-error stops
+# without it. docker/provision-backup-role.sql always runs (it is idempotent, and it grants CONNECT and
+# USAGE on this database); it creates the role only when missing, with BACKUP_PASSWORD when set, else a
+# throwaway password generated in the container and never shown (a restored copy needs no backup login).
+backup=$(pgrun "$url" 'psql "$DATABASE_URL" -tAc "SELECT count(*) FROM pg_roles WHERE rolname = '"'"'raseed_backup'"'"'"')
+if [ "$backup" = 1 ]; then
+  echo "restore: raseed_backup already exists; granting it read access to $db (docker/provision-backup-role.sql)"
+elif [ -n "${BACKUP_PASSWORD:-}" ]; then
+  echo "restore: creating raseed_backup with BACKUP_PASSWORD (docker/provision-backup-role.sql)"
+else
+  echo "restore: creating raseed_backup with a throwaway password (docker/provision-backup-role.sql); BACKUP_PASSWORD is not set, and a restored copy needs no backup login until you ALTER ROLE raseed_backup PASSWORD"
+fi
+pgrun "$url" 'pw=${BACKUP_PASSWORD:-$(od -An -tx1 -N24 /dev/urandom | tr -d " \n")}; psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -v backup_password="$pw" -f - >/dev/null' \
+  <"$here/../docker/provision-backup-role.sql"
 
 echo "restore: pg_restore into $db"
 pgrun "$url" 'pg_restore --exit-on-error --dbname "$DATABASE_URL"' <"$dump"
