@@ -33,7 +33,7 @@ API environment (validated at boot; every problem is listed at once):
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `PLATFORM_JWT_SECRET` | 32+ random characters, all three different |
 | `TRUST_PROXY` | the real proxy hop count (1 or more in production). **Railway: 3** (D-077). Local stacks: 2. |
 | `LOG_LEVEL` | optional: `fatal`, `error`, `warn`, `info` (default), `debug`, `trace`, `silent` (D-078) |
-| `SENTRY_DSN`, `SENTRY_ENVIRONMENT` | optional: error tracking is off without a DSN; a malformed DSN is refused at boot; use an EU DSN (D-079) |
+| `SENTRY_DSN`, `SENTRY_ENVIRONMENT` | optional: error tracking is off without a DSN; a malformed or non-EU DSN is refused at boot (D-079) |
 | `PAYMENT_PROVIDER` | `paystack`, or unset for manual payments only. `fake` is refused outside development and test. |
 | `PAYSTACK_SECRET_KEY` | required with `paystack`; signs API calls and verifies webhooks |
 | `PUBLIC_WEB_URL` | the web app's public origin; card payments return to `<PUBLIC_WEB_URL>/settings/billing?ref=...` |
