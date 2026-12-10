@@ -1,7 +1,12 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA, type VitePWAOptions } from 'vite-plugin-pwa';
+import { sentryVitePlugin } from '@sentry/vite-plugin';
 import { fileURLToPath } from 'node:url';
+
+// Source maps exist only to be uploaded to Sentry (M9, checklist 16): built hidden, uploaded, then deleted
+// from dist. Without the upload token no map is built. scripts/check-no-sourcemaps.mjs enforces it.
+const uploadMaps = Boolean(process.env.SENTRY_AUTH_TOKEN);
 
 /** Exported so a test can pin them (src/pwa/pwaConfig.test.ts). */
 export const pwaOptions: Partial<VitePWAOptions> = {
@@ -35,6 +40,21 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA(pwaOptions),
+    // Last, so it sees the final chunks.
+    ...(uploadMaps
+      ? [
+          sentryVitePlugin({
+            org: process.env.SENTRY_ORG,
+            project: process.env.SENTRY_PROJECT,
+            authToken: process.env.SENTRY_AUTH_TOKEN,
+            // Sentry's EU region (Global Constraints).
+            url: process.env.SENTRY_URL ?? 'https://de.sentry.io',
+            release: { name: process.env.VITE_RELEASE },
+            sourcemaps: { filesToDeleteAfterUpload: ['dist/**/*.map'] },
+            telemetry: false,
+          }),
+        ]
+      : []),
   ],
   resolve: {
     alias: {
@@ -42,8 +62,9 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
-  // M7: the production bundle ships no source maps (they would publish the source). Stated, not left to the default.
-  build: { sourcemap: false },
+  // M7: the production bundle ships no source maps (they would publish the source). 'hidden' writes no
+  // sourceMappingURL comment, and the maps are deleted after upload.
+  build: { sourcemap: uploadMaps ? 'hidden' : false },
   server: {
     port: 5173,
     // Proxying in dev keeps the API same-origin, so the httpOnly refresh

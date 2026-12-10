@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -p tsconfig.json --noEmit && vite build && node scripts/check-sw.mjs",
+    "build": "tsc -p tsconfig.json --noEmit && vite build && node scripts/check-sw.mjs && node scripts/check-no-sourcemaps.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -16,6 +16,7 @@
     "@fontsource/ibm-plex-sans": "5.1.1",
     "@fontsource/ibm-plex-sans-arabic": "5.1.1",
     "@raseed/shared": "workspace:*",
+    "@sentry/react": "11.26.0",
     "dexie": "4.4.7",
     "i18next": "24.2.0",
     "lucide-react": "1.87.0",
@@ -25,6 +26,7 @@
     "react-router-dom": "7.1.1"
   },
   "devDependencies": {
+    "@sentry/vite-plugin": "11.26.0",
     "@testing-library/jest-dom": "6.6.3",
     "@testing-library/react": "16.1.0",
     "@testing-library/user-event": "14.5.2",
