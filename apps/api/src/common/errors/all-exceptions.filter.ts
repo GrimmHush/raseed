@@ -11,6 +11,7 @@ import { ZodError } from 'zod';
 import { ERROR_CODES, type ErrorCode } from '@raseed/shared';
 import { DomainException } from './domain.exception';
 import { type ErrorReporter, getErrorReporter } from './error-reporter';
+import { toSafeError } from './safe-error';
 
 interface ErrorBody {
   code: ErrorCode;
@@ -60,9 +61,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
         method: request?.method,
         path: (request?.url ?? '').split('?')[0],
         code: body.code,
-        err: exception,
+        // A Prisma error's message carries argument values (names, phones): class, code and fields only.
+        err: toSafeError(exception),
       });
-      this.report(exception, request);
+      this.report(toSafeError(exception), request);
     }
 
     http.getResponse<{ status: (code: number) => { json: (b: ErrorBody) => void } }>()

@@ -74,6 +74,16 @@ describe('Sentry error reporting (M9)', () => {
     expect(wire).not.toContain('raseed_app');
   });
 
+  it('reduces a Prisma error to its class name: no name or phone reaches the envelope', async () => {
+    const res = await http().post('/__probe/boom-prisma');
+    expect(res.status).toBe(500);
+    await Sentry.flush(2000);
+    const wire = JSON.stringify(sent);
+    expect(events()).toHaveLength(1);
+    expect(wire).toContain('PrismaClientValidationError');
+    for (const secret of ['Wanjiru', 'Kamau', '254712345678']) expect(wire).not.toContain(secret);
+  });
+
   it('does not report a client error', async () => {
     await http().post('/auth/login').send({}).expect(422);
     await Sentry.flush(2000);
