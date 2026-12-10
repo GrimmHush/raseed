@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { formatInt, type LocaleValue } from '@raseed/shared';
 import { Link } from 'react-router-dom';
 
 const BARS = [
@@ -10,10 +11,10 @@ const BARS = [
 
 /** A static look at the product, drawn in HTML and CSS: no screenshot to go stale, nothing for a screen reader to read. */
 function Preview() {
-  const { t } = useTranslation('landing');
-  // Sample figures, the same in both languages (Western digits, KES as everywhere in the app).
+  const { t, i18n } = useTranslation('landing');
+  // Sample figures (Western digits). No currency amount: the landing page quotes prices in USD only.
   const tiles = [
-    ['stockValue', 'KES 14.2M'],
+    ['items', formatInt(1240, i18n.language as LocaleValue)],
     ['projects', '7'],
     ['alerts', '3'],
   ] as const;
