@@ -3,11 +3,15 @@ import { SkipThrottle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import {
   changePasswordSchema,
+  forgotPasswordSchema,
   loginSchema,
+  resetPasswordSchema,
   Role,
   signupSchema,
   type ChangePasswordInput,
+  type ForgotPasswordInput,
   type LoginInput,
+  type ResetPasswordInput,
   type SignupInput,
 } from '@raseed/shared';
 import { AllowWhenReadOnly } from '../billing/subscription-access.decorators';
@@ -112,6 +116,39 @@ export class AuthController {
     const result = await this.auth.changePassword(auth, TenantSessionCheck.contextFor(req, auth), body);
     this.setRefreshCookie(res, result.refreshToken);
     return this.publicPart(result);
+  }
+
+  /**
+   * M8 Task 11 (R8, R9): always 202 {}, whether or not the address belongs to an active account and whether
+   * or not an email provider is configured; the email itself is sent after the answer.
+   *
+   * @Public, throttled on the `login` bucket (one bucket for every pre-authentication credential route, as
+   * change-password is): each request may send an email and burns one dummy argon2 verify.
+   */
+  @Public()
+  @Post('forgot-password')
+  @HttpCode(202)
+  @UseGuards(ThrottlerGuard)
+  @SkipThrottle({ [SIGNUP_THROTTLER]: true, [PUBLIC_THROTTLER]: true })
+  @UsePipes(new ZodValidationPipe(forgotPasswordSchema))
+  async forgotPassword(@Body() body: ForgotPasswordInput, @Req() req: Request): Promise<Record<string, never>> {
+    await this.auth.forgotPassword(body, { ip: req.ip, requestId: req.requestId });
+    return {};
+  }
+
+  /**
+   * M8 Task 11 (R10): 204, or 400 RESET_LINK_INVALID for a link that is unknown, used, voided, expired or
+   * whose user is deactivated. No tokens are issued: every device, this one too, signs in again with the new
+   * password. @Public, on the `login` bucket, so probing for tokens is rate-limited like guessing passwords.
+   */
+  @Public()
+  @Post('reset-password')
+  @HttpCode(204)
+  @UseGuards(ThrottlerGuard)
+  @SkipThrottle({ [SIGNUP_THROTTLER]: true, [PUBLIC_THROTTLER]: true })
+  @UsePipes(new ZodValidationPipe(resetPasswordSchema))
+  async resetPassword(@Body() body: ResetPasswordInput, @Req() req: Request): Promise<void> {
+    await this.auth.resetPassword(body, { ip: req.ip, requestId: req.requestId });
   }
 
   // D-049: a read-only company can still sign out. M8 Task 9: so can a user who must change a password.

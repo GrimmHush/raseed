@@ -144,6 +144,7 @@ model Company {
   assetAssignments    AssetAssignment[]
   fieldDefinitions    FieldDefinition[]
   importJobs          ImportJob[]
+  passwordResetTokens PasswordResetToken[]
   syncCommands        SyncCommand[]
   invoices            Invoice[]
   payments            Payment[]
@@ -276,6 +277,7 @@ model User {
   importsCommitted    ImportJob[]       @relation("ImportJobCommittedBy")
   syncCommands        SyncCommand[]
   paymentsRecorded    Payment[]         @relation("PaymentRecordedBy")
+  passwordResetTokens PasswordResetToken[]
 
   @@unique([companyId, id])
   @@index([companyId, active])
@@ -925,4 +927,24 @@ model PlatformAdmin {
   payments Payment[]
 
   @@map("platform_admins")
+}
+
+/// M8 Task 11 (R8, R10): one forgot-password link. Only the SHA-256 hex digest of the 32-byte token is
+/// stored; the token itself exists only in the email. Valid 30 minutes, single use: redeeming sets
+/// `usedAt`, and so does a newer request (it voids the user's earlier unused links). raseed_app may
+/// INSERT, SELECT and UPDATE `usedAt` only; raseed_auth may SELECT (the cross-tenant lookup by digest).
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  companyId String    @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique @db.Char(64)
+  expiresAt DateTime  @db.Timestamptz
+  usedAt    DateTime? @db.Timestamptz
+  createdAt DateTime  @default(now()) @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [companyId, userId], references: [companyId, id], onDelete: Cascade)
+
+  @@index([companyId, userId])
+  @@map("password_reset_tokens")
 }

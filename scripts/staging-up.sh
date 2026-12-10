@@ -19,6 +19,11 @@
 # appends its peer (Docker's gateway), so the API skips two hops: TRUST_PROXY=2 (measured, see
 # docs/OPERATIONS.md). Every start checks it with a forged X-Forwarded-For (as the platform admin):
 # a forgeable value exits 1, a too-low one is repeated in the final banner.
+#
+# Email (M8 Task 11, R9): EMAIL_PROVIDER stays unset here (docker-compose.staging.yml sets none), so
+# forgot-password answers 202 and sends nothing until a domain exists for Resend (owner Q7). `fake` would be
+# refused anyway: the images run NODE_ENV=production. Phone-only and email users alike get their password
+# reset by MANAGEMENT meanwhile (R8).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

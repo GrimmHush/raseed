@@ -13,6 +13,7 @@
   "CONTACT_REQUIRED": "Enter an email address or a phone number.",
   "PASSWORD_CHANGE_REQUIRED": "Change your temporary password first.",
   "WRONG_CURRENT_PASSWORD": "The current password is wrong.",
+  "RESET_LINK_INVALID": "This link has expired or was already used. Ask for a new one.",
   "CANNOT_RESET_OWN_PASSWORD": "You cannot reset your own password. Change it from your account instead.",
   "PLAN_PROJECT_LIMIT": "Your plan does not allow more projects. Upgrade to add another.",
   "SEAT_LIMIT": "All seats for this project are in use. Add an extra seat or deactivate a user.",

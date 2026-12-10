@@ -8,6 +8,10 @@ import { AuthService } from './auth.service';
 import type { AuditService } from '../audit/audit.service';
 import type { PasswordService } from './password.service';
 import type { TokenService } from './token.service';
+import type { EmailRegistry } from '../email/email.registry';
+
+/** No email provider: these tests never reach forgot-password. */
+const noEmail = { provider: () => null } as unknown as EmailRegistry;
 
 /**
  * Postgres withholds the unique-violation DETAIL line from roles RLS applies to,
@@ -46,7 +50,7 @@ function harness(txError: unknown, taken: { email?: boolean; phone?: boolean } =
     },
   } as unknown as PrismaService;
   const passwords = { hash: jest.fn().mockResolvedValue('hash') } as unknown as PasswordService;
-  return { service: new AuthService(prisma, passwords, {} as TokenService, {} as AuditService, new Clock()), findFirst };
+  return { service: new AuthService(prisma, passwords, {} as TokenService, {} as AuditService, new Clock(), noEmail), findFirst };
 }
 
 const base = { name: 'N', companyName: 'C', password: 'longenough-1', locale: 'en' } as const;
@@ -177,7 +181,7 @@ describe('AuthService auth-event auditing (D-009)', () => {
     // Swallowed failures are logged at error level; silence it and assert on it.
     const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
 
-    return { service: new AuthService(prisma, passwords, tokens, { record } as unknown as AuditService, new Clock()), record, runInTenant, logged };
+    return { service: new AuthService(prisma, passwords, tokens, { record } as unknown as AuditService, new Clock(), noEmail), record, runInTenant, logged };
   }
 
   const loginInput = { identifier: 'a@b.co', password: 'longenough-1', deviceId: 'device-a' } as LoginInput;
