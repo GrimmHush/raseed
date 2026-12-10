@@ -193,6 +193,17 @@ describe('password change and reset', () => {
       expect((await ctx.owner.user.findUniqueOrThrow({ where: { id: founderId } })).mustChangePassword).toBe(false);
     });
 
+    it('refuses the own id upper-cased too (review r1: the row id is compared, not the path), password unchanged', async () => {
+      const before = await ctx.owner.user.findUniqueOrThrow({ where: { id: founderId } });
+      const res = await bearer(http().post(`/users/${founderId.toUpperCase()}/reset-password`), founderToken).send({});
+      expect(res.status).toBe(409);
+      expect(res.body).toEqual({ code: ERROR_CODES.CANNOT_RESET_OWN_PASSWORD });
+      const after = await ctx.owner.user.findUniqueOrThrow({ where: { id: founderId } });
+      expect([after.passwordHash, after.mustChangePassword, after.sessionVersion]).toEqual([before.passwordHash, false, before.sessionVersion]);
+      await bearer(http().get('/catalog/items'), founderToken).expect(200);
+      expect(await audits('USER_PASSWORD_RESET')).toHaveLength(0);
+    });
+
     it('a STORES_MANAGER is refused 403', async () => {
       const sm = await bearer(http().post('/users'), founderToken)
         .send({ name: 'SM', email: 'sm@example.com', role: 'STORES_MANAGER', homeProjectId: projectId })

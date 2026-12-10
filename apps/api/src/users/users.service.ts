@@ -157,7 +157,9 @@ export class UsersService {
     const homeChanged = homeProjectId !== before.homeProjectId;
 
     // Locking yourself out of the only account that can undo it is not a change to offer.
-    if (id === actorId && (roleChanged || !active)) {
+    // Compared on the ROW id, never the path param: z.string().uuid() accepts any case and Postgres matches
+    // uuids case-insensitively, so a re-cased own id would otherwise slip past (Task 9 review, r1).
+    if (before.id === actorId && (roleChanged || !active)) {
       throw DomainException.forbidden({ reason: 'SELF_CHANGE' });
     }
     // At least one active MANAGEMENT must survive (HANDOVER section 4: only MANAGEMENT can manage
@@ -202,12 +204,12 @@ export class UsersService {
 
     if (Object.keys(data).length === 0) return { user: before, reauthRequired: false };
 
-    const user = await this.prisma.db.user.update({ where: { id }, data, select: USER_SELECT });
+    const user = await this.prisma.db.user.update({ where: { id: before.id }, data, select: USER_SELECT });
     if (Object.keys(now).length > 0) {
       await this.audit.record({
         action: 'USER_UPDATED',
         entity: 'User',
-        entityId: id,
+        entityId: before.id,
         before: was as Prisma.InputJsonObject,
         after: now as Prisma.InputJsonObject,
       });
@@ -216,7 +218,7 @@ export class UsersService {
       await this.audit.record({
         action: active ? 'USER_REACTIVATED' : 'USER_DEACTIVATED',
         entity: 'User',
-        entityId: id,
+        entityId: before.id,
         before: { active: before.active },
         after: { active },
       });
@@ -232,16 +234,18 @@ export class UsersService {
    * cannot sign in until reactivated.
    */
   async resetPassword(id: string): Promise<{ temporaryPassword: string }> {
-    if (id === requireUserId()) throw DomainException.conflict(ERROR_CODES.CANNOT_RESET_OWN_PASSWORD);
-    await this.find(id);
+    // The row first, then the self-check on its canonical id: the path param may be a re-cased uuid that
+    // Postgres still matches (Task 9 review, r1). A foreign or unknown id is NOT_FOUND before anything else.
+    const target = await this.find(id);
+    if (target.id === requireUserId()) throw DomainException.conflict(ERROR_CODES.CANNOT_RESET_OWN_PASSWORD);
     const temporaryPassword = generateTemporaryPassword();
     const passwordHash = await this.passwords.hash(temporaryPassword);
     await this.prisma.db.user.update({
-      where: { id },
+      where: { id: target.id },
       data: { passwordHash, mustChangePassword: true, sessionVersion: { increment: 1 } },
       select: { id: true },
     });
-    await this.audit.record({ action: 'USER_PASSWORD_RESET', entity: 'User', entityId: id });
+    await this.audit.record({ action: 'USER_PASSWORD_RESET', entity: 'User', entityId: target.id });
     return { temporaryPassword };
   }
 

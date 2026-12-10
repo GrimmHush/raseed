@@ -278,6 +278,18 @@ describe('/users', () => {
       expect([row.role, row.active]).toEqual(['MANAGEMENT', true]);
     });
 
+    it('refuses the same with the own id upper-cased (Task 9 review r1: compared on the row id, not the path)', async () => {
+      // A second active manager, so LAST_MANAGEMENT cannot be what refuses: only the self-check can.
+      await userToken('MANAGEMENT', projectId);
+      const own = founderId.toUpperCase();
+      const demote = await patch(`/users/${own}`, { role: 'STOREKEEPER' });
+      expect({ status: demote.status, body: demote.body }).toEqual({ status: 403, body: { code: ERROR_CODES.FORBIDDEN, details: { reason: 'SELF_CHANGE' } } });
+      const deactivate = await post(`/users/${own}/deactivate`);
+      expect({ status: deactivate.status, body: deactivate.body }).toEqual({ status: 403, body: { code: ERROR_CODES.FORBIDDEN, details: { reason: 'SELF_CHANGE' } } });
+      const row = await ctx.owner.user.findUniqueOrThrow({ where: { id: founderId } });
+      expect([row.role, row.active]).toEqual(['MANAGEMENT', true]);
+    });
+
     it('never leaves the company with no active MANAGEMENT when two managers act on each other at once', async () => {
       const secondToken = await userToken('MANAGEMENT', projectId);
       const second = await ctx.owner.user.findFirstOrThrow({
