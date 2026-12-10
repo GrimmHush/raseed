@@ -1,9 +1,11 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import {
   billingQuoteQuerySchema,
   cancelSchema,
   checkoutSchema,
+  extraProjectsPurchaseSchema,
+  extraProjectsSetSchema,
   extraSeatsPurchaseSchema,
   payInvoiceSchema,
   planChangeSchema,
@@ -11,6 +13,8 @@ import {
   upgradeSchema,
   type BillingQuoteQuery,
   type CheckoutInput,
+  type ExtraProjectsPurchaseInput,
+  type ExtraProjectsSetInput,
   type ExtraSeatsPurchaseInput,
   type PayInvoiceInput,
   type PlanChangeInput,
@@ -33,8 +37,8 @@ const emptyBody = new ZodValidationPipe(z.object({}).strict());
 /**
  * D-050/D-051/D-052. MANAGEMENT only, except the price list. The GETs are `read` (never refused). Of
  * the POSTs, checkout, pay, cancel and export-request are `@AllowWhenReadOnly()`: a READ_ONLY or
- * CANCELLED company needs them to pay, cancel or ask for its export (D-049). Upgrade, extra seats and the plan
- * change are `write`: they mean something only while the company is writable.
+ * CANCELLED company needs them to pay, cancel or ask for its export (D-049). Upgrade, extra seats, extra
+ * projects and the plan change are `write`: they mean something only while the company is writable.
  */
 @Controller('billing')
 @Roles(Role.MANAGEMENT)
@@ -106,6 +110,18 @@ export class BillingController {
   @Post('extra-seats')
   extraSeats(@Body(new ZodValidationPipe(extraSeatsPurchaseSchema)) body: ExtraSeatsPurchaseInput) {
     return this.billing.purchaseExtraSeats(body);
+  }
+
+  /** M8 R4: an EXTRA_PROJECT invoice (ACTIVE only). */
+  @Post('extra-projects')
+  extraProjects(@Body(new ZodValidationPipe(extraProjectsPurchaseSchema)) body: ExtraProjectsPurchaseInput) {
+    return this.billing.purchaseExtraProjects(body);
+  }
+
+  /** M8 R4: set the count; a raise is free only in the trial, a lower must fit the ACTIVE projects. */
+  @Put('extra-projects')
+  setExtraProjects(@Body(new ZodValidationPipe(extraProjectsSetSchema)) body: ExtraProjectsSetInput) {
+    return this.billing.setExtraProjects(body);
   }
 
   @Post('plan')

@@ -22,7 +22,7 @@ export const meSubscriptionSchema = z
 export type MeSubscription = z.infer<typeof meSubscriptionSchema>;
 
 /** The invoice kinds a company can create itself; SETUP_FEE is the platform admin's (D-053). */
-const quotableKind = z.enum([InvoiceKind.SUBSCRIPTION, InvoiceKind.UPGRADE, InvoiceKind.EXTRA_SEAT]);
+const quotableKind = z.enum([InvoiceKind.SUBSCRIPTION, InvoiceKind.UPGRADE, InvoiceKind.EXTRA_SEAT, InvoiceKind.EXTRA_PROJECT]);
 const planId = z.nativeEnum(PlanId);
 const interval = z.nativeEnum(BillingInterval);
 /** Extra seats bought in one purchase (D-050). */
@@ -40,6 +40,22 @@ export type UpgradeInput = z.infer<typeof upgradeSchema>;
 /** `POST /billing/extra-seats` (D-050, ACTIVE only): seats for one project for the rest of the period. */
 export const extraSeatsPurchaseSchema = z.object({ projectId: z.string().uuid(), qty: seatQty }).strict();
 export type ExtraSeatsPurchaseInput = z.infer<typeof extraSeatsPurchaseSchema>;
+
+/** Extra projects bought in one purchase (M8). */
+export const EXTRA_PROJECTS_PURCHASE_MAX = 50;
+/** The most extra projects a subscription can carry (M8). */
+export const EXTRA_PROJECTS_MAX = 500;
+
+/** `POST /billing/extra-projects` (M8 R4, ACTIVE only): projects beyond the plan's limit for the rest of the period. */
+export const extraProjectsPurchaseSchema = z.object({ qty: z.number().int().min(1).max(EXTRA_PROJECTS_PURCHASE_MAX) }).strict();
+export type ExtraProjectsPurchaseInput = z.infer<typeof extraProjectsPurchaseSchema>;
+
+/**
+ * `PUT /billing/extra-projects` (M8 R4): set the count. A raise is free only while TRIALING (outside the
+ * trial it is bought); a lower is allowed whenever the ACTIVE projects still fit.
+ */
+export const extraProjectsSetSchema = z.object({ extraProjects: z.number().int().min(0).max(EXTRA_PROJECTS_MAX) }).strict();
+export type ExtraProjectsSetInput = z.infer<typeof extraProjectsSetSchema>;
 
 /** `POST /billing/plan` (D-048, D-051): a free plan change in the trial, or a downgrade while ACTIVE. */
 export const planChangeSchema = z.object({ planId }).strict();
@@ -69,6 +85,7 @@ export const billingQuoteQuerySchema = z
     if (q.kind === InvoiceKind.SUBSCRIPTION) (['planId', 'interval'] as const).forEach(need);
     if (q.kind === InvoiceKind.UPGRADE) need('planId');
     if (q.kind === InvoiceKind.EXTRA_SEAT) (['projectId', 'qty'] as const).forEach(need);
+    if (q.kind === InvoiceKind.EXTRA_PROJECT) need('qty');
   });
 export type BillingQuoteQuery = z.infer<typeof billingQuoteQuerySchema>;
 
