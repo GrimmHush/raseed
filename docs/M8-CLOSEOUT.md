@@ -6,7 +6,8 @@ merged, PR #11). The commits run from the plan and checklists (`2f3a930`) to the
 plus this documentation commit. `git log --oneline master..m8-partner-feedback` lists them.
 
 **Status:**
-- All 14 tasks are implemented, and tasks 1 to 13 each passed their own review.
+- All 14 tasks are implemented. Tasks 1 to 13 each passed their task review. Task 14 (this
+  documentation) had one review finding, R2 still listed as owed, which is fixed here.
 - **The whole-branch final review has not run yet.** Its fix wave is still to come, and the branch is not
   merged.
 - The two deferred items marked "recommend fix" (see Known gaps) are meant for that wave.
@@ -56,7 +57,7 @@ password, and the forced change happens at hand-over. Staging data was not reloa
 | Ruling | Decision | Summary |
 |---|---|---|
 | R1 | D-067 | Extra projects on every plan; the price is per plan row; ENTERPRISE `maxProjects` is 5 |
-| R2 **[owner]** | D-068 | An annual extra project costs 12 × the monthly price, like seats |
+| R2 | D-068 | An annual extra project costs 12 × the monthly price, like seats |
 | R3 | D-069 | No grandfathering; an over-limit company keeps its projects but cannot add one |
 | R4 | D-070 | `extraProjects` follows extra seats: free while trialing, bought after, lowered when it fits, included in renewals |
 | R5 | D-071 | Extra projects carry across plan changes; the target plan must fit `maxProjects + extraProjects` |
@@ -143,16 +144,14 @@ Two notes for running them:
 
 ## Owed to you
 
-1. **R2:** confirm the annual extra project at 12 × the monthly price. The ledger records your
-   confirmation on 2026-12-10, so a final yes closes checklist 13's item.
-2. **R6 and Paystack:**
+1. **R6 and Paystack:**
    - ask Paystack whether the Kenyan account can charge USD (or EGP or TRY), or choose a second
      provider;
    - then decide the invoice currency (checklist 13, three **[owner]** items);
    - until then everything is charged in KES.
-3. **Card tests:** an Egyptian and a Turkish card charged against the Kenyan Paystack account, with
+2. **Card tests:** an Egyptian and a Turkish card charged against the Kenyan Paystack account, with
    international payments enabled (checklist 13).
-4. **R9 and Resend:**
+3. **R9 and Resend:**
    - register the domain (Q7) and verify it in Resend, with SPF, DKIM and DMARC;
    - set `EMAIL_PROVIDER=resend`, `RESEND_API_KEY` and `EMAIL_FROM` on staging and Railway;
    - send one real reset email and check it: it arrives in the inbox, not spam; Arabic, right to left;
@@ -160,17 +159,17 @@ Two notes for running them:
    - Until then, staging users recover a password through MANAGEMENT's reset. On staging today,
      forgot-password shows its confirmation but sends no mail (`EMAIL_PROVIDER` is unset), although
      manual chapter 3 describes the email.
-5. **T9-e:** today any MANAGEMENT user can reset another MANAGEMENT user's password, the founder
+4. **T9-e:** today any MANAGEMENT user can reset another MANAGEMENT user's password, the founder
    included, and sees the new temporary password. Confirm that, or say whether it should be
    restricted (founder only, or no MANAGEMENT targets).
-6. **For the partner's Arabic review:** after 1,400 and 2,300 the correct form is the genitive
+5. **For the partner's Arabic review:** after 1,400 and 2,300 the correct form is the genitive
    «دولار». The app shows «1,400 دولارًا». The manual's price table already uses «دولار» there.
    Should the app follow?
-7. **Manual glyphs:** ask the partner which viewer or device showed the broken letters on the cover
+6. **Manual glyphs:** ask the partner which viewer or device showed the broken letters on the cover
    and TOC (a screenshot helps). It is clean in the two renderers checked.
-8. **The partner's sales summary** (3–4 pages, gap 36): review it against what the app does when the
+7. **The partner's sales summary** (3–4 pages, gap 36): review it against what the app does when the
    draft arrives.
-9. **Unchanged from M7:** Egypt and Turkey privacy law, the trademark, support hours and a Turkish
+8. **Unchanged from M7:** Egypt and Turkey privacy law, the trademark, support hours and a Turkish
    language (gap 37); Q1 to Q8; and the M7 "Owed to you" list.
 
 ## Known gaps

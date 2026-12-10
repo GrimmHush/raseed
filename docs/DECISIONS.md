@@ -370,8 +370,7 @@ over the new limit would need a rule.
 ## D-068 — An annual extra project costs 12 times the monthly price (M8, R2)
 
 **Date:** 2026-12-10
-**Status:** Decided. **[owner]** The plan lists it for the owner. The ledger records the owner's
-confirmation on 2026-12-10, so the close-out asks only for a final yes.
+**Status:** Decided by the owner (2026-12-10, M8 plan Ruling R2: "yes 12x is fine").
 
 **Context.** Plans give two months free on an annual interval (annual = 10 × monthly). Extra seats on
 an annual subscription cost 12 × the monthly seat price (M6-a). Extra projects needed one of the two.
