@@ -15,9 +15,18 @@ rls() {
   q "$1" "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity, pg_get_userbyid(c.relowner), coalesce(c.relacl::text, ''), (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' ORDER BY c.relname"
 }
 
+# rls_except_backup <url>: as rls, but the ACL column lists the effective grants (a NULL relacl read as
+# the owner's defaults) without raseed_backup's. For comparing a source that has no grants to raseed_backup
+# with a restored copy, where restore.sh grants it SELECT on every table after pg_restore; backup_role_check
+# checks raseed_backup's own grants instead.
+rls_except_backup() {
+  q "$1" "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity, pg_get_userbyid(c.relowner), coalesce((SELECT string_agg(g, ',' ORDER BY g) FROM (SELECT format('%s:%s:%s', CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END, a.privilege_type, pg_get_userbyid(a.grantor)) AS g FROM aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a WHERE a.grantee = 0 OR pg_get_userbyid(a.grantee) <> 'raseed_backup') x), ''), (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' ORDER BY c.relname"
+}
+
 # backup_role_check <url>: prints "ok" when raseed_backup is LOGIN BYPASSRLS NOSUPERUSER NOCREATEDB
-# NOCREATEROLE, belongs to no role, owns nothing, and holds no privilege other than SELECT on any
-# relation or in any default-privilege entry of this database; otherwise prints what is wrong.
+# NOCREATEROLE, belongs to no role, owns nothing, holds SELECT on every table and sequence in public
+# (without it pg_dump fails on the first table it cannot read), and holds no privilege other than SELECT
+# on any relation or in any default-privilege entry of this database; otherwise prints what is wrong.
 backup_role_check() {
   q "$1" "SELECT CASE
     WHEN NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'raseed_backup') THEN 'raseed_backup does not exist'
@@ -26,5 +35,6 @@ backup_role_check() {
     WHEN EXISTS (SELECT 1 FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE r.rolname = 'raseed_backup') THEN 'raseed_backup owns a relation'
     WHEN EXISTS (SELECT 1 FROM pg_class c, aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee WHERE r.rolname = 'raseed_backup' AND a.privilege_type <> 'SELECT') THEN 'raseed_backup holds a relation privilege other than SELECT'
     WHEN EXISTS (SELECT 1 FROM pg_default_acl d, aclexplode(d.defaclacl) a JOIN pg_roles r ON r.oid = a.grantee WHERE r.rolname = 'raseed_backup' AND a.privilege_type <> 'SELECT') THEN 'raseed_backup holds a default privilege other than SELECT'
+    WHEN EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'S') AND NOT has_table_privilege('raseed_backup', c.oid, 'SELECT')) THEN 'raseed_backup lacks SELECT on: ' || (SELECT string_agg(c.relname, ',' ORDER BY c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'S') AND NOT has_table_privilege('raseed_backup', c.oid, 'SELECT'))
     ELSE 'ok' END"
 }

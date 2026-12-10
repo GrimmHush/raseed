@@ -17,8 +17,11 @@
 #      the same comparison runs against that copy.
 #
 # Role assertions for both copies: the four app roles are non-superuser and NOBYPASSRLS; raseed_backup
-# is BYPASSRLS, NOSUPERUSER, and holds only SELECT. The local source has no grants to raseed_backup, so
-# this drill does not carry them through a dump; scripts/ops-job-test.sh does.
+# is BYPASSRLS, NOSUPERUSER, and holds SELECT on every table and sequence and nothing else. The local
+# source has no grants to raseed_backup (like any dump taken before M9), so the dump carries none: the
+# grants come from restore.sh re-running docker/provision-backup-role.sql after pg_restore. The grant
+# comparison with the source therefore leaves raseed_backup's entries out (rls_except_backup);
+# scripts/ops-job-test.sh carries real grants through a dump and compares them exactly.
 #
 # Exits non-zero on the first difference. It never drops or alters the source or raseed_test.
 set -euo pipefail
@@ -80,7 +83,7 @@ verify() {
   counts "$url" >"$WORK/counts.$label"
   diff -u "$WORK/counts.source" "$WORK/counts.$label" >"$WORK/counts.diff" || { cat "$WORK/counts.diff" >&2; fail "[$label] per-table row counts differ from the source"; }
   pass "[$label] row counts match the source for all $(wc -l <"$WORK/counts.source" | tr -d ' ') public tables"
-  rls "$url" >"$WORK/rls.$label"
+  rls_except_backup "$url" >"$WORK/rls.$label"
   diff -u "$WORK/rls.source" "$WORK/rls.$label" >"$WORK/rls.diff" || { cat "$WORK/rls.diff" >&2; fail "[$label] RLS flags, policies or grants differ from the source"; }
   local unforced
   unforced=$(q "$url" "SELECT string_agg(relname, ',') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity AND NOT c.relforcerowsecurity")
@@ -96,14 +99,14 @@ verify() {
   local backup
   backup=$(backup_role_check "$url")
   [ "$backup" = ok ] || fail "[$label] $backup"
-  pass "[$label] raseed_backup is BYPASSRLS, NOSUPERUSER, and holds only SELECT"
+  pass "[$label] raseed_backup is BYPASSRLS, NOSUPERUSER, holds SELECT on every table and sequence and nothing else"
 }
 
 step "source: $src_db (read only)"
 q "$src_url" "SELECT 1" >/dev/null || fail "cannot connect to the source database"
 backup_preexisted=$(q "$src_url" "SELECT count(*) FROM pg_roles WHERE rolname = 'raseed_backup'")
 counts "$src_url" >"$WORK/counts.source"
-rls "$src_url" >"$WORK/rls.source"
+rls_except_backup "$src_url" >"$WORK/rls.source"
 [ -s "$WORK/counts.source" ] || fail "the source has no tables in public"
 
 step "backup.sh"
