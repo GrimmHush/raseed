@@ -37,8 +37,10 @@ const emptyBody = new ZodValidationPipe(z.object({}).strict());
 /**
  * D-050/D-051/D-052. MANAGEMENT only, except the price list. The GETs are `read` (never refused). Of
  * the POSTs, checkout, pay, cancel and export-request are `@AllowWhenReadOnly()`: a READ_ONLY or
- * CANCELLED company needs them to pay, cancel or ask for its export (D-049). Upgrade, extra seats, extra
- * projects and the plan change are `write`: they mean something only while the company is writable.
+ * CANCELLED company needs them to pay, cancel or ask for its export (D-049). So is `PUT /billing/extra-projects`
+ * (Ruling T4-a): a lapsed company may lower its extra projects to renew smaller, as it may archive (D-049 I2);
+ * the service refuses a raise there with the same `SUBSCRIPTION_READ_ONLY`. Upgrade, extra seats, the
+ * extra-project purchase and the plan change are `write`: they mean something only while the company is writable.
  */
 @Controller('billing')
 @Roles(Role.MANAGEMENT)
@@ -118,8 +120,12 @@ export class BillingController {
     return this.billing.purchaseExtraProjects(body);
   }
 
-  /** M8 R4: set the count; a raise is free only in the trial, a lower must fit the ACTIVE projects. */
+  /**
+   * M8 R4: set the count; a raise is free only in the trial, a lower must fit the ACTIVE projects. T4-a: a
+   * lower is allowed in READ_ONLY and CANCELLED too; the service refuses a raise there.
+   */
   @Put('extra-projects')
+  @AllowWhenReadOnly()
   setExtraProjects(@Body(new ZodValidationPipe(extraProjectsSetSchema)) body: ExtraProjectsSetInput) {
     return this.billing.setExtraProjects(body);
   }

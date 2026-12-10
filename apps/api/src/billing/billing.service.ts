@@ -2,6 +2,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import type { Invoice as InvoiceRow, Plan, Prisma } from '@prisma/client';
 import {
   ERROR_CODES,
+  EXTRA_PROJECTS_MAX,
   formatInvoiceNumber,
   InvoiceKind,
   ProjectStatus,
@@ -63,7 +64,8 @@ export type UnappliedReason =
   | 'PRICE_CHANGED'
   | 'PLAN_DOWNGRADE_BLOCKED'
   | 'SUBSCRIPTION_CHANGED'
-  | 'PROJECT_NOT_ACTIVE';
+  | 'PROJECT_NOT_ACTIVE'
+  | 'EXTRA_PROJECTS_MAX';
 
 export type PaymentOutcome =
   | { outcome: 'APPLIED'; paymentId: string; invoiceId: string }
@@ -284,8 +286,10 @@ export class BillingService {
   /**
    * `PUT /billing/extra-projects` (M8 R4, the D-050 seat rule): sets `subscriptions.extraProjects`.
    * A raise is free only while the EFFECTIVE status is TRIALING; outside the trial it is bought
-   * (`EXTRA_PROJECTS_PAYMENT_REQUIRED`). A lower is allowed in any writable status if the ACTIVE
-   * projects still fit `maxProjects + extraProjects` (`EXTRA_PROJECTS_IN_USE`). Raise or lower is decided
+   * (`EXTRA_PROJECTS_PAYMENT_REQUIRED`), and in READ_ONLY or CANCELLED it is refused
+   * `SUBSCRIPTION_READ_ONLY`, as the gate would. A lower is allowed in EVERY status, READ_ONLY and
+   * CANCELLED included (Ruling T4-a, like archive under D-049 I2: a lapsed company must be able to renew
+   * smaller), if the ACTIVE projects still fit `maxProjects + extraProjects` (`EXTRA_PROJECTS_IN_USE`). Raise or lower is decided
    * from the count read under the company lock, never from an earlier read, and the ACTIVE projects are
    * counted under it too, so a concurrent project creation cannot slip past the new limit. A change voids
    * the open SUBSCRIPTION quote, which priced the old count (A3).
@@ -295,6 +299,10 @@ export class BillingService {
     const previous = sub.extraProjects;
     const next = input.extraProjects;
     if (next === previous) return { extraProjects: previous };
+    // T4-a: the route is exempt from the read-only gate for lowers only; a raise keeps the gate's refusal.
+    if (next > previous && !subscriptionWritable(sub.status)) {
+      throw new DomainException(ERROR_CODES.SUBSCRIPTION_READ_ONLY, HttpStatus.FORBIDDEN, { status: sub.status });
+    }
     if (next > previous && sub.status !== 'TRIALING') {
       throw DomainException.conflict(ERROR_CODES.EXTRA_PROJECTS_PAYMENT_REQUIRED, { status: sub.status });
     }
@@ -752,6 +760,11 @@ export class BillingService {
             details: { status: sub.status, planId: sub.planId, interval: sub.interval, effectPlanId: effect.planId, effectInterval: effect.interval },
           };
         }
+        // T4-b: the total stays within the cap; a quote raised past it since (a trial PUT cannot, but
+        // owner SQL could) is not applied.
+        if (sub.extraProjects + effect.qty > EXTRA_PROJECTS_MAX) {
+          return { reason: 'EXTRA_PROJECTS_MAX', details: { current: sub.extraProjects, qty: effect.qty, max: EXTRA_PROJECTS_MAX } };
+        }
         const plan = await this.plan(effect.planId);
         const required = extraProjectAmount(plan, effect.interval, effect.qty, sub.periodEndsAt, now);
         if (required > paidKes) return { reason: 'PRICE_CHANGED', details: { quoted: invoice.amountKes, required } };
@@ -846,8 +859,12 @@ export class BillingService {
       }
       case 'EXTRA_PROJECT': {
         const periodEndsAt = this.activePeriod(sub, 'TRIAL_PROJECTS_ARE_FREE');
-        const plan = await this.plan(sub.planId);
         const qty = query.qty!;
+        // T4-b: the total, not only one purchase, is capped (the PUT's maximum).
+        if (sub.extraProjects + qty > EXTRA_PROJECTS_MAX) {
+          throw DomainException.conflict(ERROR_CODES.EXTRA_PROJECTS_MAX, { current: sub.extraProjects, qty, max: EXTRA_PROJECTS_MAX });
+        }
+        const plan = await this.plan(sub.planId);
         return {
           kind: 'EXTRA_PROJECT',
           amountKes: extraProjectAmount(plan, sub.interval, qty, periodEndsAt, now),

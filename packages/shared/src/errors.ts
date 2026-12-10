@@ -159,6 +159,8 @@ export const ERROR_CODES = {
   EXTRA_PROJECTS_PAYMENT_REQUIRED: 'EXTRA_PROJECTS_PAYMENT_REQUIRED',
   /** M8 R4: lowering extra projects would leave more ACTIVE projects than the limit. details: { active, max }. */
   EXTRA_PROJECTS_IN_USE: 'EXTRA_PROJECTS_IN_USE',
+  /** M8 T4-b: a purchase would take the company past 500 extra projects. details: { current, qty, max }. */
+  EXTRA_PROJECTS_MAX: 'EXTRA_PROJECTS_MAX',
   /** The smaller plan does not fit. details: { activeProjects, maxProjects, projects: [{ id, name }], seatOverflows: [{ projectId, used, total }] }. */
   PLAN_DOWNGRADE_BLOCKED: 'PLAN_DOWNGRADE_BLOCKED',
   /** The cancelled company's one data export has already been requested. */
