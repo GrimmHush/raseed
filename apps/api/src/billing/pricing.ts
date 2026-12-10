@@ -13,6 +13,8 @@ export interface PlanPrices {
   annualPriceKes: number;
   /** The MONTHLY price of one extra seat. */
   extraSeatPriceKes: number;
+  /** The MONTHLY price of one extra project (M8, R1). */
+  extraProjectPriceKes: number;
 }
 
 /** The proration denominator: 30 or 365 days, while periods are calendar months or years (M6-k). */
@@ -30,9 +32,21 @@ export function seatMultiplier(interval: BillingIntervalValue): number {
   return interval === 'ANNUAL' ? 12 : 1;
 }
 
-/** A new period: the plan price plus every ACTIVE project's extra seats for the interval. */
-export function subscriptionAmount(plan: PlanPrices, interval: BillingIntervalValue, activeExtraSeats: number): number {
-  return planPrice(plan, interval) + activeExtraSeats * plan.extraSeatPriceKes * seatMultiplier(interval);
+/**
+ * A new period: the plan price plus every ACTIVE project's extra seats and the company's extra projects
+ * for the interval. An annual extra project is 12 x monthly, like seats (M8 R2).
+ */
+export function subscriptionAmount(
+  plan: PlanPrices,
+  interval: BillingIntervalValue,
+  activeExtraSeats: number,
+  extraProjects: number,
+): number {
+  return (
+    planPrice(plan, interval) +
+    activeExtraSeats * plan.extraSeatPriceKes * seatMultiplier(interval) +
+    extraProjects * plan.extraProjectPriceKes * seatMultiplier(interval)
+  );
 }
 
 /** `ceil(full x remainingMs / intervalMs)`, clamped at 0. One division, exact in BigInt. */
@@ -66,6 +80,17 @@ export function extraSeatAmount(
   now: Date,
 ): number {
   return prorate(qty * plan.extraSeatPriceKes * seatMultiplier(interval), periodEndsAt.getTime() - now.getTime(), INTERVAL_MS[interval]);
+}
+
+/** EXTRA_PROJECT: `qty` extra projects for what is left of the period. */
+export function extraProjectAmount(
+  plan: PlanPrices,
+  interval: BillingIntervalValue,
+  qty: number,
+  periodEndsAt: Date,
+  now: Date,
+): number {
+  return prorate(qty * plan.extraProjectPriceKes * seatMultiplier(interval), periodEndsAt.getTime() - now.getTime(), INTERVAL_MS[interval]);
 }
 
 /** The subscription columns the period start reads, with the EFFECTIVE status at `now`. */

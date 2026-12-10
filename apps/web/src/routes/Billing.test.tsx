@@ -16,9 +16,9 @@ const INV = '33333333-3333-4333-8333-333333333333';
 
 const plans = {
   plans: [
-    { id: 'BASIC', monthlyPriceKes: 5000, annualPriceKes: 50000, maxProjects: 2, seatsPerProject: 3, extraSeatPriceKes: 500 },
-    { id: 'PROFESSIONAL', monthlyPriceKes: 12000, annualPriceKes: 120000, maxProjects: 10, seatsPerProject: 5, extraSeatPriceKes: 400 },
-    { id: 'ENTERPRISE', monthlyPriceKes: 30000, annualPriceKes: 300000, maxProjects: null, seatsPerProject: 10, extraSeatPriceKes: 300 },
+    { id: 'BASIC', monthlyPriceKes: 5000, annualPriceKes: 50000, maxProjects: 2, seatsPerProject: 3, extraSeatPriceKes: 500, extraProjectPriceKes: 5000, monthlyPriceUsd: 0, annualPriceUsd: 0, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
+    { id: 'PROFESSIONAL', monthlyPriceKes: 12000, annualPriceKes: 120000, maxProjects: 10, seatsPerProject: 5, extraSeatPriceKes: 400, extraProjectPriceKes: 5000, monthlyPriceUsd: 0, annualPriceUsd: 0, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
+    { id: 'ENTERPRISE', monthlyPriceKes: 30000, annualPriceKes: 300000, maxProjects: null, seatsPerProject: 10, extraSeatPriceKes: 300, extraProjectPriceKes: 5000, monthlyPriceUsd: 0, annualPriceUsd: 0, extraSeatPriceUsd: 15, extraProjectPriceUsd: 40 },
   ],
 };
 const planRow = (id: string) => plans.plans.find((p) => p.id === id)!;
@@ -29,7 +29,7 @@ const real = (s: Record<string, unknown>) => ({ ...s, planId: plans.plans.some((
 const summaryOf = (raw: Record<string, unknown>, over: Record<string, unknown> = {}) => {
   const subscription = real(raw);
   return {
-  subscription: { ...subscription, cancelledAt: null, exportRequestedAt: null, exportUsed: false, ...over },
+  subscription: { ...subscription, cancelledAt: null, exportRequestedAt: null, exportUsed: false, extraProjects: 0, ...over },
   plan: planRow(String(subscription.planId)),
   usage: {
     projects: { used: 2, max: 10 },

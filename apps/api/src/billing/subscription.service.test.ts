@@ -23,6 +23,7 @@ function stored(over: Partial<SubscriptionRow>): SubscriptionRow {
     cancelledAt: null,
     exportUsed: false,
     exportRequestedAt: null,
+    extraProjects: 0,
     ...over,
   };
 }

@@ -159,6 +159,13 @@ model Plan {
   maxProjects       Int? // null = unlimited
   seatsPerProject   Int    @default(3)
   extraSeatPriceKes Int    @default(2000)
+  /// M8: the MONTHLY price of one extra project, offered on every plan (R1).
+  extraProjectPriceKes Int @default(5000)
+  /// M8: USD reference prices, whole dollars, display only (R6).
+  monthlyPriceUsd      Int
+  annualPriceUsd       Int
+  extraSeatPriceUsd    Int @default(15)
+  extraProjectPriceUsd Int @default(40)
 
   subscriptions Subscription[]
 
@@ -179,6 +186,8 @@ model Subscription {
   exportUsed        Boolean            @default(false)
   /// When the one export of a cancelled tenant was requested (M6).
   exportRequestedAt DateTime?
+  /// M8: projects bought beyond the plan's maxProjects (R4).
+  extraProjects     Int                @default(0)
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
 
@@ -787,6 +796,7 @@ enum InvoiceKind {
   SUBSCRIPTION
   UPGRADE
   EXTRA_SEAT
+  EXTRA_PROJECT
   SETUP_FEE
 }
 

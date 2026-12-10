@@ -1,6 +1,7 @@
 import { DAY_MS } from '@raseed/shared';
 import {
   INTERVAL_MS,
+  extraProjectAmount,
   extraSeatAmount,
   newPeriod,
   periodStart,
@@ -13,8 +14,9 @@ import {
 } from './pricing';
 
 // The seeded price list (prisma/seed.ts). Prices come from rows; these are test rows, not constants of the code.
-const BASIC: PlanPrices = { monthlyPriceKes: 10_000, annualPriceKes: 100_000, extraSeatPriceKes: 2_000 };
-const PRO: PlanPrices = { monthlyPriceKes: 18_000, annualPriceKes: 180_000, extraSeatPriceKes: 2_000 };
+const BASIC: PlanPrices = { monthlyPriceKes: 10_000, annualPriceKes: 100_000, extraSeatPriceKes: 2_000, extraProjectPriceKes: 5_000 };
+const ENT: PlanPrices = { monthlyPriceKes: 30_000, annualPriceKes: 300_000, extraSeatPriceKes: 2_000, extraProjectPriceKes: 5_000 };
+const PRO: PlanPrices = { monthlyPriceKes: 18_000, annualPriceKes: 180_000, extraSeatPriceKes: 2_000, extraProjectPriceKes: 5_000 };
 
 const NOW = new Date('2027-03-10T09:00:00.000Z');
 const at = (ms: number) => new Date(NOW.getTime() + ms);
@@ -37,12 +39,23 @@ describe('pricing (D-050), integer shillings, one ceil division', () => {
 
   describe('new period (SUBSCRIPTION)', () => {
     it('monthly: plan price plus active extra seats x seat price', () => {
-      expect(subscriptionAmount(BASIC, 'MONTHLY', 0)).toBe(10_000);
-      expect(subscriptionAmount(BASIC, 'MONTHLY', 2)).toBe(14_000);
+      expect(subscriptionAmount(BASIC, 'MONTHLY', 0, 0)).toBe(10_000);
+      expect(subscriptionAmount(BASIC, 'MONTHLY', 2, 0)).toBe(14_000);
     });
     it('annual: plan annual price plus seats at 12 x monthly', () => {
-      expect(subscriptionAmount(BASIC, 'ANNUAL', 2)).toBe(100_000 + 2 * 2_000 * 12);
-      expect(subscriptionAmount(PRO, 'ANNUAL', 0)).toBe(180_000);
+      expect(subscriptionAmount(BASIC, 'ANNUAL', 2, 0)).toBe(100_000 + 2 * 2_000 * 12);
+      expect(subscriptionAmount(PRO, 'ANNUAL', 0, 0)).toBe(180_000);
+    });
+  });
+
+  describe('extra projects (M8)', () => {
+    it('adds extraProjects x project price, 12 x monthly when annual', () => {
+      expect(subscriptionAmount(ENT, 'MONTHLY', 0, 2)).toBe(40_000);
+      expect(subscriptionAmount(ENT, 'ANNUAL', 0, 1)).toBe(360_000);
+      expect(subscriptionAmount(BASIC, 'MONTHLY', 1, 3)).toBe(27_000);
+    });
+    it('prorates one extra project over half a month', () => {
+      expect(extraProjectAmount(ENT, 'MONTHLY', 1, at(15 * DAY_MS), NOW)).toBe(2_500);
     });
   });
 
