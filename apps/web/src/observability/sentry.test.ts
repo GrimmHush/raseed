@@ -55,6 +55,7 @@ describe('error tracking lifecycle', () => {
   const sdk = vi.fn();
   const init = vi.fn();
   const captureException = vi.fn();
+  const breadcrumbsIntegration = vi.fn(() => ({ name: 'Breadcrumbs' }));
 
   beforeEach(() => {
     vi.resetModules();
@@ -62,12 +63,13 @@ describe('error tracking lifecycle', () => {
     sdk.mockReset();
     init.mockReset();
     captureException.mockReset();
+    breadcrumbsIntegration.mockClear();
     vi.doMock('@sentry/react', () => {
       sdk();
       return {
         init,
         captureException,
-        breadcrumbsIntegration: () => ({ name: 'Breadcrumbs' }),
+        breadcrumbsIntegration,
       };
     });
   });
@@ -102,8 +104,12 @@ describe('error tracking lifecycle', () => {
       beforeSend: m.scrubWebEvent,
       dataCollection: { userInfo: false, cookies: false, httpHeaders: false, httpBodies: [], urlQueryParams: false, stackFrameVariables: false, frameContextLines: 0 },
     });
-    const names = (opts.integrations([{ name: 'GlobalHandlers' }, { name: 'Breadcrumbs' }, { name: 'Dedupe' }]) as { name: string }[]).map((i) => i.name);
+    const names = (opts.integrations([{ name: 'GlobalHandlers' }, { name: 'Breadcrumbs' }, { name: 'Console' }, { name: 'Dedupe' }]) as { name: string }[]).map((i) => i.name);
     expect(names).toContain('GlobalHandlers');
+    // Console breadcrumbs carry `arguments` the scrub does not touch (in v11 the separate `Console`
+    // integration makes them); DOM breadcrumbs carry element text.
+    expect(names).not.toContain('Console');
+    expect(breadcrumbsIntegration).toHaveBeenCalledWith({ dom: false });
     expect(names.some((n) => /replay/i.test(n))).toBe(false);
     expect(opts.replaysSessionSampleRate ?? 0).toBe(0);
   });

@@ -10,6 +10,10 @@ describe('VitePWA options (D-047)', () => {
     expect(pwaOptions.injectRegister).toBe(false);
   });
 
+  it('writes no source map for sw.js, so a Sentry token build leaves no sourceMappingURL', () => {
+    expect(pwaOptions.workbox!.sourcemap).toBe(false);
+  });
+
   it('opens the installed app on the login screen, in English', () => {
     expect(pwaOptions.manifest).toMatchObject({ start_url: '/login', lang: 'en', dir: 'ltr' });
   });

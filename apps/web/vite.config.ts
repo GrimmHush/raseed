@@ -7,6 +7,10 @@ import { fileURLToPath } from 'node:url';
 // Source maps exist only to be uploaded to Sentry (M9, checklist 16): built hidden, uploaded, then deleted
 // from dist. Without the upload token no map is built. scripts/check-no-sourcemaps.mjs enforces it.
 const uploadMaps = Boolean(process.env.SENTRY_AUTH_TOKEN);
+if (uploadMaps && !process.env.VITE_RELEASE) {
+  // Maps are matched to events by release: an upload without one could never resolve a stack.
+  throw new Error('SENTRY_AUTH_TOKEN is set but VITE_RELEASE is not: refusing to build source maps that cannot be matched to a release');
+}
 
 /** Exported so a test can pin them (src/pwa/pwaConfig.test.ts). */
 export const pwaOptions: Partial<VitePWAOptions> = {
@@ -15,7 +19,9 @@ export const pwaOptions: Partial<VitePWAOptions> = {
   injectRegister: false,
   // Precache the shell only. No runtime caching of /api: reference data lives in Dexie, and a stale
   // cached API response must never read as live (D-047).
-  workbox: { navigateFallback: 'index.html', navigateFallbackDenylist: [/^\/api\//] },
+  // sourcemap: false stops Workbox leaving a sourceMappingURL in sw.js / workbox-*.js on a token build
+  // (scripts/check-no-sourcemaps.mjs would fail it).
+  workbox: { navigateFallback: 'index.html', navigateFallbackDenylist: [/^\/api\//], sourcemap: false },
   manifest: {
     // Keeps the identity of any existing install now that start_url is /login (F-2).
     id: '/',
