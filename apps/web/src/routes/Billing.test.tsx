@@ -415,6 +415,24 @@ describe('Billing', () => {
       expect(await screen.findByRole('alert')).toBeInTheDocument();
     });
 
+    it('READ_ONLY with extra projects: Lower stays enabled and PUTs; a raise is refused on the page and Buy is not offered', async () => {
+      const mock = open(READ_ONLY, { '/billing/extra-projects': reply(200, { extraProjects: 1 }) }, { extraProjects: 3 });
+      const u = userEvent.setup();
+      const field = await screen.findByLabelText('Lower the number of extra projects');
+      expect(screen.queryByRole('button', { name: 'Buy extra projects' })).not.toBeInTheDocument();
+      const lower = screen.getByRole('button', { name: 'Lower' });
+      expect(lower).toBeEnabled();
+      await u.clear(field);
+      await u.type(field, '5');
+      await u.click(lower);
+      expect(await screen.findByText(/To add more, buy them/)).toBeInTheDocument();
+      expect(callsTo(mock, '/billing/extra-projects')).toHaveLength(0);
+      await u.clear(field);
+      await u.type(field, '1');
+      await u.click(lower);
+      await waitFor(() => expect(bodyOf(callsTo(mock, '/billing/extra-projects')[0])).toEqual({ extraProjects: 1 }));
+    });
+
     it('ACTIVE with extra projects: lowering is offered and saves through PUT', async () => {
       const mock = open(PRO_ACTIVE, { '/billing/extra-projects': reply(200, { extraProjects: 1 }) }, { extraProjects: 3 });
       const u = userEvent.setup();
