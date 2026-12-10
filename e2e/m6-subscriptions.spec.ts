@@ -9,6 +9,10 @@ import arReports from '../apps/web/src/locales/ar/reports.json' with { type: 'js
 import arSettings from '../apps/web/src/locales/ar/settings.json' with { type: 'json' };
 import { databaseNameFromUrl } from './assert-test-database.ts';
 import { PLATFORM_ADMIN_PASSWORD } from './global-setup.ts';
+import { settleTemporaryPassword } from './temporary-password.ts';
+
+// The price label names the company currency (M8, R7); a new company's is KES.
+const PRICE_LABEL = arMovements.entry.price.replace('{{currency}}', arCommon.currency.KES);
 
 // M6's browser test (HANDOVER section 16, row M6), in Arabic, against the built bundle with the fake
 // payment provider (PAYMENT_PROVIDER=fake, D-052):
@@ -129,6 +133,8 @@ test('a trial lapses to read-only, is paid by card, and the platform admin sees 
       // His only API session, ended by the browser sign-in below (single device).
       const api = await request.newContext({ baseURL: API });
       try {
+        // M8: the temporary password must change before the API admits anything else.
+        managerPassword = await settleTemporaryPassword(api, managerEmail, managerPassword, `e2e-m6-settle-${stamp}`);
         const login = await json<{ accessToken: string }>(
           await api.post('/auth/login', { data: { identifier: managerEmail, password: managerPassword, deviceId: `e2e-m6-seed-${stamp}` } }),
           200,
@@ -228,7 +234,7 @@ test('a trial lapses to read-only, is paid by card, and the platform admin sees 
       await manager.getByLabel(arMovements.picker.label, { exact: true }).fill(ITEM.code);
       await manager.getByRole('list', { name: arMovements.picker.results }).getByRole('button', { name: ITEM.code }).click();
       await manager.getByLabel(arMovements.entry.qty, { exact: true }).fill('10');
-      await manager.getByLabel(arMovements.entry.price, { exact: true }).fill('800');
+      await manager.getByLabel(PRICE_LABEL, { exact: true }).fill('800');
       const created = manager.waitForResponse((r) => /\/api\/movements\/receipt$/.test(r.url()) && r.request().method() === 'POST');
       await manager.getByRole('button', { name: arMovements.entry.submit, exact: true }).click();
       expect((await created).status()).toBe(201);

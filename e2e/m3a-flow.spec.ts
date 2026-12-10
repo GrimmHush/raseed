@@ -6,6 +6,7 @@ import arCommon from '../apps/web/src/locales/ar/common.json' with { type: 'json
 import arMovements from '../apps/web/src/locales/ar/movements.json' with { type: 'json' };
 import arPlan from '../apps/web/src/locales/ar/plan.json' with { type: 'json' };
 import arSettings from '../apps/web/src/locales/ar/settings.json' with { type: 'json' };
+import { settleTemporaryPassword } from './temporary-password.ts';
 
 // M3a's flow end to end, in Arabic, against the built bundle (playwright.config.ts): a project
 // list and a plan line kept by the stores manager, an issue held to the list's spelling, a second
@@ -97,7 +98,8 @@ async function seed(): Promise<Seeded> {
         await api.post('/users', { headers: founder, data: { name: `M3a ${slug}`, email, role, homeProjectId: projectId } }),
         201,
       );
-      return { email, password: created.temporaryPassword };
+      // M8: the temporary password must change before the API admits anything else.
+      return { email, password: await settleTemporaryPassword(api, email, created.temporaryPassword, `e2e-settle-${stamp}-${slug}`) };
     };
     const storekeeper = await user('sk', 'STOREKEEPER');
     const storesManager = await user('stores', 'STORES_MANAGER');
