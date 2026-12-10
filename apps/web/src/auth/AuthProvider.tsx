@@ -234,13 +234,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    * session ends it and shows the login page, the outbox kept (D-046).
    */
   const reconnect = useCallback(async (): Promise<Session> => {
+    const before = generation.current;
     try {
       const fresh = await refreshSession();
+      // Final review I2: a session accepted (or ended) while the refresh was out is newer than its answer.
+      if (generation.current !== before) {
+        if (currentSession.current) return currentSession.current;
+        throw new ApiError(ERROR_CODES.UNAUTHENTICATED, 401);
+      }
       acceptAs(fresh);
       setOffline(false);
       return fresh;
     } catch (error) {
-      if (isAuthRefusal(error)) endSession(terminalNotice(error) ?? ERROR_CODES.UNAUTHENTICATED);
+      if (generation.current === before && isAuthRefusal(error)) endSession(terminalNotice(error) ?? ERROR_CODES.UNAUTHENTICATED);
       throw error;
     }
   }, [refreshSession, endSession, setOffline, acceptAs]);
@@ -299,8 +305,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
        * the server does any work, so a replay never doubles a write), and that replay is judged normally.
        * Otherwise the refusal is rethrown untouched. Returns null when the refusal is current.
        */
-      const supersede = (error: unknown, sent: number, sentFor: string | undefined, replayed: boolean): Promise<T> | null => {
-        if (!isSessionRefusal(error) || generation.current === sent) return null;
+      const supersede = (
+        error: unknown, sent: number, sentFor: string | undefined, replayed: boolean, anyError = false,
+      ): Promise<T> | null => {
+        if ((!anyError && !isSessionRefusal(error)) || generation.current === sent) return null;
         const now = currentSession.current;
         if (replayed || !now || now.user.id !== sentFor) throw error;
         return run(true);
@@ -354,11 +362,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             // The signal dropped between the two calls: the session may well be fine, so keep it
             // (and its snapshot) and report the missing connection.
             if (isNetwork(refreshError)) throw refreshError;
-            // A newer session was accepted while the refresh was out: this refusal is not about it.
-            const later = supersede(refreshError, sent, sentWith?.user.id, replayed);
+            // A newer session was accepted (or the session ended) while the refresh was out: whatever the
+            // refresh answered, it is not about the session now held, so nothing is ended here.
+            const later = supersede(refreshError, sent, sentWith?.user.id, replayed, true);
             if (later) return later;
             endSession(terminalNotice(refreshError) ?? ERROR_CODES.UNAUTHENTICATED);
             throw error;
+          }
+          // The same race on success: a refresh answered after a newer session was accepted may carry the old
+          // sessionVersion. It must not overwrite that session; the call goes again with the one held.
+          if (generation.current !== sent) {
+            const replay = supersede(error, sent, sentWith?.user.id, replayed, true);
+            if (replay) return replay;
           }
           acceptAs(fresh);
           // The refresh cookie may now be another user's (a sign-in in another tab): never replay a
