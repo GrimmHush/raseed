@@ -54,6 +54,15 @@ describe('structured request and error logs (M9)', () => {
     for (const secret of ['hunter2-SECRET', 'SECRET-TOKEN-VALUE']) expect(lines.join('\n')).not.toContain(secret);
   });
 
+  it('a Prisma-style 500 logs the class name only, not the call with its name and phone', async () => {
+    const res = await http().post('/__probe/boom-prisma');
+    expect(res.status).toBe(500);
+    const id = res.headers['x-request-id'] as string;
+    const errorLine = logged().find((l) => l.reqId === id && l.code === 'INTERNAL');
+    expect(JSON.stringify(errorLine)).toContain('PrismaClientValidationError');
+    for (const secret of ['Wanjiru', '254712345678']) expect(lines.join('\n')).not.toContain(secret);
+  });
+
   it('an authenticated request logs the signed-in user and company', async () => {
     const t = await makeTenant(ctx.app, ctx, 'logging');
     lines.length = 0;

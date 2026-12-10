@@ -112,6 +112,25 @@ describe('AllExceptionsFilter', () => {
     expect(logger.error).not.toHaveBeenCalled();
   });
 
+  describe('a Prisma error', () => {
+    class PrismaClientValidationError extends Error {
+      override name = 'PrismaClientValidationError';
+    }
+    const prisma = () =>
+      new PrismaClientValidationError('Invalid `prisma.customer.create()` invocation: data: { name: "Wanjiru Kamau", phone: "+254712345678" }');
+
+    it('is logged and reported as class name only, never its message', () => {
+      filter.catch(prisma(), hostFor().host);
+      const logged = logger.error.mock.calls[0]![0] as { err: Error };
+      const reported = reporter.report.mock.calls[0]![0] as Error;
+      for (const err of [logged.err, reported]) {
+        expect(err.message).toBe('PrismaClientValidationError');
+        expect(`${err.message}${err.stack}`).not.toMatch(/Wanjiru|254712345678/);
+      }
+      expect(JSON.stringify(logger.error.mock.calls)).not.toMatch(/Wanjiru|254712345678/);
+    });
+  });
+
   describe('error reporting', () => {
     it('reports an unknown error with the request id, company, user, route and method', () => {
       const { host } = hostFor('/x?email=a@b.c', { cid: 'co-1', sub: 'us-1' });

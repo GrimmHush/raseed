@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/node';
 import { getEnv } from '../../config/env';
+import { toSafeError } from './safe-error';
 
 /** The ids an error report may carry (M9): no body, query, header, email or name. */
 export interface ErrorReportContext {
@@ -25,7 +26,7 @@ export const sentryReporter: ErrorReporter = {
       if (ctx.route) scope.setTag('route', ctx.route);
       if (ctx.method) scope.setTag('method', ctx.method);
       if (ctx.userId) scope.setUser({ id: ctx.userId });
-      Sentry.captureException(err);
+      Sentry.captureException(toSafeError(err));
     });
   },
 };

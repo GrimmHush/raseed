@@ -40,6 +40,18 @@ export class ProbeController {
     throw new Error('could not connect to postgres://raseed_app:pw@host/db');
   }
 
+  /** A 500 shaped like a Prisma validation error: its message prints the call with a name and a phone. */
+  @Public()
+  @Post('boom-prisma')
+  boomPrisma() {
+    class PrismaClientValidationError extends Error {
+      override name = 'PrismaClientValidationError';
+    }
+    throw new PrismaClientValidationError(
+      'Invalid `prisma.customer.create()` invocation: data: { name: "Wanjiru Kamau", phone: "+254712345678" }',
+    );
+  }
+
   /** Writes an audit row, proves it is visible in the transaction, then fails. */
   @Post('audit-then-throw')
   async auditThenThrow() {
