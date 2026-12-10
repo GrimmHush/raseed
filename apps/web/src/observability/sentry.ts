@@ -5,7 +5,9 @@ import type { Breadcrumb, ErrorEvent } from '@sentry/react';
  * collected beyond what `scrubWebEvent` lets through; ids allowed are the user id and the request id.
  */
 
-type SentryModule = typeof import('@sentry/react');
+type Init = typeof import('@sentry/react').init;
+type CaptureException = typeof import('@sentry/react').captureException;
+type BreadcrumbsIntegration = typeof import('@sentry/react').breadcrumbsIntegration;
 
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
 const BEARER = /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi;
@@ -73,7 +75,7 @@ export function scrubWebEvent(event: ErrorEvent): ErrorEvent | null {
   return out;
 }
 
-function buildOptions(Sentry: SentryModule): Parameters<SentryModule['init']>[0] {
+function buildOptions(breadcrumbsIntegration: BreadcrumbsIntegration): Parameters<Init>[0] {
   const env = import.meta.env;
   return {
     dsn: env.VITE_SENTRY_DSN,
@@ -91,19 +93,23 @@ function buildOptions(Sentry: SentryModule): Parameters<SentryModule['init']>[0]
       frameContextLines: 0,
     },
     // No replay integration is added. The defaults stay, so the GlobalHandlers integration reports
-    // uncaught errors and unhandled rejections. Console and DOM-click breadcrumbs are dropped.
+    // uncaught errors and unhandled rejections. Console and DOM-click breadcrumbs are dropped
+    // In 11.26.0 console capture is the separate default `Console` integration (Breadcrumbs has no console
+    // option); its crumbs carry `arguments` that the scrub does not touch.
     integrations: (defaults) => [
       ...defaults.filter((i) => i.name !== 'Breadcrumbs' && i.name !== 'Console'),
-      Sentry.breadcrumbsIntegration({ dom: false }),
+      breadcrumbsIntegration({ dom: false }),
     ],
     beforeSend: scrubWebEvent,
   };
 }
 
-let sdk: SentryModule | null = null;
+// Only the named bindings are kept, never the namespace: a namespace object keeps the whole SDK
+// (replay, feedback, ...) out of reach of tree-shaking.
+let sdk: { captureException: CaptureException } | null = null;
 let queue: Array<[unknown, { requestId?: string } | undefined]> | null = [];
 
-function capture(Sentry: SentryModule, err: unknown, ctx?: { requestId?: string }): void {
+function capture(Sentry: { captureException: CaptureException }, err: unknown, ctx?: { requestId?: string }): void {
   Sentry.captureException(err, ctx?.requestId ? { tags: { requestId: ctx.requestId } } : undefined);
 }
 
@@ -115,10 +121,10 @@ export async function initErrorTracking(): Promise<void> {
   // A build-time constant: with no DSN at build, Rollup drops the import and no SDK code ships.
   if (!import.meta.env.VITE_SENTRY_DSN) return;
   try {
-    const Sentry = await import('@sentry/react');
-    Sentry.init(buildOptions(Sentry));
-    sdk = Sentry;
-    for (const [err, ctx] of queue ?? []) capture(Sentry, err, ctx);
+    const { init, captureException, breadcrumbsIntegration } = await import('./sentrySdk');
+    init(buildOptions(breadcrumbsIntegration));
+    sdk = { captureException };
+    for (const [err, ctx] of queue ?? []) capture(sdk, err, ctx);
   } catch {
     // SDK unavailable: reportError stays a no-op.
   } finally {
