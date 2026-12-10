@@ -19,6 +19,7 @@ function sub(status: CurrentSubscription['status']): CurrentSubscription {
     cancelledAt: null,
     exportUsed: false,
     exportRequestedAt: null,
+    extraProjects: 0,
     daysLeft: null,
   } as CurrentSubscription;
 }

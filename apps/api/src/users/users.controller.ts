@@ -65,6 +65,14 @@ export class UsersController {
     return this.users.deactivate(id);
   }
 
+  /** M8 Task 9 (R8): a new temporary password, shown once; the user must change it at the next sign-in. */
+  @Post(':id/reset-password')
+  @Roles(Role.MANAGEMENT)
+  @HttpCode(201)
+  resetPassword(@Param('id', idParam) id: string) {
+    return this.users.resetPassword(id);
+  }
+
   @Post(':id/reactivate')
   @Roles(Role.MANAGEMENT)
   @HttpCode(201)

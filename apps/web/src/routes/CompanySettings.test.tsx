@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthProvider, useCompanyTimeZone } from '../auth/AuthProvider';
+import { AuthProvider, useCompanyCurrency, useCompanyTimeZone } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { CompanySettings } from './CompanySettings';
@@ -13,12 +13,12 @@ const session = reply(200, {
   company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
 });
 const company = (over: Record<string, unknown> = {}) => ({
-  name: 'Nairobi Contractors Ltd', timezone: 'Africa/Nairobi', backdateLimitDays: 7, expiryAlertDays: 30, transferOverdueDays: 7, ...over,
+  name: 'Nairobi Contractors Ltd', timezone: 'Africa/Nairobi', currency: 'KES', backdateLimitDays: 7, expiryAlertDays: 30, transferOverdueDays: 7, ...over,
 });
 
 /** Shows the zone the session carries, so a test can see it change without a reload. */
 function ZoneProbe() {
-  return <p data-testid="zone">{useCompanyTimeZone()}</p>;
+  return <><p data-testid="zone">{useCompanyTimeZone()}</p><p data-testid="currency">{useCompanyCurrency()}</p></>;
 }
 
 function open(handlers: Parameters<typeof stubApi>[0]) {
@@ -59,6 +59,34 @@ describe('CompanySettings', () => {
     expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
     expect(bodyOf(patches(mock)[0])).toMatchObject({ timezone: 'Asia/Dubai', backdateLimitDays: 7, expiryAlertDays: 30, transferOverdueDays: 7 });
     await waitFor(() => expect(screen.getByTestId('zone')).toHaveTextContent('Asia/Dubai'));
+  });
+
+  it('management saves a currency through PATCH /company and the session takes it at once', async () => {
+    const mock = open({
+      '/company': (init) => (init.method === 'PATCH' ? reply(200, company({ currency: 'EGP' })) : reply(200, company())),
+    });
+    const u = userEvent.setup();
+    const select = await screen.findByLabelText('Currency');
+    expect(select).toHaveValue('KES');
+    expect(screen.getByTestId('currency')).toHaveTextContent('KES');
+    await u.selectOptions(select, 'EGP');
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
+    expect(bodyOf(patches(mock)[0])).toMatchObject({ currency: 'EGP' });
+    await waitFor(() => expect(screen.getByTestId('currency')).toHaveTextContent('EGP'));
+  });
+
+  it('CURRENCY_LOCKED shows the translated message and goes back to the saved currency', async () => {
+    open({
+      '/company': (init) => (init.method === 'PATCH' ? reply(409, { code: 'CURRENCY_LOCKED', movements: 3 }) : reply(200, company())),
+    });
+    const u = userEvent.setup();
+    const select = await screen.findByLabelText('Currency');
+    await u.selectOptions(select, 'USD');
+    await u.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('The currency cannot be changed once the company has movements.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Currency')).toHaveValue('KES');
+    expect(screen.getByTestId('currency')).toHaveTextContent('KES');
   });
 
   it('an invalid timezone shows INVALID_TIMEZONE translated and keeps the old zone', async () => {

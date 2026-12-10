@@ -1,9 +1,11 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import {
   billingQuoteQuerySchema,
   cancelSchema,
   checkoutSchema,
+  extraProjectsPurchaseSchema,
+  extraProjectsSetSchema,
   extraSeatsPurchaseSchema,
   payInvoiceSchema,
   planChangeSchema,
@@ -11,6 +13,8 @@ import {
   upgradeSchema,
   type BillingQuoteQuery,
   type CheckoutInput,
+  type ExtraProjectsPurchaseInput,
+  type ExtraProjectsSetInput,
   type ExtraSeatsPurchaseInput,
   type PayInvoiceInput,
   type PlanChangeInput,
@@ -33,8 +37,10 @@ const emptyBody = new ZodValidationPipe(z.object({}).strict());
 /**
  * D-050/D-051/D-052. MANAGEMENT only, except the price list. The GETs are `read` (never refused). Of
  * the POSTs, checkout, pay, cancel and export-request are `@AllowWhenReadOnly()`: a READ_ONLY or
- * CANCELLED company needs them to pay, cancel or ask for its export (D-049). Upgrade, extra seats and the plan
- * change are `write`: they mean something only while the company is writable.
+ * CANCELLED company needs them to pay, cancel or ask for its export (D-049). So is `PUT /billing/extra-projects`
+ * (Ruling T4-a): a lapsed company may lower its extra projects to renew smaller, as it may archive (D-049 I2);
+ * the service refuses a raise there with the same `SUBSCRIPTION_READ_ONLY`. Upgrade, extra seats, the
+ * extra-project purchase and the plan change are `write`: they mean something only while the company is writable.
  */
 @Controller('billing')
 @Roles(Role.MANAGEMENT)
@@ -80,9 +86,10 @@ export class BillingController {
 
   /**
    * D-052: start paying an OPEN invoice through the configured provider. 200 with what the client does
-   * next. `@ManualTenantTransaction` (Task 5c): the interceptor opens no transaction (the route is
-   * exempt, so no A4 pre-check either); the service checks the session in its own short transaction,
-   * commits, and then calls the provider.
+   * next. `@ManualTenantTransaction` (Task 5c): the interceptor holds no transaction across the handler. It
+   * runs one short session pre-check (M8 Task 9: a user who must change a temporary password is refused
+   * there; the route is exempt, so no subscription lookup); the service checks the session again in its own
+   * short transaction, commits, and then calls the provider.
    */
   @Post('invoices/:id/pay')
   @HttpCode(200)
@@ -106,6 +113,22 @@ export class BillingController {
   @Post('extra-seats')
   extraSeats(@Body(new ZodValidationPipe(extraSeatsPurchaseSchema)) body: ExtraSeatsPurchaseInput) {
     return this.billing.purchaseExtraSeats(body);
+  }
+
+  /** M8 R4: an EXTRA_PROJECT invoice (ACTIVE only). */
+  @Post('extra-projects')
+  extraProjects(@Body(new ZodValidationPipe(extraProjectsPurchaseSchema)) body: ExtraProjectsPurchaseInput) {
+    return this.billing.purchaseExtraProjects(body);
+  }
+
+  /**
+   * M8 R4: set the count; a raise is free only in the trial, a lower must fit the ACTIVE projects. T4-a: a
+   * lower is allowed in READ_ONLY and CANCELLED too; the service refuses a raise there.
+   */
+  @Put('extra-projects')
+  @AllowWhenReadOnly()
+  setExtraProjects(@Body(new ZodValidationPipe(extraProjectsSetSchema)) body: ExtraProjectsSetInput) {
+    return this.billing.setExtraProjects(body);
   }
 
   @Post('plan')

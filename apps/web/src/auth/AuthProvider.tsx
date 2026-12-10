@@ -1,7 +1,7 @@
 import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode,
 } from 'react';
-import { DEFAULT_TIMEZONE, ERROR_CODES, type LoginInput, type SignupInput } from '@raseed/shared';
+import { DEFAULT_CURRENCY, DEFAULT_TIMEZONE, ERROR_CODES, type CurrencyValue, type LoginInput, type SignupInput } from '@raseed/shared';
 import {
   ApiError, NETWORK_ERROR, REQUEST_TIMEOUT_MS, USER_CHANGED, apiFetch, withTimeout, type FetchOptions,
 } from '../api/client';
@@ -18,6 +18,12 @@ interface SessionUser {
   role: string;
   locale: 'en' | 'ar';
   homeProjectId: string | null;
+  /**
+   * M8 Task 9/10: the password is a temporary one (set by MANAGEMENT at creation or reset). Until it is
+   * changed the server answers 403 PASSWORD_CHANGE_REQUIRED almost everywhere, so every screen sends the
+   * user to /account/password. Absent in a snapshot from before the flag existed: read as false.
+   */
+  mustChangePassword?: boolean;
 }
 interface SessionCompany {
   id: string;
@@ -25,6 +31,8 @@ interface SessionCompany {
   defaultLocale: string;
   /** D-024: the IANA zone the server counts days in; the item card dates its rows in it. */
   timezone: string;
+  /** The label shown beside amounts. Absent in a session or snapshot from before the setting existed: read as KES. */
+  currency?: CurrencyValue;
 }
 export interface Session {
   /** Empty in offline mode (D-046): the session then comes from the IndexedDB snapshot, which holds no token. */
@@ -66,7 +74,12 @@ interface AuthValue {
    * Takes company settings the user just saved into the session, so the new timezone applies at once
    * rather than after the next refresh.
    */
-  updateSessionCompany: (patch: Partial<Pick<SessionCompany, 'name' | 'timezone'>>) => void;
+  updateSessionCompany: (patch: Partial<Pick<SessionCompany, 'name' | 'timezone' | 'currency'>>) => void;
+  /**
+   * M8 Task 10: takes the login-shaped answer of POST /auth/change-password (a new token for this device,
+   * the flag cleared) as the session. The refresh cookie was set by the same answer.
+   */
+  acceptSession: (next: Session) => void;
 }
 
 const AuthContext = createContext<AuthValue | null>(null);
@@ -79,6 +92,12 @@ function terminalNotice(error: unknown): SignedOutNotice | null {
     : null;
 }
 
+/**
+ * M8 Task 9: the server's gate for a user who must change a temporary password. Keyed on the code, never
+ * on the 403 alone: a role the route does not admit is refused 403 FORBIDDEN first.
+ */
+const isPasswordGate = (error: unknown) => error instanceof ApiError && error.code === ERROR_CODES.PASSWORD_CHANGE_REQUIRED;
+
 const isNetwork = (error: unknown) => error instanceof ApiError && error.code === NETWORK_ERROR;
 
 /** The server refused the session itself: what is stored for it on this device must go (B7). */
@@ -86,10 +105,30 @@ function isAuthRefusal(error: unknown): boolean {
   return terminalNotice(error) !== null || (error instanceof ApiError && error.code === ERROR_CODES.UNAUTHENTICATED);
 }
 
+/** Final review I2: an answer about the token or the session itself, which a newer session may have outdated. */
+const isSessionRefusal = (error: unknown) => isAuthRefusal(error) || isPasswordGate(error);
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   // Held in state only -- never localStorage, where any injected script could
   // read it. The httpOnly refresh cookie is what survives a reload.
   const [session, setSession] = useState<Session | null>(null);
+  /**
+   * Final review I2: the session a request goes out with, and a generation that moves, synchronously,
+   * whenever another session is accepted (login, signup, boot or token refresh, reconnect, change-password)
+   * or the session ends. A refusal that comes back after the generation moved was about the token the
+   * request carried, not the session now held: see authedFetch.
+   */
+  const currentSession = useRef<Session | null>(null);
+  const generation = useRef(0);
+  /** Every replacement of the session goes through here; in-place edits (the flag, company settings) do not. */
+  const acceptAs = useCallback((next: Session | null) => {
+    // The same object twice (two callers sharing one single-flight refresh) is one session, one generation.
+    if (next !== currentSession.current) {
+      currentSession.current = next;
+      generation.current += 1;
+    }
+    setSession(next);
+  }, []);
   const [loading, setLoading] = useState(false);
   const [restoring, setRestoring] = useState(true);
   const [offline, setOfflineState] = useState(false);
@@ -101,8 +140,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setOfflineState(next);
   }, []);
   const [notice, setNotice] = useState<SignedOutNotice | null>(null);
-  const token = session?.accessToken;
-  const sessionUserId = session?.user.id;
   // The alert total is one user's: drop it whenever the session ends or another user is adopted.
   const owner = ownerKey(session);
   useEffect(() => { clearKnown(); }, [owner]);
@@ -149,7 +186,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // Deliberately not `adopt`: that calls setLocale, which could undo a
         // language toggle that failed to persist to the server.
         if (!active) return;
-        setSession(restored);
+        acceptAs(restored);
         // B5 (T3-d): a user signed in before this shipped never passes through adopt.
         void requestPersistentStorage();
       })
@@ -159,7 +196,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           // Not while a sign-out made offline is unfinished: that user asked to leave.
           const [snapshot, deviceId, leaving] = await Promise.all([readSnapshot(), resolveDeviceId(), isLogoutPending()]);
           if (active && !leaving && snapshot && snapshot.deviceId === deviceId) {
-            setSession({ accessToken: '', user: snapshot.user, company: snapshot.company });
+            acceptAs({ accessToken: '', user: snapshot.user, company: snapshot.company });
             setOffline(true);
           }
           return;
@@ -175,31 +212,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       .finally(() => { if (active) setRestoring(false); });
     return () => { active = false; };
-  }, [refreshSession, setOffline]);
+  }, [refreshSession, setOffline, acceptAs]);
+
+  /** A gated answer from any call: the session learns it must change the password (RequireAuth then redirects). */
+  const flagPasswordChange = useCallback(() => {
+    setSession((current) => (current && !current.user.mustChangePassword
+      ? { ...current, user: { ...current.user, mustChangePassword: true } }
+      : current));
+  }, []);
 
   /** B7: a replaced, inactive or expired session clears the snapshot and reference, keeping the outbox. */
   const endSession = useCallback((why: SignedOutNotice) => {
-    setSession(null);
+    acceptAs(null);
     setOffline(false);
     setNotice(why);
     void clearSessionData();
-  }, [setOffline]);
+  }, [setOffline, acceptAs]);
 
   /**
    * Leaves offline mode by refreshing. NETWORK (or a server error) keeps offline mode; a refused
    * session ends it and shows the login page, the outbox kept (D-046).
    */
   const reconnect = useCallback(async (): Promise<Session> => {
+    const before = generation.current;
     try {
       const fresh = await refreshSession();
-      setSession(fresh);
+      // Final review I2: a session accepted (or ended) while the refresh was out is newer than its answer.
+      if (generation.current !== before) {
+        if (currentSession.current) return currentSession.current;
+        throw new ApiError(ERROR_CODES.UNAUTHENTICATED, 401);
+      }
+      acceptAs(fresh);
       setOffline(false);
       return fresh;
     } catch (error) {
-      if (isAuthRefusal(error)) endSession(terminalNotice(error) ?? ERROR_CODES.UNAUTHENTICATED);
+      if (generation.current === before && isAuthRefusal(error)) endSession(terminalNotice(error) ?? ERROR_CODES.UNAUTHENTICATED);
       throw error;
     }
-  }, [refreshSession, endSession, setOffline]);
+  }, [refreshSession, endSession, setOffline, acceptAs]);
 
   useEffect(() => {
     if (!offline) return undefined;
@@ -210,14 +260,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const adopt = useCallback(async (next: Session) => {
     setNotice(null);
-    setSession(next);
+    acceptAs(next);
     setOffline(false);
     // A new sign-in replaced the cookie an offline sign-out left behind: nothing is left to finish.
     void setLogoutPending(false);
     await setLocale(next.user.locale);
     // B5: once per device, on the first sign-in; the answer is kept for the sync page.
     void requestPersistentStorage();
-  }, [setOffline]);
+  }, [setOffline, acceptAs]);
 
   const signup = useCallback(async (input: SignupInput) => {
     setLoading(true);
@@ -244,58 +294,107 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const refuseOtherUser = (userId: string | undefined) => {
         if (expectUserId !== undefined && userId !== expectUserId) throw new ApiError(USER_CHANGED, 401);
       };
-      if (offlineRef.current) {
-        // No token is held offline: the call first tries to get one. While there is still no
-        // connection this throws NETWORK, which callers already treat as "no connection".
-        const fresh = await reconnect();
-        refuseOtherUser(fresh.user.id);
-        try {
-          return await apiFetch<T>(path, init, fresh.accessToken);
-        } catch (error) {
-          const why = terminalNotice(error);
-          if (why) endSession(why);
-          throw error;
-        }
-      }
-      refuseOtherUser(sessionUserId);
-      try {
-        return await apiFetch<T>(path, init, token);
-      } catch (error) {
-        const terminal = terminalNotice(error);
-        if (terminal) {
-          // Signing in elsewhere (or being deactivated) is an expected outcome,
-          // not a failure: end the session and let Login explain it.
-          endSession(terminal);
-          throw error;
-        }
-        if (!(error instanceof ApiError) || error.code !== ERROR_CODES.UNAUTHENTICATED) throw error;
 
-        // Access tokens last 15 minutes, so this is the normal case on a long
-        // shift: refresh once and replay the call.
-        let fresh: Session;
-        try {
-          fresh = await refreshSession();
-        } catch (refreshError) {
-          // The signal dropped between the two calls: the session may well be fine, so keep it
-          // (and its snapshot) and report the missing connection.
-          if (isNetwork(refreshError)) throw refreshError;
-          endSession(terminalNotice(refreshError) ?? ERROR_CODES.UNAUTHENTICATED);
-          throw error;
+      /**
+       * Final review I2: `sent` is the generation a request went out under. A session refusal
+       * (SESSION_REPLACED, ACCOUNT_INACTIVE, UNAUTHENTICATED, PASSWORD_CHANGE_REQUIRED) that comes back after
+       * the generation moved judged the token the request carried, which is no longer the one held: the
+       * classic case is a call in flight while change-password commits. Acting on it would sign out, or
+       * re-flag, the session just accepted. So nothing is ended, flagged or refreshed: the call is replayed
+       * ONCE with the session now held when it is the same user's (each of these refusals is decided before
+       * the server does any work, so a replay never doubles a write), and that replay is judged normally.
+       * Otherwise the refusal is rethrown untouched. Returns null when the refusal is current.
+       */
+      const supersede = (
+        error: unknown, sent: number, sentFor: string | undefined, replayed: boolean, anyError = false,
+      ): Promise<T> | null => {
+        if ((!anyError && !isSessionRefusal(error)) || generation.current === sent) return null;
+        const now = currentSession.current;
+        if (replayed || !now || now.user.id !== sentFor) throw error;
+        return run(true);
+      };
+
+      const run = async (replayed: boolean): Promise<T> => {
+        if (offlineRef.current) {
+          // No token is held offline: the call first tries to get one. While there is still no
+          // connection this throws NETWORK, which callers already treat as "no connection".
+          const fresh = await reconnect();
+          refuseOtherUser(fresh.user.id);
+          const sent = generation.current;
+          try {
+            return await apiFetch<T>(path, init, fresh.accessToken);
+          } catch (error) {
+            const replay = supersede(error, sent, fresh.user.id, replayed);
+            if (replay) return replay;
+            const why = terminalNotice(error);
+            if (why) endSession(why);
+            if (isPasswordGate(error)) flagPasswordChange();
+            throw error;
+          }
         }
-        setSession(fresh);
-        // The refresh cookie may now be another user's (a sign-in in another tab): never replay a
-        // call made for one user with another's token.
-        refuseOtherUser(fresh.user.id);
+        // The session held now, not the one of the render that created this callback: a refusal is
+        // judged against the generation of the token actually sent.
+        const sentWith = currentSession.current;
+        const sent = generation.current;
+        refuseOtherUser(sentWith?.user.id);
         try {
-          return await apiFetch<T>(path, init, fresh.accessToken);
-        } catch (retryError) {
-          const why = terminalNotice(retryError);
-          if (why) endSession(why);
-          throw retryError;
+          return await apiFetch<T>(path, init, sentWith?.accessToken);
+        } catch (error) {
+          const replay = supersede(error, sent, sentWith?.user.id, replayed);
+          if (replay) return replay;
+          const terminal = terminalNotice(error);
+          if (terminal) {
+            // Signing in elsewhere (or being deactivated) is an expected outcome,
+            // not a failure: end the session and let Login explain it.
+            endSession(terminal);
+            throw error;
+          }
+          if (isPasswordGate(error)) flagPasswordChange();
+          // Only an expired token is refreshed: a 401 WRONG_CURRENT_PASSWORD (change-password) is the form's answer.
+          if (!(error instanceof ApiError) || error.code !== ERROR_CODES.UNAUTHENTICATED) throw error;
+
+          // Access tokens last 15 minutes, so this is the normal case on a long
+          // shift: refresh once and replay the call.
+          let fresh: Session;
+          try {
+            fresh = await refreshSession();
+          } catch (refreshError) {
+            // The signal dropped between the two calls: the session may well be fine, so keep it
+            // (and its snapshot) and report the missing connection.
+            if (isNetwork(refreshError)) throw refreshError;
+            // A newer session was accepted (or the session ended) while the refresh was out: whatever the
+            // refresh answered, it is not about the session now held, so nothing is ended here.
+            const later = supersede(refreshError, sent, sentWith?.user.id, replayed, true);
+            if (later) return later;
+            endSession(terminalNotice(refreshError) ?? ERROR_CODES.UNAUTHENTICATED);
+            throw error;
+          }
+          // The same race on success: a refresh answered after a newer session was accepted may carry the old
+          // sessionVersion. It must not overwrite that session; the call goes again with the one held.
+          if (generation.current !== sent) {
+            const replay = supersede(error, sent, sentWith?.user.id, replayed, true);
+            if (replay) return replay;
+          }
+          acceptAs(fresh);
+          // The refresh cookie may now be another user's (a sign-in in another tab): never replay a
+          // call made for one user with another's token.
+          refuseOtherUser(fresh.user.id);
+          const retried = generation.current;
+          try {
+            return await apiFetch<T>(path, init, fresh.accessToken);
+          } catch (retryError) {
+            const replay = supersede(retryError, retried, fresh.user.id, replayed);
+            if (replay) return replay;
+            const why = terminalNotice(retryError);
+            if (why) endSession(why);
+            if (isPasswordGate(retryError)) flagPasswordChange();
+            throw retryError;
+          }
         }
-      }
+      };
+      return run(false);
     },
-    [token, sessionUserId, reconnect, refreshSession, endSession],
+    [reconnect, refreshSession, endSession, flagPasswordChange, acceptAs],
   );
 
   const logout = useCallback(async () => {
@@ -310,22 +409,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // online boot signs it out instead of restoring it.
       if (!isAuthRefusal(error)) void setLogoutPending(true);
     } finally {
-      setSession(null);
+      acceptAs(null);
       setOffline(false);
       // D-046: the snapshot and reference cache go, the outbox stays (the warning is SignOutButton's).
       void clearSessionData();
       // A deliberate logout needs no "please log in" notice; a replaced session still does.
       setNotice((current) => (current === ERROR_CODES.UNAUTHENTICATED ? null : current));
     }
-  }, [authedFetch, setOffline]);
+  }, [authedFetch, setOffline, acceptAs]);
 
-  const updateSessionCompany = useCallback((patch: Partial<Pick<SessionCompany, 'name' | 'timezone'>>) => {
+  const updateSessionCompany = useCallback((patch: Partial<Pick<SessionCompany, 'name' | 'timezone' | 'currency'>>) => {
     setSession((current) => (current ? { ...current, company: { ...current.company, ...patch } } : current));
   }, []);
 
+  const acceptSession = useCallback((next: Session) => {
+    setNotice(null);
+    acceptAs(next);
+    setOffline(false);
+  }, [setOffline, acceptAs]);
+
   const value = useMemo<AuthValue>(
-    () => ({ session, loading, restoring, offline, notice, signup, login, logout, authedFetch, updateSessionCompany }),
-    [session, loading, restoring, offline, notice, signup, login, logout, authedFetch, updateSessionCompany],
+    () => ({ session, loading, restoring, offline, notice, signup, login, logout, authedFetch, updateSessionCompany, acceptSession }),
+    [session, loading, restoring, offline, notice, signup, login, logout, authedFetch, updateSessionCompany, acceptSession],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
@@ -343,4 +448,12 @@ export function useAuth(): AuthValue {
  */
 export function useCompanyTimeZone(): string {
   return useAuth().session?.company.timezone ?? DEFAULT_TIMEZONE;
+}
+
+/**
+ * The company's currency label (a label only: nothing is converted). A session, snapshot or cached
+ * reference from before the setting existed carries none: it reads as KES.
+ */
+export function useCompanyCurrency(): CurrencyValue {
+  return useAuth().session?.company.currency ?? DEFAULT_CURRENCY;
 }

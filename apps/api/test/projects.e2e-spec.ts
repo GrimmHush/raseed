@@ -157,7 +157,7 @@ describe('/projects', () => {
         expect(res.body).not.toHaveProperty('usage');
       }
       const manager = await get('/projects', await userToken('STORES_MANAGER', null)).expect(200);
-      expect(manager.body.usage).toEqual({ used: 2, max: 1 });
+      expect(manager.body.usage).toEqual({ used: 2, max: 1, extraProjects: 0 });
     });
 
     it("never lists another company's projects, for any role", async () => {
@@ -185,7 +185,7 @@ describe('/projects', () => {
 
     it('returns the project usage beside the list', async () => {
       const res = await get('/projects').expect(200);
-      expect(res.body.usage).toEqual({ used: 2, max: 1 });
+      expect(res.body.usage).toEqual({ used: 2, max: 1, extraProjects: 0 });
     });
   });
 
@@ -506,14 +506,16 @@ describe('/projects', () => {
     expect([one.id, two.id]).toContain(founder.homeProjectId);
   });
 
-  it('allows unlimited projects on ENTERPRISE (maxProjects null)', async () => {
+  it('caps ENTERPRISE at 5 projects (M8)', async () => {
     await setPlan('ENTERPRISE');
     await createProject('P1');
     token = await login(founderEmail);
-    for (const name of ['P2', 'P3', 'P4', 'P5']) await createProject(name);
-    expect(await ctx.owner.project.count({ where: { companyId } })).toBe(5);
+    for (const name of ['P2', 'P3', 'P4']) await createProject(name);
+    expect(await ctx.owner.project.count({ where: { companyId } })).toBe(4);
     const res = await get('/projects').expect(200);
-    expect(res.body.usage).toEqual({ used: 5, max: null });
+    expect(res.body.usage).toEqual({ used: 4, max: 5, extraProjects: 0 });
+    await createProject('P5');
+    await post('/projects', { name: 'P6' }).expect(409);
   });
 
   it('does not count an archived project against the project limit', async () => {

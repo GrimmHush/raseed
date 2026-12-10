@@ -17,6 +17,9 @@ import { markReferenceStaleInTransaction } from './reference';
  *   no result, network, 5xx   the entry stays queued; the engine backs off 30 s, doubling to 5 min
  *   a status it does not know the entry stays queued, like no result (forward compatibility)
  *   REJECTED SUBSCRIPTION_READ_ONLY  the entry stays queued (no issue), the run stops, /me is re-read (D-049)
+ *   403 PASSWORD_CHANGE_REQUIRED     the whole push refused (M8 Task 9): everything stays queued, nothing is
+ *                                    narrowed or set aside, and the engine retries with its usual back-off; the
+ *                                    provider holds the engine back until the password is changed
  *   session refused (401)     the engine stops for this session; everything is kept
  *
  * Never wedged (final wave I-1, Ruling F-1). A request refused as a whole with a 4xx other than a session
@@ -236,6 +239,11 @@ async function runOnce(deps: SyncEngineDeps, ended: () => boolean, stuck: StuckC
       if (error instanceof ApiError && error.code === ERROR_CODES.SUBSCRIPTION_READ_ONLY) {
         // Refused as a whole (a server that gates the route): the same pause, nothing set aside.
         deps.onReadOnly?.();
+        return { outcome: 'retry', applied, failure: failureOf(error) };
+      }
+      if (error instanceof ApiError && error.code === ERROR_CODES.PASSWORD_CHANGE_REQUIRED) {
+        // The refusal is about the user (a temporary password), not this request: never narrowed, never set
+        // aside. authedFetch has flagged the session, and the provider starts a new engine after the change.
         return { outcome: 'retry', applied, failure: failureOf(error) };
       }
       if (isRequestRefusal(error)) {

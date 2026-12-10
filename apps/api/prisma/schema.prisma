@@ -111,6 +111,8 @@ model Company {
   backdateLimitDays   Int      @default(7)
   /// D-024: the IANA zone every server-computed day is read in (back-dating, the card window, alerts).
   timezone            String   @default("Africa/Nairobi") @db.VarChar(64)
+  /// M8 R7: the label the company's amounts carry (KES|EGP|TRY|USD, CHECK in SQL). Changes only while it has no movements.
+  currency            String   @default("KES") @db.VarChar(3)
   /// How many days ahead EXPIRY_SOON looks.
   expiryAlertDays     Int      @default(30)
   /// How long a DISPATCHED transfer may sit before TRANSFER_OVERDUE.
@@ -142,6 +144,7 @@ model Company {
   assetAssignments    AssetAssignment[]
   fieldDefinitions    FieldDefinition[]
   importJobs          ImportJob[]
+  passwordResetTokens PasswordResetToken[]
   syncCommands        SyncCommand[]
   invoices            Invoice[]
   payments            Payment[]
@@ -159,6 +162,13 @@ model Plan {
   maxProjects       Int? // null = unlimited
   seatsPerProject   Int    @default(3)
   extraSeatPriceKes Int    @default(2000)
+  /// M8: the MONTHLY price of one extra project, offered on every plan (R1).
+  extraProjectPriceKes Int @default(5000)
+  /// M8: USD reference prices, whole dollars, display only (R6).
+  monthlyPriceUsd      Int
+  annualPriceUsd       Int
+  extraSeatPriceUsd    Int @default(15)
+  extraProjectPriceUsd Int @default(40)
 
   subscriptions Subscription[]
 
@@ -179,6 +189,8 @@ model Subscription {
   exportUsed        Boolean            @default(false)
   /// When the one export of a cancelled tenant was requested (M6).
   exportRequestedAt DateTime?
+  /// M8: projects bought beyond the plan's maxProjects (R4).
+  extraProjects     Int                @default(0)
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
 
@@ -243,6 +255,10 @@ model User {
   /// Incremented on every login; old tokens then fail with SESSION_REPLACED.
   sessionVersion Int       @default(0)
   activeDeviceId String?   @db.VarChar(200)
+  /// M8 Task 9: set by a temporary password (creation or a MANAGEMENT reset), cleared by the
+  /// user's own change. While true, TenantSessionCheck refuses every route not marked
+  /// @AllowWhenPasswordChangeRequired() with 403 PASSWORD_CHANGE_REQUIRED.
+  mustChangePassword Boolean @default(false)
   lastLoginAt    DateTime?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
@@ -261,6 +277,7 @@ model User {
   importsCommitted    ImportJob[]       @relation("ImportJobCommittedBy")
   syncCommands        SyncCommand[]
   paymentsRecorded    Payment[]         @relation("PaymentRecordedBy")
+  passwordResetTokens PasswordResetToken[]
 
   @@unique([companyId, id])
   @@index([companyId, active])
@@ -787,6 +804,7 @@ enum InvoiceKind {
   SUBSCRIPTION
   UPGRADE
   EXTRA_SEAT
+  EXTRA_PROJECT
   SETUP_FEE
 }
 
@@ -909,4 +927,24 @@ model PlatformAdmin {
   payments Payment[]
 
   @@map("platform_admins")
+}
+
+/// M8 Task 11 (R8, R10): one forgot-password link. Only the SHA-256 hex digest of the 32-byte token is
+/// stored; the token itself exists only in the email. Valid 30 minutes, single use: redeeming sets
+/// `usedAt`, and so does a newer request (it voids the user's earlier unused links). raseed_app may
+/// INSERT, SELECT and UPDATE `usedAt` only; raseed_auth may SELECT (the cross-tenant lookup by digest).
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  companyId String    @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique @db.Char(64)
+  expiresAt DateTime  @db.Timestamptz
+  usedAt    DateTime? @db.Timestamptz
+  createdAt DateTime  @default(now()) @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [companyId, userId], references: [companyId, id], onDelete: Cascade)
+
+  @@index([companyId, userId])
+  @@map("password_reset_tokens")
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ERROR_CODES, HIDEABLE_ISSUE_FIELDS, updateCompanySchema, type HideableIssueField } from '@raseed/shared';
+import { CURRENCIES, DEFAULT_CURRENCY, ERROR_CODES, HIDEABLE_ISSUE_FIELDS, updateCompanySchema, type CurrencyValue, type HideableIssueField } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useApi, type CompanySettings as Settings } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
@@ -14,15 +14,17 @@ import { Card } from '../components/ui/Card';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
+import { SelectField } from '../components/ui/SelectField';
 
 const NUMBER_FIELDS = ['backdateLimitDays', 'expiryAlertDays', 'transferOverdueDays'] as const;
 type NumberField = (typeof NUMBER_FIELDS)[number];
 type Errors = Partial<Record<'timezone' | NumberField, string>>;
 
-interface Values { timezone: string; backdateLimitDays: string; expiryAlertDays: string; transferOverdueDays: string; hiddenIssueFields: HideableIssueField[] }
+interface Values { timezone: string; currency: CurrencyValue; backdateLimitDays: string; expiryAlertDays: string; transferOverdueDays: string; hiddenIssueFields: HideableIssueField[] }
 
 const toValues = (s: Settings): Values => ({
   timezone: s.timezone,
+  currency: s.currency ?? DEFAULT_CURRENCY,
   backdateLimitDays: String(s.backdateLimitDays),
   expiryAlertDays: String(s.expiryAlertDays),
   transferOverdueDays: String(s.transferOverdueDays),
@@ -72,7 +74,7 @@ export function CompanySettings() {
     setSaved(false);
 
     const digits = (v: string) => westernDigits(v).trim();
-    const input: Record<string, unknown> = { timezone: values.timezone.trim(), hiddenIssueFields: values.hiddenIssueFields };
+    const input: Record<string, unknown> = { timezone: values.timezone.trim(), currency: values.currency, hiddenIssueFields: values.hiddenIssueFields };
     const next: Errors = {};
     for (const key of NUMBER_FIELDS) {
       const raw = digits(values[key]);
@@ -98,11 +100,17 @@ export function CompanySettings() {
       const after = await api.updateCompany(parsed.data);
       setValues(toValues(after));
       // The saving user's own screens must count days in the new zone straight away, not after a refresh.
-      updateSessionCompany({ timezone: after.timezone, name: after.name });
+      updateSessionCompany({ timezone: after.timezone, name: after.name, currency: after.currency ?? DEFAULT_CURRENCY });
       setSaved(true);
     } catch (error) {
       if (error instanceof ApiError && error.code === ERROR_CODES.INVALID_TIMEZONE) setErrors({ timezone: forError(error) });
-      else setFormError(forError(error));
+      else {
+        // CURRENCY_LOCKED: the company already has movements. The select goes back to what is saved.
+        if (error instanceof ApiError && error.code === ERROR_CODES.CURRENCY_LOCKED) {
+          setValues((v) => (v ? { ...v, currency: session?.company.currency ?? DEFAULT_CURRENCY } : v));
+        }
+        setFormError(forError(error));
+      }
     } finally {
       setSaving(false);
     }
@@ -128,6 +136,15 @@ export function CompanySettings() {
               <Field id="company-timezone" label={t('settings:company.timezone')} hint={t('settings:company.timezoneHint')} error={errors.timezone}>
                 <Input ltr value={values.timezone} autoComplete="off" onChange={(event) => set('timezone', event.target.value)} />
               </Field>
+              <SelectField
+                id="company-currency"
+                label={t('settings:company.currency')}
+                hint={t('settings:company.currencyHint')}
+                value={values.currency}
+                onChange={(event) => { setValues((v) => (v ? { ...v, currency: event.target.value as CurrencyValue } : v)); setSaved(false); }}
+              >
+                {CURRENCIES.map((code) => <option key={code} value={code}>{t(`common:currency.${code}`)}</option>)}
+              </SelectField>
               {NUMBER_FIELDS.map((key) => (
                 <Field key={key} id={`company-${key}`} label={numberLabel(key)} error={errors[key]}>
                   <Input ltr inputMode="numeric" value={values[key]} onChange={(event) => set(key, westernDigits(event.target.value))} />

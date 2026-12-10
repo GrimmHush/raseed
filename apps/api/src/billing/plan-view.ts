@@ -11,5 +11,10 @@ export function planView(p: Plan): BillingPlan {
     maxProjects: p.maxProjects,
     seatsPerProject: p.seatsPerProject,
     extraSeatPriceKes: p.extraSeatPriceKes,
+    extraProjectPriceKes: p.extraProjectPriceKes,
+    monthlyPriceUsd: p.monthlyPriceUsd,
+    annualPriceUsd: p.annualPriceUsd,
+    extraSeatPriceUsd: p.extraSeatPriceUsd,
+    extraProjectPriceUsd: p.extraProjectPriceUsd,
   };
 }

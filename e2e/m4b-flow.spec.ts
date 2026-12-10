@@ -7,6 +7,7 @@ import arCommon from '../apps/web/src/locales/ar/common.json' with { type: 'json
 import arGuide from '../apps/web/src/locales/ar/guide.json' with { type: 'json' };
 import arImports from '../apps/web/src/locales/ar/imports.json' with { type: 'json' };
 import { IMPORT_TEMPLATES } from '../packages/shared/src/imports/templates.ts';
+import { settleTemporaryPassword } from './temporary-password.ts';
 
 // M4b's flow end to end, in Arabic, against the built bundle (playwright.config.ts): the stores
 // manager opens the import centre, picks Items and downloads the template; fills it with two items,
@@ -70,7 +71,8 @@ async function seed(): Promise<Credentials> {
       await api.post('/users', { headers: auth, data: { name: 'M4b stores', email, role: 'STORES_MANAGER', homeProjectId: projectId } }),
       201,
     );
-    return { email, password: created.temporaryPassword };
+    // M8: the temporary password must change before the API admits anything else.
+    return { email, password: await settleTemporaryPassword(api, email, created.temporaryPassword, `e2e-settle-${stamp}`) };
   } finally {
     await api.dispose();
   }

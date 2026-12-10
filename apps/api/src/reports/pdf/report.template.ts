@@ -1,4 +1,4 @@
-import { formatInt, formatMoney, formatQty, type LocaleValue } from '@raseed/shared';
+import { formatInt, formatMoney, formatQty, type CurrencyValue, type LocaleValue } from '@raseed/shared';
 import { reportLabels } from '../report-labels';
 import type { ReportColumn, ReportColumnKind, ReportResult } from '../report.types';
 import { zonedStamp } from '../zoned-stamp';
@@ -16,6 +16,8 @@ export type PrintableReport = Omit<ReportResult, 'id'> & { subtitle?: string; to
 export interface PrintContext {
   companyName: string;
   timezone: string;
+  /** M8 R7: named in the header so a printed report says what its amounts are in. */
+  currency: CurrencyValue;
 }
 
 /** D-033: landscape when the table has more than 6 columns. */
@@ -92,6 +94,7 @@ function filtersInWords(report: PrintableReport, ctx: PrintContext): string {
   if (f.from) parts.push(`${escapeHtml(labels.columns.from)}: ${ltr(f.from)}`);
   if (f.to) parts.push(`${escapeHtml(labels.columns.to)}: ${ltr(f.to)}`);
   parts.push(`${escapeHtml(labels.words.generated)}: ${ltr(zonedStamp(new Date(report.generatedAt), ctx.timezone))}`);
+  parts.push(`${escapeHtml(labels.words.currency)}: ${escapeHtml(labels.currency[ctx.currency])}`);
   return parts.map((p) => `<span>${p}</span>`).join('');
 }
 

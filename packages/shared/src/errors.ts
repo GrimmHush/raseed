@@ -25,6 +25,22 @@ export const ERROR_CODES = {
   ACCOUNT_INACTIVE: 'ACCOUNT_INACTIVE',
   SESSION_REPLACED: 'SESSION_REPLACED',
   CONTACT_REQUIRED: 'CONTACT_REQUIRED',
+  /**
+   * M8 Task 9: HTTP 403. The user signed in with a temporary password (set when MANAGEMENT created the
+   * account or reset its password) and must change it first. Every authenticated route answers this except
+   * POST /auth/change-password, POST /auth/logout, GET /me and PATCH /me/locale. A sync push is refused as a
+   * whole with it, nothing recorded; the client keeps its queue and sends it again after the change.
+   */
+  PASSWORD_CHANGE_REQUIRED: 'PASSWORD_CHANGE_REQUIRED',
+  /** M8 Task 9: HTTP 401 from POST /auth/change-password only. The current password was wrong; the session stays valid. */
+  WRONG_CURRENT_PASSWORD: 'WRONG_CURRENT_PASSWORD',
+  /** M8 Task 9: HTTP 409. MANAGEMENT cannot reset their own password through the reset route; they change it instead. */
+  CANNOT_RESET_OWN_PASSWORD: 'CANNOT_RESET_OWN_PASSWORD',
+  /**
+   * M8 Task 11: HTTP 400 from POST /auth/reset-password only. The link is unknown, used, voided by a newer
+   * request, past its 30 minutes, or its user is deactivated; one code for all, so the answer reveals nothing.
+   */
+  RESET_LINK_INVALID: 'RESET_LINK_INVALID',
 
   PLAN_PROJECT_LIMIT: 'PLAN_PROJECT_LIMIT',
   SEAT_LIMIT: 'SEAT_LIMIT',
@@ -76,6 +92,8 @@ export const ERROR_CODES = {
   /** The project cannot be archived while transfers to or from it are still in transit. */
   PROJECT_HAS_TRANSFERS_IN_TRANSIT: 'PROJECT_HAS_TRANSFERS_IN_TRANSIT',
 
+  /** The company currency cannot change once the company has movements. HTTP 409, details: { movements }. */
+  CURRENCY_LOCKED: 'CURRENCY_LOCKED',
   /** The timezone is not a known IANA zone name. */
   INVALID_TIMEZONE: 'INVALID_TIMEZONE',
   /** The project already has this block, floor or element value. */
@@ -155,6 +173,12 @@ export const ERROR_CODES = {
   SUBSCRIPTION_RENEWAL_DUE: 'SUBSCRIPTION_RENEWAL_DUE',
   /** Outside the trial, extra seats are bought (an invoice), not raised by editing the project. */
   EXTRA_SEATS_PAYMENT_REQUIRED: 'EXTRA_SEATS_PAYMENT_REQUIRED',
+  /** M8 R4: outside the trial, extra projects are bought (an EXTRA_PROJECT invoice), not raised. details: { status }. */
+  EXTRA_PROJECTS_PAYMENT_REQUIRED: 'EXTRA_PROJECTS_PAYMENT_REQUIRED',
+  /** M8 R4: lowering extra projects would leave more ACTIVE projects than the limit. details: { active, max }. */
+  EXTRA_PROJECTS_IN_USE: 'EXTRA_PROJECTS_IN_USE',
+  /** M8 T4-b: a purchase would take the company past 500 extra projects. details: { current, qty, max }. */
+  EXTRA_PROJECTS_MAX: 'EXTRA_PROJECTS_MAX',
   /** The smaller plan does not fit. details: { activeProjects, maxProjects, projects: [{ id, name }], seatOverflows: [{ projectId, used, total }] }. */
   PLAN_DOWNGRADE_BLOCKED: 'PLAN_DOWNGRADE_BLOCKED',
   /** The cancelled company's one data export has already been requested. */

@@ -103,9 +103,21 @@ section 2. `<host>` is `postgres.railway.internal:5432` and `<db>` is `${{Postgr
 | `MAIL_FROM` | for example `no-reply@<your domain>` | Your mail domain. |
 | `PAYMENT_PROVIDER` | `paystack`, or unset for manual payments only | `fake` is refused in production. |
 | `PAYSTACK_SECRET_KEY` | `sk_live_…` (`sk_test_…` on staging) | Paystack dashboard, API keys. Required with `paystack`. |
+| `EMAIL_PROVIDER` | `resend`, or unset to send no email | `fake` is refused in production. Unset: forgot-password still answers 202 and sends nothing (R9); MANAGEMENT resets passwords instead. |
+| `RESEND_API_KEY` | `re_…` | Resend dashboard, API keys (a sending-only key is enough). Required with `resend`. |
+| `EMAIL_FROM` | `Raseed <no-reply@<your domain>>` or `no-reply@<your domain>` | An address on a domain verified in Resend (see below). Required with `resend`. `MAIL_FROM` is older and sends nothing; keep it set. |
 
 `config/env.ts` checks all of them at boot and lists every problem at once; the deploy's log shows the
 list and the health check fails, so a misconfigured release never takes traffic.
+
+**Email through Resend (M8 Task 11).** Before setting `EMAIL_PROVIDER=resend`, add your domain in the
+Resend dashboard (Domains) and create the DNS records it lists at your DNS host: the SPF record (TXT, on
+the sending subdomain Resend names) and the DKIM record (TXT, `resend._domainkey`), plus the MX record
+Resend asks for on that subdomain. Wait until Resend shows the domain as verified; until then it refuses
+to send from it and every reset email fails (logged at error level, the user still sees "check your
+email"). A DMARC record (`_dmarc`, TXT, for example `v=DMARC1; p=none;`) is recommended so mail providers
+trust the domain. Reset links are built on `PUBLIC_WEB_URL` (`<PUBLIC_WEB_URL>/reset-password?token=…`),
+valid 30 minutes and single use.
 
 ## 4. The `web` service
 

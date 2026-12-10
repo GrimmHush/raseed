@@ -2,6 +2,7 @@ import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nes
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { firstValueFrom, from, type Observable } from 'rxjs';
+import { ALLOW_WHEN_PASSWORD_CHANGE_REQUIRED_KEY } from '../auth/decorators/allow-when-password-change-required.decorator';
 import { accessFor } from '../billing/subscription-access.decorators';
 import { SubscriptionService } from '../billing/subscription.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -29,17 +30,27 @@ export class TenantTransactionInterceptor implements NestInterceptor {
     const targets = [context.getHandler(), context.getClass()];
     // D-049: refused in READ_ONLY and CANCELLED when `write` or `export`.
     const gate = { access: accessFor(this.reflector, context), subscriptions: this.subscriptions };
+    // M8 Task 9: the route mark for a user who must change a temporary password. Absent, verify refuses them.
+    const options = {
+      allowPasswordChangeRequired:
+        this.reflector.getAllAndOverride<boolean | undefined>(ALLOW_WHEN_PASSWORD_CHANGE_REQUIRED_KEY, targets) === true,
+    };
 
     // A5: the route opens its own transaction (and runs the session check in it) once it has
     // done its database-free work, such as buffering and parsing an upload. A4: a write route's
     // read-only check still runs here first, in one short transaction, so a read-only company's
     // upload is refused before multer reads its body. `/sync/commands` is exempt here and refuses
     // per command instead.
+    // M8 Task 9: the pre-check runs for EVERY manual route, an exempt or read one included, so a user who
+    // must change a temporary password is refused before the handler parses anything (a sync push answers
+    // 403 PASSWORD_CHANGE_REQUIRED, not a body error, and records nothing). The route's own check in its
+    // transaction stays the second line. Costs one short transaction per manual request.
     if (this.reflector.getAllAndOverride<boolean | undefined>(MANUAL_TENANT_TX_KEY, targets)) {
-      if (gate.access !== 'write' && gate.access !== 'export') return next.handle();
       return from(
         (async () => {
-          const refusal = await this.prisma.runInTenant(partial, (db) => TenantSessionCheck.verifyCommitting(db, auth, gate));
+          const refusal = await this.prisma.runInTenant(partial, (db) =>
+            TenantSessionCheck.verifyCommitting(db, auth, gate, options),
+          );
           if (refusal) throw refusal;
           return firstValueFrom(next.handle(), { defaultValue: undefined });
         })(),
@@ -54,7 +65,7 @@ export class TenantTransactionInterceptor implements NestInterceptor {
           async (db) => {
             // A refusal is returned, not thrown, so the transaction commits the subscription's
             // write-through (an expired trial's first request records READ_ONLY), then refuses.
-            const refusal = await TenantSessionCheck.verifyCommitting(db, auth, gate);
+            const refusal = await TenantSessionCheck.verifyCommitting(db, auth, gate, options);
             if (refusal) return { refusal };
             // Held open across the handler; responses are buffered, not streamed.
             // defaultValue: a 204 handler emits a value, but be safe on empty streams.

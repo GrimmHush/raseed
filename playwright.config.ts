@@ -73,7 +73,11 @@ export default defineConfig({
         // already on :3000 (reuseExistingServer, true outside CI) these values are
         // whatever that process booted with -- if the browser suite ever fails with
         // a 429, restart the API before looking anywhere else.
-        AUTH_LOGIN_RATE_LIMIT: '50',
+        //
+        // M8: every user the flows seed now changes its temporary password through the API (a login and a
+        // change-password call, both on the login bucket, Ruling T9-a), so the seeding of m2 to m6 makes
+        // well over 50 login-bucket hits inside one 60-second window: the login limit is 200 here.
+        AUTH_LOGIN_RATE_LIMIT: '200',
         AUTH_LOGIN_RATE_TTL: '60',
         AUTH_SIGNUP_RATE_LIMIT: '50',
         AUTH_SIGNUP_RATE_TTL: '60',

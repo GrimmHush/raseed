@@ -8,15 +8,24 @@ export interface PlanSeed {
   maxProjects: number | null;
   seatsPerProject: number;
   extraSeatPriceKes: number;
+  extraProjectPriceKes: number;
+  /** USD reference prices, whole dollars, display only (M8 R6). */
+  monthlyPriceUsd: number;
+  annualPriceUsd: number;
+  extraSeatPriceUsd: number;
+  extraProjectPriceUsd: number;
 }
 
 const EXTRA_SEAT_KES = 2_000;
+const EXTRA_PROJECT_KES = 5_000;
+const EXTRA_SEAT_USD = 15;
+const EXTRA_PROJECT_USD = 40;
 
 /** HANDOVER section 5. Annual is ten times monthly for every plan. */
 export const PLANS: PlanSeed[] = [
-  { id: PlanId.BASIC, monthlyPriceKes: 10_000, annualPriceKes: 100_000, maxProjects: 1, seatsPerProject: SEATS_PER_PROJECT, extraSeatPriceKes: EXTRA_SEAT_KES },
-  { id: PlanId.PROFESSIONAL, monthlyPriceKes: 18_000, annualPriceKes: 180_000, maxProjects: 3, seatsPerProject: SEATS_PER_PROJECT, extraSeatPriceKes: EXTRA_SEAT_KES },
-  { id: PlanId.ENTERPRISE, monthlyPriceKes: 30_000, annualPriceKes: 300_000, maxProjects: null, seatsPerProject: SEATS_PER_PROJECT, extraSeatPriceKes: EXTRA_SEAT_KES },
+  { id: PlanId.BASIC, monthlyPriceKes: 10_000, annualPriceKes: 100_000, maxProjects: 1, seatsPerProject: SEATS_PER_PROJECT, extraSeatPriceKes: EXTRA_SEAT_KES, extraProjectPriceKes: EXTRA_PROJECT_KES, monthlyPriceUsd: 75, annualPriceUsd: 750, extraSeatPriceUsd: EXTRA_SEAT_USD, extraProjectPriceUsd: EXTRA_PROJECT_USD },
+  { id: PlanId.PROFESSIONAL, monthlyPriceKes: 18_000, annualPriceKes: 180_000, maxProjects: 3, seatsPerProject: SEATS_PER_PROJECT, extraSeatPriceKes: EXTRA_SEAT_KES, extraProjectPriceKes: EXTRA_PROJECT_KES, monthlyPriceUsd: 140, annualPriceUsd: 1400, extraSeatPriceUsd: EXTRA_SEAT_USD, extraProjectPriceUsd: EXTRA_PROJECT_USD },
+  { id: PlanId.ENTERPRISE, monthlyPriceKes: 30_000, annualPriceKes: 300_000, maxProjects: 5, seatsPerProject: SEATS_PER_PROJECT, extraSeatPriceKes: EXTRA_SEAT_KES, extraProjectPriceKes: EXTRA_PROJECT_KES, monthlyPriceUsd: 230, annualPriceUsd: 2300, extraSeatPriceUsd: EXTRA_SEAT_USD, extraProjectPriceUsd: EXTRA_PROJECT_USD },
 ];
 
 export async function seedPlans(prisma: PrismaClient): Promise<void> {

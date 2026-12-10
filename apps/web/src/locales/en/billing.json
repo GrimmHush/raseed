@@ -51,6 +51,7 @@
     "ANNUAL": "Annual"
   },
   "kes": "KES {{amount}}",
+  "usdApprox": "≈ ${{amount}}",
   "table": {
     "title": "Plans",
     "plan": "Plan",
@@ -59,6 +60,7 @@
     "projects": "Projects",
     "seats": "Seats per project",
     "extraSeat": "Extra seat",
+    "extraProject": "Extra project",
     "unlimited": "Unlimited",
     "current": "Current plan",
     "actions": "Actions"
@@ -83,6 +85,9 @@
     "seatsTitle_one": "Buy {{count}} extra seat for {{name}}",
     "seatsTitle_other": "Buy {{count}} extra seats for {{name}}",
     "seatsAmount": "Cost for the rest of this period: {{amount}}",
+    "projectsTitle_one": "Buy {{count}} extra project",
+    "projectsTitle_other": "Buy {{count}} extra projects",
+    "projectsAmount": "Cost for the rest of this period: {{amount}}",
     "confirm": "Confirm and create invoice",
     "dismiss": "Cancel"
   },
@@ -100,6 +105,23 @@
     "buy": "Buy",
     "buyLabel": "Buy extra seats for {{name}}",
     "qtyInvalid": "Enter a whole number from 1 to {{max}}."
+  },
+  "extraProjects": {
+    "title": "Extra projects",
+    "price": "An extra project costs {{price}} per project per month.",
+    "purchased": "{{n}} purchased",
+    "trialNote": "During the trial you choose how many extra projects you want, free of charge. After the trial they are bought and added to each renewal.",
+    "qty": "Extra projects to buy",
+    "buy": "Buy",
+    "buyLabel": "Buy extra projects",
+    "qtyInvalid": "Enter a whole number from 1 to {{max}}.",
+    "setLabel": "Number of extra projects",
+    "save": "Save",
+    "setInvalid": "Enter a whole number from 0 to {{max}}.",
+    "lowerLabel": "Lower the number of extra projects",
+    "lower": "Lower",
+    "lowerNote": "You can lower the number at any time while your active projects still fit.",
+    "lowerInvalid": "Enter a whole number from 0 to {{max}}. To add more, buy them while your subscription is active."
   },
   "invoices": {
     "title": "Invoices",

@@ -8,7 +8,7 @@ import { Landing } from './Landing';
 function mockAuth(notice: string | null = null) {
   vi.spyOn(auth, 'useAuth').mockReturnValue({
     session: null, loading: false, restoring: false, offline: false, notice,
-    signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(),
+    signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(), acceptSession: vi.fn(),
   } as unknown as ReturnType<typeof auth.useAuth>);
 }
 
@@ -31,6 +31,13 @@ describe('Landing', () => {
     const login = within(bar).getByRole('link', { name: 'Log in' });
     expect(pricing.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(toggle.compareDocumentPosition(login) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it.each(['en', 'ar'] as const)('shows no KES amount anywhere on the page, hero preview included (%s)', async (lng) => {
+    await setLocale(lng);
+    const { container } = renderLanding();
+    expect(container.textContent).not.toMatch(/KES|شلن/);
+    expect(container.textContent).toContain('1,240');
   });
 
   it('links the trial buttons to signup and log in to login', () => {

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
 import { COMPANY_WIDE_ROLES, CustomFieldEntity, formatInt, formatMoney, formatQty, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
 import { useApi, type CardRow, type ItemCard as ItemCardData, type ItemDetail, type Project } from '../api/queries';
-import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
+import { useAuth, useCompanyCurrency, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { useCanWrite } from '../auth/useSubscription';
 import { AppShell } from '../components/shell/AppShell';
@@ -81,6 +81,7 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
   const { t, i18n } = useTranslation('movements');
   const { session } = useAuth();
   const timeZone = useCompanyTimeZone();
+  const currency = useCompanyCurrency();
   const api = useApi();
   const { forError } = useErrorText();
   const locale = i18n.language as LocaleValue;
@@ -221,7 +222,7 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
         <>
           <section aria-label={t('card.balance')} className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <Figure label={t('card.qtyOnHand')} testId="balance-qty" value={formatQty(data.balance.qty, locale)} unit={item.unit} />
-            <Figure label={t('card.value')} testId="balance-value" value={formatMoney(data.balance.value, locale)} unit={t('common:currency.kes')} />
+            <Figure label={t('card.value')} testId="balance-value" value={formatMoney(data.balance.value, locale)} unit={t(`common:currency.${currency}`)} />
             <Figure label={t('card.avgCost')} testId="balance-avg" value={formatMoney(data.balance.avgCost, locale)} />
             {from && (
               <>

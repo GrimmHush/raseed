@@ -4,6 +4,7 @@ import arAuth from '../apps/web/src/locales/ar/auth.json' with { type: 'json' };
 import arCommon from '../apps/web/src/locales/ar/common.json' with { type: 'json' };
 import arMovements from '../apps/web/src/locales/ar/movements.json' with { type: 'json' };
 import arReports from '../apps/web/src/locales/ar/reports.json' with { type: 'json' };
+import { settleTemporaryPassword } from './temporary-password.ts';
 
 // M3b's flow end to end, in Arabic, against the built bundle (playwright.config.ts): MANAGEMENT
 // opens the dashboard (the stock value tile and the most-requested chart), runs the stock on hand
@@ -77,7 +78,8 @@ async function seed(): Promise<Seeded> {
         await api.post('/users', { headers: founder, data: { name: `M3b ${slug}`, email, role, homeProjectId: projectId } }),
         201,
       );
-      return { email, password: created.temporaryPassword };
+      // M8: the temporary password must change before the API admits anything else.
+      return { email, password: await settleTemporaryPassword(api, email, created.temporaryPassword, `e2e-settle-${stamp}-${slug}`) };
     };
     const storekeeper = await user('sk', 'STOREKEEPER');
     const storesManager = await user('stores', 'STORES_MANAGER');

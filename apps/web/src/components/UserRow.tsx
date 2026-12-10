@@ -22,10 +22,12 @@ interface Props {
   onUpdate: (user: User, changes: UserChanges) => Promise<boolean>;
   onDeactivate: (user: User) => Promise<boolean>;
   onReactivate: (user: User) => Promise<boolean>;
+  /** M8 Task 10 (R8): asks for a temporary password for this user (the page confirms first). */
+  onResetPassword: (user: User) => void;
 }
 
 /** One user: name, role, contact, and for MANAGEMENT the edit / deactivate / reactivate controls. */
-export function UserRow({ user, projects, canManage, fallbackProjectId, busy, onUpdate, onDeactivate, onReactivate }: Props) {
+export function UserRow({ user, projects, canManage, fallbackProjectId, busy, onUpdate, onDeactivate, onReactivate, onResetPassword }: Props) {
   const { t } = useTranslation(['settings', 'common']);
   const [draft, setDraft] = useState<{ role: RoleValue; homeProjectId: string } | null>(null);
 
@@ -63,7 +65,7 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
           </p>
         </div>
         {canManage && !draft && (
-          <div className="flex gap-1">
+          <div className="flex flex-wrap gap-1">
             <Button
               variant="ghost"
               writes
@@ -97,6 +99,16 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
                 {t('settings:users.reactivate')}
               </Button>
             )}
+            <Button
+              variant="ghost"
+              writes
+              className="min-h-11"
+              disabled={busy}
+              aria-label={t('settings:users.resetPasswordFor', { name: user.name })}
+              onClick={() => onResetPassword(user)}
+            >
+              {t('settings:users.reset.action')}
+            </Button>
           </div>
         )}
       </div>
