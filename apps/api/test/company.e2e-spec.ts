@@ -58,6 +58,7 @@ describe('/company', () => {
     expect(res.body).toEqual({
       name: 'Coastal Builders',
       timezone: DEFAULT_TIMEZONE,
+      currency: 'KES',
       backdateLimitDays: 7,
       expiryAlertDays: DEFAULT_EXPIRY_ALERT_DAYS,
       transferOverdueDays: DEFAULT_TRANSFER_OVERDUE_DAYS,
@@ -147,6 +148,59 @@ describe('/company', () => {
       const issued = await http().post('/movements/issue').set(hdr).send({ projectId, itemId, qty: '1', floor: '3', occurredAt: ago(3_600_000) }).expect(201);
       const row = await ctx.owner.movement.findUniqueOrThrow({ where: { id: issued.body.id } });
       expect(row.floor).toBe('3');
+    });
+  });
+
+  describe('currency (M8 R7)', () => {
+    async function oneMovement() {
+      const project = await ctx.owner.project.create({ data: { companyId, name: 'Site C' } });
+      const category = await ctx.owner.category.create({ data: { companyId, nameEn: 'Cement' } });
+      const item = await ctx.owner.item.create({ data: { companyId, code: 'CEM', nameEn: 'Cement', categoryId: category.id, unit: 'bag' } });
+      const user = await ctx.owner.user.findFirstOrThrow({ where: { companyId } });
+      await ctx.owner.movement.create({
+        data: { companyId, projectId: project.id, itemId: item.id, type: 'RECEIPT', direction: 'IN', qty: '5', unitPrice: '1', occurredAt: new Date(), createdById: user.id },
+      });
+    }
+
+    it('changes on a company with no movements; login, /me and the sync reference carry it; audited', async () => {
+      const res = await patch({ currency: 'EGP' }).expect(200);
+      expect(res.body.currency).toBe('EGP');
+      expect((await get().expect(200)).body.currency).toBe('EGP');
+      const login = await http().post('/auth/login').send({ identifier: 'founder@example.com', password: PASSWORD, deviceId: 'device-2' }).expect(200);
+      expect(login.body.company.currency).toBe('EGP');
+      const auth = { authorization: `Bearer ${login.body.accessToken}` };
+      expect((await http().get('/me').set(auth).expect(200)).body.company.currency).toBe('EGP');
+      expect((await http().get('/sync/reference').set(auth).expect(200)).body.company.currency).toBe('EGP');
+      const audit = await ctx.owner.auditLog.findFirstOrThrow({ where: { companyId, action: 'COMPANY_UPDATED' } });
+      expect(audit).toMatchObject({ before: { currency: 'KES' }, after: { currency: 'EGP' } });
+    });
+
+    it('signup returns KES for a new company', async () => {
+      const res = await http().post('/auth/signup').send({ companyName: 'Other Co', name: 'Other Owner', email: 'o@example.com', password: PASSWORD, locale: 'en' }).expect(201);
+      expect(res.body.company.currency).toBe('KES');
+    });
+
+    it('is refused 409 CURRENCY_LOCKED with the movement count once a movement exists, and stays unchanged', async () => {
+      await oneMovement();
+      const res = await patch({ currency: 'TRY' }).expect(409);
+      expect(res.body).toMatchObject({ code: ERROR_CODES.CURRENCY_LOCKED, details: { movements: 1 } });
+      expect((await get().expect(200)).body.currency).toBe('KES');
+      // Other settings still save, and re-sending the current currency is not a change.
+      await patch({ currency: 'KES', expiryAlertDays: 20 }).expect(200);
+    });
+
+    it('refuses a currency outside the set with 422', async () => {
+      await patch({ currency: 'EUR' }).expect(422);
+    });
+
+    it('is MANAGEMENT only', async () => {
+      await patch({ currency: 'EGP' }, await tokenFor('STORES_MANAGER')).expect(403);
+      await patch({ currency: 'EGP' }, await tokenFor('STOREKEEPER')).expect(403);
+      expect((await get().expect(200)).body.currency).toBe('KES');
+    });
+
+    it('the database CHECK refuses a currency outside the set', async () => {
+      await expect(ctx.owner.$executeRaw`UPDATE companies SET currency = 'EUR' WHERE id = ${companyId}::uuid`).rejects.toThrow();
     });
   });
 });

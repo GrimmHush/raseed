@@ -28,7 +28,7 @@ function fixture(overrides: Partial<ReportResult> & Pick<PrintableReport, 'compa
   };
 }
 
-const ctx = { companyName: 'شركة & أبناؤه', timezone: 'Africa/Nairobi' };
+const ctx = { companyName: 'شركة & أبناؤه', timezone: 'Africa/Nairobi', currency: 'EGP' as const };
 
 describe('PDF report template (D-033)', () => {
   it('Arabic: dir="rtl", lang="ar", the embedded font as a data URL, and no remote URL', () => {
@@ -103,6 +103,12 @@ describe('PDF report template (D-033)', () => {
     expect(html).toMatch(/<tr class="total">[\s\S]*الإجمالي/);
     expect(html).toContain('مؤقت');
     expect(html).toContain('ملاحظة');
+  });
+
+  it('names the company currency next to the generated stamp, in the report language', () => {
+    expect(renderReportHtml(fixture(), ctx)).toMatch(/تاريخ الإنشاء[\s\S]*العملة: جنيه/);
+    expect(renderReportHtml(fixture({ locale: 'en' }), { ...ctx, currency: 'TRY' })).toContain('Currency: TRY');
+    expect(renderReportHtml(fixture(), { ...ctx, currency: 'KES' })).toContain('العملة: شلن');
   });
 
   it('number columns align to the end edge (logical alignment)', () => {

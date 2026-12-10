@@ -111,6 +111,8 @@ model Company {
   backdateLimitDays   Int      @default(7)
   /// D-024: the IANA zone every server-computed day is read in (back-dating, the card window, alerts).
   timezone            String   @default("Africa/Nairobi") @db.VarChar(64)
+  /// M8 R7: the label the company's amounts carry (KES|EGP|TRY|USD, CHECK in SQL). Changes only while it has no movements.
+  currency            String   @default("KES") @db.VarChar(3)
   /// How many days ahead EXPIRY_SOON looks.
   expiryAlertDays     Int      @default(30)
   /// How long a DISPATCHED transfer may sit before TRANSFER_OVERDUE.

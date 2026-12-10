@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { CurrencyValue } from '@raseed/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { BrowserPool } from './pdf/browser-pool';
 import { DeferredFile } from './pdf/after-commit';
@@ -17,8 +18,8 @@ export class PdfRenderer {
   ) {}
 
   async prepare(report: PrintableReport, filename: string): Promise<DeferredFile> {
-    const company = await this.prisma.db.company.findFirstOrThrow({ select: { name: true, timezone: true } });
-    const html = renderReportHtml(report, { companyName: company.name, timezone: company.timezone });
+    const company = await this.prisma.db.company.findFirstOrThrow({ select: { name: true, timezone: true, currency: true } });
+    const html = renderReportHtml(report, { companyName: company.name, timezone: company.timezone, currency: company.currency as CurrencyValue });
     const landscape = isLandscape(report);
     return new DeferredFile(() => this.pool.render(html, { landscape }), {
       'Content-Type': 'application/pdf',

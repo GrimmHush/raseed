@@ -60,7 +60,7 @@ function reference(overrides: Partial<SyncReference> = {}, asOf = new Date().toI
   return {
     asOf,
     writable: true,
-    company: { name: 'X', timezone: 'Asia/Riyadh', backdateLimitDays: 3, hiddenIssueFields: [] },
+    company: { name: 'X', timezone: 'Asia/Riyadh', currency: 'KES', backdateLimitDays: 3, hiddenIssueFields: [] },
     projects: [],
     projectLists: {},
     items: [],

@@ -197,6 +197,11 @@ export const TRANSFER_SHORT_ALERT_DAYS = 30;
 export const DEFAULT_EXPIRY_ALERT_DAYS = 30;
 /** Company default for how long a DISPATCHED transfer may sit before TRANSFER_OVERDUE. */
 export const DEFAULT_TRANSFER_OVERDUE_DAYS = 3;
+/** M8 R7: the company currency, a display label only (no conversion); billing stays KES. */
+export const Currency = { KES: 'KES', EGP: 'EGP', TRY: 'TRY', USD: 'USD' } as const;
+export type CurrencyValue = (typeof Currency)[keyof typeof Currency];
+export const CURRENCIES: readonly CurrencyValue[] = [Currency.KES, Currency.EGP, Currency.TRY, Currency.USD];
+export const DEFAULT_CURRENCY: CurrencyValue = Currency.KES;
 /** Company timezone assigned until a company sets its own. */
 export const DEFAULT_TIMEZONE = 'Africa/Nairobi';
 

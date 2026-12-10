@@ -161,7 +161,7 @@ describe('sync reference snapshot', () => {
 
     const snap = await snapshot(a.skA);
     expect(Date.parse(snap.asOf)).toBeGreaterThan(Date.now() - 60_000);
-    expect(snap.company).toEqual({ name: 'Company a', timezone: 'Africa/Nairobi', backdateLimitDays: 3, hiddenIssueFields: ['apartment'] });
+    expect(snap.company).toEqual({ name: 'Company a', timezone: 'Africa/Nairobi', currency: 'KES', backdateLimitDays: 3, hiddenIssueFields: ['apartment'] });
     expect(snap.projects.map((p) => p.id)).toEqual([a.projectA]);
     expect(Object.keys(snap.projectLists)).toEqual([a.projectA]);
     expect(snap.projectLists[a.projectA]).toEqual((await get(`/projects/${a.projectA}/lists`, a.skA).expect(200)).body);

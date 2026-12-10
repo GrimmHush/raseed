@@ -18,7 +18,7 @@ const session = {
 const snapshot = {
   asOf: new Date().toISOString(),
   writable: true,
-  company: { name: 'X', timezone: 'Asia/Riyadh', backdateLimitDays: 3, hiddenIssueFields: [] },
+  company: { name: 'X', timezone: 'Asia/Riyadh', currency: 'KES', backdateLimitDays: 3, hiddenIssueFields: [] },
   projects: [], projectLists: {}, items: [], customFields: [], balances: [], returnableIssues: [], incomingTransfers: [],
 };
 

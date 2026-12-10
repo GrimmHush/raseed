@@ -70,6 +70,16 @@ describe('renderExcel', () => {
     expect(String(ws.getRow(7).getCell(1).value)).toContain('مؤقت');
   });
 
+  it('names the company currency once at the end of the report, in the report language', async () => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await renderExcel({ ...base, locale: 'ar' }, { currency: 'EGP' })) as unknown as ArrayBuffer);
+    const ws = wb.worksheets[0]!;
+    expect(ws.getRow(ws.rowCount).getCell(1).value).toBe('العملة: جنيه');
+    const en = new ExcelJS.Workbook();
+    await en.xlsx.load((await renderExcel(base, { currency: 'USD' })) as unknown as ArrayBuffer);
+    expect(en.worksheets[0]!.getRow(en.worksheets[0]!.rowCount).getCell(1).value).toBe('Currency: USD');
+  });
+
   it('renders one sheet per section, rows in the server order, totals once', async () => {
     const r: ReportResult = {
       ...base,

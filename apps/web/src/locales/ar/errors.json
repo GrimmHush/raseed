@@ -38,6 +38,7 @@
   "TRANSFER_NOT_IN_TRANSIT": "لم يعد هذا التحويل قيد الشحن.",
   "TRANSFER_LINES_MISMATCH": "البنود المستلمة لا تطابق البنود المرسلة.",
   "PROJECT_HAS_TRANSFERS_IN_TRANSIT": "لدى هذا المشروع تحويلات قيد الشحن. استلمها أو ألغها أولاً.",
+  "CURRENCY_LOCKED": "لا يمكن تغيير العملة بعد تسجيل أول حركة.",
   "INVALID_TIMEZONE": "المنطقة الزمنية غير معروفة.",
   "PROJECT_LIST_VALUE_TAKEN": "هذه القيمة موجودة بالفعل في القائمة.",
   "TAG_NOT_IN_PROJECT_LIST": "هذه القيمة غير موجودة في قائمة المشروع.",

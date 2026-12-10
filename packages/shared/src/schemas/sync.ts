@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CustomFieldEntity, CustomFieldType, ProjectStatus, TransferStatus } from '../enums';
+import { Currency, CustomFieldEntity, CustomFieldType, ProjectStatus, TransferStatus, type CurrencyValue } from '../enums';
 import { receiveTransferSchema } from './transfer';
 
 /** D-044: the most commands one `POST /sync/commands` accepts. More is 422 SYNC_BATCH_TOO_LARGE. */
@@ -137,7 +137,7 @@ export const syncReferenceSchema = z
     /** D-049: false in READ_ONLY and CANCELLED. Offline entry is disabled then; the server refuses each command. */
     writable: z.boolean(),
     company: z
-      .object({ name: z.string(), timezone: z.string(), backdateLimitDays: z.number().int(), hiddenIssueFields: z.array(z.string()) })
+      .object({ name: z.string(), timezone: z.string(), currency: z.enum(Object.values(Currency) as [CurrencyValue, ...CurrencyValue[]]), backdateLimitDays: z.number().int(), hiddenIssueFields: z.array(z.string()) })
       .strict(),
     projects: z.array(
       z
