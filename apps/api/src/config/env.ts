@@ -7,6 +7,19 @@ function isSenderAddress(value: string): boolean {
   return email.safeParse(named ? named[1] : value.trim()).success;
 }
 
+const SENTRY_DSN_MESSAGE = 'must look like https://<public-key>@<host>/<project-id>';
+
+/** A Sentry DSN: http(s), a public key as the user, a host, and a project id path. Never echoed: it is a credential. */
+function isSentryDsn(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  return (url.protocol === 'https:' || url.protocol === 'http:') && url.username !== '' && url.hostname !== '' && /^\/(?:.+\/)?\d+$/.test(url.pathname);
+}
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -17,6 +30,16 @@ const envSchema = z
      * NODE_ENV=test so the suites stay quiet; resolved in `buildPinoHttpOptions`.
      */
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
+
+    /**
+     * Error tracking (M9, checklist 16). Unset (or empty): off, and production boot is unaffected. A
+     * DSN is `https://<public-key>@<host>/<project-id>`; the EU project's host is *.ingest.de.sentry.io.
+     */
+    SENTRY_DSN: z.preprocess((v) => (v === '' ? undefined : v), z.string().refine(isSentryDsn, SENTRY_DSN_MESSAGE).optional()),
+    /** The Sentry environment tag. Unset: NODE_ENV. */
+    SENTRY_ENVIRONMENT: z.preprocess((v) => (v === '' ? undefined : v), z.string().max(64).optional()),
+    /** The release Sentry groups errors under. Railway sets it to the deployed commit; unset: `dev`. */
+    RAILWAY_GIT_COMMIT_SHA: z.preprocess((v) => (v === '' ? undefined : v), z.string().max(64).optional()),
 
     /**
      * Number of reverse-proxy hops whose X-Forwarded-For to trust (Express

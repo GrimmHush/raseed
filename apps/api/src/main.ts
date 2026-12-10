@@ -1,3 +1,5 @@
+// First, so error tracking is in place before anything else loads. A no-op without SENTRY_DSN.
+import './instrument';
 import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';

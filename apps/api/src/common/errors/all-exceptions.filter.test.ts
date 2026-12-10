@@ -1,16 +1,17 @@
-import { ArgumentsHost, HttpStatus, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
+import { ArgumentsHost, BadRequestException, HttpException, HttpStatus, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
 import { z } from 'zod';
 import { ERROR_CODES } from '@raseed/shared';
 import { AllExceptionsFilter } from './all-exceptions.filter';
 import { DomainException } from './domain.exception';
+import type { ErrorReporter } from './error-reporter';
 
-function hostFor(url = '/x') {
+function hostFor(url = '/x', auth?: { cid: string; sub: string }) {
   const json = jest.fn();
   const status = jest.fn().mockReturnValue({ json });
   const host = {
     switchToHttp: () => ({
       getResponse: () => ({ status }),
-      getRequest: () => ({ requestId: 'req-1', method: 'POST', url }),
+      getRequest: () => ({ requestId: 'req-1', method: 'POST', url, auth, route: { path: '/x' }, baseUrl: '' }),
     }),
   } as unknown as ArgumentsHost;
   return { host, status, json };
@@ -19,10 +20,12 @@ function hostFor(url = '/x') {
 describe('AllExceptionsFilter', () => {
   let filter: AllExceptionsFilter;
   let logger: { error: jest.Mock; warn: jest.Mock };
+  let reporter: { report: jest.Mock };
 
   beforeEach(() => {
     logger = { error: jest.fn(), warn: jest.fn() };
-    filter = new AllExceptionsFilter(logger as never);
+    reporter = { report: jest.fn() };
+    filter = new AllExceptionsFilter(logger as never, reporter as ErrorReporter);
   });
 
   it('renders a DomainException as its stable code', () => {
@@ -107,5 +110,38 @@ describe('AllExceptionsFilter', () => {
     const { host } = hostFor();
     filter.catch(new DomainException(ERROR_CODES.INVALID_CREDENTIALS, HttpStatus.UNAUTHORIZED), host);
     expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  describe('error reporting', () => {
+    it('reports an unknown error with the request id, company, user, route and method', () => {
+      const { host } = hostFor('/x?email=a@b.c', { cid: 'co-1', sub: 'us-1' });
+      const boom = new Error('boom');
+      filter.catch(boom, host);
+      expect(reporter.report).toHaveBeenCalledTimes(1);
+      expect(reporter.report).toHaveBeenCalledWith(boom, {
+        requestId: 'req-1', companyId: 'co-1', userId: 'us-1', route: '/x', method: 'POST',
+      });
+    });
+
+    it.each([
+      ['a DomainException', new DomainException(ERROR_CODES.SEAT_LIMIT, HttpStatus.CONFLICT)],
+      ['a 400', new BadRequestException()],
+      ['a 401', new DomainException(ERROR_CODES.INVALID_CREDENTIALS, HttpStatus.UNAUTHORIZED)],
+      ['a 429', new HttpException('slow down', HttpStatus.TOO_MANY_REQUESTS)],
+      ['a 404', new NotFoundException()],
+    ])('does not report %s', (_name, err) => {
+      filter.catch(err, hostFor().host);
+      expect(reporter.report).not.toHaveBeenCalled();
+    });
+
+    it('still answers 500 when the reporter throws', () => {
+      reporter.report.mockImplementation(() => {
+        throw new Error('sentry down');
+      });
+      const { host, status, json } = hostFor();
+      expect(() => filter.catch(new Error('boom'), host)).not.toThrow();
+      expect(status).toHaveBeenCalledWith(HttpStatus.INTERNAL_SERVER_ERROR);
+      expect(json).toHaveBeenCalledWith({ code: 'INTERNAL' });
+    });
   });
 });
