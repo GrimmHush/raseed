@@ -23,12 +23,12 @@ pg_db_name() {
 
 # pgrun <url> <shell command>: runs the command in the image with $DATABASE_URL set to the url.
 # stdin and stdout pass straight through (a custom-format dump streams in and out that way).
-# Any of OWNER_PASSWORD APP_PASSWORD AUTH_PASSWORD PLATFORM_PASSWORD set in the environment are
+# Any of OWNER_PASSWORD APP_PASSWORD AUTH_PASSWORD PLATFORM_PASSWORD BACKUP_PASSWORD set in the environment are
 # passed on, by name only.
 pgrun() {
   local url=$1 cmd=$2
   local envargs=(-e DATABASE_URL) v
-  for v in OWNER_PASSWORD APP_PASSWORD AUTH_PASSWORD PLATFORM_PASSWORD; do
+  for v in OWNER_PASSWORD APP_PASSWORD AUTH_PASSWORD PLATFORM_PASSWORD BACKUP_PASSWORD; do
     if [ -n "${!v:-}" ]; then envargs+=(-e "$v"); fi
   done
   DATABASE_URL=$(pg_url "$url") docker run --rm -i --add-host=host.docker.internal:host-gateway \

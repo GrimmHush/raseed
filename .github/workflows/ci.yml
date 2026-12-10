@@ -362,5 +362,7 @@ jobs:
         run: docker build -f apps/api/Dockerfile -t raseed-api:ci .
       - name: web image (Caddy serving the PWA)
         run: docker build -f apps/web/Dockerfile -t raseed-web:ci .
+      - name: ops image (backup and synthetic cron jobs; tested locally by scripts/ops-job-test.sh)
+        run: docker build -f docker/ops/Dockerfile -t raseed-ops:ci .
       - name: Image sizes
         run: docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep ':ci '
