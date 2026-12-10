@@ -245,7 +245,7 @@ const ar: ReportLabels = {
     value: 'القيمة',
     minQty: 'الحد الأدنى',
     belowMin: 'أقل من الحد الأدنى',
-    inTransitQty: 'قيد النقل',
+    inTransitQty: 'قيد الشحن',
     category: 'الفئة',
     rank: 'الترتيب',
     issues: 'عدد مرات الصرف',
@@ -318,7 +318,7 @@ const ar: ReportLabels = {
       LOST: 'مفقود',
     },
     transferStatus: {
-      DISPATCHED: 'قيد النقل',
+      DISPATCHED: 'قيد الشحن',
       RECEIVED: 'تم الاستلام',
       PARTIALLY_RECEIVED: 'استلام جزئي',
       CANCELLED: 'ملغى',
