@@ -1,0 +1,129 @@
+import { useState, type FormEvent } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
+import { ERROR_CODES, changePasswordSchema } from '@raseed/shared';
+import { ApiError } from '../api/client';
+import { useApi } from '../api/queries';
+import { useAuth } from '../auth/AuthProvider';
+import { useErrorText } from '../auth/formErrors';
+import { AuthScreen } from '../components/AuthScreen';
+import { SignOutButton } from '../components/SignOutButton';
+import { AppShell } from '../components/shell/AppShell';
+import { Alert } from '../components/ui/Alert';
+import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { Field } from '../components/ui/Field';
+import { Input } from '../components/ui/Input';
+import { PageHeader } from '../components/ui/PageHeader';
+
+type FieldName = 'currentPassword' | 'newPassword' | 'confirmPassword';
+
+/**
+ * M8 Task 10: the signed-in user's own password change, at /account/password.
+ *
+ * - Forced (the session's `mustChangePassword`, a temporary password from MANAGEMENT): every other screen
+ *   redirects here (RequireAuth), so it is a frame of its own with no navigation, only the language toggle
+ *   and sign-out, both of which the server still allows.
+ * - Chosen (the top bar's link): the same form inside the app frame.
+ *
+ * Success answers like login: the new token is taken as the session (other devices are signed out, R10),
+ * and the user goes home. The sync engine, held back while the flag was set, starts again (OfflineProvider).
+ */
+export function ChangePassword() {
+  const { t } = useTranslation(['auth', 'common']);
+  const { session, offline } = useAuth();
+  const forced = session?.user.mustChangePassword === true;
+
+  const form = <ChangePasswordForm forced={forced} offline={offline} />;
+
+  if (forced) {
+    return (
+      <AuthScreen
+        title={t('auth:changePassword.titleForced')}
+        subtitle={t('auth:changePassword.forcedBody')}
+        footer={<SignOutButton />}
+      >
+        {form}
+      </AuthScreen>
+    );
+  }
+  return (
+    <AppShell>
+      <main className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-6">
+        <PageHeader title={t('auth:changePassword.title')} subtitle={t('auth:changePassword.signsOut')} />
+        <Card>{form}</Card>
+      </main>
+    </AppShell>
+  );
+}
+
+function ChangePasswordForm({ forced, offline }: { forced: boolean; offline: boolean }) {
+  const { t } = useTranslation(['auth', 'common']);
+  const { acceptSession } = useAuth();
+  const api = useApi();
+  const navigate = useNavigate();
+  const { forError, forIssues } = useErrorText();
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldName, string>>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFormError(null);
+    const data = new FormData(event.currentTarget);
+    const currentPassword = String(data.get('currentPassword') ?? '');
+    const newPassword = String(data.get('newPassword') ?? '');
+    const confirmPassword = String(data.get('confirmPassword') ?? '');
+
+    const parsed = changePasswordSchema.safeParse({ currentPassword, newPassword });
+    const errors: Partial<Record<FieldName, string>> = {};
+    if (!parsed.success) {
+      Object.assign(errors, forIssues(parsed.error.issues));
+      // The schema's "must differ" refinement carries no error code: it gets its own sentence.
+      if (parsed.error.issues.some((issue) => issue.path[0] === 'newPassword' && issue.code === 'custom')) {
+        errors.newPassword = t('auth:changePassword.sameAsCurrent');
+      }
+    }
+    if (newPassword !== confirmPassword) errors.confirmPassword = t('auth:changePassword.mismatch');
+    setFieldErrors(errors);
+    if (!parsed.success || Object.keys(errors).length > 0) return;
+
+    setBusy(true);
+    try {
+      const next = await api.changePassword(parsed.data);
+      acceptSession(next);
+      void navigate('/', { replace: true });
+    } catch (error) {
+      // A 401 that is the form's answer, not an expired session (authedFetch refreshes UNAUTHENTICATED only).
+      if (error instanceof ApiError && error.code === ERROR_CODES.WRONG_CURRENT_PASSWORD) {
+        setFieldErrors({ currentPassword: forError(error) });
+      } else {
+        setFormError(forError(error));
+      }
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={(e) => void onSubmit(e)} noValidate className="space-y-4">
+      {offline && <Alert tone="warning">{t('auth:changePassword.offline')}</Alert>}
+      {formError && <Alert>{formError}</Alert>}
+      <Field
+        id="currentPassword"
+        label={forced ? t('auth:changePassword.currentForced') : t('auth:changePassword.current')}
+        error={fieldErrors.currentPassword}
+      >
+        <Input name="currentPassword" type="password" autoComplete="current-password" required />
+      </Field>
+      <Field id="newPassword" label={t('auth:changePassword.new')} hint={t('auth:changePassword.newHint')} error={fieldErrors.newPassword}>
+        <Input name="newPassword" type="password" autoComplete="new-password" required />
+      </Field>
+      <Field id="confirmPassword" label={t('auth:changePassword.confirm')} error={fieldErrors.confirmPassword}>
+        <Input name="confirmPassword" type="password" autoComplete="new-password" required />
+      </Field>
+      <Button type="submit" loading={busy} disabled={offline} className="min-h-11 w-full">
+        {t('auth:changePassword.submit')}
+      </Button>
+    </form>
+  );
+}

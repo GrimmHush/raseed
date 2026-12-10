@@ -1,5 +1,7 @@
 import { useMemo, useRef } from 'react';
 import type {
+  ChangePasswordInput,
+  ResetPasswordResult,
   BillingPlan,
   BillingQuote,
   BillingQuoteQuery,
@@ -48,7 +50,7 @@ import type {
   UpdateItemInput,
   UpdateUserInput,
 } from '@raseed/shared';
-import { useAuth } from '../auth/AuthProvider';
+import { useAuth, type Session } from '../auth/AuthProvider';
 import { REQUEST_TIMEOUT_MS, withTimeout, type DownloadedFile, type FetchOptions } from './client';
 
 /** How a column's values are shown (D-030). The web formats; it never computes. */
@@ -624,6 +626,11 @@ export interface ReceiveTransferBody {
 export function createApi(fetcher: Fetcher) {
   return {
     me: () => fetcher<Me>('/me'),
+    /**
+     * M8 Task 9/10: the signed-in user's own change. Answers like login (a new token for this device; the
+     * refresh cookie is set by the same response); a wrong current password is 401 WRONG_CURRENT_PASSWORD.
+     */
+    changePassword: (input: ChangePasswordInput) => fetcher<Session>('/auth/change-password', json('POST', input)),
     // M6 billing (D-050 to D-052, D-054). The server decides every rule; these only send and receive.
     billingPlans: () => fetcher<{ plans: BillingPlan[] }>('/billing/plans'),
     billingSummary: () => fetcher<BillingSummary>('/billing/summary'),
@@ -666,6 +673,8 @@ export function createApi(fetcher: Fetcher) {
     // These two POST with no body and answer 201 (NestJS's POST default), with the same shape as an update.
     deactivateUser: (id: string) => fetcher<UserChange>(`/users/${id}/deactivate`, { method: 'POST' }),
     reactivateUser: (id: string) => fetcher<UserChange>(`/users/${id}/reactivate`, { method: 'POST' }),
+    /** M8 Task 9 (R8): MANAGEMENT's reset of another user. The temporary password is answered once, never stored here. */
+    resetUserPassword: (id: string) => fetcher<ResetPasswordResult>(`/users/${id}/reset-password`, { method: 'POST' }),
     listCategories: () => fetcher<Category[]>('/catalog/categories'),
     listItems: (params: ItemListParams = {}) => fetcher<ItemPage>(`/catalog/items${qs({ ...params })}`),
     getItem: (id: string) => fetcher<ItemDetail>(`/catalog/items/${id}`),

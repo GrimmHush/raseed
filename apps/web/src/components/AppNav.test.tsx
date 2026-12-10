@@ -13,7 +13,7 @@ function signInAs(role: string, authedFetch: ReturnType<typeof vi.fn> = vi.fn())
       company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
     },
     loading: false, restoring: false, offline: false, notice: null,
-    signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch, updateSessionCompany: vi.fn(),
+    signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch, updateSessionCompany: vi.fn(), acceptSession: vi.fn(),
   });
 }
 

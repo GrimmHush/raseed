@@ -18,6 +18,12 @@ interface SessionUser {
   role: string;
   locale: 'en' | 'ar';
   homeProjectId: string | null;
+  /**
+   * M8 Task 9/10: the password is a temporary one (set by MANAGEMENT at creation or reset). Until it is
+   * changed the server answers 403 PASSWORD_CHANGE_REQUIRED almost everywhere, so every screen sends the
+   * user to /account/password. Absent in a snapshot from before the flag existed: read as false.
+   */
+  mustChangePassword?: boolean;
 }
 interface SessionCompany {
   id: string;
@@ -69,6 +75,11 @@ interface AuthValue {
    * rather than after the next refresh.
    */
   updateSessionCompany: (patch: Partial<Pick<SessionCompany, 'name' | 'timezone' | 'currency'>>) => void;
+  /**
+   * M8 Task 10: takes the login-shaped answer of POST /auth/change-password (a new token for this device,
+   * the flag cleared) as the session. The refresh cookie was set by the same answer.
+   */
+  acceptSession: (next: Session) => void;
 }
 
 const AuthContext = createContext<AuthValue | null>(null);
@@ -80,6 +91,12 @@ function terminalNotice(error: unknown): SignedOutNotice | null {
     ? error.code
     : null;
 }
+
+/**
+ * M8 Task 9: the server's gate for a user who must change a temporary password. Keyed on the code, never
+ * on the 403 alone: a role the route does not admit is refused 403 FORBIDDEN first.
+ */
+const isPasswordGate = (error: unknown) => error instanceof ApiError && error.code === ERROR_CODES.PASSWORD_CHANGE_REQUIRED;
 
 const isNetwork = (error: unknown) => error instanceof ApiError && error.code === NETWORK_ERROR;
 
@@ -179,6 +196,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => { active = false; };
   }, [refreshSession, setOffline]);
 
+  /** A gated answer from any call: the session learns it must change the password (RequireAuth then redirects). */
+  const flagPasswordChange = useCallback(() => {
+    setSession((current) => (current && !current.user.mustChangePassword
+      ? { ...current, user: { ...current.user, mustChangePassword: true } }
+      : current));
+  }, []);
+
   /** B7: a replaced, inactive or expired session clears the snapshot and reference, keeping the outbox. */
   const endSession = useCallback((why: SignedOutNotice) => {
     setSession(null);
@@ -256,6 +280,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         } catch (error) {
           const why = terminalNotice(error);
           if (why) endSession(why);
+          if (isPasswordGate(error)) flagPasswordChange();
           throw error;
         }
       }
@@ -270,6 +295,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           endSession(terminal);
           throw error;
         }
+        if (isPasswordGate(error)) flagPasswordChange();
+        // Only an expired token is refreshed: a 401 WRONG_CURRENT_PASSWORD (change-password) is the form's answer.
         if (!(error instanceof ApiError) || error.code !== ERROR_CODES.UNAUTHENTICATED) throw error;
 
         // Access tokens last 15 minutes, so this is the normal case on a long
@@ -293,11 +320,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         } catch (retryError) {
           const why = terminalNotice(retryError);
           if (why) endSession(why);
+          if (isPasswordGate(retryError)) flagPasswordChange();
           throw retryError;
         }
       }
     },
-    [token, sessionUserId, reconnect, refreshSession, endSession],
+    [token, sessionUserId, reconnect, refreshSession, endSession, flagPasswordChange],
   );
 
   const logout = useCallback(async () => {
@@ -325,9 +353,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSession((current) => (current ? { ...current, company: { ...current.company, ...patch } } : current));
   }, []);
 
+  const acceptSession = useCallback((next: Session) => {
+    setNotice(null);
+    setSession(next);
+    setOffline(false);
+  }, [setOffline]);
+
   const value = useMemo<AuthValue>(
-    () => ({ session, loading, restoring, offline, notice, signup, login, logout, authedFetch, updateSessionCompany }),
-    [session, loading, restoring, offline, notice, signup, login, logout, authedFetch, updateSessionCompany],
+    () => ({ session, loading, restoring, offline, notice, signup, login, logout, authedFetch, updateSessionCompany, acceptSession }),
+    [session, loading, restoring, offline, notice, signup, login, logout, authedFetch, updateSessionCompany, acceptSession],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

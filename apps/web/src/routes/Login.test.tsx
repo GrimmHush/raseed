@@ -142,7 +142,7 @@ describe('Login', () => {
     await setLocale('en');
     vi.spyOn(auth, 'useAuth').mockReturnValue({
       session: null, loading: false, restoring: false, offline: false, notice,
-      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(),
+      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(), acceptSession: vi.fn(),
     });
     renderLogin();
     expect(await screen.findByRole('alert')).toHaveTextContent(text);
@@ -152,7 +152,7 @@ describe('Login', () => {
     vi.spyOn(auth, 'useAuth').mockReturnValue({
       session: { accessToken: 't', user: { id: 'u', name: 'Saif', role: 'MANAGEMENT', locale: 'en', homeProjectId: null }, company: { id: 'c', name: 'X', defaultLocale: 'en' } },
       loading: false, restoring: false, offline: false, notice: null,
-      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(),
+      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(), acceptSession: vi.fn(),
     } as unknown as ReturnType<typeof auth.useAuth>);
     render(
       <MemoryRouter initialEntries={['/login']}>
@@ -169,7 +169,7 @@ describe('Login', () => {
     await setLocale('en');
     vi.spyOn(auth, 'useAuth').mockReturnValue({
       session: null, loading: false, restoring: true, offline: false, notice: null,
-      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(),
+      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(), acceptSession: vi.fn(),
     });
     renderLogin();
     expect(await screen.findByRole('status', { name: 'Loading' })).toBeInTheDocument();

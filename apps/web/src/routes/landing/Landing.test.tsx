@@ -8,7 +8,7 @@ import { Landing } from './Landing';
 function mockAuth(notice: string | null = null) {
   vi.spyOn(auth, 'useAuth').mockReturnValue({
     session: null, loading: false, restoring: false, offline: false, notice,
-    signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(),
+    signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(), acceptSession: vi.fn(),
   } as unknown as ReturnType<typeof auth.useAuth>);
 }
 

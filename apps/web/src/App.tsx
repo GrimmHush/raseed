@@ -11,6 +11,7 @@ import { AssetDetail } from './routes/AssetDetail';
 import { Assets } from './routes/Assets';
 import { AuditLog } from './routes/AuditLog';
 import { CompanySettings } from './routes/CompanySettings';
+import { ChangePassword } from './routes/ChangePassword';
 import { CustomFieldsSettings } from './routes/CustomFieldsSettings';
 import { Catalog } from './routes/Catalog';
 import { HomeGate } from './routes/HomeGate';
@@ -42,6 +43,9 @@ export const appRoutes: RouteObject[] = [
   { path: '/signup', element: <Signup /> },
   { path: '/login', element: <Login /> },
   { path: '/', element: <HomeGate /> },
+  // M8 Task 10: every role's own password. While a temporary password must change, every other screen
+  // redirects here (RequireAuth); open offline too, where it says it needs a connection.
+  { path: '/account/password', element: <RequireAuth offlineOk passwordChange><ChangePassword /></RequireAuth> },
   {
     path: '/settings/projects',
     element: <RequireAuth><RequireRole roles={COMPANY_WIDE_ROLES}><Projects /></RequireRole></RequireAuth>,

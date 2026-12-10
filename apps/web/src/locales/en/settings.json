@@ -71,9 +71,9 @@
     "joins": "New users join {{name}}.",
     "password": {
       "title": "Temporary password for {{name}}",
-      "body": "Read this password to the new user or send it to them yourself. Raseed does not email it.",
+      "body": "Read this password to the user or send it to them yourself. Raseed does not email it. They choose their own password when they first sign in with it.",
       "wontShow": "This password will not be shown again.",
-      "lost": "If you lose it, deactivate this user and create the account again to get a new password.",
+      "lost": "If you lose it, reset this user's password to get a new one.",
       "copy": "Copy password",
       "copied": "Copied",
       "copyFailed": "Could not copy. Select the password and copy it by hand.",
@@ -82,7 +82,14 @@
     },
     "editFor": "Edit {{name}}",
     "deactivateFor": "Deactivate {{name}}",
-    "reactivateFor": "Reactivate {{name}}"
+    "reactivateFor": "Reactivate {{name}}",
+    "resetPasswordFor": "Reset password for {{name}}",
+    "reset": {
+      "action": "Reset password",
+      "title": "Reset the password for {{name}}?",
+      "body": "Their current password stops working and they are signed out on every device. You get a temporary password to give them, and they choose their own when they next sign in.",
+      "confirm": "Reset password"
+    }
   },
   "audit": {
     "title": "Audit log",
