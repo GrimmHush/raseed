@@ -2,7 +2,7 @@
 
 I wrote this at the end of the M9 session so that the next session can start from it rather than from the
 ledger. It covers branch `m9-ship-blockers`, which starts from `master` at `28f65d3`. The commits run from
-the plan (`4e7b51b`) through the final fix wave (`3a8234c`), plus this documentation commit.
+the plan (`4e7b51b`) through the final fix wave (`3a8234c`), the close-out (`4204f42`) and ruling R8 (`c1677a5`), plus this documentation commit.
 `git log --oneline master..m9-ship-blockers` lists them.
 
 **Status:**
@@ -10,16 +10,14 @@ the plan (`4e7b51b`) through the final fix wave (`3a8234c`), plus this documenta
   one, one and two.
 - The final review of the whole branch returned "with fixes", with 2 Important and 0 Critical. Its fix
   wave (`037409a`..`3a8234c`) passed a scoped re-review. The minors left over are under Known gaps.
-- **Local suites after the fix wave:**
-  - API unit: 611.
-  - shared: 280.
-  - web: 1100.
-  - Lint, typecheck, RTL lint, the e2e guard and the production build all pass.
-  - API e2e, focused: boot-guard, sentry, logging, health, auth, sync, and the route-inventory specs.
-  - Browser: 21/21 plus the 2 CSP self-check tests (Task 5, before the fix wave). The fix wave changed no browser-facing code.
-  - Ops job test and both backup/restore drills pass.
-- **Not run locally:** the full API e2e suite. It can exhaust local memory (handover §5), and CI is the
-  authority for it.
+- **Suites, run locally on `4204f42` (after the fix wave):**
+  - API e2e, full and in band: 1175/1175 (64 suites).
+  - API unit: 611; shared: 280; web: 1100.
+  - Browser: 24/24. That is the 21 feature specs plus the CSP self-check spec, all under the enforced CSP.
+  - Lint, typecheck, RTL lint, the e2e guard and the production build pass.
+  - `scripts/staging-smoke.sh` passes on the built api and web images.
+  - The ops job test and both backup/restore drills pass.
+- **After that,** `c1677a5` (ruling R8) passed the API unit tests for its area (106), the sentry and boot-guard e2e (25), lint and typecheck.
 - **The branch is not merged or pushed.** That waits on the owner.
 
 M9 closes the Priority 1 gaps in `docs/raseed-checklists/00-AUDIT.md`: gaps 2–6. Gap 5 is N/A, because
@@ -56,6 +54,7 @@ Quoted verbatim from the SDD ledger. Each ends with its cost if wrong.
 - **R5:** fix round also sets workbox sourcemap off for token builds (sw.js sourceMappingURL would fail check-no-sourcemaps on the first real token build — Review Focus 5) and refuses a token build without VITE_RELEASE — cheap and on the spec's Review Focus — cost if wrong: one extra config line
 - **R6:** fix round also pins locale-boot.js in the built precache (sw.js) and moves instrumented.add after the report check — both small and on Review Focus 3 — cost if wrong: one extra assertion
 - **R7:** the fix wave includes the reviewer's beforeSend Prisma reduction (item 8) — it closes the unhandled-rejection path the filter can't see — cost if wrong: a few lines
+- **R8:** with a DSN set, @sentry/node 11.26's default onUnhandledRejectionIntegration (mode 'warn') adds a process listener, which stops Node's default crash on an unhandled rejection, and it console.errors the raw reason.stack (bypassing toSafeError). Set mode 'strict' so the process still exits and Railway restarts it, as it does with no DSN, and pass the reason through toSafeError before it is captured or printed if the SDK allows; record this in D-079 — why: behaviour with a DSN must match behaviour without one; never-log constraint — cost if wrong: a process that keeps running in a bad state instead of restarting. (The SDK has no hook for a safe print, so strict mode prints the full reason. That is the same as Node's own crash output without a DSN.)
 
 The design calls that are not rulings are recorded as D-078 to D-084. The ones that need your
 confirmation:
