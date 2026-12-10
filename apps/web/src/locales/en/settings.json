@@ -144,6 +144,8 @@
       "PAYMENT_RECORDED": "Payment recorded",
       "PAYMENT_UNAPPLIED": "Payment not applied",
       "EXTRA_SEATS_PURCHASED": "Extra seats purchased",
+      "EXTRA_PROJECTS_PURCHASED": "Extra projects purchased",
+      "EXTRA_PROJECTS_CHANGED": "Extra projects changed",
       "EXPORT_REQUESTED": "Data export requested",
       "EXPORT_FULFILLED": "Data export provided",
       "EXPORT_RESET": "Data export reset",

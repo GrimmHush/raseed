@@ -155,6 +155,10 @@ export const ERROR_CODES = {
   SUBSCRIPTION_RENEWAL_DUE: 'SUBSCRIPTION_RENEWAL_DUE',
   /** Outside the trial, extra seats are bought (an invoice), not raised by editing the project. */
   EXTRA_SEATS_PAYMENT_REQUIRED: 'EXTRA_SEATS_PAYMENT_REQUIRED',
+  /** M8 R4: outside the trial, extra projects are bought (an EXTRA_PROJECT invoice), not raised. details: { status }. */
+  EXTRA_PROJECTS_PAYMENT_REQUIRED: 'EXTRA_PROJECTS_PAYMENT_REQUIRED',
+  /** M8 R4: lowering extra projects would leave more ACTIVE projects than the limit. details: { active, max }. */
+  EXTRA_PROJECTS_IN_USE: 'EXTRA_PROJECTS_IN_USE',
   /** The smaller plan does not fit. details: { activeProjects, maxProjects, projects: [{ id, name }], seatOverflows: [{ projectId, used, total }] }. */
   PLAN_DOWNGRADE_BLOCKED: 'PLAN_DOWNGRADE_BLOCKED',
   /** The cancelled company's one data export has already been requested. */
