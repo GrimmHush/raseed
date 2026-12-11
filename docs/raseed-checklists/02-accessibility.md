@@ -62,6 +62,24 @@ Target: WCAG 2.2 Level AA, in both Arabic and English.
 
 ## Verify before done
 - [ ] axe (via @axe-core/playwright) on every route, both languages, zero serious or critical
+  - *(2026-12-11, M11 Task 6, gap 14)* Partly done: `e2e/a11y.spec.ts` runs axe (tags `wcag2a`, `wcag2aa`,
+    `wcag21a`, `wcag21aa`) in en and ar over landing, login, signup, verify-email, dashboard (with the
+    unverified-trial banner), items list, movement entry, reports, users, billing and the platform console
+    sign-in, and fails on serious or critical. All 22 scans: zero violations of any impact. The other routes
+    are not scanned yet.
+  - Per-page rule disables (each needs a reason in the spec and a line here): none.
+  - What axe cannot judge: text on `bg-brand-gradient` comes back `incomplete` (bgGradient). Checked by hand
+    against the lighter stop `#0f766e` (worst case; the `#0c4a6e` stop is darker). Before, then after the
+    M11 fix, white text:
+    - nav group heading (`text-white/70`, 12px): 3.54:1, now `text-white/90` 4.76:1
+    - company name under the logo, sidebar and drawer (`text-white/80`, 14px): 4.13:1, now `text-white/90` 4.76:1
+    - active nav item (white on a `bg-white/20` tint): 3.73:1, now `bg-black/20` 7.62:1
+    - hovered nav item (white on `bg-white/10`): 4.48:1, now `bg-black/10` 6.44:1
+    - landing hero small print (`text-white/85`, 13px): 4.42:1, now `text-white/90` 4.76:1
+    - unchanged and passing: plain white 5.47:1, hero body and auth-panel list `text-white/90` 4.76:1
+    The gradient token itself is unchanged (design spec 2026-12-04, colour direction B). The suite does not
+    guard these pairs, since axe reports them as incomplete: a new white-on-gradient text below `/90` needs
+    the same hand check.
 - [ ] Keyboard-only run: login, record issue, confirm transfer, run a report
 - [ ] Screen reader pass (NVDA + Chrome, TalkBack on Android) on movement entry and item card in Arabic and English
 - [ ] Contrast report for all token color pairs
