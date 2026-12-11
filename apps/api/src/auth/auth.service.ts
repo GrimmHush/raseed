@@ -26,6 +26,7 @@ import { passwordChangedEmail, passwordResetEmail, RESET_LINK_MINUTES } from '..
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenantOrNull, type TenantContext } from '../tenancy/tenant-context';
 import { TenantSessionCheck } from '../tenancy/tenant-session-check';
+import { AccountLockService } from './account-lock.service';
 import { PasswordService } from './password.service';
 import { TokenService, type AccessPayload, type RefreshPayload } from './token.service';
 
@@ -66,6 +67,7 @@ export class AuthService {
     private readonly audit: AuditService,
     private readonly clock: Clock,
     private readonly email: EmailRegistry,
+    private readonly accountLock: AccountLockService,
   ) {}
 
   private readonly logger = new Logger(AuthService.name);
@@ -197,18 +199,29 @@ export class AuthService {
       include: { company: true },
     });
 
+    // M10-d: the per-account limit, before any verify, so a locked identifier answers the same 429 in
+    // the same time whether or not it names an account. One user's email and phone share one key.
+    const lockKey = this.accountLock.keyFor('user', found?.id ?? null, input.identifier);
+    await this.accountLock.assertNotLocked(lockKey);
+
     if (!found) {
       // Burn comparable CPU so a missing account is not detectable by timing.
       await this.passwords.dummyVerify(input.password);
+      await this.accountLock.recordFailure(lockKey);
       throw DomainException.unauthenticated(ERROR_CODES.INVALID_CREDENTIALS);
     }
 
     const ok = await this.passwords.verify(found.passwordHash, input.password);
-    if (!ok) throw DomainException.unauthenticated(ERROR_CODES.INVALID_CREDENTIALS);
+    if (!ok) {
+      await this.accountLock.recordFailure(lockKey);
+      throw DomainException.unauthenticated(ERROR_CODES.INVALID_CREDENTIALS);
+    }
 
     // Checked after the password so an attacker cannot learn which accounts
-    // exist but are deactivated.
+    // exist but are deactivated. Neither counted nor cleared: the password was right.
     if (!found.active) throw DomainException.unauthenticated(ERROR_CODES.ACCOUNT_INACTIVE);
+
+    await this.accountLock.clear(lockKey);
 
     // Single active device: bumping sessionVersion invalidates every token
     // already issued, including the other device's (HANDOVER section 5). The
@@ -276,6 +289,20 @@ export class AuthService {
         // Never the raw message: a Prisma error's prints the call's argument values (M9).
         safeTrace(error),
       );
+    }
+  }
+
+  /**
+   * M10-d: a password reset or change ends the user's failed-login lock, the way out of a lock an attacker
+   * keeps renewing. After the commit and best-effort, like the audit row: the password has changed, so a
+   * store fault here must not turn that into a 500 (and spend a reset link for nothing). It is logged; the
+   * lock then simply runs out with its window.
+   */
+  private async clearAccountLock(userId: string, requestId: string | undefined): Promise<void> {
+    try {
+      await this.accountLock.clear(this.accountLock.keyFor('user', userId, ''));
+    } catch (error) {
+      this.logger.error(`[${requestId ?? 'no-request-id'}] the failed-login count for user ${userId} was not cleared`, safeTrace(error));
     }
   }
 
@@ -364,6 +391,7 @@ export class AuthService {
 
     // D-009: after the commit, best-effort. Never the password or the hash.
     await this.auditAuthEvent(context, { action: 'USER_PASSWORD_CHANGED', entity: 'User', entityId: auth.sub });
+    await this.clearAccountLock(auth.sub, context.requestId);
 
     // Final review I3 / checklist 08 item 9: the out-of-band notice, as after a reset link. Sent after the
     // commit and never awaited, so it cannot fail or slow the change; a user without an email gets none.
@@ -501,6 +529,7 @@ export class AuthService {
       entityId: user.id,
       after: { via: 'RESET_LINK' },
     });
+    await this.clearAccountLock(user.id, meta.requestId);
 
     const provider = this.email.provider();
     if (provider && user.email) {

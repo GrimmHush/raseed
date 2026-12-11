@@ -110,6 +110,15 @@ const envSchema = z
     /** `GET /public/plans`, the landing page's price list: its own bucket (D-064). */
     PUBLIC_RATE_LIMIT: z.coerce.number().int().positive().default(60),
     PUBLIC_RATE_TTL: z.coerce.number().int().positive().default(60),
+    /**
+     * The per-account failed-login limit (M10 gap 8, Ruling M10-d, src/auth/account-lock.service.ts):
+     * this many failed sign-ins per identifier (tenant or platform) within AUTH_ACCOUNT_FAIL_TTL
+     * seconds, and the next attempt, the right password included, is 429 RATE_LIMITED until the window
+     * ends. Unlike the per-IP limits above, only FAILURES count, and a success, a password reset or a
+     * password change clears the count. Shared by every instance (rate_limit_buckets).
+     */
+    AUTH_ACCOUNT_FAIL_LIMIT: z.coerce.number().int().positive().default(10),
+    AUTH_ACCOUNT_FAIL_TTL: z.coerce.number().int().positive().default(900),
 
     CORS_ORIGINS: z
       .string()
