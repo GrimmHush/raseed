@@ -56,7 +56,7 @@
 ## Two-factor authentication
 - [ ] TOTP 2FA available for all users, strongly encouraged for MANAGEMENT and required for platform admin
   - M10 evidence, platform admins done, **TENANT USERS STILL OPEN** (`ead42a1`, `1c834b3`, `dd47624`, `ed503b4`, `eebb7b8`, `13f3000`, D-088, Rulings M10-a to M10-c): TOTP is mandatory for platform admins, enrolled at the next sign-in. Tests: `test/platform-mfa.e2e-spec.ts` (enrolment, replay, parallel races, shared budget, CLI reset as a real process, no secret in the logs), `src/platform/mfa/*.test.ts`, `PlatformMfa.test.tsx`, browser `e2e/platform-mfa.spec.ts`. Tenant-user TOTP is deferred to a later milestone: it touches offline login and the single active device rule (M10-a).
-- [x] Recovery codes generated and stored hashed
+- [x] Recovery codes generated and stored hashed (platform admins only)
   - M10 evidence, platform admins (`ead42a1`, `dd47624`, D-088): 10 single-use codes at enrolment, shown once, stored as sha256, spent by one conditional UPDATE (case and hyphen ignored). Tests: `src/platform/mfa/recovery-codes.test.ts`, `test/platform-mfa.e2e-spec.ts` ("recovery codes": once only; two parallel spends of one code let exactly one through). Tenant users have no recovery codes because they have no 2FA yet.
 - [ ] Passkeys (WebAuthn) considered for a later version
 

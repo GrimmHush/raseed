@@ -139,7 +139,8 @@ action.
   `PAYMENT_RECORDED`, `SETUP_FEE_RECORDED`, `EXPORT_SERVED`, `EXPORT_RESET`.
 - **The IP is now stored in the row (M10-g).** D-063's reason to keep it only in the log is gone. The log line
   keeps its `ip` field too, because `scripts/staging-up.sh` reads it for its `TRUST_PROXY` probe.
-- **Kept indefinitely.** A purge job comes later if retention policy needs one (checklist 15).
+- **Kept indefinitely.** A purge job comes later if retention policy needs one (checklist 15). A purge of
+  `platform_audit_logs` needs a migration that changes the append-only trigger, which refuses DELETE to every role.
 - **A failed sign-in** stores the admin id when the typed email matches an admin, and null otherwise. **The
   typed email is never stored.** A sign-in refused 429 by the per-account limit writes nothing. A sign-in by
   an inactive admin is audited as failed (R9), after the password check.
