@@ -33,8 +33,8 @@ D-090 to D-093.
    a guard that measures text on the brand gradient. Five colour pairs failed 4.5:1 by hand and were fixed in the
    classes, with the gradient token unchanged.
 3. **Dependency and secret scanning (gap 15).** The audit gate in `ci.yml`, 39 production findings reduced to 9, one
-   high ignored (zod). Gitleaks on every PR over full history (12 allowlist entries; re-run over the full history,
-   519 commits, at the end of the M11 fix wave: no leaks), and monthly grouped Dependabot for minor and patch bumps, majors left to gap 26
+   high ignored (zod). Gitleaks on every PR over full history (12 allowlist entries; re-run over the full history
+   at the end of the M11 fix wave: no leaks), and monthly grouped Dependabot for minor and patch bumps, majors left to gap 26
    (D-092).
 4. **`security.txt` (gap 24).** Served by Caddy at `/.well-known/security.txt`, with a CI test that fails before it
    expires (D-091).
