@@ -245,6 +245,9 @@ function productionProblems(source: NodeJS.ProcessEnv | Record<string, string | 
     out.push('  PLATFORM_MFA_KEY: required in production (base64 of 32 random bytes: openssl rand -base64 32)');
   } else if (!isValidMfaKey(mfaKey)) {
     out.push('  PLATFORM_MFA_KEY: must be base64 of exactly 32 bytes');
+  } else if (Buffer.from(mfaKey, 'base64').includes('dev-only')) {
+    // Base64 hides the marker from the raw-string check above: the published dev key decodes to "...dev-only...".
+    out.push('  PLATFORM_MFA_KEY: a development placeholder (decodes to text containing "dev-only") is refused in production');
   }
   if (source.TRUST_PROXY === undefined || Number(source.TRUST_PROXY) === 0) {
     out.push('  TRUST_PROXY: must be the real proxy hop count (1 or more) in production; 0 puts every client in one rate-limit bucket');
