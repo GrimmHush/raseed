@@ -183,7 +183,9 @@ throttle, for a known and an unknown identifier alike, so the lock is not an acc
   trimmed, lowercased identifier, under a key derived by HKDF-SHA256 from `JWT_ACCESS_SECRET` with info
   `raseed-account-lock`. Keyed, not a plain hash, because emails and phone numbers are a small enough space
   to reverse a bare digest by dictionary. No plaintext identifier is ever stored.
-- **What clears it.** A successful sign-in, a password reset and a password change. For a platform admin the
+- **What clears it.** A successful sign-in, a password reset (the emailed link, and a MANAGEMENT reset through
+  `POST /users/:id/reset-password`, which became a `@ManualTenantTransaction` route so the count is cleared
+  after the reset commits: final review I2) and a password change. For a platform admin the
   password step alone does **not** clear it while MFA is pending; a full token does, so password and
   code guesses share one budget (R10, D-088).
 - **Settings:** `AUTH_ACCOUNT_FAIL_LIMIT` (default 10), `AUTH_ACCOUNT_FAIL_TTL` seconds (default 900).

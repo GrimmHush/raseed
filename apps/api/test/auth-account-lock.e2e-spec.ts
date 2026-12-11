@@ -146,6 +146,27 @@ describe('per-account failed-login limit (M10 gap 8, M10-d)', () => {
     expectLocked(await login(founder.email, PASSWORD));
   });
 
+  it('a MANAGEMENT password reset clears the user\'s count: the temporary password signs in (final review I2)', async () => {
+    const managerLogin = async () =>
+      (await http().post('/auth/login').send({ identifier: founder.email, password: PASSWORD, deviceId: 'device-manager' }).expect(200)).body
+        .accessToken as string;
+    const project = await http().post('/projects').set('Authorization', `Bearer ${await managerLogin()}`).send({ name: 'Lock Site' }).expect(201);
+    // The first project becomes the founder's home project, so the claim is stale: sign in again.
+    const token = await managerLogin();
+    const created = await http()
+      .post('/users')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Storekeeper', email: 'stores@lock.test', role: 'STORES_MANAGER', homeProjectId: project.body.id, locale: 'en' })
+      .expect(201);
+    const userId = created.body.user.id as string;
+
+    await failTimes(LIMIT, () => login('stores@lock.test', WRONG));
+    expectLocked(await login('stores@lock.test', created.body.temporaryPassword));
+
+    const reset = await http().post(`/users/${userId}/reset-password`).set('Authorization', `Bearer ${token}`).expect(201);
+    expect((await login('stores@lock.test', reset.body.temporaryPassword)).status).toBe(200);
+  });
+
   it('the platform login has the same limit, for a known and an unknown email', async () => {
     const passwords = new PasswordService();
     await ctx.owner.platformAdmin.create({ data: { email: ADMIN_EMAIL, name: 'Ops', passwordHash: await passwords.hash(ADMIN_PASSWORD) } });

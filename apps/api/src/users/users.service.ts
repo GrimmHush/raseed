@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   ERROR_CODES,
@@ -9,13 +9,17 @@ import {
 } from '@raseed/shared';
 import { randomBytes } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
+import { AccountLockService } from '../auth/account-lock.service';
 import { PasswordService } from '../auth/password.service';
+import type { AccessPayload } from '../auth/token.service';
 import { DomainException } from '../common/errors/domain.exception';
+import { safeTrace } from '../common/errors/safe-error';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
-import { currentTenant, requireUserId } from '../tenancy/tenant-context';
+import { currentTenant, requireUserId, type TenantContext } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
+import { TenantSessionCheck, type SubscriptionGate } from '../tenancy/tenant-session-check';
 
 /** Never selects passwordHash, sessionVersion or activeDeviceId: nothing here may reach a response. */
 const USER_SELECT = {
@@ -35,6 +39,13 @@ const USER_SELECT = {
 /** No O/0, I/l/1: a manager reads this aloud or types it on a phone. 54 symbols. */
 const PASSWORD_ALPHABET = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PASSWORD_LENGTH = 16;
+
+/** A @ManualTenantTransaction route's session: the service opens the transaction itself. */
+export interface ResetPasswordSession {
+  partial: Omit<TenantContext, 'db'>;
+  auth: AccessPayload;
+  gate: SubscriptionGate;
+}
 
 /** Uniform over the alphabet: bytes at or above the largest multiple of its size are discarded (no modulo bias). */
 export function generateTemporaryPassword(): string {
@@ -67,7 +78,10 @@ export class UsersService {
     private readonly entitlements: EntitlementsService,
     private readonly access: ProjectAccessService,
     private readonly audit: AuditService,
+    private readonly accountLock: AccountLockService,
   ) {}
+
+  private readonly logger = new Logger(UsersService.name);
 
   /**
    * `seats` is for `projectId` when given, else the caller's own home project, else null.
@@ -235,23 +249,42 @@ export class UsersService {
    * signed out everywhere (sessionVersion) and must change it at the next sign-in. Not for oneself: a manager
    * changes their own password through POST /auth/change-password. An inactive user may be reset; they still
    * cannot sign in until reactivated.
+   *
+   * A @ManualTenantTransaction route (M10 final review I2): the reset commits in this service's own
+   * transaction, and only then is the user's failed-login count cleared (D-086), best-effort as AuthService
+   * does, so a locked-out user can sign in with the temporary password at once.
    */
-  async resetPassword(id: string): Promise<{ temporaryPassword: string }> {
-    // The row first, then the self-check on its canonical id: the path param may be a re-cased uuid that
-    // Postgres still matches (Task 9 review, r1). A foreign or unknown id is NOT_FOUND before anything else.
-    const target = await this.find(id);
-    if (target.id === requireUserId()) throw DomainException.conflict(ERROR_CODES.CANNOT_RESET_OWN_PASSWORD);
+  async resetPassword(id: string, session: ResetPasswordSession): Promise<{ temporaryPassword: string }> {
+    // Hashed before the transaction: argon2 depends on nothing the transaction reads.
     const temporaryPassword = generateTemporaryPassword();
     const passwordHash = await this.passwords.hash(temporaryPassword);
-    await this.prisma.db.user.update({
-      where: { id: target.id },
-      data: { passwordHash, mustChangePassword: true, sessionVersion: { increment: 1 } },
-      select: { id: true },
+    const userId = await this.prisma.runInTenant(session.partial, async (db) => {
+      await TenantSessionCheck.verify(db, session.auth, session.gate);
+      // The row first, then the self-check on its canonical id: the path param may be a re-cased uuid that
+      // Postgres still matches (Task 9 review, r1). A foreign or unknown id is NOT_FOUND before anything else.
+      const target = await this.find(id);
+      if (target.id === requireUserId()) throw DomainException.conflict(ERROR_CODES.CANNOT_RESET_OWN_PASSWORD);
+      await db.user.update({
+        where: { id: target.id },
+        data: { passwordHash, mustChangePassword: true, sessionVersion: { increment: 1 } },
+        select: { id: true },
+      });
+      // Final review I1: an older reset link must not quietly undo the reset the manager just made.
+      await this.voidResetLinks(target.id);
+      await this.audit.record({ action: 'USER_PASSWORD_RESET', entity: 'User', entityId: target.id });
+      return target.id;
     });
-    // Final review I1: an older reset link must not quietly undo the reset the manager just made.
-    await this.voidResetLinks(target.id);
-    await this.audit.record({ action: 'USER_PASSWORD_RESET', entity: 'User', entityId: target.id });
+    await this.clearAccountLock(userId, session.partial.requestId);
     return { temporaryPassword };
+  }
+
+  /** After the commit, best-effort: a store fault must not fail a reset that has committed. */
+  private async clearAccountLock(userId: string, requestId: string | undefined): Promise<void> {
+    try {
+      await this.accountLock.clear(this.accountLock.keyFor('user', userId, ''));
+    } catch (error) {
+      this.logger.error(`[${requestId ?? 'no-request-id'}] the failed-login count for user ${userId} was not cleared`, safeTrace(error));
+    }
   }
 
   /** Frees the seat (HANDOVER section 5.5); the row and its history stay. */
