@@ -40,6 +40,7 @@ Reference: OWASP Top 10 (2025), OWASP API Security Top 10 (2023), OWASP ASVS Lev
 - [ ] Global rate limit per IP and per user; stricter on auth, signup, reset, import, export, and sync
   - M10 evidence, partly done (`db5fd64`, `069e93a`, `24a07f2`, D-085, D-086): the throttle store is Postgres and shared by every API instance, and sign-in has a per-account limit on top of the per-IP one (`test/pg-throttler-storage.e2e-spec.ts`, `test/auth-account-lock.e2e-spec.ts`). **Still open:** no global per-user limit, and none on import, export or sync.
 - [ ] Signup abuse controls (CAPTCHA/Turnstile, email/phone verification) to stop fake trial farming
+  - M11 evidence, partly done (`e92d880`, `58aad4b`, D-090, `test/email-verification.e2e-spec.ts`): an unverified signup gets a 3-day trial and verifying the email restores 7 days; the per-IP signup throttle stays. **Still open:** no CAPTCHA (Ruling M11-b; revisit if the platform console shows farming), and no phone verification (Ruling M11-c: phone-only signups keep 3 days until an SMS channel exists).
 - [ ] Expensive endpoints (reports, exports) limited per tenant
 
 ## Secrets and configuration
@@ -47,7 +48,8 @@ Reference: OWASP Top 10 (2025), OWASP API Security Top 10 (2023), OWASP ASVS Lev
   - M10 note (`dd47624`, `1c834b3`, D-088): `PLATFORM_MFA_KEY` joins the boot guard, which refuses a missing, wrong-length or development-placeholder key in production (`src/config/env.test.ts`, `test/boot-guard.e2e-spec.ts`).
 - [ ] No secrets in the repo, client bundle, logs, or error responses
 - [ ] Separate secrets per environment
-- [ ] Git history scanned (gitleaks); pre-commit or CI secret scanning on
+- [x] Git history scanned (gitleaks); pre-commit or CI secret scanning on
+  - M11 evidence (`d3cce83`, `4234597`, D-092): `.github/workflows/secrets.yml` runs gitleaks 8.30.1 (checksum-verified) over the full history on every PR with `.gitleaks.toml`. Run locally over 498 commits: 12 candidates, all fixtures, none to rotate; a planted `ghp_` token, an extra API-key line and a fake `sk_live_` key each failed the scan. The workflow's first real run is the M11 PR's CI.
 - [ ] Payment provider keys and webhook secrets rotated on any suspicion of exposure
 
 ## Error handling
@@ -57,6 +59,7 @@ Reference: OWASP Top 10 (2025), OWASP API Security Top 10 (2023), OWASP ASVS Lev
 ## Dependencies and supply chain
 - [ ] Lockfile committed; `pnpm install --frozen-lockfile` in CI
 - [ ] `pnpm audit` and Dependabot/Renovate; zero high/critical at release
+  - M11 evidence, partly done (`1c64f61`, `d3cce83`, D-092): `pnpm audit --prod --audit-level high` gates `ci.yml` (39 production findings down to 9), and `.github/dependabot.yml` is monthly and grouped. **Still open:** one high, zod GHSA-mrhx-c7xc-m3w5, is ignored until zod 4 (gap 26), so "zero high" is not literally true; six moderates and two lows remain.
 - [ ] New dependencies reviewed (maintenance, downloads, install scripts)
 - [ ] Docker base images pinned and updated; containers run as non-root
 - [ ] SBOM generated for releases (optional before GA)
@@ -64,6 +67,7 @@ Reference: OWASP Top 10 (2025), OWASP API Security Top 10 (2023), OWASP ASVS Lev
 ## Security process
 - [ ] Threat model written for: tenancy, offline sync, payments webhooks, imports, PDF rendering
 - [ ] `security.txt` and a responsible disclosure email
+  - M11 evidence, partly done (`a41ef3d`, D-091, `apps/web/security-txt.test.ts`): `/.well-known/security.txt` is served by Caddy with the WhatsApp support line as contact. **Still open:** a monitored security mailbox, which the owner has not named (Ruling M11-f).
 - [ ] Security review of each milestone's diff before merge
 - [ ] External penetration test or at least an OWASP ZAP baseline scan before GA
 

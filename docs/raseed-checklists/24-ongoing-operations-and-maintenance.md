@@ -9,6 +9,7 @@
 
 ## Weekly
 - [ ] Security dependency updates merged
+  - M11: Dependabot security updates stay on (a repository setting), and routine updates arrive as at most 2 grouped PRs a month (`.github/dependabot.yml`, D-092). Not ticked: this is a recurring task, and no cycle has run yet.
 - [ ] Failed jobs and dead letters reviewed
 - [ ] Sync issue reports reviewed for patterns
 - [ ] Support requests reviewed and turned into issues where needed
