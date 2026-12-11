@@ -1,15 +1,11 @@
 import request from 'supertest';
-import { randomUUID } from 'node:crypto';
 import { request as httpRequest, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { RequestMethod } from '@nestjs/common';
-import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
-import { DiscoveryModule, DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
+import { DiscoveryModule } from '@nestjs/core';
 import { DAY_MS, ERROR_CODES, IMPORT_MAX_FILE_BYTES, meSubscriptionSchema, Role, TRIAL_DAYS, type RoleValue } from '@raseed/shared';
-import { IS_PUBLIC_KEY } from '../src/auth/decorators/public.decorator';
-import { ROLES_KEY } from '../src/auth/decorators/roles.decorator';
-import { classifyAccess, marksOf, type SubscriptionAccess } from '../src/billing/subscription-access.decorators';
+import type { SubscriptionAccess } from '../src/billing/subscription-access.decorators';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
+import { discoverRoutes, fill, type Route } from './helpers/route-inventory';
 import { forgeAccess } from './helpers/tenants';
 
 const PASSWORD = 'correct horse battery';
@@ -56,48 +52,7 @@ const NOT_WRITE_ALLOWLIST = [
 /** Any route serving a file. D-049: each must be `export`. */
 const FILE_ROUTE = /\.(pdf|xlsx|csv)$/i;
 
-interface Route {
-  key: string;
-  method: string;
-  path: string;
-  isPublic: boolean;
-  roles: readonly RoleValue[] | undefined;
-  access: SubscriptionAccess;
-}
 
-/** Every controller route, read from Nest's own metadata: a new route is in this list without anyone adding it. */
-function discoverRoutes(ctx: TestApp): Route[] {
-  const discovery = ctx.app.get(DiscoveryService);
-  const scanner = ctx.app.get(MetadataScanner);
-  const reflector = ctx.app.get(Reflector);
-  const routes: Route[] = [];
-  for (const wrapper of discovery.getControllers()) {
-    const type = wrapper.metatype as (new (...args: never[]) => unknown) | undefined;
-    if (!type || !wrapper.instance) continue;
-    const prefixes = ([] as string[]).concat(Reflect.getMetadata(PATH_METADATA, type) ?? '');
-    const proto = Object.getPrototypeOf(wrapper.instance) as Record<string, (...args: never[]) => unknown>;
-    for (const name of scanner.getAllMethodNames(proto)) {
-      const handler = proto[name]!;
-      const paths: string[] | string | undefined = Reflect.getMetadata(PATH_METADATA, handler);
-      const methodId: RequestMethod | undefined = Reflect.getMetadata(METHOD_METADATA, handler);
-      if (paths === undefined || methodId === undefined) continue;
-      const method = RequestMethod[methodId];
-      const isPublic = reflector.getAllAndOverride<boolean | undefined>(IS_PUBLIC_KEY, [handler, type]) === true;
-      const roles = reflector.getAllAndOverride<RoleValue[] | undefined>(ROLES_KEY, [handler, type]);
-      const access = classifyAccess(method, marksOf(reflector, [handler, type]));
-      for (const prefix of prefixes) {
-        for (const p of ([] as string[]).concat(paths)) {
-          const path = `/${[prefix, p].filter((s) => s && s !== '/').join('/')}`.replace(/\/+/g, '/');
-          routes.push({ key: `${method} ${path}`, method, path, isPublic, roles, access });
-        }
-      }
-    }
-  }
-  return routes;
-}
-
-/** Path parameters filled with random uuids: the refusal precedes every pipe, so their shape cannot matter. */
-const fill = (path: string) => path.replace(/:(\w+)/g, () => randomUUID());
 
 describe('READ_ONLY enforcement (D-049)', () => {
   let ctx: TestApp;
@@ -111,7 +66,7 @@ describe('READ_ONLY enforcement (D-049)', () => {
 
   beforeAll(async () => {
     ctx = await createTestApp([DiscoveryModule]);
-    routes = discoverRoutes(ctx);
+    routes = discoverRoutes(ctx.app);
   });
   afterAll(() => ctx.close());
 
