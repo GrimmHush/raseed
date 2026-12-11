@@ -2,79 +2,130 @@
 
 Written 2026-12-04, after M4b (PR #6) and M5 (PR #7) merged to master; updated at the end of M6
 (PR #8, merged), at the end of M7 (PR #9, merged as c409355), and on 2026-12-10 after M8 and the
-first Railway deploy. Read this file first. The
+first Railway deploy; and on 2026-12-11 after M9 went live. Read this file first. The
 specification is `HANDOVER.md`: it is binding, and everything below explains how we have worked
 from it.
 
-## 1. Where the build stands (updated 2026-12-11)
+## 1. Where the build stands (updated 2026-12-11, end of day)
 
-- **Merged to master:** M0 to M7, the landing page and redesign (PR #11), and **M8, the partner
-  feedback** (PR #12, merge `5985637`). M8 covered:
-  - plans and prices: Enterprise up to 5 projects, extra projects on every plan, USD display prices;
-  - a currency per company;
-  - passwords: change, forced change of temporary passwords, MANAGEMENT reset, and forgot or reset by
-    email through Resend.
+- **Merged to master:** M0 to M8 (see `docs/M8-CLOSEOUT.md`), and **M9, the ship blockers** (audit gaps
+  2–6; PR #16, merge `6c8511f`; record `docs/M9-CLOSEOUT.md`, D-078 to D-084). Then PR #17 (the Sentry
+  token no longer printed in the web build log) and PR #18 (runbooks for the live setup, D-084 decided).
+  master is `4877833`.
+- **LIVE on Railway at https://raseedstock.com.** Project `raseed`, region Amsterdam, five services:
 
-  `docs/M8-CLOSEOUT.md` is its record (D-067 to D-076), including "Owed to you" and "Known gaps". Since
-  then: the Railway runbook from the first live deploy (PR #13, D-077) and the release flow (PR #14).
-- **LIVE on Railway since 2026-12-10, at https://raseedstock.com** (www too).
-  - **Project `raseed`, region Amsterdam:** Postgres 16, `api` and `web`, built from GitHub.
-  - **Railway deploys from the `release` branch, not master.** Merging to master deploys nothing. A
-    release is `git push origin origin/master:release`, fast-forward only. `docs/OPERATIONS.md` §8 has
-    the steps: list the migrations, take a dump first if one ships, push, check `/api/health`. Each
-    service has watch patterns, so a docs-only release builds nothing.
+  | Service | What | Deploys |
+  |---|---|---|
+  | `Postgres` | Postgres 16 (volume `postgres-volume-trqm`) | image |
+  | `api` | NestJS, `6c8511f` | on push to `release` |
+  | `web` | Caddy + PWA, `2d6d15a` | on push to `release` |
+  | `backup` | ops image, `/ops/backup.sh`, cron `30 */6 * * *` UTC | on push to `release` |
+  | `synthetic` | ops image, `/ops/synthetic.sh`, cron `*/15 * * * *` | on push to `release` |
 
-    That was confirmed with `daca6c6`. A release that changes code has **not yet been seen to
-    trigger a deploy**: confirm it at the first code release.
-  - **`TRUST_PROXY=3` on Railway** (D-077, measured).
-  - **Local client-review staging is retired.** It was stopped with `staging-down.sh`; its volume and
-    `out/staging/` are kept, and its data was copied to Railway: the pilot company and 1,983
-    movements, with the old logins.
-  - **The platform admin** is the owner's email. Its password is in git-ignored
-    `out/railway/platform-admin.txt`; the owner should move it to a password manager.
-  - **Spending limits:** alert at $15 a month, hard stop at $30.
-- **Email:** Resend is live, with domain `mail.raseedstock.com` (eu-west-1), sending as
-  `Raseed <no-reply@mail.raseedstock.com>`. DNS is on Hostinger. The root domain keeps `spf -all` and
-  DMARC reject.
-- **Payments:** Paystack in **TEST** mode. The webhook is
-  `https://raseedstock.com/api/billing/webhooks/paystack`. A card payment was tested end to end: the
-  pilot company bought +1 extra project, and the invoice is PAID. Going live needs Paystack's
-  business verification, then an `sk_live_` key. M-Pesa through Paystack is untested.
-- **Tools on the owner's machine:**
-  - Railway CLI, logged in, plus an SSH key registered for `railway ssh`;
-  - Resend CLI, logged in;
-  - the Hostinger MCP plugin, which edits DNS: its destructive operations need the owner's
-    permission each time.
+  - **A release is `git push origin origin/master:release`** (fast-forward only, `docs/OPERATIONS.md` §8).
+    **Auto-deploy from `release` is CONFIRMED** (2026-12-11, `2d6d15a`: `web` built on the push, `api` was
+    skipped by its watch patterns). It needed the Railway GitHub app to be given access to the repo; before
+    that no push had ever deployed. Fallback: `railway api 'mutation { serviceInstanceDeployV2(serviceId,
+    environmentId, commitSha) }'`.
+  - **Watch patterns:** `api` includes `docker/**`, so a release that touches `docker/ops` rebuilds `api`
+    too, not only the cron services. master `4877833` is NOT yet released (only comments in
+    `docker/ops` and docs changed since `2d6d15a`; harmless to release, it rebuilds `api`, `backup` and
+    `synthetic`).
+  - **`TRUST_PROXY=3`** (D-077). **Spending limits:** alert at $15 a month, hard stop at $30.
+  - **Railway volume backups are NOT available**: backup schedules need a Pro workspace. The offsite
+    backup is the only backup layer, hence every 6 hours (D-084: **RPO 6 h, RTO 4 h**, decided by the owner).
+  - An **unattached volume `postgres-volume`** (not the live DB) exists; the owner may delete it.
+- **Observability (live, `docs/runbooks/monitoring.md` "Live since 2026-12-11"):**
+  - **Sentry** org `raseed-5y` (EU), projects `raseed-api` and `raseed-web`, alert rules (new issue, spike),
+    IP scrubbing on. Web events proven from production with source maps. **API events are proven only from
+    a local run with the real DSN; no production API event has been seen yet** (it reports 5xx only).
+  - **Better Stack (free, email alerts only):** monitors Web, API ready, Paystack webhook (expects 404/405);
+    heartbeats `backup` (6 h, 1 h grace) and `synthetic` (15 min). The free plan checks every 3 minutes.
+    The "Sample incident" (google.com) in its list is Better Stack's demo. **No alert has fired yet**: email
+    delivery and the `/fail` ping are untested on this account.
+  - **Synthetic tenant** "Raseed Synthetic" (owner on a plus-address of the owner's mailbox), left
+    TRIALING. **Its 7-day trial lapses about 2026-12-18 06:50 UTC**; the company then turns read-only, which
+    the check should survive. Re-check the heartbeat after that date.
+- **Offsite backups (live):** Cloudflare R2 bucket `raseed-backups` (EU jurisdiction), lifecycle `daily/`
+  35 d, `monthly/` 400 d, `.incoming/` 1 d (owner confirmed), a bucket-scoped key, `age` 1.4 post-quantum
+  key (restoring needs age >= 1.4). First run 2026-12-11 07:00Z wrote `daily/2026-12-11.dump.age`; the
+  **first real offsite restore drill passed** (`docs/runbooks/restore.md`, drill log). Only the manual run
+  has been observed; confirm the scheduled runs with `railway cron list --service backup`.
+- **Email:** Resend, `mail.raseedstock.com`, sending as `Raseed <no-reply@mail.raseedstock.com>`. DNS on
+  Hostinger. **Payments:** Paystack in TEST mode; going live needs Paystack's business verification.
+- **Tools on the owner's machine:** Railway CLI (logged in; `railway api` for GraphQL, `railway cron`,
+  `railway tcp-proxy`), Sentry CLI (`~/.local/bin/sentry.exe`, logged in to `raseed-5y`), Resend CLI, `gh`
+  (with the `workflow` scope), the Hostinger MCP plugin (destructive operations need the owner's go).
+- **CI** runs on pull requests only and skips docs-only PRs; about 15 minutes per run against the free
+  private-repo minutes. **Batch work into milestone-sized PRs.**
 
-  Dashboard variable edits in Railway stay STAGED until Deploy is pressed (`docs/DEPLOY-RAILWAY.md` §11).
-- **CI** runs on pull requests only and skips docs-only PRs. It takes about 15 minutes per run against
-  GitHub's free private-repo minutes, and the owner watches those minutes and Railway usage. **Batch
-  work into milestone-sized PRs**, not one per checklist item.
-- **M9, the ship blockers (audit gaps 2–6), is built on branch `m9-ship-blockers`, not yet merged** (2026-12-11).
-  It adds JSON logs, `/health/live` and `/health/ready`, opt-in Sentry for the API and web (EU only),
-  an enforced web CSP, an ops image (nightly encrypted offsite backup, synthetic login check, tenant
-  extraction) and `docs/runbooks/`. `docs/M9-CLOSEOUT.md` is its record (D-078 to D-084). Its "Owed to
-  you" lists the accounts the owner must create (Sentry, Better Stack, an offsite bucket, an `age` key)
-  before the cron services are added on Railway.
-- **Next, after M9 merges:** carry on through `docs/raseed-checklists/` in audit order: the Priority 2
-  gaps (7–18) before public signups, then the files from 01 onward, batched into milestone PRs.
-- **Waiting on the owner:**
-  - an answer from Paystack, and the Egypt and Turkey payments question: Paystack can't cover those
-    countries; a merchant of record such as Paddle or Polar is the likely route, and it depends on
-    where the company is registered;
-  - a trademark check on the name "Raseed": billing products with the same name exist in India and
-    Pakistan;
-  - ruling T9-e (can MANAGEMENT reset another MANAGEMENT?);
-  - the partner's sales-summary draft;
-  - which PDF viewer showed the broken manual glyphs.
+### Where the secrets live (the owner has NO password manager; files under git-ignored `out/`)
+
+| Secret | File |
+|---|---|
+| Platform admin login | `out/railway/platform-admin.txt` |
+| Sentry DSNs / org auth token | `out/sentry/dsns.txt` / `out/sentry/sentry token.txt` |
+| Better Stack API token / heartbeat URLs | `out/betterstack/betterstackapi.txt` / `out/betterstack/heartbeats.txt` |
+| R2 key id, secret, endpoint | `out/cloudflare/api.txt` (line 1 key id, 2 secret, 3 endpoint) |
+| age public / PRIVATE key | `out/backup/age-public-key.txt` / `out/backup/age-key.txt` (owner has an offline copy) |
+| `raseed_backup` password | `out/backup/backup-role-password.txt` |
+| Synthetic user | `out/synthetic/credentials.txt` |
+| Checklist 16 screenshots | `out/evidence/` |
+
+Never print these. Pass them with `--stdin` / environment variables, never on a command line.
+
+### Next session: the plan (working assumption: audit order; the owner did not object when asked twice)
+
+**First checks (10 minutes):** `railway cron list` for `backup` (scheduled runs at 00:30/06:30/12:30/18:30
+UTC) and `synthetic`; both Better Stack heartbeats Up; no unresolved Sentry issues; `/api/health/ready`.
+
+**Opener, docs and setup (no code, no CI):** the rest of checklists 16 and 17.
+- Incident process in a runbook: declare, communicate (status page + WhatsApp to affected tenants), resolve,
+  short postmortem.
+- **Status page (gap 18):** Better Stack's free status page over the three monitors (can be made with its
+  API, token in `out/betterstack/`). The WhatsApp support number is the owner's.
+- Request-ID sample: one request (not `/health*`, which is not request-logged) traced through the API log
+  and a Sentry event.
+- A live alert test: pause or break one monitor briefly and confirm the email arrives; send one `/fail` ping
+  to a heartbeat and confirm it alerts, then resume.
+
+**M10, account security** (audit Priority 2; write the plan at milestone start with writing-plans):
+1. **Gap 13 first:** generate cross-tenant and cross-project access tests from the existing route
+   inventory, so every endpoint added later is covered automatically.
+2. **Gap 12:** a platform audit table (platform sign-ins and admin actions; today they exist only in logs).
+3. **Gap 8:** per-account failed-login counter and a shared rate-limit store. Prefer **Postgres** over a
+   new Redis service (the $30 spend cap).
+4. **Gap 7:** TOTP 2FA, platform admin first. There are **2 `platform_admins` rows**: design a recovery path
+   (recovery codes, or a superuser reset documented in a runbook) BEFORE enforcing it, or the owner can be
+   locked out of production.
+5. **Gap 10:** breached-password check (HIBP k-anonymity range API). It is an outbound call from the API:
+   decide fail-open versus fail-closed, give it a timeout, stub it in tests.
+
+**M11, signup and CI guardrails:**
+- **Gap 9:** signup abuse protection and contact verification.
+  - The enforced CSP has `script-src 'self'` and `frame-src 'none'` (pinned by a test), so check exactly
+    what Cloudflare Turnstile needs before choosing it.
+  - Email verification must treat existing users as verified, including the synthetic user, or the
+    15-minute check starts failing.
+- **Gap 14:** `@axe-core/playwright` in the browser suite, both languages.
+- **Gap 15:** Dependabot or Renovate, `pnpm audit` in CI, gitleaks. Every dependency PR costs a 15-minute CI
+  run, so group updates and schedule them weekly or monthly.
+- **Gap 24:** `/.well-known/security.txt` (the domain exists now).
+
+**Owner track (not agent work):** gap 11 (Terms, Privacy, DPA, subprocessor list; ODPC; VAT/eTIMS), gap 16
+(Paystack live verification and the webhook signature scheme), gap 17 (plan prices in code or in the DB),
+gap 32 (Egypt/Turkey payments), gap 36 (the partner's sales summary), gap 37 (Egypt PDPL, Turkey KVKK).
+
+**After M11:** the checklist files from 01 onward, each one's "Verify before done" section, batched into
+milestone PRs; then audit Priority 3 (gaps 19–28).
 
 ## 2. Where to read
 
 | What | Where |
 |---|---|
 | The spec (binding) | `HANDOVER.md`: §16 build order, §17 acceptance checklist, §18 open questions, §19 working agreements |
-| Every design decision, newest first | `docs/DECISIONS.md`: D-001 to D-077, each with its consequences |
-| Per-milestone record: delivered, rulings, client questions, known gaps, deferred | `docs/M0-RULINGS.md`, `docs/M1-CLOSEOUT.md` … `docs/M8-CLOSEOUT.md` |
+| Every design decision, newest first | `docs/DECISIONS.md`: D-001 to D-084, each with its consequences |
+| Per-milestone record: delivered, rulings, client questions, known gaps, deferred | `docs/M0-RULINGS.md`, `docs/M1-CLOSEOUT.md` … `docs/M9-CLOSEOUT.md` |
 | Operating a deployment: roles, backups, restore, logs, perf, local staging | `docs/OPERATIONS.md` (`docs/OPERATIONS-M6.md` is M6's older note) |
 | Deploying to Railway | `docs/DEPLOY-RAILWAY.md` |
 | Implementation plans (with binding amendments) | `docs/superpowers/plans/` |
@@ -228,11 +279,13 @@ Collected from the close-outs. The details are in each file's "Owed to you" sect
 
 ## 8. Known gaps worth fixing early
 
-- **No CSP on the web origin.** HSTS, `nosniff`, frame and referrer headers are sent; a CSP needs a
-  design for the service-worker registration.
 - **The plan seed resets plan prices on every deploy** (`db:release`, D-059).
 - **The backup drill does not compare the `public` schema's owner and ACL** (D-061).
 - **Passwords on the command line in the runbooks** (`docs/DEPLOY-RAILWAY.md` §5.4 and §6).
+- **The docs say "password manager" for every secret, but the owner has none**: the secrets are in `out/`
+  (§1, "Where the secrets live"). A real password manager is still recommended.
+- **Restore drill gaps:** the first real offsite drill compared row counts only; the RLS/policy diff and a
+  sign-in on a scratch API are owed at the next quarterly drill.
 - **The other known gaps in `docs/M7-CLOSEOUT.md` and the earlier close-outs** are accepted, each
   with its cost.
 
