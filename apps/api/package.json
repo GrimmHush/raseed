@@ -21,6 +21,7 @@
     "db:studio": "dotenv -e ../../.env -- prisma studio",
     "platform:create-admin": "dotenv -e ../../.env -- tsx scripts/create-platform-admin.ts",
     "platform:reset-mfa": "dotenv -e ../../.env -- tsx scripts/reset-platform-mfa.ts",
+    "platform:admin": "dotenv -e ../../.env -- tsx scripts/platform-admin.ts",
     "pilot:migrate": "tsx --no-experimental-require-module scripts/migrate-pilot.ts",
     "pilot:load": "tsx scripts/load-pilot.ts",
     "db:release": "prisma migrate deploy && node dist/prisma/seed.js"

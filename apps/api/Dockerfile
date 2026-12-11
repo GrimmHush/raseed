@@ -8,6 +8,7 @@
 #   npm run db:release                              migrations + plan seed (Railway's pre-deploy command)
 #   node dist/scripts/create-platform-admin.js ...  the first platform admin (PLATFORM_ADMIN_PASSWORD in env)
 #   node dist/scripts/reset-platform-mfa.js --email ...  a platform admin's lost authenticator (docs/runbooks/platform-mfa.md)
+#   node dist/scripts/platform-admin.js list|deactivate|reactivate [--email ...]  platform admin maintenance (same runbook)
 #   node dist/scripts/load-pilot.js --help          load pilot:migrate's output through a running deployment
 
 ARG NODE_IMAGE=node:24.17-bookworm-slim
@@ -47,6 +48,7 @@ RUN rm -rf dist && cp -r /repo/apps/api/dist dist \
  && test -f dist/main.js \
  && test -f dist/scripts/create-platform-admin.js \
  && test -f dist/scripts/reset-platform-mfa.js \
+ && test -f dist/scripts/platform-admin.js \
  && test -f dist/scripts/load-pilot.js \
  && test -f dist/prisma/seed.js \
  && test -f node_modules/@raseed/shared/dist/index.js \

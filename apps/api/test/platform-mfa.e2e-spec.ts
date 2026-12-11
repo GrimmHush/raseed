@@ -1,5 +1,4 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
 import request from 'supertest';
@@ -435,17 +434,6 @@ describe('platform MFA sign-in (M10 gap 7)', () => {
       await expect(resetPlatformMfa(ADMIN_EMAIL, deps(breached))).resolves.toMatchObject({ passwordChanged: false });
       expect((await adminRow()).passwordHash).toBe(before.passwordHash);
       expect(breached.isBreached).toHaveBeenCalledTimes(1);
-    });
-
-    it("the runbook's deactivation statement (section 3) deactivates the admin and ends their sessions", async () => {
-      const { accessToken } = await enrol();
-      const runbook = readFileSync(join(__dirname, '../../../docs/runbooks/platform-mfa.md'), 'utf8');
-      const statement = /```sql\n(UPDATE platform_admins SET active = false[^\n]*)\n```/.exec(runbook)?.[1];
-      expect(statement).toBeDefined();
-      // As the owner role, the way the owner runs it through railway ssh.
-      expect(await ctx.owner.$executeRawUnsafe(statement!.replace(`'...'`, `'${ADMIN_EMAIL}'`).replace(/;$/, ''))).toBe(1);
-      expect(await adminRow()).toMatchObject({ active: false, sessionVersion: 2 });
-      await bearer(http().get('/platform/companies'), accessToken).expect(401);
     });
 
     it('refuses an unknown or invalid email and changes nothing', async () => {

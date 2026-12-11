@@ -162,7 +162,7 @@ action.
 **Consequences.**
 - The platform realm now has the audit trail checklist 09 asks for ("all platform admin actions audited").
 - IPs of platform admins are personal data held without end: the retention question moves to checklist 15.
-- `PlatformDirectoryService` holds 17 cross-tenant call sites, each marked "cross-tenant call N of 17".
+- `PlatformDirectoryService` holds 20 cross-tenant call sites (17 by M10, 3 for the M11 admin-maintenance CLI), each marked "cross-tenant call N of 20".
 - Tests: `test/platform-audit.e2e-spec.ts` (including the grants and the trigger), `PlatformAudit.test.tsx`.
 
 ---
