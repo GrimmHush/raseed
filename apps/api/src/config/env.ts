@@ -165,6 +165,13 @@ const envSchema = z
     EMAIL_FROM: z
       .preprocess((v) => (v === '' ? undefined : v), z.string().max(320).optional())
       .refine((v) => v === undefined || isSenderAddress(v), 'must be an address, or "Name <address>"'),
+
+    /**
+     * M10 gap 10 (Ruling M10-f): refuse passwords found in known breaches (HIBP range API, fail-open).
+     * `hibp` | `off`. Unset (or empty): `hibp` when NODE_ENV=production, `off` otherwise, so tests and local
+     * development never call out. Resolved to one of the two by the transform at the end of this schema.
+     */
+    BREACHED_PASSWORD_CHECK: z.preprocess((v) => (v === '' ? undefined : v), z.enum(['hibp', 'off']).optional()),
   })
   .refine((v) => v.JWT_ACCESS_SECRET !== v.JWT_REFRESH_SECRET, {
     message: 'JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must differ',
@@ -189,7 +196,9 @@ const envSchema = z
     if (v.EMAIL_PROVIDER === 'resend' && !v.EMAIL_FROM) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['EMAIL_FROM'], message: 'required when EMAIL_PROVIDER=resend' });
     }
-  });
+  })
+  // The default of BREACHED_PASSWORD_CHECK depends on NODE_ENV, so it is resolved here, not in the field.
+  .transform((v) => ({ ...v, BREACHED_PASSWORD_CHECK: v.BREACHED_PASSWORD_CHECK ?? (v.NODE_ENV === 'production' ? ('hibp' as const) : ('off' as const)) }));
 
 export type Env = z.infer<typeof envSchema>;
 

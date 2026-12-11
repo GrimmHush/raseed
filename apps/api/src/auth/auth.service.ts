@@ -21,6 +21,7 @@ import { DomainException } from '../common/errors/domain.exception';
 import { safeTrace } from '../common/errors/safe-error';
 import { getEnv } from '../config/env';
 import type { EmailMessage, EmailProvider } from '../email/email-provider';
+import { BreachedPasswordRegistry } from './breached-password/breached-password.registry';
 import { EmailRegistry } from '../email/email.registry';
 import { passwordChangedEmail, passwordResetEmail, RESET_LINK_MINUTES } from '../email/templates';
 import { PrismaService } from '../prisma/prisma.service';
@@ -68,9 +69,21 @@ export class AuthService {
     private readonly clock: Clock,
     private readonly email: EmailRegistry,
     private readonly accountLock: AccountLockService,
+    private readonly breached: BreachedPasswordRegistry,
   ) {}
 
   private readonly logger = new Logger(AuthService.name);
+
+  /**
+   * M10 gap 10 (Ruling M10-f): refuses a chosen password found in a known breach, 400 PASSWORD_BREACHED.
+   * Called after schema validation and before hashing; fail-open (the checker answers false when it cannot
+   * ask). Never called from login.
+   */
+  private async assertNotBreached(password: string): Promise<void> {
+    if (await this.breached.checker().isBreached(password)) {
+      throw new DomainException(ERROR_CODES.PASSWORD_BREACHED, HttpStatus.BAD_REQUEST);
+    }
+  }
 
   /**
    * Creates company + trial subscription + first MANAGEMENT user (HANDOVER section 8.1).
@@ -97,6 +110,7 @@ export class AuthService {
    * on each insert.
    */
   async signup(input: SignupInput, meta: AuthRequestMeta = {}): Promise<AuthResult> {
+    await this.assertNotBreached(input.password);
     // Hash BEFORE the contact pre-check. A taken address returns early, so if the
     // hash came after it, response time alone (~4 ms taken vs ~25 ms free) would
     // reveal whether an address is registered. Both arms must pay the same cost;
@@ -363,6 +377,7 @@ export class AuthService {
     context: Omit<TenantContext, 'db'>,
     input: ChangePasswordInput,
   ): Promise<AuthResult> {
+    await this.assertNotBreached(input.newPassword);
     // Hashed before the transaction: argon2 depends on nothing the transaction reads, and paying it on
     // both arms keeps a wrong current password from answering faster than a right one.
     const passwordHash = await this.passwords.hash(input.newPassword);
@@ -477,6 +492,7 @@ export class AuthService {
    * changed" email follow after the commit and can fail without undoing it.
    */
   async resetPassword(input: ResetPasswordInput, meta: AuthRequestMeta = {}): Promise<void> {
+    await this.assertNotBreached(input.newPassword);
     // Hashed first, on every arm: an unknown link should not answer faster than a valid one.
     const passwordHash = await this.passwords.hash(input.newPassword);
 

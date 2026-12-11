@@ -5,6 +5,7 @@ import { EmailModule } from '../email/email.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { AccountLockService } from './account-lock.service';
 import { AuthController } from './auth.controller';
+import { BreachedPasswordRegistry } from './breached-password/breached-password.registry';
 import { AuthService } from './auth.service';
 import { authThrottlerOptions } from './auth.throttle';
 import { PasswordService } from './password.service';
@@ -35,6 +36,8 @@ import { TokenService } from './token.service';
     { provide: PgThrottlerStorage, useExisting: getStorageToken() },
     // The per-account failed-login limit (M10-d); exported for the platform sign-in and its MFA step.
     AccountLockService,
+    // M10 gap 10: the breached-password checker, chosen by BREACHED_PASSWORD_CHECK.
+    BreachedPasswordRegistry,
   ],
   exports: [TokenService, PasswordService, PgThrottlerStorage, AccountLockService],
 })

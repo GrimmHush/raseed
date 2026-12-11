@@ -20,6 +20,7 @@ import {
 import { BillingService } from '../src/billing/billing.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { PasswordService } from '../src/auth/password.service';
+import { OffChecker } from '../src/auth/breached-password/breached-password.checker';
 import { resetEnvCache } from '../src/config/env';
 import { PlatformDirectoryService } from '../src/platform/platform-directory.service';
 import { createPlatformAdmin } from '../scripts/create-platform-admin';
@@ -435,12 +436,12 @@ describe('platform admin (D-053)', () => {
   describe('create-admin script', () => {
     it('creates an admin through PlatformDirectoryService, and refuses a duplicate email', async () => {
       const directory = ctx.app.get(PlatformDirectoryService);
-      const created = await createPlatformAdmin({ email: 'New@Raseed.test', name: 'New Admin', password: 'a long admin passphrase' }, { directory, passwords });
+      const created = await createPlatformAdmin({ email: 'New@Raseed.test', name: 'New Admin', password: 'a long admin passphrase' }, { directory, passwords, breached: new OffChecker() });
       const row = await ctx.owner.platformAdmin.findUniqueOrThrow({ where: { id: created.id } });
       expect(row).toMatchObject({ email: 'new@raseed.test', name: 'New Admin', active: true, sessionVersion: 0 });
       expect(row.passwordHash.startsWith('$argon2id$')).toBe(true);
       await expect(
-        createPlatformAdmin({ email: 'new@raseed.test', name: 'Again', password: 'a long admin passphrase' }, { directory, passwords }),
+        createPlatformAdmin({ email: 'new@raseed.test', name: 'Again', password: 'a long admin passphrase' }, { directory, passwords, breached: new OffChecker() }),
       ).rejects.toThrow(/already exists/);
       expect(await ctx.owner.platformAdmin.count({ where: { email: 'new@raseed.test' } })).toBe(1);
       // The new admin can sign in.
@@ -449,7 +450,7 @@ describe('platform admin (D-053)', () => {
 
     it('refuses a short password', async () => {
       const directory = ctx.app.get(PlatformDirectoryService);
-      await expect(createPlatformAdmin({ email: 'short@raseed.test', name: 'Short', password: 'short' }, { directory, passwords })).rejects.toThrow();
+      await expect(createPlatformAdmin({ email: 'short@raseed.test', name: 'Short', password: 'short' }, { directory, passwords, breached: new OffChecker() })).rejects.toThrow();
       expect(await ctx.owner.platformAdmin.count({ where: { email: 'short@raseed.test' } })).toBe(0);
     });
 

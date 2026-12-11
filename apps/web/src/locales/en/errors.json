@@ -90,6 +90,7 @@
   "SETUP_FEE_ALREADY_RECORDED": "A setup fee with this reference is already recorded for this company.",
   "MFA_INVALID_CODE": "The code is not correct, or it has already been used. Try the current code.",
   "MFA_TOKEN_INVALID": "This sign-in step has expired. Sign in with your password again.",
+  "PASSWORD_BREACHED": "This password has appeared in a known data breach. Choose a different one.",
   "USER_CHANGED": "Another account signed in on this phone (in another tab), so this was not recorded. Check who is signed in, then enter it again.",
   "NETWORK": "No connection. Check your network and try again."
 }
