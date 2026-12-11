@@ -7,6 +7,233 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-089 — Chosen passwords are checked against known breaches (M10, gap 10, Ruling M10-f)
+
+**Date:** 2026-12-11
+**Status:** Decided. Built in `src/auth/breached-password/`; live only when `BREACHED_PASSWORD_CHECK` resolves to `hibp`.
+
+**Context.** Checklist 08 asks for a breached-password check. Password reuse across sites is the common way
+a tenant account is taken over, and the per-IP and per-account limits (D-085, D-086) do not stop someone who
+signs in with a password that is already on a public list.
+
+**Decision.** When a password is **chosen**, the API asks the Have I Been Pwned range API
+(`https://api.pwnedpasswords.com/range/<prefix>`) whether it appears in a breach.
+- **k-anonymity.** Only the first 5 hex characters of the password's SHA-1 leave the server. The 35-character
+  suffixes that come back are compared locally. The request sends `Add-Padding: true`, so every answer has a
+  similar size, and padding rows (count 0) are ignored.
+- **Any count of 1 or more is refused** with 400 `PASSWORD_BREACHED` (en and ar text in `errors.json`).
+- **Where it runs:** signup, `POST /auth/change-password`, `POST /auth/reset-password`, and the platform-admin
+  creation script (`create-platform-admin.ts`). **Where it does not:** login (a user whose password is already
+  breached can still sign in and is not locked out), and server-generated temporary passwords (MANAGEMENT's
+  reset and the pilot loader), which are random.
+- **Fail-open, 3 second timeout.** A timeout, a transport error, a non-200 answer or a body that is not
+  `SUFFIX:COUNT` lines lets the password through and logs one `warn` line holding the reason only: never the
+  password, its hash or the prefix. An HIBP outage must not stop anyone setting a password or resetting a
+  forgotten one.
+- **Setting:** `BREACHED_PASSWORD_CHECK=hibp|off`. Default `hibp` in production, `off` everywhere else, so
+  development, the test suite and the production-mode compose stacks (`docker-compose.staging.yml` sets it
+  `off`) make no outbound call. The e2e suite replaces `fetch`.
+
+**Consequences.**
+- During an HIBP outage a breached password can be chosen (the cost named in M10-f). The `warn` line is the
+  signal that the check is not running.
+- The API makes an outbound HTTPS call to one third party on those four paths. Nothing that identifies the
+  user or the password leaves the process; add `api.pwnedpasswords.com` to the subprocessor list when the
+  legal documents are written (checklist 15).
+- Existing passwords are not re-checked. Only a change, a reset or a new signup meets the check.
+- Tests: `test/breached-password.e2e-spec.ts`, `src/auth/breached-password/breached-password.checker.test.ts`.
+
+---
+
+## D-088 — Platform admins sign in with a mandatory TOTP; recovery codes and a CLI reset (M10, gap 7, Rulings M10-a, M10-b, M10-c)
+
+**Date:** 2026-12-11
+**Status:** Decided. Built; the owner enrols both admins right after the release. **Superseded in part:**
+D-053's statement that `POST /platform/auth/login` returns `accessToken`.
+
+**Context.** A platform admin can open every company (D-053). One password was all that stood between the
+internet and every tenant's stock and prices, and the audit listed 2FA as gap 7. Tenant users are a harder
+case: TOTP for them touches offline login and the single active device rule.
+
+**Decision.**
+- **Scope (M10-a).** TOTP is mandatory for platform admins only. **Tenant-user 2FA is deferred to a later
+  milestone**, and until then a tenant account takeover by password alone stays possible (the cost named
+  in M10-a). Gap 7 is therefore half closed.
+- **Enrolment is forced at the next sign-in (M10-b).** There is no pre-provisioning. An admin with no
+  authenticator gets `MFA_ENROLL_REQUIRED` after the password and must enrol before any token is issued. The
+  cost: anyone who already holds an un-enrolled admin's password could enrol first, so **the owner signs in
+  and enrols both admins right after the release.**
+- **Algorithm.** RFC 6238 TOTP (HMAC-SHA1, 6 digits, 30 second steps), implemented in `src/platform/mfa/totp.ts`
+  with no new dependency. A code is accepted for the current step and one step either side, and only for a
+  step **greater than the last accepted one**, so a code never verifies twice. The step is spent by one
+  conditional UPDATE that must touch exactly one row, so two parallel requests with one code let exactly one
+  through.
+- **Recovery codes.** Enrolment issues 10 single-use codes (`xxxxx-xxxxx`, 50 bits), shown once. Only their
+  sha256 is stored. A code is spent by one conditional UPDATE, case and hyphen ignored.
+- **Secrets at rest.** The authenticator secret is stored AES-256-GCM encrypted (`v1.<iv>.<tag>.<ciphertext>`)
+  under `PLATFORM_MFA_KEY`, base64 of 32 bytes. **The boot guard (D-058) refuses to start in production** when
+  the key is missing, is not exactly 32 bytes, or decodes to a development placeholder (text containing
+  `dev-only`). Outside production, with no key, the MFA routes answer `INTERNAL` (R3); `.env.example`,
+  `.env.test.example` and `ci.yml` carry a fixed non-secret key.
+- **The sign-in shape changes (R11).**
+  - `POST /platform/auth/login` no longer returns a token. It returns `{ status: 'MFA_REQUIRED' | 'MFA_ENROLL_REQUIRED', mfaToken }`.
+  - The `mfaToken` is a JWT with its own audience (`raseed-platform-mfa`), the stage it opens, and the admin's
+    `sessionVersion`, valid **5 minutes**. It is not a bearer token, and a bearer token is not an MFA token.
+  - Three new public, login-throttled routes finish the sign-in: `POST /platform/auth/mfa/enroll/start`,
+    `/mfa/enroll/confirm` and `/mfa/verify`. Confirm and verify return `{ accessToken, expiresIn, admin, … }`
+    (confirm adds `recoveryCodes`).
+  - Enrolment is one-shot: confirming bumps `sessionVersion`, so every earlier MFA token dies, and `enroll/start`
+    is refused once enrolled. An abandoned enrolment is replaced by the next `enroll/start`.
+  - A verify-stage MFA token is **reusable within its 5 minutes**: a wrong code does not burn it, but each
+    try spends the per-account budget (D-086).
+- **Budget (R10, R14).** Password guesses and code guesses share one per-account budget (10 per 15 minutes).
+  The password step alone does not clear it while MFA is pending; a full token does. `enroll/start` does not
+  spend budget (it only stores a fresh secret); `enroll/confirm` and `verify` do.
+- **Lost device (M10-c).** Two paths. One of the 10 recovery codes (`/mfa/verify` with `recoveryCode`), or
+  `pnpm --filter @raseed/api platform:reset-mfa --email <email>` run with production database access, on
+  Railway through `railway ssh` into the `api` service (R13). The reset clears every MFA column, bumps
+  `sessionVersion`, clears the admin's per-account count (R8) and audits `PLATFORM_MFA_RESET` with no admin as
+  actor and `via: cli`. The runbook is `docs/runbooks/platform-mfa.md`. The cost: if both admins lose their
+  device and their codes, recovery needs Railway access.
+- **Audit.** Enrolment, a wrong code, a recovery code spent and a CLI reset each write a platform audit row
+  (D-087). No code, secret or recovery code is logged or stored in plaintext (`platform-mfa.e2e-spec.ts` captures
+  the log stream and searches it).
+- **The pilot loader** (`pilot:load`) enrols the fresh admin it is given, through the API, with a code it
+  computes, and discards the secret and the recovery codes. That admin is then not usable in the console until
+  `platform:reset-mfa` runs and a person enrols a device (`docs/OPERATIONS.md`).
+
+**Consequences.**
+- **`PLATFORM_MFA_KEY` is a recovery secret.** Losing it or rotating it makes every stored authenticator
+  secret unreadable, so every admin is reset by the CLI and re-enrols. It must be set on the `api` service
+  **before** M10 is released, or the boot guard stops the deploy. Store it like the age key
+  (`docs/runbooks/credential-rotation.md`).
+- Any other client of `/platform/auth/login` breaks. The only one is the web console, which is updated in the
+  same release.
+- The per-account limit lets someone keep a known admin email locked out (D-086); the CLI reset is the way out.
+- Tests: `test/platform-mfa.e2e-spec.ts`, `test/platform-audit.e2e-spec.ts`, `src/platform/mfa/*.test.ts`,
+  `src/config/env.test.ts`, `PlatformMfa.test.tsx`, and the browser spec `e2e/platform-mfa.spec.ts`.
+
+---
+
+## D-087 — A platform audit table; the IP is stored in the rows (M10, gap 12, Ruling M10-g; amends D-063)
+
+**Date:** 2026-12-11
+**Status:** Decided. Built (migration `20261211120000_m10_platform_audit`). **Amends D-063.**
+
+**Context.** D-063 kept the platform admin's sign-in IP only in the log line, because the platform realm had
+no audit table (Ruling M7-i) and HANDOVER §13 keeps personal data out of logs. A log line is not a record: it
+rotates away, it is not queryable from the console, and it says nothing about what the admin did after
+signing in.
+
+**Decision.** `platform_audit_logs`: one row per platform sign-in, failed sign-in, MFA event and console
+action.
+- **Columns:** `id`, `platform_admin_id`, `action`, `company_id`, `details` (JSON), `ip`, `request_id`, `at`.
+  Actions (`PLATFORM_AUDIT_ACTIONS`): `PLATFORM_SIGNED_IN`, `PLATFORM_SIGN_IN_FAILED`, `PLATFORM_MFA_ENROLLED`,
+  `PLATFORM_MFA_FAILED`, `PLATFORM_RECOVERY_CODE_USED`, `PLATFORM_MFA_RESET`, `COMPANY_VIEWED`,
+  `PAYMENT_RECORDED`, `SETUP_FEE_RECORDED`, `EXPORT_SERVED`, `EXPORT_RESET`.
+- **The IP is now stored in the row (M10-g).** D-063's reason to keep it only in the log is gone. The log line
+  keeps its `ip` field too, because `scripts/staging-up.sh` reads it for its `TRUST_PROXY` probe.
+- **Kept indefinitely.** A purge job comes later if retention policy needs one (checklist 15).
+- **A failed sign-in** stores the admin id when the typed email matches an admin, and null otherwise. **The
+  typed email is never stored.** A sign-in refused 429 by the per-account limit writes nothing. A sign-in by
+  an inactive admin is audited as failed (R9), after the password check.
+- **Append-only.** `raseed_platform` holds SELECT and INSERT only; `raseed_app`, `raseed_auth` and PUBLIC hold
+  nothing. A trigger (`platform_audit_logs_append_only`, **the repo's first trigger**) refuses UPDATE and DELETE
+  to **every role, the owner included**, so whoever holds the migration role cannot rewrite the operators' own
+  trail either. TRUNCATE fires no row trigger, which the test reset relies on.
+- **`company_id` has no foreign key**, so a company's rows survive its deletion. `platform_admin_id` has one
+  (NO ACTION): **an admin with audit rows cannot be deleted. Deactivate it instead.**
+- **Writes are best-effort and after commit** (D-009), so an audit failure cannot undo a payment.
+- **Read:** `GET /platform/audit`, newest first, keyset-paged by an opaque `(at, id)` cursor (limit 1 to 100).
+  The console has a "Sign-ins and actions" view with en and ar labels for every action.
+- The table is not a tenant table: no RLS, not in `TENANT_MODELS`.
+
+**Consequences.**
+- The platform realm now has the audit trail checklist 09 asks for ("all platform admin actions audited").
+- IPs of platform admins are personal data held without end: the retention question moves to checklist 15.
+- `PlatformDirectoryService` holds 17 cross-tenant call sites, each marked "cross-tenant call N of 17".
+- Tests: `test/platform-audit.e2e-spec.ts` (including the grants and the trigger), `PlatformAudit.test.tsx`.
+
+---
+
+## D-086 — A per-account failed-login limit of 10 per 15 minutes (M10, gap 8, Ruling M10-d)
+
+**Date:** 2026-12-11
+**Status:** Decided. Built; settings `AUTH_ACCOUNT_FAIL_LIMIT` and `AUTH_ACCOUNT_FAIL_TTL`. **Replaces D-029
+requirement 3's per-account counter columns** (`failedLoginCount`, `lastFailedLoginAt`) with a bucket in the
+shared store (D-085).
+
+**Context.** The per-IP login throttle (D-008) stops one address. A guesser spread over many addresses meets
+no ceiling per account. The audit asked for a counter per account.
+
+**Decision.** **10 attempts per 15 minutes per identifier**, on top of the per-IP throttle, for tenant users
+and platform admins. Over the limit the answer is `RATE_LIMITED` (429) with no details, the same as the IP
+throttle, for a known and an unknown identifier alike, so the lock is not an account-existence oracle.
+- **Reserve, then verify (R6).** Each attempt spends one unit in one atomic upsert **before** the password is
+  checked, and a success gives it back. So at most 10 attempts per window reach the verify however many arrive
+  at once (the test fires 20 in parallel).
+- **What counts.** Everything that is not a success, an inactive account included (`ACCOUNT_INACTIVE` is not a
+  success). The window is fixed: it opens at the first attempt and does not slide.
+- **The key (R7).** Resolved to an account: `acct:<scope>:id:<id>` (scope `user` or `platform`), so one user
+  signing in by email and by phone shares one budget. Not resolved: `acct:<scope>:h:<HMAC-SHA256 hex>` of the
+  trimmed, lowercased identifier, under a key derived by HKDF-SHA256 from `JWT_ACCESS_SECRET` with info
+  `raseed-account-lock`. Keyed, not a plain hash, because emails and phone numbers are a small enough space
+  to reverse a bare digest by dictionary. No plaintext identifier is ever stored.
+- **What clears it.** A successful sign-in, a password reset and a password change. For a platform admin the
+  password step alone does **not** clear it while MFA is pending; a full token does, so password and
+  code guesses share one budget (R10, D-088).
+- **Settings:** `AUTH_ACCOUNT_FAIL_LIMIT` (default 10), `AUTH_ACCOUNT_FAIL_TTL` seconds (default 900).
+
+**Consequences.**
+- **Anyone who knows an admin's or a user's email can keep that account locked out** in 15-minute windows
+  (the cost named in M10-d). A tenant user's way out is a password reset, which clears the count. For a platform
+  admin it is the CLI reset (D-088, R8). The lock does not notify the user; that is not built.
+- Rotating `JWT_ACCESS_SECRET` changes the HMAC key, so counts held under an unresolved identifier start over.
+  Counts for real accounts are keyed by id and are unaffected.
+- Every login now costs a second small write (the account bucket) beside the IP bucket (D-085).
+- Tests: `test/auth-account-lock.e2e-spec.ts`, `src/auth/account-lock.service.test.ts`.
+
+---
+
+## D-085 — The rate-limit store is Postgres, shared by every instance (M10, gap 8, Rulings M10-e, M10-h)
+
+**Date:** 2026-12-11
+**Status:** Decided. Built (migration `20261211100000_m10_rate_limits`). **Supersedes D-008's "per process"
+note and D-029 requirement 1** (a shared store "before any second API instance runs"); the store is Postgres,
+not Redis.
+
+**Context.** `@nestjs/throttler`'s default storage is a Map in each process. With two API instances every
+bucket exists twice and the effective limit is N times the setting; every restart forgot all counts. D-029
+asked for Redis before a second instance. The project's spend cap leaves no room for a Redis service (M10-e).
+
+**Decision.** A `PgThrottlerStorage` (`src/auth/pg-throttler.storage.ts`) implements the throttler's storage
+contract over one table, `rate_limit_buckets` (`key`, `hits`, `expires_at`, `blocked_until`).
+- **Fixed window.** A bucket counts hits until `expires_at`; the next hit opens a new window at 1. Over the
+  limit the bucket is blocked until `blocked_until`; a blocked request is not counted.
+- **One statement per increment** (an upsert), so concurrent requests on any instance cannot lose a hit. Time
+  is the database's `now()`, the one clock every instance shares. About one increment in a hundred also deletes
+  expired buckets.
+- **The same storage serves the per-account limit** (D-086): `AuthModule` builds one instance and exports it.
+- **Keys are hashes** (the throttler's own key, or an HMAC of an identifier), never a plaintext identifier.
+- **Role (M10-h).** Requests reach the store before any tenant is known, so it uses the `raseed_auth` client.
+  `raseed_auth` gets SELECT, INSERT, UPDATE and DELETE on `rate_limit_buckets` and nothing else new;
+  `raseed_app` and PUBLIC get nothing, and the migration asserts the ACL. The table is platform-global: no RLS,
+  not in `TENANT_MODELS`.
+- **`src/auth/pg-throttler.storage.ts` is the second ESLint-allowed consumer of `unsafeCrossTenantAuth`**
+  (after `src/auth/auth.service.ts`), with its call sites marked "rate-limit call N of 4" and counted by the lint
+  rule.
+
+**Consequences.**
+- **Buckets persist across restarts and deploys.** A client who hit the limit is still limited after a
+  redeploy, and a deploy no longer resets a lockout.
+- A second API instance is now safe as far as rate limits go. `TRUST_PROXY` (D-077) still has to be right,
+  or all clients share one bucket.
+- A few extra small writes per auth request: one per throttled route hit, two on login. Fine at pilot scale
+  (M10-e); the table stays small because windows expire and are purged.
+- Tests: `test/pg-throttler-storage.e2e-spec.ts`, `test/auth-throttle.e2e-spec.ts`.
+
+---
+
 ## D-084 — RPO 6 h and RTO 4 h (M9; owner decided 2026-12-11)
 
 **Date:** 2026-12-11
@@ -819,7 +1046,7 @@ public data.
 ## D-063 — The platform admin's sign-in log line keeps its IP: a deliberate §13 exception (M7, Ruling T9-a)
 
 **Date:** 2026-12-04
-**Status:** Decided (M7, Task 9 review).
+**Status:** Decided (M7, Task 9 review). **Amended by D-087 (M10):** the IP is now also stored in the platform audit rows; the log line keeps it.
 
 **Context.** HANDOVER §13 says logs carry the request id and no personal data. `PlatformService`
 has logged each platform-admin sign-in with the caller's `ip` since D-053. The platform realm has no
@@ -1204,7 +1431,7 @@ A 409 `EMAIL_TAKEN` or `PHONE_TAKEN` at signup becomes `PILOT_COMPANY_EXISTS`, a
 ## D-053 — The platform-admin realm: sign-in, companies, manual payments, setup fees, the cancellation export
 
 **Date:** 2026-12-04
-**Status:** Decided (M6, Task 6). The console's web pages are D-054.
+**Status:** Decided (M6, Task 6). The console's web pages are D-054. **Superseded in part by D-088 (M10):** `POST /platform/auth/login` no longer returns `accessToken`; it returns an MFA step, and the token comes from the MFA routes.
 
 **Context.** D-050 promised a setup fee "created only by the platform admin", D-051 a cancelled company's one export, and D-052 an operator view of unmatched and unapplied payments. D-055 gave the cross-tenant role that can find tenants. Nothing let an operator sign in, see the companies, record a bank transfer, or produce the export.
 
@@ -2447,7 +2674,7 @@ Every export is a plain authenticated GET that M6's READ_ONLY guard will cover.
 ## D-029 — Owner-delegated decisions on the open client questions, and M7 deployment requirements
 
 **Date:** 2026-11-20
-**Status:** Accepted. Settled by builder judgement at the owner's request; applies from the m3a-hardening pass.
+**Status:** Accepted. Settled by builder judgement at the owner's request; applies from the m3a-hardening pass. **Requirements 1 and 3 closed by D-085 and D-086 (M10):** the shared store is Postgres, not Redis, and the per-account counter is a bucket in it.
 
 **Context.** The M1, M2 and M3a close-outs each ended with an "Owed to you" list of questions the
 client or owner had to confirm; M1 and M2 raised three deployment items nothing in the repo can
@@ -3386,7 +3613,7 @@ unauthenticated endpoint.
 ## D-008 — Login and signup are rate limited per IP, per process
 
 **Date:** 2026-11-08; **implemented** 2026-11-11
-**Status:** Implemented in M1 (was: accepted for M0, deferred to M1)
+**Status:** Implemented in M1 (was: accepted for M0, deferred to M1). **"Per process" superseded by D-085 (M10):** the buckets now live in Postgres and are shared by every instance.
 
 **Context.** HANDOVER section 13 requires rate limiting on login. M0 had none, and the
 plan never scheduled it; nothing in `apps`, `packages`, `docs` or `README` mentioned it.
