@@ -177,3 +177,55 @@ export type PlatformCompanyDetail = z.infer<typeof platformCompanyDetailSchema>;
 /** `GET /platform/payment-events/unmatched`: events whose reference matched no payment attempt, so no company. */
 export const platformUnmatchedEventsSchema = z.object({ events: z.array(platformPaymentEventSchema) }).strict();
 export type PlatformUnmatchedEvents = z.infer<typeof platformUnmatchedEventsSchema>;
+
+/**
+ * M10 Task 5 (gap 12, Ruling M10-g): what `platform_audit_logs` records. APPEND-ONLY, like the error codes: a
+ * stored row keeps its code forever, so a code is never renamed or removed. Each needs an en and an ar label in
+ * the web's `platform.json` `audit.actions`.
+ */
+export const PLATFORM_AUDIT_ACTIONS = [
+  'PLATFORM_SIGNED_IN',
+  'PLATFORM_SIGN_IN_FAILED',
+  'PLATFORM_MFA_ENROLLED',
+  'PLATFORM_MFA_FAILED',
+  'PLATFORM_RECOVERY_CODE_USED',
+  'PLATFORM_MFA_RESET',
+  'COMPANY_VIEWED',
+  'PAYMENT_RECORDED',
+  'SETUP_FEE_RECORDED',
+  'EXPORT_SERVED',
+  'EXPORT_RESET',
+] as const;
+export type PlatformAuditAction = (typeof PLATFORM_AUDIT_ACTIONS)[number];
+
+/** `GET /platform/audit`: newest first, keyset-paged by an opaque `(at, id)` cursor. */
+export const platformAuditQuerySchema = z
+  .object({
+    cursor: z.string().max(200).optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+  })
+  .strict();
+export type PlatformAuditQuery = z.infer<typeof platformAuditQuerySchema>;
+
+/** One platform_audit_logs row. `admin` is null for a failed sign-in whose email matched no admin. */
+export const platformAuditEntrySchema = z
+  .object({
+    id: z.string().uuid(),
+    at: z.string().datetime(),
+    /** A string, not the enum: a newer API's code must not fail an older console's parse. */
+    action: z.string(),
+    admin: z.object({ id: z.string().uuid(), name: z.string() }).strict().nullable(),
+    companyId: z.string().uuid().nullable(),
+    /** Null when the company no longer exists (the column has no foreign key). */
+    companyName: z.string().nullable(),
+    details: z.record(z.unknown()).nullable(),
+    ip: z.string().nullable(),
+    requestId: z.string().nullable(),
+  })
+  .strict();
+export type PlatformAuditEntry = z.infer<typeof platformAuditEntrySchema>;
+
+export const platformAuditListSchema = z
+  .object({ items: z.array(platformAuditEntrySchema), nextCursor: z.string().nullable() })
+  .strict();
+export type PlatformAuditList = z.infer<typeof platformAuditListSchema>;

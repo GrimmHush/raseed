@@ -1,10 +1,12 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Req, Res, StreamableFile } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, StreamableFile } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import {
+  platformAuditQuerySchema,
   platformManualPaymentSchema,
   platformSetupFeeSchema,
   type PlatformAdmin,
+  type PlatformAuditQuery,
   type PlatformManualPaymentInput,
   type PlatformSetupFeeInput,
 } from '@raseed/shared';
@@ -16,7 +18,7 @@ const companyIdParam = new ZodValidationPipe(z.string().uuid());
 /** The reset and export take no input; anything sent must at least be an empty object. */
 const emptyBody = new ZodValidationPipe(z.object({}).strict().optional());
 
-const actor = (admin: PlatformAdmin, req: Request): PlatformActor => ({ admin, requestId: req.requestId });
+const actor = (admin: PlatformAdmin, req: Request): PlatformActor => ({ admin, requestId: req.requestId, ip: req.ip });
 
 /**
  * D-053: the platform-admin console. `@PlatformAuth()` on the CLASS: every route here is `@Public()` to the
@@ -41,6 +43,12 @@ export class PlatformController {
   @Get('payment-events/unmatched')
   unmatchedEvents() {
     return this.platform.unmatchedEvents();
+  }
+
+  /** M10 Task 5 (gap 12): the platform realm's sign-ins and actions, newest first, `(at, id)`-cursor paged. */
+  @Get('audit')
+  audit(@Query(new ZodValidationPipe(platformAuditQuerySchema)) query: PlatformAuditQuery) {
+    return this.platform.listAudit(query);
   }
 
   /** A bank transfer (or other) against one invoice, through applyPayment. 200 with APPLIED or UNAPPLIED. */

@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import { Locale, type LocaleValue } from '@raseed/shared';
 import { Button } from '../components/ui/Button';
 import { setLocale } from '../i18n';
 import { CompanyDetail } from './CompanyDetail';
 import { Companies } from './Companies';
+import { PlatformAudit } from './PlatformAudit';
 import { PlatformLogin } from './PlatformLogin';
 import { resetPlatformSession, usePlatformAdmin } from './platformClient';
 
@@ -37,6 +38,10 @@ function Shell({ children }: { children: ReactNode }) {
             <span className="text-lg font-bold text-brand-700">{t('common:app.name')}</span>
             <span className="text-sm text-slate-500">{t('platform:nav.title')}</span>
           </div>
+          <nav className="flex items-center gap-3 text-sm font-semibold">
+            <Link to="/platform" className="text-brand-700 hover:underline">{t('platform:nav.companies')}</Link>
+            <Link to="/platform/audit" className="text-brand-700 hover:underline">{t('platform:nav.audit')}</Link>
+          </nav>
           <div className="flex items-center gap-2">
             {admin && <span className="truncate text-sm text-slate-500"><bdi>{admin.name}</bdi></span>}
             <PlatformLanguageToggle />
@@ -66,6 +71,7 @@ export function PlatformApp() {
       <Route path="login" element={<PlatformLogin />} />
       <Route path="" element={<RequirePlatform><Companies /></RequirePlatform>} />
       <Route path="companies/:id" element={<RequirePlatform><CompanyDetail /></RequirePlatform>} />
+      <Route path="audit" element={<RequirePlatform><PlatformAudit /></RequirePlatform>} />
       <Route path="*" element={<Navigate to="/platform" replace />} />
     </Routes>
   );

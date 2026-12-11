@@ -924,7 +924,8 @@ model PlatformAdmin {
   sessionVersion Int      @default(0)
   createdAt      DateTime @default(now())
 
-  payments Payment[]
+  payments  Payment[]
+  auditLogs PlatformAuditLog[]
 
   @@map("platform_admins")
 }
@@ -960,4 +961,26 @@ model RateLimitBucket {
   blockedUntil DateTime? @map("blocked_until") @db.Timestamptz
 
   @@map("rate_limit_buckets")
+}
+
+/// M10 Task 5 (gap 12, Ruling M10-g): the platform realm's own audit trail -- sign-ins, failed sign-ins, MFA events
+/// and every console action. Platform-global, no RLS. Append-only: raseed_platform holds SELECT and INSERT only, and a
+/// trigger refuses UPDATE and DELETE to every role. Kept indefinitely, with the IP. `companyId` has no foreign key: a
+/// company may be deleted later and its trail must stay. A failed sign-in whose email matched no admin has a null
+/// admin and never stores the typed email.
+model PlatformAuditLog {
+  id              String   @id @default(uuid()) @db.Uuid
+  platformAdminId String?  @map("platform_admin_id") @db.Uuid
+  action          String   @db.VarChar(80)
+  companyId       String?  @map("company_id") @db.Uuid
+  details         Json?
+  ip              String?  @db.VarChar(64)
+  requestId       String?  @map("request_id") @db.VarChar(128)
+  /// Milliseconds, so the `[at, id]` cursor round-trips through a JS Date exactly.
+  at              DateTime @default(now()) @db.Timestamptz(3)
+
+  platformAdmin PlatformAdmin? @relation(fields: [platformAdminId], references: [id], onDelete: NoAction)
+
+  @@index([at(sort: Desc)])
+  @@map("platform_audit_logs")
 }
