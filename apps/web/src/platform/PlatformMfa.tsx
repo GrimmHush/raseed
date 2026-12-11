@@ -1,6 +1,11 @@
 import { useEffect, useId, useState, type ComponentProps, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ERROR_CODES, platformMfaVerifySchema, type PlatformMfaEnrollConfirmResult } from '@raseed/shared';
+import {
+  ERROR_CODES,
+  platformMfaEnrollConfirmSchema,
+  platformMfaVerifySchema,
+  type PlatformMfaEnrollConfirmResult,
+} from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useErrorText } from '../auth/formErrors';
 import { Alert } from '../components/ui/Alert';
@@ -146,8 +151,8 @@ function VerifyStep({ mfaToken, onRestart }: { mfaToken: string; onRestart: Plat
 const groupsOfFour = (secret: string) => secret.match(/.{1,4}/g)?.join(' ') ?? secret;
 
 /**
- * The QR as a PNG data URL (the CSP allows `img-src data:`). qrcode is loaded on demand, so the encoder is only
- * downloaded by an admin who is enrolling. It is CommonJS: its API is the default export.
+ * The QR as a PNG data URL (the CSP allows `img-src data:`). qrcode is loaded with import(), so it is its own chunk,
+ * out of the main bundle (the service worker still precaches it). It is CommonJS: its API is the default export.
  */
 async function qrDataUrl(text: string): Promise<string> {
   const { default: qrcode } = await import('qrcode');
@@ -181,12 +186,12 @@ function EnrollStep({ mfaToken, otpauthUri, secret, onRestart }: EnrollStepProps
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const parsed = platformMfaVerifySchema.safeParse({ mfaToken, code: form.value });
+    const parsed = platformMfaEnrollConfirmSchema.safeParse({ mfaToken, code: form.value });
     if (!parsed.success) {
       form.setFieldError(Object.values(forIssues(parsed.error.issues))[0]);
       return;
     }
-    const code = parsed.data.code!;
+    const { code } = parsed.data;
     void form.submit(async () => setEnrolled(await platformEnrollConfirm(mfaToken, code)));
   }
 

@@ -159,7 +159,7 @@ describe('platform sign-in, second factor (M10 gap 7)', () => {
       await signInWithPassword(user);
       await user.type(await screen.findByLabelText('Authentication code'), '123456');
       await user.click(screen.getByRole('button', { name: 'Verify' }));
-      expect(await screen.findByRole('alert')).not.toBeEmptyDOMElement();
+      expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts. Wait a moment and try again.');
       expect(screen.getByLabelText('Authentication code')).toBeInTheDocument();
     });
   });
