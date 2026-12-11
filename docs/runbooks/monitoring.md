@@ -7,7 +7,8 @@ accounts to run: with no DSN and no heartbeat URL, error tracking and heartbeats
 - **Sentry:** org `raseed-5y` (EU, `de.sentry.io`), projects `raseed-api` and `raseed-web`, team `raseed`.
   Alert rules "New issue" and "Spike: >10 events in 5 minutes" on both, emailing the team; "Prevent
   storing of IP addresses" on. The web build's org token is `SENTRY_AUTH_TOKEN` on the `web` service.
-- **Better Stack (free):** monitors Web (3 min), API ready (1 min), Paystack webhook (3 min); heartbeats
+- **Better Stack (free):** monitors Web, API ready and Paystack webhook (API ready is set to 1 min, but the free plan's dashboard shows
+  every 3 min); heartbeats
   `backup` and `synthetic`. **Alerts are email only**: the free plan refuses call, SMS and push.
   The webhook route answers a GET with **404** (it is POST only), so its monitor expects 404 or 405.
 - **Railway cron services** `backup` and `synthetic` exist and deploy from `release` like `api` and `web`.

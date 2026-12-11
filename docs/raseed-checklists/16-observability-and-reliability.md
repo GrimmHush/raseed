@@ -46,7 +46,7 @@
 - [x] Runbooks in `docs/runbooks/` for: DB restore, rollback, payment outage, stuck sync, replay failure — evidence: `docs/runbooks/restore.md`, `rollback.md`, `payment-outage.md`, `stuck-sync.md`, `replay-failure.md`, plus `credential-rotation.md`, `region-outage.md`, `monitoring.md`
 
 ## Verify before done
-- [ ] Trigger a test error in staging; screenshot it in error tracking with source-mapped stack and no personal data (owner: needs the Sentry account, DSNs and token)
-- [ ] Uptime and synthetic monitors green; screenshot (owner: needs Better Stack and the synthetic tenant)
+- [x] Trigger a test error in staging; screenshot it in error tracking with source-mapped stack and no personal data — evidence (2026-12-11): `RASEED-WEB-1` from production (release `6c8511f`, frame resolved to `@sentry/browser/.../helpers.js:69:14` through the uploaded source maps, Users 0) and `RASEED-API-1` from a local run with the real DSN (readable frame `HealthController.sentryTestError`, Users 0, no headers or body). Screenshots kept off git in `out/evidence/16-sentry-*.jpg` (dashboards show the owner's account).
+- [x] Uptime and synthetic monitors green; screenshot — evidence (2026-12-11): Better Stack monitors Web, API ready, Paystack webhook all Up; heartbeats `synthetic` (15 min) and `backup` (6 h) Up. Screenshots in `out/evidence/16-betterstack-*.jpg`.
 - [ ] Kill the DB connection in staging; confirm readiness fails and alerts fire (owner: the 503 is proven in `test/health.e2e-spec.ts`; the alert half needs Better Stack)
 - [ ] Log sample showing request ID across API, job, and error report (owner: needs Sentry live; the log half is covered by `test/logging.e2e-spec.ts`)
