@@ -98,8 +98,8 @@ M11, 11 high react-router ones among them.
 - **History.** Gitleaks found 12 candidates over 498 commits. All 12 were read unredacted and are fixtures or placeholders. **No
   secret needs rotating.** A real secret found later in history is an owner rotation item, never a history rewrite.
   Re-run over the full history at the end of M11 (gitleaks 8.30.1, this config): one more candidate, the fake token
-  constant in `VerifyEmail.test.tsx` (added in M11 Task 5), allowlisted as the 12th entry; then no leaks found over all
-  519 commits. Every new fixture can
+  constant in `VerifyEmail.test.tsx` (added in M11 Task 5), allowlisted as the 12th entry; then no leaks found over the
+  whole history. Every new fixture can
   trip the scan, so the final gate of a milestone re-runs it over the full history.
 
 **Consequences.**
