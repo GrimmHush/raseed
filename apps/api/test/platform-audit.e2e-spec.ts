@@ -6,6 +6,7 @@ import { PasswordService } from '../src/auth/password.service';
 import { resetEnvCache } from '../src/config/env';
 import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
 import { pgRejection } from './helpers/pg-error';
+import { codeAt, enrollAdminDirectly, platformLogin } from './helpers/platform';
 
 const PASSWORD = 'correct horse battery';
 const ADMIN_EMAIL = 'ops@raseed.test';
@@ -23,6 +24,7 @@ describe('platform audit (M10 Task 5)', () => {
   let adminId: string;
   let companyId: string;
   let founder: string;
+  let secret: Buffer;
 
   const http = () => request(ctx.app.getHttpServer());
   const bearer = (r: request.Test, token: string) => r.set('Authorization', `Bearer ${token}`);
@@ -31,7 +33,7 @@ describe('platform audit (M10 Task 5)', () => {
     if (requestId) r.set('x-request-id', requestId);
     return r.send({ email, password });
   };
-  const adminToken = async () => platformLoginResultSchema.parse((await login().expect(200)).body).accessToken;
+  const adminToken = async () => (await platformLogin(ctx, ADMIN_EMAIL, ADMIN_PASSWORD)).accessToken;
   const rows = (action?: string) =>
     ctx.owner.platformAuditLog.findMany({ where: action ? { action } : {}, orderBy: [{ at: 'asc' }, { id: 'asc' }] });
 
@@ -47,6 +49,8 @@ describe('platform audit (M10 Task 5)', () => {
       data: { email: ADMIN_EMAIL, name: 'Ops', passwordHash: await new PasswordService().hash(ADMIN_PASSWORD) },
     });
     adminId = admin.id;
+    // Enrolled already (M10 Task 7), so a sign-in writes only its own PLATFORM_SIGNED_IN row.
+    secret = await enrollAdminDirectly(ctx, ADMIN_EMAIL);
     const email = 'founder@audit.test';
     const signup = await http().post('/auth/signup').send({ companyName: 'Audit Co', name: 'Founder', email, password: PASSWORD, locale: 'en' }).expect(201);
     companyId = signup.body.company.id;
@@ -54,9 +58,11 @@ describe('platform audit (M10 Task 5)', () => {
   });
 
   describe('sign-in', () => {
-    it('a sign-in writes PLATFORM_SIGNED_IN with the admin, the ip and the request id', async () => {
+    it('a sign-in writes PLATFORM_SIGNED_IN with the admin, the ip and the request id, once the second factor passes', async () => {
+      const { mfaToken } = platformLoginResultSchema.parse((await login(ADMIN_EMAIL, ADMIN_PASSWORD, randomUUID()).expect(200)).body);
+      expect(await rows()).toEqual([]); // the password step alone is not a sign-in (M10 gap 7)
       const requestId = randomUUID();
-      await login(ADMIN_EMAIL, ADMIN_PASSWORD, requestId).expect(200);
+      await http().post('/platform/auth/mfa/verify').set('x-request-id', requestId).send({ mfaToken, code: codeAt(ctx, secret) }).expect(200);
       const [row, ...rest] = await rows();
       expect(rest).toEqual([]);
       expect(row).toMatchObject({ action: 'PLATFORM_SIGNED_IN', platformAdminId: adminId, companyId: null, requestId });

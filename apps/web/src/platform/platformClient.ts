@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { ERROR_CODES, type PlatformAdmin, type PlatformLoginInput, type PlatformLoginResult } from '@raseed/shared';
+import { ERROR_CODES, type PlatformAdmin, type PlatformLoginInput, type PlatformSession as PlatformSessionResult } from '@raseed/shared';
 import { ApiError, apiFetch } from '../api/client';
 
 /**
@@ -43,8 +43,10 @@ export function usePlatformAdmin(): PlatformAdmin | null {
   return useSyncExternalStore(subscribe, () => session, () => null)?.admin ?? null;
 }
 
+// TODO(M10 Task 8): /platform/auth/login now answers MFA_REQUIRED or MFA_ENROLL_REQUIRED with an mfaToken, and the
+// full session comes from /platform/auth/mfa/verify or /enroll/confirm. Task 8 builds those screens.
 export async function platformLogin(input: PlatformLoginInput): Promise<PlatformAdmin> {
-  const result = await apiFetch<PlatformLoginResult>('/platform/auth/login', { method: 'POST', body: JSON.stringify(input) });
+  const result = await apiFetch<PlatformSessionResult>('/platform/auth/login', { method: 'POST', body: JSON.stringify(input) });
   setPlatformSession(result.accessToken, result.admin);
   return result.admin;
 }

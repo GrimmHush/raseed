@@ -1,4 +1,4 @@
-import { base32Encode, generateSecret, otpauthUri, totpAt, verifyTotp } from './totp';
+import { base32Decode, base32Encode, generateSecret, otpauthUri, totpAt, verifyTotp } from './totp';
 
 // RFC 6238 appendix B, SHA1: the ASCII secret "12345678901234567890", 8 digits.
 const rfc = Buffer.from('12345678901234567890', 'ascii');
@@ -50,6 +50,19 @@ describe('verifyTotp', () => {
     const wrong = right === '000000' ? '000001' : '000000';
     expect(verifyTotp(secret, wrong, now, null).ok).toBe(false);
     for (const bad of ['', '12345', '1234567', 'abcdef', ` ${right}`]) expect(verifyTotp(secret, bad, now, null).ok).toBe(false);
+  });
+});
+
+describe('base32Decode', () => {
+  it('inverts base32Encode, ignoring case, spaces and padding', () => {
+    expect(base32Decode('MZXW6YTBOI').toString()).toBe('foobar');
+    expect(base32Decode('mzxw 6ytb oi==').toString()).toBe('foobar');
+    const secret = generateSecret();
+    expect(base32Decode(base32Encode(secret)).equals(secret)).toBe(true);
+  });
+
+  it('refuses a character outside the alphabet', () => {
+    expect(() => base32Decode('MZXW1')).toThrow('Invalid base32');
   });
 });
 

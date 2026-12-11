@@ -1,11 +1,11 @@
 {
   // M7 (A2): the command-line tools the production image runs with plain `node`, since `pnpm deploy --prod`
   // ships neither tsx nor dotenv-cli. Run AFTER `nest build` (it deletes dist/): emits
-  // dist/scripts/{create-platform-admin,load-pilot}.js, dist/scripts/pilot/*.js and dist/prisma/seed.js,
+  // dist/scripts/{create-platform-admin,reset-platform-mfa,load-pilot}.js, dist/scripts/pilot/*.js and dist/prisma/seed.js,
   // plus the dist/src/** files they import (the API itself is dist/main.js, from tsconfig.build.json).
   // migrate-pilot.ts is left out on purpose: it reads docs/source, which is never in an image.
   "extends": "./tsconfig.json",
   "compilerOptions": { "rootDir": ".", "outDir": "dist", "declaration": false, "sourceMap": false, "types": ["node"] },
-  "include": ["scripts/create-platform-admin.ts", "scripts/load-pilot.ts", "scripts/pilot/**/*.ts", "prisma/seed.ts"],
+  "include": ["scripts/create-platform-admin.ts", "scripts/reset-platform-mfa.ts", "scripts/load-pilot.ts", "scripts/pilot/**/*.ts", "prisma/seed.ts"],
   "exclude": ["**/*.test.ts", "**/*.e2e-spec.ts"]
 }

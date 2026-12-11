@@ -1,10 +1,11 @@
 import request from 'supertest';
 import ExcelJS from 'exceljs';
-import { ERROR_CODES, platformLoginResultSchema } from '@raseed/shared';
+import { ERROR_CODES } from '@raseed/shared';
 import { PasswordService } from '../src/auth/password.service';
 import { FULL_EXPORT_SHEETS, FullExportService } from '../src/platform/full-export.service';
 import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
 import { insertLedgerFixture, insertM3aFixture, insertTransferFixture } from './helpers/ledger-fixture';
+import { platformLogin } from './helpers/platform';
 
 const PASSWORD = 'correct horse battery';
 const ADMIN_EMAIL = 'ops@raseed.test';
@@ -70,7 +71,7 @@ describe('platform full export (D-053)', () => {
       data: { email: ADMIN_EMAIL, name: 'Ops', passwordHash: await new PasswordService().hash(ADMIN_PASSWORD) },
     });
     adminId = admin.id;
-    token = platformLoginResultSchema.parse((await http().post('/platform/auth/login').send({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD }).expect(200)).body).accessToken;
+    token = (await platformLogin(ctx, ADMIN_EMAIL, ADMIN_PASSWORD)).accessToken;
     const email = 'founder@export.test';
     const signup = await http().post('/auth/signup').send({ companyName: 'Export Co', name: 'Founder', email, password: PASSWORD, locale: 'en' }).expect(201);
     companyId = signup.body.company.id;
