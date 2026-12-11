@@ -35,4 +35,11 @@ export const TENANT_MODELS: Record<string, 'id' | 'companyId'> = {
 };
 
 /** Models deliberately NOT tenant-scoped. Kept explicit so the guard test can tell "global" from "forgotten". */
-export const GLOBAL_MODELS: readonly string[] = ['Plan', 'PaymentEvent', 'PlatformAdmin', 'RateLimitBucket'];
+export const GLOBAL_MODELS: readonly string[] = ['Plan', 'PaymentEvent', 'PlatformAdmin', 'RateLimitBucket', 'PlatformAuditLog'];
+
+/**
+ * Global models that nonetheless carry a `companyId` field, which the guard test would otherwise read as a forgotten
+ * tenant table. PlatformAuditLog (M10 Task 5): the company a platform action concerned, with no foreign key and no
+ * RLS; the platform realm's trail spans every company and is read only through PlatformDirectoryService.
+ */
+export const GLOBAL_MODELS_WITH_COMPANY_ID: readonly string[] = ['PlatformAuditLog'];

@@ -7,6 +7,9 @@ import {
   ProjectStatus,
   resolveSubscription,
   type PlatformAdmin,
+  type PlatformAuditAction,
+  type PlatformAuditList,
+  type PlatformAuditQuery,
   type PlatformCompanyRow,
   type PlatformLoginInput,
   type PlatformManualPaymentInput,
@@ -22,7 +25,12 @@ import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { systemTenantContext } from '../tenancy/tenant-context';
 import { FullExportService } from './full-export.service';
-import { PlatformDirectoryService, type DirectoryCompany, type DirectoryPaymentEvent } from './platform-directory.service';
+import {
+  PlatformDirectoryService,
+  type DirectoryCompany,
+  type DirectoryPaymentEvent,
+  type PlatformAuditInput,
+} from './platform-directory.service';
 import { PlatformTokenService } from './platform-token.service';
 
 /** D-053: the full export's transaction timeout. It holds one pooled connection for at most this long. */
@@ -31,10 +39,14 @@ export const FULL_EXPORT_TIMEOUT_MS = 120_000;
 /** How far ahead of the server's clock a manual payment's `paidAt` may be: a typo guard with room for clock skew. */
 export const PAID_AT_FUTURE_ALLOWANCE_MS = 5 * 60_000;
 
-/** Who acts and on which request: every platform write names the admin in its tenant audit row. */
+/**
+ * Who acts, from where and on which request: every platform write names the admin in its tenant audit row, and
+ * every action writes a platform_audit_logs row with the ip (M10 Task 5).
+ */
 export interface PlatformActor {
   admin: PlatformAdmin;
   requestId?: string;
+  ip?: string;
 }
 
 function unavailable(status: string, reason: string): DomainException {
@@ -79,18 +91,28 @@ export class PlatformService {
     // scope (MFA guesses share the key).
     const lockKey = this.accountLock.keyFor('platform', admin?.id ?? null, input.email);
     await this.accountLock.reserveAttempt(lockKey);
+    // M10 Task 5 (Ruling M10-g): a failed sign-in is audited with the admin id when the email matched one, else
+    // null, and never the typed email. A refusal by the lock above (429) is not a sign-in attempt and writes nothing.
+    const failed = (platformAdminId: string | null, reason: string) =>
+      this.trail('PLATFORM_SIGN_IN_FAILED', { platformAdminId, ...meta, details: { reason } });
     if (!admin) {
       // Comparable CPU, so a missing account is not detectable by timing (as tenant login).
       await this.passwords.dummyVerify(input.password);
+      await failed(null, ERROR_CODES.INVALID_CREDENTIALS);
       throw DomainException.unauthenticated(ERROR_CODES.INVALID_CREDENTIALS);
     }
     if (!(await this.passwords.verify(admin.passwordHash, input.password))) {
+      await failed(admin.id, ERROR_CODES.INVALID_CREDENTIALS);
       throw DomainException.unauthenticated(ERROR_CODES.INVALID_CREDENTIALS);
     }
     // After the password, so a guess cannot learn which admins exist but are deactivated. The reserved attempt stays counted (R6).
-    if (!admin.active) throw DomainException.unauthenticated(ERROR_CODES.ACCOUNT_INACTIVE);
+    if (!admin.active) {
+      await failed(admin.id, ERROR_CODES.ACCOUNT_INACTIVE);
+      throw DomainException.unauthenticated(ERROR_CODES.ACCOUNT_INACTIVE);
+    }
     await this.accountLock.clear(lockKey);
     this.logger.log({ msg: 'platform admin signed in', platformAdminId: admin.id, ip: meta.ip, requestId: meta.requestId });
+    await this.trail('PLATFORM_SIGNED_IN', { platformAdminId: admin.id, ...meta });
     return {
       accessToken: this.tokens.sign({ sub: admin.id, sv: admin.sessionVersion }),
       expiresIn: PLATFORM_TOKEN_TTL_SECONDS,
@@ -155,6 +177,7 @@ export class PlatformService {
     const events = await this.directory.listEvents({ references: inTenant.refs });
     const totals = await this.directory.openInvoiceTotals([companyId]);
     this.logger.log({ msg: 'platform company viewed', platformAdminId: actor.admin.id, companyId, requestId: actor.requestId });
+    await this.trail('COMPANY_VIEWED', byActor(actor, companyId));
     return {
       company: companyRow(company, totals.get(companyId) ?? 0, this.clock.now()),
       invoices: inTenant.invoices,
@@ -199,6 +222,17 @@ export class PlatformService {
       throw new DomainException(ERROR_CODES.INTERNAL, HttpStatus.INTERNAL_SERVER_ERROR, { reason: 'manual payment reported DUPLICATE' });
     }
     this.logger.log({ msg: 'platform manual payment', platformAdminId: actor.admin.id, companyId, outcome: result.outcome, requestId: actor.requestId });
+    await this.trail('PAYMENT_RECORDED', {
+      ...byActor(actor, companyId),
+      details: {
+        invoiceId: result.invoiceId,
+        paymentId: result.paymentId,
+        amountKes: input.amountKes,
+        method: input.method,
+        outcome: result.outcome,
+        ...(result.outcome === 'UNAPPLIED' ? { reason: result.reason } : {}),
+      },
+    });
     return result;
   }
 
@@ -217,7 +251,7 @@ export class PlatformService {
     // M2 (final review): the same typo guard as a manual payment.
     const paidAt = this.paidAtOrRefuse(input.paidAt);
     await this.companyOr404(companyId);
-    return this.prisma.runInTenant(systemTenantContext(companyId, actor.requestId), () =>
+    const invoice = await this.prisma.runInTenant(systemTenantContext(companyId, actor.requestId), () =>
       this.billing.recordSetupFee({
         amountKes: input.amountKes,
         withMigration: input.withMigration,
@@ -227,6 +261,11 @@ export class PlatformService {
         platformAdminId: actor.admin.id,
       }),
     );
+    await this.trail('SETUP_FEE_RECORDED', {
+      ...byActor(actor, companyId),
+      details: { invoiceId: invoice.id, amountKes: input.amountKes, withMigration: input.withMigration },
+    });
+    return invoice;
   }
 
   /**
@@ -264,6 +303,7 @@ export class PlatformService {
       { timeoutMs: FULL_EXPORT_TIMEOUT_MS },
     );
     this.logger.log({ msg: 'platform full export served', platformAdminId: actor.admin.id, companyId, bytes: file.length, requestId: actor.requestId });
+    await this.trail('EXPORT_SERVED', { ...byActor(actor, companyId), details: { bytes: file.length } });
     return { file, fileName: `raseed-export-${company.id.slice(0, 8)}-${dayInZone(this.clock.now(), zone)}.xlsx` };
   }
 
@@ -287,9 +327,46 @@ export class PlatformService {
         after: { exportUsed: false, platformAdminId: actor.admin.id },
       });
     });
+    await this.trail('EXPORT_RESET', byActor(actor, companyId));
     const company = await this.companyOr404(companyId);
     const totals = await this.directory.openInvoiceTotals([companyId]);
     return companyRow(company, totals.get(companyId) ?? 0, this.clock.now());
+  }
+
+  // ---------------------------------------------------------------- the platform audit trail (M10 Task 5)
+
+  /**
+   * `GET /platform/audit`: the platform realm's sign-ins and actions, newest first, with each admin's and
+   * company's name. A company that no longer exists keeps its id with a null name.
+   */
+  async listAudit(query: PlatformAuditQuery): Promise<PlatformAuditList> {
+    const page = await this.directory.listPlatformAudit(query);
+    const companyIds = [...new Set(page.items.map((r) => r.companyId).filter((id): id is string => id !== null))];
+    const names = new Map((await this.directory.listCompanies({ ids: companyIds })).map((c) => [c.id, c.name]));
+    return {
+      items: page.items.map((r) => ({
+        id: r.id,
+        at: r.at.toISOString(),
+        action: r.action,
+        admin: r.admin,
+        companyId: r.companyId,
+        companyName: r.companyId ? (names.get(r.companyId) ?? null) : null,
+        details: isRecord(r.details) ? r.details : null,
+        ip: r.ip,
+        requestId: r.requestId,
+      })),
+      nextCursor: page.nextCursor,
+    };
+  }
+
+  /**
+   * One platform_audit_logs row, written AFTER the action has committed (so a refused or rolled-back action writes
+   * none) and best-effort: the directory logs a failed write and never throws (D-009). The action is a positional
+   * argument, so the tenant audit-label scanner (web locales/auditActions.test.ts) does not read these platform
+   * codes as tenant `action:` values; their labels live in the web's platform.json.
+   */
+  private trail(action: PlatformAuditAction, entry: Omit<PlatformAuditInput, 'action'>): Promise<void> {
+    return this.directory.recordPlatformAudit({ ...entry, action });
   }
 
   // ---------------------------------------------------------------- helpers
@@ -305,6 +382,15 @@ export class PlatformService {
     if (!sub) throw new DomainException(ERROR_CODES.INTERNAL, HttpStatus.INTERNAL_SERVER_ERROR, { reason: 'company has no subscription' });
     return sub;
   }
+}
+
+/** The audit fields every console action shares: the admin, the company, where from and which request. */
+function byActor(actor: PlatformActor, companyId: string): Omit<PlatformAuditInput, 'action'> {
+  return { platformAdminId: actor.admin.id, companyId, ip: actor.ip, requestId: actor.requestId };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** The listing row: the stored subscription resolved at `now` (D-048), with nothing written. */

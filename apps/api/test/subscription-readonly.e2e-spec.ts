@@ -135,6 +135,7 @@ describe('READ_ONLY enforcement (D-049)', () => {
       // Task 4 adds 11 /billing routes (5 read, 3 write, 3 exempt): 95 routes; 35 read, 45 write, 5 export, 6 exempt.
       // Task 5b adds 3 (pay exempt; the webhook and fake/complete public): 98 routes, 6 public, 7 exempt.
       // Task 6 adds 8 /platform routes, all public to the tenant guard: 106 routes, 14 public.
+      // M10 Task 5 adds GET /platform/audit, public to the tenant guard (@PlatformAuth on the class): +1 route, +1 public.
       expect(counts.write).toBeGreaterThan(30);
       expect(counts.export).toBe(5);
       expect(counts.total).toBe(counts.public + counts.read + counts.write + counts.export + counts.exempt);

@@ -11,7 +11,8 @@
     "title": "Platform console",
     "companies": "Companies",
     "signOut": "Sign out",
-    "back": "Back to companies"
+    "back": "Back to companies",
+    "audit": "Sign-ins and actions"
   },
   "status": {
     "TRIALING": "Trialing",
@@ -124,6 +125,33 @@
       "resetBody": "This lets the company be given its one export again. Do it only when the first file was lost.",
       "resetConfirm": "Allow another export",
       "resetDone": "The export can be provided again."
+    }
+  },
+  "audit": {
+    "title": "Sign-ins and actions",
+    "hint": "Every platform sign-in, failed sign-in and console action, newest first. Times are in this browser's time zone.",
+    "empty": "Nothing recorded yet.",
+    "more": "Load more",
+    "unknownAdmin": "No matching admin",
+    "col": {
+      "time": "Time",
+      "admin": "Admin",
+      "action": "Action",
+      "company": "Company",
+      "ip": "IP address"
+    },
+    "actions": {
+      "PLATFORM_SIGNED_IN": "Signed in",
+      "PLATFORM_SIGN_IN_FAILED": "Sign-in failed",
+      "PLATFORM_MFA_ENROLLED": "Two-step verification set up",
+      "PLATFORM_MFA_FAILED": "Two-step verification failed",
+      "PLATFORM_RECOVERY_CODE_USED": "Recovery code used",
+      "PLATFORM_MFA_RESET": "Two-step verification reset",
+      "COMPANY_VIEWED": "Company viewed",
+      "PAYMENT_RECORDED": "Payment recorded",
+      "SETUP_FEE_RECORDED": "Setup fee recorded",
+      "EXPORT_SERVED": "Export downloaded",
+      "EXPORT_RESET": "Export allowed again"
     }
   }
 }

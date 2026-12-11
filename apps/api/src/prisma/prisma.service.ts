@@ -49,7 +49,7 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    * list companies, subscriptions and invoices for the operator. It READS companies,
    * subscriptions, invoices, payments and payment_attempts in every company through the
    * platform_directory policies, reads plans, and reads and writes only the platform-global
-   * payment_events and platform_admins. It writes no tenant row: a tenant write that a platform
+   * payment_events and platform_admins, and reads and appends to platform_audit_logs. It writes no tenant row: a tenant write that a platform
    * action causes goes through BillingService inside runInTenant, as the app role. It runs with
    * no tenant context and no tenancy extension.
    *
