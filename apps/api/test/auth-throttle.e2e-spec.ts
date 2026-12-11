@@ -73,9 +73,9 @@ describe('auth rate limiting (D-008)', () => {
     // Twice, deliberately: once so the arrangement signup is not refused by what
     // the previous case spent, and once so each case starts from empty buckets
     // rather than from the arrangement's own hit.
-    resetThrottle(ctx);
+    await resetThrottle(ctx);
     await request(app.getHttpServer()).post('/auth/signup').send(founder).expect(201);
-    resetThrottle(ctx);
+    await resetThrottle(ctx);
   });
 
   const login = (password: string) =>
@@ -160,7 +160,7 @@ describe('auth rate limiting (D-008)', () => {
     for (let i = 0; i < LOGIN_LIMIT + 1; i += 1) await login('wrong password entirely');
     expect((await login(founder.password)).status).toBe(429);
 
-    resetThrottle(ctx);
+    await resetThrottle(ctx);
     expect((await login(founder.password)).status).toBe(200);
 
     // Still counting, so this was a reset and not a disable.
@@ -198,5 +198,56 @@ describe('auth rate limiting (D-008)', () => {
     // Not the generic failure message, which is what a missing entry would render.
     expect(en[code]).not.toBe(en[ERROR_CODES.INTERNAL]);
     expect(ar[code]).not.toBe(ar[ERROR_CODES.INTERNAL]);
+  });
+});
+
+describe('auth rate limiting across instances (D-085)', () => {
+  // Two apps on one database stand in for two API instances behind the load balancer. With the old
+  // per-process store each had its own bucket, so the effective limit was N x instances.
+  const LIMIT = 10;
+  let one: TestApp;
+  let two: TestApp;
+  const saved: Partial<Record<(typeof LIMIT_KEYS)[number], string | undefined>> = {};
+
+  beforeAll(async () => {
+    for (const key of LIMIT_KEYS) saved[key] = process.env[key];
+    process.env.AUTH_LOGIN_RATE_LIMIT = String(LIMIT);
+    process.env.AUTH_LOGIN_RATE_TTL = '60';
+    resetEnvCache();
+    one = await createTestApp();
+    two = await createTestApp();
+  });
+
+  afterAll(async () => {
+    try {
+      await Promise.all([one.close(), two.close()]);
+    } finally {
+      for (const key of LIMIT_KEYS) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+      resetEnvCache();
+    }
+  });
+
+  it('the limit holds across two app instances', async () => {
+    await resetDb(one);
+    await request(one.app.getHttpServer()).post('/auth/signup').send(founder).expect(201);
+    await resetThrottle(one); // empties the shared table, so both apps start from zero
+
+    const login = (ctx: TestApp) =>
+      request(ctx.app.getHttpServer())
+        .post('/auth/login')
+        .send({ identifier: founder.email, password: 'wrong password entirely', deviceId: 'device-a' });
+
+    // Same client address on both: supertest connects over loopback.
+    for (let i = 0; i < 6; i += 1) expect((await login(one)).status).toBe(401);
+    for (let i = 0; i < 4; i += 1) expect((await login(two)).status).toBe(401);
+    const last = await login(two);
+    // The 11th attempt overall, and only the 5th this instance has seen.
+    expect(last.status).toBe(429);
+    expect(last.body).toEqual({ code: ERROR_CODES.RATE_LIMITED });
+    // And the first instance refuses too: the block is shared, not just the count.
+    expect((await login(one)).status).toBe(429);
   });
 });

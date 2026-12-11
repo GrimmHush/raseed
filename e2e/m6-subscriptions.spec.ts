@@ -10,6 +10,7 @@ import arReports from '../apps/web/src/locales/ar/reports.json' with { type: 'js
 import arSettings from '../apps/web/src/locales/ar/settings.json' with { type: 'json' };
 import { databaseNameFromUrl } from './assert-test-database.ts';
 import { PLATFORM_ADMIN_PASSWORD } from './global-setup.ts';
+import { enrolThroughUi, platformPasswordStep } from './helpers/platform-mfa.ts';
 import { settleTemporaryPassword } from './temporary-password.ts';
 
 // The price label names the company currency (M8, R7); a new company's is KES.
@@ -25,8 +26,9 @@ const PRICE_LABEL = arMovements.entry.price.replace('{{currency}}', arCommon.cur
 //      button), and a write POSTed from the page with its own session answers 403 SUBSCRIPTION_READ_ONLY;
 //   4. billing -> Renew now -> card -> the fake checkout -> Pay -> back on billing, ACTIVE, and the
 //      entry screen saves a receipt;
-//   5. the platform admin global-setup created (with the D-053 CLI) signs in at /platform, sees the
-//      company ACTIVE, and records a setup fee.
+//   5. the platform admin global-setup created (with the D-053 CLI) signs in at /platform, enrolling its
+//      authenticator on the way (M10 gap 7, e2e/helpers/platform-mfa.ts), sees the company ACTIVE, and
+//      records a setup fee.
 //
 // Two people, two browser contexts: billing is MANAGEMENT's alone and the entry screen is the stores
 // manager's. Sessions are single-device (HANDOVER section 5), so the only API login here is the stores
@@ -246,10 +248,8 @@ test('a trial lapses to read-only, is paid by card, and the platform admin sees 
       const consoleContext = await browser.newContext();
       try {
         const ops = await consoleContext.newPage();
-        await ops.goto('/platform');
-        await ops.getByLabel(arPlatform.login.email, { exact: true }).fill(platformEmail);
-        await ops.getByLabel(arPlatform.login.password, { exact: true }).fill(PLATFORM_ADMIN_PASSWORD);
-        await ops.getByRole('button', { name: arPlatform.login.submit }).click();
+        await platformPasswordStep(ops, platformEmail, PLATFORM_ADMIN_PASSWORD);
+        await enrolThroughUi(ops);
 
         const row = ops.getByRole('row').filter({ hasText: company });
         await expect(row).toHaveCount(1);

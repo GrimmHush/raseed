@@ -1,4 +1,6 @@
 import { platformAdminCreateSchema } from '@raseed/shared';
+import { createBreachedPasswordChecker, type BreachedPasswordChecker } from '../src/auth/breached-password/breached-password.checker';
+import { getEnv } from '../src/config/env';
 import { PasswordService } from '../src/auth/password.service';
 import { PlatformDirectoryService } from '../src/platform/platform-directory.service';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -18,6 +20,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 export interface CreatePlatformAdminDeps {
   directory: PlatformDirectoryService;
   passwords: PasswordService;
+  breached: BreachedPasswordChecker;
 }
 
 /** Validates, refuses a taken email, hashes with argon2id, inserts. Throws with a plain message on refusal. */
@@ -32,6 +35,10 @@ export async function createPlatformAdmin(
   }
   const input = parsed.data;
   if (await deps.directory.findAdmin({ email: input.email })) throw new Error(`a platform admin with email ${input.email} already exists`);
+  // M10 gap 10 (Ruling M10-f): the same breached-password rule as every other place a password is chosen.
+  if (await deps.breached.isBreached(input.password)) {
+    throw new Error('this password has appeared in a known data breach; choose a different one');
+  }
   const passwordHash = await deps.passwords.hash(input.password);
   // ON CONFLICT DO NOTHING: a concurrent run with the same email is refused here, not by a P2002 (D-004).
   const { created } = await deps.directory.createAdmin({ email: input.email, name: input.name, passwordHash });
@@ -63,7 +70,11 @@ async function main(): Promise<void> {
   const prisma = new PrismaService();
   try {
     await prisma.onModuleInit(); // connects and runs the boot guard
-    const created = await createPlatformAdmin({ email, name, password }, { directory: new PlatformDirectoryService(prisma), passwords: new PasswordService() });
+    const breached = createBreachedPasswordChecker(getEnv().BREACHED_PASSWORD_CHECK, { warn: (line) => console.warn(JSON.stringify(line)) });
+    const created = await createPlatformAdmin(
+      { email, name, password },
+      { directory: new PlatformDirectoryService(prisma), passwords: new PasswordService(), breached },
+    );
     console.log(`platform admin created: ${created.email} (${created.id})`);
   } finally {
     await prisma.onModuleDestroy();

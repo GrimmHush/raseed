@@ -1,5 +1,13 @@
 import { useSyncExternalStore } from 'react';
-import { ERROR_CODES, type PlatformAdmin, type PlatformLoginInput, type PlatformLoginResult } from '@raseed/shared';
+import {
+  ERROR_CODES,
+  type PlatformAdmin,
+  type PlatformLoginInput,
+  type PlatformLoginResult,
+  type PlatformMfaEnrollConfirmResult,
+  type PlatformMfaEnrollStartResult,
+  type PlatformMfaVerifyResult,
+} from '@raseed/shared';
 import { ApiError, apiFetch } from '../api/client';
 
 /**
@@ -43,10 +51,39 @@ export function usePlatformAdmin(): PlatformAdmin | null {
   return useSyncExternalStore(subscribe, () => session, () => null)?.admin ?? null;
 }
 
-export async function platformLogin(input: PlatformLoginInput): Promise<PlatformAdmin> {
-  const result = await apiFetch<PlatformLoginResult>('/platform/auth/login', { method: 'POST', body: JSON.stringify(input) });
-  setPlatformSession(result.accessToken, result.admin);
-  return result.admin;
+const post = <T>(path: string, body: unknown) => apiFetch<T>(path, { method: 'POST', body: JSON.stringify(body) });
+
+/**
+ * M10 gap 7: the password step. It never returns a session, only a five-minute `mfaToken` for the second
+ * step: `MFA_REQUIRED` (verify a code) or `MFA_ENROLL_REQUIRED` (set up an authenticator first, Ruling M10-b).
+ * The mfaToken, like the secret and the recovery codes below, is held in the sign-in screen's state only.
+ */
+export function platformLogin(input: PlatformLoginInput): Promise<PlatformLoginResult> {
+  return post<PlatformLoginResult>('/platform/auth/login', input);
+}
+
+/** A new authenticator secret for an admin who has none: the QR's `otpauthUri` and the base32 `secret`. */
+export function platformEnrollStart(mfaToken: string): Promise<PlatformMfaEnrollStartResult> {
+  return post<PlatformMfaEnrollStartResult>('/platform/auth/mfa/enroll/start', { mfaToken });
+}
+
+/**
+ * The first code from the authenticator. The answer holds the session AND the 10 recovery codes; the session is
+ * NOT published here, because the codes must be shown (once) before the console opens. The screen calls
+ * `setPlatformSession` when the admin says they are saved.
+ */
+export function platformEnrollConfirm(mfaToken: string, code: string): Promise<PlatformMfaEnrollConfirmResult> {
+  return post<PlatformMfaEnrollConfirmResult>('/platform/auth/mfa/enroll/confirm', { mfaToken, code });
+}
+
+/**
+ * The second step for an enrolled admin: exactly one of a code and a recovery code. The caller publishes the
+ * session (setPlatformSession), so a recovery-code sign-in can first say how many codes are left.
+ */
+export function platformVerify(
+  input: { mfaToken: string } & ({ code: string } | { recoveryCode: string }),
+): Promise<PlatformMfaVerifyResult> {
+  return post<PlatformMfaVerifyResult>('/platform/auth/mfa/verify', input);
 }
 
 /**

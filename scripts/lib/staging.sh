@@ -26,6 +26,7 @@ staging_generate_db_secrets() {
   export STAGING_JWT_ACCESS_SECRET; STAGING_JWT_ACCESS_SECRET=$(secret 48 base64)
   export STAGING_JWT_REFRESH_SECRET; STAGING_JWT_REFRESH_SECRET=$(secret 48 base64)
   export STAGING_PLATFORM_JWT_SECRET; STAGING_PLATFORM_JWT_SECRET=$(secret 48 base64)
+  export STAGING_PLATFORM_MFA_KEY; STAGING_PLATFORM_MFA_KEY=$(secret 32 base64)
 }
 
 # staging_provision: docker/provision-roles.sql in the project's Postgres, passwords as psql

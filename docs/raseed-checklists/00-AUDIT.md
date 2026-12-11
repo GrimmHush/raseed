@@ -17,7 +17,7 @@ Method: read `docs/AGENT-HANDOVER.md`, `docs/M7-CLOSEOUT.md` (Owed to you, Known
 | Sessions | Single active device via `sessionVersion`, access and refresh secrets separate, algorithm pinned | `auth/token.service.ts`, `auth.service.ts` |
 | Boot safety | Production refuses dev-shaped secrets, http origins, `TRUST_PROXY=0`, fake payments | D-058, `test/boot-guard.e2e-spec.ts` |
 | HTTP security | helmet on the API; HSTS, nosniff, frame and referrer headers on the web origin | `test/security-headers.e2e-spec.ts`, `test/http-security.e2e-spec.ts`, `apps/web/Caddyfile` |
-| Rate limiting | Auth throttling, separate bucket for public plans | `auth/auth.throttle.ts`, `test/auth-throttle.e2e-spec.ts`, D-064 |
+| Rate limiting | Auth throttling, separate bucket for public plans; the store is Postgres and a per-account limit applies (M10) | `auth/auth.throttle.ts`, `auth/pg-throttler.storage.ts`, `auth/account-lock.service.ts`, `test/auth-throttle.e2e-spec.ts`, D-064, D-085, D-086 |
 | Offline sync | Idempotent command ledger, read-only pause, stuck-command rule, browser offline test | `sync/`, `e2e/m5-offline.spec.ts` |
 | Payments | Provider seam, signed webhooks over raw body, idempotent by event, deadlock-safe lock order | D-052, `test/payments*.e2e-spec.ts` |
 | i18n and RTL | Logical-CSS lint in CI, key parity tests, six Arabic plural forms, Western digits, `<bdi>` widely | `scripts/check-logical-css.mjs`, `locales/locales.test.ts` |
@@ -44,13 +44,13 @@ Method: read `docs/AGENT-HANDOVER.md`, `docs/M7-CLOSEOUT.md` (Owed to you, Known
 
 | # | Gap | Checklist | Notes |
 |---|---|---|---|
-| 7 | No 2FA, including for the platform admin | 08 | Platform admin first: it can see every company. |
-| 8 | No per-account failed-login counter; rate-limit store is in memory | 08, 10 | Must be shared (Redis or Postgres) before a second API instance (D-029). |
+| 7 | No 2FA, including for the platform admin | 08 | Platform admin first: it can see every company. **Platform admins done in M10, TENANT USERS STILL OPEN** (branch `m10-account-security`, not yet merged): mandatory TOTP with enrolment at the next sign-in, 10 recovery codes, `platform:reset-mfa`, secrets encrypted under `PLATFORM_MFA_KEY` (`ead42a1`, `1c834b3`, `dd47624`, `ed503b4`, `eebb7b8`, `13f3000`; D-088; `test/platform-mfa.e2e-spec.ts`, `e2e/platform-mfa.spec.ts`). Tenant-user TOTP is deferred (Ruling M10-a: it touches offline login and the single active device rule), so a tenant account takeover by password alone stays possible. |
+| 8 | No per-account failed-login counter; rate-limit store is in memory | 08, 10 | Must be shared (Redis or Postgres) before a second API instance (D-029). **Done in M10** (not yet merged): the store is Postgres (`db5fd64`, D-085, `test/pg-throttler-storage.e2e-spec.ts`), and each account has a limit of 10 failures per 15 minutes (`069e93a`, `24a07f2`, D-086, `test/auth-account-lock.e2e-spec.ts`). No progressive delay and no lockout notification. |
 | 9 | No signup abuse protection (CAPTCHA/Turnstile, email or phone verification) | 10, 21 | Prevents trial farming once signup is public. |
-| 10 | No breached-password check | 08 | HIBP k-anonymity range API, no personal data leaves. |
+| 10 | No breached-password check | 08 | HIBP k-anonymity range API, no personal data leaves. **Done in M10** (not yet merged; `2ccf0d2`, D-089, `test/breached-password.e2e-spec.ts`): signup, change, reset and platform-admin creation; fail-open with a 3 s timeout; never on login. |
 | 11 | No Terms of Service, Privacy Policy, DPA, subprocessor list | 15 | Also the ODPC registration question and Q8 (VAT, eTIMS). Owner and lawyer items. |
-| 12 | Platform audit table deferred | 09, 24 | Platform sign-ins exist only in logs (M7-i, D-063). |
-| 13 | Tenancy tests are hand-written per endpoint | 09, 18 | The read-only suite already enumerates routes. Reuse that inventory so every new endpoint is automatically tested for cross-tenant and cross-project access. |
+| 12 | Platform audit table deferred | 09, 24 | Platform sign-ins exist only in logs (M7-i, D-063). **Done in M10** (not yet merged; `0c49259`, D-087, `test/platform-audit.e2e-spec.ts`): `platform_audit_logs`, append-only, with the IP, read at `GET /platform/audit`. Rows are kept indefinitely, so a purge job is a checklist 15 question. |
+| 13 | Tenancy tests are hand-written per endpoint | 09, 18 | The read-only suite already enumerates routes. Reuse that inventory so every new endpoint is automatically tested for cross-tenant and cross-project access. **Done in M10** (not yet merged; `f47bc07`, `2f2ad98`, `test/tenancy-generated.e2e-spec.ts`): generated from the route inventory for path-parameter and `?projectId` ids. Request-BODY ids are not generated; `test/cross-tenant-fk.e2e-spec.ts` and RLS cover them. |
 | 14 | No automated accessibility tests | 02, 18 | Add `@axe-core/playwright` to the existing browser suite, both languages. |
 | 15 | No dependency or secret scanning | 10, 20 | Dependabot or Renovate, `pnpm audit` in CI, gitleaks on history and PRs. |
 | 16 | Paystack unverified against a live sandbox | 13 | Plus the webhook signature scheme decision. |

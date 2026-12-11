@@ -21,11 +21,13 @@ import { DomainException } from '../common/errors/domain.exception';
 import { safeTrace } from '../common/errors/safe-error';
 import { getEnv } from '../config/env';
 import type { EmailMessage, EmailProvider } from '../email/email-provider';
+import { BreachedPasswordRegistry } from './breached-password/breached-password.registry';
 import { EmailRegistry } from '../email/email.registry';
 import { passwordChangedEmail, passwordResetEmail, RESET_LINK_MINUTES } from '../email/templates';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenantOrNull, type TenantContext } from '../tenancy/tenant-context';
 import { TenantSessionCheck } from '../tenancy/tenant-session-check';
+import { AccountLockService } from './account-lock.service';
 import { PasswordService } from './password.service';
 import { TokenService, type AccessPayload, type RefreshPayload } from './token.service';
 
@@ -66,9 +68,22 @@ export class AuthService {
     private readonly audit: AuditService,
     private readonly clock: Clock,
     private readonly email: EmailRegistry,
+    private readonly accountLock: AccountLockService,
+    private readonly breached: BreachedPasswordRegistry,
   ) {}
 
   private readonly logger = new Logger(AuthService.name);
+
+  /**
+   * M10 gap 10 (Ruling M10-f): refuses a chosen password found in a known breach, 400 PASSWORD_BREACHED.
+   * Called after schema validation and before hashing; fail-open (the checker answers false when it cannot
+   * ask). Never called from login.
+   */
+  private async assertNotBreached(password: string): Promise<void> {
+    if (await this.breached.checker().isBreached(password)) {
+      throw new DomainException(ERROR_CODES.PASSWORD_BREACHED, HttpStatus.BAD_REQUEST);
+    }
+  }
 
   /**
    * Creates company + trial subscription + first MANAGEMENT user (HANDOVER section 8.1).
@@ -81,10 +96,12 @@ export class AuthService {
    * after a P2002. 5 and 6 are reads only (raseed_auth holds SELECT alone on
    * password_reset_tokens). Everything else here uses runInTenant.
    *
-   * This file is the ONLY place that name may be read: apps/api/.eslintrc.cjs
-   * disables its `no-restricted-syntax` ban here and nowhere else, and the rule
-   * matches the property name wherever it appears, so no amount of aliasing or
-   * destructuring gets a fifth call site past `pnpm lint` in another file.
+   * This file is one of the TWO places that name may be read (the other is
+   * src/auth/pg-throttler.storage.ts, the rate-limit store, on its own table only;
+   * Ruling M10-h): apps/api/.eslintrc.cjs disables its `no-restricted-syntax` ban
+   * in those two files and nowhere else, and the rule matches the property name
+   * wherever it appears, so no amount of aliasing or destructuring gets another
+   * call site past `pnpm lint` in a third file.
    * Adding one HERE still costs nothing but a reviewer's attention -- keep the
    * count in this comment honest.
    *
@@ -93,6 +110,7 @@ export class AuthService {
    * on each insert.
    */
   async signup(input: SignupInput, meta: AuthRequestMeta = {}): Promise<AuthResult> {
+    await this.assertNotBreached(input.password);
     // Hash BEFORE the contact pre-check. A taken address returns early, so if the
     // hash came after it, response time alone (~4 ms taken vs ~25 ms free) would
     // reveal whether an address is registered. Both arms must pay the same cost;
@@ -195,6 +213,12 @@ export class AuthService {
       include: { company: true },
     });
 
+    // M10-d / R6: the per-account limit. The attempt is reserved atomically before any verify, so a
+    // concurrent burst cannot outrun the count, and a locked identifier answers the same 429 in the same
+    // time whether or not it names an account. One user's email and phone share one key.
+    const lockKey = this.accountLock.keyFor('user', found?.id ?? null, input.identifier);
+    await this.accountLock.reserveAttempt(lockKey);
+
     if (!found) {
       // Burn comparable CPU so a missing account is not detectable by timing.
       await this.passwords.dummyVerify(input.password);
@@ -205,8 +229,10 @@ export class AuthService {
     if (!ok) throw DomainException.unauthenticated(ERROR_CODES.INVALID_CREDENTIALS);
 
     // Checked after the password so an attacker cannot learn which accounts
-    // exist but are deactivated.
+    // exist but are deactivated. The reserved attempt stays counted (R6).
     if (!found.active) throw DomainException.unauthenticated(ERROR_CODES.ACCOUNT_INACTIVE);
+
+    await this.accountLock.clear(lockKey);
 
     // Single active device: bumping sessionVersion invalidates every token
     // already issued, including the other device's (HANDOVER section 5). The
@@ -278,6 +304,20 @@ export class AuthService {
   }
 
   /**
+   * M10-d: a password reset or change ends the user's failed-login lock, the way out of a lock an attacker
+   * keeps renewing. After the commit and best-effort, like the audit row: the password has changed, so a
+   * store fault here must not turn that into a 500 (and spend a reset link for nothing). It is logged; the
+   * lock then simply runs out with its window.
+   */
+  private async clearAccountLock(userId: string, requestId: string | undefined): Promise<void> {
+    try {
+      await this.accountLock.clear(this.accountLock.keyFor('user', userId, ''));
+    } catch (error) {
+      this.logger.error(`[${requestId ?? 'no-request-id'}] the failed-login count for user ${userId} was not cleared`, safeTrace(error));
+    }
+  }
+
+  /**
    * Mints a new access token from a refresh token. Deliberately does NOT bump
    * sessionVersion: that value is the single-device kill switch, and moving it
    * on every refresh would invalidate the caller's own cookie and make two
@@ -337,6 +377,7 @@ export class AuthService {
     context: Omit<TenantContext, 'db'>,
     input: ChangePasswordInput,
   ): Promise<AuthResult> {
+    await this.assertNotBreached(input.newPassword);
     // Hashed before the transaction: argon2 depends on nothing the transaction reads, and paying it on
     // both arms keeps a wrong current password from answering faster than a right one.
     const passwordHash = await this.passwords.hash(input.newPassword);
@@ -362,6 +403,7 @@ export class AuthService {
 
     // D-009: after the commit, best-effort. Never the password or the hash.
     await this.auditAuthEvent(context, { action: 'USER_PASSWORD_CHANGED', entity: 'User', entityId: auth.sub });
+    await this.clearAccountLock(auth.sub, context.requestId);
 
     // Final review I3 / checklist 08 item 9: the out-of-band notice, as after a reset link. Sent after the
     // commit and never awaited, so it cannot fail or slow the change; a user without an email gets none.
@@ -450,6 +492,7 @@ export class AuthService {
    * changed" email follow after the commit and can fail without undoing it.
    */
   async resetPassword(input: ResetPasswordInput, meta: AuthRequestMeta = {}): Promise<void> {
+    await this.assertNotBreached(input.newPassword);
     // Hashed first, on every arm: an unknown link should not answer faster than a valid one.
     const passwordHash = await this.passwords.hash(input.newPassword);
 
@@ -499,6 +542,7 @@ export class AuthService {
       entityId: user.id,
       after: { via: 'RESET_LINK' },
     });
+    await this.clearAccountLock(user.id, meta.requestId);
 
     const provider = this.email.provider();
     if (provider && user.email) {

@@ -37,6 +37,25 @@ three at once on `api`, redeploy, and warn users to sign in again. Offline queue
 phone and send after sign-in as the same user. The synthetic check signs in each run, so it recovers on
 its own.
 
+## `PLATFORM_MFA_KEY` (platform admin authenticators)
+
+The key (base64 of 32 random bytes) encrypts every platform admin's authenticator secret (D-088). It is a
+**recovery secret**: store it the way you store the age key (`out/railway/platform-mfa-key.txt`, with an
+offline copy). **Losing it, or rotating it, makes every stored authenticator secret unreadable, so every admin
+must be reset and enrol again.** The recovery codes are stored
+hashed and do not use the key, but the authenticator's own codes no longer verify, so reset each admin.
+
+1. Generate: `openssl rand -base64 32`. Save it in `out/railway/platform-mfa-key.txt` before setting it.
+2. Set `PLATFORM_MFA_KEY` on `api` (`printf '%s' "$NEW" | railway variable set PLATFORM_MFA_KEY --stdin --service api`)
+   and redeploy. The boot guard refuses a missing, wrong-length or development-placeholder key in production.
+3. For each admin: `railway ssh --service api -- node dist/scripts/reset-platform-mfa.js --email <email>`, then
+   the admin signs in, enrols a new authenticator and stores the new recovery codes
+   (`docs/runbooks/platform-mfa.md`). Until then that admin cannot reach the console.
+4. Do it for **both** admins in one sitting, so the owner is never locked out of the console.
+
+Rotate on suspicion of exposure (a leaked key alone does not open the console: it is the second step, but it
+lets someone holding the database decrypt the secrets and compute codes). There is no scheduled rotation.
+
 ## Paystack (`PAYSTACK_SECRET_KEY`)
 
 1. Paystack dashboard, Settings, API Keys & Webhooks: roll or regenerate the secret key (the live key for

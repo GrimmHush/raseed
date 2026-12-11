@@ -60,7 +60,7 @@ describe('load-pilot: the pilot templates into a staging tenant (Task 3)', () =>
       ownerEmail: OWNER.email,
       ownerPassword: OWNER.password,
       storesManagerEmail: SM_EMAIL,
-      platformAdmin: { ...ADMIN, months: MONTHS },
+      platformAdmin: { ...ADMIN, months: MONTHS, enrol: true },
       log: (line) => lines.push(line),
     });
   }, 900_000);
@@ -141,6 +141,34 @@ describe('load-pilot: the pilot templates into a staging tenant (Task 3)', () =>
     await expect(again).rejects.toBeInstanceOf(PilotLoadError);
     await expect(again).rejects.toMatchObject({ code: 'PILOT_COMPANY_EXISTS', message: expect.stringMatching(/new PILOT_OWNER_EMAIL.*--company/) });
     expect(await ctx.owner.company.count()).toBe(before);
+  }, 60_000);
+
+  it('without the enrolment opt-in, an un-enrolled or enrolled platform admin is refused before anything is written (final review I1)', async () => {
+    const fresh = { email: 'ops-fresh@pilot.test', password: 'another admin passphrase' };
+    await ctx.owner.platformAdmin.create({
+      data: { email: fresh.email, name: 'Ops 2', passwordHash: await new PasswordService().hash(fresh.password) },
+    });
+    const companies = await ctx.owner.company.count();
+    const run = (admin: { email: string; password: string }, n: number) =>
+      loadPilot({
+        baseUrl,
+        outDir: migrationDir,
+        companyName: `Pilot Refused Co ${n}`,
+        ownerEmail: `owner-refused-${n}@pilot.test`,
+        ownerPassword: OWNER.password,
+        storesManagerEmail: `stores-refused-${n}@pilot.test`,
+        platformAdmin: { ...admin, months: 1, enrol: false },
+      });
+    await expect(run(fresh, 1)).rejects.toMatchObject({
+      code: 'PILOT_PLATFORM_MFA_ENROLL_REQUIRED',
+      message: expect.stringMatching(/PILOT_PLATFORM_ENROL=1.*enrol first.*in the console/),
+    });
+    const after = await ctx.owner.platformAdmin.findUniqueOrThrow({ where: { email: fresh.email } });
+    expect(after.totpEnabledAt).toBeNull();
+    expect(after.totpPendingEnc).toBeNull();
+    // The loader enrolled ADMIN above: that one is refused as enrolled.
+    await expect(run(ADMIN, 2)).rejects.toMatchObject({ code: 'PILOT_PLATFORM_MFA_ENROLLED' });
+    expect(await ctx.owner.company.count()).toBe(companies);
   }, 60_000);
 
   it('a template the import does not validate stops the load and saves its issue report beside it', async () => {

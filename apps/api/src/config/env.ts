@@ -84,10 +84,18 @@ const envSchema = z
      * secrets (refined below), so a tenant token can never verify as a platform token or the reverse.
      */
     PLATFORM_JWT_SECRET: z.string().min(32, 'PLATFORM_JWT_SECRET must be at least 32 characters'),
+    /**
+     * M10 gap 7 (Ruling R3): the AES-256-GCM key that encrypts platform admins' TOTP secrets at rest
+     * (src/platform/mfa/mfa-crypto.ts): base64 of exactly 32 bytes. Required at boot only when
+     * NODE_ENV=production (`productionProblems`). Elsewhere it is optional and the MFA operations
+     * refuse when it is absent. Losing or rotating it means every admin re-enrols
+     * (docs/runbooks/credential-rotation.md).
+     */
+    PLATFORM_MFA_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
 
     /**
      * Rate limits on the two unauthenticated auth routes (docs/DECISIONS.md D-008).
-     * Counted PER CLIENT IP, PER PROCESS, by @nestjs/throttler's in-memory store.
+     * Counted PER CLIENT IP, shared by every instance, in Postgres (rate_limit_buckets, D-085).
      *
      * The limit is the number that SUCCEEDS: the N+1th request in a window is
      * refused with 429 RATE_LIMITED, and the refusal lasts another full window.
@@ -110,6 +118,15 @@ const envSchema = z
     /** `GET /public/plans`, the landing page's price list: its own bucket (D-064). */
     PUBLIC_RATE_LIMIT: z.coerce.number().int().positive().default(60),
     PUBLIC_RATE_TTL: z.coerce.number().int().positive().default(60),
+    /**
+     * The per-account failed-login limit (M10 gap 8, Ruling M10-d, src/auth/account-lock.service.ts):
+     * this many failed sign-ins per identifier (tenant or platform) within AUTH_ACCOUNT_FAIL_TTL
+     * seconds, and the next attempt, the right password included, is 429 RATE_LIMITED until the window
+     * ends. Unlike the per-IP limits above, only FAILURES count, and a success, a password reset or a
+     * password change clears the count. Shared by every instance (rate_limit_buckets).
+     */
+    AUTH_ACCOUNT_FAIL_LIMIT: z.coerce.number().int().positive().default(10),
+    AUTH_ACCOUNT_FAIL_TTL: z.coerce.number().int().positive().default(900),
 
     CORS_ORIGINS: z
       .string()
@@ -148,6 +165,13 @@ const envSchema = z
     EMAIL_FROM: z
       .preprocess((v) => (v === '' ? undefined : v), z.string().max(320).optional())
       .refine((v) => v === undefined || isSenderAddress(v), 'must be an address, or "Name <address>"'),
+
+    /**
+     * M10 gap 10 (Ruling M10-f): refuse passwords found in known breaches (HIBP range API, fail-open).
+     * `hibp` | `off`. Unset (or empty): `hibp` when NODE_ENV=production, `off` otherwise, so tests and local
+     * development never call out. Resolved to one of the two by the transform at the end of this schema.
+     */
+    BREACHED_PASSWORD_CHECK: z.preprocess((v) => (v === '' ? undefined : v), z.enum(['hibp', 'off']).optional()),
   })
   .refine((v) => v.JWT_ACCESS_SECRET !== v.JWT_REFRESH_SECRET, {
     message: 'JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must differ',
@@ -172,7 +196,9 @@ const envSchema = z
     if (v.EMAIL_PROVIDER === 'resend' && !v.EMAIL_FROM) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['EMAIL_FROM'], message: 'required when EMAIL_PROVIDER=resend' });
     }
-  });
+  })
+  // The default of BREACHED_PASSWORD_CHECK depends on NODE_ENV, so it is resolved here, not in the field.
+  .transform((v) => ({ ...v, BREACHED_PASSWORD_CHECK: v.BREACHED_PASSWORD_CHECK ?? (v.NODE_ENV === 'production' ? ('hibp' as const) : ('off' as const)) }));
 
 export type Env = z.infer<typeof envSchema>;
 
@@ -198,6 +224,12 @@ function isAcceptableOrigin(value: string): boolean {
   return url.protocol === 'http:' && !url.username && !url.password && LOCAL_HTTP_HOSTS.has(url.hostname);
 }
 
+/** A PLATFORM_MFA_KEY is canonical base64 that decodes to exactly 32 bytes. */
+function isValidMfaKey(value: string): boolean {
+  const bytes = Buffer.from(value, 'base64');
+  return bytes.length === 32 && bytes.toString('base64') === value;
+}
+
 /**
  * M7: what NODE_ENV=production additionally refuses, beyond the schema. Reads the raw source (the schema may
  * have failed on something else) and never prints a value: these are secrets and connection strings.
@@ -216,6 +248,15 @@ function productionProblems(source: NodeJS.ProcessEnv | Record<string, string | 
       const a = source[secrets[i]!];
       if (a !== undefined && a === source[secrets[j]!]) out.push(`  ${secrets[j]}: must differ from ${secrets[i]}`);
     }
+  }
+  const mfaKey = source.PLATFORM_MFA_KEY;
+  if (mfaKey === undefined || mfaKey === '') {
+    out.push('  PLATFORM_MFA_KEY: required in production (base64 of 32 random bytes: openssl rand -base64 32)');
+  } else if (!isValidMfaKey(mfaKey)) {
+    out.push('  PLATFORM_MFA_KEY: must be base64 of exactly 32 bytes');
+  } else if (Buffer.from(mfaKey, 'base64').includes('dev-only')) {
+    // Base64 hides the marker from the raw-string check above: the published dev key decodes to "...dev-only...".
+    out.push('  PLATFORM_MFA_KEY: a development placeholder (decodes to text containing "dev-only") is refused in production');
   }
   if (source.TRUST_PROXY === undefined || Number(source.TRUST_PROXY) === 0) {
     out.push('  TRUST_PROXY: must be the real proxy hop count (1 or more) in production; 0 puts every client in one rate-limit bucket');

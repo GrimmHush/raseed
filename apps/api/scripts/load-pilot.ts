@@ -21,6 +21,10 @@ Environment (secrets only from here, never flags):
   PILOT_PLATFORM_EMAIL, PILOT_PLATFORM_PASSWORD, PILOT_ACTIVATE_MONTHS
                                             optional: a platform admin records that many monthly
                                             manual payments so the company is ACTIVE past the trial
+  PILOT_PLATFORM_ENROL=1                    let the loader enrol an un-enrolled platform admin itself and
+                                            discard the secret: ONLY for a throwaway staging admin (the
+                                            staging scripts set it). Without it an un-enrolled admin is
+                                            refused with PILOT_PLATFORM_MFA_ENROLL_REQUIRED before any write
 
 The stores manager's temporary password is written to <out>/stores-manager-credentials.txt (mode 0600);
 no password is ever printed.
@@ -70,11 +74,11 @@ async function main(): Promise<void> {
   if (!a['company']) throw new Error('--company is required (see --help)');
 
   const platformEmail = process.env['PILOT_PLATFORM_EMAIL'];
-  let platformAdmin: { email: string; password: string; months: number } | undefined;
+  let platformAdmin: { email: string; password: string; months: number; enrol: boolean } | undefined;
   if (platformEmail) {
     const months = Number(process.env['PILOT_ACTIVATE_MONTHS'] ?? '1');
     if (!Number.isInteger(months) || months < 1 || months > 36) throw new Error('PILOT_ACTIVATE_MONTHS must be a whole number from 1 to 36');
-    platformAdmin = { email: platformEmail, password: env('PILOT_PLATFORM_PASSWORD'), months };
+    platformAdmin = { email: platformEmail, password: env('PILOT_PLATFORM_PASSWORD'), months, enrol: process.env['PILOT_PLATFORM_ENROL'] === '1' };
   }
 
   const result = await loadPilot({
@@ -92,7 +96,7 @@ async function main(): Promise<void> {
   print(`company ${result.companyId}: ${result.jobs.length} templates committed`);
   print(`stores manager credentials: ${result.storesManagerCredentialsFile}`);
   if (result.activatedUntil) print(`ACTIVE until ${result.activatedUntil}`);
-  else print(`trial ends ${result.trialEndsAt}; after that the tenant is READ_ONLY (set PILOT_PLATFORM_* to activate it)`);
+  else print(`trial ends ${result.trialEndsAt}; after that the tenant is READ_ONLY (record the activation payments in the platform console)`);
 }
 
 main().catch((e: unknown) => {

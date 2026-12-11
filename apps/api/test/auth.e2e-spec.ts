@@ -37,7 +37,7 @@ describe('auth', () => {
     // raised for the suite (test/setup-env.ts), but clearing the buckets as well
     // means a later change to those numbers cannot quietly fail this file --
     // without anyone switching the guard off. See docs/DECISIONS.md D-008.
-    resetThrottle(ctx);
+    await resetThrottle(ctx);
   });
 
   describe('POST /auth/signup', () => {

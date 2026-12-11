@@ -41,7 +41,8 @@ export type PlatformAdminCreateInput = z.infer<typeof platformAdminCreateSchema>
 export const platformAdminSchema =z.object({ id: z.string().uuid(), email: z.string(), name: z.string() }).strict();
 export type PlatformAdmin = z.infer<typeof platformAdminSchema>;
 
-export const platformLoginResultSchema = z
+/** A full platform session: the one-hour access token, issued only once the second factor has passed (M10 gap 7). */
+export const platformSessionSchema = z
   .object({
     accessToken: z.string(),
     /** Seconds; always PLATFORM_TOKEN_TTL_SECONDS. Sign in again after it. */
@@ -49,7 +50,62 @@ export const platformLoginResultSchema = z
     admin: platformAdminSchema,
   })
   .strict();
+export type PlatformSession = z.infer<typeof platformSessionSchema>;
+
+/** The two-step sign-in token's lifetime, in seconds (M10 gap 7). */
+export const PLATFORM_MFA_TOKEN_TTL_SECONDS = 300;
+
+/**
+ * `POST /platform/auth/login` (M10 gap 7): the password step never returns a full token. `MFA_REQUIRED`: send a
+ * code or a recovery code to /platform/auth/mfa/verify. `MFA_ENROLL_REQUIRED`: the admin has no authenticator
+ * yet, so enrol through /platform/auth/mfa/enroll/start and /confirm (Ruling M10-b).
+ */
+export const platformLoginResultSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('MFA_REQUIRED'), mfaToken: z.string() }).strict(),
+  z.object({ status: z.literal('MFA_ENROLL_REQUIRED'), mfaToken: z.string() }).strict(),
+]);
 export type PlatformLoginResult = z.infer<typeof platformLoginResultSchema>;
+
+const mfaToken = z.string().min(1).max(2048);
+/** Six digits; spaces a user may type between the groups are dropped. */
+const totpCode = z
+  .string()
+  .max(16)
+  .transform((v) => v.replace(/\s/g, ''))
+  .pipe(z.string().regex(/^\d{6}$/));
+const recoveryCode = z.string().trim().min(1).max(32);
+
+/** `POST /platform/auth/mfa/enroll/start`, with an enrol-stage token. */
+export const platformMfaEnrollStartSchema = z.object({ mfaToken }).strict();
+export type PlatformMfaEnrollStartInput = z.infer<typeof platformMfaEnrollStartSchema>;
+
+/** The new secret, for the QR code (`otpauthUri`) and for typing in by hand (`secret`, base32). Shown once. */
+export const platformMfaEnrollStartResultSchema = z.object({ otpauthUri: z.string(), secret: z.string() }).strict();
+export type PlatformMfaEnrollStartResult = z.infer<typeof platformMfaEnrollStartResultSchema>;
+
+/** `POST /platform/auth/mfa/enroll/confirm`: the first code from the authenticator. */
+export const platformMfaEnrollConfirmSchema = z.object({ mfaToken, code: totpCode }).strict();
+export type PlatformMfaEnrollConfirmInput = z.infer<typeof platformMfaEnrollConfirmSchema>;
+
+/** A full session plus the 10 single-use recovery codes, shown this once and never again (Ruling M10-c). */
+export const platformMfaEnrollConfirmResultSchema = platformSessionSchema.extend({ recoveryCodes: z.array(z.string()) }).strict();
+export type PlatformMfaEnrollConfirmResult = z.infer<typeof platformMfaEnrollConfirmResultSchema>;
+
+/** `POST /platform/auth/mfa/verify`: exactly one of a code and a recovery code. */
+export const platformMfaVerifySchema = z
+  .object({ mfaToken, code: totpCode.optional(), recoveryCode: recoveryCode.optional() })
+  .strict()
+  .refine((v) => (v.code === undefined) !== (v.recoveryCode === undefined), {
+    message: 'Send exactly one of code and recoveryCode',
+    path: ['code'],
+  });
+export type PlatformMfaVerifyInput = z.infer<typeof platformMfaVerifySchema>;
+
+/** A full session; `recoveryCodesRemaining` only when a recovery code was spent. */
+export const platformMfaVerifyResultSchema = platformSessionSchema
+  .extend({ recoveryCodesRemaining: z.number().int().min(0).optional() })
+  .strict();
+export type PlatformMfaVerifyResult = z.infer<typeof platformMfaVerifyResultSchema>;
 
 /** The methods a platform admin records by hand. Card and M-Pesa arrive through the provider. */
 export const MANUAL_PAYMENT_METHODS = [PaymentMethod.BANK_TRANSFER, PaymentMethod.OTHER] as const;
@@ -177,3 +233,55 @@ export type PlatformCompanyDetail = z.infer<typeof platformCompanyDetailSchema>;
 /** `GET /platform/payment-events/unmatched`: events whose reference matched no payment attempt, so no company. */
 export const platformUnmatchedEventsSchema = z.object({ events: z.array(platformPaymentEventSchema) }).strict();
 export type PlatformUnmatchedEvents = z.infer<typeof platformUnmatchedEventsSchema>;
+
+/**
+ * M10 Task 5 (gap 12, Ruling M10-g): what `platform_audit_logs` records. APPEND-ONLY, like the error codes: a
+ * stored row keeps its code forever, so a code is never renamed or removed. Each needs an en and an ar label in
+ * the web's `platform.json` `audit.actions`.
+ */
+export const PLATFORM_AUDIT_ACTIONS = [
+  'PLATFORM_SIGNED_IN',
+  'PLATFORM_SIGN_IN_FAILED',
+  'PLATFORM_MFA_ENROLLED',
+  'PLATFORM_MFA_FAILED',
+  'PLATFORM_RECOVERY_CODE_USED',
+  'PLATFORM_MFA_RESET',
+  'COMPANY_VIEWED',
+  'PAYMENT_RECORDED',
+  'SETUP_FEE_RECORDED',
+  'EXPORT_SERVED',
+  'EXPORT_RESET',
+] as const;
+export type PlatformAuditAction = (typeof PLATFORM_AUDIT_ACTIONS)[number];
+
+/** `GET /platform/audit`: newest first, keyset-paged by an opaque `(at, id)` cursor. */
+export const platformAuditQuerySchema = z
+  .object({
+    cursor: z.string().max(200).optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+  })
+  .strict();
+export type PlatformAuditQuery = z.infer<typeof platformAuditQuerySchema>;
+
+/** One platform_audit_logs row. `admin` is null for a failed sign-in whose email matched no admin. */
+export const platformAuditEntrySchema = z
+  .object({
+    id: z.string().uuid(),
+    at: z.string().datetime(),
+    /** A string, not the enum: a newer API's code must not fail an older console's parse. */
+    action: z.string(),
+    admin: z.object({ id: z.string().uuid(), name: z.string() }).strict().nullable(),
+    companyId: z.string().uuid().nullable(),
+    /** Null when the company no longer exists (the column has no foreign key). */
+    companyName: z.string().nullable(),
+    details: z.record(z.unknown()).nullable(),
+    ip: z.string().nullable(),
+    requestId: z.string().nullable(),
+  })
+  .strict();
+export type PlatformAuditEntry = z.infer<typeof platformAuditEntrySchema>;
+
+export const platformAuditListSchema = z
+  .object({ items: z.array(platformAuditEntrySchema), nextCursor: z.string().nullable() })
+  .strict();
+export type PlatformAuditList = z.infer<typeof platformAuditListSchema>;

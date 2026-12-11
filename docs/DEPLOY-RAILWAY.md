@@ -131,8 +131,10 @@ section 2. `<host>` is `postgres.railway.internal:5432` and `<db>` is `${{Postgr
 | `JWT_ACCESS_SECRET` | 32+ random characters | `openssl rand -base64 48`. Never a `dev-only…` value: production refuses it. |
 | `JWT_REFRESH_SECRET` | 32+ random characters, different from the access secret | `openssl rand -base64 48` |
 | `PLATFORM_JWT_SECRET` | 32+ random characters, different from both | `openssl rand -base64 48` (D-053) |
+| `PLATFORM_MFA_KEY` | base64 of exactly 32 random bytes | `openssl rand -base64 32` (M10, D-088). Encrypts the platform admins' authenticator secrets. **Set it on the `api` service BEFORE releasing M10: in production the boot guard refuses a missing key, one that is not 32 bytes, or a development placeholder, and the deploy stops.** Keep a copy offline (`out/railway/platform-mfa-key.txt`): losing or rotating it means every admin is reset and re-enrols (`docs/runbooks/credential-rotation.md`). |
 | `JWT_ACCESS_TTL`, `JWT_REFRESH_TTL` | omit (900 s and 30 days) | Defaults. |
 | `AUTH_LOGIN_RATE_LIMIT`, `AUTH_LOGIN_RATE_TTL`, `AUTH_SIGNUP_RATE_LIMIT`, `AUTH_SIGNUP_RATE_TTL`, `PUBLIC_RATE_LIMIT`, `PUBLIC_RATE_TTL` | omit (10/60 s, 5/900 s, 60/60 s) | Defaults (D-008, D-064). |
+| `AUTH_ACCOUNT_FAIL_LIMIT`, `AUTH_ACCOUNT_FAIL_TTL` | omit (10 failures per 900 s) | Defaults. The per-account failed-login limit (M10-d). |
 | `CORS_ORIGINS` | `https://<web domain>`, comma-separated if several | Section 4's domains, https only in production. Live: `https://raseedstock.com,https://www.raseedstock.com,https://web-production-b9b533dd.up.railway.app`. |
 | `PUBLIC_WEB_URL` | `https://<web domain>` | Same. Card payments return to `<PUBLIC_WEB_URL>/settings/billing?ref=…`. |
 | `MAIL_FROM` | for example `no-reply@<your domain>` | Your mail domain. |
@@ -141,6 +143,7 @@ section 2. `<host>` is `postgres.railway.internal:5432` and `<db>` is `${{Postgr
 | `EMAIL_PROVIDER` | `resend`, or unset to send no email | `fake` is refused in production. Unset: forgot-password still answers 202 and sends nothing (R9); MANAGEMENT resets passwords instead. |
 | `RESEND_API_KEY` | `re_…` | Resend dashboard, API keys (a sending-only key is enough). Required with `resend`. |
 | `EMAIL_FROM` | `Raseed <no-reply@<your domain>>` or `no-reply@<your domain>` | An address on a domain verified in Resend (see below). Required with `resend`. `MAIL_FROM` is older and sends nothing; keep it set. |
+| `BREACHED_PASSWORD_CHECK` | optional: `hibp` or `off` | M10 gap 10 (Ruling M10-f). Refuses a chosen password found in a known breach (400 `PASSWORD_BREACHED`) through the Have I Been Pwned range API: only a 5-character hash prefix leaves the server. Fail-open with a 3 s timeout. Default `hibp` in production, `off` elsewhere. |
 | `LOG_LEVEL` | optional: `fatal`, `error`, `warn`, `info` (default), `debug`, `trace`, `silent` | M9 (D-078). Logs are JSON, one object per line. |
 | `SENTRY_DSN` | optional: an EU DSN (`https://…@….ingest.de.sentry.io/…`) | M9 (D-079). Unset means error tracking is off; a malformed value or a non-EU host is refused at boot. Sentry project `raseed-api`. |
 | `SENTRY_ENVIRONMENT` | optional, default `NODE_ENV` | M9. |
@@ -277,6 +280,13 @@ PLATFORM_ADMIN_PASSWORD='<a strong password>' node dist/scripts/create-platform-
 The password comes from the environment, never the command line. A second run with the same email is
 refused. The admin signs in at `https://<web domain>/platform`.
 
+Since M10 the admin's first sign-in is forced through authenticator enrolment (D-088): scan the QR code,
+type the first code, and store the 10 recovery codes offline. **Enrol right after the release**, because until
+an admin enrols, whoever knows the password could enrol first. `PLATFORM_MFA_KEY` (section 3) must be set. A
+lost device is recovered with a recovery code, or with `node dist/scripts/reset-platform-mfa.js --email …` in
+the same `railway ssh` shell (`docs/runbooks/platform-mfa.md`). The creation command refuses a password found
+in a known breach when `BREACHED_PASSWORD_CHECK` is `hibp`.
+
 `railway ssh` needs two things set up once per workstation:
 - **A registered SSH key:**
   `ssh-keygen -t ed25519`, then `railway ssh keys add --key "<path to id_ed25519.pub>" --name <name>`.
@@ -307,7 +317,6 @@ load at the deployment's web origin:
 pnpm --filter @raseed/api pilot:migrate          # writes out/pilot/ and the data quality report
 
 export PILOT_OWNER_EMAIL=… PILOT_OWNER_PASSWORD=… PILOT_SM_EMAIL=…
-export PILOT_PLATFORM_EMAIL=… PILOT_PLATFORM_PASSWORD=… PILOT_ACTIVATE_MONTHS=1   # optional: ACTIVE past the trial
 pnpm --filter @raseed/api pilot:load --url https://<web domain>/api --company "<company name>"
 ```
 
@@ -316,6 +325,13 @@ pnpm --filter @raseed/api pilot:load --url https://<web domain>/api --company "<
 - **Credentials:** the stores manager's temporary password is written to
   `out/pilot/stores-manager-credentials.txt`, never printed. Hand it over and delete the file.
 - **Idempotency:** a second load with the same owner email is refused (`PILOT_COMPANY_EXISTS`).
+- **The platform admin and MFA (M10):** against this deployment, leave `PILOT_PLATFORM_ENROL` unset. The loader
+  then never enrols anyone: an admin who has not enrolled stops it with `PILOT_PLATFORM_MFA_ENROLL_REQUIRED`,
+  and one who has with `PILOT_PLATFORM_MFA_ENROLLED`, both before anything is written. Load without
+  `PILOT_PLATFORM_*` instead, then sign in to the console (enrolling first if you have not) and record the
+  activation payments there. `PILOT_PLATFORM_ENROL=1` lets the loader enrol a fresh admin itself and discard the
+  secret and recovery codes; it is only for the throwaway admins of the staging scripts, because a real admin
+  enrolled that way is locked out until `reset-platform-mfa.js` runs (`docs/runbooks/platform-mfa.md`).
 - **A failed load leaves its company.** Signup is the first write, so if a later step fails the company and
   owner remain, and there is no delete route. Fix the cause and rerun with a new `PILOT_OWNER_EMAIL` and a
   new `--company` name (and a new `PILOT_SM_EMAIL` if the stores manager was already created). The stray

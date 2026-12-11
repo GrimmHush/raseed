@@ -219,6 +219,22 @@ export const ERROR_CODES = {
    * is recorded.
    */
   SETUP_FEE_ALREADY_RECORDED: 'SETUP_FEE_ALREADY_RECORDED',
+  /**
+   * M10 gap 7: the platform admin's authenticator code or recovery code was wrong, already used, or (for a code)
+   * outside the accepted 30-second window. HTTP 401. Counts against the account's sign-in budget.
+   */
+  MFA_INVALID_CODE: 'MFA_INVALID_CODE',
+  /**
+   * M10 gap 7: the two-step sign-in token is missing, expired (5 minutes), for the wrong step, or revoked (an
+   * enrolment completed or the admin's MFA was reset since). HTTP 401. Sign in with the password again.
+   */
+  MFA_TOKEN_INVALID: 'MFA_TOKEN_INVALID',
+  /**
+   * M10 gap 10: the chosen password appears in a known data breach (Have I Been Pwned range API). HTTP 400, on
+   * signup, change-password, reset-password and platform-admin creation; never on login. Fail-open: when the
+   * service cannot be reached the password is accepted.
+   */
+  PASSWORD_BREACHED: 'PASSWORD_BREACHED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
