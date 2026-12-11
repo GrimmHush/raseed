@@ -87,7 +87,7 @@ const envSchema = z
 
     /**
      * Rate limits on the two unauthenticated auth routes (docs/DECISIONS.md D-008).
-     * Counted PER CLIENT IP, PER PROCESS, by @nestjs/throttler's in-memory store.
+     * Counted PER CLIENT IP, shared by every instance, in Postgres (rate_limit_buckets, D-085).
      *
      * The limit is the number that SUCCEEDS: the N+1th request in a window is
      * refused with 429 RATE_LIMITED, and the refusal lasts another full window.

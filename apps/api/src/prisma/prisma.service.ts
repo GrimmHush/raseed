@@ -19,10 +19,9 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    * Pre-authentication client (raseed_auth). Reaches companies/subscriptions/users
    * only, via the auth_bootstrap policies -- see D-003. It runs with no tenant
    * context, so neither the extension nor a scoped RLS setting constrains it.
-   * AuthService (Task 7) is the sole legitimate consumer, with four call sites:
-   * signup's transaction, login's lookup, and the two probes in
-   * assertContactFree (a cross-tenant existence probe for an email or phone,
-   * answered with one plain code whichever company holds it).
+   * It has two legitimate consumers: AuthService (six call sites, listed there) and
+   * PgThrottlerStorage, the shared rate-limit store (four call sites, on
+   * rate_limit_buckets only; Ruling M10-h, D-085).
    *
    * NAMED, NOT SHORTENED. It was `auth` until 2026-11-12. The name is deliberately
    * unique in this codebase and deliberately alarming, for two reasons: it carries
@@ -32,9 +31,10 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    * off `app.get(PrismaService)`; nothing can avoid naming the property.
    *
    * PrismaModule is @Global(), so this field is in reach of every module that
-   * injects PrismaService. The thing that stops a fifth call site is the
+   * injects PrismaService. The thing that stops another call site is the
    * `no-restricted-syntax` rule in the root .eslintrc.cjs, which fails the build
-   * on any read of this name outside src/auth/auth.service.ts -- including the
+   * on any read of this name outside src/auth/auth.service.ts and
+   * src/auth/pg-throttler.storage.ts -- including the
    * three shapes just listed. The four exemptions in THIS file are the ones the
    * declaration cannot avoid (construct, connect, check, disconnect) and are
    * disabled line by line so each stays visible. D-003 is the record.

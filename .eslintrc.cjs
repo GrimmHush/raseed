@@ -3,9 +3,9 @@
  * `raseed_auth` role, docs/DECISIONS.md D-003). It runs outside every tenant policy, so it
  * is one of the two objects here that can see across companies (the other is below).
  * `PrismaService` is a `@Global()` provider, which puts the field within reach of every
- * module that injects it; this rule is what keeps the four audited call sites in
- * `src/auth/auth.service.ts` the only ones, and it fails the build rather than asking a
- * reviewer to grep.
+ * module that injects it; this rule is what keeps the audited call sites in
+ * `src/auth/auth.service.ts` and `src/auth/pg-throttler.storage.ts` (Ruling M10-h) the only
+ * ones, and it fails the build rather than asking a reviewer to grep.
  *
  * IT MATCHES THE PROPERTY NAME, NOT THE OBJECT. An earlier version matched the object
  * expression (`this.prisma.*`, `prisma.*`) and three shapes walked straight past it:
@@ -45,7 +45,7 @@
  */
 const CROSS_TENANT_FIELDS = {
   unsafeCrossTenantAuth:
-    "prisma.unsafeCrossTenantAuth is the CROSS-TENANT pre-authentication client (raseed_auth, docs/DECISIONS.md D-003) and bypasses Row Level Security. Only apps/api/src/auth/auth.service.ts may read it. Use this.prisma.db for the request's tenant-scoped client, or this.prisma.runInTenant to open one.",
+    "prisma.unsafeCrossTenantAuth is the CROSS-TENANT pre-authentication client (raseed_auth, docs/DECISIONS.md D-003) and bypasses Row Level Security. Only apps/api/src/auth/auth.service.ts and apps/api/src/auth/pg-throttler.storage.ts (the rate-limit store, Ruling M10-h) may read it. Use this.prisma.db for the request's tenant-scoped client, or this.prisma.runInTenant to open one.",
   unsafeCrossTenantPlatform:
     "prisma.unsafeCrossTenantPlatform is the CROSS-TENANT platform client (raseed_platform, docs/DECISIONS.md D-055) and reads every company's billing rows outside Row Level Security. Only apps/api/src/platform/platform-directory.service.ts may read it: add a method there, or use this.prisma.db / this.prisma.runInTenant for tenant-scoped work.",
 };

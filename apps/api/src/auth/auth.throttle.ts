@@ -1,5 +1,6 @@
 import type { ThrottlerModuleOptions } from '@nestjs/throttler';
 import { getEnv } from '../config/env';
+import type { PgThrottlerStorage } from './pg-throttler.storage';
 
 /**
  * Throttler names. One bucket each, so a burst of signups cannot lock out logins and a burst of
@@ -28,12 +29,12 @@ export const PUBLIC_THROTTLER = 'public';
  * (`resetEnvCache()`) without rebuilding the app, instead of switching the control
  * off in the environment where it is tested.
  *
- * PER PROCESS: @nestjs/throttler's default store is an in-memory Map, so two API
- * instances mean two independent buckets and the effective limit is N x instances.
- * See D-008 for what replaces it when the API scales past one instance.
+ * SHARED BY EVERY INSTANCE: the buckets live in Postgres (`storage`, PgThrottlerStorage,
+ * D-085), not in the default per-process Map, so N instances count against one limit.
  */
-export function authThrottlerOptions(): ThrottlerModuleOptions {
+export function authThrottlerOptions(storage: PgThrottlerStorage): ThrottlerModuleOptions {
   return {
+    storage,
     throttlers: [
       {
         name: LOGIN_THROTTLER,
