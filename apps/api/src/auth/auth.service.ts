@@ -81,10 +81,12 @@ export class AuthService {
    * after a P2002. 5 and 6 are reads only (raseed_auth holds SELECT alone on
    * password_reset_tokens). Everything else here uses runInTenant.
    *
-   * This file is the ONLY place that name may be read: apps/api/.eslintrc.cjs
-   * disables its `no-restricted-syntax` ban here and nowhere else, and the rule
-   * matches the property name wherever it appears, so no amount of aliasing or
-   * destructuring gets a fifth call site past `pnpm lint` in another file.
+   * This file is one of the TWO places that name may be read (the other is
+   * src/auth/pg-throttler.storage.ts, the rate-limit store, on its own table only;
+   * Ruling M10-h): apps/api/.eslintrc.cjs disables its `no-restricted-syntax` ban
+   * in those two files and nowhere else, and the rule matches the property name
+   * wherever it appears, so no amount of aliasing or destructuring gets another
+   * call site past `pnpm lint` in a third file.
    * Adding one HERE still costs nothing but a reviewer's attention -- keep the
    * count in this comment honest.
    *

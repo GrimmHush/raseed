@@ -948,3 +948,16 @@ model PasswordResetToken {
   @@index([companyId, userId])
   @@map("password_reset_tokens")
 }
+
+/// M10 (gap 8, D-085, Rulings M10-e and M10-h): one rate-limit counter, shared by every API instance.
+/// Platform-global, no tenant column and no RLS. The key is a SHA-256 hex digest (the throttler's own
+/// key, or a hashed identifier), never a plaintext identifier. raseed_auth alone may read and write
+/// it; raseed_app holds nothing on it. Written only by src/auth/pg-throttler.storage.ts.
+model RateLimitBucket {
+  key          String    @id @db.VarChar(200)
+  hits         Int
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz
+  blockedUntil DateTime? @map("blocked_until") @db.Timestamptz
+
+  @@map("rate_limit_buckets")
+}

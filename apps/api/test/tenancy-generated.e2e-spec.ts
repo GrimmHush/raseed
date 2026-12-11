@@ -184,9 +184,9 @@ describe('tenancy, generated from the route inventory (gap 13)', () => {
     routes = discoverRoutes(ctx.app);
     await resetDb(ctx);
     a = await buildTenantFixture(ctx.app, ctx, 'tenant-a');
-    resetThrottle(ctx);
+    await resetThrottle(ctx);
     b = await buildTenantFixture(ctx.app, ctx, 'tenant-b');
-    resetThrottle(ctx);
+    await resetThrottle(ctx);
     snapshotB = await snapshotTenant(ctx, b.companyId);
   }, 120_000);
   afterAll(() => ctx.close());

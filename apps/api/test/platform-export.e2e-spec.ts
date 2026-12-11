@@ -65,7 +65,7 @@ describe('platform full export (D-053)', () => {
 
   beforeEach(async () => {
     await resetDb(ctx);
-    resetThrottle(ctx);
+    await resetThrottle(ctx);
     const admin = await ctx.owner.platformAdmin.create({
       data: { email: ADMIN_EMAIL, name: 'Ops', passwordHash: await new PasswordService().hash(ADMIN_PASSWORD) },
     });

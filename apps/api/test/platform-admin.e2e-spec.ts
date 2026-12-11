@@ -64,7 +64,7 @@ describe('platform admin (D-053)', () => {
 
   beforeEach(async () => {
     await resetDb(ctx);
-    resetThrottle(ctx);
+    await resetThrottle(ctx);
     ctx.clock.set(T0);
     const admin = await ctx.owner.platformAdmin.create({
       data: { email: ADMIN_EMAIL, name: 'Ops', passwordHash: await passwords.hash(ADMIN_PASSWORD) },
@@ -120,7 +120,7 @@ describe('platform admin (D-053)', () => {
       } finally {
         process.env.AUTH_LOGIN_RATE_LIMIT = saved;
         resetEnvCache();
-        resetThrottle(ctx);
+        await resetThrottle(ctx);
       }
     });
   });

@@ -45,7 +45,7 @@ describe('GET /public/plans (D-064)', () => {
 
   beforeEach(async () => {
     await resetDb(ctx);
-    resetThrottle(ctx);
+    await resetThrottle(ctx);
   });
 
   const read = () => request(app.getHttpServer()).get('/public/plans');
