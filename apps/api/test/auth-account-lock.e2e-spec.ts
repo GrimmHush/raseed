@@ -6,6 +6,7 @@ import { resetEnvCache } from '../src/config/env';
 import { EmailRegistry } from '../src/email/email.registry';
 import { FakeEmailProvider } from '../src/email/fake.provider';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
+import { enrollAdminDirectly, platformLogin as fullPlatformLogin } from './helpers/platform';
 
 /**
  * M10 gap 8 (Ruling M10-d): a per-account failed-login limit on top of the per-IP throttle. Ten failed
@@ -160,13 +161,17 @@ describe('per-account failed-login limit (M10 gap 8, M10-d)', () => {
     expect((await login(founder.email, PASSWORD)).status).toBe(200);
   });
 
-  it('a platform success before the limit clears the count', async () => {
+  it('a platform sign-in completed through MFA clears the count; the password step alone does not (Ruling R10)', async () => {
     const passwords = new PasswordService();
     await ctx.owner.platformAdmin.create({ data: { email: ADMIN_EMAIL, name: 'Ops', passwordHash: await passwords.hash(ADMIN_PASSWORD) } });
+    await enrollAdminDirectly(ctx, ADMIN_EMAIL);
+    // 8 failures, then the password (9) and the code (10): the full sign-in gives the budget back.
+    await failTimes(LIMIT - 2, () => platformLogin(ADMIN_EMAIL, WRONG));
+    await fullPlatformLogin(ctx, ADMIN_EMAIL, ADMIN_PASSWORD);
+    // 9 failures, then a right password (10) that stops at MFA_REQUIRED: it keeps its attempt, so the next is over.
     await failTimes(LIMIT - 1, () => platformLogin(ADMIN_EMAIL, WRONG));
     expect((await platformLogin(ADMIN_EMAIL, ADMIN_PASSWORD)).status).toBe(200);
-    await failTimes(LIMIT - 1, () => platformLogin(ADMIN_EMAIL, WRONG));
-    expect((await platformLogin(ADMIN_EMAIL, ADMIN_PASSWORD)).status).toBe(200);
+    expectLocked(await platformLogin(ADMIN_EMAIL, ADMIN_PASSWORD));
   });
 
   it('no plaintext identifier in rate_limit_buckets.key', async () => {

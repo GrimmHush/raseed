@@ -88,6 +88,8 @@
   "BILLING_ACTION_UNAVAILABLE": "This billing action is not available for your subscription right now. Refresh the billing page.",
   "PAYMENT_REQUEST_DECLINED": "The payment could not be started. Check the phone number, or try another payment method.",
   "SETUP_FEE_ALREADY_RECORDED": "A setup fee with this reference is already recorded for this company.",
+  "MFA_INVALID_CODE": "The code is not correct, or it has already been used. Try the current code.",
+  "MFA_TOKEN_INVALID": "This sign-in step has expired. Sign in with your password again.",
   "USER_CHANGED": "Another account signed in on this phone (in another tab), so this was not recorded. Check who is signed in, then enter it again.",
   "NETWORK": "No connection. Check your network and try again."
 }

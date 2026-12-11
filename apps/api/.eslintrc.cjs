@@ -45,8 +45,8 @@ module.exports = {
       rules: { 'no-restricted-syntax': crossTenantRuleWithout('unsafeCrossTenantAuth') },
     },
     {
-      // The sole legitimate consumer of unsafeCrossTenantPlatform (D-055). Eleven call sites since
-      // M10 Task 5 (the platform audit trail), each marked "cross-tenant call N of 11" and audited.
+      // The sole legitimate consumer of unsafeCrossTenantPlatform (D-055). Seventeen call sites since
+      // M10 Task 7 (platform-admin MFA), each marked "cross-tenant call N of 17" and audited.
       // The auth client stays banned here.
       files: ['src/platform/platform-directory.service.ts'],
       rules: { 'no-restricted-syntax': crossTenantRuleWithout('unsafeCrossTenantPlatform') },

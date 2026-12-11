@@ -34,6 +34,25 @@ export function base32Encode(buf: Buffer): string {
   return out;
 }
 
+/** The inverse of `base32Encode`; case, spaces and `=` padding are ignored. Throws on any other character. */
+export function base32Decode(text: string): Buffer {
+  const clean = text.toUpperCase().replace(/[\s=]/g, '');
+  let bits = 0;
+  let value = 0;
+  const out: number[] = [];
+  for (const ch of clean) {
+    const index = B32.indexOf(ch);
+    if (index === -1) throw new Error('Invalid base32');
+    value = ((value << 5) | index) & 0xffff;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(out);
+}
+
 export function otpauthUri(secretB32: string, accountEmail: string): string {
   const issuer = encodeURIComponent(TOTP_ISSUER);
   const label = `${issuer}:${encodeURIComponent(accountEmail)}`;

@@ -219,7 +219,8 @@ fi
 # ---- 6. the client address the API records (TRUST_PROXY), on every start ----
 # The probe is the platform admin: its own realm, an identity the client is never given, so the check
 # neither depends on a tenant password the client may change nor ends a tenant user's session. Its
-# sign-in log line carries req.ip, the address audit rows and rate-limit buckets get. Advisory: a
+# password step (200 with an MFA token since M10; no code is sent) logs "platform admin password accepted"
+# with req.ip, the address audit rows and rate-limit buckets get. Advisory: a
 # probe that cannot run is reported and skipped. Only a forgeable address (D-007) stops the script.
 step "TRUST_PROXY check through the tunnel (platform admin sign-in with a forged X-Forwarded-For: $FORGED_IP)"
 IP_NOTE=

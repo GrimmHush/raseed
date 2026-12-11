@@ -43,6 +43,10 @@ const NOT_WRITE_ALLOWLIST = [
   // D-053 (Task 6): the platform-admin realm. @Public to the tenant guard (no company session, so no
   // subscription to check); login is throttled, the rest carry @PlatformAuth() and the platform token.
   'POST /platform/auth/login',
+  // M10 Task 7: the second sign-in step, @Public and throttled like login (no platform token exists yet).
+  'POST /platform/auth/mfa/enroll/start',
+  'POST /platform/auth/mfa/enroll/confirm',
+  'POST /platform/auth/mfa/verify',
   'POST /platform/companies/:id/payments',
   'POST /platform/companies/:id/setup-fee',
   'POST /platform/companies/:id/export',
@@ -135,7 +139,8 @@ describe('READ_ONLY enforcement (D-049)', () => {
       // Task 4 adds 11 /billing routes (5 read, 3 write, 3 exempt): 95 routes; 35 read, 45 write, 5 export, 6 exempt.
       // Task 5b adds 3 (pay exempt; the webhook and fake/complete public): 98 routes, 6 public, 7 exempt.
       // Task 6 adds 8 /platform routes, all public to the tenant guard: 106 routes, 14 public.
-      // M10 Task 5 adds GET /platform/audit, public to the tenant guard (@PlatformAuth on the class): +1 route, +1 public.
+      // M10 Task 5 adds GET /platform/audit, public to the tenant guard (@PlatformAuth on the class): 107 routes, 15 public.
+      // M10 Task 7 adds the three @Public /platform/auth/mfa POSTs (enroll/start, enroll/confirm, verify): 110 routes, 18 public.
       expect(counts.write).toBeGreaterThan(30);
       expect(counts.export).toBe(5);
       expect(counts.total).toBe(counts.public + counts.read + counts.write + counts.export + counts.exempt);

@@ -12,6 +12,14 @@ import {
   type PlatformAuditQuery,
   type PlatformCompanyRow,
   type PlatformLoginInput,
+  type PlatformLoginResult,
+  type PlatformMfaEnrollConfirmInput,
+  type PlatformMfaEnrollConfirmResult,
+  type PlatformMfaEnrollStartInput,
+  type PlatformMfaEnrollStartResult,
+  type PlatformMfaVerifyInput,
+  type PlatformMfaVerifyResult,
+  type PlatformSession,
   type PlatformManualPaymentInput,
   type PlatformSetupFeeInput,
 } from '@raseed/shared';
@@ -22,16 +30,21 @@ import { BillingService, toInvoice } from '../billing/billing.service';
 import { SubscriptionService, type CurrentSubscription } from '../billing/subscription.service';
 import { Clock } from '../common/clock';
 import { DomainException } from '../common/errors/domain.exception';
+import { getEnv } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
 import { systemTenantContext } from '../tenancy/tenant-context';
 import { FullExportService } from './full-export.service';
+import { decryptSecret, encryptSecret } from './mfa/mfa-crypto';
+import { generateRecoveryCodes, hashRecoveryCode } from './mfa/recovery-codes';
+import { base32Encode, generateSecret, otpauthUri, verifyTotp } from './mfa/totp';
 import {
   PlatformDirectoryService,
+  type DirectoryAdminMfa,
   type DirectoryCompany,
   type DirectoryPaymentEvent,
   type PlatformAuditInput,
 } from './platform-directory.service';
-import { PlatformTokenService } from './platform-token.service';
+import { PlatformTokenService, type PlatformMfaStage } from './platform-token.service';
 
 /** D-053: the full export's transaction timeout. It holds one pooled connection for at most this long. */
 export const FULL_EXPORT_TIMEOUT_MS = 120_000;
@@ -84,8 +97,11 @@ export class PlatformService {
 
   // ---------------------------------------------------------------- sign-in
 
-  /** `POST /platform/auth/login`: argon2 against platform_admins; a one-hour token, no refresh. */
-  async login(input: PlatformLoginInput, meta: { ip?: string; requestId?: string } = {}) {
+  /**
+   * `POST /platform/auth/login`: argon2 against platform_admins. Never a full token (M10 gap 7): a five-minute MFA
+   * token for the second step, `MFA_REQUIRED` for an enrolled admin, `MFA_ENROLL_REQUIRED` otherwise (Ruling M10-b).
+   */
+  async login(input: PlatformLoginInput, meta: RequestMeta = {}): Promise<PlatformLoginResult> {
     const admin = await this.directory.findAdmin({ email: input.email });
     // M10-d / R6: the per-account limit, reserved before any verify as in tenant login, under the platform
     // scope (MFA guesses share the key).
@@ -110,11 +126,123 @@ export class PlatformService {
       await failed(admin.id, ERROR_CODES.ACCOUNT_INACTIVE);
       throw DomainException.unauthenticated(ERROR_CODES.ACCOUNT_INACTIVE);
     }
+    // Ruling R10: the password alone no longer ends the sign-in, so its success does NOT give the reserved attempt
+    // back. The budget is cleared only when a full token is issued, so password and code guesses share it.
+    const stage: PlatformMfaStage = admin.totpEnabledAt ? 'verify' : 'enroll';
+    // `ip` stays just before `requestId`: scripts/staging-up.sh reads it from this line (its TRUST_PROXY probe).
+    this.logger.log({ msg: 'platform admin password accepted', platformAdminId: admin.id, stage, ip: meta.ip, requestId: meta.requestId });
+    return {
+      status: stage === 'verify' ? 'MFA_REQUIRED' : 'MFA_ENROLL_REQUIRED',
+      mfaToken: this.tokens.signMfa({ sub: admin.id, sv: admin.sessionVersion, stage }),
+    };
+  }
+
+  /**
+   * `POST /platform/auth/mfa/enroll/start`: a fresh secret, stored encrypted as the pending enrolment (replacing any
+   * earlier one), returned once for the authenticator. Refused once the admin has enrolled (one-shot enrolment).
+   */
+  async enrollStart(input: PlatformMfaEnrollStartInput): Promise<PlatformMfaEnrollStartResult> {
+    const key = mfaKey();
+    const admin = await this.mfaAdmin(input.mfaToken, 'enroll');
+    const secret = generateSecret();
+    if (!(await this.directory.setPendingTotp(admin.id, admin.sessionVersion, encryptSecret(secret, key)))) throw mfaTokenInvalid();
+    const b32 = base32Encode(secret);
+    return { otpauthUri: otpauthUri(b32, admin.email), secret: b32 };
+  }
+
+  /**
+   * `POST /platform/auth/mfa/enroll/confirm`: the first code, checked against the pending secret. On success the
+   * secret is promoted, ten recovery codes are issued (shown this once), `sessionVersion` is bumped so every
+   * outstanding MFA token dies, and a full token is issued with the new version.
+   */
+  async enrollConfirm(input: PlatformMfaEnrollConfirmInput, meta: RequestMeta = {}): Promise<PlatformMfaEnrollConfirmResult> {
+    const key = mfaKey();
+    const admin = await this.mfaAdmin(input.mfaToken, 'enroll');
+    const lockKey = this.accountLock.keyFor('platform', admin.id, '');
+    await this.accountLock.reserveAttempt(lockKey);
+    const pending = admin.totpPendingEnc;
+    const result = pending ? verifyTotp(decryptSecret(pending, key), input.code, this.clock.now().getTime(), null) : null;
+    if (!pending || !result?.ok) {
+      await this.mfaFailed(admin.id, 'enroll', meta);
+      throw DomainException.unauthenticated(ERROR_CODES.MFA_INVALID_CODE);
+    }
+    const { codes, hashes } = generateRecoveryCodes();
+    const confirmed = await this.directory.confirmTotp({
+      id: admin.id,
+      sessionVersion: admin.sessionVersion,
+      pendingEnc: pending,
+      step: result.step,
+      recoveryCodeHashes: hashes,
+      at: this.clock.now(),
+    });
+    // Lost a race: a parallel confirm, a new enrol/start, a reset or a deactivation. The reserved attempt stays counted.
+    if (!confirmed) throw mfaTokenInvalid();
     await this.accountLock.clear(lockKey);
+    await this.trail('PLATFORM_MFA_ENROLLED', { platformAdminId: admin.id, ...meta });
+    return { ...(await this.issueSession(admin, admin.sessionVersion + 1, meta)), recoveryCodes: codes };
+  }
+
+  /**
+   * `POST /platform/auth/mfa/verify`: a code from the authenticator, or one recovery code. Each is spent by one
+   * conditional UPDATE that must touch exactly one row, so a replayed code, or the loser of two parallel requests
+   * with the same code, is refused (Review Focus 1).
+   */
+  async verifyMfa(input: PlatformMfaVerifyInput, meta: RequestMeta = {}): Promise<PlatformMfaVerifyResult> {
+    const key = mfaKey();
+    const admin = await this.mfaAdmin(input.mfaToken, 'verify');
+    const lockKey = this.accountLock.keyFor('platform', admin.id, '');
+    await this.accountLock.reserveAttempt(lockKey);
+    let ok = false;
+    let remaining: number | undefined;
+    if (input.code !== undefined) {
+      const result = admin.totpSecretEnc
+        ? verifyTotp(decryptSecret(admin.totpSecretEnc, key), input.code, this.clock.now().getTime(), admin.totpLastStep)
+        : null;
+      ok = result?.ok === true && (await this.directory.claimTotpStep(admin.id, result.step));
+    } else if (input.recoveryCode !== undefined) {
+      const left = await this.directory.spendRecoveryCode(admin.id, hashRecoveryCode(input.recoveryCode));
+      ok = left !== null;
+      if (left !== null) remaining = left;
+    }
+    if (!ok) {
+      await this.mfaFailed(admin.id, input.code !== undefined ? 'totp' : 'recovery', meta);
+      throw DomainException.unauthenticated(ERROR_CODES.MFA_INVALID_CODE);
+    }
+    await this.accountLock.clear(lockKey);
+    if (remaining !== undefined) {
+      await this.trail('PLATFORM_RECOVERY_CODE_USED', { platformAdminId: admin.id, ...meta, details: { remaining } });
+    }
+    const session = await this.issueSession(admin, admin.sessionVersion, meta);
+    return remaining === undefined ? session : { ...session, recoveryCodesRemaining: remaining };
+  }
+
+  /** The admin behind an MFA token: valid signature, audience and expiry, the expected stage, active, same `sessionVersion`. */
+  private async mfaAdmin(token: string, stage: PlatformMfaStage): Promise<DirectoryAdminMfa> {
+    let claims: { sub: string; sv: number; stage: PlatformMfaStage };
+    try {
+      claims = this.tokens.verifyMfa(token);
+    } catch {
+      throw mfaTokenInvalid();
+    }
+    if (claims.stage !== stage) throw mfaTokenInvalid();
+    const admin = await this.directory.findAdminMfa(claims.sub);
+    if (!admin || !admin.active || admin.sessionVersion !== claims.sv) throw mfaTokenInvalid();
+    // One-shot enrolment: an enrolled admin's enrol-stage token is dead; an unenrolled admin cannot verify.
+    if ((stage === 'enroll') !== (admin.totpEnabledAt === null)) throw mfaTokenInvalid();
+    return admin;
+  }
+
+  /** A wrong, replayed or already-spent code. Never the code itself in the row or the log. */
+  private mfaFailed(platformAdminId: string, method: 'enroll' | 'totp' | 'recovery', meta: RequestMeta): Promise<void> {
+    return this.trail('PLATFORM_MFA_FAILED', { platformAdminId, ...meta, details: { method } });
+  }
+
+  /** The one-hour platform token, issued only once both factors have passed. */
+  private async issueSession(admin: DirectoryAdminMfa, sessionVersion: number, meta: RequestMeta): Promise<PlatformSession> {
     this.logger.log({ msg: 'platform admin signed in', platformAdminId: admin.id, ip: meta.ip, requestId: meta.requestId });
     await this.trail('PLATFORM_SIGNED_IN', { platformAdminId: admin.id, ...meta });
     return {
-      accessToken: this.tokens.sign({ sub: admin.id, sv: admin.sessionVersion }),
+      accessToken: this.tokens.sign({ sub: admin.id, sv: sessionVersion }),
       expiresIn: PLATFORM_TOKEN_TTL_SECONDS,
       admin: { id: admin.id, email: admin.email, name: admin.name },
     };
@@ -382,6 +510,26 @@ export class PlatformService {
     if (!sub) throw new DomainException(ERROR_CODES.INTERNAL, HttpStatus.INTERNAL_SERVER_ERROR, { reason: 'company has no subscription' });
     return sub;
   }
+}
+
+/** Where a request came from, for the log and the platform audit row. */
+type RequestMeta = { ip?: string; requestId?: string };
+
+function mfaTokenInvalid(): DomainException {
+  return DomainException.unauthenticated(ERROR_CODES.MFA_TOKEN_INVALID);
+}
+
+/**
+ * PLATFORM_MFA_KEY, decoded. Required at boot in production (env.ts); elsewhere, when it is absent or not 32 bytes,
+ * every MFA operation refuses with INTERNAL rather than storing a secret it could not read back (Ruling R3).
+ */
+function mfaKey(): Buffer {
+  const raw = getEnv().PLATFORM_MFA_KEY;
+  const key = raw ? Buffer.from(raw, 'base64') : null;
+  if (!key || key.length !== 32) {
+    throw new DomainException(ERROR_CODES.INTERNAL, HttpStatus.INTERNAL_SERVER_ERROR, { reason: 'PLATFORM_MFA_KEY is not set' });
+  }
+  return key;
 }
 
 /** The audit fields every console action shares: the admin, the company, where from and which request. */

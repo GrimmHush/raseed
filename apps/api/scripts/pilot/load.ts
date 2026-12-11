@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { base32Decode, TOTP_PERIOD_SECONDS, totpAt } from '../../src/platform/mfa/totp';
 import type { MigrationSummary } from './index';
 
 /**
@@ -50,7 +51,7 @@ export interface LoadResult {
 export type PilotLoadErrorCode =
   | 'PILOT_COMPANY_EXISTS'
   | 'PILOT_SUMMARY_INVALID'
-  | 'PILOT_IMPORT_NOT_VALIDATED' | 'PILOT_HTTP_FAILED' | 'PILOT_PAYMENT_UNAPPLIED';
+  | 'PILOT_IMPORT_NOT_VALIDATED' | 'PILOT_HTTP_FAILED' | 'PILOT_PAYMENT_UNAPPLIED' | 'PILOT_PLATFORM_MFA_ENROLLED';
 
 /** A script error (not an API code): the CLI prints the message and exits 1. */
 export class PilotLoadError extends Error {
@@ -254,9 +255,7 @@ export async function loadPilot(opts: LoadOptions): Promise<LoadResult> {
   // 6. Amendment A5: monthly manual payments, each an early renewal stacked on the last (D-050).
   let activatedUntil: string | null = null;
   if (opts.platformAdmin) {
-    const { accessToken: admin } = await api.ok<{ accessToken: string }>('POST', '/platform/auth/login', {
-      json: { email: opts.platformAdmin.email, password: opts.platformAdmin.password },
-    });
+    const admin = await platformSignIn(api, opts.platformAdmin, log);
     for (let m = 1; m <= opts.platformAdmin.months; m++) {
       const invoice = await api.ok<Invoice>('POST', '/billing/checkout', { token: owner, json: { planId: billing.subscription.planId, interval: 'MONTHLY' } });
       const paid = await api.ok<{ outcome: string; reason?: string }>('POST', `/platform/companies/${companyId}/payments`, {
@@ -271,4 +270,34 @@ export async function loadPilot(opts: LoadOptions): Promise<LoadResult> {
   }
 
   return { companyId, projects, jobs, activatedUntil, trialEndsAt, storesManagerCredentialsFile };
+}
+
+/**
+ * The platform admin's two-step sign-in (M10 gap 7), for the activation payments. The loader works with a FRESH
+ * admin (created just before it by create-platform-admin): it enrols one through the API with a code computed
+ * here, and keeps neither the secret nor the recovery codes, so a person signing in to the console later first has
+ * the admin's MFA reset (`platform:reset-mfa`, docs/runbooks/platform-mfa.md) and enrols their own device.
+ * An admin who has already enrolled cannot be driven from here: that is refused, and nothing is paid.
+ */
+async function platformSignIn(
+  api: Api,
+  admin: { email: string; password: string },
+  log: (line: string) => void,
+): Promise<string> {
+  const step = await api.ok<{ status: string; mfaToken: string }>('POST', '/platform/auth/login', {
+    json: { email: admin.email, password: admin.password },
+  });
+  if (step.status !== 'MFA_ENROLL_REQUIRED') {
+    throw new PilotLoadError(
+      'PILOT_PLATFORM_MFA_ENROLLED',
+      `platform admin ${admin.email} has enrolled an authenticator, so the loader cannot sign in as it; record the activation payments in the console instead`,
+    );
+  }
+  const { secret } = await api.ok<{ secret: string }>('POST', '/platform/auth/mfa/enroll/start', { json: { mfaToken: step.mfaToken } });
+  const code = totpAt(base32Decode(secret), BigInt(Math.floor(Date.now() / (TOTP_PERIOD_SECONDS * 1000))));
+  const { accessToken } = await api.ok<{ accessToken: string }>('POST', '/platform/auth/mfa/enroll/confirm', {
+    json: { mfaToken: step.mfaToken, code },
+  });
+  log(`platform admin ${admin.email} enrolled by the loader (secret and recovery codes not kept: reset with platform:reset-mfa before a person signs in)`);
+  return accessToken;
 }
