@@ -63,7 +63,8 @@ On a local or staging stack: `pnpm --filter @raseed/api platform:reset-mfa --ema
 
 It prints `platform admin MFA reset: <email> (<id>)`. An unknown email exits 1 and changes nothing.
 
-**A new password in the same reset.** Set `PLATFORM_ADMIN_PASSWORD` for the command, exactly as
+**A new password in the same reset.** Set `PLATFORM_ADMIN_PASSWORD` for that one command only, never as a
+service variable (a variable left set would replace the password on every later reset), exactly as
 `create-platform-admin` takes it: from the environment, never as an argument. The password must be 12 to 128
 characters, and it gets the same breached-password check as `create-platform-admin` (production runs with
 `BREACHED_PASSWORD_CHECK=hibp`). A password that is too short or found in a breach exits 1 with nothing
@@ -86,7 +87,9 @@ sign-ins and actions you do not recognise, and follow `docs/runbooks/incident.md
 **Deactivating an admin instead.** An admin who should no longer have access (someone who left, or an
 account you cannot trust at all) is deactivated, not deleted: an admin with audit rows cannot be deleted
 (D-087). There is no admin-maintenance command yet (planned for M11), so until then deactivation is a SQL
-statement the owner runs, **only with the owner's go**, through `railway ssh` into the `postgres` service:
+statement the owner runs, **only with the owner's go**, as the Postgres superuser, the way every other
+production SQL step is run: `railway connect postgres` (or `psql` through the TCP proxy, `docs/DEPLOY-RAILWAY.md`
+section 2).
 
 ```sql
 UPDATE platform_admins SET active = false, "sessionVersion" = "sessionVersion" + 1 WHERE email = '...';

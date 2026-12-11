@@ -96,7 +96,7 @@ async function main(): Promise<void> {
   print(`company ${result.companyId}: ${result.jobs.length} templates committed`);
   print(`stores manager credentials: ${result.storesManagerCredentialsFile}`);
   if (result.activatedUntil) print(`ACTIVE until ${result.activatedUntil}`);
-  else print(`trial ends ${result.trialEndsAt}; after that the tenant is READ_ONLY (set PILOT_PLATFORM_* to activate it)`);
+  else print(`trial ends ${result.trialEndsAt}; after that the tenant is READ_ONLY (record the activation payments in the platform console)`);
 }
 
 main().catch((e: unknown) => {
