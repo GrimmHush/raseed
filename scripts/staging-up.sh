@@ -209,7 +209,8 @@ if [ ! -f "$STATE/loaded" ]; then
 
   step "first run: pilot:load through the tunnel ($URL/api), ACTIVE for 3 months"
   touch "$STATE/.loading"
-  PILOT_ACTIVATE_MONTHS=3 pnpm --filter @raseed/api pilot:load --url "$URL/api" --company "$PILOT_COMPANY" --out "$PILOT_OUT"
+  # The staging admin is a throwaway created above: the loader may enrol it (PILOT_PLATFORM_ENROL=1, final review I1).
+  PILOT_ACTIVATE_MONTHS=3 PILOT_PLATFORM_ENROL=1 pnpm --filter @raseed/api pilot:load --url "$URL/api" --company "$PILOT_COMPANY" --out "$PILOT_OUT"
   date -u +%Y-%m-%dT%H:%M:%SZ >"$STATE/loaded"
   rm -f "$STATE/.loading"
   chmod 600 "$PILOT_OUT/stores-manager-credentials.txt" 2>/dev/null || true

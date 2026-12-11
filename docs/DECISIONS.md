@@ -98,9 +98,13 @@ case: TOTP for them touches offline login and the single active device rule.
 - **Audit.** Enrolment, a wrong code, a recovery code spent and a CLI reset each write a platform audit row
   (D-087). No code, secret or recovery code is logged or stored in plaintext (`platform-mfa.e2e-spec.ts` captures
   the log stream and searches it).
-- **The pilot loader** (`pilot:load`) enrols the fresh admin it is given, through the API, with a code it
-  computes, and discards the secret and the recovery codes. That admin is then not usable in the console until
-  `platform:reset-mfa` runs and a person enrols a device (`docs/OPERATIONS.md`).
+- **The pilot loader** (`pilot:load`) refuses by default: an un-enrolled `PILOT_PLATFORM_EMAIL` stops it with
+  `PILOT_PLATFORM_MFA_ENROLL_REQUIRED` (an enrolled one with `PILOT_PLATFORM_MFA_ENROLLED`) before its first
+  write, so a run against production cannot enrol, and lock out, a real admin. Only with `PILOT_PLATFORM_ENROL=1`,
+  which `staging-up.sh` and `staging-smoke.sh` pass for their throwaway admin, does it enrol the admin through the
+  API with a code it computes and discard the secret and the recovery codes. That admin is then not usable in the
+  console until `platform:reset-mfa` runs and a person enrols a device (`docs/OPERATIONS.md`). Against production,
+  the owner enrols in the console first and records the activation payments there (final review I1).
 
 **Consequences.**
 - **`PLATFORM_MFA_KEY` is a recovery secret.** Losing it or rotating it makes every stored authenticator
