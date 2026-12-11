@@ -3,6 +3,21 @@
 Everything here is configured in third-party dashboards by the owner. Nothing in the code needs these
 accounts to run: with no DSN and no heartbeat URL, error tracking and heartbeats are simply off.
 
+**Live since 2026-12-11** (what was actually set up, where it differs from the plan below):
+- **Sentry:** org `raseed-5y` (EU, `de.sentry.io`), projects `raseed-api` and `raseed-web`, team `raseed`.
+  Alert rules "New issue" and "Spike: >10 events in 5 minutes" on both, emailing the team; "Prevent
+  storing of IP addresses" on. The web build's org token is `SENTRY_AUTH_TOKEN` on the `web` service.
+- **Better Stack (free):** monitors Web (3 min), API ready (1 min), Paystack webhook (3 min); heartbeats
+  `backup` and `synthetic`. **Alerts are email only**: the free plan refuses call, SMS and push.
+  The webhook route answers a GET with **404** (it is POST only), so its monitor expects 404 or 405.
+- **Railway cron services** `backup` and `synthetic` exist and deploy from `release` like `api` and `web`.
+  `BACKUP_BUCKET_PATH` is `offsite:raseed-backups` with NO prefix, so objects land at the bucket root
+  (`daily/`, `monthly/`, `.incoming/`) where the lifecycle rules point. Trigger a run by hand with
+  `railway cron run --service <name> --yes`.
+- **Synthetic tenant:** company "Raseed Synthetic", owner on a plus-address of the owner's mailbox. It stays
+  TRIALING (activating a company means recording a payment, and a fake payment is not entered); a lapsed
+  trial makes it read-only, which the check survives.
+
 ## Sentry (errors)
 
 Region: **EU** (`*.ingest.de.sentry.io`). The CSP allows only that host (D-081). Both sides enforce it
