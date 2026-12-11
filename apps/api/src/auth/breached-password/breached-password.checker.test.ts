@@ -26,10 +26,21 @@ describe('HibpChecker (M10 gap 10)', () => {
     await expect(checker.isBreached(PASSWORD)).resolves.toBe(false);
   });
 
-  it('a suffix that is not listed is not breached', async () => {
-    const { checker } = checkerOf(fetchOf(async () => answer(200, `${OTHER}:3\r\n`)));
+  it('a suffix that is not listed is not breached, with no warn', async () => {
+    const { checker, warn } = checkerOf(fetchOf(async () => answer(200, `${OTHER}:3\r\n`)));
     await expect(checker.isBreached(PASSWORD)).resolves.toBe(false);
+    expect(warn).not.toHaveBeenCalled();
   });
+
+  it.each([['an empty body', ''], ['only blank lines', '\r\n  \r\n']])(
+    'a 200 with %s (zero rows) answers false and warns unparsable body (final review M4)',
+    async (_case, body) => {
+      const { checker, warn } = checkerOf(fetchOf(async () => answer(200, body)));
+      await expect(checker.isBreached(PASSWORD)).resolves.toBe(false);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith({ msg: 'breached-password check unavailable', reason: 'unparsable body' });
+    },
+  );
 
   it('sends only the 5-character prefix, with the padding and user-agent headers', async () => {
     const fetch = fetchOf(async () => answer(200, ''));

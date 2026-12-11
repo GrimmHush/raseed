@@ -33,7 +33,7 @@ export interface HibpLogger {
  * this process; the 35-character suffixes that come back are compared here. `Add-Padding` makes every answer
  * a similar size; padding rows carry a count of 0 and are ignored.
  *
- * Any failure (timeout, transport error, non-200, a body that is not `SUFFIX:COUNT` lines) answers false and
+ * Any failure (timeout, transport error, non-200, a body that is not `SUFFIX:COUNT` lines, or has none) answers false and
  * logs one warn line holding only the reason: never the password, the hash or the prefix.
  */
 export class HibpChecker implements BreachedPasswordChecker {
@@ -71,13 +71,17 @@ export class HibpChecker implements BreachedPasswordChecker {
     }
 
     let found = false;
+    let rows = 0;
     for (const raw of body.split(/\r?\n/)) {
       const line = raw.trim();
       if (line === '') continue;
       const m = /^([0-9A-F]{35}):(\d+)$/i.exec(line);
       if (!m) return this.unavailable('unparsable body');
+      rows += 1;
       if (m[1]!.toUpperCase() === suffix && Number(m[2]) >= 1) found = true;
     }
+    // Final review M4: a real range answer always lists suffixes (padding included), so an empty one is not an answer.
+    if (rows === 0) return this.unavailable('unparsable body');
     return found;
   }
 
