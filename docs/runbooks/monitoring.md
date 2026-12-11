@@ -18,6 +18,17 @@ accounts to run: with no DSN and no heartbeat URL, error tracking and heartbeats
 - **Synthetic tenant:** company "Raseed Synthetic", owner on a plus-address of the owner's mailbox. It stays
   TRIALING (activating a company means recording a payment, and a fake payment is not entered); a lapsed
   trial makes it read-only, which the check survives.
+- **Status page:** https://raseed.betteruptime.com (Better Stack, "Raseed", id 286835), showing the three
+  monitors as Web app, API and Payments webhook. Customer subscriptions are off; there is no custom domain.
+  How to use it in an incident: `docs/runbooks/incident.md`.
+- **Alert tests (2026-12-11):** a throwaway monitor on `/api/health/ready` expecting 418 opened an incident
+  within seconds, emailed "ALERT TEST (delete me)" to the owner and recovered when corrected (then deleted);
+  a `/fail` ping to the `synthetic` heartbeat opened an incident and emailed; a Sentry "New issue" email
+  arrived for `RASEED-API-2` (a local test event). All alerts arrive as email only, from
+  `alerts@alerts.betterstack.com` and `noreply@md.getsentry.com`.
+- **Railway log levels:** pino writes numeric levels (`"level":40`), which Railway reads as `info`, so a
+  level filter in the Railway log view does not find warnings or errors. Search by text instead
+  (`"statusCode":5`, `request errored`) until the API writes level labels (planned for M10).
 
 ## Sentry (errors)
 
@@ -44,8 +55,8 @@ build fails on a `VITE_SENTRY_DSN` on any other host. Create the projects in the
 
 ## Better Stack (uptime and heartbeats; free tier)
 
-Alert channel: **the owner's phone** (push and SMS or call, not only email). Add the phone number under the
-on-call settings and test it.
+Alert channel: **email** to the owner. The free plan refuses push, SMS and calls; keep email notifications
+on the phone, or move to a paid plan for calls (checklist 16).
 
 | Monitor | Type | Target | Interval | Alert when |
 |---|---|---|---|---|
@@ -60,7 +71,7 @@ on-call settings and test it.
   timeout. Neither is written to the request log.
 - Heartbeat URLs are secrets in practice: they go in `BACKUP_HEARTBEAT_URL` and
   `SYNTHETIC_HEARTBEAT_URL`, never in a commit. The scripts append `/fail` to report a failure at once.
-- Optional: a Better Stack status page for customers (checklist 16, owner).
+- Status page for customers: https://raseed.betteruptime.com (see "Live since" above).
 - Every alert has a response: ready failing is `docs/runbooks/restore.md` (database) or
   `docs/runbooks/rollback.md` (a bad release); the webhook monitor is `docs/runbooks/payment-outage.md`;
   the backup heartbeat is section "Backup service" below; the synthetic heartbeat is "Synthetic service".
