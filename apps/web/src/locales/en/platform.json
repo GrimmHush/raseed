@@ -7,6 +7,35 @@
     "submit": "Sign in",
     "expired": "Your session ended. Sign in again."
   },
+  "mfa": {
+    "verify": {
+      "title": "Two-step verification",
+      "subtitle": "Enter the 6-digit code from your authenticator app.",
+      "recoverySubtitle": "Enter one of your saved recovery codes. Each code works once.",
+      "code": "Authentication code",
+      "recoveryCode": "Recovery code",
+      "useRecovery": "Use a recovery code",
+      "useCode": "Use a code from the app",
+      "submit": "Verify"
+    },
+    "enroll": {
+      "title": "Set up two-step verification",
+      "subtitle": "Platform sign-in needs an authenticator app. Scan this QR code with it, or type the setup key in by hand.",
+      "qrAlt": "QR code for your authenticator app",
+      "secret": "Setup key",
+      "code": "Code from the app",
+      "codeHint": "Enter the 6-digit code the app shows.",
+      "submit": "Confirm"
+    },
+    "recovery": {
+      "title": "Save your recovery codes",
+      "subtitle": "If you lose your authenticator, each of these 10 codes signs you in once. They are shown only now: store them somewhere safe.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "saved": "I have saved them"
+    },
+    "back": "Back to sign-in"
+  },
   "nav": {
     "title": "Platform console",
     "companies": "Companies",

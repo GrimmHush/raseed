@@ -75,8 +75,10 @@ describe('PlatformApp', () => {
 
   describe('sign-in', () => {
     it('keeps the token in memory only and sends it as a Bearer token', async () => {
+      // M10 gap 7: the password gives a step token; the session comes from the second factor.
       const api = stubApi({
-        '/platform/auth/login': reply(200, { accessToken: TOKEN, expiresIn: 3600, admin: { id: 'a', email: 'op@raseed.test', name: 'Op' } }),
+        '/platform/auth/login': reply(200, { status: 'MFA_REQUIRED', mfaToken: 'mfa-step-token' }),
+        '/platform/auth/mfa/verify': reply(200, { accessToken: TOKEN, expiresIn: 3600, admin: { id: 'a', email: 'op@raseed.test', name: 'Op' } }),
         '/platform/companies': list(row()),
         '/platform/payment-events/unmatched': reply(200, { events: [] }),
       });
@@ -85,6 +87,9 @@ describe('PlatformApp', () => {
       await userEvent.type(screen.getByLabelText('Email'), 'op@raseed.test');
       await userEvent.type(screen.getByLabelText('Password'), 'a long operator password');
       await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+      expect(getPlatformToken()).toBeNull();
+      await userEvent.type(await screen.findByLabelText('Authentication code'), '123456');
+      await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
 
       expect(await screen.findByText('Acme Builders')).toBeInTheDocument();
       expect(bodyOf(callsTo(api, '/platform/auth/login')[0])).toEqual({ email: 'op@raseed.test', password: 'a long operator password' });
