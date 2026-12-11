@@ -28,6 +28,9 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24.17.0, cache: pnpm }
       - run: pnpm install --frozen-lockfile
+      # Production advisories of high severity or worse fail the build. Ignored GHSA ids live in
+      # package.json pnpm.auditConfig (each is fixed only in a new major; see docs D-entry).
+      - run: pnpm audit --prod --audit-level high
       # db:generate runs through dotenv-cli, which errors on a missing file, so
       # the file must exist even though generate never opens a connection.
       - run: cp .env.example .env
