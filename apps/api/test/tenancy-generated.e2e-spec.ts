@@ -225,10 +225,15 @@ describe('tenancy, generated from the route inventory (gap 13)', () => {
     const valid = bodies(b.ids);
     for (const route of byIdRoutes().filter((r) => r.method !== 'GET')) {
       const path = resolveParams(route, b.ids);
-      // As the brief has it, an empty body; then a valid one, so the request also reaches the ownership check.
-      for (const body of [{}, valid[route.key]].filter((x): x is object => x !== undefined)) {
+      // As the brief has it, an empty body; then a valid one. The valid pass (and the empty one on a route with no
+      // valid body listed, which takes none) must reach the ownership check: 403 or 404, never a validation 422 that
+      // a drifted DTO would turn it into. The empty pass on a route with a body schema only has to be refused.
+      const passes: { body: object; reachesOwnership: boolean }[] = [{ body: {}, reachesOwnership: valid[route.key] === undefined }];
+      if (valid[route.key] !== undefined) passes.push({ body: valid[route.key]!, reachesOwnership: true });
+      for (const { body, reachesOwnership } of passes) {
         const res = await send(route, path, tokenFor(route, a), body);
-        if (res.status >= 200 && res.status < 300) wrong.push(`${route.key} ${path} ${JSON.stringify(body)} -> ${res.status} ${JSON.stringify(res.body).slice(0, 300)}`);
+        const ok = reachesOwnership ? res.status === 403 || res.status === 404 : res.status < 200 || res.status >= 300;
+        if (!ok) wrong.push(`${route.key} ${path} ${JSON.stringify(body)} -> ${res.status} ${JSON.stringify(res.body).slice(0, 300)}`);
       }
     }
     expect(wrong).toEqual([]);
@@ -263,9 +268,19 @@ describe('tenancy, generated from the route inventory (gap 13)', () => {
     const wrong: string[] = [];
     const valid = bodies(a.ids);
     const storekeeperRoutes = byIdRoutes().filter((r) => (r.roles ?? []).length === 0 || r.roles!.includes(Role.STOREKEEPER));
-    const probed = storekeeperRoutes.filter((r) => !pathParams(r.path).some((p) => fixtureFor(r, p)! in COMPANY_WIDE_FIXTURES));
-    for (const route of probed) {
-      const path = withQuery(route, resolveParams(route, a.ids), a.ids.projectP2!);
+    // A company-wide param skips a route, unless the route is read-scoped by its projectId query (D-031): the item
+    // card names a company-wide item, but what it shows is one project's stock.
+    const probed = storekeeperRoutes.filter(
+      (r) => PROJECT_QUERY_ROUTES.has(r.key) || !pathParams(r.path).some((p) => fixtureFor(r, p)! in COMPANY_WIDE_FIXTURES),
+    );
+    // The read-scope routes whose params are constants (reports) or absent (stock balance) are not by-id routes:
+    // probe them here too, every one with P2 as its project.
+    const readScope = routes.filter((r) => PROJECT_QUERY_ROUTES.has(r.key) || r.key === 'GET /stock/balance');
+    expect(readScope.map((r) => r.key).sort()).toEqual([...PROJECT_QUERY_ROUTES, 'GET /stock/balance'].sort());
+    for (const route of [...new Set([...probed, ...readScope])]) {
+      const resolved = resolveParams(route, a.ids);
+      const path =
+        route.key === 'GET /stock/balance' ? `${resolved}?itemId=${a.ids.item}&projectId=${a.ids.projectP2}` : withQuery(route, resolved, a.ids.projectP2!);
       const res = await send(route, path, a.tokens.storekeeperP1, valid[route.key]);
       if (res.status !== 403 && res.status !== 404) wrong.push(`${route.key} ${path} -> ${res.status} ${JSON.stringify(res.body).slice(0, 300)}`);
     }
