@@ -22,7 +22,20 @@ export interface MeUser {
   homeProjectId: string | null;
   mustChangePassword: boolean;
   emailVerified: boolean;
+  /** Controller Ruling R3: the verification banner's key. See `TrialVerification`. */
+  trialVerification: TrialVerification;
 }
+
+/**
+ * M11 Task 4, controller Ruling R3: GET /me `trialVerification`, what the web keys the verification banner on.
+ * - `'available'`: the user is the company's signup owner, unverified, with an email; the company has never paid,
+ *   is TRIALING or READ_ONLY, and creation + 7 days is still ahead, so verifying restores the 7-day trial.
+ * - `'phone-only'`: the signup owner has no email and the company has never paid: 3 days, no way to extend until
+ *   an SMS channel exists, paying is the way (Ruling M11-c).
+ * - `null`: nothing to show (any other user, a verified owner, a company that paid, or past creation + 7 days).
+ */
+export const TRIAL_VERIFICATION_STATES = ['available', 'phone-only'] as const;
+export type TrialVerification = (typeof TRIAL_VERIFICATION_STATES)[number] | null;
 
 /** POST /me/verification-email: 202 with an empty body; the link goes to the user's current email. */
 export type ResendVerificationResult = Record<string, never>;

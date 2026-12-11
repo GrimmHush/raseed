@@ -68,9 +68,12 @@ export class MeController {
       },
     });
     const { emailVerifiedAt, ...user } = me;
+    // Controller Ruling R3: the banner's key, from the resolved subscription /me reports.
+    const trialVerification = await this.auth.trialVerification(this.prisma.db, userId, current);
     return {
       ...user,
       emailVerified: emailVerifiedAt !== null,
+      trialVerification,
       company: { ...me.company, subscription: current ? meSubscription(current) : null },
     };
   }

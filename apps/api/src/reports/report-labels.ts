@@ -169,7 +169,6 @@ const en = {
     CATEGORY_CREATED: 'Category created',
     CATEGORY_UPDATED: 'Category updated',
     COMPANY_CREATED: 'Company created',
-    EMAIL_VERIFIED: 'Email verified',
     COMPANY_UPDATED: 'Company settings updated',
     EDIT_REQUEST_CREATED: 'Edit request created',
     EDIT_REQUEST_APPROVED: 'Edit request approved',
@@ -226,6 +225,7 @@ const en = {
     USER_PASSWORD_RESET: 'Password reset',
     USER_LOGGED_IN: 'Signed in',
     USER_LOGGED_OUT: 'Signed out',
+    EMAIL_VERIFIED: 'Email verified',
   },
 };
 
@@ -381,7 +381,6 @@ const ar: ReportLabels = {
     CATEGORY_CREATED: 'إنشاء فئة',
     CATEGORY_UPDATED: 'تعديل فئة',
     COMPANY_CREATED: 'إنشاء شركة',
-    EMAIL_VERIFIED: 'التحقق من البريد الإلكتروني',
     COMPANY_UPDATED: 'تعديل إعدادات الشركة',
     EDIT_REQUEST_CREATED: 'إنشاء طلب تعديل',
     EDIT_REQUEST_APPROVED: 'الموافقة على طلب تعديل',
@@ -438,6 +437,7 @@ const ar: ReportLabels = {
     USER_PASSWORD_RESET: 'إعادة تعيين كلمة المرور',
     USER_LOGGED_IN: 'تسجيل الدخول',
     USER_LOGGED_OUT: 'تسجيل الخروج',
+    EMAIL_VERIFIED: 'التحقق من البريد الإلكتروني',
   },
 };
 

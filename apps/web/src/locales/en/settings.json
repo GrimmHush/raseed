@@ -118,7 +118,6 @@
       "CATEGORY_CREATED": "Category created",
       "CATEGORY_UPDATED": "Category updated",
       "COMPANY_CREATED": "Company created",
-      "EMAIL_VERIFIED": "Email verified",
       "COMPANY_UPDATED": "Company settings updated",
       "EDIT_REQUEST_CREATED": "Edit request created",
       "EDIT_REQUEST_APPROVED": "Edit request approved",
@@ -174,7 +173,8 @@
       "USER_PASSWORD_CHANGED": "Password changed",
       "USER_PASSWORD_RESET": "Password reset",
       "USER_LOGGED_IN": "Signed in",
-      "USER_LOGGED_OUT": "Signed out"
+      "USER_LOGGED_OUT": "Signed out",
+      "EMAIL_VERIFIED": "Email verified"
     }
   },
   "lists": {
