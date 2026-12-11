@@ -1,0 +1,275 @@
+import AxeBuilder from '@axe-core/playwright';
+import { request, type APIRequestContext, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { expect, test } from './fixtures.ts';
+import { settleTemporaryPassword } from './temporary-password.ts';
+import enAuth from '../apps/web/src/locales/en/auth.json' with { type: 'json' };
+import arAuth from '../apps/web/src/locales/ar/auth.json' with { type: 'json' };
+import enBilling from '../apps/web/src/locales/en/billing.json' with { type: 'json' };
+import arBilling from '../apps/web/src/locales/ar/billing.json' with { type: 'json' };
+import enCatalog from '../apps/web/src/locales/en/catalog.json' with { type: 'json' };
+import arCatalog from '../apps/web/src/locales/ar/catalog.json' with { type: 'json' };
+import enCommon from '../apps/web/src/locales/en/common.json' with { type: 'json' };
+import arCommon from '../apps/web/src/locales/ar/common.json' with { type: 'json' };
+import enMovements from '../apps/web/src/locales/en/movements.json' with { type: 'json' };
+import arMovements from '../apps/web/src/locales/ar/movements.json' with { type: 'json' };
+import enPlatform from '../apps/web/src/locales/en/platform.json' with { type: 'json' };
+import arPlatform from '../apps/web/src/locales/ar/platform.json' with { type: 'json' };
+import enReports from '../apps/web/src/locales/en/reports.json' with { type: 'json' };
+import arReports from '../apps/web/src/locales/ar/reports.json' with { type: 'json' };
+import enSettings from '../apps/web/src/locales/en/settings.json' with { type: 'json' };
+import arSettings from '../apps/web/src/locales/ar/settings.json' with { type: 'json' };
+
+// M11 Task 6 (gap 14, checklist 02 "axe on every route, both languages"): axe-core over the key screens, in
+// English and Arabic, against the built bundle. A screen fails on any `serious` or `critical` violation of
+// WCAG 2.0/2.1 A and AA (tags below); the full axe result is attached to every test, passing or not.
+//
+// Each scan first proves it is looking at the screen it names: the URL, the screen's own h1, and one element
+// that only exists once the screen has loaded its data. A redirect or a loading shell would otherwise pass.
+//
+// Budget (CI about 15 minutes, this spec under 2): one session per language, reused across the screens in
+// order (describe.serial), not a signup per screen. Per language: the public screens (the signup form among
+// them), then through the API a company (its founder is MANAGEMENT, unverified, so the trial banner shows), a
+// project, a stores manager and one catalog item, so the lists are not empty; then the browser signs in as the
+// founder. Movement entry is scanned as the stores manager (MANAGEMENT does not enter movements).
+//
+// What axe cannot judge: white text on the brand gradient (sidebar, drawer, landing hero, auth panel) comes
+// back as `incomplete` (bgGradient), not as a pass or a violation. Those pairs were checked by hand against
+// the gradient's lighter stop and are recorded in docs/raseed-checklists/02-accessibility.md.
+//
+// A rule may be disabled only for one screen, by id, with the reason here and an entry in checklist 02.
+// No global disables. There are none at present.
+
+const API = 'http://localhost:3000';
+const ORIGIN = 'http://localhost:5173';
+const PASSWORD = 'correct horse battery';
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
+
+const COPY = {
+  en: { auth: enAuth, billing: enBilling, catalog: enCatalog, common: enCommon, movements: enMovements, platform: enPlatform, reports: enReports, settings: enSettings },
+  ar: { auth: arAuth, billing: arBilling, catalog: arCatalog, common: arCommon, movements: arMovements, platform: arPlatform, reports: arReports, settings: arSettings },
+} as const;
+
+/**
+ * Proves the screen is the one named and loaded (URL, h1, a data-bearing element), runs axe on it, attaches the
+ * full result, and fails on serious or critical violations.
+ */
+async function scan(page: Page, screen: string, at: { url: RegExp; h1: string; loaded: Locator }): Promise<void> {
+  await expect(page).toHaveURL(at.url);
+  await expect(page.getByRole('heading', { level: 1, name: at.h1, exact: true })).toBeVisible();
+  await expect(at.loaded.first()).toBeVisible();
+  const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+  await test.info().attach(`axe-${screen}.json`, { body: JSON.stringify(results, null, 2), contentType: 'application/json' });
+  const blocking = results.violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .map((v) => ({ id: v.id, impact: v.impact, help: v.help, targets: v.nodes.map((n) => n.target.join(' ')) }));
+  expect(blocking, `${screen}: serious or critical axe violations`).toEqual([]);
+}
+
+async function json<T>(response: Awaited<ReturnType<APIRequestContext['post']>>, status: number): Promise<T> {
+  expect(response.status(), await response.text()).toBe(status);
+  return (await response.json()) as T;
+}
+
+interface Credentials { email: string; password: string }
+
+/**
+ * The founder's company, a project, a stores manager (temporary password already changed, M8) and one catalog
+ * item, through the API. Done before the browser signs in: a login elsewhere ends the browser's session (one
+ * device per user), so the API may not act as a user the browser is signed in as.
+ */
+async function seed(founderEmail: string, stamp: string, locale: 'en' | 'ar'): Promise<{ manager: Credentials; itemCode: string }> {
+  const api = await request.newContext({ baseURL: API });
+  try {
+    const bearer = async (who: Credentials, device: string) => {
+      const body = await json<{ accessToken: string }>(
+        await api.post('/auth/login', { data: { identifier: who.email, password: who.password, deviceId: device } }),
+        200,
+      );
+      return { authorization: `Bearer ${body.accessToken}` };
+    };
+    await json(
+      await api.post('/auth/signup', {
+        data: { companyName: `A11y Contractors ${stamp}`, name: 'A11y Founder', email: founderEmail, password: PASSWORD, locale },
+      }),
+      201,
+    );
+    const founderLogin = () => bearer({ email: founderEmail, password: PASSWORD }, `e2e-a11y-${stamp}`);
+    let founder = await founderLogin();
+    const project = await json<{ id: string }>(await api.post('/projects', { headers: founder, data: { name: `A11y site ${stamp}` } }), 201);
+    // The first project becomes the founder's home project, so the old token's claim is stale (as m2-flow).
+    founder = await founderLogin();
+    const email = `e2e-${stamp}-a11y-stores@example.com`;
+    const created = await json<{ temporaryPassword: string }>(
+      await api.post('/users', {
+        headers: founder,
+        // Their own locale, which the app applies at login.
+        data: { name: 'A11y Stores', email, role: 'STORES_MANAGER', homeProjectId: project.id, locale },
+      }),
+      201,
+    );
+    const manager = { email, password: await settleTemporaryPassword(api, email, created.temporaryPassword, `e2e-a11y-settle-${stamp}`) };
+
+    // Catalog writes are the stores manager's alone (section 4).
+    const stores = await bearer(manager, `e2e-a11y-seed-${stamp}`);
+    const category = await json<{ id: string }>(
+      await api.post('/catalog/categories', { headers: stores, data: { nameEn: 'Cement', nameAr: 'أسمنت' } }),
+      201,
+    );
+    const itemCode = `A11Y-${stamp.replace(/\D/g, '').slice(-6)}`;
+    await json(
+      await api.post('/catalog/items', {
+        headers: stores,
+        data: { code: itemCode, nameEn: 'Cement 50kg', nameAr: 'أسمنت 50 كجم', categoryId: category.id, unit: 'bag' },
+      }),
+      201,
+    );
+    return { manager, itemCode };
+  } finally {
+    await api.dispose();
+  }
+}
+
+for (const lang of ['en', 'ar'] as const) {
+  const { auth, billing, catalog, common, movements, platform, reports, settings } = COPY[lang];
+
+  test.describe.serial(`accessibility (axe) in ${lang}`, () => {
+    let context: BrowserContext;
+    let page: Page;
+    const stamp = `${Date.now()}-${lang}`;
+    const founderEmail = `e2e-${stamp}-a11y@example.com`;
+    let seeded: { manager: Credentials; itemCode: string };
+
+    test.beforeAll(async ({ browser }) => {
+      context = await browser.newContext({
+        baseURL: ORIGIN,
+        storageState: { cookies: [], origins: [{ origin: ORIGIN, localStorage: [{ name: 'raseed.locale', value: lang }] }] },
+      });
+      page = await context.newPage();
+    });
+
+    async function signIn(on: Page, who: Credentials): Promise<void> {
+      await on.goto('/login');
+      await on.getByLabel(auth.login.identifier, { exact: true }).fill(who.email);
+      await on.getByLabel(auth.login.password, { exact: true }).fill(who.password);
+      await on.getByRole('button', { name: auth.login.submit }).click();
+      await expect(on.getByRole('heading', { name: common.dashboard.title })).toBeVisible();
+    }
+
+    test.afterAll(async () => {
+      await context.close();
+    });
+
+    test('landing', async () => {
+      await page.goto('/');
+      await expect(page.locator('html')).toHaveAttribute('lang', lang);
+      await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
+      // The landing h1 is the hero line; the plans come from GET /public/plans.
+      await expect(page.locator('h1')).toHaveCount(1);
+      await expect(page.locator('#pricing').getByText(/\$\d+|\d+ دولارًا/).first()).toBeVisible();
+      const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+      await test.info().attach(`axe-landing-${lang}.json`, { body: JSON.stringify(results, null, 2), contentType: 'application/json' });
+      const blocking = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id);
+      expect(blocking, `landing-${lang}: serious or critical axe violations`).toEqual([]);
+    });
+
+    test('login', async () => {
+      await page.goto('/login');
+      await scan(page, `login-${lang}`, {
+        url: /\/login$/,
+        h1: auth.login.title,
+        loaded: page.getByLabel(auth.login.identifier, { exact: true }),
+      });
+    });
+
+    test('verify-email (no token)', async () => {
+      await page.goto('/verify-email');
+      await scan(page, `verify-email-${lang}`, {
+        url: /\/verify-email$/,
+        h1: auth.verifyEmail.title,
+        loaded: page.getByText(auth.verifyEmail.linkInvalid),
+      });
+    });
+
+    test('platform console sign-in', async () => {
+      await page.goto('/platform/login');
+      await scan(page, `platform-login-${lang}`, {
+        url: /\/platform\/login$/,
+        h1: platform.login.title,
+        loaded: page.getByLabel(platform.login.email, { exact: true }),
+      });
+    });
+
+    test('signup', async () => {
+      await page.goto('/signup');
+      await scan(page, `signup-${lang}`, {
+        url: /\/signup$/,
+        h1: auth.signup.title,
+        loaded: page.getByLabel(auth.signup.companyName, { exact: true }),
+      });
+    });
+
+    test('dashboard with the unverified-trial banner', async () => {
+      // The signup form was scanned above; the founder's company is made through the API so the screens below
+      // have a project, a second user and an item. A fresh signup with an email is unverified: the banner shows.
+      seeded = await seed(founderEmail, stamp, lang);
+      await signIn(page, { email: founderEmail, password: PASSWORD });
+      const banner = page.getByTestId('verification-banner');
+      await expect(banner).toHaveAttribute('data-variant', 'available');
+      await scan(page, `dashboard-${lang}`, {
+        url: /\/$/,
+        h1: common.dashboard.title,
+        loaded: banner.getByRole('button', { name: auth.verifyBanner.resend }),
+      });
+    });
+
+    test('items list', async () => {
+      await page.getByRole('link', { name: common.nav.items }).first().click();
+      await scan(page, `items-${lang}`, {
+        url: /\/items$/,
+        h1: catalog.title,
+        loaded: page.getByText(seeded.itemCode),
+      });
+    });
+
+    test('reports', async () => {
+      await page.goto('/reports');
+      await scan(page, `reports-${lang}`, {
+        url: /\/reports$/,
+        h1: reports.title,
+        loaded: page.getByLabel(reports.picker, { exact: true }),
+      });
+    });
+
+    test('users', async () => {
+      await page.goto('/settings/users');
+      await scan(page, `users-${lang}`, {
+        url: /\/settings\/users$/,
+        h1: settings.users.title,
+        loaded: page.getByText('A11y Stores'),
+      });
+    });
+
+    test('billing', async () => {
+      await page.goto('/settings/billing');
+      await scan(page, `billing-${lang}`, {
+        url: /\/settings\/billing$/,
+        h1: billing.page.title,
+        loaded: page.getByRole('heading', { name: billing.summary.title }),
+      });
+    });
+
+    test('movement entry', async () => {
+      const logout = page.getByRole('button', { name: common.nav.logout });
+      await logout.click();
+      // Wait for the sign-out to finish: /login opened before it does redirects a live session to the app.
+      await expect(logout).toHaveCount(0);
+      await signIn(page, seeded.manager);
+      await page.goto('/movements/new');
+      await scan(page, `movement-entry-${lang}`, {
+        url: /\/movements\/new$/,
+        h1: movements.entry.title,
+        loaded: page.getByLabel(movements.entry.type, { exact: true }),
+      });
+    });
+  });
+}
