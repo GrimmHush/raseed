@@ -75,6 +75,22 @@ export const resetPasswordSchema = z.object({ token: z.string().min(20).max(100)
 
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 
+/** M11 Task 4 (Ruling M11-e): a verification link's lifetime, in hours. Single use, bound to the address it was sent to. */
+export const EMAIL_VERIFICATION_LINK_HOURS = 48;
+
+/**
+ * M11 Task 4: POST /auth/verify-email. The token is the link's 32 random bytes, base64url (43 characters), as a
+ * reset link's. Answers 200 `VerifyEmailResult`, or 400 VERIFICATION_TOKEN_INVALID; never a session.
+ */
+export const verifyEmailSchema = z.object({ token: z.string().min(20).max(100) }).strict();
+
+export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
+
+/** What POST /auth/verify-email answers. */
+export interface VerifyEmailResult {
+  verified: true;
+}
+
 /** M8 Task 9: what POST /users/:id/reset-password answers, once. The password is never stored in clear, logged or audited. */
 export interface ResetPasswordResult {
   temporaryPassword: string;

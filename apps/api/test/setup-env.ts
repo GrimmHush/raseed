@@ -34,6 +34,8 @@ process.env.AUTH_LOGIN_RATE_LIMIT ??= '200';
 process.env.AUTH_LOGIN_RATE_TTL ??= '60';
 process.env.AUTH_SIGNUP_RATE_LIMIT ??= '200';
 process.env.AUTH_SIGNUP_RATE_TTL ??= '60';
+process.env.AUTH_VERIFY_RATE_LIMIT ??= '200';
+process.env.AUTH_VERIFY_RATE_TTL ??= '60';
 
 // ---- Payments (docs/DECISIONS.md D-052) ----
 // The suite runs against the fake provider, whose webhooks are HMAC-SHA256 signed with this

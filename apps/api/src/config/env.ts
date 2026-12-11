@@ -118,6 +118,9 @@ const envSchema = z
     /** `GET /public/plans`, the landing page's price list: its own bucket (D-064). */
     PUBLIC_RATE_LIMIT: z.coerce.number().int().positive().default(60),
     PUBLIC_RATE_TTL: z.coerce.number().int().positive().default(60),
+    /** `POST /auth/verify-email` (M11 Task 4): its own per-IP bucket, as login's numbers. */
+    AUTH_VERIFY_RATE_LIMIT: z.coerce.number().int().positive().default(10),
+    AUTH_VERIFY_RATE_TTL: z.coerce.number().int().positive().default(60),
     /**
      * The per-account failed-login limit (M10 gap 8, Ruling M10-d, src/auth/account-lock.service.ts):
      * this many failed sign-ins per identifier (tenant or platform) within AUTH_ACCOUNT_FAIL_TTL
