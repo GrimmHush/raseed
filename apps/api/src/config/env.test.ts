@@ -218,6 +218,12 @@ describe('parseEnv', () => {
       expect(parseEnv(prod).PLATFORM_MFA_KEY).toBe(prod.PLATFORM_MFA_KEY);
     });
 
+    it('M10: refuses the published dev PLATFORM_MFA_KEY in production (base64 hides "dev-only")', () => {
+      const devKey = Buffer.from('raseed-dev-only-mfa-key-00000000').toString('base64');
+      expect(() => parseEnv({ ...prod, PLATFORM_MFA_KEY: devKey })).toThrow(/PLATFORM_MFA_KEY: .*dev-only/);
+      expect(parseEnv({ ...base, NODE_ENV: 'test', PLATFORM_MFA_KEY: devKey }).PLATFORM_MFA_KEY).toBe(devKey);
+    });
+
     it('M10: outside production PLATFORM_MFA_KEY is optional', () => {
       expect(parseEnv(base).PLATFORM_MFA_KEY).toBeUndefined();
       expect(parseEnv({ ...base, NODE_ENV: 'test', PLATFORM_MFA_KEY: '' }).PLATFORM_MFA_KEY).toBeUndefined();
