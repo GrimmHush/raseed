@@ -9,8 +9,11 @@ import { AuthService } from './auth.service';
 import type { AuditService } from '../audit/audit.service';
 import type { PasswordService } from './password.service';
 import type { TokenService } from './token.service';
+import type { BreachedPasswordRegistry } from './breached-password/breached-password.registry';
 import type { EmailRegistry } from '../email/email.registry';
 
+/** No breach ever found: the checker has its own tests (breached-password.checker.test.ts, breached-password.e2e-spec.ts). */
+const noBreach = { checker: () => ({ isBreached: async () => false }) } as unknown as BreachedPasswordRegistry;
 /** No email provider: these tests never reach forgot-password. */
 const noEmail = { provider: () => null } as unknown as EmailRegistry;
 
@@ -58,7 +61,7 @@ function harness(txError: unknown, taken: { email?: boolean; phone?: boolean } =
     },
   } as unknown as PrismaService;
   const passwords = { hash: jest.fn().mockResolvedValue('hash') } as unknown as PasswordService;
-  return { service: new AuthService(prisma, passwords, {} as TokenService, {} as AuditService, new Clock(), noEmail, noLock), findFirst };
+  return { service: new AuthService(prisma, passwords, {} as TokenService, {} as AuditService, new Clock(), noEmail, noLock, noBreach), findFirst };
 }
 
 const base = { name: 'N', companyName: 'C', password: 'longenough-1', locale: 'en' } as const;
@@ -186,7 +189,7 @@ describe('AuthService auth-event auditing (D-009)', () => {
     // Swallowed failures are logged at error level; silence it and assert on it.
     const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
 
-    return { service: new AuthService(prisma, passwords, tokens, { record } as unknown as AuditService, new Clock(), noEmail, noLock), record, runInTenant, logged };
+    return { service: new AuthService(prisma, passwords, tokens, { record } as unknown as AuditService, new Clock(), noEmail, noLock, noBreach), record, runInTenant, logged };
   }
 
   const loginInput = { identifier: 'a@b.co', password: 'longenough-1', deviceId: 'device-a' } as LoginInput;

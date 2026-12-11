@@ -112,6 +112,12 @@ describe('locale catalogues', () => {
     expect(offenders).toEqual([]);
   });
 
+  it('M10 gap 10: PASSWORD_BREACHED has its own text in both languages', () => {
+    expect(ERROR_CODES.PASSWORD_BREACHED).toBe('PASSWORD_BREACHED');
+    expect(enErrors.PASSWORD_BREACHED).toBe('This password has appeared in a known data breach. Choose a different one.');
+    expect(arErrors.PASSWORD_BREACHED).toMatch(/[\u0600-\u06FF]/);
+  });
+
   it('translates every API error code', () => {
     // A missing code would surface to the user as a raw SEAT_LIMIT string.
     const missing = Object.values(ERROR_CODES).filter((code) => !(code in enErrors));

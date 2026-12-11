@@ -91,6 +91,17 @@ describe('Signup', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('That email is already registered.');
   });
 
+  it('M10 gap 10: shows the breached-password text', async () => {
+    stubApi({ '/auth/signup': reply(400, { code: 'PASSWORD_BREACHED' }) });
+    await setLocale('en');
+    renderSignup();
+
+    await fillValid();
+    await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('This password has appeared in a known data breach. Choose a different one.');
+  });
+
   it('falls back to the generic message for a code the catalogue does not know', async () => {
     stubApi({ '/auth/signup': reply(500, { code: 'SOMETHING_NEW' }) });
     await setLocale('en');

@@ -229,6 +229,16 @@ describe('parseEnv', () => {
       expect(parseEnv({ ...base, NODE_ENV: 'test', PLATFORM_MFA_KEY: '' }).PLATFORM_MFA_KEY).toBeUndefined();
     });
 
+    it('M10 gap 10: BREACHED_PASSWORD_CHECK defaults to hibp in production and off elsewhere; an explicit value wins', () => {
+      expect(parseEnv(prod).BREACHED_PASSWORD_CHECK).toBe('hibp');
+      expect(parseEnv({ ...prod, BREACHED_PASSWORD_CHECK: 'off' }).BREACHED_PASSWORD_CHECK).toBe('off');
+      expect(parseEnv({ ...prod, BREACHED_PASSWORD_CHECK: '' }).BREACHED_PASSWORD_CHECK).toBe('hibp');
+      expect(parseEnv(base).BREACHED_PASSWORD_CHECK).toBe('off');
+      expect(parseEnv({ ...base, NODE_ENV: 'test' }).BREACHED_PASSWORD_CHECK).toBe('off');
+      expect(parseEnv({ ...base, BREACHED_PASSWORD_CHECK: 'hibp' }).BREACHED_PASSWORD_CHECK).toBe('hibp');
+      expect(() => parseEnv({ ...base, BREACHED_PASSWORD_CHECK: 'maybe' })).toThrow(/BREACHED_PASSWORD_CHECK/);
+    });
+
     it('accepts a sound production configuration', () => {
       expect(parseEnv(prod).NODE_ENV).toBe('production');
     });

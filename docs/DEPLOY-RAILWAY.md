@@ -142,6 +142,7 @@ section 2. `<host>` is `postgres.railway.internal:5432` and `<db>` is `${{Postgr
 | `EMAIL_PROVIDER` | `resend`, or unset to send no email | `fake` is refused in production. Unset: forgot-password still answers 202 and sends nothing (R9); MANAGEMENT resets passwords instead. |
 | `RESEND_API_KEY` | `re_…` | Resend dashboard, API keys (a sending-only key is enough). Required with `resend`. |
 | `EMAIL_FROM` | `Raseed <no-reply@<your domain>>` or `no-reply@<your domain>` | An address on a domain verified in Resend (see below). Required with `resend`. `MAIL_FROM` is older and sends nothing; keep it set. |
+| `BREACHED_PASSWORD_CHECK` | optional: `hibp` or `off` | M10 gap 10 (Ruling M10-f). Refuses a chosen password found in a known breach (400 `PASSWORD_BREACHED`) through the Have I Been Pwned range API: only a 5-character hash prefix leaves the server. Fail-open with a 3 s timeout. Default `hibp` in production, `off` elsewhere. |
 | `LOG_LEVEL` | optional: `fatal`, `error`, `warn`, `info` (default), `debug`, `trace`, `silent` | M9 (D-078). Logs are JSON, one object per line. |
 | `SENTRY_DSN` | optional: an EU DSN (`https://…@….ingest.de.sentry.io/…`) | M9 (D-079). Unset means error tracking is off; a malformed value or a non-EU host is refused at boot. Sentry project `raseed-api`. |
 | `SENTRY_ENVIRONMENT` | optional, default `NODE_ENV` | M9. |

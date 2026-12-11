@@ -229,6 +229,12 @@ export const ERROR_CODES = {
    * enrolment completed or the admin's MFA was reset since). HTTP 401. Sign in with the password again.
    */
   MFA_TOKEN_INVALID: 'MFA_TOKEN_INVALID',
+  /**
+   * M10 gap 10: the chosen password appears in a known data breach (Have I Been Pwned range API). HTTP 400, on
+   * signup, change-password, reset-password and platform-admin creation; never on login. Fail-open: when the
+   * service cannot be reached the password is accepted.
+   */
+  PASSWORD_BREACHED: 'PASSWORD_BREACHED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
