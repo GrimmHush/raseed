@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
 import { Writable } from 'node:stream';
 import request from 'supertest';
 import { JwtService } from '@nestjs/jwt';
@@ -364,6 +366,27 @@ describe('platform MFA sign-in (M10 gap 7)', () => {
       // Unlocked by the reset, and the next sign-in enrols again.
       await mfaToken('MFA_ENROLL_REQUIRED');
     });
+
+    it('runs as a CLI process (its own hand-built services): resets and unlocks; no --email exits 1 with the usage', async () => {
+      await enrol();
+      for (let i = 0; i < 10; i++) expectCode(await login(WRONG), 401, ERROR_CODES.INVALID_CREDENTIALS);
+      expect(await ctx.owner.rateLimitBucket.count({ where: { key: `acct:platform:id:${adminId}` } })).toBe(1);
+      const run = (...args: string[]) =>
+        spawnSync(process.execPath, [require.resolve('tsx/cli'), 'scripts/reset-platform-mfa.ts', ...args], {
+          cwd: join(__dirname, '..'),
+          env: process.env,
+          encoding: 'utf8',
+          timeout: 60_000,
+        });
+      const ok = run('--email', ADMIN_EMAIL);
+      expect({ status: ok.status, stdout: ok.stdout }).toEqual({ status: 0, stdout: expect.stringContaining(`platform admin MFA reset: ${ADMIN_EMAIL} (${adminId})`) });
+      expect(await adminRow()).toMatchObject({ totpSecretEnc: null, totpEnabledAt: null, recoveryCodeHashes: [], sessionVersion: 2 });
+      expect(await ctx.owner.rateLimitBucket.count({ where: { key: `acct:platform:id:${adminId}` } })).toBe(0);
+      await mfaToken('MFA_ENROLL_REQUIRED');
+      const usage = run();
+      expect(usage.status).toBe(1);
+      expect(usage.stderr).toContain('usage: platform:reset-mfa --email <email>');
+    }, 120_000);
 
     it('refuses an unknown or invalid email and changes nothing', async () => {
       await expect(resetPlatformMfa('nobody@mfa.test', deps())).rejects.toThrow(/no platform admin/);
