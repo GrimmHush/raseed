@@ -7,26 +7,31 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
-## D-084 — RPO 24 h and RTO 4 h as proposed defaults (M9, owner decision pending)
+## D-084 — RPO 6 h and RTO 4 h (M9; owner decided 2026-12-11)
 
 **Date:** 2026-12-11
-**Status:** Proposed. **[owner]** The owner has not set either number; these are what the M9 backup design
-meets, recorded so the runbooks have something to measure against.
+**Status:** Decided by the owner on 2026-12-11 (first proposed as RPO 24 h, RTO 4 h).
 
 **Context.** Checklist 17 asks for an RPO (data loss tolerated) and an RTO (downtime tolerated). The
 nightly offsite backup (D-082) and Railway's daily volume backup both give at most a day of loss. The
 restore drill (`docs/runbooks/restore.md`) takes under a minute locally for a small database, and a
 real recovery adds fetch, decrypt, redeploy and DNS.
 
-**Decision.** **RPO 24 hours, RTO 4 hours**, as defaults the owner can change.
-- An RPO under 24 hours needs more frequent logical backups or WAL archiving (point-in-time recovery).
-  Neither is built. Railway's Postgres does not give PITR by default; check the plan before promising it.
+**Decision.** **RPO 6 hours, RTO 4 hours.** The `backup` cron service runs every 6 hours (`30 */6 * * *`
+UTC) instead of nightly, and its Better Stack heartbeat expects a ping every 6 hours (1 hour grace).
+- **Railway volume backups are not available**: backup schedules need a Railway Pro workspace, and this
+  one is not (2026-12-11). The offsite R2 backup is therefore the only backup layer, which is why it runs
+  four times a day. Each run overwrites that day's `daily/YYYY-MM-DD.dump.age`, so R2 keeps the last run
+  of each day for 35 days.
+- An RPO under 6 hours needs still more frequent logical backups or WAL archiving (point-in-time
+  recovery). Neither is built. Railway's Postgres does not give PITR by default; check the plan before promising it.
 - The offsite retention (35 daily, 400 monthly) is also a default awaiting the owner (D-082).
 
 **Consequences.**
 - The restore runbook and the region-outage runbook quote these numbers and mark them **[owner]**.
-- A real offsite restore drill (owed, needs the owner's go) is what turns the RTO from a guess into a
-  measurement. Until it runs, the RTO is unproven for production-size data.
+- The first real offsite restore drill ran on 2026-12-11 (`docs/runbooks/restore.md`, drill log): about
+  2 minutes for the data itself. A full recovery adds a new Postgres service, the API's database URLs and
+  checks, estimated at 1 to 2 hours, inside the 4 hour RTO.
 
 ---
 
