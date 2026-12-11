@@ -55,7 +55,10 @@ M11, 11 high react-router ones among them.
 - **Upgrades within the current major first.** 39 findings became 9 (1 high, 6 moderate, 2 low). `@nestjs/*` 10.4.15 to
   10.4.22, `react-router-dom` 7.1.1 to 7.18.7, `multer` 1.4.4-lts.1 to 2.5.0, and these exact-pin overrides in the root
   `package.json`: `unzipper` 0.12.5, `multer` 2.5.0, `terser` 5.51.4, `qs` 6.17.2, `body-parser` 1.20.9,
-  `path-to-regexp` 0.1.13, `express` 4.22.3, `react-router` 7.18.7.
+  `path-to-regexp@<0.2` 0.1.13, `express` 4.22.3, `react-router` 7.18.7.
+  - The `path-to-regexp` override is scoped to the 0.1 line (express 4's copy). An unscoped one also forced
+    `@nestjs/core`'s declared 3.3.0 down to 0.1.13, across a major; scoped, `@nestjs/core` resolves 3.3.0 again and the audit
+    gate still passes. No other override crosses a major except `multer` (R1, below).
   - `multer` 1 to 2 crosses a major (Ruling R1). The advisories have no 1.x fix, the code imports only `memoryStorage`, and
     the import e2e specs cover the upload path.
   - **Remove the `unzipper` override when `exceljs` changes.** exceljs 4.4.0 (the latest) pins unzipper 0.10.x, which has a high
@@ -77,20 +80,27 @@ M11, 11 high react-router ones among them.
   GHSA-6jcc-5g8w-32mx (i18next 26), `glob` GHSA-c6wh-w8c3-cv3g and `uuid` GHSA-w5hq-g745-h8pq (both under exceljs),
   `file-type` GHSA-5v7r-6r5c-r473 and GHSA-j47w-4g3g-c36v (NestJS 11), and two low `webpack` ones under the Sentry plugins.
 - **Dependabot (M11-h).** `.github/dependabot.yml`: monthly, npm in two groups (production, development) and
-  github-actions in one, `open-pull-requests-limit: 2`. GitHub's security updates stay on (a repository setting, unchanged),
-  so an advisory still opens a PR at once. Cost if wrong: routine bumps wait up to a month.
+  github-actions in one, `open-pull-requests-limit: 2`. The npm groups take `update-types: [minor, patch]` only, and an npm
+  `ignore` drops `version-update:semver-major` for every dependency: majors (zod 4, NestJS 11, i18next 26 and the rest) are
+  gap 26's planned upgrades, and in the monthly group they would keep the PR red so the routine bumps never land. GitHub's
+  security updates stay on (a repository setting, unchanged) and are not affected by the version-update `ignore`, so an
+  advisory still opens a PR at once. Cost if wrong: routine bumps wait up to a month, and a major arrives only by hand.
 - **Gitleaks (M11-i).** `.github/workflows/secrets.yml` runs on every pull request (docs-only ones too) and on demand. It
   downloads gitleaks **8.30.1** and checks the tarball against a pinned sha256 before it runs, rather than using the
   marketplace action, whose licence terms differ by account type. It scans the full history:
   `gitleaks git --config .gitleaks.toml --redact --exit-code 1 .`. 8.21.2 was tried first and ignores `[[allowlists]]`.
-- **The allowlist** (`.gitleaks.toml`) has 11 entries. Each names one file by an anchored path regex, one rule, and a regex
+- **The allowlist** (`.gitleaks.toml`) has 12 entries. Each names one file by an anchored path regex, one rule, and a regex
   for the exact value, so a real key of the same kind in the same file still fails. They cover: the fixed non-secret
   `PLATFORM_MFA_KEY` in `.env.example`, `.env.test.example`, `ci.yml` and `boot-guard.e2e-spec.ts`; the fake passwords in
-  `logging` and `security-headers` specs; test constants in `ResetPassword.test.tsx` and `Users.test.tsx`; a sample Paystack
+  `logging` and `security-headers` specs; test constants in `ResetPassword.test.tsx`, `VerifyEmail.test.tsx` and `Users.test.tsx`; a sample Paystack
   response; the fake Paystack key in `paystack.provider.test.ts`; and the `PASSWORD_ALPHABET` character set in
   `users.service.ts`.
 - **History.** Gitleaks found 12 candidates over 498 commits. All 12 were read unredacted and are fixtures or placeholders. **No
   secret needs rotating.** A real secret found later in history is an owner rotation item, never a history rewrite.
+  Re-run over the full history at the end of M11 (gitleaks 8.30.1, this config): one more candidate, the fake token
+  constant in `VerifyEmail.test.tsx` (added in M11 Task 5), allowlisted as the 12th entry; then no leaks found over all
+  519 commits. Every new fixture can
+  trip the scan, so the final gate of a milestone re-runs it over the full history.
 
 **Consequences.**
 - An ignored advisory that is reachable stays until its major upgrade; each ignore names the gap-26 upgrade that removes it.
@@ -159,7 +169,8 @@ widen the whole app's enforced `script-src 'self'` and `frame-src 'none'`, add a
   is demoted out of MANAGEMENT, the next-earliest manager becomes the owner, which allows at most one 7-day restore, and
   only while the company has never paid.
 - **Routes.**
-  - `POST /auth/verify-email`: public, no session issued, with its own throttle bucket (10 per 60 s; `AUTH_VERIFY_RATE_LIMIT` and
+  - `POST /auth/verify-email`: public, no session issued, answers `{ verified: true, trialRestored }` (`trialRestored` is
+    true only when this verification moved the trial to a creation + 7 days still ahead), with its own throttle bucket (10 per 60 s; `AUTH_VERIFY_RATE_LIMIT` and
     `AUTH_VERIFY_RATE_TTL`, defaults in `env.ts`, so no new variable is required). The existing `@SkipThrottle` uses now
     go through `skipAllBut(bucket)`, so the new bucket cannot silently count other routes. Its digest lookup is call 7 of 7 of
     `unsafeCrossTenantAuth` in `auth.service.ts`.
@@ -171,7 +182,11 @@ widen the whole app's enforced `script-src 'self'` and `frame-src 'none'`, add a
   `EMAIL_VERIFIED` is audited after the commit (D-009) with ids and `after.trialEndsAt`, never the address. A status change
   also audits `SUBSCRIPTION_STATUS_CHANGED` with `source: 'email-verified'`.
 - **Web.** `/verify-email` (public, not in the PWA denylist; the token leaves the URL at once and the call is made once under StrictMode)
-  and an unverified-trial banner in the app shell with a resend button and a 60 s cooldown. The signup, landing and
+  and an unverified-trial banner in the app shell with a resend button and a 60 s cooldown. The page says the 7-day trial is
+  restored only when the API says `trialRestored`, else just "your email is verified". The banner never shows a past end date:
+  while READ_ONLY it says the trial has ended and verifying brings back 7 days. The phone-only line shows the company's real
+  `trialEndsAt` (or "has ended"), never a 3-day count, because a phone-only company created before M11 keeps its 7 days
+  (M11-d). The signup, landing and
   `index.html` copy now say "7 days when you verify your email (3 days otherwise)" (Ruling R7).
 - **`pilot:load` owners (Ruling R5)** start with 3 days and get a verification email like any signup, because the loader uses the
   real signup path. They verify, or pay.

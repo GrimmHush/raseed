@@ -128,9 +128,10 @@ released** (decisions D-090 to D-093; the record, with every ruling, is `docs/M1
    `--password-stdin` on `platform:create-admin` and `platform:reset-mfa` (D-093, `docs/runbooks/platform-mfa.md`).
    Whether `railway ssh` forwards stdin is unconfirmed; the runbook gives a check and a fallback.
 
-**Releasing M11 (owner):** merge the PR, then `git push origin origin/master:release`. **There are no new environment
-variables.** The migration `20261212100000_m11_email_verification` backfills `email_verified_at` for every existing user with an
-email, so existing customers and the synthetic check are unaffected, and existing trials keep their end dates. `pilot:load`
+**Releasing M11 (owner):** merge the PR, then `git push origin origin/master:release`. **Two new environment variables,
+both optional with defaults:** `AUTH_VERIFY_RATE_LIMIT` and `AUTH_VERIFY_RATE_TTL` (10 per 60 s; in `.env.example` and
+`docs/DEPLOY-RAILWAY.md`), so nothing needs setting. The migration `20261212100000_m11_email_verification` backfills
+`users."emailVerifiedAt"` for every existing user with an email, so existing customers and the synthetic check are unaffected, and existing trials keep their end dates. `pilot:load`
 companies now start with 3 days and get a verification email. The active and hovered sidebar item now darkens instead of
 lightening (a contrast fix). The first PR CI run is the first real run of `secrets.yml`, the audit gate and the a11y spec.
 
