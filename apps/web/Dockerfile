@@ -22,6 +22,8 @@ COPY apps/web apps/web
 # Error tracking (M9). All optional: with VITE_SENTRY_DSN empty the build contains no Sentry code, and
 # without SENTRY_AUTH_TOKEN no source map is built or uploaded. Build stage only, never the runtime stage.
 # NOTE: SENTRY_AUTH_TOKEN stays in this stage's layers and build cache, not in the runtime image.
+# Never name SENTRY_AUTH_TOKEN on the RUN line below: the build log prints that line with its values
+# expanded, which leaked the token once. A declared ARG is already in the RUN environment.
 ARG VITE_SENTRY_DSN=""
 ARG VITE_SENTRY_ENVIRONMENT=""
 ARG RAILWAY_GIT_COMMIT_SHA=""
@@ -30,7 +32,7 @@ ARG SENTRY_ORG=""
 ARG SENTRY_PROJECT=""
 # typecheck + vite build + the service-worker and no-source-map checks (scripts/check-*.mjs)
 RUN VITE_SENTRY_DSN="$VITE_SENTRY_DSN" VITE_SENTRY_ENVIRONMENT="$VITE_SENTRY_ENVIRONMENT" \
-    VITE_RELEASE="$RAILWAY_GIT_COMMIT_SHA" SENTRY_AUTH_TOKEN="$SENTRY_AUTH_TOKEN" \
+    VITE_RELEASE="$RAILWAY_GIT_COMMIT_SHA" \
     SENTRY_ORG="$SENTRY_ORG" SENTRY_PROJECT="$SENTRY_PROJECT" \
     pnpm --filter @raseed/web build && test -f apps/web/dist/index.html && test -f apps/web/dist/sw.js
 
