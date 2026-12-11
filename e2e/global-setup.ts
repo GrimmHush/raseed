@@ -2,7 +2,11 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { assertTestDatabase, databaseNameFromUrl } from './assert-test-database.ts';
 
-/** The platform admin m6-subscriptions.spec.ts signs in as. The email is per run: the CLI refuses a taken one. */
+/**
+ * The password of the platform admins the suite creates. The emails are per run (the CLI refuses a taken one), one
+ * admin per spec: each enrols its own authenticator through the UI (M10 gap 7) and keeps the secret it read there,
+ * so neither spec depends on the other having run.
+ */
 export const PLATFORM_ADMIN_PASSWORD = 'platform admin e2e password';
 
 /**
@@ -13,13 +17,13 @@ export const PLATFORM_ADMIN_PASSWORD = 'platform admin e2e password';
  * checked to name the test database. It needs packages/shared/dist, which the API webServer's build
  * has just produced.
  */
-function createPlatformAdmin(): void {
+function createPlatformAdmin(prefix: string): string {
   const expected = databaseNameFromUrl(process.env.TEST_DATABASE_URL!);
   const platformDb = databaseNameFromUrl(process.env.TEST_PLATFORM_DATABASE_URL!);
   if (platformDb !== expected) {
     throw new Error(`TEST_PLATFORM_DATABASE_URL names "${platformDb}", not the test database "${expected}"; refusing to write to it`);
   }
-  const email = `e2e-platform-${Date.now()}@example.com`;
+  const email = `${prefix}-${Date.now()}@example.com`;
   const apiDir = fileURLToPath(new URL('../apps/api', import.meta.url));
   // One command line through the shell, which Windows needs to run pnpm.cmd. Every value in it is ours and
   // has no spaces or shell characters; the password goes in the environment, never argv (as the CLI requires).
@@ -43,13 +47,14 @@ function createPlatformAdmin(): void {
   if (result.status !== 0) {
     throw new Error(`platform:create-admin failed (exit ${result.status}):\n${result.stdout}\n${result.stderr}`);
   }
-  // Workers inherit the environment the global setup leaves behind.
-  process.env.E2E_PLATFORM_ADMIN_EMAIL = email;
+  return email;
 }
 
 // Runs after the webServers are up, whether Playwright started them or reused
 // ones already listening, so it covers both.
 export default async function globalSetup(): Promise<void> {
   await assertTestDatabase('http://localhost:3000', process.env.TEST_DATABASE_URL!);
-  createPlatformAdmin();
+  // Workers inherit the environment the global setup leaves behind.
+  process.env.E2E_PLATFORM_ADMIN_EMAIL = createPlatformAdmin('e2e-platform');
+  process.env.E2E_PLATFORM_MFA_ADMIN_EMAIL = createPlatformAdmin('e2e-platform-mfa');
 }
