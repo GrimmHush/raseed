@@ -1,5 +1,5 @@
 # The ops image: the two Railway cron services (M9 Task 6).
-#   /ops/backup.sh     nightly pg_dump of production, age-encrypted, copied offsite with rclone
+#   /ops/backup.sh     pg_dump of production every 6 hours, age-encrypted, copied offsite with rclone
 #   /ops/synthetic.sh  every 15 minutes: readiness, a real login and the dashboard, as a test user
 # Railway builds it from the repo root (docker/ops/railway.*.json); locally:
 #   docker build -f docker/ops/Dockerfile -t raseed-ops .

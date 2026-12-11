@@ -14,7 +14,7 @@ outage will outlast the RTO or the project is lost.
    superuser URL.
 2. Fetch and decrypt the newest offsite backup and restore it into that database:
    `docs/runbooks/restore.md` section B (needs the age private key from the password manager). The data
-   is at most 24 hours old (the proposed RPO [owner]).
+   is at most 6 hours old (the RPO, D-084).
 3. Deploy `api` and `web` against it following `docs/DEPLOY-RAILWAY.md` (roles come from the restore; set
    the four database URLs, the JWT secrets, `TRUST_PROXY` (3 on Railway; measure it again on any other
    host, section 5 step 4), `PUBLIC_WEB_URL`, `CORS_ORIGINS`, the Paystack and Resend variables). Keep the

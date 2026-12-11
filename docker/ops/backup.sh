@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The nightly offsite backup (Railway cron service, docker/ops/railway.backup.json; M9 Task 6).
+# The offsite backup, every 6 hours (Railway cron service, docker/ops/railway.backup.json; M9 Task 6).
 #
 # pg_dump --format=custom of the whole database, streamed through age to a temp file in /tmp, then
 # copied with rclone to <bucket>/.incoming/<name> and moved to its final key, so a final key never holds
