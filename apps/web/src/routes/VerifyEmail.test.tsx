@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -96,5 +97,18 @@ describe('VerifyEmail', () => {
     expect(await screen.findByRole('button', { name: 'حاول مرة أخرى' })).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent(/\S/);
     await setLocale('en');
+  });
+
+  it('posts exactly once under StrictMode (effects run twice)', async () => {
+    const api = stubApi({ '/auth/verify-email': reply(200, { verified: true }) });
+    render(
+      <StrictMode>
+        <MemoryRouter initialEntries={[`/verify-email?token=${TOKEN}`]}>
+          <AuthProvider><VerifyEmail /><Where /></AuthProvider>
+        </MemoryRouter>
+      </StrictMode>,
+    );
+    expect(await screen.findByText('Your email is verified. Your 7-day trial is restored.')).toBeInTheDocument();
+    expect(callsTo(api, '/auth/verify-email')).toHaveLength(1);
   });
 });

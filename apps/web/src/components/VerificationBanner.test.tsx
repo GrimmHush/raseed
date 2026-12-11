@@ -99,6 +99,38 @@ describe('VerificationBanner (M11 gap 9)', () => {
     await waitFor(() => expect(screen.queryByTestId('verification-banner')).toBeNull());
   });
 
+  it('renders a date-less line when the trial end is unknown', async () => {
+    stubApi({
+      '/auth/refresh': sessionAs('MANAGEMENT'),
+      '/me': reply(200, { ...meBody('available'), company: { ...meBody('available').company, subscription: { ...TRIAL, trialEndsAt: null } } }),
+      '/sync/reference': reply(200, referenceData()), '/sync/commands': reply(200, { results: [] }),
+    });
+    render(
+      <AuthProvider><OfflineProvider><SubscriptionProvider>
+        <MemoryRouter><VerificationBanner /></MemoryRouter>
+      </SubscriptionProvider></OfflineProvider></AuthProvider>,
+    );
+    const banner = await screen.findByTestId('verification-banner');
+    expect(banner).toHaveTextContent('Without it the trial ends early.');
+    expect(banner.textContent).not.toMatch(/ends on/);
+  });
+
+  it('shows the translated error for 403 FORBIDDEN and keeps Resend', async () => {
+    open('available', { '/me/verification-email': reply(403, { code: 'FORBIDDEN' }) });
+    await screen.findByTestId('verification-banner');
+    await userEvent.click(screen.getByRole('button', { name: 'Resend email' }));
+    expect(await screen.findByText('You do not have permission to do that.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Resend email' })).toBeEnabled();
+  });
+
+  it('shows the error for 409 EMAIL_NOT_SET and hides Resend', async () => {
+    open('available', { '/me/verification-email': reply(409, { code: 'EMAIL_NOT_SET' }) });
+    await screen.findByTestId('verification-banner');
+    await userEvent.click(screen.getByRole('button', { name: 'Resend email' }));
+    expect(await screen.findByText('Your account has no email address to verify.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Resend email/ })).toBeNull();
+  });
+
   it('reads in Arabic with Western digits', async () => {
     await setLocale('ar');
     open('available');
