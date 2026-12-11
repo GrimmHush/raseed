@@ -27,6 +27,8 @@ function appWith(env: Parameters<typeof buildPinoHttpOptions>[0], auth?: { sub: 
     next();
   });
   app.post('/auth/login', (_req, res) => res.status(401).json({ code: 'INVALID_CREDENTIALS' }));
+  app.get('/ok', (_req, res) => res.json({ ok: true }));
+  app.get('/boom', (_req, res) => res.status(500).json({ code: 'INTERNAL' }));
   app.get('/health', (_req, res) => res.json({ ok: true }));
   return { app, lines };
 }
@@ -41,6 +43,14 @@ describe('buildPinoHttpOptions', () => {
     const line = JSON.parse(lines[0]!);
     expect(line).toMatchObject({ reqId: REQ_ID, method: 'POST', path: '/auth/login', route: '/auth/login', statusCode: 401 });
     expect(typeof line.responseTime).toBe('number');
+  });
+
+  it('writes the level as a label, which Railway parses', async () => {
+    const { app, lines } = appWith(INFO);
+    await request(app).get('/ok');
+    await request(app).get('/missing');
+    await request(app).get('/boom');
+    expect(lines.map((l) => JSON.parse(l).level)).toEqual(['info', 'warn', 'error']);
   });
 
   it('drops the query string', async () => {

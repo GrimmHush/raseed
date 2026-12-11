@@ -49,7 +49,7 @@ describe('structured request and error logs (M9)', () => {
     expect(res.status).toBe(500);
     const id = res.headers['x-request-id'] as string;
     const errorLine = logged().find((l) => l.reqId === id && l.code === 'INTERNAL');
-    expect(errorLine).toMatchObject({ method: 'POST', path: '/__probe/boom', code: 'INTERNAL' });
+    expect(errorLine).toMatchObject({ method: 'POST', path: '/__probe/boom', code: 'INTERNAL', level: 'error' });
     expect(logged().some((l) => l.reqId === id && l.statusCode === 500)).toBe(true);
     for (const secret of ['hunter2-SECRET', 'SECRET-TOKEN-VALUE']) expect(lines.join('\n')).not.toContain(secret);
   });
