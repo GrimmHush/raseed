@@ -43,7 +43,7 @@
       "terser": "5.51.4",
       "qs": "6.17.2",
       "body-parser": "1.20.9",
-      "path-to-regexp": "0.1.13",
+      "path-to-regexp@<0.2": "0.1.13",
       "express": "4.22.3",
       "react-router": "7.18.7"
     },
