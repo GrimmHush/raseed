@@ -67,6 +67,13 @@ confirmation:
 
 None of these block the merge. Items 1–7 are needed before the new monitoring and backups actually run.
 
+**Status 2026-12-11 (end of day):** items 1–9 are done, except item 2's phone alerts (Better Stack's free
+plan sends email only) and its optional status page. Sentry, Better Stack, the R2 bucket and the age key
+exist; the backup role, both cron services and the synthetic tenant are live; the first real offsite
+restore drill passed; the checklist 16 screenshots are taken. Item 10 stays open. Item 5 changed: Railway volume backups need
+a Pro workspace, so the offsite backup runs every 6 hours instead, and the owner set RPO 6 h and RTO 4 h
+(D-084). Current state: `docs/AGENT-HANDOVER.md` §1.
+
 1. **Sentry account, EU region.** Create two projects, `raseed-api` and `raseed-web`, plus an org auth
    token for source-map upload. Then set:
    - on `api`: `SENTRY_DSN`;
