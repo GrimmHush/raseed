@@ -77,9 +77,10 @@ Target: WCAG 2.2 Level AA, in both Arabic and English.
     - hovered nav item (white on `bg-white/10`): 4.48:1, now `bg-black/10` 6.44:1
     - landing hero small print (`text-white/85`, 13px): 4.42:1, now `text-white/90` 4.76:1
     - unchanged and passing: plain white 5.47:1, hero body and auth-panel list `text-white/90` 4.76:1
-    The gradient token itself is unchanged (design spec 2026-12-04, colour direction B). The suite does not
-    guard these pairs, since axe reports them as incomplete: a new white-on-gradient text below `/90` needs
-    the same hand check.
+    The gradient token itself is unchanged (design spec 2026-12-04, colour direction B). Guarded since the
+    Task 6 fix round: `gradientContrast()` in `e2e/a11y.spec.ts` measures every visible text on a gradient
+    against each stop (through translucent tints) on every scanned screen and on the mobile drawer, and fails
+    below 4.5:1 (3:1 large). Hover tints are not exercised by it.
 - [ ] Keyboard-only run: login, record issue, confirm transfer, run a report
 - [ ] Screen reader pass (NVDA + Chrome, TalkBack on Android) on movement entry and item card in Arabic and English
 - [ ] Contrast report for all token color pairs

@@ -10,6 +10,8 @@ import enCatalog from '../apps/web/src/locales/en/catalog.json' with { type: 'js
 import arCatalog from '../apps/web/src/locales/ar/catalog.json' with { type: 'json' };
 import enCommon from '../apps/web/src/locales/en/common.json' with { type: 'json' };
 import arCommon from '../apps/web/src/locales/ar/common.json' with { type: 'json' };
+import enLanding from '../apps/web/src/locales/en/landing.json' with { type: 'json' };
+import arLanding from '../apps/web/src/locales/ar/landing.json' with { type: 'json' };
 import enMovements from '../apps/web/src/locales/en/movements.json' with { type: 'json' };
 import arMovements from '../apps/web/src/locales/ar/movements.json' with { type: 'json' };
 import enPlatform from '../apps/web/src/locales/en/platform.json' with { type: 'json' };
@@ -32,9 +34,12 @@ import arSettings from '../apps/web/src/locales/ar/settings.json' with { type: '
 // project, a stores manager and one catalog item, so the lists are not empty; then the browser signs in as the
 // founder. Movement entry is scanned as the stores manager (MANAGEMENT does not enter movements).
 //
-// What axe cannot judge: white text on the brand gradient (sidebar, drawer, landing hero, auth panel) comes
-// back as `incomplete` (bgGradient), not as a pass or a violation. Those pairs were checked by hand against
-// the gradient's lighter stop and are recorded in docs/raseed-checklists/02-accessibility.md.
+// What axe cannot judge: text on the brand gradient (sidebar, drawer, landing hero, auth panel) comes back as
+// `incomplete` (bgGradient), not as a pass or a violation. gradientContrast() below closes that gap: it measures
+// every visible text on a gradient against EACH colour stop (the worst one decides), through any translucent
+// tints between (an active nav item's bg-black/20), and fails below 4.5:1 (3:1 for large text). Every axe
+// `incomplete` must be that bgGradient case, so a new kind of unjudged content fails too. The pairs and their
+// ratios are recorded in docs/raseed-checklists/02-accessibility.md.
 //
 // A rule may be disabled only for one screen, by id, with the reason here and an entry in checklist 02.
 // No global disables. There are none at present.
@@ -45,24 +50,118 @@ const PASSWORD = 'correct horse battery';
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
 const COPY = {
-  en: { auth: enAuth, billing: enBilling, catalog: enCatalog, common: enCommon, movements: enMovements, platform: enPlatform, reports: enReports, settings: enSettings },
-  ar: { auth: arAuth, billing: arBilling, catalog: arCatalog, common: arCommon, movements: arMovements, platform: arPlatform, reports: arReports, settings: arSettings },
+  en: { auth: enAuth, billing: enBilling, catalog: enCatalog, common: enCommon, landing: enLanding, movements: enMovements, platform: enPlatform, reports: enReports, settings: enSettings },
+  ar: { auth: arAuth, billing: arBilling, catalog: arCatalog, common: arCommon, landing: arLanding, movements: arMovements, platform: arPlatform, reports: arReports, settings: arSettings },
 } as const;
 
+interface GradientFailure { text: string; ratio: number; required: number; fg: string; tints: string[]; gradient: string }
+
 /**
- * Proves the screen is the one named and loaded (URL, h1, a data-bearing element), runs axe on it, attaches the
- * full result, and fails on serious or critical violations.
+ * Text on a CSS gradient, which axe returns as `incomplete`: for every visible text node under an element whose
+ * background is a gradient, the contrast of its computed colour against each gradient stop, with the translucent
+ * backgrounds of the elements between composited on top. Text on an opaque background inside the gradient (a
+ * white button) is axe's to judge and is skipped. Returns what falls short of WCAG AA.
  */
-async function scan(page: Page, screen: string, at: { url: RegExp; h1: string; loaded: Locator }): Promise<void> {
-  await expect(page).toHaveURL(at.url);
-  await expect(page.getByRole('heading', { level: 1, name: at.h1, exact: true })).toBeVisible();
-  await expect(at.loaded.first()).toBeVisible();
+async function gradientContrast(page: Page): Promise<GradientFailure[]> {
+  return page.evaluate(() => {
+    type Rgba = [number, number, number, number];
+    const parse = (css: string): Rgba[] =>
+      [...css.matchAll(/rgba?\(([^)]+)\)/g)].map((m) => {
+        const [r, g, b, a] = m[1]!.split(/[\s,/]+/).filter(Boolean).map(Number);
+        return [r!, g!, b!, a ?? 1];
+      });
+    const over = (top: Rgba, under: Rgba): Rgba => {
+      const a = top[3];
+      return [top[0] * a + under[0] * (1 - a), top[1] * a + under[1] * (1 - a), top[2] * a + under[2] * (1 - a), 1];
+    };
+    const luminance = (c: Rgba) => {
+      const f = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+    };
+    const ratio = (x: Rgba, y: Rgba) => {
+      const [hi, lo] = [luminance(x), luminance(y)].sort((m, n) => n - m) as [number, number];
+      return (hi + 0.05) / (lo + 0.05);
+    };
+    const visible = (el: Element) => {
+      const style = getComputedStyle(el);
+      return el.getClientRects().length > 0 && style.visibility !== 'hidden' && style.display !== 'none';
+    };
+    const failures: GradientFailure[] = [];
+    const seen = new Set<Element>();
+    const containers = Array.from(document.querySelectorAll('*')).filter(
+      (el) => getComputedStyle(el).backgroundImage.includes('gradient') && visible(el),
+    );
+    for (const container of containers) {
+      const stops = parse(getComputedStyle(container).backgroundImage);
+      if (stops.length === 0) continue;
+      const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const el = node.parentElement;
+        if (!el || seen.has(el) || !node.textContent?.trim() || !visible(el)) continue;
+        seen.add(el);
+        // The backgrounds between the text and the gradient, innermost first.
+        const tints: Rgba[] = [];
+        let opaque = false;
+        for (let at: Element | null = el; at && at !== container; at = at.parentElement) {
+          const bg = parse(getComputedStyle(at).backgroundColor)[0];
+          if (!bg || bg[3] === 0) continue;
+          if (bg[3] >= 1) opaque = true;
+          tints.push(bg);
+        }
+        if (opaque) continue;
+        const style = getComputedStyle(el);
+        const fg = parse(style.color)[0]!;
+        const size = parseFloat(style.fontSize);
+        const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
+        const required = large ? 3 : 4.5;
+        const worst = Math.min(
+          ...stops.map((stop) => {
+            const bg = tints.reduceRight<Rgba>((under, tint) => over(tint, under), stop);
+            return ratio(over(fg, bg), bg);
+          }),
+        );
+        if (worst < required) {
+          failures.push({
+            text: node.textContent.trim().slice(0, 40),
+            ratio: Math.round(worst * 100) / 100,
+            required,
+            fg: style.color,
+            tints: tints.map((t) => `rgba(${t.join(', ')})`),
+            gradient: getComputedStyle(container).backgroundImage,
+          });
+        }
+      }
+    }
+    return failures;
+  });
+}
+
+/** Runs axe, attaches the result, and fails on serious or critical violations, gradient text short of AA, or an unexpected `incomplete`. */
+async function axe(page: Page, screen: string): Promise<void> {
   const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
   await test.info().attach(`axe-${screen}.json`, { body: JSON.stringify(results, null, 2), contentType: 'application/json' });
   const blocking = results.violations
     .filter((v) => v.impact === 'serious' || v.impact === 'critical')
     .map((v) => ({ id: v.id, impact: v.impact, help: v.help, targets: v.nodes.map((n) => n.target.join(' ')) }));
   expect(blocking, `${screen}: serious or critical axe violations`).toEqual([]);
+  const unjudged = results.incomplete.flatMap((rule) =>
+    rule.nodes
+      .filter((n) => !(rule.id === 'color-contrast' && [...n.any, ...n.all, ...n.none].some((c) => (c.data as { messageKey?: string } | null)?.messageKey === 'bgGradient')))
+      .map((n) => ({ id: rule.id, target: n.target.join(' ') })),
+  );
+  expect(unjudged, `${screen}: axe could not judge these (only text on the brand gradient is expected here)`).toEqual([]);
+  expect(await gradientContrast(page), `${screen}: text on a gradient below WCAG AA`).toEqual([]);
+}
+
+/**
+ * Proves the screen is the one named and loaded (URL, h1, a data-bearing element), runs axe on it, attaches the
+ * full result, and fails as axe() does.
+ */
+async function scan(page: Page, screen: string, at: { url: RegExp; h1: string; loaded: Locator }): Promise<void> {
+  await expect(page).toHaveURL(at.url);
+  await expect(page.getByRole('heading', { level: 1, name: at.h1, exact: true })).toBeVisible();
+  await expect(at.loaded.first()).toBeVisible();
+  await axe(page, screen);
 }
 
 async function json<T>(response: Awaited<ReturnType<APIRequestContext['post']>>, status: number): Promise<T> {
@@ -130,7 +229,7 @@ async function seed(founderEmail: string, stamp: string, locale: 'en' | 'ar'): P
 }
 
 for (const lang of ['en', 'ar'] as const) {
-  const { auth, billing, catalog, common, movements, platform, reports, settings } = COPY[lang];
+  const { auth, billing, catalog, common, landing, movements, platform, reports, settings } = COPY[lang];
 
   test.describe.serial(`accessibility (axe) in ${lang}`, () => {
     let context: BrowserContext;
@@ -163,13 +262,13 @@ for (const lang of ['en', 'ar'] as const) {
       await page.goto('/');
       await expect(page.locator('html')).toHaveAttribute('lang', lang);
       await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
-      // The landing h1 is the hero line; the plans come from GET /public/plans.
       await expect(page.locator('h1')).toHaveCount(1);
-      await expect(page.locator('#pricing').getByText(/\$\d+|\d+ دولارًا/).first()).toBeVisible();
-      const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
-      await test.info().attach(`axe-landing-${lang}.json`, { body: JSON.stringify(results, null, 2), contentType: 'application/json' });
-      const blocking = results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id);
-      expect(blocking, `landing-${lang}: serious or critical axe violations`).toEqual([]);
+      // The h1 is the hero line; the plans come from GET /public/plans.
+      await scan(page, `landing-${lang}`, {
+        url: /\/$/,
+        h1: landing.hero.title,
+        loaded: page.locator('#pricing').getByText(/\$\d+|\d+ دولارًا/),
+      });
     });
 
     test('login', async () => {
@@ -220,6 +319,15 @@ for (const lang of ['en', 'ar'] as const) {
         h1: common.dashboard.title,
         loaded: banner.getByRole('button', { name: auth.verifyBanner.resend }),
       });
+      // The mobile drawer carries the same gradient and nav as the sidebar; at a phone width it is the nav.
+      const desktop = page.viewportSize()!;
+      await page.setViewportSize({ width: 375, height: 740 });
+      await page.getByRole('button', { name: common.nav.open }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await axe(page, `dashboard-drawer-${lang}`);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await page.setViewportSize(desktop);
     });
 
     test('items list', async () => {
