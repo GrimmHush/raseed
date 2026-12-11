@@ -93,7 +93,9 @@ case: TOTP for them touches offline login and the single active device rule.
   `pnpm --filter @raseed/api platform:reset-mfa --email <email>` run with production database access, on
   Railway through `railway ssh` into the `api` service (R13). The reset clears every MFA column, bumps
   `sessionVersion`, clears the admin's per-account count (R8) and audits `PLATFORM_MFA_RESET` with no admin as
-  actor and `via: cli`. The runbook is `docs/runbooks/platform-mfa.md`. The cost: if both admins lose their
+  actor and `via: cli`. With `PLATFORM_ADMIN_PASSWORD` set (never argv), it also replaces the password in the
+  same UPDATE, after the create-admin length rule and breached-password check; a refused password changes
+  nothing (Ruling R15). The runbook is `docs/runbooks/platform-mfa.md`. The cost: if both admins lose their
   device and their codes, recovery needs Railway access.
 - **Audit.** Enrolment, a wrong code, a recovery code spent and a CLI reset each write a platform audit row
   (D-087). No code, secret or recovery code is logged or stored in plaintext (`platform-mfa.e2e-spec.ts` captures
@@ -146,7 +148,10 @@ action.
   to **every role, the owner included**, so whoever holds the migration role cannot rewrite the operators' own
   trail either. TRUNCATE fires no row trigger, which the test reset relies on.
 - **`company_id` has no foreign key**, so a company's rows survive its deletion. `platform_admin_id` has one
-  (NO ACTION): **an admin with audit rows cannot be deleted. Deactivate it instead.**
+  (NO ACTION): **an admin with audit rows cannot be deleted. Deactivate it instead.** Until an admin-maintenance
+  CLI exists (M11), deactivation is an owner-run SQL step through `railway ssh`, and only with the owner's go:
+  `UPDATE platform_admins SET active = false, "sessionVersion" = "sessionVersion" + 1 WHERE email = '...'`
+  (`docs/runbooks/platform-mfa.md` section 3; final review I3, Ruling R15).
 - **Writes are best-effort and after commit** (D-009), so an audit failure cannot undo a payment.
 - **Read:** `GET /platform/audit`, newest first, keyset-paged by an opaque `(at, id)` cursor (limit 1 to 100).
   The console has a "Sign-ins and actions" view with en and ar labels for every action.

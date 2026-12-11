@@ -424,12 +424,14 @@ export class PlatformDirectoryService {
   /**
    * The CLI reset (`platform:reset-mfa`): clears every MFA column and bumps `sessionVersion`, so the admin's next
    * sign-in enrols again and every token they hold dies. The admin's id, or `null` for an unknown email.
+   * With `passwordHash` (an argon2 hash, Ruling R15), the password is replaced in the same statement.
    */
-  async resetMfa(email: string): Promise<{ id: string } | null> {
+  async resetMfa(email: string, passwordHash: string | null = null): Promise<{ id: string } | null> {
     // cross-tenant call 17 of 17 (platform_admins, platform-global; UPDATE one row by its unique email).
     const rows = await this.prisma.unsafeCrossTenantPlatform.$queryRaw<{ id: string }[]>`
       UPDATE platform_admins
-         SET totp_secret_enc = NULL,
+         SET "passwordHash" = COALESCE(${passwordHash}::text, "passwordHash"),
+             totp_secret_enc = NULL,
              totp_pending_enc = NULL,
              totp_enabled_at = NULL,
              totp_last_step = NULL,
