@@ -77,6 +77,10 @@ back, so every admin must be reset (section 3) and re-enrol. See `docs/runbooks/
 ## 5. Staging
 
 `scripts/staging-smoke.sh` and the first run of `scripts/staging-up.sh` create a fresh platform admin and
-`pilot:load` enrols it through the API to record the activation payments; the loader keeps neither the
-secret nor the recovery codes. To use that admin in the staging console, reset it (section 3, staging
-command) and enrol your own device.
+run `pilot:load` with `PILOT_PLATFORM_ENROL=1`, so the loader enrols that throwaway admin through the API to
+record the activation payments; it keeps neither the secret nor the recovery codes. To use that admin in the
+staging console, reset it (section 3, staging command) and enrol your own device.
+
+Without `PILOT_PLATFORM_ENROL=1` the loader never enrols: an un-enrolled admin stops it with
+`PILOT_PLATFORM_MFA_ENROLL_REQUIRED` before any write. Never set it for a real admin, and never against
+production: enrol in the console first and record the activation payments there.

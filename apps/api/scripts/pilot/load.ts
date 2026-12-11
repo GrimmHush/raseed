@@ -32,7 +32,12 @@ export interface LoadOptions {
   ownerName?: string;
   storesManagerEmail: string;
   storesManagerName?: string;
-  platformAdmin?: { email: string; password: string; months: number };
+  /**
+   * `enrol`: the loader may enrol an un-enrolled admin itself (and discard the secret). Only for a throwaway
+   * staging admin (`PILOT_PLATFORM_ENROL=1`, passed by staging-up.sh and staging-smoke.sh); without it an
+   * un-enrolled admin is refused before anything is written, so a run against production cannot lock the owner out.
+   */
+  platformAdmin?: { email: string; password: string; months: number; enrol: boolean };
   /** Progress lines; never carries a password. Defaults to nothing. */
   log?: (line: string) => void;
 }
@@ -51,7 +56,8 @@ export interface LoadResult {
 export type PilotLoadErrorCode =
   | 'PILOT_COMPANY_EXISTS'
   | 'PILOT_SUMMARY_INVALID'
-  | 'PILOT_IMPORT_NOT_VALIDATED' | 'PILOT_HTTP_FAILED' | 'PILOT_PAYMENT_UNAPPLIED' | 'PILOT_PLATFORM_MFA_ENROLLED';
+  | 'PILOT_IMPORT_NOT_VALIDATED' | 'PILOT_HTTP_FAILED' | 'PILOT_PAYMENT_UNAPPLIED' | 'PILOT_PLATFORM_MFA_ENROLLED'
+  | 'PILOT_PLATFORM_MFA_ENROLL_REQUIRED';
 
 /** A script error (not an API code): the CLI prints the message and exits 1. */
 export class PilotLoadError extends Error {
@@ -158,6 +164,10 @@ export async function loadPilot(opts: LoadOptions): Promise<LoadResult> {
   const projectNames = [...new Set(summary.templates.flatMap((t) => (t.project === null ? [] : [t.project])))];
   // The stores manager's home project is the first one (Q1: every seat belongs to a project).
   if (projectNames.length === 0) throw new PilotLoadError('PILOT_SUMMARY_INVALID', `${path.join(opts.outDir, 'summary.json')} names no project`);
+
+  // 0. Final review I1: without the enrolment opt-in the loader can never sign the admin in (MFA is mandatory),
+  // so it finds out which refusal applies before the first write, and the run leaves nothing behind.
+  if (opts.platformAdmin && !opts.platformAdmin.enrol) await refuseWithoutEnrolment(api, opts.platformAdmin);
 
   // 1. Signup: the first write. A taken owner email or phone means this tenant (or that person) already exists.
   const signup = await api.request<{ accessToken: string; company: { id: string }; code?: string }>('POST', '/auth/signup', {
@@ -273,26 +283,20 @@ export async function loadPilot(opts: LoadOptions): Promise<LoadResult> {
 }
 
 /**
- * The platform admin's two-step sign-in (M10 gap 7), for the activation payments. The loader works with a FRESH
- * admin (created just before it by create-platform-admin): it enrols one through the API with a code computed
- * here, and keeps neither the secret nor the recovery codes, so a person signing in to the console later first has
- * the admin's MFA reset (`platform:reset-mfa`, docs/runbooks/platform-mfa.md) and enrols their own device.
- * An admin who has already enrolled cannot be driven from here: that is refused, and nothing is paid.
+ * The platform admin's two-step sign-in (M10 gap 7), for the activation payments. Only with `enrol` (a FRESH,
+ * throwaway staging admin created just before by create-platform-admin): the loader enrols it through the API
+ * with a code computed here, and keeps neither the secret nor the recovery codes, so a person signing in to the
+ * console later first has the admin's MFA reset (`platform:reset-mfa`, docs/runbooks/platform-mfa.md) and enrols
+ * their own device. An admin who has already enrolled cannot be driven from here: that is refused, and nothing is paid.
  */
 async function platformSignIn(
   api: Api,
-  admin: { email: string; password: string },
+  admin: { email: string; password: string; enrol: boolean },
   log: (line: string) => void,
 ): Promise<string> {
-  const step = await api.ok<{ status: string; mfaToken: string }>('POST', '/platform/auth/login', {
-    json: { email: admin.email, password: admin.password },
-  });
-  if (step.status !== 'MFA_ENROLL_REQUIRED') {
-    throw new PilotLoadError(
-      'PILOT_PLATFORM_MFA_ENROLLED',
-      `platform admin ${admin.email} has enrolled an authenticator, so the loader cannot sign in as it; record the activation payments in the console instead`,
-    );
-  }
+  const step = await platformPasswordStep(api, admin);
+  if (step.status !== 'MFA_ENROLL_REQUIRED') throw enrolledError(admin.email);
+  if (!admin.enrol) throw enrolRequiredError(admin.email);
   const { secret } = await api.ok<{ secret: string }>('POST', '/platform/auth/mfa/enroll/start', { json: { mfaToken: step.mfaToken } });
   const code = totpAt(base32Decode(secret), BigInt(Math.floor(Date.now() / (TOTP_PERIOD_SECONDS * 1000))));
   const { accessToken } = await api.ok<{ accessToken: string }>('POST', '/platform/auth/mfa/enroll/confirm', {
@@ -300,4 +304,28 @@ async function platformSignIn(
   });
   log(`platform admin ${admin.email} enrolled by the loader (secret and recovery codes not kept: reset with platform:reset-mfa before a person signs in)`);
   return accessToken;
+}
+
+/** Without `enrol`: the password step only, to name the right refusal. It always throws. */
+async function refuseWithoutEnrolment(api: Api, admin: { email: string; password: string }): Promise<never> {
+  const step = await platformPasswordStep(api, admin);
+  throw step.status === 'MFA_ENROLL_REQUIRED' ? enrolRequiredError(admin.email) : enrolledError(admin.email);
+}
+
+function platformPasswordStep(api: Api, admin: { email: string; password: string }): Promise<{ status: string; mfaToken: string }> {
+  return api.ok<{ status: string; mfaToken: string }>('POST', '/platform/auth/login', { json: { email: admin.email, password: admin.password } });
+}
+
+function enrolledError(email: string): PilotLoadError {
+  return new PilotLoadError(
+    'PILOT_PLATFORM_MFA_ENROLLED',
+    `platform admin ${email} has enrolled an authenticator, so the loader cannot sign in as it; record the activation payments in the console instead`,
+  );
+}
+
+function enrolRequiredError(email: string): PilotLoadError {
+  return new PilotLoadError(
+    'PILOT_PLATFORM_MFA_ENROLL_REQUIRED',
+    `platform admin ${email} has not enrolled an authenticator, and the loader enrols one only with PILOT_PLATFORM_ENROL=1 (a throwaway staging admin: it discards the secret). Sign in to the platform console and enrol first, then record the activation payments in the console; this run wrote nothing`,
+  );
 }

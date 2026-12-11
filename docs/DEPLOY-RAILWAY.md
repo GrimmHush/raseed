@@ -317,7 +317,6 @@ load at the deployment's web origin:
 pnpm --filter @raseed/api pilot:migrate          # writes out/pilot/ and the data quality report
 
 export PILOT_OWNER_EMAIL=… PILOT_OWNER_PASSWORD=… PILOT_SM_EMAIL=…
-export PILOT_PLATFORM_EMAIL=… PILOT_PLATFORM_PASSWORD=… PILOT_ACTIVATE_MONTHS=1   # optional: ACTIVE past the trial
 pnpm --filter @raseed/api pilot:load --url https://<web domain>/api --company "<company name>"
 ```
 
@@ -326,10 +325,13 @@ pnpm --filter @raseed/api pilot:load --url https://<web domain>/api --company "<
 - **Credentials:** the stores manager's temporary password is written to
   `out/pilot/stores-manager-credentials.txt`, never printed. Hand it over and delete the file.
 - **Idempotency:** a second load with the same owner email is refused (`PILOT_COMPANY_EXISTS`).
-- **The platform admin and MFA (M10):** the loader enrols `PILOT_PLATFORM_EMAIL` through the API to record the
-  activation payments and discards the secret and recovery codes. Run `reset-platform-mfa.js` for that admin
-  (`docs/runbooks/platform-mfa.md`) before using it in the console. An admin that has already enrolled makes the
-  loader stop with `PILOT_PLATFORM_MFA_ENROLLED`; use a fresh one for `PILOT_PLATFORM_EMAIL`.
+- **The platform admin and MFA (M10):** against this deployment, leave `PILOT_PLATFORM_ENROL` unset. The loader
+  then never enrols anyone: an admin who has not enrolled stops it with `PILOT_PLATFORM_MFA_ENROLL_REQUIRED`,
+  and one who has with `PILOT_PLATFORM_MFA_ENROLLED`, both before anything is written. Load without
+  `PILOT_PLATFORM_*` instead, then sign in to the console (enrolling first if you have not) and record the
+  activation payments there. `PILOT_PLATFORM_ENROL=1` lets the loader enrol a fresh admin itself and discard the
+  secret and recovery codes; it is only for the throwaway admins of the staging scripts, because a real admin
+  enrolled that way is locked out until `reset-platform-mfa.js` runs (`docs/runbooks/platform-mfa.md`).
 - **A failed load leaves its company.** Signup is the first write, so if a later step fails the company and
   owner remain, and there is no delete route. Fix the cause and rerun with a new `PILOT_OWNER_EMAIL` and a
   new `--company` name (and a new `PILOT_SM_EMAIL` if the stores manager was already created). The stray
