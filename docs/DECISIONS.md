@@ -150,7 +150,8 @@ action.
   trail either. TRUNCATE fires no row trigger, which the test reset relies on.
 - **`company_id` has no foreign key**, so a company's rows survive its deletion. `platform_admin_id` has one
   (NO ACTION): **an admin with audit rows cannot be deleted. Deactivate it instead.** Until an admin-maintenance
-  CLI exists (M11), deactivation is an owner-run SQL step through `railway ssh`, and only with the owner's go:
+  CLI exists (M11), deactivation is an owner-run SQL step (as the Postgres superuser, `railway connect postgres`),
+  and only with the owner's go:
   `UPDATE platform_admins SET active = false, "sessionVersion" = "sessionVersion" + 1 WHERE email = '...'`
   (`docs/runbooks/platform-mfa.md` section 3; final review I3, Ruling R15).
 - **Writes are best-effort and after commit** (D-009), so an audit failure cannot undo a payment.
