@@ -148,6 +148,7 @@ describe('parseEnv', () => {
           DATABASE_URL: `${base.DATABASE_URL}&connection_limit=10`,
           PAYMENT_PROVIDER: 'paystack',
           PAYSTACK_SECRET_KEY: 'sk_live_x',
+          PLATFORM_MFA_KEY: Buffer.alloc(32, 7).toString('base64'),
         }).NODE_ENV,
       ).toBe('production');
     });
@@ -205,7 +206,22 @@ describe('parseEnv', () => {
       TRUST_PROXY: '1',
       CORS_ORIGINS: 'https://app.raseed.example',
       PUBLIC_WEB_URL: 'https://app.raseed.example',
+      PLATFORM_MFA_KEY: Buffer.alloc(32, 7).toString('base64'),
     };
+
+    it('M10: requires PLATFORM_MFA_KEY in production, as base64 of exactly 32 bytes', () => {
+      expect(() => parseEnv({ ...prod, PLATFORM_MFA_KEY: undefined })).toThrow(/PLATFORM_MFA_KEY: required in production/);
+      expect(() => parseEnv({ ...prod, PLATFORM_MFA_KEY: '' })).toThrow(/PLATFORM_MFA_KEY: required in production/);
+      expect(() => parseEnv({ ...prod, PLATFORM_MFA_KEY: Buffer.alloc(16).toString('base64') })).toThrow(/PLATFORM_MFA_KEY: must be base64 of exactly 32 bytes/);
+      expect(() => parseEnv({ ...prod, PLATFORM_MFA_KEY: Buffer.alloc(33).toString('base64') })).toThrow(/PLATFORM_MFA_KEY: must be base64/);
+      expect(() => parseEnv({ ...prod, PLATFORM_MFA_KEY: 'not base64 at all!' })).toThrow(/PLATFORM_MFA_KEY: must be base64/);
+      expect(parseEnv(prod).PLATFORM_MFA_KEY).toBe(prod.PLATFORM_MFA_KEY);
+    });
+
+    it('M10: outside production PLATFORM_MFA_KEY is optional', () => {
+      expect(parseEnv(base).PLATFORM_MFA_KEY).toBeUndefined();
+      expect(parseEnv({ ...base, NODE_ENV: 'test', PLATFORM_MFA_KEY: '' }).PLATFORM_MFA_KEY).toBeUndefined();
+    });
 
     it('accepts a sound production configuration', () => {
       expect(parseEnv(prod).NODE_ENV).toBe('production');

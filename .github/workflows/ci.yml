@@ -129,6 +129,7 @@ jobs:
           JWT_ACCESS_SECRET=ci-access-secret-0123456789abcdefghijklmn
           JWT_REFRESH_SECRET=ci-refresh-secret-0123456789abcdefghijkl
           PLATFORM_JWT_SECRET=ci-platform-secret-0123456789abcdefghijk
+          PLATFORM_MFA_KEY=cmFzZWVkLWRldi1vbmx5LW1mYS1rZXktMDAwMDAwMDA=
           CORS_ORIGINS=http://localhost:5173
           PUBLIC_WEB_URL=http://localhost:5173
           MAIL_FROM=no-reply@raseed.local
@@ -273,6 +274,7 @@ jobs:
           JWT_ACCESS_SECRET=ci-access-secret-0123456789abcdefghijklmn
           JWT_REFRESH_SECRET=ci-refresh-secret-0123456789abcdefghijkl
           PLATFORM_JWT_SECRET=ci-platform-secret-0123456789abcdefghijk
+          PLATFORM_MFA_KEY=cmFzZWVkLWRldi1vbmx5LW1mYS1rZXktMDAwMDAwMDA=
           CORS_ORIGINS=http://localhost:5173
           PUBLIC_WEB_URL=http://localhost:5173
           MAIL_FROM=no-reply@raseed.local

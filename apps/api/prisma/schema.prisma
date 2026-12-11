@@ -156,19 +156,19 @@ model Company {
 /// Platform-wide price list, NOT tenant data. Prices live in the DB, never in
 /// code (HANDOVER section 5).
 model Plan {
-  id                String @id @db.VarChar(20) // BASIC | PROFESSIONAL | ENTERPRISE
-  monthlyPriceKes   Int
-  annualPriceKes    Int
-  maxProjects       Int? // null = unlimited
-  seatsPerProject   Int    @default(3)
-  extraSeatPriceKes Int    @default(2000)
+  id                   String @id @db.VarChar(20) // BASIC | PROFESSIONAL | ENTERPRISE
+  monthlyPriceKes      Int
+  annualPriceKes       Int
+  maxProjects          Int? // null = unlimited
+  seatsPerProject      Int    @default(3)
+  extraSeatPriceKes    Int    @default(2000)
   /// M8: the MONTHLY price of one extra project, offered on every plan (R1).
-  extraProjectPriceKes Int @default(5000)
+  extraProjectPriceKes Int    @default(5000)
   /// M8: USD reference prices, whole dollars, display only (R6).
   monthlyPriceUsd      Int
   annualPriceUsd       Int
-  extraSeatPriceUsd    Int @default(15)
-  extraProjectPriceUsd Int @default(40)
+  extraSeatPriceUsd    Int    @default(15)
+  extraProjectPriceUsd Int    @default(40)
 
   subscriptions Subscription[]
 
@@ -235,48 +235,48 @@ model Project {
 }
 
 model User {
-  id             String    @id @default(uuid()) @db.Uuid
-  companyId      String    @db.Uuid
+  id                 String    @id @default(uuid()) @db.Uuid
+  companyId          String    @db.Uuid
   /// Nullable for exactly one state: the founder, between signup and the company's first
   /// project. D-015 makes a home project mandatory for EVERY role, company-wide ones
   /// included, and the API refuses to clear it on update. D-014 explains why a composite
   /// reference cannot null itself when its project is deleted.
-  homeProjectId  String?   @db.Uuid
-  role           Role
-  name           String    @db.VarChar(120)
+  homeProjectId      String?   @db.Uuid
+  role               Role
+  name               String    @db.VarChar(120)
   /// Globally unique, not per-company: the login form asks for one identifier
   /// with no company selector, so it must resolve to exactly one account.
-  email          String?   @unique @db.VarChar(254)
-  phone          String?   @unique @db.VarChar(20)
-  passwordHash   String
-  locale         String    @default("ar") @db.VarChar(5)
+  email              String?   @unique @db.VarChar(254)
+  phone              String?   @unique @db.VarChar(20)
+  passwordHash       String
+  locale             String    @default("ar") @db.VarChar(5)
   /// Deactivating frees the seat but keeps the rows (HANDOVER section 5).
-  active         Boolean   @default(true)
+  active             Boolean   @default(true)
   /// Incremented on every login; old tokens then fail with SESSION_REPLACED.
-  sessionVersion Int       @default(0)
-  activeDeviceId String?   @db.VarChar(200)
+  sessionVersion     Int       @default(0)
+  activeDeviceId     String?   @db.VarChar(200)
   /// M8 Task 9: set by a temporary password (creation or a MANAGEMENT reset), cleared by the
   /// user's own change. While true, TenantSessionCheck refuses every route not marked
   /// @AllowWhenPasswordChangeRequired() with 403 PASSWORD_CHANGE_REQUIRED.
-  mustChangePassword Boolean @default(false)
-  lastLoginAt    DateTime?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  mustChangePassword Boolean   @default(false)
+  lastLoginAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
-  company             Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  homeProject         Project?          @relation(fields: [companyId, homeProjectId], references: [companyId, id], onDelete: NoAction)
+  company             Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  homeProject         Project?             @relation(fields: [companyId, homeProjectId], references: [companyId, id], onDelete: NoAction)
   movements           Movement[]
-  transfersDispatched Transfer[]        @relation("TransferDispatchedBy")
-  transfersReceived   Transfer[]        @relation("TransferReceivedBy")
-  transfersCancelled  Transfer[]        @relation("TransferCancelledBy")
-  editRequestsMade    EditRequest[]     @relation("EditRequestRequestedBy")
-  editRequestsDecided EditRequest[]     @relation("EditRequestDecidedBy")
-  assetsIssued        AssetAssignment[] @relation("AssetAssignmentIssuedBy")
-  assetsReturned      AssetAssignment[] @relation("AssetAssignmentReturnedBy")
-  importsCreated      ImportJob[]       @relation("ImportJobCreatedBy")
-  importsCommitted    ImportJob[]       @relation("ImportJobCommittedBy")
+  transfersDispatched Transfer[]           @relation("TransferDispatchedBy")
+  transfersReceived   Transfer[]           @relation("TransferReceivedBy")
+  transfersCancelled  Transfer[]           @relation("TransferCancelledBy")
+  editRequestsMade    EditRequest[]        @relation("EditRequestRequestedBy")
+  editRequestsDecided EditRequest[]        @relation("EditRequestDecidedBy")
+  assetsIssued        AssetAssignment[]    @relation("AssetAssignmentIssuedBy")
+  assetsReturned      AssetAssignment[]    @relation("AssetAssignmentReturnedBy")
+  importsCreated      ImportJob[]          @relation("ImportJobCreatedBy")
+  importsCommitted    ImportJob[]          @relation("ImportJobCommittedBy")
   syncCommands        SyncCommand[]
-  paymentsRecorded    Payment[]         @relation("PaymentRecordedBy")
+  paymentsRecorded    Payment[]            @relation("PaymentRecordedBy")
   passwordResetTokens PasswordResetToken[]
 
   @@unique([companyId, id])
@@ -923,6 +923,16 @@ model PlatformAdmin {
   active         Boolean  @default(true)
   sessionVersion Int      @default(0)
   createdAt      DateTime @default(now())
+
+  /// M10 gap 7: the TOTP secret, AES-256-GCM under PLATFORM_MFA_KEY (src/platform/mfa/mfa-crypto.ts). Null until
+  /// the admin enrols. `totpPendingEnc` is an enrolment in progress, promoted to `totpSecretEnc` on a good code.
+  totpSecretEnc      String?   @map("totp_secret_enc")
+  totpPendingEnc     String?   @map("totp_pending_enc")
+  totpEnabledAt      DateTime? @map("totp_enabled_at") @db.Timestamptz(3)
+  /// The last accepted 30-second step: a code at or before it is refused (replay).
+  totpLastStep       BigInt?   @map("totp_last_step")
+  /// sha256 hex of each unspent recovery code.
+  recoveryCodeHashes String[]  @default([]) @map("recovery_code_hashes")
 
   payments  Payment[]
   auditLogs PlatformAuditLog[]
