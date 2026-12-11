@@ -41,7 +41,7 @@ describe('auth', () => {
   });
 
   describe('POST /auth/signup', () => {
-    it('creates the company, a 7-day trial and a MANAGEMENT user', async () => {
+    it('creates the company, a 3-day (unverified, M11 Task 4) trial and a MANAGEMENT user', async () => {
       const res = await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
 
       expect(res.body.user).toMatchObject({ name: 'Saif', role: 'MANAGEMENT', locale: 'ar' });
@@ -54,8 +54,9 @@ describe('auth', () => {
       expect(sub.status).toBe('TRIALING');
       expect(sub.planId).toBe('BASIC');
       const days = (sub.trialEndsAt!.getTime() - Date.now()) / 86_400_000;
-      expect(days).toBeGreaterThan(6.9);
-      expect(days).toBeLessThan(7.1);
+      expect(days).toBeGreaterThan(2.9);
+      expect(days).toBeLessThan(3.1);
+      expect(res.body.user.emailVerified).toBe(false);
     });
 
     it('sets an httpOnly refresh cookie', async () => {

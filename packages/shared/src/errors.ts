@@ -235,6 +235,19 @@ export const ERROR_CODES = {
    * service cannot be reached the password is accepted.
    */
   PASSWORD_BREACHED: 'PASSWORD_BREACHED',
+  /**
+   * M11 Task 4 (Ruling M11-e): POST /auth/verify-email. The link is unknown, already used or replaced by a newer
+   * one, past its 48 hours, sent to an address that is no longer the user's, or its user is deactivated; one
+   * code for all, so the answer reveals nothing. HTTP 400. A new link comes from the banner (resend).
+   */
+  VERIFICATION_TOKEN_INVALID: 'VERIFICATION_TOKEN_INVALID',
+  /** M11 Task 4: POST /me/verification-email for a user whose email is already verified. HTTP 409; nothing is sent. */
+  ALREADY_VERIFIED: 'ALREADY_VERIFIED',
+  /**
+   * M11 Task 4 (Ruling M11-c): POST /me/verification-email for a user with no email (a phone-only account).
+   * HTTP 409; nothing is sent. There is no SMS channel yet.
+   */
+  EMAIL_NOT_SET: 'EMAIL_NOT_SET',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

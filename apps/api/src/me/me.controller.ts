@@ -1,12 +1,23 @@
-import { Body, Controller, Get, Patch } from '@nestjs/common';
-import { subscriptionWritable, updateLocaleSchema, type MeSubscription, type UpdateLocaleInput } from '@raseed/shared';
+import { Body, Controller, Get, HttpCode, Patch, Post, Req } from '@nestjs/common';
+import type { Request } from 'express';
+import {
+  subscriptionWritable,
+  updateLocaleSchema,
+  type MeSubscription,
+  type ResendVerificationResult,
+  type UpdateLocaleInput,
+} from '@raseed/shared';
 import { AuditService } from '../audit/audit.service';
+import { AuthService } from '../auth/auth.service';
 import { AllowWhenPasswordChangeRequired } from '../auth/decorators/allow-when-password-change-required.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { AllowWhenReadOnly } from '../billing/subscription-access.decorators';
 import { SubscriptionService, type CurrentSubscription } from '../billing/subscription.service';
+import { DomainException } from '../common/errors/domain.exception';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { PrismaService } from '../prisma/prisma.service';
+import { TenantSessionCheck } from '../tenancy/tenant-session-check';
+import { ManualTenantTransaction } from '../tenancy/transaction-timeout.decorator';
 
 @Controller('me')
 export class MeController {
@@ -14,6 +25,7 @@ export class MeController {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly subscriptions: SubscriptionService,
+    private readonly auth: AuthService,
   ) {}
 
   /** What the dashboard loads on boot: identity, company and entitlement summary. */
@@ -38,6 +50,8 @@ export class MeController {
         homeProjectId: true,
         // M8 Task 9: the web routes to the change-password screen while this is true.
         mustChangePassword: true,
+        // M11 Task 4: reported as `emailVerified`, never as the instant.
+        emailVerifiedAt: true,
         company: {
           select: {
             id: true,
@@ -53,7 +67,33 @@ export class MeController {
         },
       },
     });
-    return { ...me, company: { ...me.company, subscription: current ? meSubscription(current) : null } };
+    const { emailVerifiedAt, ...user } = me;
+    return {
+      ...user,
+      emailVerified: emailVerifiedAt !== null,
+      company: { ...me.company, subscription: current ? meSubscription(current) : null },
+    };
+  }
+
+  /**
+   * M11 Task 4 (gap 9): resends the email-verification link to the signed-in user's current email, replacing every
+   * earlier unspent link. 202 {}; 409 EMAIL_NOT_SET (no email), 409 ALREADY_VERIFIED, 429 RATE_LIMITED past 3 an
+   * hour per user. Every role.
+   *
+   * - @AllowWhenReadOnly: a lapsed signup owner's way back to the 7-day trial (Ruling M11-a), and a personal
+   *   credential rather than company data, as change-password.
+   * - @ManualTenantTransaction: the service checks the session and writes the link in one transaction, then sends
+   *   after the commit, as change-password does.
+   */
+  @Post('verification-email')
+  @HttpCode(202)
+  @AllowWhenReadOnly()
+  @ManualTenantTransaction()
+  async resendVerification(@Req() req: Request): Promise<ResendVerificationResult> {
+    const auth = req.auth;
+    if (!auth) throw DomainException.unauthenticated();
+    await this.auth.resendVerification(auth, TenantSessionCheck.contextFor(req, auth));
+    return {};
   }
 
   /** D-049: a personal display setting, not company data, so a read-only company may change it. */

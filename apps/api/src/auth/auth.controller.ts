@@ -8,11 +8,14 @@ import {
   resetPasswordSchema,
   Role,
   signupSchema,
+  verifyEmailSchema,
   type ChangePasswordInput,
   type ForgotPasswordInput,
   type LoginInput,
   type ResetPasswordInput,
   type SignupInput,
+  type VerifyEmailInput,
+  type VerifyEmailResult,
 } from '@raseed/shared';
 import { AllowWhenReadOnly } from '../billing/subscription-access.decorators';
 import { DomainException } from '../common/errors/domain.exception';
@@ -21,7 +24,7 @@ import { getEnv } from '../config/env';
 import { TenantSessionCheck } from '../tenancy/tenant-session-check';
 import { ManualTenantTransaction } from '../tenancy/transaction-timeout.decorator';
 import { AuthService, type AuthResult } from './auth.service';
-import { LOGIN_THROTTLER, PUBLIC_THROTTLER, SIGNUP_THROTTLER } from './auth.throttle';
+import { LOGIN_THROTTLER, SIGNUP_THROTTLER, skipAllBut, VERIFY_THROTTLER } from './auth.throttle';
 import { AllowWhenPasswordChangeRequired } from './decorators/allow-when-password-change-required.decorator';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { Public } from './decorators/public.decorator';
@@ -43,7 +46,7 @@ export class AuthController {
   @Public()
   @Post('signup')
   @UseGuards(ThrottlerGuard)
-  @SkipThrottle({ [LOGIN_THROTTLER]: true, [PUBLIC_THROTTLER]: true })
+  @SkipThrottle(skipAllBut(SIGNUP_THROTTLER))
   @UsePipes(new ZodValidationPipe(signupSchema))
   async signup(
     @Body() body: SignupInput,
@@ -60,7 +63,7 @@ export class AuthController {
   @Post('login')
   @HttpCode(200)
   @UseGuards(ThrottlerGuard)
-  @SkipThrottle({ [SIGNUP_THROTTLER]: true, [PUBLIC_THROTTLER]: true })
+  @SkipThrottle(skipAllBut(LOGIN_THROTTLER))
   @UsePipes(new ZodValidationPipe(loginSchema))
   async login(
     @Body() body: LoginInput,
@@ -105,7 +108,7 @@ export class AuthController {
   @AllowWhenPasswordChangeRequired()
   @ManualTenantTransaction()
   @UseGuards(ThrottlerGuard)
-  @SkipThrottle({ [SIGNUP_THROTTLER]: true, [PUBLIC_THROTTLER]: true })
+  @SkipThrottle(skipAllBut(LOGIN_THROTTLER))
   async changePassword(
     @Body(new ZodValidationPipe(changePasswordSchema)) body: ChangePasswordInput,
     @Req() req: Request,
@@ -129,7 +132,7 @@ export class AuthController {
   @Post('forgot-password')
   @HttpCode(202)
   @UseGuards(ThrottlerGuard)
-  @SkipThrottle({ [SIGNUP_THROTTLER]: true, [PUBLIC_THROTTLER]: true })
+  @SkipThrottle(skipAllBut(LOGIN_THROTTLER))
   @UsePipes(new ZodValidationPipe(forgotPasswordSchema))
   async forgotPassword(@Body() body: ForgotPasswordInput, @Req() req: Request): Promise<Record<string, never>> {
     await this.auth.forgotPassword(body, { ip: req.ip, requestId: req.requestId });
@@ -145,10 +148,30 @@ export class AuthController {
   @Post('reset-password')
   @HttpCode(204)
   @UseGuards(ThrottlerGuard)
-  @SkipThrottle({ [SIGNUP_THROTTLER]: true, [PUBLIC_THROTTLER]: true })
+  @SkipThrottle(skipAllBut(LOGIN_THROTTLER))
   @UsePipes(new ZodValidationPipe(resetPasswordSchema))
   async resetPassword(@Body() body: ResetPasswordInput, @Req() req: Request): Promise<void> {
     await this.auth.resetPassword(body, { ip: req.ip, requestId: req.requestId });
+  }
+
+  /**
+   * M11 Task 4 (gap 9, Rulings M11-a, M11-e): spends a verification link and marks its user's email verified; for
+   * the company's signup owner, while it has never paid, the trial then ends at creation + 7 days. 200
+   * { verified: true }, or 400 VERIFICATION_TOKEN_INVALID for a link that is unknown, used, replaced, expired,
+   * sent to an address that is no longer the user's, or whose user is deactivated.
+   *
+   * Mirrors POST /auth/reset-password: @Public (the link is opened on any device, signed in or not), no session
+   * issued, and throttled per IP, on its own `verify` bucket so link clicks spend no login budget.
+   */
+  @Public()
+  @Post('verify-email')
+  @HttpCode(200)
+  @UseGuards(ThrottlerGuard)
+  @SkipThrottle(skipAllBut(VERIFY_THROTTLER))
+  @UsePipes(new ZodValidationPipe(verifyEmailSchema))
+  async verifyEmail(@Body() body: VerifyEmailInput, @Req() req: Request): Promise<VerifyEmailResult> {
+    await this.auth.verifyEmail(body, { ip: req.ip, requestId: req.requestId });
+    return { verified: true };
   }
 
   // D-049: a read-only company can still sign out. M8 Task 9: so can a user who must change a password.

@@ -15,8 +15,8 @@
 #     production's host (e.g. its public proxy host) in the shell you run this from.
 #   - companyId must be a UUID; outdir must not exist or be empty.
 #
-# Includes users (password hashes) and password_reset_tokens (token hashes): strip those files before
-# handing an export to anyone. Runs psql from the postgres:16 image (scripts/lib/pg-docker.sh). Never
+# Includes users (password hashes), password_reset_tokens (token hashes) and email_verification_tokens (token
+# hashes and addresses): strip those files before handing an export to anyone. Runs psql from the postgres:16 image (scripts/lib/pg-docker.sh). Never
 # prints the URL or its password.
 set -euo pipefail
 

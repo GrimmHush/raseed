@@ -11,7 +11,7 @@ import {
   type PlatformMfaEnrollStartInput,
   type PlatformMfaVerifyInput,
 } from '@raseed/shared';
-import { PUBLIC_THROTTLER, SIGNUP_THROTTLER } from '../auth/auth.throttle';
+import { LOGIN_THROTTLER, skipAllBut } from '../auth/auth.throttle';
 import { Public } from '../auth/decorators/public.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { PlatformService } from './platform.service';
@@ -38,7 +38,7 @@ export class PlatformAuthController {
   @Post('login')
   @HttpCode(200)
   @UseGuards(ThrottlerGuard)
-  @SkipThrottle({ [SIGNUP_THROTTLER]: true, [PUBLIC_THROTTLER]: true })
+  @SkipThrottle(skipAllBut(LOGIN_THROTTLER))
   @UsePipes(new ZodValidationPipe(platformLoginSchema))
   login(@Body() body: PlatformLoginInput, @Req() req: Request) {
     return this.platform.login(body, { ip: req.ip, requestId: req.requestId });
@@ -49,7 +49,7 @@ export class PlatformAuthController {
   @Post('mfa/enroll/start')
   @HttpCode(200)
   @UseGuards(ThrottlerGuard)
-  @SkipThrottle({ [SIGNUP_THROTTLER]: true, [PUBLIC_THROTTLER]: true })
+  @SkipThrottle(skipAllBut(LOGIN_THROTTLER))
   @UsePipes(new ZodValidationPipe(platformMfaEnrollStartSchema))
   enrollStart(@Body() body: PlatformMfaEnrollStartInput) {
     return this.platform.enrollStart(body);
@@ -60,7 +60,7 @@ export class PlatformAuthController {
   @Post('mfa/enroll/confirm')
   @HttpCode(200)
   @UseGuards(ThrottlerGuard)
-  @SkipThrottle({ [SIGNUP_THROTTLER]: true, [PUBLIC_THROTTLER]: true })
+  @SkipThrottle(skipAllBut(LOGIN_THROTTLER))
   @UsePipes(new ZodValidationPipe(platformMfaEnrollConfirmSchema))
   enrollConfirm(@Body() body: PlatformMfaEnrollConfirmInput, @Req() req: Request) {
     return this.platform.enrollConfirm(body, { ip: req.ip, requestId: req.requestId });
@@ -71,7 +71,7 @@ export class PlatformAuthController {
   @Post('mfa/verify')
   @HttpCode(200)
   @UseGuards(ThrottlerGuard)
-  @SkipThrottle({ [SIGNUP_THROTTLER]: true, [PUBLIC_THROTTLER]: true })
+  @SkipThrottle(skipAllBut(LOGIN_THROTTLER))
   @UsePipes(new ZodValidationPipe(platformMfaVerifySchema))
   verify(@Body() body: PlatformMfaVerifyInput, @Req() req: Request) {
     return this.platform.verifyMfa(body, { ip: req.ip, requestId: req.requestId });

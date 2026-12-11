@@ -9,6 +9,7 @@ import { AuthService } from './auth.service';
 import type { AuditService } from '../audit/audit.service';
 import type { PasswordService } from './password.service';
 import type { TokenService } from './token.service';
+import type { PgThrottlerStorage } from './pg-throttler.storage';
 import type { BreachedPasswordRegistry } from './breached-password/breached-password.registry';
 import type { EmailRegistry } from '../email/email.registry';
 
@@ -61,7 +62,7 @@ function harness(txError: unknown, taken: { email?: boolean; phone?: boolean } =
     },
   } as unknown as PrismaService;
   const passwords = { hash: jest.fn().mockResolvedValue('hash') } as unknown as PasswordService;
-  return { service: new AuthService(prisma, passwords, {} as TokenService, {} as AuditService, new Clock(), noEmail, noLock, noBreach), findFirst };
+  return { service: new AuthService(prisma, passwords, {} as TokenService, {} as AuditService, new Clock(), noEmail, noLock, noBreach, {} as PgThrottlerStorage), findFirst };
 }
 
 const base = { name: 'N', companyName: 'C', password: 'longenough-1', locale: 'en' } as const;
@@ -189,7 +190,7 @@ describe('AuthService auth-event auditing (D-009)', () => {
     // Swallowed failures are logged at error level; silence it and assert on it.
     const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
 
-    return { service: new AuthService(prisma, passwords, tokens, { record } as unknown as AuditService, new Clock(), noEmail, noLock, noBreach), record, runInTenant, logged };
+    return { service: new AuthService(prisma, passwords, tokens, { record } as unknown as AuditService, new Clock(), noEmail, noLock, noBreach, {} as PgThrottlerStorage), record, runInTenant, logged };
   }
 
   const loginInput = { identifier: 'a@b.co', password: 'longenough-1', deviceId: 'device-a' } as LoginInput;

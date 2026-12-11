@@ -438,6 +438,94 @@ describe('Postgres Row Level Security', () => {
     });
   });
 
+  // M11 Task 4: email-verification links. As password_reset_tokens, plus one grant: raseed_auth may INSERT,
+  // because signup writes the first link inside its own pre-tenant transaction. It still updates and deletes nothing.
+  describe('M11 table: email_verification_tokens', () => {
+    let a: LedgerFixture;
+    let b: LedgerFixture;
+    const table = 'email_verification_tokens';
+    const hashA = 'a'.repeat(64);
+    const inTenant = <T>(companyId: string, fn: (tx: Prisma.TransactionClient) => Promise<T>) =>
+      app.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('app.current_company_id', ${companyId}, true)`;
+        return fn(tx);
+      });
+
+    beforeAll(async () => {
+      a = await insertLedgerFixture(admin);
+      b = await insertLedgerFixture(admin);
+      await admin.$executeRaw`INSERT INTO email_verification_tokens (id, "companyId", "userId", "tokenHash", "email", "expiresAt")
+                              VALUES (gen_random_uuid(), ${a.companyId}::uuid, ${a.userId}::uuid, ${hashA}, 'a@rls.test', now() + interval '48 hours')`;
+    });
+    afterAll(async () => {
+      await deleteLedgerFixture(admin, a);
+      await deleteLedgerFixture(admin, b);
+    });
+
+    it(`company B reads none of company A rows from ${table}, while A reads its own`, async () => {
+      const seenByB = await inTenant(b.companyId, (tx) => tx.$queryRawUnsafe<unknown[]>(`SELECT "companyId" FROM "${table}"`));
+      expect(seenByB).toHaveLength(0);
+      const seenByA = await inTenant(a.companyId, (tx) => tx.$queryRawUnsafe<unknown[]>(`SELECT "companyId" FROM "${table}"`));
+      expect(seenByA).toHaveLength(1);
+    });
+
+    it('company B cannot insert a link for company A, nor void one', async () => {
+      const refusal = await pgRejection(
+        inTenant(b.companyId, (tx) =>
+          tx.$executeRaw`INSERT INTO email_verification_tokens (id, "companyId", "userId", "tokenHash", "email", "expiresAt")
+                         VALUES (gen_random_uuid(), ${a.companyId}::uuid, ${a.userId}::uuid, ${'b'.repeat(64)}, 'b@rls.test', now() + interval '1 hour')`,
+        ),
+      );
+      expect(refusal.code).toBe('42501');
+      const voided = await inTenant(b.companyId, (tx) => tx.$executeRaw`UPDATE email_verification_tokens SET "usedAt" = now()`);
+      expect(voided).toBe(0);
+    });
+
+    it('raseed_app may set usedAt only: no DELETE, no rewrite of the hash, the address or the expiry', async () => {
+      for (const sql of [
+        `DELETE FROM email_verification_tokens`,
+        `UPDATE email_verification_tokens SET "tokenHash" = '${'c'.repeat(64)}'`,
+        `UPDATE email_verification_tokens SET "email" = 'other@rls.test'`,
+        `UPDATE email_verification_tokens SET "expiresAt" = now() + interval '1 day'`,
+      ]) {
+        const refusal = await pgRejection(inTenant(a.companyId, (tx) => tx.$executeRawUnsafe(sql)));
+        expect({ sql, code: refusal.code }).toEqual({ sql, code: '42501' });
+      }
+      const rollback = new Error('rollback');
+      await expect(
+        inTenant(a.companyId, async (tx) => {
+          expect(await tx.$executeRaw`UPDATE email_verification_tokens SET "usedAt" = now()`).toBe(1);
+          throw rollback;
+        }),
+      ).rejects.toBe(rollback);
+    });
+
+    it('raseed_auth reads links across tenants by hash and may insert one, but updates and deletes nothing', async () => {
+      const auth = new PrismaClient({ datasourceUrl: authUrl });
+      try {
+        const rows = await auth.$queryRaw<{ companyId: string }[]>`SELECT "companyId"::text FROM email_verification_tokens WHERE "tokenHash" = ${hashA}`;
+        expect(rows).toEqual([{ companyId: a.companyId }]);
+        const rollback = new Error('rollback');
+        await expect(
+          auth.$transaction(async (tx) => {
+            expect(
+              await tx.$executeRawUnsafe(
+                `INSERT INTO email_verification_tokens (id, "companyId", "userId", "tokenHash", "email", "expiresAt")
+                 VALUES (gen_random_uuid(), '${a.companyId}', '${a.userId}', '${'d'.repeat(64)}', 'd@rls.test', now() + interval '1 hour')`,
+              ),
+            ).toBe(1);
+            throw rollback;
+          }),
+        ).rejects.toBe(rollback);
+        for (const sql of [`UPDATE email_verification_tokens SET "usedAt" = now()`, `DELETE FROM email_verification_tokens`]) {
+          await expect(auth.$executeRawUnsafe(sql)).rejects.toThrow(/permission denied/i);
+        }
+      } finally {
+        await auth.$disconnect();
+      }
+    });
+  });
+
   describe('coverage guard: every tenant table must be protected', () => {
     // Derived from the live catalog, never hardcoded, so it also catches tables
     // that do not exist yet: a future migration that adds a table with a

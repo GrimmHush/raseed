@@ -137,18 +137,19 @@ model Company {
   transferLines TransferLine[]
   editRequests  EditRequest[]
 
-  projectListEntries  ProjectListEntry[]
-  planLines           PlanLine[]
-  projectItemSettings ProjectItemSetting[]
-  assets              Asset[]
-  assetAssignments    AssetAssignment[]
-  fieldDefinitions    FieldDefinition[]
-  importJobs          ImportJob[]
-  passwordResetTokens PasswordResetToken[]
-  syncCommands        SyncCommand[]
-  invoices            Invoice[]
-  payments            Payment[]
-  paymentAttempts     PaymentAttempt[]
+  projectListEntries      ProjectListEntry[]
+  planLines               PlanLine[]
+  projectItemSettings     ProjectItemSetting[]
+  assets                  Asset[]
+  assetAssignments        AssetAssignment[]
+  fieldDefinitions        FieldDefinition[]
+  importJobs              ImportJob[]
+  passwordResetTokens     PasswordResetToken[]
+  emailVerificationTokens EmailVerificationToken[]
+  syncCommands            SyncCommand[]
+  invoices                Invoice[]
+  payments                Payment[]
+  paymentAttempts         PaymentAttempt[]
 
   @@map("companies")
 }
@@ -260,24 +261,29 @@ model User {
   /// @AllowWhenPasswordChangeRequired() with 403 PASSWORD_CHANGE_REQUIRED.
   mustChangePassword Boolean   @default(false)
   lastLoginAt        DateTime?
+  /// M11 Task 4 (gap 9, Rulings M11-a, M11-d): when this address was proven, by a verification link or by
+  /// the M11 backfill (every user that had an email then). Null: never proven. Only the signup owner's
+  /// verification changes anything (it restores the 7-day trial); for anyone else it is a fact, not a gate.
+  emailVerifiedAt    DateTime? @db.Timestamptz
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
-  company             Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  homeProject         Project?             @relation(fields: [companyId, homeProjectId], references: [companyId, id], onDelete: NoAction)
-  movements           Movement[]
-  transfersDispatched Transfer[]           @relation("TransferDispatchedBy")
-  transfersReceived   Transfer[]           @relation("TransferReceivedBy")
-  transfersCancelled  Transfer[]           @relation("TransferCancelledBy")
-  editRequestsMade    EditRequest[]        @relation("EditRequestRequestedBy")
-  editRequestsDecided EditRequest[]        @relation("EditRequestDecidedBy")
-  assetsIssued        AssetAssignment[]    @relation("AssetAssignmentIssuedBy")
-  assetsReturned      AssetAssignment[]    @relation("AssetAssignmentReturnedBy")
-  importsCreated      ImportJob[]          @relation("ImportJobCreatedBy")
-  importsCommitted    ImportJob[]          @relation("ImportJobCommittedBy")
-  syncCommands        SyncCommand[]
-  paymentsRecorded    Payment[]            @relation("PaymentRecordedBy")
-  passwordResetTokens PasswordResetToken[]
+  company                 Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  homeProject             Project?                 @relation(fields: [companyId, homeProjectId], references: [companyId, id], onDelete: NoAction)
+  movements               Movement[]
+  transfersDispatched     Transfer[]               @relation("TransferDispatchedBy")
+  transfersReceived       Transfer[]               @relation("TransferReceivedBy")
+  transfersCancelled      Transfer[]               @relation("TransferCancelledBy")
+  editRequestsMade        EditRequest[]            @relation("EditRequestRequestedBy")
+  editRequestsDecided     EditRequest[]            @relation("EditRequestDecidedBy")
+  assetsIssued            AssetAssignment[]        @relation("AssetAssignmentIssuedBy")
+  assetsReturned          AssetAssignment[]        @relation("AssetAssignmentReturnedBy")
+  importsCreated          ImportJob[]              @relation("ImportJobCreatedBy")
+  importsCommitted        ImportJob[]              @relation("ImportJobCommittedBy")
+  syncCommands            SyncCommand[]
+  paymentsRecorded        Payment[]                @relation("PaymentRecordedBy")
+  passwordResetTokens     PasswordResetToken[]
+  emailVerificationTokens EmailVerificationToken[]
 
   @@unique([companyId, id])
   @@index([companyId, active])
@@ -958,6 +964,29 @@ model PasswordResetToken {
 
   @@index([companyId, userId])
   @@map("password_reset_tokens")
+}
+
+/// M11 Task 4 (gap 9, Ruling M11-e): one email-verification link. Only the SHA-256 hex digest of the 32-byte
+/// token is stored; the token itself exists only in the email. Valid 48 hours, single use, and bound to
+/// `email`, the address it was sent to: a link whose address is no longer the user's is refused. Redeeming
+/// sets `usedAt`, and so does a newer link (a resend voids the earlier unspent ones). raseed_app may INSERT,
+/// SELECT and UPDATE `usedAt` only; raseed_auth may SELECT (the cross-tenant lookup by digest) and INSERT
+/// (signup writes the first link in its own transaction).
+model EmailVerificationToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  companyId String    @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique @db.Char(64)
+  email     String    @db.VarChar(254)
+  expiresAt DateTime  @db.Timestamptz
+  usedAt    DateTime? @db.Timestamptz
+  createdAt DateTime  @default(now()) @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [companyId, userId], references: [companyId, id], onDelete: Cascade)
+
+  @@index([companyId, userId])
+  @@map("email_verification_tokens")
 }
 
 /// M10 (gap 8, D-085, Rulings M10-e and M10-h): one rate-limit counter, shared by every API instance.

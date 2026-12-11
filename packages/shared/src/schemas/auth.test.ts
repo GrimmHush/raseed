@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loginSchema, signupSchema } from './auth';
+import { loginSchema, signupSchema, verifyEmailSchema } from './auth';
 
 const valid = {
   companyName: 'Nairobi Contractors Ltd',
@@ -75,5 +75,15 @@ describe('loginSchema', () => {
 
   it('requires a device id, because sessions are device-bound', () => {
     expect(() => loginSchema.parse({ identifier: 'saif@example.com', password: 'x'.repeat(12) })).toThrow();
+  });
+});
+
+describe('verifyEmailSchema (M11 Task 4)', () => {
+  it('accepts a link token and nothing else', () => {
+    const token = 'A'.repeat(43);
+    expect(verifyEmailSchema.parse({ token })).toEqual({ token });
+    expect(verifyEmailSchema.safeParse({ token: 'short' }).success).toBe(false);
+    expect(verifyEmailSchema.safeParse({ token: 'A'.repeat(101) }).success).toBe(false);
+    expect(verifyEmailSchema.safeParse({ token, userId: 'x' }).success).toBe(false);
   });
 });

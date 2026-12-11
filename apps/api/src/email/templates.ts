@@ -1,3 +1,4 @@
+import { EMAIL_VERIFICATION_LINK_HOURS, TRIAL_DAYS } from '@raseed/shared';
 import type { EmailMessage } from './email-provider';
 
 /** What a template produces; the caller adds `to`. */
@@ -81,4 +82,49 @@ export function passwordChangedEmail(locale: string): EmailContent {
     'إذا لم تكن أنت من فعل ذلك، فتواصل مع مسؤول شركتك فورًا.',
   ];
   return { subject: 'تم تغيير كلمة المرور في رصيد', text: lines.join('\n\n'), html: html('ar', lines.map(escapeHtml)) };
+}
+
+/**
+ * M11 Task 4 (gap 9, Ruling M11-e): the signup email's verification link
+ * (`${PUBLIC_WEB_URL}/verify-email?token=...`), valid 48 hours and once. Verifying keeps the 7-day trial (a
+ * signup that never verifies has 3 days). The link is the secret: never log what this returns.
+ */
+export function verifyEmailEmail(locale: string, link: string): EmailContent {
+  const lang = langOf(locale);
+  const href = escapeHtml(link);
+  const hours = EMAIL_VERIFICATION_LINK_HOURS;
+  if (lang === 'en') {
+    return {
+      subject: 'Verify your email for Raseed',
+      text: [
+        `Welcome to Raseed. Open this link to verify your email address and keep your ${TRIAL_DAYS}-day free trial:`,
+        link,
+        `The link works for ${hours} hours, and only once.`,
+        'If you did not create a Raseed account, ignore this email.',
+      ].join('\n\n'),
+      html: html('en', [
+        `Welcome to Raseed. Verify your email address to keep your ${TRIAL_DAYS}-day free trial.`,
+        `<a href="${href}">Verify my email</a>`,
+        `Or copy this link into your browser:<br>${href}`,
+        `The link works for ${hours} hours, and only once.`,
+        'If you did not create a Raseed account, ignore this email.',
+      ]),
+    };
+  }
+  return {
+    subject: 'تحقق من بريدك الإلكتروني في رصيد',
+    text: [
+      `مرحبًا بك في رصيد. افتح هذا الرابط للتحقق من بريدك الإلكتروني والاحتفاظ بفترة التجربة المجانية لمدة ${TRIAL_DAYS} أيام:`,
+      link,
+      `يعمل الرابط لمدة ${hours} ساعة، ولمرة واحدة فقط.`,
+      'إذا لم تنشئ حسابًا في رصيد فتجاهل هذه الرسالة.',
+    ].join('\n\n'),
+    html: html('ar', [
+      `مرحبًا بك في رصيد. تحقق من بريدك الإلكتروني للاحتفاظ بفترة التجربة المجانية لمدة ${TRIAL_DAYS} أيام.`,
+      `<a href="${href}">تحقق من بريدي الإلكتروني</a>`,
+      `أو انسخ هذا الرابط في المتصفح:<br><span dir="ltr">${href}</span>`,
+      `يعمل الرابط لمدة ${hours} ساعة، ولمرة واحدة فقط.`,
+      'إذا لم تنشئ حسابًا في رصيد فتجاهل هذه الرسالة.',
+    ]),
+  };
 }
