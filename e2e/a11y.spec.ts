@@ -60,9 +60,9 @@ interface GradientFailure { text: string; ratio: number; required: number; fg: s
  * Text on a CSS gradient, which axe returns as `incomplete`: for every visible text node under an element whose
  * background is a gradient, the contrast of its computed colour against each gradient stop, with the translucent
  * backgrounds of the elements between composited on top. Text on an opaque background inside the gradient (a
- * white button) is axe's to judge and is skipped. Returns what falls short of WCAG AA.
+ * white button) is axe's to judge and is skipped. Returns how many texts it measured and what falls short of AA.
  */
-async function gradientContrast(page: Page): Promise<GradientFailure[]> {
+async function gradientContrast(page: Page): Promise<{ measured: number; failures: GradientFailure[] }> {
   return page.evaluate(() => {
     type Rgba = [number, number, number, number];
     const parse = (css: string): Rgba[] =>
@@ -88,6 +88,7 @@ async function gradientContrast(page: Page): Promise<GradientFailure[]> {
     };
     const failures: GradientFailure[] = [];
     const seen = new Set<Element>();
+    let skipped = 0;
     const containers = Array.from(document.querySelectorAll('*')).filter(
       (el) => getComputedStyle(el).backgroundImage.includes('gradient') && visible(el),
     );
@@ -108,7 +109,10 @@ async function gradientContrast(page: Page): Promise<GradientFailure[]> {
           if (bg[3] >= 1) opaque = true;
           tints.push(bg);
         }
-        if (opaque) continue;
+        if (opaque) {
+          skipped += 1;
+          continue;
+        }
         const style = getComputedStyle(el);
         const fg = parse(style.color)[0]!;
         const size = parseFloat(style.fontSize);
@@ -132,12 +136,15 @@ async function gradientContrast(page: Page): Promise<GradientFailure[]> {
         }
       }
     }
-    return failures;
+    return { measured: seen.size - skipped, failures };
   });
 }
 
-/** Runs axe, attaches the result, and fails on serious or critical violations, gradient text short of AA, or an unexpected `incomplete`. */
-async function axe(page: Page, screen: string): Promise<void> {
+/**
+ * Runs axe, attaches the result, and fails on serious or critical violations, gradient text short of AA, or an unexpected
+ * `incomplete`. `gradient: false` only for a screen without the brand gradient (the platform console).
+ */
+async function axe(page: Page, screen: string, { gradient = true }: { gradient?: boolean } = {}): Promise<void> {
   const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
   await test.info().attach(`axe-${screen}.json`, { body: JSON.stringify(results, null, 2), contentType: 'application/json' });
   const blocking = results.violations
@@ -150,18 +157,26 @@ async function axe(page: Page, screen: string): Promise<void> {
       .map((n) => ({ id: rule.id, target: n.target.join(' ') })),
   );
   expect(unjudged, `${screen}: axe could not judge these (only text on the brand gradient is expected here)`).toEqual([]);
-  expect(await gradientContrast(page), `${screen}: text on a gradient below WCAG AA`).toEqual([]);
+  const onGradient = await gradientContrast(page);
+  expect(onGradient.failures, `${screen}: text on a gradient below WCAG AA`).toEqual([]);
+  // A screen that shows the brand gradient (sidebar, drawer, landing hero, auth panel) must have had text measured
+  // on it: a layout change that hid it from the check would otherwise pass in silence.
+  if (gradient) expect(onGradient.measured, `${screen}: no text found on the brand gradient`).toBeGreaterThan(0);
 }
 
 /**
  * Proves the screen is the one named and loaded (URL, h1, a data-bearing element), runs axe on it, attaches the
  * full result, and fails as axe() does.
  */
-async function scan(page: Page, screen: string, at: { url: RegExp; h1: string; loaded: Locator }): Promise<void> {
+async function scan(
+  page: Page,
+  screen: string,
+  at: { url: RegExp; h1: string; loaded: Locator; gradient?: boolean },
+): Promise<void> {
   await expect(page).toHaveURL(at.url);
   await expect(page.getByRole('heading', { level: 1, name: at.h1, exact: true })).toBeVisible();
   await expect(at.loaded.first()).toBeVisible();
-  await axe(page, screen);
+  await axe(page, screen, { gradient: at.gradient ?? true });
 }
 
 async function json<T>(response: Awaited<ReturnType<APIRequestContext['post']>>, status: number): Promise<T> {
@@ -295,6 +310,8 @@ for (const lang of ['en', 'ar'] as const) {
         url: /\/platform\/login$/,
         h1: platform.login.title,
         loaded: page.getByLabel(platform.login.email, { exact: true }),
+        // The platform console is plain white, with no brand gradient.
+        gradient: false,
       });
     });
 
@@ -323,7 +340,15 @@ for (const lang of ['en', 'ar'] as const) {
       const desktop = page.viewportSize()!;
       await page.setViewportSize({ width: 375, height: 740 });
       await page.getByRole('button', { name: common.nav.open }).click();
-      await expect(page.getByRole('dialog')).toBeVisible();
+      const drawer = page.getByRole('dialog');
+      await expect(drawer).toBeVisible();
+      // Let any opening transition finish (finite animations only), so axe sees the drawer at rest.
+      await drawer.evaluate(async (el) => {
+        const running = el.ownerDocument
+          .getAnimations()
+          .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);
+        await Promise.all(running.map((a) => a.finished.catch(() => undefined)));
+      });
       await axe(page, `dashboard-drawer-${lang}`);
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
