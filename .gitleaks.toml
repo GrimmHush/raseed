@@ -95,3 +95,11 @@ targetRules = ["generic-api-key"]
 paths = ['''^apps/api/src/users/users\.service\.ts$''']
 regexTarget = "line"
 regexes = ['''PASSWORD_ALPHABET''']
+
+[[allowlists]]
+description = "VerifyEmail test: fake verification token"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^apps/web/src/routes/VerifyEmail\.test\.tsx$''']
+regexTarget = "line"
+regexes = ['''TOKEN''']
