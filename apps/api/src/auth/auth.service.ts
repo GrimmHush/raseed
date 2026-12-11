@@ -16,6 +16,7 @@ import {
   type ResetPasswordInput,
   type RoleValue,
   type SignupInput,
+  type TrialVerification,
   type VerifyEmailInput,
 } from '@raseed/shared';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -688,38 +689,84 @@ export class AuthService {
    * nothing here (Ruling M11-d).
    */
   private async restoreTrial(db: TenantContext['db'], userId: string, now: Date): Promise<Date | null> {
-    const owner = await db.user.findFirst({
+    const owner = await this.signupOwner(db);
+    if (owner?.id !== userId) return null;
+    const company = await db.company.findUniqueOrThrow({ where: { id: owner.companyId }, select: { createdAt: true } });
+    const restored = new Date(company.createdAt.getTime() + TRIAL_DAYS * DAY_MS);
+
+    // Compare-and-set, re-read and retried once on a lost write, as SubscriptionService.current() does: a request
+    // that writes the clock's lapse (TRIALING -> READ_ONLY) between this read and this write must not cost the
+    // owner the restore (the user is verified in this transaction, so no later link could bring it back). A
+    // concurrent payment sets periodEndsAt, so the re-read stops at the "never paid" check and leaves the row to it.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const sub = await db.subscription.findFirst({
+        select: { id: true, status: true, trialEndsAt: true, periodEndsAt: true, graceEndsAt: true },
+      });
+      if (!sub || sub.periodEndsAt !== null || (sub.status !== 'TRIALING' && sub.status !== 'READ_ONLY')) return null;
+      const trialEndsAt = sub.trialEndsAt && sub.trialEndsAt.getTime() > restored.getTime() ? sub.trialEndsAt : restored;
+      const resolved = resolveSubscription({ status: 'TRIALING', trialEndsAt, periodEndsAt: null, graceEndsAt: null }, now);
+
+      const { count } = await db.subscription.updateMany({
+        where: { id: sub.id, status: sub.status, periodEndsAt: null },
+        data: { trialEndsAt, status: resolved.status, graceEndsAt: resolved.graceEndsAt },
+      });
+      if (count !== 1) continue;
+      if (resolved.status !== sub.status) {
+        await this.audit.record({
+          action: 'SUBSCRIPTION_STATUS_CHANGED',
+          entity: 'Subscription',
+          entityId: sub.id,
+          actorId: null,
+          before: { status: sub.status, graceEndsAt: sub.graceEndsAt?.toISOString() ?? null },
+          // Back to TRIALING is the verification's doing; a move to READ_ONLY (verified after creation + 7 days,
+          // with the lapse not yet written) is the clock's, as current() would have recorded it.
+          after: {
+            status: resolved.status,
+            graceEndsAt: resolved.graceEndsAt?.toISOString() ?? null,
+            source: resolved.status === 'READ_ONLY' ? 'clock' : 'email-verified',
+          },
+        });
+      }
+      return trialEndsAt;
+    }
+    return null;
+  }
+
+  /**
+   * The company's signup owner (controller ruling P2): its earliest-created MANAGEMENT user, by `createdAt` then
+   * id, inactive users included. Runs in the caller's tenant transaction. See restoreTrial for why.
+   */
+  private signupOwner(db: TenantContext['db']): Promise<{ id: string; companyId: string } | null> {
+    return db.user.findFirst({
       where: { role: Role.MANAGEMENT },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       select: { id: true, companyId: true },
     });
-    if (owner?.id !== userId) return null;
-    const sub = await db.subscription.findFirst({
-      select: { id: true, status: true, trialEndsAt: true, periodEndsAt: true, graceEndsAt: true },
-    });
-    if (!sub || sub.periodEndsAt !== null || (sub.status !== 'TRIALING' && sub.status !== 'READ_ONLY')) return null;
-    const company = await db.company.findUniqueOrThrow({ where: { id: owner.companyId }, select: { createdAt: true } });
-    const restored = new Date(company.createdAt.getTime() + TRIAL_DAYS * DAY_MS);
-    const trialEndsAt = sub.trialEndsAt && sub.trialEndsAt.getTime() > restored.getTime() ? sub.trialEndsAt : restored;
-    const resolved = resolveSubscription({ status: 'TRIALING', trialEndsAt, periodEndsAt: null, graceEndsAt: null }, now);
+  }
 
-    const { count } = await db.subscription.updateMany({
-      where: { id: sub.id, status: sub.status, periodEndsAt: null },
-      data: { trialEndsAt, status: resolved.status, graceEndsAt: resolved.graceEndsAt },
-    });
-    // A concurrent payment or status write won: leave the row to it.
-    if (count !== 1) return null;
-    if (resolved.status !== sub.status) {
-      await this.audit.record({
-        action: 'SUBSCRIPTION_STATUS_CHANGED',
-        entity: 'Subscription',
-        entityId: sub.id,
-        actorId: null,
-        before: { status: sub.status, graceEndsAt: sub.graceEndsAt?.toISOString() ?? null },
-        after: { status: resolved.status, graceEndsAt: resolved.graceEndsAt?.toISOString() ?? null, source: 'email-verified' },
-      });
-    }
-    return trialEndsAt;
+  /**
+   * Controller Ruling R3: what GET /me tells the web about the trial-restoring verification, for the banner.
+   * - `'available'`: the user is the signup owner, unverified, has an email, the company has never paid
+   *   (`periodEndsAt` null) and is TRIALING or READ_ONLY (the only states a verification restores, M11-a), and
+   *   creation + TRIAL_DAYS is still ahead (verifying would bring the company back or keep it writable).
+   * - `'phone-only'`: the signup owner, no email, never paid (Ruling M11-c: no SMS channel yet; paying is the way).
+   * - `null` otherwise, for every other user.
+   * `status` is the resolved status /me reports. Runs in the request's tenant transaction.
+   */
+  async trialVerification(
+    db: TenantContext['db'],
+    userId: string,
+    subscription: { status: string; periodEndsAt: Date | null } | null,
+  ): Promise<TrialVerification> {
+    if (!subscription || subscription.periodEndsAt !== null) return null;
+    const owner = await this.signupOwner(db);
+    if (owner?.id !== userId) return null;
+    const user = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true, emailVerifiedAt: true } });
+    if (!user.email) return 'phone-only';
+    if (user.emailVerifiedAt !== null) return null;
+    if (subscription.status !== 'TRIALING' && subscription.status !== 'READ_ONLY') return null;
+    const company = await db.company.findUniqueOrThrow({ where: { id: owner.companyId }, select: { createdAt: true } });
+    return company.createdAt.getTime() + TRIAL_DAYS * DAY_MS > this.clock.now().getTime() ? 'available' : null;
   }
 
   /**
@@ -727,10 +774,15 @@ export class AuthService {
    * earlier unspent link is spent first (Ruling M11-e). 409 EMAIL_NOT_SET without an email (Ruling M11-c, no SMS
    * channel), 409 ALREADY_VERIFIED once verified, 429 RATE_LIMITED past 3 sends an hour per user.
    *
+   * Controller Ruling R4: the signup owner's alone (only its verification restores anything); any other user is
+   * 403 FORBIDDEN, before anything else is looked at.
+   *
    * A @ManualTenantTransaction route, as change-password: one tenant transaction checks the session, locks the
    * user row, and replaces the links; the email is sent after the commit, never awaited, so a link that was
    * rolled back is never mailed. The limit counts in the shared rate-limit store (D-085) under
-   * `verify-resend:user:<id>`, a fixed one-hour window opened by the first send; only sends count, not the 409s.
+   * `verify-resend:user:<id>`, a fixed one-hour window opened by the first send. It is counted after every
+   * refusal and after the provider check, so the 403s, the 409s and a send with no provider configured spend
+   * nothing.
    */
   async resendVerification(auth: AccessPayload, context: Omit<TenantContext, 'db'>): Promise<void> {
     const provider = this.email.provider();
@@ -742,11 +794,12 @@ export class AuthService {
         where: { id: auth.sub },
         select: { id: true, companyId: true, email: true, locale: true, emailVerifiedAt: true },
       });
+      if ((await this.signupOwner(db))?.id !== found.id) throw DomainException.forbidden();
       if (!found.email) throw DomainException.conflict(ERROR_CODES.EMAIL_NOT_SET);
       if (found.emailVerifiedAt !== null) throw DomainException.conflict(ERROR_CODES.ALREADY_VERIFIED);
+      if (!provider) return null;
       const sends = await this.rateLimits.hit(`verify-resend:user:${found.id}`, RESEND_WINDOW_MS);
       if (sends > RESEND_LIMIT) throw new DomainException(ERROR_CODES.RATE_LIMITED, HttpStatus.TOO_MANY_REQUESTS);
-      if (!provider) return null;
       const now = this.clock.now();
       await db.emailVerificationToken.updateMany({ where: { userId: found.id, usedAt: null }, data: { usedAt: now } });
       await db.emailVerificationToken.create({

@@ -184,13 +184,91 @@ describe('email verification and the trial length (M11 Task 4)', () => {
       await http().get('/dashboard').set('Authorization', `Bearer ${founderToken}`).expect(200);
     });
 
-    it('on day 8: verified, but the company stays READ_ONLY', async () => {
+    it('on day 8: verified, but the company stays READ_ONLY; the unwritten lapse is audited as the clock\'s', async () => {
       ctx.clock.set(new Date(T0.getTime() + 8 * DAY_MS));
+      // Nothing has written the day-3 lapse yet: the stored status is still TRIALING (resend reads no subscription).
       await resend().expect(202);
+      expect((await sub()).status).toBe('TRIALING');
       await verify(lastToken()).expect(200);
       expect((await ctx.owner.user.findUniqueOrThrow({ where: { id: founderId } })).emailVerifiedAt).not.toBeNull();
-      expect((await sub()).status).toBe('READ_ONLY');
+      const s = await sub();
+      expect(s.status).toBe('READ_ONLY');
+      expect(s.trialEndsAt!.toISOString()).toBe(new Date(T0.getTime() + TRIAL_DAYS * DAY_MS).toISOString());
+      const changes = await audits('SUBSCRIPTION_STATUS_CHANGED');
+      expect(changes).toHaveLength(1);
+      expect(changes[0]!.before).toMatchObject({ status: 'TRIALING' });
+      expect(changes[0]!.after).toMatchObject({ status: 'READ_ONLY', source: 'clock' });
       expect((await me()).body.company.subscription).toMatchObject({ status: 'READ_ONLY', writable: false });
+      // /me finds the row already right: no second status audit.
+      expect(await audits('SUBSCRIPTION_STATUS_CHANGED')).toHaveLength(1);
+    });
+
+    it('never shortens a trial that already ends after creation + 7 days', async () => {
+      const later = new Date(T0.getTime() + 10 * DAY_MS);
+      await ctx.owner.subscription.update({ where: { companyId }, data: { trialEndsAt: later } });
+      ctx.clock.set(new Date(T0.getTime() + DAY_MS));
+      await verify(lastToken()).expect(200);
+      const s = await sub();
+      expect(s.trialEndsAt!.toISOString()).toBe(later.toISOString());
+      expect(s.status).toBe('TRIALING');
+    });
+
+    it.each([
+      ['GRACE', {}],
+      ['CANCELLED', { cancelledAt: T0 }],
+    ] as const)('a %s company that never paid: verified, the subscription untouched (only TRIALING and READ_ONLY restore)', async (status, extra) => {
+      await ctx.owner.subscription.update({ where: { companyId }, data: { status, ...extra } });
+      const before = await sub();
+      ctx.clock.set(new Date(T0.getTime() + DAY_MS));
+      await verify(lastToken()).expect(200);
+      expect(await sub()).toEqual(before);
+      expect(await audits('SUBSCRIPTION_STATUS_CHANGED')).toHaveLength(0);
+      expect(await audits('EMAIL_VERIFIED')).toHaveLength(1);
+    });
+
+    it('a lapse written concurrently with the verification still ends TRIALING (the restore re-reads and retries)', async () => {
+      // Day 3 + 1 ms: the trial has just lapsed but nothing has written it. The signup link is past 48 h: resend.
+      ctx.clock.set(new Date(T0.getTime() + UNVERIFIED_TRIAL_DAYS * DAY_MS + 1));
+      await resend().expect(202);
+      const token = lastToken();
+      expect((await sub()).status).toBe('TRIALING');
+
+      // Another request writes the lapse while the verification is between its read and its write: the admin
+      // connection holds the subscription row with the READ_ONLY write uncommitted until the verify waits on it.
+      let release!: () => void;
+      let held!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      const holding = new Promise<void>((r) => (held = r));
+      const holder = ctx.owner.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`UPDATE subscriptions SET status = 'READ_ONLY' WHERE "companyId" = ${companyId}::uuid`;
+          held();
+          await gate;
+        },
+        { timeout: 30_000 },
+      );
+      await holding;
+      const pending = verify(token).then((r) => r);
+      const start = Date.now();
+      for (;;) {
+        const rows = await ctx.owner.$queryRaw<{ n: bigint }[]>`
+          SELECT count(*) AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock' AND query NOT LIKE '%pg_stat_activity%'`;
+        if ((rows[0]?.n ?? 0n) >= 1n) break;
+        if (Date.now() - start > 5_000) throw new Error('the verification never waited on the subscription row');
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      release();
+      await holder;
+      expect((await pending).status).toBe(200);
+
+      const s = await sub();
+      expect(s.status).toBe('TRIALING');
+      expect(s.trialEndsAt!.toISOString()).toBe(new Date(T0.getTime() + TRIAL_DAYS * DAY_MS).toISOString());
+      const changes = await audits('SUBSCRIPTION_STATUS_CHANGED');
+      expect(changes).toHaveLength(1);
+      expect(changes[0]!.before).toMatchObject({ status: 'READ_ONLY' });
+      expect(changes[0]!.after).toMatchObject({ status: 'TRIALING', source: 'email-verified' });
     });
 
     it('after a payment: verified, and the subscription is untouched', async () => {
@@ -220,13 +298,14 @@ describe('email verification and the trial length (M11 Task 4)', () => {
       });
       const login = await http().post('/auth/login').send({ identifier: 'second@verify.test', password: PASSWORD, deviceId: DEVICE }).expect(200);
       expect(login.body.user.emailVerified).toBe(false);
-      fake.sent.length = 0;
-      await resend(login.body.accessToken).expect(202);
-      expect(fake.sent).toHaveLength(1);
-      expect(fake.sent[0]!.to).toBe('second@verify.test');
+      // Ruling R4: only the signup owner may ask for a link. A link for this user (written directly) still verifies.
+      const token = 'S'.repeat(43);
+      await ctx.owner.emailVerificationToken.create({
+        data: { companyId, userId: other.id, tokenHash: sha256(token), email: 'second@verify.test', createdAt: T0, expiresAt: new Date(T0.getTime() + LINK_MS) },
+      });
       const before = await sub();
       ctx.clock.set(new Date(T0.getTime() + DAY_MS));
-      await verify(lastToken()).expect(200);
+      await verify(token).expect(200);
       expect((await ctx.owner.user.findUniqueOrThrow({ where: { id: other.id } })).emailVerifiedAt).not.toBeNull();
       expect(await sub()).toEqual(before);
     });
@@ -324,6 +403,70 @@ describe('email verification and the trial length (M11 Task 4)', () => {
       await resend().expect(202);
       await verify(lastToken()).expect(200);
       expect((await sub()).status).toBe('TRIALING');
+    });
+  });
+
+  describe('resend is the signup owner\'s alone (Ruling R4)', () => {
+    it('any other user, whatever the role, is refused 403 FORBIDDEN and nothing is sent', async () => {
+      const passwords = ctx.app.get(PasswordService);
+      for (const [i, role] of [Role.MANAGEMENT, Role.STORES_MANAGER, Role.ACCOUNTANT].entries()) {
+        await ctx.owner.user.create({
+          data: { companyId, role, name: `Other ${i}`, email: `other${i}@verify.test`, passwordHash: await passwords.hash(PASSWORD), createdAt: new Date(T0.getTime() + (i + 1) * 60_000) },
+        });
+        const login = await http().post('/auth/login').send({ identifier: `other${i}@verify.test`, password: PASSWORD, deviceId: DEVICE }).expect(200);
+        fake.sent.length = 0;
+        const res = await resend(login.body.accessToken).expect(403);
+        expect(res.body.code).toBe(ERROR_CODES.FORBIDDEN);
+        expect(fake.sent).toHaveLength(0);
+      }
+      expect(await ctx.owner.emailVerificationToken.count({ where: { userId: { not: founderId } } })).toBe(0);
+    });
+  });
+
+  describe('GET /me trialVerification (Ruling R3)', () => {
+    const tv = async (token = founderToken) => (await me(token)).body.trialVerification;
+
+    it("'available' for the unverified signup owner with an email, while creation + 7 days is ahead, READ_ONLY included", async () => {
+      expect(await tv()).toBe('available');
+      ctx.clock.set(new Date(T0.getTime() + 5 * DAY_MS));
+      expect((await me()).body.company.subscription.status).toBe('READ_ONLY');
+      expect(await tv()).toBe('available');
+    });
+
+    it('null once creation + 7 days has passed, once verified, and once the company has paid', async () => {
+      ctx.clock.set(new Date(T0.getTime() + TRIAL_DAYS * DAY_MS));
+      expect(await tv()).toBeNull();
+      ctx.clock.set(new Date(T0.getTime() + DAY_MS));
+      await verify(lastToken()).expect(200);
+      expect(await tv()).toBeNull();
+      await ctx.owner.user.update({ where: { id: founderId }, data: { emailVerifiedAt: null } });
+      expect(await tv()).toBe('available');
+      await ctx.owner.subscription.update({ where: { companyId }, data: { status: 'ACTIVE', periodEndsAt: new Date(T0.getTime() + 30 * DAY_MS) } });
+      expect(await tv()).toBeNull();
+    });
+
+    it('null for any user but the signup owner', async () => {
+      const passwords = ctx.app.get(PasswordService);
+      await ctx.owner.user.create({
+        data: { companyId, role: Role.MANAGEMENT, name: 'Later', email: 'later@verify.test', passwordHash: await passwords.hash(PASSWORD), createdAt: new Date(T0.getTime() + 60_000) },
+      });
+      const login = await http().post('/auth/login').send({ identifier: 'later@verify.test', password: PASSWORD, deviceId: DEVICE }).expect(200);
+      expect((await me(login.body.accessToken)).body).toMatchObject({ emailVerified: false, trialVerification: null });
+    });
+
+    it("'phone-only' for a signup owner without an email, until the company pays; past the 7 days too", async () => {
+      await resetDb(ctx);
+      ctx.clock.set(T0);
+      const signup = await http()
+        .post('/auth/signup')
+        .send({ companyName: 'Phone Co', name: 'Founder', phone: '+254712345679', password: PASSWORD, locale: 'en' })
+        .expect(201);
+      companyId = signup.body.company.id;
+      expect(await tv(signup.body.accessToken)).toBe('phone-only');
+      ctx.clock.set(new Date(T0.getTime() + 8 * DAY_MS));
+      expect(await tv(signup.body.accessToken)).toBe('phone-only');
+      await ctx.owner.subscription.update({ where: { companyId }, data: { status: 'ACTIVE', periodEndsAt: new Date(T0.getTime() + 30 * DAY_MS) } });
+      expect(await tv(signup.body.accessToken)).toBeNull();
     });
   });
 
