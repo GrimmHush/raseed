@@ -17,8 +17,7 @@ const noEmail = { provider: () => null } as unknown as EmailRegistry;
 /** No account ever locked: the per-account limit has its own tests (account-lock.service.test.ts, auth-account-lock.e2e-spec.ts). */
 const noLock = {
   keyFor: () => 'acct:user:id:x',
-  assertNotLocked: jest.fn().mockResolvedValue(undefined),
-  recordFailure: jest.fn().mockResolvedValue(undefined),
+  reserveAttempt: jest.fn().mockResolvedValue(undefined),
   clear: jest.fn().mockResolvedValue(undefined),
 } as unknown as AccountLockService;
 

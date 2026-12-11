@@ -75,20 +75,19 @@ export class PlatformService {
   /** `POST /platform/auth/login`: argon2 against platform_admins; a one-hour token, no refresh. */
   async login(input: PlatformLoginInput, meta: { ip?: string; requestId?: string } = {}) {
     const admin = await this.directory.findAdmin({ email: input.email });
-    // M10-d: the per-account limit, as tenant login, under the platform scope (MFA guesses share the key).
+    // M10-d / R6: the per-account limit, reserved before any verify as in tenant login, under the platform
+    // scope (MFA guesses share the key).
     const lockKey = this.accountLock.keyFor('platform', admin?.id ?? null, input.email);
-    await this.accountLock.assertNotLocked(lockKey);
+    await this.accountLock.reserveAttempt(lockKey);
     if (!admin) {
       // Comparable CPU, so a missing account is not detectable by timing (as tenant login).
       await this.passwords.dummyVerify(input.password);
-      await this.accountLock.recordFailure(lockKey);
       throw DomainException.unauthenticated(ERROR_CODES.INVALID_CREDENTIALS);
     }
     if (!(await this.passwords.verify(admin.passwordHash, input.password))) {
-      await this.accountLock.recordFailure(lockKey);
       throw DomainException.unauthenticated(ERROR_CODES.INVALID_CREDENTIALS);
     }
-    // After the password, so a guess cannot learn which admins exist but are deactivated. Not counted.
+    // After the password, so a guess cannot learn which admins exist but are deactivated. The reserved attempt stays counted (R6).
     if (!admin.active) throw DomainException.unauthenticated(ERROR_CODES.ACCOUNT_INACTIVE);
     await this.accountLock.clear(lockKey);
     this.logger.log({ msg: 'platform admin signed in', platformAdminId: admin.id, ip: meta.ip, requestId: meta.requestId });
