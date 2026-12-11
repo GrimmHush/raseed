@@ -76,13 +76,14 @@ export function platformEnrollConfirm(mfaToken: string, code: string): Promise<P
   return post<PlatformMfaEnrollConfirmResult>('/platform/auth/mfa/enroll/confirm', { mfaToken, code });
 }
 
-/** The second step for an enrolled admin: exactly one of a code and a recovery code. Publishes the session. */
-export async function platformVerify(
+/**
+ * The second step for an enrolled admin: exactly one of a code and a recovery code. The caller publishes the
+ * session (setPlatformSession), so a recovery-code sign-in can first say how many codes are left.
+ */
+export function platformVerify(
   input: { mfaToken: string } & ({ code: string } | { recoveryCode: string }),
 ): Promise<PlatformMfaVerifyResult> {
-  const result = await post<PlatformMfaVerifyResult>('/platform/auth/mfa/verify', input);
-  setPlatformSession(result.accessToken, result.admin);
-  return result;
+  return post<PlatformMfaVerifyResult>('/platform/auth/mfa/verify', input);
 }
 
 /**
