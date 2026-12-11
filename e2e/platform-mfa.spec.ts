@@ -58,6 +58,10 @@ test('a platform admin enrols, then signs in with a code and with a recovery cod
     await page.getByRole('button', { name: arPlatform.mfa.verify.useRecovery }).click();
     await page.getByLabel(arPlatform.mfa.verify.recoveryCode, { exact: true }).fill(enrolment.recoveryCodes[0]!);
     await page.getByRole('button', { name: arPlatform.mfa.verify.submit }).click();
+    // Final review I3: the codes left (Arabic uses its "few" form for 3 to 10), then the console.
+    await expect(page.getByRole('heading', { name: arPlatform.mfa.recoveryUsed.title })).toBeVisible();
+    await expect(page.getByText(arPlatform.mfa.recoveryUsed.remaining_few.replace('{{count}}', '9'))).toBeVisible();
+    await page.getByRole('button', { name: arPlatform.mfa.recoveryUsed.continue }).click();
     await expect(consoleOpen).toBeVisible();
   });
 });

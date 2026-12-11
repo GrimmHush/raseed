@@ -5,6 +5,7 @@ import {
   platformMfaEnrollConfirmSchema,
   platformMfaVerifySchema,
   type PlatformMfaEnrollConfirmResult,
+  type PlatformMfaVerifyResult,
 } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useErrorText } from '../auth/formErrors';
@@ -88,6 +89,11 @@ function VerifyStep({ mfaToken, onRestart }: { mfaToken: string; onRestart: Plat
   const { forIssues } = useErrorText();
   const form = useCodeForm(onRestart);
   const [useRecovery, setUseRecovery] = useState(false);
+  const [spent, setSpent] = useState<PlatformMfaVerifyResult | null>(null);
+
+  if (spent?.recoveryCodesRemaining !== undefined) {
+    return <RecoveryCodeSpent remaining={spent.recoveryCodesRemaining} onContinue={() => setPlatformSession(spent.accessToken, spent.admin)} />;
+  }
 
   function toggle() {
     setUseRecovery((v) => !v);
@@ -105,9 +111,14 @@ function VerifyStep({ mfaToken, onRestart }: { mfaToken: string; onRestart: Plat
       return;
     }
     const input = parsed.data;
-    void form.submit(() =>
-      platformVerify(input.recoveryCode !== undefined ? { mfaToken, recoveryCode: input.recoveryCode } : { mfaToken, code: input.code! }),
-    );
+    void form.submit(async () => {
+      const result = await platformVerify(
+        input.recoveryCode !== undefined ? { mfaToken, recoveryCode: input.recoveryCode } : { mfaToken, code: input.code! },
+      );
+      // A recovery code: say how many are left before the console opens (runbook section 2). A code: open it now.
+      if (result.recoveryCodesRemaining !== undefined) setSpent(result);
+      else setPlatformSession(result.accessToken, result.admin);
+    });
   }
 
   return (
@@ -143,6 +154,24 @@ function VerifyStep({ mfaToken, onRestart }: { mfaToken: string; onRestart: Plat
         <Button variant="ghost" onClick={toggle}>{t(useRecovery ? 'mfa.verify.useCode' : 'mfa.verify.useRecovery')}</Button>
         <Button variant="ghost" onClick={() => onRestart(null)}>{t('mfa.back')}</Button>
       </div>
+    </>
+  );
+}
+
+/** At or below this many codes left, the notice advises a reset and a new enrolment (10 fresh codes). */
+const FEW_RECOVERY_CODES = 3;
+
+/** After a recovery-code sign-in (M10 final review I3): how many codes are left, then the console. */
+function RecoveryCodeSpent({ remaining, onContinue }: { remaining: number; onContinue: () => void }) {
+  const { t } = useTranslation('platform');
+  return (
+    <>
+      <div className="space-y-1">
+        <h1 className="text-2xl font-bold text-slate-900">{t('mfa.recoveryUsed.title')}</h1>
+        <p className="text-sm text-slate-600">{t('mfa.recoveryUsed.remaining', { count: remaining })}</p>
+      </div>
+      {remaining <= FEW_RECOVERY_CODES && <Alert tone="warning">{t('mfa.recoveryUsed.low')}</Alert>}
+      <Button onClick={onContinue} className="w-full" autoFocus>{t('mfa.recoveryUsed.continue')}</Button>
     </>
   );
 }

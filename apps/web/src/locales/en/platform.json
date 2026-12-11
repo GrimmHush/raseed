@@ -34,6 +34,13 @@
       "copied": "Copied",
       "saved": "I have saved them"
     },
+    "recoveryUsed": {
+      "title": "Signed in with a recovery code",
+      "remaining_one": "That code is now spent. {{count}} recovery code is left.",
+      "remaining_other": "That code is now spent. {{count}} recovery codes are left.",
+      "low": "Only a few codes are left. Have your authenticator reset with the command-line reset (platform:reset-mfa) and enrol again: that issues 10 new codes.",
+      "continue": "Continue"
+    },
     "back": "Back to sign-in"
   },
   "nav": {

@@ -25,7 +25,8 @@ Each admin enrols their own device. Do not share one authenticator between two a
 1. Sign in with the email and password as usual.
 2. On the code screen choose **Use a recovery code** and type one of the ten (the hyphen and the case do
    not matter).
-3. The console signs in and says how many codes are left. That code can never be used again.
+3. Before the console opens, it says how many codes are left (and, at 3 or fewer, advises the reset in
+   section 3). Choose **Continue**. That code can never be used again.
 4. Then reset the authenticator (section 3) and enrol the new device, which also issues ten fresh codes.
    Do not keep signing in on recovery codes.
 

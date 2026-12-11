@@ -101,8 +101,58 @@ describe('platform sign-in, second factor (M10 gap 7)', () => {
       await user.type(field, 'abcd-ef01');
       await user.click(screen.getByRole('button', { name: 'Verify' }));
 
+      // Final review I3: the console waits behind a notice of the codes left; 9 is not few, so no advice.
+      expect(await screen.findByRole('heading', { name: 'Signed in with a recovery code' })).toBeInTheDocument();
+      expect(screen.getByText('That code is now spent. 9 recovery codes are left.')).toBeInTheDocument();
+      expect(screen.queryByText(/platform:reset-mfa/)).not.toBeInTheDocument();
+      expect(getPlatformToken()).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Continue' }));
+
       expect(await screen.findByRole('heading', { name: 'Companies' })).toBeInTheDocument();
+      expect(getPlatformToken()).toBe(TOKEN);
       expect(bodyOf(callsTo(api, '/platform/auth/mfa/verify')[0])).toEqual({ mfaToken: MFA_TOKEN, recoveryCode: 'abcd-ef01' });
+    });
+
+    it.each([
+      [4, 'That code is now spent. 4 recovery codes are left.', false],
+      [3, 'That code is now spent. 3 recovery codes are left.', true],
+      [1, 'That code is now spent. 1 recovery code is left.', true],
+      [0, 'That code is now spent. 0 recovery codes are left.', true],
+    ])('after a recovery code with %i left, says so and advises the CLI reset only at 3 or fewer', async (remaining, text, advised) => {
+      const user = userEvent.setup();
+      stubApi({
+        '/platform/auth/login': reply(200, { status: 'MFA_REQUIRED', mfaToken: MFA_TOKEN }),
+        '/platform/auth/mfa/verify': reply(200, { ...session, recoveryCodesRemaining: remaining }),
+      });
+      renderLogin();
+      await signInWithPassword(user);
+      await user.click(await screen.findByRole('button', { name: 'Use a recovery code' }));
+      await user.type(screen.getByLabelText('Recovery code'), 'abcd-ef01');
+      await user.click(screen.getByRole('button', { name: 'Verify' }));
+
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      const advice = screen.queryByText(/platform:reset-mfa/);
+      if (advised) expect(advice).toHaveTextContent('enrol again: that issues 10 new codes');
+      else expect(advice).not.toBeInTheDocument();
+    });
+
+    it('says the codes left in Arabic, with its plural forms and Western digits', async () => {
+      await setLocale('ar');
+      const user = userEvent.setup();
+      stubApi({
+        '/platform/auth/login': reply(200, { status: 'MFA_REQUIRED', mfaToken: MFA_TOKEN }),
+        '/platform/auth/mfa/verify': reply(200, { ...session, recoveryCodesRemaining: 2 }),
+      });
+      renderLogin();
+      await signInWithPassword(user, { email: 'البريد الإلكتروني', password: 'كلمة المرور', submit: 'تسجيل الدخول' });
+      await user.click(await screen.findByRole('button', { name: 'استخدم رمز استرداد' }));
+      await user.type(screen.getByLabelText('رمز الاسترداد'), 'abcd-ef01');
+      await user.click(screen.getByRole('button', { name: 'تحقّق' }));
+
+      expect(await screen.findByRole('heading', { name: 'تم تسجيل الدخول برمز استرداد' })).toBeInTheDocument();
+      expect(screen.getByText('استُخدم هذا الرمز. يتبقى رمزا استرداد (2).')).toBeInTheDocument();
+      expect(screen.getByText(/platform:reset-mfa/)).toBeInTheDocument();
+      expect(document.body.textContent).not.toMatch(/[٠-٩۰-۹]/);
     });
 
     it('shows MFA_INVALID_CODE translated and clears the field', async () => {
