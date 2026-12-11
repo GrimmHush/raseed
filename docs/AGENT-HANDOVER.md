@@ -96,7 +96,7 @@ a log drain, metrics and SLOs. What was planned:
   to a heartbeat and confirm it alerts, then resume.
 
 **M10, account security: BUILT on branch `m10-account-security`, not merged or released** (decisions D-085 to D-089; the
-record `docs/M10-CLOSEOUT.md` is written after the final review). Gaps 8, 10, 12 and 13 are closed; gap 7 is **half closed: platform
+record, with every ruling, is `docs/M10-CLOSEOUT.md`). Gaps 8, 10, 12 and 13 are closed; gap 7 is **half closed: platform
 admins have mandatory TOTP, tenant users do not** (Ruling M10-a). Gap 16's log-level labels shipped with it.
 1. **Gap 13:** `test/tenancy-generated.e2e-spec.ts` probes every route with a path parameter, cross-tenant and
    cross-project, from the route inventory (`test/helpers/route-inventory.ts`). Ids sent in request bodies are
@@ -109,7 +109,9 @@ admins have mandatory TOTP, tenant users do not** (Ruling M10-a). Gap 16's log-l
 
 **Before releasing M10 (owner):** set `PLATFORM_MFA_KEY` on the `api` service first (`openssl rand -base64 32`,
 copy to `out/railway/platform-mfa-key.txt`), or the boot guard stops the deploy. After the release, sign in at
-`/platform` and enrol **both** platform admins at once (Ruling M10-b), and store each one's recovery codes.
+`/platform` and enrol **both** platform admins at once (Ruling M10-b), and store each one's recovery codes. Only then run
+any `pilot:load` against production: the loader refuses an un-enrolled admin unless `PILOT_PLATFORM_ENROL=1`,
+which only the staging scripts set.
 
 **M11, signup and CI guardrails:**
 - **Gap 9:** signup abuse protection and contact verification.
