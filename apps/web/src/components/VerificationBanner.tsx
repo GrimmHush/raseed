@@ -26,6 +26,8 @@ export function VerificationBanner() {
   const [cooldown, setCooldown] = useState(0);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
+  // 409 EMAIL_NOT_SET: there is nothing to resend to, so the button goes and the error stays.
+  const [noEmail, setNoEmail] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -60,6 +62,7 @@ export function VerificationBanner() {
       if (e instanceof ApiError && e.code === ERROR_CODES.ALREADY_VERIFIED) void refetch();
       else {
         setError(forError(e));
+        if (e instanceof ApiError && e.code === ERROR_CODES.EMAIL_NOT_SET) setNoEmail(true);
         // A throttled user waits too; a transient failure may retry at once.
         if (e instanceof ApiError && e.code === ERROR_CODES.RATE_LIMITED) startCooldown();
       }
@@ -74,7 +77,9 @@ export function VerificationBanner() {
     : '';
   const text = phoneOnly
     ? t('verifyBanner.phoneOnly', { days: UNVERIFIED_TRIAL_DAYS })
-    : t('verifyBanner.available', { days: TRIAL_DAYS, date });
+    : date
+      ? t('verifyBanner.available', { days: TRIAL_DAYS, date })
+      : t('verifyBanner.availableNoDate', { days: TRIAL_DAYS });
 
   return (
     <div
@@ -86,7 +91,7 @@ export function VerificationBanner() {
       <span className="flex flex-wrap items-center gap-3">
         {phoneOnly ? (
           <Link to="/settings/billing" className="min-h-11 content-center underline">{t('verifyBanner.goToBilling')}</Link>
-        ) : (
+        ) : noEmail ? null : (
           <button
             type="button"
             onClick={() => void resend()}
