@@ -38,11 +38,13 @@ Reference: OWASP Top 10 (2025), OWASP API Security Top 10 (2023), OWASP ASVS Lev
 
 ## Rate limiting and abuse
 - [ ] Global rate limit per IP and per user; stricter on auth, signup, reset, import, export, and sync
+  - M10 evidence, partly done (`db5fd64`, `069e93a`, `24a07f2`, D-085, D-086): the throttle store is Postgres and shared by every API instance, and sign-in has a per-account limit on top of the per-IP one (`test/pg-throttler-storage.e2e-spec.ts`, `test/auth-account-lock.e2e-spec.ts`). **Still open:** no global per-user limit, and none on import, export or sync.
 - [ ] Signup abuse controls (CAPTCHA/Turnstile, email/phone verification) to stop fake trial farming
 - [ ] Expensive endpoints (reports, exports) limited per tenant
 
 ## Secrets and configuration
 - [ ] Secrets in Railway environment variables; validated at boot with Zod (app refuses to start on missing/invalid config)
+  - M10 note (`dd47624`, `1c834b3`, D-088): `PLATFORM_MFA_KEY` joins the boot guard, which refuses a missing, wrong-length or development-placeholder key in production (`src/config/env.test.ts`, `test/boot-guard.e2e-spec.ts`).
 - [ ] No secrets in the repo, client bundle, logs, or error responses
 - [ ] Separate secrets per environment
 - [ ] Git history scanned (gitleaks); pre-commit or CI secret scanning on

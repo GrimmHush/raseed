@@ -66,6 +66,7 @@ from it.
 | Secret | File |
 |---|---|
 | Platform admin login | `out/railway/platform-admin.txt` |
+| `PLATFORM_MFA_KEY` (M10; the owner creates it with `openssl rand -base64 32`, a recovery secret like the age key) | `out/railway/platform-mfa-key.txt` |
 | Sentry DSNs / org auth token | `out/sentry/dsns.txt` / `out/sentry/sentry token.txt` |
 | Better Stack API token / heartbeat URLs | `out/betterstack/betterstackapi.txt` / `out/betterstack/heartbeats.txt` |
 | R2 key id, secret, endpoint | `out/cloudflare/api.txt` (line 1 key id, 2 secret, 3 endpoint) |
@@ -94,17 +95,21 @@ a log drain, metrics and SLOs. What was planned:
 - A live alert test: pause or break one monitor briefly and confirm the email arrives; send one `/fail` ping
   to a heartbeat and confirm it alerts, then resume.
 
-**M10, account security** (audit Priority 2; write the plan at milestone start with writing-plans):
-1. **Gap 13 first:** generate cross-tenant and cross-project access tests from the existing route
-   inventory, so every endpoint added later is covered automatically.
-2. **Gap 12:** a platform audit table (platform sign-ins and admin actions; today they exist only in logs).
-3. **Gap 8:** per-account failed-login counter and a shared rate-limit store. Prefer **Postgres** over a
-   new Redis service (the $30 spend cap).
-4. **Gap 7:** TOTP 2FA, platform admin first. There are **2 `platform_admins` rows**: design a recovery path
-   (recovery codes, or a superuser reset documented in a runbook) BEFORE enforcing it, or the owner can be
-   locked out of production.
-5. **Gap 10:** breached-password check (HIBP k-anonymity range API). It is an outbound call from the API:
-   decide fail-open versus fail-closed, give it a timeout, stub it in tests.
+**M10, account security: BUILT on branch `m10-account-security`, not merged or released** (decisions D-085 to D-089; the
+record `docs/M10-CLOSEOUT.md` is written after the final review). Gaps 8, 10, 12 and 13 are closed; gap 7 is **half closed: platform
+admins have mandatory TOTP, tenant users do not** (Ruling M10-a). Gap 16's log-level labels shipped with it.
+1. **Gap 13:** `test/tenancy-generated.e2e-spec.ts` probes every route with a path parameter, cross-tenant and
+   cross-project, from the route inventory (`test/helpers/route-inventory.ts`). Ids sent in request bodies are
+   not generated (cross-tenant-fk and RLS cover them).
+2. **Gap 12:** `platform_audit_logs`, append-only, read at `GET /platform/audit` (D-087).
+3. **Gap 8:** the rate-limit store is Postgres, plus a per-account limit of 10 per 15 minutes (D-085, D-086).
+4. **Gap 7 (platform admins):** TOTP with recovery codes and `platform:reset-mfa` (D-088,
+   `docs/runbooks/platform-mfa.md`).
+5. **Gap 10:** breached-password check, HIBP, fail-open (D-089).
+
+**Before releasing M10 (owner):** set `PLATFORM_MFA_KEY` on the `api` service first (`openssl rand -base64 32`,
+copy to `out/railway/platform-mfa-key.txt`), or the boot guard stops the deploy. After the release, sign in at
+`/platform` and enrol **both** platform admins at once (Ruling M10-b), and store each one's recovery codes.
 
 **M11, signup and CI guardrails:**
 - **Gap 9:** signup abuse protection and contact verification.
@@ -129,7 +134,7 @@ milestone PRs; then audit Priority 3 (gaps 19–28).
 | What | Where |
 |---|---|
 | The spec (binding) | `HANDOVER.md`: §16 build order, §17 acceptance checklist, §18 open questions, §19 working agreements |
-| Every design decision, newest first | `docs/DECISIONS.md`: D-001 to D-084, each with its consequences |
+| Every design decision, newest first | `docs/DECISIONS.md`: D-001 to D-089, each with its consequences |
 | Per-milestone record: delivered, rulings, client questions, known gaps, deferred | `docs/M0-RULINGS.md`, `docs/M1-CLOSEOUT.md` … `docs/M9-CLOSEOUT.md` |
 | Operating a deployment: roles, backups, restore, logs, perf, local staging | `docs/OPERATIONS.md` (`docs/OPERATIONS-M6.md` is M6's older note) |
 | Deploying to Railway | `docs/DEPLOY-RAILWAY.md` |
@@ -291,6 +296,14 @@ Collected from the close-outs. The details are in each file's "Owed to you" sect
   (§1, "Where the secrets live"). A real password manager is still recommended.
 - **Restore drill gaps:** the first real offsite drill compared row counts only; the RLS/policy diff and a
   sign-in on a scratch API are owed at the next quarterly drill.
+- **Tenant users have no 2FA** (M10-a, audit gap 7): a tenant account takeover by password alone stays
+  possible. It needs a design for offline login and the single active device rule first.
+- **A known email can be kept locked out** by 10 wrong guesses per 15 minutes (D-086). A tenant user resets the
+  password; a platform admin needs `platform:reset-mfa`, which also unlocks (D-088).
+- **If both platform admins lose their authenticator and recovery codes,** recovery needs Railway access
+  (M10-c).
+- **Platform audit rows have no purge job** and carry the IP (D-087, M10-g); the retention decision belongs to
+  checklist 15.
 - **The other known gaps in `docs/M7-CLOSEOUT.md` and the earlier close-outs** are accepted, each
   with its cost.
 

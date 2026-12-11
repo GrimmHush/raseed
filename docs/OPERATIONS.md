@@ -293,6 +293,13 @@ bash scripts/staging-down.sh --destroy   # also delete the database and out/stag
   `owner@pilot.example.com`, stores manager `stores@pilot.example.com`, platform admin
   `ops@pilot.example.com`; set `STAGING_COMPANY`, `STAGING_OWNER_EMAIL`, `STAGING_SM_EMAIL` or
   `STAGING_PLATFORM_EMAIL` before the FIRST run to change them.
+- **The platform admin and MFA (M10):** `pilot:load` signs the staging platform admin in through the API to
+  record the activation payments, and platform sign-in needs a second factor. The loader therefore enrols that
+  admin with a code it computes itself and **discards the secret and the recovery codes**. Before using that
+  admin in the console, run `platform:reset-mfa` for it (the staging command is in
+  `docs/runbooks/platform-mfa.md`, section 5) and enrol your own device. A loader run against an admin that has
+  already enrolled stops with `PILOT_PLATFORM_MFA_ENROLLED` and pays nothing. `staging-up.sh` generates
+  `PLATFORM_MFA_KEY` per stack, in `out/staging/secrets.env`.
 - **A first-run load that fails part-way** leaves a half-loaded company that the API cannot delete, and
   the next `staging-up.sh` refuses to continue. Fix the cause, then `staging-down.sh --destroy` and
   start again.

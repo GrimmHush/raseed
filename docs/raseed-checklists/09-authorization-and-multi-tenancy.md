@@ -16,6 +16,7 @@ The worst possible bug in Raseed is one company seeing another company's stock o
 
 ## Object-level authorization (IDOR) [v1]
 - [ ] Every endpoint taking an ID checks the object belongs to the caller's company AND is within the caller's project scope
+  - M10 evidence, path ids done (`f47bc07`, `2f2ad98`, gap 13): `test/tenancy-generated.e2e-spec.ts` probes every route with a path-parameter id, and the read-scope routes with `?projectId`, from the route inventory. **Scope:** ids in the request BODY (a foreign `itemId` in a movement) are not generated; `test/cross-tenant-fk.e2e-spec.ts` and RLS cover them. Not ticked: the body-id half is covered by other tests, not by this one.
 - [ ] UUIDs used for IDs (not sequential), but authorization never relies on unguessability
 - [ ] STOREKEEPER restricted to `homeProjectId` for reads and writes, including item card, transfers, and sync
 - [ ] Destination storekeeper sees only transfers addressed to their project
@@ -47,12 +48,15 @@ The worst possible bug in Raseed is one company seeing another company's stock o
 
 ## Platform admin
 - [ ] Separate module, separate guard, separate role; not reachable by any tenant role
-- [ ] All platform admin actions audited
+- [x] All platform admin actions audited
+  - M10 evidence (`0c49259`, D-087, Ruling M10-g): `platform_audit_logs` records sign-in, failed sign-in, MFA events and every console write or per-company action (`COMPANY_VIEWED`, `PAYMENT_RECORDED`, `SETUP_FEE_RECORDED`, `EXPORT_SERVED`, `EXPORT_RESET`), with the admin, company, IP and request id. Append-only: `raseed_platform` holds SELECT and INSERT, and a trigger refuses UPDATE and DELETE to every role including the owner. Tests: `test/platform-audit.e2e-spec.ts` (each action writes its row; a refused action writes none; the grants and the trigger), `PlatformAudit.test.tsx`. Reads of the company list, the unmatched-payments list and the audit view itself are not audited.
 - [ ] Cross-tenant queries only in platform admin code paths, reviewed
 
 ## Verify before done
-- [ ] Automated tenancy test: for every endpoint, company B's token against company A's resource IDs returns 404/403 (generated from the route list so new endpoints are covered automatically)
-- [ ] Automated project-scope test: storekeeper of project 1 against project 2 resources for every endpoint
+- [x] Automated tenancy test: for every endpoint, company B's token against company A's resource IDs returns 404/403 (generated from the route list so new endpoints are covered automatically)
+  - M10 evidence (`f47bc07`, `2f2ad98`, gap 13): `test/tenancy-generated.e2e-spec.ts` builds its cases from `test/helpers/route-inventory.ts`. A new route with a path parameter fails `every parameterised tenant route has a fixture` until it is mapped, then the cross-tenant read, write and list probes cover it without a new case. A positive control proves company B's own data is reachable. **Scope:** path-parameter and `?projectId` ids are generated; request-BODY ids are covered by `test/cross-tenant-fk.e2e-spec.ts` and RLS, not generated.
+- [x] Automated project-scope test: storekeeper of project 1 against project 2 resources for every endpoint
+  - M10 evidence (`f47bc07`, `2f2ad98`, gap 13): the same spec's cross-project cases: a project 1 storekeeper cannot reach project 2 by id, and project 1 lists never hold project 2's ids. Same scope as above (path and `?projectId` ids; body ids are not generated).
 - [ ] Automated role matrix test: every role against every endpoint, compared to an expected permission matrix file
 - [ ] RLS test: a raw query without tenant context returns zero rows
 - [ ] Concurrency test: 10 parallel "add user" requests at seat 2 of 3 result in exactly 1 success

@@ -26,9 +26,10 @@ accounts to run: with no DSN and no heartbeat URL, error tracking and heartbeats
   a `/fail` ping to the `synthetic` heartbeat opened an incident and emailed; a Sentry "New issue" email
   arrived for `RASEED-API-2` (a local test event). All alerts arrive as email only, from
   `alerts@alerts.betterstack.com` and `noreply@md.getsentry.com`.
-- **Railway log levels:** pino writes numeric levels (`"level":40`), which Railway reads as `info`, so a
-  level filter in the Railway log view does not find warnings or errors. Search by text instead
-  (`"statusCode":5`, `request errored`) until the API writes level labels (planned for M10).
+- **Railway log levels:** since M10 the API writes level labels (`"level":"warn"`), so Railway's level filter
+  finds warnings and errors. Before that, pino wrote numbers (`"level":40`), which Railway read as `info`:
+  log lines from older deploys still show that way, and a text search (`"statusCode":5`, `request errored`)
+  is the way to find them.
 
 ## Sentry (errors)
 

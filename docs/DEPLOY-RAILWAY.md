@@ -131,6 +131,7 @@ section 2. `<host>` is `postgres.railway.internal:5432` and `<db>` is `${{Postgr
 | `JWT_ACCESS_SECRET` | 32+ random characters | `openssl rand -base64 48`. Never a `dev-only…` value: production refuses it. |
 | `JWT_REFRESH_SECRET` | 32+ random characters, different from the access secret | `openssl rand -base64 48` |
 | `PLATFORM_JWT_SECRET` | 32+ random characters, different from both | `openssl rand -base64 48` (D-053) |
+| `PLATFORM_MFA_KEY` | base64 of exactly 32 random bytes | `openssl rand -base64 32` (M10, D-088). Encrypts the platform admins' authenticator secrets. **Set it on the `api` service BEFORE releasing M10: in production the boot guard refuses a missing key, one that is not 32 bytes, or a development placeholder, and the deploy stops.** Keep a copy offline (`out/railway/platform-mfa-key.txt`): losing or rotating it means every admin is reset and re-enrols (`docs/runbooks/credential-rotation.md`). |
 | `JWT_ACCESS_TTL`, `JWT_REFRESH_TTL` | omit (900 s and 30 days) | Defaults. |
 | `AUTH_LOGIN_RATE_LIMIT`, `AUTH_LOGIN_RATE_TTL`, `AUTH_SIGNUP_RATE_LIMIT`, `AUTH_SIGNUP_RATE_TTL`, `PUBLIC_RATE_LIMIT`, `PUBLIC_RATE_TTL` | omit (10/60 s, 5/900 s, 60/60 s) | Defaults (D-008, D-064). |
 | `AUTH_ACCOUNT_FAIL_LIMIT`, `AUTH_ACCOUNT_FAIL_TTL` | omit (10 failures per 900 s) | Defaults. The per-account failed-login limit (M10-d). |
@@ -279,6 +280,13 @@ PLATFORM_ADMIN_PASSWORD='<a strong password>' node dist/scripts/create-platform-
 The password comes from the environment, never the command line. A second run with the same email is
 refused. The admin signs in at `https://<web domain>/platform`.
 
+Since M10 the admin's first sign-in is forced through authenticator enrolment (D-088): scan the QR code,
+type the first code, and store the 10 recovery codes offline. **Enrol right after the release**, because until
+an admin enrols, whoever knows the password could enrol first. `PLATFORM_MFA_KEY` (section 3) must be set. A
+lost device is recovered with a recovery code, or with `node dist/scripts/reset-platform-mfa.js --email …` in
+the same `railway ssh` shell (`docs/runbooks/platform-mfa.md`). The creation command refuses a password found
+in a known breach when `BREACHED_PASSWORD_CHECK` is `hibp`.
+
 `railway ssh` needs two things set up once per workstation:
 - **A registered SSH key:**
   `ssh-keygen -t ed25519`, then `railway ssh keys add --key "<path to id_ed25519.pub>" --name <name>`.
@@ -318,6 +326,10 @@ pnpm --filter @raseed/api pilot:load --url https://<web domain>/api --company "<
 - **Credentials:** the stores manager's temporary password is written to
   `out/pilot/stores-manager-credentials.txt`, never printed. Hand it over and delete the file.
 - **Idempotency:** a second load with the same owner email is refused (`PILOT_COMPANY_EXISTS`).
+- **The platform admin and MFA (M10):** the loader enrols `PILOT_PLATFORM_EMAIL` through the API to record the
+  activation payments and discards the secret and recovery codes. Run `reset-platform-mfa.js` for that admin
+  (`docs/runbooks/platform-mfa.md`) before using it in the console. An admin that has already enrolled makes the
+  loader stop with `PILOT_PLATFORM_MFA_ENROLLED`; use a fresh one for `PILOT_PLATFORM_EMAIL`.
 - **A failed load leaves its company.** Signup is the first write, so if a later step fails the company and
   owner remain, and there is no delete route. Fix the cause and rerun with a new `PILOT_OWNER_EMAIL` and a
   new `--company` name (and a new `PILOT_SM_EMAIL` if the stores manager was already created). The stray
