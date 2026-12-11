@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { PlatformAuditAction } from '@raseed/shared';
 import { decodeCursor, encodeCursor } from '../audit/audit.service';
+import { safeTrace } from '../common/errors/safe-error';
 import { PrismaService } from '../prisma/prisma.service';
 
 /** The tenant an incoming payment reference belongs to, found before any tenant context exists. */
@@ -295,7 +296,8 @@ export class PlatformDirectoryService {
         platformAdminId: entry.platformAdminId,
         companyId: entry.companyId,
         requestId: entry.requestId,
-        err: error instanceof Error ? error.message : String(error),
+        // safeTrace (M9), as auth.service.ts logs: a Prisma error's message prints the call's argument values.
+        err: safeTrace(error),
       });
     }
   }

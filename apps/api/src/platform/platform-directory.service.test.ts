@@ -25,7 +25,24 @@ describe('PlatformDirectoryService.recordPlatformAudit (M10 Task 5)', () => {
     const error = jest.spyOn((directory as unknown as { logger: { error: (o: unknown) => void } }).logger, 'error').mockImplementation(() => undefined);
     await expect(directory.recordPlatformAudit({ platformAdminId: null, action: FAILED, ip: '203.0.113.7' })).resolves.toBeUndefined();
     expect(create).toHaveBeenCalledTimes(1);
-    expect(error).toHaveBeenCalledWith(expect.objectContaining({ msg: 'platform audit write failed', action: FAILED, err: 'audit store down' }));
+    expect(error).toHaveBeenCalledWith(
+      expect.objectContaining({ msg: 'platform audit write failed', action: FAILED, err: expect.stringContaining('audit store down') }),
+    );
+  });
+
+  it("logs a Prisma error through safeTrace: its class and code, never the call's argument values (final review M1)", async () => {
+    const prismaError = Object.assign(new Error('Invalid `create()` invocation: data: { ip: "203.0.113.99" }'), {
+      name: 'PrismaClientKnownRequestError',
+      code: 'P2003',
+    });
+    const create = jest.fn().mockRejectedValue(prismaError);
+    const prisma = { unsafeCrossTenantPlatform: { platformAuditLog: { create } } } as unknown as PrismaService;
+    const directory = new PlatformDirectoryService(prisma);
+    const error = jest.spyOn((directory as unknown as { logger: { error: (o: unknown) => void } }).logger, 'error').mockImplementation(() => undefined);
+    await directory.recordPlatformAudit({ platformAdminId: null, action: FAILED, ip: '203.0.113.99' });
+    const logged = (error.mock.calls[0]![0] as { err: string }).err;
+    expect(logged).toContain('PrismaClientKnownRequestError code=P2003');
+    expect(logged).not.toContain('203.0.113.99');
   });
 
   it('writes the row as given, with absent optionals stored as null', async () => {
