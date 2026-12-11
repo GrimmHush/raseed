@@ -133,6 +133,7 @@ section 2. `<host>` is `postgres.railway.internal:5432` and `<db>` is `${{Postgr
 | `PLATFORM_JWT_SECRET` | 32+ random characters, different from both | `openssl rand -base64 48` (D-053) |
 | `JWT_ACCESS_TTL`, `JWT_REFRESH_TTL` | omit (900 s and 30 days) | Defaults. |
 | `AUTH_LOGIN_RATE_LIMIT`, `AUTH_LOGIN_RATE_TTL`, `AUTH_SIGNUP_RATE_LIMIT`, `AUTH_SIGNUP_RATE_TTL`, `PUBLIC_RATE_LIMIT`, `PUBLIC_RATE_TTL` | omit (10/60 s, 5/900 s, 60/60 s) | Defaults (D-008, D-064). |
+| `AUTH_ACCOUNT_FAIL_LIMIT`, `AUTH_ACCOUNT_FAIL_TTL` | omit (10 failures per 900 s) | Defaults. The per-account failed-login limit (M10-d). |
 | `CORS_ORIGINS` | `https://<web domain>`, comma-separated if several | Section 4's domains, https only in production. Live: `https://raseedstock.com,https://www.raseedstock.com,https://web-production-b9b533dd.up.railway.app`. |
 | `PUBLIC_WEB_URL` | `https://<web domain>` | Same. Card payments return to `<PUBLIC_WEB_URL>/settings/billing?ref=…`. |
 | `MAIL_FROM` | for example `no-reply@<your domain>` | Your mail domain. |

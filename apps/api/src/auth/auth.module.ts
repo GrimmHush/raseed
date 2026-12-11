@@ -3,6 +3,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { getStorageToken, ThrottlerModule } from '@nestjs/throttler';
 import { EmailModule } from '../email/email.module';
 import { PrismaService } from '../prisma/prisma.service';
+import { AccountLockService } from './account-lock.service';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { authThrottlerOptions } from './auth.throttle';
@@ -32,7 +33,9 @@ import { TokenService } from './token.service';
     // The throttler's own store instance, under its class as a token, so the per-account limit
     // counts in the same table through the same object.
     { provide: PgThrottlerStorage, useExisting: getStorageToken() },
+    // The per-account failed-login limit (M10-d); exported for the platform sign-in and its MFA step.
+    AccountLockService,
   ],
-  exports: [TokenService, PasswordService, PgThrottlerStorage],
+  exports: [TokenService, PasswordService, PgThrottlerStorage, AccountLockService],
 })
 export class AuthModule {}
