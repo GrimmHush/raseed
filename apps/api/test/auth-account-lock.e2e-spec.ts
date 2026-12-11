@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, hkdfSync } from 'node:crypto';
 import { ERROR_CODES } from '@raseed/shared';
 import { PasswordService } from '../src/auth/password.service';
 import { resetEnvCache } from '../src/config/env';
@@ -10,9 +10,10 @@ import { createTestApp, resetDb, type TestApp } from './helpers/app';
 /**
  * M10 gap 8 (Ruling M10-d): a per-account failed-login limit on top of the per-IP throttle. Ten failed
  * attempts in fifteen minutes lock the identifier, the right password included, with the IP throttle's
- * own answer (429 RATE_LIMITED). The count lives in rate_limit_buckets under a key that never holds the
- * typed email or phone: `acct:<scope>:id:<account id>` when the identifier resolves, otherwise
- * `acct:<scope>:h:<sha256 hex>`.
+ * own answer (429 RATE_LIMITED). Each attempt is reserved atomically before the verify (Ruling R6), so
+ * a concurrent burst cannot outrun the count. The count lives in rate_limit_buckets under a key that
+ * never holds the typed email or phone: `acct:<scope>:id:<account id>` when the identifier resolves,
+ * otherwise `acct:<scope>:h:<HMAC-SHA256 hex>` keyed from JWT_ACCESS_SECRET (Ruling R7).
  *
  * The IP throttle is raised far above what one case sends, so only the account limit can refuse here.
  */
@@ -111,13 +112,23 @@ describe('per-account failed-login limit (M10 gap 8, M10-d)', () => {
     expect((await login(founder.email, PASSWORD)).status).toBe(200);
   });
 
-  it('an inactive account is not counted: ACCOUNT_INACTIVE never locks', async () => {
+  it('an inactive account stays counted: ACCOUNT_INACTIVE is not a success (R6)', async () => {
     await ctx.owner.user.update({ where: { id: founderId }, data: { active: false } });
-    for (let i = 0; i < LIMIT + 1; i += 1) {
+    for (let i = 0; i < LIMIT; i += 1) {
       const res = await login(founder.email, PASSWORD);
       expect(res.status).toBe(401);
       expect(res.body).toEqual({ code: ERROR_CODES.ACCOUNT_INACTIVE });
     }
+    expectLocked(await login(founder.email, PASSWORD));
+  });
+
+  it('a concurrent burst cannot outrun the count: 20 parallel guesses, at most 10 reach the verify (R6)', async () => {
+    const results = await Promise.all(Array.from({ length: 2 * LIMIT }, () => login(founder.email, WRONG)));
+    const verified = results.filter((r) => r.status !== 429);
+    expect(verified.length).toBeLessThanOrEqual(LIMIT);
+    for (const r of verified) expect(r.body).toEqual({ code: ERROR_CODES.INVALID_CREDENTIALS });
+    for (const r of results.filter((x) => x.status === 429)) expect(r.body).toEqual({ code: ERROR_CODES.RATE_LIMITED });
+    expectLocked(await login(founder.email, PASSWORD));
   });
 
   it('the lock is per identifier: another user from the same IP still logs in', async () => {
@@ -173,7 +184,13 @@ describe('per-account failed-login limit (M10 gap 8, M10-d)', () => {
       expect(joined).not.toContain(plain.toLowerCase());
     }
 
-    const sha = (v: string) => createHash('sha256').update(v.trim().toLowerCase(), 'utf8').digest('hex');
+    // R7, derived independently of the service: HKDF-SHA256(JWT_ACCESS_SECRET, '', info, 32), then HMAC.
+    const hmacKey = Buffer.from(hkdfSync('sha256', process.env.JWT_ACCESS_SECRET!, Buffer.alloc(0), 'raseed-account-lock', 32));
+    const sha = (v: string) => createHmac('sha256', hmacKey).update(v.trim().toLowerCase(), 'utf8').digest('hex');
+    // Not a bare, dictionary-reversible sha256 of the identifier.
+    for (const plain of [unknown, '+254799000999', 'ghost@lock.test']) {
+      expect(joined).not.toContain(createHash('sha256').update(plain.trim().toLowerCase(), 'utf8').digest('hex'));
+    }
     const accountKeys = keys.filter((k) => k.startsWith('acct:')).sort();
     expect(accountKeys).toEqual(
       [

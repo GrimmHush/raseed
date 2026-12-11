@@ -199,26 +199,23 @@ export class AuthService {
       include: { company: true },
     });
 
-    // M10-d: the per-account limit, before any verify, so a locked identifier answers the same 429 in
-    // the same time whether or not it names an account. One user's email and phone share one key.
+    // M10-d / R6: the per-account limit. The attempt is reserved atomically before any verify, so a
+    // concurrent burst cannot outrun the count, and a locked identifier answers the same 429 in the same
+    // time whether or not it names an account. One user's email and phone share one key.
     const lockKey = this.accountLock.keyFor('user', found?.id ?? null, input.identifier);
-    await this.accountLock.assertNotLocked(lockKey);
+    await this.accountLock.reserveAttempt(lockKey);
 
     if (!found) {
       // Burn comparable CPU so a missing account is not detectable by timing.
       await this.passwords.dummyVerify(input.password);
-      await this.accountLock.recordFailure(lockKey);
       throw DomainException.unauthenticated(ERROR_CODES.INVALID_CREDENTIALS);
     }
 
     const ok = await this.passwords.verify(found.passwordHash, input.password);
-    if (!ok) {
-      await this.accountLock.recordFailure(lockKey);
-      throw DomainException.unauthenticated(ERROR_CODES.INVALID_CREDENTIALS);
-    }
+    if (!ok) throw DomainException.unauthenticated(ERROR_CODES.INVALID_CREDENTIALS);
 
     // Checked after the password so an attacker cannot learn which accounts
-    // exist but are deactivated. Neither counted nor cleared: the password was right.
+    // exist but are deactivated. The reserved attempt stays counted (R6).
     if (!found.active) throw DomainException.unauthenticated(ERROR_CODES.ACCOUNT_INACTIVE);
 
     await this.accountLock.clear(lockKey);
