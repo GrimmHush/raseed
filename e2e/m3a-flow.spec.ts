@@ -1,4 +1,5 @@
-import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
+import { request, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test } from './fixtures.ts';
 import arAlerts from '../apps/web/src/locales/ar/alerts.json' with { type: 'json' };
 import arAssets from '../apps/web/src/locales/ar/assets.json' with { type: 'json' };
 import arAuth from '../apps/web/src/locales/ar/auth.json' with { type: 'json' };

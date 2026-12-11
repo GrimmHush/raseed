@@ -1,11 +1,15 @@
 import type { INestApplication, ModuleMetadata } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { Logger, PARAMS_PROVIDER_TOKEN } from 'nestjs-pino';
+import type { DestinationStream } from 'pino';
 import { getStorageToken, type ThrottlerStorageService } from '@nestjs/throttler';
 import { PrismaClient } from '@prisma/client';
 import { seedPlans } from '../../prisma/seed';
 import { AppModule } from '../../src/app.module';
 import { Clock } from '../../src/common/clock';
 import { configureApp } from '../../src/common/configure-app';
+import { buildPinoHttpOptions } from '../../src/common/logging/pino-options';
+import { getEnv } from '../../src/config/env';
 import { FakeClock } from './clock';
 
 export interface TestApp {
@@ -26,16 +30,29 @@ export interface TestApp {
 /**
  * `extraImports` registers test-only modules (probe controllers) beside AppModule,
  * so they exist only in the e2e app and never ship.
+ *
+ * `logStream` captures the structured log (M9): the app then logs at `info` into it, instead of the
+ * silent default under NODE_ENV=test.
  */
-export async function createTestApp(extraImports: ModuleMetadata['imports'] = []): Promise<TestApp> {
+export async function createTestApp(
+  extraImports: ModuleMetadata['imports'] = [],
+  logStream?: DestinationStream,
+): Promise<TestApp> {
   const clock = new FakeClock();
-  const moduleRef = await Test.createTestingModule({
+  let builder = Test.createTestingModule({
     imports: [AppModule, ...(extraImports ?? [])],
   })
     .overrideProvider(Clock)
-    .useValue(clock)
-    .compile();
+    .useValue(clock);
+  if (logStream) {
+    builder = builder
+      .overrideProvider(PARAMS_PROVIDER_TOKEN)
+      .useValue(buildPinoHttpOptions({ NODE_ENV: getEnv().NODE_ENV, LOG_LEVEL: 'info' }, logStream));
+  }
+  const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication();
+  // As main.ts does: the exception filter's Nest Logger writes through pino.
+  app.useLogger(app.get(Logger));
   // The same HTTP surface main.ts serves. It has no `trust proxy` (supertest talks
   // to the socket directly) and no global ValidationPipe (zod is applied per route).
   configureApp(app);

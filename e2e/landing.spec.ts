@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures.ts';
 import enAuth from '../apps/web/src/locales/en/auth.json' with { type: 'json' };
 import enCommon from '../apps/web/src/locales/en/common.json' with { type: 'json' };
 import enLanding from '../apps/web/src/locales/en/landing.json' with { type: 'json' };

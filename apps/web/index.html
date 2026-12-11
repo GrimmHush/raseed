@@ -11,13 +11,7 @@
     <meta property="og:title" content="Raseed: construction stores and inventory, online and offline" />
     <meta property="og:description" content="Track materials across every project and warehouse. Works offline on site, in English and Arabic. 7-day free trial." />
     <meta property="og:type" content="website" />
-    <script>
-      // English is the static default above. Flip to Arabic before first paint for
-      // users who chose it; the key must match LOCALE_STORAGE_KEY (pinned by a test).
-      try { if (localStorage.getItem('raseed.locale') === 'ar') {
-        document.documentElement.lang = 'ar'; document.documentElement.dir = 'rtl'; /* logical-css-ignore: sets the document direction for Arabic */
-      } } catch (e) {}
-    </script>
+    <script src="/locale-boot.js"></script>
   </head>
   <body>
     <div id="root"></div>

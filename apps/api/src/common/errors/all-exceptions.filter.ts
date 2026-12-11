@@ -10,6 +10,8 @@ import {
 import { ZodError } from 'zod';
 import { ERROR_CODES, type ErrorCode } from '@raseed/shared';
 import { DomainException } from './domain.exception';
+import { type ErrorReporter, getErrorReporter } from './error-reporter';
+import { toSafeError } from './safe-error';
 
 interface ErrorBody {
   code: ErrorCode;
@@ -32,11 +34,21 @@ const HTTP_STATUS_TO_CODE: Partial<Record<number, ErrorCode>> = {
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
-  constructor(private readonly logger: LoggerService = new Logger(AllExceptionsFilter.name)) {}
+  constructor(
+    private readonly logger: LoggerService = new Logger(AllExceptionsFilter.name),
+    private readonly reporter: ErrorReporter = getErrorReporter(),
+  ) {}
 
   catch(exception: unknown, host: ArgumentsHost): void {
     const http = host.switchToHttp();
-    const request = http.getRequest<{ requestId?: string; method?: string; url?: string }>();
+    const request = http.getRequest<{
+      requestId?: string;
+      method?: string;
+      url?: string;
+      baseUrl?: string;
+      route?: { path?: string };
+      auth?: { cid?: string; sub?: string };
+    }>();
     const { status, body } = this.render(exception);
 
     if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
@@ -44,15 +56,38 @@ export class AllExceptionsFilter implements ExceptionFilter {
       // the response itself never carries the message, which may contain a
       // connection string or a user's data (HANDOVER section 13). The path only: a query string may
       // carry an email or token.
-      this.logger.error(
-        `[${request?.requestId ?? 'no-request-id'}] ${request?.method ?? ''} ${(request?.url ?? '').split('?')[0]} -> ${body.code}`,
-        exception instanceof Error ? (exception.stack ?? exception.message) : String(exception),
-      );
+      this.logger.error({
+        reqId: request?.requestId,
+        method: request?.method,
+        path: (request?.url ?? '').split('?')[0],
+        code: body.code,
+        // A Prisma error's message carries argument values (names, phones): class, code and fields only.
+        err: toSafeError(exception),
+      });
+      this.report(toSafeError(exception), request);
     }
 
     http.getResponse<{ status: (code: number) => { json: (b: ErrorBody) => void } }>()
       .status(status)
       .json(body);
+  }
+
+  /** Only the ids an error report may carry. A failing reporter must never turn a 500 into a hang or a crash. */
+  private report(
+    exception: unknown,
+    request: { requestId?: string; method?: string; baseUrl?: string; route?: { path?: string }; auth?: { cid?: string; sub?: string } } | undefined,
+  ): void {
+    try {
+      this.reporter.report(exception, {
+        requestId: request?.requestId,
+        companyId: request?.auth?.cid,
+        userId: request?.auth?.sub,
+        route: request?.route?.path === undefined ? undefined : `${request.baseUrl ?? ''}${request.route.path}`,
+        method: request?.method,
+      });
+    } catch (e) {
+      this.logger.warn?.({ reqId: request?.requestId, msg: 'error reporter failed', err: e instanceof Error ? e.message : 'unknown' });
+    }
   }
 
   private render(exception: unknown): { status: number; body: ErrorBody } {

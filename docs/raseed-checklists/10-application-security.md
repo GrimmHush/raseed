@@ -31,7 +31,7 @@ Reference: OWASP Top 10 (2025), OWASP API Security Top 10 (2023), OWASP ASVS Lev
 
 ## HTTP security
 - [ ] helmet configured: HSTS, `X-Content-Type-Options`, `Referrer-Policy`, `frame-ancestors 'none'`
-- [ ] Content-Security-Policy for the web app: `default-src 'self'`, no `unsafe-inline` scripts, `connect-src` limited to the API origin and payment provider, `object-src 'none'`, `base-uri 'self'`
+- [x] Content-Security-Policy for the web app: `default-src 'self'`, no `unsafe-inline` scripts, `connect-src` limited to the API origin and payment provider, `object-src 'none'`, `base-uri 'self'` — evidence: `apps/web/security-headers.ts`, `apps/web/Caddyfile`, `apps/web/public/locale-boot.js`; enforced in the browser suite (`e2e/fixtures.ts`, self-check `e2e/csp-fixture.spec.ts`) and in `scripts/staging-smoke.sh`; commits `5b0de0a`, `85bdb75`, `95b8391`; D-081. `connect-src` is `'self'` plus Sentry's EU ingest; Paystack checkout is a top-level navigation, which CSP does not restrict.
 - [ ] CORS allowlist of exact origins; credentials only for those origins
 - [ ] API responses `Cache-Control: no-store`
 - [ ] TLS everywhere; HTTP redirects to HTTPS
@@ -50,7 +50,7 @@ Reference: OWASP Top 10 (2025), OWASP API Security Top 10 (2023), OWASP ASVS Lev
 
 ## Error handling
 - [ ] Production errors return stable codes and generic messages; no stack traces or SQL
-- [ ] Unhandled errors logged with request ID and reported to error tracking
+- [x] Unhandled errors logged with request ID and reported to error tracking — evidence: `apps/api/src/common/errors/all-exceptions.filter.ts` logs `reqId` and reports 5xx to Sentry (`2bfc24a`, `f92b1cd`, `test/sentry.e2e-spec.ts`, `test/logging.e2e-spec.ts`); the web reports through global handlers (`ba30642`, `3fa8b9e`); D-078, D-079. Reporting goes live when the owner sets the DSNs.
 
 ## Dependencies and supply chain
 - [ ] Lockfile committed; `pnpm install --frozen-lockfile` in CI
@@ -67,8 +67,9 @@ Reference: OWASP Top 10 (2025), OWASP API Security Top 10 (2023), OWASP ASVS Lev
 
 ## Verify before done
 - [ ] OWASP ZAP baseline scan against staging; report
-- [ ] securityheaders.com grade A for the web app origin
+- [ ] securityheaders.com grade A for the web app origin (owner: run it against https://raseedstock.com after the first release that carries the CSP)
 - [ ] Formula injection test: export an item named `=HYPERLINK("http://evil","x")`; confirm it renders as text
 - [ ] PDF SSRF test: item named with `<img src="http://169.254.169.254/">`; confirm no request leaves the renderer
 - [ ] Mass assignment test: send `companyId`, `role`, `unitCost` in bodies; confirm ignored or rejected
 - [ ] `pnpm audit` and gitleaks output attached
+- [ ] Live CSP check after the first release that carries it: sign in, Arabic, PDF and Excel export, a test-mode Paystack checkout, a clean browser console (owner: needs the release; rollback is redeploying the previous `web` deployment, `docs/runbooks/rollback.md`)

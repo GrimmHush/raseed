@@ -248,3 +248,64 @@ describe('email provider boot guard (M8 Task 11)', () => {
     );
   });
 });
+
+/**
+ * M9 (checklist 16): error tracking is env-gated. Unset must leave production booting exactly as before
+ * (no new D-058 failure); a malformed DSN must stop the boot with a message that names it.
+ */
+describe('error tracking boot guard (M9)', () => {
+  const bootEnv = (overrides: Record<string, string | undefined>): (() => unknown) => () => {
+    const saved: Record<string, string | undefined> = {};
+    for (const key of Object.keys(overrides)) saved[key] = process.env[key];
+    try {
+      for (const [key, value] of Object.entries(overrides)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      resetEnvCache();
+      return new PrismaService();
+    } finally {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      resetEnvCache();
+    }
+  };
+  // A production environment that is otherwise valid, with no SENTRY_* variable.
+  const production = {
+    NODE_ENV: 'production',
+    TRUST_PROXY: '3',
+    PUBLIC_WEB_URL: 'https://app.raseed.example',
+    CORS_ORIGINS: 'https://app.raseed.example',
+    DATABASE_URL: `${appUrl}${appUrl.includes('?') ? '&' : '?'}connection_limit=5`,
+    JWT_ACCESS_SECRET: 'a'.repeat(40),
+    JWT_REFRESH_SECRET: 'b'.repeat(40),
+    PLATFORM_JWT_SECRET: 'c'.repeat(40),
+    PAYMENT_PROVIDER: undefined,
+    FAKE_PAYMENT_SECRET: undefined,
+    EMAIL_PROVIDER: undefined,
+    SENTRY_DSN: undefined,
+    SENTRY_ENVIRONMENT: undefined,
+  };
+
+  it('production boots with SENTRY_* unset', () => {
+    expect(bootEnv(production)).not.toThrow();
+  });
+
+  it('production boots with a well-formed SENTRY_DSN', () => {
+    expect(bootEnv({ ...production, SENTRY_DSN: 'https://abc123@o0.ingest.de.sentry.io/4500' })).not.toThrow();
+  });
+
+  it('refuses a malformed SENTRY_DSN, naming it and the expected shape', () => {
+    expect(bootEnv({ ...production, SENTRY_DSN: 'not-a-dsn' })).toThrow(
+      /SENTRY_DSN: must look like https:\/\/<public-key>@<host>\/<project-id>/,
+    );
+  });
+
+  it('refuses a well-formed SENTRY_DSN outside the EU region (D-079)', () => {
+    expect(bootEnv({ ...production, SENTRY_DSN: 'https://abc123@o0.ingest.us.sentry.io/4500' })).toThrow(
+      /SENTRY_DSN: must be an EU-region DSN/,
+    );
+  });
+});

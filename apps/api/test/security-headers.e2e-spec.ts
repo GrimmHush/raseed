@@ -49,7 +49,8 @@ describe('security headers and request logging (M7)', () => {
     expect(id).toMatch(UUID_RE);
     const logged = lines.join('\n');
     expect(logged).toContain(id);
-    expect(logged).toContain('POST /__probe/boom');
+    expect(logged).toContain('"method":"POST"');
+    expect(logged).toContain('"path":"/__probe/boom"');
     for (const secret of ['SECRET-TOKEN-VALUE', 'hunter2-SECRET', 'person@example.com']) expect(logged).not.toContain(secret);
   });
 
@@ -66,7 +67,8 @@ describe('security headers and request logging (M7)', () => {
     }
     expect(res.status).toBe(500);
     const logged = lines.join('\n');
-    expect(logged).toContain('POST /__probe/boom');
+    expect(logged).toContain('"method":"POST"');
+    expect(logged).toContain('"path":"/__probe/boom"');
     expect(logged).not.toContain('a@b.c');
     expect(logged).not.toContain('token=x');
   });

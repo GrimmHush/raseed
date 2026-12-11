@@ -11,9 +11,17 @@
 #   A. "roles exist": back up the source, restore into a scratch database on the same cluster (the
 #      four raseed_* roles already exist cluster-wide), compare every public table's row count, and
 #      compare the RLS flags, policies and grants with the source.
+#      restore.sh creates raseed_backup when it is missing (dropped again on exit if this run made it).
 #   B. "roles missing": start a throwaway postgres:16 container (no raseed_* roles), restore the same
 #      dump into it. restore.sh must refuse without passwords, then provision the roles and restore;
 #      the same comparison runs against that copy.
+#
+# Role assertions for both copies: the four app roles are non-superuser and NOBYPASSRLS; raseed_backup
+# is BYPASSRLS, NOSUPERUSER, and holds SELECT on every table and sequence and nothing else. The local
+# source has no grants to raseed_backup (like any dump taken before M9), so the dump carries none: the
+# grants come from restore.sh re-running docker/provision-backup-role.sql after pg_restore. The grant
+# comparison with the source therefore leaves raseed_backup's entries out (rls_except_backup);
+# scripts/ops-job-test.sh carries real grants through a dump and compares them exactly.
 #
 # Exits non-zero on the first difference. It never drops or alters the source or raseed_test.
 set -euo pipefail
@@ -22,6 +30,8 @@ cd "$(dirname "$0")/.."
 here=$PWD
 # shellcheck source=lib/pg-docker.sh
 . "$here/scripts/lib/pg-docker.sh"
+# shellcheck source=lib/pg-compare.sh
+. "$here/scripts/lib/pg-compare.sh"
 
 step() { printf '\n==> %s\n' "$*"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -45,6 +55,7 @@ scratch="raseed_drill_${rand}"
 container="raseed-drill-pg-${rand}"
 WORK=$(mktemp -d)
 dump="$WORK/drill.dump"
+backup_preexisted=1 # until checked below; cleanup drops raseed_backup only when this run created it
 
 cleanup() {
   local status=$?
@@ -53,6 +64,12 @@ cleanup() {
   case "$scratch" in raseed_drill_*)
     pgrun "$(pg_with_db "$admin" postgres)" "psql \"\$DATABASE_URL\" -qc 'DROP DATABASE IF EXISTS $scratch WITH (FORCE)'" </dev/null >/dev/null 2>&1 || true ;;
   esac
+  # restore.sh creates raseed_backup (cluster-wide) when it is missing; drop it again only if this run
+  # created it. Its grants lived in the scratch database, dropped above.
+  if [ "$backup_preexisted" = 0 ]; then
+    pgrun "$(pg_with_db "$admin" postgres)" "psql \"\$DATABASE_URL\" -qc 'DROP ROLE IF EXISTS raseed_backup'" </dev/null >/dev/null 2>&1 \
+      || echo "WARNING: could not drop raseed_backup, which this drill created on the local cluster" >&2
+  fi
   docker rm -f "$container" >/dev/null 2>&1 || true
   rm -rf "$WORK"
   [ "$status" -eq 0 ] || echo "---- drill FAILED (exit $status) ----" >&2
@@ -60,26 +77,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# q <url> <sql>: one unaligned tuples-only query result on stdout.
-q() { pgrun "$1" "psql \"\$DATABASE_URL\" -v ON_ERROR_STOP=1 -tAc \"$2\"" </dev/null; }
-
-# Per-table exact row counts for every table in public, sorted: "table|count".
-COUNTS_SQL="SELECT format('SELECT %L, count(*) FROM public.%I', tablename, tablename) FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename"
-counts() {
-  pgrun "$1" 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -tA -c "SELECT string_agg(format('"'"'SELECT %L AS t, count(*) AS n FROM public.%I'"'"', tablename, tablename), '"'"' UNION ALL '"'"' ORDER BY tablename) FROM pg_tables WHERE schemaname = '"'"'public'"'"'" | psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -tA -f - | sort' </dev/null
-}
-# RLS flags, policy count and table ACL per public table.
-rls() {
-  q "$1" "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity, pg_get_userbyid(c.relowner), coalesce(c.relacl::text, ''), (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' ORDER BY c.relname"
-}
-
 # verify <label> <url>: compare a restored database with the source.
 verify() {
   local label=$1 url=$2
   counts "$url" >"$WORK/counts.$label"
   diff -u "$WORK/counts.source" "$WORK/counts.$label" >"$WORK/counts.diff" || { cat "$WORK/counts.diff" >&2; fail "[$label] per-table row counts differ from the source"; }
   pass "[$label] row counts match the source for all $(wc -l <"$WORK/counts.source" | tr -d ' ') public tables"
-  rls "$url" >"$WORK/rls.$label"
+  rls_except_backup "$url" >"$WORK/rls.$label"
   diff -u "$WORK/rls.source" "$WORK/rls.$label" >"$WORK/rls.diff" || { cat "$WORK/rls.diff" >&2; fail "[$label] RLS flags, policies or grants differ from the source"; }
   local unforced
   unforced=$(q "$url" "SELECT string_agg(relname, ',') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity AND NOT c.relforcerowsecurity")
@@ -90,14 +94,19 @@ verify() {
   pass "[$label] FORCE ROW LEVEL SECURITY on $forced tables; flags, policies and grants identical to the source"
   local roles
   roles=$(q "$url" "SELECT count(*) FROM pg_roles WHERE rolname IN ('raseed_owner','raseed_app','raseed_auth','raseed_platform') AND NOT rolsuper AND NOT rolbypassrls")
-  [ "$roles" = 4 ] || fail "[$label] expected 4 non-superuser NOBYPASSRLS raseed_* roles, found $roles"
-  pass "[$label] the four raseed_* roles exist, none superuser or BYPASSRLS"
+  [ "$roles" = 4 ] || fail "[$label] expected 4 non-superuser NOBYPASSRLS app roles, found $roles"
+  pass "[$label] the four app roles exist, none superuser or BYPASSRLS"
+  local backup
+  backup=$(backup_role_check "$url")
+  [ "$backup" = ok ] || fail "[$label] $backup"
+  pass "[$label] raseed_backup is BYPASSRLS, NOSUPERUSER, holds SELECT on every table and sequence and nothing else"
 }
 
 step "source: $src_db (read only)"
 q "$src_url" "SELECT 1" >/dev/null || fail "cannot connect to the source database"
+backup_preexisted=$(q "$src_url" "SELECT count(*) FROM pg_roles WHERE rolname = 'raseed_backup'")
 counts "$src_url" >"$WORK/counts.source"
-rls "$src_url" >"$WORK/rls.source"
+rls_except_backup "$src_url" >"$WORK/rls.source"
 [ -s "$WORK/counts.source" ] || fail "the source has no tables in public"
 
 step "backup.sh"
@@ -133,6 +142,7 @@ if env -u OWNER_PASSWORD -u APP_PASSWORD -u AUTH_PASSWORD -u PLATFORM_PASSWORD b
 fi
 grep -q 'PLATFORM_PASSWORD' "$WORK/refuse.err" || fail "restore.sh's refusal does not name the missing passwords: $(cat "$WORK/refuse.err")"
 [ "$(q "$fresh" "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")" = 0 ] || fail "the refused restore left tables behind"
+[ "$(q "$fresh" "SELECT count(*) FROM pg_roles WHERE rolname LIKE 'raseed\_%'")" = 0 ] || fail "the refused restore created roles"
 pass "[B] restore.sh refuses without the passwords and changes nothing"
 
 export OWNER_PASSWORD APP_PASSWORD AUTH_PASSWORD PLATFORM_PASSWORD
