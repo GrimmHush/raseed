@@ -35,7 +35,7 @@ In the note, name tenants by company id, never by company or person name.
   feature, data problems, planned maintenance), post an update by hand: Better Stack, Status pages, Raseed,
   Status updates, New. Say what is affected, what users should do, and when the next update will come.
   Never post a cause before you know it.
-- **WhatsApp to affected tenants.** Message each affected company's owner from the support number. Find
+- **WhatsApp to affected tenants.** Message each affected company's owner from the support number, +254 795 029 950. Find
   the tenants from the Sentry issue's `companyId` tag, or the API log lines' `companyId` for the failing
   route. Their contact is in the platform console (`https://raseedstock.com/platform`, the company page).
   Templates (the Arabic text needs a native review, D-029):
