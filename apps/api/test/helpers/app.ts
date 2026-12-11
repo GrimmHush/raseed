@@ -2,7 +2,6 @@ import type { INestApplication, ModuleMetadata } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Logger, PARAMS_PROVIDER_TOKEN } from 'nestjs-pino';
 import type { DestinationStream } from 'pino';
-import { getStorageToken, type ThrottlerStorageService } from '@nestjs/throttler';
 import { PrismaClient } from '@prisma/client';
 import { seedPlans } from '../../prisma/seed';
 import { AppModule } from '../../src/app.module';
@@ -81,19 +80,18 @@ export async function createTestApp(
 }
 
 /**
- * Empties the auth rate-limit buckets for this app (docs/DECISIONS.md D-008).
+ * Empties the rate-limit buckets (docs/DECISIONS.md D-008, D-085).
  *
  * The escape hatch for a suite that logs in more often than the configured limit
- * allows: the guard stays on and keeps counting, the tally just starts again. Each
- * createTestApp() gets its own in-memory ThrottlerStorageService, so counts do not
- * leak between suites; this is for repeated logins WITHIN one suite.
+ * allows: the guard stays on and keeps counting, the tally just starts again.
  *
- * Reaches into the default store's `storage` Map, which @nestjs/throttler exposes
- * as a public getter. Pending decrement timers are left alone: they look the key up
- * again and tolerate finding nothing.
+ * The buckets live in `rate_limit_buckets`, shared by every app on the test database
+ * (that is the point of the store), so this empties them for every app at once, and
+ * resetDb() empties them too. Truncated on the admin connection: raseed_auth, the
+ * store's role, holds no TRUNCATE. AWAIT it, or the next request races the truncate.
  */
-export function resetThrottle(ctx: TestApp): void {
-  (ctx.app.get<ThrottlerStorageService>(getStorageToken())).storage.clear();
+export async function resetThrottle(ctx: TestApp): Promise<void> {
+  await ctx.owner.$executeRawUnsafe('TRUNCATE TABLE rate_limit_buckets');
 }
 
 /**
@@ -104,9 +102,9 @@ export function resetThrottle(ctx: TestApp): void {
  */
 export async function resetDb(ctx: TestApp): Promise<void> {
   ctx.clock.reset();
-  // payment_events and platform_admins are platform-global: the cascade from companies does not
-  // reach them, so they are named here.
+  // payment_events, platform_admins, platform_audit_logs and rate_limit_buckets are platform-global: the cascade from
+  // companies does not reach them, so they are named here.
   await ctx.owner.$executeRawUnsafe(
-    'TRUNCATE TABLE password_reset_tokens, payment_attempts, payments, invoices, payment_events, platform_admins, audit_logs, sync_commands, import_jobs, field_definitions, asset_assignments, assets, project_item_settings, plan_lines, project_list_entries, edit_requests, movements, transfer_lines, transfers, item_balances, items, categories, users, projects, subscriptions, companies CASCADE',
+    'TRUNCATE TABLE platform_audit_logs, rate_limit_buckets, password_reset_tokens, payment_attempts, payments, invoices, payment_events, platform_admins, audit_logs, sync_commands, import_jobs, field_definitions, asset_assignments, assets, project_item_settings, plan_lines, project_list_entries, edit_requests, movements, transfer_lines, transfers, item_balances, items, categories, users, projects, subscriptions, companies CASCADE',
   );
 }

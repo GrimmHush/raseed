@@ -45,6 +45,8 @@ process.env.FAKE_PAYMENT_SECRET ??= 'test-fake-payment-secret-0123456789abcdef';
 // ---- Platform admin (docs/DECISIONS.md D-053) ----
 // Required at boot. A local .env sets its own; CI's .env block does too. This only fills a gap.
 process.env.PLATFORM_JWT_SECRET ??= 'test-platform-jwt-secret-0123456789abcdef';
+// M10 (R3): the TOTP-secret encryption key, a fixed non-secret value (base64 of 32 bytes).
+process.env.PLATFORM_MFA_KEY ??= 'cmFzZWVkLWRldi1vbmx5LW1mYS1rZXktMDAwMDAwMDA=';
 
 // ---- Email (M8 Task 11, R9) ----
 // The suite runs against the fake email provider, which records every message in memory. A spec that needs

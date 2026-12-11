@@ -22,12 +22,13 @@ export interface AuditEntry {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/** The position a page ended at, as an opaque (at, id) key: stable when newer rows arrive. */
-function encodeCursor(row: { at: Date; id: string }): string {
+/** The position a page ended at, as an opaque (at, id) key: stable when newer rows arrive. Also the platform audit's. */
+export function encodeCursor(row: { at: Date; id: string }): string {
   return Buffer.from(JSON.stringify([row.at.toISOString(), row.id])).toString('base64url');
 }
 
-function decodeCursor(cursor: string): { at: Date; id: string } {
+/** The (at, id) a cursor names; a malformed one is 422 VALIDATION_FAILED on `cursor`. */
+export function decodeCursor(cursor: string): { at: Date; id: string } {
   try {
     const [at, id] = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as unknown[];
     if (typeof at === 'string' && typeof id === 'string' && UUID.test(id)) {

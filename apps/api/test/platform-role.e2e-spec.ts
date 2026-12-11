@@ -7,7 +7,8 @@ import { PlatformDirectoryService } from '../src/platform/platform-directory.ser
  * D-055: the fourth database role, raseed_platform. It reads companies, subscriptions,
  * invoices, payments and payment_attempts ACROSS tenants through explicit platform_directory
  * policies, reads plans, and reads and writes the platform-global payment_events and
- * platform_admins. It writes no tenant table and holds nothing on any other table.
+ * platform_admins, and reads and appends to platform_audit_logs (M10 Task 5). It writes no tenant table and holds
+ * nothing on any other table.
  *
  * The role is opened here on its own URL rather than through PrismaService, whose field for it
  * may be named only in src/platform/platform-directory.service.ts (root .eslintrc.cjs).
@@ -109,7 +110,7 @@ describe('raseed_platform (D-055)', () => {
       }
     });
 
-    it('holds no privilege outside its eight tables (catalog)', async () => {
+    it('holds no privilege outside its nine tables (catalog)', async () => {
       const rows = await ctx.owner.$queryRaw<{ relname: string }[]>`
         SELECT c.relname::text AS relname
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -121,7 +122,7 @@ describe('raseed_platform (D-055)', () => {
             OR has_table_privilege('raseed_platform', c.oid, 'TRUNCATE'))
         ORDER BY 1`;
       expect(rows.map((r) => r.relname)).toEqual(
-        ['companies', 'invoices', 'payment_attempts', 'payment_events', 'payments', 'plans', 'platform_admins', 'subscriptions'],
+        ['companies', 'invoices', 'payment_attempts', 'payment_events', 'payments', 'plans', 'platform_admins', 'platform_audit_logs', 'subscriptions'],
       );
     });
 

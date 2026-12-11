@@ -33,18 +33,21 @@ module.exports = {
       rules: { 'no-console': 'off' },
     },
     {
-      // The sole legitimate consumer of unsafeCrossTenantAuth (D-003). Six call sites (M8 Task 11 added 5 and 6), each
-      // marked and audited. src/prisma/prisma.service.ts is NOT exempted as a file: the uses
+      // The two legitimate consumers of unsafeCrossTenantAuth (D-003, Ruling M10-h), ten call sites in
+      // all, each marked and audited: src/auth/auth.service.ts has six ("cross-tenant call N of 6"; M8
+      // Task 11 added 5 and 6), and src/auth/pg-throttler.storage.ts, the shared rate-limit store
+      // (D-085), has four ("rate-limit call N of 4"), on rate_limit_buckets only.
+      // src/prisma/prisma.service.ts is NOT exempted as a file: the uses
       // the declaring class cannot avoid carry their own eslint-disable-next-line, so each
       // one stays visible and another could not be added there by accident either.
       // The platform client stays banned here.
-      files: ['src/auth/auth.service.ts'],
+      files: ['src/auth/auth.service.ts', 'src/auth/pg-throttler.storage.ts'],
       rules: { 'no-restricted-syntax': crossTenantRuleWithout('unsafeCrossTenantAuth') },
     },
     {
-      // The sole legitimate consumer of unsafeCrossTenantPlatform (D-055). Eight call sites since
-      // D-053 (the platform-admin console), each marked "N of 8" and audited. The auth client stays
-      // banned here.
+      // The sole legitimate consumer of unsafeCrossTenantPlatform (D-055). Seventeen call sites since
+      // M10 Task 7 (platform-admin MFA), each marked "cross-tenant call N of 17" and audited.
+      // The auth client stays banned here.
       files: ['src/platform/platform-directory.service.ts'],
       rules: { 'no-restricted-syntax': crossTenantRuleWithout('unsafeCrossTenantPlatform') },
     },

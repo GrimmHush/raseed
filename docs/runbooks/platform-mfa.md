@@ -1,0 +1,117 @@
+# Runbook: platform-admin two-step sign-in (MFA)
+
+Since M10 every platform admin signs in with a password **and** a 6-digit code from an authenticator app
+(Google Authenticator, 1Password, Authy, Microsoft Authenticator, or any app that reads a TOTP QR code).
+There is no way to switch this off (Rulings M10-a, M10-b). Tenant users are not affected.
+
+## 1. Enrolling, right after the release
+
+Enrolment happens at the next sign-in; nothing is pre-provisioned (Ruling M10-b). Until an admin has
+enrolled, anyone who holds that admin's password could enrol first, so **the owner signs in and enrols
+both admins as soon as the release is live.**
+
+1. Go to `https://raseedstock.com/platform` and sign in with the email and password.
+2. The console shows a QR code and the same secret as text, in groups of four. Scan the QR code with the
+   authenticator app, or type the secret in.
+3. Enter the 6-digit code the app shows. The console signs in and shows **ten recovery codes, once**.
+4. Store the recovery codes **offline**, the way the backup `age` key is kept: printed or written down,
+   in the same safe place, never in a chat, a ticket, an email or a cloud note. Each one works once.
+5. Sign out and sign in again: this time the console asks only for a code. That proves the enrolment.
+
+Each admin enrols their own device. Do not share one authenticator between two admins.
+
+## 2. Signing in with a recovery code (phone lost or app wiped)
+
+1. Sign in with the email and password as usual.
+2. On the code screen choose **Use a recovery code** and type one of the ten (the hyphen and the case do
+   not matter).
+3. Before the console opens, it says how many codes are left (and, at 3 or fewer, advises the reset in
+   section 3). Choose **Continue**. That code can never be used again.
+4. Then reset the authenticator (section 3) and enrol the new device, which also issues ten fresh codes.
+   Do not keep signing in on recovery codes.
+
+## 3. Resetting an admin's MFA from the command line
+
+Use this when an admin has lost both the device and the recovery codes, when the codes may have been seen
+by someone else, or to **unlock an admin who is being kept locked out**. The reset also clears the admin's
+failed sign-in count (Ruling R8): ten failures in 15 minutes, passwords and codes counted together, answer
+"Too many attempts" until the window ends or this reset runs.
+
+What the reset does:
+- clears the authenticator secret, any enrolment in progress and every recovery code;
+- ends every session the admin has (their tokens stop working at once);
+- clears their failed sign-in count;
+- with `PLATFORM_ADMIN_PASSWORD` set, also replaces the admin's password in the same statement (below);
+- writes a `PLATFORM_MFA_RESET` row to the platform audit trail (no admin as actor, `via: cli`, the
+  reset admin's id, and `passwordChanged`).
+
+It needs production database access, so it runs only **with the owner's go**, by someone with Railway access.
+In production the command runs in the api container, where every variable is already set and the
+database is reachable on the private network (as `create-platform-admin`, `docs/DEPLOY-RAILWAY.md`
+section 6, including the one-time `railway ssh` setup):
+
+```bash
+railway ssh --service api -- node dist/scripts/reset-platform-mfa.js --email ops@example.com
+```
+
+(`railway run pnpm --filter @raseed/api platform:reset-mfa --email ops@example.com` runs the same thing
+from a workstation with production's variables, but the database URLs name the private host
+`postgres.railway.internal`, which a workstation cannot reach; use `railway ssh`.)
+
+On a local or staging stack: `pnpm --filter @raseed/api platform:reset-mfa --email ops@example.com`, or
+`docker compose -f docker-compose.staging.yml -p raseed-staging run --rm --no-deps -T api node dist/scripts/reset-platform-mfa.js --email …`.
+
+It prints `platform admin MFA reset: <email> (<id>)`. An unknown email exits 1 and changes nothing.
+
+**A new password in the same reset.** Set `PLATFORM_ADMIN_PASSWORD` for that one command only, never as a
+service variable (a variable left set would replace the password on every later reset), exactly as
+`create-platform-admin` takes it: from the environment, never as an argument. The password must be 12 to 128
+characters, and it gets the same breached-password check as `create-platform-admin` (production runs with
+`BREACHED_PASSWORD_CHECK=hibp`). A password that is too short or found in a breach exits 1 with nothing
+changed: not the password, not the authenticator, not the sessions. On success it prints `, password replaced`.
+
+```bash
+railway ssh --service api -- sh -c "PLATFORM_ADMIN_PASSWORD='…' node dist/scripts/reset-platform-mfa.js --email ops@example.com"
+```
+
+Locally or on staging: `PLATFORM_ADMIN_PASSWORD='…' pnpm --filter @raseed/api platform:reset-mfa --email …`. Hand
+the new password to the admin out of band, and have them sign in and enrol at once.
+
+Then the admin signs in with the password, is asked to enrol, and follows section 1 (new QR code, new
+recovery codes, stored offline).
+
+**If the reset was not asked for by the admin** (a takeover is suspected): replace the admin's password in
+the same reset (`PLATFORM_ADMIN_PASSWORD`, above), check the platform audit trail (`/platform`, Audit) for
+sign-ins and actions you do not recognise, and follow `docs/runbooks/incident.md`.
+
+**Deactivating an admin instead.** An admin who should no longer have access (someone who left, or an
+account you cannot trust at all) is deactivated, not deleted: an admin with audit rows cannot be deleted
+(D-087). There is no admin-maintenance command yet (planned for M11), so until then deactivation is a SQL
+statement the owner runs, **only with the owner's go**, as the Postgres superuser, the way every other
+production SQL step is run: `railway connect postgres` (or `psql` through the TCP proxy, `docs/DEPLOY-RAILWAY.md`
+section 2).
+
+```sql
+UPDATE platform_admins SET active = false, "sessionVersion" = "sessionVersion" + 1 WHERE email = '...';
+```
+
+It must report `UPDATE 1`. The session bump ends every token the admin holds at once; an inactive admin's
+sign-in is refused and audited as failed. Reactivating is the same statement with `active = true`, followed by
+a reset (above) so they enrol again.
+
+## 4. PLATFORM_MFA_KEY
+
+The authenticator secrets are stored encrypted under `PLATFORM_MFA_KEY` (base64 of 32 random bytes; the API
+refuses to boot in production without it). If the key is lost or rotated, no stored secret can be read
+back, so every admin must be reset (section 3) and re-enrol. See `docs/runbooks/credential-rotation.md`.
+
+## 5. Staging
+
+`scripts/staging-smoke.sh` and the first run of `scripts/staging-up.sh` create a fresh platform admin and
+run `pilot:load` with `PILOT_PLATFORM_ENROL=1`, so the loader enrols that throwaway admin through the API to
+record the activation payments; it keeps neither the secret nor the recovery codes. To use that admin in the
+staging console, reset it (section 3, staging command) and enrol your own device.
+
+Without `PILOT_PLATFORM_ENROL=1` the loader never enrols: an un-enrolled admin stops it with
+`PILOT_PLATFORM_MFA_ENROLL_REQUIRED` before any write. Never set it for a real admin, and never against
+production: enrol in the console first and record the activation payments there.

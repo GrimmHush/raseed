@@ -20,11 +20,13 @@ import {
 import { BillingService } from '../src/billing/billing.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { PasswordService } from '../src/auth/password.service';
+import { OffChecker } from '../src/auth/breached-password/breached-password.checker';
 import { resetEnvCache } from '../src/config/env';
 import { PlatformDirectoryService } from '../src/platform/platform-directory.service';
 import { createPlatformAdmin } from '../scripts/create-platform-admin';
 import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
 import { pgRejection } from './helpers/pg-error';
+import { platformLogin } from './helpers/platform';
 
 const PASSWORD = 'correct horse battery';
 const ADMIN_EMAIL = 'ops@raseed.test';
@@ -48,7 +50,7 @@ describe('platform admin (D-053)', () => {
   const bearer = (r: request.Test, token: string) => r.set('Authorization', `Bearer ${token}`);
 
   const login = (email = ADMIN_EMAIL, password = ADMIN_PASSWORD) => http().post('/platform/auth/login').send({ email, password });
-  const adminToken = async () => platformLoginResultSchema.parse((await login().expect(200)).body).accessToken;
+  const adminToken = async () => (await platformLogin(ctx, ADMIN_EMAIL, ADMIN_PASSWORD)).accessToken;
 
   const signup = async (companyName: string, email: string) => {
     const res = await http().post('/auth/signup').send({ companyName, name: 'Founder', email, password: PASSWORD, locale: 'en' }).expect(201);
@@ -64,7 +66,7 @@ describe('platform admin (D-053)', () => {
 
   beforeEach(async () => {
     await resetDb(ctx);
-    resetThrottle(ctx);
+    await resetThrottle(ctx);
     ctx.clock.set(T0);
     const admin = await ctx.owner.platformAdmin.create({
       data: { email: ADMIN_EMAIL, name: 'Ops', passwordHash: await passwords.hash(ADMIN_PASSWORD) },
@@ -74,14 +76,24 @@ describe('platform admin (D-053)', () => {
   });
 
   describe('login', () => {
-    it('returns a one-hour platform token with aud raseed-platform and no refresh cookie', async () => {
+    it('the password step answers with a five-minute MFA token, never a full token, and no cookie (M10 gap 7)', async () => {
       const res = await login().expect(200);
+      expect(res.headers['set-cookie']).toBeUndefined();
       const body = platformLoginResultSchema.parse(res.body);
+      expect(body.status).toBe('MFA_ENROLL_REQUIRED');
+      expect(res.body).not.toHaveProperty('accessToken');
+      const claims = new JwtService().decode(body.mfaToken) as Record<string, unknown>;
+      expect(claims).toMatchObject({ sub: adminId, aud: 'raseed-platform-mfa', sv: 0, stage: 'enroll' });
+      expect((claims.exp as number) - (claims.iat as number)).toBe(300);
+    });
+
+    it('after the second factor: a one-hour platform token with aud raseed-platform', async () => {
+      const body = await platformLogin(ctx, ADMIN_EMAIL, ADMIN_PASSWORD);
       expect(body.admin).toEqual({ id: adminId, email: ADMIN_EMAIL, name: 'Ops' });
       expect(body.expiresIn).toBe(PLATFORM_TOKEN_TTL_SECONDS);
-      expect(res.headers['set-cookie']).toBeUndefined();
       const claims = new JwtService().decode(body.accessToken) as Record<string, unknown>;
-      expect(claims).toMatchObject({ sub: adminId, aud: 'raseed-platform', sv: 0 });
+      // sv 1: completing the enrolment bumped sessionVersion.
+      expect(claims).toMatchObject({ sub: adminId, aud: 'raseed-platform', sv: 1 });
       expect((claims.exp as number) - (claims.iat as number)).toBe(3_600);
       // Not signed with the tenant secret.
       expect(() => new JwtService().verify(body.accessToken, { secret: process.env.JWT_ACCESS_SECRET! })).toThrow();
@@ -120,7 +132,7 @@ describe('platform admin (D-053)', () => {
       } finally {
         process.env.AUTH_LOGIN_RATE_LIMIT = saved;
         resetEnvCache();
-        resetThrottle(ctx);
+        await resetThrottle(ctx);
       }
     });
   });
@@ -159,7 +171,7 @@ describe('platform admin (D-053)', () => {
     it('a token is refused once the admin is deactivated or its sessionVersion moves', async () => {
       const token = await adminToken();
       await bearer(http().get('/platform/companies'), token).expect(200);
-      await ctx.owner.platformAdmin.update({ where: { id: adminId }, data: { sessionVersion: 1 } });
+      await ctx.owner.platformAdmin.update({ where: { id: adminId }, data: { sessionVersion: { increment: 1 } } });
       await bearer(http().get('/platform/companies'), token).expect(401);
       const fresh = await adminToken();
       await bearer(http().get('/platform/companies'), fresh).expect(200);
@@ -424,12 +436,12 @@ describe('platform admin (D-053)', () => {
   describe('create-admin script', () => {
     it('creates an admin through PlatformDirectoryService, and refuses a duplicate email', async () => {
       const directory = ctx.app.get(PlatformDirectoryService);
-      const created = await createPlatformAdmin({ email: 'New@Raseed.test', name: 'New Admin', password: 'a long admin passphrase' }, { directory, passwords });
+      const created = await createPlatformAdmin({ email: 'New@Raseed.test', name: 'New Admin', password: 'a long admin passphrase' }, { directory, passwords, breached: new OffChecker() });
       const row = await ctx.owner.platformAdmin.findUniqueOrThrow({ where: { id: created.id } });
       expect(row).toMatchObject({ email: 'new@raseed.test', name: 'New Admin', active: true, sessionVersion: 0 });
       expect(row.passwordHash.startsWith('$argon2id$')).toBe(true);
       await expect(
-        createPlatformAdmin({ email: 'new@raseed.test', name: 'Again', password: 'a long admin passphrase' }, { directory, passwords }),
+        createPlatformAdmin({ email: 'new@raseed.test', name: 'Again', password: 'a long admin passphrase' }, { directory, passwords, breached: new OffChecker() }),
       ).rejects.toThrow(/already exists/);
       expect(await ctx.owner.platformAdmin.count({ where: { email: 'new@raseed.test' } })).toBe(1);
       // The new admin can sign in.
@@ -438,7 +450,7 @@ describe('platform admin (D-053)', () => {
 
     it('refuses a short password', async () => {
       const directory = ctx.app.get(PlatformDirectoryService);
-      await expect(createPlatformAdmin({ email: 'short@raseed.test', name: 'Short', password: 'short' }, { directory, passwords })).rejects.toThrow();
+      await expect(createPlatformAdmin({ email: 'short@raseed.test', name: 'Short', password: 'short' }, { directory, passwords, breached: new OffChecker() })).rejects.toThrow();
       expect(await ctx.owner.platformAdmin.count({ where: { email: 'short@raseed.test' } })).toBe(0);
     });
 

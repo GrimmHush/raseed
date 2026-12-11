@@ -39,6 +39,9 @@ export function buildPinoHttpOptions(env: Pick<Env, 'NODE_ENV' | 'LOG_LEVEL'>, s
     pinoHttp: {
       level: env.LOG_LEVEL ?? (env.NODE_ENV === 'test' ? 'silent' : 'info'),
       stream,
+      // Railway reads a string level; pino's numeric `40` shows as `info` there, so a level filter misses
+      // warnings and errors. The Nest Logger shares this pino instance, so app log lines get the label too.
+      formatters: { level: (label) => ({ level: label }) },
       genReqId: (req) => (req as LoggedRequest).requestId ?? 'no-request-id',
       customProps: (req) => {
         const { auth } = req as LoggedRequest;

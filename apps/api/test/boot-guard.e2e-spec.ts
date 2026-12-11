@@ -282,6 +282,7 @@ describe('error tracking boot guard (M9)', () => {
     JWT_ACCESS_SECRET: 'a'.repeat(40),
     JWT_REFRESH_SECRET: 'b'.repeat(40),
     PLATFORM_JWT_SECRET: 'c'.repeat(40),
+    PLATFORM_MFA_KEY: Buffer.alloc(32, 7).toString('base64'),
     PAYMENT_PROVIDER: undefined,
     FAKE_PAYMENT_SECRET: undefined,
     EMAIL_PROVIDER: undefined,

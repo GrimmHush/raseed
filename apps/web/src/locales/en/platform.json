@@ -7,11 +7,48 @@
     "submit": "Sign in",
     "expired": "Your session ended. Sign in again."
   },
+  "mfa": {
+    "verify": {
+      "title": "Two-step verification",
+      "subtitle": "Enter the 6-digit code from your authenticator app.",
+      "recoverySubtitle": "Enter one of your saved recovery codes. Each code works once.",
+      "code": "Authentication code",
+      "recoveryCode": "Recovery code",
+      "useRecovery": "Use a recovery code",
+      "useCode": "Use a code from the app",
+      "submit": "Verify"
+    },
+    "enroll": {
+      "title": "Set up two-step verification",
+      "subtitle": "Platform sign-in needs an authenticator app. Scan this QR code with it, or type the setup key in by hand.",
+      "qrAlt": "QR code for your authenticator app",
+      "secret": "Setup key",
+      "code": "Code from the app",
+      "codeHint": "Enter the 6-digit code the app shows.",
+      "submit": "Confirm"
+    },
+    "recovery": {
+      "title": "Save your recovery codes",
+      "subtitle": "If you lose your authenticator, each of these 10 codes signs you in once. They are shown only now: store them somewhere safe.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "saved": "I have saved them"
+    },
+    "recoveryUsed": {
+      "title": "Signed in with a recovery code",
+      "remaining_one": "That code is now spent. {{count}} recovery code is left.",
+      "remaining_other": "That code is now spent. {{count}} recovery codes are left.",
+      "low": "Only a few codes are left. Have your authenticator reset with the command-line reset (platform:reset-mfa) and enrol again: that issues 10 new codes.",
+      "continue": "Continue"
+    },
+    "back": "Back to sign-in"
+  },
   "nav": {
     "title": "Platform console",
     "companies": "Companies",
     "signOut": "Sign out",
-    "back": "Back to companies"
+    "back": "Back to companies",
+    "audit": "Sign-ins and actions"
   },
   "status": {
     "TRIALING": "Trialing",
@@ -124,6 +161,33 @@
       "resetBody": "This lets the company be given its one export again. Do it only when the first file was lost.",
       "resetConfirm": "Allow another export",
       "resetDone": "The export can be provided again."
+    }
+  },
+  "audit": {
+    "title": "Sign-ins and actions",
+    "hint": "Every platform sign-in, failed sign-in and console action, newest first. Times are in this browser's time zone.",
+    "empty": "Nothing recorded yet.",
+    "more": "Load more",
+    "unknownAdmin": "No matching admin",
+    "col": {
+      "time": "Time",
+      "admin": "Admin",
+      "action": "Action",
+      "company": "Company",
+      "ip": "IP address"
+    },
+    "actions": {
+      "PLATFORM_SIGNED_IN": "Signed in",
+      "PLATFORM_SIGN_IN_FAILED": "Sign-in failed",
+      "PLATFORM_MFA_ENROLLED": "Two-step verification set up",
+      "PLATFORM_MFA_FAILED": "Two-step verification failed",
+      "PLATFORM_RECOVERY_CODE_USED": "Recovery code used",
+      "PLATFORM_MFA_RESET": "Two-step verification reset",
+      "COMPANY_VIEWED": "Company viewed",
+      "PAYMENT_RECORDED": "Payment recorded",
+      "SETUP_FEE_RECORDED": "Setup fee recorded",
+      "EXPORT_SERVED": "Export downloaded",
+      "EXPORT_RESET": "Export allowed again"
     }
   }
 }

@@ -3,7 +3,8 @@
 ## Passwords [v1]
 - [ ] argon2id with parameters tuned to roughly 250 to 500ms on production hardware
 - [ ] Minimum length 8 (12 recommended for MANAGEMENT); no composition rules; maximum length at least 64
-- [ ] Checked against breached-password list (HIBP k-anonymity API or local top list)
+- [x] Checked against breached-password list (HIBP k-anonymity API or local top list)
+  - M10 evidence (`2ccf0d2`, D-089, Ruling M10-f): `src/auth/breached-password/` asks the HIBP range API with a 5-character SHA-1 prefix and `Add-Padding`; a hit refuses with 400 `PASSWORD_BREACHED` on signup, change, reset and platform-admin creation, never on login, never for server-generated temporary passwords. Fail-open with a 3 s timeout (one `warn` line, no password or hash). `BREACHED_PASSWORD_CHECK` defaults to `hibp` in production. Tests: `test/breached-password.e2e-spec.ts` (only the prefix is sent; fail-open; login never asks), `breached-password.checker.test.ts`. Existing passwords are not re-checked.
 - [ ] Passwords never logged, never returned, never in error messages
 - [ ] Constant-time comparison for any token or secret
 - [x] Every user can change their own password (current password required); other sessions invalidated and the user notified *(added 2026-12-10, partner feedback)*
@@ -15,7 +16,9 @@
 - [ ] Login with email or phone; phone normalized to E.164 (+254...)
 - [ ] Generic error ("Invalid credentials") without revealing whether the account exists
 - [ ] Rate limiting per IP and per account with progressive delay; temporary lockout with notification
+  - M10 evidence, partly done (`db5fd64`, `069e93a`, `24a07f2`, D-085, D-086, Ruling M10-d): the per-IP buckets now live in Postgres and are shared by every instance (`test/pg-throttler-storage.e2e-spec.ts`, `test/auth-throttle.e2e-spec.ts`). A per-account limit of 10 failures per 15 minutes answers 429 `RATE_LIMITED` for known and unknown identifiers alike, reserved before the verify so a parallel burst cannot outrun it, with no plaintext identifier in the key (`test/auth-account-lock.e2e-spec.ts`, `account-lock.service.test.ts`). **Still open:** the delay is a fixed window, not progressive, and nobody is notified of a lockout.
 - [ ] Login events audited (success, failure, lockout) with IP and device
+  - M10 evidence, platform admins only (`0c49259`, D-087): sign-in, failed sign-in and MFA events are rows in `platform_audit_logs` with the IP and request id (`test/platform-audit.e2e-spec.ts`). A lockout (429) writes no row. **Still open:** tenant-user login events were not changed in M10.
 - [ ] Inactive users and users of archived projects cannot log in
 
 ## Tokens [v1]
@@ -52,7 +55,9 @@
 
 ## Two-factor authentication
 - [ ] TOTP 2FA available for all users, strongly encouraged for MANAGEMENT and required for platform admin
-- [ ] Recovery codes generated and stored hashed
+  - M10 evidence, platform admins done, **TENANT USERS STILL OPEN** (`ead42a1`, `1c834b3`, `dd47624`, `ed503b4`, `eebb7b8`, `13f3000`, D-088, Rulings M10-a to M10-c): TOTP is mandatory for platform admins, enrolled at the next sign-in. Tests: `test/platform-mfa.e2e-spec.ts` (enrolment, replay, parallel races, shared budget, CLI reset as a real process, no secret in the logs), `src/platform/mfa/*.test.ts`, `PlatformMfa.test.tsx`, browser `e2e/platform-mfa.spec.ts`. Tenant-user TOTP is deferred to a later milestone: it touches offline login and the single active device rule (M10-a).
+- [x] Recovery codes generated and stored hashed (platform admins only)
+  - M10 evidence, platform admins (`ead42a1`, `dd47624`, D-088): 10 single-use codes at enrolment, shown once, stored as sha256, spent by one conditional UPDATE (case and hyphen ignored). Tests: `src/platform/mfa/recovery-codes.test.ts`, `test/platform-mfa.e2e-spec.ts` ("recovery codes": once only; two parallel spends of one code let exactly one through). Tenant users have no recovery codes because they have no 2FA yet.
 - [ ] Passkeys (WebAuthn) considered for a later version
 
 ## CSRF and cookies [v1]
@@ -60,7 +65,8 @@
 - [ ] Cookies: `Secure`, `HttpOnly`, `SameSite=Lax` or `Strict`, `__Host-` prefix where possible
 
 ## Platform admin
-- [ ] Separate admin auth with mandatory 2FA, IP allowlist if practical
+- [x] Separate admin auth with mandatory 2FA, IP allowlist if practical
+  - M10 evidence (`dd47624`, `eebb7b8`, D-088): `POST /platform/auth/login` never returns a token; the sign-in finishes at `/platform/auth/mfa/enroll/confirm` or `/mfa/verify` with a TOTP or recovery code (`test/platform-mfa.e2e-spec.ts`; the web console `PlatformMfa.tsx`). The authenticator secret is AES-256-GCM under `PLATFORM_MFA_KEY`, and production refuses to boot without it (`src/config/env.test.ts`, `test/boot-guard.e2e-spec.ts`). Lost device: a recovery code, or `platform:reset-mfa` (`docs/runbooks/platform-mfa.md`). **No IP allowlist:** not built, judged not practical (two admins on changing addresses, and a wrong list would lock the owners out of production), which is what the "if practical" clause allows.
 - [ ] Impersonation (if added) requires a reason, is time-limited, visible to the tenant in the audit log
 
 ## Verify before done
@@ -70,3 +76,4 @@
 - [ ] Manual check: access token absent from localStorage and sessionStorage
 - [ ] Cookie attributes screenshot from DevTools
 - [ ] Rate limit test output
+  - M10 note: the specs that produce it are `test/auth-throttle.e2e-spec.ts`, `test/auth-account-lock.e2e-spec.ts` and `test/pg-throttler-storage.e2e-spec.ts`; their CI output is the evidence once the branch runs. Not ticked until that run is attached.

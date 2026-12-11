@@ -12,3 +12,45 @@ describe('PlatformDirectoryService.findAdminSession (M7)', () => {
     expect(select).not.toHaveProperty('passwordHash');
   });
 });
+
+describe('PlatformDirectoryService.recordPlatformAudit (M10 Task 5)', () => {
+  // Held in constants: the web's tenant audit-label scanner reads every quoted code after an `action:` key.
+  const FAILED = 'PLATFORM_SIGN_IN_FAILED' as const;
+  const SIGNED_IN = 'PLATFORM_SIGNED_IN' as const;
+
+  it('is best-effort (D-009): a failed insert is logged at error and never thrown', async () => {
+    const create = jest.fn().mockRejectedValue(new Error('audit store down'));
+    const prisma = { unsafeCrossTenantPlatform: { platformAuditLog: { create } } } as unknown as PrismaService;
+    const directory = new PlatformDirectoryService(prisma);
+    const error = jest.spyOn((directory as unknown as { logger: { error: (o: unknown) => void } }).logger, 'error').mockImplementation(() => undefined);
+    await expect(directory.recordPlatformAudit({ platformAdminId: null, action: FAILED, ip: '203.0.113.7' })).resolves.toBeUndefined();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalledWith(
+      expect.objectContaining({ msg: 'platform audit write failed', action: FAILED, err: expect.stringContaining('audit store down') }),
+    );
+  });
+
+  it("logs a Prisma error through safeTrace: its class and code, never the call's argument values (final review M1)", async () => {
+    const prismaError = Object.assign(new Error('Invalid `create()` invocation: data: { ip: "203.0.113.99" }'), {
+      name: 'PrismaClientKnownRequestError',
+      code: 'P2003',
+    });
+    const create = jest.fn().mockRejectedValue(prismaError);
+    const prisma = { unsafeCrossTenantPlatform: { platformAuditLog: { create } } } as unknown as PrismaService;
+    const directory = new PlatformDirectoryService(prisma);
+    const error = jest.spyOn((directory as unknown as { logger: { error: (o: unknown) => void } }).logger, 'error').mockImplementation(() => undefined);
+    await directory.recordPlatformAudit({ platformAdminId: null, action: FAILED, ip: '203.0.113.99' });
+    const logged = (error.mock.calls[0]![0] as { err: string }).err;
+    expect(logged).toContain('PrismaClientKnownRequestError code=P2003');
+    expect(logged).not.toContain('203.0.113.99');
+  });
+
+  it('writes the row as given, with absent optionals stored as null', async () => {
+    const create = jest.fn().mockResolvedValue({ id: 'x' });
+    const prisma = { unsafeCrossTenantPlatform: { platformAuditLog: { create } } } as unknown as PrismaService;
+    await new PlatformDirectoryService(prisma).recordPlatformAudit({ platformAdminId: 'a', action: SIGNED_IN });
+    expect((create.mock.calls[0]![0] as { data: object }).data).toEqual({
+      platformAdminId: 'a', action: SIGNED_IN, companyId: null, details: undefined, ip: null, requestId: null,
+    });
+  });
+});

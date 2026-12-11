@@ -161,7 +161,8 @@ step "pilot:migrate on the host (reads docs/source, writes out/pilot)"
 pnpm --filter @raseed/api pilot:migrate
 
 step "pilot:load through the web origin ($WEB/api)"
-pnpm --filter @raseed/api pilot:load --url "$WEB/api" --company "$PILOT_COMPANY"
+# The smoke's admin is a throwaway created above: the loader may enrol it (final review I1).
+PILOT_PLATFORM_ENROL=1 pnpm --filter @raseed/api pilot:load --url "$WEB/api" --company "$PILOT_COMPANY"
 pass "pilot loaded through $WEB/api"
 
 # ---- 6. client IP through Caddy (TRUST_PROXY=2; curl plays Railway's edge) ----

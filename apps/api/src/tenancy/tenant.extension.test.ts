@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { ERROR_CODES } from '@raseed/shared';
 import { buildTenantArgs } from './tenant.extension';
-import { GLOBAL_MODELS, TENANT_MODELS } from './tenant-models';
+import { GLOBAL_MODELS, GLOBAL_MODELS_WITH_COMPANY_ID, TENANT_MODELS } from './tenant-models';
 
 const COMPANY = '11111111-1111-1111-1111-111111111111';
 
@@ -82,8 +82,15 @@ describe('TENANT_MODELS registry', () => {
     const missing = Prisma.dmmf.datamodel.models
       .filter((m) => m.fields.some((f) => f.name === 'companyId'))
       .map((m) => m.name)
-      .filter((name) => !(name in TENANT_MODELS));
+      .filter((name) => !(name in TENANT_MODELS) && !GLOBAL_MODELS_WITH_COMPANY_ID.includes(name));
     expect(missing).toEqual([]);
+  });
+
+  it('exempts a companyId model from the guard above only when it is also explicitly global', () => {
+    for (const name of GLOBAL_MODELS_WITH_COMPANY_ID) {
+      expect(GLOBAL_MODELS).toContain(name);
+      expect(name in TENANT_MODELS).toBe(false);
+    }
   });
 
   it('registers the M2 tables on companyId', () => {
