@@ -86,9 +86,14 @@ export const verifyEmailSchema = z.object({ token: z.string().min(20).max(100) }
 
 export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
 
-/** What POST /auth/verify-email answers. */
+/**
+ * What POST /auth/verify-email answers. `trialRestored` is true only when this verification moved the signup
+ * owner's trial to creation + 7 days and that end is still ahead (Ruling M11-a); false for an already-verified
+ * user, a user who is not the signup owner, a company that has paid, or a verification past creation + 7 days.
+ */
 export interface VerifyEmailResult {
   verified: true;
+  trialRestored: boolean;
 }
 
 /** M8 Task 9: what POST /users/:id/reset-password answers, once. The password is never stored in clear, logged or audited. */

@@ -128,13 +128,13 @@ describe('email verification and the trial length (M11 Task 4)', () => {
   });
 
   describe('POST /auth/verify-email', () => {
-    it('on day 2: 200 { verified: true }, the trial ends at creation + 7 days, TRIALING; audited by ids only', async () => {
+    it('on day 2: 200 { verified: true, trialRestored: true }, the trial ends at creation + 7 days, TRIALING; audited by ids only', async () => {
       const token = lastToken();
       // Day 2, inside the signup link's 48 hours.
       const DAY_2 = T0.getTime() + 1.5 * DAY_MS;
       ctx.clock.set(new Date(DAY_2));
       const res = await verify(token).expect(200);
-      expect(res.body).toEqual({ verified: true });
+      expect(res.body).toEqual({ verified: true, trialRestored: true });
       // Never a session.
       expect(res.headers['set-cookie']).toBeUndefined();
 
@@ -167,7 +167,7 @@ describe('email verification and the trial length (M11 Task 4)', () => {
       ctx.clock.set(new Date(T0.getTime() + 5 * DAY_MS));
       await verify(signupToken).expect(400);
       await resend().expect(202);
-      await verify(lastToken()).expect(200);
+      expect((await verify(lastToken()).expect(200)).body).toEqual({ verified: true, trialRestored: true });
       const s = await sub();
       expect(s.status).toBe('TRIALING');
       expect(s.trialEndsAt!.toISOString()).toBe(new Date(T0.getTime() + TRIAL_DAYS * DAY_MS).toISOString());
@@ -189,7 +189,8 @@ describe('email verification and the trial length (M11 Task 4)', () => {
       // Nothing has written the day-3 lapse yet: the stored status is still TRIALING (resend reads no subscription).
       await resend().expect(202);
       expect((await sub()).status).toBe('TRIALING');
-      await verify(lastToken()).expect(200);
+      // Verified, but the restored end (creation + 7 days) is already past: the page must not say "restored".
+      expect((await verify(lastToken()).expect(200)).body).toEqual({ verified: true, trialRestored: false });
       expect((await ctx.owner.user.findUniqueOrThrow({ where: { id: founderId } })).emailVerifiedAt).not.toBeNull();
       const s = await sub();
       expect(s.status).toBe('READ_ONLY');
@@ -277,7 +278,7 @@ describe('email verification and the trial length (M11 Task 4)', () => {
       await ctx.owner.subscription.update({ where: { companyId }, data: { status: 'ACTIVE', periodEndsAt } });
       const before = await sub();
       ctx.clock.set(new Date(T0.getTime() + DAY_MS));
-      await verify(token).expect(200);
+      expect((await verify(token).expect(200)).body).toEqual({ verified: true, trialRestored: false });
       const after = await sub();
       expect(after).toEqual(before);
       expect(await audits('SUBSCRIPTION_STATUS_CHANGED')).toHaveLength(0);
@@ -305,7 +306,7 @@ describe('email verification and the trial length (M11 Task 4)', () => {
       });
       const before = await sub();
       ctx.clock.set(new Date(T0.getTime() + DAY_MS));
-      await verify(token).expect(200);
+      expect((await verify(token).expect(200)).body).toEqual({ verified: true, trialRestored: false });
       expect((await ctx.owner.user.findUniqueOrThrow({ where: { id: other.id } })).emailVerifiedAt).not.toBeNull();
       expect(await sub()).toEqual(before);
     });
@@ -354,7 +355,7 @@ describe('email verification and the trial length (M11 Task 4)', () => {
       await ctx.owner.user.update({ where: { id: founderId }, data: { emailVerifiedAt: verifiedAt } });
       const before = await sub();
       ctx.clock.set(new Date(T0.getTime() + DAY_MS));
-      expect((await verify(token).expect(200)).body).toEqual({ verified: true });
+      expect((await verify(token).expect(200)).body).toEqual({ verified: true, trialRestored: false });
       expect(await sub()).toEqual(before);
       expect((await ctx.owner.user.findUniqueOrThrow({ where: { id: founderId } })).emailVerifiedAt?.toISOString()).toBe(verifiedAt.toISOString());
       expect(await audits('EMAIL_VERIFIED')).toHaveLength(0);

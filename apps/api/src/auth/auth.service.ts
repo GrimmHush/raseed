@@ -606,8 +606,11 @@ export class AuthService {
    * link, one at or past its 48 hours, one whose address is no longer the user's email (Ruling M11-e), and one
    * whose user is deactivated. Every pre-transaction refusal leaves at one point after one read, so they cost the
    * same. A valid, unspent link of a user who is already verified answers 200 and changes nothing but the link.
+   *
+   * Returns `trialRestored`: true only when restoreTrial wrote a trial end that is still ahead, so the verify page
+   * says "your trial is restored" only when it is.
    */
-  async verifyEmail(input: VerifyEmailInput, meta: AuthRequestMeta = {}): Promise<void> {
+  async verifyEmail(input: VerifyEmailInput, meta: AuthRequestMeta = {}): Promise<{ trialRestored: boolean }> {
     // cross-tenant call 7 of 7: the verify page has no tenant; the digest is unique across companies. Read only.
     const row = await this.prisma.unsafeCrossTenantAuth.emailVerificationToken.findUnique({
       where: { tokenHash: sha256Hex(input.token) },
@@ -669,6 +672,7 @@ export class AuthService {
         after: { trialEndsAt: outcome.trialEndsAt?.toISOString() ?? null },
       });
     }
+    return { trialRestored: outcome.verified && outcome.trialEndsAt !== null && outcome.trialEndsAt.getTime() > now.getTime() };
   }
 
   /**

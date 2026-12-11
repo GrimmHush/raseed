@@ -157,7 +157,7 @@ export class AuthController {
   /**
    * M11 Task 4 (gap 9, Rulings M11-a, M11-e): spends a verification link and marks its user's email verified; for
    * the company's signup owner, while it has never paid, the trial then ends at creation + 7 days. 200
-   * { verified: true }, or 400 VERIFICATION_TOKEN_INVALID for a link that is unknown, used, replaced, expired,
+   * { verified: true, trialRestored } (true only when the trial now runs to a creation + 7 days still ahead), or 400 VERIFICATION_TOKEN_INVALID for a link that is unknown, used, replaced, expired,
    * sent to an address that is no longer the user's, or whose user is deactivated.
    *
    * Mirrors POST /auth/reset-password: @Public (the link is opened on any device, signed in or not), no session
@@ -170,8 +170,8 @@ export class AuthController {
   @SkipThrottle(skipAllBut(VERIFY_THROTTLER))
   @UsePipes(new ZodValidationPipe(verifyEmailSchema))
   async verifyEmail(@Body() body: VerifyEmailInput, @Req() req: Request): Promise<VerifyEmailResult> {
-    await this.auth.verifyEmail(body, { ip: req.ip, requestId: req.requestId });
-    return { verified: true };
+    const { trialRestored } = await this.auth.verifyEmail(body, { ip: req.ip, requestId: req.requestId });
+    return { verified: true, trialRestored };
   }
 
   // D-049: a read-only company can still sign out. M8 Task 9: so can a user who must change a password.
