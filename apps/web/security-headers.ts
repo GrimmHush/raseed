@@ -1,0 +1,33 @@
+/**
+ * The browser-facing security headers of the web origin (M9, checklist 10). Caddy sends them in
+ * production (Caddyfile; security-headers.test.ts pins that the two agree) and `vite preview` sends
+ * them in the browser suite, so the e2e specs run under the policy that ships.
+ *
+ * Scripts are never relaxed: no inline script (the locale boot is public/locale-boot.js), no eval.
+ * connect-src names Sentry's EU ingest, used only when VITE_SENTRY_DSN is set at build time.
+ * Paystack checkout is a top-level navigation (window.location.assign), which CSP does not restrict.
+ * No upgrade-insecure-requests: the smoke stack is plain http, and HSTS covers production.
+ */
+export const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "connect-src 'self' https://*.ingest.de.sentry.io",
+  "worker-src 'self'",
+  "manifest-src 'self'",
+  "frame-src 'none'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+/** Every header except the CSP, as the Caddyfile sends them. */
+export const SECURITY_HEADERS: Record<string, string> = {
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+};

@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+import caddyfile from './Caddyfile?raw';
+import indexHtml from './index.html?raw';
+import { CONTENT_SECURITY_POLICY, SECURITY_HEADERS } from './security-headers';
+
+/** The `header { ... }` block of the document handler: name -> value, as written in the Caddyfile. */
+function caddyHeaders(): Record<string, string> {
+  const block = /\bheader \{([^}]*)\}/.exec(caddyfile);
+  if (!block) throw new Error('no header { } block in the Caddyfile');
+  const out: Record<string, string> = {};
+  for (const line of block[1]!.split('\n')) {
+    const m = /^\s*([A-Za-z-]+)\s+"([^"]*)"\s*$/.exec(line);
+    if (m) out[m[1]!] = m[2]!;
+  }
+  return out;
+}
+
+describe('security headers (M9 checklist 10)', () => {
+  it('the Caddyfile sends exactly the Content-Security-Policy in security-headers.ts', () => {
+    expect(caddyHeaders()['Content-Security-Policy']).toBe(CONTENT_SECURITY_POLICY);
+  });
+
+  it('the Caddyfile sends the other four headers unchanged', () => {
+    const { 'Content-Security-Policy': _csp, ...others } = caddyHeaders();
+    expect(others).toEqual(SECURITY_HEADERS);
+  });
+
+  it('never relaxes scripts', () => {
+    expect(CONTENT_SECURITY_POLICY).toMatch(/(^|; )script-src 'self'(;|$)/);
+    expect(CONTENT_SECURITY_POLICY).not.toMatch(/unsafe-inline|unsafe-eval/);
+  });
+
+  it('index.html has no inline script, so script-src needs no hash or nonce', () => {
+    const inline = [...indexHtml.matchAll(/<script\b([^>]*)>/gi)].filter((m) => !/\bsrc\s*=/.test(m[1]!));
+    expect(inline).toEqual([]);
+  });
+
+  it('the locale boot script is a classic blocking script in <head>', () => {
+    const head = /<head>([\s\S]*?)<\/head>/.exec(indexHtml)![1]!;
+    expect(head).toMatch(/<script src="\/locale-boot\.js"><\/script>/);
+  });
+});

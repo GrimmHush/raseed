@@ -143,12 +143,9 @@ describe('AuthService auth-event auditing (D-009)', () => {
     logged: jest.SpyInstance;
   }
 
-  function auditHarness(options: { auditFails?: boolean; noRunInTenant?: boolean } = {}): AuditHarness {
-    const record = jest.fn(
-      options.auditFails
-        ? () => Promise.reject(new Error('permission denied for table audit_logs'))
-        : () => Promise.resolve(),
-    );
+  function auditHarness(options: { auditFails?: boolean | Error; noRunInTenant?: boolean } = {}): AuditHarness {
+    const failure = options.auditFails instanceof Error ? options.auditFails : new Error('permission denied for table audit_logs');
+    const record = jest.fn(options.auditFails ? () => Promise.reject(failure) : () => Promise.resolve());
     const db = { user: { update: jest.fn().mockResolvedValue({ ...user, sessionVersion: 2 }) } };
     const runInTenant = jest.fn((_ctx: unknown, fn: (db: unknown) => Promise<unknown>) => fn(db));
 
@@ -231,6 +228,19 @@ describe('AuthService auth-event auditing (D-009)', () => {
     await expect(service.login(loginInput)).resolves.toMatchObject({ accessToken: 'access' });
     expect(logged).toHaveBeenCalledTimes(1);
     expect(logged.mock.calls[0]![0]).toContain('USER_LOGGED_IN');
+  });
+
+  it('logs a Prisma failure as its class and code only, never the raw message (M9 safe errors)', async () => {
+    const prismaError = Object.assign(
+      new Error('Invalid `prisma.auditLog.create()` invocation:\n{ data: { after: { name: "Wanjiru Kamau", email: "w@k.co" } } }'),
+      { name: 'PrismaClientKnownRequestError', code: 'P2003' },
+    );
+    const { service, logged } = auditHarness({ auditFails: prismaError });
+    await expect(service.login(loginInput)).resolves.toMatchObject({ accessToken: 'access' });
+    expect(logged).toHaveBeenCalledTimes(1);
+    const trace = logged.mock.calls[0]![1] as string;
+    expect(trace.startsWith('PrismaClientKnownRequestError: PrismaClientKnownRequestError code=P2003')).toBe(true);
+    expect(JSON.stringify(logged.mock.calls)).not.toMatch(/Wanjiru|w@k\.co|prisma\.auditLog/);
   });
 
   it('still completes the signup when the audit insert fails, and logs the loss', async () => {

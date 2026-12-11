@@ -10,6 +10,9 @@ const DENYLIST = /denylist\s*:\s*\[\s*\/\^\\\/api\\\/\/\s*\]/;
 
 if (!DENYLIST.test(sw)) problems.push('navigation fallback denylist for /api/ is missing');
 if (!sw.includes('index.html')) problems.push('index.html is not precached');
+// index.html loads it as a blocking script (the CSP allows no inline one): offline, a missing precache entry
+// would drop the Arabic direction boot (M9, checklist 10).
+if (!/url["']?\s*:\s*["']locale-boot\.js["']/.test(sw)) problems.push('locale-boot.js is not precached');
 // generateSW emits registerRoute() only for runtimeCaching entries; the app configures none, so
 // any call at all means something started caching requests.
 if (/registerRoute\s*\(/.test(sw.replace(/registerRoute\s*\(\s*new [\w.]*NavigationRoute/g, ''))) problems.push('a runtime caching route is registered');

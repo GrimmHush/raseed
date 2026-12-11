@@ -274,4 +274,46 @@ describe('parseEnv', () => {
       for (const name of ['JWT_ACCESS_SECRET', 'TRUST_PROXY', 'PUBLIC_WEB_URL', 'CORS_ORIGINS', 'DATABASE_URL']) expect(message).toContain(name);
     });
   });
+
+  describe('Sentry (M9)', () => {
+    const dsn = 'https://abc123@o0.ingest.de.sentry.io/4500';
+
+    it('is off when unset or empty, and never adds a production failure', () => {
+      expect(parseEnv(base).SENTRY_DSN).toBeUndefined();
+      expect(parseEnv({ ...base, SENTRY_DSN: '', SENTRY_ENVIRONMENT: '' }).SENTRY_DSN).toBeUndefined();
+    });
+
+    it('accepts a DSN and an environment name', () => {
+      const env = parseEnv({ ...base, SENTRY_DSN: dsn, SENTRY_ENVIRONMENT: 'staging', RAILWAY_GIT_COMMIT_SHA: 'abc' });
+      expect(env).toMatchObject({ SENTRY_DSN: dsn, SENTRY_ENVIRONMENT: 'staging', RAILWAY_GIT_COMMIT_SHA: 'abc' });
+    });
+
+    it.each(['not-a-url', 'https://o0.ingest.de.sentry.io/4500', 'ftp://abc@host/1', 'https://abc@host'])(
+      'refuses the malformed DSN %s, naming SENTRY_DSN',
+      (bad) => {
+        let message = '';
+        try {
+          parseEnv({ ...base, SENTRY_DSN: bad });
+        } catch (e) {
+          message = (e as Error).message;
+        }
+        expect(message).toMatch(/SENTRY_DSN: must look like https:\/\/<public-key>@<host>\/<project-id>/);
+      },
+    );
+
+    // Global Constraints / D-079: events go to Sentry's EU region only.
+    it.each(['https://abc@o0.ingest.sentry.io/4500', 'https://abc@o0.ingest.us.sentry.io/4500', 'https://abc@sentry.example.com/1', 'https://abc@ingest.de.sentry.io.evil.test/1'])(
+      'refuses the well-formed but non-EU DSN %s, naming the EU requirement',
+      (bad) => {
+        let message = '';
+        try {
+          parseEnv({ ...base, SENTRY_DSN: bad });
+        } catch (e) {
+          message = (e as Error).message;
+        }
+        expect(message).toMatch(/SENTRY_DSN: must be an EU-region DSN \(host \*\.ingest\.de\.sentry\.io/);
+        expect(message).not.toContain('abc@');
+      },
+    );
+  });
 });

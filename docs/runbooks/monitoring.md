@@ -1,0 +1,178 @@
+# Runbook: monitoring and alerting
+
+Everything here is configured in third-party dashboards by the owner. Nothing in the code needs these
+accounts to run: with no DSN and no heartbeat URL, error tracking and heartbeats are simply off.
+
+## Sentry (errors)
+
+Region: **EU** (`*.ingest.de.sentry.io`). The CSP allows only that host (D-081). Both sides enforce it
+(D-079): the API refuses at boot a `SENTRY_DSN` whose host is not `*.ingest.de.sentry.io`, and the web
+build fails on a `VITE_SENTRY_DSN` on any other host. Create the projects in the EU region.
+
+| Project | Platform | Variable | Where |
+|---|---|---|---|
+| `raseed-api` | Node | `SENTRY_DSN`, optional `SENTRY_ENVIRONMENT` | `api` service variables |
+| `raseed-web` | React | `VITE_SENTRY_DSN`, `VITE_SENTRY_ENVIRONMENT` and the upload trio `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | `web` service, available to the Docker build |
+
+- The release is `RAILWAY_GIT_COMMIT_SHA`, which Railway sets (the web build copies it into `VITE_RELEASE`).
+  A web build with `SENTRY_AUTH_TOKEN` and no release fails by design.
+- The API reports only 5xx errors (a 4xx is a user mistake and sends nothing). Events carry the request id,
+  `companyId`, `userId`, route and method as tags; no email, name, phone, body, headers or query string.
+- The web build with a DSN adds a Sentry chunk (about 97 KB, 33 KB gzipped) that the service worker
+  precaches. A build without a DSN has no Sentry code at all. Source maps are uploaded and then deleted from
+  the image.
+- **Alert rules** (each project, Alerts, Create alert, Issues):
+  1. **A new issue:** when "a new issue is created", notify the owner's channel.
+  2. **A spike:** when the issue "happens more than 10 times in 5 minutes", notify.
+- Find a customer's error by Request ID: search the issue's tag `requestId`.
+
+## Better Stack (uptime and heartbeats; free tier)
+
+Alert channel: **the owner's phone** (push and SMS or call, not only email). Add the phone number under the
+on-call settings and test it.
+
+| Monitor | Type | Target | Interval | Alert when |
+|---|---|---|---|---|
+| API ready | HTTP | `https://raseedstock.com/api/health/ready` | 1 minute | not 200 (it answers 503 when the database is unreachable) |
+| Web | HTTP | `https://raseedstock.com/` | 3 minutes | not 200 |
+| Paystack webhook | HTTP | `https://raseedstock.com/api/billing/webhooks/paystack` | 3 minutes | a 5xx or a timeout. A GET is expected to answer a 4xx: set the expected status range to 4xx so a healthy route is "up". |
+| `backup` | Heartbeat | the cron service pings it | period 24 h, grace 2 h | no ping in 26 hours, or a `/fail` ping |
+| `synthetic` | Heartbeat | the cron service pings it | period 15 minutes, grace 10 minutes | no ping in 25 minutes, or a `/fail` ping |
+
+- `GET /api/health` is what Railway uses to gate deploys; do not point the monitor at it. `GET
+  /api/health/live` only says the process is up (no database); `/ready` checks the database with a 2 second
+  timeout. Neither is written to the request log.
+- Heartbeat URLs are secrets in practice: they go in `BACKUP_HEARTBEAT_URL` and
+  `SYNTHETIC_HEARTBEAT_URL`, never in a commit. The scripts append `/fail` to report a failure at once.
+- Optional: a Better Stack status page for customers (checklist 16, owner).
+- Every alert has a response: ready failing is `docs/runbooks/restore.md` (database) or
+  `docs/runbooks/rollback.md` (a bad release); the webhook monitor is `docs/runbooks/payment-outage.md`;
+  the backup heartbeat is section "Backup service" below; the synthetic heartbeat is "Synthetic service".
+
+## Railway cron services
+
+Both run the ops image (`docker/ops/Dockerfile`, D-082): Postgres 16 client, `age`, `rclone`, `curl`, `jq`,
+as a non-root user. They are NOT part of `api` or `web`. Create each in the same project and environment,
+from the same repository, then set (dashboard settings; Railway has retired config-as-code, so the
+`docker/ops/railway.*.json` files record the values but the dashboard is what applies):
+
+| Setting | Backup service | Synthetic service |
+|---|---|---|
+| Name | `backup` | `synthetic` |
+| Root directory | empty (repository root) | empty |
+| Dockerfile path | `docker/ops/Dockerfile` | `docker/ops/Dockerfile` |
+| Start command | `/ops/backup.sh` | `/ops/synthetic.sh` |
+| Cron schedule (UTC) | `30 0 * * *` | `*/15 * * * *` |
+| Restart policy | Never | Never |
+| Public networking | none | none |
+| Watch paths | `docker/ops/**` | `docker/ops/**` |
+
+Cron services start, run and exit; a run that stays up past the next schedule is skipped by Railway, so the
+scripts must exit (they do, and every call has a timeout).
+
+### Backup service
+
+Variables (set with `--stdin` or the dashboard; never in git):
+
+| Variable | Value |
+|---|---|
+| `BACKUP_DATABASE_URL` | the `raseed_backup` role's URL on the private network (`postgres...railway.internal`) |
+| `BACKUP_AGE_RECIPIENT` | the age PUBLIC key (`age1...`) |
+| `BACKUP_BUCKET_PATH` | `offsite:<bucket>/<prefix>` |
+| `RCLONE_CONFIG_OFFSITE_TYPE` | `s3` |
+| `RCLONE_CONFIG_OFFSITE_PROVIDER` | `Cloudflare` for R2 (or the provider's name) |
+| `RCLONE_CONFIG_OFFSITE_ENDPOINT` | the provider's S3 endpoint |
+| `RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID`, `RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY` | an access key scoped to this bucket |
+| `RCLONE_CONFIG_OFFSITE_NO_CHECK_BUCKET` | `true` if the key cannot create buckets |
+| `BACKUP_HEARTBEAT_URL` | the Better Stack `backup` heartbeat URL |
+
+Leave `BACKUP_DATE` unset in production (it exists for tests).
+
+One-time, with the owner's go: create the role on production as the Postgres superuser. Generate the
+password into a shell variable FIRST: you need it twice (the role, then `BACKUP_DATABASE_URL`), and a value
+generated inline on the psql line is gone once the command ends. The workstation is Windows, so run psql
+from the `postgres:16` image (a temporary TCP proxy gives the public host and port, `docs/DEPLOY-RAILWAY.md`
+section 2; delete the proxy afterwards). The SQL goes in on stdin and both passwords travel as environment
+variables, so neither is on the host command line or in shell history (psql inside the throwaway
+container does receive the value as an argument):
+
+```bash
+BACKUP_PW=$(openssl rand -hex 24)      # hex, so it is safe inside a URL; put it in the password manager now
+export BACKUP_PW
+read -rs PGPASSWORD; export PGPASSWORD # the Postgres superuser's password, typed, not echoed
+docker run --rm -i -e PGPASSWORD -e BACKUP_PW postgres:16 \
+  sh -c 'psql "host=<proxy host> port=<proxy port> user=postgres dbname=railway sslmode=require" \
+         -v ON_ERROR_STOP=1 -v backup_password="$BACKUP_PW" -f -' \
+  < docker/provision-backup-role.sql
+```
+
+The script grants CONNECT, USAGE and SELECT only, and sets default privileges for tables `raseed_owner`
+creates later. Then build the backup service's URL from the same variable, with the private host (the job
+runs inside Railway), and paste it into the `backup` service's `BACKUP_DATABASE_URL`:
+
+```bash
+printf 'postgresql://raseed_backup:%s@postgres.railway.internal:5432/railway\n' "$BACKUP_PW"
+unset BACKUP_PW PGPASSWORD
+```
+
+(`railway` is `${{Postgres.PGDATABASE}}`; use the real name if it differs.) **Rotation**, or after a
+restore that created the role with a throwaway password (`docs/runbooks/restore.md` B7): the script never
+changes an existing role's password, so set the new one with `ALTER ROLE` the same way, then update
+`BACKUP_DATABASE_URL`:
+
+```bash
+BACKUP_PW=$(openssl rand -hex 24); export BACKUP_PW
+read -rs PGPASSWORD; export PGPASSWORD
+printf '%s\n' "ALTER ROLE raseed_backup WITH PASSWORD :'backup_password';" \
+  | docker run --rm -i -e PGPASSWORD -e BACKUP_PW postgres:16 \
+      sh -c 'psql "host=<proxy host> port=<proxy port> user=postgres dbname=railway sslmode=require" \
+             -v ON_ERROR_STOP=1 -v backup_password="$BACKUP_PW" -f -'
+```
+
+(`:'backup_password'` is expanded by psql only in a script read with `-f`, not in `-c`, which is why the
+statement goes in on stdin.)
+
+Check it: redeploy the service to run it now, wait for `backup: done` in the service log and the heartbeat to
+turn green, and list the bucket (`rclone lsl offsite:<bucket>/<prefix>/daily/`). The backup writes
+`.incoming/<name>` first and moves it to `daily/YYYY-MM-DD.dump.age`, plus `monthly/YYYY-MM.dump.age` on the
+1st, so a final key never holds a partial file. A failed run pings `/fail` and leaves no final object.
+**Then do a restore drill from that object** (`docs/runbooks/restore.md` B) before trusting it.
+
+### Synthetic service
+
+Variables: `SYNTHETIC_BASE_URL` (`https://raseedstock.com`), `SYNTHETIC_EMAIL`, `SYNTHETIC_PASSWORD`,
+`SYNTHETIC_HEARTBEAT_URL`, and optionally `SYNTHETIC_DEVICE_ID`.
+
+- **Device id.** The login body is `{identifier, password, deviceId}`: the API's login schema requires a
+  non-empty `deviceId` (sessions are bound to one device), and a login without one is a 422 that would
+  ping `/fail` on every run. The script sends `SYNTHETIC_DEVICE_ID`, or `raseed-synthetic-check` when it
+  is unset or empty. Leave it unset; the fixed value keeps the synthetic user on one device id run after
+  run.
+
+- **Use a DEDICATED tenant and user (D-083), never a real one.** Each login ends that user's other
+  session (the single active device rule), so sharing an account with a person signs them out every 15
+  minutes. Create a company called, say, "Raseed Synthetic" through the normal signup with an address you
+  control, and use its owner as the synthetic user. It writes a login audit row every 15 minutes (about 96
+  a day) in that tenant only. A signup trial that lapses makes the company read-only, which the check
+  survives (it only reads), but keep it ACTIVE so the check also exercises a normal tenant.
+- The script calls `/api/health/ready`, then `POST /api/auth/login`, then `GET /api/dashboard`, and prints
+  only the step, status and time. A non-2xx or a timeout exits non-zero and pings `/fail`.
+
+## Log retention and drain
+
+Railway keeps logs for a period that depends on the plan; it is not a record. Everything that matters is in
+Sentry (errors) and the audit log (who did what). A log drain (Better Stack Logs, Axiom) is an owner choice
+and is not set up (checklist 16, owner). The logs are JSON, one object per line; `docs/OPERATIONS.md`
+section 6 gives the shape.
+
+## Bucket lifecycle rules (set in the provider's dashboard)
+
+| Prefix | Delete after | Why |
+|---|---|---|
+| `daily/` | 35 days | a month of nightly backups plus a margin |
+| `monthly/` | 400 days | a year plus a margin |
+| `.incoming/` | 1 day | a killed run's partial object |
+
+Also enable the provider's "abort incomplete multipart uploads" rule (for example after 1 day). These are
+defaults pending the owner's retention decision (D-082). Lifecycle rules, not the script, delete objects:
+a wrong rule deletes backups, so re-read it after editing and check the listing a day later.
