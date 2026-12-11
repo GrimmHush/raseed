@@ -35,7 +35,7 @@ describe('VerifyEmail', () => {
   });
 
   it('posts the token once, strips it from the URL, and shows success with a login link when signed out', async () => {
-    const api = stubApi({ '/auth/verify-email': reply(200, { verified: true }) });
+    const api = stubApi({ '/auth/verify-email': reply(200, { verified: true, trialRestored: true }) });
     renderPage();
 
     expect(await screen.findByText('Your email is verified. Your 7-day trial is restored.')).toBeInTheDocument();
@@ -53,11 +53,18 @@ describe('VerifyEmail', () => {
         user: { id: 'u', name: 'Saif', role: 'MANAGEMENT', locale: 'en', homeProjectId: null },
         company: { id: 'c', name: 'Co', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
       }),
-      '/auth/verify-email': reply(200, { verified: true }),
+      '/auth/verify-email': reply(200, { verified: true, trialRestored: true }),
     });
     renderPage();
     expect(await screen.findByRole('link', { name: 'Continue to the app' })).toHaveAttribute('href', '/');
     expect(callsTo(api, '/auth/verify-email')).toHaveLength(1);
+  });
+
+  it('says only "verified" when the API did not restore the trial (already verified, paid, not the owner, past 7 days)', async () => {
+    stubApi({ '/auth/verify-email': reply(200, { verified: true, trialRestored: false }) });
+    renderPage();
+    expect(await screen.findByText('Your email is verified.')).toBeInTheDocument();
+    expect(screen.queryByText(/trial is restored/)).toBeNull();
   });
 
   it('says an expired or spent link is invalid, with how to get a new one', async () => {
@@ -80,7 +87,7 @@ describe('VerifyEmail', () => {
       '/auth/verify-email': () => {
         calls += 1;
         if (calls === 1) throw new TypeError('Failed to fetch');
-        return reply(200, { verified: true });
+        return reply(200, { verified: true, trialRestored: true });
       },
     });
     renderPage();
@@ -100,7 +107,7 @@ describe('VerifyEmail', () => {
   });
 
   it('posts exactly once under StrictMode (effects run twice)', async () => {
-    const api = stubApi({ '/auth/verify-email': reply(200, { verified: true }) });
+    const api = stubApi({ '/auth/verify-email': reply(200, { verified: true, trialRestored: true }) });
     render(
       <StrictMode>
         <MemoryRouter initialEntries={[`/verify-email?token=${TOKEN}`]}>

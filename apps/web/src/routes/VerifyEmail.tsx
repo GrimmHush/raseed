@@ -31,6 +31,9 @@ export function VerifyEmail() {
   const parsed = verifyEmailSchema.safeParse({ token });
   const [stage, setStage] = useState<Stage>(parsed.success ? 'checking' : 'invalid');
   const [failure, setFailure] = useState<string | null>(null);
+  // From the API: true only when this verification restored the 7-day trial (M11-a). Otherwise the page says
+  // only that the email is verified (already verified, not the signup owner, paid, or past creation + 7 days).
+  const [trialRestored, setTrialRestored] = useState(false);
   const started = useRef(false);
   // The latest refetch, so the one post below does not restart when the provider's callback changes.
   const refetchRef = useRef(refetch);
@@ -43,7 +46,8 @@ export function VerifyEmail() {
   const redeem = useCallback(async () => {
     setStage('checking');
     try {
-      await publicApi.verifyEmail({ token });
+      const result = await publicApi.verifyEmail({ token });
+      setTrialRestored(result.trialRestored === true);
       setStage('done');
       void refetchRef.current();
     } catch (error) {
@@ -79,7 +83,7 @@ export function VerifyEmail() {
   if (stage === 'done') {
     return (
       <AuthScreen title={title} footer={continueLink}>
-        <p role="status" className="text-sm leading-relaxed">{t('auth:verifyEmail.done', { days: TRIAL_DAYS })}</p>
+        <p role="status" className="text-sm leading-relaxed">{trialRestored ? t('auth:verifyEmail.done', { days: TRIAL_DAYS }) : t('auth:verifyEmail.doneShort')}</p>
       </AuthScreen>
     );
   }
