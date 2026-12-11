@@ -269,6 +269,21 @@ describe('email verification and the trial length (M11 Task 4)', () => {
       expect(await audits('EMAIL_VERIFIED')).toHaveLength(1);
     });
 
+    it('an already-verified user: a valid unspent link answers 200, spends the link, and changes nothing else', async () => {
+      const token = lastToken();
+      const verifiedAt = new Date(T0.getTime() - DAY_MS);
+      await ctx.owner.user.update({ where: { id: founderId }, data: { emailVerifiedAt: verifiedAt } });
+      const before = await sub();
+      ctx.clock.set(new Date(T0.getTime() + DAY_MS));
+      expect((await verify(token).expect(200)).body).toEqual({ verified: true });
+      expect(await sub()).toEqual(before);
+      expect((await ctx.owner.user.findUniqueOrThrow({ where: { id: founderId } })).emailVerifiedAt?.toISOString()).toBe(verifiedAt.toISOString());
+      expect(await audits('EMAIL_VERIFIED')).toHaveLength(0);
+      expect(await audits('SUBSCRIPTION_STATUS_CHANGED')).toHaveLength(0);
+      // Spent: the same link is now refused.
+      await verify(token).expect(400);
+    });
+
     it('a malformed body is refused by validation (422), not looked up', async () => {
       const res = await http().post('/auth/verify-email').send({ token: 'short' }).expect(422);
       expect(res.body.code).not.toBe(ERROR_CODES.VERIFICATION_TOKEN_INVALID);
