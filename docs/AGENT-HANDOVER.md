@@ -41,8 +41,10 @@ from it.
     a local run with the real DSN; no production API event has been seen yet** (it reports 5xx only).
   - **Better Stack (free, email alerts only):** monitors Web, API ready, Paystack webhook (expects 404/405);
     heartbeats `backup` (6 h, 1 h grace) and `synthetic` (15 min). The free plan checks every 3 minutes.
-    The "Sample incident" (google.com) in its list is Better Stack's demo. **No alert has fired yet**: email
-    delivery and the `/fail` ping are untested on this account.
+    The "Sample incident" (google.com) in its list is Better Stack's demo. **Alerts proven 2026-12-11**: a
+    failing monitor, a heartbeat `/fail` and a Sentry new issue each emailed the owner (`monitoring.md`).
+  - **Status page:** https://raseed.betteruptime.com over the three monitors; incident process in
+    `docs/runbooks/incident.md`. The WhatsApp support number is still the owner's to add.
   - **Synthetic tenant** "Raseed Synthetic" (owner on a plus-address of the owner's mailbox), left
     TRIALING. **Its 7-day trial lapses about 2026-12-18 06:50 UTC**; the company then turns read-only, which
     the check should survive. Re-check the heartbeat after that date.
@@ -79,7 +81,10 @@ Never print these. Pass them with `--stdin` / environment variables, never on a 
 **First checks (10 minutes):** `railway cron list` for `backup` (scheduled runs at 00:30/06:30/12:30/18:30
 UTC) and `synthetic`; both Better Stack heartbeats Up; no unresolved Sentry issues; `/api/health/ready`.
 
-**Opener, docs and setup (no code, no CI):** the rest of checklists 16 and 17.
+**Opener, docs and setup: DONE 2026-12-11** (PR `docs/opener-16-17`): incident runbook, status page, live alert
+tests, request-ID sample, checklists 16 and 17 ticked with evidence. Still open there: a scheduled (not manual)
+`backup` run to be seen (then tick 17 "PITR or more frequent dumps"), alerts to a phone (free plan: email only),
+a log drain, metrics and SLOs. What was planned:
 - Incident process in a runbook: declare, communicate (status page + WhatsApp to affected tenants), resolve,
   short postmortem.
 - **Status page (gap 18):** Better Stack's free status page over the three monitors (can be made with its
