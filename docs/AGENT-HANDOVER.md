@@ -44,7 +44,7 @@ from it.
     The "Sample incident" (google.com) in its list is Better Stack's demo. **Alerts proven 2026-12-11**: a
     failing monitor, a heartbeat `/fail` and a Sentry new issue each emailed the owner (`monitoring.md`).
   - **Status page:** https://raseed.betteruptime.com over the three monitors; incident process in
-    `docs/runbooks/incident.md`. The WhatsApp support number is still the owner's to add.
+    `docs/runbooks/incident.md`. The WhatsApp support number (+254 795 029 950) is in it.
   - **Synthetic tenant** "Raseed Synthetic" (owner on a plus-address of the owner's mailbox), left
     TRIALING. **Its 7-day trial lapses about 2026-12-18 06:50 UTC**; the company then turns read-only, which
     the check should survive. Re-check the heartbeat after that date.
@@ -88,7 +88,7 @@ a log drain, metrics and SLOs. What was planned:
 - Incident process in a runbook: declare, communicate (status page + WhatsApp to affected tenants), resolve,
   short postmortem.
 - **Status page (gap 18):** Better Stack's free status page over the three monitors (can be made with its
-  API, token in `out/betterstack/`). The WhatsApp support number is the owner's.
+  API, token in `out/betterstack/`). WhatsApp support number: +254 795 029 950.
 - Request-ID sample: one request (not `/health*`, which is not request-logged) traced through the API log
   and a Sentry event.
 - A live alert test: pause or break one monitor briefly and confirm the email arrives; send one `/fail` ping
