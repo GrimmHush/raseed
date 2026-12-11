@@ -214,7 +214,7 @@ the console open: sign in, switch to Arabic, export a PDF and an Excel file, and
 
 ### Cron services (backup and synthetic check)
 
-Two more services in the same project run the ops image (`docker/ops/Dockerfile`): the nightly encrypted
+Two more services in the same project run the ops image (`docker/ops/Dockerfile`): the 6-hourly encrypted
 offsite backup and the 15-minute synthetic login check. Their settings, variables, the one-time
 `raseed_backup` role and the Better Stack heartbeats are in `docs/runbooks/monitoring.md`. They are
 created only with the owner's go and are not needed for the app to run.

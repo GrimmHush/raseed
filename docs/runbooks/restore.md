@@ -3,8 +3,8 @@
 Owner: whoever is on call. Read `docs/OPERATIONS.md` section 2 for how backups are made. Related:
 `docs/runbooks/rollback.md` (a bad deploy), `docs/runbooks/region-outage.md` (Railway is gone).
 
-**Targets (proposed defaults, awaiting the owner [owner]):** RPO 24 hours (the nightly offsite backup;
-Railway's daily volume backup is the same order), RTO 4 hours. They are measured against the drill log at
+**Targets (owner, 2026-12-11, D-084):** RPO 6 hours (the offsite backup runs every 6 hours; Railway volume
+backups are not available on this workspace's plan), RTO 4 hours. They are measured against the drill log at
 the bottom of this file. Change them in `docs/DECISIONS.md` D-084 when the owner decides.
 
 **The rules, always:**
@@ -91,7 +91,7 @@ read.**
    `PLATFORM_DATABASE_URL`, `MIGRATION_DATABASE_URL`) to the new database and, on a new server, to the new
    role passwords from step 5. Redeploy `api`, then check `/api/health/ready` and sign in.
 
-   **Then the backup job.** If the restored database replaces production, the nightly backup must follow
+   **Then the backup job.** If the restored database replaces production, the scheduled backup must follow
    it, or it keeps dumping the old one (or fails):
    - On a NEW server without `BACKUP_PASSWORD` in step 5, `raseed_backup` has a throwaway password. Set
      a real one with `ALTER ROLE` from the `postgres:16` image (the workstation is Windows; do not use a
@@ -139,4 +139,5 @@ Columns: date, the backup used, wall-clock duration, the checks that passed, who
 |---|---|---|---|---|
 | 2026-12-11 | local: `raseed_test` dumped by `backup.sh` (restore A on the same cluster, B into a role-less container) | 31 s (whole drill, both copies) | row counts equal for all public tables; FORCE RLS flags, policies and grants identical; four app roles non-superuser and NOBYPASSRLS; `raseed_backup` is BYPASSRLS, SELECT only; `raseed_app` logs in | M9 Task 7 (agent) |
 | 2026-12-11 | local: ops image, `raseed_test` encrypted by `docker/ops/backup.sh` to a throwaway age key and a local object store stub, decrypted and restored with the real `restore.sh` | 54 s (whole test) | `scripts/ops-job-test.sh`: daily and 1st-of-month monthly objects, no plaintext, decrypt + restore into a role-less server, counts and RLS/grants identical, failure paths, extraction, synthetic check | M9 Task 7 (agent) |
-| (owed) | a REAL offsite backup from the bucket, restored into a scratch database | | counts, RLS, sign in on a scratch API | (owner go required: it pulls production data to a workstation) |
+| 2026-12-11 | REAL offsite: `daily/2026-12-11.dump.age` (329 KB) from R2, written by the `backup` cron service's first run; fetched with rclone, decrypted with the owner's age key, restored with `restore.sh` into a fresh role-less `postgres:16` | about 2 min (not timed precisely) | all 28 public tables restored; counts equal to production for 27, `audit_logs` 85 vs 86 (one synthetic-check login after the backup); `raseed_backup` reads every restored table. NOT checked this time: RLS flags/policies diff and a sign-in on a scratch API | agent, owner's go |
+| (owed) | a real offsite backup, with the RLS/policy diff and a sign-in on a scratch API | | | next quarterly drill |

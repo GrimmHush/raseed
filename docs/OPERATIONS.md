@@ -62,16 +62,15 @@ Create the role (`docker/provision-roles.sql`), then
    remove its deployment), and start it again after checking the data. Anything written after the
    backup is lost.
 
-### Offsite backups (nightly, encrypted, another provider)
+### Offsite backups (every 6 hours, encrypted, another provider)
 
-A Railway cron service (`docker/ops/backup.sh`, 00:30 UTC) dumps the whole database with the
+A Railway cron service (`docker/ops/backup.sh`, every 6 hours at minute 30 UTC) dumps the whole database with the
 `raseed_backup` role, encrypts it with `age` to a public key, and uploads it to a bucket at a provider
 other than Railway: `daily/YYYY-MM-DD.dump.age`, and on the 1st `monthly/YYYY-MM.dump.age`. Bucket
 lifecycle rules delete `daily/` after 35 days and `monthly/` after 400 (defaults, owner to confirm). A
-Better Stack heartbeat (`backup`, 24 h period, 2 h grace) alerts when a night is missed or the job fails.
+Better Stack heartbeat (`backup`, 6 h period, 1 h grace) alerts when a run is missed or the job fails.
 The age PRIVATE key is offline in the password manager; without it no offsite backup can be read. Setup and
-variables: `docs/runbooks/monitoring.md`. Design: D-082. Targets (RPO 24 h, RTO 4 h) are proposed defaults
-awaiting the owner (D-084).
+variables: `docs/runbooks/monitoring.md`. Design: D-082. Targets: RPO 6 h, RTO 4 h (owner, D-084).
 
 Uploaded files are not backed up because the app does not store any: import workbooks are read in memory and
 only their hash and parsed rows are kept (D-082).
