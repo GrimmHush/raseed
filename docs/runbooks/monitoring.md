@@ -51,7 +51,7 @@ on-call settings and test it.
 | API ready | HTTP | `https://raseedstock.com/api/health/ready` | 1 minute | not 200 (it answers 503 when the database is unreachable) |
 | Web | HTTP | `https://raseedstock.com/` | 3 minutes | not 200 |
 | Paystack webhook | HTTP | `https://raseedstock.com/api/billing/webhooks/paystack` | 3 minutes | a 5xx or a timeout. A GET is expected to answer a 4xx: set the expected status range to 4xx so a healthy route is "up". |
-| `backup` | Heartbeat | the cron service pings it | period 24 h, grace 2 h | no ping in 26 hours, or a `/fail` ping |
+| `backup` | Heartbeat | the cron service pings it | period 6 h, grace 1 h | no ping in 7 hours, or a `/fail` ping |
 | `synthetic` | Heartbeat | the cron service pings it | period 15 minutes, grace 10 minutes | no ping in 25 minutes, or a `/fail` ping |
 
 - `GET /api/health` is what Railway uses to gate deploys; do not point the monitor at it. `GET
@@ -77,7 +77,7 @@ from the same repository, then set (dashboard settings; Railway has retired conf
 | Root directory | empty (repository root) | empty |
 | Dockerfile path | `docker/ops/Dockerfile` | `docker/ops/Dockerfile` |
 | Start command | `/ops/backup.sh` | `/ops/synthetic.sh` |
-| Cron schedule (UTC) | `30 0 * * *` | `*/15 * * * *` |
+| Cron schedule (UTC) | `30 */6 * * *` (every 6 hours, D-084) | `*/15 * * * *` |
 | Restart policy | Never | Never |
 | Public networking | none | none |
 | Watch paths | `docker/ops/**` | `docker/ops/**` |
@@ -184,7 +184,7 @@ section 6 gives the shape.
 
 | Prefix | Delete after | Why |
 |---|---|---|
-| `daily/` | 35 days | a month of nightly backups plus a margin |
+| `daily/` | 35 days | a month of daily backups (the last run of each day) plus a margin |
 | `monthly/` | 400 days | a year plus a margin |
 | `.incoming/` | 1 day | a killed run's partial object |
 

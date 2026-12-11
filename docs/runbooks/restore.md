@@ -3,8 +3,8 @@
 Owner: whoever is on call. Read `docs/OPERATIONS.md` section 2 for how backups are made. Related:
 `docs/runbooks/rollback.md` (a bad deploy), `docs/runbooks/region-outage.md` (Railway is gone).
 
-**Targets (proposed defaults, awaiting the owner [owner]):** RPO 24 hours (the nightly offsite backup;
-Railway's daily volume backup is the same order), RTO 4 hours. They are measured against the drill log at
+**Targets (owner, 2026-12-11, D-084):** RPO 6 hours (the offsite backup runs every 6 hours; Railway volume
+backups are not available on this workspace's plan), RTO 4 hours. They are measured against the drill log at
 the bottom of this file. Change them in `docs/DECISIONS.md` D-084 when the owner decides.
 
 **The rules, always:**
@@ -91,7 +91,7 @@ read.**
    `PLATFORM_DATABASE_URL`, `MIGRATION_DATABASE_URL`) to the new database and, on a new server, to the new
    role passwords from step 5. Redeploy `api`, then check `/api/health/ready` and sign in.
 
-   **Then the backup job.** If the restored database replaces production, the nightly backup must follow
+   **Then the backup job.** If the restored database replaces production, the scheduled backup must follow
    it, or it keeps dumping the old one (or fails):
    - On a NEW server without `BACKUP_PASSWORD` in step 5, `raseed_backup` has a throwaway password. Set
      a real one with `ALTER ROLE` from the `postgres:16` image (the workstation is Windows; do not use a
