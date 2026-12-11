@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { DEFAULT_TIMEZONE, ERROR_CODES, TRIAL_DAYS, UNVERIFIED_TRIAL_DAYS, dayInZone } from '@raseed/shared';
+import { DEFAULT_TIMEZONE, ERROR_CODES, TRIAL_DAYS, dayInZone } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
@@ -13,8 +13,10 @@ export const RESEND_COOLDOWN_SECONDS = 60;
 /**
  * M11 Task 5 (gap 9), below the subscription banner. Keyed ONLY on GET /me `trialVerification` (never on
  * emailVerified), shown to whoever /me says (the API returns non-null for the signup owner alone):
- *   'available'   verify to keep the 7-day trial, else it ends on <trialEndsAt>; "Resend email" with a cooldown
- *   'phone-only'  the 3-day trial and how to upgrade (no resend: there is no address)
+ *   'available'   verify to keep the 7-day trial, else it ends on <trialEndsAt>; once READ_ONLY (the short
+ *                 trial has lapsed), "your trial has ended, verify to get back to 7 days". "Resend email" with a cooldown
+ *   'phone-only'  the real trial end (never a day count: a pre-M11 phone-only company keeps its 7-day trial,
+ *                 M11-d) and how to upgrade; once READ_ONLY, that the trial has ended (no resend: there is no address)
  *   null          nothing
  * Verifying (the /verify-email page refetches /me) or a 409 ALREADY_VERIFIED makes it disappear.
  */
@@ -75,11 +77,19 @@ export function VerificationBanner() {
   const date = subscription?.trialEndsAt
     ? dayInZone(new Date(subscription.trialEndsAt), timeZone ?? session.company.timezone ?? DEFAULT_TIMEZONE)
     : '';
-  const text = phoneOnly
-    ? t('verifyBanner.phoneOnly', { days: UNVERIFIED_TRIAL_DAYS })
-    : date
-      ? t('verifyBanner.available', { days: TRIAL_DAYS, date })
-      : t('verifyBanner.availableNoDate', { days: TRIAL_DAYS });
+  // READ_ONLY here can only be the lapsed, never-paid trial (/me returns a variant only while periodEndsAt is null),
+  // so the stored end date is in the past and is not shown.
+  const ended = subscription?.status === 'READ_ONLY';
+  let text: string;
+  if (phoneOnly) {
+    text = ended
+      ? t('verifyBanner.phoneOnlyEnded')
+      : date ? t('verifyBanner.phoneOnly', { date }) : t('verifyBanner.phoneOnlyNoDate');
+  } else {
+    text = ended
+      ? t('verifyBanner.readOnly', { days: TRIAL_DAYS })
+      : date ? t('verifyBanner.available', { days: TRIAL_DAYS, date }) : t('verifyBanner.availableNoDate', { days: TRIAL_DAYS });
+  }
 
   return (
     <div
