@@ -1,0 +1,78 @@
+# Gitleaks configuration (M11, gap 15). Scanned by .github/workflows/secrets.yml over the full history.
+#
+# Each entry below was read unredacted on 2026-12-11 and confirmed to be a fixture or a placeholder. An entry
+# names ONE file and ONE rule. There is no directory-wide and no rule-wide allowlist: a new finding anywhere
+# else, or a different rule in these files, still fails the scan. A real secret found in history is an owner
+# rotation item, never a history rewrite.
+title = "raseed gitleaks config"
+
+[extend]
+useDefault = true
+
+# PLATFORM_MFA_KEY: the fixed dev/test value (base64 of 32 bytes), documented as "NOT a secret" in both example
+# files. Production sets its own.
+[[allowlists]]
+description = "PLATFORM_MFA_KEY dev/test placeholder in .env.example"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^\.env\.example$''']
+
+[[allowlists]]
+description = "PLATFORM_MFA_KEY dev/test placeholder in .env.test.example"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^\.env\.test\.example$''']
+
+[[allowlists]]
+description = "PLATFORM_MFA_KEY CI test value (two occurrences)"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^\.github/workflows/ci\.yml$''']
+
+[[allowlists]]
+description = "boot-guard spec: PLATFORM_MFA_KEY test value"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^apps/api/test/boot-guard\.e2e-spec\.ts$''']
+
+[[allowlists]]
+description = "logging spec: fake login password"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^apps/api/test/logging\.e2e-spec\.ts$''']
+
+[[allowlists]]
+description = "security-headers spec: fake login password"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^apps/api/test/security-headers\.e2e-spec\.ts$''']
+
+[[allowlists]]
+description = "ResetPassword test: fake reset token"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^apps/web/src/routes/ResetPassword\.test\.tsx$''']
+
+[[allowlists]]
+description = "Users test: fake passwords"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^apps/web/src/routes/Users\.test\.tsx$''']
+
+[[allowlists]]
+description = "Paystack initialize response fixture: sample access_code"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^apps/api/src/billing/providers/__fixtures__/paystack-initialize-response\.json$''']
+
+[[allowlists]]
+description = "Paystack provider test: sequential fake sk_test_ key (not a real Paystack key)"
+condition = "AND"
+targetRules = ["stripe-access-token", "generic-api-key"]
+paths = ['''^apps/api/src/billing/providers/paystack\.provider\.test\.ts$''']
+
+[[allowlists]]
+description = "users.service.ts PASSWORD_ALPHABET: the character set for generated one-time passwords, not a credential"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^apps/api/src/users/users\.service\.ts$''']
