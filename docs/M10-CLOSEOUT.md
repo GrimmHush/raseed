@@ -6,18 +6,21 @@ ledger. It covers branch `m10-account-security`, which is stacked on the opener 
 plus this close-out commit. `git log --oneline a84253c..m10-account-security` lists them.
 
 **Status:**
-- All 10 tasks are implemented, and each passed its task review. Tasks 1, 4, 6 and 7 needed one fix round
+- All 10 tasks are implemented, and each passed its task review. Tasks 1, 4 and 6 needed one fix round
   each.
 - The final review of the whole branch returned "with fixes", with 4 Important and 0 Critical findings.
   Its fix wave (`5dc4804`..`adb4d6d`) passed a scoped re-review. The minors left over are under Known gaps.
-- **Suites, run locally after the fix wave:**
+- **Suites, run locally after the fix wave** (the fixer's full run before its docs follow-up `adb4d6d`;
+  lint, typecheck, `load-pilot` and `platform-mfa` re-run at `9c38789`):
   - API e2e, full and in band: 1256/1256 (70 suites).
   - API unit: 664. Web: 1122 (90 files). Browser: 26/26.
   - Lint, typecheck, RTL lint, the e2e guard and the production build pass (`pnpm build` on `adb4d6d`).
   - `scripts/staging-smoke.sh` passes on the built api and web images (production mode, so the
     `PLATFORM_MFA_KEY` boot guard and the pilot loader's opt-in enrolment are exercised).
   - `scripts/ops-job-test.sh` passes (backup, restore, extraction, synthetic), and so does
-    `scripts/backup-restore-drill.sh`. Both cover the two new tables and the append-only trigger.
+    `scripts/backup-restore-drill.sh` (re-run at `9c38789`). The drill restores `rate_limit_buckets` and
+    `platform_audit_logs`; the ops test checks `raseed_backup` reads every table, the new ones included.
+  - The smoke, ops and drill logs are in `out/evidence/m10-gates-9c38789/` (git-ignored).
 - **The branch is not merged.** That waits on the owner. Merging it also merges the opener (PR #20).
 
 M10 closes audit gaps 8, 10, 12 and 13 in `docs/raseed-checklists/00-AUDIT.md`, and gap 7 for platform
