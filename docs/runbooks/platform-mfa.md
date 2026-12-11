@@ -41,8 +41,9 @@ What the reset does:
 - clears the authenticator secret, any enrolment in progress and every recovery code;
 - ends every session the admin has (their tokens stop working at once);
 - clears their failed sign-in count;
-- writes a `PLATFORM_MFA_RESET` row to the platform audit trail (no admin as actor, `via: cli`, and the
-  reset admin's id).
+- with `PLATFORM_ADMIN_PASSWORD` set, also replaces the admin's password in the same statement (below);
+- writes a `PLATFORM_MFA_RESET` row to the platform audit trail (no admin as actor, `via: cli`, the
+  reset admin's id, and `passwordChanged`).
 
 It needs production database access, so it runs only **with the owner's go**, by someone with Railway access.
 In production the command runs in the api container, where every variable is already set and the
@@ -62,12 +63,38 @@ On a local or staging stack: `pnpm --filter @raseed/api platform:reset-mfa --ema
 
 It prints `platform admin MFA reset: <email> (<id>)`. An unknown email exits 1 and changes nothing.
 
+**A new password in the same reset.** Set `PLATFORM_ADMIN_PASSWORD` for the command, exactly as
+`create-platform-admin` takes it: from the environment, never as an argument. The password must be 12 to 128
+characters, and it gets the same breached-password check as `create-platform-admin` (production runs with
+`BREACHED_PASSWORD_CHECK=hibp`). A password that is too short or found in a breach exits 1 with nothing
+changed: not the password, not the authenticator, not the sessions. On success it prints `, password replaced`.
+
+```bash
+railway ssh --service api -- sh -c "PLATFORM_ADMIN_PASSWORD='…' node dist/scripts/reset-platform-mfa.js --email ops@example.com"
+```
+
+Locally or on staging: `PLATFORM_ADMIN_PASSWORD='…' pnpm --filter @raseed/api platform:reset-mfa --email …`. Hand
+the new password to the admin out of band, and have them sign in and enrol at once.
+
 Then the admin signs in with the password, is asked to enrol, and follows section 1 (new QR code, new
 recovery codes, stored offline).
 
-**If the reset was not asked for by the admin** (a takeover is suspected): change the admin's password
-too, check the platform audit trail (`/platform`, Audit) for sign-ins and actions you do not recognise, and
-follow `docs/runbooks/incident.md`.
+**If the reset was not asked for by the admin** (a takeover is suspected): replace the admin's password in
+the same reset (`PLATFORM_ADMIN_PASSWORD`, above), check the platform audit trail (`/platform`, Audit) for
+sign-ins and actions you do not recognise, and follow `docs/runbooks/incident.md`.
+
+**Deactivating an admin instead.** An admin who should no longer have access (someone who left, or an
+account you cannot trust at all) is deactivated, not deleted: an admin with audit rows cannot be deleted
+(D-087). There is no admin-maintenance command yet (planned for M11), so until then deactivation is a SQL
+statement the owner runs, **only with the owner's go**, through `railway ssh` into the `postgres` service:
+
+```sql
+UPDATE platform_admins SET active = false, "sessionVersion" = "sessionVersion" + 1 WHERE email = '...';
+```
+
+It must report `UPDATE 1`. The session bump ends every token the admin holds at once; an inactive admin's
+sign-in is refused and audited as failed. Reactivating is the same statement with `active = true`, followed by
+a reset (above) so they enrol again.
 
 ## 4. PLATFORM_MFA_KEY
 

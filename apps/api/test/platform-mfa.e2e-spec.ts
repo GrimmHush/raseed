@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
 import request from 'supertest';
@@ -11,6 +12,7 @@ import {
   type PlatformAuditAction,
 } from '@raseed/shared';
 import { AccountLockService } from '../src/auth/account-lock.service';
+import { OffChecker } from '../src/auth/breached-password/breached-password.checker';
 import { PasswordService } from '../src/auth/password.service';
 import { resetEnvCache } from '../src/config/env';
 import { base32Decode, base32Encode } from '../src/platform/mfa/totp';
@@ -343,7 +345,25 @@ describe('platform MFA sign-in (M10 gap 7)', () => {
   });
 
   describe('platform:reset-mfa (Ruling M10-c, R8)', () => {
-    const deps = () => ({ directory: ctx.app.get(PlatformDirectoryService), accountLock: ctx.app.get(AccountLockService) });
+    const deps = (breached = new OffChecker()) => ({
+      directory: ctx.app.get(PlatformDirectoryService),
+      accountLock: ctx.app.get(AccountLockService),
+      passwords: ctx.app.get(PasswordService),
+      breached,
+    });
+    const NEW_PASSWORD = 'a fresh platform passphrase';
+    /** The child's environment: the test process's, minus any PLATFORM_ADMIN_PASSWORD, plus `extra`. */
+    const childEnv = (extra: Record<string, string> = {}) => {
+      const { PLATFORM_ADMIN_PASSWORD: _unset, ...rest } = process.env;
+      return { ...rest, ...extra };
+    };
+    const runCli = (env: NodeJS.ProcessEnv, ...args: string[]) =>
+      spawnSync(process.execPath, [require.resolve('tsx/cli'), 'scripts/reset-platform-mfa.ts', ...args], {
+        cwd: join(__dirname, '..'),
+        env,
+        encoding: 'utf8',
+        timeout: 60_000,
+      });
 
     it('clears every MFA column, revokes old tokens, unlocks the admin, audits, and the next sign-in enrols', async () => {
       const { accessToken } = await enrol();
@@ -352,7 +372,7 @@ describe('platform MFA sign-in (M10 gap 7)', () => {
       for (let i = 0; i < 9; i++) expectCode(await login(WRONG), 401, ERROR_CODES.INVALID_CREDENTIALS);
       expectCode(await login(), 429, ERROR_CODES.RATE_LIMITED);
 
-      await expect(resetPlatformMfa(` ${ADMIN_EMAIL.toUpperCase()} `, deps())).resolves.toEqual({ id: adminId, email: ADMIN_EMAIL });
+      await expect(resetPlatformMfa(` ${ADMIN_EMAIL.toUpperCase()} `, deps())).resolves.toEqual({ id: adminId, email: ADMIN_EMAIL, passwordChanged: false });
 
       const row = await adminRow();
       expect(row).toMatchObject({ totpSecretEnc: null, totpPendingEnc: null, totpEnabledAt: null, totpLastStep: null, recoveryCodeHashes: [], sessionVersion: 2 });
@@ -371,22 +391,62 @@ describe('platform MFA sign-in (M10 gap 7)', () => {
       await enrol();
       for (let i = 0; i < 10; i++) expectCode(await login(WRONG), 401, ERROR_CODES.INVALID_CREDENTIALS);
       expect(await ctx.owner.rateLimitBucket.count({ where: { key: `acct:platform:id:${adminId}` } })).toBe(1);
-      const run = (...args: string[]) =>
-        spawnSync(process.execPath, [require.resolve('tsx/cli'), 'scripts/reset-platform-mfa.ts', ...args], {
-          cwd: join(__dirname, '..'),
-          env: process.env,
-          encoding: 'utf8',
-          timeout: 60_000,
-        });
+      const run = (...args: string[]) => runCli(childEnv(), ...args);
+      const hashBefore = (await adminRow()).passwordHash;
       const ok = run('--email', ADMIN_EMAIL);
-      expect({ status: ok.status, stdout: ok.stdout }).toEqual({ status: 0, stdout: expect.stringContaining(`platform admin MFA reset: ${ADMIN_EMAIL} (${adminId})`) });
-      expect(await adminRow()).toMatchObject({ totpSecretEnc: null, totpEnabledAt: null, recoveryCodeHashes: [], sessionVersion: 2 });
+      expect({ status: ok.status, stdout: ok.stdout }).toEqual({ status: 0, stdout: expect.stringContaining(`platform admin MFA reset: ${ADMIN_EMAIL} (${adminId}). `) });
+      // No PLATFORM_ADMIN_PASSWORD: the password is left as it was.
+      expect(await adminRow()).toMatchObject({ totpSecretEnc: null, totpEnabledAt: null, recoveryCodeHashes: [], sessionVersion: 2, passwordHash: hashBefore });
       expect(await ctx.owner.rateLimitBucket.count({ where: { key: `acct:platform:id:${adminId}` } })).toBe(0);
       await mfaToken('MFA_ENROLL_REQUIRED');
       const usage = run();
       expect(usage.status).toBe(1);
       expect(usage.stderr).toContain('usage: platform:reset-mfa --email <email>');
     }, 120_000);
+
+    it('with PLATFORM_ADMIN_PASSWORD (Ruling R15), the CLI process also replaces the password, in the same reset', async () => {
+      await enrol();
+      const ok = runCli(childEnv({ PLATFORM_ADMIN_PASSWORD: NEW_PASSWORD, BREACHED_PASSWORD_CHECK: 'off' }), '--email', ADMIN_EMAIL);
+      expect({ status: ok.status, stdout: ok.stdout }).toEqual({
+        status: 0,
+        stdout: expect.stringContaining(`platform admin MFA reset: ${ADMIN_EMAIL} (${adminId}), password replaced`),
+      });
+      expect(ok.stdout + ok.stderr).not.toContain(NEW_PASSWORD);
+      const row = await adminRow();
+      expect(row).toMatchObject({ totpSecretEnc: null, totpEnabledAt: null, recoveryCodeHashes: [], sessionVersion: 2 });
+      expect(row.passwordHash.startsWith('$argon2')).toBe(true);
+      expect(await new PasswordService().verify(row.passwordHash, NEW_PASSWORD)).toBe(true);
+      expectCode(await login(), 401, ERROR_CODES.INVALID_CREDENTIALS);
+      expect(platformLoginResultSchema.parse((await login(NEW_PASSWORD)).body).status).toBe('MFA_ENROLL_REQUIRED');
+      const audit = await ctx.owner.platformAuditLog.findFirstOrThrow({ where: { action: 'PLATFORM_MFA_RESET' } });
+      expect(audit.details).toEqual({ via: 'cli', resetAdminId: adminId, passwordChanged: true });
+    }, 120_000);
+
+    it('refuses a breached or too-short new password and changes nothing: not the password, the MFA columns or sessions', async () => {
+      await enrol();
+      const before = await adminRow();
+      const breached = { isBreached: jest.fn(async () => true) };
+      await expect(resetPlatformMfa(ADMIN_EMAIL, deps(breached), NEW_PASSWORD)).rejects.toThrow(/known data breach/);
+      expect(breached.isBreached).toHaveBeenCalledWith(NEW_PASSWORD);
+      await expect(resetPlatformMfa(ADMIN_EMAIL, deps(), 'too short')).rejects.toThrow(/12 to 128 characters/);
+      expect(await adminRow()).toEqual(before);
+      expect(await ctx.owner.platformAuditLog.count({ where: { action: 'PLATFORM_MFA_RESET' } })).toBe(0);
+      // Without a new password the reset goes ahead and the password stays.
+      await expect(resetPlatformMfa(ADMIN_EMAIL, deps(breached))).resolves.toMatchObject({ passwordChanged: false });
+      expect((await adminRow()).passwordHash).toBe(before.passwordHash);
+      expect(breached.isBreached).toHaveBeenCalledTimes(1);
+    });
+
+    it("the runbook's deactivation statement (section 3) deactivates the admin and ends their sessions", async () => {
+      const { accessToken } = await enrol();
+      const runbook = readFileSync(join(__dirname, '../../../docs/runbooks/platform-mfa.md'), 'utf8');
+      const statement = /```sql\n(UPDATE platform_admins SET active = false[^\n]*)\n```/.exec(runbook)?.[1];
+      expect(statement).toBeDefined();
+      // As the owner role, the way the owner runs it through railway ssh.
+      expect(await ctx.owner.$executeRawUnsafe(statement!.replace(`'...'`, `'${ADMIN_EMAIL}'`).replace(/;$/, ''))).toBe(1);
+      expect(await adminRow()).toMatchObject({ active: false, sessionVersion: 2 });
+      await bearer(http().get('/platform/companies'), accessToken).expect(401);
+    });
 
     it('refuses an unknown or invalid email and changes nothing', async () => {
       await expect(resetPlatformMfa('nobody@mfa.test', deps())).rejects.toThrow(/no platform admin/);
