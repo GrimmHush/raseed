@@ -84,6 +84,14 @@ const envSchema = z
      * secrets (refined below), so a tenant token can never verify as a platform token or the reverse.
      */
     PLATFORM_JWT_SECRET: z.string().min(32, 'PLATFORM_JWT_SECRET must be at least 32 characters'),
+    /**
+     * M10 gap 7 (Ruling R3): the AES-256-GCM key that encrypts platform admins' TOTP secrets at rest
+     * (src/platform/mfa/mfa-crypto.ts): base64 of exactly 32 bytes. Required at boot only when
+     * NODE_ENV=production (`productionProblems`). Elsewhere it is optional and the MFA operations
+     * refuse when it is absent. Losing or rotating it means every admin re-enrols
+     * (docs/runbooks/credential-rotation.md).
+     */
+    PLATFORM_MFA_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
 
     /**
      * Rate limits on the two unauthenticated auth routes (docs/DECISIONS.md D-008).
@@ -207,6 +215,12 @@ function isAcceptableOrigin(value: string): boolean {
   return url.protocol === 'http:' && !url.username && !url.password && LOCAL_HTTP_HOSTS.has(url.hostname);
 }
 
+/** A PLATFORM_MFA_KEY is canonical base64 that decodes to exactly 32 bytes. */
+function isValidMfaKey(value: string): boolean {
+  const bytes = Buffer.from(value, 'base64');
+  return bytes.length === 32 && bytes.toString('base64') === value;
+}
+
 /**
  * M7: what NODE_ENV=production additionally refuses, beyond the schema. Reads the raw source (the schema may
  * have failed on something else) and never prints a value: these are secrets and connection strings.
@@ -225,6 +239,12 @@ function productionProblems(source: NodeJS.ProcessEnv | Record<string, string | 
       const a = source[secrets[i]!];
       if (a !== undefined && a === source[secrets[j]!]) out.push(`  ${secrets[j]}: must differ from ${secrets[i]}`);
     }
+  }
+  const mfaKey = source.PLATFORM_MFA_KEY;
+  if (mfaKey === undefined || mfaKey === '') {
+    out.push('  PLATFORM_MFA_KEY: required in production (base64 of 32 random bytes: openssl rand -base64 32)');
+  } else if (!isValidMfaKey(mfaKey)) {
+    out.push('  PLATFORM_MFA_KEY: must be base64 of exactly 32 bytes');
   }
   if (source.TRUST_PROXY === undefined || Number(source.TRUST_PROXY) === 0) {
     out.push('  TRUST_PROXY: must be the real proxy hop count (1 or more) in production; 0 puts every client in one rate-limit bucket');
