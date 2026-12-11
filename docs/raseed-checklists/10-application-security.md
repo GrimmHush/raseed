@@ -49,7 +49,7 @@ Reference: OWASP Top 10 (2025), OWASP API Security Top 10 (2023), OWASP ASVS Lev
 - [ ] No secrets in the repo, client bundle, logs, or error responses
 - [ ] Separate secrets per environment
 - [x] Git history scanned (gitleaks); pre-commit or CI secret scanning on
-  - M11 evidence (`d3cce83`, `4234597`, D-092): `.github/workflows/secrets.yml` runs gitleaks 8.30.1 (checksum-verified) over the full history on every PR with `.gitleaks.toml`. Run locally over 498 commits: 12 candidates, all fixtures, none to rotate; a planted `ghp_` token, an extra API-key line and a fake `sk_live_` key each failed the scan. Re-run at the end of M11 over 510 commits: the `VerifyEmail.test.tsx` fake token was allowlisted (12th entry), then no leaks found. The workflow's first real run is the M11 PR's CI; this tick stands once that run is green.
+  - M11 evidence (`d3cce83`, `4234597`, D-092): `.github/workflows/secrets.yml` runs gitleaks 8.30.1 (checksum-verified) over the full history on every PR with `.gitleaks.toml`. Run locally over 498 commits: 12 candidates, all fixtures, none to rotate; a planted `ghp_` token, an extra API-key line and a fake `sk_live_` key each failed the scan. Re-run at the end of M11 over the full history (519 commits): the `VerifyEmail.test.tsx` fake token was allowlisted (12th entry), then no leaks found. The workflow's first real run is the M11 PR's CI; this tick stands once that run is green.
 - [ ] Payment provider keys and webhook secrets rotated on any suspicion of exposure
 
 ## Error handling

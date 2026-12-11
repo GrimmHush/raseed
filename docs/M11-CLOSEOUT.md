@@ -33,7 +33,9 @@ D-090 to D-093.
    a guard that measures text on the brand gradient. Five colour pairs failed 4.5:1 by hand and were fixed in the
    classes, with the gradient token unchanged.
 3. **Dependency and secret scanning (gap 15).** The audit gate in `ci.yml`, 39 production findings reduced to 9, one
-   high ignored (zod). Gitleaks on every PR over full history, and monthly grouped Dependabot (D-092).
+   high ignored (zod). Gitleaks on every PR over full history (12 allowlist entries; re-run over the full history,
+   519 commits, at the end of the M11 fix wave: no leaks), and monthly grouped Dependabot for minor and patch bumps, majors left to gap 26
+   (D-092).
 4. **`security.txt` (gap 24).** Served by Caddy at `/.well-known/security.txt`, with a CI test that fails before it
    expires (D-091).
 5. **`platform:admin` (list, deactivate, reactivate) and `--password-stdin`** for the two older platform scripts
@@ -77,9 +79,10 @@ Quoted verbatim from the plan, in the order made. Each says what it costs if it 
 3. **Watch the first PR CI run.** It is the first real run of `secrets.yml`, the audit gate and the a11y spec. Their
    YAML and timing were checked locally only. Read the browser job's time against the 3m05s it took on the M10 PR.
 4. **Merge the PR when you are happy with it.** The release is `git push origin origin/master:release`.
-   - **No new environment variables.** The verify throttle's `AUTH_VERIFY_RATE_LIMIT` and `AUTH_VERIFY_RATE_TTL` have
-     defaults, so nothing needs setting on Railway.
-   - **The migration backfills `email_verified_at`** for every existing user with an email, so existing customers and the
+   - **Two new environment variables, both optional:** the verify throttle's `AUTH_VERIFY_RATE_LIMIT` and
+     `AUTH_VERIFY_RATE_TTL` (defaults 10 per 60 s), so nothing needs setting on Railway (`.env.example`,
+     `docs/DEPLOY-RAILWAY.md`).
+   - **The migration backfills `users."emailVerifiedAt"`** for every existing user with an email, so existing customers and the
      synthetic check are unaffected. Existing trials keep their end dates.
    - **`pilot:load` companies** now start with 3 days and get a verification email (R5).
    - **One visible change:** the active and hovered sidebar item now darkens instead of lightening. It is a contrast fix
@@ -113,9 +116,16 @@ Quoted verbatim from the plan, in the order made. Each says what it costs if it 
 - **A 429 on the verify page** leaves "Try again" clickable at once, and its footer switches between the login and app
   variants while the session settles.
 - **The renewal test for `security.txt` has no fake-clock boundary test.**
-- **A known timing flake.** `Users.test.tsx` and a few API unit tests (read-workbook, write-issues, the HIBP timing check)
-  time out under a parallel `pnpm -r test`. They pass alone. Watch it on CI (R2).
+- **Load-sensitive tests under a parallel `pnpm -r test`.** The three ~5,000-row workbook cases now have a 30 s Jest
+  timeout, and the web suite's Testing Library async utils wait 3 s instead of 1 s (`apps/web/src/test/setup.ts`); two
+  sequential `pnpm -r test` runs then passed. `write-issues` and the HIBP wall-clock check were left unchanged: they
+  failed only in one run where the whole machine stalled (API suite 165 s against a usual 24 to 33 s), and widening the
+  HIBP bound would weaken an assertion. Watch them on CI (R2).
 - **`out/manual/tools/shoot.spec.ts`** (git-ignored manual tooling) still captions "7-day trial".
+- **The platform console shows no verified flag.** The M11-b revisit trigger ("many unverified short-trial companies")
+  has to be read from `trialEndsAt - createdAt` or with SQL until a later milestone adds it.
+- **A verify in another tab does not clear the banner in the first tab** until that tab reads `/me` again (a refresh or
+  the next subscription read).
 - **Dependabot security-update grouping** is a repository setting I did not change.
 
 ## What comes next
