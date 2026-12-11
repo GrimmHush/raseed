@@ -13,8 +13,8 @@ import { VerificationBanner } from './VerificationBanner';
 
 const TRIAL = sub({ status: 'TRIALING', daysLeft: 3, trialEndsAt: '2026-12-14T09:00:00.000Z', periodEndsAt: null });
 
-function open(trialVerification: unknown, extra: Record<string, unknown> = {}, role = 'MANAGEMENT') {
-  const body = meBody(trialVerification);
+function open(trialVerification: unknown, extra: Record<string, unknown> = {}, role = 'MANAGEMENT', subscription: unknown = TRIAL) {
+  const body = meBody(trialVerification, subscription);
   const api = stubApi({
     '/auth/refresh': sessionAs(role), '/me': reply(200, body),
     '/sync/reference': reply(200, referenceData()), '/sync/commands': reply(200, { results: [] }),
@@ -28,10 +28,13 @@ function open(trialVerification: unknown, extra: Record<string, unknown> = {}, r
   return api;
 }
 
-const meBody = (trialVerification: unknown) => ({
+const meBody = (trialVerification: unknown, subscription: unknown = TRIAL) => ({
   id: 'u', name: 'Saif', role: 'MANAGEMENT', trialVerification,
-  company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', backdateLimitDays: 7, timezone: 'Africa/Nairobi', subscription: TRIAL },
+  company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', backdateLimitDays: 7, timezone: 'Africa/Nairobi', subscription },
 });
+
+// The short trial lapsed on day 3 and the owner has not verified: READ_ONLY, the stored end already past.
+const LAPSED = sub({ status: 'READ_ONLY', daysLeft: null, writable: false, trialEndsAt: '2026-12-08T09:00:00.000Z', periodEndsAt: null });
 
 describe('VerificationBanner (M11 gap 9)', () => {
   beforeEach(async () => {
@@ -56,10 +59,19 @@ describe('VerificationBanner (M11 gap 9)', () => {
     expect(screen.getByRole('button', { name: 'Resend email' })).toBeEnabled();
   });
 
-  it("'phone-only' says 3 days and how to upgrade, with no resend", async () => {
+  it("'available' while READ_ONLY says the trial has ended and verifying brings back 7 days, never the past date", async () => {
+    open('available', {}, 'MANAGEMENT', LAPSED);
+    const banner = await screen.findByTestId('verification-banner');
+    expect(banner).toHaveTextContent('Your trial has ended. Verify your email to get back to your 7-day trial.');
+    expect(banner.textContent).not.toMatch(/2026-12-08|ends on/);
+    expect(screen.getByRole('button', { name: 'Resend email' })).toBeEnabled();
+  });
+
+  it("'phone-only' says the real trial end and how to upgrade, with no resend", async () => {
     open('phone-only');
     const banner = await screen.findByTestId('verification-banner');
-    expect(banner).toHaveTextContent('Your trial is 3 days.');
+    expect(banner).toHaveTextContent('Your trial ends on 2026-12-14. To keep using Raseed after it ends, choose a plan on the billing page.');
+    expect(banner.textContent).not.toMatch(/3 days/);
     expect(screen.getByRole('link', { name: 'Go to billing' })).toHaveAttribute('href', '/settings/billing');
     expect(screen.queryByRole('button', { name: /Resend/ })).toBeNull();
   });
@@ -97,6 +109,26 @@ describe('VerificationBanner (M11 gap 9)', () => {
     await screen.findByTestId('verification-banner');
     await userEvent.click(screen.getByRole('button', { name: 'Resend email' }));
     await waitFor(() => expect(screen.queryByTestId('verification-banner')).toBeNull());
+  });
+
+  it("'phone-only' for a pre-M11 company shows its own 7-day end, not a 3-day count (M11-d)", async () => {
+    open('phone-only', {}, 'MANAGEMENT', sub({ status: 'TRIALING', daysLeft: 6, trialEndsAt: '2026-12-17T09:00:00.000Z', periodEndsAt: null }));
+    const banner = await screen.findByTestId('verification-banner');
+    expect(banner).toHaveTextContent('Your trial ends on 2026-12-17.');
+  });
+
+  it("'phone-only' while READ_ONLY says the trial has ended, and has no date-less or past-date line", async () => {
+    open('phone-only', {}, 'MANAGEMENT', LAPSED);
+    const banner = await screen.findByTestId('verification-banner');
+    expect(banner).toHaveTextContent('Your trial has ended. To keep using Raseed, choose a plan on the billing page.');
+    expect(banner.textContent).not.toMatch(/2026-12-08/);
+    expect(screen.getByRole('link', { name: 'Go to billing' })).toBeInTheDocument();
+  });
+
+  it("'phone-only' without a known end says how to upgrade without a date", async () => {
+    open('phone-only', {}, 'MANAGEMENT', { ...TRIAL, trialEndsAt: null });
+    const banner = await screen.findByTestId('verification-banner');
+    expect(banner).toHaveTextContent('To keep using Raseed after your trial ends, choose a plan on the billing page.');
   });
 
   it('renders a date-less line when the trial end is unknown', async () => {
