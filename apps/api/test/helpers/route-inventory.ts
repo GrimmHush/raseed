@@ -1,0 +1,60 @@
+import { randomUUID } from 'node:crypto';
+import { RequestMethod, type INestApplication } from '@nestjs/common';
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
+import type { RoleValue } from '@raseed/shared';
+import { IS_PUBLIC_KEY } from '../../src/auth/decorators/public.decorator';
+import { ROLES_KEY } from '../../src/auth/decorators/roles.decorator';
+import { classifyAccess, marksOf, type SubscriptionAccess } from '../../src/billing/subscription-access.decorators';
+
+export interface Route {
+  /** `METHOD /path`, e.g. `GET /reports/:id.pdf`. */
+  key: string;
+  method: string;
+  path: string;
+  isPublic: boolean;
+  roles?: readonly RoleValue[];
+  access: SubscriptionAccess;
+  /** Whether a boolean metadata key (handler over class) is set on this route, e.g. a gate's allow marker. */
+  flag: (key: string) => boolean;
+}
+
+/**
+ * Every controller route, read from Nest's own metadata: a new route is in this list without anyone adding it.
+ * The app must be built with `DiscoveryModule` (`createTestApp([DiscoveryModule])`).
+ */
+export function discoverRoutes(app: INestApplication): Route[] {
+  const discovery = app.get(DiscoveryService);
+  const scanner = app.get(MetadataScanner);
+  const reflector = app.get(Reflector);
+  const routes: Route[] = [];
+  for (const wrapper of discovery.getControllers()) {
+    const type = wrapper.metatype as (new (...args: never[]) => unknown) | undefined;
+    if (!type || !wrapper.instance) continue;
+    const prefixes = ([] as string[]).concat(Reflect.getMetadata(PATH_METADATA, type) ?? '');
+    const proto = Object.getPrototypeOf(wrapper.instance) as Record<string, (...args: never[]) => unknown>;
+    for (const name of scanner.getAllMethodNames(proto)) {
+      const handler = proto[name]!;
+      const paths: string[] | string | undefined = Reflect.getMetadata(PATH_METADATA, handler);
+      const methodId: RequestMethod | undefined = Reflect.getMetadata(METHOD_METADATA, handler);
+      if (paths === undefined || methodId === undefined) continue;
+      const method = RequestMethod[methodId];
+      const flag = (key: string) => reflector.getAllAndOverride<boolean | undefined>(key, [handler, type]) === true;
+      const roles = reflector.getAllAndOverride<RoleValue[] | undefined>(ROLES_KEY, [handler, type]);
+      const access = classifyAccess(method, marksOf(reflector, [handler, type]));
+      for (const prefix of prefixes) {
+        for (const p of ([] as string[]).concat(paths)) {
+          const path = `/${[prefix, p].filter((s) => s && s !== '/').join('/')}`.replace(/\/+/g, '/');
+          routes.push({ key: `${method} ${path}`, method, path, isPublic: flag(IS_PUBLIC_KEY), roles, access, flag });
+        }
+      }
+    }
+  }
+  return routes;
+}
+
+/** The `:param` names in a route path, in order. */
+export const pathParams = (path: string): string[] => [...path.matchAll(/:(\w+)/g)].map((m) => m[1]!);
+
+/** Path parameters filled with random uuids: for gates that refuse before every pipe, where their shape cannot matter. */
+export const fill = (path: string): string => path.replace(/:(\w+)/g, () => randomUUID());

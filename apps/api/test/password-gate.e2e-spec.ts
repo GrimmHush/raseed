@@ -1,13 +1,9 @@
 import request from 'supertest';
-import { randomUUID } from 'node:crypto';
-import { RequestMethod } from '@nestjs/common';
-import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
-import { DiscoveryModule, DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
+import { DiscoveryModule } from '@nestjs/core';
 import { ERROR_CODES, Role, type RoleValue } from '@raseed/shared';
 import { ALLOW_WHEN_PASSWORD_CHANGE_REQUIRED_KEY } from '../src/auth/decorators/allow-when-password-change-required.decorator';
-import { IS_PUBLIC_KEY } from '../src/auth/decorators/public.decorator';
-import { ROLES_KEY } from '../src/auth/decorators/roles.decorator';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
+import { discoverRoutes, fill, type Route } from './helpers/route-inventory';
 import { forgeAccess } from './helpers/tenants';
 
 const PASSWORD = 'correct horse battery';
@@ -19,67 +15,21 @@ const DEVICE = 'device-x';
  */
 const PASSWORD_GATE_ALLOWLIST = ['POST /auth/change-password', 'POST /auth/logout', 'GET /me', 'PATCH /me/locale'];
 
-interface Route {
-  key: string;
-  method: string;
-  path: string;
-  isPublic: boolean;
-  roles: readonly RoleValue[] | undefined;
-  allowed: boolean;
-}
-
-/** Every controller route, read from Nest's own metadata (as subscription-readonly.e2e-spec.ts does). */
-function discoverRoutes(ctx: TestApp): Route[] {
-  const discovery = ctx.app.get(DiscoveryService);
-  const scanner = ctx.app.get(MetadataScanner);
-  const reflector = ctx.app.get(Reflector);
-  const routes: Route[] = [];
-  for (const wrapper of discovery.getControllers()) {
-    const type = wrapper.metatype as (new (...args: never[]) => unknown) | undefined;
-    if (!type || !wrapper.instance) continue;
-    const prefixes = ([] as string[]).concat(Reflect.getMetadata(PATH_METADATA, type) ?? '');
-    const proto = Object.getPrototypeOf(wrapper.instance) as Record<string, (...args: never[]) => unknown>;
-    for (const name of scanner.getAllMethodNames(proto)) {
-      const handler = proto[name]!;
-      const paths: string[] | string | undefined = Reflect.getMetadata(PATH_METADATA, handler);
-      const methodId: RequestMethod | undefined = Reflect.getMetadata(METHOD_METADATA, handler);
-      if (paths === undefined || methodId === undefined) continue;
-      const method = RequestMethod[methodId];
-      const flag = (key: string) => reflector.getAllAndOverride<boolean | undefined>(key, [handler, type]) === true;
-      const roles = reflector.getAllAndOverride<RoleValue[] | undefined>(ROLES_KEY, [handler, type]);
-      for (const prefix of prefixes) {
-        for (const p of ([] as string[]).concat(paths)) {
-          const path = `/${[prefix, p].filter((s) => s && s !== '/').join('/')}`.replace(/\/+/g, '/');
-          routes.push({
-            key: `${method} ${path}`,
-            method,
-            path,
-            isPublic: flag(IS_PUBLIC_KEY),
-            roles,
-            allowed: flag(ALLOW_WHEN_PASSWORD_CHANGE_REQUIRED_KEY),
-          });
-        }
-      }
-    }
-  }
-  return routes;
-}
-
-/** Path parameters filled with random uuids: the refusal precedes every pipe, so their shape cannot matter. */
-const fill = (path: string) => path.replace(/:(\w+)/g, () => randomUUID());
+/** The inventory, with whether each route carries @AllowWhenPasswordChangeRequired(). */
+const withAllowed = (routes: Route[]) => routes.map((r) => ({ ...r, allowed: r.flag(ALLOW_WHEN_PASSWORD_CHANGE_REQUIRED_KEY) }));
 
 describe('password-change gate (M8 Task 9): route inventory', () => {
   let ctx: TestApp;
   let companyId: string;
   let tokens: Record<RoleValue, string>;
-  let routes: Route[];
+  let routes: (Route & { allowed: boolean })[];
 
   const http = () => request(ctx.app.getHttpServer());
   const auth = (r: request.Test, token: string) => r.set('Authorization', `Bearer ${token}`);
 
   beforeAll(async () => {
     ctx = await createTestApp([DiscoveryModule]);
-    routes = discoverRoutes(ctx);
+    routes = withAllowed(discoverRoutes(ctx.app));
   });
   afterAll(() => ctx.close());
 
