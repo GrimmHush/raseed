@@ -2,66 +2,108 @@
 
 Target: WCAG 2.2 Level AA, in both Arabic and English.
 
+*M12 (2026-12-13, branch `m12-ux-a11y-perf`, record in `docs/M12-CLOSEOUT.md`): each done item carries a one-line evidence pointer. "Deferred (M12 close-out)" items have their reason in the close-out. **[owner]** items need the owner's screen reader or device.*
+
 ## Structure
-- [ ] `<html lang dir>` updated on language switch
-- [ ] Landmarks: header, nav, main; one main per view
-- [ ] One `h1` per view; headings in order
-- [ ] Route changes move focus to the new view's `h1` and announce the page title
-- [ ] Document title updated per route (`Item card: Cement 50kg | Raseed`)
-- [ ] Skip link to main content
+- [x] `<html lang dir>` updated on language switch
+  - Evidence: `LanguageToggle.test.tsx` 'flips the document direction when clicked'; offline Arabic boot keeps `html[lang=ar][dir=rtl]` (`e2e/m5-offline.spec.ts` 'boots offline in Arabic', `21d4360`).
+- [x] Landmarks: header, nav, main; one main per view
+  - Evidence: `AppShell` renders one header, nav and `<main>` per screen; the skip link and `RouteFocus` target it (`34122be`).
+- [x] One `h1` per view; headings in order
+  - M12 evidence (`34122be`, Ruling R11): `heading-order` and `page-has-heading-one` block at any impact in `e2e/a11y.spec.ts`, which now visits every route (`07ab98c`).
+- [x] Route changes move focus to the new view's `h1` and announce the page title
+  - M12 evidence (`34122be`, `fa838d2`): `RouteFocus` (`moves focus to the new h1 after navigation, including through a lazy route that resolves later`); load-time redirects leave focus alone (Ruling R22).
+- [x] Document title updated per route (`Item card: Cement 50kg | Raseed`)
+  - M12 evidence (`34122be`, `50b7e2b`): `usePageTitle` from `PageHeader` (`sets the document title from a string title`); Arabic tabs use «رصيد» (R13). The platform console screens still have no per-screen title (deferred minor).
+- [x] Skip link to main content
+  - M12 evidence (`34122be`): `skip link focuses main` (`AppShell.test.tsx`). Lighthouse's `skip-link` audit flags it as not focusable on the dashboard (the target gets `tabIndex` only on click); listed in the close-out.
 
 ## Keyboard
 - [ ] Every action reachable and operable by keyboard
-- [ ] Visible focus indicator (2px minimum, 3:1 contrast) on every interactive element
-- [ ] Logical tab order in both LTR and RTL
-- [ ] Item picker (combobox) follows the ARIA combobox pattern: arrow keys, Enter, Esc, announced result count
-- [ ] Dialogs trap focus, close on Esc, return focus to the trigger
+  - Partly: the four core flows are proved keyboard-only in en and ar (`e2e/keyboard-only.spec.ts`, `e4fc761`). Not every screen's actions were walked.
+- [x] Visible focus indicator (2px minimum, 3:1 contrast) on every interactive element
+  - M12 evidence (`34122be`, `c97a5c9`): a global 2 px `:focus-visible` outline (white on the gradient and the red banner); the keyboard-only spec checks an outline or ring of 2 px or more at all 88 stops per language, judged on the ring's outermost band; the 3:1 pairs are in `contrast.test.ts`. The native date input's calendar button is the one exception (Ruling R29, drawn by the browser).
+- [x] Logical tab order in both LTR and RTL
+  - M12 evidence (`e4fc761`): `e2e/keyboard-only.spec.ts` runs the same Tab sequence in en and ar.
+- [x] Item picker (combobox) follows the ARIA combobox pattern: arrow keys, Enter, Esc, announced result count
+  - M12 evidence (`818e3b7`, `849c49d`, `8db5ebc`): `arrow keys move the active option and Enter picks it`, `Escape closes the list`, `announces the result count`, `arrow keys behave the same in Arabic` (`ItemPicker.test.tsx`).
+- [x] Dialogs trap focus, close on Esc, return focus to the trigger
+  - Evidence: `Dialog` is a native `<dialog>` opened with `showModal()` (focus trapped, Esc closes); M12 (`34122be`): `returns focus to the trigger when closed`, `returns focus when the parent unmounts it`.
 - [ ] Menus, tabs, and segmented controls follow ARIA Authoring Practices patterns
+  - Partly: the movement-type `SegmentedControl` is an APG radiogroup with roving tabindex and direction-aware arrows (`ad55cd2`). The Transfers tabs have `role="tab"` and `aria-selected` but no arrow keys or `aria-controls` (not built in M12).
 - [ ] Keyboard shortcuts for power users (accountants) are documented and do not clash with screen reader keys
+  - Deferred (M12 close-out): optional in this checklist.
 
 ## Forms
-- [ ] Every input has a programmatic label
+- [x] Every input has a programmatic label
+  - Evidence: `Field` ties each label to its control by `htmlFor`; axe's `label` rule passes on every route in en and ar (`07ab98c`).
 - [ ] Required fields indicated in text
+  - Not built in M12.
 - [ ] Errors announced and linked via `aria-describedby`; error summary on submit for long forms
-- [ ] Units and currency included in the accessible name or description ("Quantity, bags")
-- [ ] Date pickers usable by keyboard and allow typed input
-- [ ] Correct `autocomplete` on login and profile fields
+  - Partly: `Field` links errors through `aria-describedby`, and movement entry focuses the first invalid field (`on submit with errors focus moves to the first invalid field`, `ad55cd2`). No error summary on long forms (ItemForm, TransferNew, Signup).
+- [x] Units and currency included in the accessible name or description ("Quantity, bags")
+  - M12 evidence (`ad55cd2`): `the quantity label carries the unit`; the price label carries the company currency (M8, D-073).
+- [x] Date pickers usable by keyboard and allow typed input
+  - Evidence: native `<input type="date">`, typed and keyboard-operated in `e2e/keyboard-only.spec.ts` (`#movement-date`, `#receive-date`).
+- [x] Correct `autocomplete` on login and profile fields
+  - Evidence: `autoComplete="username"` and `"current-password"` on login (`Login.tsx`); new-password fields on change and reset.
 
 ## Data tables
-- [ ] Real `<table>` with `<th scope>` for tabular data
-- [ ] Sortable headers use `aria-sort`
-- [ ] Table caption or `aria-label` describing the data
-- [ ] Mobile card view keeps label/value pairs readable by screen readers
-- [ ] Virtualized lists keep correct `aria-rowcount` / `aria-rowindex`
+- [x] Real `<table>` with `<th scope>` for tabular data
+  - Evidence: real tables throughout; M12 (`50d3f56`) adds `scope="col"` on all 22 platform headers. Tenant headers sit in `<thead>`, where `col` is implied.
+- [x] Sortable headers use `aria-sort`
+  - N/A: no table is sortable yet (sorting is Deferred, M12 close-out).
+- [x] Table caption or `aria-label` describing the data
+  - M12 evidence (`50d3f56`, `a1586d4`): every table is in a `TableWrap` region named "Table: …" with an `sr-only` caption (`TableWrap.test.tsx`).
+- [x] Mobile card view keeps label/value pairs readable by screen readers
+  - N/A: there are no mobile card views (Deferred, M12 close-out).
+- [x] Virtualized lists keep correct `aria-rowcount` / `aria-rowindex`
+  - N/A: no list is virtualized.
 
 ## Dynamic content
-- [ ] Toasts announced via a polite live region and stay long enough to read (or until dismissed)
-- [ ] Alerts bar announced politely on new critical alerts, not on every render
-- [ ] Sync status changes ("3 movements synced") announced politely
-- [ ] Loading states announced (`aria-busy`)
+- [x] Toasts announced via a polite live region and stay long enough to read (or until dismissed)
+  - N/A: no toasts (Deferred). Their job is done by one polite live region above the routes, which re-announces repeats and clears itself (`LiveAnnouncer`, `50d3f56`, `a1586d4`, Ruling R14).
+- [x] Alerts bar announced politely on new critical alerts, not on every render
+  - M12 evidence (`50d3f56`): `announces when the open-alert count rises, not on first render or a fall` (`AlertBanner.test.tsx`).
+- [x] Sync status changes ("3 movements synced") announced politely
+  - M12 evidence (`50d3f56`, `34ccd61`): `announces offline and synced transitions once` (`SyncIndicator.test.tsx`).
+- [x] Loading states announced (`aria-busy`)
+  - M12 evidence (`50d3f56`): `LoadingStatus` plus `aria-busy` on `<main>` for the list screens (`shows a loading status until the first page arrives`); `PageSkeleton` is `role="status"` `aria-busy` (`983125a`).
 
 ## Charts
-- [ ] Every chart has a text summary and a data table alternative
-- [ ] Series distinguishable without color (labels, patterns, markers)
-- [ ] Chart colors meet 3:1 against background
+- [x] Every chart has a text summary and a data table alternative
+  - M12 evidence (`50d3f56`): `svg is hidden from assistive tech and a table carries the values` (`BarChart.test.tsx`).
+- [x] Series distinguishable without color (labels, patterns, markers)
+  - Evidence: the one chart has one series, and each bar's value is printed beside it.
+- [x] Chart colors meet 3:1 against background
+  - M12 evidence (`50d3f56`, `e4fc761`): bars are `fill-brand-700` on white, judged in `contrast.test.ts`.
 
 ## Color and contrast
-- [ ] Text 4.5:1, large text and UI components 3:1, in every theme
-- [ ] Red alerts also use icon and text, never color alone
-- [ ] Status badges readable for color-blind users
+- [x] Text 4.5:1, large text and UI components 3:1, in every theme
+  - M12 evidence: the token contrast table (`contrast.test.ts`, 40 pairs, `e4fc761`, `c97a5c9`); axe `color-contrast` on every route (`07ab98c`); primary hover and voided rows fixed (`34122be`); form-control borders `CONTROL_BORDER` slate-500, 4.76:1 on white (Ruling R30). Light theme only. Notes on what axe does not judge are under "Verify before done".
+- [x] Red alerts also use icon and text, never color alone
+  - M12 evidence (`50d3f56`): `danger and warning variants render an aria-hidden icon` (`Alert.test.tsx`).
+- [x] Status badges readable for color-blind users
+  - Evidence: every badge carries its text; movement types add an icon per family (`MovementTypeBadge`, `6ae6322`).
 
 ## Touch and motion
-- [ ] Targets at least 24x24px (aim 44x44px)
-- [ ] No drag-only interactions
-- [ ] Respects `prefers-reduced-motion`
+- [x] Targets at least 24x24px (aim 44x44px)
+  - M12 evidence (`34122be`): Button `min-h-11` (`md has the 44px minimum class`), language toggles, platform nav, landing radios and the transfer link padded to 44 px.
+- [x] No drag-only interactions
+  - Evidence: the web app has no drag interactions (no `draggable` or drag handlers in `apps/web/src`).
+- [x] Respects `prefers-reduced-motion`
+  - M12 evidence (`34122be`): a global reduced-motion guard in `index.css`; `PageSkeleton` pulses only under `motion-safe`.
 
 ## Zoom and reflow
-- [ ] Usable at 200% zoom and 320px width
-- [ ] Text spacing overrides do not break layout
-- [ ] Arabic text remains legible at all sizes (no clipping of diacritics)
+- [x] Usable at 200% zoom and 320px width
+  - M12 evidence (`07ab98c`): every route and the platform console scanned at 320 px with no sideways scroll, in en and ar (`e2e/a11y.spec.ts`). 200% of a 640 px window is the same CSS width.
+- [x] Text spacing overrides do not break layout
+  - M12 evidence (`07ab98c`, `f0a50b6`): a WCAG 1.4.12 pass on every route (no clipped heading or button, axe re-run on the spaced screen).
+- [x] Arabic text remains legible at all sizes (no clipping of diacritics)
+  - M12 evidence (`34122be`): `rtl:tracking-normal rtl:normal-case` on table headers and nav headings, `leading-normal` in AuthScreen; the text-spacing check covers Arabic. The clipping check is horizontal only; the Arabic screens are in `out/evidence/m12-screens/ar/` for the owner's eye.
 
 ## Verify before done
-- [ ] axe (via @axe-core/playwright) on every route, both languages, zero serious or critical
+- [x] axe (via @axe-core/playwright) on every route, both languages, zero serious or critical
   - *(2026-12-11, M11 Task 6, gap 14)* Partly done: `e2e/a11y.spec.ts` runs axe (tags `wcag2a`, `wcag2aa`,
     `wcag21a`, `wcag21aa`) in en and ar over landing, login, signup, verify-email, dashboard (with the
     unverified-trial banner), items list, movement entry, reports, users, billing and the platform console
@@ -81,6 +123,24 @@ Target: WCAG 2.2 Level AA, in both Arabic and English.
     Task 6 fix round: `gradientContrast()` in `e2e/a11y.spec.ts` measures every visible text on a gradient
     against each stop (through translucent tints) on every scanned screen and on the mobile drawer, and fails
     below 4.5:1 (3:1 large). Hover tints are not exercised by it.
-- [ ] Keyboard-only run: login, record issue, confirm transfer, run a report
-- [ ] Screen reader pass (NVDA + Chrome, TalkBack on Android) on movement entry and item card in Arabic and English
-- [ ] Contrast report for all token color pairs
+  - *(2026-12-13, M12 Tasks 4 and 12, `34122be`, `07ab98c`, `f0a50b6`)* **Done.** Tags add `wcag22a` and `wcag22aa`;
+    `heading-order` and `page-has-heading-one` block at any impact. Every `appRoutes` route plus the platform console
+    (companies, a company, the audit trail), in en and ar, each at desktop width, at 320 px and with WCAG 1.4.12 text
+    spacing, plus every dialog, the picker with results, a report table, the dashboard chart, a voided card row, the
+    offline screen, the primary button's hover and each movement type. Four distinct violations surfaced and were fixed.
+  - Still no per-page rule disables.
+  - **320 px out-of-view exception (Ruling R28).** At 320 px only, axe returns `color-contrast` *incomplete* for text it
+    cannot see: a table cell scrolled out of its `TableWrap` box, and a movement-entry field under the sticky submit bar.
+    `outOfView` in `e2e/a11y.spec.ts` excuses exactly those two cases, each checked on the page (the cell lies past the
+    edge of a region that really scrolls; the field's box meets the bar), and the same nodes are judged at desktop width.
+    Every other `incomplete` still fails. It is not a rule disable.
+  - **axe skips most Arabic text for contrast (Ruling R10).** axe judges `color-contrast` on very little Arabic text
+    (each scan records a `color-contrast judged` count; it is 0 on the platform tables in ar). The backstop is the token
+    contrast table (`apps/web/src/components/ui/contrast.test.ts`), which judges every colour pair the UI uses whatever
+    the language, and the en scans, which share the tokens.
+- [x] Keyboard-only run: login, record issue, confirm transfer, run a report
+  - M12 evidence (`e4fc761`, `c97a5c9`): `e2e/keyboard-only.spec.ts`, en and ar, a visible indicator at every stop (88 per language).
+- [ ] Screen reader pass (NVDA + Chrome, TalkBack on Android) on movement entry and item card in Arabic and English **[owner]**
+  - Owner-owed. Also listen for: whether a repeated polite message is re-announced (Task 5), and how the narrow no-break space (U+202F) and the FSI/PDI marks around units are voiced (Task 11).
+- [x] Contrast report for all token color pairs
+  - M12 evidence (`e4fc761`, `c97a5c9`): `contrast.test.ts` resolves the Tailwind theme and snapshots the table (40 pairs, all passing; tightest white/90 on brand-700 4.76, ring brand-600 on white 3.74).
