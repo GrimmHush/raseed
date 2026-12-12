@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
@@ -25,7 +25,8 @@ describe('LanguageToggle', () => {
     render(<AuthProvider><LanguageToggle /></AuthProvider>);
     expect(document.documentElement.dir).toBe('rtl');
     await userEvent.click(screen.getByRole('button'));
-    expect(document.documentElement.dir).toBe('ltr');
+    // English is not loaded yet when the UI booted in Arabic: the switch waits for its chunk (M12).
+    await waitFor(() => expect(document.documentElement.dir).toBe('ltr'));
     expect(document.documentElement.lang).toBe('en');
   });
 

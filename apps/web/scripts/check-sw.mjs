@@ -15,9 +15,17 @@ if (!sw.includes('index.html')) problems.push('index.html is not precached');
 if (!/url["']?\s*:\s*["']locale-boot\.js["']/.test(sw)) problems.push('locale-boot.js is not precached');
 // M12: every route is a lazy chunk, and the offline screens must open offline even if never visited, so
 // every script in assets/ is precached. The opt-in bundle report (ANALYZE=1) never is.
-const assets = readdirSync(fileURLToPath(new URL('../dist/assets', import.meta.url))).filter((name) => name.endsWith('.js'));
+const assetNames = readdirSync(fileURLToPath(new URL('../dist/assets', import.meta.url)));
+const assets = assetNames.filter((name) => name.endsWith('.js'));
 const unprecached = assets.filter((name) => !sw.includes(`assets/${name}`));
 if (unprecached.length) problems.push(`chunks not precached: ${unprecached.join(', ')}`);
+// The UI's own Latin and Arabic woff2 files are precached too, so offline text renders in its typeface (M12).
+const fonts = assetNames.filter((name) => name.endsWith('.woff2'));
+for (const subset of ['ibm-plex-sans-latin-', 'ibm-plex-sans-arabic-arabic-']) {
+  if (!fonts.some((name) => name.startsWith(subset))) problems.push(`no ${subset}*.woff2 font in dist/assets`);
+}
+const unprecachedFonts = fonts.filter((name) => !sw.includes(`assets/${name}`));
+if (unprecachedFonts.length) problems.push(`fonts not precached: ${unprecachedFonts.join(', ')}`);
 if (sw.includes('stats.html')) problems.push('the bundle report stats.html is precached');
 // generateSW emits registerRoute() only for runtimeCaching entries; the app configures none, so
 // any call at all means something started caching requests.
