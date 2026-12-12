@@ -261,7 +261,7 @@ describe('read-only sweep (D-054)', () => {
       '/custom-fields?entity=ITEM': reply(200, []),
       '/custom-fields?entity=MOVEMENT': reply(200, [gate]),
     });
-    await expectLocked(() => screen.getByRole('button', { name: 'Add a field to Movement fields (receipts and issues)' }));
+    await expectLocked(() => screen.getByRole('button', { name: 'Add field to Movement fields (receipts and issues)' }));
     await expectLocked(() => screen.getByRole('button', { name: 'Edit Gate' }));
   });
 

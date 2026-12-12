@@ -19,7 +19,7 @@ export function LandingTopBar() {
           <a href="#features" className="hover:text-ink">{t('landing:nav.features')}</a>
           <a href="#pricing" className="hover:text-ink">{t('landing:nav.pricing')}</a>
         </nav>
-        <div className="ms-auto flex items-center gap-1.5 sm:gap-2">
+        <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
           <LanguageToggle />
           <Link to="/login" className={LOGIN_LINK}>{t('landing:nav.login')}</Link>
           <Link to="/signup" className={TRIAL_LINK}>{t('landing:nav.trial')}</Link>

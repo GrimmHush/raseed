@@ -70,7 +70,7 @@ describe('CustomFieldsSettings', () => {
       '/custom-fields': (init) => reply(init.method === 'POST' ? 201 : 200, { ...gate, id: 'f9' }),
     });
     const u = userEvent.setup();
-    await u.click(await screen.findByRole('button', { name: 'Add a field to Item fields' }));
+    await u.click(await screen.findByRole('button', { name: 'Add field to Item fields' }));
     const dialog = await screen.findByRole('dialog');
     await u.type(within(dialog).getByLabelText('Key'), 'colour');
     await u.type(within(dialog).getByLabelText('Label (English)'), 'Colour');
@@ -88,7 +88,7 @@ describe('CustomFieldsSettings', () => {
       '/custom-fields': () => reply(409, { code: 'CUSTOM_FIELD_KEY_TAKEN' }),
     });
     const u = userEvent.setup();
-    await u.click(await screen.findByRole('button', { name: 'Add a field to Item fields' }));
+    await u.click(await screen.findByRole('button', { name: 'Add field to Item fields' }));
     const dialog = await screen.findByRole('dialog');
     await u.type(within(dialog).getByLabelText('Key'), 'gate');
     await u.type(within(dialog).getByLabelText('Label (English)'), 'Gate');
