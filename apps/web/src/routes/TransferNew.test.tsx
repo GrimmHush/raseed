@@ -75,6 +75,13 @@ describe('TransferNew', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 
+  // Checklist 01: a clear back path on a nested screen.
+  it('TransferNew and EditRequests have a back link: the dispatch form back to the transfers list', async () => {
+    open('STOREKEEPER');
+    await screen.findByLabelText('To project');
+    expect(screen.getByRole('link', { name: 'All transfers' })).toHaveAttribute('href', '/transfers');
+  });
+
   it("a storekeeper's dispatch form fixes the source to the home project and excludes it from destinations", async () => {
     open('STOREKEEPER');
     const to = await screen.findByLabelText('To project');

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
@@ -46,7 +46,15 @@ const result = (over: Record<string, unknown> = {}) => ({
 });
 
 /** Returns the stub so a test can read the calls; the path match is `endsWith`, so queries are part of the key. */
-function open(role: string, home: string | null, handlers: Parameters<typeof stubApi>[0] = {}) {
+const urlsWith = (mock: ReturnType<typeof stubApi>, part: string) =>
+  mock.mock.calls.map(([url]) => String(url)).filter((url) => url.includes(part));
+
+function Where() {
+  const { search } = useLocation();
+  return <output data-testid="search">{search}</output>;
+}
+
+function open(role: string, home: string | null, handlers: Parameters<typeof stubApi>[0] = {}, entry = '/reports') {
   const mock = stubApi({
     '/auth/refresh': sessionAs(role, home),
     '/projects': reply(200, { projects: [project(P1, 'Westlands'), project(P2, 'Karen')] }),
@@ -54,7 +62,7 @@ function open(role: string, home: string | null, handlers: Parameters<typeof stu
   });
   render(
     <AuthProvider>
-      <MemoryRouter><Reports /></MemoryRouter>
+      <MemoryRouter initialEntries={[entry]}><Reports /><Where /></MemoryRouter>
     </AuthProvider>,
   );
   return mock;
@@ -69,6 +77,53 @@ describe('Reports', () => {
     await setLocale('en');
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
+
+  // Deep links (checklist 01): the report and its filters live in the address, so a link opens the same report.
+  it('opening /reports?report=X&projectId=Y runs that report', async () => {
+    const mock = open('MANAGEMENT', null, {
+      [`/reports/STOCK_VALUATION?projectId=${P2}`]: reply(200, result({ id: 'STOCK_VALUATION', title: 'Stock valuation' })),
+    }, `/reports?report=STOCK_VALUATION&projectId=${P2}`);
+    expect(await screen.findByRole('table', { name: /Stock valuation/ })).toBeInTheDocument();
+    expect(screen.getByLabelText('Report')).toHaveValue('STOCK_VALUATION');
+    await waitFor(() => expect(screen.getByLabelText('Project')).toHaveValue(P2));
+    expect(callsTo(mock, `/reports/STOCK_VALUATION?projectId=${P2}`)).toHaveLength(1);
+    expect(urlsWith(mock, 'STOCK_ON_HAND')).toHaveLength(0);
+  });
+
+  it('a period report opens on the window the link names', async () => {
+    const mock = open('MANAGEMENT', null, {
+      '/reports/MOVERS?from=2026-10-01&to=2026-10-31': reply(200, result({ id: 'MOVERS', title: 'Fast and slow movers' })),
+    }, '/reports?report=MOVERS&from=2026-10-01&to=2026-10-31');
+    expect(await screen.findByRole('table', { name: /Fast and slow movers/ })).toBeInTheDocument();
+    expect(screen.getByLabelText('From')).toHaveValue('2026-10-01');
+    expect(screen.getByLabelText('To')).toHaveValue('2026-10-31');
+    expect(callsTo(mock, '/reports/MOVERS?from=2026-10-01&to=2026-10-31')).toHaveLength(1);
+  });
+
+  it('choosing a report and a project writes them to the address', async () => {
+    open('MANAGEMENT', null, {
+      '/reports/STOCK_ON_HAND': reply(200, result()),
+      '/reports/STOCK_VALUATION': reply(200, result({ id: 'STOCK_VALUATION', title: 'Stock valuation' })),
+      [`/reports/STOCK_VALUATION?projectId=${P1}`]: reply(200, result({ id: 'STOCK_VALUATION', title: 'Stock valuation' })),
+    });
+    await screen.findByRole('table', { name: /Stock on hand/ });
+    expect(screen.getByTestId('search')).toHaveTextContent(/^$/);
+    fireEvent.change(screen.getByLabelText('Report'), { target: { value: 'STOCK_VALUATION' } });
+    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('?report=STOCK_VALUATION'));
+    await screen.findByRole('option', { name: 'Westlands' });
+    fireEvent.change(screen.getByLabelText('Project'), { target: { value: P1 } });
+    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(`?report=STOCK_VALUATION&projectId=${P1}`));
+  });
+
+  it('a scoped role keeps its home project and a report it may run, whatever the link says (D-031)', async () => {
+    const mock = open('STOREKEEPER', P1, {
+      [`/reports/STOCK_ON_HAND?projectId=${P1}`]: reply(200, result()),
+    }, `/reports?report=STOCK_VALUATION&projectId=${P2}`);
+    expect(await screen.findByRole('table', { name: /Stock on hand/ })).toBeInTheDocument();
+    expect(callsTo(mock, `/reports/STOCK_ON_HAND?projectId=${P1}`)).toHaveLength(1);
+    expect(urlsWith(mock, 'STOCK_VALUATION')).toHaveLength(0);
+    expect(urlsWith(mock, P2)).toHaveLength(0);
+  });
 
   it('has one page heading', async () => {
     open('STORES_MANAGER', null, { '/reports/STOCK_ON_HAND': reply(200, result()) });

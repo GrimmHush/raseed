@@ -33,8 +33,8 @@ describe('AppNav', () => {
   // HANDOVER section 4. Each row is the whole list, so a link a role should not
   // have fails here as surely as a missing one.
   it.each([
-    ['STOREKEEPER', ['Dashboard', 'Items', 'Record movement', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Reports', 'Edit requests']],
-    ['ACCOUNTANT', ['Dashboard', 'Items', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Reports']],
+    ['STOREKEEPER', ['Items', 'Record movement', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Reports', 'Edit requests']],
+    ['ACCOUNTANT', ['Items', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Reports']],
     ['STORES_MANAGER', ['Dashboard', 'Items', 'Record movement', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Reports', 'Edit requests', 'Import', 'Users', 'Projects']],
     ['MANAGEMENT', ['Dashboard', 'Items', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Reports', 'Users', 'Projects', 'Company', 'Custom fields', 'Billing', 'Audit log']],
   ])('shows only the links %s may use', (role, expected) => {
@@ -105,13 +105,13 @@ describe('AppNav', () => {
   it('grants a role it does not know only what every role has, not the restricted links', () => {
     signInAs('SOMETHING_ELSE');
     render(<MemoryRouter><AppNavLinks /></MemoryRouter>);
-    expect(linkNames()).toEqual(['Dashboard', 'Items', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Reports']);
+    expect(linkNames()).toEqual(['Items', 'Transfers', 'Plan', 'Assets', 'Alerts', 'Reports']);
   });
 
   it('labels the links in Arabic', async () => {
     await setLocale('ar');
     signInAs('STOREKEEPER');
     render(<MemoryRouter><AppNavLinks /></MemoryRouter>);
-    expect(linkNames()).toEqual(['لوحة المعلومات', 'الأصناف', 'تسجيل حركة', 'التحويلات', 'الخطة', 'الأصول', 'التنبيهات', 'التقارير', 'طلبات التعديل']);
+    expect(linkNames()).toEqual(['الأصناف', 'تسجيل حركة', 'التحويلات', 'الخطة', 'الأصول', 'التنبيهات', 'التقارير', 'طلبات التعديل']);
   });
 });

@@ -55,6 +55,13 @@ describe('EditRequests as the stores manager', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 
+  // Checklist 01: a clear back path. The queue is reached from an alert or the menu, so back is home (each role's own, D-100).
+  it('TransferNew and EditRequests have a back link: the edit requests back home', async () => {
+    open('STORES_MANAGER', { '/edit-requests?status=PENDING': queue([request('r1')]) });
+    await screen.findByText('Cement');
+    expect(screen.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
+  });
+
   it('asks for the pending queue and shows each request beside the original', async () => {
     const mock = open('STORES_MANAGER', { '/edit-requests?status=PENDING': queue([request('r1')]) });
     expect(await screen.findByText('Cement')).toBeInTheDocument();

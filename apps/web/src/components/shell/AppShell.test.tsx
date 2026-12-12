@@ -3,13 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { initI18n, setLocale } from '../../i18n';
 import * as auth from '../../auth/AuthProvider';
+import { P1, referenceData, seedReference } from '../../test/offlineFixtures';
 import { AppShell } from './AppShell';
 
-function signInAs(role: string) {
+function signInAs(role: string, homeProjectId: string | null = null) {
   vi.spyOn(auth, 'useAuth').mockReturnValue({
     session: {
       accessToken: 't',
-      user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId: null },
+      user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId },
       company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
     },
     loading: false, restoring: false, offline: false, notice: null,
@@ -18,8 +19,8 @@ function signInAs(role: string) {
   });
 }
 
-function renderShell(role: string, entry = '/') {
-  signInAs(role);
+function renderShell(role: string, entry = '/', homeProjectId: string | null = null) {
+  signInAs(role, homeProjectId);
   return render(
     <MemoryRouter initialEntries={[entry]}>
       <AppShell><main>Page body</main></AppShell>
@@ -34,6 +35,31 @@ describe('AppShell', () => {
     await setLocale('en');
   });
   afterEach(() => vi.restoreAllMocks());
+
+  // Checklist 01: the current project always visible. The name comes from the offline reference cache
+  // (GET /sync/reference, read for every role), which the session does not carry: it holds only homeProjectId.
+  it.each(['STOREKEEPER', 'ACCOUNTANT'])('a single-project role sees its project name (%s)', async (role) => {
+    await seedReference(referenceData());
+    renderShell(role, '/', P1);
+    const chip = await screen.findByTestId('project-chip');
+    expect(chip).toHaveTextContent('Project: Westlands');
+    expect(within(chip).getByText('Westlands').tagName).toBe('BDI');
+  });
+
+  it('shows the project name once the reference cache arrives after the shell mounted (first sign-in)', async () => {
+    renderShell('STOREKEEPER', '/', P1);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.queryByTestId('project-chip')).not.toBeInTheDocument();
+    await act(async () => { await seedReference(referenceData()); });
+    expect(await screen.findByTestId('project-chip')).toHaveTextContent('Westlands');
+  });
+
+  it.each(['MANAGEMENT', 'STORES_MANAGER'])('a company-wide role has no project chip (%s)', async (role) => {
+    await seedReference(referenceData());
+    renderShell(role, '/', P1);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.queryByTestId('project-chip')).not.toBeInTheDocument();
+  });
 
   it('groups settings links for management', () => {
     renderShell('MANAGEMENT');

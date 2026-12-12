@@ -1,5 +1,6 @@
 import { request, type APIRequestContext, type Download, type Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
+import { homeHeading } from './helpers/home.ts';
 import { readFile } from 'node:fs/promises';
 import arAuth from '../apps/web/src/locales/ar/auth.json' with { type: 'json' };
 import arCommon from '../apps/web/src/locales/ar/common.json' with { type: 'json' };
@@ -111,7 +112,8 @@ async function signIn(page: Page, who: Credentials): Promise<void> {
   await page.getByLabel(arAuth.login.identifier, { exact: true }).fill(who.email);
   await page.getByLabel(arAuth.login.password, { exact: true }).fill(who.password);
   await page.getByRole('button', { name: arAuth.login.submit }).click();
-  await expect(page.getByRole('heading', { name: arCommon.dashboard.title })).toBeVisible();
+  // D-100: each role's own home (a storekeeper's is Record).
+  await expect(homeHeading(page)).toBeVisible();
 }
 
 async function signOut(page: Page): Promise<void> {

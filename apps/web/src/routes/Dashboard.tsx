@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { COMPANY_WIDE_ROLES, DASHBOARD_MOVER_DAYS, formatInt, formatMoney, formatQty, type DashboardMover, type DashboardResponse, type LocaleValue } from '@raseed/shared';
+import { COMPANY_WIDE_ROLES, DASHBOARD_MOVER_DAYS, formatInt, ReportId, formatMoney, formatQty, type DashboardMover, type DashboardResponse, type LocaleValue } from '@raseed/shared';
 import { useApi } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
@@ -15,6 +15,15 @@ import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { StatTile } from '../components/ui/StatTile';
+
+/**
+ * Checklist 01: every figure links to the report behind it. Reports reads `?report=<id>&projectId=` (STOCK_VALUATION is
+ * the valuation report, MOVERS the movers one); Transfers reads `?status=IN_TRANSIT` (its DISPATCHED filter, the
+ * transfers the in-transit value sums).
+ */
+const valuationLink = (projectId?: string) =>
+  `/reports?report=${ReportId.STOCK_VALUATION}${projectId ? `&projectId=${encodeURIComponent(projectId)}` : ''}`;
+const MOVERS_LINK = `/reports?report=${ReportId.MOVERS}`;
 
 export function Dashboard() {
   const { t, i18n } = useTranslation(['common']);
@@ -53,10 +62,10 @@ export function Dashboard() {
   const dir = locale === 'ar' ? 'rtl' : 'ltr';
 
   const tiles: { key: string; value: string; to?: string; tone?: 'default' | 'danger' }[] = [
-    { key: 'stockValue', value: data ? money(data.totalStockValue) : dash },
-    { key: 'projects', value: data ? formatInt(data.valueByProject.length, locale) : dash },
+    { key: 'stockValue', value: data ? money(data.totalStockValue) : dash, to: companyWide ? valuationLink() : undefined },
+    { key: 'projects', value: data ? formatInt(data.valueByProject.length, locale) : dash, to: companyWide ? '/settings/projects' : undefined },
     { key: 'openAlerts', value: data ? formatInt(data.openAlertsCount, locale) : dash, to: '/alerts', tone: data && data.openAlertsCount > 0 ? 'danger' : 'default' },
-    { key: 'inTransit', value: data ? money(data.inTransitValue) : dash },
+    { key: 'inTransit', value: data ? money(data.inTransitValue) : dash, to: companyWide ? '/transfers?status=IN_TRANSIT' : undefined },
   ];
 
   return (
@@ -84,9 +93,11 @@ export function Dashboard() {
             <Card title={t('common:dashboard.valueByProject')}>
               <ul className="divide-y divide-slate-100 text-sm">
                 {data.valueByProject.map((p) => (
-                  <li key={p.projectId} className="flex justify-between gap-3 py-1.5">
-                    <bdi>{p.name}</bdi>
-                    <span className="tabular-nums">{money(p.value)}</span>
+                  <li key={p.projectId}>
+                    <Link to={valuationLink(p.projectId)} className="flex min-h-11 items-center justify-between gap-3 py-1.5 hover:bg-surface hover:underline">
+                      <bdi>{p.name}</bdi>
+                      <span className="tabular-nums">{money(p.value)}</span>
+                    </Link>
                   </li>
                 ))}
               </ul>
@@ -102,6 +113,9 @@ export function Dashboard() {
                     headers={{ item: t('common:dashboard.chartItem'), value: t('common:dashboard.chartIssued') }}
                     emptyText={t('common:dashboard.noMovers')}
                   />
+                  <Link to={MOVERS_LINK} className="mt-3 flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 underline hover:text-brand-600">
+                    {t('common:dashboard.moversReport')}
+                  </Link>
                 </Card>
               ))}
             </div>

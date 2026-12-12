@@ -2,7 +2,7 @@
   "title": "التحويلات",
   "newTransfer": "تحويل جديد",
   "tabs": { "label": "اتجاه التحويل", "all": "الكل", "incoming": "الوارد", "outgoing": "الصادر" },
-  "filter": { "project": "المشروع", "allProjects": "كل المشاريع" },
+  "filter": { "status": "الحالة", "allStatuses": "كل الحالات", "project": "المشروع", "allProjects": "كل المشاريع" },
   "list": {
     "empty": "لا توجد تحويلات بعد.",
     "more": "تحميل المزيد",

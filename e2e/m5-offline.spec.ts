@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { request, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
+import { homeHeading } from './helpers/home.ts';
 import arAuth from '../apps/web/src/locales/ar/auth.json' with { type: 'json' };
 import arCommon from '../apps/web/src/locales/ar/common.json' with { type: 'json' };
 import arErrors from '../apps/web/src/locales/ar/errors.json' with { type: 'json' };
@@ -215,7 +216,8 @@ async function signIn(page: Page, who: Credentials): Promise<void> {
   await page.getByLabel(arAuth.login.identifier, { exact: true }).fill(who.email);
   await page.getByLabel(arAuth.login.password, { exact: true }).fill(who.password);
   await page.getByRole('button', { name: arAuth.login.submit }).click();
-  await expect(page.getByRole('heading', { name: arCommon.dashboard.title })).toBeVisible();
+  // D-100: each role's own home (a storekeeper's is Record).
+  await expect(homeHeading(page)).toBeVisible();
 }
 
 interface Entry {
@@ -300,6 +302,8 @@ test.describe.serial('M5: airplane mode, in Arabic', () => {
 
     await test.step('the storekeeper signs in online; the reference cache loads and the service worker takes control', async () => {
       await signIn(page, seeded.storekeeper);
+      // D-100: a storekeeper's home is the entry screen.
+      await expect(page.getByRole('heading', { name: arMovements.entry.title, exact: true })).toBeVisible();
       // The worker registers in prompt mode and does not claim the page that installed it, so it
       // controls the page only after a reload. The reload restores the session online and downloads
       // the reference again; both must have happened before the network goes (B8).
@@ -307,7 +311,7 @@ test.describe.serial('M5: airplane mode, in Arabic', () => {
       const reference = page.waitForResponse((r) => r.url().endsWith('/api/sync/reference') && r.request().method() === 'GET');
       await page.reload();
       expect((await reference).status()).toBe(200);
-      await expect(page.getByRole('heading', { name: arCommon.dashboard.title })).toBeVisible();
+      await expect(page.getByRole('heading', { name: arMovements.entry.title, exact: true })).toBeVisible();
       await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
       await expect(page.getByTestId('sync-status')).toHaveText(arOffline.indicator.online);
       // The reference table is written after the response is read; wait for the cache, not the network.

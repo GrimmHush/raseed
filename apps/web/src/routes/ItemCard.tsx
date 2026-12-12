@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { COMPANY_WIDE_ROLES, CustomFieldEntity, formatInt, formatMoney, formatQty, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
 import { useApi, type CardRow, type ItemCard as ItemCardData, type ItemDetail, type Project } from '../api/queries';
 import { useAuth, useCompanyCurrency, useCompanyTimeZone } from '../auth/AuthProvider';
@@ -93,9 +93,23 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
   // Only a company-wide role may ask for the consolidated card. The API refuses it to anyone else
   // (a site's figure labelled as the company's is a wrong number), so it is not offered either.
   const companyWide = session !== null && (COMPANY_WIDE_ROLES as readonly string[]).includes(session.user.role);
-  const [projectId, setProjectId] = useState(companyWide ? '' : (projects[0]?.id ?? ''));
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  // Deep links (checklist 01): `?projectId=&from=&to=` is the card's window, so a link opens the same ledger. A project
+  // the picker does not offer (another site's, or a stale id) is ignored: the card opens on the role's default scope.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedProject = searchParams.get('projectId');
+  const projectId = requestedProject !== null && projects.some((p) => p.id === requestedProject)
+    ? requestedProject
+    : (companyWide ? '' : (projects[0]?.id ?? ''));
+  const from = searchParams.get('from') ?? '';
+  const to = searchParams.get('to') ?? '';
+  /** A filter change rewrites the address in place; an emptied filter (the consolidated card, no day) leaves it. */
+  const setFilter = (key: 'projectId' | 'from' | 'to', value: string) =>
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      if (value) next.set(key, value);
+      else next.delete(key);
+      return next;
+    }, { replace: true });
   const [data, setData] = useState<ItemCardData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -182,15 +196,15 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
       </Card>
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <SelectField id="card-project" label={t('card.project')} className="min-h-11" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
+        <SelectField id="card-project" label={t('card.project')} className="min-h-11" value={projectId} onChange={(event) => setFilter('projectId', event.target.value)}>
           {companyWide && <option value="">{t('card.allProjects')}</option>}
           {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </SelectField>
         <Field id="card-from" label={t('card.from')}>
-          <Input ltr type="date" className="min-h-11" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} />
+          <Input ltr type="date" className="min-h-11" value={from} max={to || undefined} onChange={(event) => setFilter('from', event.target.value)} />
         </Field>
         <Field id="card-to" label={t('card.to')}>
-          <Input ltr type="date" className="min-h-11" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />
+          <Input ltr type="date" className="min-h-11" value={to} min={from || undefined} onChange={(event) => setFilter('to', event.target.value)} />
         </Field>
       </div>
 

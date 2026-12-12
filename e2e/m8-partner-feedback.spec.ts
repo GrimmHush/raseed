@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { request, type APIRequestContext, type Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
+import { homeHeading } from './helpers/home.ts';
 import arAuth from '../apps/web/src/locales/ar/auth.json' with { type: 'json' };
 import arBilling from '../apps/web/src/locales/ar/billing.json' with { type: 'json' };
 import arCommon from '../apps/web/src/locales/ar/common.json' with { type: 'json' };
@@ -68,7 +69,8 @@ async function signIn(page: Page, who: Credentials): Promise<void> {
   await page.getByLabel(arAuth.login.identifier, { exact: true }).fill(who.email);
   await page.getByLabel(arAuth.login.password, { exact: true }).fill(who.password);
   await page.getByRole('button', { name: arAuth.login.submit }).click();
-  await expect(page.getByRole('heading', { name: arCommon.dashboard.title })).toBeVisible();
+  // D-100: each role's own home (a storekeeper's is Record).
+  await expect(homeHeading(page)).toBeVisible();
 }
 
 interface Seeded {
@@ -178,7 +180,8 @@ test('a storekeeper added by MANAGEMENT changes the temporary password and recor
       await expect(sk).toHaveURL(/\/account\/password$/);
       await expect(sk.getByRole('navigation')).toHaveCount(0);
       await completeForcedChange(sk, temporaryPassword);
-      await expect(sk.getByRole('heading', { name: arCommon.dashboard.title })).toBeVisible();
+      // D-100: choosing the password goes home, and a storekeeper's home is the entry screen.
+      await expect(sk.getByRole('heading', { name: arMovements.entry.title, exact: true })).toBeVisible();
 
       await sk.getByRole('link', { name: arCommon.nav.movements, exact: true }).click();
       await sk.getByLabel(arMovements.entry.type, { exact: true }).selectOption({ label: arMovements.types.RECEIPT });
@@ -332,7 +335,7 @@ test('desktop offline: an issue recorded offline leaves the outbox on reconnect'
       const reference = page.waitForResponse((r) => r.url().endsWith('/api/sync/reference') && r.request().method() === 'GET');
       await page.reload();
       expect((await reference).status()).toBe(200);
-      await expect(page.getByRole('heading', { name: arCommon.dashboard.title })).toBeVisible();
+      await expect(page.getByRole('heading', { name: arMovements.entry.title, exact: true })).toBeVisible();
       await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
       await expect(page.getByTestId('sync-status')).toHaveText(arOffline.indicator.online);
       await expect

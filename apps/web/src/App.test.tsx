@@ -10,6 +10,7 @@ import { NAV_ENTRIES } from './components/AppNav';
 import { initI18n, setLocale } from './i18n';
 import { db } from './offline/db';
 import { reply, stubApi } from './test/stubApi';
+import { HOME_H1 } from './test/roleHome';
 
 /**
  * Nav links whose route a later task has not registered yet. Each task REMOVES its
@@ -136,9 +137,9 @@ describe('route guards', () => {
     expect(screen.queryByRole('heading', { name: "Know what's in every site store, right now." })).not.toBeInTheDocument();
   });
 
-  it.each(['STOREKEEPER', 'ACCOUNTANT'])('sends %s from the projects settings to the dashboard', async (role) => {
+  it.each(['STOREKEEPER', 'ACCOUNTANT'])('sends %s from the projects settings home (D-100)', async (role) => {
     open(role);
-    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: HOME_H1[role]!, level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Projects', level: 1 })).not.toBeInTheDocument();
   });
 
@@ -161,9 +162,9 @@ describe('route guards', () => {
     );
   };
 
-  it.each(['STOREKEEPER', 'ACCOUNTANT', 'MANAGEMENT'])('storekeeper sees no list management: %s is sent to the dashboard', async (role) => {
+  it.each(['STOREKEEPER', 'ACCOUNTANT', 'MANAGEMENT'])('storekeeper sees no list management: %s is sent home (D-100)', async (role) => {
     openLists(role);
-    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: HOME_H1[role]!, level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Westlands Tower/ })).not.toBeInTheDocument();
   });
 
@@ -185,9 +186,9 @@ describe('route guards', () => {
     );
   };
 
-  it.each(['STOREKEEPER', 'ACCOUNTANT'])('sends %s from the users settings to the dashboard', async (role) => {
+  it.each(['STOREKEEPER', 'ACCOUNTANT'])('sends %s from the users settings home (D-100)', async (role) => {
     openUsers(role);
-    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: HOME_H1[role]!, level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Users', level: 1 })).not.toBeInTheDocument();
   });
 
@@ -209,9 +210,9 @@ describe('route guards', () => {
     );
   };
 
-  it.each(['STOREKEEPER', 'ACCOUNTANT', 'MANAGEMENT'])('sends %s from the add-item form to the dashboard', async (role) => {
+  it.each(['STOREKEEPER', 'ACCOUNTANT', 'MANAGEMENT'])('sends %s from the add-item form home (D-100)', async (role) => {
     openAt(role, '/items/new');
-    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: HOME_H1[role]!, level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Add item', level: 1 })).not.toBeInTheDocument();
   });
 
@@ -237,10 +238,10 @@ describe('route guards', () => {
     );
   };
 
-  it.each(['ACCOUNTANT', 'MANAGEMENT'])('sends %s from movement entry to the dashboard', async (role) => {
+  it.each(['ACCOUNTANT', 'MANAGEMENT'])('sends %s from movement entry home (D-100)', async (role) => {
     // The API refuses these roles' writes (section 4); the screen is not theirs to open.
     openMovements(role);
-    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: HOME_H1[role]!, level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Record movement', level: 1 })).not.toBeInTheDocument();
   });
 
@@ -340,7 +341,21 @@ describe('offline mode routes (D-046)', () => {
     </AuthProvider>,
   );
 
-  it.each(['/reports', '/', '/transfers/new', '/movements/m1/correct', '/items'])('shows "needs connection" at %s', async (path) => {
+  // D-100: the snapshot is a storekeeper's, whose `/` is the entry screen, which opens offline.
+  it('opens the entry screen at / for an offline storekeeper (D-100)', async () => {
+    openOffline('/');
+    expect(await screen.findByRole('heading', { name: 'Record movement', level: 1 })).toBeInTheDocument();
+  });
+
+  it('shows "needs connection" at / for offline management (the dashboard)', async () => {
+    const row = await db.session.get('snapshot');
+    const snapshot = row!.value as { user: Record<string, unknown> };
+    await db.session.put({ key: 'snapshot', value: { ...snapshot, user: { ...snapshot.user, role: 'MANAGEMENT' } } });
+    openOffline('/');
+    expect(await screen.findByRole('heading', { name: 'Needs a connection', level: 1 })).toBeInTheDocument();
+  });
+
+  it.each(['/reports', '/transfers/new', '/movements/m1/correct', '/items'])('shows "needs connection" at %s', async (path) => {
     openOffline(path);
     expect(await screen.findByRole('heading', { name: 'Needs a connection', level: 1 })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Record a movement' })).toHaveAttribute('href', '/movements/new');

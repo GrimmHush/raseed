@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { dayInZone, dec, EditRequestStatus, formatMoney, formatQty, Role, type LocaleValue } from '@raseed/shared';
 import { useApi, type EditRequestMovement, type EditRequestView, type Item } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
@@ -355,6 +356,10 @@ export function EditRequests() {
   return (
     <AppShell>
       <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+        {/* Reached from an alert or the menu: back is home, each role's own (D-100). */}
+        <Link to="/" className="flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 hover:underline">
+          {t('common:nav.backHome')}
+        </Link>
         <PageHeader title={t('movements:editRequests.title')} subtitle={t(isManager ? 'movements:editRequests.managerHint' : 'movements:editRequests.ownHint')} />
         <ReadOnlyReason />
         {error && (
