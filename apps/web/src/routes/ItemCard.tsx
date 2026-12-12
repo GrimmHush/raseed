@@ -13,6 +13,7 @@ import { displayName } from '../components/itemName';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { useDownload } from '../components/useDownload';
 import { Alert } from '../components/ui/Alert';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -55,10 +56,12 @@ export function ItemCard() {
 
   // The fetched item counts only while it is the one the route names (as on the item form).
   const current = item && item.id === id ? item : null;
+  // The first fetch is in flight: the list says so, and its region is busy (an error ends it too).
+  const loading = (current === null || projects === null) && loadError === null;
 
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <main aria-busy={loading || undefined} className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <Link to="/items" className="flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 hover:underline">
           {t('movements:card.back')}
         </Link>
@@ -71,6 +74,7 @@ export function ItemCard() {
         )}
         {/* Keyed on the item, so another item is another card and not this one with stale rows. */}
         {/* The role is known before the scope is chosen: the scope is picked once, from the role, when the body mounts. */}
+        {loading && <LoadingStatus />}
         {session && current && projects && <CardBody key={current.id} item={current} projects={projects} />}
       </main>
     </AppShell>
@@ -218,6 +222,8 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
         </p>
       )}
 
+      {/* The ledger for this scope is in flight. */}
+      {canAsk && data === null && error === null && <LoadingStatus />}
       {data && (
         <>
           <section aria-label={t('card.balance')} className="grid grid-cols-2 gap-3 sm:grid-cols-3">

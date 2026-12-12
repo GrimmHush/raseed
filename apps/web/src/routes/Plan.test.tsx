@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -58,6 +58,26 @@ describe('Plan', () => {
     open('ACCOUNTANT', { [VS]: reply(200, { rows: [row()] }) });
     await screen.findAllByTestId('plan-row');
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
+  it('shows a loading status until the plan rows arrive, and none while no project is chosen', async () => {
+    let arrive: () => void = () => undefined;
+    const mock = open('ACCOUNTANT', { [VS]: () => new Promise((resolve) => { arrive = () => resolve(reply(200, { rows: [row()] })); }) });
+    // Loading from the project list through to the rows: checked once the rows are asked for.
+    await waitFor(() => expect(callsTo(mock, VS)).toHaveLength(1));
+    expect(screen.getByRole('status')).toHaveTextContent(/^Loading$/);
+    expect(screen.getByRole('main')).toHaveAttribute('aria-busy', 'true');
+    arrive();
+    await screen.findAllByTestId('plan-row');
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('main')).not.toHaveAttribute('aria-busy');
+    cleanup();
+
+    // Two projects and none chosen: nothing is in flight, so nothing says it is loading.
+    open('ACCOUNTANT', { '/projects': reply(200, { projects: [project, { ...project, id: 'p2', name: 'Karen' }] }) });
+    await screen.findByLabelText('Project');
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('main')).not.toHaveAttribute('aria-busy');
   });
 
   it('plan table shows planned/actual/remaining/% from the server; overrun rows red; no client arithmetic', async () => {

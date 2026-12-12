@@ -15,7 +15,8 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
-import { TABLE, TABLE_WRAP, TD, TH } from '../components/ui/table';
+import { TABLE, TD, TH } from '../components/ui/table';
+import { TableWrap } from '../components/ui/TableWrap';
 import { EDIT_REQUESTS_CHANGED } from './editRequestsChanged';
 
 const DASH = '—';
@@ -85,8 +86,9 @@ function Comparison({ request, locale }: { request: EditRequestView; locale: Loc
   const rows = compare(movement, proposed, locale, (d) => t(`editRequests.direction.${d}`, { defaultValue: d }), timeZone);
   const td = `${TD} text-start tabular-nums`;
   return (
-    <div className={TABLE_WRAP}>
+    <TableWrap label={t('editRequests.comparison')}>
       <table className={TABLE}>
+        <caption className="sr-only">{t('editRequests.comparison')}</caption>
         <thead>
           <tr>
             <th scope="col" className={TH}>{t('editRequests.field')}</th>
@@ -110,7 +112,7 @@ function Comparison({ request, locale }: { request: EditRequestView; locale: Loc
           ))}
         </tbody>
       </table>
-    </div>
+    </TableWrap>
   );
 }
 

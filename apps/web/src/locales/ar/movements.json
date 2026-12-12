@@ -175,6 +175,7 @@
     "voidProposal": "إلغاء هذه الحركة.",
     "field": "الحقل",
     "original": "الأصلي",
+    "comparison": "القيم الأصلية والمقترحة",
     "proposed": "المقترح",
     "fields": { "qty": "الكمية", "unitPrice": "سعر الوحدة", "date": "التاريخ", "direction": "الاتجاه" },
     "direction": { "IN": "وارد", "OUT": "صادر" },

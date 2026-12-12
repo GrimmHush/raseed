@@ -31,7 +31,8 @@ import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
-import { TABLE, TABLE_WRAP, TD, TH } from '../components/ui/table';
+import { TABLE, TD, TH } from '../components/ui/table';
+import { TableWrap } from '../components/ui/TableWrap';
 
 /** The default window of a period report: the last 30 company days, today included. */
 const DEFAULT_WINDOW_DAYS = 29;
@@ -213,6 +214,7 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
               <div key={section.key} className="space-y-2">
                 <h3 className="text-base font-semibold text-ink">{section.label}</h3>
                 <ReportTable
+                  label={`${result.title}: ${section.label}`}
                   result={result}
                   rows={result.rows.filter((r) => r.section === section.key)}
                   withTotals={index === all.length - 1}
@@ -220,7 +222,7 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
               </div>
             ))
           ) : (
-            <ReportTable result={result} rows={result.rows} withTotals />
+            <ReportTable label={result.title} result={result} rows={result.rows} withTotals />
           )}
 
           {result.notes?.map((note) => <p key={note} className="text-sm italic text-ink-muted">{note}</p>)}
@@ -230,7 +232,7 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
   );
 }
 
-function ReportTable({ result, rows, withTotals }: { result: ReportResult; rows: ReportResult['rows']; withTotals: boolean }) {
+function ReportTable({ result, rows, withTotals, label }: { result: ReportResult; rows: ReportResult['rows']; withTotals: boolean; label: string }) {
   const { t, i18n } = useTranslation('reports');
   const { columns, totals, locale } = result;
   // The totals label follows the report's language, like the column labels the server sent. Only the UI's
@@ -246,8 +248,9 @@ function ReportTable({ result, rows, withTotals }: { result: ReportResult; rows:
   const align = (c: ReportColumn) => (isNumeric(c.kind) ? 'text-end tabular-nums' : 'text-start');
   const ltr = (c: ReportColumn) => isNumeric(c.kind) || c.kind === 'date' || c.kind === 'datetime';
   return (
-    <div className={TABLE_WRAP}>
+    <TableWrap label={label}>
       <table className={TABLE}>
+        <caption className="sr-only">{label}</caption>
         <thead className="bg-surface">
           <tr>{columns.map((c) => <th key={c.key} scope="col" className={`${TH} ${align(c)}`}>{c.label}</th>)}</tr>
         </thead>
@@ -275,6 +278,6 @@ function ReportTable({ result, rows, withTotals }: { result: ReportResult; rows:
           )}
         </tbody>
       </table>
-    </div>
+    </TableWrap>
   );
 }

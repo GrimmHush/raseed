@@ -8,6 +8,7 @@ import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
 import { TransferStatusBadge } from '../components/TransferStatusBadge';
 import { Alert } from '../components/ui/Alert';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -96,10 +97,12 @@ export function Transfers() {
 
   // Offline there is one list, the cached incoming transfers: no tabs, no project filter.
   const tabs: Tab[] = offline ? [] : companyWide ? ['all', 'incoming', 'outgoing'] : ['incoming', 'outgoing'];
+  // The first fetch is in flight: the list says so, and its region is busy (an error ends it too).
+  const loading = rows === null && error === null;
 
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-3xl space-y-5 p-4 sm:p-6">
+      <main aria-busy={loading || undefined} className="mx-auto w-full max-w-3xl space-y-5 p-4 sm:p-6">
         <PageHeader
           title={offline ? t('offline:transfers.title') : t('transfers:title')}
           actions={canDispatch && !offline && (
@@ -138,6 +141,7 @@ export function Transfers() {
             <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
           </div>
         )}
+        {loading && <LoadingStatus />}
         {rows && rows.length === 0 && !error && <Card><EmptyState title={offline ? t('offline:transfers.empty') : t('transfers:list.empty')} /></Card>}
         {rows && rows.length > 0 && (
           <ul className="divide-y divide-slate-200 rounded-card border border-slate-200 bg-white shadow-card">

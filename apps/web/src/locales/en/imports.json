@@ -31,6 +31,7 @@
     "row": "Row",
     "column": "Column",
     "issue": "Issue",
+    "issuesTable": "Issues found",
     "value": "Value",
     "file": "File",
     "existingMovement": "Existing movement",

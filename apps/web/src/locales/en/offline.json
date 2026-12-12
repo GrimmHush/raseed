@@ -62,7 +62,9 @@
     "waiting_one": "{{count}} waiting to sync",
     "waiting_other": "{{count}} waiting to sync",
     "issues_one": "{{count}} sync issue",
-    "issues_other": "{{count}} sync issues"
+    "issues_other": "{{count}} sync issues",
+    "announceOffline": "You are offline. New entries are kept on this device and sync later.",
+    "announceSynced": "All entries are synced."
   },
   "queued": {
     "saved": "Saved on this phone — will sync when online",

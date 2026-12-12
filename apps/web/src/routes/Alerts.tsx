@@ -8,6 +8,7 @@ import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
 import { displayName } from '../components/itemName';
 import { Alert } from '../components/ui/Alert';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -90,10 +91,12 @@ export function Alerts() {
     if (a.value !== undefined) out.push(`${t('alerts:value')}: ${formatMoney(a.value, locale)}`);
     return out;
   };
+  // The first fetch is in flight: the list says so, and its region is busy (an error ends it too).
+  const loading = alerts === null && loadError === null;
 
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <main aria-busy={loading || undefined} className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <PageHeader title={t('alerts:title')} subtitle={t('alerts:intro')} />
         {loadError && (
           <div className="space-y-2">
@@ -101,6 +104,7 @@ export function Alerts() {
             <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
           </div>
         )}
+        {loading && <LoadingStatus />}
         {alerts && alerts.length === 0 && <Card><EmptyState title={t('alerts:empty')} /></Card>}
         {[...groups.entries()].filter(([, rows]) => rows.length > 0).map(([type, rows]) => (
           <section key={type} data-testid="alert-group" aria-labelledby={`alert-h-${type}`} className="space-y-2 rounded-card border border-slate-200 bg-white p-4 shadow-card">

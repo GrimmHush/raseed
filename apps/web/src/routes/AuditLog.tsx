@@ -10,7 +10,8 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
-import { TABLE, TABLE_WRAP, TD, TH } from '../components/ui/table';
+import { TABLE, TD, TH } from '../components/ui/table';
+import { TableWrap } from '../components/ui/TableWrap';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 
@@ -100,8 +101,9 @@ export function AuditLog() {
         )}
         {rows && rows.length === 0 && !error && <Card><EmptyState title={t('settings:audit.empty')} /></Card>}
         {rows && rows.length > 0 && (
-          <div className={`${TABLE_WRAP} rounded-card border border-slate-200 bg-white shadow-card`}>
+          <TableWrap label={t('settings:audit.title')} className="rounded-card border border-slate-200 bg-white shadow-card">
             <table className={TABLE}>
+              <caption className="sr-only">{t('settings:audit.title')}</caption>
               <thead className="bg-slate-50">
                 <tr>
                   <th scope="col" className={TH}>{t('settings:audit.col.time')}</th>
@@ -156,7 +158,7 @@ export function AuditLog() {
                 })}
               </tbody>
             </table>
-          </div>
+          </TableWrap>
         )}
         {cursor && (
           <Button
