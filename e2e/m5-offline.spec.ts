@@ -476,6 +476,10 @@ test.describe.serial('M12: lazy route chunks and the network going away', () => 
 
   test('a never-visited offline screen opens from precache', async ({ browser }) => {
     const context = await browser.newContext({ baseURL: 'http://localhost:5173', serviceWorkers: 'allow' });
+    // The idle preload never runs in this context, so the /sync chunk can only come from the worker's precache.
+    await context.addInitScript(() => {
+      window.requestIdleCallback = () => 0;
+    });
     const page = await context.newPage();
     try {
       await signIn(page, founder);

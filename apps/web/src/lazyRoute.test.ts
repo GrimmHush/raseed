@@ -32,7 +32,10 @@ describe('loadOnce (the lazyRoute loader)', () => {
 
   it('does not reload a second time; the error surfaces', async () => {
     sessionStorage.setItem(CHUNK_RELOAD_KEY, '1');
-    await expect(loadOnce(failing, 'Page')).rejects.toBeInstanceOf(ChunkLoadError);
+    const loading = loadOnce(failing, 'Page');
+    // 'rejected', not 'pending': a second reload would leave the promise unsettled.
+    expect(await state(loading)).toBe('rejected');
+    await expect(loading).rejects.toBeInstanceOf(ChunkLoadError);
     expect(reload).not.toHaveBeenCalled();
   });
 
@@ -52,7 +55,9 @@ describe('loadOnce (the lazyRoute loader)', () => {
   });
 
   it('resolves a named export', async () => {
-    expect(await loadOnce(() => Promise.resolve({ Other: () => null, Page }), 'Page')).toEqual({ default: Page });
+    // A default export beside it: picking the default instead of the name returns Other.
+    const Other = () => null;
+    expect(await loadOnce(() => Promise.resolve({ default: Other, Page }), 'Page')).toEqual({ default: Page });
   });
 
   it('resolves the default export when no name is given', async () => {
