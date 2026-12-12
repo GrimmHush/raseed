@@ -1,6 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { CustomFieldEntity, ERROR_CODES, type CreateItemInput, type ItemQuery, type UpdateItemInput } from '@raseed/shared';
+import {
+  CustomFieldEntity,
+  ERROR_CODES,
+  searchFold,
+  type CreateItemInput,
+  type ItemQuery,
+  type UpdateItemInput,
+} from '@raseed/shared';
 import { AuditService } from '../audit/audit.service';
 import { CustomFieldsService } from '../custom-fields/custom-fields.service';
 import { DomainException } from '../common/errors/domain.exception';
@@ -112,17 +119,27 @@ export class ItemsService {
   }
 
   /**
+   * The term and the three columns go through the one search fold (M12): `searchFold` here and its SQL
+   * twin `raseed_search_fold` (migration m12_search_fold), which agree on every pair in the shared
+   * fixture table. The fold lower-cases, so plain LIKE is enough. A term that folds to nothing (only
+   * tatweel or harakat, say) finds nothing, as the offline picker does, rather than every item.
+   *
    * Prisma's `contains` does not escape % and _, so a search for the code A_1 would also match A-1 and
-   * AB1. Item codes routinely hold underscores, so the term is escaped here and matched with ILIKE
-   * (backslash is Postgres's default escape character). $queryRaw is not rewritten by the tenancy
-   * extension, so the company is stated explicitly; RLS applies as well.
+   * AB1. Item codes routinely hold underscores, so the folded term is escaped here (backslash is
+   * Postgres's default escape character). Fold first, then escape: NFKC turns a full-width ％ into %.
+   * $queryRaw is not rewritten by the tenancy extension, so the company is stated explicitly; RLS
+   * applies as well.
    */
   private async searchIds(q: string): Promise<string[]> {
-    const pattern = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+    const folded = searchFold(q);
+    if (!folded) return [];
+    const pattern = `%${folded.replace(/[\\%_]/g, '\\$&')}%`;
     const rows = await this.prisma.db.$queryRaw<{ id: string }[]>`
       SELECT "id" FROM "items"
       WHERE "companyId" = ${currentTenant().companyId}::uuid
-        AND ("code" ILIKE ${pattern} OR "nameEn" ILIKE ${pattern} OR "nameAr" ILIKE ${pattern})`;
+        AND (raseed_search_fold("code") LIKE ${pattern}
+          OR raseed_search_fold("nameEn") LIKE ${pattern}
+          OR raseed_search_fold("nameAr") LIKE ${pattern})`;
     return rows.map((r) => r.id);
   }
 
