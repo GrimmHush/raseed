@@ -11,6 +11,7 @@
   "ACCOUNT_INACTIVE": "This account has been deactivated. Contact your manager.",
   "SESSION_REPLACED": "This account was opened on another device.",
   "CONTACT_REQUIRED": "Enter an email address or a phone number.",
+  "EMAIL_REQUIRED": "Enter an email address.",
   "PASSWORD_CHANGE_REQUIRED": "Change your temporary password first.",
   "WRONG_CURRENT_PASSWORD": "The current password is wrong.",
   "RESET_LINK_INVALID": "This link has expired or was already used. Ask for a new one.",

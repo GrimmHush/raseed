@@ -132,7 +132,7 @@ describe('Signup', () => {
     );
   });
 
-  it('asks for an email when none is given, using the CONTACT_REQUIRED text', async () => {
+  it('asks for an email when none is given, using the EMAIL_REQUIRED text', async () => {
     const api = stubApi();
     await setLocale('en');
     renderSignup();
@@ -142,7 +142,7 @@ describe('Signup', () => {
     await userEvent.type(screen.getByLabelText('Password'), 'correct horse battery');
     await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
 
-    expect(await screen.findByText('Enter an email address or a phone number.')).toBeInTheDocument();
+    expect(await screen.findByText('Enter an email address.')).toBeInTheDocument();
     expect(callsTo(api, '/auth/signup')).toHaveLength(0);
   });
 
