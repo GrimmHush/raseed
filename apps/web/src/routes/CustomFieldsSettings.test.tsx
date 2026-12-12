@@ -59,8 +59,8 @@ describe('CustomFieldsSettings', () => {
 
   it('is not reachable by a stores manager: no create button, no definitions read', async () => {
     const mock = open('STORES_MANAGER', { '/': reply(200, {}) });
-    await waitFor(() => expect(callsTo(mock, '/auth/refresh').length).toBeGreaterThan(0));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Sent to the dashboard (a lazy chunk since M12): wait for it before asserting what is absent.
+    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Add field/ })).not.toBeInTheDocument();
     expect(callsTo(mock, '/custom-fields?entity=ITEM')).toHaveLength(0);
   });

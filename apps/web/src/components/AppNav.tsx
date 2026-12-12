@@ -9,7 +9,7 @@ import {
 import { COMPANY_WIDE_ROLES, formatInt, Role, type LocaleValue } from '@raseed/shared';
 import { useApi } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
-import { EDIT_REQUESTS_CHANGED } from '../routes/EditRequests';
+import { EDIT_REQUESTS_CHANGED } from '../routes/editRequestsChanged';
 
 export interface NavEntry {
   to: string;
