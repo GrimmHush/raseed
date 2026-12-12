@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { dayInZone, formatMoney, formatQty, MovementType, type LocaleValue } from '@raseed/shared';
+import { dayInZone, formatMoney, formatQty, MovementType, type LocaleValue, type MovementTypeValue } from '@raseed/shared';
 import type { CardRow } from '../api/queries';
 import type { MovementPrefill } from './movementBody';
 import { PriceEntry } from './PriceEntry';
@@ -9,6 +9,7 @@ import { VoidDialog } from './VoidDialog';
 import { Button } from './ui/Button';
 import { Badge } from './ui/Badge';
 import { TableWrap } from './ui/TableWrap';
+import { MovementTypeBadge } from './ui/MovementTypeBadge';
 
 const DASH = '—';
 
@@ -153,7 +154,7 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
                 {projectName && <td className={td}><bdi>{projectName(row.projectId)}</bdi></td>}
                 <td className={td}>
                   <div className="space-y-1">
-                    <span className="block">{t(`types.${row.type}`)}</span>
+                    <span className="block"><MovementTypeBadge type={row.type as MovementTypeValue} /></span>
                     {/* Inline-block badges: a parent's line-through is not drawn through them, and they are what explains it. */}
                     <span className="flex flex-wrap gap-1">
                       {row.voided && <Badge tone="neutral">{t('card.voided')}</Badge>}

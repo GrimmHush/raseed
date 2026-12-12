@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { CustomFieldEntity, dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, MovementType, type CurrencyValue, type HideableIssueField, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
+import { CustomFieldEntity, dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, formatQtyUnit, MovementType, type CurrencyValue, type HideableIssueField, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import {
   useApi,
@@ -712,10 +712,10 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
     setConfirmation(snapshot);
     focusNext.current = 'confirmation';
     const say = (balance: string | null) => {
-      const values = { type: t(`movements:types.${entryType}`), qty: formatQty(snapshot.qty, locale), unit: snapshot.item.unit, code: snapshot.item.code };
+      const values = { type: t(`movements:types.${entryType}`), qty: formatQtyUnit(snapshot.qty, snapshot.item.unit, locale), code: snapshot.item.code };
       announce(balance === null
         ? t('movements:entry.confirm.announce', values)
-        : t('movements:entry.confirm.announceBalance', { ...values, balance: formatQty(balance, locale) }));
+        : t('movements:entry.confirm.announceBalance', { ...values, balance: formatQtyUnit(balance, snapshot.item.unit, locale) }));
     };
     api.stockBalance(body.itemId, body.projectId).then(
       (read) => {
@@ -827,8 +827,9 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   const backdated = mode === 'create' && date !== '' && date < today;
 
   if (confirmation) {
-    // Each line isolates its user-supplied part (the item, the unit), so a Latin name cannot reorder an Arabic line.
-    const amount = (key: string, value: string) => isolateName(t, key, confirmation.item.unit, { qty: formatQty(value, locale) });
+    // Each line isolates its user-supplied part (the item, the unit), so a Latin name cannot reorder an Arabic line:
+    // the item through isolateName, the unit inside formatQtyUnit.
+    const amount = (key: string, value: string) => t(key, { qty: formatQtyUnit(value, confirmation.item.unit, locale) });
     return (
       <section aria-labelledby="movement-confirmation-title" className="space-y-4">
         <h2 id="movement-confirmation-title" className="rounded-lg border border-success-600/30 bg-success-50 px-3 py-2.5 text-base font-semibold text-success-700">
@@ -939,7 +940,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
           <ItemPicker projectId={projectId || undefined} selected={item} onSelect={(picked) => { setItem(picked); setExpiryDate(''); setSourceId(''); edited(); }} onClear={() => { commandId.current = null; setItem(null); setExpiryDate(''); setSourceId(''); }} error={errorText('item')} />
           {item && available !== null && (
             <p id={availableId} className="text-sm font-semibold text-ink">
-              {isolateName(t, 'movements:entry.available', item.unit, { qty: formatQty(available, locale) })}
+              {t('movements:entry.available', { qty: formatQtyUnit(available, item.unit, locale) })}
             </p>
           )}
 
@@ -989,7 +990,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
           )}
           {overIssue && item && shownAvailable !== null && (
             <p id={warningId} role="status" className="rounded-lg border border-warning-600/30 bg-warning-50 px-3 py-2.5 text-sm text-warning-700">
-              {isolateName(t, 'movements:entry.overIssue', item.unit, { qty: formatQty(shownAvailable, locale) })}
+              {t('movements:entry.overIssue', { qty: formatQtyUnit(shownAvailable, item.unit, locale) })}
             </p>
           )}
 

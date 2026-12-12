@@ -6,6 +6,7 @@ import arCommon from '../apps/web/src/locales/ar/common.json' with { type: 'json
 import arMovements from '../apps/web/src/locales/ar/movements.json' with { type: 'json' };
 import arSettings from '../apps/web/src/locales/ar/settings.json' with { type: 'json' };
 import { completeForcedChange } from './temporary-password.ts';
+import { qtyUnit } from './helpers/qty-unit.ts';
 
 // The price label names the company currency (M8, R7); a new company's is KES.
 const PRICE_LABEL = arMovements.entry.price.replace('{{currency}}', arCommon.currency.KES);
@@ -75,7 +76,7 @@ async function enterMovement(page: Page, entry: Entry): Promise<void> {
     .click();
 
   if (entry.available !== undefined) {
-    const line = interpolate(arMovements.entry.available, { qty: entry.available, name: UNIT });
+    const line = interpolate(arMovements.entry.available, { qty: qtyUnit(entry.available, UNIT) });
     await expect(page.getByText(line)).toBeVisible();
   }
 

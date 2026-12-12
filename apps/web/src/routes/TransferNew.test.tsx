@@ -7,6 +7,7 @@ import { initI18n, setLocale } from '../i18n';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { COMPANY_ZONE, LATE, NAIROBI_DAY, pinProcessTimeZone } from '../test/timeZone';
 import { TransferNew } from './TransferNew';
+import { qu } from '../test/qtyUnit';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
 const P2 = '22222222-2222-4222-8222-222222222222';
@@ -104,7 +105,7 @@ describe('TransferNew', () => {
     await screen.findByRole('option', { name: 'Karen' });
     await u.selectOptions(to, P2);
     await pickCement(u);
-    expect(await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === 'Available: 25 bag')).toBeInTheDocument();
+    expect(await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === `Available: ${qu('25', 'bag')}`)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '5' } });
     await u.click(screen.getByRole('button', { name: 'Dispatch' }));
     await screen.findByText('detail screen');

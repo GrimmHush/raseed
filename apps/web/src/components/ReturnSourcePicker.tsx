@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { dayInZone, formatQty, type LocaleValue } from '@raseed/shared';
+import { dayInZone, formatQtyUnit, type LocaleValue } from '@raseed/shared';
 import { useApi, type ReturnableIssue } from '../api/queries';
 import { useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { returnableFromCache, useCacheRead } from '../offline/cache';
-import { isolateName } from './isolateName';
 import { Alert } from './ui/Alert';
 import { SelectField } from './ui/SelectField';
 
@@ -49,7 +48,7 @@ export function ReturnSourcePicker({ projectId, itemId, unit, value, onChange }:
 
   const chosen = issues.find((issue) => issue.id === value) ?? null;
   const label = (issue: ReturnableIssue) =>
-    [dayInZone(issue.occurredAt, timeZone), `${formatQty(issue.qty, locale)} ${unit}`, [issue.block, issue.element].filter(Boolean).join(' / ')]
+    [dayInZone(issue.occurredAt, timeZone), formatQtyUnit(issue.qty, unit, locale), [issue.block, issue.element].filter(Boolean).join(' / ')]
       .filter(Boolean)
       .join(' · ');
 
@@ -73,7 +72,7 @@ export function ReturnSourcePicker({ projectId, itemId, unit, value, onChange }:
       </SelectField>
       {chosen && (
         <p className="text-sm font-semibold text-slate-700">
-          {isolateName(t, 'entry.source.returnable', unit, { qty: formatQty(chosen.returnableQty, locale) })}
+          {t('entry.source.returnable', { qty: formatQtyUnit(chosen.returnableQty, unit, locale) })}
         </p>
       )}
     </div>

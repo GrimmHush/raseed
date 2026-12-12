@@ -7,6 +7,7 @@ import {
   dayInZone,
   formatInt,
   formatMoney,
+  formatPercent,
   formatQty,
   isCompanyWideReport,
   isPeriodReport,
@@ -58,7 +59,7 @@ function valueText(kind: ReportColumn['kind'], raw: string | null | undefined, l
   switch (kind) {
     case 'qty': return formatQty(raw, locale);
     case 'money': return formatMoney(raw, locale);
-    case 'percent': return `${formatQty(raw, locale)}%`;
+    case 'percent': return formatPercent(raw, locale);
     case 'int': return formatInt(Number(raw), locale);
     default: return raw;
   }

@@ -6,6 +6,7 @@ import { initI18n, setLocale } from '../i18n';
 import { callsTo, reply, stubApi } from '../test/stubApi';
 import { COMPANY_ZONE, LATE, NAIROBI_DAY, pinProcessTimeZone } from '../test/timeZone';
 import { ReturnSourcePicker } from './ReturnSourcePicker';
+import { qu } from '../test/qtyUnit';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
 const I1 = '33333333-3333-4333-8333-333333333333';
@@ -44,7 +45,7 @@ describe('ReturnSourcePicker', () => {
 
   it('shows the returnable quantity of the chosen issue', async () => {
     show({ [PATH]: reply(200, [issue]) }, 'i1');
-    expect(await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === 'Returnable from this issue: 7.5 bag')).toBeInTheDocument();
+    expect(await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === `Returnable from this issue: ${qu('7.5', 'bag')}`)).toBeInTheDocument();
   });
 
   it('still offers "Not from a specific issue" when the list cannot be loaded, and says so', async () => {

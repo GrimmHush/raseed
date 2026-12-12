@@ -14,6 +14,7 @@ import {
   I1, ISSUE_1, P1, localDate, referenceData, seedReference, seedSnapshot, sessionReply, unreachable,
 } from '../test/offlineFixtures';
 import { MovementEntry } from './MovementEntry';
+import { qu } from '../test/qtyUnit';
 
 const created = reply(201, { id: 'm1', type: 'ISSUE', projectId: P1, itemId: I1, qty: '4', pricePending: false });
 
@@ -97,7 +98,7 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
     expect(await screen.findByRole('option', { name: /CEM-01/ })).toBeInTheDocument();
     await u.clear(screen.getByRole('combobox', { name: 'Find an item' }));
     await pick(u, 'cem');
-    expect(await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === 'Available: 5 bag')).toBeInTheDocument();
+    expect(await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === `Available: ${qu('5', 'bag')}`)).toBeInTheDocument();
 
     // The project's cached list and the cached custom field are offered.
     await u.selectOptions(await screen.findByLabelText('Block'), 'Block A');
@@ -128,7 +129,7 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
     setQty('8');
     await submit(u);
     expect(await screen.findByText('Not enough stock available.')).toBeInTheDocument();
-    expect(screen.getByText((_c, el) => el?.tagName === 'P' && /more than the 5 bag available/.test(el.textContent ?? ''))).toBeInTheDocument();
+    expect(screen.getByText((_c, el) => el?.tagName === 'P' && (el.textContent ?? '').includes(`more than the ${qu('5', 'bag')} available`))).toBeInTheDocument();
     expect(await listMine('u')).toHaveLength(0);
     expect(screen.queryByText(QUEUED)).not.toBeInTheDocument();
   });
@@ -140,7 +141,7 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
     const u = userEvent.setup();
     await u.click(await screen.findByRole('radio', { name: 'Issue' }));
     await pick(u, 'cem');
-    expect(await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === 'Available: 1 bag')).toBeInTheDocument();
+    expect(await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === `Available: ${qu('1', 'bag')}`)).toBeInTheDocument();
     setQty('2');
     await submit(u);
     expect(await screen.findByText('Not enough stock available.')).toBeInTheDocument();
@@ -271,7 +272,7 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
       const u = userEvent.setup();
       await u.click(await screen.findByRole('radio', { name: 'Issue' }));
       await pick(u, 'ce');
-      await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === 'Available: 5 bag');
+      await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === `Available: ${qu('5', 'bag')}`);
       setQty('4');
       await submit(u);
 
@@ -303,7 +304,7 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
       const u = userEvent.setup();
       await u.click(await screen.findByRole('radio', { name: 'Issue' }));
       await pick(u, 'ce');
-      await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === 'Available: 5 bag');
+      await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === `Available: ${qu('5', 'bag')}`);
       setQty('8');
       await submit(u);
       expect(await screen.findByText(QUEUED)).toBeInTheDocument();

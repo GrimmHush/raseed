@@ -8,6 +8,7 @@ import arMovements from '../apps/web/src/locales/ar/movements.json' with { type:
 import arTransfers from '../apps/web/src/locales/ar/transfers.json' with { type: 'json' };
 import { databaseNameFromUrl } from './assert-test-database.ts';
 import { settleTemporaryPassword } from './temporary-password.ts';
+import { qtyUnit } from './helpers/qty-unit.ts';
 
 // The price label names the company currency (M8, R7); a new company's is KES.
 const PRICE_LABEL = arMovements.entry.price.replace('{{currency}}', arCommon.currency.KES);
@@ -227,7 +228,7 @@ test.describe.serial('M2: transfers and approved corrections, in Arabic', () => 
       await expect(destination.locator('option', { hasText: PROJECT_B })).toHaveCount(1);
       await destination.selectOption({ label: PROJECT_B });
       await pickItem(page);
-      await expect(page.getByText(interpolate(arTransfers.new.available, { qty: '100', name: UNIT }))).toBeVisible();
+      await expect(page.getByText(interpolate(arTransfers.new.available, { qty: qtyUnit('100', UNIT) }))).toBeVisible();
       await page.getByLabel(arTransfers.new.qty, { exact: true }).fill('40');
 
       const dispatched = page.waitForResponse((r) => /\/api\/transfers$/.test(r.url()) && r.request().method() === 'POST');
@@ -262,7 +263,7 @@ test.describe.serial('M2: transfers and approved corrections, in Arabic', () => 
       // Item, sent, received, short, short value.
       const cells = shortRow.getByRole('cell');
       await expect(cells.nth(2)).toContainText('35');
-      await expect(cells.nth(3)).toHaveText(`5 ${UNIT}`);
+      await expect(cells.nth(3)).toHaveText(qtyUnit('5', UNIT));
       await expect(cells.nth(4)).toHaveText('250.00');
       await expect(page.getByText(shortBadge, { exact: true })).toBeVisible();
       await signOut(page);

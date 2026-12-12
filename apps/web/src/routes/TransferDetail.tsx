@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
-import { dayInZone, dec, ERROR_CODES, formatMoney, formatQty, receiveTransferSchema, Role, SyncCommandType, type LocaleValue } from '@raseed/shared';
+import { dayInZone, dec, ERROR_CODES, formatMoney, formatQtyUnit, receiveTransferSchema, Role, SyncCommandType, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useApi, type TransferLineView, type TransferView } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
@@ -205,7 +205,7 @@ function LinesTable({ view, locale }: { view: TransferView; locale: LocaleValue 
 function LineRow({ line, locale }: { line: TransferLineView; locale: LocaleValue }) {
   const { t } = useTranslation('transfers');
   const short = line.shortQty !== null && dec(line.shortQty).greaterThan(0);
-  const qty = (value: string | null) => (value === null ? '' : <><bdi>{formatQty(value, locale)}</bdi> <bdi>{line.item.unit}</bdi></>);
+  const qty = (value: string | null) => (value === null ? '' : formatQtyUnit(value, line.item.unit, locale));
   return (
     <tr className={short ? 'bg-danger-50' : undefined}>
       <td className={TD}>
@@ -330,7 +330,7 @@ function ReceiveForm({ view, onReceived, onQueued, onStale }: {
               <Field
                 id={`receive-${line.id}`}
                 label={t('transfers:receive.qty', { name: `⁨${name}⁩` })}
-                hint={`${formatQty(line.sentQty, locale)} ${line.item.unit}`}
+                hint={formatQtyUnit(line.sentQty, line.item.unit, locale)}
                 error={bad.has(line.id) ? t('transfers:receive.errors.receivedQty') : undefined}
                 invalid={below}
               >

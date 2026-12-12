@@ -13,6 +13,7 @@ import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { MovementEntry, prefillFromCommand } from './MovementEntry';
 import { movementTags } from './movementTags';
 import { SyncIssues } from './SyncIssues';
+import { qu, quN } from '../test/qtyUnit';
 
 /** Yesterday, in the company's day, at a set instant: Edit and retry must keep it exactly (B3). */
 const AT = `${localDate(-1)}T09:30:00.000Z`;
@@ -101,7 +102,7 @@ describe('SyncIssues (D-046, Task 7)', () => {
 
     const card = await issueCard();
     expect(within(card).getByText('Issue:', { exact: false })).toHaveTextContent('CEM-01 Cement');
-    expect(within(card).getByText('Not enough stock: 5 bag available, 8 bag requested.')).toBeInTheDocument();
+    expect(within(card).getByText(`Not enough stock: ${quN('5', 'bag')} available, ${quN('8', 'bag')} requested.`)).toBeInTheDocument();
     expect(within(card).getByText('Westlands')).toBeInTheDocument();
 
     await u.click(within(card).getByRole('link', { name: 'Edit and retry' }));
@@ -323,7 +324,7 @@ describe('SyncIssues (D-046, Task 7)', () => {
     const text = (writeText.mock.calls[0] as unknown as [string])[0];
     expect(text).toContain('Type: Issue');
     expect(text).toContain('Item: CEM-01 Cement');
-    expect(text).toContain('Quantity: 8 bag');
+    expect(text).toContain(`Quantity: ${qu('8', 'bag')}`);
     expect(text).toContain(`Date: ${localDate(-1)}`);
     expect(text).toContain('Project: Westlands');
     expect(text).toContain('Refused because: By the time it synced');
@@ -370,7 +371,7 @@ describe('SyncIssues (D-046, Task 7)', () => {
     await openOffline();
     const card = await issueCard();
     expect(document.documentElement.dir).toBe('rtl');
-    expect(within(card).getByText('الكمية غير كافية: المتاح 5 bag، والمطلوب 8 bag.')).toBeInTheDocument();
+    expect(within(card).getByText(`الكمية غير كافية: المتاح ${quN('5', 'bag')}، والمطلوب ${quN('8', 'bag')}.`)).toBeInTheDocument();
     expect(card.textContent).toContain('أسمنت');
     expect(document.body.textContent).not.toMatch(/[٠-٩۰-۹]/);
   });

@@ -87,7 +87,7 @@
   },
   "reasons": {
     "SYNC_STUCK": "This entry was set aside so your other entries could sync: the server did not take it after several tries. Last error: {{reason}} Retry sends it again; if it keeps failing, discard it and enter it again.",
-    "insufficient": "Not enough stock: {{available}} {{unit}} available, {{requested}} {{unit}} requested.",
+    "insufficient": "Not enough stock: {{available}} available, {{requested}} requested.",
     "insufficientLater": "Not enough stock: recorded on {{date}}, this entry would leave a later movement of this item short (the stock would go below zero after it).",
     "BACKDATE_NOT_ALLOWED": "By the time it synced, this date was older than your back-dating limit. A stores manager must record it: copy the details and send them.",
     "SYNC_WRONG_DEVICE": "This entry was saved under a different device id (this phone's storage was reset, or it came from another device). Retry sends it again from this phone.",

@@ -11,6 +11,7 @@ import { bodyOf, callsTo, deferred, reply, stubApi } from '../test/stubApi';
 import { COMPANY_ZONE, LATE, NAIROBI_DAY, pinProcessTimeZone } from '../test/timeZone';
 import { MovementEntry } from './MovementEntry';
 import { movementTags } from './movementTags';
+import { qu } from '../test/qtyUnit';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
 const P2 = '22222222-2222-4222-8222-222222222222';
@@ -173,10 +174,10 @@ describe('MovementEntry', () => {
       const u = userEvent.setup();
       await u.click(await screen.findByRole('radio', { name: 'Issue' }));
       await pickCement(u);
-      const line = (await screen.findByText(para('Available: 5 bag'))).closest('p')!;
+      const line = (await screen.findByText(para(`Available: ${qu('5', 'bag')}`))).closest('p')!;
       const qty = screen.getByLabelText('Quantity (bag)');
       expect(qty.getAttribute('aria-describedby')?.split(' ')).toContain(line.id);
-      expect(qty).toHaveAccessibleDescription('Available: 5 bag');
+      expect(qty).toHaveAccessibleDescription(`Available: ${qu('5', 'bag')}`);
       // Over the figure, the warning is added to the description; the available line stays in it.
       setQty('8');
       expect(qty.getAttribute('aria-describedby')?.split(' ')).toEqual([line.id, 'movement-over-issue']);
@@ -254,16 +255,16 @@ describe('MovementEntry', () => {
       const u = userEvent.setup();
       await u.click(await screen.findByRole('radio', { name: 'Issue' }));
       await pickCement(u);
-      await screen.findByText(para('Available: 5 bag'));
+      await screen.findByText(para(`Available: ${qu('5', 'bag')}`));
       setQty('4');
       await submit(u);
       const heading = await screen.findByRole('heading', { name: 'Movement recorded.' });
       const panel = screen.getByTestId('movement-confirmation');
       await waitFor(() => expect(within(panel).getByText(para(/^New balance/))).toBeInTheDocument());
       const lines = Array.from(panel.querySelectorAll('p')).map((line) => line.textContent);
-      expect(lines).toEqual(['Type: Issue', 'Item: CEM-01 Cement', 'Quantity: 4 bag', 'New balance: 1 bag']);
-      // The item and the unit are each isolated.
-      expect(Array.from(panel.querySelectorAll('bdi')).map((b) => b.textContent)).toEqual(['CEM-01 Cement', 'bag', 'bag']);
+      expect(lines).toEqual(['Type: Issue', 'Item: CEM-01 Cement', `Quantity: ${qu('4', 'bag')}`, `New balance: ${qu('1', 'bag')}`]);
+      // The item and the unit are each isolated: the item in a bdi, the unit in FSI ... PDI from formatQtyUnit.
+      expect(Array.from(panel.querySelectorAll('bdi')).map((b) => b.textContent)).toEqual(['CEM-01 Cement']);
       expect(callsTo(mock, BALANCE)).toHaveLength(2);
       expect(heading).toBeInTheDocument();
       // The form is gone until Record another: nothing to submit twice by accident.
@@ -272,7 +273,7 @@ describe('MovementEntry', () => {
       expect(again).toHaveFocus();
       expect(screen.getByRole('link', { name: 'Open item card' })).toHaveAttribute('href', `/items/${I1}/card?projectId=${P1}`);
       // Said once, with the balance, through the app's live region (the picker announced its results before).
-      expect(announced.filter((m) => m.startsWith('Recorded'))).toEqual(['Recorded: Issue, 4 bag of CEM-01. New balance 1 bag.']);
+      expect(announced.filter((m) => m.startsWith('Recorded'))).toEqual([`Recorded: Issue, ${qu('4', 'bag')} of CEM-01. New balance ${qu('1', 'bag')}.`]);
     });
 
     it('a failed balance re-read leaves the confirmation standing, without a balance', async () => {
@@ -284,13 +285,13 @@ describe('MovementEntry', () => {
       }, null, (m) => announced.push(m));
       const u = userEvent.setup();
       await pickCement(u);
-      await screen.findByText(para('Available: 5 bag'));
+      await screen.findByText(para(`Available: ${qu('5', 'bag')}`));
       setQty('4');
       await submit(u);
       await screen.findByRole('heading', { name: 'Movement recorded.' });
-      await waitFor(() => expect(announced.filter((m) => m.startsWith('Recorded'))).toEqual(['Recorded: Receipt, 4 bag of CEM-01.']));
+      await waitFor(() => expect(announced.filter((m) => m.startsWith('Recorded'))).toEqual([`Recorded: Receipt, ${qu('4', 'bag')} of CEM-01.`]));
       expect(screen.queryByText(para(/^New balance/))).not.toBeInTheDocument();
-      expect(screen.getByText(para('Quantity: 4 bag'))).toBeInTheDocument();
+      expect(screen.getByText(para(`Quantity: ${qu('4', 'bag')}`))).toBeInTheDocument();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
@@ -305,7 +306,7 @@ describe('MovementEntry', () => {
       }, null, (m) => announced.push(m));
       const u = userEvent.setup();
       await pickCement(u);
-      await screen.findByText(para('Available: 5 bag'));
+      await screen.findByText(para(`Available: ${qu('5', 'bag')}`));
       setQty('4');
       await submit(u);
       await u.click(await screen.findByRole('link', { name: 'Open item card' }));
@@ -374,7 +375,7 @@ describe('MovementEntry', () => {
   it('shows the available quantity for the picked item and project', async () => {
     const mock = open('STOREKEEPER');
     await pickCement(userEvent.setup());
-    expect(await screen.findByText(para('Available: 5 bag'))).toBeInTheDocument();
+    expect(await screen.findByText(para(`Available: ${qu('5', 'bag')}`))).toBeInTheDocument();
     expect(callsTo(mock, BALANCE)).toHaveLength(1);
   });
 
@@ -384,12 +385,12 @@ describe('MovementEntry', () => {
     const u = userEvent.setup();
     await u.click(await screen.findByRole('radio', { name: 'Issue' }));
     await pickCement(u);
-    await screen.findByText(para('Available: 5 bag'));
+    await screen.findByText(para(`Available: ${qu('5', 'bag')}`));
 
     setQty('4');
-    expect(screen.queryByText(para(/more than the 5 bag available/))).not.toBeInTheDocument();
+    expect(screen.queryByText(para(new RegExp(`more than the ${qu('5', 'bag')} available`)))).not.toBeInTheDocument();
     setQty('8');
-    expect(screen.getByText(para(/more than the 5 bag available/))).toBeInTheDocument();
+    expect(screen.getByText(para(new RegExp(`more than the ${qu('5', 'bag')} available`)))).toBeInTheDocument();
     // The warning is early help, not a gate: nothing has been sent, and the submit still reaches the server.
     expect(posts(mock, '/movements/issue')).toHaveLength(0);
     await submit(u);
@@ -410,12 +411,12 @@ describe('MovementEntry', () => {
     await waitFor(() => expect(optionsOf(screen.getByLabelText('Project'))).toContain('Karen'));
     await u.selectOptions(screen.getByLabelText('Project'), P1);
     await pickCement(u);
-    expect(await screen.findByText(para('Available: 5 bag'))).toBeInTheDocument();
+    expect(await screen.findByText(para(`Available: ${qu('5', 'bag')}`))).toBeInTheDocument();
     await u.selectOptions(screen.getByLabelText('Project'), P2);
-    await waitFor(() => expect(screen.queryByText(para('Available: 5 bag'))).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(para(`Available: ${qu('5', 'bag')}`))).not.toBeInTheDocument());
   });
 
-  it('isolates the unit in its own bdi, so a Latin unit cannot reorder an Arabic sentence', async () => {
+  it('isolates the unit (FSI ... PDI), so a Latin unit cannot reorder an Arabic sentence', async () => {
     await setLocale('ar');
     open('STOREKEEPER');
     const u = userEvent.setup();
@@ -423,9 +424,8 @@ describe('MovementEntry', () => {
     await u.type(await screen.findByRole('combobox', { name: 'ابحث عن صنف' }), 'ce');
     await u.click(await screen.findByRole('option', { name: /CEM-01/ }));
     const line = (await screen.findByText(para(/5/))).closest('p')!;
-    expect(line.querySelector('bdi')?.textContent).toBe('bag');
     // The whole sentence, so the unit cannot be isolated inside an otherwise broken line.
-    expect(line.textContent).toBe('المتاح: 5 bag');
+    expect(line.textContent).toBe(`المتاح: ${qu('5', 'bag')}`);
   });
 
   describe('Arabic keyboards', () => {
@@ -460,7 +460,7 @@ describe('MovementEntry', () => {
     open('STOREKEEPER');
     const u = userEvent.setup();
     await pickCement(u);
-    await screen.findByText(para('Available: 5 bag'));
+    await screen.findByText(para(`Available: ${qu('5', 'bag')}`));
     setQty('500');
     expect(screen.queryByText(para(/more than the/))).not.toBeInTheDocument();
   });
@@ -474,7 +474,7 @@ describe('MovementEntry', () => {
     const u = userEvent.setup();
     await u.click(await screen.findByRole('radio', { name: 'Issue' }));
     await pickCement(u);
-    await screen.findByText(para('Available: 100 bag'));
+    await screen.findByText(para(`Available: ${qu('100', 'bag')}`));
     setQty('8');
     expect(screen.queryByText(para(/more than the/))).not.toBeInTheDocument();
     await submit(u);
@@ -490,7 +490,7 @@ describe('MovementEntry', () => {
     const u = userEvent.setup();
     await u.click(await screen.findByRole('radio', { name: 'Issue' }));
     await pickCement(u);
-    await screen.findByText(para('Available: 5 bag'));
+    await screen.findByText(para(`Available: ${qu('5', 'bag')}`));
     setQty('4');
     await submit(u);
     expect(await screen.findByText('Movement recorded.')).toBeInTheDocument();
@@ -541,7 +541,7 @@ describe('MovementEntry', () => {
     const u = userEvent.setup();
     await u.click(await screen.findByRole('radio', { name: 'Issue' }));
     await pickCement(u);
-    await screen.findByText(para('Available: 5 bag'));
+    await screen.findByText(para(`Available: ${qu('5', 'bag')}`));
     expect(screen.queryByLabelText('Apartment')).not.toBeInTheDocument();
     await u.type(screen.getByLabelText('Supervisor'), 'Hassan');
     await u.selectOptions(await screen.findByLabelText('Gate'), 'South');
@@ -561,7 +561,7 @@ describe('MovementEntry', () => {
     });
     const u = userEvent.setup();
     await pickCement(u);
-    await screen.findByText(para('Available: 5 bag'));
+    await screen.findByText(para(`Available: ${qu('5', 'bag')}`));
     setQty('4');
     await submit(u);
     expect(await screen.findByText('This field is required.')).toBeInTheDocument();
@@ -576,7 +576,7 @@ describe('MovementEntry', () => {
     const u = userEvent.setup();
     await u.click(await screen.findByRole('radio', { name: 'Issue' }));
     await pickCement(u);
-    await screen.findByText(para('Available: 5 bag'));
+    await screen.findByText(para(`Available: ${qu('5', 'bag')}`));
     setQty('4');
     await submit(u);
 
@@ -603,7 +603,7 @@ describe('MovementEntry', () => {
       const mock = open('STOREKEEPER', { '/movements/receipt': created('RECEIPT') });
       const u = userEvent.setup();
       await pickCement(u);
-      await screen.findByText(para('Available: 5 bag'));
+      await screen.findByText(para(`Available: ${qu('5', 'bag')}`));
       expect(screen.queryByLabelText('Unit price (KES)')).not.toBeInTheDocument();
       setQty('8');
       await submit(u);
@@ -888,7 +888,7 @@ describe('MovementEntry', () => {
       await u.click(await screen.findByRole('option', { name: /CEM-01/ }));
       await u.selectOptions(await screen.findByLabelText('المرتجع من'), ISSUE_1);
       const line = (await screen.findByText(para(/7\.5/))).closest('p')!;
-      expect(line.textContent).toBe('المتاح للإرجاع من هذا الصرف: 7.5 bag');
+      expect(line.textContent).toBe(`المتاح للإرجاع من هذا الصرف: ${qu('7.5', 'bag')}`);
     });
 
     it('sends an adjustment with its direction and reason, and offers a cost for IN only', async () => {

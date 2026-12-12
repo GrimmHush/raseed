@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
-import { createPlanLineSchema, formatQty, Role, updatePlanLineSchema, type LocaleValue } from '@raseed/shared';
+import { createPlanLineSchema, formatPercent, formatQty, formatQtyUnit, Role, updatePlanLineSchema, type LocaleValue } from '@raseed/shared';
 import { useApi, type Item, type PlanVsActualRow, type Project, type ProjectLists } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
@@ -315,12 +315,12 @@ export function Plan() {
                       </th>
                       <td className={`${TD} align-top`}>{row.block ? <bdi>{row.block}</bdi> : t('plan:any')}</td>
                       <td className={`${TD} align-top`}>{row.element ? <bdi>{row.element}</bdi> : t('plan:any')}</td>
-                      <td className={`${TD_NUM} align-top`}>{formatQty(row.planned, locale)} <bdi>{row.item.unit}</bdi></td>
+                      <td className={`${TD_NUM} align-top`}>{formatQtyUnit(row.planned, row.item.unit, locale)}</td>
                       <td className={`${TD_NUM} align-top`}>{formatQty(row.issued, locale)}</td>
                       <td className={`${TD_NUM} align-top`}>{formatQty(row.returned, locale)}</td>
                       <td className={`${TD_NUM} align-top`}>{formatQty(row.actual, locale)}</td>
                       <td className={`${TD_NUM} align-top`}>{formatQty(row.remaining, locale)}</td>
-                      <td className={`${TD_NUM} align-top`}>{t('plan:percent', { value: formatQty(row.pctUsed, locale) })}</td>
+                      <td className={`${TD_NUM} align-top`}>{formatPercent(row.pctUsed, locale)}</td>
                       {canEdit && <td className={`${TD} align-top`}><LineActions row={row} onChanged={load} /></td>}
                     </tr>
                   ))}

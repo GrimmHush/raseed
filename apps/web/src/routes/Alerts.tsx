@@ -130,7 +130,7 @@ export function Alerts() {
           <section key={type} data-testid="alert-group" aria-labelledby={`alert-h-${type}`} className="space-y-2 rounded-card border border-slate-200 bg-white p-4 shadow-card">
             <h2 id={`alert-h-${type}`} className="text-base font-semibold text-danger-700">
               {KNOWN.includes(type) ? t(`alerts:types.${type}`) : t('alerts:unknownType', { type })}
-              <span className="ms-2 text-sm tabular-nums">({rows.length})</span>
+              <span className="ms-2 text-sm tabular-nums">({formatInt(rows.length, locale)})</span>
             </h2>
             {KNOWN.includes(type) && <p data-testid="alert-todo" className="text-sm text-ink">{t(`alerts:todo.${type}`)}</p>}
             {byProject(rows).map((bucket) => (
