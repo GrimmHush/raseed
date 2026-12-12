@@ -7,6 +7,7 @@ import { RequireAuth } from './auth/RequireAuth';
 import { RequireRole } from './auth/RequireRole';
 import { ChunkErrorBoundary } from './components/ChunkErrorBoundary';
 import { RouteFocus } from './components/RouteFocus';
+import { HomeProjectProvider } from './components/shell/HomeProject';
 import { LiveAnnouncer } from './components/ui/LiveAnnouncer';
 import { PageSkeleton } from './components/ui/PageSkeleton';
 import { lazyRoute } from './lazyRoute';
@@ -208,7 +209,10 @@ function TenantApp() {
       <LiveAnnouncer>
         <OfflineProvider>
           <SubscriptionProvider>
-            <AppRoutes />
+            {/* The shell's project chip, read once per session here for the same reason (no pop-in per route). */}
+            <HomeProjectProvider>
+              <AppRoutes />
+            </HomeProjectProvider>
           </SubscriptionProvider>
         </OfflineProvider>
       </LiveAnnouncer>
