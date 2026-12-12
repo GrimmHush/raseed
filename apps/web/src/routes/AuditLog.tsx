@@ -75,6 +75,7 @@ export function AuditLog() {
     });
 
   const td = `${TD} align-top`;
+  const filtered = entity.trim() !== '' || from !== '' || to !== '';
 
   return (
     <AppShell>
@@ -99,7 +100,19 @@ export function AuditLog() {
             <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
           </div>
         )}
-        {rows && rows.length === 0 && !error && <Card><EmptyState title={t('settings:audit.empty')} /></Card>}
+        {rows && rows.length === 0 && !error && (
+          <Card>
+            <EmptyState
+              title={t('settings:audit.empty')}
+              body={t(filtered ? 'settings:audit.emptyFiltered' : 'settings:audit.emptyAll')}
+              action={filtered && (
+                <Button variant="ghost" className="min-h-11" onClick={() => { setEntity(''); setFrom(''); setTo(''); }}>
+                  {t('settings:audit.clearFilters')}
+                </Button>
+              )}
+            />
+          </Card>
+        )}
         {rows && rows.length > 0 && (
           <TableWrap label={t('settings:audit.title')} className="rounded-card border border-slate-200 bg-white shadow-card">
             <table className={TABLE}>

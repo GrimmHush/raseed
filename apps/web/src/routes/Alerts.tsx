@@ -27,12 +27,31 @@ function targetOf(a: AlertRow): string | null {
       return '/edit-requests';
     default:
       if (a.transferId) return `/transfers/${a.transferId}`;
-      if (a.itemId) return `/items/${a.itemId}/card`;
+      // The card of the alert's own project: ItemCard reads its project filter from the query.
+      if (a.itemId) return `/items/${a.itemId}/card${a.projectId ? `?projectId=${encodeURIComponent(a.projectId)}` : ''}`;
       return null;
   }
 }
 
-/** The alerts page (HANDOVER 7.8, D-027): the server's derived alerts, grouped by type, figures as given. */
+/**
+ * One type's rows split by project, in the order the server sent them. A company-wide alert (no project)
+ * is its own bucket with no name, so it gets no sub-heading.
+ */
+function byProject(rows: AlertRow[]): Array<{ key: string; name: string | null; rows: AlertRow[] }> {
+  const buckets = new Map<string, { key: string; name: string | null; rows: AlertRow[] }>();
+  for (const a of rows) {
+    const key = a.projectId ?? '';
+    const bucket = buckets.get(key) ?? { key, name: a.projectId ? (a.projectName ?? null) : null, rows: [] };
+    bucket.rows.push(a);
+    buckets.set(key, bucket);
+  }
+  return [...buckets.values()];
+}
+
+/**
+ * The alerts page (HANDOVER 7.8, D-027): the server's derived alerts, grouped by type and then by project,
+ * figures as given. Each known type says what to do about it (checklist 01).
+ */
 export function Alerts() {
   const { t, i18n } = useTranslation(['alerts', 'common']);
   const locale = i18n.language as LocaleValue;
@@ -78,7 +97,7 @@ export function Alerts() {
 
   const facts = (a: AlertRow): string[] => {
     const out: string[] = [];
-    if (a.projectName) out.push(`${t('alerts:project')}: ${a.projectName}`);
+    // The project is the row's sub-heading, so it is not repeated here.
     if (a.type === AlertType.EDIT_REQUESTS_PENDING) {
       if (a.qty !== undefined) out.push(`${t('alerts:count')}: ${formatInt(Number(a.qty), locale)}`);
     } else if (a.qty !== undefined) out.push(`${t('alerts:qty')}: ${formatQty(a.qty, locale)}`);
@@ -105,32 +124,41 @@ export function Alerts() {
           </div>
         )}
         {loading && <LoadingStatus />}
-        {alerts && alerts.length === 0 && <Card><EmptyState title={t('alerts:empty')} /></Card>}
+        {/* Nothing to act on, so no action: alerts clear themselves once the cause is dealt with. */}
+        {alerts && alerts.length === 0 && <Card><EmptyState title={t('alerts:empty')} body={t('alerts:emptyNext')} /></Card>}
         {[...groups.entries()].filter(([, rows]) => rows.length > 0).map(([type, rows]) => (
           <section key={type} data-testid="alert-group" aria-labelledby={`alert-h-${type}`} className="space-y-2 rounded-card border border-slate-200 bg-white p-4 shadow-card">
             <h2 id={`alert-h-${type}`} className="text-base font-semibold text-danger-700">
               {KNOWN.includes(type) ? t(`alerts:types.${type}`) : t('alerts:unknownType', { type })}
               <span className="ms-2 text-sm tabular-nums">({rows.length})</span>
             </h2>
-            <ul className="divide-y divide-danger-50 rounded-control border border-danger-50 bg-danger-50">
-              {rows.map((a, i) => {
-                const to = targetOf(a);
-                const name = a.itemId ? displayName({ nameEn: a.itemNameEn ?? null, nameAr: a.itemNameAr ?? null }, locale) : '';
-                const label = a.itemCode ? `${a.itemCode}${name ? ` ${name}` : ''}` : name || t('alerts:open');
-                return (
-                  <li key={i} data-testid="alert-row" className="px-3 py-2.5 text-sm text-danger-700">
-                    <div className="space-y-0.5">
-                      {to ? (
-                        <Link to={to} className="font-semibold underline"><bdi>{label}</bdi></Link>
-                      ) : (
-                        <span className="font-semibold"><bdi>{label}</bdi></span>
-                      )}
-                      <p className="tabular-nums">{facts(a).map((f, j) => <span key={j} className="me-3 inline-block"><bdi>{f}</bdi></span>)}</p>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+            {KNOWN.includes(type) && <p data-testid="alert-todo" className="text-sm text-ink">{t(`alerts:todo.${type}`)}</p>}
+            {byProject(rows).map((bucket) => (
+              <div key={bucket.key} data-testid={bucket.name === null ? undefined : 'alert-project'} className="space-y-1">
+                {bucket.name !== null && (
+                  <h3 className="text-sm font-semibold text-ink"><bdi>{bucket.name}</bdi></h3>
+                )}
+                <ul className="divide-y divide-danger-50 rounded-control border border-danger-50 bg-danger-50">
+                  {bucket.rows.map((a, i) => {
+                    const to = targetOf(a);
+                    const name = a.itemId ? displayName({ nameEn: a.itemNameEn ?? null, nameAr: a.itemNameAr ?? null }, locale) : '';
+                    const label = a.itemCode ? `${a.itemCode}${name ? ` ${name}` : ''}` : name || t('alerts:open');
+                    return (
+                      <li key={i} data-testid="alert-row" className="px-3 py-2.5 text-sm text-danger-700">
+                        <div className="space-y-0.5">
+                          {to ? (
+                            <Link to={to} className="font-semibold underline"><bdi>{label}</bdi></Link>
+                          ) : (
+                            <span className="font-semibold"><bdi>{label}</bdi></span>
+                          )}
+                          <p className="tabular-nums">{facts(a).map((f, j) => <span key={j} className="me-3 inline-block"><bdi>{f}</bdi></span>)}</p>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
           </section>
         ))}
       </main>

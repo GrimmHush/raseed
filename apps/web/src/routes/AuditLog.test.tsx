@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -36,6 +36,22 @@ describe('Audit log', () => {
     await setLocale('en');
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it('an empty log says what it records; filtered, it offers Clear filters', async () => {
+    const none = reply(200, { rows: [], nextCursor: null });
+    const mock = open('MANAGEMENT', { '/audit-logs': none, '/audit-logs?entity=Item': none });
+    const empty = await screen.findByTestId('empty-state');
+    expect(empty).toHaveTextContent('No audit entries match.');
+    expect(empty).toHaveTextContent('Changes to items, movements, users and settings are recorded here as they happen.');
+    expect(within(empty).queryByRole('button')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Entity'), { target: { value: 'Item' } });
+    await waitFor(() => expect(screen.getByTestId('empty-state')).toHaveTextContent('Change or clear the filters to see more.'));
+    await userEvent.click(within(screen.getByTestId('empty-state')).getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByLabelText('Entity')).toHaveValue('');
+    // The cleared filter is asked for again, unfiltered.
+    await waitFor(() => expect(String(callsTo(mock, '/audit-logs').at(-1)?.[0])).toMatch(/\/audit-logs$/));
+  });
 
   it('non-management is redirected', async () => {
     const mock = open('STORES_MANAGER', {

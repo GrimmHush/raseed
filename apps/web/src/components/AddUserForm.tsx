@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { createUserSchema, ERROR_CODES, Role, type RoleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useApi } from '../api/queries';
+import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { isolateName } from './isolateName';
 import { ReadOnlyReason } from './ReadOnlyReason';
@@ -32,6 +34,9 @@ export function AddUserForm({ projectId, projectName, seatsFull, onCreated, onSe
   const { t } = useTranslation('settings');
   const api = useApi();
   const { forError, forIssues } = useErrorText();
+  const { session } = useAuth();
+  // Billing is management's alone (HANDOVER 4): only they are sent there to buy a seat.
+  const canBuy = session?.user.role === Role.MANAGEMENT;
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -79,7 +84,17 @@ export function AddUserForm({ projectId, projectName, seatsFull, onCreated, onSe
       {error && <Alert>{error}</Alert>}
       <p className="text-sm text-ink-muted">{isolateName(t, 'users.joins', projectName)}</p>
       {/* A standing fact, not an event: a plain note, so it is not announced as an alert on every load. */}
-      {seatsFull && <p className="text-sm font-medium text-warning-700">{t('users.seatsFull')}</p>}
+      {seatsFull && (
+        <p className="text-sm font-medium text-warning-700">
+          {t('users.seatsFull')}
+          {canBuy && (
+            <>
+              {' '}
+              <Link to="/settings/billing" className="font-semibold text-brand-700 underline">{t('users.seatsUpgrade')}</Link>
+            </>
+          )}
+        </p>
+      )}
       <Field id="user-name" label={t('users.nameLabel')} error={fieldErrors['name']}>
         <Input name="name" value={name} disabled={seatsFull} autoComplete="off" onChange={(event) => setName(event.target.value)} />
       </Field>

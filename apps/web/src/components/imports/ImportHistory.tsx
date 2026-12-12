@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { dayInZone, formatInt, type ImportJobListItem, type LocaleValue } from '@raseed/shared';
 import { useCompanyTimeZone } from '../../auth/AuthProvider';
 import { Badge } from '../ui/Badge';
@@ -31,7 +32,11 @@ export function ImportHistory({ items, projectNames, userNames, onOpen }: Import
   return (
     <Card title={t('history.title')}>
       {items.length === 0 ? (
-        <EmptyState title={t('history.empty')} />
+        <EmptyState
+          title={t('history.empty')}
+          body={t('history.emptyNext')}
+          action={<Link to="/imports/guide" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline hover:text-brand-600">{t('history.openGuide')}</Link>}
+        />
       ) : (
         <TableWrap label={t('history.title')}>
           <table className={TABLE}>

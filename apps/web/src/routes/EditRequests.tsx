@@ -368,7 +368,20 @@ export function EditRequests() {
             <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
           </div>
         )}
-        {items && items.length === 0 && <Card><EmptyState title={t(isManager ? 'movements:editRequests.emptyQueue' : 'movements:editRequests.emptyOwn')} /></Card>}
+        {items && items.length === 0 && (
+          <Card>
+            {isManager ? (
+              <EmptyState title={t('movements:editRequests.emptyQueue')} body={t('movements:editRequests.emptyQueueNext')} />
+            ) : (
+              // A change is asked for from the movement's row on its item card, so the catalog is the way there.
+              <EmptyState
+                title={t('movements:editRequests.emptyOwn')}
+                body={t('movements:editRequests.emptyOwnNext')}
+                action={<Link to="/items" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline hover:text-brand-600">{t('movements:editRequests.openCatalog')}</Link>}
+              />
+            )}
+          </Card>
+        )}
         {items && items.length > 0 && (
           <ul className="space-y-4">
             {items.map((request) =>

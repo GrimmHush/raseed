@@ -74,6 +74,22 @@ describe('Assets', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 
+  it('an empty list offers a stores manager New asset, which opens the form', async () => {
+    openList('STORES_MANAGER', { '/assets': reply(200, []), '/projects': reply(200, { projects: [] }) });
+    const empty = await screen.findByTestId('empty-state');
+    expect(empty).toHaveTextContent('There are no assets yet.');
+    expect(empty).toHaveTextContent('Add an asset to keep track of equipment and tools.');
+    await userEvent.click(within(empty).getByRole('button', { name: 'New asset' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('an empty list tells other roles who registers assets, with no action', async () => {
+    openList('ACCOUNTANT', { '/assets': reply(200, []) });
+    const empty = await screen.findByTestId('empty-state');
+    expect(empty).toHaveTextContent('Your stores manager registers assets here.');
+    expect(within(empty).queryByRole('button')).not.toBeInTheDocument();
+  });
+
   it('list shows server available/value with Western digits', async () => {
     openList('ACCOUNTANT', { '/assets': reply(200, [asset()]) });
     const row = await screen.findByTestId('asset-row');

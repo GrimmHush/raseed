@@ -4,12 +4,19 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { SubscriptionProvider } from '../auth/SubscriptionProvider';
+import { useSubscription } from '../auth/useSubscription';
 import { initI18n, setLocale } from '../i18n';
 import { OfflineProvider } from '../offline/OfflineProvider';
 import { referenceData } from '../test/offlineFixtures';
 import { reply, stubApi } from '../test/stubApi';
 import { CANCELLED, GRACE_3, READ_ONLY, TRIAL_2, meReply, sessionAs, sub } from '../test/subscriptionFixtures';
 import { SubscriptionBanner } from './SubscriptionBanner';
+
+/** Shows the status the provider holds, so a test can prove /me arrived before asserting the banner is absent. */
+function Loaded() {
+  const { subscription } = useSubscription();
+  return subscription ? <p data-testid="loaded">{subscription.status}</p> : null;
+}
 
 function open(subscription: unknown, role = 'MANAGEMENT') {
   stubApi({
@@ -18,10 +25,12 @@ function open(subscription: unknown, role = 'MANAGEMENT') {
   });
   return render(
     <AuthProvider><OfflineProvider><SubscriptionProvider>
-      <MemoryRouter><SubscriptionBanner /></MemoryRouter>
+      <MemoryRouter><SubscriptionBanner /><Loaded /></MemoryRouter>
     </SubscriptionProvider></OfflineProvider></AuthProvider>,
   );
 }
+
+const OTHER_ROLES = ['STOREKEEPER', 'STORES_MANAGER', 'ACCOUNTANT'];
 
 describe('SubscriptionBanner (D-054)', () => {
   beforeEach(async () => {
@@ -33,15 +42,47 @@ describe('SubscriptionBanner (D-054)', () => {
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
   it('says nothing while ACTIVE, or while a trial has more than 2 days left', async () => {
-    const { container } = open(sub());
-    await new Promise((r) => setTimeout(r, 50));
-    expect(container).toBeEmptyDOMElement();
+    open(sub());
+    expect(await screen.findByTestId('loaded')).toHaveTextContent('ACTIVE');
+    expect(screen.queryByTestId('subscription-banner')).not.toBeInTheDocument();
   });
 
   it('says nothing for a trial with 3 days left', async () => {
-    const { container } = open(sub({ status: 'TRIALING', daysLeft: 3 }));
-    await new Promise((r) => setTimeout(r, 50));
-    expect(container).toBeEmptyDOMElement();
+    open(sub({ status: 'TRIALING', daysLeft: 3 }));
+    expect(await screen.findByTestId('loaded')).toHaveTextContent('TRIALING');
+    expect(screen.queryByTestId('subscription-banner')).not.toBeInTheDocument();
+  });
+
+  // D-096: the countdown is a buying prompt, and only management can buy. The others lose nothing yet.
+  it('trial countdown shows to MANAGEMENT only', async () => {
+    const shown = open(TRIAL_2, 'MANAGEMENT');
+    expect(await screen.findByText('Trial ends in 2 days')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Go to billing' })).toHaveAttribute('href', '/settings/billing');
+    shown.unmount();
+    for (const role of OTHER_ROLES) {
+      const view = open(TRIAL_2, role);
+      // The same trial reached the provider; the banner chose to say nothing.
+      expect(await screen.findByTestId('loaded')).toHaveTextContent('TRIALING');
+      expect(screen.queryByTestId('subscription-banner')).not.toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  // Grace and read-only change what every user can do, so every role is told.
+  it('grace and read-only show to every role', async () => {
+    for (const role of ['MANAGEMENT', ...OTHER_ROLES]) {
+      for (const [subscription, text] of [
+        [GRACE_3, 'Payment overdue: read-only in 3 days'],
+        [READ_ONLY, 'Your subscription has expired: the app is read-only.'],
+        [CANCELLED, 'Your subscription is cancelled: the app is read-only.'],
+      ] as const) {
+        localStorage.clear();
+        const view = open(subscription, role);
+        expect(await screen.findByText(text)).toBeInTheDocument();
+        expect(screen.getByTestId('subscription-banner')).toHaveAttribute('data-tone', 'danger');
+        view.unmount();
+      }
+    }
   });
 
   it('warns when a trial has 2 days left, in the singular at 1', async () => {

@@ -83,6 +83,36 @@ describe('CardTable scroll region', () => {
   });
 });
 
+describe('CardTable alignment', () => {
+  beforeEach(async () => {
+    await initI18n();
+    await setLocale('en');
+  });
+
+  // Figures line up on their last digit (checklist 01); `text-end` is logical, so in Arabic they sit on the left.
+  it('numeric columns are end-aligned', () => {
+    const NUMERIC = new Set(['In', 'Out', 'Unit cost', 'Value', 'Balance quantity', 'Balance value']);
+    // Every optional column present: project, place and actions.
+    render(
+      <CardTable
+        rows={[row('t1', { block: 'A', actions: { ...NONE, void: true } }), row('t2', { direction: 'OUT', type: 'ISSUE' })]}
+        locale="en" timeZone={ZONE} itemId={ITEM} projectName={(id) => NAMES[id] ?? DASH}
+      />,
+    );
+    const names = headers();
+    expect(names).toEqual(['Date', 'Project', 'Type', 'Location', 'In', 'Out', 'Unit cost', 'Value', 'Balance quantity', 'Balance value', 'Actions']);
+    const align = (el: Element) => [el.classList.contains('text-end'), el.classList.contains('text-start')];
+    screen.getAllByRole('columnheader').forEach((h, i) => {
+      expect.soft(align(h), `header ${names[i]}`).toEqual(NUMERIC.has(names[i]!) ? [true, false] : [false, true]);
+    });
+    for (const r of screen.getAllByRole('row').slice(1)) {
+      within(r).getAllByRole('cell').forEach((c, i) => {
+        expect.soft(align(c), `cell ${names[i]}`).toEqual(NUMERIC.has(names[i]!) ? [true, false] : [false, true]);
+      });
+    }
+  });
+});
+
 describe('CardTable block / floor / element column', () => {
   beforeEach(async () => {
     await initI18n();

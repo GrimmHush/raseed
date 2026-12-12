@@ -127,6 +127,17 @@ describe('SyncIssues (D-046, Task 7)', () => {
     expect(await screen.findByText('No sync issues.')).toBeInTheDocument();
   });
 
+  it('with nothing queued and no issues, each empty list says what it means', async () => {
+    openOnline();
+    // The issues list is read after the queue, so both empty states are there only once it answers.
+    await waitFor(() => expect(screen.getAllByTestId('empty-state')).toHaveLength(2));
+    const empties = screen.getAllByTestId('empty-state');
+    expect(empties[0]).toHaveTextContent('Nothing is waiting to sync.');
+    expect(empties[0]).toHaveTextContent('Everything recorded on this phone has reached the server.');
+    expect(empties[1]).toHaveTextContent('No sync issues.');
+    expect(empties[1]).toHaveTextContent('If the server turns down something recorded offline, it appears here for you to fix.');
+  });
+
   it('Edit and retry never takes on the block, floor or element remembered from this user\'s last issue (M12 Task 8)', async () => {
     // Remembered tags fill a new entry only: a retried command is the refused entry, and must not gain tags it never had.
     movementTags.write('u', P1, { block: 'Block A', floor: '3', element: 'Slab' });

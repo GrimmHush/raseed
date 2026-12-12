@@ -106,7 +106,21 @@ export function Catalog() {
 
         {loading && <LoadingStatus />}
         {page && (page.items.length === 0 ? (
-          <Card><EmptyState title={term ? t('catalog:noResults') : t('catalog:empty')} /></Card>
+          <Card>
+            {term ? (
+              <EmptyState title={t('catalog:noResults')} body={t('catalog:noResultsNext')} />
+            ) : (
+              <EmptyState
+                title={t('catalog:empty')}
+                body={t(canEdit ? 'catalog:emptyNext' : 'catalog:emptyAsk')}
+                action={canEdit && (
+                  <WriteLink to="/items/new" className="flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
+                    {t('catalog:add')}
+                  </WriteLink>
+                )}
+              />
+            )}
+          </Card>
         ) : (
           <ul aria-label={t('catalog:listLabel')} className="divide-y divide-slate-200 rounded-card border border-slate-200 bg-white shadow-card">
             {page.items.map((item) => (

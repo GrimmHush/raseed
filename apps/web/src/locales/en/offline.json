@@ -47,7 +47,9 @@
     "copy": "Copy details",
     "copied": "Details copied. Send them to a stores manager.",
     "copyManual": "Copy these details and send them to a stores manager:",
-    "approvalNeedsConnection": "Requesting approval needs a connection."
+    "approvalNeedsConnection": "Requesting approval needs a connection.",
+    "pendingEmptyNext": "Everything recorded on this phone has reached the server.",
+    "issuesEmptyNext": "If the server turns down something recorded offline, it appears here for you to fix."
   },
   "signOut": {
     "title": "Entries waiting to sync",
