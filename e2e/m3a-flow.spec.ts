@@ -238,10 +238,10 @@ test.describe.serial('M3a: plan, approval beyond plan, alerts and assets, in Ara
 
     await test.step('a second issue of 5 is refused as beyond plan, and the storekeeper requests approval', async () => {
       await page.goto('/movements/new');
-      await page.getByLabel(arMovements.entry.type, { exact: true }).selectOption({ label: arMovements.types.ISSUE });
+      await page.getByRole('radio', { name: arMovements.types.ISSUE, exact: true }).click();
       await pickItem(page);
       await page.getByLabel(arMovements.entry.tags.block, { exact: true }).selectOption({ label: BLOCK });
-      await page.getByLabel(arMovements.entry.qty, { exact: true }).fill('5');
+      await page.getByLabel(new RegExp(`^${arMovements.entry.qty}`)).fill('5');
       const refused = page.waitForResponse((r) => /\/api\/movements\/issue$/.test(r.url()) && r.request().method() === 'POST');
       await page.getByRole('button', { name: arMovements.entry.submit, exact: true }).click();
       const refusal = await refused;

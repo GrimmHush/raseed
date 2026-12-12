@@ -106,13 +106,13 @@ describe('SyncIssues (D-046, Task 7)', () => {
     await u.click(within(card).getByRole('link', { name: 'Edit and retry' }));
     expect(await screen.findByRole('heading', { name: 'Edit and retry' })).toBeInTheDocument();
     // Prefilled from the refused command: type, project, item, qty and date.
-    expect(await screen.findByLabelText('Quantity')).toHaveValue('8');
-    expect(screen.getByLabelText('Movement type')).toHaveValue('ISSUE');
+    expect(await screen.findByLabelText(/^Quantity/)).toHaveValue('8');
+    expect(screen.getByRole('radio', { name: 'Issue' })).toBeChecked();
     expect(screen.getByLabelText('Project')).toHaveValue(P1);
     expect(screen.getByLabelText('Date')).toHaveValue(localDate(-1));
     expect(screen.getByText(/CEM-01/)).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText(/^Quantity/), { target: { value: '3' } });
     await u.click(screen.getByRole('button', { name: 'Save and retry' }));
 
     // Back on /sync; the issue is gone and the entry waits under a new id, its instant untouched.
@@ -228,11 +228,11 @@ describe('SyncIssues (D-046, Task 7)', () => {
 
     const dialog = await screen.findByRole('dialog', { name: 'This entry may already be recorded' });
     expect(within(dialog).getByText(/Check the item card first/)).toBeInTheDocument();
-    expect(screen.queryByLabelText('Quantity')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Quantity/)).not.toBeInTheDocument();
 
     await u.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(await screen.findByRole('heading', { name: 'Sync' })).toBeInTheDocument();
-    expect(screen.queryByLabelText('Quantity')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Quantity/)).not.toBeInTheDocument();
     expect(await listIssues('u')).toHaveLength(1);
   });
 
@@ -243,7 +243,7 @@ describe('SyncIssues (D-046, Task 7)', () => {
     render_({ '/auth/refresh': unreachable, '/sync/commands': unreachable }, `/movements/new?retry=${ISSUE_ID}`);
     const u = userEvent.setup();
     await u.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Retry anyway' }));
-    expect(await screen.findByLabelText('Quantity')).toHaveValue('8');
+    expect(await screen.findByLabelText(/^Quantity/)).toHaveValue('8');
   });
 
   it('PLAN_APPROVAL_REQUIRED offers Request approval, disabled offline', async () => {
@@ -346,19 +346,19 @@ describe('SyncIssues (D-046, Task 7)', () => {
     await seedReference();
     await seedIssue();
     openOnline(ENTRY_READS, `/movements/new?retry=${ISSUE_ID}`);
-    expect(await screen.findByLabelText('Quantity')).toHaveValue('8');
-    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '3' } });
+    expect(await screen.findByLabelText(/^Quantity/)).toHaveValue('8');
+    fireEvent.change(screen.getByLabelText(/^Quantity/), { target: { value: '3' } });
 
     const onLine = vi.spyOn(navigator, 'onLine', 'get');
     onLine.mockReturnValue(false);
     act(() => { window.dispatchEvent(new Event('offline')); });
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
-    expect(screen.getByLabelText('Quantity')).toHaveValue('3');
+    expect(screen.getByLabelText(/^Quantity/)).toHaveValue('3');
 
     onLine.mockReturnValue(true);
     act(() => { window.dispatchEvent(new Event('online')); });
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
-    expect(screen.getByLabelText('Quantity')).toHaveValue('3');
+    expect(screen.getByLabelText(/^Quantity/)).toHaveValue('3');
   });
 
   it('a double tap on Retry queues once; while it is in flight, Discard and Edit and retry are disabled', async () => {
@@ -477,20 +477,20 @@ describe('Edit and retry across issues (round 2)', () => {
     const command = { id: B_ID, type: 'ISSUE', payload: { projectId: P1, itemId: I1, qty: '6', occurredAt: AT }, createdAt: new Date().toISOString(), userId: 'u', userName: 'Saif', deviceId: await resolveDeviceId() };
     await db.issues.put({ id: B_ID, command, userId: 'u', code: 'INSUFFICIENT_STOCK', details: {}, createdAt: new Date().toISOString() });
     await openAt(`/movements/new?retry=${ISSUE_ID}`);
-    expect(await screen.findByLabelText('Quantity')).toHaveValue('8');
-    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '1' } });
+    expect(await screen.findByLabelText(/^Quantity/)).toHaveValue('8');
+    fireEvent.change(screen.getByLabelText(/^Quantity/), { target: { value: '1' } });
     act(() => { void go(`/movements/new?retry=${B_ID}`); });
-    await waitFor(() => expect(screen.getByLabelText('Quantity')).toHaveValue('6'));
+    await waitFor(() => expect(screen.getByLabelText(/^Quantity/)).toHaveValue('6'));
   });
 
   it('going from ?retry=A to a missing B shows no form, only the alert, and leaves A untouched', async () => {
     await seedReference();
     await seedIssue();
     await openAt(`/movements/new?retry=${ISSUE_ID}`);
-    expect(await screen.findByLabelText('Quantity')).toHaveValue('8');
+    expect(await screen.findByLabelText(/^Quantity/)).toHaveValue('8');
     act(() => { void go('/movements/new?retry=missing-issue'); });
     expect(await screen.findByText('This sync issue is no longer on this phone, or its entry cannot be edited here.')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Quantity')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Quantity/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save and retry' })).not.toBeInTheDocument();
     expect(await listIssues('u')).toHaveLength(1);
     expect(await listMine('u')).toHaveLength(0);

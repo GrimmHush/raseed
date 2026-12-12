@@ -412,7 +412,7 @@ for (const lang of ['en', 'ar'] as const) {
       await scan(page, `movement-entry-${lang}`, {
         url: /\/movements\/new$/,
         h1: movements.entry.title,
-        loaded: page.getByLabel(movements.entry.type, { exact: true }),
+        loaded: page.getByRole('radiogroup', { name: movements.entry.type, exact: true }),
       });
       // The hover state too (M12): the primary button's hover colour must keep its white text at AA. Under reduced
       // motion the global guard (index.css) drops the colour transition, so axe sees the final hover colour and

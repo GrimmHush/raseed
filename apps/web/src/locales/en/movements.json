@@ -27,6 +27,18 @@
     "overIssue": "This is more than the {{qty}} {{name}} available here. The server checks again when you record it.",
     "submit": "Record movement",
     "saved": "Movement recorded.",
+    "qtyWithUnit": "Quantity ({{name}})",
+    "backdated": "This day is before today, so the movement will be recorded as back-dated.",
+    "confirm": {
+      "type": "Type: {{type}}",
+      "item": "Item: {{name}}",
+      "qty": "Quantity: {{qty}} {{name}}",
+      "balance": "New balance: {{qty}} {{name}}",
+      "recordAnother": "Record another",
+      "openCard": "Open item card",
+      "announce": "Recorded: {{type}}, {{qty}} {{unit}} of {{code}}.",
+      "announceBalance": "Recorded: {{type}}, {{qty}} {{unit}} of {{code}}. New balance {{balance}} {{unit}}."
+    },
     "errors": {
       "item": "Choose an item.",
       "project": "Choose a project.",
