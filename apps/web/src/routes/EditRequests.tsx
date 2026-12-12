@@ -16,6 +16,7 @@ import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
 import { TABLE, TABLE_WRAP, TD, TH } from '../components/ui/table';
+import { EDIT_REQUESTS_CHANGED } from './editRequestsChanged';
 
 const DASH = '—';
 
@@ -29,8 +30,6 @@ function ProjectLine({ request }: { request: EditRequestView }) {
   );
 }
 
-/** Told to the nav so its pending badge follows a decision without a reload. */
-export const EDIT_REQUESTS_CHANGED = 'raseed:edit-requests-changed';
 
 const same = (a: string | null | undefined, b: string | null | undefined): boolean => {
   if (a == null || b == null) return a == b;

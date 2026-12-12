@@ -42,9 +42,9 @@ describe('Audit log', () => {
       '/audit-logs': reply(200, { rows: [], nextCursor: null }),
       '/projects': reply(200, { projects: [] }),
     });
-    // The redirect lands on the dashboard; give the route table time to settle before asserting what is absent.
-    await new Promise((r) => setTimeout(r, 50));
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Audit log', level: 1 })).not.toBeInTheDocument());
+    // The redirect lands on the dashboard (a lazy chunk since M12): wait for it before asserting what is absent.
+    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Audit log', level: 1 })).not.toBeInTheDocument();
     expect(callsTo(mock, '/audit-logs')).toHaveLength(0);
   });
 

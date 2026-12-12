@@ -1,7 +1,9 @@
 import { render, screen } from '@testing-library/react';
+import { isValidElement, type ReactNode } from 'react';
 import { MemoryRouter, matchRoutes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AppRoutes, appRoutes } from './App';
+import { AppRoutes, OFFLINE_SCREENS, appRoutes, preloadOfflineRoutes } from './App';
+import { RequireAuth } from './auth/RequireAuth';
 import { AuthProvider } from './auth/AuthProvider';
 import { NAV_ENTRIES } from './components/AppNav';
 import { initI18n, setLocale } from './i18n';
@@ -41,6 +43,36 @@ describe('navigation targets', () => {
     expect(isRealRoute('/assets/a1')).toBe(true);
     expect(isRealRoute('/account/password')).toBe(true);
     expect(isRealRoute('/no/such/page')).toBe(false);
+  });
+});
+
+/** The innermost element under a route's guards: the screen it opens. */
+function screenOf(node: ReactNode): unknown {
+  if (!isValidElement<{ children?: ReactNode }>(node)) return undefined;
+  return node.props.children === undefined ? node.type : screenOf(node.props.children);
+}
+
+describe('offline screens (M12 Task 2)', () => {
+  it('preloads exactly the screens whose route is marked offlineOk', () => {
+    const offlineOk = appRoutes
+      .map((route) => route.element)
+      .filter((element) => isValidElement<{ offlineOk?: boolean }>(element) && element.type === RequireAuth && element.props.offlineOk === true)
+      .map(screenOf);
+    // Control: the walk finds the five screens D-046 and M8 mark, not an empty list.
+    expect(offlineOk).toHaveLength(5);
+    expect(new Set(offlineOk)).toEqual(new Set(OFFLINE_SCREENS));
+  });
+
+  it('fetches each offline chunk once, when the browser is idle', () => {
+    const idle = vi.fn((run: () => void) => { run(); return 1; });
+    vi.stubGlobal('requestIdleCallback', idle);
+    const preloads = OFFLINE_SCREENS.map((screen) => vi.spyOn(screen, 'preload').mockResolvedValue({}));
+    preloadOfflineRoutes();
+    preloadOfflineRoutes();
+    expect(idle).toHaveBeenCalledTimes(1);
+    for (const preload of preloads) expect(preload).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 });
 

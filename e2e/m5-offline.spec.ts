@@ -3,6 +3,7 @@ import { request, type APIRequestContext, type BrowserContext, type Page } from 
 import { expect, test } from './fixtures.ts';
 import arAuth from '../apps/web/src/locales/ar/auth.json' with { type: 'json' };
 import arCommon from '../apps/web/src/locales/ar/common.json' with { type: 'json' };
+import arErrors from '../apps/web/src/locales/ar/errors.json' with { type: 'json' };
 import arMovements from '../apps/web/src/locales/ar/movements.json' with { type: 'json' };
 import arOffline from '../apps/web/src/locales/ar/offline.json' with { type: 'json' };
 import arTransfers from '../apps/web/src/locales/ar/transfers.json' with { type: 'json' };
@@ -451,5 +452,80 @@ test.describe.serial('M5: airplane mode, in Arabic', () => {
         expect(transfer.status).toBe('RECEIVED');
       });
     });
+  });
+});
+
+// M12 Task 2: every screen but the sign-in and the home gate is a lazy chunk. Workbox precaches every chunk,
+// TenantApp preloads the offline screens' chunks once idle, and lazyRoute reloads once on a failed chunk.
+// Both tests sign in as a fresh company's founder (MANAGEMENT), each in a context of its own.
+test.describe.serial('M12: lazy route chunks and the network going away', () => {
+  let founder: Credentials;
+
+  test.beforeAll(async () => {
+    const api = await request.newContext({ baseURL: API });
+    try {
+      const email = `e2e-${Date.now()}-m12-chunks@example.com`;
+      await json(await api.post('/auth/signup', {
+        data: { companyName: 'Chunk Contractors', name: 'M12 Founder', email, password: PASSWORD, locale: 'ar' },
+      }), 201);
+      founder = { email, password: PASSWORD };
+    } finally {
+      await api.dispose();
+    }
+  });
+
+  test('a never-visited offline screen opens from precache', async ({ browser }) => {
+    const context = await browser.newContext({ baseURL: 'http://localhost:5173', serviceWorkers: 'allow' });
+    const page = await context.newPage();
+    try {
+      await signIn(page, founder);
+      // The same sequence as the M5 test: the worker controls the page only after a reload.
+      await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+      await page.reload();
+      await expect(page.getByRole('heading', { name: arCommon.dashboard.title })).toBeVisible();
+      await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+
+      await context.setOffline(true);
+      await expectApiUnreachable(page);
+      // /sync has not been visited in this context; the header's sync status links to it.
+      await page.getByTestId('sync-status').click();
+      await expect(page).toHaveURL(/\/sync$/);
+      await expect(page.getByRole('heading', { name: arOffline.sync.title, level: 1 })).toBeVisible();
+      await expect(page.getByText(arErrors.chunkLoad)).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('first session, before the worker controls the page: a chunk failure reloads into the app', async ({ browser }) => {
+    const context = await browser.newContext({ baseURL: 'http://localhost:5173', serviceWorkers: 'allow' });
+    const page = await context.newPage();
+    try {
+      await signIn(page, founder);
+      await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+      // No reload yet: the worker is active but does not control this page, so a chunk this page has not
+      // loaded is fetched from the network.
+      expect(await page.evaluate(() => navigator.serviceWorker.controller)).toBeNull();
+      let loads = 0;
+      page.on('load', () => { loads += 1; });
+
+      await context.setOffline(true);
+      await expectApiUnreachable(page);
+      // Reports is not an offline screen, so nothing preloaded its chunk: the import fails, and lazyRoute
+      // reloads. The reload is a navigation the worker now serves from precache, and the app cold-starts in
+      // offline mode (D-046), where /reports says it needs a connection.
+      await page.getByRole('link', { name: arCommon.nav.reports, exact: true }).click();
+      await expect(page).toHaveURL(/\/reports$/);
+      await expect(page.getByRole('heading', { name: arOffline.needsConnection.title, level: 1 })).toBeVisible();
+      await expect.poll(() => loads).toBe(1);
+      // The reload was lazyRoute's (its flag is set), and it was the only one.
+      expect(await page.evaluate(() => sessionStorage.getItem('raseed.chunkReload'))).toBe('1');
+      expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+      await page.waitForTimeout(500);
+      expect(loads).toBe(1);
+      await expect(page.getByText(arErrors.chunkLoad)).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
   });
 });

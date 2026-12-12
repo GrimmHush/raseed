@@ -2,6 +2,7 @@ import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA, type VitePWAOptions } from 'vite-plugin-pwa';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
+import { visualizer } from 'rollup-plugin-visualizer';
 import { fileURLToPath } from 'node:url';
 import { CONTENT_SECURITY_POLICY, SECURITY_HEADERS } from './security-headers';
 import { assertEuSentryDsn } from './sentry-dsn';
@@ -27,7 +28,13 @@ export const pwaOptions: Partial<VitePWAOptions> = {
   // cached API response must never read as live (D-047).
   // sourcemap: false stops Workbox leaving a sourceMappingURL in sw.js / workbox-*.js on a token build
   // (scripts/check-no-sourcemaps.mjs would fail it).
-  workbox: { navigateFallback: 'index.html', navigateFallbackDenylist: [/^\/api\//, /^\/\.well-known\//], sourcemap: false },
+  // globIgnores: the opt-in bundle report (ANALYZE=1) lands in dist and must never be precached or served offline.
+  workbox: {
+    navigateFallback: 'index.html',
+    navigateFallbackDenylist: [/^\/api\//, /^\/\.well-known\//],
+    sourcemap: false,
+    globIgnores: ['**/node_modules/**/*', 'stats.html'],
+  },
   manifest: {
     // Keeps the identity of any existing install now that start_url is /login (F-2).
     id: '/',
@@ -52,6 +59,8 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA(pwaOptions),
+    // M12: `ANALYZE=1 pnpm --filter @raseed/web build` writes the bundle report to dist/stats.html.
+    ...(process.env.ANALYZE === '1' ? [visualizer({ filename: 'dist/stats.html', gzipSize: true })] : []),
     // Last, so it sees the final chunks.
     ...(uploadMaps
       ? [

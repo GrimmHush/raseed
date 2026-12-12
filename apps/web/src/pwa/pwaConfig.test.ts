@@ -22,6 +22,10 @@ describe('VitePWA options (D-047)', () => {
     expect(pwaOptions.manifest).toMatchObject({ id: '/' });
   });
 
+  it('never precaches the opt-in bundle report (M12), and keeps Workbox\'s own node_modules ignore', () => {
+    expect(pwaOptions.workbox!.globIgnores).toEqual(expect.arrayContaining(['stats.html', '**/node_modules/**/*']));
+  });
+
   it('falls back to index.html except for /api, and caches no API response', () => {
     const w = pwaOptions.workbox!;
     expect(w.navigateFallback).toBe('index.html');

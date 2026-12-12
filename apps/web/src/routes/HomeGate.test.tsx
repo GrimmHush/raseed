@@ -54,16 +54,16 @@ describe('HomeGate', () => {
     expect(screen.queryByRole('heading', { name: HERO })).not.toBeInTheDocument();
   });
 
-  it('shows the landing page when signed out', () => {
+  it('shows the landing page when signed out', async () => {
     mockAuth({});
     renderGate();
-    expect(screen.getByRole('heading', { name: HERO, level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: HERO, level: 1 })).toBeInTheDocument();
   });
 
-  it('shows why a replaced session was signed out', () => {
+  it('shows why a replaced session was signed out', async () => {
     mockAuth({ notice: 'SESSION_REPLACED' });
     renderGate();
-    expect(screen.getByRole('alert')).toHaveTextContent('This account was opened on another device.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('This account was opened on another device.');
     expect(within(screen.getByRole('alert')).getByRole('link', { name: 'Log in' })).toHaveAttribute('href', '/login');
   });
 });
