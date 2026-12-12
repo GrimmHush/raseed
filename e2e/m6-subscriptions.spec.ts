@@ -235,7 +235,7 @@ test('a trial lapses to read-only, is paid by card, and the platform admin sees 
       await expect(manager.getByTestId('subscription-banner')).toHaveCount(0);
       await manager.getByLabel(arMovements.entry.type, { exact: true }).selectOption({ label: arMovements.types.RECEIPT });
       await manager.getByLabel(arMovements.picker.label, { exact: true }).fill(ITEM.code);
-      await manager.getByRole('list', { name: arMovements.picker.results }).getByRole('button', { name: ITEM.code }).click();
+      await manager.getByRole('listbox', { name: arMovements.picker.results }).getByRole('option', { name: ITEM.code }).click();
       await manager.getByLabel(arMovements.entry.qty, { exact: true }).fill('10');
       await manager.getByLabel(PRICE_LABEL, { exact: true }).fill('800');
       const created = manager.waitForResponse((r) => /\/api\/movements\/receipt$/.test(r.url()) && r.request().method() === 'POST');

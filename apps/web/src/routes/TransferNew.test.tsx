@@ -55,8 +55,8 @@ function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}) {
 }
 
 async function pickCement(u: ReturnType<typeof userEvent.setup>) {
-  await u.type(await screen.findByRole('searchbox', { name: 'Find an item' }), 'ce');
-  await u.click(await screen.findByRole('button', { name: /CEM-01/ }));
+  await u.type(await screen.findByRole('combobox', { name: 'Find an item' }), 'ce');
+  await u.click(await screen.findByRole('option', { name: /CEM-01/ }));
 }
 const optionsOf = (el: HTMLElement) => Array.from(el.querySelectorAll('option')).map((o) => o.textContent);
 const posts = (mock: ReturnType<typeof stubApi>) => callsTo(mock, '/transfers').filter(([, init]) => init?.method === 'POST');

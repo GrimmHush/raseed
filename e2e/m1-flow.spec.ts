@@ -70,8 +70,8 @@ async function enterMovement(page: Page, entry: Entry): Promise<void> {
   // One active project, so the project select has already chosen it.
   await page.getByLabel(arMovements.picker.label, { exact: true }).fill(ITEM_CODE);
   await page
-    .getByRole('list', { name: arMovements.picker.results })
-    .getByRole('button', { name: ITEM_CODE })
+    .getByRole('listbox', { name: arMovements.picker.results })
+    .getByRole('option', { name: ITEM_CODE })
     .click();
 
   if (entry.available !== undefined) {

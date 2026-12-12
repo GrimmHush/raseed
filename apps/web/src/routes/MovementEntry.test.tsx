@@ -1,8 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, type To } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
+import { recentItems } from '../components/recentItems';
 import { initI18n, setLocale } from '../i18n';
 import { addDays, dayInZone } from '@raseed/shared';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
@@ -64,8 +65,8 @@ function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}, at: { 
 
 /** Finds cement through the picker and chooses it. */
 async function pickCement(u: ReturnType<typeof userEvent.setup>) {
-  await u.type(await screen.findByRole('searchbox', { name: 'Find an item' }), 'ce');
-  await u.click(await screen.findByRole('button', { name: /CEM-01/ }));
+  await u.type(await screen.findByRole('combobox', { name: 'Find an item' }), 'ce');
+  await u.click(await screen.findByRole('option', { name: /CEM-01/ }));
 }
 
 /** A day relative to the company's today (D-024): the day the date input offers and the server counts. */
@@ -169,9 +170,9 @@ describe('MovementEntry', () => {
     await setLocale('ar');
     open('STOREKEEPER');
     const u = userEvent.setup();
-    // The picker is labelled in Arabic here, so it is found by role alone.
-    await u.type(await screen.findByRole('searchbox'), 'ce');
-    await u.click(await screen.findByRole('button', { name: /CEM-01/ }));
+    // The picker is labelled in Arabic here.
+    await u.type(await screen.findByRole('combobox', { name: 'ابحث عن صنف' }), 'ce');
+    await u.click(await screen.findByRole('option', { name: /CEM-01/ }));
     const line = (await screen.findByText(para(/5/))).closest('p')!;
     expect(line.querySelector('bdi')?.textContent).toBe('bag');
     // The whole sentence, so the unit cannot be isolated inside an otherwise broken line.
@@ -247,8 +248,33 @@ describe('MovementEntry', () => {
     const body = bodyOf(posts(mock, '/movements/issue')[0]);
     expect(body).toMatchObject({ projectId: P1, itemId: I1, qty: '4' });
     expect(body).not.toHaveProperty('unitPrice');
-    expect(screen.getByRole('searchbox', { name: 'Find an item' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Find an item' })).toBeInTheDocument();
     expect(screen.getByLabelText('Quantity')).toHaveValue('');
+  });
+
+  it('puts a saved item at the head of the recent items for its project, which the empty picker then lists', async () => {
+    open('STOREKEEPER', { '/movements/receipt': created('RECEIPT') });
+    const u = userEvent.setup();
+    await pickCement(u);
+    // Picking alone is not using: nothing is remembered until the entry is saved.
+    expect(recentItems.read('u', P1)).toEqual([]);
+    setQty('8');
+    await submit(u);
+    expect(await screen.findByText('Movement recorded.')).toBeInTheDocument();
+    expect(recentItems.read('u', P1)).toEqual([{ id: I1, code: 'CEM-01', nameEn: 'Cement', nameAr: 'أسمنت', unit: 'bag' }]);
+    await u.click(screen.getByRole('combobox', { name: 'Find an item' }));
+    const recent = await screen.findByRole('listbox', { name: 'Recent items' });
+    expect(within(recent).getByRole('option', { name: /CEM-01/ })).toBeInTheDocument();
+  });
+
+  it('remembers nothing when the save is refused', async () => {
+    open('STOREKEEPER', { '/movements/receipt': reply(422, { code: 'VALIDATION_FAILED' }) });
+    const u = userEvent.setup();
+    await pickCement(u);
+    setQty('8');
+    await submit(u);
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeInTheDocument());
+    expect(recentItems.read('u', P1)).toEqual([]);
   });
 
 
@@ -490,14 +516,14 @@ describe('MovementEntry', () => {
     });
   });
 
-  it('sends an Arabic search term as typed and renders each result as a full-width min-h-11 button', async () => {
+  it('sends an Arabic search term as typed and renders each result as a full-width min-h-11 option', async () => {
     // Class names only: jsdom has no layout, so this does not prove the 360px layout or a 44px rendered
     // target. Task 15's browser spec carries that, with a real 360px viewport.
     const arabic = encodeURIComponent('أسمنت');
     const mock = open('STOREKEEPER', { [`/catalog/items?q=${arabic}`]: found });
     const u = userEvent.setup();
-    await u.type(await screen.findByRole('searchbox', { name: 'Find an item' }), 'أسمنت');
-    const result = await screen.findByRole('button', { name: /CEM-01/ });
+    await u.type(await screen.findByRole('combobox', { name: 'Find an item' }), 'أسمنت');
+    const result = await screen.findByRole('option', { name: /CEM-01/ });
     expect(callsTo(mock, `/catalog/items?q=${arabic}`)).toHaveLength(1);
     expect(result.className).toContain('min-h-11');
     expect(result.className).toContain('w-full');
@@ -606,8 +632,8 @@ describe('MovementEntry', () => {
       open('STOREKEEPER', { [ISSUES]: issues });
       const u = userEvent.setup();
       await u.selectOptions(await screen.findByLabelText('نوع الحركة'), 'RETURN_FROM_SITE');
-      await u.type(await screen.findByRole('searchbox'), 'ce');
-      await u.click(await screen.findByRole('button', { name: /CEM-01/ }));
+      await u.type(await screen.findByRole('combobox', { name: 'ابحث عن صنف' }), 'ce');
+      await u.click(await screen.findByRole('option', { name: /CEM-01/ }));
       await u.selectOptions(await screen.findByLabelText('المرتجع من'), ISSUE_1);
       const line = (await screen.findByText(para(/7\.5/))).closest('p')!;
       expect(line.textContent).toBe('المتاح للإرجاع من هذا الصرف: 7.5 bag');

@@ -202,7 +202,7 @@ test.describe.serial('M4a: custom fields, a hidden field and the assets report, 
       await page.goto('/movements/new');
       await page.getByLabel(arMovements.entry.type, { exact: true }).selectOption({ label: arMovements.types.ISSUE });
       await page.getByLabel(arMovements.picker.label, { exact: true }).fill(ITEM_CODE);
-      await page.getByRole('list', { name: arMovements.picker.results }).getByRole('button', { name: ITEM_CODE }).click();
+      await page.getByRole('listbox', { name: arMovements.picker.results }).getByRole('option', { name: ITEM_CODE }).click();
 
       await expect(page.getByLabel(arMovements.entry.tags.apartment, { exact: true })).toHaveCount(0);
       await expect(page.getByLabel(arMovements.entry.tags.supervisor, { exact: true })).toBeVisible();

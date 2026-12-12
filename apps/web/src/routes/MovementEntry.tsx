@@ -25,6 +25,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { CustomFieldInputs, customFieldsBody, customFieldValues, useCustomFieldDefinitions, type CustomFieldIssue } from '../components/CustomFieldInputs';
 import { isolateName } from '../components/isolateName';
 import { ItemPicker } from '../components/ItemPicker';
+import { recentItems } from '../components/recentItems';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { AdjustmentFields } from '../components/movement-fields/AdjustmentFields';
 import { IssueFields, NO_TAGS, resolveTags, type TagField, type Tags } from '../components/movement-fields/IssueFields';
@@ -542,7 +543,10 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
       const id = commandId.current;
       if (retry) {
         // B3 Edit and retry: always queued under a new id, replacing the issue in the same transaction; then back to /sync.
-        if (await queue(built.type, built.body, id, true, retry.issueId)) void navigate('/sync', { state: { notice: 'requeued' } });
+        if (await queue(built.type, built.body, id, true, retry.issueId)) {
+          remember(built.body.projectId);
+          void navigate('/sync', { state: { notice: 'requeued' } });
+        }
         return;
       }
       // Busy before the outbox read, as `send` was before it: a second tap must not start a second entry.
@@ -580,6 +584,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
           setSaved(true);
         }
       }
+      remember(built.body.projectId);
       // Ready for the next one: the item, quantity and apartment are what change between entries, so they are
       // cleared (a stale item is how the wrong one gets issued); type, project and date carry over.
       setItem(null);
@@ -594,6 +599,12 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
       setAdjustReason('');
       commandId.current = null;
     }
+  }
+
+  /** The item just saved or queued heads this user's recent items in its project, for the picker's empty box. */
+  function remember(entryProjectId: string) {
+    if (!userId || !item) return;
+    recentItems.push(userId, entryProjectId, { id: item.id, code: item.code, nameEn: item.nameEn, nameAr: item.nameAr, unit: item.unit });
   }
 
   /** "Sync now" from the T5-f refusal: the notice goes once the outbox is empty. */
@@ -749,7 +760,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
           </SelectField>
           {errors.project && <p role="alert" className="text-xs font-medium text-danger-700">{errorText('project')}</p>}
 
-          <ItemPicker selected={item} onSelect={(picked) => { setItem(picked); setExpiryDate(''); setSourceId(''); edited(); }} onClear={() => { commandId.current = null; setItem(null); setExpiryDate(''); setSourceId(''); }} error={errorText('item')} />
+          <ItemPicker projectId={projectId || undefined} selected={item} onSelect={(picked) => { setItem(picked); setExpiryDate(''); setSourceId(''); edited(); }} onClear={() => { commandId.current = null; setItem(null); setExpiryDate(''); setSourceId(''); }} error={errorText('item')} />
           {item && available !== null && (
             <p className="text-sm font-semibold text-ink">
               {isolateName(t, 'movements:entry.available', item.unit, { qty: formatQty(available, locale) })}

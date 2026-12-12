@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
+import { recentItems } from '../components/recentItems';
 import { initI18n, setLocale } from '../i18n';
 import { OfflineProvider } from '../offline/OfflineProvider';
 import { db } from '../offline/db';
@@ -60,8 +61,8 @@ function openOnline(handlers: Parameters<typeof stubApi>[0] = {}, at?: typeof CO
 }
 
 async function pick(u: ReturnType<typeof userEvent.setup>, term: string) {
-  await u.type(await screen.findByRole('searchbox', { name: 'Find an item' }), term);
-  await u.click(await screen.findByRole('button', { name: /CEM-01/ }));
+  await u.type(await screen.findByRole('combobox', { name: 'Find an item' }), term);
+  await u.click(await screen.findByRole('option', { name: /CEM-01/ }));
 }
 const setQty = (value: string) => fireEvent.change(screen.getByLabelText('Quantity'), { target: { value } });
 const submit = (u: ReturnType<typeof userEvent.setup>) => u.click(screen.getByRole('button', { name: 'Record movement' }));
@@ -92,9 +93,9 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
     expect(screen.getByLabelText('Project')).toHaveValue(P1);
 
     // An Arabic spelling without the hamza still finds it.
-    await u.type(await screen.findByRole('searchbox', { name: 'Find an item' }), 'اسمنت');
-    expect(await screen.findByRole('button', { name: /CEM-01/ })).toBeInTheDocument();
-    await u.clear(screen.getByRole('searchbox', { name: 'Find an item' }));
+    await u.type(await screen.findByRole('combobox', { name: 'Find an item' }), 'اسمنت');
+    expect(await screen.findByRole('option', { name: /CEM-01/ })).toBeInTheDocument();
+    await u.clear(screen.getByRole('combobox', { name: 'Find an item' }));
     await pick(u, 'cem');
     expect(await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === 'Available: 5 bag')).toBeInTheDocument();
 
@@ -114,6 +115,8 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
     expect(posts(mock, '/movements/issue')).toHaveLength(0);
     // Ready for the next entry.
     expect(screen.getByLabelText('Quantity')).toHaveValue('');
+    // A queued entry counts as used: the item heads this user's recent items in the project.
+    expect(recentItems.read('u', P1).map((r) => r.id)).toEqual([I1]);
   });
 
   it('refuses an over-issue against a fresh cache with the online message, and queues nothing', async () => {

@@ -101,7 +101,10 @@
     "more": "Showing the first matches. Type more to narrow them down.",
     "change": "Change item",
     "selected": "Item",
-    "inactive": "Inactive"
+    "inactive": "Inactive",
+    "recent": "Recent items",
+    "count_one": "{{count}} item found",
+    "count_other": "{{count}} items found"
   },
   "card": {
     "pdf": "PDF",

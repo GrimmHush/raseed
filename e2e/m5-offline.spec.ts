@@ -232,7 +232,7 @@ async function recordOffline(page: Page, entry: Entry, expectWaiting: number): P
   await page.getByLabel(arMovements.entry.type, { exact: true }).selectOption({ label: arMovements.types[entry.type] });
   // The storekeeper has one project, so the project select has already chosen it.
   await page.getByLabel(arMovements.picker.label, { exact: true }).fill(entry.item.code);
-  await page.getByRole('list', { name: arMovements.picker.results }).getByRole('button', { name: entry.item.code }).click();
+  await page.getByRole('listbox', { name: arMovements.picker.results }).getByRole('option', { name: entry.item.code }).click();
   await page.getByLabel(arMovements.entry.qty, { exact: true }).fill(entry.qty);
   if (entry.price !== undefined) await page.getByLabel(PRICE_LABEL, { exact: true }).fill(entry.price);
   if (entry.returnReason !== undefined) {

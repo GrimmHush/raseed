@@ -162,8 +162,8 @@ async function signOut(page: Page): Promise<void> {
 async function pickItem(page: Page): Promise<void> {
   await page.getByLabel(arMovements.picker.label, { exact: true }).fill(ITEM_CODE);
   await page
-    .getByRole('list', { name: arMovements.picker.results })
-    .getByRole('button', { name: ITEM_CODE })
+    .getByRole('listbox', { name: arMovements.picker.results })
+    .getByRole('option', { name: ITEM_CODE })
     .click();
 }
 
