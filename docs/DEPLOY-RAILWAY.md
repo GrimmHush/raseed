@@ -184,8 +184,8 @@ How the live setup was done (2026-12-10), with the Resend CLI signed in through 
 `send.forge.rmta.net`. The root's own `v=spf1 -all` and `_dmarc p=reject` stay: Resend's mail passes DMARC on
 DKIM `d=raseedstock.com`, and on SPF through `send.raseedstock.com` (relaxed alignment).
 - `EMAIL_FROM=Raseed <no-reply@raseedstock.com>`; `RESEND_API_KEY` is a new `sending_access` key scoped to
-  `raseedstock.com`, piped in with `--stdin`. The `mail.raseedstock.com` domain, its DNS records and its old key are
-  unused and can be removed once the new sender has been confirmed.
+  `raseedstock.com`, piped in with `--stdin`. The `mail.raseedstock.com` domain, its four DNS records and its old key
+  (`raseed-api-railway`) were deleted on 2026-12-12, after a test from the new sender arrived.
 - The root domain's MX points at ImprovMX (`mx1`/`mx2.improvmx.com`), which forwards `security@` and `info@` to the
   owner. The owner replies as those addresses from Gmail ("Send mail as") through `smtp.resend.com:465`, user `resend`,
   with a separate `sending_access` key scoped to `raseedstock.com`, which is not the app's key.
