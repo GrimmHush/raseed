@@ -169,8 +169,8 @@ describe('Plan', () => {
     await screen.findByTestId('plan-row');
 
     // Add: the first attempt names a taken line, the second succeeds.
-    await u.type(screen.getByRole('searchbox', { name: 'Find an item' }), 'ce');
-    await u.click(await screen.findByRole('button', { name: /CEM-01/ }));
+    await u.type(screen.getByRole('combobox', { name: 'Find an item' }), 'ce');
+    await u.click(await screen.findByRole('option', { name: /CEM-01/ }));
     await u.type(screen.getByLabelText('Planned'), '25');
     await u.click(screen.getByRole('button', { name: 'Add line' }));
     expect(await screen.findByText('This item already has a plan line for that block and element.')).toBeInTheDocument();

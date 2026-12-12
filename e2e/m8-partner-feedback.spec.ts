@@ -183,7 +183,7 @@ test('a storekeeper added by MANAGEMENT changes the temporary password and recor
       await sk.getByRole('link', { name: arCommon.nav.movements, exact: true }).click();
       await sk.getByLabel(arMovements.entry.type, { exact: true }).selectOption({ label: arMovements.types.RECEIPT });
       await sk.getByLabel(arMovements.picker.label, { exact: true }).fill(ITEM.code);
-      await sk.getByRole('list', { name: arMovements.picker.results }).getByRole('button', { name: ITEM.code }).click();
+      await sk.getByRole('listbox', { name: arMovements.picker.results }).getByRole('option', { name: ITEM.code }).click();
       await sk.getByLabel(arMovements.entry.qty, { exact: true }).fill('5');
       expect(priceLabel('KES')).toBe('سعر الوحدة (شلن)');
       await sk.getByLabel('سعر الوحدة (شلن)', { exact: true }).fill('20');
@@ -357,7 +357,7 @@ test('desktop offline: an issue recorded offline leaves the outbox on reconnect'
       await expect(page.getByTestId('sync-status')).toHaveText(arOffline.indicator.offline);
       await page.getByLabel(arMovements.entry.type, { exact: true }).selectOption({ label: arMovements.types.ISSUE });
       await page.getByLabel(arMovements.picker.label, { exact: true }).fill(ITEM.code);
-      await page.getByRole('list', { name: arMovements.picker.results }).getByRole('button', { name: ITEM.code }).click();
+      await page.getByRole('listbox', { name: arMovements.picker.results }).getByRole('option', { name: ITEM.code }).click();
       await page.getByLabel(arMovements.entry.qty, { exact: true }).fill('3');
       await page.getByRole('button', { name: arMovements.entry.submit, exact: true }).click();
       await expect(page.getByTestId('sync-pending')).toHaveText(counted(arOffline.indicator, 'waiting', 1));
