@@ -119,10 +119,14 @@ describe('auth', () => {
       expect(await ctx.owner.subscription.count()).toBe(1);
     });
 
-    it('rejects a signup with neither email nor phone', async () => {
+    it('rejects a signup without an email, with or without a phone (D-094)', async () => {
       const { email, ...rest } = signup;
-      const res = await request(app.getHttpServer()).post('/auth/signup').send(rest).expect(422);
-      expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+      for (const body of [rest, { ...rest, phone: undefined }]) {
+        const res = await request(app.getHttpServer()).post('/auth/signup').send(body).expect(422);
+        expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+        expect(res.body.details.fields).toEqual([{ path: 'email', code: 'invalid_type' }]);
+      }
+      expect(await ctx.owner.company.count()).toBe(0);
     });
 
     it('defaults the user and company locale to Arabic', async () => {
