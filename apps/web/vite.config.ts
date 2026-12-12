@@ -27,7 +27,7 @@ export const pwaOptions: Partial<VitePWAOptions> = {
   // cached API response must never read as live (D-047).
   // sourcemap: false stops Workbox leaving a sourceMappingURL in sw.js / workbox-*.js on a token build
   // (scripts/check-no-sourcemaps.mjs would fail it).
-  workbox: { navigateFallback: 'index.html', navigateFallbackDenylist: [/^\/api\//], sourcemap: false },
+  workbox: { navigateFallback: 'index.html', navigateFallbackDenylist: [/^\/api\//, /^\/\.well-known\//], sourcemap: false },
   manifest: {
     // Keeps the identity of any existing install now that start_url is /login (F-2).
     id: '/',

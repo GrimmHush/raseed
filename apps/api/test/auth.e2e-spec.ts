@@ -41,7 +41,7 @@ describe('auth', () => {
   });
 
   describe('POST /auth/signup', () => {
-    it('creates the company, a 7-day trial and a MANAGEMENT user', async () => {
+    it('creates the company, a 3-day (unverified, M11 Task 4) trial and a MANAGEMENT user', async () => {
       const res = await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
 
       expect(res.body.user).toMatchObject({ name: 'Saif', role: 'MANAGEMENT', locale: 'ar' });
@@ -54,8 +54,9 @@ describe('auth', () => {
       expect(sub.status).toBe('TRIALING');
       expect(sub.planId).toBe('BASIC');
       const days = (sub.trialEndsAt!.getTime() - Date.now()) / 86_400_000;
-      expect(days).toBeGreaterThan(6.9);
-      expect(days).toBeLessThan(7.1);
+      expect(days).toBeGreaterThan(2.9);
+      expect(days).toBeLessThan(3.1);
+      expect(res.body.user.emailVerified).toBe(false);
     });
 
     it('sets an httpOnly refresh cookie', async () => {
@@ -118,10 +119,73 @@ describe('auth', () => {
       expect(await ctx.owner.subscription.count()).toBe(1);
     });
 
-    it('rejects a signup with neither email nor phone', async () => {
+    it('rejects a signup without an email, with or without a phone (D-094)', async () => {
       const { email, ...rest } = signup;
-      const res = await request(app.getHttpServer()).post('/auth/signup').send(rest).expect(422);
-      expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+      for (const body of [rest, { ...rest, phone: undefined }]) {
+        const res = await request(app.getHttpServer()).post('/auth/signup').send(body).expect(422);
+        expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+        expect(res.body.details.fields).toEqual([{ path: 'email', code: 'invalid_type' }]);
+      }
+      expect(await ctx.owner.company.count()).toBe(0);
+    });
+
+    describe('one mailbox, one trial (D-095)', () => {
+      const at = (email: string, n: number) => ({ ...signup, companyName: `Variant Co ${n}`, email });
+
+      it('refuses a plus-tag, dot or googlemail.com variant of a signed-up Gmail as plain EMAIL_TAKEN', async () => {
+        const first = await request(app.getHttpServer()).post('/auth/signup').send(at('name+1@gmail.com', 1)).expect(201);
+        const company = await ctx.owner.company.findUniqueOrThrow({ where: { id: first.body.company.id } });
+        expect(company.signupEmailKey).toBe('name@gmail.com');
+
+        for (const [n, variant] of ['n.ame+2@googlemail.com', 'NAME@gmail.com', 'na.me@gmail.com'].entries()) {
+          const res = await request(app.getHttpServer()).post('/auth/signup').send(at(variant, n + 2)).expect(409);
+          expect(res.body).toEqual({ code: ERROR_CODES.EMAIL_TAKEN });
+        }
+        expect(await ctx.owner.company.count()).toBe(1);
+        expect(await ctx.owner.subscription.count()).toBe(1);
+        expect(await ctx.owner.user.count()).toBe(1);
+
+        await request(app.getHttpServer()).post('/auth/signup').send(at('other@gmail.com', 9)).expect(201);
+        expect(await ctx.owner.company.count()).toBe(2);
+      });
+
+      it('drops a plus-tag on any domain, and keeps dots outside Gmail', async () => {
+        await request(app.getHttpServer()).post('/auth/signup').send(at('first.last@example.com', 1)).expect(201);
+        const res = await request(app.getHttpServer()).post('/auth/signup').send(at('first.last+again@example.com', 2)).expect(409);
+        expect(res.body).toEqual({ code: ERROR_CODES.EMAIL_TAKEN });
+        await request(app.getHttpServer()).post('/auth/signup').send(at('firstlast@example.com', 3)).expect(201);
+      });
+
+      it('lets exactly one of two concurrent variant signups win', async () => {
+        const [a, b] = await Promise.all([
+          request(app.getHttpServer()).post('/auth/signup').send(at('race+a@gmail.com', 1)),
+          request(app.getHttpServer()).post('/auth/signup').send({ ...secondSignup, email: 'r.ace+b@gmail.com' }),
+        ]);
+        expect([a.status, b.status].sort()).toEqual([201, 409]);
+        expect((a.status === 409 ? a : b).body).toEqual({ code: ERROR_CODES.EMAIL_TAKEN });
+        expect(await ctx.owner.company.count()).toBe(1);
+      });
+
+      it('keys nothing for staff a manager creates', async () => {
+        const res = await request(app.getHttpServer()).post('/auth/signup').send(at('owner@example.com', 1)).expect(201);
+        const project = await ctx.owner.project.create({ data: { companyId: res.body.company.id, name: 'Site' } });
+        await request(app.getHttpServer())
+          .post('/users')
+          .set('Authorization', `Bearer ${res.body.accessToken}`)
+          .send({ name: 'Staff', email: 'owner+staff@example.com', role: 'STORES_MANAGER', homeProjectId: project.id, locale: 'en' })
+          .expect(201);
+        expect(await ctx.owner.company.findMany({ select: { signupEmailKey: true } })).toEqual([{ signupEmailKey: 'owner@example.com' }]);
+      });
+    });
+
+    it('refuses a throwaway email domain, or a subdomain of one, with DISPOSABLE_EMAIL and writes nothing (D-095)', async () => {
+      for (const email of ['x@mailinator.com', 'x@sub.mailinator.com', 'X@MAILINATOR.COM']) {
+        const res = await request(app.getHttpServer()).post('/auth/signup').send({ ...signup, email }).expect(400);
+        expect(res.body).toEqual({ code: ERROR_CODES.DISPOSABLE_EMAIL });
+      }
+      expect(await ctx.owner.company.count()).toBe(0);
+      expect(await ctx.owner.user.count()).toBe(0);
+      expect(await ctx.owner.subscription.count()).toBe(0);
     });
 
     it('defaults the user and company locale to Arabic', async () => {

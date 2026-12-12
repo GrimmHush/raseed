@@ -4,6 +4,7 @@ import {
   GRACE_DAYS,
   TRIAL_DAYS,
   TRIAL_REMINDER_DAYS,
+  UNVERIFIED_TRIAL_DAYS,
   addInterval,
   daysLeft,
   resolveSubscription,
@@ -22,6 +23,8 @@ function row(over: Partial<SubscriptionTimes>): SubscriptionTimes {
 describe('subscription constants', () => {
   it('pins the trial, grace and reminder lengths', () => {
     expect(TRIAL_DAYS).toBe(7);
+    // M11 Task 4 (Ruling M11-a): a signup until its email is verified.
+    expect(UNVERIFIED_TRIAL_DAYS).toBe(3);
     expect(GRACE_DAYS).toBe(5);
     expect(TRIAL_REMINDER_DAYS).toBe(2);
     expect(DAY_MS).toBe(86_400_000);

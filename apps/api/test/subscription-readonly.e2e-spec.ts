@@ -2,7 +2,7 @@ import request from 'supertest';
 import { request as httpRequest, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { DiscoveryModule } from '@nestjs/core';
-import { DAY_MS, ERROR_CODES, IMPORT_MAX_FILE_BYTES, meSubscriptionSchema, Role, TRIAL_DAYS, type RoleValue } from '@raseed/shared';
+import { DAY_MS, ERROR_CODES, IMPORT_MAX_FILE_BYTES, meSubscriptionSchema, Role, UNVERIFIED_TRIAL_DAYS, type RoleValue } from '@raseed/shared';
 import type { SubscriptionAccess } from '../src/billing/subscription-access.decorators';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { discoverRoutes, fill, type Route } from './helpers/route-inventory';
@@ -22,10 +22,12 @@ const NOT_WRITE_ALLOWLIST = [
   'POST /auth/refresh',
   'POST /auth/forgot-password', // M8 Task 11
   'POST /auth/reset-password', // M8 Task 11
+  'POST /auth/verify-email', // M11 Task 4: the email-verification link, no session
   // D-049 exemptions.
   'POST /auth/logout',
   'POST /auth/change-password', // M8 Task 9: a personal credential, not company data
   'PATCH /me/locale',
+  'POST /me/verification-email', // M11 Task 4: a personal credential, and a lapsed owner's way back to the trial
   'POST /sync/commands', // @ReadOnlyCheckedPerCommand: each command is refused, the request is not
   // D-050/D-051 (Task 4): what a read-only or cancelled company needs to pay, cancel, or ask for its export.
   'POST /billing/checkout',
@@ -141,6 +143,7 @@ describe('READ_ONLY enforcement (D-049)', () => {
       // Task 6 adds 8 /platform routes, all public to the tenant guard: 106 routes, 14 public.
       // M10 Task 5 adds GET /platform/audit, public to the tenant guard (@PlatformAuth on the class): 107 routes, 15 public.
       // M10 Task 7 adds the three @Public /platform/auth/mfa POSTs (enroll/start, enroll/confirm, verify): 110 routes, 18 public.
+      // M11 Task 4 adds POST /auth/verify-email (public) and POST /me/verification-email (exempt): 112 routes, 19 public.
       expect(counts.write).toBeGreaterThan(30);
       expect(counts.export).toBe(5);
       expect(counts.total).toBe(counts.public + counts.read + counts.write + counts.export + counts.exempt);
@@ -315,7 +318,8 @@ describe('READ_ONLY enforcement (D-049)', () => {
   });
 
   it("an expired trial's first request is a write: it is refused, and the READ_ONLY status is recorded once", async () => {
-    ctx.clock.advance(TRIAL_DAYS * DAY_MS);
+    // M11 Task 4: the founder never verified the signup email, so the trial is the 3-day one.
+    ctx.clock.advance(UNVERIFIED_TRIAL_DAYS * DAY_MS);
     const res = await auth(http().post('/catalog/categories'), tokens.STORES_MANAGER).send({ nameEn: 'Cement' });
     expect(res.status).toBe(403);
     expect(res.body).toEqual({ code: ERROR_CODES.SUBSCRIPTION_READ_ONLY, details: { status: 'READ_ONLY' } });
@@ -334,13 +338,13 @@ describe('READ_ONLY enforcement (D-049)', () => {
   });
 
   describe('/me subscription shape', () => {
-    it('a trial: exactly the resolved keys, writable, and the days left', async () => {
+    it('a trial: exactly the resolved keys, writable, and the days left (the unverified 3-day trial, M11 Task 4)', async () => {
       const me = await auth(http().get('/me')).expect(200);
       const sub = meSubscriptionSchema.parse(me.body.company.subscription);
       expect(Object.keys(me.body.company.subscription).sort()).toEqual(
         ['daysLeft', 'graceEndsAt', 'interval', 'periodEndsAt', 'planId', 'status', 'trialEndsAt', 'writable'].sort(),
       );
-      expect(sub).toMatchObject({ status: 'TRIALING', planId: 'BASIC', interval: 'MONTHLY', writable: true, daysLeft: TRIAL_DAYS, graceEndsAt: null });
+      expect(sub).toMatchObject({ status: 'TRIALING', planId: 'BASIC', interval: 'MONTHLY', writable: true, daysLeft: UNVERIFIED_TRIAL_DAYS, graceEndsAt: null });
     });
 
     it('GRACE: writable, with the days left in grace', async () => {

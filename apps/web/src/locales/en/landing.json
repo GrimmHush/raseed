@@ -4,7 +4,7 @@
   "hero": {
     "title": "Know what's in every site store, right now.",
     "body": "Raseed tracks materials across all your projects and warehouses. Storekeepers record movements on their phones, even with no signal. Management sees live stock and value everywhere.",
-    "cta": "Start your 7-day free trial",
+    "cta": "Start your free trial (7 days with a verified email)",
     "small": "No card needed · English and Arabic"
   },
   "preview": {
@@ -42,9 +42,9 @@
     "unavailable": "See current prices after you sign up."
   },
   "final": { "title": "Ready to see your stores clearly?", "cta": "Start free trial" },
-  "footer": { "rights": "© {{year}} {{name}}" },
+  "footer": { "rights": "© {{year}} {{name}}", "contact": "Questions?" },
   "meta": {
     "title": "Raseed: construction stores and inventory, online and offline",
-    "description": "Track materials across every project and warehouse. Works offline on site, in English and Arabic. 7-day free trial."
+    "description": "Track materials across every project and warehouse. Works offline on site, in English and Arabic. Free trial: 7 days with a verified email."
   }
 }

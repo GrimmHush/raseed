@@ -9,11 +9,24 @@ import type { PgThrottlerStorage } from './pg-throttler.storage';
 export const LOGIN_THROTTLER = 'login';
 export const SIGNUP_THROTTLER = 'signup';
 export const PUBLIC_THROTTLER = 'public';
+/** M11 Task 4: `POST /auth/verify-email`, its own bucket so a burst of link clicks spends no login budget. */
+export const VERIFY_THROTTLER = 'verify';
+
+/** Every bucket. A route skips all but its own: `@SkipThrottle(skipAllBut(LOGIN_THROTTLER))`. */
+export const ALL_THROTTLERS = [LOGIN_THROTTLER, SIGNUP_THROTTLER, PUBLIC_THROTTLER, VERIFY_THROTTLER] as const;
+
+/**
+ * The `@SkipThrottle` map for a route on one bucket. Every route under `ThrottlerGuard` is counted by EVERY named
+ * throttler it does not skip, so a hand-written map misses each bucket added after it; this one cannot.
+ */
+export function skipAllBut(bucket: (typeof ALL_THROTTLERS)[number]): Record<string, boolean> {
+  return Object.fromEntries(ALL_THROTTLERS.filter((name) => name !== bucket).map((name) => [name, true]));
+}
 
 /**
  * Rate limits for `POST /auth/login`, `POST /auth/signup` (HANDOVER section 13,
- * docs/DECISIONS.md D-008) and the public `GET /public/plans` (D-064): three buckets, and every
- * route opts out of the two it does not use with `@SkipThrottle`. `POST /auth/refresh` is deliberately NOT throttled: it
+ * docs/DECISIONS.md D-008), the public `GET /public/plans` (D-064) and `POST /auth/verify-email` (M11 Task 4):
+ * four buckets, and every route opts out of the ones it does not use with `@SkipThrottle(skipAllBut(...))`. `POST /auth/refresh` is deliberately NOT throttled: it
  * authenticates with a signed cookie, so it is not an online guessing surface, and
  * throttling it would log out whoever shares an IP with a busy tab.
  *
@@ -50,6 +63,11 @@ export function authThrottlerOptions(storage: PgThrottlerStorage): ThrottlerModu
         name: PUBLIC_THROTTLER,
         limit: () => getEnv().PUBLIC_RATE_LIMIT,
         ttl: () => getEnv().PUBLIC_RATE_TTL * 1000,
+      },
+      {
+        name: VERIFY_THROTTLER,
+        limit: () => getEnv().AUTH_VERIFY_RATE_LIMIT,
+        ttl: () => getEnv().AUTH_VERIFY_RATE_TTL * 1000,
       },
     ],
   };

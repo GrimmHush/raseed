@@ -41,7 +41,7 @@ What the reset does:
 - clears the authenticator secret, any enrolment in progress and every recovery code;
 - ends every session the admin has (their tokens stop working at once);
 - clears their failed sign-in count;
-- with `PLATFORM_ADMIN_PASSWORD` set, also replaces the admin's password in the same statement (below);
+- with a password given (`PLATFORM_ADMIN_PASSWORD` or `--password-stdin`), also replaces the admin's password in the same statement (below);
 - writes a `PLATFORM_MFA_RESET` row to the platform audit trail (no admin as actor, `via: cli`, the
   reset admin's id, and `passwordChanged`).
 
@@ -84,20 +84,60 @@ recovery codes, stored offline).
 the same reset (`PLATFORM_ADMIN_PASSWORD`, above), check the platform audit trail (`/platform`, Audit) for
 sign-ins and actions you do not recognise, and follow `docs/runbooks/incident.md`.
 
-**Deactivating an admin instead.** An admin who should no longer have access (someone who left, or an
-account you cannot trust at all) is deactivated, not deleted: an admin with audit rows cannot be deleted
-(D-087). There is no admin-maintenance command yet (planned for M11), so until then deactivation is a SQL
-statement the owner runs, **only with the owner's go**, as the Postgres superuser, the way every other
-production SQL step is run: `railway connect postgres` (or `psql` through the TCP proxy, `docs/DEPLOY-RAILWAY.md`
-section 2).
+**Passwords from stdin.** `platform:create-admin` and `platform:reset-mfa` also take `--password-stdin`: they read
+one line from stdin (the trailing newline is stripped) instead of the environment. That keeps the password out of
+argv, shell history and `ps`. An empty line, a terminal on stdin, or `--password-stdin` together with
+`PLATFORM_ADMIN_PASSWORD` is refused (exit 1, nothing changed); `PLATFORM_ADMIN_PASSWORD` alone still works
+(Ruling M11-j). Locally:
 
-```sql
-UPDATE platform_admins SET active = false, "sessionVersion" = "sessionVersion" + 1 WHERE email = '...';
+```bash
+printf '%s\n' "$PW" | pnpm --filter @raseed/api platform:reset-mfa --email ops@example.com --password-stdin
 ```
 
-It must report `UPDATE 1`. The session bump ends every token the admin holds at once; an inactive admin's
-sign-in is refused and audited as failed. Reactivating is the same statement with `active = true`, followed by
-a reset (above) so they enrol again.
+In production, pipe it into `railway ssh`, which keeps the password out of the remote command line (argv):
+
+```bash
+printf '%s\n' "$PW" | railway ssh --service api -- node dist/scripts/reset-platform-mfa.js --email ops@example.com --password-stdin
+```
+
+`railway ssh --help` describes `[COMMAND]...` as "Command to execute instead of starting an interactive shell"
+and says nothing about stdin, so **check that stdin is forwarded before relying on it** (Railway docs/help do not
+promise it). A harmless check with no secret: `printf 'x\n' | railway ssh --service api -- head -n 1` must print
+`x`. If it prints nothing, or the command hangs, it does not forward stdin. Then open an interactive session and
+read the password there without echo, so it still never appears in argv or history:
+
+```bash
+railway ssh --service api
+# in the container shell:
+read -rs PW && printf '%s\n' "$PW" | node dist/scripts/reset-platform-mfa.js --email ops@example.com --password-stdin; unset PW
+```
+
+The same two forms work for `create-platform-admin.js --email … --name … --password-stdin`.
+
+**Listing and deactivating admins.** An admin who should no longer have access (someone who left, or an account
+you cannot trust at all) is deactivated, not deleted: an admin with audit rows cannot be deleted (D-087). The
+`platform:admin` command does it, **only with the owner's go**, in the api container as above:
+
+```bash
+railway ssh --service api -- node dist/scripts/platform-admin.js list
+railway ssh --service api -- node dist/scripts/platform-admin.js deactivate --email ops@example.com
+railway ssh --service api -- node dist/scripts/platform-admin.js reactivate --email ops@example.com
+```
+
+(Locally: `pnpm --filter @raseed/api platform:admin list`, and so on.)
+
+- `list` prints each admin's id, email, active, MFA enrolled and created-at. It prints no hash, secret or code.
+- `deactivate` marks the admin inactive and bumps `sessionVersion`, so every token they hold stops working at once;
+  their next sign-in is refused and audited as failed. It **refuses the last active admin** (exit 1, nothing
+  changed): create or reactivate another admin first (Ruling M11-j). An unknown email, or an admin already
+  inactive, also exits 1.
+- `reactivate` marks the admin active again and leaves their authenticator enrolment as it was. Follow it with a
+  reset (above) if they must enrol a new device.
+- Each change writes a `PLATFORM_ADMIN_DEACTIVATED` or `PLATFORM_ADMIN_REACTIVATED` row to the platform audit
+  trail: no admin as actor, `via: cli`, and the target admin's id (never the email).
+
+The M10 SQL step (a hand-written update of the admin row through `railway connect postgres`) is
+retired; the command replaces it and adds the last-admin guard the SQL never had.
 
 ## 4. PLATFORM_MFA_KEY
 

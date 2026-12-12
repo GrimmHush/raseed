@@ -22,6 +22,7 @@ import { ItemCard } from './routes/ItemCard';
 import { ItemForm } from './routes/ItemForm';
 import { ForgotPassword } from './routes/ForgotPassword';
 import { ResetPassword } from './routes/ResetPassword';
+import { VerifyEmail } from './routes/VerifyEmail';
 import { Login } from './routes/Login';
 import { OfflineProvider } from './offline/OfflineProvider';
 import { MovementEntry } from './routes/MovementEntry';
@@ -46,6 +47,9 @@ export const appRoutes: RouteObject[] = [
   { path: '/login', element: <Login /> },
   { path: '/forgot-password', element: <ForgotPassword /> },
   { path: '/reset-password', element: <ResetPassword /> },
+  // M11 Task 5 (gap 9): the emailed verification link. Public, like reset-password, and a SPA route (the PWA
+  // navigate fallback serves it; only /.well-known is denied).
+  { path: '/verify-email', element: <VerifyEmail /> },
   { path: '/', element: <HomeGate /> },
   // M8 Task 10: every role's own password. While a temporary password must change, every other screen
   // redirects here (RequireAuth); open offline too, where it says it needs a connection.

@@ -25,6 +25,8 @@ export const ERROR_CODES = {
   ACCOUNT_INACTIVE: 'ACCOUNT_INACTIVE',
   SESSION_REPLACED: 'SESSION_REPLACED',
   CONTACT_REQUIRED: 'CONTACT_REQUIRED',
+  /** D-094: signup without an email (the owner must give one). Staff creation still uses CONTACT_REQUIRED. */
+  EMAIL_REQUIRED: 'EMAIL_REQUIRED',
   /**
    * M8 Task 9: HTTP 403. The user signed in with a temporary password (set when MANAGEMENT created the
    * account or reset its password) and must change it first. Every authenticated route answers this except
@@ -235,6 +237,25 @@ export const ERROR_CODES = {
    * service cannot be reached the password is accepted.
    */
   PASSWORD_BREACHED: 'PASSWORD_BREACHED',
+  /**
+   * D-095: signup with an email on a throwaway (disposable) domain, or a subdomain of one, from the vendored
+   * disposable-email-domains list. HTTP 400, as PASSWORD_BREACHED (a server-side check on one field's value,
+   * outside the schema; 422 stays for zod-shaped `details.fields`). Signup only; nothing is written.
+   */
+  DISPOSABLE_EMAIL: 'DISPOSABLE_EMAIL',
+  /**
+   * M11 Task 4 (Ruling M11-e): POST /auth/verify-email. The link is unknown, already used or replaced by a newer
+   * one, past its 48 hours, sent to an address that is no longer the user's, or its user is deactivated; one
+   * code for all, so the answer reveals nothing. HTTP 400. A new link comes from the banner (resend).
+   */
+  VERIFICATION_TOKEN_INVALID: 'VERIFICATION_TOKEN_INVALID',
+  /** M11 Task 4: POST /me/verification-email for a user whose email is already verified. HTTP 409; nothing is sent. */
+  ALREADY_VERIFIED: 'ALREADY_VERIFIED',
+  /**
+   * M11 Task 4 (Ruling M11-c): POST /me/verification-email for a user with no email (a phone-only account).
+   * HTTP 409; nothing is sent. There is no SMS channel yet.
+   */
+  EMAIL_NOT_SET: 'EMAIL_NOT_SET',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

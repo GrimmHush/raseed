@@ -7,6 +7,273 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-095 — One trial per mailbox: address variants count as one, and throwaway domains are refused at signup (M11 follow-up)
+
+**Date:** 2026-12-12
+**Status:** Decided by the owner. Built on `m11-signup-ci-guardrails`. Signup only.
+
+**Context.** D-094 requires an email at signup, and M11 gives 3 days until it is verified (7 after). One person could still
+farm trials: a Gmail account receives `name+1@gmail.com`, `n.a.m.e@gmail.com` and `name@googlemail.com` alike, and throwaway
+inbox services hand out verifiable addresses for free.
+
+**Decision.**
+- **Address variants are one address at signup.** `emailIdentityKey` (`packages/shared`) lowercases and trims, drops the local
+  part from its first `+` on every domain, and for `gmail.com` and `googlemail.com` also drops every `.` and keys the domain as
+  `gmail.com`. A local part the rules would empty is kept as typed. Signup writes the key to the new
+  `companies."signupEmailKey"` (VARCHAR(254), NULL, UNIQUE); the UNIQUE constraint is the gate, so two racing signups cannot both
+  win. A violation is the same 409 `EMAIL_TAKEN` as a literal duplicate and says nothing else. The literal pre-check and the
+  hash-before-precheck timing are unchanged, and no cross-tenant call site is added (still seven).
+- **No backfill (owner's ruling).** Existing companies keep NULL (UNIQUE allows many). Production already has a synthetic
+  tenant whose owner is a plus-address of another owner's mailbox, so keying old rows could collide and fail the deploy.
+- **The key is on the company and never changes.** Changing or nulling the owner's email later does not free it, and staff a
+  manager creates are not keyed.
+- **Throwaway domains are refused.** A domain, or any parent of it (`x.mailinator.com`), on the vendored CC0
+  [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains) list is refused with the new
+  code `DISPOSABLE_EMAIL`, HTTP 400 (as `PASSWORD_BREACHED`, a server-side check on one field; 422 stays for zod-shaped
+  `details.fields`). It is checked first, before the breach check and the hash: it is about the domain, not about an account,
+  so answering early reveals nothing. The web shows "Temporary email addresses can't be used. Enter an email you will keep."
+  (ar: "لا يمكن استخدام بريد إلكتروني مؤقت. أدخل بريداً دائماً.") under the email field.
+- **The list** is `apps/api/src/auth/disposable-domains.generated.ts`, a generated TS module so the build carries it with no
+  copy step (11,098 entries, fetched 2026-12-12). `pnpm --filter @raseed/api disposable:update` regenerates it: every line must
+  be a plain domain, or nothing is written. Refresh quarterly and review the diff (checklist 24).
+
+**Consequences.**
+- Owners of companies from before this change can reuse a variant of their address once, because their company has no key. That is accepted.
+- **Cost if wrong:** a real person who runs two companies from plus-addresses of one Gmail is refused the second. They can
+  sign it up with another address. A legitimate provider that appears on the list is refused until the list is fixed upstream
+  or the domain is removed by hand from the generated file, with a note here.
+- The full export's Company sheet now carries `signupEmailKey` (that sheet exports every scalar column). It is derived from
+  the owner's own email, which the Users sheet already holds.
+
+---
+
+## D-094 — The owner who signs a company up must give an email (M11 follow-up; supersedes Ruling M11-c and the M0 "email or phone" signup rule)
+
+**Date:** 2026-12-12
+**Status:** Decided by the owner. Built on `m11-signup-ci-guardrails`. **Supersedes in part** D-090's Ruling M11-c (a phone-only signup gets 3 days and no verification) and the M0 signup rule "an email or a phone" (`CONTACT_REQUIRED`, M0 plan Task 6), for signup only.
+
+**Context.** M11 gives a 3-day trial until the signup owner verifies an email, and 7 days after. A phone-only signup could never
+verify, so it was stuck on 3 days (M11-c, raised as a client question). SMS verification was rejected: cost, sender-ID
+registration, and cheap SIMs that make a phone a weak proof.
+
+**Decision.**
+- **`POST /auth/signup` requires `email`.** `phone` stays optional beside it. A missing or blank email is a 422 on `email` (zod
+  `invalid_type`), and the web form shows the new error code `EMAIL_REQUIRED` ("Enter an email address.") under the email field.
+  A malformed email keeps the format message. The check is `signupSchema` in `packages/shared`, so the web form and the API cannot drift.
+- **Staff are unchanged.** A manager may still create a phone-only user (`createUserSchema` keeps `CONTACT_REQUIRED`). Only the
+  signup owner, who is the one verification restores a trial for, needs an email.
+- **Existing phone-only owners stay.** `users.email` stays nullable, there is no migration, and `trialVerification: 'phone-only'`,
+  its banner lines and `EMAIL_NOT_SET` are kept for owners who signed up phone-only before this change. Signup can no longer
+  create that state. The tests build it by signing up with an email and nulling it in the database.
+- **Copy is unchanged.** "7 days when you verify your email (3 days otherwise)" is still true for every new signup.
+
+**Consequences.** Every new self-serve company can verify, so the phone-only banner line (Ruling R3's `'phone-only'` state) is reachable only by
+owners from before this change. The `pilot:load` owner already had an email. No SMS channel is needed for trials.
+
+---
+
+## D-093 — Platform admins are maintained by a CLI; the last active admin cannot be deactivated (M11, Ruling M11-j; supersedes part of D-087)
+
+**Date:** 2026-12-11
+**Status:** Decided. Built in `apps/api/scripts/platform-admin.ts` and `password-input.ts` (`0d8132f`). **Supersedes D-087's SQL deactivation step.**
+
+**Context.** M10 left deactivating a platform admin as an owner-run SQL statement (D-087, final review I3, Ruling R15), and
+noted that the passwords for `platform:create-admin` and `platform:reset-mfa` travel in an environment variable, which can
+end up in a shell history (the parked ruling in `docs/M10-CLOSEOUT.md`).
+
+**Decision.**
+- **`pnpm --filter @raseed/api platform:admin list | deactivate --email | reactivate --email`.** It runs with production
+  database access, like the other platform scripts (`docs/runbooks/platform-mfa.md` section 3).
+- **The last active admin cannot be deactivated.** The refusal is one statement (`WITH locked AS (SELECT ... WHERE active FOR
+  UPDATE) UPDATE ... WHERE (SELECT count(*) FROM locked) > 1`), so two parallel deactivations of the last two admins cannot
+  both win (tested).
+- **Deactivation bumps `sessionVersion`**, so every token the admin holds dies at once. Reactivation does not bump it, and
+  keeps the admin's MFA enrolment; reset the MFA if a new device is needed.
+- **Passwords from stdin.** `platform:create-admin` and `platform:reset-mfa` read the password from the first line of stdin
+  when `--password-stdin` is given. The environment variable stays as a fallback; giving both is an error. An empty line, or
+  a terminal on stdin, is refused.
+- **Audit.** `PLATFORM_ADMIN_DEACTIVATED` and `PLATFORM_ADMIN_REACTIVATED` rows have a null admin and the details
+  `{ via: 'cli', targetAdminId }`. They never hold the email. Labels in en and ar are in the console's Audit view.
+- **No migration.** `raseed_platform` already holds SELECT, INSERT and UPDATE on `platform_admins` (M6).
+- The CLI is three more calls of `unsafeCrossTenantPlatform` in `platform-directory.service.ts` (18, 19 and 20 of 20).
+
+**Consequences.**
+- Deactivation no longer needs a Postgres superuser or the owner's SQL. It still needs production database access.
+- **Not confirmed:** whether `railway ssh` forwards stdin, which the piped form of the runbook needs. The runbook gives a
+  harmless check (`printf 'x\n' | railway ssh --service api -- head -n 1` must print `x`) and an interactive fallback. Nothing
+  was run against Railway.
+- Known minors: no read timeout on an open, silent stdin pipe, and `--name --password-stdin` lets the first flag swallow the second.
+- Tests: `test/platform-admin-cli.e2e-spec.ts` (list without secrets, a token refused after deactivation, the last-admin
+  refusal, the parallel race, reactivation, audit rows without the email, stdin forms for both older scripts).
+
+---
+
+## D-092 — Production advisories gate CI; secrets are scanned in every PR; Dependabot is monthly and grouped (M11, gap 15, Rulings M11-g, M11-h, M11-i)
+
+**Date:** 2026-12-11
+**Status:** Decided. Built (`1c64f61`, `1a0fd71`, `d3cce83`, `4234597`); the first real run of `secrets.yml` and of the audit gate is the PR's CI run.
+
+**Context.** Gap 15: nothing scanned dependencies or history. `pnpm audit --prod` reported 39 findings at the start of
+M11, 11 high react-router ones among them.
+
+**Decision.**
+- **Upgrades within the current major first.** 39 findings became 9 (1 high, 6 moderate, 2 low). `@nestjs/*` 10.4.15 to
+  10.4.22, `react-router-dom` 7.1.1 to 7.18.7, `multer` 1.4.4-lts.1 to 2.5.0, and these exact-pin overrides in the root
+  `package.json`: `unzipper` 0.12.5, `multer` 2.5.0, `terser` 5.51.4, `qs` 6.17.2, `body-parser` 1.20.9,
+  `path-to-regexp@<0.2` 0.1.13, `express` 4.22.3, `react-router` 7.18.7.
+  - The `path-to-regexp` override is scoped to the 0.1 line (express 4's copy). An unscoped one also forced
+    `@nestjs/core`'s declared 3.3.0 down to 0.1.13, across a major; scoped, `@nestjs/core` resolves 3.3.0 again and the audit
+    gate still passes. No other override crosses a major except `multer` (R1, below).
+  - `multer` 1 to 2 crosses a major (Ruling R1). The advisories have no 1.x fix, the code imports only `memoryStorage`, and
+    the import e2e specs cover the upload path.
+  - **Remove the `unzipper` override when `exceljs` changes.** exceljs 4.4.0 (the latest) pins unzipper 0.10.x, which has a high
+    advisory. The override forces 0.12.5 under it, and it was exercised only by the xlsx import specs. A later exceljs that
+    brings its own fixed unzipper makes the override unnecessary, and a stale override would hide a newer one.
+- **The gate.** `ci.yml`'s `check` job runs `pnpm audit --prod --audit-level high` after install. Moderates and lows, and
+  dev-only advisories, are reported and never gate.
+- **Ignored by GHSA id** in `package.json` `pnpm.auditConfig.ignoreGhsas`, for an advisory fixed only in a new major:
+
+| GHSA | Package | Why acceptable | Gap-26 upgrade |
+|---|---|---|---|
+| GHSA-mrhx-c7xc-m3w5 | zod 3.23.8 | Advisory targets zod 4 `$ZodArray.handleArrayResult`, absent from 3.23.8 (flagged by version range only). Zod 3 has an analogous no-early-exit issue build, but it is reachable unauthenticated only under the 100 kb limit (few MB). Authenticated `/sync/commands` allows 2 MB (est. ~100 MB transient per request, no persistence). | zod 4 (>=4.6.6) |
+
+  Reachability, for the one ignored high: `/sync/commands` is authenticated and its outer array is capped at 50, but zod 3 still
+  visits every element of an oversized array before reporting the cap. A body of tiny failing elements could allocate on
+  the order of 100 MB of issue objects for one request. That is an estimate, not a measurement. Optional hardening, not
+  done: a length check before zod on `/sync/commands`.
+- **Moderates left, not ignored** (they do not gate): `@nestjs/core` GHSA-36xv-jgw5-4q75 (NestJS 11), `i18next`
+  GHSA-6jcc-5g8w-32mx (i18next 26), `glob` GHSA-c6wh-w8c3-cv3g and `uuid` GHSA-w5hq-g745-h8pq (both under exceljs),
+  `file-type` GHSA-5v7r-6r5c-r473 and GHSA-j47w-4g3g-c36v (NestJS 11), and two low `webpack` ones under the Sentry plugins.
+- **Dependabot (M11-h).** `.github/dependabot.yml`: monthly, npm in two groups (production, development) and
+  github-actions in one, `open-pull-requests-limit: 2`. The npm groups take `update-types: [minor, patch]` only, and an npm
+  `ignore` drops `version-update:semver-major` for every dependency: majors (zod 4, NestJS 11, i18next 26 and the rest) are
+  gap 26's planned upgrades, and in the monthly group they would keep the PR red so the routine bumps never land. GitHub's
+  security updates stay on (a repository setting, unchanged) and are not affected by the version-update `ignore`, so an
+  advisory still opens a PR at once. Cost if wrong: routine bumps wait up to a month, and a major arrives only by hand.
+- **Gitleaks (M11-i).** `.github/workflows/secrets.yml` runs on every pull request (docs-only ones too) and on demand. It
+  downloads gitleaks **8.30.1** and checks the tarball against a pinned sha256 before it runs, rather than using the
+  marketplace action, whose licence terms differ by account type. It scans the full history:
+  `gitleaks git --config .gitleaks.toml --redact --exit-code 1 .`. 8.21.2 was tried first and ignores `[[allowlists]]`.
+- **The allowlist** (`.gitleaks.toml`) has 12 entries. Each names one file by an anchored path regex, one rule, and a regex
+  for the exact value, so a real key of the same kind in the same file still fails. They cover: the fixed non-secret
+  `PLATFORM_MFA_KEY` in `.env.example`, `.env.test.example`, `ci.yml` and `boot-guard.e2e-spec.ts`; the fake passwords in
+  `logging` and `security-headers` specs; test constants in `ResetPassword.test.tsx`, `VerifyEmail.test.tsx` and `Users.test.tsx`; a sample Paystack
+  response; the fake Paystack key in `paystack.provider.test.ts`; and the `PASSWORD_ALPHABET` character set in
+  `users.service.ts`.
+- **History.** Gitleaks found 12 candidates over 498 commits. All 12 were read unredacted and are fixtures or placeholders. **No
+  secret needs rotating.** A real secret found later in history is an owner rotation item, never a history rewrite.
+  Re-run over the full history at the end of M11 (gitleaks 8.30.1, this config): one more candidate, the fake token
+  constant in `VerifyEmail.test.tsx` (added in M11 Task 5), allowlisted as the 12th entry; then no leaks found over the
+  whole history. Every new fixture can
+  trip the scan, so the final gate of a milestone re-runs it over the full history.
+
+**Consequences.**
+- An ignored advisory that is reachable stays until its major upgrade; each ignore names the gap-26 upgrade that removes it.
+- The audit gate fails the PR when a new high lands, which will happen. The answer is an upgrade, or one more ignore with the
+  same reachability note.
+- Gitleaks costs about 30 seconds a PR. It is a separate workflow, so it does not lengthen `ci.yml`.
+- An allowlisted fixture changing its value fails the scan until its regex is updated. That is intended.
+- The YAML of `secrets.yml` and `dependabot.yml` was not machine-parsed locally. The first PR run is its first validation.
+
+---
+
+## D-091 — `/.well-known/security.txt` names the support line, and expires in a year (M11, gap 24, Ruling M11-f)
+
+**Date:** 2026-12-11
+**Status:** Decided. Built (`a41ef3d`); `apps/web/public/.well-known/security.txt`.
+
+**Context.** Gap 24: no security contact for researchers. The domain exists now. There is no monitored security mailbox.
+
+**Decision.**
+- **Contact** is the published WhatsApp support line, `https://wa.me/254795029950` (the number in `docs/runbooks/incident.md`).
+  A `mailto:` is added when the owner names a monitored security mailbox. Other fields: `Expires: 2027-12-11T00:00:00.000Z`,
+  `Preferred-Languages: en, ar`, and `Canonical`.
+  **Update 2026-12-12:** the owner set up `security@raseedstock.com` (ImprovMX forwarder, apex MX on Hostinger DNS) and a
+  test message arrived; it is now the first Contact, with the support line second. `info@raseedstock.com` (same forwarder)
+  is shown in the landing footer for general enquiries.
+- **Serving.** Caddy has a `handle /.well-known/*` with `file_server`, ahead of the SPA fallback, so an unknown path under it
+  is a 404 and not `index.html`. The response is `text/plain; charset=utf-8`, with `nosniff` and no cache. The service
+  worker's `navigateFallbackDenylist` gains `/^\/\.well-known\//`, and `scripts/check-sw.mjs` now requires both denylist entries.
+  Checked against a real Caddy in Docker: 200 text/plain for the file, 404 for `/.well-known/nope`, the SPA unchanged at `/items`.
+- **Renewal is a CI reminder.** `apps/web/security-txt.test.ts` fails inside 30 days of `Expires` (and when `Expires` is more
+  than 366 days ahead). **From about 2027-11-11 every PR's CI is red until the file is renewed. That is intended.** The yearly
+  renewal line is in checklist 24.
+
+**Consequences.**
+- Researchers reach the support line, not a security inbox (the cost named in M11-f).
+- The renewal test reads the real clock and has no fake-timer boundary test.
+
+---
+
+## D-090 — Signup abuse: verification shortens the trial, there is no CAPTCHA (M11, gap 9, Rulings M11-a to M11-e)
+
+**Date:** 2026-12-11
+**Status:** Decided. Built (`e92d880`, `cceccc5`, `58aad4b`, `ab16c5f`, `fa97373`). **Amends** HANDOVER §6's 7-day trial, as D-048 implemented it: a signup now starts with 3 days. **Superseded in part by D-094:** Ruling M11-c, a signup must now give an email.
+
+**Context.** Gap 9: once signup is public, anyone can farm free trials with throwaway mailboxes. Cloudflare Turnstile would
+widen the whole app's enforced `script-src 'self'` and `frame-src 'none'`, add a subprocessor and need keys the owner creates.
+
+**Decision.**
+- **Verification shortens the trial; it does not block (M11-a).** A self-serve signup starts with 3 days
+  (`UNVERIFIED_TRIAL_DAYS`). Verifying the signup email sets `trialEndsAt` to company creation + 7 days, never shortening a trial
+  that already ends later. The status is re-resolved, so a READ_ONLY company that has never paid (`periodEndsAt` null) returns to
+  TRIALING when the new end is still ahead. The update is compare-and-set and retries once, so a lapse racing a verification
+  cannot lose the restore. Only a TRIALING or READ_ONLY company is touched (Ruling R6): verifying gives a GRACE or CANCELLED
+  never-paid company nothing.
+- **No CAPTCHA (M11-b).** The per-IP signup throttle (5 per 15 minutes) and the 3-day window are the controls. **Trigger to
+  revisit:** farming seen in the platform console (many unverified short-trial companies).
+- **Phone-only signups (M11-c)** get 3 days and cannot extend until an SMS channel exists. They can still pay. The banner says
+  so, with a link to billing. *Superseded by D-094: signup now requires an email, so only owners from before that change are phone-only.*
+- **Existing users (M11-d).** The migration `20261212100000_m11_email_verification` sets `"emailVerifiedAt" = now()` for every
+  user with an email, the synthetic user included, and asserts none is left unverified. Existing trials keep their
+  `trialEndsAt`. Users created by a manager, the pilot loader or `migrate-pilot` are not signup owners: their column stays
+  null and nothing reads it. The migration lifts FORCE RLS on `users` for the update and restores it in the same transaction.
+- **The token (M11-e).** 48 hours, single use, stored as a sha256 digest (`email_verification_tokens`, the shape of
+  `password_reset_tokens`), bound to the address it was sent to. If the user's email changed since, the token is refused. A resend
+  replaces every earlier unspent token. Every refusal (unknown, used, replaced, expired, changed address, deactivated user)
+  is one 400 `VERIFICATION_TOKEN_INVALID` with an identical body. A valid link of an already-verified user answers 200 and changes nothing.
+- **The signup owner (Ruling P2).** No schema marker exists, so the owner is the earliest-created MANAGEMENT user of the
+  company (by `createdAt`, then `id`), deactivated users included. Signup creates exactly one user, so this holds. If that user
+  is demoted out of MANAGEMENT, the next-earliest manager becomes the owner, which allows at most one 7-day restore, and
+  only while the company has never paid.
+- **Routes.**
+  - `POST /auth/verify-email`: public, no session issued, answers `{ verified: true, trialRestored }` (`trialRestored` is
+    true only when this verification moved the trial to a creation + 7 days still ahead), with its own throttle bucket (10 per 60 s; `AUTH_VERIFY_RATE_LIMIT` and
+    `AUTH_VERIFY_RATE_TTL`, defaults in `env.ts`, so no new variable is required). The existing `@SkipThrottle` uses now
+    go through `skipAllBut(bucket)`, so the new bucket cannot silently count other routes. Its digest lookup is call 7 of 7 of
+    `unsafeCrossTenantAuth` in `auth.service.ts`.
+  - `POST /me/verification-email` (resend): 202, owner only (Ruling R4), so a manager-created user gets 403 `FORBIDDEN` and
+    never a link. 409 `EMAIL_NOT_SET` (Ruling P1) for a user with no email, 409 `ALREADY_VERIFIED`, and 429 past 3 sends an hour per user.
+  - `GET /me` carries `emailVerified` and `trialVerification: 'available' | 'phone-only' | null` (Ruling R3). The banner keys on
+    that field and not on `emailVerified`, which is false for manager-created users.
+- **Errors and audit.** `VERIFICATION_TOKEN_INVALID`, `ALREADY_VERIFIED` and `EMAIL_NOT_SET` are appended with en and ar text.
+  `EMAIL_VERIFIED` is audited after the commit (D-009) with ids and `after.trialEndsAt`, never the address. A status change
+  also audits `SUBSCRIPTION_STATUS_CHANGED` with `source: 'email-verified'`.
+- **Web.** `/verify-email` (public, not in the PWA denylist; the token leaves the URL at once and the call is made once under StrictMode)
+  and an unverified-trial banner in the app shell with a resend button and a 60 s cooldown. The page says the 7-day trial is
+  restored only when the API says `trialRestored`, else just "your email is verified". The banner never shows a past end date:
+  while READ_ONLY it says the trial has ended and verifying brings back 7 days. The phone-only line shows the company's real
+  `trialEndsAt` (or "has ended"), never a 3-day count, because a phone-only company created before M11 keeps its 7 days
+  (M11-d). The signup, landing and
+  `index.html` copy now say "7 days when you verify your email (3 days otherwise)" (Ruling R7).
+- **`pilot:load` owners (Ruling R5)** start with 3 days and get a verification email like any signup, because the loader uses the
+  real signup path. They verify, or pay.
+
+**Consequences.**
+- A farmer gets 3 free days per mailbox, not 7. A real customer who misses the email has 3 days and a visible banner to fix it.
+- Scripted signups remain possible, each limited to a 3-day read-write window.
+- A manager-created user cannot prove their address (nothing reads it).
+- `/me` runs extra owner, user and company queries for `trialVerification`. The resend email says 7 days even when the owner
+  is past creation + 7 days (reachable only through the API; the banner is hidden). `restoreTrial` returns null silently
+  after two lost writes.
+- The signup path writes its first token inside the signup transaction, so `raseed_auth` has INSERT on `email_verification_tokens`
+  (with an `auth_bootstrap_insert` policy), the one difference from `password_reset_tokens`. It has no UPDATE or DELETE.
+- Tests: `test/email-verification.e2e-spec.ts` (16), the changed `auth`, `subscriptions`, `subscription-readonly`, `billing` and
+  `load-pilot` specs, `rls.e2e-spec` and `platform-role.e2e-spec` for the new table, `routes/VerifyEmail.test.tsx`,
+  `components/VerificationBanner.test.tsx`, and the browser spec `e2e/email-verification.spec.ts`.
+
+---
+
 ## D-089 — Chosen passwords are checked against known breaches (M10, gap 10, Ruling M10-f)
 
 **Date:** 2026-12-11
@@ -124,7 +391,7 @@ case: TOTP for them touches offline login and the single active device rule.
 ## D-087 — A platform audit table; the IP is stored in the rows (M10, gap 12, Ruling M10-g; amends D-063)
 
 **Date:** 2026-12-11
-**Status:** Decided. Built (migration `20261211120000_m10_platform_audit`). **Amends D-063.**
+**Status:** Decided. Built (migration `20261211120000_m10_platform_audit`). **Amends D-063.** **Superseded in part by D-093 (M11):** the SQL deactivation step is replaced by `platform:admin deactivate`.
 
 **Context.** D-063 kept the platform admin's sign-in IP only in the log line, because the platform realm had
 no audit table (Ruling M7-i) and HANDOVER §13 keeps personal data out of logs. A log line is not a record: it
@@ -154,6 +421,7 @@ action.
   and only with the owner's go:
   `UPDATE platform_admins SET active = false, "sessionVersion" = "sessionVersion" + 1 WHERE email = '...'`
   (`docs/runbooks/platform-mfa.md` section 3; final review I3, Ruling R15).
+  *Superseded in M11 by D-093: `platform:admin deactivate --email` does this, refuses the last active admin, and the SQL step is retired.*
 - **Writes are best-effort and after commit** (D-009), so an audit failure cannot undo a payment.
 - **Read:** `GET /platform/audit`, newest first, keyset-paged by an opaque `(at, id)` cursor (limit 1 to 100).
   The console has a "Sign-ins and actions" view with en and ar labels for every action.
@@ -162,7 +430,7 @@ action.
 **Consequences.**
 - The platform realm now has the audit trail checklist 09 asks for ("all platform admin actions audited").
 - IPs of platform admins are personal data held without end: the retention question moves to checklist 15.
-- `PlatformDirectoryService` holds 17 cross-tenant call sites, each marked "cross-tenant call N of 17".
+- `PlatformDirectoryService` holds 20 cross-tenant call sites (17 by M10, 3 for the M11 admin-maintenance CLI), each marked "cross-tenant call N of 20".
 - Tests: `test/platform-audit.e2e-spec.ts` (including the grants and the trigger), `PlatformAudit.test.tsx`.
 
 ---

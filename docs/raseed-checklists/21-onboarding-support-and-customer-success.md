@@ -5,6 +5,7 @@ A 7-day trial is short. The first session decides whether a company converts.
 ## Signup and activation
 - [ ] Signup asks only what is needed: company name, name, phone or email, password, language
 - [ ] Phone/email verification
+  - M11 evidence, email only (`e92d880`, `ab16c5f`, D-090, `test/email-verification.e2e-spec.ts`, `e2e/email-verification.spec.ts`): the signup owner verifies by a 48-hour link, with a banner and a resend in the app. Verification shortens the trial rather than blocking (Ruling M11-a). **Still open:** phone verification, which needs an SMS channel and is not needed for new signups (D-094 requires an email).
 - [ ] Onboarding wizard: company profile, first project, invite users, first item, first receipt
 - [ ] Activation milestone defined (e.g. first 10 movements recorded by a storekeeper within 3 days) **[owner]**
 - [ ] Sample data option ("explore with demo data") that can be cleared in one click

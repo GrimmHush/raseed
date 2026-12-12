@@ -8,7 +8,7 @@ import {
   ERROR_CODES,
   invoiceSchema,
   Role,
-  TRIAL_DAYS,
+  UNVERIFIED_TRIAL_DAYS,
   type RoleValue,
 } from '@raseed/shared';
 import { BillingService, type PaymentInput } from '../src/billing/billing.service';
@@ -700,7 +700,8 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
     });
   });
 
-  it('trial length sanity: the fixture trial ends 7 days after T0', () => {
-    expect(trialEndsAt.getTime()).toBe(T0.getTime() + TRIAL_DAYS * DAY_MS);
+  // M11 Task 4 (Ruling M11-a): the founder never verifies the signup email here, so the fixture trial is the 3-day one.
+  it('trial length sanity: the fixture trial ends 3 days after T0 (unverified signup)', () => {
+    expect(trialEndsAt.getTime()).toBe(T0.getTime() + UNVERIFIED_TRIAL_DAYS * DAY_MS);
   });
 });

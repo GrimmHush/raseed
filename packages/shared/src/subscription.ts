@@ -2,6 +2,11 @@ import type { BillingIntervalValue, SubscriptionStatusValue } from './enums';
 
 /** Trial length in days (HANDOVER section 6). Exact milliseconds: 7 x 24 h (D-048). */
 export const TRIAL_DAYS = 7;
+/**
+ * M11 Task 4 (gap 9, Ruling M11-a): a self-serve signup's trial until its email is verified, in days. Verifying
+ * the signup email sets the trial end to company creation + TRIAL_DAYS. Exact milliseconds, as TRIAL_DAYS.
+ */
+export const UNVERIFIED_TRIAL_DAYS = 3;
 /** Grace period in days after a missed renewal (HANDOVER section 6). Exact milliseconds: 5 x 24 h (D-048). */
 export const GRACE_DAYS = 5;
 /** The trial banner starts this many days before the trial ends. */

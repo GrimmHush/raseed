@@ -39,6 +39,10 @@ async function refusal(p: Promise<unknown>): Promise<{ code: string; status: num
   throw new Error('expected a refusal');
 }
 
+// The three cases that build and parse a ~5,000-row workbook take ~300 ms alone, but under the parallel
+// `pnpm -r test` that CI's check job runs they have hit Jest's default 5 s. Test-only headroom; no assertion changes.
+const BIG_WORKBOOK_TIMEOUT_MS = 30_000;
+
 describe('readWorkbook (D-040, A1, A2, A6)', () => {
   it('maps bilingual, English-only and key-only headers, with mixed cell types', async () => {
     const buf = await book((ws) => {
@@ -231,7 +235,7 @@ describe('readWorkbook (D-040, A1, A2, A6)', () => {
     });
     const r = await refusal(readWorkbook(buf, ITEMS, []));
     expect(r).toEqual({ code: ERROR_CODES.IMPORT_TOO_LARGE, status: 422, details: { rows: IMPORT_MAX_ROWS + 1, max: IMPORT_MAX_ROWS } });
-  });
+  }, BIG_WORKBOOK_TIMEOUT_MS);
 
   it(`A2: exactly ${IMPORT_MAX_ROWS} rows plus the example row is accepted`, async () => {
     const buf = await book((ws) => {
@@ -240,7 +244,7 @@ describe('readWorkbook (D-040, A1, A2, A6)', () => {
       for (let i = 0; i < IMPORT_MAX_ROWS; i++) ws.addRow([`C-${i}`, 'n', '', 'Cat', 'pcs']);
     });
     expect((await readWorkbook(buf, ITEMS, [])).rows).toHaveLength(IMPORT_MAX_ROWS);
-  });
+  }, BIG_WORKBOOK_TIMEOUT_MS);
 
   it('A2: a 200-row sheet formatted past row 5,000 counts only its non-blank rows', async () => {
     const buf = await book((ws) => {
@@ -256,7 +260,7 @@ describe('readWorkbook (D-040, A1, A2, A6)', () => {
     const loaded = await loadWorkbook(buf);
     expect(loaded.rows).toHaveLength(200);
     expect((await readWorkbook(buf, ITEMS, [])).rows).toHaveLength(200);
-  });
+  }, BIG_WORKBOOK_TIMEOUT_MS);
 
   it('Review Focus 4: a 1904 workbook reports date1904, and its Date cells keep their day', async () => {
     const buf = await book(

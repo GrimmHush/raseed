@@ -45,7 +45,7 @@ export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => 
             <BrandMark />
             <div className="min-w-0">
               <p className="text-lg font-bold leading-tight">{t('app.name')}</p>
-              <p className="truncate text-sm text-white/80"><bdi>{session?.company.name}</bdi></p>
+              <p className="truncate text-sm text-white/90"><bdi>{session?.company.name}</bdi></p>
             </div>
           </div>
           <AppNavLinks onNavigate={onClose} />

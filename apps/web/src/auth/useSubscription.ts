@@ -1,11 +1,13 @@
 import { createContext, useContext } from 'react';
-import type { MeSubscription } from '@raseed/shared';
+import type { MeSubscription, TrialVerification } from '@raseed/shared';
 
 export interface SubscriptionValue {
   /** `company.subscription` from GET /me; null until it is read (or in offline mode). */
   subscription: MeSubscription | null;
   /** The company's IANA zone from /me, null until read. The banner's "today" is counted in it (D-024). */
   timeZone: string | null;
+  /** GET /me `trialVerification` (controller Ruling R3): the verification banner's only key. Null until read, offline, or nothing to show. */
+  trialVerification?: TrialVerification;
   /** False only in READ_ONLY and CANCELLED. True while unknown: the server decides (D-049). */
   writable: boolean;
   /** Reads /me again (the provider does it on mount and on any SUBSCRIPTION_READ_ONLY answer). */
@@ -16,6 +18,7 @@ export interface SubscriptionValue {
 export const SubscriptionContext = createContext<SubscriptionValue>({
   subscription: null,
   timeZone: null,
+  trialVerification: null,
   writable: true,
   refetch: async () => undefined,
 });

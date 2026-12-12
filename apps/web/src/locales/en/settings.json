@@ -173,7 +173,8 @@
       "USER_PASSWORD_CHANGED": "Password changed",
       "USER_PASSWORD_RESET": "Password reset",
       "USER_LOGGED_IN": "Signed in",
-      "USER_LOGGED_OUT": "Signed out"
+      "USER_LOGGED_OUT": "Signed out",
+      "EMAIL_VERIFIED": "Email verified"
     }
   },
   "lists": {

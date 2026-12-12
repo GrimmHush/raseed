@@ -225,6 +225,7 @@ const en = {
     USER_PASSWORD_RESET: 'Password reset',
     USER_LOGGED_IN: 'Signed in',
     USER_LOGGED_OUT: 'Signed out',
+    EMAIL_VERIFIED: 'Email verified',
   },
 };
 
@@ -436,6 +437,7 @@ const ar: ReportLabels = {
     USER_PASSWORD_RESET: 'إعادة تعيين كلمة المرور',
     USER_LOGGED_IN: 'تسجيل الدخول',
     USER_LOGGED_OUT: 'تسجيل الخروج',
+    EMAIL_VERIFIED: 'التحقق من البريد الإلكتروني',
   },
 };
 

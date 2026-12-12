@@ -95,7 +95,7 @@ a log drain, metrics and SLOs. What was planned:
 - A live alert test: pause or break one monitor briefly and confirm the email arrives; send one `/fail` ping
   to a heartbeat and confirm it alerts, then resume.
 
-**M10, account security: BUILT on branch `m10-account-security`, not merged or released** (decisions D-085 to D-089; the
+**M10, account security: merged and released (master `f7f592d`)** (decisions D-085 to D-089; the
 record, with every ruling, is `docs/M10-CLOSEOUT.md`). Gaps 8, 10, 12 and 13 are closed; gap 7 is **half closed: platform
 admins have mandatory TOTP, tenant users do not** (Ruling M10-a). Gap 16's log-level labels shipped with it.
 1. **Gap 13:** `test/tenancy-generated.e2e-spec.ts` probes every route with a path parameter, cross-tenant and
@@ -107,22 +107,34 @@ admins have mandatory TOTP, tenant users do not** (Ruling M10-a). Gap 16's log-l
    `docs/runbooks/platform-mfa.md`).
 5. **Gap 10:** breached-password check, HIBP, fail-open (D-089).
 
-**Before releasing M10 (owner):** set `PLATFORM_MFA_KEY` on the `api` service first (`openssl rand -base64 32`,
+**M10 release steps (done; kept for the record):** set `PLATFORM_MFA_KEY` on the `api` service first (`openssl rand -base64 32`,
 copy to `out/railway/platform-mfa-key.txt`), or the boot guard stops the deploy. After the release, sign in at
 `/platform` and enrol **both** platform admins at once (Ruling M10-b), and store each one's recovery codes. Only then run
 any `pilot:load` against production: the loader refuses an un-enrolled admin unless `PILOT_PLATFORM_ENROL=1`,
 which only the staging scripts set.
 
-**M11, signup and CI guardrails:**
-- **Gap 9:** signup abuse protection and contact verification.
-  - The enforced CSP has `script-src 'self'` and `frame-src 'none'` (pinned by a test), so check exactly
-    what Cloudflare Turnstile needs before choosing it.
-  - Email verification must treat existing users as verified, including the synthetic user, or the
-    15-minute check starts failing.
-- **Gap 14:** `@axe-core/playwright` in the browser suite, both languages.
-- **Gap 15:** Dependabot or Renovate, `pnpm audit` in CI, gitleaks. Every dependency PR costs a 15-minute CI
-  run, so group updates and schedule them weekly or monthly.
-- **Gap 24:** `/.well-known/security.txt` (the domain exists now).
+**M11, signup and CI guardrails: BUILT on branch `m11-signup-ci-guardrails` (off master `f7f592d`, the M10 release), not merged or
+released** (decisions D-090 to D-095; the record, with every ruling, is `docs/M11-CLOSEOUT.md`). Gaps 9, 14, 15 and 24 are closed.
+1. **Gap 9:** an unverified signup gets a 3-day trial; verifying the email (a 48-hour single-use link) restores creation + 7 days.
+   No CAPTCHA (Ruling M11-b; revisit if the platform console shows farming). Signup requires an email (D-094, which
+   superseded M11-c); only owners who signed up phone-only before that keep 3 days. One trial per mailbox: plus-tag and Gmail-dot variants are `EMAIL_TAKEN` via the UNIQUE
+   `companies."signupEmailKey"` (no backfill), and throwaway domains are `DISPOSABLE_EMAIL` (D-095). `email_verification_tokens` is a tenant table. `/me` carries `emailVerified` and `trialVerification`.
+   The signup owner is the earliest MANAGEMENT user (D-090).
+2. **Gap 14:** `e2e/a11y.spec.ts`, axe over 11 screens in en and ar, plus a guard for text on the brand gradient.
+3. **Gap 15:** `pnpm audit --prod --audit-level high` in `ci.yml` (zod GHSA-mrhx-c7xc-m3w5 ignored until zod 4), gitleaks in
+   `.github/workflows/secrets.yml` over full history on every PR, monthly grouped Dependabot (D-092).
+4. **Gap 24:** `/.well-known/security.txt`, Expires 2027-12-11. CI goes red from about 2027-11-11 until it is renewed (D-091,
+   checklist 24).
+5. **Platform admins:** `platform:admin list | deactivate | reactivate`, the last active admin cannot be deactivated, and
+   `--password-stdin` on `platform:create-admin` and `platform:reset-mfa` (D-093, `docs/runbooks/platform-mfa.md`).
+   Whether `railway ssh` forwards stdin is unconfirmed; the runbook gives a check and a fallback.
+
+**Releasing M11 (owner):** merge the PR, then `git push origin origin/master:release`. **Two new environment variables,
+both optional with defaults:** `AUTH_VERIFY_RATE_LIMIT` and `AUTH_VERIFY_RATE_TTL` (10 per 60 s; in `.env.example` and
+`docs/DEPLOY-RAILWAY.md`), so nothing needs setting. The migration `20261212100000_m11_email_verification` backfills
+`users."emailVerifiedAt"` for every existing user with an email, so existing customers and the synthetic check are unaffected, and existing trials keep their end dates. The migration `20261212110000_m11_signup_email_key` adds a nullable UNIQUE column and writes no rows (D-095). `pilot:load`
+companies now start with 3 days and get a verification email. The active and hovered sidebar item now darkens instead of
+lightening (a contrast fix). The first PR CI run is the first real run of `secrets.yml`, the audit gate and the a11y spec.
 
 **Owner track (not agent work):** gap 11 (Terms, Privacy, DPA, subprocessor list; ODPC; VAT/eTIMS), gap 16
 (Paystack live verification and the webhook signature scheme), gap 17 (plan prices in code or in the DB),
@@ -136,8 +148,8 @@ milestone PRs; then audit Priority 3 (gaps 19–28).
 | What | Where |
 |---|---|
 | The spec (binding) | `HANDOVER.md`: §16 build order, §17 acceptance checklist, §18 open questions, §19 working agreements |
-| Every design decision, newest first | `docs/DECISIONS.md`: D-001 to D-089, each with its consequences |
-| Per-milestone record: delivered, rulings, client questions, known gaps, deferred | `docs/M0-RULINGS.md`, `docs/M1-CLOSEOUT.md` … `docs/M9-CLOSEOUT.md` |
+| Every design decision, newest first | `docs/DECISIONS.md`: D-001 to D-093, each with its consequences |
+| Per-milestone record: delivered, rulings, client questions, known gaps, deferred | `docs/M0-RULINGS.md`, `docs/M1-CLOSEOUT.md` … `docs/M11-CLOSEOUT.md` |
 | Operating a deployment: roles, backups, restore, logs, perf, local staging | `docs/OPERATIONS.md` (`docs/OPERATIONS-M6.md` is M6's older note) |
 | Deploying to Railway | `docs/DEPLOY-RAILWAY.md` |
 | Implementation plans (with binding amendments) | `docs/superpowers/plans/` |

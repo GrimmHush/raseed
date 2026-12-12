@@ -4,6 +4,7 @@ import { createBreachedPasswordChecker, type BreachedPasswordChecker } from '../
 import { PasswordService } from '../src/auth/password.service';
 import { PgThrottlerStorage } from '../src/auth/pg-throttler.storage';
 import { getEnv } from '../src/config/env';
+import { resolvePassword } from './password-input';
 import { PlatformDirectoryService } from '../src/platform/platform-directory.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 
@@ -13,10 +14,11 @@ import { PrismaService } from '../src/prisma/prisma.service';
  *
  *   pnpm --filter @raseed/api platform:reset-mfa --email ops@example.com
  *   PLATFORM_ADMIN_PASSWORD='…' pnpm --filter @raseed/api platform:reset-mfa --email ops@example.com
+ *   printf '%s\n' "$PW" | pnpm --filter @raseed/api platform:reset-mfa --email ops@example.com --password-stdin
  *
- * With PLATFORM_ADMIN_PASSWORD set (Ruling R15), the admin's password is replaced too, in the same statement: the
+ * With a password given (Ruling R15; on stdin with --password-stdin, Ruling M11-j, or in PLATFORM_ADMIN_PASSWORD, never both), the admin's password is replaced too, in the same statement: the
  * create-admin rule (12 to 128 characters) and the same breached-password check, a breached one refused with
- * nothing changed. The password comes from the environment, never argv (argv is visible to every process on the
+ * nothing changed. The password never comes from argv (argv is visible to every process on the
  * host and lands in shell history).
  *
  * It clears every MFA column (secret, pending secret, enrolment time, last step, recovery codes), bumps
@@ -71,19 +73,20 @@ export async function resetPlatformMfa(
 }
 
 /** `--email x` (or `--email=x`). */
-export function parseArgs(argv: string[]): { email?: string } {
+export function parseArgs(argv: string[]): { email?: string; passwordStdin: boolean } {
+  const passwordStdin = argv.includes('--password-stdin');
   for (let i = 0; i < argv.length; i++) {
     const m = /^--email(?:=(.*))?$/.exec(argv[i]!);
-    if (m) return { email: m[1] ?? argv[i + 1] };
+    if (m) return { email: m[1] ?? argv[i + 1], passwordStdin };
   }
-  return {};
+  return { passwordStdin };
 }
 
 async function main(): Promise<void> {
-  const { email } = parseArgs(process.argv.slice(2));
-  if (!email) throw new Error('usage: platform:reset-mfa --email <email>  (optional new password in PLATFORM_ADMIN_PASSWORD)');
-  // Empty counts as unset, so `PLATFORM_ADMIN_PASSWORD= …` cannot be mistaken for a password.
-  const newPassword = process.env.PLATFORM_ADMIN_PASSWORD || undefined;
+  const { email, passwordStdin } = parseArgs(process.argv.slice(2));
+  if (!email) throw new Error('usage: platform:reset-mfa --email <email> [--password-stdin]  (optional new password on stdin, or in PLATFORM_ADMIN_PASSWORD)');
+  // Empty env counts as unset, so `PLATFORM_ADMIN_PASSWORD= …` cannot be mistaken for a password.
+  const newPassword = await resolvePassword({ passwordStdin, envValue: process.env.PLATFORM_ADMIN_PASSWORD, stdin: process.stdin });
   const prisma = new PrismaService();
   try {
     await prisma.onModuleInit(); // connects and runs the boot guard
