@@ -60,6 +60,26 @@ describe('Plan', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 
+  it('an empty plan tells a stores manager to add lines below, and other roles who sets it', async () => {
+    open('STORES_MANAGER', { [VS]: reply(200, { rows: [] }) });
+    expect(await screen.findByTestId('empty-state')).toHaveTextContent('Add a line below for each item this project will use.');
+    cleanup();
+    open('ACCOUNTANT', { [VS]: reply(200, { rows: [] }) });
+    expect(await screen.findByTestId('empty-state')).toHaveTextContent("Your stores manager sets this project's plan.");
+  });
+
+  it('with no projects, offers management Add a project; others are told who adds them', async () => {
+    open('MANAGEMENT', { '/projects': reply(200, { projects: [] }) });
+    const empty = await screen.findByTestId('empty-state');
+    expect(empty).toHaveTextContent('There are no projects yet.');
+    expect(within(empty).getByRole('link', { name: 'Add a project' })).toHaveAttribute('href', '/settings/projects');
+    cleanup();
+    open('STORES_MANAGER', { '/projects': reply(200, { projects: [] }) });
+    const other = await screen.findByTestId('empty-state');
+    expect(other).toHaveTextContent('Management adds projects in Settings.');
+    expect(within(other).queryByRole('link')).not.toBeInTheDocument();
+  });
+
   it('shows a loading status until the plan rows arrive, and none while no project is chosen', async () => {
     let arrive: () => void = () => undefined;
     const mock = open('ACCOUNTANT', { [VS]: () => new Promise((resolve) => { arrive = () => resolve(reply(200, { rows: [row()] })); }) });

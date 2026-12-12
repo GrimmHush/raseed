@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { createPlanLineSchema, formatQty, Role, updatePlanLineSchema, type LocaleValue } from '@raseed/shared';
 import { useApi, type Item, type PlanVsActualRow, type Project, type ProjectLists } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
@@ -253,7 +253,18 @@ export function Plan() {
         <PageHeader title={t('plan:title')} subtitle={t('plan:intro')} />
         {canEdit && <ReadOnlyReason />}
 
-        {projects && projects.length === 0 && <Card><EmptyState title={t('plan:noProjects')} /></Card>}
+        {projects && projects.length === 0 && (
+          <Card>
+            {/* Only management adds projects (Projects.tsx canAdd). */}
+            <EmptyState
+              title={t('plan:noProjects')}
+              body={t(session.user.role === Role.MANAGEMENT ? 'plan:noProjectsNext' : 'plan:noProjectsAsk')}
+              action={session.user.role === Role.MANAGEMENT && (
+                <Link to="/settings/projects" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline hover:text-brand-600">{t('plan:addProject')}</Link>
+              )}
+            />
+          </Card>
+        )}
         {projects && projects.length > 1 && (
           <SelectField id="plan-project" label={t('plan:project')} className="min-h-11" value={projectId} onChange={(event) => { setRows(null); setLoadError(null); setProjectId(event.target.value); }}>
             <option value="">{t('plan:projectPlaceholder')}</option>
@@ -269,7 +280,8 @@ export function Plan() {
         )}
 
         {loading && <LoadingStatus />}
-        {rows && rows.length === 0 && <Card><EmptyState title={t('plan:empty')} /></Card>}
+        {/* A stores manager's add-line form sits below the table, so the copy points there rather than repeating it. */}
+        {rows && rows.length === 0 && <Card><EmptyState title={t('plan:empty')} body={t(canEdit ? 'plan:emptyNext' : 'plan:emptyAsk')} /></Card>}
         {rows && rows.length > 0 && (
           <Card className="!p-0">
             <TableWrap label={t('plan:title')}>

@@ -179,7 +179,21 @@ export function Transfers() {
           </div>
         )}
         {loading && <LoadingStatus />}
-        {rows && rows.length === 0 && !error && <Card><EmptyState title={offline ? t('offline:transfers.empty') : t('transfers:list.empty')} /></Card>}
+        {rows && rows.length === 0 && !error && (
+          <Card>
+            {offline ? <EmptyState title={t('offline:transfers.empty')} /> : (
+              <EmptyState
+                title={t('transfers:list.empty')}
+                body={t(canDispatch ? 'transfers:list.emptyNext' : 'transfers:list.emptyView')}
+                action={canDispatch && (
+                  <Link to="/transfers/new" className="inline-flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
+                    {t('transfers:newTransfer')}
+                  </Link>
+                )}
+              />
+            )}
+          </Card>
+        )}
         {rows && rows.length > 0 && (
           <ul className="divide-y divide-slate-200 rounded-card border border-slate-200 bg-white shadow-card">
             {rows.map((row) => (

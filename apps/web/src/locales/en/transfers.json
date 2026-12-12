@@ -5,6 +5,8 @@
   "filter": { "status": "Status", "allStatuses": "All statuses", "project": "Project", "allProjects": "All projects" },
   "list": {
     "empty": "No transfers here yet.",
+    "emptyNext": "To send stock to another project, start a new transfer.",
+    "emptyView": "Transfers to and from your projects appear here.",
     "more": "Load more",
     "route": "{{from}} to {{to}}",
     "lines_one": "{{count}} line",

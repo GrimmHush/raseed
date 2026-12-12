@@ -115,7 +115,7 @@ export function SyncIssues() {
 
         <Card title={t('sync.pendingTitle')} className="space-y-2">
           {pending.length === 0
-            ? <EmptyState title={t('sync.pendingEmpty')} />
+            ? <EmptyState title={t('sync.pendingEmpty')} body={t('sync.pendingEmptyNext')} />
             : (
               <ul className="space-y-2">
                 {pending.map((command) => (
@@ -134,7 +134,7 @@ export function SyncIssues() {
         </Card>
 
         <Card title={t('sync.issuesTitle')} className="space-y-3">
-          {issues !== null && issues.length === 0 && <EmptyState title={t('sync.issuesEmpty')} />}
+          {issues !== null && issues.length === 0 && <EmptyState title={t('sync.issuesEmpty')} body={t('sync.issuesEmptyNext')} />}
           {issues?.map((issue) => <IssueCard key={issue.id} issue={issue} reference={reference} online={online} />)}
         </Card>
       </main>

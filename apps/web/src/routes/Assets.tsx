@@ -70,7 +70,15 @@ export function Assets() {
           </div>
         )}
         {loading && <LoadingStatus />}
-        {assets && assets.length === 0 && <Card><EmptyState title={t('assets:empty')} /></Card>}
+        {assets && assets.length === 0 && (
+          <Card>
+            <EmptyState
+              title={t('assets:empty')}
+              body={t(canWrite ? 'assets:emptyNext' : 'assets:emptyAsk')}
+              action={canWrite && <Button writes className="min-h-11" onClick={() => setCreating(true)}>{t('assets:form.new')}</Button>}
+            />
+          </Card>
+        )}
         {assets && assets.length > 0 && (
           <Card className="!p-0">
             <TableWrap label={t('assets:title')}>

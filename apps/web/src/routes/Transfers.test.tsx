@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -50,6 +50,21 @@ describe('Transfers list', () => {
     open('STOREKEEPER', { '/transfers?direction=incoming': page(row()), '/transfers?direction=outgoing': page() });
     await screen.findByText('In transit', BADGE);
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
+  it('an empty list offers New transfer to a role that may dispatch', async () => {
+    open('STOREKEEPER', { '/transfers?direction=incoming': page(), '/transfers?direction=outgoing': page() });
+    const empty = await screen.findByTestId('empty-state');
+    expect(empty).toHaveTextContent('No transfers here yet.');
+    expect(empty).toHaveTextContent('To send stock to another project, start a new transfer.');
+    expect(within(empty).getByRole('link', { name: 'New transfer' })).toHaveAttribute('href', '/transfers/new');
+  });
+
+  it('an empty list offers no transfer to a role that may not dispatch', async () => {
+    open('MANAGEMENT', { '/transfers': page() });
+    const empty = await screen.findByTestId('empty-state');
+    expect(empty).toHaveTextContent('Transfers to and from your projects appear here.');
+    expect(within(empty).queryByRole('link')).not.toBeInTheDocument();
   });
 
   it('a storekeeper has Incoming and Outgoing tabs and no All tab', async () => {

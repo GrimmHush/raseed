@@ -49,6 +49,23 @@ describe('Catalog', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+  describe('empty catalog (checklist 01: says what to do next)', () => {
+    it('offers a stores manager Add item', async () => {
+      open('STORES_MANAGER', { '/catalog/items': page([]) });
+      const empty = await screen.findByTestId('empty-state');
+      expect(empty).toHaveTextContent('No items yet.');
+      expect(empty).toHaveTextContent('Add your first item to start recording stock.');
+      expect(within(empty).getByRole('link', { name: 'Add item' })).toHaveAttribute('href', '/items/new');
+    });
+
+    it.each(['STOREKEEPER', 'ACCOUNTANT', 'MANAGEMENT'])('tells %s who adds items, with no action', async (role) => {
+      open(role, { '/catalog/items': page([]) });
+      const empty = await screen.findByTestId('empty-state');
+      expect(empty).toHaveTextContent('Your stores manager adds items to the catalog.');
+      expect(within(empty).queryByRole('link')).not.toBeInTheDocument();
+    });
+  });
+
   it('has one page heading', async () => {
     open('STORES_MANAGER', { '/catalog/items': MIXED });
     await screen.findByRole('link', { name: 'Item card for CEM-01' });

@@ -99,6 +99,9 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
   const [voiding, setVoiding] = useState<string | null>(null);
   const th = 'whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-slate-600';
   const td = 'px-3 py-2 text-start align-top tabular-nums';
+  // Figures line up on their last digit. Logical `end`, so in Arabic they sit on the left with the reading order.
+  const thNum = 'whitespace-nowrap px-3 py-2 text-end text-xs font-semibold text-slate-600';
+  const tdNum = 'px-3 py-2 text-end align-top tabular-nums';
 
   const offersPrice = (row: CardRow): boolean =>
     needsPrice(row) && canEnterPrice !== undefined && onPriceSettled !== undefined && canEnterPrice(row);
@@ -122,12 +125,12 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
             {projectName && <th scope="col" className={th}>{t('card.project')}</th>}
             <th scope="col" className={th}>{t('card.type')}</th>
             {tagged && <th scope="col" className={th}>{t('card.place')}</th>}
-            <th scope="col" className={th}>{t('card.in')}</th>
-            <th scope="col" className={th}>{t('card.out')}</th>
-            <th scope="col" className={th}>{t('card.unitCost')}</th>
-            <th scope="col" className={th}>{t('card.total')}</th>
-            <th scope="col" className={th}>{t('card.runningQty')}</th>
-            <th scope="col" className={th}>{t('card.runningValue')}</th>
+            <th scope="col" className={thNum}>{t('card.in')}</th>
+            <th scope="col" className={thNum}>{t('card.out')}</th>
+            <th scope="col" className={thNum}>{t('card.unitCost')}</th>
+            <th scope="col" className={thNum}>{t('card.total')}</th>
+            <th scope="col" className={thNum}>{t('card.runningQty')}</th>
+            <th scope="col" className={thNum}>{t('card.runningValue')}</th>
             {actions && <th scope="col" className={th}>{t('card.actions')}</th>}
           </tr>
         </thead>
@@ -173,12 +176,12 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
                 </td>
                 {/* Tags are user text of unknown direction: isolated like a project name. */}
                 {tagged && <td className={td}>{placeOf(row) && <bdi>{placeOf(row)}</bdi>}</td>}
-                <td className={td} data-cell={row.direction === 'IN' ? 'qty' : undefined}>{row.direction === 'IN' ? qty : ''}</td>
-                <td className={td} data-cell={row.direction === 'OUT' ? 'qty' : undefined}>{row.direction === 'OUT' ? qty : ''}</td>
-                <td className={td}>{row.unitCost === null ? DASH : formatMoney(row.unitCost, locale)}</td>
-                <td className={td}>{row.totalValue === null ? DASH : formatMoney(row.totalValue, locale)}</td>
-                <td className={td} data-testid="running-qty">{row.runningBalance ? formatQty(row.runningBalance.qty, locale) : DASH}</td>
-                <td className={td} data-testid="running-value">{row.runningBalance ? formatMoney(row.runningBalance.value, locale) : DASH}</td>
+                <td className={tdNum} data-cell={row.direction === 'IN' ? 'qty' : undefined}>{row.direction === 'IN' ? qty : ''}</td>
+                <td className={tdNum} data-cell={row.direction === 'OUT' ? 'qty' : undefined}>{row.direction === 'OUT' ? qty : ''}</td>
+                <td className={tdNum}>{row.unitCost === null ? DASH : formatMoney(row.unitCost, locale)}</td>
+                <td className={tdNum}>{row.totalValue === null ? DASH : formatMoney(row.totalValue, locale)}</td>
+                <td className={tdNum} data-testid="running-qty">{row.runningBalance ? formatQty(row.runningBalance.qty, locale) : DASH}</td>
+                <td className={tdNum} data-testid="running-value">{row.runningBalance ? formatMoney(row.runningBalance.value, locale) : DASH}</td>
                 {actions && (
                   <td className={td}>
                     <div className="flex flex-wrap gap-1">

@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import type { ImportJobListItem } from '@raseed/shared';
 import * as auth from '../../auth/AuthProvider';
 import { initI18n, setLocale } from '../../i18n';
@@ -58,8 +59,11 @@ describe('ImportHistory', () => {
     expect(onOpen).toHaveBeenCalledWith('55555555-5555-4555-8555-555555555555');
   });
 
-  it('says when there is nothing yet', () => {
-    render(<ImportHistory items={[]} projectNames={new Map()} userNames={new Map()} onOpen={vi.fn()} />);
-    expect(screen.getByText('No imports yet.')).toBeInTheDocument();
+  it('says when there is nothing yet, and offers the import guide', () => {
+    render(<MemoryRouter><ImportHistory items={[]} projectNames={new Map()} userNames={new Map()} onOpen={vi.fn()} /></MemoryRouter>);
+    const empty = screen.getByTestId('empty-state');
+    expect(empty).toHaveTextContent('No imports yet.');
+    expect(empty).toHaveTextContent('Bring in your opening stock from a spreadsheet. The guide shows how.');
+    expect(within(empty).getByRole('link', { name: 'Open import guide' })).toHaveAttribute('href', '/imports/guide');
   });
 });

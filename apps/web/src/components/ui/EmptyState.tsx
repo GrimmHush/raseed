@@ -8,7 +8,7 @@ export function EmptyState({ icon: Icon, title, body, action }: {
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
+    <div data-testid="empty-state" className="flex flex-col items-center gap-2 px-4 py-10 text-center">
       {Icon && <Icon aria-hidden="true" className="size-10 text-brand-600" />}
       <p className="text-base font-semibold text-ink">{title}</p>
       {body && <p className="max-w-md text-sm text-ink-muted">{body}</p>}
