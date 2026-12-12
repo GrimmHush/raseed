@@ -222,7 +222,9 @@ test.describe.serial('M2: transfers and approved corrections, in Arabic', () => 
       await enterMovement(page, { type: arMovements.types.RECEIPT, qty: '100', price: '50' });
 
       await page.getByRole('link', { name: arCommon.nav.transfers }).click();
-      await page.getByRole('link', { name: arTransfers.newTransfer }).click();
+      // The page header's action: an empty list repeats it in its empty state (M12 Task 10), and whether that
+      // has rendered yet depends on the list read, so the header is the one that is always there.
+      await page.getByRole('main').locator('header').getByRole('link', { name: arTransfers.newTransfer }).click();
       // The destinations come from GET /transfers/destinations: a storekeeper's own project list holds only A.
       const destination = page.getByLabel(arTransfers.new.destination, { exact: true });
       await expect(destination.locator('option', { hasText: PROJECT_B })).toHaveCount(1);
