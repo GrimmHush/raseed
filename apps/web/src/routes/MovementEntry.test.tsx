@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, type To } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,7 +7,7 @@ import { AnnounceContext } from '../components/ui/LiveAnnouncer';
 import { recentItems } from '../components/recentItems';
 import { initI18n, setLocale } from '../i18n';
 import { addDays, dayInZone } from '@raseed/shared';
-import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { bodyOf, callsTo, deferred, reply, stubApi } from '../test/stubApi';
 import { COMPANY_ZONE, LATE, NAIROBI_DAY, pinProcessTimeZone } from '../test/timeZone';
 import { MovementEntry } from './MovementEntry';
 import { movementTags } from './movementTags';
@@ -59,6 +59,7 @@ function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}, at: { 
           <Routes>
             <Route path={at?.path ?? '/movements/new'} element={<MovementEntry mode={at?.mode} />} />
             <Route path="/transfers/new" element={<p>transfer screen</p>} />
+            <Route path="/items/:id/card" element={<p>item card</p>} />
           </Routes>
         </MemoryRouter>
       </AuthProvider>
@@ -291,6 +292,30 @@ describe('MovementEntry', () => {
       expect(screen.queryByText(para(/^New balance/))).not.toBeInTheDocument();
       expect(screen.getByText(para('Quantity: 4 bag'))).toBeInTheDocument();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('leaving for the item card before the balance re-read settles announces nothing on the next screen', async () => {
+      const announced: string[] = [];
+      const late = deferred<ReturnType<typeof stock>>();
+      let call = 0;
+      const mock = open('STOREKEEPER', {
+        // The first read fills the available line; the re-read after the save is held until the screen is gone.
+        [BALANCE]: () => (call++ === 0 ? stock('5') : late.promise),
+        '/movements/receipt': created('RECEIPT'),
+      }, null, (m) => announced.push(m));
+      const u = userEvent.setup();
+      await pickCement(u);
+      await screen.findByText(para('Available: 5 bag'));
+      setQty('4');
+      await submit(u);
+      await u.click(await screen.findByRole('link', { name: 'Open item card' }));
+      // The entry screen is gone; the card stands in for whatever screen comes next.
+      expect(await screen.findByText('item card')).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Movement recorded.' })).not.toBeInTheDocument();
+      expect(callsTo(mock, BALANCE)).toHaveLength(2);
+      late.resolve(stock('1'));
+      await act(async () => { await late.promise; await new Promise((r) => setTimeout(r, 0)); });
+      expect(announced.filter((m) => m.startsWith('Recorded'))).toEqual([]);
     });
 
     it('Record another focuses the item picker', async () => {

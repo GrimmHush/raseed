@@ -365,6 +365,9 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   // `balance` is undefined while the re-read is in flight and null when it failed (the entry is recorded either way).
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const confirmRun = useRef(0);
+  // Leaving the screen (Open item card, a nav link, sign-out) retires a balance re-read still in flight: the live region
+  // sits above the routes, so a late answer would otherwise be announced on the next screen, or to the next user.
+  useEffect(() => () => { confirmRun.current += 1; }, []);
   const announce = useAnnounce();
   // Where the focus goes after the next render: the confirmation's first action, or the item picker.
   const focusNext = useRef<'confirmation' | 'picker' | null>(null);
