@@ -4,6 +4,7 @@ import {
   DAY_MS,
   type CurrencyValue,
   EMAIL_VERIFICATION_LINK_HOURS,
+  emailIdentityKey,
   ERROR_CODES,
   PlanId,
   resolveSubscription,
@@ -25,6 +26,7 @@ import { Clock } from '../common/clock';
 import { DomainException } from '../common/errors/domain.exception';
 import { safeTrace } from '../common/errors/safe-error';
 import { getEnv } from '../config/env';
+import { isDisposableEmail } from './disposable-email';
 import type { EmailMessage, EmailProvider } from '../email/email-provider';
 import { BreachedPasswordRegistry } from './breached-password/breached-password.registry';
 import { EmailRegistry } from '../email/email.registry';
@@ -128,6 +130,11 @@ export class AuthService {
    * on each insert.
    */
   async signup(input: SignupInput, meta: AuthRequestMeta = {}): Promise<AuthResult> {
+    // D-095: a throwaway domain is refused first, before the breach check and the hash. It is about the
+    // address's domain, not whether an account exists, so answering early reveals nothing and saves the CPU.
+    if (isDisposableEmail(input.email)) {
+      throw new DomainException(ERROR_CODES.DISPOSABLE_EMAIL, HttpStatus.BAD_REQUEST);
+    }
     await this.assertNotBreached(input.password);
     // Hash BEFORE the contact pre-check. A taken address returns early, so if the
     // hash came after it, response time alone (~4 ms taken vs ~25 ms free) would
@@ -138,6 +145,9 @@ export class AuthService {
     // Emails and phones are globally unique, so a taken address may belong to
     // ANOTHER company. Both cases yield the same EMAIL_TAKEN / PHONE_TAKEN:
     // nothing here, or in translateUniqueViolation, may tell them apart.
+    // D-095: a variant of a taken mailbox (a plus-tag, Gmail dots, googlemail.com) passes this literal check
+    // and is stopped by the UNIQUE companies."signupEmailKey" inside the transaction, translated to the same
+    // EMAIL_TAKEN. Both arms have already paid the hash, so that path reveals nothing the literal one does not.
     await this.assertContactFree(input.email, input.phone);
 
     // D-048: exact milliseconds from the injectable clock, so a test can move past the trial end. M11 Task 4
@@ -160,7 +170,8 @@ export class AuthService {
       // cross-tenant call 1 of 7 (signup transaction; INSERT only).
       const { company, user } = await this.prisma.unsafeCrossTenantAuth.$transaction(async (tx) => {
         const company = await tx.company.create({
-          data: { name: input.companyName, defaultLocale: input.locale, createdAt: now },
+          // D-095: the UNIQUE key is the gate against one mailbox starting a trial per address variant.
+          data: { name: input.companyName, defaultLocale: input.locale, signupEmailKey: emailIdentityKey(input.email), createdAt: now },
         });
         await tx.subscription.create({
           data: {
@@ -926,6 +937,9 @@ export class AuthService {
 
     const rawTarget = error.meta?.['target'];
     const target = Array.isArray(rawTarget) ? rawTarget.join(',') : typeof rawTarget === 'string' ? rawTarget : '';
+    // D-095: companies."signupEmailKey" (a variant of a taken mailbox) is EMAIL_TAKEN, exactly as a literal
+    // duplicate. Named explicitly: the camel-case 'Email' would slip past the lowercase match below.
+    if (target.includes('signupEmailKey')) return taken(ERROR_CODES.EMAIL_TAKEN);
     if (target.includes('email')) return taken(ERROR_CODES.EMAIL_TAKEN);
     if (target.includes('phone')) return taken(ERROR_CODES.PHONE_TAKEN);
 

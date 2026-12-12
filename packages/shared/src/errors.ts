@@ -238,6 +238,12 @@ export const ERROR_CODES = {
    */
   PASSWORD_BREACHED: 'PASSWORD_BREACHED',
   /**
+   * D-095: signup with an email on a throwaway (disposable) domain, or a subdomain of one, from the vendored
+   * disposable-email-domains list. HTTP 400, as PASSWORD_BREACHED (a server-side check on one field's value,
+   * outside the schema; 422 stays for zod-shaped `details.fields`). Signup only; nothing is written.
+   */
+  DISPOSABLE_EMAIL: 'DISPOSABLE_EMAIL',
+  /**
    * M11 Task 4 (Ruling M11-e): POST /auth/verify-email. The link is unknown, already used or replaced by a newer
    * one, past its 48 hours, sent to an address that is no longer the user's, or its user is deactivated; one
    * code for all, so the answer reveals nothing. HTTP 400. A new link comes from the banner (resend).
