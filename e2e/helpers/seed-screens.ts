@@ -32,6 +32,8 @@ export interface SeededScreens {
   founder: Credentials;
   storesManager: Credentials;
   storekeeper: Credentials;
+  /** On project B. The screens capture signs in as them; the a11y spec resets their password instead (`resettable`). */
+  accountant: Credentials;
   /** The user whose password the users screen resets (the Temporary password dialog). */
   resettable: { name: string };
   projectA: { id: string; name: string };
@@ -135,7 +137,7 @@ export async function seedScreens(lang: 'en' | 'ar', label = 'screens'): Promise
     };
     const storesManager = await user('stores', 'A11y Stores', 'STORES_MANAGER', projectA.id);
     const storekeeper = await user('keeper', 'A11y Keeper', 'STOREKEEPER', projectA.id);
-    await user('accountant', 'A11y Accountant', 'ACCOUNTANT', projectB.id);
+    const accountant = await user('accountant', 'A11y Accountant', 'ACCOUNTANT', projectB.id);
 
     const customFieldLabel = { en: 'Brand', ar: 'العلامة التجارية' };
     await json(
@@ -205,6 +207,7 @@ export async function seedScreens(lang: 'en' | 'ar', label = 'screens'): Promise
       founder,
       storesManager,
       storekeeper,
+      accountant,
       resettable: { name: 'A11y Accountant' },
       projectA,
       projectB,
