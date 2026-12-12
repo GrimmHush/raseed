@@ -1,6 +1,9 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
 
-/** Set while a reload made for a failed chunk is in flight; a second failure then surfaces instead. */
+/**
+ * Set while a reload made for a failed chunk is in flight; a second failure then surfaces instead.
+ * Invariant: no lazyRoute renders beneath another lazyRoute, because this one global flag is cleared by any successful load.
+ */
 export const CHUNK_RELOAD_KEY = 'raseed.chunkReload';
 
 /** A route chunk that failed after the one reload: the error boundary shows errors:chunkLoad for it. */

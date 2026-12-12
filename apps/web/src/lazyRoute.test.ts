@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CHUNK_RELOAD_KEY, ChunkLoadError, chunkReload, loadOnce } from './lazyRoute';
+import { CHUNK_RELOAD_KEY, ChunkLoadError, chunkReload, lazyRoute, loadOnce } from './lazyRoute';
 
 function Page() {
   return null;
@@ -12,6 +12,22 @@ async function state(promise: Promise<unknown>): Promise<'pending' | 'resolved' 
   const timer = new Promise<'pending'>((resolve) => setTimeout(() => resolve('pending'), 20));
   return Promise.race([promise.then(() => 'resolved' as const, () => 'rejected' as const), timer]);
 }
+
+describe('lazyRoute preload', () => {
+  beforeEach(() => sessionStorage.clear());
+  afterEach(() => vi.restoreAllMocks());
+
+  it('rejects on a failed chunk without reloading or setting the flag', async () => {
+    // An idle preload that fails (offline before the worker controls the page) must not count as the one reload.
+    const reload = vi.spyOn(chunkReload, 'reload').mockImplementation(() => {});
+    const Route = lazyRoute(failing as () => Promise<{ default: typeof Page }>);
+    const preloading = Route.preload();
+    expect(await state(preloading)).toBe('rejected');
+    await expect(preloading).rejects.toBeInstanceOf(TypeError);
+    expect(reload).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(CHUNK_RELOAD_KEY)).toBeNull();
+  });
+});
 
 describe('loadOnce (the lazyRoute loader)', () => {
   let reload: ReturnType<typeof vi.spyOn>;
