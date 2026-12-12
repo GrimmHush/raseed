@@ -533,3 +533,44 @@ test.describe.serial('M12: lazy route chunks and the network going away', () => 
     }
   });
 });
+
+// M12: each language is its own chunk and only the stored one loads at start. Offline, the Arabic chunk and the
+// Arabic font come from the worker's precache, so a cold start in Arabic still renders Arabic, right to left.
+test.describe('M12: per-language locale chunks offline', () => {
+  test('boots offline in Arabic', async ({ browser }) => {
+    const api = await request.newContext({ baseURL: API });
+    const email = `e2e-${Date.now()}-m12-arabic@example.com`;
+    try {
+      await json(await api.post('/auth/signup', {
+        data: { companyName: 'Arabic Offline Contractors', name: 'M12 Arabic Founder', email, password: PASSWORD, locale: 'ar' },
+      }), 201);
+    } finally {
+      await api.dispose();
+    }
+    // The stored choice, as e2e/arabic-first.storage.json sets it.
+    const context = await browser.newContext({
+      baseURL: 'http://localhost:5173',
+      serviceWorkers: 'allow',
+      storageState: { cookies: [], origins: [{ origin: 'http://localhost:5173', localStorage: [{ name: 'raseed.locale', value: 'ar' }] }] },
+    });
+    const page = await context.newPage();
+    try {
+      await signIn(page, { email, password: PASSWORD });
+      // The same sequence as the M5 test: the worker controls the page only after a reload.
+      await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+      await page.reload();
+      await expect(page.getByRole('heading', { name: arCommon.dashboard.title })).toBeVisible();
+      await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+
+      await context.setOffline(true);
+      await expectApiUnreachable(page);
+      await page.reload();
+      await expect(page.locator('html[lang="ar"][dir="rtl"]')).toHaveCount(1);
+      // The dashboard needs the network, so the offline cold start lands on the screen that says so, in Arabic.
+      await expect(page.getByRole('heading', { name: arOffline.needsConnection.title, level: 1 })).toBeVisible();
+      await expect(page.getByText(arErrors.chunkLoad)).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+  });
+});

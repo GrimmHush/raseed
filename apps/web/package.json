@@ -5,9 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -p tsconfig.json --noEmit && vite build && node scripts/check-sw.mjs && node scripts/check-no-sourcemaps.mjs",
+    "build": "tsc -p tsconfig.json --noEmit && vite build && node scripts/check-sw.mjs && node scripts/check-no-sourcemaps.mjs && node scripts/check-bundle-size.mjs",
     "preview": "vite preview",
-    "test": "vitest run",
+    "test": "vitest run && node --test scripts/check-bundle-size.test.mjs",
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint --max-warnings 0 src"

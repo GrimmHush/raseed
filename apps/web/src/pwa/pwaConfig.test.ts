@@ -26,6 +26,10 @@ describe('VitePWA options (D-047)', () => {
     expect(pwaOptions.workbox!.globIgnores).toEqual(expect.arrayContaining(['stats.html', '**/node_modules/**/*']));
   });
 
+  it('precaches the trimmed woff2 fonts with the shell (M12)', () => {
+    expect(pwaOptions.workbox!.globPatterns).toEqual(['**/*.{js,css,html,woff2,png,svg,webmanifest}']);
+  });
+
   it('falls back to index.html except for /api, and caches no API response', () => {
     const w = pwaOptions.workbox!;
     expect(w.navigateFallback).toBe('index.html');

@@ -19,6 +19,7 @@ import {
 import { useApi, type Project, type ReportColumn, type ReportResult } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
+import { ensureLocale } from '../i18n';
 import { AppShell } from '../components/shell/AppShell';
 import { displayName } from '../components/itemName';
 import { useDownload } from '../components/useDownload';
@@ -232,8 +233,14 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
 function ReportTable({ result, rows, withTotals }: { result: ReportResult; rows: ReportResult['rows']; withTotals: boolean }) {
   const { t, i18n } = useTranslation('reports');
   const { columns, totals, locale } = result;
-  // The totals label follows the report's language, like the column labels the server sent.
-  const totalLabel = useMemo(() => i18n.getFixedT(locale, 'reports')('total'), [i18n, locale]);
+  // The totals label follows the report's language, like the column labels the server sent. Only the UI's
+  // language is loaded up front (M12), so a report in the other one loads it first.
+  const hasLocale = i18n.hasResourceBundle(locale, 'reports');
+  const [, setLoaded] = useState(0);
+  useEffect(() => {
+    if (!hasLocale) void ensureLocale(locale).then(() => setLoaded((n) => n + 1), () => undefined);
+  }, [hasLocale, locale]);
+  const totalLabel = useMemo(() => (hasLocale ? i18n.getFixedT(locale, 'reports')('total') : ''), [i18n, locale, hasLocale]);
   // The label goes in the first text column the totals leave empty, as in the PDF and the workbook.
   const labelAt = totals ? columns.findIndex((c) => c.kind === 'text' && totals[c.key] === undefined) : -1;
   const align = (c: ReportColumn) => (isNumeric(c.kind) ? 'text-end tabular-nums' : 'text-start');

@@ -179,7 +179,8 @@ describe('Reports', () => {
     expect(screen.getByText('أسمنت')).toBeInTheDocument();
     expect(screen.queryByText('Cement')).not.toBeInTheDocument();
     const totals = screen.getByTestId('totals-row');
-    expect(within(totals).getByText('الإجمالي')).toBeInTheDocument();
+    // The UI booted in English, so the Arabic label waits for the Arabic chunk (M12).
+    expect(await within(totals).findByText('الإجمالي')).toBeInTheDocument();
     expect(within(totals).queryByText('Total')).not.toBeInTheDocument();
   });
 

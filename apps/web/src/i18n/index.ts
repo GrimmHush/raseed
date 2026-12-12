@@ -2,49 +2,29 @@ import i18next, { type i18n } from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import { LOCALES, Locale, dirFor, type LocaleValue } from '@raseed/shared';
 
-import enCommon from '../locales/en/common.json';
-import enAuth from '../locales/en/auth.json';
-import enErrors from '../locales/en/errors.json';
-import enSettings from '../locales/en/settings.json';
-import enCatalog from '../locales/en/catalog.json';
-import enMovements from '../locales/en/movements.json';
-import enTransfers from '../locales/en/transfers.json';
-import enPlan from '../locales/en/plan.json';
-import enAssets from '../locales/en/assets.json';
-import enAlerts from '../locales/en/alerts.json';
-import enReports from '../locales/en/reports.json';
-import enImports from '../locales/en/imports.json';
-import arImports from '../locales/ar/imports.json';
-import enGuide from '../locales/en/guide.json';
-import arGuide from '../locales/ar/guide.json';
-import enOffline from '../locales/en/offline.json';
-import enBilling from '../locales/en/billing.json';
-import arBilling from '../locales/ar/billing.json';
-import enLanding from '../locales/en/landing.json';
-import arLanding from '../locales/ar/landing.json';
-import enPlatform from '../locales/en/platform.json';
-import arPlatform from '../locales/ar/platform.json';
-import arOffline from '../locales/ar/offline.json';
-import arReports from '../locales/ar/reports.json';
-import arAlerts from '../locales/ar/alerts.json';
-import arAssets from '../locales/ar/assets.json';
-import arCommon from '../locales/ar/common.json';
-import arAuth from '../locales/ar/auth.json';
-import arErrors from '../locales/ar/errors.json';
-import arSettings from '../locales/ar/settings.json';
-import arCatalog from '../locales/ar/catalog.json';
-import arMovements from '../locales/ar/movements.json';
-import arTransfers from '../locales/ar/transfers.json';
-import arPlan from '../locales/ar/plan.json';
-
 /** Also read by the inline script in index.html; a test pins the two together. */
 export const LOCALE_STORAGE_KEY = 'raseed.locale';
 const STORAGE_KEY = LOCALE_STORAGE_KEY;
 
-const resources = {
-  en: { common: enCommon, auth: enAuth, errors: enErrors, settings: enSettings, catalog: enCatalog, movements: enMovements, transfers: enTransfers, plan: enPlan, assets: enAssets, alerts: enAlerts, reports: enReports, imports: enImports, guide: enGuide, offline: enOffline, billing: enBilling, platform: enPlatform, landing: enLanding },
-  ar: { common: arCommon, auth: arAuth, errors: arErrors, settings: arSettings, catalog: arCatalog, movements: arMovements, transfers: arTransfers, plan: arPlan, assets: arAssets, alerts: arAlerts, reports: arReports, imports: arImports, guide: arGuide, offline: arOffline, billing: arBilling, platform: arPlatform, landing: arLanding },
-} as const;
+const NAMESPACES = ['common', 'auth', 'errors', 'settings', 'catalog', 'movements', 'transfers', 'plan', 'assets', 'alerts', 'reports', 'imports', 'guide', 'offline', 'billing', 'platform', 'landing'];
+
+// One chunk per language (M12): only the active language is fetched at start. Both chunks are precached, so a
+// switch works offline too. An explicit map, not a template-string import, so Vite emits exactly these two chunks.
+const LOADERS: Record<LocaleValue, () => Promise<{ default: Record<string, object> }>> = {
+  en: () => import('../locales/en/index'),
+  ar: () => import('../locales/ar/index'),
+};
+
+export async function loadLocaleResources(locale: LocaleValue): Promise<Record<string, object>> {
+  return (await LOADERS[locale]()).default;
+}
+
+/** Adds `locale` to i18next unless it is already there. Also used to show text in a language other than the UI's. */
+export async function ensureLocale(locale: LocaleValue): Promise<void> {
+  if (NAMESPACES.every((ns) => i18next.hasResourceBundle(locale, ns))) return;
+  const bundles = await loadLocaleResources(locale);
+  for (const [ns, bundle] of Object.entries(bundles)) i18next.addResourceBundle(locale, ns, bundle, true, true);
+}
 
 function isLocale(value: unknown): value is LocaleValue {
   return typeof value === 'string' && (LOCALES as readonly string[]).includes(value);
@@ -70,16 +50,21 @@ export function applyDocumentDirection(locale: LocaleValue): void {
 export async function initI18n(): Promise<i18n> {
   const lng = detectLocale();
   if (!i18next.isInitialized) {
+    const bundles = await loadLocaleResources(lng);
     await i18next.use(initReactI18next).init({
-      resources,
+      resources: { [lng]: bundles },
+      // The other language is added on demand (setLocale). locales.test.ts pins key parity, so the English
+      // fallback is never actually reached.
+      partialBundledLanguages: true,
       lng,
       fallbackLng: Locale.EN,
       defaultNS: 'common',
-      ns: ['common', 'auth', 'errors', 'settings', 'catalog', 'movements', 'transfers', 'plan', 'assets', 'alerts', 'reports', 'imports', 'guide', 'offline', 'billing', 'platform', 'landing'],
+      ns: NAMESPACES,
       interpolation: { escapeValue: false },
       returnNull: false,
     });
   } else if (i18next.language !== lng) {
+    await ensureLocale(lng);
     await i18next.changeLanguage(lng);
   }
   applyDocumentDirection(lng);
@@ -87,6 +72,8 @@ export async function initI18n(): Promise<i18n> {
 }
 
 export async function setLocale(locale: LocaleValue): Promise<void> {
+  // Loaded first: switching to a language with no resources would render keys until it arrived.
+  await ensureLocale(locale);
   await i18next.changeLanguage(locale);
   applyDocumentDirection(locale);
   try {
