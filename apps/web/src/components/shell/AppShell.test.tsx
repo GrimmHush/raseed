@@ -90,10 +90,25 @@ describe('AppShell', () => {
     vi.unstubAllGlobals();
   });
 
-  it('sets the tab title to the app name', async () => {
-    document.title = 'Raseed: marketing title';
+  it('does not set document.title', async () => {
+    // usePageTitle (PageHeader, AuthScreen) owns the title; the shell's effects run after the page's and would overwrite it.
+    document.title = 'Items | Raseed';
     renderShell('MANAGEMENT');
-    await vi.waitFor(() => expect(document.title).toBe('Raseed'));
+    await act(async () => {});
+    expect(document.title).toBe('Items | Raseed');
+  });
+
+  it('skip link focuses main', async () => {
+    const { container } = renderShell('MANAGEMENT');
+    const skip = screen.getByRole('link', { name: 'Skip to main content' });
+    // First in the tab order: nothing focusable comes before it.
+    expect(container.querySelector('a[href], button')).toBe(skip);
+    expect(skip).toHaveAttribute('href', '#main');
+    skip.focus();
+    fireEvent.click(skip);
+    const main = screen.getByRole('main');
+    expect(main).toHaveFocus();
+    expect(main).toHaveAttribute('tabindex', '-1');
   });
 
   it('closes the drawer on a backdrop click', () => {

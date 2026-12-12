@@ -31,7 +31,7 @@ export function LanguageToggle() {
       onClick={() => void onToggle()}
       lang={next}
       aria-label={t('language.switchTo', { language: t(`language.${next}`) })}
-      className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+      className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
     >
       {t(`language.${next}`)}
     </button>

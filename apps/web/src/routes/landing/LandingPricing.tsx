@@ -49,7 +49,7 @@ export function LandingPricing() {
               role="radio"
               aria-checked={interval === value}
               onClick={() => setInterval(value)}
-              className={`rounded-control px-4 py-1.5 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 ${interval === value ? 'bg-brand-700 text-white' : 'text-ink-muted hover:bg-slate-100'}`}
+              className={`min-h-11 rounded-control px-4 py-1.5 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 ${interval === value ? 'bg-brand-700 text-white' : 'text-ink-muted hover:bg-slate-100'}`}
             >
               {t(`pricing.${value}`)}
             </button>

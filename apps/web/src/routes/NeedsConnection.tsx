@@ -22,7 +22,7 @@ export function NeedsConnection() {
           <p className="text-ink-muted">{t('needsConnection.body')}</p>
           <div className="flex flex-wrap gap-3">
             {canRecord && (
-              <Link to="/movements/new" className="rounded-lg bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-600">
+              <Link to="/movements/new" className="rounded-lg bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-800">
                 {t('needsConnection.recordMovement')}
               </Link>
             )}

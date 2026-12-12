@@ -142,7 +142,7 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
                 // Focusable only programmatically, for the notice's own control: it is a row, not a
                 // stop on the way to the save button.
                 tabIndex={row.id === anchor ? -1 : undefined}
-                className={row.voided ? 'text-slate-400 line-through' : 'text-slate-800'}
+                className={row.voided ? 'text-slate-600 line-through' : 'text-slate-800'}
               >
                 <td className={td}>{dayInZone(row.occurredAt, timeZone)}</td>
                 {/* A project name is user data of unknown direction, so it is isolated as AppShell isolates a company name. */}
@@ -164,7 +164,7 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
                       </span>
                     )}
                     {row.transferId && (
-                      <Link to={`/transfers/${row.transferId}`} className="inline-block text-xs font-semibold text-brand-700 underline">
+                      <Link to={`/transfers/${row.transferId}`} className="inline-flex min-h-11 items-center text-xs font-semibold text-brand-700 underline">
                         {t('card.viewTransfer')}
                       </Link>
                     )}

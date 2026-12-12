@@ -223,7 +223,7 @@ function SetupFee({ companyId, onDone }: { companyId: string; onDone: () => void
         </Button>
       </div>
       <form key={formKey} onSubmit={(e) => void onSubmit(e)} noValidate className="space-y-3">
-        <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+        <label className="flex min-h-11 items-center gap-2 text-sm font-semibold text-slate-700">
           <input type="checkbox" checked={withMigration} onChange={(e) => setWithMigration(e.target.checked)} />
           {t('platform:detail.setupFee.withMigration')}
         </label>

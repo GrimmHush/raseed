@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { KeyRound, Menu } from 'lucide-react';
@@ -29,6 +29,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const location = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const menuRef = useRef<HTMLButtonElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const canRecord = !!session && MOVEMENT_ROLES.includes(session.user.role);
 
   function closeDrawer() {
@@ -56,12 +57,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => query.removeEventListener('change', onChange);
   }, []);
 
-  // App screens must not keep the marketing title the landing page sets.
-  const appName = t('app.name');
-  useEffect(() => {
-    document.title = appName;
-  }, [appName]);
-
   // A route change closes the drawer (a link inside it, or the browser's back button).
   const lastPath = useRef(location.pathname);
   useEffect(() => {
@@ -70,10 +65,27 @@ export function AppShell({ children }: { children: ReactNode }) {
     setDrawerOpen(false);
   }, [location.pathname]);
 
+  // The route's <main> has no id of its own: the skip link focuses it from script (tabIndex -1 makes it focusable)
+  // rather than following #main, which would push a history entry through the router.
+  function skipToMain(event: MouseEvent<HTMLAnchorElement>) {
+    const main = contentRef.current?.querySelector('main');
+    if (!main) return;
+    event.preventDefault();
+    main.tabIndex = -1;
+    main.focus();
+  }
+
   return (
     <div className="min-h-dvh bg-surface lg:flex">
+      <a
+        href="#main"
+        onClick={skipToMain}
+        className="sr-only focus:not-sr-only focus:fixed focus:start-2 focus:top-2 focus:z-50 focus:rounded-control focus:bg-white focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-brand-700 focus:shadow-raised"
+      >
+        {t('skipToContent')}
+      </a>
       <Sidebar />
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div ref={contentRef} className="flex min-w-0 flex-1 flex-col">
         {/* Wraps on a phone: the menu button, the sync indicator and the controls are wider than 360px
             together, and a bar that cannot wrap makes every screen scroll sideways (m1-flow.spec.ts checks it). */}
         <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-200 bg-white px-3 py-2">
@@ -96,7 +108,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Link
               to="/movements/new"
               data-testid="topbar-record-movement"
-              className="flex min-h-11 items-center rounded-control bg-brand-700 px-3 text-sm font-semibold text-white hover:bg-brand-600 lg:hidden"
+              className="flex min-h-11 items-center rounded-control bg-brand-700 px-3 text-sm font-semibold text-white hover:bg-brand-800 lg:hidden"
             >
               {t('nav.movements')}
             </Link>

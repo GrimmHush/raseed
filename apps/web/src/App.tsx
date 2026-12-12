@@ -6,6 +6,7 @@ import { SubscriptionProvider } from './auth/SubscriptionProvider';
 import { RequireAuth } from './auth/RequireAuth';
 import { RequireRole } from './auth/RequireRole';
 import { ChunkErrorBoundary } from './components/ChunkErrorBoundary';
+import { RouteFocus } from './components/RouteFocus';
 import { PageSkeleton } from './components/ui/PageSkeleton';
 import { lazyRoute } from './lazyRoute';
 import { OfflineProvider } from './offline/OfflineProvider';
@@ -199,6 +200,8 @@ function TenantApp() {
   useEffect(preloadOfflineRoutes, []);
   return (
     <AuthProvider>
+      {/* Here, not in AppShell: the shell remounts on every route, and RouteFocus must see the change. */}
+      <RouteFocus />
       <OfflineProvider>
         <SubscriptionProvider>
           <AppRoutes />

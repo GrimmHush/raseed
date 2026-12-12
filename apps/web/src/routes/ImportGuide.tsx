@@ -38,7 +38,7 @@ export function ImportGuide() {
           title={t('title')}
           subtitle={t('intro')}
           actions={canImport && (
-            <Link to="/imports" className="inline-flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-600">
+            <Link to="/imports" className="inline-flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
               {t('openCentre')}
             </Link>
           )}

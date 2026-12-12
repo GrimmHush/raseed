@@ -23,7 +23,9 @@ import arSettings from '../apps/web/src/locales/ar/settings.json' with { type: '
 
 // M11 Task 6 (gap 14, checklist 02 "axe on every route, both languages"): axe-core over the key screens, in
 // English and Arabic, against the built bundle. A screen fails on any `serious` or `critical` violation of
-// WCAG 2.0/2.1 A and AA (tags below); the full axe result is attached to every test, passing or not.
+// WCAG 2.0/2.1/2.2 A and AA (tags below), and on any violation of the two best-practice heading rules in
+// HEADING_RULES (M12 ruling R2: one h1 per screen, no skipped levels), whose axe impact is only `moderate`. The full
+// axe result is attached to every test, passing or not.
 //
 // Each scan first proves it is looking at the screen it names: the URL, the screen's own h1, and one element
 // that only exists once the screen has loaded its data. A redirect or a loading shell would otherwise pass.
@@ -47,7 +49,9 @@ import arSettings from '../apps/web/src/locales/ar/settings.json' with { type: '
 const API = 'http://localhost:3000';
 const ORIGIN = 'http://localhost:5173';
 const PASSWORD = 'correct horse battery';
-const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa'];
+/** Best-practice rules (no WCAG tag) run on top of TAGS, and blocking at any impact. */
+const HEADING_RULES = ['heading-order', 'page-has-heading-one'];
 
 const COPY = {
   en: { auth: enAuth, billing: enBilling, catalog: enCatalog, common: enCommon, landing: enLanding, movements: enMovements, platform: enPlatform, reports: enReports, settings: enSettings },
@@ -145,10 +149,17 @@ async function gradientContrast(page: Page): Promise<{ measured: number; failure
  * `incomplete`. `gradient: false` only for a screen without the brand gradient (the platform console).
  */
 async function axe(page: Page, screen: string, { gradient = true }: { gradient?: boolean } = {}): Promise<void> {
-  const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+  // options() before withTags(): options() replaces the whole option object, withTags() adds runOnly to it.
+  const results = await new AxeBuilder({ page })
+    .options({ rules: Object.fromEntries(HEADING_RULES.map((id) => [id, { enabled: true }])) })
+    .withTags(TAGS)
+    .analyze();
   await test.info().attach(`axe-${screen}.json`, { body: JSON.stringify(results, null, 2), contentType: 'application/json' });
+  // The heading rules must really have run (a silently dropped rule would pass every screen).
+  const ran = new Set([...results.passes, ...results.violations, ...results.incomplete, ...results.inapplicable].map((r) => r.id));
+  expect(HEADING_RULES.filter((id) => !ran.has(id)), `${screen}: heading rules that did not run`).toEqual([]);
   const blocking = results.violations
-    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical' || HEADING_RULES.includes(v.id))
     .map((v) => ({ id: v.id, impact: v.impact, help: v.help, targets: v.nodes.map((n) => n.target.join(' ')) }));
   expect(blocking, `${screen}: serious or critical axe violations`).toEqual([]);
   const unjudged = results.incomplete.flatMap((rule) =>
@@ -403,6 +414,18 @@ for (const lang of ['en', 'ar'] as const) {
         h1: movements.entry.title,
         loaded: page.getByLabel(movements.entry.type, { exact: true }),
       });
+      // The hover state too (M12): the primary button's hover colour must keep its white text at AA. Under reduced
+      // motion the global guard (index.css) drops the colour transition, so axe sees the final hover colour and
+      // never a midpoint of the fade.
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const primary = page.getByRole('button', { name: movements.entry.submit, exact: true });
+      const background = () => primary.evaluate((el) => getComputedStyle(el).backgroundColor);
+      const resting = await background();
+      await primary.hover();
+      // The scan below is only worth something if the hover colour is really on screen.
+      await expect.poll(background, { message: 'the primary button shows its hover colour' }).not.toBe(resting);
+      await axe(page, `movement-entry-hover-${lang}`);
+      await page.emulateMedia({ reducedMotion: null });
     });
   });
 }
