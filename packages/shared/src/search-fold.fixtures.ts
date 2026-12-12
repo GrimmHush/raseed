@@ -6,19 +6,21 @@
 export const SEARCH_FOLD_PAIRS: readonly (readonly [input: string, folded: string])[] = [
   // Harakat (fatha, sukun, kasra) and an alef with hamza below.
   ['إِسْمَنْت', 'اسمنت'],
+  // Fathatan (U+064B, the bottom of the harakat range).
+  ['شكرا\u064B', 'شكرا'],
   // Shadda.
   ['حدّاد', 'حداد'],
   // Tatweel.
   ['حديـــد', 'حديد'],
   // Superscript alef (U+0670), wavy hamza below (U+065F, the top of the harakat range), Quranic marks U+06D6 and U+06ED.
-  ['هٰذا', 'هذا'],
-  ['اٟ', 'ا'],
-  ['قلۖ', 'قل'],
-  ['مۭ', 'م'],
+  ['ه\u0670ذا', 'هذا'],
+  ['ا\u065F', 'ا'],
+  ['قل\u06D6', 'قل'],
+  ['م\u06ED', 'م'],
   // Alef forms: أ إ آ ٱ.
   ['أإآٱ', 'اااا'],
   // Alef followed by a combining hamza above composes under NFKC to أ, then folds to ا.
-  ['أ', 'ا'],
+  ['ا\u0654', 'ا'],
   // Ya forms: ى, ئ and Persian ی.
   ['أرضى', 'ارضي'],
   ['بيئة', 'بييه'],
@@ -37,7 +39,7 @@ export const SEARCH_FOLD_PAIRS: readonly (readonly [input: string, folded: strin
   ['۱۲۳', '123'],
   ['٢٫٥', '2.5'],
   // NFKC: the lam-alef ligature (U+FEFB), full-width Latin, digits and a full-width percent sign.
-  ['ﻻ', 'لا'],
+  ['\uFEFB', 'لا'],
   ['ＡＢＣ－１', 'abc-1'],
   ['５０％', '50%'],
   // LIKE metacharacters pass through untouched; escaping them is the caller's job.
@@ -45,7 +47,7 @@ export const SEARCH_FOLD_PAIRS: readonly (readonly [input: string, folded: strin
   ['Cut\\Fill', 'cut\\fill'],
   // Surrounding whitespace, including a tab, a newline, a no-break space and an ideographic space.
   ['  \tاسمنت\n ', 'اسمنت'],
-  [' x y　', 'x y'],
+  ['\u00A0x y\u3000', 'x y'],
   // Folds to nothing.
   ['ـ', ''],
 ];
