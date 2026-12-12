@@ -7,6 +7,31 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-094 — The owner who signs a company up must give an email (M11 follow-up; supersedes Ruling M11-c and the M0 "email or phone" signup rule)
+
+**Date:** 2026-12-12
+**Status:** Decided by the owner. Built on `m11-signup-ci-guardrails`. **Supersedes in part** D-090's Ruling M11-c (a phone-only signup gets 3 days and no verification) and the M0 signup rule "an email or a phone" (`CONTACT_REQUIRED`, M0 plan Task 6), for signup only.
+
+**Context.** M11 gives a 3-day trial until the signup owner verifies an email, and 7 days after. A phone-only signup could never
+verify, so it was stuck on 3 days (M11-c, raised as a client question). SMS verification was rejected: cost, sender-ID
+registration, and cheap SIMs that make a phone a weak proof.
+
+**Decision.**
+- **`POST /auth/signup` requires `email`.** `phone` stays optional beside it. A missing or blank email is a 422 on `email` (zod
+  `invalid_type`), and the web form shows the new error code `EMAIL_REQUIRED` ("Enter an email address.") under the email field.
+  A malformed email keeps the format message. The check is `signupSchema` in `packages/shared`, so the web form and the API cannot drift.
+- **Staff are unchanged.** A manager may still create a phone-only user (`createUserSchema` keeps `CONTACT_REQUIRED`). Only the
+  signup owner, who is the one verification restores a trial for, needs an email.
+- **Existing phone-only owners stay.** `users.email` stays nullable, there is no migration, and `trialVerification: 'phone-only'`,
+  its banner lines and `EMAIL_NOT_SET` are kept for owners who signed up phone-only before this change. Signup can no longer
+  create that state. The tests build it by signing up with an email and nulling it in the database.
+- **Copy is unchanged.** "7 days when you verify your email (3 days otherwise)" is still true for every new signup.
+
+**Consequences.** Every new self-serve company can verify, so the phone-only banner line (Ruling R3's `'phone-only'` state) is reachable only by
+owners from before this change. The `pilot:load` owner already had an email. No SMS channel is needed for trials.
+
+---
+
 ## D-093 — Platform admins are maintained by a CLI; the last active admin cannot be deactivated (M11, Ruling M11-j; supersedes part of D-087)
 
 **Date:** 2026-12-11
@@ -140,7 +165,7 @@ M11, 11 high react-router ones among them.
 ## D-090 — Signup abuse: verification shortens the trial, there is no CAPTCHA (M11, gap 9, Rulings M11-a to M11-e)
 
 **Date:** 2026-12-11
-**Status:** Decided. Built (`e92d880`, `cceccc5`, `58aad4b`, `ab16c5f`, `fa97373`). **Amends** HANDOVER §6's 7-day trial, as D-048 implemented it: a signup now starts with 3 days.
+**Status:** Decided. Built (`e92d880`, `cceccc5`, `58aad4b`, `ab16c5f`, `fa97373`). **Amends** HANDOVER §6's 7-day trial, as D-048 implemented it: a signup now starts with 3 days. **Superseded in part by D-094:** Ruling M11-c, a signup must now give an email.
 
 **Context.** Gap 9: once signup is public, anyone can farm free trials with throwaway mailboxes. Cloudflare Turnstile would
 widen the whole app's enforced `script-src 'self'` and `frame-src 'none'`, add a subprocessor and need keys the owner creates.
@@ -155,7 +180,7 @@ widen the whole app's enforced `script-src 'self'` and `frame-src 'none'`, add a
 - **No CAPTCHA (M11-b).** The per-IP signup throttle (5 per 15 minutes) and the 3-day window are the controls. **Trigger to
   revisit:** farming seen in the platform console (many unverified short-trial companies).
 - **Phone-only signups (M11-c)** get 3 days and cannot extend until an SMS channel exists. They can still pay. The banner says
-  so, with a link to billing. **This is a client question.**
+  so, with a link to billing. *Superseded by D-094: signup now requires an email, so only owners from before that change are phone-only.*
 - **Existing users (M11-d).** The migration `20261212100000_m11_email_verification` sets `"emailVerifiedAt" = now()` for every
   user with an email, the synthetic user included, and asserts none is left unverified. Existing trials keep their
   `trialEndsAt`. Users created by a manager, the pilot loader or `migrate-pilot` are not signup owners: their column stays

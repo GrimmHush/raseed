@@ -49,7 +49,7 @@ Quoted verbatim from the plan, in the order made. Each says what it costs if it 
 
 - **M11-a:** Verification shortens the trial; it does not block. A self-serve signup starts with a **3-day** trial. Verifying the signup email sets `trialEndsAt` to company creation + 7 days. The status is re-resolved, so a company that had lapsed to READ_ONLY returns to TRIALING when the new end is still ahead. That happens only while the company has never paid (`periodEndsAt` null). *Cost if wrong:* a farmer gets 3 free days per mailbox instead of 7, and a real customer who misses the email has 3 days and a visible banner to fix it.
 - **M11-b:** No third-party CAPTCHA in M11. Turnstile would widen the whole app's `script-src` and `frame-src`, add a subprocessor and need owner-created keys. The per-IP signup throttle (5 per 15 minutes) and M11-a are the controls. **Trigger to revisit:** farming seen in the platform console (many unverified short-trial companies). *Cost if wrong:* scripted signups remain possible, each limited to a 3-day read-write window.
-- **M11-c:** Phone-only signups get the 3-day trial and cannot extend it until an SMS channel exists. They can still pay. *Cost if wrong:* a phone-only owner has 3 days to evaluate. **This is a client question.**
+- **M11-c:** Phone-only signups get the 3-day trial and cannot extend it until an SMS channel exists. They can still pay. *Cost if wrong:* a phone-only owner has 3 days to evaluate. *Superseded in part by D-094: the owner decided signup requires an email, so this applies only to owners who signed up phone-only before that change.*
 - **M11-d:** Existing users with an email are marked verified by the migration (`email_verified_at = now()`). That includes the synthetic user. Existing trials keep their `trialEndsAt`. Users created by a manager, the pilot loader or `migrate-pilot` are not signup owners, and verification does not apply to them (their `email_verified_at` stays null and nothing reads it for them). *Cost if wrong:* none for the trial. The column only means "this address was proven", so null for a manager-created user is true.
 - **M11-e:** The verification token lives for **48 hours**, is single use, and is bound to the address it was sent to. If the user's email has changed since, the token is refused as invalid. A resend replaces every earlier unspent token. *Cost if wrong:* a link opened after 48 hours needs a resend (one click in the banner).
 - **M11-f:** The `security.txt` contact is the published WhatsApp support line (`https://wa.me/254795029950`, from `docs/runbooks/incident.md`). A `mailto:` is added when the owner names a monitored security mailbox. `Expires` is one year ahead, and its renewal goes in checklist 24. *Cost if wrong:* researchers reach the support line instead of a security inbox.
@@ -57,6 +57,11 @@ Quoted verbatim from the plan, in the order made. Each says what it costs if it 
 - **M11-h:** Dependabot runs **monthly**, with npm grouped into one PR for production and one for development, and github-actions grouped. `open-pull-requests-limit: 2`. Security updates stay on (GitHub's default). *Cost if wrong:* routine bumps wait up to a month. Advisories still arrive at once.
 - **M11-i:** Gitleaks runs as a pinned, checksum-verified binary, not the marketplace action (whose licence terms differ by account type). It runs in `.github/workflows/secrets.yml` on every PR, docs-only ones included, scanning the full history. Its allowlist names each verified fixture by path and rule. Any real secret found in history is an owner rotation item, never a history rewrite. *Cost if wrong:* about 30 seconds of CI a PR.
 - **M11-j:** Deactivating the **last active** platform admin is refused. Deactivation bumps `sessionVersion`, so every token that admin holds dies at once. Passwords for `platform:create-admin` and `platform:reset-mfa` are read from stdin when `--password-stdin` is given, and the environment variable stays as a fallback. *Cost if wrong:* none known.
+
+**Owner decision after the build (D-094, 2026-12-12):** `POST /auth/signup` requires an email; phone stays optional beside it.
+The missing-email error is the new code `EMAIL_REQUIRED`. Manager-created staff may still be phone-only. `'phone-only'`,
+`EMAIL_NOT_SET` and the banner line stay for owners from before this change; their tests null the email after an email signup.
+This supersedes M11-c.
 
 **Execution rulings (ledger):**
 
@@ -90,8 +95,8 @@ Quoted verbatim from the plan, in the order made. Each says what it costs if it 
 
 ## Client questions
 
-- **Phone-only trial (M11-c):** a signup with only a phone gets 3 days and cannot extend until there is an SMS channel.
-  Is that acceptable, or should phone-only owners be told to add an email?
+- **Phone-only trial (M11-c): answered.** The owner decided (D-094, 2026-12-12) that signup requires an email, so a new
+  company can always verify. The phone-only banner line (Ruling R3's `'phone-only'` state) is now reachable only by owners who signed up before that change.
 - **Is 3 days the right unverified trial?** Verifying restores 7 days. The window is the main control against farming.
 - **Turnstile later (M11-b)?** Does the owner want it when farming shows in the platform console? It needs owner-created
   keys, a subprocessor entry and a wider CSP.
