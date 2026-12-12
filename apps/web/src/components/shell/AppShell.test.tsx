@@ -98,6 +98,14 @@ describe('AppShell', () => {
     expect(document.title).toBe('Items | Raseed');
   });
 
+  it('does not set document.title in Arabic either (R13: the page names its tab with «رصيد»)', async () => {
+    await setLocale('ar');
+    document.title = 'الأصناف | رصيد';
+    renderShell('MANAGEMENT');
+    await act(async () => {});
+    expect(document.title).toBe('الأصناف | رصيد');
+  });
+
   it('skip link focuses main', async () => {
     const { container } = renderShell('MANAGEMENT');
     const skip = screen.getByRole('link', { name: 'Skip to main content' });

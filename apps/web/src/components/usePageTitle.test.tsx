@@ -1,5 +1,6 @@
-import { render } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, render } from '@testing-library/react';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { initI18n, setLocale } from '../i18n';
 import { usePageTitle } from './usePageTitle';
 
 function Titled({ title }: { title: string | undefined }) {
@@ -8,6 +9,11 @@ function Titled({ title }: { title: string | undefined }) {
 }
 
 describe('usePageTitle', () => {
+  beforeEach(async () => {
+    await initI18n();
+    await setLocale('en');
+  });
+
   it('sets "<title> | Raseed" for a title', () => {
     document.title = 'Before';
     render(<Titled title="Items" />);
@@ -21,8 +27,18 @@ describe('usePageTitle', () => {
   });
 
   it('follows a title that changes', () => {
-    const { rerender } = render(<Titled title="Items" />);
-    rerender(<Titled title="Transfers" />);
-    expect(document.title).toBe('Transfers | Raseed');
+    const { rerender } = render(<Titled title="Transfers" />);
+    rerender(<Titled title="Items" />);
+    expect(document.title).toBe('Items | Raseed');
+  });
+
+  it('uses the Arabic app name in Arabic (R13), and follows a language switch', async () => {
+    await setLocale('ar');
+    const { rerender } = render(<Titled title="الأصناف" />);
+    expect(document.title).toBe('الأصناف | رصيد');
+    rerender(<Titled title={undefined} />);
+    expect(document.title).toBe('رصيد');
+    await act(async () => { await setLocale('en'); });
+    expect(document.title).toBe('Raseed');
   });
 });
