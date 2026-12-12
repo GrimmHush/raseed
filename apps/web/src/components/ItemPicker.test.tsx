@@ -166,6 +166,36 @@ describe('ItemPicker', () => {
     expect(screen.getByText('White cement')).toBeInTheDocument();
   });
 
+  it('Enter on an open list with no active option neither picks nor submits the form', async () => {
+    open({ '/catalog/items?q=ce': three });
+    const u = userEvent.setup();
+    const box = await screen.findByRole('combobox', { name: 'Find an item' });
+    await u.type(box, 'ce');
+    await screen.findByRole('listbox', { name: 'Matching items' });
+    await u.keyboard('{Enter}');
+    expect(submitted).not.toHaveBeenCalled();
+    expect(box).toBeInTheDocument();
+    expect(box).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('brings the active option into view', async () => {
+    const seen: string[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = vi.fn(function (this: Element) { seen.push(this.id); });
+    try {
+      open({ '/catalog/items?q=ce': three });
+      const u = userEvent.setup();
+      const box = await screen.findByRole('combobox', { name: 'Find an item' });
+      await u.type(box, 'ce');
+      const list = await screen.findByRole('listbox', { name: 'Matching items' });
+      await u.keyboard('{ArrowDown}{ArrowDown}');
+      const [first, second] = within(list).getAllByRole('option');
+      expect(seen).toEqual([first!.id, second!.id]);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it('Escape closes the list', async () => {
     open({ '/catalog/items?q=ce': three });
     const u = userEvent.setup();

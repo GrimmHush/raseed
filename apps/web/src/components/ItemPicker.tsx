@@ -127,6 +127,12 @@ export function ItemPicker({ selected, onSelect, onClear, error, projectId }: It
     if ((target === 'change' && selected) || (target === 'box' && !selected)) focusAfter.current = null;
   }, [selected]);
 
+  // The focus stays in the box, so the active option is brought into view by hand on a long list.
+  const activeOptionId = open && active >= 0 ? optionId(active) : undefined;
+  useEffect(() => {
+    if (activeOptionId) document.getElementById(activeOptionId)?.scrollIntoView?.({ block: 'nearest' });
+  }, [activeOptionId]);
+
   function pick(item: Item) {
     focusAfter.current = 'change';
     // The box unmounts with the focus in it, and an unmounted box fires no blur.
@@ -208,8 +214,6 @@ export function ItemPicker({ selected, onSelect, onClear, error, projectId }: It
     );
   }
 
-  const activeId = open && active >= 0 ? optionId(active) : undefined;
-
   return (
     <div className="space-y-2">
       <Field id={INPUT_ID} label={t('picker.label')} hint={t('picker.hint')} error={error}>
@@ -221,7 +225,7 @@ export function ItemPicker({ selected, onSelect, onClear, error, projectId }: It
           aria-autocomplete="list"
           aria-expanded={open}
           aria-controls={listId}
-          aria-activedescendant={activeId}
+          aria-activedescendant={activeOptionId}
           className="min-h-11"
           value={text}
           onChange={(event) => { setText(event.target.value); setDismissed(false); }}
