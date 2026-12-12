@@ -117,6 +117,14 @@ export class AllExceptionsFilter implements ExceptionFilter {
       return { status: HttpStatus.PAYLOAD_TOO_LARGE, body: { code: ERROR_CODES.REQUEST_TOO_LARGE } };
     }
 
+    // Any other exposed http-errors 4xx from the parser stack: a client that aborts mid-body (raw-body,
+    // `request.aborted`, Sentry RASEED-API-3) or sends a body that is not valid JSON. The client's fault, so
+    // neither logged at error level nor reported; the body never carries the error message.
+    if (isClientHttpError(exception)) {
+      const status = exception.status;
+      return { status, body: { code: HTTP_STATUS_TO_CODE[status] ?? ERROR_CODES.VALIDATION_FAILED } };
+    }
+
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
       return { status, body: { code: HTTP_STATUS_TO_CODE[status] ?? ERROR_CODES.INTERNAL } };
@@ -128,4 +136,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
 function isBodyTooLarge(exception: unknown): boolean {
   return typeof exception === 'object' && exception !== null && (exception as { type?: unknown }).type === 'entity.too.large';
+}
+
+/** An http-errors-shaped object (body-parser, raw-body): `expose` true and an integer 4xx `status`. */
+export function isClientHttpError(exception: unknown): exception is { status: number; type?: string } {
+  if (typeof exception !== 'object' || exception === null) return false;
+  const e = exception as { expose?: unknown; status?: unknown };
+  return e.expose === true && typeof e.status === 'number' && Number.isInteger(e.status) && e.status >= 400 && e.status <= 499;
 }

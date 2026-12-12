@@ -81,6 +81,37 @@ describe('AllExceptionsFilter', () => {
     expect(logger.error).not.toHaveBeenCalled();
   });
 
+  it('renders an aborted request body (raw-body) as 400 and does not report or log it at error level', () => {
+    const { host, status, json } = hostFor();
+    const aborted = Object.assign(new Error('request aborted'), { type: 'request.aborted', status: 400, statusCode: 400, expose: true });
+    filter.catch(aborted, host);
+    expect(status).toHaveBeenCalledWith(HttpStatus.BAD_REQUEST);
+    expect(json).toHaveBeenCalledWith({ code: 'VALIDATION_FAILED' });
+    expect(reporter.report).not.toHaveBeenCalled();
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  it('renders malformed JSON (entity.parse.failed) as 400 VALIDATION_FAILED, unreported', () => {
+    const { host, status, json } = hostFor();
+    const malformed = Object.assign(new SyntaxError('Unexpected end of JSON input'), {
+      type: 'entity.parse.failed', status: 400, statusCode: 400, expose: true, body: '{"identifier":',
+    });
+    filter.catch(malformed, host);
+    expect(status).toHaveBeenCalledWith(HttpStatus.BAD_REQUEST);
+    expect(json).toHaveBeenCalledWith({ code: 'VALIDATION_FAILED' });
+    expect(JSON.stringify(json.mock.calls)).not.toContain('identifier');
+    expect(reporter.report).not.toHaveBeenCalled();
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  it('still renders a non-exposed http-errors 4xx-looking object as INTERNAL', () => {
+    const { host, status, json } = hostFor();
+    filter.catch(Object.assign(new Error('hidden'), { type: 'request.aborted', status: 400, statusCode: 400, expose: false }), host);
+    expect(status).toHaveBeenCalledWith(HttpStatus.INTERNAL_SERVER_ERROR);
+    expect(json).toHaveBeenCalledWith({ code: 'INTERNAL' });
+    expect(reporter.report).toHaveBeenCalledTimes(1);
+  });
+
   it('renders an unknown error as INTERNAL without leaking the message', () => {
     const { host, status, json } = hostFor();
     filter.catch(new Error('connection string postgresql://user:secret@host/db'), host);

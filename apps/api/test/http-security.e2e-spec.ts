@@ -45,4 +45,14 @@ describe('HTTP security controls (helmet, CORS allowlist)', () => {
       .set('Access-Control-Request-Method', 'POST');
     expect(bad.headers['access-control-allow-origin']).toBeUndefined();
   });
+
+  // Sentry RASEED-API-3: body-parser client errors (aborted or malformed bodies) rendered as 500 and were reported.
+  it('a malformed JSON body is 400 VALIDATION_FAILED, not 500', async () => {
+    const res = await request(app.getHttpServer())
+      .post('/auth/login')
+      .set('content-type', 'application/json')
+      .send('{"identifier":');
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ code: 'VALIDATION_FAILED' });
+  });
 });
