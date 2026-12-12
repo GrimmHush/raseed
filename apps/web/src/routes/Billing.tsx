@@ -31,6 +31,7 @@ import { Alert } from '../components/ui/Alert';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { CONTROL_BORDER } from '../components/ui/control';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -637,7 +638,7 @@ function IntervalControl({ id, invalid, options, value, onChange, ...aria }: Int
       aria-invalid={invalid || undefined}
       value={value}
       onChange={(e) => onChange(e.target.value as BillingIntervalValue)}
-      className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-start text-base sm:w-56"
+      className={`w-full rounded-lg border ${CONTROL_BORDER} px-3 py-2.5 text-start text-base sm:w-56`}
       {...aria}
     >
       {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}

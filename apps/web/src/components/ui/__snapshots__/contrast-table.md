@@ -36,3 +36,5 @@
 | brand-700 (#0f766e) | slate-100 (#f1f5f9) | ui | 5.00:1 | 3:1 | focus outline on the AlertBanner (no alerts) |
 | brand-600 (#0d9488) | white (#fff) | ui | 3.74:1 | 3:1 | focus ring of Input, SelectField, StatTile, and Button (over its white ring-offset) |
 | danger-600 (#dc2626) | white (#fff) | ui | 4.83:1 | 3:1 | invalid Input border |
+| slate-500 (#64748b) | white (#fff) | ui | 4.76:1 | 3:1 | form control border (Input, SelectField, raw textareas and selects) |
+| slate-500 (#64748b) | surface (#f7f8f9) | ui | 4.48:1 | 3:1 | form control border on the page background |

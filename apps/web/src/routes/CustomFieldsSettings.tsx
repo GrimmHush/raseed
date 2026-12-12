@@ -22,6 +22,7 @@ import { Alert } from '../components/ui/Alert';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { CONTROL_BORDER } from '../components/ui/control';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
@@ -263,7 +264,7 @@ function FieldDialog({ entity, def, onClose, onSaved }: {
               aria-invalid={Boolean(errors.options) || undefined}
               aria-describedby="cf-options-hint"
               onChange={(event) => setOptions(event.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-start text-base outline-none transition focus:ring-2 focus:ring-brand-600"
+              className={`w-full rounded-lg border ${CONTROL_BORDER} px-3 py-2.5 text-start text-base outline-none transition focus:ring-2 focus:ring-brand-600`}
             />
             <p id="cf-options-hint" className="text-xs text-ink-subtle">{t('settings:customFields.form.optionsHint')}</p>
             {errors.options && <p role="alert" className="text-xs font-medium text-danger-700">{errors.options}</p>}

@@ -22,8 +22,10 @@ import arTransfers from '../apps/web/src/locales/ar/transfers.json' with { type:
 // count, because the app has both (apps/web/src/index.css and the ui components):
 //  - an outline: outline-style not `none`, width >= 2px, a colour that is not transparent (the global :focus-visible
 //    rule; Tailwind's `outline-none` is a TRANSPARENT 2px outline, so a control that hides it does not pass here);
-//  - a ring: a box-shadow layer `0 0 0 <spread>` with spread >= 2px and a colour that is not transparent (Input,
-//    SelectField, Button and the other controls that draw `focus-visible:ring-2` instead of the outline).
+//  - a ring: the outermost box-shadow band `0 0 0 <spread>`, at least 2px wider than the band under it (Button's
+//    white ring-offset is such a band, so it is never taken for the ring), with a colour that is not transparent
+//    (Input, SelectField, Button and the other controls that draw `focus-visible:ring-2` instead of the outline).
+// Either must also differ from the background it is drawn on (the nearest opaque ancestor background).
 // The browser's own default ring (`auto`, 1px) does not pass, so this check fails if the global rule is removed.
 // One exception, narrow and recorded as an annotation on the test: a native date field's calendar button. Tab stops
 // on it inside the browser's closed shadow root, where the field matches only :focus-within and the ring drawn is the
@@ -61,21 +63,40 @@ async function focusStop(page: Page): Promise<FocusStop> {
       const parts = m[1]!.split(/[\s,/]+/).filter(Boolean);
       return parts.length > 3 ? Number(parts[3]) : 1;
     };
+    const channels = (colour: string) => (/rgba?\(([^)]+)\)/.exec(colour)?.[1] ?? '').split(/[\s,/]+/).filter(Boolean).slice(0, 3).map(Number).join(',');
+    // What the indicator is drawn on: the first opaque background among the ancestors, or null on a gradient (whose
+    // stops gradientContrast in a11y.spec.ts judges), where a colour cannot be compared with one value.
+    const backdrop = (() => {
+      for (let at = el.parentElement; at; at = at.parentElement) {
+        const own = getComputedStyle(at);
+        if (own.backgroundImage.includes('gradient')) return null;
+        if (alpha(own.backgroundColor) > 0) return own.backgroundColor;
+      }
+      return 'rgb(255, 255, 255)';
+    })();
+    /** Not transparent, and not the colour of what it sits on (a white ring on a white card shows nothing). */
+    const shows = (colour: string) => alpha(colour) > 0 && (backdrop === null || channels(colour) !== channels(backdrop));
     let indicator: string | null = null;
-    if (style.outlineStyle !== 'none' && style.outlineStyle !== 'auto' && parseFloat(style.outlineWidth) >= 2 && alpha(style.outlineColor) > 0) {
+    if (style.outlineStyle !== 'none' && style.outlineStyle !== 'auto' && parseFloat(style.outlineWidth) >= 2 && shows(style.outlineColor)) {
       indicator = `outline ${style.outlineWidth} ${style.outlineStyle} ${style.outlineColor}`;
     } else if (style.boxShadow !== 'none') {
-      // Split the layers on the commas outside rgb(...).
-      const layers = style.boxShadow.split(/,(?![^(]*\))/).map((layer) => layer.trim());
-      for (const layer of layers) {
-        const colour = /rgba?\([^)]+\)/.exec(layer)?.[0] ?? 'rgb(0, 0, 0)';
-        const lengths = layer.replace(colour, '').trim().split(/\s+/).filter((part) => part.endsWith('px')).map(parseFloat);
-        const [x, y, blur, spread] = lengths;
-        if (x === 0 && y === 0 && (blur ?? 0) === 0 && (spread ?? 0) >= 2 && alpha(colour) > 0 && !layer.includes('inset')) {
-          indicator = `ring ${spread}px ${colour}`;
-          break;
-        }
-      }
+      // Every outset, unblurred, zero-offset layer is a band around the control. Tailwind stacks the ring-offset band
+      // (Button: white, 2px) under the ring (4px), so the band that shows outermost is the one with the largest spread,
+      // and its visible width is its spread less the next band's. Only that band is judged.
+      const bands = style.boxShadow
+        .split(/,(?![^(]*\))/)
+        .map((layer) => layer.trim())
+        .filter((layer) => !layer.includes('inset'))
+        .map((layer) => {
+          const colour = /rgba?\([^)]+\)/.exec(layer)?.[0] ?? 'rgb(0, 0, 0)';
+          const [x = 0, y = 0, blur = 0, spread = 0] = layer.replace(colour, '').trim().split(/\s+/).filter((part) => part.endsWith('px')).map(parseFloat);
+          return { colour, x, y, blur, spread };
+        })
+        .filter((band) => band.x === 0 && band.y === 0 && band.blur === 0 && band.spread > 0)
+        .sort((a, b) => b.spread - a.spread);
+      const [outer, inner] = bands;
+      const width = outer ? outer.spread - (inner?.spread ?? 0) : 0;
+      if (outer && width >= 2 && shows(outer.colour)) indicator = `ring ${width}px ${outer.colour}`;
     }
     // The calendar button of a native date field lives in the browser's closed shadow root: the field matches only
     // :focus-within, and the ring on the button is the browser's own, which the page cannot read.

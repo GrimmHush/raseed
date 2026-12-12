@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import resolveConfig from 'tailwindcss/resolveConfig';
 import config from '../../../tailwind.config';
+import { CONTROL_BORDER } from './control';
 
 // M12 Task 13 (checklist 02, ruling R10): the WCAG 2.x contrast ratio of every foreground/background token pair the
 // ui components and the shell draw. axe's color-contrast rule skips most Arabic text (R10), so this test, which
@@ -9,7 +10,7 @@ import config from '../../../tailwind.config';
 // from): a token changed in the config is re-judged here, and no hex value is copied into this file.
 //
 // Text pairs need 4.5:1 (SC 1.4.3; every pair below is used at body size somewhere). UI pairs need 3:1 (SC 1.4.11):
-// the focus indicators against what they are drawn on, and the invalid-field border. The table is written to
+// the focus indicators against what they are drawn on, and the borders that identify a form control (ruling R30). The table is written to
 // __snapshots__/contrast-table.md, which the M12 close-out quotes; a change of token or pair changes the snapshot.
 //
 // PAIRS is kept by hand: a component that starts drawing a new pair of tokens is judged only once it is added here.
@@ -105,6 +106,9 @@ const PAIRS: Pair[] = [
   { fg: 'brand-700', bg: 'slate-100', kind: 'ui', where: 'focus outline on the AlertBanner (no alerts)' },
   { fg: 'brand-600', bg: 'white', kind: 'ui', where: 'focus ring of Input, SelectField, StatTile, and Button (over its white ring-offset)' },
   { fg: 'danger-600', bg: 'white', kind: 'ui', where: 'invalid Input border' },
+  // The resting border of every form control, read from the class the controls use (control.ts), not restated.
+  { fg: CONTROL_BORDER.replace(/^border-/, ''), bg: 'white', kind: 'ui', where: 'form control border (Input, SelectField, raw textareas and selects)' },
+  { fg: CONTROL_BORDER.replace(/^border-/, ''), bg: 'surface', kind: 'ui', where: 'form control border on the page background' },
 ];
 
 /** A pair with its colours resolved: `fgHex` is the colour as seen (an alpha already composited over the background). */
