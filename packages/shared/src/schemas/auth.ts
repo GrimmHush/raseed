@@ -14,19 +14,24 @@ export const phoneField = z.string().trim().regex(E164, 'Phone must be E.164, e.
 // huge body cannot be used to burn argon2 CPU.
 export const passwordField = z.string().min(12).max(128);
 
-export const signupSchema = z
-  .object({
-    companyName: z.string().trim().min(2).max(120),
-    name: z.string().trim().min(2).max(120),
-    email: emailField.optional(),
-    phone: phoneField.optional(),
-    password: passwordField,
-    locale: localeSchema.default(Locale.AR),
-  })
-  .refine((v) => Boolean(v.email ?? v.phone), {
-    message: ERROR_CODES.CONTACT_REQUIRED,
-    path: ['email'],
-  });
+/**
+ * D-094: the owner who signs a company up MUST give an email (the trial is 3 days until it is verified, 7 after;
+ * a phone cannot be verified). Phone stays optional alongside it. A missing or blank email is EMAIL_REQUIRED; a
+ * present but malformed one keeps the format message. Staff a manager creates (user.ts) may still be phone-only.
+ */
+const signupEmailField = z.preprocess(
+  (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+  z.string({ required_error: ERROR_CODES.EMAIL_REQUIRED }).pipe(emailField),
+);
+
+export const signupSchema = z.object({
+  companyName: z.string().trim().min(2).max(120),
+  name: z.string().trim().min(2).max(120),
+  email: signupEmailField,
+  phone: phoneField.optional(),
+  password: passwordField,
+  locale: localeSchema.default(Locale.AR),
+});
 
 export type SignupInput = z.infer<typeof signupSchema>;
 
