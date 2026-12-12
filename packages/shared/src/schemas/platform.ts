@@ -251,6 +251,8 @@ export const PLATFORM_AUDIT_ACTIONS = [
   'SETUP_FEE_RECORDED',
   'EXPORT_SERVED',
   'EXPORT_RESET',
+  'PLATFORM_ADMIN_DEACTIVATED',
+  'PLATFORM_ADMIN_REACTIVATED',
 ] as const;
 export type PlatformAuditAction = (typeof PLATFORM_AUDIT_ACTIONS)[number];
 

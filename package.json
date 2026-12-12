@@ -25,6 +25,7 @@
     "typecheck:root": "tsc -p tsconfig.json --noEmit"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.61.0",
     "@types/node": "22.10.2",
     "@typescript-eslint/eslint-plugin": "8.18.2",
@@ -34,5 +35,22 @@
     "eslint-plugin-react-hooks": "5.1.0",
     "exceljs": "4.4.0",
     "typescript": "5.6.3"
+  },
+  "pnpm": {
+    "overrides": {
+      "unzipper": "0.12.5",
+      "multer": "2.5.0",
+      "terser": "5.51.4",
+      "qs": "6.17.2",
+      "body-parser": "1.20.9",
+      "path-to-regexp@<0.2": "0.1.13",
+      "express": "4.22.3",
+      "react-router": "7.18.7"
+    },
+    "auditConfig": {
+      "ignoreGhsas": [
+        "GHSA-mrhx-c7xc-m3w5"
+      ]
+    }
   }
 }

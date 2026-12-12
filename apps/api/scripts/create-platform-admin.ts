@@ -2,6 +2,7 @@ import { platformAdminCreateSchema } from '@raseed/shared';
 import { createBreachedPasswordChecker, type BreachedPasswordChecker } from '../src/auth/breached-password/breached-password.checker';
 import { getEnv } from '../src/config/env';
 import { PasswordService } from '../src/auth/password.service';
+import { resolvePassword } from './password-input';
 import { PlatformDirectoryService } from '../src/platform/platform-directory.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 
@@ -10,7 +11,9 @@ import { PrismaService } from '../src/prisma/prisma.service';
  *
  *   PLATFORM_ADMIN_PASSWORD='…' pnpm --filter @raseed/api platform:create-admin --email ops@example.com --name "Ops"
  *
- * The password comes from the environment, never argv (argv is visible to every process on the host and lands
+ *   printf '%s\n' "$PW" | pnpm --filter @raseed/api platform:create-admin --email ops@example.com --name "Ops" --password-stdin
+ *
+ * The password comes from stdin (--password-stdin, one line) or the environment, never argv (argv is visible to every process on the host and lands
  * in shell history). The row is written through PlatformDirectoryService, the sole reader of the platform
  * client (D-055), on PLATFORM_DATABASE_URL, after PrismaService's own boot guard has checked every connection
  * as it does for the API. The services are constructed by hand, not by Nest: tsx (esbuild) emits no decorator
@@ -49,7 +52,7 @@ export async function createPlatformAdmin(
 }
 
 /** `--email x --name y` (or `--email=x`). */
-export function parseArgs(argv: string[]): { email?: string; name?: string } {
+export function parseArgs(argv: string[]): { email?: string; name?: string; passwordStdin: boolean } {
   const out: Record<string, string> = {};
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
@@ -59,14 +62,16 @@ export function parseArgs(argv: string[]): { email?: string; name?: string } {
     if (m[2] === undefined) i++;
     if (value !== undefined) out[m[1]!] = value;
   }
-  return out;
+  return { ...out, passwordStdin: argv.includes('--password-stdin') };
 }
 
 async function main(): Promise<void> {
-  const { email, name } = parseArgs(process.argv.slice(2));
-  const password = process.env.PLATFORM_ADMIN_PASSWORD;
-  if (!email || !name) throw new Error('usage: platform:create-admin --email <email> --name <name>  (password in PLATFORM_ADMIN_PASSWORD)');
-  if (!password) throw new Error('PLATFORM_ADMIN_PASSWORD must be set');
+  const { email, name, passwordStdin } = parseArgs(process.argv.slice(2));
+  if (!email || !name) {
+    throw new Error('usage: platform:create-admin --email <email> --name <name> [--password-stdin]  (password on stdin, or in PLATFORM_ADMIN_PASSWORD)');
+  }
+  const password = await resolvePassword({ passwordStdin, envValue: process.env.PLATFORM_ADMIN_PASSWORD, stdin: process.stdin });
+  if (!password) throw new Error('the password must be given: --password-stdin, or PLATFORM_ADMIN_PASSWORD');
   const prisma = new PrismaService();
   try {
     await prisma.onModuleInit(); // connects and runs the boot guard

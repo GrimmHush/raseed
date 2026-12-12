@@ -50,7 +50,7 @@ export function LandingHero() {
           >
             {t('hero.cta')}
           </Link>
-          <p className="mt-2.5 text-[13px] text-white/85">{t('hero.small')}</p>
+          <p className="mt-2.5 text-[13px] text-white/90">{t('hero.small')}</p>
         </div>
         <Preview />
       </div>

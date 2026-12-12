@@ -4,6 +4,8 @@ import type {
   ForgotPasswordInput,
   ResetPasswordInput,
   ResetPasswordResult,
+  VerifyEmailInput,
+  VerifyEmailResult,
   BillingPlan,
   BillingQuote,
   BillingQuoteQuery,
@@ -795,4 +797,6 @@ export function useApi(): Api {
 export const publicApi = {
   forgotPassword: (input: ForgotPasswordInput) => apiFetch<unknown>('/auth/forgot-password', { method: 'POST', body: JSON.stringify(input) }),
   resetPassword: (input: ResetPasswordInput) => apiFetch<void>('/auth/reset-password', { method: 'POST', body: JSON.stringify(input) }),
+  /** M11 Task 5: redeems an emailed verification link. Public, and issues no session. */
+  verifyEmail: (input: VerifyEmailInput) => apiFetch<VerifyEmailResult>('/auth/verify-email', { method: 'POST', body: JSON.stringify(input) }),
 };

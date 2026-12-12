@@ -32,6 +32,7 @@ export const TENANT_MODELS: Record<string, 'id' | 'companyId'> = {
   Payment: 'companyId',
   PaymentAttempt: 'companyId',
   PasswordResetToken: 'companyId',
+  EmailVerificationToken: 'companyId',
 };
 
 /** Models deliberately NOT tenant-scoped. Kept explicit so the guard test can tell "global" from "forgotten". */

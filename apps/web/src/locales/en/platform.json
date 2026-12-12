@@ -187,7 +187,9 @@
       "PAYMENT_RECORDED": "Payment recorded",
       "SETUP_FEE_RECORDED": "Setup fee recorded",
       "EXPORT_SERVED": "Export downloaded",
-      "EXPORT_RESET": "Export allowed again"
+      "EXPORT_RESET": "Export allowed again",
+      "PLATFORM_ADMIN_DEACTIVATED": "Platform admin deactivated",
+      "PLATFORM_ADMIN_REACTIVATED": "Platform admin reactivated"
     }
   }
 }

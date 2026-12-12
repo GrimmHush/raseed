@@ -191,7 +191,9 @@
       "PAYMENT_RECORDED": "تسجيل دفعة",
       "SETUP_FEE_RECORDED": "تسجيل رسوم الإعداد",
       "EXPORT_SERVED": "تنزيل التصدير",
-      "EXPORT_RESET": "السماح بتصدير آخر"
+      "EXPORT_RESET": "السماح بتصدير آخر",
+      "PLATFORM_ADMIN_DEACTIVATED": "تعطيل مسؤول المنصة",
+      "PLATFORM_ADMIN_REACTIVATED": "إعادة تفعيل مسؤول المنصة"
     }
   }
 }

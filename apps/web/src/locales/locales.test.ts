@@ -118,6 +118,12 @@ describe('locale catalogues', () => {
     expect(arErrors.PASSWORD_BREACHED).toMatch(/[\u0600-\u06FF]/);
   });
 
+  it('D-095: DISPOSABLE_EMAIL has its own text in both languages', () => {
+    expect(ERROR_CODES.DISPOSABLE_EMAIL).toBe('DISPOSABLE_EMAIL');
+    expect(enErrors.DISPOSABLE_EMAIL).toBe("Temporary email addresses can't be used. Enter an email you will keep.");
+    expect(arErrors.DISPOSABLE_EMAIL).toBe('لا يمكن استخدام بريد إلكتروني مؤقت. أدخل بريداً دائماً.');
+  });
+
   it('translates every API error code', () => {
     // A missing code would surface to the user as a raw SEAT_LIMIT string.
     const missing = Object.values(ERROR_CODES).filter((code) => !(code in enErrors));

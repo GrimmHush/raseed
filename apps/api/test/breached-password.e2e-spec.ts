@@ -95,8 +95,10 @@ describe('breached-password check (M10 gap 10)', () => {
 
   it('reset-password refuses a breached new password and leaves the link usable', async () => {
     await signup('rst@breach.test', PASSWORD).expect(201);
+    // M11 Task 4: the signup sent its verification email; only the reset email matters here.
+    fake.sent.length = 0;
     await http().post('/auth/forgot-password').send({ email: 'rst@breach.test' }).expect(202);
-    const token = /token=([A-Za-z0-9_-]+)/.exec(fake.sent[0]!.text)![1]!;
+    const token = /\/reset-password\?token=([A-Za-z0-9_-]+)/.exec(fake.sent[0]!.text)![1]!;
     const res = await http().post('/auth/reset-password').send({ token, newPassword: BREACHED }).expect(400);
     expect(res.body.code).toBe(ERROR_CODES.PASSWORD_BREACHED);
     await http().post('/auth/reset-password').send({ token, newPassword: FRESH }).expect(204);

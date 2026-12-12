@@ -12,7 +12,8 @@
 - [ ] Typecheck, lint, unit tests, API e2e against a Postgres service container, build
 - [ ] Playwright E2E against the built app
 - [ ] Bundle size and Lighthouse budgets (web)
-- [ ] `pnpm audit` and secret scanning
+- [x] `pnpm audit` and secret scanning
+  - M11 evidence (`1c64f61`, `d3cce83`, `4234597`, D-092): the `check` job in `ci.yml` runs `pnpm audit --prod --audit-level high`, and `.github/workflows/secrets.yml` runs gitleaks on every PR. Both pass locally (gitleaks re-run over the full history after the last M11 fixture); their first real CI run is the M11 PR's, and this tick stands once it is green.
 - [ ] Migration check: migrations apply cleanly to a copy of the latest schema
 - [ ] Required checks enforced on `main` via branch protection
 

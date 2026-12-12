@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loginSchema, signupSchema } from './auth';
+import { loginSchema, signupSchema, verifyEmailSchema } from './auth';
 
 const valid = {
   companyName: 'Nairobi Contractors Ltd',
@@ -18,14 +18,28 @@ describe('signupSchema', () => {
     expect(signupSchema.parse({ ...valid, email: '  SAIF@Example.COM ' }).email).toBe('saif@example.com');
   });
 
-  it('accepts a phone instead of an email', () => {
-    const { email, ...rest } = valid;
-    expect(signupSchema.parse({ ...rest, phone: '+254712345678' }).phone).toBe('+254712345678');
+  it('accepts an email together with a phone', () => {
+    expect(signupSchema.parse({ ...valid, phone: '+254712345678' }).phone).toBe('+254712345678');
   });
 
-  it('rejects a signup with neither email nor phone', () => {
+  it('rejects a phone-only signup with EMAIL_REQUIRED (D-094)', () => {
     const { email, ...rest } = valid;
-    expect(() => signupSchema.parse(rest)).toThrow(/CONTACT_REQUIRED/);
+    expect(() => signupSchema.parse({ ...rest, phone: '+254712345678' })).toThrow(/EMAIL_REQUIRED/);
+  });
+
+  it('rejects a missing or blank email with EMAIL_REQUIRED on the email path', () => {
+    const { email, ...rest } = valid;
+    for (const input of [rest, { ...rest, email: undefined }, { ...rest, email: '   ' }, { ...rest, email: '' }]) {
+      const r = signupSchema.safeParse(input);
+      expect(r.success).toBe(false);
+      if (!r.success) expect(r.error.issues[0]).toMatchObject({ path: ['email'], message: 'EMAIL_REQUIRED' });
+    }
+  });
+
+  it('keeps the format message for a malformed email, not EMAIL_REQUIRED', () => {
+    const r = signupSchema.safeParse({ ...valid, email: 'not-an-email' });
+    expect(r.success).toBe(false);
+    if (!r.success) expect(r.error.issues[0]?.message).not.toBe('EMAIL_REQUIRED');
   });
 
   it('rejects a password under 12 characters', () => {
@@ -75,5 +89,15 @@ describe('loginSchema', () => {
 
   it('requires a device id, because sessions are device-bound', () => {
     expect(() => loginSchema.parse({ identifier: 'saif@example.com', password: 'x'.repeat(12) })).toThrow();
+  });
+});
+
+describe('verifyEmailSchema (M11 Task 4)', () => {
+  it('accepts a link token and nothing else', () => {
+    const token = 'A'.repeat(43);
+    expect(verifyEmailSchema.parse({ token })).toEqual({ token });
+    expect(verifyEmailSchema.safeParse({ token: 'short' }).success).toBe(false);
+    expect(verifyEmailSchema.safeParse({ token: 'A'.repeat(101) }).success).toBe(false);
+    expect(verifyEmailSchema.safeParse({ token, userId: 'x' }).success).toBe(false);
   });
 });

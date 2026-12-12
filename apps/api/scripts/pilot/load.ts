@@ -19,8 +19,9 @@ import type { MigrationSummary } from './index';
  * `<outDir>/stores-manager-credentials.txt` (mode 0600) for the hand-over, and never printed.
  * M8 Task 9: that temporary password must be changed first, so the loader changes it to an unseen
  * throwaway, imports, and then the owner resets it; the file holds the reset's temporary password.
- * Signup refuses only a taken email or phone, so the same company name under a different owner email
- * is NOT caught: it makes a second company.
+ * Signup refuses a taken email or phone (an owner email counts as taken when a variant of it, a plus-tag or
+ * Gmail dots, already signed a company up: D-095) and a throwaway email domain; the same company name under a
+ * different owner mailbox is NOT caught: it makes a second company. A rerun needs a new mailbox, not a plus-tag.
  */
 
 export interface LoadOptions {
@@ -174,7 +175,7 @@ export async function loadPilot(opts: LoadOptions): Promise<LoadResult> {
     json: { companyName: opts.companyName, name: opts.ownerName ?? 'Pilot owner', email: opts.ownerEmail, password: opts.ownerPassword, locale: 'en' },
   });
   if (signup.status === 409 && (signup.body?.code === 'EMAIL_TAKEN' || signup.body?.code === 'PHONE_TAKEN')) {
-    throw new PilotLoadError('PILOT_COMPANY_EXISTS', `the owner ${opts.ownerEmail} already has an account; this run wrote nothing. If an earlier load stopped part-way, that company stays (it is harmless on staging): rerun with a new PILOT_OWNER_EMAIL and a new --company name (and a new PILOT_SM_EMAIL if that user was already created)`);
+    throw new PilotLoadError('PILOT_COMPANY_EXISTS', `the owner ${opts.ownerEmail} already has an account; this run wrote nothing. If an earlier load stopped part-way, that company stays (it is harmless on staging): rerun with a new PILOT_OWNER_EMAIL (a different mailbox: a plus-tag of the same one is taken too, D-095) and a new --company name (and a new PILOT_SM_EMAIL if that user was already created)`);
   }
   if (signup.status !== 201) throw httpFailed('POST', '/auth/signup', signup);
   let owner = signup.body.accessToken;

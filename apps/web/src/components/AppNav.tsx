@@ -86,7 +86,7 @@ export function AppNavLinks({ onNavigate }: { onNavigate?: () => void } = {}) {
         {groups.map((group) => (
           <li key={group.key}>
             {group.heading && (
-              <p className="mb-1 px-3 text-xs font-semibold uppercase tracking-wide text-white/70">{group.heading}</p>
+              <p className="mb-1 px-3 text-xs font-semibold uppercase tracking-wide text-white/90">{group.heading}</p>
             )}
             <ul className="space-y-0.5">
               {group.entries.map((entry) => (
@@ -95,9 +95,11 @@ export function AppNavLinks({ onNavigate }: { onNavigate?: () => void } = {}) {
                     to={entry.to}
                     end={entry.to === '/'}
                     onClick={onNavigate}
+                    // Darker tints, not lighter ones, on the brand gradient (M11 Task 6, checklist 02): white text on a
+                    // white/20 tint over the gradient's teal stop is 3.73:1, on black/20 it is 7.62:1 (hover 6.44:1).
                     className={({ isActive }) =>
-                      `flex min-h-11 items-center gap-3 rounded-control px-3 text-sm text-white hover:bg-white/10 ${
-                        isActive ? 'bg-white/20 font-semibold' : ''
+                      `flex min-h-11 items-center gap-3 rounded-control px-3 text-sm text-white hover:bg-black/10 ${
+                        isActive ? 'bg-black/20 font-semibold' : ''
                       }`}
                   >
                     <entry.icon aria-hidden className="h-5 w-5 shrink-0" />

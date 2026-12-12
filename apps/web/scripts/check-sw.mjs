@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 const sw = readFileSync(fileURLToPath(new URL('../dist/sw.js', import.meta.url)), 'utf8');
 const problems = [];
 // Minified or not (the bundle is unminified when NODE_ENV is not production), whitespace may differ.
-const DENYLIST = /denylist\s*:\s*\[\s*\/\^\\\/api\\\/\/\s*\]/;
+const DENYLIST = /denylist\s*:\s*\[\s*\/\^\\\/api\\\/\/\s*,\s*\/\^\\\/\\\.well-known\\\/\/\s*\]/;
 
-if (!DENYLIST.test(sw)) problems.push('navigation fallback denylist for /api/ is missing');
+if (!DENYLIST.test(sw)) problems.push('navigation fallback denylist for /api/ and /.well-known/ is missing');
 if (!sw.includes('index.html')) problems.push('index.html is not precached');
 // index.html loads it as a blocking script (the CSP allows no inline one): offline, a missing precache entry
 // would drop the Arabic direction boot (M9, checklist 10).

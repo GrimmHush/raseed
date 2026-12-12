@@ -18,6 +18,7 @@ import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/a
  */
 const LOGIN_LIMIT = 3;
 const SIGNUP_LIMIT = 2;
+const VERIFY_LIMIT = 2;
 
 const founder = {
   companyName: 'Throttle Contractors Ltd',
@@ -34,6 +35,8 @@ const LIMIT_KEYS = [
   'AUTH_SIGNUP_RATE_TTL',
   'PUBLIC_RATE_LIMIT',
   'PUBLIC_RATE_TTL',
+  'AUTH_VERIFY_RATE_LIMIT',
+  'AUTH_VERIFY_RATE_TTL',
 ] as const;
 
 describe('auth rate limiting (D-008)', () => {
@@ -51,6 +54,8 @@ describe('auth rate limiting (D-008)', () => {
     process.env.AUTH_SIGNUP_RATE_TTL = '60';
     process.env.PUBLIC_RATE_LIMIT = '3';
     process.env.PUBLIC_RATE_TTL = '60';
+    process.env.AUTH_VERIFY_RATE_LIMIT = String(VERIFY_LIMIT);
+    process.env.AUTH_VERIFY_RATE_TTL = '60';
     resetEnvCache();
     ctx = await createTestApp();
     app = ctx.app;
@@ -136,6 +141,16 @@ describe('auth rate limiting (D-008)', () => {
       .send({ ...founder, companyName: 'Too many', email: 'too-many@example.com' });
     expect(refused.status).toBe(429);
     expect(refused.body).toEqual({ code: ERROR_CODES.RATE_LIMITED });
+  });
+
+  it('throttles POST /auth/verify-email on its own bucket, leaving the login budget whole (M11 Task 4)', async () => {
+    const verify = () => request(app.getHttpServer()).post('/auth/verify-email').send({ token: 'A'.repeat(43) });
+    for (let i = 0; i < VERIFY_LIMIT; i += 1) expect((await verify()).body).toEqual({ code: ERROR_CODES.VERIFICATION_TOKEN_INVALID });
+    const refused = await verify();
+    expect(refused.status).toBe(429);
+    expect(refused.body).toEqual({ code: ERROR_CODES.RATE_LIMITED });
+    // The verify bucket is spent; login's is untouched (LOGIN_LIMIT successes still pass).
+    for (let i = 0; i < LOGIN_LIMIT; i += 1) expect((await login(founder.password)).status).toBe(200);
   });
 
   it('does not throttle POST /auth/refresh (D-008 scope)', async () => {
