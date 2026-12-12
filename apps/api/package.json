@@ -24,6 +24,7 @@
     "platform:admin": "dotenv -e ../../.env -- tsx scripts/platform-admin.ts",
     "pilot:migrate": "tsx --no-experimental-require-module scripts/migrate-pilot.ts",
     "pilot:load": "tsx scripts/load-pilot.ts",
+    "disposable:update": "tsx scripts/update-disposable-domains.ts",
     "db:release": "prisma migrate deploy && node dist/prisma/seed.js"
   },
   "prisma": {

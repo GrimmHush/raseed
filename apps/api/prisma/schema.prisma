@@ -122,6 +122,9 @@ model Company {
   /// D-050: the next company-scoped invoice number (shown as INV-000123). Read and incremented
   /// under the company lock, so two invoices never share a number.
   nextInvoiceNumber   Int      @default(1)
+  /// D-095: emailIdentityKey(signup email), written once at signup. UNIQUE, so variants of one mailbox start one
+  /// trial. NULL for companies created before the column (no backfill) and never updated afterwards.
+  signupEmailKey      String?  @unique @db.VarChar(254)
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 

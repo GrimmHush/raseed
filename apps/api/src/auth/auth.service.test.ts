@@ -67,7 +67,9 @@ function harness(txError: unknown, taken: { email?: boolean; phone?: boolean } =
 
 const base = { name: 'N', companyName: 'C', password: 'longenough-1', locale: 'en' } as const;
 const emailOnly = { ...base, email: 'a@b.co' } as SignupInput;
-const phoneOnly = { ...base, phone: '+201000000000' } as SignupInput;
+// Unreachable through the schema since D-094 (an email is required); the empty string keeps the mapping's
+// phone-only branch covered, and is neither disposable nor keyed here (the transaction is mocked).
+const phoneOnly = { ...base, email: '', phone: '+201000000000' } as SignupInput;
 const both = { ...base, email: 'a@b.co', phone: '+201000000000' } as SignupInput;
 
 const codeOf = async (p: Promise<unknown>): Promise<string> => {
@@ -118,6 +120,11 @@ describe('AuthService.signup unique-violation mapping (meta.target is null)', ()
     expect(await codeOf(service.signup(both))).toBe('PHONE_TAKEN');
   });
 
+  it('D-095: a P2002 on companies.signupEmailKey is EMAIL_TAKEN, even with a phone supplied', async () => {
+    const { service } = harness(p2002(['signupEmailKey']));
+    expect(await codeOf(service.signup(both))).toBe('EMAIL_TAKEN');
+  });
+
   it('rethrows anything that is not a P2002', async () => {
     const boom = new Error('boom');
     const { service } = harness(boom);
@@ -133,6 +140,25 @@ describe('AuthService.signup unique-violation mapping (meta.target is null)', ()
  * response is a 200 either way), so it is pinned here: it is exactly the kind of
  * thing a later refactor "fixes" back into a hard failure.
  */
+describe('AuthService.signup disposable email (D-095)', () => {
+  it('refuses a throwaway domain with 400 DISPOSABLE_EMAIL, before the breach check, the hash and any query', async () => {
+    const { service, findFirst } = harness(new Error('never reached'));
+    const isBreached = jest.fn().mockResolvedValue(false);
+    const passwords = { hash: jest.fn() };
+    Object.assign(service as unknown as Record<string, unknown>, {
+      breached: { checker: () => ({ isBreached }) },
+      passwords,
+    });
+    const e = await service.signup({ ...base, email: 'x@sub.mailinator.com' } as SignupInput).catch((err: unknown) => err);
+    expect(e).toBeInstanceOf(DomainException);
+    expect((e as DomainException).code).toBe('DISPOSABLE_EMAIL');
+    expect((e as DomainException).getStatus()).toBe(400);
+    expect(isBreached).not.toHaveBeenCalled();
+    expect(passwords.hash).not.toHaveBeenCalled();
+    expect(findFirst).not.toHaveBeenCalled();
+  });
+});
+
 describe('AuthService auth-event auditing (D-009)', () => {
   const company = { id: 'c0000000-0000-0000-0000-000000000001', name: 'C', defaultLocale: 'en', timezone: 'Africa/Nairobi' };
   const user = {
