@@ -11,6 +11,7 @@ import { discardIssue, enqueueCommand, listIssues, listMine } from '../offline/o
 import { I1, P1, localDate, referenceData, seedReference, seedSnapshot, sessionReply, unreachable } from '../test/offlineFixtures';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { MovementEntry, prefillFromCommand } from './MovementEntry';
+import { movementTags } from './movementTags';
 import { SyncIssues } from './SyncIssues';
 
 /** Yesterday, in the company's day, at a set instant: Edit and retry must keep it exactly (B3). */
@@ -124,6 +125,29 @@ describe('SyncIssues (D-046, Task 7)', () => {
     expect(queued!.type).toBe('ISSUE');
     expect(queued!.payload).toMatchObject({ projectId: P1, itemId: I1, qty: '3', occurredAt: AT });
     expect(await screen.findByText('No sync issues.')).toBeInTheDocument();
+  });
+
+  it('Edit and retry never takes on the block, floor or element remembered from this user\'s last issue (M12 Task 8)', async () => {
+    // Remembered tags fill a new entry only: a retried command is the refused entry, and must not gain tags it never had.
+    movementTags.write('u', P1, { block: 'Block A', floor: '3', element: 'Slab' });
+    await seedReference();
+    await seedIssue();
+    await openOffline();
+    const u = userEvent.setup();
+    await u.click(within(await issueCard()).getByRole('link', { name: 'Edit and retry' }));
+    expect(await screen.findByLabelText(/^Quantity/)).toHaveValue('8');
+    // The lists have been read (the tag fields show), so a restore would have run by now.
+    await screen.findByLabelText('Floor');
+    expect(screen.getByLabelText('Block')).toHaveValue('');
+    expect(screen.getByLabelText('Floor')).toHaveValue('');
+    expect(screen.getByLabelText('Element')).toHaveValue('');
+    fireEvent.change(screen.getByLabelText(/^Quantity/), { target: { value: '3' } });
+    await u.click(screen.getByRole('button', { name: 'Save and retry' }));
+    expect(await screen.findByText('Queued again. It will sync as soon as it can.')).toBeInTheDocument();
+    const [queued] = await listMine('u');
+    expect(queued!.payload).not.toHaveProperty('block');
+    expect(queued!.payload).not.toHaveProperty('floor');
+    expect(queued!.payload).not.toHaveProperty('element');
   });
 
   it('shows the added-negative refusal (a back-dated entry would leave a later movement short) in words, not ids', async () => {
