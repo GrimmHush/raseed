@@ -22,13 +22,13 @@ function Preview() {
     <div aria-hidden className="rounded-t-card bg-white p-3.5 text-ink shadow-raised">
       <div className="grid grid-cols-3 gap-2">
         {tiles.map(([label, figure]) => (
-          <div key={label} className="rounded-control bg-surface p-2.5 text-[11px] text-ink-subtle">
+          <div key={label} className="rounded-control bg-surface p-2.5 text-xs text-ink-subtle">
             {t(`preview.${label}`)}
-            <b className="mt-1 block whitespace-nowrap text-[15px] text-ink">{figure}</b>
+            <b className="mt-1 block whitespace-nowrap text-base text-ink">{figure}</b>
           </div>
         ))}
       </div>
-      <div className="mb-1 mt-3 text-[11px] text-ink-subtle">{t('preview.byProject')}</div>
+      <div className="mb-1 mt-3 text-xs text-ink-subtle">{t('preview.byProject')}</div>
       {BARS.map((bar) => (
         <div key={bar.width} className={`my-1.5 h-2 rounded-full ${bar.width} ${bar.color}`} />
       ))}
@@ -42,15 +42,15 @@ export function LandingHero() {
     <section className="bg-brand-gradient text-white">
       <div className="mx-auto grid max-w-6xl items-end gap-9 px-4 pt-12 sm:px-6 md:grid-cols-[1.05fr_1fr] md:pt-16">
         <div className="pb-2 md:pb-12">
-          <h1 className="mb-4 text-3xl font-bold leading-tight sm:text-4xl lg:text-[40px]">{t('hero.title')}</h1>
-          <p className="mb-6 text-base leading-relaxed text-white/90 sm:text-[17px]">{t('hero.body')}</p>
+          <h1 className="mb-4 text-3xl font-bold leading-tight sm:text-4xl">{t('hero.title')}</h1>
+          <p className="mb-6 text-base leading-relaxed text-white/90 sm:text-lg">{t('hero.body')}</p>
           <Link
             to="/signup"
-            className="inline-block rounded-control bg-white px-5 py-3 text-[15px] font-semibold text-brand-700 transition hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-brand-700"
+            className="inline-block rounded-control bg-white px-5 py-3 text-base font-semibold text-brand-700 transition hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-brand-700"
           >
             {t('hero.cta')}
           </Link>
-          <p className="mt-2.5 text-[13px] text-white/90">{t('hero.small')}</p>
+          <p className="mt-2.5 text-sm text-white/90">{t('hero.small')}</p>
         </div>
         <Preview />
       </div>
