@@ -13,17 +13,17 @@
     "lint": "eslint --max-warnings 0 src"
   },
   "dependencies": {
-    "@fontsource/ibm-plex-sans": "5.1.1",
-    "@fontsource/ibm-plex-sans-arabic": "5.1.1",
+    "@fontsource/ibm-plex-sans": "5.3.1",
+    "@fontsource/ibm-plex-sans-arabic": "5.3.1",
     "@raseed/shared": "workspace:*",
     "@sentry/react": "11.26.0",
     "dexie": "4.4.7",
-    "i18next": "24.2.0",
-    "lucide-react": "1.87.0",
+    "i18next": "24.2.3",
+    "lucide-react": "1.89.0",
     "qrcode": "1.5.4",
     "react": "18.3.1",
     "react-dom": "18.3.1",
-    "react-i18next": "15.2.0",
+    "react-i18next": "15.7.4",
     "react-router-dom": "7.18.7"
   },
   "devDependencies": {
