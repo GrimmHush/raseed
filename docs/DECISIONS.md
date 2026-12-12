@@ -7,6 +7,46 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-095 — One trial per mailbox: address variants count as one, and throwaway domains are refused at signup (M11 follow-up)
+
+**Date:** 2026-12-12
+**Status:** Decided by the owner. Built on `m11-signup-ci-guardrails`. Signup only.
+
+**Context.** D-094 requires an email at signup, and M11 gives 3 days until it is verified (7 after). One person could still
+farm trials: a Gmail account receives `name+1@gmail.com`, `n.a.m.e@gmail.com` and `name@googlemail.com` alike, and throwaway
+inbox services hand out verifiable addresses for free.
+
+**Decision.**
+- **Address variants are one address at signup.** `emailIdentityKey` (`packages/shared`) lowercases and trims, drops the local
+  part from its first `+` on every domain, and for `gmail.com` and `googlemail.com` also drops every `.` and keys the domain as
+  `gmail.com`. A local part the rules would empty is kept as typed. Signup writes the key to the new
+  `companies."signupEmailKey"` (VARCHAR(254), NULL, UNIQUE); the UNIQUE constraint is the gate, so two racing signups cannot both
+  win. A violation is the same 409 `EMAIL_TAKEN` as a literal duplicate and says nothing else. The literal pre-check and the
+  hash-before-precheck timing are unchanged, and no cross-tenant call site is added (still seven).
+- **No backfill (owner's ruling).** Existing companies keep NULL (UNIQUE allows many). Production already has a synthetic
+  tenant whose owner is a plus-address of another owner's mailbox, so keying old rows could collide and fail the deploy.
+- **The key is on the company and never changes.** Changing or nulling the owner's email later does not free it, and staff a
+  manager creates are not keyed.
+- **Throwaway domains are refused.** A domain, or any parent of it (`x.mailinator.com`), on the vendored CC0
+  [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains) list is refused with the new
+  code `DISPOSABLE_EMAIL`, HTTP 400 (as `PASSWORD_BREACHED`, a server-side check on one field; 422 stays for zod-shaped
+  `details.fields`). It is checked first, before the breach check and the hash: it is about the domain, not about an account,
+  so answering early reveals nothing. The web shows "Temporary email addresses can't be used. Enter an email you will keep."
+  (ar: "لا يمكن استخدام بريد إلكتروني مؤقت. أدخل بريداً دائماً.") under the email field.
+- **The list** is `apps/api/src/auth/disposable-domains.generated.ts`, a generated TS module so the build carries it with no
+  copy step (11,098 entries, fetched 2026-12-12). `pnpm --filter @raseed/api disposable:update` regenerates it: every line must
+  be a plain domain, or nothing is written. Refresh quarterly and review the diff (checklist 24).
+
+**Consequences.**
+- Owners of companies from before this change can reuse a variant of their address once, because their company has no key. That is accepted.
+- **Cost if wrong:** a real person who runs two companies from plus-addresses of one Gmail is refused the second. They can
+  sign it up with another address. A legitimate provider that appears on the list is refused until the list is fixed upstream
+  or the domain is removed by hand from the generated file, with a note here.
+- The full export's Company sheet now carries `signupEmailKey` (that sheet exports every scalar column). It is derived from
+  the owner's own email, which the Users sheet already holds.
+
+---
+
 ## D-094 — The owner who signs a company up must give an email (M11 follow-up; supersedes Ruling M11-c and the M0 "email or phone" signup rule)
 
 **Date:** 2026-12-12

@@ -20,7 +20,7 @@ f7f592d..m11-signup-ci-guardrails` lists them.
 
 M11 closes audit gaps 9, 14, 15 and 24 in `docs/raseed-checklists/00-AUDIT.md`, plus the platform admin-maintenance
 CLI that M10 promised. The plan is `docs/superpowers/plans/2026-12-11-m11-signup-ci-guardrails.md`; the decisions are
-D-090 to D-093.
+D-090 to D-093, with the owner's follow-ups D-094 and D-095.
 
 ## What M11 built
 
@@ -63,6 +63,12 @@ The missing-email error is the new code `EMAIL_REQUIRED`. Manager-created staff 
 `EMAIL_NOT_SET` and the banner line stay for owners from before this change; their tests null the email after an email signup.
 This supersedes M11-c.
 
+**Owner decision after the build (D-095, 2026-12-12):** one trial per mailbox. Signup keys the owner email
+(`emailIdentityKey`: plus-tag dropped on every domain, Gmail dots dropped, googlemail.com folded into gmail.com) into the new
+UNIQUE `companies."signupEmailKey"`, and a variant of a taken mailbox is the same 409 `EMAIL_TAKEN`. Throwaway domains on the
+vendored CC0 disposable-email-domains list (and their subdomains) are refused with 400 `DISPOSABLE_EMAIL`, shown under the
+email field. No backfill: companies from before the change keep a NULL key, so their owners can reuse a variant once.
+
 **Execution rulings (ledger):**
 
 - **Ruling P1** (plan): a resend for a user with no email answers 409 with the new code `EMAIL_NOT_SET`, an explicit code rather than a reused schema code. *Cost:* one extra error code.
@@ -92,6 +98,10 @@ This supersedes M11-c.
    - **The migration backfills `users."emailVerifiedAt"`** for every existing user with an email, so existing customers and the
      synthetic check are unaffected. Existing trials keep their end dates.
    - **`pilot:load` companies** now start with 3 days and get a verification email (R5).
+   - **A second migration, `20261212110000_m11_signup_email_key` (D-095),** adds the nullable UNIQUE
+     `companies."signupEmailKey"`. It writes no rows (no backfill), so it cannot collide on existing data. No grant changes.
+     From the release on, a plus-tag or Gmail-dot variant of an existing new-style owner email is refused at signup, and
+     throwaway email domains are refused. A rerun of `pilot:load` needs a different mailbox, not a plus-tag.
    - **One visible change:** the active and hovered sidebar item now darkens instead of lightening. It is a contrast fix
      (Task 6).
 
@@ -105,7 +115,9 @@ This supersedes M11-c.
 
 ## Known gaps
 
-- **No CAPTCHA (M11-b).** Scripted signups are limited by the per-IP throttle and the 3-day window only.
+- **No CAPTCHA (M11-b).** Scripted signups are limited by the per-IP throttle, the 3-day window, one trial per mailbox
+  and the throwaway-domain list (D-095). Custom-domain mailboxes (catch-all) still give a farmer unlimited addresses.
+- **The disposable-domain list goes stale.** It is refreshed by hand each quarter (`disposable:update`, checklist 24).
 - **zod 3 advisory ignored until zod 4 (gap 26)**, with GHSA-mrhx-c7xc-m3w5 as the one ignored high. A cheap length check
   before zod on `/sync/commands` (2 MB body) would cut its authenticated worst case, and is not done (D-092).
 - **The `unzipper` override under `exceljs` must be removed when `exceljs` changes** (D-092). Also left: `@types/multer`

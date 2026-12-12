@@ -114,10 +114,11 @@ any `pilot:load` against production: the loader refuses an un-enrolled admin unl
 which only the staging scripts set.
 
 **M11, signup and CI guardrails: BUILT on branch `m11-signup-ci-guardrails` (off master `f7f592d`, the M10 release), not merged or
-released** (decisions D-090 to D-093; the record, with every ruling, is `docs/M11-CLOSEOUT.md`). Gaps 9, 14, 15 and 24 are closed.
+released** (decisions D-090 to D-095; the record, with every ruling, is `docs/M11-CLOSEOUT.md`). Gaps 9, 14, 15 and 24 are closed.
 1. **Gap 9:** an unverified signup gets a 3-day trial; verifying the email (a 48-hour single-use link) restores creation + 7 days.
    No CAPTCHA (Ruling M11-b; revisit if the platform console shows farming). Signup requires an email (D-094, which
-   superseded M11-c); only owners who signed up phone-only before that keep 3 days. `email_verification_tokens` is a tenant table. `/me` carries `emailVerified` and `trialVerification`.
+   superseded M11-c); only owners who signed up phone-only before that keep 3 days. One trial per mailbox: plus-tag and Gmail-dot variants are `EMAIL_TAKEN` via the UNIQUE
+   `companies."signupEmailKey"` (no backfill), and throwaway domains are `DISPOSABLE_EMAIL` (D-095). `email_verification_tokens` is a tenant table. `/me` carries `emailVerified` and `trialVerification`.
    The signup owner is the earliest MANAGEMENT user (D-090).
 2. **Gap 14:** `e2e/a11y.spec.ts`, axe over 11 screens in en and ar, plus a guard for text on the brand gradient.
 3. **Gap 15:** `pnpm audit --prod --audit-level high` in `ci.yml` (zod GHSA-mrhx-c7xc-m3w5 ignored until zod 4), gitleaks in
@@ -131,7 +132,7 @@ released** (decisions D-090 to D-093; the record, with every ruling, is `docs/M1
 **Releasing M11 (owner):** merge the PR, then `git push origin origin/master:release`. **Two new environment variables,
 both optional with defaults:** `AUTH_VERIFY_RATE_LIMIT` and `AUTH_VERIFY_RATE_TTL` (10 per 60 s; in `.env.example` and
 `docs/DEPLOY-RAILWAY.md`), so nothing needs setting. The migration `20261212100000_m11_email_verification` backfills
-`users."emailVerifiedAt"` for every existing user with an email, so existing customers and the synthetic check are unaffected, and existing trials keep their end dates. `pilot:load`
+`users."emailVerifiedAt"` for every existing user with an email, so existing customers and the synthetic check are unaffected, and existing trials keep their end dates. The migration `20261212110000_m11_signup_email_key` adds a nullable UNIQUE column and writes no rows (D-095). `pilot:load`
 companies now start with 3 days and get a verification email. The active and hovered sidebar item now darkens instead of
 lightening (a contrast fix). The first PR CI run is the first real run of `secrets.yml`, the audit gate and the a11y spec.
 
