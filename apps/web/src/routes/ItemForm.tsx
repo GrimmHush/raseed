@@ -79,7 +79,7 @@ export function ItemForm() {
 
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-2xl space-y-6 p-4 sm:p-6">
+      <main id="main" className="mx-auto w-full max-w-2xl space-y-6 p-4 sm:p-6">
         <PageHeader title={t(id ? 'catalog:form.editTitle' : 'catalog:form.addTitle')} />
         {loadError && (
           <div className="space-y-2">

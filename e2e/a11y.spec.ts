@@ -42,8 +42,8 @@ import arTransfers from '../apps/web/src/locales/ar/transfers.json' with { type:
 // dialog open, the item picker with results, a report with its table, the dashboard with its chart, the item card
 // with a voided row, "needs a connection" offline), in English and Arabic, against the built bundle. A screen fails
 // on any `serious` or `critical` violation of WCAG 2.0/2.1/2.2 A and AA (tags below), and on any violation of the
-// two best-practice heading rules in HEADING_RULES (M12 ruling R2: one h1 per screen, no skipped levels), whose axe
-// impact is only `moderate`. The full axe result is attached to every scan, passing or not.
+// best-practice rules in BEST_PRACTICE_RULES, whose axe impact is only `moderate`: the two heading rules (M12 ruling
+// R2: one h1 per screen, no skipped levels) and `skip-link` (the shell's skip link must name an element by its href). The full axe result is attached to every scan, passing or not.
 //
 // Every screen is visited three ways (visit() below):
 //  - at the desktop size, after proving it is the screen it names (the URL, its own h1, and one element that only
@@ -76,7 +76,7 @@ import arTransfers from '../apps/web/src/locales/ar/transfers.json' with { type:
 const ORIGIN = 'http://localhost:5173';
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa'];
 /** Best-practice rules (no WCAG tag) run on top of TAGS, and blocking at any impact. */
-const HEADING_RULES = ['heading-order', 'page-has-heading-one'];
+const BEST_PRACTICE_RULES = ['heading-order', 'page-has-heading-one', 'skip-link'];
 const DESKTOP = { width: 1280, height: 720 };
 const PHONE = { width: 320, height: 640 };
 /** The WCAG 1.4.12 text-spacing values (Understanding SC 1.4.12), applied over everything. */
@@ -235,7 +235,7 @@ async function outOfView(page: Page, nodes: { id: string; target: string; why: s
 async function axe(page: Page, screen: string, { gradient = true, phone = false }: { gradient?: boolean; phone?: boolean } = {}): Promise<void> {
   // options() before withTags(): options() replaces the whole option object, withTags() adds runOnly to it.
   const results = await new AxeBuilder({ page })
-    .options({ rules: Object.fromEntries(HEADING_RULES.map((id) => [id, { enabled: true }])) })
+    .options({ rules: Object.fromEntries(BEST_PRACTICE_RULES.map((id) => [id, { enabled: true }])) })
     .withTags(TAGS)
     .analyze();
   await test.info().attach(`axe-${screen}.json`, { body: JSON.stringify(results, null, 2), contentType: 'application/json' });
@@ -244,11 +244,12 @@ async function axe(page: Page, screen: string, { gradient = true, phone = false 
     .filter((r) => r.id === 'color-contrast')
     .reduce((sum, r) => sum + r.nodes.length, 0);
   test.info().annotations.push({ type: 'color-contrast judged', description: `${screen}: ${judged}` });
-  // The heading rules must really have run (a silently dropped rule would pass every screen).
+  // The best-practice rules must really have run (a silently dropped rule would pass every screen); `skip-link` is
+  // inapplicable, which counts as run, on a screen with no skip link (outside the shell).
   const ran = new Set([...results.passes, ...results.violations, ...results.incomplete, ...results.inapplicable].map((r) => r.id));
-  expect(HEADING_RULES.filter((id) => !ran.has(id)), `${screen}: heading rules that did not run`).toEqual([]);
+  expect(BEST_PRACTICE_RULES.filter((id) => !ran.has(id)), `${screen}: best-practice rules that did not run`).toEqual([]);
   const blocking = results.violations
-    .filter((v) => v.impact === 'serious' || v.impact === 'critical' || HEADING_RULES.includes(v.id))
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical' || BEST_PRACTICE_RULES.includes(v.id))
     .map((v) => ({ id: v.id, impact: v.impact, help: v.help, targets: v.nodes.map((n) => n.target.join(' ')) }));
   verdict(`${screen}: serious or critical axe violations`, blocking);
   const why = (n: { any: { data: unknown; id: string }[]; all: { data: unknown; id: string }[]; none: { data: unknown; id: string }[] }) =>

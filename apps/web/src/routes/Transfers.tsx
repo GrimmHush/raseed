@@ -126,7 +126,7 @@ export function Transfers() {
 
   return (
     <AppShell>
-      <main aria-busy={loading || undefined} className="mx-auto w-full max-w-3xl space-y-5 p-4 sm:p-6">
+      <main id="main" aria-busy={loading || undefined} className="mx-auto w-full max-w-3xl space-y-5 p-4 sm:p-6">
         <PageHeader
           title={offline ? t('offline:transfers.title') : t('transfers:title')}
           actions={canDispatch && !offline && (

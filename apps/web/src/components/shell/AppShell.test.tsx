@@ -27,7 +27,7 @@ function renderShell(role: string, entry = '/', homeProjectId: string | null = n
   return render(
     <MemoryRouter initialEntries={[entry]}>
       <HomeProjectProvider>
-        <AppShell><main>Page body</main></AppShell>
+        <AppShell><main id="main">Page body</main></AppShell>
       </HomeProjectProvider>
     </MemoryRouter>,
   );
@@ -44,10 +44,10 @@ function FirstCommitProbe() {
 }
 // Two component types, as two route files are: the same type at the same place would be kept, not remounted.
 function ScreenA() {
-  return <AppShell><main><FirstCommitProbe /><Link to="/b">Go /b</Link></main></AppShell>;
+  return <AppShell><main id="main"><FirstCommitProbe /><Link to="/b">Go /b</Link></main></AppShell>;
 }
 function ScreenB() {
-  return <AppShell><main><FirstCommitProbe /><Link to="/a">Go /a</Link></main></AppShell>;
+  return <AppShell><main id="main"><FirstCommitProbe /><Link to="/a">Go /a</Link></main></AppShell>;
 }
 function renderTwoRoutes() {
   return render(
@@ -109,7 +109,7 @@ describe('AppShell', () => {
     signInAs('STOREKEEPER', P1);
     const view = render(
       <MemoryRouter>
-        <HomeProjectProvider><AppShell><main>Page body</main></AppShell></HomeProjectProvider>
+        <HomeProjectProvider><AppShell><main id="main">Page body</main></AppShell></HomeProjectProvider>
       </MemoryRouter>,
     );
     expect(await screen.findByTestId('project-chip')).toHaveTextContent('Westlands');
@@ -117,7 +117,7 @@ describe('AppShell', () => {
     signInAs('STOREKEEPER', P1, 'u2');
     view.rerender(
       <MemoryRouter>
-        <HomeProjectProvider><AppShell><main>Page body</main></AppShell></HomeProjectProvider>
+        <HomeProjectProvider><AppShell><main id="main">Page body</main></AppShell></HomeProjectProvider>
       </MemoryRouter>,
     );
     expect(screen.queryByTestId('project-chip')).not.toBeInTheDocument();
@@ -141,7 +141,7 @@ describe('AppShell', () => {
     signInAs('STOREKEEPER', P1, 'u', false);
     render(
       <MemoryRouter>
-        <HomeProjectProvider><AppShell><main>Page body</main></AppShell></HomeProjectProvider>
+        <HomeProjectProvider><AppShell><main id="main">Page body</main></AppShell></HomeProjectProvider>
       </MemoryRouter>,
     );
     await tick();
@@ -237,6 +237,14 @@ describe('AppShell', () => {
     const main = screen.getByRole('main');
     expect(main).toHaveFocus();
     expect(main).toHaveAttribute('tabindex', '-1');
+  });
+
+  // The href must name an element, not only work through the click handler: Lighthouse and axe's skip-link rule
+  // resolve the fragment, and so does any activation that does not fire click (a new tab, before hydration).
+  it('skip link names an element', () => {
+    renderShell('MANAGEMENT');
+    const skip = screen.getByRole('link', { name: 'Skip to main content' });
+    expect(document.querySelector(skip.getAttribute('href')!)).toBe(screen.getByRole('main'));
   });
 
   it('closes the drawer on a backdrop click', () => {

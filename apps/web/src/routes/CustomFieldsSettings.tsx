@@ -66,7 +66,7 @@ export function CustomFieldsSettings() {
   return (
     <>
       <AppShell>
-      <main className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6">
+      <main id="main" className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6">
         <PageHeader title={t('settings:customFields.title')} subtitle={t('settings:customFields.intro')} />
         <ReadOnlyReason />
         {loadError && (

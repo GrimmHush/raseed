@@ -68,7 +68,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     setDrawerOpen(false);
   }, [location.pathname]);
 
-  // The route's <main> has no id of its own: the skip link focuses it from script (tabIndex -1 makes it focusable)
+  // Every route's <main> carries id="main" (skipLinkTarget.test.ts), so the href names it for Lighthouse, axe and any
+  // activation that does not fire click. A click still focuses it from script (tabIndex -1 makes it focusable)
   // rather than following #main, which would push a history entry through the router.
   function skipToMain(event: MouseEvent<HTMLAnchorElement>) {
     const main = contentRef.current?.querySelector('main');

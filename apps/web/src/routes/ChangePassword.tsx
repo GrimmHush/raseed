@@ -49,7 +49,7 @@ export function ChangePassword() {
   }
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-6">
+      <main id="main" className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-6">
         <PageHeader title={t('auth:changePassword.title')} subtitle={t('auth:changePassword.signsOut')} />
         <Card>{form}</Card>
       </main>

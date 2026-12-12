@@ -56,7 +56,7 @@ export function Assets() {
   const loading = assets === null && loadError === null;
   return (
     <AppShell>
-      <main aria-busy={loading || undefined} className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <main id="main" aria-busy={loading || undefined} className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <PageHeader
           title={t('assets:title')}
           subtitle={t('assets:intro')}

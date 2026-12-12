@@ -595,7 +595,7 @@ export function Billing() {
 function Shell({ title, children }: { title: string; children: ReactNode }) {
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-4xl space-y-6 p-4 sm:p-6">
+      <main id="main" className="mx-auto w-full max-w-4xl space-y-6 p-4 sm:p-6">
         <PageHeader title={title} />
         {children}
       </main>

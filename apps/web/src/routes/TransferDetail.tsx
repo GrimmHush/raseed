@@ -97,7 +97,7 @@ export function TransferDetail() {
 
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-3xl space-y-5 p-4 sm:p-6">
+      <main id="main" className="mx-auto w-full max-w-3xl space-y-5 p-4 sm:p-6">
         <Link to="/transfers" className="inline-block min-h-11 py-2.5 text-sm font-semibold text-brand-700 underline">{t('transfers:detail.back')}</Link>
         {loadError && (
           <div className="space-y-2">
