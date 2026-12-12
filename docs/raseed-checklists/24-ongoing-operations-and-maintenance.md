@@ -28,6 +28,7 @@
 - [ ] Full accessibility and security scans re-run
 - [ ] Help center and in-app guides updated for new features
 - [ ] Translation review of new strings by a native Arabic speaker
+- [ ] Refresh the disposable-email-domain list: `pnpm --filter @raseed/api disposable:update`, review the diff (a real provider appearing in it is a reason to stop), commit `apps/api/src/auth/disposable-domains.generated.ts` (D-095)
 
 ## Yearly
 - [ ] Legal documents and subprocessor list reviewed
