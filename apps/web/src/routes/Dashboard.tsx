@@ -44,16 +44,12 @@ export function Dashboard() {
   const money = (v: string) => formatMoney(v, locale);
   const dash = '—';
   const rowsOf = (list: DashboardMover[]) =>
-    list.map((m) => {
-      const name = displayName(m, locale);
-      return {
-        id: m.itemId,
-        label: name,
-        value: m.issuedQty,
-        display: `${formatQty(m.issuedQty, locale)} ${m.unit}`,
-        ariaLabel: `${name}: ${formatQty(m.issuedQty, locale)} ${m.unit}`,
-      };
-    });
+    list.map((m) => ({
+      id: m.itemId,
+      label: displayName(m, locale),
+      value: m.issuedQty,
+      display: `${formatQty(m.issuedQty, locale)} ${m.unit}`,
+    }));
   const dir = locale === 'ar' ? 'rtl' : 'ltr';
 
   const tiles: { key: string; value: string; to?: string; tone?: 'default' | 'danger' }[] = [
@@ -99,7 +95,13 @@ export function Dashboard() {
               {(['topMovers', 'bottomMovers'] as const).map((k) => (
                 <Card key={k} title={t(`common:dashboard.${k}`)}>
                   <p className="mb-3 text-xs text-ink-muted">{t('common:dashboard.moversCaption', { days: formatInt(DASHBOARD_MOVER_DAYS, locale) })}</p>
-                  <BarChart rows={rowsOf(data[k])} dir={dir} emptyText={t('common:dashboard.noMovers')} />
+                  <BarChart
+                    rows={rowsOf(data[k])}
+                    dir={dir}
+                    caption={t(`common:dashboard.${k}`)}
+                    headers={{ item: t('common:dashboard.chartItem'), value: t('common:dashboard.chartIssued') }}
+                    emptyText={t('common:dashboard.noMovers')}
+                  />
                 </Card>
               ))}
             </div>

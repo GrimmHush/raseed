@@ -14,6 +14,7 @@ import { isolateName } from '../components/isolateName';
 import { TemporaryPasswordDialog } from '../components/TemporaryPasswordDialog';
 import { UserRow, type UserChanges } from '../components/UserRow';
 import { Alert } from '../components/ui/Alert';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -100,6 +101,8 @@ export function Users() {
   const seats = data?.seats ?? null;
   const seatsFull = seats !== null && seats.used >= seats.total;
   const selected = projects?.find((p) => p.id === projectId);
+  // The first fetch is in flight: the list says so, and its region is busy (an error ends it too).
+  const loading = data === null && loadError === null;
 
   function closePasswordDialog() {
     // In this order, and synchronously: focus() on an element inside an inert subtree is ignored,
@@ -168,7 +171,7 @@ export function Users() {
     <>
       <AppShell>
         <div ref={pageRef}>
-        <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+        <main aria-busy={loading || undefined} className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
           <PageHeader title={t('settings:users.title')} />
 
           {loadError && (
@@ -185,6 +188,7 @@ export function Users() {
             </p>
           )}
 
+          {loading && <LoadingStatus />}
           {((projects && projects.length > 0) || data) && (
             <Card className="space-y-3">
               {projects && projects.length > 0 && (

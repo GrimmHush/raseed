@@ -13,7 +13,8 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
-import { TABLE, TABLE_WRAP, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
+import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
+import { TableWrap } from '../components/ui/TableWrap';
 
 /**
  * One asset with its full history, newest first as the server orders it (D-028). A stores manager may
@@ -157,8 +158,9 @@ export function AssetDetail() {
             <Card title={t('assets:history')}>
               {asset.assignments.length === 0 && <EmptyState title={t('assets:noHistory')} />}
               {asset.assignments.length > 0 && (
-                <div className={TABLE_WRAP}>
+                <TableWrap label={t('assets:history')}>
                   <table className={TABLE}>
+                    <caption className="sr-only">{t('assets:history')}</caption>
                     <thead>
                       <tr>
                         <th scope="col" className={TH}>{t('assets:issued')}</th>
@@ -202,7 +204,7 @@ export function AssetDetail() {
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </TableWrap>
               )}
             </Card>
             {editing && (

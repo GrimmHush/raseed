@@ -17,7 +17,8 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { PageHeader } from '../components/ui/PageHeader';
-import { TABLE, TABLE_WRAP, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
+import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
+import { TableWrap } from '../components/ui/TableWrap';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { isNetworkFailure, transferFromCache, useCacheRead } from '../offline/cache';
@@ -180,8 +181,9 @@ function LinesTable({ view, locale }: { view: TransferView; locale: LocaleValue 
   const { t } = useTranslation('transfers');
   return (
     <Card title={t('detail.lines')}>
-      <div className={TABLE_WRAP}>
+      <TableWrap label={t('detail.lines')}>
         <table className={TABLE}>
+          <caption className="sr-only">{t('detail.lines')}</caption>
           <thead>
             <tr>
               <th scope="col" className={TH}>{t('detail.item')}</th>
@@ -195,7 +197,7 @@ function LinesTable({ view, locale }: { view: TransferView; locale: LocaleValue 
             {view.lines.map((line) => <LineRow key={line.id} line={line} locale={locale} />)}
           </tbody>
         </table>
-      </div>
+      </TableWrap>
     </Card>
   );
 }

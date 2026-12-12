@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
@@ -53,6 +53,26 @@ describe('Catalog', () => {
     open('STORES_MANAGER', { '/catalog/items': MIXED });
     await screen.findByRole('link', { name: 'Item card for CEM-01' });
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
+  it('shows a loading status until the first page arrives', async () => {
+    let arrive: () => void = () => undefined;
+    const mock = open('STORES_MANAGER', { '/catalog/items': () => new Promise((resolve) => { arrive = () => resolve(MIXED); }) });
+    // Once the page is asked for (only then is there a request to answer).
+    await waitFor(() => expect(callsTo(mock, '/catalog/items')).toHaveLength(1));
+    expect(screen.getByRole('status')).toHaveTextContent(/^Loading$/);
+    expect(screen.getByRole('main')).toHaveAttribute('aria-busy', 'true');
+    arrive();
+    await screen.findByRole('link', { name: 'Item card for CEM-01' });
+    expect(screen.queryByText('Loading')).toBeNull();
+    expect(screen.getByRole('main')).not.toHaveAttribute('aria-busy');
+  });
+
+  it('a failed first page ends the loading status', async () => {
+    open('STORES_MANAGER', { '/catalog/items': reply(500, { code: 'INTERNAL' }) });
+    await screen.findByRole('alert');
+    expect(screen.queryByText('Loading')).toBeNull();
+    expect(screen.getByRole('main')).not.toHaveAttribute('aria-busy');
   });
 
   it.each(['STOREKEEPER', 'ACCOUNTANT', 'STORES_MANAGER'])('links every item to its card for %s', async (role) => {

@@ -72,7 +72,7 @@ describe('Reports', () => {
 
   it('has one page heading', async () => {
     open('STORES_MANAGER', null, { '/reports/STOCK_ON_HAND': reply(200, result()) });
-    await screen.findByRole('region', { name: /Stock on hand/ });
+    await screen.findByRole('table', { name: /Stock on hand/ });
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 

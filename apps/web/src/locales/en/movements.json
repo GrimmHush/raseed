@@ -171,6 +171,7 @@
     "voidProposal": "Void this movement.",
     "field": "Field",
     "original": "Original",
+    "comparison": "Original and proposed values",
     "proposed": "Proposed",
     "fields": { "qty": "Quantity", "unitPrice": "Unit price", "date": "Date", "direction": "Direction" },
     "direction": { "IN": "In", "OUT": "Out" },

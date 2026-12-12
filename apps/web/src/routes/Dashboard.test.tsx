@@ -168,14 +168,16 @@ describe('Dashboard', () => {
     expect(screen.queryByTestId('provisional-badge')).toBeNull();
   });
 
-  it('draws one labelled bar per item, in the viewer language with fallback, Western digits', async () => {
+  it('draws one bar per item and a table of the values, in the viewer language with fallback, Western digits', async () => {
     signIn('MANAGEMENT', 'ar');
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
     const bars = await screen.findAllByTestId('bar');
     expect(bars).toHaveLength(3);
-    expect(screen.getByRole('img', { name: 'إسمنت: 120 bag' })).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'Sand: 30 bag' })).toBeInTheDocument();
-    expect(screen.getByText('120 bag')).toBeInTheDocument();
+    const table = screen.getByRole('table', { name: 'الأصناف الأكثر طلباً' });
+    const cement = within(table).getByRole('rowheader', { name: 'إسمنت' }).closest('tr')!;
+    expect(within(cement).getByRole('cell')).toHaveTextContent(/^120 bag$/);
+    const sand = within(table).getByRole('rowheader', { name: 'Sand' }).closest('tr')!;
+    expect(within(sand).getByRole('cell')).toHaveTextContent(/^30 bag$/);
     expect(document.body.textContent).not.toMatch(/[٠-٩]/);
   });
 
@@ -193,6 +195,6 @@ describe('Dashboard', () => {
     bars = await screen.findAllByTestId('bar');
     expect(bars[0]).toHaveAttribute('x', '0%');
     expect(bars[1]).toHaveAttribute('x', '75%');
-    expect(within(bars[1]!.closest('li')!).getByText('30 bag')).toBeInTheDocument();
+    expect(within(bars[1]!.closest('tr')!).getByText('30 bag')).toBeInTheDocument();
   });
 });

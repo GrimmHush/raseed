@@ -26,7 +26,8 @@ import { useDownload } from '../useDownload';
 import { Alert } from '../ui/Alert';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
-import { TABLE, TABLE_WRAP, TD, TH } from '../ui/table';
+import { TABLE, TD, TH } from '../ui/table';
+import { TableWrap } from '../ui/TableWrap';
 
 /**
  * A template column key in the reader's language: the template's label, else the company's custom
@@ -248,8 +249,9 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
       {errors > 0 && !committed && <p className="text-sm text-ink-muted">{t('preview.hasErrors')}</p>}
 
       {issues.length > 0 && (
-        <div className={TABLE_WRAP}>
+        <TableWrap label={t('preview.issuesTable')}>
           <table className={TABLE}>
+            <caption className="sr-only">{t('preview.issuesTable')}</caption>
             <thead>
               <tr>
                 <th scope="col" className={TH}>{t('preview.severity')}</th>
@@ -279,7 +281,7 @@ export function ImportPreview({ initial, customFields, onSettled }: ImportPrevie
               })}
             </tbody>
           </table>
-        </div>
+        </TableWrap>
       )}
 
       <div className="flex flex-wrap items-center gap-3">

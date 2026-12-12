@@ -4,6 +4,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { useApi } from '../api/queries';
 import { clearKnown, ownerKey, readKnown, subscribeKnown, writeKnown } from '../auth/alertStore';
 import { useAuth } from '../auth/AuthProvider';
+import { useAnnounce } from './ui/LiveAnnouncer';
 
 /** For tests: forget the last known total. */
 export function resetAlertBannerStore() {
@@ -26,6 +27,16 @@ export function AlertBanner() {
   const [failed, setFailed] = useState(false);
   const latest = useRef(0);
   const signedIn = owner !== null;
+  const announce = useAnnounce();
+
+  // A rise in the count is said once. The baseline is the count at mount (carried over in the store
+  // when the shell remounts on navigation), so neither the first read nor a remount speaks, nor a fall.
+  const lastTotal = useRef(total);
+  useEffect(() => {
+    const before = lastTotal.current;
+    lastTotal.current = total;
+    if (before !== null && total !== null && total > before) announce(t('banner', { count: total }));
+  }, [announce, t, total]);
 
   useEffect(() => {
     if (owner === null) return;

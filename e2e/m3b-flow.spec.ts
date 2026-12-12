@@ -159,7 +159,9 @@ test.describe.serial('M3b: dashboard, stock on hand report and exports, in Arabi
       await expect(page.getByTestId('provisional-badge')).toHaveCount(0);
 
       const top = page.locator('section').filter({ has: page.getByRole('heading', { name: arCommon.dashboard.topMovers, exact: true }) });
-      await expect(top.getByRole('img', { name: `${ITEM_NAME_AR}: ${ISSUED} ${UNIT}`, exact: true })).toBeVisible();
+      // The chart is a table: the item is the row header, the issued figure its cell (the bar is aria-hidden).
+      const moverRow = top.getByRole('row').filter({ has: page.getByRole('rowheader', { name: ITEM_NAME_AR, exact: true }) });
+      await expect(moverRow.getByRole('cell')).toHaveText(`${ISSUED} ${UNIT}`);
       await expect(top.getByTestId('bar')).toHaveCount(1);
     });
 

@@ -40,13 +40,13 @@ export function Companies() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-200">
-                  <th className={th}>{t('platform:companies.col.name')}</th>
-                  <th className={th}>{t('platform:companies.col.status')}</th>
-                  <th className={th}>{t('platform:companies.col.plan')}</th>
-                  <th className={th}>{t('platform:companies.col.endsAt')}</th>
-                  <th className={th}>{t('platform:companies.col.daysLeft')}</th>
-                  <th className={th}>{t('platform:companies.col.open')}</th>
-                  <th className={th}>{t('platform:companies.col.export')}</th>
+                  <th scope="col" className={th}>{t('platform:companies.col.name')}</th>
+                  <th scope="col" className={th}>{t('platform:companies.col.status')}</th>
+                  <th scope="col" className={th}>{t('platform:companies.col.plan')}</th>
+                  <th scope="col" className={th}>{t('platform:companies.col.endsAt')}</th>
+                  <th scope="col" className={th}>{t('platform:companies.col.daysLeft')}</th>
+                  <th scope="col" className={th}>{t('platform:companies.col.open')}</th>
+                  <th scope="col" className={th}>{t('platform:companies.col.export')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -85,11 +85,11 @@ export function Companies() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-200">
-                  <th className={th}>{t('platform:events.col.received')}</th>
-                  <th className={th}>{t('platform:events.col.provider')}</th>
-                  <th className={th}>{t('platform:events.col.eventId')}</th>
-                  <th className={th}>{t('platform:events.col.reference')}</th>
-                  <th className={th}>{t('platform:events.col.outcome')}</th>
+                  <th scope="col" className={th}>{t('platform:events.col.received')}</th>
+                  <th scope="col" className={th}>{t('platform:events.col.provider')}</th>
+                  <th scope="col" className={th}>{t('platform:events.col.eventId')}</th>
+                  <th scope="col" className={th}>{t('platform:events.col.reference')}</th>
+                  <th scope="col" className={th}>{t('platform:events.col.outcome')}</th>
                 </tr>
               </thead>
               <tbody>

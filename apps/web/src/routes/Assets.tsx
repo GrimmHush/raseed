@@ -8,12 +8,14 @@ import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
 import { AssetFormDialog, InactiveBadge } from '../components/AssetDialogs';
 import { Alert } from '../components/ui/Alert';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
-import { TABLE, TABLE_WRAP, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
+import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
+import { TableWrap } from '../components/ui/TableWrap';
 
 /**
  * Assets (HANDOVER 7.7, D-028): company-wide equipment. Total, assigned, lost, available and value are
@@ -50,9 +52,11 @@ export function Assets() {
   useEffect(() => { if (signedIn) void load(); }, [load, signedIn]);
 
   if (!session) return null;
+  // The first fetch is in flight: the list says so, and its region is busy (an error ends it too).
+  const loading = assets === null && loadError === null;
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <main aria-busy={loading || undefined} className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <PageHeader
           title={t('assets:title')}
           subtitle={t('assets:intro')}
@@ -65,11 +69,13 @@ export function Assets() {
             <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
           </div>
         )}
+        {loading && <LoadingStatus />}
         {assets && assets.length === 0 && <Card><EmptyState title={t('assets:empty')} /></Card>}
         {assets && assets.length > 0 && (
           <Card className="!p-0">
-            <div className={TABLE_WRAP}>
+            <TableWrap label={t('assets:title')}>
               <table className={TABLE}>
+                <caption className="sr-only">{t('assets:title')}</caption>
                 <thead>
                   <tr>
                     <th scope="col" className={TH}>{t('assets:name')}</th>
@@ -100,7 +106,7 @@ export function Assets() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableWrap>
           </Card>
         )}
         {creating && <AssetFormDialog onClose={() => setCreating(false)} onDone={() => { setCreating(false); void load(); }} />}

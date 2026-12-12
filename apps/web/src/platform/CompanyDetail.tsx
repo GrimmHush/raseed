@@ -353,11 +353,11 @@ export function CompanyDetail() {
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead><tr className="border-b border-slate-200">
-                    <th className={th}>{t('platform:detail.col.number')}</th>
-                    <th className={th}>{t('platform:detail.col.kind')}</th>
-                    <th className={th}>{t('platform:detail.col.status')}</th>
-                    <th className={th}>{t('platform:detail.col.amount')}</th>
-                    <th className={th}>{t('platform:detail.col.date')}</th>
+                    <th scope="col" className={th}>{t('platform:detail.col.number')}</th>
+                    <th scope="col" className={th}>{t('platform:detail.col.kind')}</th>
+                    <th scope="col" className={th}>{t('platform:detail.col.status')}</th>
+                    <th scope="col" className={th}>{t('platform:detail.col.amount')}</th>
+                    <th scope="col" className={th}>{t('platform:detail.col.date')}</th>
                   </tr></thead>
                   <tbody>
                     {data.invoices.map((i) => (
@@ -380,11 +380,11 @@ export function CompanyDetail() {
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead><tr className="border-b border-slate-200">
-                    <th className={th}>{t('platform:detail.col.date')}</th>
-                    <th className={th}>{t('platform:detail.col.amount')}</th>
-                    <th className={th}>{t('platform:detail.col.method')}</th>
-                    <th className={th}>{t('platform:detail.col.reference')}</th>
-                    <th className={th}>{t('platform:detail.col.applied')}</th>
+                    <th scope="col" className={th}>{t('platform:detail.col.date')}</th>
+                    <th scope="col" className={th}>{t('platform:detail.col.amount')}</th>
+                    <th scope="col" className={th}>{t('platform:detail.col.method')}</th>
+                    <th scope="col" className={th}>{t('platform:detail.col.reference')}</th>
+                    <th scope="col" className={th}>{t('platform:detail.col.applied')}</th>
                   </tr></thead>
                   <tbody>
                     {data.payments.map((p) => (
