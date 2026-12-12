@@ -2,6 +2,7 @@ import { Component, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { ChunkLoadError } from '../lazyRoute';
+import { reportError } from '../observability/sentry';
 import { Button } from './ui/Button';
 
 /** What a route chunk that failed after its one reload shows (lazyRoute). */
@@ -33,6 +34,12 @@ class Boundary extends Component<{ pathname: string; children: ReactNode }, Boun
   static getDerivedStateFromProps(props: { pathname: string }, state: BoundaryState) {
     // Navigating away clears the failure, so the next screen can render.
     return props.pathname === state.pathname ? null : { error: null, pathname: props.pathname };
+  }
+
+  override componentDidCatch(error: unknown) {
+    // A chunk that still fails after the reload may be a module that throws while it evaluates, a real bug: report
+    // what the import rejected with. Offline, a failed fetch is expected and is not reported.
+    if (error instanceof ChunkLoadError && navigator.onLine !== false) reportError(error.cause ?? error);
   }
 
   override render() {
