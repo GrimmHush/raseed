@@ -8,8 +8,9 @@ The plan is `docs/superpowers/plans/2026-12-12-m12-ux-a11y-perf.md`; the decisio
 **Status:**
 - All 14 tasks are implemented. Tasks 1 to 13 each passed their task review; tasks 2, 3, 4, 5, 7, 8, 9, 10 and 13 needed
   one fix round each. Task 14 is this documentation plus the two performance scripts.
-- **The controller's final whole-branch review, and any fix wave after it, come after this file.** Two pieces of copy
-  are already known to be wrong and are being fixed in that wave (see "Owed to you", item 1).
+- **The controller's final whole-branch review approved the branch with fixes, and the final fix wave made them**
+  (`f08b09d` to the docs commit that updates this file; see "Final fix wave" below). The two wrong alert instructions are fixed ("Owed to
+  you", item 1).
 - **The branch is not merged and nothing was released.** No Railway command was run and no production URL was touched.
 
 ## What M12 built
@@ -61,16 +62,25 @@ afterwards. Reports are in `out/evidence/` (git-ignored), so the numbers are cop
   - The trace is `out/evidence/m12-inp/movement-entry-trace.json` (open it in DevTools > Performance).
   - A desktop CPU at 4x is not a mid-range phone; the owner's Android run is the real check.
 - **Gaps found (recorded, not fixed; Task 14 measures only):**
-  - **Dashboard CLS is 0.164 against a target of 0.1.** `<main>` shifts twice while the dashboard loads, by about 0.10
-    and 0.07. Lighthouse attributes the larger shift to a web font loading (the `swap` of the text face); it names no
-    cause for the second.
+  - **Dashboard CLS is 0.164 against a target of 0.1, and the banners cause it, not the fonts.** `<main>` shifts twice
+    while the dashboard loads, by about 0.10 and 0.07. Solved for distance, that is about 95 px and 69 px of downward
+    movement, about 164 px in all: the height of the banner stack between the header and `<main>`. The banners mount
+    after the first paint: the subscription and verify-email banners once `/api/me` answers (142 ms), the alert strip
+    once `/api/alerts` answers (207 ms). Lighthouse attributes the larger shift to a web font loading, but the fonts
+    arrive at 144–166 ms, next to the `/api/me` answer: the attribution is proximity, and a font swap does not move
+    `<main>`'s top by 95 px. M12 did not change `font-display`, the families or the weights. The fix is to reserve the
+    banner space or settle `/me` and `/alerts` before the shell's first paint (a design change, not done in M12).
+  - **A separate, unmeasured effect: the Arabic face loads after the Latin one.** Task 3's per-subset font CSS carries no
+    `unicode-range`, so the browser cannot know the Arabic glyphs are missing until the Latin file has loaded (Latin
+    requested at 144 ms, `arabic-600` only at 173 ms). On this English run the effect is 0.00015; in Arabic, Arabic text
+    paints in a system font until both files have arrived in turn. Restoring `unicode-range` is a measured perf task.
   - **LCP is 3.6 to 3.8 s under the simulated slow 4G.** The LCP element is text (the login footer link, and the
     dashboard's verify-email banner).
   - **The dashboard was measured with the verify-email banner showing**, because the seeded founder is unverified
     (`seed-screens.ts`). A verified manager does not see that banner, so their CLS and LCP may differ.
-  - **Lighthouse's `skip-link` audit fails the skip link** on the dashboard. Its `href="#main"` points at no element:
-    nothing has `id="main"`. The click handler focuses `<main>` itself, so the link works by mouse and keyboard
-    (`skip link focuses main`), but the target is missing. The e2e axe tags do not run this best-practice rule.
+  - **Lighthouse's `skip-link` audit failed the skip link** on the dashboard: its `href="#main"` named no element.
+    Fixed in the final fix wave (item 4): every screen's `<main>` has `id="main"`, and the axe scan now runs the
+    `skip-link` rule.
   - **The signed-out `/login` logs a 401 from `/auth/refresh` and a 404 for `/favicon.ico`.** That costs best practices
     96.
   - **`pnpm dedupe --check` fails.** 80 lockfile lines would change, among them a second `decimal.js` (10.4.3).
@@ -139,18 +149,25 @@ code changes are the two perf scripts, their helper and the `web-vitals` dev dep
 - Not run by Task 14: the API e2e suite and the browser suite (no app code changed). The two perf scripts were run once
   each against the local stack, with the results above.
 
-The controller's final whole-branch gate (full browser suite, API e2e, build) is recorded here after the final review
-and any fix wave.
+**Fix wave gate:** run 2026-12-13 by the fix-wave implementer at the docs commit (the head after the wave); recorded in
+`.superpowers/sdd/2026-12-12-m12-ux-a11y-perf/fix-wave-report.md`.
+
+Final gate: (controller)
 
 ## Owed to you
 
 1. **Copy review (Ruling R25): please read the new alert guidance and empty-state text, in en and ar, Arabic
    especially, and send corrections.** It is client-facing and was written by an agent.
-   - **Already known to be wrong, and being fixed in the final fix wave:**
-     - `alerts:todo.TRANSFER_OVERDUE` assumes the reader is the sender ("Ask them to receive it"), but the receiving
-       storekeeper sees it too.
-     - `alerts:todo.PLAN_REACHED` ("Raise the plan before issuing more") reads as if the plan were enforced. An overrun
-       is only reported.
+   - **Fixed in the final fix wave (`f08b09d`), with the wording the final review proposed:**
+     - `alerts:todo.TRANSFER_OVERDUE` assumed the reader was the sender ("Ask them to receive it"), but the alert reaches
+       both projects. It now names no reader: "Sent but not yet received. If it has arrived, the receiving project
+       should receive it on the transfer; if not, follow up between the two projects."
+     - `alerts:todo.PLAN_REACHED` ("Raise the plan before issuing more") read as if the plan were enforced for everyone
+       and told storekeepers to raise it. It now says: "Everything planned has been issued. If more is needed, a stores
+       manager can raise the plan. Further issues are reported as over plan; where the project requires approval, a
+       storekeeper's further issue needs a stores manager's approval."
+     - Still yours to judge: `todo.PLAN_EXCEEDED` ("…or raise the plan") has the same "who" question in a milder form,
+       and `settings.json` says «مدير مخازن» where `movements.json` says «مدير المخزن».
    - **The keys** (in `apps/web/src/locales/en/` and `ar/`):
      - `alerts`: `empty`, `emptyNext`, and `todo.MIN_QTY`, `todo.EXPIRY_SOON`, `todo.EXPIRED`, `todo.PLAN_REACHED`,
        `todo.PLAN_EXCEEDED`, `todo.TRANSFER_OVERDUE`, `todo.TRANSFER_SHORT`, `todo.PRICE_PENDING`,
@@ -164,11 +181,17 @@ and any fix wave.
      - `settings`: `users.seatsUpgrade`, `audit.emptyAll`, `audit.emptyFiltered`, `audit.clearFilters`
      - `transfers`: `list.emptyNext`, `list.emptyView`
    - The screens that show them are in `out/evidence/m12-screens/` (`pnpm screens:capture`).
-2. **Release check (Ruling R20): before the M12 release, please confirm the production database is Postgres 13 or later
-   with UTF8 encoding.** The migration `20261212120000_m12_search_fold` uses `normalize(..., NFKC)` and runs on deploy.
-   Railway's Postgres is version 16, so the encoding is what needs checking: `SHOW server_encoding;` must say `UTF8`.
-   Railway commands are yours to run. If the check is skipped and the encoding is wrong, the migration fails and rolls
-   back, with no data loss.
+2. **Release check (Ruling R20): before the M12 release, please run three queries on the production database.** The
+   migration `20261212120000_m12_search_fold` uses `normalize(..., NFKC)` and runs on deploy; the online search calls
+   `raseed_search_fold`, which uses `lower()`. Railway's Postgres is version 16.
+   - `SHOW server_encoding;` must say `UTF8`. If it does not, the migration fails and rolls back, with no data loss.
+   - `SELECT datctype FROM pg_database WHERE datname = current_database();` must not be `C` or `POSIX`. (The review
+     asked for `SHOW lc_ctype;`, but Postgres 16 no longer has that setting and the command errors; this query reads
+     the same value.) Under a `C` ctype `lower()` folds ASCII letters only, so an item named with É or Ş would be
+     found offline and not online. UTF8 alone does not rule this out.
+   - The decisive one: `SELECT lower('É') = 'é';` must return `true`.
+   - The local test database (`raseed_test`, `postgres:16-alpine`) reports `en_US.utf8` and `true`; CI uses the same
+     image. Railway commands are yours to run.
 3. **Manual checks only you can do:**
    - **The timed run on a mid-range Android phone (checklist 01).** A new user records a receipt, an issue and a
      transfer. Please report the times, and check that the on-screen keyboard does not hide the sticky Record button
@@ -230,8 +253,11 @@ These checklist items were neither in M12's plan nor deferred by it. They stay o
 
 ## Known gaps: deferred minors from the task reviews (verbatim from the ledger)
 
-Every ledger line marked "minor (deferred…)", "owner-owed" or "cannot-verify", in ledger order. Lines marked "FIX IN
-FINAL WAVE" or "cheap — final review should fix" are for the controller's final fix wave.
+Every ledger line marked "minor (deferred…)", "owner-owed" or "cannot-verify", in ledger order (Ruling R24, which the
+ledger records among them, is under Rulings above). The final fix wave fixed these lines: Task 2's ChunkErrorBoundary
+reporting, Task 4's Dialog restoreFocus, Task 6's parity fixtures, Task 10's two copy lines, and Task 11's
+MovementTypeBadge `Object.hasOwn` (see "Final fix wave"). Task 12's 320 px dialog check stays deferred (the final
+review's triage).
 
 - Task 2: minor (deferred): one global reload flag relies on no nested lazyRoute (doc added in fix round)
 - Task 2: minor (deferred): flag can stay '1' after reload to a chunkless screen (fails safe)
@@ -277,7 +303,6 @@ FINAL WAVE" or "cheap — final review should fix" are for the controller's fina
 - Task 9: minor (deferred): R22 latch never resets; SR browse-mode click case unlatched (comment)
 - Task 9: minor (deferred): disallowed ?report= stays in URL after fallback
 - Task 9: minor (deferred): HomeProject read not reset at session end (same user re-sign-in briefly shows previous name; corrected by live query)
-- Ruling R24 (T8 concerns): online save -> confirmation replaces the form with "Record another" accepted (brief); queued entries keep inline status without a balance (no server balance offline) accepted; scroll-padding on html:has(.entry-form) accepted (iOS<15.4 negligible), on-screen-keyboard check owner-owed with the Android run; Field.label ReactNode and movementTags.read lists arg accepted; balance re-read via api.stockBalance accepted.
 - Task 8: minor (deferred): failed lists read restores delisted tags as free text (server refuses; offline -> sync issue)
 - Task 8: minor (deferred): focusInvalid stays true after an error-free submit (latent)
 - Task 8: minor (deferred): SegmentedControl reads dir from closest('[dir]') (dir=auto reads ltr; use computed direction)
@@ -299,6 +324,25 @@ FINAL WAVE" or "cheap — final review should fix" are for the controller's fina
 - Task 13: minor (deferred): PAIRS misses nav white on black/20 over gradient, text-white/90, slate-700/500 uses; gradient stops are hex in tailwind config, not tokens
 - Task 13: minor (deferred): focus 'differs from backdrop' is exact RGB equality, not a ratio
 
+## Final fix wave
+
+The final whole-branch review (`cde88c6..6095d42`) approved the branch with fixes and listed ten items. All ten are
+done; item 8, the only optional one, was ruled in (Ruling R33). Each test was shown failing before its fix; the
+evidence is in `.superpowers/sdd/2026-12-12-m12-ux-a11y-perf/fix-wave-report.md`.
+
+| Item | What | Commit |
+|---|---|---|
+| 1 | `todo.TRANSFER_OVERDUE` names no reader (en, ar); a test renders it for the sending project's storekeeper | `f08b09d` |
+| 2 | `todo.PLAN_REACHED` says who can raise the plan and what happens to further issues (en, ar) | `f08b09d` |
+| 3 | `ChunkErrorBoundary` reports a chunk failure's cause to error tracking when online; the screen is unchanged | `f218ac9` |
+| 4 | `id="main"` on the `<main>` of all 27 screens that render AppShell, pinned by a source test; axe's `skip-link` rule runs in the a11y e2e, blocking at any impact | `54ef5c2` |
+| 5 | `Dialog` moves focus to the screen's h1 when the opener refuses focus (disabled or inert) | `e6d1dab` |
+| 6 | `Transfers` (`?status=constructor`) and `MovementTypeBadge` look up own keys only (`Object.hasOwn`) | `9674079` |
+| 7 | The fold fixtures pin every digit of both ranges, U+066B, the trim characters that survive NFKC, and `É`/`Ş` (the `lower()` ctype dependence); a swapped digit in the SQL function, on the test database only, fails the API e2e | `33a16b2` |
+| 8 | Text links darken to brand-800 on hover (7.58:1), not brand-600 (3.74:1); the pair is in the contrast table and a source check bans `hover:text-brand-600` | `7a2150c` |
+| 9 | The R20 release check adds the ctype and `lower('É')` queries ("Owed to you", item 2; the handover) | the docs commit |
+| 10 | This section, the CLS paragraph, the duplicated R24 dropped, checklists 01–03 updated | the docs commit |
+
 ## Seams (for the final review)
 
 | Producer | Consumer | Crossing value |
@@ -313,6 +357,6 @@ FINAL WAVE" or "cheap — final review should fix" are for the controller's fina
 
 ## What comes next
 
-The controller's final review and fix wave, then the M12 PR. After it merges, the release is
+The controller's final gate, then the M12 PR. After it merges, the release is
 `git push origin origin/master:release`, after the R20 check (owner). Then come the next checklists (04 onward),
 audit Priority 3, and the M12 deferred list above.

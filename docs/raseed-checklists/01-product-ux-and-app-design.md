@@ -78,7 +78,7 @@ Users are storekeepers on site (phones, gloves, sun, bad network), accountants (
 - [x] Red alert bar at top of screen and an alerts page, as specified
   - Evidence: `AlertBanner` in the header and `/alerts`; M12 (`50d3f56`) announces a rise in the count.
 - [x] Each alert says what happened, where, and what to do, with a direct action link
-  - M12 evidence (`7ab83d7`): `each alert type says what to do`; item alerts link to the card with `?projectId=`. Copy awaits the owner's review (R25); two lines are being fixed in the final fix wave.
+  - M12 evidence (`7ab83d7`): `each alert type says what to do`; item alerts link to the card with `?projectId=`. Copy awaits the owner's review (R25); the overdue-transfer and plan-reached lines were corrected in the final fix wave (`f08b09d`).
 - [ ] Alerts can be acknowledged; acknowledged alerts move out of the main view but stay findable
   - Deferred (M12 close-out): derived alerts (D-027) have no identity to acknowledge.
 - [x] Alert fatigue avoided: grouped by type and project, not one row per movement

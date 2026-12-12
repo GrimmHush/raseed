@@ -16,7 +16,7 @@ Target: WCAG 2.2 Level AA, in both Arabic and English.
 - [x] Document title updated per route (`Item card: Cement 50kg | Raseed`)
   - M12 evidence (`34122be`, `50b7e2b`): `usePageTitle` from `PageHeader` (`sets the document title from a string title`); Arabic tabs use «رصيد» (R13). The platform console screens still have no per-screen title (deferred minor).
 - [x] Skip link to main content
-  - M12 evidence (`34122be`): `skip link focuses main` (`AppShell.test.tsx`). Lighthouse's `skip-link` audit fails it: `href="#main"` names no element (nothing has `id="main"`; the click handler focuses `<main>` directly). Listed in the close-out.
+  - M12 evidence (`34122be`, `54ef5c2`): `skip link focuses main` and `skip link names an element` (`AppShell.test.tsx`, the href resolves to `<main>` without a click); every screen that renders AppShell gives its one `<main>` `id="main"` (`skipLinkTarget.test.ts`); the a11y e2e runs axe's `skip-link` rule on every route, blocking at any impact. Lighthouse's `skip-link` audit failed before the final fix wave.
 
 ## Keyboard
 - [ ] Every action reachable and operable by keyboard
@@ -80,7 +80,7 @@ Target: WCAG 2.2 Level AA, in both Arabic and English.
 
 ## Color and contrast
 - [x] Text 4.5:1, large text and UI components 3:1, in every theme
-  - M12 evidence: the token contrast table (`contrast.test.ts`, 40 pairs, `e4fc761`, `c97a5c9`); axe `color-contrast` on every route (`07ab98c`); primary hover and voided rows fixed (`34122be`); form-control borders `CONTROL_BORDER` slate-500, 4.76:1 on white (Ruling R30). Light theme only. Notes on what axe does not judge are under "Verify before done".
+  - M12 evidence: the token contrast table (`contrast.test.ts`, 39 pairs, `e4fc761`, `c97a5c9`; text links darken to brand-800 on hover, 7.58:1, `7a2150c`); axe `color-contrast` on every route (`07ab98c`); primary hover and voided rows fixed (`34122be`); form-control borders `CONTROL_BORDER` slate-500, 4.76:1 on white (Ruling R30). Light theme only. Notes on what axe does not judge are under "Verify before done".
 - [x] Red alerts also use icon and text, never color alone
   - M12 evidence (`50d3f56`): `danger and warning variants render an aria-hidden icon` (`Alert.test.tsx`).
 - [x] Status badges readable for color-blind users
@@ -143,4 +143,4 @@ Target: WCAG 2.2 Level AA, in both Arabic and English.
 - [ ] Screen reader pass (NVDA + Chrome, TalkBack on Android) on movement entry and item card in Arabic and English **[owner]**
   - Owner-owed. Also listen for: whether a repeated polite message is re-announced (Task 5), and how the narrow no-break space (U+202F) and the FSI/PDI marks around units are voiced (Task 11).
 - [x] Contrast report for all token color pairs
-  - M12 evidence (`e4fc761`, `c97a5c9`): `contrast.test.ts` resolves the Tailwind theme and snapshots the table (40 pairs, all passing; tightest white/90 on brand-700 4.76, ring brand-600 on white 3.74).
+  - M12 evidence (`e4fc761`, `c97a5c9`): `contrast.test.ts` resolves the Tailwind theme and snapshots the table (39 pairs, all passing; 38 before the fix wave, which this line used to give as 40; tightest white/90 on brand-700 4.76, ring brand-600 on white 3.74; the link-hover pair brand-800 on white 7.58 since `7a2150c`).
