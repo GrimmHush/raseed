@@ -51,7 +51,7 @@ Method: read `docs/AGENT-HANDOVER.md`, `docs/M7-CLOSEOUT.md` (Owed to you, Known
 | 11 | No Terms of Service, Privacy Policy, DPA, subprocessor list | 15 | Also the ODPC registration question and Q8 (VAT, eTIMS). Owner and lawyer items. |
 | 12 | Platform audit table deferred | 09, 24 | Platform sign-ins exist only in logs (M7-i, D-063). **Done in M10** (not yet merged; `0c49259`, D-087, `test/platform-audit.e2e-spec.ts`): `platform_audit_logs`, append-only, with the IP, read at `GET /platform/audit`. Rows are kept indefinitely, so a purge job is a checklist 15 question. |
 | 13 | Tenancy tests are hand-written per endpoint | 09, 18 | The read-only suite already enumerates routes. Reuse that inventory so every new endpoint is automatically tested for cross-tenant and cross-project access. **Done in M10** (not yet merged; `f47bc07`, `2f2ad98`, `test/tenancy-generated.e2e-spec.ts`): generated from the route inventory for path-parameter and `?projectId` ids. Request-BODY ids are not generated; `test/cross-tenant-fk.e2e-spec.ts` and RLS cover them. |
-| 14 | No automated accessibility tests | 02, 18 | Add `@axe-core/playwright` to the existing browser suite, both languages. **Done in M11** (not yet merged; `0416e2c`, `fe84a9d`, `5c33edd`, `e2e/a11y.spec.ts`): axe in en and ar over 11 screens, zero violations, plus a guard for text on the brand gradient. Not every route is scanned (checklist 02). |
+| 14 | No automated accessibility tests | 02, 18 | Add `@axe-core/playwright` to the existing browser suite, both languages. **Done in M11** (not yet merged; `0416e2c`, `fe84a9d`, `5c33edd`, `e2e/a11y.spec.ts`): axe in en and ar over 11 screens, zero violations, plus a guard for text on the brand gradient. Not every route is scanned (checklist 02). **Every route in M12** (branch `m12-ux-a11y-perf`, not yet merged; `34122be`, `07ab98c`, `f0a50b6`): WCAG 2.2 tags, every route and the platform console in en and ar, at 320 px and with text spacing, plus dialogs and states; a keyboard-only e2e and a token contrast table (`e4fc761`). |
 | 15 | No dependency or secret scanning | 10, 20 | Dependabot or Renovate, `pnpm audit` in CI, gitleaks on history and PRs. **Done in M11** (not yet merged; `1c64f61`, `d3cce83`, `4234597`, D-092, `.github/workflows/secrets.yml`): the audit gate in `ci.yml` (one zod advisory ignored until zod 4), gitleaks over full history on every PR, and monthly grouped Dependabot. |
 | 16 | Paystack unverified against a live sandbox | 13 | Plus the webhook signature scheme decision. |
 | 17 | Plan seed overwrites prices on every deploy | 13 | Known gap; decide whether prices stay in code or move to admin-managed DB values. |
@@ -64,7 +64,7 @@ Method: read `docs/AGENT-HANDOVER.md`, `docs/M7-CLOSEOUT.md` (Owed to you, Known
 | 19 | No property-based tests for valuation | 11, 18 | fast-check over random receipt/issue/void/back-date sequences: no negative stock, replay equals incremental. Cheap, high value. |
 | 20 | Refresh tokens are stateless JWTs without rotation or reuse detection | 08 | Mitigated by `sessionVersion` and single-device sessions. Record the trade-off as a D-entry; revisit if tokens are ever stolen in practice. |
 | 21 | No DB-level `statement_timeout` | 04 | Transaction timeouts exist per route; a role-level statement timeout is a backstop. |
-| 22 | First save on a bulk-unvalued 10k ledger takes about 9.4 s | 04 | Known gap; only after SQL bulk inserts. |
+| 22 | First save on a bulk-unvalued 10k ledger takes about 9.4 s | 04 | Known gap; only after SQL bulk inserts. M12 deferred item card windowing and the 10k-movement fixture (checklist 03) behind this gap. |
 | 23 | No OpenAPI spec | 12 | Low priority while the only client is the PWA and schemas are shared. Useful if integrations come. |
 | 24 | No `security.txt` | 10 | Five-minute fix once the domain (Q7) exists. **Done in M11** (not yet merged; `a41ef3d`, D-091, `apps/web/security-txt.test.ts`): `/.well-known/security.txt` with the support line as contact, and a CI reminder before it expires on 2027-12-11. |
 | 25 | No Android install prompt or iOS install guide | 05 | Helps storekeepers get the app onto their home screens. |
@@ -94,6 +94,16 @@ Details are in `docs/M8-CLOSEOUT.md`.
 | 35 | Manual fixes: broken glyphs on the cover and TOC, desktop sentence, offline on desktop, Users screen view-only for STORES_MANAGER, password section, new prices | 05, 06, 07, 09, 21 | Source in `out/manual/src/` (git-ignored). The app already does what the manual should say about desktop, offline and view-only. **Mostly done in M8 (Task 14, git-ignored)**: terms, the desktop sentence, offline on a computer, Users for viewing only, the password section with new screenshots, USD prices, and the currency note. The cover/TOC glyph defect was not reproduced (clean in pdfium and pdf.js; no system-font fallback), so the partner needs to name the viewer. |
 | 36 | Short sales summary (3 to 4 pages) for the first prospect | 21, 23 | The partner's draft has to be reviewed against what the app actually does. |
 | 37 | Selling in Egypt and Turkey | 15, 21, 23 | Egypt PDPL 151/2020 and Turkey KVKK, trademark in Turkey, support coverage, a possible Turkish language. Owner and lawyer items. |
+
+### Checklists 01 to 03 (M12, 2026-12-13)
+
+Branch `m12-ux-a11y-perf` (not yet merged), record in `docs/M12-CLOSEOUT.md`, decisions D-096 to D-100. Each checklist is ticked item by item with an evidence pointer; what is left is marked there as Deferred (M12 close-out), **[owner]**, not built, or not verified.
+
+| Checklist | Ticked | Left open | Main open items |
+|---|---|---|---|
+| 01 Product UX | 39 | 24 | the owner's Android timing run; over-issue warns by design (D-097); global search, acknowledgement, bottom navigation, sortable and sticky tables, chips, card views, toasts, on-blur validation, dashboard date range (deferred); unsaved-changes guard and reasons on archive/deactivate (not built) |
+| 02 Accessibility | 38 | 6 | the NVDA/TalkBack pass (owner); required-field text, error summary, Transfers tab arrow keys (not built); keyboard shortcuts (deferred, optional) |
+| 03 Frontend performance | 16 | 16 | dashboard CLS 0.164 and LCP 3.6 to 3.8 s in Lighthouse's simulated mobile (lab gaps); server-state cache, prefetch, item card windowing, pilot storage (deferred); lockfile duplicates (`pnpm dedupe --check` fails) |
 
 ## Open owner and client decisions (not code)
 

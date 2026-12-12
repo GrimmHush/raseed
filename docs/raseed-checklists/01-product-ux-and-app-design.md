@@ -2,86 +2,150 @@
 
 Users are storekeepers on site (phones, gloves, sun, bad network), accountants (desktop, numbers), stores managers, and management (dashboards). Design for the storekeeper first.
 
+*M12 (2026-12-13, branch `m12-ux-a11y-perf`, record in `docs/M12-CLOSEOUT.md`): each done item carries a one-line evidence pointer. "Deferred (M12 close-out)" items have their reason in the close-out. **[owner]** items need the owner's device or screen reader.*
+
 ## Movement entry (the most-used screen) [v1]
-- [ ] One screen, type selector (Receipt / Issue / Return / Transfer) as large segmented control
-- [ ] Recording an issue takes under 30 seconds for a trained storekeeper
-- [ ] Item picker searches code, English name, and Arabic name, tolerant of partial input and diacritics
+- [x] One screen, type selector (Receipt / Issue / Return / Transfer) as large segmented control
+  - M12 evidence (`ad55cd2`): `SegmentedControl` radiogroup, 44 px options; Transfer is a link to `/transfers/new` (its own screen). Test `type is a radiogroup; Transfer is a link to /transfers/new` (`MovementEntry.test.tsx`).
+- [ ] Recording an issue takes under 30 seconds for a trained storekeeper **[owner]**
+  - The timed run on a mid-range Android, with the on-screen keyboard over the sticky submit (Ruling R24). Lab INP of the flow at 4x CPU: checklist 03.
+- [x] Item picker searches code, English name, and Arabic name, tolerant of partial input and diacritics
+  - M12 evidence (`f4a7f25`, D-099): one fold online (SQL `raseed_search_fold`) and offline (`searchFold`). Tests `catalog search ignores harakat and alef variants` (`catalog.e2e-spec.ts`), `finds an item by a folded or unfolded Arabic spelling when the search falls back to the cache` (`ItemPicker.test.tsx`).
 - [ ] Recently used items and items in the current project shown first
-- [ ] Current balance shown next to the selected item before entering quantity
+  - Partly done (`818e3b7`): per-user, per-project recent items when the box is empty (`shows recent items for this project when the box is empty`). Not done: search results are not ordered by the current project's stock.
+- [x] Current balance shown next to the selected item before entering quantity
+  - Evidence: `shows the available quantity for the picked item and project`; M12 (`ad55cd2`) makes the line part of the quantity's description (`the quantity field is described by the available line`).
 - [ ] Over-issue blocked inline with the available balance shown, not only on submit
-- [ ] Numeric inputs use `inputmode="decimal"` and show the unit beside the field
-- [ ] Block/floor/apartment/element pickers come from project lists; last used values remembered
-- [ ] Date defaults to today; back-dating clearly flagged
-- [ ] Submit button reachable with the thumb, sticky at the bottom on mobile
-- [ ] Clear confirmation after save (what was recorded, new balance), with "Record another" as the next action
-- [ ] Works offline with the same flow (see checklist 07)
+  - Intentional deviation (D-097, owner): the inline warning with the available balance stays and Save is not disabled; the server decides. Test `over-issue still warns and still submits (D-097)`.
+- [x] Numeric inputs use `inputmode="decimal"` and show the unit beside the field
+  - Evidence: `inputMode="decimal"` on quantity and price (`MovementEntry.tsx`); M12 (`ad55cd2`) puts the unit in the quantity label (`the quantity label carries the unit`, en and ar).
+- [x] Block/floor/apartment/element pickers come from project lists; last used values remembered
+  - Evidence: lists per project (`sends the chosen list value and the typed tags`); M12 (`ad55cd2`) remembers the last values per user and project, cleared at sign-out (`block, floor and element from the last save are restored on the next visit`).
+- [x] Date defaults to today; back-dating clearly flagged
+  - Evidence: `defaults to today and sends the moment of entry`; M12 (`ad55cd2`): `a date before today shows the back-dated hint`.
+- [x] Submit button reachable with the thumb, sticky at the bottom on mobile
+  - M12 evidence (`ad55cd2`, `711f482`): `.entry-submit-bar` sticky below 640 px with the safe-area inset; `e2e/a11y.spec.ts` checks it inside 320 px for every movement type. The on-screen keyboard check is part of the owner's Android run (R24).
+- [x] Clear confirmation after save (what was recorded, new balance), with "Record another" as the next action
+  - M12 evidence (`ad55cd2`, `0d2801f`): `after save the confirmation names type, item, quantity with unit and the new balance, with Record another and Open item card`; `Record another focuses the item picker`.
+- [x] Works offline with the same flow (see checklist 07)
+  - Evidence: `e2e/m5-offline.spec.ts`, `MovementEntry.offline.test.tsx` (queued entries keep an inline status; the confirmation panel is for online saves, R24).
 
 ## Navigation and information architecture
-- [ ] Navigation adapts to role: a storekeeper sees only what they can use
+- [x] Navigation adapts to role: a storekeeper sees only what they can use
+  - Evidence: `AppNav` role filters; M12 (`fa838d2`, D-100) hides Dashboard from the roles it does not serve and opens each role on its own home (`HomeGate.test.tsx`).
 - [ ] Bottom navigation on mobile for the top 4 storekeeper actions; sidebar on desktop
-- [ ] Current project always visible; project switcher only for roles that span projects
+  - Deferred (M12 close-out). The sidebar and the phone drawer exist.
+- [x] Current project always visible; project switcher only for roles that span projects
+  - M12 evidence (`fa838d2`, `3e78dfe`): the header chip for single-project roles (`a single-project role sees its project name`, `AppShell.test.tsx`); project selects appear only for company-wide roles.
 - [ ] Global search (items, transfers, documents) for manager roles
-- [ ] Breadcrumbs or clear back paths on nested screens
-- [ ] Deep links work for every screen (item card, transfer, report)
+  - Deferred (M12 close-out).
+- [x] Breadcrumbs or clear back paths on nested screens
+  - M12 evidence (`fa838d2`): `TransferNew and EditRequests have a back link`; detail screens already linked back.
+- [x] Deep links work for every screen (item card, transfer, report)
+  - M12 evidence (`fa838d2`): Reports (`?report=&projectId=&from=&to=`), ItemCard and Transfers (`?status=`) keep their state in the URL (`opening /reports?report=X&projectId=Y runs that report`); every route is a URL (`e2e/capture-screens.ts` opens each one by address).
 
 ## Tables and lists
 - [ ] Sortable columns, sticky header, numeric columns aligned to the end (right in LTR, left in RTL)
+  - Partly done (`7ab83d7`): numeric ledger columns are `text-end` (`numeric columns are end-aligned`). Sorting and sticky headers: Deferred (M12 close-out).
 - [ ] Filters persist per user per screen and are visible as removable chips
+  - Deferred (M12 close-out). Report and item-card filters now live in the URL (`fa838d2`).
 - [ ] Pagination or virtualization for long lists (see checklist 03)
+  - Partly: the item card ledger is cursor-paginated (50 a page); assets, alerts and imports are unpaged. Item card windowing: Deferred (M12 close-out).
 - [ ] On mobile, tables become cards with the 3 to 4 most important fields
+  - Deferred (M12 close-out). Wide tables scroll inside a focusable labelled region (`TableWrap`, `50d3f56`).
 - [ ] Voided movements visible as struck through with reason
+  - Partly: a voided row shows the Voided badge and its reason, in `text-slate-600` (`34122be`). It is not struck through (the type badge lost its strike in `6ae6322`, Ruling R27).
 - [ ] Running balance column on item card stays correct with filters applied
-- [ ] Empty states explain why it is empty and what to do next
-- [ ] Bulk actions only where safe; destructive bulk actions confirmed
+  - Not verified in M12.
+- [x] Empty states explain why it is empty and what to do next
+  - M12 evidence (`7ab83d7`): every list's `EmptyState` names the next step and offers the role's action; one test or more per screen (Catalog, Transfers, Assets, Alerts, EditRequests, ImportHistory, SyncIssues, AuditLog, Plan). Copy awaits the owner's review (R25).
+- [x] Bulk actions only where safe; destructive bulk actions confirmed
+  - N/A: the app has no bulk actions. The one bulk write, an import, goes through a preview and an explicit Confirm import.
 
 ## Dashboard
-- [ ] Answers management's questions in one screen: total stock value, value per project, in-transit value, open alerts, most and least requested items
-- [ ] Every number links to the report behind it
-- [ ] Provisional values (price pending) visibly marked
+- [x] Answers management's questions in one screen: total stock value, value per project, in-transit value, open alerts, most and least requested items
+  - Evidence: `Dashboard.tsx` tiles (stock value, per project, in transit, open alerts) and the most and least requested movers cards (`Dashboard.test.tsx`).
+- [x] Every number links to the report behind it
+  - M12 evidence (`fa838d2`): `every figure links to its report`.
+- [x] Provisional values (price pending) visibly marked
+  - Evidence: the `provisional-badge` on stock value and in transit (`Dashboard.tsx`).
 - [ ] Date range control with sensible default
-- [ ] Charts have legends at the bottom, readable labels, and a table alternative
+  - Deferred (M12 close-out): needs API parameters.
+- [x] Charts have legends at the bottom, readable labels, and a table alternative
+  - M12 evidence (`50d3f56`): the movers bar chart is a captioned table with the bar as decoration (`svg is hidden from assistive tech and a table carries the values`). One series, so no legend is needed.
 
 ## Alerts
-- [ ] Red alert bar at top of screen and an alerts page, as specified
-- [ ] Each alert says what happened, where, and what to do, with a direct action link
+- [x] Red alert bar at top of screen and an alerts page, as specified
+  - Evidence: `AlertBanner` in the header and `/alerts`; M12 (`50d3f56`) announces a rise in the count.
+- [x] Each alert says what happened, where, and what to do, with a direct action link
+  - M12 evidence (`7ab83d7`): `each alert type says what to do`; item alerts link to the card with `?projectId=`. Copy awaits the owner's review (R25); two lines are being fixed in the final fix wave.
 - [ ] Alerts can be acknowledged; acknowledged alerts move out of the main view but stay findable
-- [ ] Alert fatigue avoided: grouped by type and project, not one row per movement
+  - Deferred (M12 close-out): derived alerts (D-027) have no identity to acknowledge.
+- [x] Alert fatigue avoided: grouped by type and project, not one row per movement
+  - M12 evidence (`7ab83d7`): `groups each type by project`.
 
 ## Forms (all)
-- [ ] Labels above fields, always visible
+- [x] Labels above fields, always visible
+  - Evidence: `Field` renders a visible `<label>` above every control (`components/ui/Field.tsx`).
 - [ ] Inline validation on blur with specific, translated messages
+  - Deferred (M12 close-out). Messages are specific and translated, shown on submit; movement entry focuses the first invalid field (`ad55cd2`).
 - [ ] Unsaved changes warning before navigating away
-- [ ] Submit disabled while saving; no double submissions
-- [ ] Server errors mapped to the field they belong to where possible
+  - Not built in M12: only the app-update banner protects a dirty form (`useDirtyForm`).
+- [x] Submit disabled while saving; no double submissions
+  - Evidence: `Button loading` disables the button while the request is in flight (`components/ui/Button.tsx`).
+- [x] Server errors mapped to the field they belong to where possible
+  - Evidence: `auth/formErrors.ts` maps `details.fields` to fields; `shows a CUSTOM_FIELD_INVALID reason under its field` (`MovementEntry.test.tsx`).
 
 ## Feedback and states
 - [ ] Every async action has loading, success, and error states
+  - Partly (`50d3f56`): list screens show a loading status with `aria-busy` (`shows a loading status until the first page arrives`); not every action was audited.
 - [ ] Skeletons for page loads; spinners only for short actions
+  - Partly (`983125a`): `PageSkeleton` is the route-chunk fallback. Skeletons beyond it: Deferred (M12 close-out).
 - [ ] Toasts for non-blocking confirmations; dialogs only when a decision is needed
+  - Deferred (M12 close-out). Confirmations are inline status plus the polite live region (`useAnnounce`).
 - [ ] Destructive actions (void, archive, cancel transfer) require a reason and confirmation, and say what will happen
-- [ ] Optimistic UI only where the server will almost certainly accept (never for over-issue checks)
+  - Partly: void and cancel transfer take a reason in a dialog. Archive project and deactivate user or asset take no reason (not built in M12).
+- [x] Optimistic UI only where the server will almost certainly accept (never for over-issue checks)
+  - Evidence: no optimistic UI; online saves wait for the server, and an offline entry shows as queued, not done (`MovementEntry.offline.test.tsx`).
 - [ ] Session replaced (`SESSION_REPLACED`), read-only (`SUBSCRIPTION_READ_ONLY`), seat and plan limit errors each have a dedicated, friendly screen or message with the next step
+  - Partly: every code's message is listed in `docs/ERROR-CODES.md` (`e4fc761`), the read-only banner and sweep exist (D-054), and full seats link MANAGEMENT to an upgrade (`7ab83d7`). Not reviewed screen by screen in M12.
 
 ## Subscription and limits in the UI
-- [ ] Seat counter ("2 of 3 used") wherever users are added
+- [x] Seat counter ("2 of 3 used") wherever users are added
+  - Evidence: the Users screen's seat usage beside Add user (`Users.tsx`, `AddUserForm.tsx`); projects show "N of M projects in use".
 - [ ] Disabled "Add project" / "Add user" explains why and links to upgrade
-- [ ] Trial days remaining visible to MANAGEMENT only
-- [ ] Grace and read-only banners visible to all users, payment action shown to MANAGEMENT
+  - Partly (`7ab83d7`): full seats explain and link MANAGEMENT to Billing (`seats full shows an upgrade link to MANAGEMENT only`). The Add project limit was not re-checked in M12.
+- [x] Trial days remaining visible to MANAGEMENT only
+  - M12 evidence (`7ab83d7`, D-096): `trial countdown shows to MANAGEMENT only`.
+- [x] Grace and read-only banners visible to all users, payment action shown to MANAGEMENT
+  - Evidence (D-054): `grace and read-only show to every role` (`SubscriptionBanner.test.tsx`).
 
 ## Design system
-- [ ] Tokens for color, spacing (4/8px), type scale, radius, elevation, defined once in Tailwind config/theme
+- [x] Tokens for color, spacing (4/8px), type scale, radius, elevation, defined once in Tailwind config/theme
+  - Evidence: `apps/web/tailwind.config.ts`; M12 (`294e959`) adds `pnpm lint:tokens`, which fails on a raw hex colour or an arbitrary px class in the web app.
 - [ ] Component library (shadcn/ui or Radix-based) with app-specific variants: money, quantity, status badge, alert, movement type badge
-- [ ] Movement types and statuses have consistent colors and icons app-wide, never color alone
-- [ ] Money always formatted the same way (KES, thousands separators, 2 decimals) through one helper
+  - Partly: own primitives in `components/ui/` (Badge, Alert, MovementTypeBadge `6ae6322`, TransferStatusBadge). Money and quantity are helpers (`formatMoney`, `formatQtyUnit`), not components; not Radix-based.
+- [x] Movement types and statuses have consistent colors and icons app-wide, never color alone
+  - M12 evidence (`6ae6322`): `MovementTypeBadge`, a colour and an icon per family plus the type's name, on the item card ledger; transfer statuses use `TransferStatusBadge` with text.
+- [x] Money always formatted the same way (KES, thousands separators, 2 decimals) through one helper
+  - Evidence: `formatMoney` (`packages/shared/src/format.ts`); `pnpm lint:tokens` (`294e959`) fails on `toFixed`/`toLocaleString`/`Intl.NumberFormat` elsewhere.
 - [x] The money helper takes the currency from the company setting instead of assuming KES *(added 2026-12-10, partner feedback)*
   - M8 evidence (`50b5481`, D-073): `formatMoney` prints the digits only, with no currency word. The currency next to an amount comes from `useCompanyCurrency()` (session, then the cached reference offline, then KES). Tests: `MovementEntry.test.tsx` (EGP «سعر الوحدة (جنيه)»; a session without a currency falls back to KES) and `ItemCard.test.tsx`.
-- [ ] Quantities formatted with unit through one helper
-- [ ] Light theme default (outdoor readability); dark theme optional
+- [x] Quantities formatted with unit through one helper
+  - M12 evidence (`6ae6322`): `formatQtyUnit` (narrow no-break space, unit isolated), every quantity-and-unit join replaced; Arabic percentages through `formatPercent` (٪).
+- [x] Light theme default (outdoor readability); dark theme optional
+  - Light theme only (M12 global constraint); dark theme not built (optional).
 - [ ] High contrast suitable for direct sunlight on site
-- [ ] Tap targets 44px minimum; spacing suitable for gloved or hurried use
+  - Partly: WCAG AA everywhere, judged by `contrast.test.ts` (`e4fc761`, `c97a5c9`) and axe (`07ab98c`); field borders darkened to 3:1 (R30). Sunlight is judged in the owner's Android run.
+- [x] Tap targets 44px minimum; spacing suitable for gloved or hurried use
+  - M12 evidence (`34122be`): Button `md` `min-h-11`, `sm` 44 px on coarse pointers (`md has the 44px minimum class`); small links and toggles padded to 44 px; segmented options and picker options `min-h-11`.
 
 ## Verify before done
-- [ ] Timed test: a new user records a receipt, an issue, and a transfer on a mid-range Android; report times
-- [ ] Screenshot every screen per role at 360px and 1440px, in Arabic and English
-- [ ] List every error code and the UI message shown for it
-- [ ] Grep components for raw hex/px values and inline number formatting; report zero
+- [ ] Timed test: a new user records a receipt, an issue, and a transfer on a mid-range Android; report times **[owner]**
+  - Owner-owed, with the on-screen keyboard over the sticky submit (R24).
+- [x] Screenshot every screen per role at 360px and 1440px, in Arabic and English
+  - M12 evidence (`e4fc761`): `pnpm screens:capture` wrote 272 screens (4 roles, 2 widths, 2 languages) to `out/evidence/m12-screens/` (git-ignored, not in CI).
+- [x] List every error code and the UI message shown for it
+  - M12 evidence (`e4fc761`): `docs/ERROR-CODES.md`, generated by `pnpm docs:errors`, with a staleness test in `pnpm test` and CI.
+- [x] Grep components for raw hex/px values and inline number formatting; report zero
+  - M12 evidence (`294e959`): `pnpm lint:tokens` in root lint and CI reports zero outside a reasoned allow-list (`scripts/design-tokens-allow.json`) that fails when stale.

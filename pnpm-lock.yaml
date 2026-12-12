@@ -48,6 +48,9 @@ importers:
       typescript:
         specifier: 5.6.3
         version: 5.6.3
+      web-vitals:
+        specifier: 6.2.3
+        version: 6.2.3
 
   apps/api:
     dependencies:

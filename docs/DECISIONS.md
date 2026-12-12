@@ -7,6 +7,146 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-100 — Each role opens on its own home screen (M12)
+
+**Date:** 2026-12-12
+**Status:** Decided by the owner. Built on `m12-ux-a11y-perf` (`fa838d2`, fix `3e78dfe`).
+
+**Context.** Before M12, every role landed on `/`, the dashboard. The dashboard is for MANAGEMENT and STORES_MANAGER
+(HANDOVER §4, §8.3), so a storekeeper or an accountant opened the app on a screen with nothing for them, and had to find
+their own work in the navigation (checklist 01, "a storekeeper sees only what they can use").
+
+**Decision.**
+- **STOREKEEPER lands on Record (`/movements/new`); ACCOUNTANT lands on Reports (`/reports`).** MANAGEMENT and
+  STORES_MANAGER keep the dashboard at `/`. `HomeGate` redirects (`<Navigate replace>`) once the session has restored,
+  online and from an offline snapshot alike, so an offline storekeeper at `/` also opens the entry screen.
+- **The "Dashboard" navigation entry is shown only to the company-wide roles**, since for the others `/` redirects.
+  EditRequests' back link goes to `/`, so each role returns to its own home.
+- **A load-time redirect never moves focus** (Ruling R22). `RouteFocus` leaves focus alone on the first location and on
+  any `replace` navigation chained from it before the user acts (a keydown, a pointerdown, or a PUSH/POP navigation).
+  User-caused replaces (sign-in, a forced password change, sign-out) still move focus to the new `h1`.
+- A storekeeper or accountant with a home project sees the project's name as a chip in the header, read once per session
+  in `TenantApp` from the offline reference cache (`3e78dfe`).
+
+**Consequences.** Visible change for the owner and the pilot: a storekeeper's first screen is now Record, an
+accountant's Reports. Tests that expected "the dashboard" for every role now expect the role's home
+(`apps/web/src/test/roleHome.ts`); the browser specs wait for any of the three homes (`e2e/helpers/home.ts`).
+**Cost if wrong:** one redirect line per role in `HomeGate.tsx`.
+
+---
+
+## D-099 — One Arabic/Latin search fold, shared by the offline picker and the SQL catalog search (M12)
+
+**Date:** 2026-12-12
+**Status:** Decided. Built on `m12-ux-a11y-perf` (`f4a7f25`, `c12ae0b`). Migration `20261212120000_m12_search_fold`.
+
+**Context.** The offline picker folded harakat, tatweel and the alef, ya, ta marbuta and hamza variants
+(`normaliseSearch` in `offline/search.ts`). The online catalog search (`items.service.ts` `searchIds`) used plain ILIKE,
+so `اسمنت` found `إسمنت` offline but not online (checklist 01, "tolerant of partial input and diacritics").
+
+**Decision.**
+- **One rule, two implementations, one fixture table.** `searchFold(s)` in `packages/shared/src/search-fold.ts` replaces
+  `normaliseSearch`: NFKC, Arabic-Indic and Persian digits to Western (and U+066B to `.`), lower case, drop tatweel and
+  the diacritic range `[U+064B-065F U+0670 U+06D6-06ED]`, `آأإٱ`→ا, ة→ه, `ىئی`→ي, ؤ→و, ک→ك, drop ء, trim.
+  The SQL function `raseed_search_fold(text)` (`LANGUAGE sql IMMUTABLE PARALLEL SAFE`, global, no table, EXECUTE left
+  with PUBLIC) does the same with `normalize`, `translate`, `lower`, `regexp_replace` and `btrim`, every code point
+  written as a `U&'\XXXX'` escape. `SEARCH_FOLD_PAIRS` (28 pairs) is the contract: the shared unit test and an API e2e
+  test (`catalog.e2e-spec.ts`, as `raseed_app`) both run it, so the two cannot drift.
+- **Fold first, then escape `\ % _`.** NFKC turns full-width `％` and `＿` into real LIKE metacharacters, so escaping
+  first would let them through. The search is `raseed_search_fold(col) LIKE $pattern` over code, nameEn and nameAr.
+- **A term that folds to nothing (only tatweel or harakat) finds nothing**, online and offline alike (Ruling R18).
+  Locale-special case mappings (Greek final sigma, Turkish İ) are out of scope (Ruling R19).
+- **Offline, each item's folded key is memoised per reference snapshot**, keyed on content (the picker re-reads the
+  cache per term, so identity never repeats). `clearSessionData()` clears the memo at sign-out.
+
+**Consequences.**
+- **Release check (Ruling R20):** `normalize(..., NFKC)` needs Postgres 13 or later and a UTF8 database. Railway's
+  database is Postgres 16; its encoding must be confirmed UTF8 before the migration deploys (an owner check; the
+  migration fails and rolls back otherwise, with no data loss).
+- The fold runs per row, about ten times the CPU of a plain ILIKE (about 0.3 s at 20,000 items). The names had no index
+  before either. The path if it ever matters is a generated folded column with a `pg_trgm` index.
+- **Cost if wrong:** a spelling one side folds and the other does not. The shared fixture table is where to add it.
+
+---
+
+## D-098 — Lazy route chunks that reload once, per-language locales, and a JS budget of 200 KB initial / 100 KB per lazy chunk (M12)
+
+**Date:** 2026-12-12
+**Status:** Decided. Built on `m12-ux-a11y-perf` (`983125a`, `6f9cb6c`, `d8591c0`, `21d4360`, `f9d8e03`, `2c4275a`).
+
+**Context.** The web app shipped one entry chunk of 948,828 bytes raw, 281,193 gzip, with all 31 routes, the platform
+console and both languages' catalogs in it (audit of checklist 03, 2026-12-12). The target devices are mid-range Android
+phones on mobile data, and the app is an offline PWA, so splitting must not cost offline screens.
+
+**Decision.**
+- **Every route and `PlatformApp` is `lazyRoute(() => import(...), 'Name')`.** Only `Login`, `HomeGate` and the
+  providers stay static. A failed chunk load sets `sessionStorage['raseed.chunkReload']` and reloads once (an old tab
+  after a release asks for a hashed chunk that no longer exists). A second failure, or no storage to count with, throws
+  `ChunkLoadError`, and `ChunkErrorBoundary` shows `errors:chunkLoad` with a Reload button. A successful load clears the
+  flag. The same reload-once rule covers the language chunks.
+- **Offline is kept.** Every emitted JS chunk is precached (`scripts/check-sw.mjs` fails the build otherwise), the five
+  `offlineOk` screens are preloaded from `TenantApp` at idle (`preloadOfflineRoutes`, its list pinned to the routes by
+  `App.test`), and a never-visited offline screen opens from precache (`e2e/m5-offline.spec.ts`).
+- **Locales load per language** (`loadLocaleResources`): only the active language is fetched at boot, and a switch loads
+  the new language before `changeLanguage`. A failed language load never turns a successful sign-in into an error; the
+  current language is kept (Ruling R6).
+- **Fonts:** only the Latin and Arabic subsets of weights 400 and 600, as woff2, all precached.
+- **react-router's production build** is forced by a small Vite plugin, because the package's export conditions all
+  point at its development build.
+- **Budget, enforced by the build** (`apps/web/scripts/check-bundle-size.mjs`, run by `pnpm --filter @raseed/web build`,
+  so by CI): initial JS, meaning the entry, its modulepreloads and every chunk they import statically (followed
+  transitively), at most **200 KB** gzip (level 9); every other chunk at most **100 KB** gzip. The budget is not
+  raised to make a change fit.
+- `ANALYZE=1` adds `rollup-plugin-visualizer` (`dist/stats.html`, never precached).
+
+**Consequences.** Initial JS is 170.38 KB gzip at `c97a5c9` (the largest lazy chunks are the two language chunks, 26.86
+and 22.47 KB). The rest of the entry is what the shell needs on first paint: dexie, react-dom, decimal.js, zod, i18next.
+The reload flag can outlive a reload that lands on a screen with no lazy chunk; it fails safe (the next failure shows
+the error instead of reloading). **Cost if wrong:** a slow first visit to a screen on a bad network, shown as the page
+skeleton.
+
+---
+
+## D-097 — Over-issue warns, and the server decides (M12; an intentional deviation from checklist 01)
+
+**Date:** 2026-12-12
+**Status:** Decided by the owner. Keeps the behaviour from before M12; recorded so the checklist item is not "fixed".
+
+**Context.** Checklist 01 asks for over-issue to be "blocked inline with the available balance shown, not only on
+submit". The entry screen shows the available balance and an inline warning, and still lets the user submit.
+
+**Decision.** **The warning stays and Save is not disabled.** The server decides: it refuses an issue that would take
+stock negative, and an offline phone's issue is decided at sync. The local balance can be stale (another phone's
+movements, an offline cache), so blocking on it would stop a legitimate issue. In M12 the quantity's description includes
+the available line and the warning, and focusing the first invalid field after a submit never jumps to the warning,
+because it is not an error (`'over-issue still warns and still submits (D-097)'`, `MovementEntry.test.tsx`).
+
+**Consequences.** Checklist 01's item stays unticked, marked as this deviation. **Cost if wrong:** a storekeeper can
+press Save on an issue the server then refuses, and sees the refusal instead of a disabled button.
+
+---
+
+## D-096 — The trial countdown is shown to MANAGEMENT only (M12; amends D-054)
+
+**Date:** 2026-12-12
+**Status:** Decided by the owner. Built on `m12-ux-a11y-perf` (`7ab83d7`). **Amends** D-054's banner table, for the
+TRIALING row only.
+
+**Context.** D-054 shows the amber "Trial ends in N days" banner to every role in the last two days of a trial, with
+"Ask your manager" for the others. Only MANAGEMENT can pay, and checklist 01 asks for "trial days remaining visible to
+MANAGEMENT only".
+
+**Decision.** `SubscriptionBanner` renders the TRIALING countdown only for MANAGEMENT; other roles see nothing for a
+trial. **GRACE, READ_ONLY and CANCELLED are unchanged** and show to every role, with the payment action for MANAGEMENT
+only (checklist 01, "grace and read-only banners visible to all users"). Also in M12: when seats are full, MANAGEMENT gets
+a "Buy a seat or upgrade your plan" link to Billing under the Add user form.
+
+**Consequences.** A storekeeper is no longer told the trial is ending; the first they hear of a lapse is the read-only
+banner, if it comes to that. Tests: `'trial countdown shows to MANAGEMENT only'` and
+`'grace and read-only show to every role'` (`SubscriptionBanner.test.tsx`). **Cost if wrong:** one role check.
+
+---
+
 ## D-095 — One trial per mailbox: address variants count as one, and throwaway domains are refused at signup (M11 follow-up)
 
 **Date:** 2026-12-12
@@ -1667,7 +1807,7 @@ A 409 `EMAIL_TAKEN` or `PHONE_TAKEN` at signup becomes `PILOT_COMPANY_EXISTS`, a
 ## D-054 — The web billing experience: banner, read-only UI, sync pause (M6, Task 7a)
 
 **Date:** 2026-12-04
-**Status:** Decided (M6, Task 7a). The billing page, fake checkout and the platform console pages are added by Tasks 7b and 8 under this number.
+**Status:** Decided (M6, Task 7a). The billing page, fake checkout and the platform console pages are added by Tasks 7b and 8 under this number. **Amended by D-096 (M12):** the TRIALING countdown row now shows to MANAGEMENT only.
 
 **Context.** D-048 and D-049 make a lapsed company read-only on the server. The web app must say so, stop offering what the server will refuse, and keep an offline phone's queue from being set aside as sync issues for it.
 

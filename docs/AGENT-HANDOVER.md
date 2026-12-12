@@ -2,15 +2,15 @@
 
 Written 2026-12-04, after M4b (PR #6) and M5 (PR #7) merged to master; updated at the end of M6
 (PR #8, merged), at the end of M7 (PR #9, merged as c409355), and on 2026-12-10 after M8 and the
-first Railway deploy; on 2026-12-11 after M9 went live; and on 2026-12-12 after M11 went live. Read this file first. The
+first Railway deploy; on 2026-12-11 after M9 went live; on 2026-12-12 after M11 went live; and on 2026-12-13 at the end of the M12 build (branch only). Read this file first. The
 specification is `HANDOVER.md`: it is binding, and everything below explains how we have worked
 from it.
 
-## 1. Where the build stands (updated 2026-12-12, after the M11 release)
+## 1. Where the build stands (updated 2026-12-13, M12 built on a branch, not merged)
 
-**In short:** M0 to M11 are merged and LIVE. master = release = `dd4c40b` ("Merge M11 ...", PR #22). Nothing is in
-flight: no open PRs, and only `master` and `release` branches exist. The next work is the checklists from 01 (see "After M11"
-below).
+**In short:** M0 to M11 are merged and LIVE. master = release = `dd4c40b` ("Merge M11 ...", PR #22). **M12 (checklists 01 to
+03: UX, accessibility, frontend performance) is built on branch `m12-ux-a11y-perf`, NOT merged and NOT released**; its record
+is `docs/M12-CLOSEOUT.md` (see "M12" below). The controller's final review and fix wave come next, then the PR.
 
 - **Merged to master:** M0 to M8 (see `docs/M8-CLOSEOUT.md`), and **M9, the ship blockers** (audit gaps
   2–6; PR #16, merge `6c8511f`; record `docs/M9-CLOSEOUT.md`, D-078 to D-084). Then PR #17 (the Sentry
@@ -41,8 +41,10 @@ below).
   - An **unattached volume `postgres-volume`** (not the live DB) exists; the owner may delete it.
 - **Observability (live, `docs/runbooks/monitoring.md` "Live since 2026-12-11"):**
   - **Sentry** org `raseed-5y` (EU), projects `raseed-api` and `raseed-web`, alert rules (new issue, spike),
-    IP scrubbing on. Web events proven from production with source maps. **API events are proven only from
-    a local run with the real DSN; no production API event has been seen yet** (it reports 5xx only).
+    IP scrubbing on. Web events proven from production with source maps. **API events are proven from
+    production too:** the first was RASEED-API-3 (2026-12-12), an aborted `POST /auth/refresh` body reported as a 500.
+    M12 Task 1 (`d07e2b1`, not yet released) makes such body-parser client errors a 4xx that is not reported (it reports
+    5xx only).
   - **Better Stack (free, email alerts only):** monitors Web, API ready, Paystack webhook (expects 404/405);
     heartbeats `backup` (6 h, 1 h grace) and `synthetic` (15 min). The free plan checks every 3 minutes.
     The "Sample incident" (google.com) in its list is Better Stack's demo. **Alerts proven 2026-12-11**: a
@@ -152,13 +154,29 @@ both optional with defaults:** `AUTH_VERIFY_RATE_LIMIT` and `AUTH_VERIFY_RATE_TT
 companies now start with 3 days and get a verification email. The active and hovered sidebar item now darkens instead of
 lightening (a contrast fix). The first PR CI run is the first real run of `secrets.yml`, the audit gate and the a11y spec.
 
+**M12, UX, accessibility and frontend performance: built on `m12-ux-a11y-perf`, NOT merged** (decisions D-096 to D-100; the
+record, with every ruling, the gates and the owner items, is `docs/M12-CLOSEOUT.md`). Checklists 01, 02 and 03 are ticked item by
+item with evidence; `00-AUDIT.md` has the summary.
+1. **Bundle (D-098):** lazy routes with reload-once, per-language locales, font subsets; initial JS 170 KB gzip, budget 200/100 KB
+   enforced in the web build. Lighthouse and INP scripts in `scripts/perf/` (run by hand against the local stack only).
+2. **Accessibility:** WCAG 2.2 axe on every route in en and ar at 320 px and with text spacing, a keyboard-only e2e, a token
+   contrast table, focus management, live regions, 44 px targets.
+3. **UX:** movement entry (segmented type, sticky submit, confirmation with Record another, remembered tags), the picker as a
+   combobox with recent items, one Arabic search fold online and offline (D-099), home per role (D-100), deep links, alert
+   guidance, empty states, the trial countdown for MANAGEMENT only (D-096); over-issue still warns and the server decides (D-097).
+4. **Before releasing M12 (owner):** confirm the production database's encoding is UTF8 (`SHOW server_encoding;`, Ruling R20;
+   the migration `20261212120000_m12_search_fold` needs Postgres 13+ and UTF8). Review the new alert and empty-state copy (R25).
+   Visible changes: darker field borders, ٪ in Arabic, a home per role, the trial banner for MANAGEMENT only, the save
+   confirmation. Owner-owed: the Android timing run and the NVDA/TalkBack pass.
+
 **Owner track (not agent work):** gap 11 (Terms, Privacy, DPA, subprocessor list; ODPC; VAT/eTIMS), gap 16
 (Paystack live verification and the webhook signature scheme), gap 17 (plan prices in code or in the DB),
 gap 32 (Egypt/Turkey payments), gap 36 (the partner's sales summary), gap 37 (Egypt PDPL, Turkey KVKK).
 
-**After M11 (THE NEXT SESSION STARTS HERE):** the checklist files from 01 onward (`docs/raseed-checklists/`), working through
-each one's "Verify before done" section and batching the results into milestone-sized PRs. Then audit Priority 3 (gaps 19–28,
-`docs/raseed-checklists/00-AUDIT.md`).
+**After M11 (THE NEXT SESSION STARTS HERE):** finish M12 (final review, fix wave, PR, the R20 check, release). Then the
+checklist files from 04 onward (`docs/raseed-checklists/`; 01 to 03 are done in M12, with their open items in
+`docs/M12-CLOSEOUT.md`), working through each one's "Verify before done" section and batching the results into milestone-sized
+PRs. Then audit Priority 3 (gaps 19–28, `docs/raseed-checklists/00-AUDIT.md`).
 - **First checks (10 minutes):** `/api/health/ready`; both Better Stack heartbeats up; no unresolved Sentry issues;
   `railway cron list --service backup` shows scheduled runs.
 - **Synthetic tenant trial:** it lapses about **2026-12-18 06:50 UTC** and the company then turns read-only. Confirm the
