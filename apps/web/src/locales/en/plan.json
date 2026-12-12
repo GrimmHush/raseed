@@ -15,7 +15,6 @@
   "actual": "Actual",
   "remaining": "Remaining",
   "pctUsed": "Used",
-  "percent": "{{value}}%",
   "overrun": "Over plan",
   "actions": "Actions",
   "addTitle": "Add a plan line",

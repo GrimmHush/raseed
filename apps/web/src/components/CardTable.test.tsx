@@ -83,6 +83,22 @@ describe('CardTable scroll region', () => {
   });
 });
 
+describe('CardTable type column', () => {
+  beforeEach(async () => {
+    await initI18n();
+    await setLocale('en');
+  });
+
+  // The type is a badge (M12 Task 11): its text is the type's label, its icon is hidden, and each family has its own colour.
+  it('shows each type as a badge whose text is the label and whose icon is hidden', () => {
+    render(<CardTable rows={[row('t1'), row('t2', { direction: 'OUT', type: 'ISSUE' })]} locale="en" timeZone={ZONE} itemId={ITEM} />);
+    const badges = screen.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[1]!.querySelector('svg')!.parentElement!);
+    expect(badges.map((b) => b.textContent)).toEqual(['Receipt', 'Issue']);
+    for (const badge of badges) expect(badge.querySelector(':scope > svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(badges[0]!.className).not.toBe(badges[1]!.className);
+  });
+});
+
 describe('CardTable alignment', () => {
   beforeEach(async () => {
     await initI18n();

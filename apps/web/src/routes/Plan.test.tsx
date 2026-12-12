@@ -7,6 +7,7 @@ import { initI18n, setLocale } from '../i18n';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { COMPANY_ZONE } from '../test/timeZone';
 import { Plan } from './Plan';
+import { qu, quN } from '../test/qtyUnit';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
 const I1 = '33333333-3333-4333-8333-333333333333';
@@ -115,9 +116,9 @@ describe('Plan', () => {
     const rows = await screen.findAllByTestId('plan-row');
     expect(rows).toHaveLength(3);
     const cells = (r: HTMLElement) => within(r).getAllByRole('cell').map((c) => c.textContent);
-    expect(cells(rows[0]!)).toEqual(['All', 'All', '100 bag', '40', '5', '35', '65', '35%']);
-    expect(cells(rows[1]!)).toEqual(['Block A', 'All', '10 bag', '14', '1', '13', '-3', '130%']);
-    expect(cells(rows[2]!)).toEqual(['All', 'All', '50 bag', '1', '0', '1', '77', '9.5%']);
+    expect(cells(rows[0]!)).toEqual(['All', 'All', `${qu('100', 'bag')}`, '40', '5', '35', '65', '35%']);
+    expect(cells(rows[1]!)).toEqual(['Block A', 'All', `${qu('10', 'bag')}`, '14', '1', '13', '-3', '130%']);
+    expect(cells(rows[2]!)).toEqual(['All', 'All', `${qu('50', 'bag')}`, '1', '0', '1', '77', '9.5%']);
     expect(rows[1]).toHaveAttribute('data-overrun', 'true');
     expect(rows[1]!.className).toContain('bg-danger-50');
     expect(rows[0]).toHaveAttribute('data-overrun', 'false');
@@ -136,7 +137,7 @@ describe('Plan', () => {
       { '/projects': projects, [`/plans/vs-actual?projectId=${P2}`]: reply(200, { rows: [row({ planLineId: 'B', planned: '7' })] }) },
       `/plan?projectId=${P2}`,
     );
-    expect(await screen.findByText(/^7$/)).toBeInTheDocument();
+    expect(await screen.findByText(quN('7', 'bag'))).toBeInTheDocument();
     expect(screen.getByLabelText('Project')).toHaveValue(P2);
     expect(callsTo(mock, VS)).toHaveLength(0);
   });
@@ -167,7 +168,7 @@ describe('Plan', () => {
     const select = await screen.findByLabelText('Project');
     await u.selectOptions(select, P1);
     await u.selectOptions(select, P2);
-    expect(await screen.findByText(/^7$/)).toBeInTheDocument();
+    expect(await screen.findByText(quN('7', 'bag'))).toBeInTheDocument();
     release({ rows: [row({ planLineId: 'A', planned: '999' })] });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByText(/^999$/)).not.toBeInTheDocument();
@@ -212,7 +213,7 @@ describe('Plan', () => {
     expect(patch[1]?.method).toBe('PATCH');
     expect(bodyOf(patch)).toEqual({ plannedQty: '120' });
     // The row leaves edit mode and shows the server's new figure, rather than staying stuck saving.
-    expect(await screen.findByText(/^120$/)).toBeInTheDocument();
+    expect(await screen.findByText(quN('120', 'bag'))).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
   });

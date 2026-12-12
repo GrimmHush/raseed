@@ -23,8 +23,8 @@
     "cost": "Unit cost ({{currency}})",
     "expiry": "Expiry date",
     "expiryHint": "Optional. Leave blank if this delivery has no expiry date.",
-    "available": "Available: {{qty}} {{name}}",
-    "overIssue": "This is more than the {{qty}} {{name}} available here. The server checks again when you record it.",
+    "available": "Available: {{qty}}",
+    "overIssue": "This is more than the {{qty}} available here. The server checks again when you record it.",
     "submit": "Record movement",
     "saved": "Movement recorded.",
     "qtyWithUnit": "Quantity ({{name}})",
@@ -32,12 +32,12 @@
     "confirm": {
       "type": "Type: {{type}}",
       "item": "Item: {{name}}",
-      "qty": "Quantity: {{qty}} {{name}}",
-      "balance": "New balance: {{qty}} {{name}}",
+      "qty": "Quantity: {{qty}}",
+      "balance": "New balance: {{qty}}",
       "recordAnother": "Record another",
       "openCard": "Open item card",
-      "announce": "Recorded: {{type}}, {{qty}} {{unit}} of {{code}}.",
-      "announceBalance": "Recorded: {{type}}, {{qty}} {{unit}} of {{code}}. New balance {{balance}} {{unit}}."
+      "announce": "Recorded: {{type}}, {{qty}} of {{code}}.",
+      "announceBalance": "Recorded: {{type}}, {{qty}} of {{code}}. New balance {{balance}}."
     },
     "errors": {
       "item": "Choose an item.",
@@ -74,7 +74,7 @@
     "source": {
       "label": "Returning from",
       "none": "Not from a specific issue",
-      "returnable": "Returnable from this issue: {{qty}} {{name}}",
+      "returnable": "Returnable from this issue: {{qty}}",
       "notListed": "Original issue (not in the current list)"
     },
     "direction": "Direction",

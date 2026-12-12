@@ -32,7 +32,7 @@
     "lines": "Items",
     "line": "Line {{n}}",
     "qty": "Quantity",
-    "available": "Available: {{qty}} {{name}}",
+    "available": "Available: {{qty}}",
     "addLine": "Add item",
     "removeLine": "Remove line {{n}}",
     "submit": "Dispatch",

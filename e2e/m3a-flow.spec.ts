@@ -9,6 +9,7 @@ import arMovements from '../apps/web/src/locales/ar/movements.json' with { type:
 import arPlan from '../apps/web/src/locales/ar/plan.json' with { type: 'json' };
 import arSettings from '../apps/web/src/locales/ar/settings.json' with { type: 'json' };
 import { settleTemporaryPassword } from './temporary-password.ts';
+import { qtyUnit } from './helpers/qty-unit.ts';
 
 // M3a's flow end to end, in Arabic, against the built bundle (playwright.config.ts): a project
 // list and a plan line kept by the stores manager, an issue held to the list's spelling, a second
@@ -193,7 +194,7 @@ test.describe.serial('M3a: plan, approval beyond plan, alerts and assets, in Ara
       await expect(row).toHaveCount(1);
       await expect(row).toHaveAttribute('data-overrun', 'false');
       await expect(row.getByRole('cell').nth(0)).toHaveText(BLOCK);
-      await expect(row.getByRole('cell').nth(2)).toHaveText(`10 ${UNIT}`);
+      await expect(row.getByRole('cell').nth(2)).toHaveText(qtyUnit('10', UNIT));
       await signOut(page);
     });
 
@@ -281,7 +282,7 @@ test.describe.serial('M3a: plan, approval beyond plan, alerts and assets, in Ara
       await expect(row).toContainText(arPlan.overrun);
       // Block, element, planned, issued, returned, actual, remaining.
       const cells = row.getByRole('cell');
-      await expect(cells.nth(2)).toHaveText(`10 ${UNIT}`);
+      await expect(cells.nth(2)).toHaveText(qtyUnit('10', UNIT));
       await expect(cells.nth(3)).toHaveText('13');
       await expect(cells.nth(5)).toHaveText('13');
 

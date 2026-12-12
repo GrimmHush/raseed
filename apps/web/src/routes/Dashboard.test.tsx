@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { initI18n, setLocale } from '../i18n';
 import * as auth from '../auth/AuthProvider';
 import { Dashboard } from './Dashboard';
+import { qu, quN } from '../test/qtyUnit';
 
 const session = {
   accessToken: 't',
@@ -194,9 +195,9 @@ describe('Dashboard', () => {
     expect(bars).toHaveLength(3);
     const table = screen.getByRole('table', { name: 'الأصناف الأكثر طلباً' });
     const cement = within(table).getByRole('rowheader', { name: 'إسمنت' }).closest('tr')!;
-    expect(within(cement).getByRole('cell')).toHaveTextContent(/^120 bag$/);
+    expect(within(cement).getByRole('cell').textContent).toBe(qu('120', 'bag'));
     const sand = within(table).getByRole('rowheader', { name: 'Sand' }).closest('tr')!;
-    expect(within(sand).getByRole('cell')).toHaveTextContent(/^30 bag$/);
+    expect(within(sand).getByRole('cell').textContent).toBe(qu('30', 'bag'));
     expect(document.body.textContent).not.toMatch(/[٠-٩]/);
   });
 
@@ -214,6 +215,6 @@ describe('Dashboard', () => {
     bars = await screen.findAllByTestId('bar');
     expect(bars[0]).toHaveAttribute('x', '0%');
     expect(bars[1]).toHaveAttribute('x', '75%');
-    expect(within(bars[1]!.closest('tr')!).getByText('30 bag')).toBeInTheDocument();
+    expect(within(bars[1]!.closest('tr')!).getByText(quN('30', 'bag'))).toBeInTheDocument();
   });
 });

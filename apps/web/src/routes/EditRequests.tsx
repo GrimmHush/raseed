@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { dayInZone, dec, EditRequestStatus, formatMoney, formatQty, Role, type LocaleValue } from '@raseed/shared';
+import { dayInZone, dec, EditRequestStatus, formatMoney, formatQty, formatQtyUnit, Role, type LocaleValue } from '@raseed/shared';
 import { useApi, type EditRequestMovement, type EditRequestView, type Item } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
@@ -179,8 +179,7 @@ function ProposedIssueSummary({ request, locale, proposedItem }: { request: Edit
       )}
       <ProjectLine request={request} />
       <p className="text-sm text-ink-muted">
-        {qty === null ? DASH : formatQty(qty, locale)}
-        {item && <> <bdi>{item.unit}</bdi></>} · {day ?? DASH}
+        {qty === null ? DASH : item ? formatQtyUnit(qty, item.unit, locale) : formatQty(qty, locale)} · {day ?? DASH}
         {tags.map((tag) => (
           <span key={tag}> · <bdi>{tag}</bdi></span>
         ))}

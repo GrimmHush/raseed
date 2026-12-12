@@ -6,6 +6,7 @@ import arCommon from '../apps/web/src/locales/ar/common.json' with { type: 'json
 import arMovements from '../apps/web/src/locales/ar/movements.json' with { type: 'json' };
 import arReports from '../apps/web/src/locales/ar/reports.json' with { type: 'json' };
 import { settleTemporaryPassword } from './temporary-password.ts';
+import { qtyUnit } from './helpers/qty-unit.ts';
 
 // M3b's flow end to end, in Arabic, against the built bundle (playwright.config.ts): MANAGEMENT
 // opens the dashboard (the stock value tile and the most-requested chart), runs the stock on hand
@@ -161,7 +162,7 @@ test.describe.serial('M3b: dashboard, stock on hand report and exports, in Arabi
       const top = page.locator('section').filter({ has: page.getByRole('heading', { name: arCommon.dashboard.topMovers, exact: true }) });
       // The chart is a table: the item is the row header, the issued figure its cell (the bar is aria-hidden).
       const moverRow = top.getByRole('row').filter({ has: page.getByRole('rowheader', { name: ITEM_NAME_AR, exact: true }) });
-      await expect(moverRow.getByRole('cell')).toHaveText(`${ISSUED} ${UNIT}`);
+      await expect(moverRow.getByRole('cell')).toHaveText(qtyUnit(ISSUED, UNIT));
       await expect(top.getByTestId('bar')).toHaveCount(1);
     });
 

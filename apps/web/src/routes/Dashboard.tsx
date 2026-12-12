@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { COMPANY_WIDE_ROLES, DASHBOARD_MOVER_DAYS, formatInt, ReportId, formatMoney, formatQty, type DashboardMover, type DashboardResponse, type LocaleValue } from '@raseed/shared';
+import { COMPANY_WIDE_ROLES, DASHBOARD_MOVER_DAYS, formatInt, ReportId, formatMoney, formatQtyUnit, type DashboardMover, type DashboardResponse, type LocaleValue } from '@raseed/shared';
 import { useApi } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
@@ -57,7 +57,7 @@ export function Dashboard() {
       id: m.itemId,
       label: displayName(m, locale),
       value: m.issuedQty,
-      display: `${formatQty(m.issuedQty, locale)} ${m.unit}`,
+      display: formatQtyUnit(m.issuedQty, m.unit, locale),
     }));
   const dir = locale === 'ar' ? 'rtl' : 'ltr';
 

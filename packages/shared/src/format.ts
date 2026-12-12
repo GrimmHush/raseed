@@ -31,6 +31,25 @@ export function formatQty(value: Decimal.Value, locale: LocaleValue): string {
   return format(roundQty(value), 0, QTY_DP, locale);
 }
 
+/**
+ * A quantity with its unit, as one string: the figure from `formatQty`, a narrow no-break space
+ * (U+202F, so the two never wrap apart) and the unit inside FSI ... PDI (U+2068 / U+2069). The unit
+ * is user text of either direction, so it is isolated: a Latin "m3" cannot reorder an Arabic
+ * sentence, and an Arabic unit cannot pull the figure to its other side in English. A translation
+ * that names a quantity takes this as ONE placeholder, so word order and isolation live here only.
+ */
+export function formatQtyUnit(qty: Decimal.Value, unit: string, locale: LocaleValue = 'en'): string {
+  return `${formatQty(qty, locale)}\u202F\u2068${unit}\u2069`;
+}
+
+/**
+ * A percentage as the server sends it (already times 100), to up to QTY_DP places: the Latin sign
+ * in English and the Arabic percent sign (U+066A) in Arabic, as the plan screen has always shown it.
+ */
+export function formatPercent(value: Decimal.Value, locale: LocaleValue): string {
+  return `${formatQty(value, locale)}${locale === 'ar' ? '\u066A' : '%'}`;
+}
+
 export function formatInt(value: number, locale: LocaleValue): string {
   return new Intl.NumberFormat(INTL_LOCALE[locale], {
     maximumFractionDigits: 0,
