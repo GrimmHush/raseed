@@ -12,6 +12,11 @@ describe('recentItems', () => {
     expect(RECENT_LIMIT).toBe(8);
     for (let n = 1; n <= 10; n += 1) recentItems.push('u', 'p1', recent(n));
     expect(ids(recentItems.read('u', 'p1'))).toEqual(['i10', 'i9', 'i8', 'i7', 'i6', 'i5', 'i4', 'i3']);
+    // A longer list already in storage (an older build, a hand edit) is read capped as well.
+    localStorage.setItem('raseed.recent.u.p2', JSON.stringify([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(recent)));
+    expect(recentItems.read('u', 'p2')).toHaveLength(8);
+    // Capped in storage too, not only when read: the stored list never grows past 8.
+    expect(ids(JSON.parse(localStorage.getItem('raseed.recent.u.p1')!) as RecentItem[])).toEqual(['i10', 'i9', 'i8', 'i7', 'i6', 'i5', 'i4', 'i3']);
   });
 
   it('lists an item once: picking it again moves it to the front', () => {
