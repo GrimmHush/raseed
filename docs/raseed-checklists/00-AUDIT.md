@@ -102,8 +102,8 @@ Branch `m12-ux-a11y-perf` (not yet merged), record in `docs/M12-CLOSEOUT.md`, de
 | Checklist | Ticked | Left open | Main open items |
 |---|---|---|---|
 | 01 Product UX | 39 | 24 | the owner's Android timing run; over-issue warns by design (D-097); global search, acknowledgement, bottom navigation, sortable and sticky tables, chips, card views, toasts, on-blur validation, dashboard date range (deferred); unsaved-changes guard and reasons on archive/deactivate (not built) |
-| 02 Accessibility | 38 | 6 | the NVDA/TalkBack pass (owner); required-field text, error summary, Transfers tab arrow keys (not built); keyboard shortcuts (deferred, optional) |
-| 03 Frontend performance | 16 | 16 | dashboard CLS 0.164 and LCP 3.6 to 3.8 s in Lighthouse's simulated mobile (lab gaps); server-state cache, prefetch, item card windowing, pilot storage (deferred); lockfile duplicates (`pnpm dedupe --check` fails) |
+| 02 Accessibility | 34 | 10 | the NVDA/TalkBack pass (owner); required-field text, error summary, Transfers tab arrow keys (not built); keyboard shortcuts (deferred, optional); four items that apply once a deferred feature lands (sorting, card views, virtualization, toasts) |
+| 03 Frontend performance | 15 | 17 | dashboard CLS 0.164 and LCP 3.6 to 3.8 s in Lighthouse's simulated mobile (lab gaps); server-state cache, prefetch, item card windowing, pilot storage (deferred); lockfile duplicates (`pnpm dedupe --check` fails) |
 
 ## Open owner and client decisions (not code)
 

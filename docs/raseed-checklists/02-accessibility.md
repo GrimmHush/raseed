@@ -16,7 +16,7 @@ Target: WCAG 2.2 Level AA, in both Arabic and English.
 - [x] Document title updated per route (`Item card: Cement 50kg | Raseed`)
   - M12 evidence (`34122be`, `50b7e2b`): `usePageTitle` from `PageHeader` (`sets the document title from a string title`); Arabic tabs use «رصيد» (R13). The platform console screens still have no per-screen title (deferred minor).
 - [x] Skip link to main content
-  - M12 evidence (`34122be`): `skip link focuses main` (`AppShell.test.tsx`). Lighthouse's `skip-link` audit flags it as not focusable on the dashboard (the target gets `tabIndex` only on click); listed in the close-out.
+  - M12 evidence (`34122be`): `skip link focuses main` (`AppShell.test.tsx`). Lighthouse's `skip-link` audit fails it: `href="#main"` names no element (nothing has `id="main"`; the click handler focuses `<main>` directly). Listed in the close-out.
 
 ## Keyboard
 - [ ] Every action reachable and operable by keyboard
@@ -51,18 +51,18 @@ Target: WCAG 2.2 Level AA, in both Arabic and English.
 ## Data tables
 - [x] Real `<table>` with `<th scope>` for tabular data
   - Evidence: real tables throughout; M12 (`50d3f56`) adds `scope="col"` on all 22 platform headers. Tenant headers sit in `<thead>`, where `col` is implied.
-- [x] Sortable headers use `aria-sort`
-  - N/A: no table is sortable yet (sorting is Deferred, M12 close-out).
+- [ ] Sortable headers use `aria-sort`
+  - N/A today: no table is sortable. Sorting is Deferred (M12 close-out); this applies when it lands.
 - [x] Table caption or `aria-label` describing the data
   - M12 evidence (`50d3f56`, `a1586d4`): every table is in a `TableWrap` region named "Table: …" with an `sr-only` caption (`TableWrap.test.tsx`).
-- [x] Mobile card view keeps label/value pairs readable by screen readers
-  - N/A: there are no mobile card views (Deferred, M12 close-out).
-- [x] Virtualized lists keep correct `aria-rowcount` / `aria-rowindex`
-  - N/A: no list is virtualized.
+- [ ] Mobile card view keeps label/value pairs readable by screen readers
+  - N/A today: there are no mobile card views. They are Deferred (M12 close-out); this applies when they land.
+- [ ] Virtualized lists keep correct `aria-rowcount` / `aria-rowindex`
+  - N/A today: no list is virtualized. Item card windowing is Deferred (M12 close-out); this applies when it lands.
 
 ## Dynamic content
-- [x] Toasts announced via a polite live region and stay long enough to read (or until dismissed)
-  - N/A: no toasts (Deferred). Their job is done by one polite live region above the routes, which re-announces repeats and clears itself (`LiveAnnouncer`, `50d3f56`, `a1586d4`, Ruling R14).
+- [ ] Toasts announced via a polite live region and stay long enough to read (or until dismissed)
+  - N/A today: no toasts (Deferred, M12 close-out). Their job is done by one polite live region above the routes, which re-announces repeats and clears itself (`LiveAnnouncer`, `50d3f56`, `a1586d4`, Ruling R14).
 - [x] Alerts bar announced politely on new critical alerts, not on every render
   - M12 evidence (`50d3f56`): `announces when the open-alert count rises, not on first render or a fall` (`AlertBanner.test.tsx`).
 - [x] Sync status changes ("3 movements synced") announced politely

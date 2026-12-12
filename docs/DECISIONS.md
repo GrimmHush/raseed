@@ -115,9 +115,10 @@ skeleton.
 **Context.** Checklist 01 asks for over-issue to be "blocked inline with the available balance shown, not only on
 submit". The entry screen shows the available balance and an inline warning, and still lets the user submit.
 
-**Decision.** **The warning stays and Save is not disabled.** The server decides: it refuses an issue that would take
-stock negative, and an offline phone's issue is decided at sync. The local balance can be stale (another phone's
-movements, an offline cache), so blocking on it would stop a legitimate issue. In M12 the quantity's description includes
+**Decision.** **The warning stays and Save is not disabled.** The server decides: it refuses an issue larger than the
+available quantity with 409 `INSUFFICIENT_STOCK` (`movements.service.ts`), and an offline phone's issue is decided at
+sync. (A rationale noted when recording this, not part of the owner's ruling: the local balance can be stale, through
+another phone's movements or an offline cache, so blocking on it could stop a legitimate issue.) In M12 the quantity's description includes
 the available line and the warning, and focusing the first invalid field after a submit never jumps to the warning,
 because it is not an error (`'over-issue still warns and still submits (D-097)'`, `MovementEntry.test.tsx`).
 

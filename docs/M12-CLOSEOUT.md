@@ -55,17 +55,22 @@ afterwards. Reports are in `out/evidence/` (git-ignored), so the numbers are cop
 - **INP at 4x CPU** (`node scripts/perf/inp-trace.mjs`): **48 ms (good)**, on a 412x915 viewport. The run makes three
   storekeeper issues: choose the type, search the picker by code key by key, pick, pick from recents, type the
   quantity, record, then Record another.
-  - The slowest interaction was Record another (48 ms). Every typed key stayed under 24 ms.
+  - The slowest interaction was Record another (48 ms). The quantity keystroke took 40 ms; no picker keystroke was
+    among the ten slowest interactions (each 24 ms or less).
   - There were no CSP violations. web-vitals is the package's own file, added through CDP, never an inline script.
   - The trace is `out/evidence/m12-inp/movement-entry-trace.json` (open it in DevTools > Performance).
   - A desktop CPU at 4x is not a mid-range phone; the owner's Android run is the real check.
 - **Gaps found (recorded, not fixed; Task 14 measures only):**
   - **Dashboard CLS is 0.164 against a target of 0.1.** `<main>` shifts twice while the dashboard loads, by about 0.10
-    and 0.07.
+    and 0.07. Lighthouse attributes the larger shift to a web font loading (the `swap` of the text face); it names no
+    cause for the second.
   - **LCP is 3.6 to 3.8 s under the simulated slow 4G.** The LCP element is text (the login footer link, and the
     dashboard's verify-email banner).
-  - **Lighthouse's `skip-link` audit says the skip link is not focusable** on the dashboard. The target gets `tabIndex`
-    only on click; the link itself works (`skip link focuses main`).
+  - **The dashboard was measured with the verify-email banner showing**, because the seeded founder is unverified
+    (`seed-screens.ts`). A verified manager does not see that banner, so their CLS and LCP may differ.
+  - **Lighthouse's `skip-link` audit fails the skip link** on the dashboard. Its `href="#main"` points at no element:
+    nothing has `id="main"`. The click handler focuses `<main>` itself, so the link works by mouse and keyboard
+    (`skip link focuses main`), but the target is missing. The e2e axe tags do not run this best-practice rule.
   - **The signed-out `/login` logs a 401 from `/auth/refresh` and a 404 for `/favicon.ico`.** That costs best practices
     96.
   - **`pnpm dedupe --check` fails.** 80 lockfile lines would change, among them a second `decimal.js` (10.4.3).
