@@ -79,7 +79,7 @@ export function AuditLog() {
 
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-5xl space-y-5 p-4 sm:p-6">
+      <main id="main" className="mx-auto w-full max-w-5xl space-y-5 p-4 sm:p-6">
         <PageHeader title={t('settings:audit.title')} />
 
         <Card className="grid gap-3 sm:grid-cols-3">

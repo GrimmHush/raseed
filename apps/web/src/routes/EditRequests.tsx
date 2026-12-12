@@ -354,7 +354,7 @@ export function EditRequests() {
 
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <main id="main" className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         {/* Reached from an alert or the menu: back is home, each role's own (D-100). */}
         <Link to="/" className="flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 hover:underline">
           {t('common:nav.backHome')}

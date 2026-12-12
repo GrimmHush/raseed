@@ -95,7 +95,7 @@ export function AssetDetail() {
   const day = (iso: string) => dayInZone(iso, timeZone);
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <main id="main" className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <Link className="text-sm font-semibold text-brand-700 underline" to="/assets">{t('assets:back')}</Link>
         {loadError && (
           <div className="space-y-2">

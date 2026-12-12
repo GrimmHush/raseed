@@ -61,7 +61,7 @@ export function ItemCard() {
 
   return (
     <AppShell>
-      <main aria-busy={loading || undefined} className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <main id="main" aria-busy={loading || undefined} className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <Link to="/items" className="flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 hover:underline">
           {t('movements:card.back')}
         </Link>

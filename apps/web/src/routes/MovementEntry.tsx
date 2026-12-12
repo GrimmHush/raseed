@@ -232,7 +232,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
   const title = mode === 'correct' ? 'movements:entry.mode.correctTitle' : mode === 'request' ? 'movements:entry.mode.requestTitle' : retrying ? 'offline:retry.title' : 'movements:entry.title';
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-6">
+      <main id="main" className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-6">
         <PageHeader title={t(title)} />
         {mode !== 'create' && !movement && <Alert>{t('movements:entry.mode.prefillMissing')}</Alert>}
         {prefillError && <Alert>{prefillError}</Alert>}

@@ -115,7 +115,7 @@ export function Alerts() {
 
   return (
     <AppShell>
-      <main aria-busy={loading || undefined} className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <main id="main" aria-busy={loading || undefined} className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <PageHeader title={t('alerts:title')} subtitle={t('alerts:intro')} />
         {loadError && (
           <div className="space-y-2">
