@@ -14,7 +14,7 @@ export function LandingFooter() {
         <span>{t('landing:footer.rights', { year: new Date().getFullYear(), name: t('common:app.name') })}</span>
         <span>
           {t('landing:footer.contact')}{' '}
-          <a href={`mailto:${CONTACT_EMAIL}`} dir="ltr" className="font-medium text-brand-700 underline-offset-2 hover:underline">
+          <a href={`mailto:${CONTACT_EMAIL}`} dir="ltr" /* logical-css-ignore: an email address is direction-fixed content */ className="font-medium text-brand-700 underline-offset-2 hover:underline">
             {CONTACT_EMAIL}
           </a>
         </span>

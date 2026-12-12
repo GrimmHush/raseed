@@ -53,7 +53,7 @@ describe('Landing', () => {
     expect(within(screen.getByRole('banner')).getByRole('link', { name: 'Pricing' })).toHaveAttribute('href', '#pricing');
   });
 
-  it('gives the general-enquiries address in the footer, as a mailto link kept left-to-right', () => {
+  it('gives the general-enquiries address in the footer, as a mailto link kept LTR', () => {
     renderLanding();
     const link = within(screen.getByRole('contentinfo')).getByRole('link', { name: 'info@raseedstock.com' });
     expect(link).toHaveAttribute('href', 'mailto:info@raseedstock.com');
