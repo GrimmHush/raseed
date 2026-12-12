@@ -43,6 +43,18 @@ describe('MovementTypeBadge', () => {
     expect(badge.className).not.toBe(known);
   });
 
+  // A type named like an Object.prototype member must not resolve through the prototype chain.
+  it("renders a type named like a prototype member ('constructor') as the plain unknown badge", async () => {
+    await setLocale('en');
+    const unknown = render(<MovementTypeBadge type={'FUTURE_TYPE' as MovementTypeValue} />).container.firstElementChild!.className;
+    let badge: HTMLElement | null = null;
+    expect(() => {
+      badge = render(<MovementTypeBadge type={'constructor' as MovementTypeValue} />).container.firstElementChild as HTMLElement;
+    }).not.toThrow();
+    expect(badge!.className).toBe(unknown);
+    expect(badge!.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+  });
+
   it('colours each family of types with its own token', async () => {
     await setLocale('en');
     const classOf = (type: MovementTypeValue) => {
