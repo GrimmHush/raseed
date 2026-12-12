@@ -150,10 +150,18 @@ code changes are the two perf scripts, their helper and the `web-vitals` dev dep
 - Not run by Task 14: the API e2e suite and the browser suite (no app code changed). The two perf scripts were run once
   each against the local stack, with the results above.
 
-**Fix wave gate:** run 2026-12-13 by the fix-wave implementer at the docs commit (the head after the wave); recorded in
-`.superpowers/sdd/2026-12-12-m12-ux-a11y-perf/fix-wave-report.md`.
+**Fix wave gate:** run 2026-12-13 by the fix-wave implementer at `ec408ab` (`8f4ece8` after it changes two markdown
+files only); recorded in `.superpowers/sdd/2026-12-12-m12-ux-a11y-perf/fix-wave-report.md`.
 
-Final gate: (controller)
+**Final gate:** run 2026-12-13 by the controller at `8f4ece8`, every step of `.github/workflows/ci.yml` and
+`secrets.yml` in order, all exit 0:
+- `pnpm audit --prod --audit-level high`, api `db:generate`, `pnpm lint`, `pnpm typecheck`, `lint:rtl:test`,
+  `lint:tokens:test`, `docs:errors:test`, `test:e2e:guard`.
+- `pnpm -r test` (web 1421), web `test:scripts`, api `test:e2e` (1311/1311), api build.
+- `pnpm test:e2e:browser` (105 passed, 4.3 min), `pnpm build` (initial JS 170.41 KB of 200 KB).
+- `docker build` of the api, web and ops images; gitleaks 8.30.1 over full history (579 commits, no leaks).
+
+The only later commit adds this paragraph.
 
 ## Owed to you
 
