@@ -143,6 +143,35 @@ describe('SyncIndicator (D-046)', () => {
     expect(announce).toHaveBeenCalledTimes(2);
   });
 
+  it('does not say "synced" when the queue drained into sync issues', async () => {
+    onLine = true;
+    stubApi({
+      '/auth/refresh': reply(200, session),
+      '/sync/reference': reply(503, {}),
+      '/sync/commands': reply(503, {}),
+    });
+    const announce = vi.fn();
+    render(
+      <AuthProvider>
+        <OfflineProvider>
+          <AnnounceContext.Provider value={announce}>
+            <MemoryRouter><SyncIndicator /></MemoryRouter>
+          </AnnounceContext.Provider>
+        </OfflineProvider>
+      </AuthProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('sync-status')).toHaveTextContent('Online'));
+    const entry = await enqueueCommand({ type: 'ISSUE', payload: {}, userId: 'u1', userName: 'Saif', deviceId: 'd' });
+    await waitFor(() => expect(screen.getByTestId('sync-pending')).toHaveTextContent('1 waiting to sync'));
+    // The server refused it: it leaves the queue as a sync issue, as the engine does.
+    await db.outbox.delete(entry.id);
+    await db.issues.put({ id: entry.id, command: entry, userId: 'u1', code: 'INSUFFICIENT_STOCK', createdAt: entry.createdAt });
+    notifyOutboxChange();
+    await screen.findByTestId('sync-issues');
+    expect(screen.queryByTestId('sync-pending')).toBeNull();
+    expect(announce).not.toHaveBeenCalled();
+  });
+
   it('renders the Arabic copy', async () => {
     await seed(3);
     stubApi({ '/auth/refresh': reply(200, { ...session, user: { ...session.user, locale: 'ar' } }) });
