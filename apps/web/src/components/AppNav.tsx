@@ -86,7 +86,7 @@ export function AppNavLinks({ onNavigate }: { onNavigate?: () => void } = {}) {
         {groups.map((group) => (
           <li key={group.key}>
             {group.heading && (
-              <p className="mb-1 px-3 text-xs font-semibold uppercase tracking-wide text-white/90">{group.heading}</p>
+              <p className="mb-1 px-3 text-xs font-semibold uppercase tracking-wide text-white/90 rtl:normal-case rtl:tracking-normal">{group.heading}</p>
             )}
             <ul className="space-y-0.5">
               {group.entries.map((entry) => (

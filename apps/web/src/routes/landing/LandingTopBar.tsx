@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { LanguageToggle } from '../../components/LanguageToggle';
 import { BrandMark } from '../../components/shell/BrandMark';
 
-export const TRIAL_LINK = 'whitespace-nowrap rounded-control bg-brand-700 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-brand-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2';
+export const TRIAL_LINK = 'whitespace-nowrap rounded-control bg-brand-700 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2';
 export const LOGIN_LINK = 'whitespace-nowrap rounded-control px-3 py-2 text-sm font-semibold text-ink hover:bg-surface';
 
 export function LandingTopBar() {

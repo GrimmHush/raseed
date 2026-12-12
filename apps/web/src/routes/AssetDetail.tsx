@@ -106,6 +106,7 @@ export function AssetDetail() {
           <>
             <PageHeader
               title={<bdi>{asset.name}</bdi>}
+              docTitle={asset.name}
               subtitle={asset.active ? undefined : <InactiveBadge />}
               actions={canWrite && (
                 <>

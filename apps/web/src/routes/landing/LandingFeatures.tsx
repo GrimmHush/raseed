@@ -21,7 +21,8 @@ export function LandingFeatures() {
             <span className="flex h-9 w-9 items-center justify-center rounded-control bg-brand-50 text-brand-700">
               <Icon aria-hidden className="h-5 w-5" />
             </span>
-            <h3 className="mb-1.5 mt-3 text-base font-semibold text-ink">{t(`features.${key}.title`)}</h3>
+            {/* h2: the features follow the hero h1 directly, and a heading level may not be skipped (axe heading-order). */}
+            <h2 className="mb-1.5 mt-3 text-base font-semibold text-ink">{t(`features.${key}.title`)}</h2>
             <p className="text-sm leading-relaxed text-ink-muted">{t(`features.${key}.body`)}</p>
           </Card>
         ))}

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { focusMainHeading } from '../RouteFocus';
 
 /**
  * The native modal <dialog> shell the app's dialogs share: showModal while `open`, the title as the
@@ -7,6 +8,9 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
  * (`open` false, or unmounting) does not call `onClose`. Callers that mount it only while wanted pass
  * `open` always; no close() runs on cleanup, because unmounting removes the element and a close() would
  * fire `close` after StrictMode re-opens it.
+ *
+ * Focus goes back where it was when the dialog opened, once it closes or unmounts, if that element is still on
+ * the page; otherwise (the action removed it, as a row's delete does) to the screen's h1, never to <body>.
  */
 export function Dialog({ open, onClose, title, children, footer, describedBy }: {
   open: boolean;
@@ -21,13 +25,29 @@ export function Dialog({ open, onClose, title, children, footer, describedBy }: 
   const openRef = useRef(open);
   openRef.current = open;
   const titleId = useId();
+  /** What had focus when this dialog opened; null while it is not open (a dialog that never opened restores nothing). */
+  const opener = useRef<Element | null>(null);
 
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    else if (!open && dialog.open) dialog.close();
+    if (open && !dialog.open) {
+      opener.current = document.activeElement;
+      dialog.showModal();
+    } else if (!open) {
+      if (dialog.open) dialog.close();
+      restoreFocus(opener);
+    }
   }, [open]);
+
+  // Unmounted while open. React detaches the element before this cleanup runs; StrictMode's simulated unmount
+  // leaves it connected (and open), so that one restores nothing.
+  useEffect(() => {
+    const dialog = ref.current;
+    return () => {
+      if (dialog && !dialog.isConnected) restoreFocus(opener);
+    };
+  }, []);
 
   return (
     <dialog
@@ -58,4 +78,12 @@ export function Dialog({ open, onClose, title, children, footer, describedBy }: 
       </div>
     </dialog>
   );
+}
+
+function restoreFocus(opener: { current: Element | null }): void {
+  const target = opener.current;
+  if (!target) return;
+  opener.current = null;
+  if (target !== document.body && target.isConnected && target instanceof HTMLElement) target.focus();
+  else focusMainHeading();
 }

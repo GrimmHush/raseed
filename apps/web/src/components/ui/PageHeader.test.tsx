@@ -9,4 +9,17 @@ describe('PageHeader', () => {
     expect(screen.getByText('All stock')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add' })).toBeInTheDocument();
   });
+
+  it('sets the document title from a string title', () => {
+    document.title = 'Before';
+    render(<PageHeader title="Items" />);
+    expect(document.title).toBe('Items | Raseed');
+  });
+
+  it('prefers docTitle, and falls back to Raseed for a title that is not a string', () => {
+    const { rerender } = render(<PageHeader title={<bdi>Cement</bdi>} docTitle="Cement" />);
+    expect(document.title).toBe('Cement | Raseed');
+    rerender(<PageHeader title={<bdi>Cement</bdi>} />);
+    expect(document.title).toBe('Raseed');
+  });
 });

@@ -19,6 +19,33 @@
   body {
     @apply bg-surface text-ink antialiased;
   }
+  /* One visible keyboard focus indicator everywhere (WCAG 2.4.7, 2.4.13). In the base layer, so a control that
+     draws its own ring (focus-visible:outline-none focus-visible:ring-2) keeps just that one. */
+  :focus-visible {
+    outline: 2px solid theme(colors.brand.700);
+    outline-offset: 2px;
+  }
+  /* On the brand gradient (sidebar, drawer, auth panel) the teal outline would vanish: white instead. */
+  .bg-brand-gradient :focus-visible {
+    outline-color: theme(colors.white);
+  }
+  /* The auth panel is a gradient from lg up only; below that it is white, and the teal outline stays. */
+  @media (min-width: theme(screens.lg)) {
+    .lg\:bg-brand-gradient :focus-visible {
+      outline-color: theme(colors.white);
+    }
+  }
+}
+
+/* The user asked for less motion: no transitions or animations anywhere (WCAG 2.3.3). !important, because every
+   `transition` utility would otherwise win over it. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
 }
 
 /* D-054 (M6-j): a read-only company may not print its data either. SubscriptionProvider sets data-readonly on

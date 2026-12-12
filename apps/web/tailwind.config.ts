@@ -1,4 +1,5 @@
 import type { Config } from 'tailwindcss';
+import plugin from 'tailwindcss/plugin';
 
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
@@ -31,5 +32,8 @@ export default {
       backgroundImage: { 'brand-gradient': 'linear-gradient(135deg,#0f766e,#0c4a6e)' },
     },
   },
-  plugins: [],
+  plugins: [
+    // coarse:min-h-11 grows a compact control to the 44px touch target on a touch screen only.
+    plugin(({ addVariant }) => addVariant('coarse', '@media (pointer: coarse)')),
+  ],
 } satisfies Config;
