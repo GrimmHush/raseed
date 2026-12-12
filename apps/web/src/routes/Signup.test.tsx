@@ -102,6 +102,20 @@ describe('Signup', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('This password has appeared in a known data breach. Choose a different one.');
   });
 
+  it('D-095: shows the throwaway-email text under the email field', async () => {
+    stubApi({ '/auth/signup': reply(400, { code: 'DISPOSABLE_EMAIL' }) });
+    await setLocale('en');
+    renderSignup();
+
+    await fillValid('correct horse battery', 'x@mailinator.com');
+    await userEvent.click(screen.getByRole('button', { name: 'Create account' }));
+
+    const text = "Temporary email addresses can't be used. Enter an email you will keep.";
+    await waitFor(() => expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid', 'true'));
+    expect(screen.getByLabelText('Email')).toHaveAccessibleDescription(text);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('falls back to the generic message for a code the catalogue does not know', async () => {
     stubApi({ '/auth/signup': reply(500, { code: 'SOMETHING_NEW' }) });
     await setLocale('en');
