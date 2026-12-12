@@ -11,6 +11,7 @@ vi.mock('@raseed/shared', async (importOriginal) => {
 vi.resetModules();
 const { searchFold } = await import('@raseed/shared');
 const { clearSearchMemo, searchItems } = await import('./search');
+const { clearSessionData } = await import('./session');
 
 const items = [
   { code: 'CEM-01', nameEn: 'Cement', nameAr: 'أسمنت' },
@@ -55,7 +56,7 @@ describe('offline item search (D-046)', () => {
     expect(page.more).toBe(true);
   });
 
-  it('offline search folds the query once and reuses item keys', () => {
+  it('offline search folds the query once and reuses item keys', async () => {
     const fold = vi.mocked(searchFold);
     fold.mockClear();
     expect(searchItems(items, 'cem').items.map((i) => i.code)).toEqual(['CEM-01']);
@@ -76,7 +77,7 @@ describe('offline item search (D-046)', () => {
     expect(fold).toHaveBeenCalledTimes(2);
 
     // Sign-out clears the memo (clearSessionData): the next user's first search folds everything again.
-    clearSearchMemo();
+    await clearSessionData();
     fold.mockClear();
     searchItems(renamed, 'x');
     expect(fold).toHaveBeenCalledTimes(items.length + 1);
