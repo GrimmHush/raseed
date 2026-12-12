@@ -1,3 +1,7 @@
+// @vitest-environment node
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import resolveConfig from 'tailwindcss/resolveConfig';
 import config from '../../../tailwind.config';
@@ -85,6 +89,7 @@ const PAIRS: Pair[] = [
   // Coloured text on white.
   { fg: 'brand-700', bg: 'white', kind: 'text', where: 'ghost Button, skip link, the header password link' },
   { fg: 'danger-700', bg: 'white', kind: 'text', where: 'Field error, StatTile danger value' },
+  { fg: 'brand-800', bg: 'white', kind: 'text', where: 'text link on hover (Dashboard, Imports, ImportHistory, EditRequests, Plan)' },
   // White on the filled controls and banners.
   { fg: 'white', bg: 'brand-700', kind: 'text', where: 'primary Button, SegmentedControl checked, top bar Record link' },
   { fg: 'white', bg: 'brand-800', kind: 'text', where: 'primary Button on hover' },
@@ -144,6 +149,17 @@ describe('token contrast (WCAG 2.x)', () => {
       expect(row.ratio).toBeGreaterThanOrEqual(row.required);
     },
   );
+
+  // brand-600 is 3.74:1 on white: enough for a focus ring (ui), short of 4.5:1 for text. A link that turns brand-600
+  // on hover would drop below AA while the pointer is on it, so the hover colour is brand-800 (judged above).
+  it('no text turns brand-600 on hover', () => {
+    const src = fileURLToPath(new URL('../..', import.meta.url));
+    const needle = ['hover', 'text-brand-600'].join(':');
+    const walk = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : []));
+    const offenders = walk(src).filter((file) => readFileSync(file, 'utf8').includes(needle)).map((file) => file.slice(src.length).replace(/\\/g, '/'));
+    expect(offenders).toEqual([]);
+  });
 
   it('matches the recorded table', async () => {
     await expect(table()).toMatchFileSnapshot('./__snapshots__/contrast-table.md');
