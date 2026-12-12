@@ -19,9 +19,9 @@ function fields(): Record<string, string[]> {
 }
 
 describe('security.txt (M11 gap 24, RFC 9116)', () => {
-  it('has the support-line Contact (ruling M11-f) and the canonical URL', () => {
+  it('lists the security mailbox first, then the support line (ruling M11-f), and the canonical URL', () => {
     const f = fields();
-    expect(f.Contact).toContain('https://wa.me/254795029950');
+    expect(f.Contact).toEqual(['mailto:security@raseedstock.com', 'https://wa.me/254795029950']);
     expect(f.Canonical).toEqual(['https://raseedstock.com/.well-known/security.txt']);
     expect(f['Preferred-Languages']).toEqual(['en, ar']);
   });

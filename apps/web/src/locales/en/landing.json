@@ -42,7 +42,7 @@
     "unavailable": "See current prices after you sign up."
   },
   "final": { "title": "Ready to see your stores clearly?", "cta": "Start free trial" },
-  "footer": { "rights": "© {{year}} {{name}}" },
+  "footer": { "rights": "© {{year}} {{name}}", "contact": "Questions?" },
   "meta": {
     "title": "Raseed: construction stores and inventory, online and offline",
     "description": "Track materials across every project and warehouse. Works offline on site, in English and Arabic. Free trial: 7 days with a verified email."

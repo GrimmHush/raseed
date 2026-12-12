@@ -148,6 +148,9 @@ M11, 11 high react-router ones among them.
 - **Contact** is the published WhatsApp support line, `https://wa.me/254795029950` (the number in `docs/runbooks/incident.md`).
   A `mailto:` is added when the owner names a monitored security mailbox. Other fields: `Expires: 2027-12-11T00:00:00.000Z`,
   `Preferred-Languages: en, ar`, and `Canonical`.
+  **Update 2026-12-12:** the owner set up `security@raseedstock.com` (ImprovMX forwarder, apex MX on Hostinger DNS) and a
+  test message arrived; it is now the first Contact, with the support line second. `info@raseedstock.com` (same forwarder)
+  is shown in the landing footer for general enquiries.
 - **Serving.** Caddy has a `handle /.well-known/*` with `file_server`, ahead of the SPA fallback, so an unknown path under it
   is a 404 and not `index.html`. The response is `text/plain; charset=utf-8`, with `nosniff` and no cache. The service
   worker's `navigateFallbackDenylist` gains `/^\/\.well-known\//`, and `scripts/check-sw.mjs` now requires both denylist entries.
