@@ -66,6 +66,11 @@ export function ItemPicker({ selected, onSelect, onClear, error, projectId }: It
   const [active, setActive] = useState(-1);
   // Which request may still write to state: a slow answer to "ce" must not replace the answer to "cement".
   const latest = useRef(0);
+  /**
+   * Which recent-item read may still pick: a late answer must never replace what the user did meanwhile (typed,
+   * picked another item, pressed Change, switched project), or the wrong item is entered without anyone noticing.
+   */
+  const pickRun = useRef(0);
   // Where the focus goes once the parent has shown (or cleared) the pick: the box it was in unmounts.
   const focusAfter = useRef<'change' | 'box' | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -127,6 +132,12 @@ export function ItemPicker({ selected, onSelect, onClear, error, projectId }: It
     if ((target === 'change' && selected) || (target === 'box' && !selected)) focusAfter.current = null;
   }, [selected]);
 
+  // Another project's recent item, still being read, is no longer this form's to pick; nor is one after unmount.
+  useEffect(() => {
+    pickRun.current += 1;
+    return () => { pickRun.current += 1; };
+  }, [projectId]);
+
   // The focus stays in the box, so the active option is brought into view by hand on a long list.
   const activeOptionId = open && active >= 0 ? optionId(active) : undefined;
   useEffect(() => {
@@ -134,6 +145,7 @@ export function ItemPicker({ selected, onSelect, onClear, error, projectId }: It
   }, [activeOptionId]);
 
   function pick(item: Item) {
+    pickRun.current += 1;
     focusAfter.current = 'change';
     // The box unmounts with the focus in it, and an unmounted box fires no blur.
     setFocused(false);
@@ -150,15 +162,16 @@ export function ItemPicker({ selected, onSelect, onClear, error, projectId }: It
     }
     // A recent item carries only what the list shows; the entry needs the whole item, read fresh (or cached).
     const { id } = option.item;
+    const run = ++pickRun.current;
     try {
       setLoadError(null);
       const item = await read<Item>(() => api.getItem(id), (reference) => {
         const cached = reference.data.items.find((i) => i.id === id);
         return cached ? itemFromCache(cached) : null;
       });
-      pick(item);
+      if (run === pickRun.current) pick(item);
     } catch (failure) {
-      setLoadError(forError(failure));
+      if (run === pickRun.current) setLoadError(forError(failure));
     }
   }
 
@@ -205,7 +218,7 @@ export function ItemPicker({ selected, onSelect, onClear, error, projectId }: It
           <Button
             variant="ghost"
             className="min-h-11 shrink-0"
-            onClick={() => { focusAfter.current = 'box'; onClear(); }}
+            onClick={() => { pickRun.current += 1; focusAfter.current = 'box'; onClear(); }}
           >
             {t('picker.change')}
           </Button>
@@ -228,7 +241,7 @@ export function ItemPicker({ selected, onSelect, onClear, error, projectId }: It
           aria-activedescendant={activeOptionId}
           className="min-h-11"
           value={text}
-          onChange={(event) => { setText(event.target.value); setDismissed(false); }}
+          onChange={(event) => { pickRun.current += 1; setText(event.target.value); setDismissed(false); }}
           onFocus={() => { setFocused(true); setFocusTick((n) => n + 1); setDismissed(false); }}
           onBlur={() => setFocused(false)}
           onKeyDown={onKeyDown}

@@ -8,7 +8,7 @@ import { initI18n, setLocale } from '../i18n';
 import arMovements from '../locales/ar/movements.json';
 import { resetLocalStore } from '../offline/session';
 import { referenceData, seedReference, unreachable } from '../test/offlineFixtures';
-import { callsTo, reply, stubApi } from '../test/stubApi';
+import { callsTo, deferred, reply, stubApi, type Reply } from '../test/stubApi';
 import { ItemPicker } from './ItemPicker';
 import { recentItems } from './recentItems';
 import { LiveAnnouncer } from './ui/LiveAnnouncer';
@@ -29,13 +29,16 @@ const session = sessionFor();
 
 const submitted = vi.fn();
 
-function Harness({ projectId }: { projectId?: string }) {
+function Harness({ projectId: initialProject }: { projectId?: string }) {
   const [picked, setPicked] = useState<Item | null>(null);
+  const [projectId, setProjectId] = useState(initialProject);
   // Inside a form, as on every screen that uses it: Enter on the list must pick, never submit.
   const onSubmit = (event: FormEvent) => { event.preventDefault(); submitted(); };
   return (
     <form onSubmit={onSubmit}>
       <ItemPicker selected={picked} onSelect={setPicked} onClear={() => setPicked(null)} projectId={projectId} />
+      {/* The entry screen's project select, reduced to the one change these tests need. */}
+      {projectId && <button type="button" onClick={() => setProjectId('p2')}>Switch project</button>}
     </form>
   );
 }
@@ -307,5 +310,69 @@ describe('ItemPicker', () => {
     await u.type(box, 'حَديد');
     expect(await screen.findByRole('option', { name: /STL-02/ })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /CEM-01/ })).not.toBeInTheDocument();
+  });
+
+  describe('a recent item still being read', () => {
+    const sand = { id: 'i9', code: 'SND-09', nameEn: 'Sand', nameAr: null, unit: 'm3' };
+
+    /** Picks the recent item Sand, whose full read hangs until `release` answers it. */
+    async function pickSlowRecent() {
+      recentItems.push('u', 'p1', sand);
+      const slow = deferred<Reply>();
+      const mock = open({ '/catalog/items/i9': () => slow.promise, '/catalog/items?q=ce': three }, 'p1');
+      const u = userEvent.setup();
+      const box = await screen.findByRole('combobox', { name: 'Find an item' });
+      await u.click(box);
+      await screen.findByRole('listbox', { name: 'Recent items' });
+      await u.keyboard('{ArrowDown}{Enter}');
+      await waitFor(() => expect(callsTo(mock, '/catalog/items/i9')).toHaveLength(1));
+      const release = async () => {
+        slow.resolve(reply(200, item('i9', 'SND-09', { nameEn: 'Sand' })));
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      };
+      return { u, box, release };
+    }
+
+    it('a typed result picked meanwhile stays picked when the late answer arrives', async () => {
+      const { u, box, release } = await pickSlowRecent();
+      await u.type(box, 'ce');
+      await screen.findByRole('listbox', { name: 'Matching items' });
+      await u.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+      expect(await screen.findByText('White cement')).toBeInTheDocument();
+      await release();
+      expect(screen.getByText('White cement')).toBeInTheDocument();
+      expect(screen.queryByText('SND-09')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Change item' })).toHaveFocus();
+    });
+
+    it('Change item pressed meanwhile leaves the box empty when the late answer arrives', async () => {
+      const { u, box, release } = await pickSlowRecent();
+      await u.type(box, 'ce');
+      await screen.findByRole('listbox', { name: 'Matching items' });
+      await u.keyboard('{ArrowDown}{Enter}');
+      await u.click(await screen.findByRole('button', { name: 'Change item' }));
+      await release();
+      const again = screen.getByRole('combobox', { name: 'Find an item' });
+      expect(again).toHaveFocus();
+      // Nothing picked: Sand is only offered again among the recent items.
+      expect(screen.queryByRole('button', { name: 'Change item' })).not.toBeInTheDocument();
+      expect(screen.getByRole('option', { name: /SND-09/ })).toBeInTheDocument();
+    });
+
+    it('a project switch meanwhile drops the late answer', async () => {
+      const { u, release } = await pickSlowRecent();
+      await u.click(screen.getByRole('button', { name: 'Switch project' }));
+      await release();
+      expect(screen.getByRole('combobox', { name: 'Find an item' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Change item' })).not.toBeInTheDocument();
+    });
+
+    it('typing meanwhile drops the late answer', async () => {
+      const { u, box, release } = await pickSlowRecent();
+      await u.type(box, 'c');
+      await release();
+      expect(screen.getByRole('combobox', { name: 'Find an item' })).toHaveValue('c');
+      expect(screen.queryByText('Sand')).not.toBeInTheDocument();
+    });
   });
 });
