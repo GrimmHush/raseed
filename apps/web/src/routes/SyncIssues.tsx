@@ -13,6 +13,7 @@ import { Alert } from '../components/ui/Alert';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { CONTROL_BORDER } from '../components/ui/control';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Field } from '../components/ui/Field';
@@ -414,7 +415,7 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
             rows={7}
             value={summary}
             onFocus={(event) => event.currentTarget.select()}
-            className="w-full rounded-control border border-slate-300 bg-white p-2 text-sm"
+            className={`w-full rounded-control border ${CONTROL_BORDER} bg-white p-2 text-sm`}
           />
         </div>
       )}
