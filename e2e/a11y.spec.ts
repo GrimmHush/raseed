@@ -50,7 +50,7 @@ import arTransfers from '../apps/web/src/locales/ar/transfers.json' with { type:
 //    exists once it has loaded its data: a redirect or a loading shell would otherwise pass);
 //  - at 320x640 (WCAG 1.4.10 reflow): axe again, and the page must not scroll sideways;
 //  - with the WCAG 1.4.12 text-spacing stylesheet applied (TEXT_SPACING), through CSSOM because the CSP refuses
-//    inline styles: no heading or button may then clip its text (scrollWidth <= clientWidth).
+//    inline styles: axe again, and no heading or button may clip its text (scrollWidth <= clientWidth).
 // Movement entry is visited once per movement type, at both sizes, for the stores manager and the storekeeper, and
 // its sticky submit bar must lie inside the 320 px viewport (its -mx-4 assumes the Card's px-4).
 //
@@ -61,8 +61,10 @@ import arTransfers from '../apps/web/src/locales/ar/transfers.json' with { type:
 // `incomplete` (bgGradient), not as a pass or a violation. gradientContrast() below closes that gap: it measures
 // every visible text on a gradient against EACH colour stop (the worst one decides), through any translucent
 // tints between (an active nav item's bg-black/20), and fails below 4.5:1 (3:1 for large text). Every axe
-// `incomplete` must be that bgGradient case, so a new kind of unjudged content fails too. The pairs and their
-// ratios are recorded in docs/raseed-checklists/02-accessibility.md.
+// `incomplete` must be that bgGradient case, so a new kind of unjudged content fails too, with one exception at 320 px
+// only (outOfView() below): text axe cannot see because it is scrolled out of a table's scroll box or sits under the
+// sticky entry bar, each confirmed from the page's geometry; the same text is judged at the desktop size. The pairs
+// and their ratios are recorded in docs/raseed-checklists/02-accessibility.md.
 //
 // Ruling R10 (M12 Task 4): axe's color-contrast rule skips most Arabic text, so the ar scans judge far fewer nodes
 // than the en ones and cannot catch an ar-only contrast bug. Each scan records how many nodes color-contrast judged
@@ -333,9 +335,10 @@ async function clippedText(page: Page): Promise<{ text: string; tag: string; scr
 
 /**
  * WCAG 1.4.12: with TEXT_SPACING applied (a constructed stylesheet: the CSP refuses an inline <style>), no heading or
- * button may clip its text. The sheet is proved to apply (the h1's letter spacing) and removed afterwards.
+ * button may clip its text, and axe runs on the spaced screen. The sheet is proved to apply (the h1's letter spacing)
+ * and removed afterwards.
  */
-async function spaced(page: Page, screen: string): Promise<void> {
+async function spaced(page: Page, screen: string, gradient: boolean): Promise<void> {
   const spacing = await page.evaluate((css) => {
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(css);
@@ -347,6 +350,7 @@ async function spaced(page: Page, screen: string): Promise<void> {
   expect(spacing, `${screen}: the text-spacing sheet applies`).toBeCloseTo(0.12, 2);
   await settle(page);
   verdict(`${screen} with WCAG 1.4.12 text spacing: headings or buttons clip their text`, await clippedText(page));
+  await axe(page, `${screen}-spaced`, { gradient });
   await page.evaluate(() => {
     const w = window as unknown as { __textSpacing?: CSSStyleSheet };
     document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== w.__textSpacing);
@@ -358,7 +362,7 @@ async function spaced(page: Page, screen: string): Promise<void> {
 async function visit(page: Page, screen: string, at: At, extra?: () => Promise<void>): Promise<void> {
   await scan(page, screen, at);
   await phone(page, screen, extra);
-  await spaced(page, screen);
+  await spaced(page, screen, at.gradient ?? true);
 }
 
 /** Opens a dialog, lets it settle, scans it, and closes it with `close` (Escape by default). */
@@ -606,7 +610,7 @@ for (const lang of ['en', 'ar'] as const) {
 
     test('alerts', async () => {
       await page.goto('/alerts');
-      await visit(page, `alerts-${lang}`, { url: /\/alerts$/, h1: alerts.title, loaded: page.getByText(alerts.intro) });
+      await visit(page, `alerts-${lang}`, { url: /\/alerts$/, h1: alerts.title, loaded: page.getByTestId('alert-group').or(page.getByText(alerts.empty)) });
     });
 
     test('plan vs actual', async () => {
@@ -625,7 +629,7 @@ for (const lang of ['en', 'ar'] as const) {
 
     test('sync', async () => {
       await page.goto('/sync');
-      await visit(page, `sync-${lang}`, { url: /\/sync$/, h1: offline.sync.title, loaded: page.getByRole('main') });
+      await visit(page, `sync-${lang}`, { url: /\/sync$/, h1: offline.sync.title, loaded: page.getByText(offline.sync.pendingEmpty) });
     });
 
     test('change password', async () => {
@@ -640,6 +644,8 @@ for (const lang of ['en', 'ar'] as const) {
     // ---- STORES_MANAGER ---------------------------------------------------------------------------------------------
 
     test('movement entry, every type, the picker with results, and the hover state', async ({ browser }) => {
+      // Six types, each scanned at two sizes.
+      test.slow();
       page = await newPage(browser);
       await signIn(page, copy, seeded.storesManager, common.dashboard.title);
       await page.goto('/movements/new');
@@ -778,7 +784,7 @@ for (const lang of ['en', 'ar'] as const) {
       try {
         await page.reload();
         await expect(page.getByRole('heading', { level: 1, name: movements.entry.title })).toBeVisible();
-        await page.getByRole('link', { name: common.nav.items }).first().click();
+        await page.getByRole('navigation', { name: common.nav.label }).getByRole('link', { name: common.nav.items }).click();
         await visit(page, `needs-connection-${lang}`, {
           url: /\/items$/,
           h1: offline.needsConnection.title,
@@ -795,6 +801,8 @@ for (const lang of ['en', 'ar'] as const) {
 
 test.describe.serial('accessibility (axe) of the platform console', () => {
   test('companies, a company and the audit trail, in Arabic then English', async ({ page }) => {
+    // Six screens three ways, and the companies table grows with every company the test database has seen.
+    test.slow();
     const email = process.env.E2E_PLATFORM_A11Y_ADMIN_EMAIL;
     if (!email) throw new Error('E2E_PLATFORM_A11Y_ADMIN_EMAIL is set by e2e/global-setup.ts; run through playwright.config.ts');
     await page.setViewportSize(DESKTOP);
