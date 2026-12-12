@@ -170,13 +170,27 @@ How the live setup was done (2026-12-10), with the Resend CLI signed in through 
   - `send.mail` MX `10 feedback-smtp.eu-west-1.amazonses.com`;
   - `send.mail` TXT `v=spf1 include:amazonses.com ~all`;
   - `rsend.mail` CNAME `send.forge.rmta.net`.
-- **The root domain's records stay strict:** `v=spf1 -all`, a null MX, and `_dmarc` `p=reject`.
+- **The root domain's records stay strict:** `v=spf1 -all`, a null MX (until 2026-12-12; see below), and `_dmarc` `p=reject`.
   DKIM on the subdomain aligns with the `From` address, so Resend's mail passes DMARC, and nobody can
   send as `@raseedstock.com`.
 - **The API key** is a `sending_access` key scoped to that domain, piped straight into the variable
   without printing it:
   `resend api-keys create … --json | … | railway variable set RESEND_API_KEY --stdin --service api`.
 - **Sender:** `EMAIL_FROM=Raseed <no-reply@mail.raseedstock.com>`.
+
+**Changed 2026-12-12: the sender is now the root domain.** `raseedstock.com` (Resend domain id
+`d082c902-…`, `eu-west-1`) was added and verified through the Resend API, with records `resend._domainkey` TXT (DKIM),
+`send` MX `10 feedback-smtp.eu-west-1.amazonses.com`, `send` TXT `v=spf1 include:amazonses.com ~all`, and `rsend` CNAME
+`send.forge.rmta.net`. The root's own `v=spf1 -all` and `_dmarc p=reject` stay: Resend's mail passes DMARC on
+DKIM `d=raseedstock.com`, and on SPF through `send.raseedstock.com` (relaxed alignment).
+- `EMAIL_FROM=Raseed <no-reply@raseedstock.com>`; `RESEND_API_KEY` is a new `sending_access` key scoped to
+  `raseedstock.com`, piped in with `--stdin`. The `mail.raseedstock.com` domain, its DNS records and its old key are
+  unused and can be removed once the new sender has been confirmed.
+- The root domain's MX points at ImprovMX (`mx1`/`mx2.improvmx.com`), which forwards `security@` and `info@` to the
+  owner. The owner replies as those addresses from Gmail ("Send mail as") through `smtp.resend.com:465`, user `resend`,
+  with a separate `sending_access` key scoped to `raseedstock.com`, which is not the app's key.
+- **Hostinger DNS gotcha:** adding real MX records deletes Hostinger's placeholder `v=spf1 -all` and `_dmarc` records.
+  Use the add-one-record operation, never a whole-name overwrite, and re-list the zone after any mail change.
 
 ## 4. The `web` service
 
