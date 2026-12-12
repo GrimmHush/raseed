@@ -129,6 +129,7 @@ Task 5 fix-round line, and R20 inside a Task 6 cannot-verify line.
 - Ruling R30 (T13 concern 2): input/select borders slate-300 on white ~1.5:1 fail WCAG 1.4.11 (3:1 for boundaries that identify a control) — this milestone's job is AA, so FIX: form-control borders move to a token >=3:1 on white and on the page background, pinned in the contrast table — T13 fix round — cost if wrong: slightly darker field borders (visual change, mention to owner).
 - Ruling R31 (T13 concern 3): "audit list" absent; Handled-in column from ERROR_CODES.X / forCode('X') references accepted.
 - Ruling R32: invalid border vs default differ by hue only (1.01:1) — accepted: invalid state also has error text + aria-invalid (WCAG 1.4.1 met by text).
+- Ruling R33: final fix wave = the reviewer's list items 1-10 including optional item 8 (link hover contrast; a11y milestone) — one fixer. CLS/unicode-range/preload timing/D-098 "initial" meaning (R-2, R-5..R-7) stay recorded as perf follow-ups, surfaced to owner — cost if wrong: CLS stays 0.164 on banner-heavy screens until a perf task.
 
 R17 and R20, as the ledger has them:
 

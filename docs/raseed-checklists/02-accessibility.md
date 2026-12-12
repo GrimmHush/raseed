@@ -124,7 +124,8 @@ Target: WCAG 2.2 Level AA, in both Arabic and English.
     against each stop (through translucent tints) on every scanned screen and on the mobile drawer, and fails
     below 4.5:1 (3:1 large). Hover tints are not exercised by it.
   - *(2026-12-13, M12 Tasks 4 and 12, `34122be`, `07ab98c`, `f0a50b6`)* **Done.** Tags add `wcag22a` and `wcag22aa`;
-    `heading-order` and `page-has-heading-one` block at any impact. Every `appRoutes` route plus the platform console
+    `heading-order` and `page-has-heading-one` block at any impact, and `skip-link` too since the final fix wave
+    (`54ef5c2`). Every `appRoutes` route plus the platform console
     (companies, a company, the audit trail), in en and ar, each at desktop width, at 320 px and with WCAG 1.4.12 text
     spacing, plus every dialog, the picker with results, a report table, the dashboard chart, a voided card row, the
     offline screen, the primary button's hover and each movement type. Four distinct violations surfaced and were fixed.
