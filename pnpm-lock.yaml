@@ -20,7 +20,7 @@ importers:
     devDependencies:
       '@axe-core/playwright':
         specifier: 4.14.1
-        version: 4.14.1(playwright-core@1.65.2)
+        version: 4.14.1(playwright-core@1.61.0)
       '@playwright/test':
         specifier: 1.61.0
         version: 1.61.0
@@ -103,8 +103,8 @@ importers:
         specifier: 10.5.0
         version: 10.5.0
       playwright-core:
-        specifier: 1.65.2
-        version: 1.65.2
+        specifier: 1.61.0
+        version: 1.61.0
       prisma:
         specifier: 6.1.0
         version: 6.1.0
@@ -5004,11 +5004,6 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
-  playwright-core@1.65.2:
-    resolution: {integrity: sha512-aHu9F46Mx5ha9iiB+VLZMUUtex3PBw4am9MHptc0IXaJhz++6YXsH96eEyThwCwMkIUiB8TdZcwXqnb3xKDzmA==}
-    engines: {node: '>=20'}
-    hasBin: true
-
   playwright@1.61.0:
     resolution: {integrity: sha512-Z+7BeeqQPRRzklHsVFP4KTGIyMxKUmfeRA4WisM6G3/XW6nwGeX6fX9qYaDa+CiUqpOkb2f6X3nar05R3kSuJQ==}
     engines: {node: '>=18'}
@@ -6394,10 +6389,10 @@ snapshots:
       '@csstools/css-tokenizer': 3.0.4
       lru-cache: 10.4.3
 
-  '@axe-core/playwright@4.14.1(playwright-core@1.65.2)':
+  '@axe-core/playwright@4.14.1(playwright-core@1.61.0)':
     dependencies:
       axe-core: 4.14.1
-      playwright-core: 1.65.2
+      playwright-core: 1.61.0
 
   '@babel/code-frame@7.29.17':
     dependencies:
@@ -11596,8 +11591,6 @@ snapshots:
       find-up: 4.1.0
 
   playwright-core@1.61.0: {}
-
-  playwright-core@1.65.2: {}
 
   playwright@1.61.0:
     dependencies:
