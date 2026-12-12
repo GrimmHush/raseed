@@ -151,6 +151,32 @@ describe('Dialog', () => {
     expect(heading).toHaveAttribute('tabindex', '-1');
   });
 
+  it('falls back to the screen h1 when the opener is disabled when the dialog closes', async () => {
+    // The dialog's action disables the button that opened it (a one-shot action): focus cannot go back there.
+    function Parent() {
+      const [open, setOpen] = useState(false);
+      const [used, setUsed] = useState(false);
+      const finish = () => { setOpen(false); setUsed(true); };
+      return (
+        <main>
+          <h1>Screen</h1>
+          <button type="button" disabled={used} onClick={() => setOpen(true)}>Open it</button>
+          <Dialog open={open} onClose={finish} title="T" footer={<button type="button" onClick={finish}>Done</button>}>x</Dialog>
+        </main>
+      );
+    }
+    render(<Parent />);
+    const trigger = screen.getByRole('button', { name: 'Open it' });
+    trigger.focus();
+    await act(async () => { fireEvent.click(trigger); });
+    const done = screen.getByRole('button', { name: 'Done' });
+    done.focus();
+    await act(async () => { fireEvent.click(done); });
+    expect(trigger).toBeDisabled();
+    expect(trigger).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Screen' })).toHaveFocus();
+  });
+
   it('focuses the screen heading when nothing had focus as it opened', () => {
     (document.activeElement as HTMLElement | null)?.blur();
     const screenOf = (open: boolean) => <main><h1>Screen</h1><Dialog open={open} onClose={() => {}} title="T">x</Dialog></main>;

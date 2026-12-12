@@ -10,7 +10,8 @@ import { focusMainHeading } from '../RouteFocus';
  * fire `close` after StrictMode re-opens it.
  *
  * Focus goes back where it was when the dialog opened, once it closes or unmounts, if that element is still on
- * the page; otherwise (the action removed it, as a row's delete does) to the screen's h1, never to <body>.
+ * the page and takes focus; otherwise (the action removed or disabled it, as a row's delete does) to the screen's h1,
+ * never to <body>.
  */
 export function Dialog({ open, onClose, title, children, footer, describedBy }: {
   open: boolean;
@@ -84,6 +85,9 @@ function restoreFocus(opener: { current: Element | null }): void {
   const target = opener.current;
   if (!target) return;
   opener.current = null;
-  if (target !== document.body && target.isConnected && target instanceof HTMLElement) target.focus();
-  else focusMainHeading();
+  if (target !== document.body && target.isConnected && target instanceof HTMLElement) {
+    target.focus();
+    // A disabled or inert opener refuses focus, which would leave it on <body>.
+    if (document.activeElement !== target) focusMainHeading();
+  } else focusMainHeading();
 }
