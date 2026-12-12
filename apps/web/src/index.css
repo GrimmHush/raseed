@@ -25,15 +25,15 @@
     outline: 2px solid theme(colors.brand.700);
     outline-offset: 2px;
   }
-  /* On the brand gradient (sidebar, drawer, auth panel) the teal outline would vanish: white instead. */
-  .bg-brand-gradient :focus-visible {
+  /* The outline is drawn on the surface around the control. On the brand gradient (sidebar, drawer, landing band)
+     and on the red grace and read-only subscription banner (bg-danger-700, every role sees it) the teal outline
+     would all but vanish (about 1.2:1 on the red): white instead. Tailwind treats these class selectors in a layer
+     like utilities, so markup with lg:bg-brand-gradient (the auth panel, a gradient from lg up only) gets the same rule
+     inside the lg media query, and below lg, where that panel is white, the teal outline stays.
+     focusOutline.test.ts checks the compiled rules. */
+  .bg-brand-gradient :focus-visible,
+  .bg-danger-700 :focus-visible {
     outline-color: theme(colors.white);
-  }
-  /* The auth panel is a gradient from lg up only; below that it is white, and the teal outline stays. */
-  @media (min-width: theme(screens.lg)) {
-    .lg\:bg-brand-gradient :focus-visible {
-      outline-color: theme(colors.white);
-    }
   }
 }
 
