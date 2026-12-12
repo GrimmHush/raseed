@@ -205,9 +205,11 @@ describe('alerts', () => {
       MIN_QTY: 'Order more, or transfer stock in from another project.',
       EXPIRY_SOON: 'Issue this stock first, before it expires.',
       EXPIRED: 'Do not issue this stock. Check it and decide whether to dispose of it.',
-      PLAN_REACHED: 'Everything planned has been issued. Raise the plan before issuing more.',
+      PLAN_REACHED:
+        "Everything planned has been issued. If more is needed, a stores manager can raise the plan. Further issues are reported as over plan; where the project requires approval, a storekeeper's further issue needs a stores manager's approval.",
       PLAN_EXCEEDED: 'More has been issued than planned. Check the issues, or raise the plan.',
-      TRANSFER_OVERDUE: 'The receiving project has not confirmed it. Ask them to receive it.',
+      TRANSFER_OVERDUE:
+        'Sent but not yet received. If it has arrived, the receiving project should receive it on the transfer; if not, follow up between the two projects.',
       TRANSFER_SHORT: 'Less arrived than was sent. Check the difference with both projects.',
       PRICE_PENDING: 'Open the item card and enter the price of the receipt.',
       EDIT_REQUESTS_PENDING: 'Open the requests and approve or reject each one.',
@@ -220,6 +222,21 @@ describe('alerts', () => {
     for (const [i, type] of types.entries()) {
       expect.soft(within(groups[i]!).getByTestId('alert-todo'), type).toHaveTextContent(TODO[type]!);
     }
+  });
+
+  // The overdue alert reaches both ends of the transfer (alerts.service reach: from OR to), so its instruction
+  // must name no reader: a sending project's storekeeper must not be told to "ask them".
+  it("the overdue-transfer instruction holds for the sending project's storekeeper", async () => {
+    const sender = reply(200, {
+      accessToken: 't',
+      user: { id: 'u', name: 'Saif', role: 'STOREKEEPER', locale: 'en', homeProjectId: 'p0' },
+      company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: COMPANY_ZONE },
+    });
+    stubApi({ '/auth/refresh': sender, '/alerts': body([ALERTS[2]]) });
+    render(<AuthProvider><MemoryRouter initialEntries={['/alerts']}><Routes><Route path="/alerts" element={<Alerts />} /></Routes></MemoryRouter></AuthProvider>);
+    const todo = await screen.findByTestId('alert-todo');
+    expect(todo).not.toHaveTextContent(/ask them/i);
+    expect(todo).toHaveTextContent('follow up between the two projects');
   });
 
   it('says nothing to do for an alert type it does not know', async () => {
