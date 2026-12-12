@@ -116,6 +116,19 @@ describe('Transfers list', () => {
     expect(callsTo(mock, '/transfers')).toHaveLength(1);
   });
 
+  // A status named like an Object.prototype member must not resolve through the prototype chain and be sent.
+  it('?status=constructor is ignored like any unknown status', async () => {
+    const mock = open('MANAGEMENT', { '/transfers': page(row()) }, '/transfers?status=constructor');
+    const listCalls = () => mock.mock.calls.map(([url]) => String(url)).filter((url) => url.includes('/transfers'));
+    await waitFor(() => expect(listCalls()).not.toEqual([]));
+    expect(listCalls().filter((url) => url.includes('status='))).toEqual([]);
+    expect(await screen.findByText('In transit', BADGE)).toBeInTheDocument();
+    const status = screen.getByLabelText('Status');
+    expect(status).toHaveValue('');
+    expect((status as HTMLSelectElement).selectedOptions[0]).toHaveTextContent('All statuses');
+    expect(callsTo(mock, '/transfers')).toHaveLength(1);
+  });
+
   it("the list's red badge shows the discrepancy value with Western digits in Arabic", async () => {
     await setLocale('ar');
     open('STOREKEEPER', {

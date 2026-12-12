@@ -43,7 +43,8 @@ export const MOVEMENT_TYPE_TONE: Record<MovementTypeValue, Style> = {
 export function MovementTypeBadge({ type }: { type: MovementTypeValue }) {
   const { t } = useTranslation('movements');
   // A type this build does not know (a newer server than the cached app) still renders, plainly.
-  const { tone, icon: Icon } = (MOVEMENT_TYPE_TONE as Partial<Record<string, Style>>)[type] ?? UNKNOWN;
+  // Own keys only: a name like constructor would otherwise resolve through Object.prototype.
+  const { tone, icon: Icon } = Object.hasOwn(MOVEMENT_TYPE_TONE, type) ? MOVEMENT_TYPE_TONE[type] : UNKNOWN;
   return (
     <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${TONES[tone]}`}>
       <Icon aria-hidden="true" className="size-3.5 shrink-0" />
