@@ -40,6 +40,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint:rtl:test
       - run: pnpm lint:tokens:test
+      # docs/ERROR-CODES.md is generated (scripts/error-code-table.mjs); this fails when it is stale.
+      - run: pnpm docs:errors:test
       - run: pnpm test:e2e:guard
       - run: pnpm -r test
       # The web build scripts' node tests (M12 bundle budget); the root `pnpm test` runs them too.
