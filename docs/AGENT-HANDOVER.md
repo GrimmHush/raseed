@@ -116,8 +116,8 @@ which only the staging scripts set.
 **M11, signup and CI guardrails: BUILT on branch `m11-signup-ci-guardrails` (off master `f7f592d`, the M10 release), not merged or
 released** (decisions D-090 to D-093; the record, with every ruling, is `docs/M11-CLOSEOUT.md`). Gaps 9, 14, 15 and 24 are closed.
 1. **Gap 9:** an unverified signup gets a 3-day trial; verifying the email (a 48-hour single-use link) restores creation + 7 days.
-   No CAPTCHA (Ruling M11-b; revisit if the platform console shows farming). Phone-only signups keep 3 days (M11-c, a
-   client question). `email_verification_tokens` is a tenant table. `/me` carries `emailVerified` and `trialVerification`.
+   No CAPTCHA (Ruling M11-b; revisit if the platform console shows farming). Signup requires an email (D-094, which
+   superseded M11-c); only owners who signed up phone-only before that keep 3 days. `email_verification_tokens` is a tenant table. `/me` carries `emailVerified` and `trialVerification`.
    The signup owner is the earliest MANAGEMENT user (D-090).
 2. **Gap 14:** `e2e/a11y.spec.ts`, axe over 11 screens in en and ar, plus a guard for text on the brand gradient.
 3. **Gap 15:** `pnpm audit --prod --audit-level high` in `ci.yml` (zod GHSA-mrhx-c7xc-m3w5 ignored until zod 4), gitleaks in

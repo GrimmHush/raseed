@@ -40,7 +40,7 @@ Reference: OWASP Top 10 (2025), OWASP API Security Top 10 (2023), OWASP ASVS Lev
 - [ ] Global rate limit per IP and per user; stricter on auth, signup, reset, import, export, and sync
   - M10 evidence, partly done (`db5fd64`, `069e93a`, `24a07f2`, D-085, D-086): the throttle store is Postgres and shared by every API instance, and sign-in has a per-account limit on top of the per-IP one (`test/pg-throttler-storage.e2e-spec.ts`, `test/auth-account-lock.e2e-spec.ts`). **Still open:** no global per-user limit, and none on import, export or sync.
 - [ ] Signup abuse controls (CAPTCHA/Turnstile, email/phone verification) to stop fake trial farming
-  - M11 evidence, partly done (`e92d880`, `58aad4b`, D-090, `test/email-verification.e2e-spec.ts`): an unverified signup gets a 3-day trial and verifying the email restores 7 days; the per-IP signup throttle stays. **Still open:** no CAPTCHA (Ruling M11-b; revisit if the platform console shows farming), and no phone verification (Ruling M11-c: phone-only signups keep 3 days until an SMS channel exists).
+  - M11 evidence, partly done (`e92d880`, `58aad4b`, D-090, `test/email-verification.e2e-spec.ts`): an unverified signup gets a 3-day trial and verifying the email restores 7 days; the per-IP signup throttle stays. **Still open:** no CAPTCHA (Ruling M11-b; revisit if the platform console shows farming), and no phone verification (D-094: signup now requires an email, so only owners who signed up phone-only before that keep 3 days).
 - [ ] Expensive endpoints (reports, exports) limited per tenant
 
 ## Secrets and configuration
