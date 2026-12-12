@@ -192,19 +192,26 @@ test('a company can go from signup to a valued item card in Arabic', async ({ pa
       await expect(page.getByLabel(arMovements.entry.tags.block, { exact: true })).toBeVisible();
       const date = page.getByLabel(arMovements.entry.date, { exact: true });
       const bar = page.locator('.entry-submit-bar');
-      // Park the date field at the foot of the screen, inside the viewport but under the bar: focusing a field that
-      // is already on screen does not scroll unless the page's scroll padding says that strip is covered.
-      await date.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().bottom - (window.innerHeight - 16)));
-      const parked = { date: (await date.boundingBox())!, bar: (await bar.boundingBox())! };
-      expect(parked.date.y + parked.date.height, 'the setup puts the field under the bar').toBeGreaterThan(parked.bar.y);
-      await date.focus();
-      await expect(date).toBeFocused();
-      await expect
-        .poll(async () => {
-          const [field, foot] = [(await date.boundingBox())!, (await bar.boundingBox())!];
-          return field.y + field.height <= foot.y;
-        }, { message: 'the focused date field is above the sticky submit bar' })
-        .toBe(true);
+      // At the suite's phone width and at 320px, the narrowest the checklist names.
+      for (const size of [PHONE, { width: 320, height: 740 }]) {
+        await page.setViewportSize(size);
+        await expectNoHorizontalScroll(page, `the movement entry screen at ${size.width}px`);
+        await page.getByRole('radio', { name: arMovements.types.ISSUE, exact: true }).focus();
+        // Park the date field at the foot of the screen, inside the viewport but under the bar: focusing a field that
+        // is already on screen does not scroll unless the page's scroll padding says that strip is covered.
+        await date.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().bottom - (window.innerHeight - 16)));
+        const parked = { date: (await date.boundingBox())!, bar: (await bar.boundingBox())! };
+        expect(parked.date.y + parked.date.height, `at ${size.width}px the setup puts the field under the bar`).toBeGreaterThan(parked.bar.y);
+        await date.focus();
+        await expect(date).toBeFocused();
+        await expect
+          .poll(async () => {
+            const [field, foot] = [(await date.boundingBox())!, (await bar.boundingBox())!];
+            return field.y + field.height <= foot.y;
+          }, { message: `at ${size.width}px the focused date field is above the sticky submit bar` })
+          .toBe(true);
+      }
+      await page.setViewportSize(PHONE);
     });
 
     await enterMovement(page, { type: arMovements.types.RECEIPT, qty: '100', price: '800' });
