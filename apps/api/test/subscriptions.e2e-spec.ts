@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { PrismaClient } from '@prisma/client';
-import { DAY_MS, TRIAL_DAYS } from '@raseed/shared';
+import { DAY_MS, UNVERIFIED_TRIAL_DAYS } from '@raseed/shared';
 import { randomUUID } from 'node:crypto';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { pgRejection } from './helpers/pg-error';
@@ -35,13 +35,15 @@ describe('subscription state machine on the injectable clock (D-048)', () => {
   const statusAudits = () =>
     ctx.owner.auditLog.findMany({ where: { companyId, action: 'SUBSCRIPTION_STATUS_CHANGED' }, orderBy: { at: 'asc' } });
 
-  it('signup takes the trial end from the clock: exactly 7 x 24 h after the clock reads', async () => {
+  // M11 Task 4 (Ruling M11-a): until the signup email is verified the trial is 3 days (email-verification.e2e-spec.ts
+  // covers the 7-day one a verification restores).
+  it('signup takes the trial end from the clock: exactly 3 x 24 h after the clock reads (unverified)', async () => {
     await resetDb(ctx);
     const start = new Date('2027-03-01T08:00:00.000Z');
     ctx.clock.set(start);
     const res = await request(ctx.app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
     const sub = await ctx.owner.subscription.findFirstOrThrow({ where: { companyId: res.body.company.id } });
-    expect(sub.trialEndsAt?.toISOString()).toBe(new Date(start.getTime() + TRIAL_DAYS * DAY_MS).toISOString());
+    expect(sub.trialEndsAt?.toISOString()).toBe(new Date(start.getTime() + UNVERIFIED_TRIAL_DAYS * DAY_MS).toISOString());
   });
 
   it('reports TRIALING right after signup, and writes nothing', async () => {
@@ -56,8 +58,8 @@ describe('subscription state machine on the injectable clock (D-048)', () => {
     expect((await ctx.owner.subscription.findFirstOrThrow({ where: { companyId } })).status).toBe('TRIALING');
   });
 
-  it('7 days on, /me reports READ_ONLY, the row is written through and audited once with a system actor', async () => {
-    ctx.clock.advance(TRIAL_DAYS * DAY_MS);
+  it('3 days on (unverified), /me reports READ_ONLY, the row is written through and audited once with a system actor', async () => {
+    ctx.clock.advance(UNVERIFIED_TRIAL_DAYS * DAY_MS);
     expect((await me()).company.subscription.status).toBe('READ_ONLY');
 
     const sub = await ctx.owner.subscription.findFirstOrThrow({ where: { companyId } });

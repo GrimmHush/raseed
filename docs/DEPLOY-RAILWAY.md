@@ -135,6 +135,7 @@ section 2. `<host>` is `postgres.railway.internal:5432` and `<db>` is `${{Postgr
 | `JWT_ACCESS_TTL`, `JWT_REFRESH_TTL` | omit (900 s and 30 days) | Defaults. |
 | `AUTH_LOGIN_RATE_LIMIT`, `AUTH_LOGIN_RATE_TTL`, `AUTH_SIGNUP_RATE_LIMIT`, `AUTH_SIGNUP_RATE_TTL`, `PUBLIC_RATE_LIMIT`, `PUBLIC_RATE_TTL` | omit (10/60 s, 5/900 s, 60/60 s) | Defaults (D-008, D-064). |
 | `AUTH_ACCOUNT_FAIL_LIMIT`, `AUTH_ACCOUNT_FAIL_TTL` | omit (10 failures per 900 s) | Defaults. The per-account failed-login limit (M10-d). |
+| `AUTH_VERIFY_RATE_LIMIT`, `AUTH_VERIFY_RATE_TTL` | omit (10 per 60 s) | Defaults. The per-IP limit on `POST /auth/verify-email`, the signup email's link (M11, D-090). Optional: nothing needs setting. |
 | `CORS_ORIGINS` | `https://<web domain>`, comma-separated if several | Section 4's domains, https only in production. Live: `https://raseedstock.com,https://www.raseedstock.com,https://web-production-b9b533dd.up.railway.app`. |
 | `PUBLIC_WEB_URL` | `https://<web domain>` | Same. Card payments return to `<PUBLIC_WEB_URL>/settings/billing?ref=…`. |
 | `MAIL_FROM` | for example `no-reply@<your domain>` | Your mail domain. |
@@ -169,13 +170,27 @@ How the live setup was done (2026-12-10), with the Resend CLI signed in through 
   - `send.mail` MX `10 feedback-smtp.eu-west-1.amazonses.com`;
   - `send.mail` TXT `v=spf1 include:amazonses.com ~all`;
   - `rsend.mail` CNAME `send.forge.rmta.net`.
-- **The root domain's records stay strict:** `v=spf1 -all`, a null MX, and `_dmarc` `p=reject`.
+- **The root domain's records stay strict:** `v=spf1 -all`, a null MX (until 2026-12-12; see below), and `_dmarc` `p=reject`.
   DKIM on the subdomain aligns with the `From` address, so Resend's mail passes DMARC, and nobody can
   send as `@raseedstock.com`.
 - **The API key** is a `sending_access` key scoped to that domain, piped straight into the variable
   without printing it:
   `resend api-keys create … --json | … | railway variable set RESEND_API_KEY --stdin --service api`.
 - **Sender:** `EMAIL_FROM=Raseed <no-reply@mail.raseedstock.com>`.
+
+**Changed 2026-12-12: the sender is now the root domain.** `raseedstock.com` (Resend domain id
+`d082c902-…`, `eu-west-1`) was added and verified through the Resend API, with records `resend._domainkey` TXT (DKIM),
+`send` MX `10 feedback-smtp.eu-west-1.amazonses.com`, `send` TXT `v=spf1 include:amazonses.com ~all`, and `rsend` CNAME
+`send.forge.rmta.net`. The root's own `v=spf1 -all` and `_dmarc p=reject` stay: Resend's mail passes DMARC on
+DKIM `d=raseedstock.com`, and on SPF through `send.raseedstock.com` (relaxed alignment).
+- `EMAIL_FROM=Raseed <no-reply@raseedstock.com>`; `RESEND_API_KEY` is a new `sending_access` key scoped to
+  `raseedstock.com`, piped in with `--stdin`. The `mail.raseedstock.com` domain, its four DNS records and its old key
+  (`raseed-api-railway`) were deleted on 2026-12-12, after a test from the new sender arrived.
+- The root domain's MX points at ImprovMX (`mx1`/`mx2.improvmx.com`), which forwards `security@` and `info@` to the
+  owner. The owner replies as those addresses from Gmail ("Send mail as") through `smtp.resend.com:465`, user `resend`,
+  with a separate `sending_access` key scoped to `raseedstock.com`, which is not the app's key.
+- **Hostinger DNS gotcha:** adding real MX records deletes Hostinger's placeholder `v=spf1 -all` and `_dmarc` records.
+  Use the add-one-record operation, never a whole-name overwrite, and re-list the zone after any mail change.
 
 ## 4. The `web` service
 

@@ -105,6 +105,6 @@ export async function resetDb(ctx: TestApp): Promise<void> {
   // payment_events, platform_admins, platform_audit_logs and rate_limit_buckets are platform-global: the cascade from
   // companies does not reach them, so they are named here.
   await ctx.owner.$executeRawUnsafe(
-    'TRUNCATE TABLE platform_audit_logs, rate_limit_buckets, password_reset_tokens, payment_attempts, payments, invoices, payment_events, platform_admins, audit_logs, sync_commands, import_jobs, field_definitions, asset_assignments, assets, project_item_settings, plan_lines, project_list_entries, edit_requests, movements, transfer_lines, transfers, item_balances, items, categories, users, projects, subscriptions, companies CASCADE',
+    'TRUNCATE TABLE platform_audit_logs, rate_limit_buckets, password_reset_tokens, email_verification_tokens, payment_attempts, payments, invoices, payment_events, platform_admins, audit_logs, sync_commands, import_jobs, field_definitions, asset_assignments, assets, project_item_settings, plan_lines, project_list_entries, edit_requests, movements, transfer_lines, transfers, item_balances, items, categories, users, projects, subscriptions, companies CASCADE',
   );
 }

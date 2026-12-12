@@ -19,7 +19,7 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    * Pre-authentication client (raseed_auth). Reaches companies/subscriptions/users
    * only, via the auth_bootstrap policies -- see D-003. It runs with no tenant
    * context, so neither the extension nor a scoped RLS setting constrains it.
-   * It has two legitimate consumers: AuthService (six call sites, listed there) and
+   * It has two legitimate consumers: AuthService (seven call sites, listed there) and
    * PgThrottlerStorage, the shared rate-limit store (four call sites, on
    * rate_limit_buckets only; Ruling M10-h, D-085).
    *

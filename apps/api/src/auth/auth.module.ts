@@ -39,6 +39,6 @@ import { TokenService } from './token.service';
     // M10 gap 10: the breached-password checker, chosen by BREACHED_PASSWORD_CHECK.
     BreachedPasswordRegistry,
   ],
-  exports: [TokenService, PasswordService, PgThrottlerStorage, AccountLockService],
+  exports: [TokenService, PasswordService, PgThrottlerStorage, AccountLockService, AuthService],
 })
 export class AuthModule {}

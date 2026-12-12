@@ -73,7 +73,7 @@ describe('raseed_platform (D-055)', () => {
       expect(rows[0]?.n).toBeGreaterThan(0);
     });
 
-    it.each(['movements', 'users', 'audit_logs', 'projects', 'items', 'sync_commands', 'password_reset_tokens'])(
+    it.each(['movements', 'users', 'audit_logs', 'projects', 'items', 'sync_commands', 'password_reset_tokens', 'email_verification_tokens'])(
       'is refused SELECT on %s (42501)',
       async (table) => {
         const refusal = await pgRejection(platform.$queryRawUnsafe(`SELECT 1 FROM ${table} LIMIT 1`));

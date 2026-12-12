@@ -122,8 +122,8 @@ Treat the merge as a manual, supervised job and write its plan with the owner be
    ```
 
    It writes `companies.csv` and one CSV per table that has a `"companyId"` column, from a read-only
-   session. `users.csv` and `password_reset_tokens.csv` hold hashes: delete them before sharing the folder
-   with anyone.
+   session. `users.csv`, `password_reset_tokens.csv` and `email_verification_tokens.csv` hold hashes: delete them
+   before sharing the folder with anyone.
 3. To give the customer their data, the CSVs (items, movements, invoices, and so on) are the deliverable.
    To put it back, plan with the owner: ledger tables are append-only and `movements` has no UPDATE
    privilege, so a merge is an INSERT of missing rows in dependency order as `raseed_owner`, followed by a

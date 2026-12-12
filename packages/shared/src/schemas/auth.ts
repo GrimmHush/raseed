@@ -14,19 +14,24 @@ export const phoneField = z.string().trim().regex(E164, 'Phone must be E.164, e.
 // huge body cannot be used to burn argon2 CPU.
 export const passwordField = z.string().min(12).max(128);
 
-export const signupSchema = z
-  .object({
-    companyName: z.string().trim().min(2).max(120),
-    name: z.string().trim().min(2).max(120),
-    email: emailField.optional(),
-    phone: phoneField.optional(),
-    password: passwordField,
-    locale: localeSchema.default(Locale.AR),
-  })
-  .refine((v) => Boolean(v.email ?? v.phone), {
-    message: ERROR_CODES.CONTACT_REQUIRED,
-    path: ['email'],
-  });
+/**
+ * D-094: the owner who signs a company up MUST give an email (the trial is 3 days until it is verified, 7 after;
+ * a phone cannot be verified). Phone stays optional alongside it. A missing or blank email is EMAIL_REQUIRED; a
+ * present but malformed one keeps the format message. Staff a manager creates (user.ts) may still be phone-only.
+ */
+const signupEmailField = z.preprocess(
+  (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+  z.string({ required_error: ERROR_CODES.EMAIL_REQUIRED }).pipe(emailField),
+);
+
+export const signupSchema = z.object({
+  companyName: z.string().trim().min(2).max(120),
+  name: z.string().trim().min(2).max(120),
+  email: signupEmailField,
+  phone: phoneField.optional(),
+  password: passwordField,
+  locale: localeSchema.default(Locale.AR),
+});
 
 export type SignupInput = z.infer<typeof signupSchema>;
 
@@ -74,6 +79,27 @@ export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 export const resetPasswordSchema = z.object({ token: z.string().min(20).max(100), newPassword: passwordField }).strict();
 
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
+
+/** M11 Task 4 (Ruling M11-e): a verification link's lifetime, in hours. Single use, bound to the address it was sent to. */
+export const EMAIL_VERIFICATION_LINK_HOURS = 48;
+
+/**
+ * M11 Task 4: POST /auth/verify-email. The token is the link's 32 random bytes, base64url (43 characters), as a
+ * reset link's. Answers 200 `VerifyEmailResult`, or 400 VERIFICATION_TOKEN_INVALID; never a session.
+ */
+export const verifyEmailSchema = z.object({ token: z.string().min(20).max(100) }).strict();
+
+export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
+
+/**
+ * What POST /auth/verify-email answers. `trialRestored` is true only when this verification moved the signup
+ * owner's trial to creation + 7 days and that end is still ahead (Ruling M11-a); false for an already-verified
+ * user, a user who is not the signup owner, a company that has paid, or a verification past creation + 7 days.
+ */
+export interface VerifyEmailResult {
+  verified: true;
+  trialRestored: boolean;
+}
 
 /** M8 Task 9: what POST /users/:id/reset-password answers, once. The password is never stored in clear, logged or audited. */
 export interface ResetPasswordResult {

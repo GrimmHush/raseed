@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { MeSubscription } from '@raseed/shared';
+import type { MeSubscription, TrialVerification } from '@raseed/shared';
 import { onSubscriptionReadOnly } from '../api/client';
 import { readReference } from '../offline/reference';
 import { SYNC_INTERVAL_MS } from '../offline/sync';
@@ -7,6 +7,7 @@ import { useAuth } from './AuthProvider';
 import { SubscriptionContext, type SubscriptionValue } from './useSubscription';
 
 interface MeAnswer {
+  trialVerification?: TrialVerification;
   company?: { timezone?: string; subscription?: MeSubscription | null };
 }
 
@@ -30,6 +31,7 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   const userId = session?.user.id ?? null;
   const [subscription, setSubscription] = useState<MeSubscription | null>(null);
   const [timeZone, setTimeZone] = useState<string | null>(null);
+  const [trialVerification, setTrialVerification] = useState<TrialVerification>(null);
   const [offlineWritable, setOfflineWritable] = useState(true);
   // authedFetch changes with every token refresh; the reads below must not restart on it.
   const fetchRef = useRef(authedFetch);
@@ -44,6 +46,7 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
       if (mine !== live.current) return;
       setSubscription(me?.company?.subscription ?? null);
       setTimeZone(me?.company?.timezone ?? null);
+      setTrialVerification(me?.trialVerification ?? null);
     } catch {
       // A failed read keeps what is known: a blip must not unlock or lock the screens.
     }
@@ -54,6 +57,7 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
       live.current += 1;
       setSubscription(null);
       setTimeZone(null);
+      setTrialVerification(null);
       return;
     }
     void refetch();
@@ -97,8 +101,8 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
     return () => document.documentElement.removeAttribute('data-readonly');
   }, [writable]);
   const value = useMemo<SubscriptionValue>(
-    () => ({ subscription, timeZone, writable, refetch }),
-    [subscription, timeZone, writable, refetch],
+    () => ({ subscription, timeZone, trialVerification, writable, refetch }),
+    [subscription, timeZone, trialVerification, writable, refetch],
   );
   return <SubscriptionContext.Provider value={value}>{children}</SubscriptionContext.Provider>;
 }

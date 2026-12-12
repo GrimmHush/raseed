@@ -10,6 +10,7 @@ import { SignOutButton } from '../SignOutButton';
 import { SubscriptionBanner } from '../SubscriptionBanner';
 import { SyncIndicator } from '../SyncIndicator';
 import { UpdateBanner } from '../UpdateBanner';
+import { VerificationBanner } from '../VerificationBanner';
 import { BrandMark } from './BrandMark';
 import { MobileDrawer } from './MobileDrawer';
 import { Sidebar } from './Sidebar';
@@ -118,6 +119,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </header>
         <UpdateBanner />
         <SubscriptionBanner />
+        <VerificationBanner />
         <AlertBanner />
         {children}
       </div>

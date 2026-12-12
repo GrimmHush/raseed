@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { addInterval, DAY_MS, TRIAL_DAYS } from '@raseed/shared';
+import { addInterval, DAY_MS, UNVERIFIED_TRIAL_DAYS } from '@raseed/shared';
 import { PasswordService } from '../src/auth/password.service';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { runMigration, type MigrationSummary } from '../scripts/pilot/index';
@@ -111,7 +111,9 @@ describe('load-pilot: the pilot templates into a staging tenant (Task 3)', () =>
     for (let m = 0; m < MONTHS; m++) end = addInterval(end, 'MONTHLY');
     expect(result.activatedUntil).toBe(end.toISOString());
     expect(new Date(result.trialEndsAt).getTime()).toBe(sub.trialEndsAt!.getTime());
-    expect(sub.trialEndsAt!.getTime() - PINNED_NOW.getTime()).toBeGreaterThanOrEqual(TRIAL_DAYS * DAY_MS - 60_000);
+    // M11 Task 4: the loader signs the owner up through /auth/signup and never opens the verification link, so the
+    // trial it stacks the paid months on is the unverified 3-day one.
+    expect(sub.trialEndsAt!.getTime() - PINNED_NOW.getTime()).toBeGreaterThanOrEqual(UNVERIFIED_TRIAL_DAYS * DAY_MS - 60_000);
   });
 
   it('writes the stores manager credentials to a file under outDir and prints no password', async () => {

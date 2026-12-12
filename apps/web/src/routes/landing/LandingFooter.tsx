@@ -3,12 +3,21 @@ import { Link } from 'react-router-dom';
 import { LanguageToggle } from '../../components/LanguageToggle';
 import { LOGIN_LINK } from './LandingTopBar';
 
+/** General enquiries (ImprovMX alias, forwarded to the owner). security@ is in /.well-known/security.txt. */
+export const CONTACT_EMAIL = 'info@raseedstock.com';
+
 export function LandingFooter() {
   const { t } = useTranslation(['landing', 'common']);
   return (
     <footer className="border-t border-slate-200 bg-white">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-5 text-sm text-ink-muted sm:px-6">
         <span>{t('landing:footer.rights', { year: new Date().getFullYear(), name: t('common:app.name') })}</span>
+        <span>
+          {t('landing:footer.contact')}{' '}
+          <a href={`mailto:${CONTACT_EMAIL}`} dir="ltr" /* logical-css-ignore: an email address is direction-fixed content */ className="font-medium text-brand-700 underline-offset-2 hover:underline">
+            {CONTACT_EMAIL}
+          </a>
+        </span>
         <div className="flex items-center gap-2">
           <Link to="/login" className={LOGIN_LINK}>{t('landing:nav.login')}</Link>
           <LanguageToggle />

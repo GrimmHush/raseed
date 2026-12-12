@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
-import { signupSchema } from '@raseed/shared';
+import { ERROR_CODES, signupSchema } from '@raseed/shared';
+import { ApiError } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AuthScreen } from '../components/AuthScreen';
@@ -44,6 +45,11 @@ export function Signup() {
       await signup(parsed.data);
       void navigate('/', { replace: true }); // BrowserRouter: sync at runtime, typed void | Promise<void>
     } catch (error) {
+      // D-095: a throwaway domain is about the email field alone, so its text sits under that field.
+      if (error instanceof ApiError && error.code === ERROR_CODES.DISPOSABLE_EMAIL) {
+        setFieldErrors({ email: forError(error) });
+        return;
+      }
       setFormError(forError(error));
     }
   }

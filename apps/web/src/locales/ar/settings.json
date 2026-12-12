@@ -185,7 +185,8 @@
       "USER_PASSWORD_CHANGED": "تغيير كلمة المرور",
       "USER_PASSWORD_RESET": "إعادة تعيين كلمة المرور",
       "USER_LOGGED_IN": "تسجيل الدخول",
-      "USER_LOGGED_OUT": "تسجيل الخروج"
+      "USER_LOGGED_OUT": "تسجيل الخروج",
+      "EMAIL_VERIFIED": "التحقق من البريد الإلكتروني"
     }
   },
   "lists": {

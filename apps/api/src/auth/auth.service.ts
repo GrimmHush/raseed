@@ -3,16 +3,22 @@ import { Prisma } from '@prisma/client';
 import {
   DAY_MS,
   type CurrencyValue,
+  EMAIL_VERIFICATION_LINK_HOURS,
+  emailIdentityKey,
   ERROR_CODES,
   PlanId,
+  resolveSubscription,
   Role,
   TRIAL_DAYS,
+  UNVERIFIED_TRIAL_DAYS,
   type ChangePasswordInput,
   type ForgotPasswordInput,
   type LoginInput,
   type ResetPasswordInput,
   type RoleValue,
   type SignupInput,
+  type TrialVerification,
+  type VerifyEmailInput,
 } from '@raseed/shared';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { AuditService, type AuditEntry } from '../audit/audit.service';
@@ -20,22 +26,25 @@ import { Clock } from '../common/clock';
 import { DomainException } from '../common/errors/domain.exception';
 import { safeTrace } from '../common/errors/safe-error';
 import { getEnv } from '../config/env';
+import { isDisposableEmail } from './disposable-email';
 import type { EmailMessage, EmailProvider } from '../email/email-provider';
 import { BreachedPasswordRegistry } from './breached-password/breached-password.registry';
 import { EmailRegistry } from '../email/email.registry';
-import { passwordChangedEmail, passwordResetEmail, RESET_LINK_MINUTES } from '../email/templates';
+import { passwordChangedEmail, passwordResetEmail, RESET_LINK_MINUTES, verifyEmailEmail } from '../email/templates';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenantOrNull, type TenantContext } from '../tenancy/tenant-context';
 import { TenantSessionCheck } from '../tenancy/tenant-session-check';
 import { AccountLockService } from './account-lock.service';
 import { PasswordService } from './password.service';
+import { PgThrottlerStorage } from './pg-throttler.storage';
 import { TokenService, type AccessPayload, type RefreshPayload } from './token.service';
 
 export interface AuthResult {
   accessToken: string;
   refreshToken: string;
   /** `mustChangePassword` (M8 Task 9): a temporary password; every route but four answers PASSWORD_CHANGE_REQUIRED until it changes. */
-  user: { id: string; name: string; role: RoleValue; locale: string; homeProjectId: string | null; mustChangePassword: boolean };
+  /** `emailVerified` (M11 Task 4): the address was proven; false until a signup owner opens the verification link. */
+  user: { id: string; name: string; role: RoleValue; locale: string; homeProjectId: string | null; mustChangePassword: boolean; emailVerified: boolean };
   /** `timezone` (D-024): the company zone the web dates the card in, as the API filters it. */
   company: { id: string; name: string; defaultLocale: string; timezone: string; currency: CurrencyValue };
 }
@@ -59,6 +68,14 @@ const RESET_LINK_MS = RESET_LINK_MINUTES * 60 * 1000;
 const sha256Hex = (value: string): string => createHash('sha256').update(value, 'utf8').digest('hex');
 const resetLinkInvalid = () => new DomainException(ERROR_CODES.RESET_LINK_INVALID, HttpStatus.BAD_REQUEST);
 
+/** M11 Task 4 (Ruling M11-e): 32 random bytes in the link, SHA-256 hex in the table, 48 hours, single use. */
+const VERIFY_LINK_MS = EMAIL_VERIFICATION_LINK_HOURS * 3_600_000;
+/** One code, one body, for every refused verification link. */
+const verificationTokenInvalid = () => new DomainException(ERROR_CODES.VERIFICATION_TOKEN_INVALID, HttpStatus.BAD_REQUEST);
+/** The resend limit: 3 an hour per user, counted in the shared rate-limit store (D-085) under the user's id. */
+const RESEND_LIMIT = 3;
+const RESEND_WINDOW_MS = 3_600_000;
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -70,6 +87,7 @@ export class AuthService {
     private readonly email: EmailRegistry,
     private readonly accountLock: AccountLockService,
     private readonly breached: BreachedPasswordRegistry,
+    private readonly rateLimits: PgThrottlerStorage,
   ) {}
 
   private readonly logger = new Logger(AuthService.name);
@@ -88,13 +106,15 @@ export class AuthService {
   /**
    * Creates company + trial subscription + first MANAGEMENT user (HANDOVER section 8.1).
    *
-   * prisma.unsafeCrossTenantAuth (the raseed_auth role, D-003) has SIX call
-   * sites in this file, each marked "cross-tenant call N of 6": signup's
+   * prisma.unsafeCrossTenantAuth (the raseed_auth role, D-003) has SEVEN call
+   * sites in this file, each marked "cross-tenant call N of 7": signup's
    * transaction (1), login's lookup (2), the two probes in assertContactFree
-   * (3, 4), forgot-password's user lookup by email (5) and reset-password's token
-   * lookup by digest (6). The probes are one helper (findTakenContact), also used
-   * after a P2002. 5 and 6 are reads only (raseed_auth holds SELECT alone on
-   * password_reset_tokens). Everything else here uses runInTenant.
+   * (3, 4), forgot-password's user lookup by email (5), reset-password's token
+   * lookup by digest (6) and verify-email's token lookup by digest (7, M11). The
+   * probes are one helper (findTakenContact), also used after a P2002. 5, 6 and 7
+   * are reads only (raseed_auth holds SELECT alone on password_reset_tokens, and
+   * SELECT and INSERT on email_verification_tokens, the INSERT for the first link
+   * signup writes inside call 1). Everything else here uses runInTenant.
    *
    * This file is one of the TWO places that name may be read (the other is
    * src/auth/pg-throttler.storage.ts, the rate-limit store, on its own table only;
@@ -105,11 +125,16 @@ export class AuthService {
    * Adding one HERE still costs nothing but a reviewer's attention -- keep the
    * count in this comment honest.
    *
-   * Call 1 of 6: no tenant context can exist before the company row does.
+   * Call 1 of 7: no tenant context can exist before the company row does.
    * Because this client has no tenancy extension, companyId is passed explicitly
    * on each insert.
    */
   async signup(input: SignupInput, meta: AuthRequestMeta = {}): Promise<AuthResult> {
+    // D-095: a throwaway domain is refused first, before the breach check and the hash. It is about the
+    // address's domain, not whether an account exists, so answering early reveals nothing and saves the CPU.
+    if (isDisposableEmail(input.email)) {
+      throw new DomainException(ERROR_CODES.DISPOSABLE_EMAIL, HttpStatus.BAD_REQUEST);
+    }
     await this.assertNotBreached(input.password);
     // Hash BEFORE the contact pre-check. A taken address returns early, so if the
     // hash came after it, response time alone (~4 ms taken vs ~25 ms free) would
@@ -120,10 +145,21 @@ export class AuthService {
     // Emails and phones are globally unique, so a taken address may belong to
     // ANOTHER company. Both cases yield the same EMAIL_TAKEN / PHONE_TAKEN:
     // nothing here, or in translateUniqueViolation, may tell them apart.
+    // D-095: a variant of a taken mailbox (a plus-tag, Gmail dots, googlemail.com) passes this literal check
+    // and is stopped by the UNIQUE companies."signupEmailKey" inside the transaction, translated to the same
+    // EMAIL_TAKEN. Both arms have already paid the hash, so that path reveals nothing the literal one does not.
     await this.assertContactFree(input.email, input.phone);
 
-    // D-048: exact milliseconds from the injectable clock, so a test can move past the trial end.
-    const trialEndsAt = new Date(this.clock.now().getTime() + TRIAL_DAYS * DAY_MS);
+    // D-048: exact milliseconds from the injectable clock, so a test can move past the trial end. M11 Task 4
+    // (Ruling M11-a): 3 days until the signup email is verified, which restores creation + TRIAL_DAYS. The
+    // company's createdAt is the same instant, so "creation + 7 days" is exact on every clock.
+    const now = this.clock.now();
+    const trialEndsAt = new Date(now.getTime() + UNVERIFIED_TRIAL_DAYS * DAY_MS);
+    // The verification link (M11 Task 4, Ruling M11-e), written in the signup transaction so a committed
+    // signup has an email (D-094), so it always has one; sent after the commit, never awaited. A signup
+    // while no email provider is configured gets none.
+    const provider = this.email.provider();
+    const verifyToken = provider ? randomBytes(RESET_TOKEN_BYTES).toString('base64url') : null;
     // Signup implies a login on this device. The client sends no device id on
     // signup, so bind to a generated one; the row and the tokens must agree on
     // it, or the first refresh would read as a replaced session.
@@ -131,10 +167,11 @@ export class AuthService {
     const sessionVersion = 1;
 
     try {
-      // cross-tenant call 1 of 6 (signup transaction; INSERT only).
+      // cross-tenant call 1 of 7 (signup transaction; INSERT only).
       const { company, user } = await this.prisma.unsafeCrossTenantAuth.$transaction(async (tx) => {
         const company = await tx.company.create({
-          data: { name: input.companyName, defaultLocale: input.locale },
+          // D-095: the UNIQUE key is the gate against one mailbox starting a trial per address variant.
+          data: { name: input.companyName, defaultLocale: input.locale, signupEmailKey: emailIdentityKey(input.email), createdAt: now },
         });
         await tx.subscription.create({
           data: {
@@ -155,15 +192,30 @@ export class AuthService {
             homeProjectId: null,
             role: Role.MANAGEMENT,
             name: input.name,
-            email: input.email ?? null,
+            email: input.email,
             phone: input.phone ?? null,
             passwordHash,
             locale: input.locale,
             sessionVersion,
             activeDeviceId: deviceId,
             lastLoginAt: new Date(),
+            // The clock's instant, as the company's: the signup owner is the company's earliest-created
+            // MANAGEMENT user (see restoreTrial), and a pinned test clock must not reorder that.
+            createdAt: now,
           },
         });
+        if (verifyToken) {
+          await tx.emailVerificationToken.create({
+            data: {
+              companyId: company.id,
+              userId: user.id,
+              tokenHash: sha256Hex(verifyToken),
+              email: input.email,
+              createdAt: now,
+              expiresAt: new Date(now.getTime() + VERIFY_LINK_MS),
+            },
+          });
+        }
         return { company, user };
       });
 
@@ -197,6 +249,10 @@ export class AuthService {
         },
       );
 
+      if (verifyToken && provider) {
+        this.deliver(provider, { to: input.email, ...verifyEmailEmail(user.locale, this.verifyLink(verifyToken)) }, 'email verification', user.id, meta);
+      }
+
       return this.issue(company, user, deviceId, sessionVersion);
     } catch (error) {
       throw await this.translateUniqueViolation(error, input);
@@ -204,7 +260,7 @@ export class AuthService {
   }
 
   async login(input: LoginInput, meta: AuthRequestMeta = {}): Promise<AuthResult> {
-    // cross-tenant call 2 of 6: the login form has no company selector, so the
+    // cross-tenant call 2 of 7: the login form has no company selector, so the
     // account must be found across every tenant. This read is the only thing the
     // client does here; the write below is tenant-scoped.
     const isEmail = input.identifier.includes('@');
@@ -431,7 +487,7 @@ export class AuthService {
    * 500 only for registered addresses would itself be an oracle. Neither the token nor the link is logged.
    */
   async forgotPassword(input: ForgotPasswordInput, meta: AuthRequestMeta = {}): Promise<void> {
-    // cross-tenant call 5 of 6: the form has no company selector, as login's does not. Read only.
+    // cross-tenant call 5 of 7: the form has no company selector, as login's does not. Read only.
     const found = await this.prisma.unsafeCrossTenantAuth.user.findFirst({
       where: { email: input.email },
       select: { id: true, companyId: true, role: true, homeProjectId: true, active: true, locale: true, email: true },
@@ -496,7 +552,7 @@ export class AuthService {
     // Hashed first, on every arm: an unknown link should not answer faster than a valid one.
     const passwordHash = await this.passwords.hash(input.newPassword);
 
-    // cross-tenant call 6 of 6: the reset form has no tenant; the digest is unique across companies. Read only.
+    // cross-tenant call 6 of 7: the reset form has no tenant; the digest is unique across companies. Read only.
     const row = await this.prisma.unsafeCrossTenantAuth.passwordResetToken.findUnique({
       where: { tokenHash: sha256Hex(input.token) },
       select: { id: true, companyId: true, userId: true, usedAt: true, expiresAt: true, user: { select: { role: true, homeProjectId: true } } },
@@ -548,6 +604,247 @@ export class AuthService {
     if (provider && user.email) {
       this.deliver(provider, { to: user.email, ...passwordChangedEmail(user.locale) }, 'password changed', user.id, meta);
     }
+  }
+
+  /**
+   * M11 Task 4 (gap 9, Rulings M11-a, M11-e): POST /auth/verify-email. Mirrors resetPassword's consume path: the
+   * row is read by digest across tenants (call 7), then ONE tenant transaction claims it with a conditional
+   * update, marks the user verified, spends the user's other unspent links and, for the signup owner of a
+   * company that has never paid, restores the trial (restoreTrial). The EMAIL_VERIFIED audit row follows after
+   * the commit (D-009). Never issues tokens or a session.
+   *
+   * Refused, all with one 400 VERIFICATION_TOKEN_INVALID and one body: an unknown digest, a used or replaced
+   * link, one at or past its 48 hours, one whose address is no longer the user's email (Ruling M11-e), and one
+   * whose user is deactivated. Every pre-transaction refusal leaves at one point after one read, so they cost the
+   * same. A valid, unspent link of a user who is already verified answers 200 and changes nothing but the link.
+   *
+   * Returns `trialRestored`: true only when restoreTrial wrote a trial end that is still ahead, so the verify page
+   * says "your trial is restored" only when it is.
+   */
+  async verifyEmail(input: VerifyEmailInput, meta: AuthRequestMeta = {}): Promise<{ trialRestored: boolean }> {
+    // cross-tenant call 7 of 7: the verify page has no tenant; the digest is unique across companies. Read only.
+    const row = await this.prisma.unsafeCrossTenantAuth.emailVerificationToken.findUnique({
+      where: { tokenHash: sha256Hex(input.token) },
+      select: {
+        id: true,
+        companyId: true,
+        userId: true,
+        email: true,
+        usedAt: true,
+        expiresAt: true,
+        user: { select: { role: true, homeProjectId: true, active: true, email: true } },
+      },
+    });
+    const now = this.clock.now();
+    if (
+      !row ||
+      row.usedAt !== null ||
+      row.expiresAt.getTime() <= now.getTime() ||
+      !row.user.active ||
+      row.user.email !== row.email
+    ) {
+      throw verificationTokenInvalid();
+    }
+
+    const context = {
+      companyId: row.companyId,
+      userId: row.userId,
+      role: row.user.role,
+      homeProjectId: row.user.homeProjectId,
+      requestId: meta.requestId,
+      ip: meta.ip,
+    };
+    const outcome = await this.prisma.runInTenant(context, async (db) => {
+      // The user row first, as resend locks it first: one lock order, so the two never deadlock.
+      await db.$executeRaw`SELECT 1 FROM users WHERE id = ${row.userId}::uuid FOR UPDATE`;
+      // The claim. Conditional on the state read above, so a concurrent use, a resend that replaced this link,
+      // or an expiry in between leaves count 0.
+      const claimed = await db.emailVerificationToken.updateMany({
+        where: { id: row.id, usedAt: null, expiresAt: { gt: now } },
+        data: { usedAt: now },
+      });
+      if (claimed.count !== 1) throw verificationTokenInvalid();
+      const current = await db.user.findUnique({ where: { id: row.userId }, select: { active: true, email: true, emailVerifiedAt: true } });
+      // Re-checked under the lock; throwing rolls the claim back.
+      if (!current?.active || current.email !== row.email) throw verificationTokenInvalid();
+      // Any other unspent link of this user dies with this one.
+      await db.emailVerificationToken.updateMany({ where: { userId: row.userId, usedAt: null }, data: { usedAt: now } });
+      if (current.emailVerifiedAt !== null) return { verified: false as const };
+      await db.user.update({ where: { id: row.userId }, data: { emailVerifiedAt: now } });
+      return { verified: true as const, trialEndsAt: await this.restoreTrial(db, row.userId, now) };
+    });
+
+    // D-009: after the commit, best-effort. Ids only: never the address or the token.
+    if (outcome.verified) {
+      await this.auditAuthEvent(context, {
+        action: 'EMAIL_VERIFIED',
+        entity: 'User',
+        entityId: row.userId,
+        after: { trialEndsAt: outcome.trialEndsAt?.toISOString() ?? null },
+      });
+    }
+    return { trialRestored: outcome.verified && outcome.trialEndsAt !== null && outcome.trialEndsAt.getTime() > now.getTime() };
+  }
+
+  /**
+   * Ruling M11-a: the signup owner's verification restores the trial to company creation + TRIAL_DAYS, only while
+   * the company has never paid (`periodEndsAt` null) and is TRIALING or READ_ONLY. The status is re-resolved from a
+   * TRIALING row with the new end (the state machine alone never leaves READ_ONLY), so a lapsed company whose new
+   * end is still ahead is TRIALING again, and one past it stays READ_ONLY. Written compare-and-set on the status
+   * and period end read, as SubscriptionService.current() writes; a status change is audited as current() audits
+   * it, with `source: 'email-verified'`. Never shortens a trial that already ends later. Returns the trial end it
+   * wrote, or null when nothing applied.
+   *
+   * THE SIGNUP OWNER (controller ruling P2): the company's earliest-created MANAGEMENT user, by `createdAt` then
+   * id, inactive users included. There is no explicit marker in the schema; the COMPANY_CREATED audit row names
+   * the user, but it is best-effort (D-009) and may be missing, so it is not authoritative. Signup creates exactly
+   * one user, a MANAGEMENT one stamped with the company's own creation instant, so it is always the earliest. A
+   * deactivated owner still holds the place, so deactivating it promotes nobody (and a deactivated user cannot
+   * verify). Users a manager, the pilot loader or migrate-pilot created are later, so their verification changes
+   * nothing here (Ruling M11-d).
+   */
+  private async restoreTrial(db: TenantContext['db'], userId: string, now: Date): Promise<Date | null> {
+    const owner = await this.signupOwner(db);
+    if (owner?.id !== userId) return null;
+    const company = await db.company.findUniqueOrThrow({ where: { id: owner.companyId }, select: { createdAt: true } });
+    const restored = new Date(company.createdAt.getTime() + TRIAL_DAYS * DAY_MS);
+
+    // Compare-and-set, re-read and retried once on a lost write, as SubscriptionService.current() does: a request
+    // that writes the clock's lapse (TRIALING -> READ_ONLY) between this read and this write must not cost the
+    // owner the restore (the user is verified in this transaction, so no later link could bring it back). A
+    // concurrent payment sets periodEndsAt, so the re-read stops at the "never paid" check and leaves the row to it.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const sub = await db.subscription.findFirst({
+        select: { id: true, status: true, trialEndsAt: true, periodEndsAt: true, graceEndsAt: true },
+      });
+      if (!sub || sub.periodEndsAt !== null || (sub.status !== 'TRIALING' && sub.status !== 'READ_ONLY')) return null;
+      const trialEndsAt = sub.trialEndsAt && sub.trialEndsAt.getTime() > restored.getTime() ? sub.trialEndsAt : restored;
+      const resolved = resolveSubscription({ status: 'TRIALING', trialEndsAt, periodEndsAt: null, graceEndsAt: null }, now);
+
+      const { count } = await db.subscription.updateMany({
+        where: { id: sub.id, status: sub.status, periodEndsAt: null },
+        data: { trialEndsAt, status: resolved.status, graceEndsAt: resolved.graceEndsAt },
+      });
+      if (count !== 1) continue;
+      if (resolved.status !== sub.status) {
+        await this.audit.record({
+          action: 'SUBSCRIPTION_STATUS_CHANGED',
+          entity: 'Subscription',
+          entityId: sub.id,
+          actorId: null,
+          before: { status: sub.status, graceEndsAt: sub.graceEndsAt?.toISOString() ?? null },
+          // Back to TRIALING is the verification's doing; a move to READ_ONLY (verified after creation + 7 days,
+          // with the lapse not yet written) is the clock's, as current() would have recorded it.
+          after: {
+            status: resolved.status,
+            graceEndsAt: resolved.graceEndsAt?.toISOString() ?? null,
+            source: resolved.status === 'READ_ONLY' ? 'clock' : 'email-verified',
+          },
+        });
+      }
+      return trialEndsAt;
+    }
+    return null;
+  }
+
+  /**
+   * The company's signup owner (controller ruling P2): its earliest-created MANAGEMENT user, by `createdAt` then
+   * id, inactive users included. Runs in the caller's tenant transaction. See restoreTrial for why.
+   */
+  private signupOwner(db: TenantContext['db']): Promise<{ id: string; companyId: string } | null> {
+    return db.user.findFirst({
+      where: { role: Role.MANAGEMENT },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { id: true, companyId: true },
+    });
+  }
+
+  /**
+   * Controller Ruling R3: what GET /me tells the web about the trial-restoring verification, for the banner.
+   * - `'available'`: the user is the signup owner, unverified, has an email, the company has never paid
+   *   (`periodEndsAt` null) and is TRIALING or READ_ONLY (the only states a verification restores, M11-a), and
+   *   creation + TRIAL_DAYS is still ahead (verifying would bring the company back or keep it writable).
+   * - `'phone-only'`: the signup owner, no email, never paid (no SMS channel; paying is the way). Signup can no
+   *   longer create this (D-094 requires an email); it exists for owners who signed up phone-only before that.
+   * - `null` otherwise, for every other user.
+   * `status` is the resolved status /me reports. Runs in the request's tenant transaction.
+   */
+  async trialVerification(
+    db: TenantContext['db'],
+    userId: string,
+    subscription: { status: string; periodEndsAt: Date | null } | null,
+  ): Promise<TrialVerification> {
+    if (!subscription || subscription.periodEndsAt !== null) return null;
+    const owner = await this.signupOwner(db);
+    if (owner?.id !== userId) return null;
+    const user = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { email: true, emailVerifiedAt: true } });
+    if (!user.email) return 'phone-only';
+    if (user.emailVerifiedAt !== null) return null;
+    if (subscription.status !== 'TRIALING' && subscription.status !== 'READ_ONLY') return null;
+    const company = await db.company.findUniqueOrThrow({ where: { id: owner.companyId }, select: { createdAt: true } });
+    return company.createdAt.getTime() + TRIAL_DAYS * DAY_MS > this.clock.now().getTime() ? 'available' : null;
+  }
+
+  /**
+   * M11 Task 4: POST /me/verification-email, the banner's resend. A new link to the user's CURRENT email; every
+   * earlier unspent link is spent first (Ruling M11-e). 409 EMAIL_NOT_SET without an email (Ruling M11-c, no SMS
+   * channel), 409 ALREADY_VERIFIED once verified, 429 RATE_LIMITED past 3 sends an hour per user.
+   *
+   * Controller Ruling R4: the signup owner's alone (only its verification restores anything); any other user is
+   * 403 FORBIDDEN, before anything else is looked at.
+   *
+   * A @ManualTenantTransaction route, as change-password: one tenant transaction checks the session, locks the
+   * user row, and replaces the links; the email is sent after the commit, never awaited, so a link that was
+   * rolled back is never mailed. The limit counts in the shared rate-limit store (D-085) under
+   * `verify-resend:user:<id>`, a fixed one-hour window opened by the first send. It is counted after every
+   * refusal and after the provider check, so the 403s, the 409s and a send with no provider configured spend
+   * nothing.
+   */
+  async resendVerification(auth: AccessPayload, context: Omit<TenantContext, 'db'>): Promise<void> {
+    const provider = this.email.provider();
+    const token = randomBytes(RESET_TOKEN_BYTES).toString('base64url');
+    const user = await this.prisma.runInTenant(context, async (db) => {
+      await TenantSessionCheck.verify(db, auth);
+      await db.$executeRaw`SELECT 1 FROM users WHERE id = ${auth.sub}::uuid FOR UPDATE`;
+      const found = await db.user.findUniqueOrThrow({
+        where: { id: auth.sub },
+        select: { id: true, companyId: true, email: true, locale: true, emailVerifiedAt: true },
+      });
+      if ((await this.signupOwner(db))?.id !== found.id) throw DomainException.forbidden();
+      if (!found.email) throw DomainException.conflict(ERROR_CODES.EMAIL_NOT_SET);
+      if (found.emailVerifiedAt !== null) throw DomainException.conflict(ERROR_CODES.ALREADY_VERIFIED);
+      if (!provider) return null;
+      const sends = await this.rateLimits.hit(`verify-resend:user:${found.id}`, RESEND_WINDOW_MS);
+      if (sends > RESEND_LIMIT) throw new DomainException(ERROR_CODES.RATE_LIMITED, HttpStatus.TOO_MANY_REQUESTS);
+      const now = this.clock.now();
+      await db.emailVerificationToken.updateMany({ where: { userId: found.id, usedAt: null }, data: { usedAt: now } });
+      await db.emailVerificationToken.create({
+        data: {
+          companyId: found.companyId,
+          userId: found.id,
+          tokenHash: sha256Hex(token),
+          email: found.email,
+          createdAt: now,
+          expiresAt: new Date(now.getTime() + VERIFY_LINK_MS),
+        },
+      });
+      return { id: found.id, email: found.email, locale: found.locale };
+    });
+
+    if (!provider || !user) {
+      // As forgot-password (R9): no provider configured, so nothing to send and no link either.
+      this.logger.warn(`[${context.requestId ?? 'no-request-id'}] verification resend: EMAIL_PROVIDER is unset; no email sent`);
+      return;
+    }
+    this.deliver(provider, { to: user.email, ...verifyEmailEmail(user.locale, this.verifyLink(token)) }, 'email verification', user.id, {
+      requestId: context.requestId,
+      ip: context.ip,
+    });
+  }
+
+  /** The web page that posts the token to POST /auth/verify-email. The link is the secret: never log it. */
+  private verifyLink(token: string): string {
+    return `${getEnv().PUBLIC_WEB_URL.replace(/\/+$/, '')}/verify-email?token=${token}`;
   }
 
   /**
@@ -608,11 +905,11 @@ export class AuthService {
 
   /** Both reads here are cross-tenant calls 3 and 4. Email is checked first. */
   private async findTakenContact(email?: string, phone?: string): Promise<'email' | 'phone' | null> {
-    // cross-tenant call 3 of 6: email existence probe.
+    // cross-tenant call 3 of 7: email existence probe.
     if (email && (await this.prisma.unsafeCrossTenantAuth.user.findFirst({ where: { email }, select: { id: true } }))) {
       return 'email';
     }
-    // cross-tenant call 4 of 6: phone existence probe.
+    // cross-tenant call 4 of 7: phone existence probe.
     if (phone && (await this.prisma.unsafeCrossTenantAuth.user.findFirst({ where: { phone }, select: { id: true } }))) {
       return 'phone';
     }
@@ -640,6 +937,9 @@ export class AuthService {
 
     const rawTarget = error.meta?.['target'];
     const target = Array.isArray(rawTarget) ? rawTarget.join(',') : typeof rawTarget === 'string' ? rawTarget : '';
+    // D-095: companies."signupEmailKey" (a variant of a taken mailbox) is EMAIL_TAKEN, exactly as a literal
+    // duplicate. Named explicitly: the camel-case 'Email' would slip past the lowercase match below.
+    if (target.includes('signupEmailKey')) return taken(ERROR_CODES.EMAIL_TAKEN);
     if (target.includes('email')) return taken(ERROR_CODES.EMAIL_TAKEN);
     if (target.includes('phone')) return taken(ERROR_CODES.PHONE_TAKEN);
 
@@ -660,7 +960,15 @@ export class AuthService {
 
   private issue(
     company: { id: string; name: string; defaultLocale: string; timezone: string; currency: string },
-    user: { id: string; name: string; role: RoleValue; locale: string; homeProjectId: string | null; mustChangePassword: boolean },
+    user: {
+      id: string;
+      name: string;
+      role: RoleValue;
+      locale: string;
+      homeProjectId: string | null;
+      mustChangePassword: boolean;
+      emailVerifiedAt: Date | null;
+    },
     deviceId: string,
     sessionVersion: number,
   ): AuthResult {
@@ -690,6 +998,7 @@ export class AuthService {
         locale: user.locale,
         homeProjectId: user.homeProjectId,
         mustChangePassword: user.mustChangePassword,
+        emailVerified: user.emailVerifiedAt !== null,
       },
       company: { id: company.id, name: company.name, defaultLocale: company.defaultLocale, timezone: company.timezone, currency: company.currency as CurrencyValue },
     };
