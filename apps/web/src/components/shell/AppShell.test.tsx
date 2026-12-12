@@ -1,18 +1,21 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { initI18n, setLocale } from '../../i18n';
 import * as auth from '../../auth/AuthProvider';
 import { P1, referenceData, seedReference } from '../../test/offlineFixtures';
+import { clearSessionData } from '../../offline/session';
 import { AppShell } from './AppShell';
+import { HomeProjectProvider } from './HomeProject';
 
-function signInAs(role: string, homeProjectId: string | null = null) {
+function signInAs(role: string, homeProjectId: string | null = null, userId = 'u', signedIn = true) {
   vi.spyOn(auth, 'useAuth').mockReturnValue({
-    session: {
+    session: signedIn ? {
       accessToken: 't',
-      user: { id: 'u', name: 'Saif', role, locale: 'en', homeProjectId },
+      user: { id: userId, name: 'Saif', role, locale: 'en', homeProjectId },
       company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
-    },
+    } : null,
     loading: false, restoring: false, offline: false, notice: null,
     signup: vi.fn(), login: vi.fn(), logout: vi.fn(),
     authedFetch: vi.fn(async () => ({ count: 0, total: 0 }) as never), updateSessionCompany: vi.fn(), acceptSession: vi.fn(),
@@ -23,10 +26,42 @@ function renderShell(role: string, entry = '/', homeProjectId: string | null = n
   signInAs(role, homeProjectId);
   return render(
     <MemoryRouter initialEntries={[entry]}>
-      <AppShell><main>Page body</main></AppShell>
+      <HomeProjectProvider>
+        <AppShell><main>Page body</main></AppShell>
+      </HomeProjectProvider>
     </MemoryRouter>,
   );
 }
+
+/** Two routes, each rendering its own AppShell as the real routes do, under one provider as in TenantApp. */
+/** Whether the chip was in the DOM when each screen first committed (a layout effect runs before the browser paints). */
+let chipAtFirstCommit: boolean[] = [];
+function FirstCommitProbe() {
+  useLayoutEffect(() => {
+    chipAtFirstCommit.push(document.querySelector('[data-testid="project-chip"]') !== null);
+  }, []);
+  return null;
+}
+// Two component types, as two route files are: the same type at the same place would be kept, not remounted.
+function ScreenA() {
+  return <AppShell><main><FirstCommitProbe /><Link to="/b">Go /b</Link></main></AppShell>;
+}
+function ScreenB() {
+  return <AppShell><main><FirstCommitProbe /><Link to="/a">Go /a</Link></main></AppShell>;
+}
+function renderTwoRoutes() {
+  return render(
+    <MemoryRouter initialEntries={['/a']}>
+      <HomeProjectProvider>
+        <Routes>
+          <Route path="/a" element={<ScreenA />} />
+          <Route path="/b" element={<ScreenB />} />
+        </Routes>
+      </HomeProjectProvider>
+    </MemoryRouter>,
+  );
+}
+const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 
 describe('AppShell', () => {
   beforeEach(async () => {
@@ -52,6 +87,65 @@ describe('AppShell', () => {
     expect(screen.queryByTestId('project-chip')).not.toBeInTheDocument();
     await act(async () => { await seedReference(referenceData()); });
     expect(await screen.findByTestId('project-chip')).toHaveTextContent('Westlands');
+  });
+
+  // Fix round 1: the shell remounts on every route; the chip must be there on the first render after a navigation,
+  // not pop in once IndexedDB answers (a header reflow on a phone on every screen).
+  it('the project chip is present on the first render after a navigation', async () => {
+    await seedReference(referenceData());
+    signInAs('STOREKEEPER', P1);
+    renderTwoRoutes();
+    expect(await screen.findByTestId('project-chip')).toHaveTextContent('Westlands');
+    chipAtFirstCommit = [];
+    fireEvent.click(screen.getByRole('link', { name: 'Go /b' }));
+    expect(await screen.findByRole('link', { name: 'Go /a' })).toBeInTheDocument();
+    // The new screen's shell committed its first frame with the chip already in it.
+    expect(chipAtFirstCommit).toEqual([true]);
+    expect(screen.getByTestId('project-chip')).toHaveTextContent('Westlands');
+  });
+
+  it('a switch of user never shows the previous user\'s project, not even for one render', async () => {
+    await seedReference(referenceData());
+    signInAs('STOREKEEPER', P1);
+    const view = render(
+      <MemoryRouter>
+        <HomeProjectProvider><AppShell><main>Page body</main></AppShell></HomeProjectProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByTestId('project-chip')).toHaveTextContent('Westlands');
+    // Another storekeeper of the same project signs in on this device: the cache (still user u's) is not theirs.
+    signInAs('STOREKEEPER', P1, 'u2');
+    view.rerender(
+      <MemoryRouter>
+        <HomeProjectProvider><AppShell><main>Page body</main></AppShell></HomeProjectProvider>
+      </MemoryRouter>,
+    );
+    expect(screen.queryByTestId('project-chip')).not.toBeInTheDocument();
+    await tick();
+    expect(screen.queryByTestId('project-chip')).not.toBeInTheDocument();
+  });
+
+  it('sign-out clears the cache (clearSessionData) and the chip goes with it', async () => {
+    await seedReference(referenceData());
+    signInAs('STOREKEEPER', P1);
+    renderShell('STOREKEEPER', '/', P1);
+    expect(await screen.findByTestId('project-chip')).toHaveTextContent('Westlands');
+    // Sign-out's own clear, under the live query.
+    await act(async () => { await clearSessionData(); });
+    await tick();
+    expect(screen.queryByTestId('project-chip')).not.toBeInTheDocument();
+  });
+
+  it('a signed-out shell has no project chip', async () => {
+    await seedReference(referenceData());
+    signInAs('STOREKEEPER', P1, 'u', false);
+    render(
+      <MemoryRouter>
+        <HomeProjectProvider><AppShell><main>Page body</main></AppShell></HomeProjectProvider>
+      </MemoryRouter>,
+    );
+    await tick();
+    expect(screen.queryByTestId('project-chip')).not.toBeInTheDocument();
   });
 
   it.each(['MANAGEMENT', 'STORES_MANAGER'])('a company-wide role has no project chip (%s)', async (role) => {
