@@ -203,7 +203,7 @@
     },
     "empty": "No custom fields yet.",
     "add": "Add field",
-    "addTo": "Add a field to {{entity}}",
+    "addTo": "Add field to {{entity}}",
     "edit": "Edit",
     "editLabel": "Edit {{label}}",
     "inactive": "Inactive",
