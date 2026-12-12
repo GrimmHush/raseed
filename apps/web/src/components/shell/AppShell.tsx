@@ -11,7 +11,6 @@ import { SubscriptionBanner } from '../SubscriptionBanner';
 import { SyncIndicator } from '../SyncIndicator';
 import { UpdateBanner } from '../UpdateBanner';
 import { VerificationBanner } from '../VerificationBanner';
-import { LiveAnnouncer } from '../ui/LiveAnnouncer';
 import { BrandMark } from './BrandMark';
 import { MobileDrawer } from './MobileDrawer';
 import { Sidebar } from './Sidebar';
@@ -77,8 +76,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    // LiveAnnouncer: the one polite live region the banners and the sync indicator speak through (useAnnounce).
-    <LiveAnnouncer>
     <div className="min-h-dvh bg-surface lg:flex">
       <a
         href="#main"
@@ -140,6 +137,5 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
       <MobileDrawer open={drawerOpen} onClose={closeDrawer} />
     </div>
-    </LiveAnnouncer>
   );
 }

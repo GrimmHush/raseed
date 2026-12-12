@@ -8,6 +8,7 @@ import { PriceEntry } from './PriceEntry';
 import { VoidDialog } from './VoidDialog';
 import { Button } from './ui/Button';
 import { Badge } from './ui/Badge';
+import { TableWrap } from './ui/TableWrap';
 
 const DASH = '—';
 
@@ -112,7 +113,7 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
   const columns = 8 + (projectName ? 1 : 0) + (tagged ? 1 : 0) + (actions ? 1 : 0);
 
   return (
-    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+    <TableWrap label={t('card.ledger')} className="rounded-xl border border-slate-200 bg-white">
       <table className="w-full min-w-[40rem] text-sm">
         <caption className="sr-only">{t('card.ledger')}</caption>
         <thead className="bg-slate-50">
@@ -234,6 +235,6 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
           onVoided={() => { setVoiding(null); onVoided?.(); }}
         />
       )}
-    </div>
+    </TableWrap>
   );
 }

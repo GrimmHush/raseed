@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import { Locale, type LocaleValue } from '@raseed/shared';
 import { RouteFocus } from '../components/RouteFocus';
+import { LiveAnnouncer } from '../components/ui/LiveAnnouncer';
 import { Button } from '../components/ui/Button';
 import { setLocale } from '../i18n';
 import { CompanyDetail } from './CompanyDetail';
@@ -69,7 +70,7 @@ function RequirePlatform({ children }: { children: ReactNode }) {
  */
 export function PlatformApp() {
   return (
-    <>
+    <LiveAnnouncer>
       <RouteFocus />
       <Routes>
         <Route path="login" element={<PlatformLogin />} />
@@ -78,6 +79,6 @@ export function PlatformApp() {
         <Route path="audit" element={<RequirePlatform><PlatformAudit /></RequirePlatform>} />
         <Route path="*" element={<Navigate to="/platform" replace />} />
       </Routes>
-    </>
+    </LiveAnnouncer>
   );
 }

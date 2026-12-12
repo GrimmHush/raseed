@@ -26,6 +26,7 @@ import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { SelectField } from '../components/ui/SelectField';
+import { TableWrap } from '../components/ui/TableWrap';
 import { platformPost } from './platformClient';
 import { usePlatformLoad } from './usePlatformLoad';
 
@@ -350,8 +351,8 @@ export function CompanyDetail() {
 
           <Section id="invoices-title" title={t('platform:detail.invoices')}>
             {data.invoices.length === 0 ? <p className="text-sm text-slate-600">{t('platform:detail.noInvoices')}</p> : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+              <TableWrap label={t('platform:detail.invoices')}>
+                <table aria-labelledby="invoices-title" className="w-full text-sm">
                   <thead><tr className="border-b border-slate-200">
                     <th scope="col" className={th}>{t('platform:detail.col.number')}</th>
                     <th scope="col" className={th}>{t('platform:detail.col.kind')}</th>
@@ -371,14 +372,14 @@ export function CompanyDetail() {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </TableWrap>
             )}
           </Section>
 
           <Section id="payments-title" title={t('platform:detail.payments')}>
             {data.payments.length === 0 ? <p className="text-sm text-slate-600">{t('platform:detail.noPayments')}</p> : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+              <TableWrap label={t('platform:detail.payments')}>
+                <table aria-labelledby="payments-title" className="w-full text-sm">
                   <thead><tr className="border-b border-slate-200">
                     <th scope="col" className={th}>{t('platform:detail.col.date')}</th>
                     <th scope="col" className={th}>{t('platform:detail.col.amount')}</th>
@@ -398,7 +399,7 @@ export function CompanyDetail() {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </TableWrap>
             )}
           </Section>
 
