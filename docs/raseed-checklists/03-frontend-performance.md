@@ -10,7 +10,7 @@ Target devices are mid-range and low-end Android phones on mobile data.
 - [x] INP under 200ms on movement entry and item picker
   - M12 evidence (`scripts/perf/inp-trace.mjs`): INP **48 ms** (good) at 4x CPU slowdown on a 412x915 viewport, three storekeeper issues (type, picker search by code, pick, recent pick, quantity, record, Record another); the slowest interaction was Record another (48 ms). A desktop CPU at 4x is not a mid-range phone; the owner's Android run is the real check.
 - [ ] CLS under 0.1
-  - Lab: `/login` 0.000, signed-in dashboard **0.164** (a gap): `<main>` shifts twice while the dashboard loads, about 0.10 (attributed to a web font loading) and 0.07 (Lighthouse `layout-shifts`); measured with the seeded founder's verify-email banner showing. Not fixed in M12 (measure-only task).
+  - Lab: `/login` 0.000, signed-in dashboard **0.164** (a gap): `<main>` shifts twice while the dashboard loads, about 0.10 and 0.07 (Lighthouse `layout-shifts`), about 95 px and 69 px, 164 px in all. That matches the banner stack (subscription, verify-email, alert strip) mounting after `/api/me` and `/api/alerts` answer; Lighthouse's web-font attribution of the larger shift is proximity (the fonts arrive next to the `/api/me` answer). Measured with the seeded founder's verify-email banner showing. Not fixed in M12: the fix is to reserve the banner space or settle `/me` and `/alerts` before the first paint.
 - [x] Initial JS under 200KB gzipped; each lazy route chunk under 100KB where possible
   - M12 evidence (`983125a`, `21d4360`, D-098): initial JS **170.38 KB** gzip (from 281 KB before M12); the largest lazy chunks are the language catalogs, 26.86 KB (ar) and 22.47 KB (en).
 - [x] Performance budget enforced in CI (bundle size check)
@@ -56,9 +56,9 @@ Target devices are mid-range and low-end Android phones on mobile data.
 
 ## Assets
 - [ ] Fonts self-hosted, subset; Arabic font loaded only when Arabic is active or present
-  - Partly (`21d4360`): self-hosted, and only the Latin and Arabic subsets, weights 400 and 600, as woff2. The built CSS has no `unicode-range`, so loading the Arabic face only on demand is left to the browser's fallback rules and was not verified. All four files are precached (the service worker fetches them for offline use either way).
+  - Partly (`21d4360`): self-hosted, and only the Latin and Arabic subsets, weights 400 and 600, as woff2. The built CSS has no `unicode-range`, so loading the Arabic face only on demand is left to the browser's fallback rules and was not verified. Without a range the Arabic face is requested only after the Latin one has loaded (the dashboard waterfall: Latin at 144 ms, `arabic-600` at 173 ms); the effect in Arabic is unmeasured. All four files are precached (the service worker fetches them for offline use either way).
 - [ ] `font-display: swap` with metric-matched fallbacks
-  - Partly: the built CSS declares `font-display: swap` on all four faces; no metric-matched fallback faces (Lighthouse attributes the dashboard's largest layout shift to a font load).
+  - Partly: the built CSS declares `font-display: swap` on all four faces; no metric-matched fallback faces. Lighthouse attributes the dashboard's largest layout shift to a font load, but that is proximity: the banners cause it (see CLS above).
 - [x] Item images resized server-side or via CDN; thumbnails in lists
   - N/A: items have no images.
 - [x] SVG icons inline or sprite

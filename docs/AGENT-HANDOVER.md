@@ -10,7 +10,8 @@ from it.
 
 **In short:** M0 to M11 are merged and LIVE. master = release = `dd4c40b` ("Merge M11 ...", PR #22). **M12 (checklists 01 to
 03: UX, accessibility, frontend performance) is built on branch `m12-ux-a11y-perf`, NOT merged and NOT released**; its record
-is `docs/M12-CLOSEOUT.md` (see "M12" below). The controller's final review and fix wave come next, then the PR.
+is `docs/M12-CLOSEOUT.md` (see "M12" below). The final review approved it with fixes and the fix wave is done; the
+controller's final gate comes next, then the PR.
 
 - **Merged to master:** M0 to M8 (see `docs/M8-CLOSEOUT.md`), and **M9, the ship blockers** (audit gaps
   2–6; PR #16, merge `6c8511f`; record `docs/M9-CLOSEOUT.md`, D-078 to D-084). Then PR #17 (the Sentry
@@ -164,8 +165,11 @@ item with evidence; `00-AUDIT.md` has the summary.
 3. **UX:** movement entry (segmented type, sticky submit, confirmation with Record another, remembered tags), the picker as a
    combobox with recent items, one Arabic search fold online and offline (D-099), home per role (D-100), deep links, alert
    guidance, empty states, the trial countdown for MANAGEMENT only (D-096); over-issue still warns and the server decides (D-097).
-4. **Before releasing M12 (owner):** confirm the production database's encoding is UTF8 (`SHOW server_encoding;`, Ruling R20;
-   the migration `20261212120000_m12_search_fold` needs Postgres 13+ and UTF8). Review the new alert and empty-state copy (R25).
+4. **Before releasing M12 (owner), the R20 check on the production database:** `SHOW server_encoding;` must say `UTF8` (the
+   migration `20261212120000_m12_search_fold` needs Postgres 13+ and UTF8); `SELECT datctype FROM pg_database WHERE datname =
+   current_database();` must not be `C` or `POSIX` (Postgres 16 has no `lc_ctype` setting to `SHOW`); and, decisively,
+   `SELECT lower('É') = 'é';` must return `true`, because `raseed_search_fold` uses `lower()` and under a `C` ctype an item
+   named with É or Ş is found offline but not online. Review the new alert and empty-state copy (R25).
    Visible changes: darker field borders, ٪ in Arabic, a home per role, the trial banner for MANAGEMENT only, the save
    confirmation. Owner-owed: the Android timing run and the NVDA/TalkBack pass.
 
@@ -173,7 +177,7 @@ item with evidence; `00-AUDIT.md` has the summary.
 (Paystack live verification and the webhook signature scheme), gap 17 (plan prices in code or in the DB),
 gap 32 (Egypt/Turkey payments), gap 36 (the partner's sales summary), gap 37 (Egypt PDPL, Turkey KVKK).
 
-**After M11 (THE NEXT SESSION STARTS HERE):** finish M12 (final review, fix wave, PR, the R20 check, release). Then the
+**After M11 (THE NEXT SESSION STARTS HERE):** finish M12 (the controller's final gate, PR, the R20 check, release). Then the
 checklist files from 04 onward (`docs/raseed-checklists/`; 01 to 03 are done in M12, with their open items in
 `docs/M12-CLOSEOUT.md`), working through each one's "Verify before done" section and batching the results into milestone-sized
 PRs. Then audit Priority 3 (gaps 19–28, `docs/raseed-checklists/00-AUDIT.md`).
