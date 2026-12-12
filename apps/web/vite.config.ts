@@ -58,7 +58,8 @@ export const pwaOptions: Partial<VitePWAOptions> = {
     navigateFallback: 'index.html',
     navigateFallbackDenylist: [/^\/api\//, /^\/\.well-known\//],
     sourcemap: false,
-    globIgnores: ['**/node_modules/**/*', 'stats.html'],
+    // guide/**: the import guide's screenshots (about 1.1 MB) belong to an online screen and are never precached (R5).
+    globIgnores: ['**/node_modules/**/*', 'stats.html', 'guide/**'],
     // woff2 (M12): the trimmed Latin and Arabic font files, so the offline UI renders in its own typeface.
     globPatterns: ['**/*.{js,css,html,woff2,png,svg,webmanifest}'],
   },

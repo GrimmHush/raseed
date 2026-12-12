@@ -2,7 +2,9 @@ import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
 
 /**
  * Set while a reload made for a failed chunk is in flight; a second failure then surfaces instead.
- * Invariant: no lazyRoute renders beneath another lazyRoute, because this one global flag is cleared by any successful load.
+ * Invariant: no lazyRoute renders beneath another lazyRoute, because this one global flag is cleared by any successful
+ * route load. Loads that always run before a route's (the boot-time locale chunk) pass `clearsFlag: false`: if they
+ * cleared it, a route chunk that is permanently broken would reload forever.
  */
 export const CHUNK_RELOAD_KEY = 'raseed.chunkReload';
 
@@ -29,9 +31,14 @@ function readFlag(): boolean | null {
  * Loads a route module once, picking `exportName` (or the default export). A failed import usually means
  * a deploy replaced the chunk this page knows about, so the page reloads once to fetch the new index. If
  * the flag is already set, or storage is unavailable and the reload could not be counted, the failure is
- * thrown as a ChunkLoadError instead, so the page can never reload in a loop. A successful load clears the flag.
+ * thrown as a ChunkLoadError instead, so the page can never reload in a loop. A successful load clears the flag,
+ * unless `clearsFlag` is false (see CHUNK_RELOAD_KEY).
  */
-export async function loadOnce<T>(load: () => Promise<{ default: T } | Record<string, T>>, exportName?: string): Promise<{ default: T }> {
+export async function loadOnce<T>(
+  load: () => Promise<{ default: T } | Record<string, T>>,
+  exportName?: string,
+  { clearsFlag = true }: { clearsFlag?: boolean } = {},
+): Promise<{ default: T }> {
   let module: { default: T } | Record<string, T>;
   try {
     module = await load();
@@ -48,10 +55,12 @@ export async function loadOnce<T>(load: () => Promise<{ default: T } | Record<st
     }
     throw new ChunkLoadError(error);
   }
-  try {
-    sessionStorage.removeItem(CHUNK_RELOAD_KEY);
-  } catch {
-    // Nothing to clear without storage.
+  if (clearsFlag) {
+    try {
+      sessionStorage.removeItem(CHUNK_RELOAD_KEY);
+    } catch {
+      // Nothing to clear without storage.
+    }
   }
   const picked = exportName === undefined ? (module as { default: T }).default : (module as Record<string, T>)[exportName];
   if (picked === undefined) throw new Error(`The route module has no export ${exportName ?? 'default'}`);

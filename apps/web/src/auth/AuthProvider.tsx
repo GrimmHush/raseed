@@ -264,7 +264,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setOffline(false);
     // A new sign-in replaced the cookie an offline sign-out left behind: nothing is left to finish.
     void setLogoutPending(false);
-    await setLocale(next.user.locale);
+    // The sign-in has succeeded: a language chunk that fails to load keeps the current language, never an error.
+    await setLocale(next.user.locale).catch(() => undefined);
     // B5: once per device, on the first sign-in; the answer is kept for the sync page.
     void requestPersistentStorage();
   }, [setOffline, acceptAs]);

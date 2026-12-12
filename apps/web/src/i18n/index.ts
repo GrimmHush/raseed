@@ -1,12 +1,13 @@
 import i18next, { type i18n } from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import { LOCALES, Locale, dirFor, type LocaleValue } from '@raseed/shared';
+import { loadOnce } from '../lazyRoute';
 
 /** Also read by the inline script in index.html; a test pins the two together. */
 export const LOCALE_STORAGE_KEY = 'raseed.locale';
 const STORAGE_KEY = LOCALE_STORAGE_KEY;
 
-const NAMESPACES = ['common', 'auth', 'errors', 'settings', 'catalog', 'movements', 'transfers', 'plan', 'assets', 'alerts', 'reports', 'imports', 'guide', 'offline', 'billing', 'platform', 'landing'];
+const NAMESPACES: readonly string[] = ['common', 'auth', 'errors', 'settings', 'catalog', 'movements', 'transfers', 'plan', 'assets', 'alerts', 'reports', 'imports', 'guide', 'offline', 'billing', 'platform', 'landing'];
 
 // One chunk per language (M12): only the active language is fetched at start. Both chunks are precached, so a
 // switch works offline too. An explicit map, not a template-string import, so Vite emits exactly these two chunks.
@@ -15,8 +16,18 @@ const LOADERS: Record<LocaleValue, () => Promise<{ default: Record<string, objec
   ar: () => import('../locales/ar/index'),
 };
 
-export async function loadLocaleResources(locale: LocaleValue): Promise<Record<string, object>> {
-  return (await LOADERS[locale]()).default;
+/** A seam for the tests: replacing `load` makes a language chunk fail. */
+export const localeChunks = { load: (locale: LocaleValue) => LOADERS[locale]() };
+
+/**
+ * One language's resources. At boot (`reloadOnce`) a failed chunk, usually a deploy that replaced it, reloads the page
+ * once through lazyRoute's loadOnce, then fails for main.tsx to report. It never clears the reload flag: it always
+ * loads before a route chunk, so clearing it would let a broken route reload forever. Elsewhere (a switch, a sign-in,
+ * a report) a failure only rejects, and the caller keeps the current language: reloading there could lose a form.
+ */
+export async function loadLocaleResources(locale: LocaleValue, { reloadOnce = false }: { reloadOnce?: boolean } = {}): Promise<Record<string, object>> {
+  const load = () => localeChunks.load(locale);
+  return (reloadOnce ? await loadOnce(load, undefined, { clearsFlag: false }) : await load()).default;
 }
 
 /** Adds `locale` to i18next unless it is already there. Also used to show text in a language other than the UI's. */
@@ -50,7 +61,7 @@ export function applyDocumentDirection(locale: LocaleValue): void {
 export async function initI18n(): Promise<i18n> {
   const lng = detectLocale();
   if (!i18next.isInitialized) {
-    const bundles = await loadLocaleResources(lng);
+    const bundles = await loadLocaleResources(lng, { reloadOnce: true });
     await i18next.use(initReactI18next).init({
       resources: { [lng]: bundles },
       // The other language is added on demand (setLocale). locales.test.ts pins key parity, so the English
@@ -59,7 +70,8 @@ export async function initI18n(): Promise<i18n> {
       lng,
       fallbackLng: Locale.EN,
       defaultNS: 'common',
-      ns: NAMESPACES,
+      // A copy: i18next keeps the array as options.ns and edits it in place (removeResourceBundle splices it).
+      ns: [...NAMESPACES],
       interpolation: { escapeValue: false },
       returnNull: false,
     });
@@ -72,7 +84,8 @@ export async function initI18n(): Promise<i18n> {
 }
 
 export async function setLocale(locale: LocaleValue): Promise<void> {
-  // Loaded first: switching to a language with no resources would render keys until it arrived.
+  // Loaded first: switching to a language with no resources would render keys until it arrived. If the load fails,
+  // this rejects before anything changed, so the UI stays in its current language.
   await ensureLocale(locale);
   await i18next.changeLanguage(locale);
   applyDocumentDirection(locale);

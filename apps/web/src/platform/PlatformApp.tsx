@@ -17,7 +17,8 @@ export function PlatformLanguageToggle() {
   return (
     <button
       type="button"
-      onClick={() => void setLocale(next)}
+      // A failed language chunk leaves the current language in place (setLocale changes nothing before it loads).
+      onClick={() => void setLocale(next).catch(() => undefined)}
       lang={next}
       aria-label={t('language.switchTo', { language: t(`language.${next}`) })}
       className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"

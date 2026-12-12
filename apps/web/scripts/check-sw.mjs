@@ -27,6 +27,8 @@ for (const subset of ['ibm-plex-sans-latin-', 'ibm-plex-sans-arabic-arabic-']) {
 const unprecachedFonts = fonts.filter((name) => !sw.includes(`assets/${name}`));
 if (unprecachedFonts.length) problems.push(`fonts not precached: ${unprecachedFonts.join(', ')}`);
 if (sw.includes('stats.html')) problems.push('the bundle report stats.html is precached');
+// The import guide's screenshots belong to an online screen: about 1.1 MB the precache must not carry (M12, R5).
+if (/["']guide\//.test(sw)) problems.push('the guide screenshots are precached');
 // generateSW emits registerRoute() only for runtimeCaching entries; the app configures none, so
 // any call at all means something started caching requests.
 if (/registerRoute\s*\(/.test(sw.replace(/registerRoute\s*\(\s*new [\w.]*NavigationRoute/g, ''))) problems.push('a runtime caching route is registered');
