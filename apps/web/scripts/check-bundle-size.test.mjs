@@ -69,4 +69,15 @@ describe('check-bundle-size', () => {
     const code = 'import{a as b}from"./a.js";import"./b.js";export{c}from"./c.js";import x from "react";\nconst d=()=>import("./d.js");';
     assert.deepEqual(staticImports(code), ['./a.js', './b.js', './c.js']);
   });
+
+  it('reads past the preload map Vite puts first in a chunk with dynamic imports', () => {
+    const code = 'const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/a.js","assets/index.css"])))=>i.map(i=>d[i]);\n'
+      + 'import{r as c}from"./index-A1.js";import{C as P}from"./Dialog-B2.js";\nconst x=()=>import("./Lazy.js");';
+    assert.deepEqual(staticImports(code), ['./index-A1.js', './Dialog-B2.js']);
+  });
+
+  it('finds an import that follows helper code, as Rollup emits for a manualChunks vendor chunk', () => {
+    const code = 'var r=Object.defineProperty;var a=(t,i)=>r(t,i);import{D as f1}from"./vendor-dexie-C3.js";var x=a.import;';
+    assert.deepEqual(staticImports(code), ['./vendor-dexie-C3.js']);
+  });
 });

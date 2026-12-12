@@ -31,21 +31,14 @@ function htmlScripts(html) {
 }
 
 /**
- * The relative specifiers a chunk imports statically. Rollup puts every static import and re-export at the top of
- * a chunk, so this reads statements from the start and stops at the first other one. `import("./x.js")` is a
- * dynamic import (a lazy chunk) and is never matched: it is not a statement at the top.
+ * The relative specifiers a chunk imports statically: `import … from "./x.js"`, bare `import "./x.js"` and
+ * `export … from "./x.js"`, wherever they are. They are not always first: Vite puts its preload map first in a chunk
+ * with dynamic imports, and Rollup can put helper code before an import of a manualChunks vendor chunk.
+ * `import("./x.js")` is a dynamic import (a lazy chunk) and is never matched, nor is `x.import`.
  */
 export function staticImports(code) {
-  const specifiers = [];
-  const statement = /^(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*(?:import|export)\s*(?:[\w$*{}\s,]+?\s*from\s*)?["']([^"']+)["']\s*;?/;
-  let rest = code;
-  for (;;) {
-    const match = statement.exec(rest);
-    if (!match) break;
-    if (match[1].startsWith('.')) specifiers.push(match[1]);
-    rest = rest.slice(match[0].length);
-  }
-  return specifiers;
+  const statement = /(?<![\w$.])(?:import|export)\s*(?:[\w$*{}\s,]+?\s*from\s*)?["'](\.\.?\/[^"'\n]+)["']/g;
+  return [...code.matchAll(statement)].map((match) => match[1]);
 }
 
 export function checkBundle(distDir) {
@@ -68,7 +61,11 @@ export function checkBundle(distDir) {
     }
     initial.add(path);
     // latin1 keeps every byte, so a stray non-UTF-8 byte cannot shift the parse.
-    for (const spec of staticImports(readFileSync(file, 'latin1'))) queue.push(posix.join(posix.dirname(path), spec));
+    // Only specifiers naming a file in dist: anything else matched inside a string literal is not a chunk.
+    for (const spec of staticImports(readFileSync(file, 'latin1'))) {
+      const target = posix.join(posix.dirname(path), spec);
+      if (existsSync(join(distDir, target))) queue.push(target);
+    }
   }
 
   const rows = [...sizes].sort((a, b) => b[1] - a[1]);
