@@ -147,6 +147,11 @@ describe('AppShell', () => {
     expect(screen.queryByTestId('topbar-record-movement')).not.toBeInTheDocument();
   });
 
+  it('mounts no live region of its own: it remounts on every route, so the region lives above the routes (R14)', () => {
+    renderShell('MANAGEMENT');
+    expect(screen.queryByTestId('live-announcer')).toBeNull();
+  });
+
   it('renders children in place', () => {
     renderShell('MANAGEMENT');
     expect(screen.getAllByRole('main')).toHaveLength(1);

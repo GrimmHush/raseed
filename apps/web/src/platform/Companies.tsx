@@ -10,6 +10,7 @@ import {
   type PlatformUnmatchedEvents,
 } from '@raseed/shared';
 import { Alert } from '../components/ui/Alert';
+import { TableWrap } from '../components/ui/TableWrap';
 import { usePlatformLoad } from './usePlatformLoad';
 
 const th = 'p-2 text-start font-semibold text-slate-600';
@@ -36,8 +37,8 @@ export function Companies() {
         {companies.error && <Alert>{companies.error}</Alert>}
         {companies.data && companies.data.companies.length === 0 && <p className="text-sm text-slate-600">{t('platform:companies.empty')}</p>}
         {companies.data && companies.data.companies.length > 0 && (
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-            <table className="w-full text-sm">
+          <TableWrap label={t('platform:companies.title')} className="rounded-xl border border-slate-200 bg-white">
+            <table aria-labelledby="companies-title" className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-200">
                   <th scope="col" className={th}>{t('platform:companies.col.name')}</th>
@@ -71,7 +72,7 @@ export function Companies() {
                 })}
               </tbody>
             </table>
-          </div>
+          </TableWrap>
         )}
       </section>
 
@@ -81,8 +82,8 @@ export function Companies() {
         {events.error && <Alert>{events.error}</Alert>}
         {events.data && events.data.events.length === 0 && <p className="text-sm text-slate-600">{t('platform:events.empty')}</p>}
         {events.data && events.data.events.length > 0 && (
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-            <table className="w-full text-sm">
+          <TableWrap label={t('platform:events.title')} className="rounded-xl border border-slate-200 bg-white">
+            <table aria-labelledby="events-title" className="w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-200">
                   <th scope="col" className={th}>{t('platform:events.col.received')}</th>
@@ -104,7 +105,7 @@ export function Companies() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableWrap>
         )}
       </section>
     </>

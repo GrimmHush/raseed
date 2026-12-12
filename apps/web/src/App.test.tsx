@@ -2,7 +2,8 @@ import { render, screen } from '@testing-library/react';
 import { isValidElement, type ReactNode } from 'react';
 import { MemoryRouter, matchRoutes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AppRoutes, OFFLINE_SCREENS, appRoutes, preloadOfflineRoutes } from './App';
+import userEvent from '@testing-library/user-event';
+import { App, AppRoutes, OFFLINE_SCREENS, appRoutes, preloadOfflineRoutes } from './App';
 import { RequireAuth } from './auth/RequireAuth';
 import { AuthProvider } from './auth/AuthProvider';
 import { NAV_ENTRIES } from './components/AppNav';
@@ -387,6 +388,20 @@ describe('offline mode routes (D-046)', () => {
     openOffline('/transfers');
     expect(await screen.findByRole('heading', { name: 'Incoming transfers', level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Needs a connection', level: 1 })).not.toBeInTheDocument();
+  });
+
+  it('keeps one live region above the routes: the same node across a navigation (R14)', async () => {
+    window.history.pushState({}, '', '/reports');
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Needs a connection', level: 1 })).toBeInTheDocument();
+    const [region] = screen.getAllByTestId('live-announcer');
+    expect(screen.getAllByTestId('live-announcer')).toHaveLength(1);
+    // The shell remounts on this navigation; the region, mounted in TenantApp, must not.
+    await userEvent.click(screen.getByRole('link', { name: 'Record a movement' }));
+    expect(await screen.findByRole('heading', { name: 'Record movement', level: 1 })).toBeInTheDocument();
+    expect(screen.getAllByTestId('live-announcer')).toHaveLength(1);
+    expect(screen.getByTestId('live-announcer')).toBe(region);
+    window.history.pushState({}, '', '/');
   });
 
   it('lets a transfer open', async () => {

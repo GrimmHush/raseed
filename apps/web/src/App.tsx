@@ -7,6 +7,7 @@ import { RequireAuth } from './auth/RequireAuth';
 import { RequireRole } from './auth/RequireRole';
 import { ChunkErrorBoundary } from './components/ChunkErrorBoundary';
 import { RouteFocus } from './components/RouteFocus';
+import { LiveAnnouncer } from './components/ui/LiveAnnouncer';
 import { PageSkeleton } from './components/ui/PageSkeleton';
 import { lazyRoute } from './lazyRoute';
 import { OfflineProvider } from './offline/OfflineProvider';
@@ -202,11 +203,15 @@ function TenantApp() {
     <AuthProvider>
       {/* Here, not in AppShell: the shell remounts on every route, and RouteFocus must see the change. */}
       <RouteFocus />
-      <OfflineProvider>
-        <SubscriptionProvider>
-          <AppRoutes />
-        </SubscriptionProvider>
-      </OfflineProvider>
+      {/* The one polite live region (useAnnounce), here for the same reason: a message said just before a
+          navigation must outlive the shell it was said from. */}
+      <LiveAnnouncer>
+        <OfflineProvider>
+          <SubscriptionProvider>
+            <AppRoutes />
+          </SubscriptionProvider>
+        </OfflineProvider>
+      </LiveAnnouncer>
     </AuthProvider>
   );
 }

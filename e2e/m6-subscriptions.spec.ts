@@ -266,10 +266,10 @@ test('a trial lapses to read-only, is paid by card, and the platform admin sees 
         expect((await recorded).status()).toBe(201);
         await expect(fee.getByText(arPlatform.detail.setupFee.done)).toBeVisible();
         // The detail re-reads: the renewal invoice and the PAID setup fee, and the payment under its reference.
-        const invoices = ops.getByRole('region', { name: arPlatform.detail.invoices });
+        const invoices = ops.getByRole('region', { name: arPlatform.detail.invoices, exact: true });
         await expect(invoices.locator('tbody tr')).toHaveCount(2);
         await expect(invoices.locator('tbody tr').filter({ hasText: interpolate(arPlatform.kes, { amount: '20,000' }) })).toContainText(arPlatform.invoiceStatus.PAID);
-        await expect(ops.getByRole('region', { name: arPlatform.detail.payments })).toContainText(`BANK-${stamp}`);
+        await expect(ops.getByRole('region', { name: arPlatform.detail.payments, exact: true })).toContainText(`BANK-${stamp}`);
       } finally {
         await consoleContext.close();
       }

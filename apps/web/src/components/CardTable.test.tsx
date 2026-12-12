@@ -60,6 +60,29 @@ const bodyCells = () =>
 
 const headers = () => screen.getAllByRole('columnheader').map((h) => h.textContent ?? '');
 
+describe('CardTable scroll region', () => {
+  beforeEach(async () => {
+    await initI18n();
+    await setLocale('en');
+  });
+
+  it('is a named region a keyboard user can tab to, holding the ledger (it always scrolls on a phone)', () => {
+    render(<CardTable rows={[row('t1')]} locale="en" timeZone={ZONE} itemId={ITEM} />);
+    const region = screen.getByRole('region', { name: 'Table: Movements' });
+    expect(region).toHaveAttribute('tabindex', '0');
+    expect(region).toHaveClass('overflow-x-auto');
+    expect(region).toContainElement(screen.getByRole('table', { name: 'Movements' }));
+    region.focus();
+    expect(region).toHaveFocus();
+  });
+
+  it('is named in Arabic too', async () => {
+    await setLocale('ar');
+    render(<CardTable rows={[row('t1')]} locale="ar" timeZone={ZONE} itemId={ITEM} />);
+    expect(screen.getByRole('region', { name: 'جدول: الحركات' })).toHaveAttribute('tabindex', '0');
+  });
+});
+
 describe('CardTable block / floor / element column', () => {
   beforeEach(async () => {
     await initI18n();
