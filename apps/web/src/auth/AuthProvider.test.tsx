@@ -1,8 +1,9 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { StrictMode } from 'react';
+import { StrictMode, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { initI18n, setLocale } from '../i18n';
+import i18next from 'i18next';
+import { initI18n, localeChunks, setLocale } from '../i18n';
 import { db } from '../offline/db';
 import { isLogoutPending, readSnapshot, readStoragePersisted, setLogoutPending, settled } from '../offline/session';
 import { callsTo, deferred, reply, stubApi, type Reply } from '../test/stubApi';
@@ -88,6 +89,39 @@ describe('AuthProvider', () => {
       await setLocale('en');
       render(<AuthProvider><Probe /></AuthProvider>);
       await waitFor(() => expect(state()).toHaveTextContent('in:restored'));
+      expect(document.documentElement.lang).toBe('en');
+    });
+  });
+
+  // R6 (M12): the language is a chunk of its own. One that fails to load must not turn a good sign-in into an error.
+  describe('a language chunk that fails to load at sign-in', () => {
+    function LoginProbe() {
+      const { session: s, login } = useAuth();
+      const [outcome, setOutcome] = useState('idle');
+      return (
+        <div>
+          <p data-testid="state">{s ? `in:${s.accessToken}` : 'out'}</p>
+          <p data-testid="outcome">{outcome}</p>
+          <button onClick={() => void login({ identifier: 'a@b.co', password: 'correct horse battery' }).then(() => setOutcome('ok'), () => setOutcome('error'))}>login</button>
+        </div>
+      );
+    }
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it('keeps the session and the current language', async () => {
+      stubApi({ '/auth/login': reply(200, session('tok1', 'ar')) });
+      await setLocale('en');
+      // Arabic may be loaded by an earlier test in this file; the sign-in must have to fetch it.
+      for (const ns of Object.keys(i18next.store.data.ar ?? {})) i18next.removeResourceBundle('ar', ns);
+      const load = vi.spyOn(localeChunks, 'load').mockRejectedValue(new TypeError('Failed to fetch dynamically imported module'));
+      render(<AuthProvider><LoginProbe /></AuthProvider>);
+      await waitFor(() => expect(state()).toHaveTextContent('out'));
+      await userEvent.click(screen.getByText('login'));
+      await waitFor(() => expect(screen.getByTestId('outcome')).toHaveTextContent('ok'));
+      expect(load).toHaveBeenCalledWith('ar');
+      expect(state()).toHaveTextContent('in:tok1');
+      expect(i18next.language).toBe('en');
       expect(document.documentElement.lang).toBe('en');
     });
   });

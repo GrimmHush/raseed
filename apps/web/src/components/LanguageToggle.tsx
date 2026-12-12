@@ -9,7 +9,12 @@ export function LanguageToggle() {
   const next: LocaleValue = i18n.language === Locale.AR ? Locale.EN : Locale.AR;
 
   async function onToggle() {
-    await setLocale(next);
+    try {
+      await setLocale(next);
+    } catch {
+      // The language chunk did not load: stay in the current language, and record no change on the user.
+      return;
+    }
     if (session) {
       // Persisted on the user so the choice follows them to another device
       // (HANDOVER section 12). Failure is non-fatal: the UI has already switched.

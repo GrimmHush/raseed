@@ -41,6 +41,8 @@ jobs:
       - run: pnpm lint:rtl:test
       - run: pnpm test:e2e:guard
       - run: pnpm -r test
+      # The web build scripts' node tests (M12 bundle budget); the root `pnpm test` runs them too.
+      - run: pnpm --filter @raseed/web test:scripts
 
   e2e:
     name: API e2e against Postgres
