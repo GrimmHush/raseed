@@ -172,10 +172,10 @@ async function pickItem(page: Page): Promise<void> {
 /** One movement through the entry screen; returns the id the server gave it. */
 async function enterMovement(page: Page, entry: { type: string; qty: string; price?: string }): Promise<string> {
   await page.goto('/movements/new');
-  await page.getByLabel(arMovements.entry.type, { exact: true }).selectOption({ label: entry.type });
+  await page.getByRole('radio', { name: entry.type, exact: true }).click();
   // A storekeeper's only project is her home project, so the project select has already chosen it.
   await pickItem(page);
-  await page.getByLabel(arMovements.entry.qty, { exact: true }).fill(entry.qty);
+  await page.getByLabel(new RegExp(`^${arMovements.entry.qty}`)).fill(entry.qty);
   if (entry.price !== undefined) await page.getByLabel(PRICE_LABEL, { exact: true }).fill(entry.price);
   const created = page.waitForResponse(
     (r) => /\/api\/movements\/(receipt|issue)$/.test(r.url()) && r.request().method() === 'POST',
@@ -309,7 +309,7 @@ test.describe.serial('M2: transfers and approved corrections, in Arabic', () => 
 
       await issue.getByRole('link', { name: arMovements.card.rowActions.requestEdit, exact: true }).click();
       await expect(page.getByRole('heading', { name: arMovements.entry.mode.requestTitle })).toBeVisible();
-      const qty = page.getByLabel(arMovements.entry.qty, { exact: true });
+      const qty = page.getByLabel(new RegExp(`^${arMovements.entry.qty}`));
       await expect(qty).toHaveValue('10');
       await qty.fill('8');
       await page.getByLabel(arMovements.entry.mode.changeReason, { exact: true }).fill(CHANGE_REASON);

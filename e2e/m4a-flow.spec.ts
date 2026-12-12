@@ -202,7 +202,7 @@ test.describe.serial('M4a: custom fields, a hidden field and the assets report, 
     await test.step('the storekeeper has no apartment, has the supervisor, and cannot issue without the gate', async () => {
       await signIn(page, seeded.storekeeper);
       await page.goto('/movements/new');
-      await page.getByLabel(arMovements.entry.type, { exact: true }).selectOption({ label: arMovements.types.ISSUE });
+      await page.getByRole('radio', { name: arMovements.types.ISSUE, exact: true }).click();
       await page.getByLabel(arMovements.picker.label, { exact: true }).fill(ITEM_CODE);
       await page.getByRole('listbox', { name: arMovements.picker.results }).getByRole('option', { name: ITEM_CODE }).click();
 
@@ -211,7 +211,7 @@ test.describe.serial('M4a: custom fields, a hidden field and the assets report, 
       const gate = page.getByLabel(`${GATE_LABEL_AR} *`, { exact: true });
       await expect(gate).toBeVisible();
 
-      await page.getByLabel(arMovements.entry.qty, { exact: true }).fill('5');
+      await page.getByLabel(new RegExp(`^${arMovements.entry.qty}`)).fill('5');
       await page.getByLabel(arMovements.entry.tags.supervisor, { exact: true }).fill('Omar');
       const refused = page.waitForResponse((r) => /\/api\/movements\/issue$/.test(r.url()) && r.request().method() === 'POST');
       await page.getByRole('button', { name: arMovements.entry.submit, exact: true }).click();

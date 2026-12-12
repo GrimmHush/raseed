@@ -66,7 +66,7 @@ interface Entry {
 
 /** One movement through the mobile entry screen, waiting for the server's answer rather than the notice alone. */
 async function enterMovement(page: Page, entry: Entry): Promise<void> {
-  await page.getByLabel(arMovements.entry.type, { exact: true }).selectOption({ label: entry.type });
+  await page.getByRole('radio', { name: entry.type, exact: true }).click();
   // One active project, so the project select has already chosen it.
   await page.getByLabel(arMovements.picker.label, { exact: true }).fill(ITEM_CODE);
   await page
@@ -79,7 +79,7 @@ async function enterMovement(page: Page, entry: Entry): Promise<void> {
     await expect(page.getByText(line)).toBeVisible();
   }
 
-  await page.getByLabel(arMovements.entry.qty, { exact: true }).fill(entry.qty);
+  await page.getByLabel(new RegExp(`^${arMovements.entry.qty}`)).fill(entry.qty);
   if (entry.price !== undefined) {
     await page.getByLabel(PRICE_LABEL, { exact: true }).fill(entry.price);
   }
@@ -92,6 +92,9 @@ async function enterMovement(page: Page, entry: Entry): Promise<void> {
   await page.getByRole('button', { name: arMovements.entry.submit, exact: true }).click();
   expect((await created).status()).toBe(201);
   await expect(page.getByText(arMovements.entry.saved)).toBeVisible();
+  // The confirmation stands in for the form until the next entry is asked for (M12 Task 8).
+  await page.getByRole('button', { name: arMovements.entry.confirm.recordAnother, exact: true }).click();
+  await expect(page.getByLabel(arMovements.picker.label, { exact: true })).toBeFocused();
 }
 
 test('a company can go from signup to a valued item card in Arabic', async ({ page }) => {
@@ -182,6 +185,27 @@ test('a company can go from signup to a valued item card in Arabic', async ({ pa
     // Carried from Task 14, whose narrow-viewport test asserts class names only because
     // jsdom has no layout. This is the actual requirement of section 8.4.
     await expectNoHorizontalScroll(page, 'the movement entry screen');
+
+    await test.step('a focused field near the end of the form scrolls above the sticky bar', async () => {
+      // An issue has the longest form; at 360x740 it runs well past the screen, so the submit row sticks to the foot.
+      await page.getByRole('radio', { name: arMovements.types.ISSUE, exact: true }).click();
+      await expect(page.getByLabel(arMovements.entry.tags.block, { exact: true })).toBeVisible();
+      const date = page.getByLabel(arMovements.entry.date, { exact: true });
+      const bar = page.locator('.entry-submit-bar');
+      // Park the date field at the foot of the screen, inside the viewport but under the bar: focusing a field that
+      // is already on screen does not scroll unless the page's scroll padding says that strip is covered.
+      await date.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().bottom - (window.innerHeight - 16)));
+      const parked = { date: (await date.boundingBox())!, bar: (await bar.boundingBox())! };
+      expect(parked.date.y + parked.date.height, 'the setup puts the field under the bar').toBeGreaterThan(parked.bar.y);
+      await date.focus();
+      await expect(date).toBeFocused();
+      await expect
+        .poll(async () => {
+          const [field, foot] = [(await date.boundingBox())!, (await bar.boundingBox())!];
+          return field.y + field.height <= foot.y;
+        }, { message: 'the focused date field is above the sticky submit bar' })
+        .toBe(true);
+    });
 
     await enterMovement(page, { type: arMovements.types.RECEIPT, qty: '100', price: '800' });
     await enterMovement(page, { type: arMovements.types.RECEIPT, qty: '50', price: '860' });

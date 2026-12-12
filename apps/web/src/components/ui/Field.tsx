@@ -8,7 +8,8 @@ interface ControlProps {
 
 interface FieldProps {
   id: string;
-  label: string;
+  /** Usually text; a node when part of it must be isolated (a unit inside the label, see isolateName). */
+  label: ReactNode;
   hint?: ReactNode;
   error?: string;
   /** Marks the control invalid for a problem shown outside this Field (a message shared by several controls). */

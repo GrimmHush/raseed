@@ -48,6 +48,19 @@
   }
 }
 
+/* Movement entry (M12 Task 8): below sm the submit row is sticky at the foot of the screen (MovementEntry). It clears
+   the home indicator, and while the form is on the page the document (the element that scrolls) keeps that much room
+   at its end, so a field the focus moves to is scrolled above the bar rather than behind it. The 7rem covers the bar:
+   its top padding, a 44px button and the read-only note when it shows, plus the inset. */
+@media (max-width: 639.98px) {
+  .entry-submit-bar {
+    padding-block-end: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  }
+  html:has(.entry-form) {
+    scroll-padding-block-end: calc(7rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 /* D-054 (M6-j): a read-only company may not print its data either. SubscriptionProvider sets data-readonly on
    the root while the subscription is not writable; a screen's content is then left off the page. */
 @media print {

@@ -231,11 +231,11 @@ interface Entry {
 
 /** Records one movement on the entry screen while offline and waits for the outbox to hold `expectWaiting`. */
 async function recordOffline(page: Page, entry: Entry, expectWaiting: number): Promise<void> {
-  await page.getByLabel(arMovements.entry.type, { exact: true }).selectOption({ label: arMovements.types[entry.type] });
+  await page.getByRole('radio', { name: arMovements.types[entry.type], exact: true }).click();
   // The storekeeper has one project, so the project select has already chosen it.
   await page.getByLabel(arMovements.picker.label, { exact: true }).fill(entry.item.code);
   await page.getByRole('listbox', { name: arMovements.picker.results }).getByRole('option', { name: entry.item.code }).click();
-  await page.getByLabel(arMovements.entry.qty, { exact: true }).fill(entry.qty);
+  await page.getByLabel(new RegExp(`^${arMovements.entry.qty}`)).fill(entry.qty);
   if (entry.price !== undefined) await page.getByLabel(PRICE_LABEL, { exact: true }).fill(entry.price);
   if (entry.returnReason !== undefined) {
     // The source list is read from the reference cache offline (B4); its one entry is the seeded issue of 10.
@@ -431,7 +431,7 @@ test.describe.serial('M5: airplane mode, in Arabic', () => {
 
       await issue.getByRole('link', { name: arOffline.sync.editRetry, exact: true }).click();
       await expect(page.getByRole('heading', { name: arOffline.retry.title, exact: true })).toBeVisible();
-      const qty = page.getByLabel(arMovements.entry.qty, { exact: true });
+      const qty = page.getByLabel(new RegExp(`^${arMovements.entry.qty}`));
       await expect(qty).toHaveValue('70');
       await qty.fill('30');
       const retried = page.waitForResponse((r) => r.url().endsWith('/api/sync/commands') && r.request().method() === 'POST');
