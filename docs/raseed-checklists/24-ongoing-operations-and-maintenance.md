@@ -36,7 +36,7 @@
 - [ ] Major framework upgrades (NestJS, React, Vite, Prisma, Node LTS)
 - [ ] These checklists re-read and updated for current best practices
 - [ ] Domain and TLS renewals confirmed
-- [ ] Every year before Expires (2027-12-11): renew `apps/web/public/.well-known/security.txt` (push `Expires` one year ahead, confirm the Contact is still monitored, add a `mailto:` once the owner names a security mailbox). `apps/web/security-txt.test.ts` goes red inside 30 days of Expires, so a red CI is the reminder
+- [ ] Every year before Expires (2027-12-11): renew `apps/web/public/.well-known/security.txt` (push `Expires` one year ahead, confirm both Contacts are still monitored: `security@raseedstock.com` via ImprovMX, and the support line). `apps/web/security-txt.test.ts` goes red inside 30 days of Expires, so a red CI is the reminder
 
 ## Tenant operations
 - [ ] Platform admin tools for: plan override, manual payment, extend trial, one-time export, tenant deletion after retention, feature flags per tenant

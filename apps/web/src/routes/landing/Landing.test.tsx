@@ -53,6 +53,13 @@ describe('Landing', () => {
     expect(within(screen.getByRole('banner')).getByRole('link', { name: 'Pricing' })).toHaveAttribute('href', '#pricing');
   });
 
+  it('gives the general-enquiries address in the footer, as a mailto link kept left-to-right', () => {
+    renderLanding();
+    const link = within(screen.getByRole('contentinfo')).getByRole('link', { name: 'info@raseedstock.com' });
+    expect(link).toHaveAttribute('href', 'mailto:info@raseedstock.com');
+    expect(link).toHaveAttribute('dir', 'ltr');
+  });
+
   it('shows six feature cards and the pricing anchor', () => {
     const { container } = renderLanding();
     const features = container.querySelector('#features')!;

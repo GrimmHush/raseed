@@ -77,8 +77,10 @@ This supersedes M11-c.
 
 ## Owed to you
 
-1. **A monitored security mailbox, if you want one** (Ruling M11-f). Today `security.txt` points at the WhatsApp support
-   line. When you name an address, add a `mailto:` Contact to `apps/web/public/.well-known/security.txt`.
+1. **Security mailbox: done (2026-12-12).** `security@raseedstock.com` forwards through ImprovMX (apex MX on Hostinger DNS);
+   it is the first `security.txt` Contact, the WhatsApp line second. `info@raseedstock.com` is in the landing footer.
+   Hostinger removes its placeholder `v=spf1 -all` and `_dmarc p=reject` records when real MX records are added: they were
+   re-added by hand, so re-list the zone after any mail-record change.
 2. **`security.txt` expires on 2027-12-11.** CI goes red on every PR from about 2027-11-11 until the file is renewed.
    That is intended: it is the reminder (`apps/web/security-txt.test.ts`, checklist 24).
 3. **Watch the first PR CI run.** It is the first real run of `secrets.yml`, the audit gate and the a11y spec. Their
