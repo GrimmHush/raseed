@@ -2,11 +2,15 @@
 
 Written 2026-12-04, after M4b (PR #6) and M5 (PR #7) merged to master; updated at the end of M6
 (PR #8, merged), at the end of M7 (PR #9, merged as c409355), and on 2026-12-10 after M8 and the
-first Railway deploy; and on 2026-12-11 after M9 went live. Read this file first. The
+first Railway deploy; on 2026-12-11 after M9 went live; and on 2026-12-12 after M11 went live. Read this file first. The
 specification is `HANDOVER.md`: it is binding, and everything below explains how we have worked
 from it.
 
-## 1. Where the build stands (updated 2026-12-11, end of day)
+## 1. Where the build stands (updated 2026-12-12, after the M11 release)
+
+**In short:** M0 to M11 are merged and LIVE. master = release = `dd4c40b` ("Merge M11 ...", PR #22). Nothing is in
+flight: no open PRs, and only `master` and `release` branches exist. The next work is the checklists from 01 (see "After M11"
+below).
 
 - **Merged to master:** M0 to M8 (see `docs/M8-CLOSEOUT.md`), and **M9, the ship blockers** (audit gaps
   2–6; PR #16, merge `6c8511f`; record `docs/M9-CLOSEOUT.md`, D-078 to D-084). Then PR #17 (the Sentry
@@ -53,8 +57,19 @@ from it.
   key (restoring needs age >= 1.4). First run 2026-12-11 07:00Z wrote `daily/2026-12-11.dump.age`; the
   **first real offsite restore drill passed** (`docs/runbooks/restore.md`, drill log). Only the manual run
   has been observed; confirm the scheduled runs with `railway cron list --service backup`.
-- **Email:** Resend, `mail.raseedstock.com`, sending as `Raseed <no-reply@mail.raseedstock.com>`. DNS on
-  Hostinger. **Payments:** Paystack in TEST mode; going live needs Paystack's business verification.
+- **Email (changed 2026-12-12, `docs/DEPLOY-RAILWAY.md` §3):**
+  - **Outgoing:** Resend, with the root domain `raseedstock.com` verified (eu-west-1). The app sends as
+    `Raseed <no-reply@raseedstock.com>`, using a `sending_access` key scoped to that domain. The old
+    `mail.raseedstock.com` domain, its DNS records and its key are deleted.
+  - **Incoming:** ImprovMX (free). The root MX points at `mx1`/`mx2.improvmx.com`, and the aliases `security@` and `info@`
+    forward to the owner's Gmail. The owner replies as both addresses from Gmail ("Send mail as" through
+    `smtp.resend.com:465`, with its own scoped key). This is set up and tested.
+  - `security.txt` lists `mailto:security@raseedstock.com` first and the WhatsApp line second. The landing footer shows
+    `info@raseedstock.com`.
+  - **DNS is on Hostinger** (nameservers `dns-parking.com`). **Gotcha:** adding real MX records makes Hostinger delete its
+    placeholder `v=spf1 -all` and `_dmarc p=reject` (both were re-added by hand). Use the add-one-record operation, never
+    a whole-name overwrite, and re-list the zone after any mail change.
+  - The owner revoked the full-access Resend key used for this setup. Domain or key work now needs a new key from the owner. **Payments:** Paystack in TEST mode; going live needs Paystack's business verification.
 - **Tools on the owner's machine:** Railway CLI (logged in; `railway api` for GraphQL, `railway cron`,
   `railway tcp-proxy`), Sentry CLI (`~/.local/bin/sentry.exe`, logged in to `raseed-5y`), Resend CLI, `gh`
   (with the `workflow` scope), the Hostinger MCP plugin (destructive operations need the owner's go).
@@ -74,6 +89,8 @@ from it.
 | `raseed_backup` password | `out/backup/backup-role-password.txt` |
 | Synthetic user | `out/synthetic/credentials.txt` |
 | Checklist 16 screenshots | `out/evidence/` |
+| Resend sending key, production (also in the `api` variable `RESEND_API_KEY`) | `out/resend/app-sending-key.txt` |
+| Resend sending key, Gmail "Send mail as" | `out/resend/gmail-smtp-key.txt` |
 
 Never print these. Pass them with `--stdin` / environment variables, never on a command line.
 
@@ -113,8 +130,7 @@ copy to `out/railway/platform-mfa-key.txt`), or the boot guard stops the deploy.
 any `pilot:load` against production: the loader refuses an un-enrolled admin unless `PILOT_PLATFORM_ENROL=1`,
 which only the staging scripts set.
 
-**M11, signup and CI guardrails: BUILT on branch `m11-signup-ci-guardrails` (off master `f7f592d`, the M10 release), not merged or
-released** (decisions D-090 to D-095; the record, with every ruling, is `docs/M11-CLOSEOUT.md`). Gaps 9, 14, 15 and 24 are closed.
+**M11, signup and CI guardrails: merged and RELEASED 2026-12-12 (PR #22, master `dd4c40b`, live on Railway)** (decisions D-090 to D-095; the record, with every ruling, is `docs/M11-CLOSEOUT.md`). Gaps 9, 14, 15 and 24 are closed.
 1. **Gap 9:** an unverified signup gets a 3-day trial; verifying the email (a 48-hour single-use link) restores creation + 7 days.
    No CAPTCHA (Ruling M11-b; revisit if the platform console shows farming). Signup requires an email (D-094, which
    superseded M11-c); only owners who signed up phone-only before that keep 3 days. One trial per mailbox: plus-tag and Gmail-dot variants are `EMAIL_TAKEN` via the UNIQUE
@@ -129,7 +145,7 @@ released** (decisions D-090 to D-095; the record, with every ruling, is `docs/M1
    `--password-stdin` on `platform:create-admin` and `platform:reset-mfa` (D-093, `docs/runbooks/platform-mfa.md`).
    Whether `railway ssh` forwards stdin is unconfirmed; the runbook gives a check and a fallback.
 
-**Releasing M11 (owner):** merge the PR, then `git push origin origin/master:release`. **Two new environment variables,
+**M11 release (done 2026-12-12; kept for the record).** Post-release checks passed: both migrations were applied, ready returned 200, security.txt was served, a throwaway-domain signup got 400 `DISPOSABLE_EMAIL`, and a signup with no email got 422. The steps were to merge the PR, then `git push origin origin/master:release`. **Two new environment variables,
 both optional with defaults:** `AUTH_VERIFY_RATE_LIMIT` and `AUTH_VERIFY_RATE_TTL` (10 per 60 s; in `.env.example` and
 `docs/DEPLOY-RAILWAY.md`), so nothing needs setting. The migration `20261212100000_m11_email_verification` backfills
 `users."emailVerifiedAt"` for every existing user with an email, so existing customers and the synthetic check are unaffected, and existing trials keep their end dates. The migration `20261212110000_m11_signup_email_key` adds a nullable UNIQUE column and writes no rows (D-095). `pilot:load`
@@ -140,8 +156,24 @@ lightening (a contrast fix). The first PR CI run is the first real run of `secre
 (Paystack live verification and the webhook signature scheme), gap 17 (plan prices in code or in the DB),
 gap 32 (Egypt/Turkey payments), gap 36 (the partner's sales summary), gap 37 (Egypt PDPL, Turkey KVKK).
 
-**After M11:** the checklist files from 01 onward, each one's "Verify before done" section, batched into
-milestone PRs; then audit Priority 3 (gaps 19–28).
+**After M11 (THE NEXT SESSION STARTS HERE):** the checklist files from 01 onward (`docs/raseed-checklists/`), working through
+each one's "Verify before done" section and batching the results into milestone-sized PRs. Then audit Priority 3 (gaps 19–28,
+`docs/raseed-checklists/00-AUDIT.md`).
+- **First checks (10 minutes):** `/api/health/ready`; both Better Stack heartbeats up; no unresolved Sentry issues;
+  `railway cron list --service backup` shows scheduled runs.
+- **Synthetic tenant trial:** it lapses about **2026-12-18 06:50 UTC** and the company then turns read-only. Confirm the
+  `synthetic` heartbeat stays up after that date.
+- **Recurring chores:**
+  - Quarterly: `pnpm --filter @raseed/api disposable:update` refreshes the throwaway-domain list (checklist 24).
+  - Yearly: renew `security.txt` before 2027-12-11 (CI goes red from about 2027-11-11).
+  - Monthly: one grouped Dependabot PR, minor and patch updates only.
+- **Open M11 items worth knowing** (full list in `docs/M11-CLOSEOUT.md`):
+  - The zod advisory stays until zod 4.
+  - `railway ssh` stdin forwarding is unconfirmed.
+  - A verification in another tab leaves the banner up until refresh.
+  - Turnstile is deferred until the platform console shows junk signups.
+- **The skill-observation backlog** (task-observer, last reviewed 2026-12-04) is waiting. Offer the review once, and don't block
+  on it.
 
 ## 2. Where to read
 
