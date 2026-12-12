@@ -113,7 +113,7 @@ export function Dashboard() {
                     headers={{ item: t('common:dashboard.chartItem'), value: t('common:dashboard.chartIssued') }}
                     emptyText={t('common:dashboard.noMovers')}
                   />
-                  <Link to={MOVERS_LINK} className="mt-3 flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 underline hover:text-brand-600">
+                  <Link to={MOVERS_LINK} className="mt-3 flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 underline hover:text-brand-800">
                     {t('common:dashboard.moversReport')}
                   </Link>
                 </Card>
@@ -129,7 +129,7 @@ export function Dashboard() {
               title={t('common:dashboard.emptyBody')}
               /* Only the roles that may open the guide (STORES_MANAGER, MANAGEMENT) are offered it. */
               action={companyWide ? (
-                <Link to="/imports/guide" className="text-sm font-semibold text-brand-700 underline hover:text-brand-600">
+                <Link to="/imports/guide" className="text-sm font-semibold text-brand-700 underline hover:text-brand-800">
                   {t('common:dashboard.importGuide')}
                 </Link>
               ) : undefined}

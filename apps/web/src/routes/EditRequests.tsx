@@ -376,7 +376,7 @@ export function EditRequests() {
               <EmptyState
                 title={t('movements:editRequests.emptyOwn')}
                 body={t('movements:editRequests.emptyOwnNext')}
-                action={<Link to="/items" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline hover:text-brand-600">{t('movements:editRequests.openCatalog')}</Link>}
+                action={<Link to="/items" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline hover:text-brand-800">{t('movements:editRequests.openCatalog')}</Link>}
               />
             )}
           </Card>

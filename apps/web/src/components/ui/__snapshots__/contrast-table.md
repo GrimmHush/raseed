@@ -18,6 +18,7 @@
 | navy (#0c4a6e) | slate-100 (#f1f5f9) | text | 8.63:1 | 4.5:1 | adjustment MovementTypeBadge |
 | brand-700 (#0f766e) | white (#fff) | text | 5.47:1 | 4.5:1 | ghost Button, skip link, the header password link |
 | danger-700 (#b91c1c) | white (#fff) | text | 6.47:1 | 4.5:1 | Field error, StatTile danger value |
+| brand-800 (#115e59) | white (#fff) | text | 7.58:1 | 4.5:1 | text link on hover (Dashboard, Imports, ImportHistory, EditRequests, Plan) |
 | white (#fff) | brand-700 (#0f766e) | text | 5.47:1 | 4.5:1 | primary Button, SegmentedControl checked, top bar Record link |
 | white (#fff) | brand-800 (#115e59) | text | 7.58:1 | 4.5:1 | primary Button on hover |
 | white (#fff) | danger-600 (#dc2626) | text | 4.83:1 | 4.5:1 | danger Button, AlertBanner (danger) on hover |

@@ -260,7 +260,7 @@ export function Plan() {
               title={t('plan:noProjects')}
               body={t(session.user.role === Role.MANAGEMENT ? 'plan:noProjectsNext' : 'plan:noProjectsAsk')}
               action={session.user.role === Role.MANAGEMENT && (
-                <Link to="/settings/projects" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline hover:text-brand-600">{t('plan:addProject')}</Link>
+                <Link to="/settings/projects" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline hover:text-brand-800">{t('plan:addProject')}</Link>
               )}
             />
           </Card>

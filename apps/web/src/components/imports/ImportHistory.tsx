@@ -35,7 +35,7 @@ export function ImportHistory({ items, projectNames, userNames, onOpen }: Import
         <EmptyState
           title={t('history.empty')}
           body={t('history.emptyNext')}
-          action={<Link to="/imports/guide" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline hover:text-brand-600">{t('history.openGuide')}</Link>}
+          action={<Link to="/imports/guide" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline hover:text-brand-800">{t('history.openGuide')}</Link>}
         />
       ) : (
         <TableWrap label={t('history.title')}>

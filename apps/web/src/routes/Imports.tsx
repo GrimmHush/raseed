@@ -180,7 +180,7 @@ export function Imports() {
         <PageHeader
           title={t('title')}
           subtitle={t('intro')}
-          actions={<Link to="/imports/guide" className="text-sm font-semibold text-brand-700 underline hover:text-brand-600">{t('guideLink')}</Link>}
+          actions={<Link to="/imports/guide" className="text-sm font-semibold text-brand-700 underline hover:text-brand-800">{t('guideLink')}</Link>}
         />
 
         <Card>
