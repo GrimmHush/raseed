@@ -39,6 +39,7 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm lint:rtl:test
+      - run: pnpm lint:tokens:test
       - run: pnpm test:e2e:guard
       - run: pnpm -r test
       # The web build scripts' node tests (M12 bundle budget); the root `pnpm test` runs them too.
