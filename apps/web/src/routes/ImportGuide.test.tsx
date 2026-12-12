@@ -5,6 +5,7 @@ import { IMPORT_TEMPLATES, ImportKind } from '@raseed/shared';
 import { AppRoutes } from '../App';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
+import { HOME_H1 } from '../test/roleHome';
 import { callsTo, reply, stubApi } from '../test/stubApi';
 
 const sessionAs = (role: string, locale: 'en' | 'ar' = 'en') =>
@@ -129,9 +130,9 @@ describe('ImportGuide', () => {
     expect(mock.mock.calls.map((c) => String(c[0])).filter((u) => u.includes('/imports'))).toEqual([]);
   });
 
-  it.each(['STOREKEEPER', 'ACCOUNTANT'])('sends %s from the guide to the dashboard', async (role) => {
+  it.each(['STOREKEEPER', 'ACCOUNTANT'])('sends %s from the guide home (D-100)', async (role) => {
     open(role);
-    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: HOME_H1[role]!, level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'How to import your data', level: 1 })).not.toBeInTheDocument();
   });
 });

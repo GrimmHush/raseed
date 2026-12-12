@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 're
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { KeyRound, Menu } from 'lucide-react';
-import { Role } from '@raseed/shared';
+import { liveQuery } from 'dexie';
+import { COMPANY_WIDE_ROLES, Role } from '@raseed/shared';
 import { useAuth } from '../../auth/AuthProvider';
 import { AlertBanner } from '../AlertBanner';
 import { LanguageToggle } from '../LanguageToggle';
@@ -11,12 +12,37 @@ import { SubscriptionBanner } from '../SubscriptionBanner';
 import { SyncIndicator } from '../SyncIndicator';
 import { UpdateBanner } from '../UpdateBanner';
 import { VerificationBanner } from '../VerificationBanner';
+import { readReference } from '../../offline/reference';
 import { BrandMark } from './BrandMark';
 import { MobileDrawer } from './MobileDrawer';
 import { Sidebar } from './Sidebar';
 
 /** The roles movement entry admits; for them recording a movement stays one tap away on a phone. */
 const MOVEMENT_ROLES: readonly string[] = [Role.STOREKEEPER, Role.STORES_MANAGER];
+
+/**
+ * The home project's name for a single-project role (checklist 01: the current project always visible), or null.
+ * The session holds only `homeProjectId`; the name comes from the offline reference cache (D-045), which
+ * `GET /sync/reference` fills for every role and which holds the user's ACTIVE projects. A live query, so a cache
+ * written after the shell mounted (a first sign-in) still shows. A company-wide role spans projects and gets none.
+ */
+function useHomeProjectName(): string | null {
+  const { session } = useAuth();
+  const userId = session?.user.id ?? null;
+  const scoped = !!session && !(COMPANY_WIDE_ROLES as readonly string[]).includes(session.user.role);
+  const homeProjectId = scoped ? session.user.homeProjectId : null;
+  const [name, setName] = useState<string | null>(null);
+  useEffect(() => {
+    setName(null);
+    if (!userId || !homeProjectId) return undefined;
+    const subscription = liveQuery(() => readReference(userId)).subscribe({
+      next: (reference) => setName(reference?.data.projects.find((p) => p.id === homeProjectId)?.name ?? null),
+      error: () => setName(null),
+    });
+    return () => subscription.unsubscribe();
+  }, [userId, homeProjectId]);
+  return name;
+}
 
 /**
  * Every signed-in screen's frame: a sidebar at lg and up, a menu button and drawer below it, the top bar
@@ -31,6 +57,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const menuRef = useRef<HTMLButtonElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const canRecord = !!session && MOVEMENT_ROLES.includes(session.user.role);
+  const projectName = useHomeProjectName();
 
   function closeDrawer() {
     setDrawerOpen(false);
@@ -112,6 +139,17 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               {t('nav.movements')}
             </Link>
+          )}
+          {projectName && (
+            // Truncated, so a long site name cannot push the bar past a 360px phone; the full name is its title.
+            <p
+              data-testid="project-chip"
+              title={projectName}
+              className="max-w-40 truncate rounded-full border border-slate-200 bg-surface px-3 py-1 text-sm font-semibold text-ink"
+            >
+              <span className="sr-only">{t('nav.project')}: </span>
+              <bdi>{projectName}</bdi>
+            </p>
           )}
           <div className="ms-auto flex flex-wrap items-center gap-2">
             <SyncIndicator />

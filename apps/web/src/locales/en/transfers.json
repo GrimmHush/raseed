@@ -2,7 +2,7 @@
   "title": "Transfers",
   "newTransfer": "New transfer",
   "tabs": { "label": "Transfer direction", "all": "All", "incoming": "Incoming", "outgoing": "Outgoing" },
-  "filter": { "project": "Project", "allProjects": "All projects" },
+  "filter": { "status": "Status", "allStatuses": "All statuses", "project": "Project", "allProjects": "All projects" },
   "list": {
     "empty": "No transfers here yet.",
     "more": "Load more",

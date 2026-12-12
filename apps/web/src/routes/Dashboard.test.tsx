@@ -61,6 +61,25 @@ describe('Dashboard', () => {
     expect(screen.getByText('Open alerts').nextElementSibling!.className).not.toContain('text-danger-700');
   });
 
+  // Checklist 01: every number links to the report behind it. STOCK_VALUATION is the valuation report's id (Reports.tsx
+  // reads `?report=`); IN_TRANSIT is the Transfers list's address for its DISPATCHED filter.
+  it('every figure links to its report', async () => {
+    await setLocale('en');
+    signIn('MANAGEMENT', 'en');
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    await screen.findByText('1,234,567.50');
+    const link = (name: RegExp) => within(screen.getByRole('main')).getByRole('link', { name });
+    expect(link(/^Total stock value/)).toHaveAttribute('href', '/reports?report=STOCK_VALUATION');
+    expect(link(/^In transit/)).toHaveAttribute('href', '/transfers?status=IN_TRANSIT');
+    expect(link(/^Open alerts/)).toHaveAttribute('href', '/alerts');
+    expect(link(/^Projects/)).toHaveAttribute('href', '/settings/projects');
+    expect(link(/^Site A/)).toHaveAttribute('href', '/reports?report=STOCK_VALUATION&projectId=p1');
+    expect(link(/^Site B/)).toHaveAttribute('href', '/reports?report=STOCK_VALUATION&projectId=p2');
+    const movers = screen.getAllByRole('link', { name: 'Open the movers report' });
+    expect(movers).toHaveLength(2);
+    for (const m of movers) expect(m).toHaveAttribute('href', '/reports?report=MOVERS');
+  });
+
   it('greets the user by name in Arabic', async () => {
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
     const greeting = (await screen.findByText('Saif', { selector: 'bdi' })).closest('p')!;

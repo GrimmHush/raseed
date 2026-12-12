@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router-dom';
 import {
   addDays,
   COMPANY_WIDE_ROLES,
@@ -89,11 +90,29 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
   const available = useMemo(() => reportsFor(role), [role]);
   const companyWide = (COMPANY_WIDE_ROLES as readonly string[]).includes(role);
 
-  const [id, setId] = useState<ReportIdValue>(available[0]!);
-  // Company days (D-024): today in the company's zone, not the device's.
-  const [to, setTo] = useState(() => dayInZone(new Date(), timeZone));
-  const [from, setFrom] = useState(() => addDays(dayInZone(new Date(), timeZone), -DEFAULT_WINDOW_DAYS));
-  const [chosenProject, setChosenProject] = useState('');
+  // Deep links (checklist 01): `?report=<id>&projectId=&from=&to=` is the screen's state, so a link (a dashboard
+  // figure, a bookmark) opens the same report. A report the role may not run opens the first one it may; a scoped
+  // role's projectId is never read from the address (D-031: it always names its home project).
+  const [params, setParams] = useSearchParams();
+  const requested = params.get('report');
+  const id: ReportIdValue = requested !== null && (available as readonly string[]).includes(requested) ? (requested as ReportIdValue) : available[0]!;
+  // Company days (D-024): today in the company's zone, not the device's. The default window, when the address names none.
+  const [defaultTo] = useState(() => dayInZone(new Date(), timeZone));
+  const [defaultFrom] = useState(() => addDays(dayInZone(new Date(), timeZone), -DEFAULT_WINDOW_DAYS));
+  // `has`, not a truthy read: a day the reader cleared stays cleared rather than snapping back to the default.
+  const to = params.has('to') ? params.get('to')! : defaultTo;
+  const from = params.has('from') ? params.get('from')! : defaultFrom;
+  const chosenProject = companyWide ? (params.get('projectId') ?? '') : '';
+
+  /** A filter change rewrites the address in place: the back button leaves the screen, not undoes a filter. */
+  const setParam = (key: 'report' | 'projectId' | 'from' | 'to', value: string) =>
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      // A cleared day is kept as `from=`; "all projects" is the absence of a projectId.
+      if (value === '' && key === 'projectId') next.delete(key);
+      else next.set(key, value);
+      return next;
+    }, { replace: true });
   const [projects, setProjects] = useState<Project[]>([]);
   const [result, setResult] = useState<ReportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -158,11 +177,11 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
     <div className="space-y-6">
       <Card>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <SelectField id="report-id" label={t('reports:picker')} className="min-h-11" value={id} onChange={(event) => setId(event.target.value as ReportIdValue)}>
+          <SelectField id="report-id" label={t('reports:picker')} className="min-h-11" value={id} onChange={(event) => setParam('report', event.target.value)}>
             {available.map((rid) => <option key={rid} value={rid}>{t(`reports:names.${rid}`)}</option>)}
           </SelectField>
           {companyWide && !wholeCompany && (
-            <SelectField id="report-project" label={t('reports:project')} className="min-h-11" value={chosenProject} onChange={(event) => setChosenProject(event.target.value)}>
+            <SelectField id="report-project" label={t('reports:project')} className="min-h-11" value={chosenProject} onChange={(event) => setParam('projectId', event.target.value)}>
               <option value="">{t('reports:allProjects')}</option>
               {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </SelectField>
@@ -170,10 +189,10 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
           {period && (
             <>
               <Field id="report-from" label={t('reports:from')}>
-                <Input ltr type="date" className="min-h-11" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} />
+                <Input ltr type="date" className="min-h-11" value={from} max={to || undefined} onChange={(event) => setParam('from', event.target.value)} />
               </Field>
               <Field id="report-to" label={t('reports:to')}>
-                <Input ltr type="date" className="min-h-11" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />
+                <Input ltr type="date" className="min-h-11" value={to} min={from || undefined} onChange={(event) => setParam('to', event.target.value)} />
               </Field>
             </>
           )}

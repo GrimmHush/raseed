@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Suspense, useEffect, useState, type ComponentType } from 'react';
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { lazyRoute } from '../lazyRoute';
 import { RouteFocus } from './RouteFocus';
@@ -23,6 +24,10 @@ function Slow() {
     return () => clearTimeout(timer);
   }, []);
   return <main>{ready ? <h1>Slow</h1> : <p>Loading</p>}</main>;
+}
+
+function Redirected() {
+  return <main><h1>Landing</h1></main>;
 }
 
 function Empty() {
@@ -82,6 +87,117 @@ describe('RouteFocus', () => {
     const heading = screen.getByRole('heading', { level: 1, name: 'Home' });
     expect(heading).not.toHaveFocus();
     expect(heading).not.toHaveAttribute('tabindex');
+  });
+
+  // R22: a redirect before the user has done anything (HomeGate's role landing once the session restores,
+  // RequireAuth to /login, the catch-all to /) is still the page load: no focus move, so no focus ring.
+  it.each([
+    ['in the first render', false],
+    ['once a restore settles', true],
+  ])('a cold-start replace redirect %s leaves focus on the body', async (_label, late) => {
+    function Gate() {
+      const [ready, setReady] = useState(!late);
+      useEffect(() => {
+        const timer = setTimeout(() => setReady(true), 20);
+        return () => clearTimeout(timer);
+      }, []);
+      return ready ? <Navigate to="/landing" replace /> : <p>Restoring</p>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <RouteFocus />
+        <Routes>
+          <Route path="/" element={<Gate />} />
+          <Route path="/landing" element={<Redirected />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Landing' });
+    // The 3 s wait would have caught a late h1 by now; give the observer a turn anyway.
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(document.activeElement).toBe(document.body);
+    expect(heading).not.toHaveAttribute('tabindex');
+  });
+
+  it('a replace navigation the user caused (sign-in, then the role landing) moves focus to the new h1', async () => {
+    function SignIn() {
+      const navigate = useNavigate();
+      return <main><h1>Sign in</h1><button type="button" onClick={() => { void navigate('/', { replace: true }); }}>Submit</button></main>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <RouteFocus />
+        <Routes>
+          <Route path="/login" element={<SignIn />} />
+          <Route path="/" element={<Navigate to="/landing" replace />} />
+          <Route path="/landing" element={<Redirected />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Submit' }));
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Landing' });
+    await waitFor(() => expect(heading).toHaveFocus());
+  });
+
+  it('after a push, a replace redirect it leads to still moves focus (a link to / that lands on the role home)', async () => {
+    render(
+      <MemoryRouter initialEntries={['/start']}>
+        <RouteFocus />
+        <GoTo to="/" />
+        <Routes>
+          <Route path="/start" element={<Home />} />
+          <Route path="/" element={<Navigate to="/landing" replace />} />
+          <Route path="/landing" element={<Redirected />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    // fireEvent.click sends no pointerdown or keydown: only the push itself says the user acted.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Go /' })); });
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Landing' });
+    await waitFor(() => expect(heading).toHaveFocus());
+  });
+
+  it('a key press counts as the user acting too', async () => {
+    function SignIn() {
+      const navigate = useNavigate();
+      return <form onSubmit={(event) => { event.preventDefault(); void navigate('/landing', { replace: true }); }}><input aria-label="Email" /></form>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <RouteFocus />
+        <Routes>
+          <Route path="/login" element={<SignIn />} />
+          <Route path="/landing" element={<Redirected />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await userEvent.setup().type(screen.getByRole('textbox', { name: 'Email' }), 'a{Enter}');
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Landing' });
+    await waitFor(() => expect(heading).toHaveFocus());
+  });
+
+  it('does not take focus from a control the user moved to while a late h1 was awaited', async () => {
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <RouteFocus />
+        <GoTo to="/slow" />
+        <input aria-label="Search" />
+        <Routes>
+          <Route path="/" element={<Home />} />
+          <Route path="/slow" element={<Slow />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const go = screen.getByRole('button', { name: 'Go /slow' });
+    go.focus();
+    await act(async () => { fireEvent.click(go); });
+    expect(screen.getByText('Loading')).toBeInTheDocument();
+    const search = screen.getByRole('textbox', { name: 'Search' });
+    search.focus();
+    const heading = await screen.findByRole('heading', { level: 1, name: 'Slow' });
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(search).toHaveFocus();
+    expect(heading).not.toHaveFocus();
   });
 
   it('leaves focus alone when no h1 appears within 3 s', async () => {

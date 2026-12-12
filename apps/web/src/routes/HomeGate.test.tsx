@@ -1,5 +1,5 @@
 import { render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as auth from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
@@ -7,14 +7,32 @@ import { HomeGate } from './HomeGate';
 
 const session = {
   accessToken: 't',
-  user: { id: 'u', name: 'Saif', role: 'STOREKEEPER', locale: 'en', homeProjectId: null },
+  user: { id: 'u', name: 'Saif', role: 'MANAGEMENT', locale: 'en', homeProjectId: null },
   company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en' },
 };
+const sessionAs = (role: string) => ({ ...session, user: { ...session.user, role, homeProjectId: 'p1' } });
+
+function Where() {
+  return <output data-testid="where">{useLocation().pathname}</output>;
+}
+
+/** The gate at /, and stand-ins for the two role landings (D-100), each saying where the router is. */
+const renderAt = () =>
+  render(
+    <MemoryRouter initialEntries={['/']}>
+      <Routes>
+        <Route path="/" element={<HomeGate />} />
+        <Route path="/movements/new" element={<p>Record screen</p>} />
+        <Route path="/reports" element={<p>Reports screen</p>} />
+      </Routes>
+      <Where />
+    </MemoryRouter>,
+  );
 
 function mockAuth(over: Record<string, unknown>) {
   vi.spyOn(auth, 'useAuth').mockReturnValue({
     session: null, loading: false, restoring: false, offline: false, notice: null,
-    signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(), acceptSession: vi.fn(),
+    signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(() => new Promise(() => {})), updateSessionCompany: vi.fn(), acceptSession: vi.fn(),
     ...over,
   } as unknown as ReturnType<typeof auth.useAuth>);
 }
@@ -52,6 +70,41 @@ describe('HomeGate', () => {
     renderGate();
     expect(await screen.findByRole('heading', { name: 'Needs a connection', level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: HERO })).not.toBeInTheDocument();
+  });
+
+  // D-100: each role opens on the screen it works in.
+  it('a storekeeper lands on /movements/new', async () => {
+    mockAuth({ session: sessionAs('STOREKEEPER') });
+    renderAt();
+    expect(await screen.findByText('Record screen')).toBeInTheDocument();
+    expect(screen.getByTestId('where')).toHaveTextContent('/movements/new');
+  });
+
+  it('a storekeeper offline lands on /movements/new too (an offlineOk screen)', async () => {
+    mockAuth({ session: sessionAs('STOREKEEPER'), offline: true });
+    renderAt();
+    expect(await screen.findByText('Record screen')).toBeInTheDocument();
+  });
+
+  it('an accountant lands on /reports', async () => {
+    mockAuth({ session: sessionAs('ACCOUNTANT') });
+    renderAt();
+    expect(await screen.findByText('Reports screen')).toBeInTheDocument();
+    expect(screen.getByTestId('where')).toHaveTextContent('/reports');
+  });
+
+  it.each(['MANAGEMENT', 'STORES_MANAGER'])('management and the stores manager keep the dashboard (%s)', async (role) => {
+    mockAuth({ session: sessionAs(role) });
+    renderAt();
+    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/$/);
+  });
+
+  it('a storekeeper is not redirected while the session restores', () => {
+    mockAuth({ session: sessionAs('STOREKEEPER'), restoring: true });
+    renderAt();
+    expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument();
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/$/);
   });
 
   it('shows the landing page when signed out', async () => {

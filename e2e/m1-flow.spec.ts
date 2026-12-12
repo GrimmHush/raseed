@@ -112,7 +112,7 @@ test('a company can go from signup to a valued item card in Arabic', async ({ pa
     await page.getByLabel(arAuth.signup.password, { exact: true }).fill(FOUNDER_PASSWORD);
     await page.getByRole('button', { name: arAuth.signup.submit }).click();
 
-    await page.getByRole('link', { name: arCommon.nav.projects }).click();
+    await page.getByRole('link', { name: arCommon.nav.projects, exact: true }).click();
     await page.getByLabel(arSettings.projects.nameLabel, { exact: true }).fill(PROJECT);
     await page.getByRole('button', { name: arSettings.projects.add }).click();
     await expect(page.getByRole('list', { name: arSettings.projects.listLabel })).toContainText(PROJECT);

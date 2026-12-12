@@ -113,7 +113,7 @@ test('a trial lapses to read-only, is paid by card, and the platform admin sees 
     });
 
     await test.step('the founder adds a project and a stores manager', async () => {
-      await founder.getByRole('link', { name: arCommon.nav.projects }).click();
+      await founder.getByRole('link', { name: arCommon.nav.projects, exact: true }).click();
       await founder.getByLabel(arSettings.projects.nameLabel, { exact: true }).fill(PROJECT);
       await founder.getByRole('button', { name: arSettings.projects.add }).click();
       await expect(founder.getByRole('list', { name: arSettings.projects.listLabel })).toContainText(PROJECT);

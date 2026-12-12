@@ -25,7 +25,8 @@ export interface NavEntry {
 // the API refusal is the guarantee, and the routes behind these links do not
 // rely on this list.
 export const NAV_ENTRIES: readonly NavEntry[] = [
-  { to: '/', labelKey: 'nav.dashboard', group: 'main', icon: LayoutDashboard },
+  // D-100: a storekeeper's and an accountant's `/` is their own screen (HomeGate), so the dashboard is not offered.
+  { to: '/', labelKey: 'nav.dashboard', roles: COMPANY_WIDE_ROLES, group: 'main', icon: LayoutDashboard },
   { to: '/items', labelKey: 'nav.items', group: 'main', icon: Package },
   { to: '/movements/new', labelKey: 'nav.movements', roles: [Role.STOREKEEPER, Role.STORES_MANAGER], group: 'main', icon: ArrowLeftRight },
   { to: '/transfers', labelKey: 'nav.transfers', group: 'main', icon: Truck },
