@@ -303,7 +303,8 @@ test.describe.serial('M3a: plan, approval beyond plan, alerts and assets, in Ara
     await test.step('the stores manager creates an asset of 5, assigns 2 to the project, and returns 1 lost: 3 available', async () => {
       await page.getByRole('link', { name: arCommon.nav.assets, exact: true }).click();
       await expect(page.getByRole('heading', { name: arAssets.title, exact: true })).toBeVisible();
-      await page.getByRole('button', { name: arAssets.form.new, exact: true }).click();
+      // No asset yet: the empty state offers New asset beside the header's (M12 Task 10); the first comes from it.
+      await page.getByTestId('empty-state').getByRole('button', { name: arAssets.form.new, exact: true }).click();
       const form = page.getByRole('dialog', { name: arAssets.form.newTitle });
       await form.getByLabel(arAssets.form.name, { exact: true }).fill(ASSET_NAME);
       await form.getByLabel(arAssets.form.unitPrice, { exact: true }).fill('1500');

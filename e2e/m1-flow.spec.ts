@@ -171,7 +171,9 @@ test('a company can go from signup to a valued item card in Arabic', async ({ pa
     // An item needs a category, so the category has to exist first.
     await expect(page.getByRole('list', { name: arCatalog.categories.listLabel })).toContainText(CATEGORY_AR);
 
-    await page.getByRole('link', { name: arCatalog.add }).click();
+    // The catalog is still empty, so its empty state offers Add item as well as the header (M12 Task 10):
+    // the first item is added from the empty state's call to action.
+    await page.getByTestId('empty-state').getByRole('link', { name: arCatalog.add }).click();
     await page.getByLabel(arCatalog.form.code, { exact: true }).fill(ITEM_CODE);
     await page.getByLabel(arCatalog.form.nameEn, { exact: true }).fill('Cement 50kg');
     await page.getByLabel(arCatalog.form.nameAr, { exact: true }).fill('أسمنت 50 كجم');
