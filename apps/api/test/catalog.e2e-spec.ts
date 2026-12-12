@@ -1,7 +1,8 @@
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
-import { ERROR_CODES, type RoleValue } from '@raseed/shared';
+import { PrismaClient } from '@prisma/client';
+import { ERROR_CODES, SEARCH_FOLD_PAIRS, searchFold, type RoleValue } from '@raseed/shared';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { forgeAccess, makeTenant } from './helpers/tenants';
 
@@ -389,6 +390,57 @@ describe('/catalog', () => {
       expect(await ids('50%')).toEqual([percent.id]);
       expect(await ids('%')).toEqual([percent.id]);
       expect(await ids('t\\F')).toEqual([slash.id]);
+    });
+
+    it('a search for 50% or A_1 is literal', async () => {
+      // The term is folded before it is escaped: NFKC turns a full-width ％ or ＿ into the real metacharacter, and
+      // Eastern digits into Western ones, so the escaping has to see the folded term.
+      const underscore = await createItem({ code: 'A_1', nameEn: 'Underscore' });
+      await createItem({ code: 'A-1', nameEn: 'Hyphen' });
+      await createItem({ code: 'AB1', nameEn: 'Plain' });
+      const percent = await createItem({ code: 'P-1', nameEn: 'Paint 50% gloss' });
+      await createItem({ code: 'P-2', nameEn: 'Paint 500 matt' });
+      const ids = async (q: string) =>
+        (await get(`/catalog/items?q=${encodeURIComponent(q)}`).expect(200)).body.items.map(
+          (i: { id: string }) => i.id,
+        );
+      expect(await ids('50%')).toEqual([percent.id]);
+      expect(await ids('５０％')).toEqual([percent.id]);
+      expect(await ids('٥٠%')).toEqual([percent.id]);
+      expect(await ids('A_1')).toEqual([underscore.id]);
+      expect(await ids('a＿١')).toEqual([underscore.id]);
+      expect(await ids('＿')).toEqual([underscore.id]);
+    });
+
+    it('catalog search ignores harakat and alef variants', async () => {
+      const cement = await createItem({ code: 'CEM-01', nameEn: 'Cement', nameAr: 'إسمنت' });
+      await createItem({ code: 'STL-09', nameEn: 'Rebar', nameAr: 'حديد تسليح' });
+      const school = await createItem({ code: 'SCH-1', nameEn: 'School block', nameAr: 'مدرسة' });
+      const ids = async (q: string) =>
+        (await get(`/catalog/items?q=${encodeURIComponent(q)}`).expect(200)).body.items.map(
+          (i: { id: string }) => i.id,
+        );
+      expect(await ids('اسمنت')).toEqual([cement.id]);
+      expect(await ids('إِسْمَنْت')).toEqual([cement.id]);
+      expect(await ids('أسمـــنت')).toEqual([cement.id]);
+      expect(await ids('مدرسه')).toEqual([school.id]);
+      expect(await ids('cem-٠١')).toEqual([cement.id]);
+      // A term that folds to nothing finds nothing, as offline, rather than every item.
+      expect(await ids('ـ')).toEqual([]);
+    });
+
+    it('raseed_search_fold matches the shared searchFold for every pair', async () => {
+      // As the app role, which is who calls it in the search: this also proves the role may execute it.
+      const appDb = new PrismaClient({ datasourceUrl: process.env.TEST_DATABASE_URL });
+      try {
+        for (const [input, folded] of SEARCH_FOLD_PAIRS) {
+          expect(searchFold(input)).toBe(folded);
+          const [row] = await appDb.$queryRaw<{ f: string }[]>`SELECT raseed_search_fold(${input}) AS f`;
+          expect({ input, sql: row!.f }).toEqual({ input, sql: folded });
+        }
+      } finally {
+        await appDb.$disconnect();
+      }
     });
 
     describe('across companies', () => {

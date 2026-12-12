@@ -1,5 +1,6 @@
 import type { Session } from '../auth/AuthProvider';
 import { db } from './db';
+import { clearSearchMemo } from './search';
 
 /**
  * The session snapshot (D-046): what an offline cold start needs to show who is signed in. Only what
@@ -71,8 +72,10 @@ export async function readSnapshot(): Promise<SessionSnapshot | null> {
 /**
  * Sign-out, a replaced session and an inactive account (B7) all end here: the snapshot and the
  * reference cache go, the outbox and the device's own rows (`deviceId`, `storagePersisted`) stay.
+ * The offline search's folded keys (held in memory) go with the reference cache.
  */
 export function clearSessionData(): Promise<void> {
+  clearSearchMemo();
   return enqueue(() => db.transaction('rw', db.session, db.reference, async () => {
     await db.session.delete(SNAPSHOT);
     await db.reference.clear();
