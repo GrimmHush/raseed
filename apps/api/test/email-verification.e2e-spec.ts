@@ -108,19 +108,32 @@ describe('email verification and the trial length (M11 Task 4)', () => {
       expect(fake.sent[0]!.html).toContain('dir="rtl"');
     });
 
-    it('a phone-only signup: 3 days, no email, no token, and a resend is 409 EMAIL_NOT_SET (Ruling M11-c)', async () => {
+    it('a phone-only signup is refused (D-094): 422 on the email field, nothing written, nothing sent', async () => {
+      await resetDb(ctx);
+      fake.sent.length = 0;
+      const res = await http()
+        .post('/auth/signup')
+        .send({ companyName: 'Phone Co', name: 'Founder', phone: '+254712345678', password: PASSWORD, locale: 'en' })
+        .expect(422);
+      expect(res.body.details.fields).toEqual([{ path: 'email', code: 'invalid_type' }]);
+      expect(await ctx.owner.company.count()).toBe(0);
+      expect(fake.sent).toHaveLength(0);
+    });
+
+    it('an owner whose email was removed after signup (a pre-change phone-only owner): a resend is 409 EMAIL_NOT_SET', async () => {
       await resetDb(ctx);
       fake.sent.length = 0;
       ctx.clock.set(T0);
       const signup = await http()
         .post('/auth/signup')
-        .send({ companyName: 'Phone Co', name: 'Founder', phone: '+254712345678', password: PASSWORD, locale: 'en' })
+        .send({ companyName: 'Phone Co', name: 'Founder', email: 'phone-co@verify.test', phone: '+254712345678', password: PASSWORD, locale: 'en' })
         .expect(201);
       companyId = signup.body.company.id;
+      // Models an owner who signed up phone-only before D-094: signup can no longer create one, so null the email.
+      await ctx.owner.user.update({ where: { id: signup.body.user.id }, data: { email: null } });
+      fake.sent.length = 0;
       expect(signup.body.user.emailVerified).toBe(false);
       expect((await sub()).trialEndsAt!.toISOString()).toBe(new Date(T0.getTime() + UNVERIFIED_TRIAL_DAYS * DAY_MS).toISOString());
-      expect(fake.sent).toHaveLength(0);
-      expect(await ctx.owner.emailVerificationToken.count()).toBe(0);
       const res = await resend(signup.body.accessToken).expect(409);
       expect(res.body.code).toBe(ERROR_CODES.EMAIL_NOT_SET);
       expect(fake.sent).toHaveLength(0);
@@ -460,9 +473,11 @@ describe('email verification and the trial length (M11 Task 4)', () => {
       ctx.clock.set(T0);
       const signup = await http()
         .post('/auth/signup')
-        .send({ companyName: 'Phone Co', name: 'Founder', phone: '+254712345679', password: PASSWORD, locale: 'en' })
+        .send({ companyName: 'Phone Co', name: 'Founder', email: 'phone-co2@verify.test', phone: '+254712345679', password: PASSWORD, locale: 'en' })
         .expect(201);
       companyId = signup.body.company.id;
+      // Models an owner who signed up phone-only before D-094 (signup can no longer create one): null the email.
+      await ctx.owner.user.update({ where: { id: signup.body.user.id }, data: { email: null } });
       expect(await tv(signup.body.accessToken)).toBe('phone-only');
       ctx.clock.set(new Date(T0.getTime() + 8 * DAY_MS));
       expect(await tv(signup.body.accessToken)).toBe('phone-only');
