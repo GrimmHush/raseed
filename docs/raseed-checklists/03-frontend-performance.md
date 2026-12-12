@@ -10,7 +10,7 @@ Target devices are mid-range and low-end Android phones on mobile data.
 - [x] INP under 200ms on movement entry and item picker
   - M12 evidence (`scripts/perf/inp-trace.mjs`): INP **48 ms** (good) at 4x CPU slowdown on a 412x915 viewport, three storekeeper issues (type, picker search by code, pick, recent pick, quantity, record, Record another); the slowest interaction was Record another (48 ms). A desktop CPU at 4x is not a mid-range phone; the owner's Android run is the real check.
 - [ ] CLS under 0.1
-  - Lab: `/login` 0.000, signed-in dashboard **0.164** (a gap): `<main>` shifts twice while the dashboard loads, about 0.10 and 0.07 (Lighthouse `layout-shifts`). Not fixed in M12 (measure-only task).
+  - Lab: `/login` 0.000, signed-in dashboard **0.164** (a gap): `<main>` shifts twice while the dashboard loads, about 0.10 (attributed to a web font loading) and 0.07 (Lighthouse `layout-shifts`); measured with the seeded founder's verify-email banner showing. Not fixed in M12 (measure-only task).
 - [x] Initial JS under 200KB gzipped; each lazy route chunk under 100KB where possible
   - M12 evidence (`983125a`, `21d4360`, D-098): initial JS **170.38 KB** gzip (from 281 KB before M12); the largest lazy chunks are the language catalogs, 26.86 KB (ar) and 22.47 KB (en).
 - [x] Performance budget enforced in CI (bundle size check)
@@ -38,7 +38,7 @@ Target devices are mid-range and low-end Android phones on mobile data.
 - [x] Item picker search debounced and runs against an indexed in-memory or IndexedDB structure
   - Evidence: the picker waits `SEARCH_DELAY_MS` before searching; offline, the folded keys are memoised once per reference snapshot (`offline search folds the query once and reuses item keys`, `f4a7f25`).
 - [ ] No unnecessary re-renders on keystroke in large forms (React DevTools profiler checked)
-  - Not profiled in M12. The INP run shows no slow keystroke on movement entry (every typed key under the 24 ms bucket at 4x CPU).
+  - Not profiled in M12. The INP run shows no slow keystroke on movement entry (at 4x CPU the quantity keystroke took 40 ms; no picker keystroke was among the ten slowest interactions).
 - [x] Charts render with sampled data when ranges are large
   - N/A: the one chart shows a fixed number of top movers, whatever the range.
 
@@ -55,10 +55,10 @@ Target devices are mid-range and low-end Android phones on mobile data.
   - Partly: Caddy serves the web origin with `encode zstd gzip` (`apps/web/Caddyfile`). API response fields were not reviewed in M12.
 
 ## Assets
-- [x] Fonts self-hosted, subset; Arabic font loaded only when Arabic is active or present
-  - M12 evidence (`21d4360`): only the Latin and Arabic subsets, weights 400 and 600, as woff2; Fontsource's `unicode-range` means the browser fetches the Arabic file only when Arabic text is on the page. All four are precached so the app works offline in either language.
+- [ ] Fonts self-hosted, subset; Arabic font loaded only when Arabic is active or present
+  - Partly (`21d4360`): self-hosted, and only the Latin and Arabic subsets, weights 400 and 600, as woff2. The built CSS has no `unicode-range`, so loading the Arabic face only on demand is left to the browser's fallback rules and was not verified. All four files are precached (the service worker fetches them for offline use either way).
 - [ ] `font-display: swap` with metric-matched fallbacks
-  - Partly: Fontsource declares `font-display: swap`; no metric-matched fallback faces.
+  - Partly: the built CSS declares `font-display: swap` on all four faces; no metric-matched fallback faces (Lighthouse attributes the dashboard's largest layout shift to a font load).
 - [x] Item images resized server-side or via CDN; thumbnails in lists
   - N/A: items have no images.
 - [x] SVG icons inline or sprite

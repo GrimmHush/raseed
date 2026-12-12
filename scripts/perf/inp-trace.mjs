@@ -13,8 +13,8 @@
 // a storekeeper does: choose Issue in the type group, search the picker by code (typed key by key), pick the result,
 // type the quantity, record, then Record another. Later rounds pick the item from the recent items list.
 //
-// How INP is measured. web-vitals' attribution build is injected from its file (dist/web-vitals.attribution.iife.js)
-// with addInitScript, so nothing is added as an inline script and the page's CSP (script-src 'self') still holds.
+// How INP is measured. The content of web-vitals' attribution build (dist/web-vitals.attribution.iife.js) is added with
+// addInitScript (CDP), so nothing is added as an inline <script> and the page's CSP (script-src 'self') still holds.
 // onINP(..., { reportAllChanges: true }) reports through an exposed binding. A PerformanceObserver on Event Timing
 // entries (durationThreshold 16) also records every interaction, tagged with the step that caused it, so the slowest
 // step is named and not only the page-level number. A Chromium trace (open it in DevTools > Performance) is saved too.
