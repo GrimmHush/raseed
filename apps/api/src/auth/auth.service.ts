@@ -146,10 +146,10 @@ export class AuthService {
     const now = this.clock.now();
     const trialEndsAt = new Date(now.getTime() + UNVERIFIED_TRIAL_DAYS * DAY_MS);
     // The verification link (M11 Task 4, Ruling M11-e), written in the signup transaction so a committed
-    // signup with an email always has one; sent after the commit, never awaited. A phone-only signup gets
-    // none (Ruling M11-c), and so does a signup while no email provider is configured.
+    // signup has an email (D-094), so it always has one; sent after the commit, never awaited. A signup
+    // while no email provider is configured gets none.
     const provider = this.email.provider();
-    const verifyToken = input.email && provider ? randomBytes(RESET_TOKEN_BYTES).toString('base64url') : null;
+    const verifyToken = provider ? randomBytes(RESET_TOKEN_BYTES).toString('base64url') : null;
     // Signup implies a login on this device. The client sends no device id on
     // signup, so bind to a generated one; the row and the tokens must agree on
     // it, or the first refresh would read as a replaced session.
@@ -181,7 +181,7 @@ export class AuthService {
             homeProjectId: null,
             role: Role.MANAGEMENT,
             name: input.name,
-            email: input.email ?? null,
+            email: input.email,
             phone: input.phone ?? null,
             passwordHash,
             locale: input.locale,
@@ -193,13 +193,13 @@ export class AuthService {
             createdAt: now,
           },
         });
-        if (verifyToken && user.email) {
+        if (verifyToken) {
           await tx.emailVerificationToken.create({
             data: {
               companyId: company.id,
               userId: user.id,
               tokenHash: sha256Hex(verifyToken),
-              email: user.email,
+              email: input.email,
               createdAt: now,
               expiresAt: new Date(now.getTime() + VERIFY_LINK_MS),
             },
@@ -238,8 +238,8 @@ export class AuthService {
         },
       );
 
-      if (verifyToken && provider && user.email) {
-        this.deliver(provider, { to: user.email, ...verifyEmailEmail(user.locale, this.verifyLink(verifyToken)) }, 'email verification', user.id, meta);
+      if (verifyToken && provider) {
+        this.deliver(provider, { to: input.email, ...verifyEmailEmail(user.locale, this.verifyLink(verifyToken)) }, 'email verification', user.id, meta);
       }
 
       return this.issue(company, user, deviceId, sessionVersion);
@@ -753,7 +753,8 @@ export class AuthService {
    * - `'available'`: the user is the signup owner, unverified, has an email, the company has never paid
    *   (`periodEndsAt` null) and is TRIALING or READ_ONLY (the only states a verification restores, M11-a), and
    *   creation + TRIAL_DAYS is still ahead (verifying would bring the company back or keep it writable).
-   * - `'phone-only'`: the signup owner, no email, never paid (Ruling M11-c: no SMS channel yet; paying is the way).
+   * - `'phone-only'`: the signup owner, no email, never paid (no SMS channel; paying is the way). Signup can no
+   *   longer create this (D-094 requires an email); it exists for owners who signed up phone-only before that.
    * - `null` otherwise, for every other user.
    * `status` is the resolved status /me reports. Runs in the request's tenant transaction.
    */

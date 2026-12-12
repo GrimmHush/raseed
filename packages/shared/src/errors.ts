@@ -25,6 +25,8 @@ export const ERROR_CODES = {
   ACCOUNT_INACTIVE: 'ACCOUNT_INACTIVE',
   SESSION_REPLACED: 'SESSION_REPLACED',
   CONTACT_REQUIRED: 'CONTACT_REQUIRED',
+  /** D-094: signup without an email (the owner must give one). Staff creation still uses CONTACT_REQUIRED. */
+  EMAIL_REQUIRED: 'EMAIL_REQUIRED',
   /**
    * M8 Task 9: HTTP 403. The user signed in with a temporary password (set when MANAGEMENT created the
    * account or reset its password) and must change it first. Every authenticated route answers this except
