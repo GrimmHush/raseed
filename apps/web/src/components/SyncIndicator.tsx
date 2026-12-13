@@ -4,10 +4,12 @@ import { Link } from 'react-router-dom';
 import { Badge } from './ui/Badge';
 import { useAnnounce } from './ui/LiveAnnouncer';
 import { useOffline } from '../offline/OfflineProvider';
+import { unsyncedTooLong } from '../offline/sync';
 
 /**
  * The header's sync status (D-046): online or offline, how many of the signed-in user's entries wait
- * to sync, and an amber badge when any of them came back as sync issues. It opens /sync.
+ * to sync, and an amber badge when any of them came back as sync issues, or when the oldest has waited
+ * more than 24 hours (M13-f). It opens /sync.
  */
 export function SyncIndicator() {
   const { t } = useTranslation('offline');
@@ -31,7 +33,7 @@ export function SyncIndicator() {
   }, [announce, t, present, isOnline, waiting, issueCount]);
 
   if (!offline) return null;
-  const { online, pending, issues } = offline;
+  const { online, pending, issues, oldestPendingAt } = offline;
 
   return (
     <Link
@@ -44,6 +46,9 @@ export function SyncIndicator() {
         <span data-testid="sync-status">{online ? t('indicator.online') : t('indicator.offline')}</span>
       </span>
       {pending > 0 && <span data-testid="sync-pending">{t('indicator.waiting', { count: pending })}</span>}
+      {pending > 0 && unsyncedTooLong(oldestPendingAt) && (
+        <span data-testid="sync-age"><Badge tone="warning">{t('indicator.tooLong')}</Badge></span>
+      )}
       {issues > 0 && (
         <span data-testid="sync-issues"><Badge tone="warning">{t('indicator.issues', { count: issues })}</Badge></span>
       )}

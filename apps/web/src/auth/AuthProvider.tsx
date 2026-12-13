@@ -6,6 +6,7 @@ import {
   ApiError, NETWORK_ERROR, REQUEST_TIMEOUT_MS, USER_CHANGED, apiFetch, withTimeout, type FetchOptions,
 } from '../api/client';
 import { setLocale } from '../i18n';
+import { pingServer } from '../offline/connectivity';
 import {
   clearSessionData, isLogoutPending, readSnapshot, requestPersistentStorage, saveSnapshot, setLogoutPending,
 } from '../offline/session';
@@ -57,6 +58,8 @@ interface AuthValue {
    * D-046: the boot refresh could not reach the server and the session came from this device's
    * snapshot. No token is held: movement entry, transfer receipt and /sync work from the local store,
    * every other route says it needs a connection. Cleared by the first refresh that succeeds.
+   * M13-h: also set mid-session when a request failed with NETWORK while the browser said online and
+   * the ping found no server. The one offline flag: OfflineProvider reads it and keeps none of its own.
    */
   offline: boolean;
   notice: SignedOutNotice | null;
@@ -80,6 +83,13 @@ interface AuthValue {
    * the flag cleared) as the session. The refresh cookie was set by the same answer.
    */
   acceptSession: (next: Session) => void;
+  /**
+   * M13-h: pings the server (GET /api/health/live) and acts on the answer through the one offline flag.
+   * Reachable while offline: `reconnect()`. Unreachable while a session is held online: offline mode.
+   * Anything else changes nothing, so the state only moves on real evidence (no flapping). Single
+   * flight; resolves to whether the server answered.
+   */
+  checkConnection: () => Promise<boolean>;
 }
 
 const AuthContext = createContext<AuthValue | null>(null);
@@ -99,6 +109,8 @@ function terminalNotice(error: unknown): SignedOutNotice | null {
 const isPasswordGate = (error: unknown) => error instanceof ApiError && error.code === ERROR_CODES.PASSWORD_CHANGE_REQUIRED;
 
 const isNetwork = (error: unknown) => error instanceof ApiError && error.code === NETWORK_ERROR;
+
+const browserOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false;
 
 /** The server refused the session itself: what is stored for it on this device must go (B7). */
 function isAuthRefusal(error: unknown): boolean {
@@ -251,6 +263,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [refreshSession, endSession, setOffline, acceptAs]);
 
+  const checking = useRef<Promise<boolean> | null>(null);
+  const checkConnection = useCallback((): Promise<boolean> => {
+    checking.current ??= (async () => {
+      const before = generation.current;
+      const reachable = await pingServer();
+      // Read again after the ping: a reconnect (the sync engine's, an `online` event's) may have landed meanwhile.
+      if (reachable) {
+        if (offlineRef.current) await reconnect().catch(() => undefined);
+      } else if (!offlineRef.current && currentSession.current && generation.current === before) {
+        // The session is kept (and its snapshot): offline mode works from the store until a ping or a
+        // reconnect finds the server again. A session accepted or ended meanwhile is newer evidence.
+        setOffline(true);
+      }
+      return reachable;
+    })().finally(() => { checking.current = null; });
+    return checking.current;
+  }, [reconnect, setOffline]);
+
   useEffect(() => {
     if (!offline) return undefined;
     const onOnline = () => { reconnect().catch(() => undefined); };
@@ -393,9 +423,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
         }
       };
-      return run(false);
+      return run(false).catch((error: unknown) => {
+        // M13-h: no answer while the browser says online. Is it the server, or this request? The ping decides.
+        if (isNetwork(error) && !offlineRef.current && browserOnline()) void checkConnection();
+        throw error;
+      });
     },
-    [reconnect, refreshSession, endSession, flagPasswordChange, acceptAs],
+    [reconnect, refreshSession, endSession, flagPasswordChange, acceptAs, checkConnection],
   );
 
   const logout = useCallback(async () => {
@@ -430,8 +464,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [setOffline, acceptAs]);
 
   const value = useMemo<AuthValue>(
-    () => ({ session, loading, restoring, offline, notice, signup, login, logout, authedFetch, updateSessionCompany, acceptSession }),
-    [session, loading, restoring, offline, notice, signup, login, logout, authedFetch, updateSessionCompany, acceptSession],
+    () => ({
+      session, loading, restoring, offline, notice, signup, login, logout, authedFetch, updateSessionCompany, acceptSession, checkConnection,
+    }),
+    [session, loading, restoring, offline, notice, signup, login, logout, authedFetch, updateSessionCompany, acceptSession, checkConnection],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

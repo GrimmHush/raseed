@@ -32,7 +32,7 @@ const renderAt = () =>
 function mockAuth(over: Record<string, unknown>) {
   vi.spyOn(auth, 'useAuth').mockReturnValue({
     session: null, loading: false, restoring: false, offline: false, notice: null,
-    signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(() => new Promise(() => {})), updateSessionCompany: vi.fn(), acceptSession: vi.fn(),
+    signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(() => new Promise(() => {})), updateSessionCompany: vi.fn(), acceptSession: vi.fn(), checkConnection: vi.fn(async () => true),
     ...over,
   } as unknown as ReturnType<typeof auth.useAuth>);
 }

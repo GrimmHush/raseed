@@ -28,7 +28,7 @@ describe('Dashboard', () => {
   const signIn = (role: string, locale: 'ar' | 'en' = 'ar') => {
     vi.mocked(auth.useAuth).mockReturnValue({
       session: { ...session, user: { ...session.user, role, locale } } as never, loading: false, restoring: false, offline: false, notice: null,
-      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: fetcher as never, updateSessionCompany: vi.fn(), acceptSession: vi.fn(),
+      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: fetcher as never, updateSessionCompany: vi.fn(), acceptSession: vi.fn(), checkConnection: vi.fn(async () => true),
     });
   };
   beforeEach(async () => {
@@ -38,7 +38,7 @@ describe('Dashboard', () => {
     fetcher = vi.fn((path: string) => Promise.resolve(path === '/dashboard' ? dashboard : { alerts: [], counts: {} }));
     vi.spyOn(auth, 'useAuth').mockReturnValue({
       session, loading: false, restoring: false, offline: false, notice: null,
-      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: fetcher as never, updateSessionCompany: vi.fn(), acceptSession: vi.fn(),
+      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: fetcher as never, updateSessionCompany: vi.fn(), acceptSession: vi.fn(), checkConnection: vi.fn(async () => true),
     });
   });
   afterEach(() => vi.restoreAllMocks());

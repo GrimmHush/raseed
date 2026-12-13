@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
-import { dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, formatQtyUnit, Role, SyncCommandType, type LocaleValue } from '@raseed/shared';
+import {
+  dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatPercent, formatQty, formatQtyUnit, Role, SyncCommandType, type LocaleValue,
+} from '@raseed/shared';
 import { useApi, type IssueBody, type OverPlanLine } from '../api/queries';
 import { DEFAULT_CURRENCY } from '@raseed/shared';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
 import { isolateName } from '../components/isolateName';
+import { formatInstant, formatRelative } from '../components/relativeTime';
 import { isValidReason, movementFieldErrors, nearBackdateLimit } from '../components/movementBody';
 import { Alert } from '../components/ui/Alert';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -23,6 +26,18 @@ import { useOffline } from '../offline/OfflineProvider';
 import { listIssues, listMine, onOutboxChange } from '../offline/outbox';
 import { readReference, type CachedReference } from '../offline/reference';
 import { readStoragePersisted } from '../offline/session';
+import { unsyncedTooLong } from '../offline/sync';
+
+/** Over this share of the browser's quota, the page warns before entries fail to save (audit 07). */
+const QUOTA_WARN_RATIO = 0.8;
+
+/** The share of the quota in use, or null where the browser cannot say (no StorageManager, no estimate, no quota). */
+async function storageUseRatio(): Promise<number | null> {
+  const storage = typeof navigator === 'undefined' ? undefined : (navigator.storage as StorageManager | undefined);
+  if (typeof storage?.estimate !== 'function') return null;
+  const { usage, quota } = await storage.estimate();
+  return typeof usage === 'number' && typeof quota === 'number' && quota > 0 ? usage / quota : null;
+}
 
 const ENTRY_TYPES = new Set<string>(ENTRY_MOVEMENT_TYPES);
 
@@ -33,8 +48,10 @@ const ENTRY_TYPES = new Set<string>(ENTRY_MOVEMENT_TYPES);
  * come from the reference cache, never from the server.
  */
 export function SyncIssues() {
-  const { t } = useTranslation(['offline', 'common']);
+  const { t, i18n } = useTranslation(['offline', 'common']);
+  const locale = i18n.language as LocaleValue;
   const { session } = useAuth();
+  const timeZone = useCompanyTimeZone();
   const offlineCtx = useOffline();
   const { forCode } = useErrorText();
   const userId = session?.user.id;
@@ -72,9 +89,18 @@ export function SyncIssues() {
     readStoragePersisted().then(setPersisted, () => setPersisted(null));
   }, []);
 
+  const [storageRatio, setStorageRatio] = useState<number | null>(null);
+  useEffect(() => {
+    let active = true;
+    storageUseRatio().then((ratio) => { if (active && ratio !== null) setStorageRatio(ratio); }, () => undefined);
+    return () => { active = false; };
+  }, [pending.length]);
+
   const online = offlineCtx?.online ?? true;
   const lastError = offlineCtx?.lastError ?? null;
   const backdateLimit = reference?.data.company.backdateLimitDays ?? null;
+  const lastRefreshedAt = offlineCtx?.lastRefreshedAt ?? null;
+  const oldestPendingAt = pending[0] ? Date.parse(pending[0].createdAt) : null;
 
   return (
     <AppShell>
@@ -85,11 +111,27 @@ export function SyncIssues() {
           <p role="status" className="rounded-control border border-success-700 bg-success-50 px-3 py-2.5 text-sm text-success-700">{t('sync.requeued')}</p>
         )}
         {persisted === false && <p className="text-sm text-warning-700" data-testid="storage-notice">{t('sync.notPersisted')}</p>}
+        {storageRatio !== null && storageRatio > QUOTA_WARN_RATIO && (
+          <Alert tone="warning">
+            <span data-testid="quota-warning">{t('sync.quota', { percent: formatPercent(Math.round(storageRatio * 100), locale) })}</span>
+          </Alert>
+        )}
 
         <Card>
           <section aria-labelledby="sync-status" className="space-y-2">
             <h2 id="sync-status" className="sr-only">{t('sync.statusTitle')}</h2>
             <p className="text-sm text-ink-muted">{online ? t('indicator.online') : t('sync.offline')}</p>
+            {lastRefreshedAt !== null && (
+              <p className="text-sm text-ink-muted" data-testid="last-refreshed">
+                {t('sync.lastRefreshed', {
+                  relative: formatRelative(lastRefreshedAt, Date.now(), locale),
+                  time: formatInstant(lastRefreshedAt, timeZone, locale),
+                })}
+              </p>
+            )}
+            {unsyncedTooLong(oldestPendingAt) && (
+              <Alert tone="warning"><span data-testid="unsynced-age">{t('sync.tooLong')}</span></Alert>
+            )}
             {offlineCtx?.stopped && <Alert tone="warning">{t('sync.signInAgain')}</Alert>}
             {!offlineCtx?.stopped && lastError && (
               <Alert tone="warning">

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { loginSchema } from '@raseed/shared';
+import { ApiError, NETWORK_ERROR } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AuthScreen } from '../components/AuthScreen';
@@ -21,10 +22,14 @@ export function Login() {
   const navigate = useNavigate();
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
+  // Audit 07: a sign-in that could not reach the server. Had this device signed in online before, the boot
+  // would have opened offline mode from its snapshot instead of this page: say what it takes.
+  const [unreachable, setUnreachable] = useState(false);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(null);
+    setUnreachable(false);
 
     const form = new FormData(event.currentTarget);
     const parsed = loginFormSchema.safeParse({
@@ -43,6 +48,7 @@ export function Login() {
       void navigate('/', { replace: true }); // BrowserRouter: sync at runtime, typed void | Promise<void>
     } catch (error) {
       setFormError(forError(error));
+      setUnreachable(error instanceof ApiError && error.code === NETWORK_ERROR);
     }
   }
 
@@ -58,6 +64,7 @@ export function Login() {
           {/* Expected outcome of signing in on another device, so a notice, not an error. */}
           {notice && <Alert tone="warning">{forCode(notice)}</Alert>}
           {formError && <Alert>{formError}</Alert>}
+          {unreachable && <p className="text-sm text-ink-muted" data-testid="login-offline-first-use">{t('auth:login.offlineFirstUse')}</p>}
         </>
       }
       footer={

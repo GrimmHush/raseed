@@ -8,7 +8,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { resolveDeviceId } from '../auth/deviceId';
 import type { OutboxCommand } from './db';
 import {
-  discardIssue as outboxDiscardIssue, enqueueCommand, enqueueReplacingIssue, hasPending as outboxHasPending, onOutboxChange, outboxCounts,
+  discardIssue as outboxDiscardIssue, enqueueCommand, enqueueReplacingIssue, hasPending as outboxHasPending, listMine, onOutboxChange, outboxCounts,
   retryIssue as outboxRetryIssue, type WaitingFor,
 } from './outbox';
 import { isReferenceStale, readReference, refreshReference } from './reference';
@@ -46,6 +46,13 @@ export interface OfflineValue {
   discardIssue: (issueId: string) => Promise<void>;
   /** B3: while true, a new submit must be queued even online, so it cannot overtake earlier entries. */
   hasPending: () => Promise<boolean>;
+  /**
+   * When the reference cache was last refreshed: its `fetchedAt`, device-clock ms (the clock its age is
+   * judged on, T4-a). Null with no cache, or while it is marked stale after a sync applied entries.
+   */
+  lastRefreshedAt: number | null;
+  /** The `createdAt` of the signed-in user's oldest queued entry, ms; null with nothing queued (M13-f). */
+  oldestPendingAt: number | null;
 }
 
 const OfflineContext = createContext<OfflineValue | null>(null);
@@ -65,14 +72,24 @@ function useNavigatorOnline(): boolean {
   return online;
 }
 
+const pageVisible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden';
+
 /**
  * Online state, outbox counts and the sync engine for the signed-in user (D-046). One engine per
  * user session; a refused session stops it and the next sign-in makes a new one. The reference cache
  * (D-045) is refreshed when a session is had online (sign-in, boot, leaving offline mode), on
- * `online`, after a sync that applied anything, and on the 5-minute tick when older than an hour.
+ * `online`, after a sync that applied anything, on the 5-minute tick and on coming back to the app
+ * (`visibilitychange`) when older than an hour.
+ *
+ * M13-h: whether the server answers is AuthProvider's `offline`, the one flag. While it is set and the
+ * browser says online, the 5-minute tick and coming back to the app ping through `checkConnection`,
+ * which reconnects once the server answers. A request that fails with NETWORK online pings there too.
  */
 export function OfflineProvider({ children }: { children: ReactNode }) {
-  const { session, offline } = useAuth();
+  const { session, offline, checkConnection } = useAuth();
+  // Read by the engine's tick: a dependency would make a new engine (and reset its backoff) on every change.
+  const offlineRef = useRef(offline);
+  offlineRef.current = offline;
   const api = useApi();
   const navOnline = useNavigatorOnline();
   const online = navOnline && !offline;
@@ -92,13 +109,27 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   const currentUser = useRef(userId);
   currentUser.current = userId;
 
+  const [meta, setMeta] = useState<{ lastRefreshedAt: number | null; oldestPendingAt: number | null }>(
+    { lastRefreshedAt: null, oldestPendingAt: null },
+  );
+
+  /** The counts, the cache's time and the oldest entry's age, read together and set in one render. */
   const refreshCounts = useCallback(async () => {
     if (!userId) {
       setCounts({ pending: 0, issues: 0, waitingFor: [] });
+      setMeta({ lastRefreshedAt: null, oldestPendingAt: null });
       return;
     }
-    const next = await outboxCounts(userId);
+    const [next, reference, mine] = await Promise.all([outboxCounts(userId), readReference(userId), listMine(userId)]);
     setCounts(next);
+    if (currentUser.current !== userId) return;
+    const fetchedAt = reference?.fetchedAt;
+    const oldest = mine[0] ? Date.parse(mine[0].createdAt) : Number.NaN;
+    const lastRefreshedAt = typeof fetchedAt === 'number' ? fetchedAt : null;
+    const oldestPendingAt = Number.isFinite(oldest) ? oldest : null;
+    setMeta((current) => (current.lastRefreshedAt === lastRefreshedAt && current.oldestPendingAt === oldestPendingAt
+      ? current
+      : { lastRefreshedAt, oldestPendingAt }));
   }, [userId]);
 
   useEffect(() => {
@@ -110,7 +141,9 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     if (!userId || gated) return;
     if (onlyIfStale && !isReferenceStale(await readReference(userId))) return;
     await refreshReference(() => api.syncReference({ expectUserId: userId }), userId).catch(() => false);
-  }, [api, userId, gated]);
+    // Nothing notifies on a reference write: read its time again here.
+    await refreshCounts();
+  }, [api, userId, gated, refreshCounts]);
 
   useEffect(() => {
     if (!userId || gated) return undefined;
@@ -122,7 +155,9 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
       refreshReference: () => refreshCache(false),
       // D-049: the sync paused on a read-only subscription; the banner and the screens re-read /me.
       onReadOnly: notifySubscriptionReadOnly,
-      onTick: () => { void refreshCache(true); },
+      // Offline mode with the browser online: ask whether the server is back (M13-h). Not the cache refresh,
+      // which would reconnect through authedFetch a second time.
+      onTick: () => { void (offlineRef.current ? checkConnection() : refreshCache(true)); },
       onChange: () => setEngineState({ syncing: engine.syncing, stopped: engine.stopped, lastError: engine.lastError }),
     });
     engineRef.current = engine;
@@ -132,7 +167,24 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
       engine.dispose();
       if (engineRef.current === engine) engineRef.current = null;
     };
-  }, [api, userId, gated, refreshCache]);
+  }, [api, userId, gated, refreshCache, checkConnection]);
+
+  // Coming back to the app (audit 07; SubscriptionProvider's pattern): sync, and renew a stale cache. In
+  // offline mode, ask whether the server is back instead: the reconnect it makes then refills the cache.
+  useEffect(() => {
+    if (!userId || gated) return undefined;
+    const onVisibility = () => {
+      if (!pageVisible() || !navOnline) return;
+      if (offlineRef.current) {
+        void checkConnection();
+        return;
+      }
+      void engineRef.current?.syncNow();
+      void refreshCache(true);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [userId, gated, navOnline, checkConnection, refreshCache]);
 
   // A session had online (sign-in, a boot refresh, leaving offline mode): fill or renew the cache.
   useEffect(() => {
@@ -162,8 +214,8 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
   const hasPending = useCallback(() => (userId ? outboxHasPending(userId) : Promise.resolve(false)), [userId]);
 
   const value = useMemo<OfflineValue>(
-    () => ({ online, ...counts, ...engineState, syncNow, enqueue, retryIssue, discardIssue, hasPending }),
-    [online, counts, engineState, syncNow, enqueue, retryIssue, discardIssue, hasPending],
+    () => ({ online, ...counts, ...engineState, ...meta, syncNow, enqueue, retryIssue, discardIssue, hasPending }),
+    [online, counts, engineState, meta, syncNow, enqueue, retryIssue, discardIssue, hasPending],
   );
   return <OfflineContext.Provider value={value}>{children}</OfflineContext.Provider>;
 }
