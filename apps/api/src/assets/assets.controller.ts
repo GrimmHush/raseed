@@ -17,7 +17,10 @@ import { AssetsService } from './assets.service';
 
 const idParam = new ZodValidationPipe(z.string().uuid());
 
-/** HANDOVER 7.7 and 4: only the stores manager writes; every role reads (assets are company-wide, D-028). */
+/**
+ * HANDOVER 7.7 and 4: only the stores manager writes; every role reads (D-028). What a STOREKEEPER or ACCOUNTANT
+ * reads is scoped to their home project's assignments in the service (O4, D-107).
+ */
 @Controller('assets')
 export class AssetsController {
   constructor(private readonly assets: AssetsService) {}
