@@ -51,7 +51,8 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const result = await this.auth.signup(body, { ip: req.ip, requestId: req.requestId });
+    // D-109: signup is the first sign-in; the user agent only feeds the device label on the user row.
+    const result = await this.auth.signup(body, { ip: req.ip, requestId: req.requestId, userAgent: req.header('user-agent') });
     this.setRefreshCookie(res, result.refreshToken);
     return this.publicPart(result);
   }

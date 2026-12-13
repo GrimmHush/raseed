@@ -623,6 +623,16 @@ describe('auth', () => {
       expect(await ctx.owner.auditLog.count()).toBe(before);
     });
 
+    it('a signup, the first sign-in, records the same last sign-in columns as a login (fix round 1)', async () => {
+      const created = await request(app.getHttpServer()).post('/auth/signup').set('User-Agent', CHROME_WINDOWS).send(signup).expect(201);
+      const user = await ctx.owner.user.findUniqueOrThrow({ where: { id: created.body.user.id } });
+      expect(user.lastLoginDeviceId).toBe(user.activeDeviceId);
+      expect(user.lastLoginDeviceId).toMatch(/^signup-/);
+      expect(user.lastLoginDevice).toBe('Chrome 120 · Windows');
+      expect(user.lastLoginIp).toEqual(expect.stringMatching(/\d|:/));
+      expect(user.lastLoginAt).toEqual(expect.any(Date));
+    });
+
     it('a login records its device label and IP on the USER_LOGGED_IN row and the user row', async () => {
       const created = await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
       await request(app.getHttpServer())

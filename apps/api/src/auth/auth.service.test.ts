@@ -4,8 +4,8 @@ import type { LoginInput, SignupInput } from '@raseed/shared';
 import { Clock } from '../common/clock';
 import { DomainException } from '../common/errors/domain.exception';
 import type { PrismaService } from '../prisma/prisma.service';
-import type { AccountLockService } from './account-lock.service';
-import { AuthService } from './auth.service';
+import { AccountLockedException, type AccountLockService } from './account-lock.service';
+import { AuthService, SHUTDOWN_DRAIN_MS } from './auth.service';
 import type { AuditService } from '../audit/audit.service';
 import type { PasswordService } from './password.service';
 import type { TokenService } from './token.service';
@@ -295,5 +295,68 @@ describe('AuthService auth-event auditing (D-009)', () => {
     const { service, logged } = auditHarness({ noRunInTenant: true });
     await expect(service.signup(signupInput)).resolves.toMatchObject({ accessToken: 'access' });
     expect(logged).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('D-109 hardening (Task 6 fix round 1)', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  const known = {
+    id: 'u-1', companyId: 'c-1', role: 'STOREKEEPER', homeProjectId: null, email: 'k@b.co', locale: 'en', active: true,
+    passwordHash: 'h', company: {},
+  };
+  const lockedService = (email: EmailRegistry) => {
+    const prisma = {
+      unsafeCrossTenantAuth: { user: { findFirst: jest.fn().mockResolvedValue(known) } },
+      runInTenant: jest.fn().mockResolvedValue(undefined),
+    } as unknown as PrismaService;
+    const lock = {
+      keyFor: () => 'acct:user:id:u-1',
+      reserveAttempt: jest.fn().mockRejectedValue(new AccountLockedException(true)),
+      clear: jest.fn(),
+    } as unknown as AccountLockService;
+    return new AuthService(prisma, {} as PasswordService, {} as TokenService, {} as AuditService, new Clock(), email, lock, noBreach, {} as PgThrottlerStorage);
+  };
+
+  it('a lockout notice that throws synchronously still leaves the original 429 for a known account, and logs without PII', async () => {
+    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const exploding = { provider: () => { throw new Error('provider exploded for k@b.co'); } } as unknown as EmailRegistry;
+    const service = lockedService(exploding);
+    const thrown = await service.login({ identifier: 'k@b.co', password: 'x', deviceId: 'd' } as LoginInput).catch((e: unknown) => e);
+    expect(thrown).toBeInstanceOf(AccountLockedException);
+    expect((thrown as DomainException).getStatus()).toBe(429);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0]![0])).toContain('u-1');
+    expect(String(error.mock.calls[0]![0])).not.toContain('k@b.co');
+  });
+
+  it('shutdown waits for in-flight sign-in rows, but never longer than SHUTDOWN_DRAIN_MS', async () => {
+    jest.useFakeTimers();
+    const service = lockedService(noEmail);
+    (service as unknown as { inBackground(w: Promise<void>): void }).inBackground(new Promise<void>(() => undefined));
+    let closed = false;
+    const closing = service.onModuleDestroy().then(() => {
+      closed = true;
+    });
+    await jest.advanceTimersByTimeAsync(SHUTDOWN_DRAIN_MS - 1);
+    expect(closed).toBe(false);
+    await jest.advanceTimersByTimeAsync(1);
+    await closing;
+    expect(closed).toBe(true);
+  });
+
+  it('shutdown returns at once when nothing is in flight', async () => {
+    jest.useFakeTimers();
+    const service = lockedService(noEmail);
+    let closed = false;
+    const closing = service.onModuleDestroy().then(() => {
+      closed = true;
+    });
+    await jest.advanceTimersByTimeAsync(0);
+    await closing;
+    expect(closed).toBe(true);
   });
 });

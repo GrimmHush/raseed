@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { Prisma, type User } from '@prisma/client';
 import {
   DAY_MS,
@@ -69,6 +69,22 @@ type LoginCandidate = Pick<User, 'id' | 'companyId' | 'role' | 'homeProjectId' |
 /** users."lastLoginIp" is VARCHAR(64); an IPv6 address with a zone fits, and nothing longer can fail the login. */
 const LAST_LOGIN_IP_MAX = 64;
 
+/**
+ * O2/O6 (D-109): the user-row columns a sign-in writes (signup and login alike), in the same write as the session
+ * binding, so they are as reliable as the sign-in itself. Bounded to their columns, so no header can fail it.
+ */
+function lastSignInColumns(deviceId: string, device: string | null, meta: AuthRequestMeta) {
+  return {
+    lastLoginAt: new Date(),
+    lastLoginDeviceId: deviceId,
+    lastLoginDevice: device,
+    lastLoginIp: meta.ip?.slice(0, LAST_LOGIN_IP_MAX) ?? null,
+  } satisfies Prisma.UserUncheckedUpdateInput;
+}
+
+/** How long shutdown waits for the sign-in rows still being written (D-109) before it closes the pools anyway. */
+export const SHUTDOWN_DRAIN_MS = 3_000;
+
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Globals: 32 random bytes in the link, SHA-256 hex in the table, 30 minutes, single use. */
@@ -86,7 +102,7 @@ const RESEND_LIMIT = 3;
 const RESEND_WINDOW_MS = 3_600_000;
 
 @Injectable()
-export class AuthService {
+export class AuthService implements OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     private readonly passwords: PasswordService,
@@ -119,6 +135,22 @@ export class AuthService {
   /** Resolves once every row started by `inBackground` has been written or has failed. Tests wait on it. */
   async settled(): Promise<void> {
     while (this.background.size > 0) await Promise.allSettled([...this.background]);
+  }
+
+  /**
+   * D-109: on shutdown, lets the sign-in rows still in flight land before the database pools close, waiting at most
+   * SHUTDOWN_DRAIN_MS so a stuck write cannot hang the shutdown (a row lost then is D-009's accepted cost).
+   */
+  async onModuleDestroy(): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, SHUTDOWN_DRAIN_MS);
+    });
+    try {
+      await Promise.race([this.settled(), deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**
@@ -227,7 +259,8 @@ export class AuthService {
             locale: input.locale,
             sessionVersion,
             activeDeviceId: deviceId,
-            lastLoginAt: new Date(),
+            // D-109: signup is the first sign-in, so it records the same last sign-in columns as login.
+            ...lastSignInColumns(deviceId, deviceLabel(meta.userAgent), meta),
             // The clock's instant, as the company's: the signup owner is the company's earliest-created
             // MANAGEMENT user (see restoreTrial), and a pinned test clock must not reorder that.
             createdAt: now,
@@ -308,7 +341,7 @@ export class AuthService {
     } catch (error) {
       // O2 (D-109): the refusal that trips the lock, once per window, emails the user and writes the lock row.
       // Started, never awaited, so the 429 leaves at once and in the same time for a known and an unknown identifier.
-      if (found && isFirstLockout(error)) this.onAccountLocked(found, input.deviceId, device, meta);
+      if (found && isFirstLockout(error)) this.onAccountLockedSafely(found, input.deviceId, device, meta);
       throw error;
     }
 
@@ -354,10 +387,7 @@ export class AuthService {
           data: {
             sessionVersion: { increment: 1 },
             activeDeviceId: input.deviceId,
-            lastLoginAt: new Date(),
-            lastLoginDeviceId: input.deviceId,
-            lastLoginDevice: device,
-            lastLoginIp: meta.ip?.slice(0, LAST_LOGIN_IP_MAX) ?? null,
+            ...lastSignInColumns(input.deviceId, device, meta),
           },
         }),
     );
@@ -427,6 +457,19 @@ export class AuthService {
     const env = getEnv();
     const facts = { attempts: env.AUTH_ACCOUNT_FAIL_LIMIT, minutes: Math.ceil(env.AUTH_ACCOUNT_FAIL_TTL / 60), ip: meta.ip };
     this.deliver(provider, { to: found.email, ...accountLockedEmail(found.locale, facts) }, 'account locked', found.id, meta);
+  }
+
+  /**
+   * `onAccountLocked` runs only for a known account, so anything it throws would turn that account's 429 into a 500
+   * while an unknown identifier still gets the 429: an enumeration oracle. Whatever happens, the caller rethrows the
+   * original 429. Logged by user id and request id only.
+   */
+  private onAccountLockedSafely(found: LoginCandidate, deviceId: string, device: string | null, meta: AuthRequestMeta): void {
+    try {
+      this.onAccountLocked(found, deviceId, device, meta);
+    } catch (error) {
+      this.logger.error(`[${meta.requestId ?? 'no-request-id'}] the lockout notice for user ${found.id} was not started`, safeTrace(error));
+    }
   }
 
   /** The tenant context a sign-in row is written in: the account's company, the request's device, IP and id. */
