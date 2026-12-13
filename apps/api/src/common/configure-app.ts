@@ -24,7 +24,20 @@ export const SYNC_COMMANDS_BODY_LIMIT = '2mb';
 export const WEBHOOK_BODY_LIMIT = '100kb';
 
 export function configureApp(app: INestApplication): void {
-  app.use(helmet());
+  // M14-k: helmet's defaults, except that no page may frame an API response (X-Frame-Options DENY and
+  // frame-ancestors 'none'), and the CSP allows nothing else either: the API serves JSON and attachments, never a
+  // page (the web downloads them with fetch into a blob, components/useDownload.ts, and frames none of them).
+  // The web origin's own CSP is Caddy's (apps/web/Caddyfile). HSTS stays helmet's 1 year, includeSubDomains,
+  // no preload (an owner decision).
+  app.use(
+    helmet({
+      frameguard: { action: 'deny' },
+      contentSecurityPolicy: {
+        useDefaults: false,
+        directives: { defaultSrc: ["'none'"], baseUri: ["'none'"], formAction: ["'none'"], frameAncestors: ["'none'"] },
+      },
+    }),
+  );
   // M13: an API response is never cached and carries no ETag (Express's default weak ETag would invite
   // revalidation of per-user data). A handler that sets its own Cache-Control (the downloads: no-store) keeps it;
   // the check runs as headers are written, after the handler.
