@@ -353,10 +353,12 @@ converter.
 
 ## Known gaps in the record itself
 
-- **No streaming reader: the A2 zip-expansion memory gap.** exceljs inflates and builds the whole
-  workbook before the rows are counted; the 5 MB byte cap bounds the upload, not what it expands to
-  (A2, D-039). A highly compressed file (a zip bomb, or many formatted empty rows) can still expand
-  large in memory before `IMPORT_TOO_LARGE` can refuse it.
+- **No streaming reader: the A2 zip-expansion memory gap. CLOSED in M14 (D-112).** exceljs inflates and
+  builds the whole workbook before the rows are counted; the 5 MB byte cap bounds the upload, not what it
+  expands to (A2, D-039). A highly compressed file (a zip bomb, or many formatted empty rows) could still
+  expand large in memory before `IMPORT_TOO_LARGE` could refuse it. Since D-112 every entry is inflated and
+  counted on its real bytes before exceljs loads the file (50 MiB in all, 100:1 per entry past 1 MiB,
+  10,000 entries), and no sheet may be wider than 200 columns: `IMPORT_TOO_LARGE` with a `details.reason`.
 - **Files differing only in custom or unknown cells are the same import** (Ruling F-8b): the
   duplicate hash keys only the built-in columns, so a second file whose built-in cells equal a
   committed one's is `ALREADY_IMPORTED` even if its custom values differ.
