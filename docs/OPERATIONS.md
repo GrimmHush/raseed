@@ -149,6 +149,11 @@ to the table until it finishes. That is invisible at pilot size and matters late
   to `schema.prisma` and a migration that is a no-op for it (`CREATE INDEX IF NOT EXISTS`), so
   `prisma migrate diff` shows no drift.
 - A measured need comes first: nothing needed a new index in the M7 performance pass.
+- M13 (Ruling M13-c, D-105) added three `movements` indexes in a plain migration
+  (`20261213100000_m13_indexes`, `CREATE INDEX IF NOT EXISTS`), because at pilot size the write lock is
+  brief. That was a pilot-size exception: once `movements` is large, the `CONCURRENTLY` steps above are
+  the rule again. One of the three is partial and lives in SQL only (Prisma cannot model it); see the
+  comment in `schema.prisma`.
 - Take the section 2 dump before any of this.
 
 ## 5. Platform admin
