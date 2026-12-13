@@ -123,7 +123,18 @@ const variants = (port: number): Variant[] => [
   { name: '<script src>', html: (t) => `<script src="${METADATA}/${t}.js"></script>`, needsJs: true },
   { name: '<script> fetch()', html: (t) => `<script>fetch("${METADATA}/${t}")</script>`, needsJs: true },
   { name: '<script> XMLHttpRequest', html: (t) => `<script>var x=new XMLHttpRequest();x.open("GET","${METADATA}/${t}");x.send()</script>`, needsJs: true },
+  // The seam between the two guards: the route lets a data: document through, so a request nested in one
+  // must still be stopped (the img by the route, the prefetch by offline).
+  { name: 'img + prefetch inside <iframe src=data:>', html: (t) => `<iframe src="data:text/html,${encodeURIComponent(nested(t))}"></iframe>` },
+  { name: 'img + prefetch inside <iframe srcdoc>', html: (t) => `<iframe srcdoc="${nested(t).replace(/"/g, '&quot;')}"></iframe>` },
+  { name: 'img + prefetch inside <object data=data:>', html: (t) => `<object type="text/html" data="data:text/html,${encodeURIComponent(nested(t))}"></object>` },
+  { name: 'prefetch inside <iframe srcdoc>', html: (t) => `<iframe srcdoc="${`<link rel=prefetch href=${METADATA}/${t}>`.replace(/"/g, '&quot;')}"></iframe>` },
 ];
+
+/** A nested document asking for two things: an image and a prefetch. */
+function nested(token: string): string {
+  return `<img src="${METADATA}/${token}-img"><link rel="prefetch" href="${METADATA}/${token}-prefetch">`;
+}
 
 const page = (body: string) => `<!doctype html><html><head><meta charset="utf-8"></head><body>${body}</body></html>`;
 /** Long enough for a late request (prefetch, a request fired from the print) to reach the listener. */
