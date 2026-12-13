@@ -22,6 +22,7 @@ import {
 import { AllowWhenReadOnly } from '../billing/subscription-access.decorators';
 import { DomainException } from '../common/errors/domain.exception';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { SKIP_TENANT_THROTTLERS } from '../common/throttle/tenant-throttle';
 import { getEnv } from '../config/env';
 import { TenantSessionCheck } from '../tenancy/tenant-session-check';
 import { ManualTenantTransaction } from '../tenancy/transaction-timeout.decorator';
@@ -111,8 +112,11 @@ export class AuthController {
    *
    * D-108: a request from another site is refused (403 CSRF_REJECTED) before the cookie is read. The cookie is read
    * under either name (refresh-cookie.ts).
+   *
+   * Not rate limited (D-085, M14-i): a limit here would sign out whoever shares an IP or an account with a busy tab.
    */
   @Public()
+  @SkipThrottle(SKIP_TENANT_THROTTLERS)
   @Post('refresh')
   @HttpCode(200)
   async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response) {

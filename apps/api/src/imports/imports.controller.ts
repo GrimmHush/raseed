@@ -31,6 +31,7 @@ import { SubscriptionExport } from '../billing/subscription-access.decorators';
 import { SubscriptionService } from '../billing/subscription.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { EXPORT_THROTTLER, IMPORT_THROTTLER, TenantRateLimit } from '../common/throttle/tenant-throttle';
 import { TenantSessionCheck } from '../tenancy/tenant-session-check';
 import { ManualTenantTransaction, TenantTransactionTimeout } from '../tenancy/transaction-timeout.decorator';
 import { COMMIT_TX_TIMEOUT_MS, ImportsService, type UploadedImportFile } from './imports.service';
@@ -54,6 +55,7 @@ export class ImportsController {
   /** The template for a kind, in the caller's language, with the company's custom field columns. */
   @Get('templates/:kind.xlsx')
   @SubscriptionExport()
+  @TenantRateLimit(EXPORT_THROTTLER)
   async template(
     @Param('kind', kindParam) kind: ImportKindValue,
     @Res({ passthrough: true }) res: Response,
@@ -74,6 +76,7 @@ export class ImportsController {
    * interceptor refuses a read-only company before multer runs; the service's check is the second line.
    */
   @Post()
+  @TenantRateLimit(IMPORT_THROTTLER)
   @ManualTenantTransaction()
   @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: IMPORT_MAX_FILE_BYTES, files: 1, fields: 10 } }))
   upload(
@@ -99,6 +102,7 @@ export class ImportsController {
   /** The job's stored rows with an Issues column in the caller's language; re-uploads after fixing. */
   @Get(':id/issues.xlsx')
   @SubscriptionExport()
+  @TenantRateLimit(EXPORT_THROTTLER)
   async issues(@Param('id', idParam) id: string, @Res({ passthrough: true }) res: Response): Promise<StreamableFile> {
     const { file, fileName } = await this.imports.issueReport(id);
     res.set({
@@ -115,6 +119,7 @@ export class ImportsController {
   }
 
   @Post(':id/commit')
+  @TenantRateLimit(IMPORT_THROTTLER)
   @HttpCode(200)
   @TenantTransactionTimeout(COMMIT_TX_TIMEOUT_MS)
   commit(

@@ -4,6 +4,7 @@ import { isCompanyWideReport, reportIdSchema, reportQuerySchemaFor, type ReportI
 import { AnyTenantRole } from '../auth/decorators/roles.decorator';
 import { SubscriptionExport } from '../billing/subscription-access.decorators';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { EXPORT_THROTTLER, TenantRateLimit } from '../common/throttle/tenant-throttle';
 import { renderExcel } from './excel.renderer';
 import { PdfRenderer } from './pdf.renderer';
 import type { DeferredFile } from './pdf/after-commit';
@@ -31,6 +32,7 @@ export class ReportsController {
   @Get(':id.pdf')
   @AnyTenantRole()
   @SubscriptionExport()
+  @TenantRateLimit(EXPORT_THROTTLER)
   async pdfFile(
     @Param('id', new ZodValidationPipe(reportIdSchema)) id: ReportIdValue,
     @Query() raw: unknown,
@@ -49,6 +51,7 @@ export class ReportsController {
   @Get(':id.xlsx')
   @AnyTenantRole()
   @SubscriptionExport()
+  @TenantRateLimit(EXPORT_THROTTLER)
   async xlsx(
     @Param('id', new ZodValidationPipe(reportIdSchema)) id: ReportIdValue,
     @Query() raw: unknown,

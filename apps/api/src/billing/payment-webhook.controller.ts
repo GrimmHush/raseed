@@ -1,10 +1,12 @@
 import { Body, CanActivate, Controller, HttpCode, Injectable, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { SkipThrottle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { fakeCompleteSchema, type FakeCompleteInput } from '@raseed/shared';
 import { z } from 'zod';
 import { Public } from '../auth/decorators/public.decorator';
 import { DomainException } from '../common/errors/domain.exception';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { SKIP_TENANT_THROTTLERS } from '../common/throttle/tenant-throttle';
 import { PaymentWebhookService } from './payment-webhook.service';
 import { PaymentProviderRegistry } from './providers/provider.registry';
 
@@ -36,6 +38,8 @@ export class FakeProviderOnly implements CanActivate {
  * transaction opens for these (the interceptor skips unauthenticated requests) and the read-only
  * gate never applies. Not under `BillingController`, whose class-level MANAGEMENT role would apply.
  */
+// M14-i (D-111): never rate limited; a refused provider webhook would be retried or lost.
+@SkipThrottle(SKIP_TENANT_THROTTLERS)
 @Controller('billing')
 export class PaymentWebhookController {
   constructor(private readonly webhooks: PaymentWebhookService) {}
