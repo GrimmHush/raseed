@@ -120,8 +120,10 @@ export default defineConfig({
   },
   // M7: the production bundle ships no source maps (they would publish the source). 'hidden' writes no
   // sourceMappingURL comment, and the maps are deleted after upload.
-  // M13 (ruling M13-d): the browser floor. Object.hasOwn alone needs Safari 15.4.
-  build: { sourcemap: uploadMaps ? 'hidden' : false, target: ['chrome92', 'edge92', 'firefox90', 'safari15.4', 'ios15.4'] },
+  // M13 (ruling M13-d): the browser floor, as in package.json browserslist. Safari 15.4 is the owner's iOS floor;
+  // Firefox 98 is native <dialog> (ruling F-2). APIs newer than the floor are kept out by the lint guard
+  // (eslint-browser-floor.cjs): esbuild lowers syntax to this target, never library calls.
+  build: { sourcemap: uploadMaps ? 'hidden' : false, target: ['chrome92', 'edge92', 'firefox98', 'safari15.4', 'ios15.4'] },
   server: {
     port: 5173,
     // Proxying in dev keeps the API same-origin, so the httpOnly refresh
