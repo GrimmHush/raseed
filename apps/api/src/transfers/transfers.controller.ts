@@ -15,7 +15,7 @@ import {
   type TransferListQuery,
 } from '@raseed/shared';
 import { z } from 'zod';
-import { Roles } from '../auth/decorators/roles.decorator';
+import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { SyncCommandLedger } from '../sync/sync-command-ledger.service';
 import { TransfersService } from './transfers.service';
@@ -42,6 +42,7 @@ export class TransfersController {
   }
 
   @Get()
+  @AnyTenantRole()
   list(@Query(new ZodValidationPipe(transferListQuerySchema)) query: TransferListQuery) {
     return this.transfers.list(query);
   }
@@ -54,6 +55,7 @@ export class TransfersController {
   }
 
   @Get(':id')
+  @AnyTenantRole()
   detail(@Param('id', idParam) id: string) {
     return this.transfers.detail(id);
   }

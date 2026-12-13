@@ -28,7 +28,7 @@ import { LOGIN_THROTTLER, SIGNUP_THROTTLER, skipAllBut, VERIFY_THROTTLER } from 
 import { AllowWhenPasswordChangeRequired } from './decorators/allow-when-password-change-required.decorator';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { Public } from './decorators/public.decorator';
-import { Roles } from './decorators/roles.decorator';
+import { AnyTenantRole, Roles } from './decorators/roles.decorator';
 
 const REFRESH_COOKIE = 'raseed_rt';
 /** Must be '/' (see setRefreshCookie and D-006); shared so set and clear cannot drift. */
@@ -178,6 +178,7 @@ export class AuthController {
   @AllowWhenReadOnly()
   @AllowWhenPasswordChangeRequired()
   @Post('logout')
+  @AnyTenantRole()
   @HttpCode(204)
   async logout(
     @CurrentUser('userId') userId: string,

@@ -11,7 +11,7 @@ import {
   type UpdateAssetInput,
 } from '@raseed/shared';
 import { z } from 'zod';
-import { Roles } from '../auth/decorators/roles.decorator';
+import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { AssetsService } from './assets.service';
 
@@ -23,11 +23,13 @@ export class AssetsController {
   constructor(private readonly assets: AssetsService) {}
 
   @Get()
+  @AnyTenantRole()
   list() {
     return this.assets.list();
   }
 
   @Get(':id')
+  @AnyTenantRole()
   get(@Param('id', idParam) id: string) {
     return this.assets.get(id);
   }

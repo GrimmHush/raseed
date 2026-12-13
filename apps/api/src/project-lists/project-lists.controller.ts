@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Post } from '@nestjs/common';
 import { createProjectListEntrySchema, Role, type CreateProjectListEntryInput } from '@raseed/shared';
 import { z } from 'zod';
-import { Roles } from '../auth/decorators/roles.decorator';
+import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { ProjectListsService } from './project-lists.service';
 
@@ -13,6 +13,7 @@ export class ProjectListsController {
 
   /** Every role; the service scopes it to the caller's project. */
   @Get()
+  @AnyTenantRole()
   list(@Param('projectId', idParam) projectId: string) {
     return this.lists.list(projectId);
   }

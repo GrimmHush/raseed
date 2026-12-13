@@ -1,6 +1,7 @@
 import { Controller, Get, Param, Query, Res, StreamableFile } from '@nestjs/common';
 import type { Response } from 'express';
 import { isCompanyWideReport, reportIdSchema, reportQuerySchemaFor, type ReportIdValue } from '@raseed/shared';
+import { AnyTenantRole } from '../auth/decorators/roles.decorator';
 import { SubscriptionExport } from '../billing/subscription-access.decorators';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { renderExcel } from './excel.renderer';
@@ -28,6 +29,7 @@ export class ReportsController {
    * request transaction and rendered after it commits (`DeferredFile`).
    */
   @Get(':id.pdf')
+  @AnyTenantRole()
   @SubscriptionExport()
   async pdfFile(
     @Param('id', new ZodValidationPipe(reportIdSchema)) id: ReportIdValue,
@@ -45,6 +47,7 @@ export class ReportsController {
    * swallowed as part of an id; it goes through the same `run`, so scope and 403 are the JSON route's.
    */
   @Get(':id.xlsx')
+  @AnyTenantRole()
   @SubscriptionExport()
   async xlsx(
     @Param('id', new ZodValidationPipe(reportIdSchema)) id: ReportIdValue,
@@ -64,6 +67,7 @@ export class ReportsController {
   }
 
   @Get(':id')
+  @AnyTenantRole()
   async json(@Param('id', new ZodValidationPipe(reportIdSchema)) id: ReportIdValue, @Query() raw: unknown): Promise<ReportResult> {
     // The query schema depends on the report (period reports require from/to), so it is chosen here.
     const query = new ZodValidationPipe(reportQuerySchemaFor(id)).transform(raw);

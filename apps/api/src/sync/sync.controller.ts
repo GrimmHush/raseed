@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { ERROR_CODES, SYNC_BATCH_MAX, syncBatchSchema, type SyncReference, type SyncResponse } from '@raseed/shared';
+import { AnyTenantRole } from '../auth/decorators/roles.decorator';
 import { DomainException } from '../common/errors/domain.exception';
 import { ReadOnlyCheckedPerCommand } from '../billing/subscription-access.decorators';
 import { ManualTenantTransaction } from '../tenancy/transaction-timeout.decorator';
@@ -8,7 +9,7 @@ import { SyncReferenceService } from './sync-reference.service';
 import { SyncService } from './sync.service';
 
 /**
- * Offline sync (D-044). No @Roles: every authenticated role is admitted, and each command is held to
+ * Offline sync (D-044). `@AnyTenantRole()`: every tenant role is admitted, and each command is held to
  * its own online endpoint's roles, so a refusal is a per-command FORBIDDEN the client shows as a
  * sync issue, never a refused batch that would leave the whole queue stuck.
  */
@@ -25,6 +26,7 @@ export class SyncController {
    * interceptor's), so the parts agree with each other.
    */
   @Get('reference')
+  @AnyTenantRole()
   snapshot(): Promise<SyncReference> {
     return this.reference.snapshot();
   }
@@ -35,6 +37,7 @@ export class SyncController {
    * any command is read); the service opens one per command. 200 with one result per command processed, in order.
    */
   @Post('commands')
+  @AnyTenantRole()
   @HttpCode(HttpStatus.OK)
   @ManualTenantTransaction()
   // D-049: never refused as a whole; each command is REJECTED SUBSCRIPTION_READ_ONLY in READ_ONLY or

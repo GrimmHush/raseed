@@ -7,7 +7,7 @@ import {
   type UpdateProjectInput,
 } from '@raseed/shared';
 import { z } from 'zod';
-import { Roles } from '../auth/decorators/roles.decorator';
+import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
 import { AllowWhenReadOnly } from '../billing/subscription-access.decorators';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { ProjectsService } from './projects.service';
@@ -26,11 +26,13 @@ export class ProjectsController {
 
   /** Any role; the service scopes the result to the caller's reach. */
   @Get()
+  @AnyTenantRole()
   list() {
     return this.projects.list();
   }
 
   @Get(':id')
+  @AnyTenantRole()
   get(@Param('id', idParam) id: string) {
     return this.projects.get(id);
   }
