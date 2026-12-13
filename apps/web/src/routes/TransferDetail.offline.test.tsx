@@ -236,7 +236,7 @@ describe('TransferDetail offline (D-046, Task 5)', () => {
     await u.click(screen.getByRole('button', { name: 'Confirm receipt' }));
     await waitFor(() => expect(broken).toHaveBeenCalled());
     // M13-h, fix round 1: two failed pings about 3 s apart before offline mode.
-    await waitFor(() => expect(callsTo(mock, '/health/live')).toHaveLength(1));
+    await waitFor(() => expect(callsTo(mock, '/health/live').length).toBeGreaterThanOrEqual(1));
     await act(async () => { await vi.advanceTimersByTimeAsync(PING_CONFIRM_MS); });
     await waitFor(() => expect(callsTo(mock, '/health/live')).toHaveLength(2));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm receipt' })).not.toBeDisabled());

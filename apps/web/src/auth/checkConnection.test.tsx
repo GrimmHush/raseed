@@ -136,6 +136,35 @@ describe('checkConnection: entering offline mode mid-session (fix round 1, I1)',
     expect(callsTo(mock, '/health/live')).toHaveLength(1);
   });
 
+  it('the same, with the success arriving DURING ping 2: the older failure does not let ping 2 set offline (final review I4)', async () => {
+    let failC!: () => void;
+    let failPing2!: () => void;
+    let pings = 0;
+    const mock = await bootOnline({
+      '/data': fail,
+      '/ok': reply(200, { fine: true }),
+      '/slow': () => new Promise<never>((_, reject) => { failC = () => reject(new TypeError('Failed to fetch')); }),
+      '/health/live': () => {
+        pings += 1;
+        return pings === 1 ? fail() : new Promise<never>((_, reject) => { failPing2 = () => reject(new TypeError('Failed to fetch')); });
+      },
+    });
+    fire('/data');
+    await settle();
+    fire('/slow');
+    await settle();
+    await advance(PING_CONFIRM_MS);
+    expect(callsTo(mock, '/health/live')).toHaveLength(2);
+    // Ping 2 is out: B answers, then C (sent before B) fails and joins, then ping 2 fails.
+    await act(async () => { await auth!.authedFetch('/ok'); });
+    act(() => { failC(); });
+    await settle();
+    act(() => { failPing2(); });
+    await settle();
+    expect(mode()).toBe('online');
+    expect(callsTo(mock, '/health/live')).toHaveLength(2);
+  });
+
   it('a refused answer from the API (a 4xx) between the pings cancels too: the API is there', async () => {
     await bootOnline({ '/data': fail, '/nope': reply(404, { code: 'NOT_FOUND' }), '/health/live': fail });
     fire('/data');

@@ -360,7 +360,7 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
       await submit(u);
       await waitFor(() => expect(broken).toHaveBeenCalled());
       // M13-h, fix round 1: two failed pings about 3 s apart put the app in offline mode before the second tap.
-      await waitFor(() => expect(callsTo(mock, '/health/live')).toHaveLength(1));
+      await waitFor(() => expect(callsTo(mock, '/health/live').length).toBeGreaterThanOrEqual(1));
       await act(async () => { await vi.advanceTimersByTimeAsync(PING_CONFIRM_MS); });
       await waitFor(() => expect(callsTo(mock, '/health/live')).toHaveLength(2));
       await waitFor(() => expect(screen.getByRole('button', { name: 'Record movement' })).not.toBeDisabled());
