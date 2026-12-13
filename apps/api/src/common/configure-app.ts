@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { json, raw } from 'body-parser';
+import { MIN_CLIENT_HEADER } from '@raseed/shared';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { getEnv } from '../config/env';
@@ -36,6 +37,12 @@ export function configureApp(app: INestApplication): void {
     };
     next();
   });
+  // M13-e: every response, errors and 404s included, says the minimum web-client level (advisory; see CLIENT_LEVEL).
+  const minClientLevel = String(getEnv().MIN_CLIENT_LEVEL);
+  app.use(function minClientHeader(_req: unknown, res: { setHeader(n: string, v: string): void }, next: () => void) {
+    res.setHeader(MIN_CLIENT_HEADER, minClientLevel);
+    next();
+  });
   app.use(cookieParser());
   // D-044: POST /sync/commands alone reads JSON bodies up to 2 MB; every other route keeps Nest's 100 KB
   // default. Registered before app.init(), so it runs before Nest's own parser, which then sees the body
@@ -59,7 +66,7 @@ export function configureApp(app: INestApplication): void {
     origin: getEnv().CORS_ORIGINS,
     credentials: true, // the refresh token is an httpOnly cookie
     allowedHeaders: ['content-type', 'authorization', 'x-request-id', 'x-device-id'],
-    exposedHeaders: ['x-request-id'],
+    exposedHeaders: ['x-request-id', MIN_CLIENT_HEADER],
   });
   app.useGlobalFilters(new AllExceptionsFilter());
 }

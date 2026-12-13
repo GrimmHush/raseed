@@ -1,4 +1,5 @@
-import { ERROR_CODES } from '@raseed/shared';
+import { CLIENT_LEVEL, ERROR_CODES, MIN_CLIENT_HEADER } from '@raseed/shared';
+import { requireUpdate } from '../pwa/updateStore';
 
 // Always the page's own origin. There is deliberately no VITE_API_URL: Vite reads
 // .env from apps/web (not the repo root), so it never took effect, and a
@@ -93,6 +94,18 @@ export function filenameFrom(disposition: string | null): string | null {
   return plain?.[1]?.trim() ?? null;
 }
 
+let updateRequired = false;
+
+/** M13-e, advisory: a server asking for a newer client than this one prompts an update, once. Never refuses a request. */
+function checkClientLevel(response: Response): void {
+  if (updateRequired) return;
+  const min = Number(response.headers.get(MIN_CLIENT_HEADER));
+  if (Number.isFinite(min) && min > CLIENT_LEVEL) {
+    updateRequired = true;
+    requireUpdate();
+  }
+}
+
 export async function apiFetch<T>(path: string, init: RequestInit = {}, accessToken?: string): Promise<T> {
   let response: Response;
   try {
@@ -113,6 +126,8 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, accessTo
     // connection" rather than "something went wrong".
     throw new ApiError(NETWORK_ERROR, 0);
   }
+
+  checkClientLevel(response);
 
   if (!response.ok) {
     let body: { code?: string; details?: Record<string, unknown> } = {};

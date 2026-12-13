@@ -1,3 +1,4 @@
+import { CLIENT_LEVEL } from '@raseed/shared';
 import { parseEnv } from './env';
 
 const base = {
@@ -239,6 +240,15 @@ describe('parseEnv', () => {
       expect(parseEnv({ ...base, NODE_ENV: 'test' }).BREACHED_PASSWORD_CHECK).toBe('off');
       expect(parseEnv({ ...base, BREACHED_PASSWORD_CHECK: 'hibp' }).BREACHED_PASSWORD_CHECK).toBe('hibp');
       expect(() => parseEnv({ ...base, BREACHED_PASSWORD_CHECK: 'maybe' })).toThrow(/BREACHED_PASSWORD_CHECK/);
+    });
+
+    it('M13-e: MIN_CLIENT_LEVEL defaults to CLIENT_LEVEL, is a non-negative integer, and empty means the default', () => {
+      expect(parseEnv(base).MIN_CLIENT_LEVEL).toBe(CLIENT_LEVEL);
+      expect(parseEnv({ ...base, MIN_CLIENT_LEVEL: '' }).MIN_CLIENT_LEVEL).toBe(CLIENT_LEVEL);
+      expect(parseEnv({ ...base, MIN_CLIENT_LEVEL: '3' }).MIN_CLIENT_LEVEL).toBe(3);
+      expect(() => parseEnv({ ...base, MIN_CLIENT_LEVEL: '1.5' })).toThrow(/MIN_CLIENT_LEVEL/);
+      expect(() => parseEnv({ ...base, MIN_CLIENT_LEVEL: '-1' })).toThrow(/MIN_CLIENT_LEVEL/);
+      expect(() => parseEnv({ ...base, MIN_CLIENT_LEVEL: 'new' })).toThrow(/MIN_CLIENT_LEVEL/);
     });
 
     it('accepts a sound production configuration', () => {
