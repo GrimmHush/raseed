@@ -156,6 +156,9 @@ describe('Billing', () => {
     const list = within(blocked).getByRole('list', { name: 'Projects to archive first' });
     expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Westlands Tower', 'Karen Villas']);
     expect(blocked).toHaveTextContent('Karen Villas: 5 seats used, 3 allowed');
+    // Final review M9: the project name is isolated, so a Latin name cannot reorder an Arabic sentence.
+    const seats = within(blocked).getByRole('list', { name: 'Seats to free first' });
+    expect(seats.querySelector('bdi')).toHaveTextContent(/^Karen Villas$/);
   });
 
   it('M-Pesa: sends the request, polls every 3 s and refreshes /me when PAID', async () => {

@@ -48,7 +48,9 @@ function compute(): InstallState {
   const canPrompt = deferred !== null;
   const ios = isIos();
   const dismissedAt = readDismissedAt();
-  const snoozed = dismissedAt !== null && Date.now() - dismissedAt < SNOOZE_MS;
+  // Final review M6: a stamp in the future (the clock was set back since) is no dismissal; it would never expire.
+  const age = dismissedAt === null ? Number.NaN : Date.now() - dismissedAt;
+  const snoozed = age >= 0 && age < SNOOZE_MS;
   return { canPrompt, ios, visible: engaged && !snoozed && !isStandalone() && (canPrompt || ios) };
 }
 

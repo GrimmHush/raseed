@@ -19,24 +19,28 @@ export function InstallBanner() {
   // Platform screens are a different realm (D-054); the shell is not mounted there, this is the belt to its braces.
   if (!visible || updateShowing || pathname.startsWith('/platform')) return null;
 
+  // Final review M5: the guide is a sibling of the live region, not inside it (a screen reader would announce the whole
+  // dialog as a status update), and the buttons wrap under the message on a narrow screen (320 px, Arabic).
   return (
-    <div role="status" className="flex items-center justify-between gap-3 bg-brand-50 px-4 py-2 text-sm text-brand-700">
-      <span>{t('install.message')}</span>
-      <span className="flex items-center gap-2">
-        {canPrompt ? (
-          <button type="button" onClick={() => void prompt()} className="min-h-11 rounded-md bg-brand-700 px-3 font-medium text-white">
-            {t('install.install')}
+    <>
+      <div role="status" className="flex flex-wrap items-center justify-between gap-3 bg-brand-50 px-4 py-2 text-sm text-brand-700">
+        <span>{t('install.message')}</span>
+        <span className="flex items-center gap-2">
+          {canPrompt ? (
+            <button type="button" onClick={() => void prompt()} className="min-h-11 rounded-md bg-brand-700 px-3 font-medium text-white">
+              {t('install.install')}
+            </button>
+          ) : (
+            <button type="button" onClick={() => setGuide(true)} className="min-h-11 rounded-md bg-brand-700 px-3 font-medium text-white">
+              {t('install.howTo')}
+            </button>
+          )}
+          <button type="button" onClick={() => dismiss(Date.now())} className="min-h-11 px-3">
+            {t('install.dismiss')}
           </button>
-        ) : (
-          <button type="button" onClick={() => setGuide(true)} className="min-h-11 rounded-md bg-brand-700 px-3 font-medium text-white">
-            {t('install.howTo')}
-          </button>
-        )}
-        <button type="button" onClick={() => dismiss(Date.now())} className="min-h-11 px-3">
-          {t('install.dismiss')}
-        </button>
-      </span>
+        </span>
+      </div>
       {guide && <IosInstallGuide onClose={() => setGuide(false)} />}
-    </div>
+    </>
   );
 }

@@ -27,6 +27,7 @@ import { useSubscription } from '../auth/useSubscription';
 import { AppShell } from '../components/shell/AppShell';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { westernDigits } from '../components/westernDigits';
+import { isolateName } from '../components/isolateName';
 import { Alert } from '../components/ui/Alert';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
@@ -666,7 +667,8 @@ function DowngradeBlocked({ block, summary }: { block: DowngradeBlock; summary: 
         <ul aria-label={t('billing:downgrade.seatsList')} className="list-disc ps-5">
           {block.seatOverflows?.map((o) => (
             <li key={o.projectId}>
-              {t('billing:downgrade.seatOver', { count: o.used, name: nameOf(o.projectId), used: formatInt(o.used, locale), total: formatInt(o.total, locale) })}
+              {/* Final review M9: the project name isolated, as everywhere else on the page. */}
+              {isolateName(t, 'billing:downgrade.seatOver', nameOf(o.projectId), { count: o.used, used: formatInt(o.used, locale), total: formatInt(o.total, locale) })}
             </li>
           ))}
         </ul>

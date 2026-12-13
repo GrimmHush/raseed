@@ -53,6 +53,18 @@ describe('installStore (M13-g)', () => {
     expect(readInstall().visible).toBe(true);
   });
 
+  // Final review M6: a clock set back after the dismissal (or a corrupt value) must not hide the banner for good.
+  it.each([
+    ['a stamp in the future', () => String(Date.now() + DAY)],
+    ['a stamp that is not a number', () => 'garbage'],
+    ['an empty stamp', () => ''],
+  ])('reads %s as no dismissal', (_name, stamp) => {
+    capture(fakeEvent());
+    markEngaged();
+    localStorage.setItem('raseed.installDismissedAt', stamp());
+    expect(readInstall().visible).toBe(true);
+  });
+
   it('a dismissal survives a reload (it is read from localStorage), engagement does not', () => {
     capture(fakeEvent());
     markEngaged();
