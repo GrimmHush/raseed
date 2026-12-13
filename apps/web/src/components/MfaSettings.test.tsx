@@ -75,8 +75,8 @@ describe('MfaSettings (M14, O1, D-110)', () => {
   it('enrols: the setup key grouped and the otpauth link as text and a link, then password and code, then the codes once', async () => {
     const u = userEvent.setup();
     const { api, state } = open(false, {
-      '/me/mfa/enroll/start': reply(201, { secret: SECRET, otpauthUri: URI }),
-      '/me/mfa/enroll/confirm': () => { state.enrolled = true; return reply(201, { recoveryCodes: CODES }); },
+      '/me/mfa/enroll/start': reply(200, { secret: SECRET, otpauthUri: URI }),
+      '/me/mfa/enroll/confirm': () => { state.enrolled = true; return reply(200, { recoveryCodes: CODES }); },
     });
     const card = await screen.findByRole('region', { name: 'Two-step sign-in' });
     expect(within(card).getByText('Off')).toBeInTheDocument();
@@ -108,8 +108,8 @@ describe('MfaSettings (M14, O1, D-110)', () => {
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     open(false, {
-      '/me/mfa/enroll/start': reply(201, { secret: SECRET, otpauthUri: URI }),
-      '/me/mfa/enroll/confirm': reply(201, { recoveryCodes: CODES }),
+      '/me/mfa/enroll/start': reply(200, { secret: SECRET, otpauthUri: URI }),
+      '/me/mfa/enroll/confirm': reply(200, { recoveryCodes: CODES }),
     });
     await u.click(await screen.findByRole('button', { name: 'Set up two-step sign-in' }));
     await u.type(await screen.findByLabelText('Current password'), PASSWORD);
@@ -124,7 +124,7 @@ describe('MfaSettings (M14, O1, D-110)', () => {
     const u = userEvent.setup();
     let answer = reply(401, { code: 'WRONG_CURRENT_PASSWORD' });
     open(false, {
-      '/me/mfa/enroll/start': reply(201, { secret: SECRET, otpauthUri: URI }),
+      '/me/mfa/enroll/start': reply(200, { secret: SECRET, otpauthUri: URI }),
       '/me/mfa/enroll/confirm': () => answer,
     });
     await u.click(await screen.findByRole('button', { name: 'Set up two-step sign-in' }));
@@ -145,7 +145,7 @@ describe('MfaSettings (M14, O1, D-110)', () => {
   it('a throttled confirm (RATE_LIMITED) says so and keeps the form', async () => {
     const u = userEvent.setup();
     open(false, {
-      '/me/mfa/enroll/start': reply(201, { secret: SECRET, otpauthUri: URI }),
+      '/me/mfa/enroll/start': reply(200, { secret: SECRET, otpauthUri: URI }),
       '/me/mfa/enroll/confirm': reply(429, { code: 'RATE_LIMITED' }),
     });
     await u.click(await screen.findByRole('button', { name: 'Set up two-step sign-in' }));
@@ -158,7 +158,7 @@ describe('MfaSettings (M14, O1, D-110)', () => {
 
   it('checks the fields on the device first', async () => {
     const u = userEvent.setup();
-    const { api } = open(false, { '/me/mfa/enroll/start': reply(201, { secret: SECRET, otpauthUri: URI }) });
+    const { api } = open(false, { '/me/mfa/enroll/start': reply(200, { secret: SECRET, otpauthUri: URI }) });
     await u.click(await screen.findByRole('button', { name: 'Set up two-step sign-in' }));
     await u.type(await screen.findByLabelText('Code from the app'), '12');
     await u.click(screen.getByRole('button', { name: 'Turn on two-step sign-in' }));
@@ -170,7 +170,7 @@ describe('MfaSettings (M14, O1, D-110)', () => {
   it('already on elsewhere (MFA_ALREADY_ENROLLED) goes back to the card, saying so, and re-reads /me', async () => {
     const u = userEvent.setup();
     const { api, state } = open(false, {
-      '/me/mfa/enroll/start': reply(201, { secret: SECRET, otpauthUri: URI }),
+      '/me/mfa/enroll/start': reply(200, { secret: SECRET, otpauthUri: URI }),
       '/me/mfa/enroll/confirm': () => { state.enrolled = true; return reply(409, { code: 'MFA_ALREADY_ENROLLED' }); },
     });
     await u.click(await screen.findByRole('button', { name: 'Set up two-step sign-in' }));
@@ -185,7 +185,7 @@ describe('MfaSettings (M14, O1, D-110)', () => {
 
   it('new recovery codes: a current code, then the new codes once', async () => {
     const u = userEvent.setup();
-    const { api } = open(true, { '/me/mfa/recovery-codes': reply(201, { recoveryCodes: CODES }) });
+    const { api } = open(true, { '/me/mfa/recovery-codes': reply(200, { recoveryCodes: CODES }) });
     await u.click(await screen.findByRole('button', { name: 'Make new recovery codes' }));
     await u.type(screen.getByLabelText('Code from the app'), '654321');
     await u.click(screen.getByRole('button', { name: 'Make new codes' }));
@@ -196,7 +196,7 @@ describe('MfaSettings (M14, O1, D-110)', () => {
   it('turning it off needs the password and a code, then says it is off', async () => {
     const u = userEvent.setup();
     const { api, state } = open(true, {
-      '/me/mfa/disable': () => { state.enrolled = false; return reply(201, {}); },
+      '/me/mfa/disable': () => { state.enrolled = false; return reply(200, {}); },
     });
     await u.click(await screen.findByRole('button', { name: 'Turn off two-step sign-in' }));
     await u.type(screen.getByLabelText('Current password'), PASSWORD);
@@ -210,7 +210,7 @@ describe('MfaSettings (M14, O1, D-110)', () => {
 
   it('cancel leaves a form without sending anything', async () => {
     const u = userEvent.setup();
-    const { api } = open(true, { '/me/mfa/disable': reply(201, {}) });
+    const { api } = open(true, { '/me/mfa/disable': reply(200, {}) });
     await u.click(await screen.findByRole('button', { name: 'Turn off two-step sign-in' }));
     await u.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(await screen.findByRole('button', { name: 'Make new recovery codes' })).toBeInTheDocument();
@@ -220,7 +220,7 @@ describe('MfaSettings (M14, O1, D-110)', () => {
   it('renders in Arabic, the key and link left to right', async () => {
     const u = userEvent.setup();
     await setLocale('ar');
-    open(false, { '/me/mfa/enroll/start': reply(201, { secret: SECRET, otpauthUri: URI }) });
+    open(false, { '/me/mfa/enroll/start': reply(200, { secret: SECRET, otpauthUri: URI }) });
     await u.click(await screen.findByRole('button', { name: 'إعداد تسجيل الدخول بخطوتين' }));
     expect(await screen.findByTestId('mfa-setup-key')).toHaveAttribute('dir', 'ltr');
     expect(screen.getByTestId('mfa-otpauth-uri')).toHaveAttribute('dir', 'ltr');
