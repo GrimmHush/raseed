@@ -52,8 +52,9 @@ user can reset another user's lost authenticator; offline sign-in keeps working 
   carries `after.mfa: 'totp' | 'recovery'`, and `USER_RECOVERY_CODE_USED` `{ remaining }`. A wrong code is 401
   `MFA_INVALID_CODE` and `USER_MFA_FAILED` (not awaited, as D-109's failures); a dead challenge is 401 `MFA_TOKEN_INVALID`.
 - **One budget.** Password and code guesses (at sign-in and on `/me/mfa`) share the per-account budget (D-086, R10):
-  10 per 15 minutes. A lock tripped by a code emails and audits as D-109's. Only a completed sign-in (or a MANAGEMENT or
-  CLI reset) clears it.
+  10 per 15 minutes. A lock tripped by a code emails and audits as D-109's. A completed sign-in, a right code on a
+  `/me/mfa` route (the caller already holds a session and the authenticator), or a MANAGEMENT or CLI reset clears it;
+  the password step alone never does.
 - **`completeLogin`.** The password-only login and the verify step share one tail: bind the session, clear the lock,
   write `USER_LOGGED_IN`, issue. **Order change:** the lock clear now runs after the session is bound and is
   best-effort (logged, not thrown), as after a password change; before, it ran first and a store fault failed the login.
