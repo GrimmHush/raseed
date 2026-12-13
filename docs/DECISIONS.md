@@ -36,7 +36,11 @@ are for MANAGEMENT only; STORES_MANAGER keeps the plain user list.
     `AUTH_ACCOUNT_FAIL_LIMIT` + 1 per account per window.
   - The failure and lock rows are **started and never awaited** (`AuthService.inBackground`), so a known account's
     refusal leaves in the same time as an unknown one's. `AuthService.settled()` lets tests wait for them; the e2e
-    helpers call it before each reset and on close.
+    helpers call it before each reset and on close. On shutdown `AuthService.onModuleDestroy` waits for them, at
+    most 3 s (`SHUTDOWN_DRAIN_MS`), so a stuck write cannot hang it.
+  - The lockout side effects are started inside a guard: if starting them ever throws, the original 429 is still
+    what the caller gets (a 500 only for known accounts would be an enumeration oracle), and the failure is logged
+    by user id only.
 - **The lockout email (amends D-086).** `reserveAttempt` throws `AccountLockedException`. Its `firstOfWindow` is true
   for exactly the refusal whose atomic count is `AUTH_ACCOUNT_FAIL_LIMIT + 1`, so a window trips once, however many
   refusals race. On that refusal, for a known, active user with an email, `accountLockedEmail` (EN/AR) goes out
@@ -52,7 +56,8 @@ are for MANAGEMENT only; STORES_MANAGER keeps the plain user list.
   known and an unknown email alike. Later refusals in the window still write nothing. Platform admins get no email.
 - **Last sign-in (O2, O6).** `users` gains `lastLoginDeviceId` (varchar 200), `lastLoginDevice` (varchar 200, the
   label) and `lastLoginIp` (varchar 64, the value truncated to fit). They are written in the same `UPDATE` as
-  `lastLoginAt`, so they are as reliable as the login itself, not best effort. They are separate from
+  `lastLoginAt` (and by signup, the first sign-in, in its user insert, through the same `lastSignInColumns`
+  helper), so they are as reliable as the sign-in itself, not best effort. They are separate from
   `activeDeviceId`, which logout clears and no response exposes.
   - `GET /users` adds the three fields **for a MANAGEMENT caller only**; for a STORES_MANAGER the keys are absent.
     `lastLoginAt` stays in both lists.

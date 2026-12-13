@@ -1,6 +1,8 @@
 import request from 'supertest';
 import { createHash, createHmac, hkdfSync } from 'node:crypto';
 import { ERROR_CODES } from '@raseed/shared';
+import type { INestApplication } from '@nestjs/common';
+import { AuditService, type AuditEntry } from '../src/audit/audit.service';
 import { AuthService } from '../src/auth/auth.service';
 import { PasswordService } from '../src/auth/password.service';
 import { resetEnvCache } from '../src/config/env';
@@ -309,6 +311,75 @@ describe('per-account failed-login limit (M10 gap 8, M10-d)', () => {
       expect(rows.map((r) => r.platformAdminId)).toEqual([admin.id, null]);
       for (const row of rows) expect(row.ip).toEqual(expect.stringMatching(/\d|:/));
       expect(JSON.stringify(rows)).not.toContain('nobody@lock.test');
+    });
+
+    /** Holds AuditService.record for the given actions until `release`, then writes the row as usual. */
+    const holdAudit = (app: INestApplication, actions: string[]) => {
+      const audit = app.get(AuditService);
+      const original = audit.record.bind(audit);
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const record = jest.spyOn(audit, 'record').mockImplementation(async (entry: AuditEntry) => {
+        if (actions.includes(entry.action)) await held;
+        return original(entry);
+      });
+      return { record, release };
+    };
+    const within = <T>(work: Promise<T>, what: string) =>
+      Promise.race([work, new Promise<never>((_, reject) => setTimeout(() => reject(new Error(what)), 4_000))]);
+
+    it('the 401 and the 429 do not wait on their audit rows (fix round 1)', async () => {
+      await failTimes(LIMIT - 1, () => login(founder.email, WRONG));
+      await settled();
+      const { record, release } = holdAudit(ctx.app, ['USER_LOGIN_FAILED', 'USER_LOGIN_LOCKED']);
+      try {
+        const refused = await within(login(founder.email, WRONG).then((r) => r), 'the 401 waited on its audit row');
+        expect(refused.status).toBe(401);
+        expectLocked(await within(login(founder.email, PASSWORD).then((r) => r), 'the 429 waited on its audit row'));
+        // Both rows reach the held record (the lock row's transaction may open just after the 429 has left), and
+        // neither has been written: the answers did not wait for them.
+        for (let i = 0; i < 300 && record.mock.calls.length < 2; i += 1) await new Promise((r) => setTimeout(r, 10));
+        expect(record.mock.calls.map(([entry]) => entry.action)).toEqual(['USER_LOGIN_FAILED', 'USER_LOGIN_LOCKED']);
+        expect(await rowsOf('USER_LOGIN_LOCKED')).toHaveLength(0);
+      } finally {
+        release();
+      }
+      await settled();
+      expect(await rowsOf('USER_LOGIN_LOCKED')).toHaveLength(1);
+      expect(await rowsOf('USER_LOGIN_FAILED')).toHaveLength(LIMIT);
+    });
+
+    it('15 parallel wrong passwords for one account: exactly one lockout email and one USER_LOGIN_LOCKED row (fix round 1)', async () => {
+      fakeProvider().sent.length = 0;
+      const results = await Promise.all(Array.from({ length: 15 }, () => login(founder.email, WRONG)));
+      expect(results.filter((r) => r.status === 401)).toHaveLength(LIMIT);
+      expect(results.filter((r) => r.status === 429)).toHaveLength(15 - LIMIT);
+      await settled();
+      expect(lockouts(founder.email)).toHaveLength(1);
+      expect(await rowsOf('USER_LOGIN_LOCKED')).toHaveLength(1);
+      expect(await rowsOf('USER_LOGIN_FAILED')).toHaveLength(LIMIT);
+    });
+
+    it('closing the app waits for a sign-in row still being written, and the row lands (fix round 1)', async () => {
+      const other = await createTestApp();
+      try {
+        const { release } = holdAudit(other.app, ['USER_LOGIN_FAILED']);
+        await request(other.app.getHttpServer()).post('/auth/login').send({ identifier: founder.email, password: WRONG, deviceId: DEVICE }).expect(401);
+        let closed = false;
+        const closing = other.app.close().then(() => {
+          closed = true;
+        });
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(closed).toBe(false);
+        release();
+        await closing;
+        expect(closed).toBe(true);
+      } finally {
+        await other.owner.$disconnect();
+      }
+      expect(await rowsOf('USER_LOGIN_FAILED')).toHaveLength(1);
     });
 
     it('the response time does not wait on the email', async () => {
