@@ -119,6 +119,54 @@ describe('UpdateBanner (D-047)', () => {
       expect(hooks.updateSW).not.toHaveBeenCalled();
     });
 
+    describe('Reload', () => {
+      const reload = vi.fn();
+      beforeEach(() => {
+        reload.mockClear();
+        vi.stubGlobal('location', { ...window.location, reload });
+      });
+      afterEach(() => vi.unstubAllGlobals());
+
+      it('with no waiting worker, reloads the page once the dirty-form guard passes', async () => {
+        const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+        render(
+          <>
+            <Dirty dirty />
+            <UpdateBanner />
+          </>,
+        );
+        act(() => requireUpdate());
+        await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
+        expect(confirm).toHaveBeenCalledTimes(1);
+        expect(reload).toHaveBeenCalledTimes(1);
+        expect(hooks.updateSW).not.toHaveBeenCalled();
+      });
+
+      it('with no waiting worker and a dirty form, the guard blocks the reload', async () => {
+        vi.spyOn(window, 'confirm').mockReturnValue(false);
+        render(
+          <>
+            <Dirty dirty />
+            <UpdateBanner />
+          </>,
+        );
+        act(() => requireUpdate());
+        await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
+        expect(reload).not.toHaveBeenCalled();
+      });
+
+      it('with a waiting worker, still goes through updateSW(true) and does not reload directly', async () => {
+        render(<UpdateBanner />);
+        act(() => {
+          requireUpdate();
+          hooks.options.onNeedRefresh?.();
+        });
+        await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
+        expect(hooks.updateSW).toHaveBeenCalledWith(true);
+        expect(reload).not.toHaveBeenCalled();
+      });
+    });
+
     it('is in Arabic when the locale is Arabic', async () => {
       await setLocale('ar');
       render(<UpdateBanner />);

@@ -11,7 +11,9 @@ export function UpdateBanner() {
 
   function reload() {
     if (hasDirtyForm() && !window.confirm(t('update.confirmDirty'))) return;
-    void applyUpdate();
+    // Required (M13-e) but no worker is waiting yet: skip-waiting would do nothing, so reload the page.
+    if (needRefresh) void applyUpdate();
+    else window.location.reload();
   }
 
   return (
