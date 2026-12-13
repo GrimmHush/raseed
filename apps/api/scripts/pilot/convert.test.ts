@@ -8,7 +8,7 @@ const ITEM = ['A-1', 'Tiles', 'Floor tile', 'BOX', null, null, null, null, null]
 /** A report sheet's rows below the header, as arrays of cell values (column A first). */
 async function reportSheet(buffer: Buffer, name: string): Promise<unknown[][]> {
   const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(buffer);
+  await wb.xlsx.load(buffer as unknown as ArrayBuffer);
   const ws = wb.getWorksheet(name)!;
   const out: unknown[][] = [];
   ws.eachRow((row, n) => {
