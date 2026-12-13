@@ -173,6 +173,34 @@ describe('Users', () => {
       expect(within(myRow).queryByRole('button')).not.toBeInTheDocument();
     });
 
+    it('O6 (D-109): MANAGEMENT sees each user\'s last sign-in with device and IP; a user who never signed in says so', async () => {
+      const signedIn = user('u2', 'Amina Wanjiru', {
+        lastLoginAt: '2026-11-18T07:30:00.000Z', lastLoginDevice: 'Chrome 119 · Android', lastLoginIp: '203.0.113.7', lastLoginDeviceId: 'a1b2c3d4-e5f6-4000-8000-000000000000',
+      });
+      manage([ME, signedIn, user('u4', 'Never Here')], { used: 3, total: 3 });
+      renderScreen();
+      const row = (await screen.findByText('Amina Wanjiru')).closest('li')!;
+      const last = within(row).getByTestId('last-sign-in');
+      expect(last).toHaveTextContent('Last sign-in');
+      expect(last).toHaveTextContent('2026');
+      expect(last).toHaveTextContent('Chrome 119 · Android');
+      expect(last).toHaveTextContent('203.0.113.7');
+      expect(last).toHaveTextContent('a1b2c3d4');
+      expect(within(screen.getByText('Never Here').closest('li')!).getByTestId('last-sign-in')).toHaveTextContent('Never signed in');
+    });
+
+    it('O6 (D-109): STORES_MANAGER keeps the plain list, with no last sign-in line', async () => {
+      stubApi({
+        '/auth/refresh': sessionAs('STORES_MANAGER'),
+        '/projects': PROJECTS,
+        [LIST]: list([ME, user('u2', 'Amina Wanjiru', { lastLoginAt: '2026-11-18T07:30:00.000Z' })], { used: 2, total: 3 }),
+      });
+      renderScreen();
+      expect(await screen.findByText('Amina Wanjiru')).toBeInTheDocument();
+      expect(screen.queryByTestId('last-sign-in')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Last sign-in/)).not.toBeInTheDocument();
+    });
+
     it('isolates a name and a contact so they cannot reorder an Arabic row', async () => {
       manage([AMINA], { used: 1, total: 3 });
       renderScreen();

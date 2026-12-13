@@ -7,6 +7,76 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-109 — Tenant sign-ins are audited, failures and lockouts included; the lock emails the user; MANAGEMENT sees the last sign-in device (M14)
+
+**Date:** 2026-12-14
+**Status:** Decided (owner rulings O2 and O6). **Amends D-009, D-086 and D-087.** Built on `m14-checklists-08-10`
+(Task 6, audit-08 items 9, 10, 22 and Task A; migration `20261214100000_m14_last_sign_in`).
+
+**Context.** D-009 audited a tenant sign-in only when it succeeded, and a test pinned "no row for a refused login".
+D-086's lock did not tell the user (its Consequences said so). D-087 wrote no platform row for a 429. A manager could
+not see where anyone last signed in from: `GET /users` returned `lastLoginAt` alone and the AuditLog screen hid the IP
+and device id it already received. O2: email the user when the per-account lock trips; audit sign-in success, failure
+and lockout with IP and device; MANAGEMENT sees the last sign-in device per user. O6: the last sign-in IP and device
+are for MANAGEMENT only; STORES_MANAGER keeps the plain user list.
+
+**Decision.**
+- **Device label.** Login reads the `User-Agent` header (`AuthRequestMeta.userAgent`) and keeps only a coarse
+  "Browser · OS" label (`auth/device-label.ts`), built from fixed words and at most four version digits, never text
+  copied from the header. No header, or nothing recognised: null.
+- **Rows (amends D-009).** Every row is written in the account's company, carrying `ip`, `deviceId` (the request's) and
+  `after.device` (the label). It never holds the typed identifier or password.
+  - A success writes `USER_LOGGED_IN`, as before, now also with `after: { device }`. It is still awaited and best
+    effort (D-009).
+  - A refused sign-in for an account that exists writes `USER_LOGIN_FAILED`, with `actorId` null (a system actor:
+    who typed it is unknown), `entityId` the account and `after: { reason, device }`. The reason is
+    `INVALID_CREDENTIALS` or `ACCOUNT_INACTIVE`.
+  - The refusal that trips the lock writes `USER_LOGIN_LOCKED`, once per window.
+  - An unknown identifier writes nothing: `audit_logs` needs a company. The lock bounds the rows to at most
+    `AUTH_ACCOUNT_FAIL_LIMIT` + 1 per account per window.
+  - The failure and lock rows are **started and never awaited** (`AuthService.inBackground`), so a known account's
+    refusal leaves in the same time as an unknown one's. `AuthService.settled()` lets tests wait for them; the e2e
+    helpers call it before each reset and on close.
+- **The lockout email (amends D-086).** `reserveAttempt` throws `AccountLockedException`. Its `firstOfWindow` is true
+  for exactly the refusal whose atomic count is `AUTH_ACCOUNT_FAIL_LIMIT + 1`, so a window trips once, however many
+  refusals race. On that refusal, for a known, active user with an email, `accountLockedEmail` (EN/AR) goes out
+  through the fire-and-forget `deliver`. It names the attempts, the pause and the way out ("Forgot password?"),
+  carries no link, and puts the refused attempt's IP in the body, never the subject.
+  - A phone-only or deactivated account gets the row and no email.
+  - An unknown identifier gets neither, and the same 429.
+  - At most one email per window (4 an hour at the defaults); no separate hourly cap.
+  - The 429 body is unchanged: `firstOfWindow` is never serialised.
+- **Platform (amends D-087).** The tripping refusal at all three platform reserve points (password, MFA enrol, MFA
+  verify) writes `PLATFORM_SIGN_IN_LOCKED` (`PLATFORM_AUDIT_ACTIONS`, labelled en/ar). It carries the admin id when
+  the email matched one, else null, and never the typed email. It is awaited like every platform sign-in row, for a
+  known and an unknown email alike. Later refusals in the window still write nothing. Platform admins get no email.
+- **Last sign-in (O2, O6).** `users` gains `lastLoginDeviceId` (varchar 200), `lastLoginDevice` (varchar 200, the
+  label) and `lastLoginIp` (varchar 64, the value truncated to fit). They are written in the same `UPDATE` as
+  `lastLoginAt`, so they are as reliable as the login itself, not best effort. They are separate from
+  `activeDeviceId`, which logout clears and no response exposes.
+  - `GET /users` adds the three fields **for a MANAGEMENT caller only**; for a STORES_MANAGER the keys are absent.
+    `lastLoginAt` stays in both lists.
+  - The Users screen shows MANAGEMENT a "Last sign-in" line per user: time in the company zone, label, IP and short
+    device id.
+  - The AuditLog screen (MANAGEMENT only, D-023, unchanged) shows each row's IP, device label and device id when
+    opened, and gains an action filter (`GET /audit-logs?action=`, one code, up to 100 characters).
+
+**Consequences.**
+- A failure or lock row can be lost if the process dies before it is written (D-009's trade, now for refusals too).
+  An audit outage still cannot slow or fail a sign-in.
+- Anyone who knows a user's email can make the lock email them at most once per 15-minute window; that is the price
+  of telling the real owner.
+- The cancellation export (D-053, `FullExportService`) names its Users columns and does not add the three new ones; its Audit log sheet does carry the new rows with their IPs.
+- IPs of tenant users are now held on the user row and in the audit trail without end: retention moves to
+  checklist 15 with the platform's (D-087).
+- Tests: `auth.e2e-spec.ts` ("a refused login for a known account writes USER_LOGIN_FAILED with IP and device", "an
+  unknown identifier writes no row", "a login records its device label and IP..."); `auth-account-lock.e2e-spec.ts`
+  (one email and one lock row per window, silence for unknown and phone-only, `PLATFORM_SIGN_IN_LOCKED`, "the response
+  time does not wait on the email" with a held provider); `users.e2e-spec.ts`; `audit-log.e2e-spec.ts`;
+  `account-lock.service.test.ts`, `device-label.test.ts`, `templates.test.ts`; `Users.test.tsx`, `AuditLog.test.tsx`.
+
+---
+
 ## D-108 — Tokens carry iss/aud/typ; the refresh cookie is `__Host-raseed_refresh`; refresh and logout refuse other sites (M14)
 
 **Date:** 2026-12-14
@@ -58,6 +128,7 @@ prefix, so a sibling subdomain could plant one. D-006 made SameSite=Lax the only
   for browsers without `Sec-Fetch-Site` and is an owner check after the release, with the DevTools cookie screenshot.
 - Tests: `token.service.test.ts`, `refresh-cookie.test.ts` (production attributes, the only place Secure is proven),
   `same-origin-check.test.ts` (a trusted proxy), and `auth.e2e-spec.ts` "token and cookie hardening (D-108)".
+- Today's production CORS_ORIGINS lists https://raseedstock.com, https://www.raseedstock.com and the Railway web host; that listing is what admits refreshes from browsers without Sec-Fetch-Site (Safari 15.4–16.3) if Railway's edge does not forward https. Keep the app's own origins in CORS_ORIGINS. Owner check after release: `curl -X POST https://raseedstock.com/api/auth/refresh -H 'Origin: https://raseedstock.com'` without a cookie answers 401, not 403.
 
 ---
 

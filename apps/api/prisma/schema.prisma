@@ -264,6 +264,12 @@ model User {
   /// @AllowWhenPasswordChangeRequired() with 403 PASSWORD_CHANGE_REQUIRED.
   mustChangePassword Boolean   @default(false)
   lastLoginAt        DateTime?
+  /// M14 (O2, O6, D-109): the last successful sign-in's device id, its coarse "Browser · OS" label (from the
+  /// user agent, never the raw header) and IP, written in the same update as lastLoginAt. Kept apart from
+  /// activeDeviceId, which logout clears and no response exposes. Returned to MANAGEMENT only.
+  lastLoginDeviceId  String?   @db.VarChar(200)
+  lastLoginDevice    String?   @db.VarChar(200)
+  lastLoginIp        String?   @db.VarChar(64)
   /// M11 Task 4 (gap 9, Rulings M11-a, M11-d): when this address was proven, by a verification link or by
   /// the M11 backfill (every user that had an email then). Null: never proven. Only the signup owner's
   /// verification changes anything (it restores the 7-day trial); for anyone else it is a fact, not a gate.

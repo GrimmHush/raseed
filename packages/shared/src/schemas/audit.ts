@@ -6,6 +6,8 @@ export const auditListQuerySchema = z
     entity: z.string().trim().min(1).max(100).optional(),
     entityId: z.string().trim().min(1).max(100).optional(),
     actorId: z.string().uuid().optional(),
+    /** D-109: one action code, e.g. USER_LOGIN_FAILED, to see a user's sign-in events with entity=User&entityId. */
+    action: z.string().trim().min(1).max(100).optional(),
     from: instant.optional(),
     to: instant.optional(),
     cursor: z.string().max(200).optional(),

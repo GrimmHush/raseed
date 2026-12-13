@@ -41,6 +41,11 @@
     "storekeeperCanEnterPrices": "Storekeepers may enter prices"
   },
   "users": {
+    "lastSignIn": {
+      "label": "Last sign-in:",
+      "never": "Never signed in",
+      "deviceId": "device {{id}}"
+    },
     "title": "Users",
     "listLabel": "Users in this project",
     "projectLabel": "Project",
@@ -98,6 +103,8 @@
     "more": "Load more",
     "filter": {
       "entity": "Entity",
+      "action": "Action",
+      "allActions": "All actions",
       "from": "From",
       "to": "To"
     },
@@ -115,6 +122,10 @@
     "before": "Before",
     "after": "After",
     "none": "None",
+    "origin": {
+      "ip": "IP address",
+      "device": "Device"
+    },
     "actions": {
       "CATEGORY_CREATED": "Category created",
       "CATEGORY_UPDATED": "Category updated",
@@ -174,6 +185,8 @@
       "USER_PASSWORD_CHANGED": "Password changed",
       "USER_PASSWORD_RESET": "Password reset",
       "USER_LOGGED_IN": "Signed in",
+      "USER_LOGIN_FAILED": "Sign-in failed",
+      "USER_LOGIN_LOCKED": "Sign-in locked",
       "USER_LOGGED_OUT": "Signed out",
       "EMAIL_VERIFIED": "Email verified"
     },

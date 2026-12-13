@@ -235,6 +235,8 @@ export function Users() {
                       // POST/PATCH /users are MANAGEMENT-only, and the API refuses changing yourself.
                       canManage={canManage && u.id !== session.user.id}
                       fallbackProjectId={projectId}
+                      // O6 (D-109): MANAGEMENT only; a STORES_MANAGER keeps the plain list.
+                      showLastSignIn={canManage}
                       busy={busyId === u.id}
                       onUpdate={(target, changes: UserChanges) => act(target, () => api.updateUser(target.id, changes))}
                       onDeactivate={(target) => act(target, () => api.deactivateUser(target.id))}

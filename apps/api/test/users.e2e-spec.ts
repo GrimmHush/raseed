@@ -334,6 +334,27 @@ describe('/users', () => {
     await post(`/users/${target.body.user.id}/reactivate`, {}, t).expect(403);
   });
 
+  it('MANAGEMENT sees last sign-in device and IP; STORES_MANAGER does not', async () => {
+    const ua = 'Mozilla/5.0 (Linux; Android 13; SM-A515F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Mobile Safari/537.36';
+    token = (await login(founderEmail).set('User-Agent', ua).expect(200)).body.accessToken;
+    const lastSignIn = ['lastLoginDeviceId', 'lastLoginDevice', 'lastLoginIp'];
+
+    const managed = (await get(`/users?projectId=${projectId}`).expect(200)).body.users as Record<string, unknown>[];
+    const founder = managed.find((u) => u.id === founderId)!;
+    expect(founder).toMatchObject({ lastLoginDeviceId: 'device-founder', lastLoginDevice: 'Chrome 119 · Android' });
+    expect(founder.lastLoginIp).toEqual(expect.stringMatching(/\d|:/));
+    expect(founder.lastLoginAt).toEqual(expect.any(String));
+
+    const t = await userToken('STORES_MANAGER', projectId);
+    const listed = (await get(`/users?projectId=${projectId}`, t).expect(200)).body.users as Record<string, unknown>[];
+    expect(listed.length).toBeGreaterThan(0);
+    for (const u of listed) {
+      for (const key of lastSignIn) expect(u).not.toHaveProperty(key);
+    }
+    // The plain list keeps what it had: the time of the last sign-in.
+    expect(listed.find((u) => u.id === founderId)!.lastLoginAt).toEqual(expect.any(String));
+  });
+
   it('refuses the user routes to a STOREKEEPER entirely', async () => {
     const t = await userToken('STOREKEEPER', projectId);
     await get('/users', t).expect(403);

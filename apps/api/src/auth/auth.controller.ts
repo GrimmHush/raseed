@@ -68,7 +68,8 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const result = await this.auth.login(body, { ip: req.ip, requestId: req.requestId });
+    // D-109: the user agent only feeds the coarse device label on the sign-in rows and the user row.
+    const result = await this.auth.login(body, { ip: req.ip, requestId: req.requestId, userAgent: req.header('user-agent') });
     this.setRefreshCookie(res, result.refreshToken);
     return this.publicPart(result);
   }

@@ -36,6 +36,17 @@ const USER_SELECT = {
   updatedAt: true,
 } satisfies Prisma.UserSelect;
 
+/**
+ * O6 (D-109): the last sign-in's device id, device label and IP, added to the list for a MANAGEMENT caller only.
+ * A STORES_MANAGER reads the same list without them (the keys are absent, not null); `lastLoginAt` stays for both.
+ */
+const LAST_SIGN_IN_SELECT = {
+  ...USER_SELECT,
+  lastLoginDeviceId: true,
+  lastLoginDevice: true,
+  lastLoginIp: true,
+} satisfies Prisma.UserSelect;
+
 /** No O/0, I/l/1: a manager reads this aloud or types it on a phone. 54 symbols. */
 const PASSWORD_ALPHABET = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PASSWORD_LENGTH = 16;
@@ -90,7 +101,7 @@ export class UsersService {
   async list(projectId?: string) {
     const users = await this.prisma.db.user.findMany({
       where: projectId ? { homeProjectId: projectId } : {},
-      select: USER_SELECT,
+      select: currentTenant().role === Role.MANAGEMENT ? LAST_SIGN_IN_SELECT : USER_SELECT,
       orderBy: { createdAt: 'asc' },
     });
     const seatProject = projectId ?? currentTenant().homeProjectId;

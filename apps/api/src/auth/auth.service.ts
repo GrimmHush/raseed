@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, type User } from '@prisma/client';
 import {
   DAY_MS,
   type CurrencyValue,
@@ -30,11 +30,12 @@ import { isDisposableEmail } from './disposable-email';
 import type { EmailMessage, EmailProvider } from '../email/email-provider';
 import { BreachedPasswordRegistry } from './breached-password/breached-password.registry';
 import { EmailRegistry } from '../email/email.registry';
-import { passwordChangedEmail, passwordResetEmail, RESET_LINK_MINUTES, verifyEmailEmail } from '../email/templates';
+import { accountLockedEmail, passwordChangedEmail, passwordResetEmail, RESET_LINK_MINUTES, verifyEmailEmail } from '../email/templates';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenantOrNull, type TenantContext } from '../tenancy/tenant-context';
 import { TenantSessionCheck } from '../tenancy/tenant-session-check';
-import { AccountLockService } from './account-lock.service';
+import { AccountLockService, isFirstLockout } from './account-lock.service';
+import { deviceLabel } from './device-label';
 import { PasswordService } from './password.service';
 import { PgThrottlerStorage } from './pg-throttler.storage';
 import { TokenService, type AccessPayload, type RefreshPayload } from './token.service';
@@ -58,7 +59,15 @@ export interface AuthResult {
 export interface AuthRequestMeta {
   ip?: string;
   requestId?: string;
+  /** The User-Agent header, read only by login for its coarse device label (deviceLabel, D-109). */
+  userAgent?: string;
 }
+
+/** The account a sign-in attempt names: what login's lookup returns, without the company. */
+type LoginCandidate = Pick<User, 'id' | 'companyId' | 'role' | 'homeProjectId' | 'email' | 'locale' | 'active'>;
+
+/** users."lastLoginIp" is VARCHAR(64); an IPv6 address with a zone fits, and nothing longer can fail the login. */
+const LAST_LOGIN_IP_MAX = 64;
 
 const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -91,6 +100,26 @@ export class AuthService {
   ) {}
 
   private readonly logger = new Logger(AuthService.name);
+
+  /**
+   * D-109: the sign-in audit rows started after an answer (a refused login's, a lockout's) and not awaited by it.
+   * Kept only so `settled` can wait for them; each one already swallows its own failure (auditAuthEvent).
+   */
+  private readonly background = new Set<Promise<void>>();
+
+  /** Starts `work` without awaiting it: the answer's timing must not depend on whether an account was found. */
+  private inBackground(work: Promise<void>): void {
+    this.background.add(work);
+    const done = () => {
+      this.background.delete(work);
+    };
+    work.then(done, done);
+  }
+
+  /** Resolves once every row started by `inBackground` has been written or has failed. Tests wait on it. */
+  async settled(): Promise<void> {
+    while (this.background.size > 0) await Promise.allSettled([...this.background]);
+  }
 
   /**
    * M10 gap 10 (Ruling M10-f): refuses a chosen password found in a known breach, 400 PASSWORD_BREACHED.
@@ -268,12 +297,20 @@ export class AuthService {
       where: isEmail ? { email: input.identifier } : { phone: input.identifier },
       include: { company: true },
     });
+    const device = deviceLabel(meta.userAgent);
 
     // M10-d / R6: the per-account limit. The attempt is reserved atomically before any verify, so a
     // concurrent burst cannot outrun the count, and a locked identifier answers the same 429 in the same
     // time whether or not it names an account. One user's email and phone share one key.
     const lockKey = this.accountLock.keyFor('user', found?.id ?? null, input.identifier);
-    await this.accountLock.reserveAttempt(lockKey);
+    try {
+      await this.accountLock.reserveAttempt(lockKey);
+    } catch (error) {
+      // O2 (D-109): the refusal that trips the lock, once per window, emails the user and writes the lock row.
+      // Started, never awaited, so the 429 leaves at once and in the same time for a known and an unknown identifier.
+      if (found && isFirstLockout(error)) this.onAccountLocked(found, input.deviceId, device, meta);
+      throw error;
+    }
 
     if (!found) {
       // Burn comparable CPU so a missing account is not detectable by timing.
@@ -282,17 +319,27 @@ export class AuthService {
     }
 
     const ok = await this.passwords.verify(found.passwordHash, input.password);
-    if (!ok) throw DomainException.unauthenticated(ERROR_CODES.INVALID_CREDENTIALS);
+    if (!ok) {
+      this.loginRefused(found, ERROR_CODES.INVALID_CREDENTIALS, input.deviceId, device, meta);
+      throw DomainException.unauthenticated(ERROR_CODES.INVALID_CREDENTIALS);
+    }
 
     // Checked after the password so an attacker cannot learn which accounts
     // exist but are deactivated. The reserved attempt stays counted (R6).
-    if (!found.active) throw DomainException.unauthenticated(ERROR_CODES.ACCOUNT_INACTIVE);
+    if (!found.active) {
+      this.loginRefused(found, ERROR_CODES.ACCOUNT_INACTIVE, input.deviceId, device, meta);
+      throw DomainException.unauthenticated(ERROR_CODES.ACCOUNT_INACTIVE);
+    }
 
+    // ---- The success tail (D-109). Everything from here to the return is what a completed sign-in does; M14
+    // Task 7 moves it, unchanged, into the completeLogin(...) shared with the MFA verify.
     await this.accountLock.clear(lockKey);
 
     // Single active device: bumping sessionVersion invalidates every token
     // already issued, including the other device's (HANDOVER section 5). The
     // company is known now, so this is an ordinary tenant-scoped write.
+    // O2/O6 (D-109): the last sign-in's device and IP are written in this same update, so they are exactly as
+    // reliable as the login (the audit row below is best effort). Bounded to their columns, so no header can fail it.
     const updated = await this.prisma.runInTenant(
       {
         companyId: found.companyId,
@@ -308,6 +355,9 @@ export class AuthService {
             sessionVersion: { increment: 1 },
             activeDeviceId: input.deviceId,
             lastLoginAt: new Date(),
+            lastLoginDeviceId: input.deviceId,
+            lastLoginDevice: device,
+            lastLoginIp: meta.ip?.slice(0, LAST_LOGIN_IP_MAX) ?? null,
           },
         }),
     );
@@ -326,10 +376,70 @@ export class AuthService {
         requestId: meta.requestId,
         ip: meta.ip,
       },
-      { action: 'USER_LOGGED_IN', entity: 'User', entityId: found.id },
+      { action: 'USER_LOGGED_IN', entity: 'User', entityId: found.id, after: { device } },
     );
 
     return this.issue(found.company, updated, input.deviceId, updated.sessionVersion);
+  }
+
+  /**
+   * O2 (D-109): a refused sign-in for an account that exists is audited as USER_LOGIN_FAILED under its company,
+   * with the IP, the device id and label, and the reason. A system actor (actorId null): who typed it is unknown.
+   * Never the typed identifier or password. An unknown identifier writes nothing: audit_logs needs a company, and
+   * the account lock bounds these rows to AUTH_ACCOUNT_FAIL_LIMIT per account per window. Not awaited (timing).
+   */
+  private loginRefused(
+    found: LoginCandidate,
+    reason: typeof ERROR_CODES.INVALID_CREDENTIALS | typeof ERROR_CODES.ACCOUNT_INACTIVE,
+    deviceId: string,
+    device: string | null,
+    meta: AuthRequestMeta,
+  ): void {
+    this.inBackground(
+      this.auditAuthEvent(this.signInContext(found, deviceId, meta), {
+        action: 'USER_LOGIN_FAILED',
+        entity: 'User',
+        entityId: found.id,
+        actorId: null,
+        after: { reason, device },
+      }),
+    );
+  }
+
+  /**
+   * O2 (D-109): the per-account lock has just tripped for a known account. Writes USER_LOGIN_LOCKED and, for an
+   * active user with an email, sends accountLockedEmail through the fire-and-forget `deliver`. Neither is awaited:
+   * the 429 must not wait on the provider or the database, nor take longer than an unknown identifier's.
+   * A phone-only or deactivated user gets the row and no email.
+   */
+  private onAccountLocked(found: LoginCandidate, deviceId: string, device: string | null, meta: AuthRequestMeta): void {
+    this.inBackground(
+      this.auditAuthEvent(this.signInContext(found, deviceId, meta), {
+        action: 'USER_LOGIN_LOCKED',
+        entity: 'User',
+        entityId: found.id,
+        actorId: null,
+        after: { device },
+      }),
+    );
+    const provider = this.email.provider();
+    if (!provider || !found.email || !found.active) return;
+    const env = getEnv();
+    const facts = { attempts: env.AUTH_ACCOUNT_FAIL_LIMIT, minutes: Math.ceil(env.AUTH_ACCOUNT_FAIL_TTL / 60), ip: meta.ip };
+    this.deliver(provider, { to: found.email, ...accountLockedEmail(found.locale, facts) }, 'account locked', found.id, meta);
+  }
+
+  /** The tenant context a sign-in row is written in: the account's company, the request's device, IP and id. */
+  private signInContext(found: LoginCandidate, deviceId: string, meta: AuthRequestMeta): Omit<TenantContext, 'db'> {
+    return {
+      companyId: found.companyId,
+      userId: found.id,
+      role: found.role,
+      homeProjectId: found.homeProjectId,
+      deviceId,
+      requestId: meta.requestId,
+      ip: meta.ip,
+    };
   }
 
   /**

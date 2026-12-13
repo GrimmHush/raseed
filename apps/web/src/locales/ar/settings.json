@@ -49,6 +49,11 @@
     "storekeeperCanEnterPrices": "أمين المخزن يُدخل الأسعار"
   },
   "users": {
+    "lastSignIn": {
+      "label": "آخر تسجيل دخول:",
+      "never": "لم يسجّل الدخول بعد",
+      "deviceId": "الجهاز {{id}}"
+    },
     "title": "المستخدمون",
     "listLabel": "مستخدمو هذا المشروع",
     "projectLabel": "المشروع",
@@ -110,6 +115,8 @@
     "more": "تحميل المزيد",
     "filter": {
       "entity": "الكيان",
+      "action": "الإجراء",
+      "allActions": "كل الإجراءات",
       "from": "من",
       "to": "إلى"
     },
@@ -127,6 +134,10 @@
     "before": "قبل",
     "after": "بعد",
     "none": "لا شيء",
+    "origin": {
+      "ip": "عنوان IP",
+      "device": "الجهاز"
+    },
     "actions": {
       "CATEGORY_CREATED": "إنشاء فئة",
       "CATEGORY_UPDATED": "تعديل فئة",
@@ -186,6 +197,8 @@
       "USER_PASSWORD_CHANGED": "تغيير كلمة المرور",
       "USER_PASSWORD_RESET": "إعادة تعيين كلمة المرور",
       "USER_LOGGED_IN": "تسجيل الدخول",
+      "USER_LOGIN_FAILED": "فشل تسجيل الدخول",
+      "USER_LOGIN_LOCKED": "إيقاف تسجيل الدخول مؤقتًا",
       "USER_LOGGED_OUT": "تسجيل الخروج",
       "EMAIL_VERIFIED": "التحقق من البريد الإلكتروني"
     },

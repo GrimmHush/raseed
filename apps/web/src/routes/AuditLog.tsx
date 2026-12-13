@@ -14,10 +14,14 @@ import { TABLE, TD, TH } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { SelectField } from '../components/ui/SelectField';
 
 /** A date input's day, as the first instant (or last millisecond) of that day in the company's zone (D-024). */
 const dayStart = (day: string, timeZone: string) => zonedDayBounds(day, timeZone).start.toISOString();
 const dayEnd = (day: string, timeZone: string) => zonedDayBounds(day, timeZone).end.toISOString();
+
+/** D-109: the actions the filter offers, sign-in events first; any other code is still reachable by the API. */
+const FILTER_ACTIONS = ['USER_LOGGED_IN', 'USER_LOGIN_FAILED', 'USER_LOGIN_LOCKED', 'USER_LOGGED_OUT'] as const;
 
 const json = (value: unknown) => (value === null || value === undefined ? '' : JSON.stringify(value, null, 2));
 
@@ -32,6 +36,7 @@ export function AuditLog() {
   const { forError } = useErrorText();
   const timeZone = useCompanyTimeZone();
   const [entity, setEntity] = useState('');
+  const [action, setAction] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [rows, setRows] = useState<AuditRow[] | null>(null);
@@ -47,6 +52,7 @@ export function AuditLog() {
     try {
       const page = await api.listAuditLogs({
         ...(entity.trim() ? { entity: entity.trim() } : {}),
+        ...(action ? { action } : {}),
         ...(from ? { from: dayStart(from, timeZone) } : {}),
         ...(to ? { to: dayEnd(to, timeZone) } : {}),
         ...(after ? { cursor: after } : {}),
@@ -59,7 +65,7 @@ export function AuditLog() {
       if (mine !== latest.current) return;
       setError(forError(failure));
     }
-  }, [api, forError, entity, from, to, timeZone]);
+  }, [api, forError, entity, action, from, to, timeZone]);
 
   useEffect(() => {
     setRows(null);
@@ -75,17 +81,23 @@ export function AuditLog() {
     });
 
   const td = `${TD} align-top`;
-  const filtered = entity.trim() !== '' || from !== '' || to !== '';
+  const filtered = entity.trim() !== '' || action !== '' || from !== '' || to !== '';
 
   return (
     <AppShell>
       <main id="main" className="mx-auto w-full max-w-5xl space-y-5 p-4 sm:p-6">
         <PageHeader title={t('settings:audit.title')} />
 
-        <Card className="grid gap-3 sm:grid-cols-3">
+        <Card className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Field id="audit-entity" label={t('settings:audit.filter.entity')}>
             <Input value={entity} onChange={(event) => setEntity(event.target.value)} className="min-h-11" />
           </Field>
+          <SelectField id="audit-action" label={t('settings:audit.filter.action')} value={action} onChange={(event) => setAction(event.target.value)} className="min-h-11">
+            <option value="">{t('settings:audit.filter.allActions')}</option>
+            {FILTER_ACTIONS.map((code) => (
+              <option key={code} value={code}>{t(`settings:audit.actions.${code}`)}</option>
+            ))}
+          </SelectField>
           <Field id="audit-from" label={t('settings:audit.filter.from')}>
             <Input type="date" ltr value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} className="min-h-11" />
           </Field>
@@ -106,7 +118,7 @@ export function AuditLog() {
               title={t('settings:audit.empty')}
               body={t(filtered ? 'settings:audit.emptyFiltered' : 'settings:audit.emptyAll')}
               action={filtered && (
-                <Button variant="ghost" className="min-h-11" onClick={() => { setEntity(''); setFrom(''); setTo(''); }}>
+                <Button variant="ghost" className="min-h-11" onClick={() => { setEntity(''); setAction(''); setFrom(''); setTo(''); }}>
                   {t('settings:audit.clearFilters')}
                 </Button>
               )}
@@ -150,6 +162,7 @@ export function AuditLog() {
                       {expanded && (
                         <tr>
                           <td colSpan={5} className="bg-slate-50 px-3 py-3">
+                            <Origin row={row} />
                             <div className="grid gap-3 sm:grid-cols-2">
                               {(['before', 'after'] as const).map((side) => (
                                 <div key={side}>
@@ -191,4 +204,41 @@ export function AuditLog() {
 /** M7: a row with no company user was the platform admin's when its `after` names one (D-053), else the system's. */
 function byPlatformAdmin(after: unknown): boolean {
   return typeof after === 'object' && after !== null && typeof (after as Record<string, unknown>).platformAdminId === 'string';
+}
+
+/** The device label the API put in a sign-in row's `after` (D-109), when there is one. */
+function deviceOf(after: unknown): string | null {
+  if (typeof after !== 'object' || after === null) return null;
+  const device = (after as Record<string, unknown>).device;
+  return typeof device === 'string' && device !== '' ? device : null;
+}
+
+/**
+ * D-109 (O2): where an entry came from, the IP, device label and device id, for MANAGEMENT (the only role that reads
+ * this screen, D-023). Rows recorded without either show nothing.
+ */
+function Origin({ row }: { row: AuditRow }) {
+  const { t } = useTranslation('settings');
+  const device = deviceOf(row.after);
+  if (!row.ip && !device && !row.deviceId) return null;
+  return (
+    <dl data-testid={`audit-origin-${row.id}`} className="mb-3 flex flex-wrap gap-x-6 gap-y-1 text-xs">
+      {row.ip && (
+        <div className="flex gap-1">
+          <dt className="font-semibold text-ink-muted">{t('audit.origin.ip')}</dt>
+          <dd><bdi>{row.ip}</bdi></dd>
+        </div>
+      )}
+      {(device || row.deviceId) && (
+        <div className="flex gap-1">
+          <dt className="font-semibold text-ink-muted">{t('audit.origin.device')}</dt>
+          <dd>
+            {device && <bdi>{device}</bdi>}
+            {device && row.deviceId && ' · '}
+            {row.deviceId && <bdi>{row.deviceId}</bdi>}
+          </dd>
+        </div>
+      )}
+    </dl>
+  );
 }
