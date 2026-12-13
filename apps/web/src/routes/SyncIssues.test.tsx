@@ -129,6 +129,24 @@ describe('SyncIssues (D-046, Task 7)', () => {
     expect(await screen.findByText('No sync issues.')).toBeInTheDocument();
   });
 
+  it('Edit and retry of a PRICE_NOT_ALLOWED receipt hides the price and re-queues none, though the cached project still allows prices (O3, D-106)', async () => {
+    // A stale snapshot: the project allowed storekeeper prices when it was cached; the server has since refused the price.
+    await seedReference(referenceData({ projects: [{ id: P1, name: 'Westlands', status: 'ACTIVE', storekeeperCanEnterPrices: true, requireApprovalOverPlan: false }] }));
+    await seedIssue({ code: 'PRICE_NOT_ALLOWED', details: { projectId: P1 } }, { unitPrice: '800' }, 'RECEIPT');
+    await openOffline();
+    const u = userEvent.setup();
+    await u.click(within(await issueCard()).getByRole('link', { name: 'Edit and retry' }));
+    expect(await screen.findByLabelText(/^Quantity/)).toHaveValue('8');
+    expect(screen.getByRole('radio', { name: 'Receipt' })).toBeChecked();
+    expect(screen.queryByLabelText(/^Unit price/)).not.toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Save and retry' }));
+    expect(await screen.findByText('Queued again. It will sync as soon as it can.')).toBeInTheDocument();
+    const [queued] = await listMine('u');
+    expect(queued!.type).toBe('RECEIPT');
+    expect(queued!.payload).toMatchObject({ projectId: P1, itemId: I1, qty: '8', occurredAt: AT });
+    expect(queued!.payload).not.toHaveProperty('unitPrice');
+  });
+
   it('with nothing queued and no issues, each empty list says what it means', async () => {
     openOnline();
     // The issues list is read after the queue, so both empty states are there only once it answers.

@@ -31,7 +31,13 @@ check it.
   the accountant priced, and re-sends that price unchanged, is accepted. A storekeeper who prices a price-pending receipt
   through a correction is refused. To make the first case real, the web correction and edit-request form now re-sends
   the corrected receipt's stored price when the price field is hidden. Before, it sent none, and the replacement silently
-  went back to price-pending.
+  went back to price-pending. The form re-sends it only while the item is unchanged.
+- **A price moved onto another item is a new price.** A storekeeper correction that changes the receipt's item and
+  sends any price (the stored one included) is refused while the setting is off: the stored price was per unit of the
+  original item.
+- **Edit and retry of a `PRICE_NOT_ALLOWED` sync issue hides the price field** whatever the project setting reads on the
+  device. Offline that setting comes from the cached snapshot, which can still say "allowed", and re-queuing the price
+  would only be refused again.
 - A storekeeper's CORRECT **edit request** with a changed price is not refused at submit. It is executed by the approver
   (STORES_MANAGER), under the approver's role.
 - **Nothing retroactive.** A priced storekeeper receipt already written (online, or synced before this change) is left
