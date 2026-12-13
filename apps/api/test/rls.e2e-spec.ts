@@ -526,6 +526,64 @@ describe('Postgres Row Level Security', () => {
     });
   });
 
+  // M14 (O1, D-110): a tenant user's authenticator. raseed_app reads and writes it in its tenant context only;
+  // raseed_auth, the pre-authentication role, holds nothing on it (the password step reads users."mfaEnabled").
+  describe('M14 table: user_mfa', () => {
+    let a: LedgerFixture;
+    let b: LedgerFixture;
+    const table = 'user_mfa';
+    const inTenant = <T>(companyId: string, fn: (tx: Prisma.TransactionClient) => Promise<T>) =>
+      app.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('app.current_company_id', ${companyId}, true)`;
+        return fn(tx);
+      });
+
+    beforeAll(async () => {
+      a = await insertLedgerFixture(admin);
+      b = await insertLedgerFixture(admin);
+      await admin.$executeRaw`INSERT INTO user_mfa ("userId", "companyId", "totpSecretEnc", "updatedAt")
+                              VALUES (${a.userId}::uuid, ${a.companyId}::uuid, 'v2.not-a-real-blob', now())`;
+    });
+    afterAll(async () => {
+      await deleteLedgerFixture(admin, a);
+      await deleteLedgerFixture(admin, b);
+    });
+
+    it(`company B reads none of company A rows from ${table}, while A reads its own`, async () => {
+      const seenByB = await inTenant(b.companyId, (tx) => tx.$queryRawUnsafe<unknown[]>(`SELECT "companyId" FROM "${table}"`));
+      expect(seenByB).toHaveLength(0);
+      const seenByA = await inTenant(a.companyId, (tx) => tx.$queryRawUnsafe<unknown[]>(`SELECT "companyId" FROM "${table}"`));
+      expect(seenByA).toHaveLength(1);
+    });
+
+    it('company B cannot insert a row for company A, nor update or delete one', async () => {
+      const refusal = await pgRejection(
+        inTenant(b.companyId, (tx) =>
+          tx.$executeRaw`INSERT INTO user_mfa ("userId", "companyId", "updatedAt") VALUES (${b.userId}::uuid, ${a.companyId}::uuid, now())`,
+        ),
+      );
+      expect(refusal.code).toBe('42501');
+      expect(await inTenant(b.companyId, (tx) => tx.$executeRaw`UPDATE user_mfa SET "totpLastStep" = 1`)).toBe(0);
+      expect(await inTenant(b.companyId, (tx) => tx.$executeRaw`DELETE FROM user_mfa`)).toBe(0);
+    });
+
+    it('raseed_auth can neither read nor write it', async () => {
+      const auth = new PrismaClient({ datasourceUrl: authUrl });
+      try {
+        for (const sql of [
+          `SELECT 1 FROM user_mfa`,
+          `INSERT INTO user_mfa ("userId", "companyId", "updatedAt") VALUES ('${a.userId}', '${a.companyId}', now())`,
+          `UPDATE user_mfa SET "totpLastStep" = 1`,
+          `DELETE FROM user_mfa`,
+        ]) {
+          await expect(auth.$executeRawUnsafe(sql)).rejects.toThrow(/permission denied/i);
+        }
+      } finally {
+        await auth.$disconnect();
+      }
+    });
+  });
+
   describe('coverage guard: every tenant table must be protected', () => {
     // Derived from the live catalog, never hardcoded, so it also catches tables
     // that do not exist yet: a future migration that adds a table with a

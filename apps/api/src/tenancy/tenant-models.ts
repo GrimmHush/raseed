@@ -33,6 +33,8 @@ export const TENANT_MODELS: Record<string, 'id' | 'companyId'> = {
   PaymentAttempt: 'companyId',
   PasswordResetToken: 'companyId',
   EmailVerificationToken: 'companyId',
+  // M14 (D-110): a tenant user's authenticator (encrypted secret, recovery-code hashes).
+  UserMfa: 'companyId',
 };
 
 /** Models deliberately NOT tenant-scoped. Kept explicit so the guard test can tell "global" from "forgotten". */
