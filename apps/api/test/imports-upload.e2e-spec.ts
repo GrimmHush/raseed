@@ -196,7 +196,7 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       const body = res.body as Buffer;
       expect(body.subarray(0, 2).toString()).toBe('PK');
       const wb = new ExcelJS.Workbook();
-      await wb.xlsx.load(body);
+      await wb.xlsx.load(body as unknown as ArrayBuffer);
       const header = (wb.worksheets[0]!.getRow(1).values as unknown[]).slice(1);
       expect(header).toEqual([
         ...ITEMS.columns.map((c) => bilingualHeader(c)),
@@ -207,7 +207,7 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       await ctx.owner.user.updateMany({ where: { companyId: a.companyId, role: 'STORES_MANAGER' }, data: { locale: 'en' } });
       const en = await request(server()).get('/imports/templates/ITEMS.xlsx').set(auth(smA)).buffer(true).parse(binary).expect(200);
       const wbEn = new ExcelJS.Workbook();
-      await wbEn.xlsx.load(en.body as Buffer);
+      await wbEn.xlsx.load(en.body as unknown as ArrayBuffer);
       expect(wbEn.worksheets[0]!.views[0]?.rightToLeft ?? false).toBe(false);
 
       await request(server()).get('/imports/templates/ITEMS.xlsx').set(auth(a.token)).expect(403);

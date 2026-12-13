@@ -163,7 +163,7 @@ describe('platform full export (D-053)', () => {
     expect(res.headers['cache-control']).toBe('no-store');
 
     const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(res.body as Buffer);
+    await wb.xlsx.load(res.body as unknown as ArrayBuffer);
     expect(wb.worksheets.map((ws) => ws.name)).toEqual(EXPECTED_SHEETS);
     expect(FULL_EXPORT_SHEETS.map((s) => s.name)).toEqual(EXPECTED_SHEETS);
 
@@ -270,7 +270,7 @@ describe('platform full export (D-053)', () => {
     await cancelAndRequest();
     const res = await exportCall().expect(200);
     const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(res.body as Buffer);
+    await wb.xlsx.load(res.body as unknown as ArrayBuffer);
     const movements = wb.getWorksheet('Movements')!;
     expect(movements.actualRowCount - 1).toBe(await ctx.owner.movement.count({ where: { companyId } }));
     expect(movements.actualRowCount - 1).toBe(2_501);
