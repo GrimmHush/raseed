@@ -97,6 +97,14 @@ describe('Transfers list', () => {
     expect(screen.getByTestId('search')).toHaveTextContent(/^$/);
   });
 
+  // The installed app's manifest shortcut (M13).
+  it('?tab=incoming opens a company-wide role on Incoming', async () => {
+    const mock = open('MANAGEMENT', { '/transfers?direction=incoming': page(row()), '/transfers': page() }, '/transfers?tab=incoming');
+    expect(await screen.findByText('In transit', BADGE)).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Incoming' })).toHaveAttribute('aria-selected', 'true');
+    expect(callsTo(mock, '/transfers?direction=incoming')).toHaveLength(1);
+  });
+
   it('a scoped role gets the status filter on its direction tab, and choosing one writes the address', async () => {
     const mock = open('STOREKEEPER', {
       '/transfers?direction=incoming': page(row({ status: 'RECEIVED' })),

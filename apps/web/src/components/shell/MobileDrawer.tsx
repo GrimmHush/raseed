@@ -40,7 +40,7 @@ export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => 
       className="m-0 ms-0 me-auto h-dvh max-h-none w-72 max-w-[85vw] overflow-y-auto bg-brand-gradient p-0 text-white shadow-raised backdrop:bg-slate-900/50 lg:hidden"
     >
       {open && (
-        <div className="flex min-h-full flex-col gap-6 p-4">
+        <div className="flex min-h-full flex-col gap-6 p-4 pt-[calc(1rem+env(safe-area-inset-top))]">
           <div className="flex items-center gap-3 px-1">
             <BrandMark />
             <div className="min-w-0">

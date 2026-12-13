@@ -58,6 +58,7 @@ export const pwaOptions: Partial<VitePWAOptions> = {
     navigateFallback: 'index.html',
     navigateFallbackDenylist: [/^\/api\//, /^\/\.well-known\//],
     sourcemap: false,
+    cleanupOutdatedCaches: true,
     // guide/**: the import guide's screenshots (about 1.1 MB) belong to an online screen and are never precached (R5).
     globIgnores: ['**/node_modules/**/*', 'stats.html', 'guide/**'],
     // woff2 (M12): the trimmed Latin and Arabic font files, so the offline UI renders in its own typeface.
@@ -75,6 +76,11 @@ export const pwaOptions: Partial<VitePWAOptions> = {
     display: 'standalone',
     background_color: '#ffffff',
     theme_color: '#0f766e',
+    // English only: a static manifest has one language (known limit).
+    shortcuts: [
+      { name: 'Record a movement', url: '/movements/new', icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }] },
+      { name: 'Incoming transfers', url: '/transfers?tab=incoming', icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }] },
+    ],
     icons: [
       { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
       { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
@@ -114,7 +120,8 @@ export default defineConfig({
   },
   // M7: the production bundle ships no source maps (they would publish the source). 'hidden' writes no
   // sourceMappingURL comment, and the maps are deleted after upload.
-  build: { sourcemap: uploadMaps ? 'hidden' : false },
+  // M13 (ruling M13-d): the browser floor. Object.hasOwn alone needs Safari 15.4.
+  build: { sourcemap: uploadMaps ? 'hidden' : false, target: ['chrome92', 'edge92', 'firefox90', 'safari15.4', 'ios15.4'] },
   server: {
     port: 5173,
     // Proxying in dev keeps the API same-origin, so the httpOnly refresh
