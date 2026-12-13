@@ -309,6 +309,11 @@ export const NO_BODY_IDS = new Set([
   'POST /auth/logout',
   'POST /me/verification-email',
   'PATCH /me/locale',
+  // M14 (D-110): the user's own two-step sign-in; codes and a password, no ids.
+  'POST /me/mfa/enroll/start',
+  'POST /me/mfa/enroll/confirm',
+  'POST /me/mfa/disable',
+  'POST /me/mfa/recovery-codes',
   'PATCH /company',
   'POST /projects',
   'PATCH /projects/:id',
