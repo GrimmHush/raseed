@@ -10,6 +10,7 @@ import { readReference } from './reference';
 import { saveSnapshot, settled } from './session';
 import { db } from './db';
 import { SYNC_INTERVAL_MS } from './sync';
+import { readInstall, resetInstallStore } from '../pwa/installStore';
 
 const session = {
   accessToken: 'tok',
@@ -59,6 +60,35 @@ describe('OfflineProvider (D-046)', () => {
     stubApi({ '/auth/refresh': reply(200, session), '/sync/reference': reply(200, snapshot) });
     renderProviders();
     await waitFor(async () => expect(await readReference('u1')).not.toBeNull());
+  });
+
+  describe('the install prompt engagement (M13-g)', () => {
+    beforeEach(() => {
+      vi.stubGlobal('navigator', { ...navigator, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/604.1', standalone: false });
+      resetInstallStore();
+    });
+
+    it('a sync that applied a command makes the prompt visible', async () => {
+      await enqueueCommand({ type: 'ISSUE', payload: { qty: '1' }, userId: 'u1', userName: 'Saif', deviceId: 'd' });
+      stubApi({
+        '/auth/refresh': reply(200, session),
+        '/sync/reference': reply(200, snapshot),
+        '/sync/commands': (init) => {
+          const { commands } = JSON.parse(init.body as string) as { commands: { id: string }[] };
+          return reply(200, { results: commands.map((c) => ({ id: c.id, status: 'APPLIED', resultId: 'm' })) });
+        },
+      });
+      renderProviders();
+      await waitFor(() => expect(readInstall().visible).toBe(true));
+    });
+
+    it('signing in and reading the reference, with nothing to send, does not', async () => {
+      const fetch = stubApi({ '/auth/refresh': reply(200, session), '/sync/reference': reply(200, snapshot) });
+      renderProviders();
+      await waitFor(() => expect(callsTo(fetch, '/sync/reference').length).toBeGreaterThan(0));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(readInstall().visible).toBe(false);
+    });
   });
 
   it('a SESSION_REPLACED on sync ends the session through authedFetch, keeps the outbox and sends nothing more', async () => {

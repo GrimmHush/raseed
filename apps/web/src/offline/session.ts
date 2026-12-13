@@ -1,5 +1,6 @@
 import type { Session } from '../auth/AuthProvider';
 import { db } from './db';
+import { clearEngaged } from '../pwa/installStore';
 import { clearLocalUserState } from './localUserState';
 import { clearSearchMemo } from './search';
 
@@ -79,6 +80,7 @@ export async function readSnapshot(): Promise<SessionSnapshot | null> {
 export function clearSessionData(): Promise<void> {
   clearSearchMemo();
   clearLocalUserState();
+  clearEngaged(); // the next user on this page needs a save or sync of their own (M13-g)
   return enqueue(() => db.transaction('rw', db.session, db.reference, async () => {
     await db.session.delete(SNAPSHOT);
     await db.reference.clear();
