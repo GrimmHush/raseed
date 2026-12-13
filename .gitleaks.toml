@@ -9,31 +9,32 @@ title = "raseed gitleaks config"
 [extend]
 useDefault = true
 
-# PLATFORM_MFA_KEY: the fixed dev/test value (base64 of 32 bytes), documented as "NOT a secret" in both example
+# PLATFORM_MFA_KEY and (M14, D-110) TENANT_MFA_KEY: the fixed dev/test values (base64 of 32 bytes, each decoding to
+# text containing "dev-only", which the production boot guard refuses), documented as "NOT a secret" in both example
 # files. Production sets its own.
 [[allowlists]]
-description = "PLATFORM_MFA_KEY dev/test placeholder in .env.example"
+description = "PLATFORM_MFA_KEY and TENANT_MFA_KEY dev/test placeholders in .env.example"
 condition = "AND"
 targetRules = ["generic-api-key"]
 paths = ['''^\.env\.example$''']
 regexTarget = "line"
-regexes = ['''PLATFORM_MFA_KEY''']
+regexes = ['''(PLATFORM|TENANT)_MFA_KEY''']
 
 [[allowlists]]
-description = "PLATFORM_MFA_KEY dev/test placeholder in .env.test.example"
+description = "PLATFORM_MFA_KEY and TENANT_MFA_KEY dev/test placeholders in .env.test.example"
 condition = "AND"
 targetRules = ["generic-api-key"]
 paths = ['''^\.env\.test\.example$''']
 regexTarget = "line"
-regexes = ['''PLATFORM_MFA_KEY''']
+regexes = ['''(PLATFORM|TENANT)_MFA_KEY''']
 
 [[allowlists]]
-description = "PLATFORM_MFA_KEY CI test value (two occurrences)"
+description = "PLATFORM_MFA_KEY and TENANT_MFA_KEY CI test values (two occurrences each)"
 condition = "AND"
 targetRules = ["generic-api-key"]
 paths = ['''^\.github/workflows/ci\.yml$''']
 regexTarget = "line"
-regexes = ['''PLATFORM_MFA_KEY''']
+regexes = ['''(PLATFORM|TENANT)_MFA_KEY''']
 
 [[allowlists]]
 description = "boot-guard spec: PLATFORM_MFA_KEY test value"

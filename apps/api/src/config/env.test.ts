@@ -152,6 +152,7 @@ describe('parseEnv', () => {
           PAYMENT_PROVIDER: 'paystack',
           PAYSTACK_SECRET_KEY: 'sk_live_x',
           PLATFORM_MFA_KEY: Buffer.alloc(32, 7).toString('base64'),
+          TENANT_MFA_KEY: Buffer.alloc(32, 9).toString('base64'),
         }).NODE_ENV,
       ).toBe('production');
     });
@@ -210,6 +211,7 @@ describe('parseEnv', () => {
       CORS_ORIGINS: 'https://app.raseed.example',
       PUBLIC_WEB_URL: 'https://app.raseed.example',
       PLATFORM_MFA_KEY: Buffer.alloc(32, 7).toString('base64'),
+      TENANT_MFA_KEY: Buffer.alloc(32, 9).toString('base64'),
     };
 
     it('M10: requires PLATFORM_MFA_KEY in production, as base64 of exactly 32 bytes', () => {
@@ -227,8 +229,35 @@ describe('parseEnv', () => {
       expect(parseEnv({ ...base, NODE_ENV: 'test', PLATFORM_MFA_KEY: devKey }).PLATFORM_MFA_KEY).toBe(devKey);
     });
 
+    it('M14 (D-110): requires TENANT_MFA_KEY in production, as base64 of exactly 32 bytes', () => {
+      expect(() => parseEnv({ ...prod, TENANT_MFA_KEY: undefined })).toThrow(/TENANT_MFA_KEY: required in production/);
+      expect(() => parseEnv({ ...prod, TENANT_MFA_KEY: '' })).toThrow(/TENANT_MFA_KEY: required in production/);
+      expect(() => parseEnv({ ...prod, TENANT_MFA_KEY: Buffer.alloc(16).toString('base64') })).toThrow(/TENANT_MFA_KEY: must be base64 of exactly 32 bytes/);
+      expect(() => parseEnv({ ...prod, TENANT_MFA_KEY: 'not base64 at all!' })).toThrow(/TENANT_MFA_KEY: must be base64/);
+      expect(parseEnv(prod).TENANT_MFA_KEY).toBe(prod.TENANT_MFA_KEY);
+    });
+
+    it('M14 (D-110): refuses the published dev TENANT_MFA_KEY in production, and a tenant key equal to the platform key', () => {
+      const devKey = Buffer.from('raseed-dev-only-tenant-mfa-key-0').toString('base64');
+      expect(() => parseEnv({ ...prod, TENANT_MFA_KEY: devKey })).toThrow(/TENANT_MFA_KEY: .*dev-only/);
+      expect(parseEnv({ ...base, NODE_ENV: 'test', TENANT_MFA_KEY: devKey }).TENANT_MFA_KEY).toBe(devKey);
+      expect(() => parseEnv({ ...prod, TENANT_MFA_KEY: prod.PLATFORM_MFA_KEY })).toThrow(/TENANT_MFA_KEY: must differ from PLATFORM_MFA_KEY/);
+    });
+
+    it('M14 (D-110): TENANT_MFA_KEY_PREVIOUS is optional, held to the same form in production, and must differ from the current key', () => {
+      expect(parseEnv(prod).TENANT_MFA_KEY_PREVIOUS).toBeUndefined();
+      const previous = Buffer.alloc(32, 3).toString('base64');
+      expect(parseEnv({ ...prod, TENANT_MFA_KEY_PREVIOUS: previous }).TENANT_MFA_KEY_PREVIOUS).toBe(previous);
+      expect(() => parseEnv({ ...prod, TENANT_MFA_KEY_PREVIOUS: Buffer.alloc(8).toString('base64') })).toThrow(/TENANT_MFA_KEY_PREVIOUS: must be base64/);
+      expect(() => parseEnv({ ...prod, TENANT_MFA_KEY_PREVIOUS: prod.TENANT_MFA_KEY })).toThrow(/TENANT_MFA_KEY_PREVIOUS/);
+      expect(() => parseEnv({ ...base, NODE_ENV: 'test', TENANT_MFA_KEY: previous, TENANT_MFA_KEY_PREVIOUS: previous })).toThrow(
+        /TENANT_MFA_KEY_PREVIOUS/,
+      );
+    });
+
     it('M10: outside production PLATFORM_MFA_KEY is optional', () => {
       expect(parseEnv(base).PLATFORM_MFA_KEY).toBeUndefined();
+      expect(parseEnv(base).TENANT_MFA_KEY).toBeUndefined();
       expect(parseEnv({ ...base, NODE_ENV: 'test', PLATFORM_MFA_KEY: '' }).PLATFORM_MFA_KEY).toBeUndefined();
     });
 

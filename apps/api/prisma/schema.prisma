@@ -149,6 +149,7 @@ model Company {
   importJobs              ImportJob[]
   passwordResetTokens     PasswordResetToken[]
   emailVerificationTokens EmailVerificationToken[]
+  userMfa                 UserMfa[]
   syncCommands            SyncCommand[]
   invoices                Invoice[]
   payments                Payment[]
@@ -274,6 +275,10 @@ model User {
   /// the M11 backfill (every user that had an email then). Null: never proven. Only the signup owner's
   /// verification changes anything (it restores the 7-day trial); for anyone else it is a fact, not a gate.
   emailVerifiedAt    DateTime? @db.Timestamptz
+  /// M14 (O1, D-110): the user has a confirmed authenticator, so the password step answers 401 MFA_REQUIRED
+  /// instead of a session. Kept on users because login runs as raseed_auth, which may not read user_mfa (the
+  /// secret's table). Set and cleared in the same transaction as the user_mfa row it mirrors.
+  mfaEnabled         Boolean   @default(false)
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
@@ -293,6 +298,7 @@ model User {
   paymentsRecorded        Payment[]                @relation("PaymentRecordedBy")
   passwordResetTokens     PasswordResetToken[]
   emailVerificationTokens EmailVerificationToken[]
+  mfa                     UserMfa?
 
   @@unique([companyId, id])
   @@index([companyId, active])
@@ -1002,6 +1008,31 @@ model EmailVerificationToken {
 
   @@index([companyId, userId])
   @@map("email_verification_tokens")
+}
+
+/// M14 (O1, Ruling M14-g, D-110): a tenant user's authenticator. One row per user, from the first enrol/start.
+/// The secrets are AES-256-GCM under TENANT_MFA_KEY in the keyed `v2.<kid>.…` form (src/common/mfa/mfa-crypto.ts),
+/// bound to the user id. `totpPendingEnc` is an enrolment in progress, promoted to `totpSecretEnc` by a good code;
+/// `users."mfaEnabled"` mirrors `totpEnabledAt IS NOT NULL` for the password step. Tenant RLS; raseed_app only.
+/// raseed_auth (the pre-authentication role) holds nothing here, so the secret is out of its reach.
+model UserMfa {
+  userId             String    @id @db.Uuid
+  companyId          String    @db.Uuid
+  totpSecretEnc      String?
+  totpPendingEnc     String?
+  totpEnabledAt      DateTime? @db.Timestamptz(3)
+  /// The last accepted 30-second step: a code at or before it is refused (replay).
+  totpLastStep       BigInt?
+  /// sha256 hex of each unspent recovery code.
+  recoveryCodeHashes String[]  @default([])
+  createdAt          DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(3)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [companyId, userId], references: [companyId, id], onDelete: Cascade)
+
+  @@unique([companyId, userId])
+  @@map("user_mfa")
 }
 
 /// M10 (gap 8, D-085, Rulings M10-e and M10-h): one rate-limit counter, shared by every API instance.
