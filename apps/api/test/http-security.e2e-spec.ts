@@ -21,6 +21,20 @@ describe('HTTP security controls (helmet, CORS allowlist)', () => {
     expect(res.headers['x-powered-by']).toBeUndefined();
   });
 
+  // M13-a: an API response is never cached by a browser or an intermediary, and carries no ETag (so no 304 revalidation).
+  it('authenticated API responses are Cache-Control: no-store and carry no ETag', async () => {
+    const signup = await request(app.getHttpServer())
+      .post('/auth/signup')
+      .send({ companyName: 'No Store Co', name: 'Founder', email: `nostore-${Date.now()}@example.com`, password: 'correct horse battery', locale: 'en' })
+      .expect(201);
+    const me = await request(app.getHttpServer()).get('/me').set('Authorization', `Bearer ${signup.body.accessToken}`).expect(200);
+    const plans = await request(app.getHttpServer()).get('/public/plans').expect(200);
+    for (const res of [me, plans]) {
+      expect(res.headers['cache-control']).toBe('no-store');
+      expect(res.headers['etag']).toBeUndefined();
+    }
+  });
+
   it('allows a listed origin, with credentials', async () => {
     const res = await request(app.getHttpServer()).get('/health').set('Origin', allowed());
     expect(res.headers['access-control-allow-origin']).toBe(allowed());

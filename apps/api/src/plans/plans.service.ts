@@ -44,6 +44,25 @@ export function planLineKey(itemId: string, block: string | null | undefined, el
 }
 
 /** A line's figures as plan vs actual reports them: `actual = issued − returned` (D-026). */
+/** One `vsActual` row from an actuals row. */
+function toVsActualRow(r: ActualRow) {
+  const { planned, issued, returned, actual } = figures(r);
+  return {
+    planLineId: r.planLineId,
+    item: { id: r.itemId, code: r.code, nameEn: r.nameEn, nameAr: r.nameAr, unit: r.unit },
+    block: r.block,
+    element: r.element,
+    planned: planned.toString(),
+    issued: issued.toString(),
+    returned: returned.toString(),
+    actual: actual.toString(),
+    remaining: planned.minus(actual).toString(),
+    // plan_lines_planned_positive: planned is never zero.
+    pctUsed: actual.div(planned).times(100).toFixed(1),
+    overrun: actual.greaterThan(planned),
+  };
+}
+
 function figures(r: ActualRow) {
   const planned = dec(r.planned.toString());
   const issued = dec(r.issued.toString());
@@ -181,25 +200,18 @@ export class PlansService {
   async vsActual(projectId: string) {
     await this.assertReadable(projectId);
     const rows = await this.actuals(projectId);
-    return {
-      rows: rows.map((r) => {
-        const { planned, issued, returned, actual } = figures(r);
-        return {
-          planLineId: r.planLineId,
-          item: { id: r.itemId, code: r.code, nameEn: r.nameEn, nameAr: r.nameAr, unit: r.unit },
-          block: r.block,
-          element: r.element,
-          planned: planned.toString(),
-          issued: issued.toString(),
-          returned: returned.toString(),
-          actual: actual.toString(),
-          remaining: planned.minus(actual).toString(),
-          // plan_lines_planned_positive: planned is never zero.
-          pctUsed: actual.div(planned).times(100).toFixed(1),
-          overrun: actual.greaterThan(planned),
-        };
-      }),
-    };
+    return { rows: rows.map(toVsActualRow) };
+  }
+
+  /**
+   * `vsActual` for every project the caller may read, from ONE actuals query (the plan-vs-actual
+   * report, M13). Each row is `vsActual`'s row plus its `projectId`; order is the query's
+   * (project, item code, block, element, line), which the report re-sorts. `scopeFilter` refuses a
+   * scoped user without a home project and narrows a scoped one to it, as the per-project access check did.
+   */
+  async vsActualAllProjects() {
+    const rows = await this.actuals(this.projects.scopeFilter().projectId);
+    return rows.map((r) => ({ projectId: r.projectId, ...toVsActualRow(r) }));
   }
 
   /**

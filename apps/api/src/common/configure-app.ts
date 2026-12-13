@@ -24,6 +24,18 @@ export const WEBHOOK_BODY_LIMIT = '100kb';
 
 export function configureApp(app: INestApplication): void {
   app.use(helmet());
+  // M13: an API response is never cached and carries no ETag (Express's default weak ETag would invite
+  // revalidation of per-user data). A handler that sets its own Cache-Control (the downloads: no-store) keeps it;
+  // the check runs as headers are written, after the handler.
+  (app.getHttpAdapter().getInstance() as { set: (key: string, value: unknown) => void }).set('etag', false);
+  app.use(function noStoreByDefault(_req: unknown, res: { getHeader(n: string): unknown; setHeader(n: string, v: string): void; writeHead: (...a: unknown[]) => unknown }, next: () => void) {
+    const writeHead = res.writeHead.bind(res);
+    res.writeHead = (...args: unknown[]) => {
+      if (res.getHeader('Cache-Control') === undefined) res.setHeader('Cache-Control', 'no-store');
+      return writeHead(...args);
+    };
+    next();
+  });
   app.use(cookieParser());
   // D-044: POST /sync/commands alone reads JSON bodies up to 2 MB; every other route keeps Nest's 100 KB
   // default. Registered before app.init(), so it runs before Nest's own parser, which then sees the body
