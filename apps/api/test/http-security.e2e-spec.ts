@@ -28,10 +28,20 @@ describe('HTTP security controls (helmet, CORS allowlist)', () => {
   });
   afterAll(async () => ctx.close());
 
-  it('sets helmet security headers on a response', async () => {
-    const res = await request(app.getHttpServer()).get('/health');
+  // M14-k (audit-10 item 20): exact values, on a success, a 404 and an auth error alike. The API serves JSON and
+  // attachments only, so its CSP allows nothing, and no page anywhere may frame an API response.
+  it.each([
+    ['a 200', '/health', 200],
+    ['a 404', '/no-such-route', 404],
+    ['a 401', '/me', 401],
+  ])('sets the helmet security headers, exactly, on %s', async (_label, path, status) => {
+    const res = await request(app.getHttpServer()).get(path);
+    expect(res.status).toBe(status);
+    expect(res.headers['x-frame-options']).toBe('DENY');
+    expect(res.headers['content-security-policy']).toBe("default-src 'none';base-uri 'none';form-action 'none';frame-ancestors 'none'");
+    expect(res.headers['strict-transport-security']).toBe('max-age=31536000; includeSubDomains');
     expect(res.headers['x-content-type-options']).toBe('nosniff');
-    expect(res.headers['x-frame-options']).toBeDefined();
+    expect(res.headers['referrer-policy']).toBe('no-referrer');
     expect(res.headers['x-powered-by']).toBeUndefined();
   });
 

@@ -71,6 +71,8 @@ describe('BrowserPool (D-033)', () => {
     const fake = fakeBrowser(async () => {});
     const { pool } = poolWith(fake.browser);
     await pool.render(html, { landscape: false, companyId: 'co-a' });
+    // The route is one of two network guards; the offline context is the other (test/pdf-ssrf.e2e-spec.ts).
+    expect(fake.raw.newContext).toHaveBeenCalledWith({ javaScriptEnabled: false, offline: true });
     const handler = fake.routes[0]!;
     const route = (url: string) => {
       const r = { request: () => ({ url: () => url }), abort: jest.fn(async () => {}), continue: jest.fn(async () => {}) };

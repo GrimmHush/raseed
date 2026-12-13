@@ -268,6 +268,17 @@ and "What is deferred" sections.
   - Every string needs en and ar text, with Western digits.
   - Arabic plurals take six forms.
   - CSS uses logical properties only. `pnpm lint:rtl` enforces this, and `pnpm lint` includes it.
+- **A new dependency is reviewed before it is added** (M14, audit-10 item 34). Check, and say in
+  the commit or the review brief:
+  - is it maintained (recent releases, open issues answered) and widely used (weekly downloads);
+  - does it run an install script (`preinstall`, `install`, `postinstall`, or a `binding.gyp`);
+  - is its licence compatible;
+  - would a few lines of our own do instead.
+  Pin it exactly. Install scripts run only for the packages in the root `package.json`
+  `pnpm.onlyBuiltDependencies`; a new one that needs its script goes on that list only after
+  this review. The PDF Chromium moves with `playwright-core`: bump it, the root
+  `@playwright/test` and the `npx -y playwright-core@…` line in `apps/api/Dockerfile` together
+  (`apps/api/test/playwright-version.test.ts` fails otherwise).
 - **Business rules live in API services.** The UI may warn early, but the server decides.
 - **Days are company-zone calendar days** (D-024).
 - **Single active device per user:** an API login for a user ends that user's browser session.

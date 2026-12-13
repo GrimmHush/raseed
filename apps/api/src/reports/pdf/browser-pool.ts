@@ -82,9 +82,9 @@ interface RenderState {
  * company's own second render behind its first, but no longer than `queueTimeoutMs()`: a request
  * that cannot get a slot in time leaves the queue with 503 EXPORT_FAILED. A free slot goes to the
  * longest-waiting request whose company is under its share, so another company is never stuck
- * behind it. Every render gets a fresh context and page, with JavaScript off and every request
- * that is not a `data:` URL aborted, and the context is closed whatever happens. A render that throws
- * or outlives `timeoutMs()` is refused with 503 EXPORT_FAILED.
+ * behind it. Every render gets a fresh context and page, with JavaScript off, the context offline
+ * and every request that is not a `data:` URL aborted, and the context is closed whatever happens.
+ * A render that throws or outlives `timeoutMs()` is refused with 503 EXPORT_FAILED.
  *
  * A hung Chromium never stalls exports: the context close is cut off after `closeTimeoutMs()`, and
  * after a render timeout or a close timeout the browser is discarded (a bounded `close()`, then
@@ -165,7 +165,9 @@ export class BrowserPool implements OnModuleDestroy {
   private async print(html: string, opts: { landscape: boolean }, state: RenderState): Promise<Buffer> {
     state.launching = this.shared();
     const browser = await state.launching;
-    const context = await browser.newContext({ javaScriptEnabled: false });
+    // Offline AND the route below (M14 Task 11, pdf-ssrf.e2e-spec.ts): Chromium sends a `<link rel=prefetch>`
+    // without passing it to page.route, and offline alone still lets an <iframe>, <object> or <embed> load.
+    const context = await browser.newContext({ javaScriptEnabled: false, offline: true });
     if (state.abandoned) {
       void within(context.close(), this.limits.closeTimeoutMs());
       throw new Error('PDF render abandoned');
