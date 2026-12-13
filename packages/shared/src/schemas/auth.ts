@@ -105,3 +105,59 @@ export interface VerifyEmailResult {
 export interface ResetPasswordResult {
   temporaryPassword: string;
 }
+
+// ---- M14 (O1, Ruling M14-g, D-110): optional two-step sign-in (TOTP) for tenant users ----
+
+/**
+ * The challenge token's lifetime, in seconds. `POST /auth/login` for an enrolled user answers 401
+ * `{ code: 'MFA_REQUIRED', details: { mfaToken } }` (a non-2xx, so an old client fails closed); the code then goes to
+ * `POST /auth/mfa/verify` within this time, once.
+ */
+export const MFA_TOKEN_TTL_SECONDS = 300;
+
+/** `details` of the 401 MFA_REQUIRED that the password step answers for an enrolled user. */
+export const mfaRequiredDetailsSchema = z.object({ mfaToken: z.string() }).strict();
+export type MfaRequiredDetails = z.infer<typeof mfaRequiredDetailsSchema>;
+
+const mfaTokenField = z.string().min(1).max(2048);
+/** Six digits; spaces a user may type between the groups are dropped. */
+export const totpCodeField = z
+  .string()
+  .max(16)
+  .transform((v) => v.replace(/\s/g, ''))
+  .pipe(z.string().regex(/^\d{6}$/));
+/** A recovery code as printed (`xxxxx-xxxxx`); case, hyphens and spaces are ignored when it is checked. */
+export const recoveryCodeField = z.string().trim().min(1).max(32);
+
+/** `POST /auth/mfa/verify`: the challenge token and exactly one of a code and a recovery code. */
+export const mfaVerifySchema = z
+  .object({ mfaToken: mfaTokenField, code: totpCodeField.optional(), recoveryCode: recoveryCodeField.optional() })
+  .strict()
+  .refine((v) => (v.code === undefined) !== (v.recoveryCode === undefined), {
+    message: 'Send exactly one of code and recoveryCode',
+    path: ['code'],
+  });
+export type MfaVerifyInput = z.infer<typeof mfaVerifySchema>;
+
+/** `POST /me/mfa/enroll/start` → the new secret, for the QR code (`otpauthUri`) and for typing in (`secret`, base32). */
+export interface MfaEnrollStartResult {
+  secret: string;
+  otpauthUri: string;
+}
+
+/** `POST /me/mfa/enroll/confirm`: the first code from the authenticator. */
+export const mfaEnrollConfirmSchema = z.object({ code: totpCodeField }).strict();
+export type MfaEnrollConfirmInput = z.infer<typeof mfaEnrollConfirmSchema>;
+
+/** `POST /me/mfa/disable`: the current password and a current code, both. */
+export const mfaDisableSchema = z.object({ currentPassword: z.string().min(1).max(128), code: totpCodeField }).strict();
+export type MfaDisableInput = z.infer<typeof mfaDisableSchema>;
+
+/** `POST /me/mfa/recovery-codes`: a current code; the earlier recovery codes stop working. */
+export const mfaRecoveryCodesSchema = z.object({ code: totpCodeField }).strict();
+export type MfaRecoveryCodesInput = z.infer<typeof mfaRecoveryCodesSchema>;
+
+/** `enroll/confirm` and `recovery-codes`: ten single-use codes, shown this once and never again. */
+export interface MfaRecoveryCodesResult {
+  recoveryCodes: string[];
+}

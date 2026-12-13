@@ -1,5 +1,5 @@
 import { JwtService } from '@nestjs/jwt';
-import { TOKEN_AUDIENCE, TOKEN_ISSUER, TokenService } from './token.service';
+import { MFA_TOKEN_AUDIENCE, TOKEN_AUDIENCE, TOKEN_ISSUER, TokenService } from './token.service';
 
 const env = {
   JWT_ACCESS_SECRET: 'a'.repeat(32),
@@ -137,5 +137,49 @@ describe('TokenService', () => {
     const old = signRawRefresh({ iss: undefined, aud: undefined });
     expect(new JwtService().decode(old)).not.toHaveProperty('aud');
     expect(service.verifyRefresh(old)).toMatchObject(refreshInput);
+  });
+
+  describe('MFA challenge (M14, D-110)', () => {
+    const challenge = { sub: 'user-1', cid: 'company-1', sv: 3, did: 'device-1' };
+
+    it('round-trips, with typ mfa, the MFA audience and the issuer', () => {
+      const token = service.signMfa(challenge);
+      expect(service.verifyMfa(token)).toEqual(challenge);
+      expect(new JwtService().decode(token)).toMatchObject({ typ: 'mfa', aud: MFA_TOKEN_AUDIENCE, iss: TOKEN_ISSUER });
+    });
+
+    it('lives five minutes', () => {
+      const claims = new JwtService().decode(service.signMfa(challenge)) as { iat: number; exp: number };
+      expect(claims.exp - claims.iat).toBe(300);
+    });
+
+    it('is not an access token, and an access token or a refresh token is not a challenge', () => {
+      expect(() => service.verifyAccess(service.signMfa(challenge))).toThrow();
+      expect(() => service.verifyMfa(service.signAccess(payload))).toThrow();
+      expect(() => service.verifyMfa(service.signRefresh(refreshInput))).toThrow();
+    });
+
+    it('refuses typ mfa under the access audience, and the MFA audience without typ mfa', () => {
+      const jwt = new JwtService();
+      const sign = (claims: object, audience: string) =>
+        jwt.sign({ ...challenge, ...claims }, { secret: env.JWT_ACCESS_SECRET, issuer: TOKEN_ISSUER, audience, expiresIn: 60 });
+      expect(() => service.verifyMfa(sign({ typ: 'mfa' }, TOKEN_AUDIENCE))).toThrow();
+      expect(() => service.verifyMfa(sign({ typ: 'access' }, MFA_TOKEN_AUDIENCE))).toThrow(/typ/);
+      expect(() => service.verifyAccess(sign({ typ: 'mfa' }, TOKEN_AUDIENCE))).toThrow(/typ/);
+    });
+
+    it('refuses an expired challenge and malformed claims', () => {
+      const jwt = new JwtService();
+      const expired = jwt.sign(
+        { ...challenge, typ: 'mfa', iat: Math.floor(Date.now() / 1000) - 600, exp: Math.floor(Date.now() / 1000) - 300 },
+        { secret: env.JWT_ACCESS_SECRET, issuer: TOKEN_ISSUER, audience: MFA_TOKEN_AUDIENCE },
+      );
+      expect(() => service.verifyMfa(expired)).toThrow(/expired/);
+      const malformed = jwt.sign(
+        { ...challenge, sv: '3', typ: 'mfa' },
+        { secret: env.JWT_ACCESS_SECRET, issuer: TOKEN_ISSUER, audience: MFA_TOKEN_AUDIENCE, expiresIn: 60 },
+      );
+      expect(() => service.verifyMfa(malformed)).toThrow(/malformed/);
+    });
   });
 });

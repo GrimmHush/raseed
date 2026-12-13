@@ -5,6 +5,7 @@ import {
   changePasswordSchema,
   forgotPasswordSchema,
   loginSchema,
+  mfaVerifySchema,
   resetPasswordSchema,
   Role,
   signupSchema,
@@ -12,6 +13,7 @@ import {
   type ChangePasswordInput,
   type ForgotPasswordInput,
   type LoginInput,
+  type MfaVerifyInput,
   type ResetPasswordInput,
   type SignupInput,
   type VerifyEmailInput,
@@ -23,7 +25,7 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { getEnv } from '../config/env';
 import { TenantSessionCheck } from '../tenancy/tenant-session-check';
 import { ManualTenantTransaction } from '../tenancy/transaction-timeout.decorator';
-import { AuthService, type AuthResult } from './auth.service';
+import { AuthService, type AuthResult, type MfaVerifyResult } from './auth.service';
 import { LOGIN_THROTTLER, SIGNUP_THROTTLER, skipAllBut, VERIFY_THROTTLER } from './auth.throttle';
 import { AllowWhenPasswordChangeRequired } from './decorators/allow-when-password-change-required.decorator';
 import { CurrentUser } from './decorators/current-user.decorator';
@@ -73,6 +75,34 @@ export class AuthController {
     const result = await this.auth.login(body, { ip: req.ip, requestId: req.requestId, userAgent: req.header('user-agent') });
     this.setRefreshCookie(res, result.refreshToken);
     return this.publicPart(result);
+  }
+
+  /**
+   * M14 (O1, Ruling M14-g, D-110): the second sign-in step for a user with two-step sign-in on. The body is the
+   * challenge from login's 401 MFA_REQUIRED and exactly one of a code and a recovery code. Answers exactly what login
+   * answers (and sets the same refresh cookie), plus `recoveryCodesRemaining` after a recovery code.
+   *
+   * - @Public (no session exists yet), throttled on the `login` bucket like login: every attempt here is a guess.
+   * - D-108: it sets the refresh cookie, so a request from another site is refused (403 CSRF_REJECTED) as on refresh
+   *   and logout. A cross-site form could otherwise finish a victim's half-done sign-in into the attacker's account
+   *   (login CSRF) once it held a challenge; the check costs a same-origin client nothing.
+   */
+  @Public()
+  @Post('mfa/verify')
+  @HttpCode(200)
+  @UseGuards(ThrottlerGuard)
+  @SkipThrottle(skipAllBut(LOGIN_THROTTLER))
+  @UsePipes(new ZodValidationPipe(mfaVerifySchema))
+  async verifyMfa(
+    @Body() body: MfaVerifyInput,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<Omit<MfaVerifyResult, 'refreshToken'>> {
+    assertSameOriginRequest(req, getEnv().CORS_ORIGINS);
+    const result = await this.auth.verifyMfa(body, { ip: req.ip, requestId: req.requestId, userAgent: req.header('user-agent') });
+    this.setRefreshCookie(res, result.refreshToken);
+    const { refreshToken: _refreshToken, ...rest } = result;
+    return rest;
   }
 
   /**

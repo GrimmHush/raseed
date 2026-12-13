@@ -333,6 +333,25 @@ describe('D-109 hardening (Task 6 fix round 1)', () => {
     expect(String(error.mock.calls[0]![0])).not.toContain('k@b.co');
   });
 
+  it('a refused-sign-in row that throws synchronously still leaves the 401 for a known account, and logs without PII (Task 7)', async () => {
+    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const prisma = {
+      unsafeCrossTenantAuth: { user: { findFirst: jest.fn().mockResolvedValue(known) } },
+      runInTenant: jest.fn().mockResolvedValue(undefined),
+    } as unknown as PrismaService;
+    const lock = { keyFor: () => 'acct:user:id:u-1', reserveAttempt: jest.fn().mockResolvedValue(undefined), clear: jest.fn() } as unknown as AccountLockService;
+    const passwords = { verify: jest.fn().mockResolvedValue(false) } as unknown as PasswordService;
+    const service = new AuthService(prisma, passwords, {} as TokenService, {} as AuditService, new Clock(), noEmail, lock, noBreach, {} as PgThrottlerStorage);
+    (service as unknown as { inBackground(w: Promise<void>): void }).inBackground = () => {
+      throw new Error('background tracking exploded for k@b.co');
+    };
+    expect(await codeOf(service.login({ identifier: 'k@b.co', password: 'wrong', deviceId: 'd' } as LoginInput))).toBe('INVALID_CREDENTIALS');
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0]![0])).toContain('USER_LOGIN_FAILED');
+    expect(String(error.mock.calls[0]![0])).toContain('u-1');
+    expect(String(error.mock.calls[0]![0])).not.toContain('k@b.co');
+  });
+
   it('shutdown waits for in-flight sign-in rows, but never longer than SHUTDOWN_DRAIN_MS', async () => {
     jest.useFakeTimers();
     const service = lockedService(noEmail);

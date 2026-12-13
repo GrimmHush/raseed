@@ -10,7 +10,7 @@ source files under `apps/web/src` (tests excluded) that name the code (`ERROR_CO
 more than show the text (highlights a field, offers a next step, keeps or drops an offline entry, signs out), and
 also the generic fallbacks (`auth/formErrors.ts`, `api/client.ts`) for the codes they fall back to.
 
-98 codes.
+102 codes.
 
 | Code | English | Arabic | Handled in |
 | --- | --- | --- | --- |
@@ -112,6 +112,10 @@ also the generic fallbacks (`auth/formErrors.ts`, `api/client.ts`) for the codes
 | `ALREADY_VERIFIED` | Your email is already verified. | تم التحقق من بريدك الإلكتروني بالفعل. | `components/VerificationBanner.tsx` |
 | `EMAIL_NOT_SET` | Your account has no email address to verify. | لا يوجد في حسابك بريد إلكتروني للتحقق منه. | `components/VerificationBanner.tsx` |
 | `CSRF_REJECTED` | This request came from another site and was refused. Open the app from its own address and try again. | رُفض هذا الطلب لأنه جاء من موقع آخر. افتح التطبيق من عنوانه الخاص وحاول مرة أخرى. | (text only) |
+| `MFA_REQUIRED` | Enter the code from your authenticator app to finish signing in. | أدخل الرمز من تطبيق المصادقة لإكمال تسجيل الدخول. | (text only) |
+| `MFA_NOT_ENROLLED` | Two-step sign-in is not set up for this account. | التحقق بخطوتين غير مُعدّ لهذا الحساب. | (text only) |
+| `MFA_ALREADY_ENROLLED` | Two-step sign-in is already on. Turn it off first to set up a new authenticator. | التحقق بخطوتين مفعّل بالفعل. أوقفه أولًا لإعداد تطبيق مصادقة جديد. | (text only) |
+| `CANNOT_RESET_OWN_MFA` | You cannot reset your own two-step sign-in. Turn it off from your account instead. | لا يمكنك إعادة تعيين التحقق بخطوتين لحسابك. أوقفه من حسابك بدلًا من ذلك. | (text only) |
 
 ## Client-side keys
 

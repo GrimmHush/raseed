@@ -23,6 +23,7 @@ const NOT_WRITE_ALLOWLIST = [
   'POST /auth/forgot-password', // M8 Task 11
   'POST /auth/reset-password', // M8 Task 11
   'POST /auth/verify-email', // M11 Task 4: the email-verification link, no session
+  'POST /auth/mfa/verify', // M14 (D-110): the second sign-in step, no session yet
   // D-049 exemptions.
   'POST /auth/logout',
   'POST /auth/change-password', // M8 Task 9: a personal credential, not company data
