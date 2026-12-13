@@ -1,9 +1,8 @@
 # M13 close-out: backend performance, devices and PWA, i18n and RTL, offline (checklists 04, 05, 06, 07)
 
-**DRAFT.** I wrote this from the plan, the SDD ledger and the task reports and reviews, so that the controller can verify it
-and add two sections that do not exist yet: "Final review and fix wave" and the final gate. Both are marked below. It
-covers branch `m13-checklists-04-07`, off master `31ee2ab` (M12 merged and released). The commits run from the plan
-(`e9744a0`) to the Task 9 fix (`59c6f3e`), plus the docs commit that adds this file. `git log --oneline
+This record covers branch `m13-checklists-04-07`, off master `31ee2ab` (M12 merged and released). The commits run from
+the plan (`e9744a0`) through the Task 9 fix (`59c6f3e`), the docs commit that adds this file (`2694ae9`), the final fix
+wave (`3821d56` to `8d4147e`) and the commit that completes this record. `git log --oneline
 31ee2ab..m13-checklists-04-07` lists them. The plan is `docs/superpowers/plans/2026-12-13-m13-checklists-04-07.md`; the
 decisions are D-101 to D-105. The audits it started from are `.superpowers/sdd/2026-12-13-m13-checklists-04-07/audit-0{4,5,6,7}.md`.
 
@@ -134,11 +133,24 @@ These are the implementers' numbers, not the controller's:
 - **Task 9** (`59c6f3e`): web 119 files and 1,541 tests; `e2e/a11y.spec.ts` 75 passed; `e2e/m8-partner-feedback.spec.ts`
   landing prices 1 passed; root `pnpm lint` and `pnpm typecheck` pass.
 
-### Gate (SHA ...)
+### Gate (SHA `8d4147e`)
 
-> **Placeholder, to be filled by the controller.** The final gate: every step of `.github/workflows/ci.yml` in order, with
-> the SHA it ran at, and the result of the root `pnpm test` against CI's `pnpm -r --workspace-concurrency=1 test` (see the
-> load flake under "Known gaps", fixed in the fix wave).
+Every step of `.github/workflows/ci.yml`, in order, at `8d4147e`; every step exited 0:
+
+- `pnpm install --frozen-lockfile`, `pnpm audit --prod --audit-level high`, `pnpm --filter @raseed/api db:generate`.
+- `pnpm lint`, `pnpm typecheck`, `lint:rtl:test`, `lint:tokens:test`, `docs:errors:test`, `test:e2e:guard`.
+- `pnpm -r --workspace-concurrency=1 test` (CI's command and the root `pnpm test` since `01da0f4`): 67 s; web 119 files
+  and 1,562 tests. An earlier run of the gate was stopped by the host for low system memory during this step; the
+  rerun passed.
+- `pnpm --filter @raseed/web test:scripts`, `pnpm --filter @raseed/shared build`.
+- `pnpm --filter @raseed/api test:e2e` (`NODE_OPTIONS=--max-old-space-size=4096`): 74 suites, 1,361 tests.
+- `pnpm --filter @raseed/api build`, `pnpm build`.
+- `pnpm test:e2e:browser`: 110 passed.
+- Docker builds: `apps/api/Dockerfile`, `apps/web/Dockerfile`, `docker/ops/Dockerfile`.
+- gitleaks v8.30.1 over the full history: 608 commits, no leaks.
+- Ports 3000, 4173 and 5173 free afterwards.
+
+The commit that completes this record changes documentation only.
 
 ## Owed to you
 
@@ -272,13 +284,26 @@ text; they say so.
 
 ## Final review and fix wave
 
-> **Placeholder, to be filled by the controller.** The final whole-branch review (`31ee2ab..HEAD`), its list of items, the
-> fix-wave commits, and what stays deferred. Task 9's review result goes here too if it is not in the ledger by then.
-> Candidates the ledger already names: the Task 5 N1 race, the `convert.test.ts` flake, the RETURNS sample row count and a
-> row-count assertion for every report.
+The final whole-branch review (`31ee2ab..2694ae9`, most capable model, with the seam table below) found six Important
+items and ten Minor ones:
 
-Fix-wave commits (the fixer's list, for the controller to verify; the report is
-`.superpowers/sdd/2026-12-13-m13-checklists-04-07/final-fix-report.md`):
+- **I1:** `Object.hasOwn` shipped below the Chrome 92 floor, with nothing guarding it.
+- **I2:** CI's parallel `pnpm -r test` went red under load (`convert.test.ts` at 31.5 s); the cause was parallel Jest and
+  Vitest, not the tests.
+- **I3:** a cold start with the API down behind the proxy (502 to 504) showed the login page, not offline mode.
+- **I4:** an older request's failure could move the evidence baseline past a newer success (the Task 5 N1 race).
+- **I5:** the docs made claims the code and the ledger contradicted.
+- **I6:** native `<dialog>` needs Firefox 98, above the planned Firefox 90 floor.
+- **M1 to M10:** CSS above the floor without a fallback, a gateway status on the mid-session refresh signing the user
+  out, the empty RETURNS sample, preference writes engaging the install prompt, two install-banner layout issues, a
+  future-dated dismissal stamp, the client-level latch with no test reset, two manifest-shortcut gaps (M8), an
+  unisolated project name, and no feedback from Try again when the refresh fails (M10).
+
+The fix wave took I1 to I6, M1 to M7 and M9. A scoped re-review (`2694ae9..8d4147e`) found every one ADDRESSED and no new
+Critical or Important breakage. Its two doc residues (checklist 06 said "~15" colon splits, and this table lacked the
+last two commits) are fixed in the commit that completes this record.
+
+Fix-wave commits (the report is `.superpowers/sdd/2026-12-13-m13-checklists-04-07/final-fix-report.md`):
 
 | Commit | Findings |
 |---|---|
@@ -287,7 +312,9 @@ Fix-wave commits (the fixer's list, for the controller to verify; the report is
 | `ebeb27e` | M5 (iOS guide outside `role="status"`, wrapping banner), M6 (future or non-numeric dismissal stamp), M9 (`seatOver` isolated) |
 | `26ec834` | M3 (a return of each kind in the samples; a row per report and language asserted) |
 | `01da0f4` | I2 (`pnpm -r --workspace-concurrency=1 test` in CI and the root script, 15 s backstop, fake timers for the 3 s ping wait) |
-| the docs commit | I5 (D-102, D-103, D-104, this file, checklists 04 to 07 and the audit counts) |
+| `6a1a0ea` | I5 (D-102, D-103, D-104, this file, checklists 04 to 07 and the audit counts) |
+| `663f5e7` | I4, I2 (the I4 race with the success during the second ping; no stall window before the manual ping advance) |
+| `8d4147e` | M4, I5 (checklist 05's install-prompt evidence names the writes that do not engage it) |
 
 Deferred (Ruling F-3): M8 and M10, under "Known gaps".
 
@@ -305,7 +332,7 @@ Deferred (Ruling F-3): M8 and M10, under "Known gaps".
 
 ## What comes next
 
-The controller's final gate and the final review, then the M13 PR. After it merges, the release is
+The M13 PR. After it merges, the release is
 `git push origin origin/master:release` (owner), with the migration `20261213100000_m13_indexes` on deploy, and the
 production role SQL from "Owed to you" run separately. Then come the next checklists: the next plan starts from 08
 (authentication and sessions). Anything that breaks the API contract bumps `CLIENT_LEVEL` (Task 6) and sets

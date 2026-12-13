@@ -14,7 +14,7 @@ Arabic (`ar`, RTL) and English (`en`, LTR), switchable per user.
 - [ ] ICU message format for plurals (Arabic has six plural forms: zero, one, two, few, many, other)
   - Done for the five audited count strings plus `assets:assign.insufficient` (`c5566d0`), with i18next suffix plurals (not ICU syntax). Two count strings are still not plurals: `auth.json` «لمدة {{days}} أيام» (the trial, four keys) and `billing downgrade.projectsCount` (close-out, known gaps).
 - [ ] Interpolation used for variables, never string concatenation
-  - Same as above: the audited sites are fixed; the ~15 colon splits and any template string `${t(x)}: ${v}` are not covered by the guard.
+  - Same as above: the audited sites are fixed; the ~18 colon splits and any template string `${t(x)}: ${v}` are not covered by the guard.
 - [x] Missing key detection in CI (both catalogs have identical key sets)
   - Evidence (`c5566d0`): `apps/web/src/locales/locales.test.ts`; its `pairs` now include `reports` and `platform` (the platform English file had carried Arabic plural forms, fixed).
 - [x] Language switcher labels each language in its own script ("English", "العربية")
