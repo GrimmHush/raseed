@@ -1,0 +1,176 @@
+import { useId, useState, type ComponentProps, type ReactNode } from 'react';
+import { ERROR_CODES } from '@raseed/shared';
+import { ApiError } from '../api/client';
+import { useErrorText } from '../auth/formErrors';
+import { Alert } from './ui/Alert';
+import { Button } from './ui/Button';
+import { Input } from './ui/Input';
+
+/**
+ * The pieces of a two-step (TOTP) screen shared by the platform console (M10 gap 7) and the tenant app (M14, O1,
+ * D-110): the code form's submit, the code and recovery-code fields, the setup key, the recovery codes shown once,
+ * and the "a recovery code was spent" notice. They carry no text of their own: each realm passes its own (the
+ * platform's lives in `platform.json`, the tenant's in `auth.json`), so neither depends on the other's namespace.
+ */
+
+/**
+ * A code form's submit: an expired step token (`MFA_TOKEN_INVALID`) sends the user back to the password, when the
+ * form has a password step to go back to; a wrong code is shown and the field is cleared for the next one; anything
+ * else (RATE_LIMITED among them) is shown and the step stays.
+ */
+export function useCodeForm(onRestart?: (message: string | null) => void) {
+  const { forError } = useErrorText();
+  const [value, setValue] = useState('');
+  const [fieldError, setFieldError] = useState<string | undefined>();
+  const [formError, setFormError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(send: () => Promise<unknown>) {
+    setFormError(null);
+    setFieldError(undefined);
+    setBusy(true);
+    try {
+      await send();
+    } catch (error) {
+      if (onRestart && error instanceof ApiError && error.code === ERROR_CODES.MFA_TOKEN_INVALID) {
+        onRestart(forError(error));
+        return;
+      }
+      if (error instanceof ApiError && error.code === ERROR_CODES.MFA_INVALID_CODE) setValue('');
+      setFormError(forError(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return { value, setValue, fieldError, setFieldError, formError, setFormError, busy, submit };
+}
+
+type WiredInput = { value: string; onChange: (v: string) => void } & Omit<ComponentProps<typeof Input>, 'value' | 'onChange'>;
+
+/** The six-digit field. `one-time-code` lets a phone offer the code from the authenticator. Field wires the rest. */
+export function CodeInput({ value, onChange, ...wired }: WiredInput) {
+  return (
+    <Input
+      autoFocus
+      {...wired}
+      name={wired.name ?? 'code'}
+      inputMode="numeric"
+      autoComplete="one-time-code"
+      maxLength={16}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      ltr
+    />
+  );
+}
+
+/** A recovery code as printed (`xxxxx-xxxxx`): Latin, so it reads left to right in Arabic too. */
+export function RecoveryCodeInput({ value, onChange, ...wired }: WiredInput) {
+  return (
+    <Input
+      autoFocus
+      {...wired}
+      name="recoveryCode"
+      autoComplete="off"
+      autoCapitalize="none"
+      spellCheck={false}
+      maxLength={32}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      ltr
+    />
+  );
+}
+
+/** "ABCDEFGH…" as "ABCD EFGH …", for typing into an authenticator by hand. */
+export const groupsOfFour = (secret: string) => secret.match(/.{1,4}/g)?.join(' ') ?? secret;
+
+/** The base32 setup key, grouped, isolated left to right inside an Arabic page. */
+export function SetupKey({ secret, label }: { secret: string; label: string }) {
+  return (
+    <dl className="space-y-1 text-center">
+      <dt className="text-sm font-semibold text-ink-muted">{label}</dt>
+      <dd>
+        <code
+          dir="ltr" // logical-css-ignore: a base32 key is direction-fixed content
+          data-testid="mfa-setup-key"
+          className="select-all break-all font-mono text-base text-slate-900">{groupsOfFour(secret)}</code>
+      </dd>
+    </dl>
+  );
+}
+
+export interface RecoveryCodesText {
+  title: string;
+  subtitle: string;
+  copy: string;
+  copied: string;
+  saved: string;
+}
+
+/**
+ * Ruling M10-c (and O1 for the tenant): the 10 single-use recovery codes, shown this once. The caller moves on only
+ * after "I have saved them". `heading` is h1 where the codes are the whole screen, lower inside a page.
+ */
+export function RecoveryCodes({ codes, onSaved, text, heading: Heading = 'h1' }: {
+  codes: string[];
+  onSaved: () => void;
+  text: RecoveryCodesText;
+  heading?: 'h1' | 'h2' | 'h3';
+}) {
+  const headingId = useId();
+  const [copied, setCopied] = useState(false);
+
+  function copy() {
+    // A browser that refuses the clipboard leaves the codes on screen to copy by hand.
+    navigator.clipboard?.writeText(codes.join('\n')).then(() => setCopied(true), () => undefined);
+  }
+
+  return (
+    <>
+      <div className="space-y-1">
+        <Heading id={headingId} className={Heading === 'h1' ? 'text-2xl font-bold text-slate-900' : 'text-lg font-semibold text-ink'}>
+          {text.title}
+        </Heading>
+        <p className="text-sm text-slate-600">{text.subtitle}</p>
+      </div>
+      <ol
+        aria-labelledby={headingId}
+        dir="ltr" // logical-css-ignore: recovery codes are direction-fixed content
+        data-testid="mfa-recovery-codes"
+        className="grid grid-cols-2 gap-2 rounded-card border border-slate-200 bg-white p-4 font-mono text-base text-slate-900">
+        {codes.map((code) => <li key={code}>{code}</li>)}
+      </ol>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="secondary" onClick={copy}>{copied ? text.copied : text.copy}</Button>
+        <Button onClick={onSaved} className="flex-1">{text.saved}</Button>
+      </div>
+    </>
+  );
+}
+
+/** At or below this many codes left, the notice advises getting new ones. */
+export const FEW_RECOVERY_CODES = 3;
+
+export interface RecoveryCodeSpentText {
+  title: string;
+  /** Already counted ("2 recovery codes are left"): plural forms are the caller's i18n call. */
+  remaining: string;
+  low: ReactNode;
+  continue: string;
+}
+
+/** After a recovery-code sign-in (M10 final review I3): how many codes are left, then the app. */
+export function RecoveryCodeSpent({ remaining, onContinue, text }: { remaining: number; onContinue: () => void; text: RecoveryCodeSpentText }) {
+  return (
+    <>
+      <div className="space-y-1">
+        <h1 className="text-2xl font-bold text-slate-900">{text.title}</h1>
+        <p className="text-sm text-slate-600">{text.remaining}</p>
+      </div>
+      {remaining <= FEW_RECOVERY_CODES && <Alert tone="warning">{text.low}</Alert>}
+      <Button onClick={onContinue} className="w-full" autoFocus>{text.continue}</Button>
+    </>
+  );
+}

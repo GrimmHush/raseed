@@ -95,7 +95,15 @@
       "body": "Their current password stops working and they are signed out on every device. You get a temporary password to give them, and they choose their own when they next sign in.",
       "confirm": "Reset password"
     },
-    "seatsUpgrade": "Buy a seat or upgrade your plan"
+    "seatsUpgrade": "Buy a seat or upgrade your plan",
+    "mfaReset": {
+      "action": "Reset two-step sign-in",
+      "actionFor": "Reset two-step sign-in for {{name}}",
+      "title": "Reset two-step sign-in for {{name}}?",
+      "body": "Their authenticator app and recovery codes stop working, and they are signed out on every device. Their password does not change. They can set up two-step sign-in again from their account.",
+      "confirm": "Reset two-step sign-in",
+      "done": "Two-step sign-in was reset for {{name}}."
+    }
   },
   "audit": {
     "title": "Audit log",

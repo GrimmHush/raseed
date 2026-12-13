@@ -662,6 +662,80 @@ describe('Users', () => {
     });
   });
 
+  describe('reset two-step sign-in (M14, O1, D-110)', () => {
+    const MFA_RESET = `/users/${AMINA.id}/mfa/reset`;
+    const AMINA_MFA = { ...AMINA, mfaEnrolled: true };
+    const ME_MFA = { ...ME, mfaEnrolled: true };
+
+    it('is offered only on another user whose two-step sign-in is on, never on one\'s own row', async () => {
+      manage([ME_MFA, AMINA_MFA, { ...OTIENO, mfaEnrolled: false }], { used: 2, total: 3 });
+      renderScreen();
+      expect(await screen.findByRole('button', { name: 'Reset two-step sign-in for Amina Wanjiru' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Reset two-step sign-in for Otieno Odhiambo' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Reset two-step sign-in for Saif' })).not.toBeInTheDocument();
+    });
+
+    it('is not offered when the list does not say (an older server, or not MANAGEMENT\'s list)', async () => {
+      manage([ME, AMINA], { used: 2, total: 3 });
+      renderScreen();
+      expect(await screen.findByRole('button', { name: 'Reset password for Amina Wanjiru' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /two-step/ })).not.toBeInTheDocument();
+    });
+
+    it('offers a STORES_MANAGER nothing', async () => {
+      stubApi({ '/auth/refresh': sessionAs('STORES_MANAGER'), '/projects': PROJECTS, [LIST]: list([ME, AMINA_MFA], { used: 2, total: 3 }) });
+      renderScreen();
+      expect(await screen.findByText('Amina Wanjiru')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /two-step/ })).not.toBeInTheDocument();
+    });
+
+    it('asks first, then resets, says so and re-reads the list', async () => {
+      let enrolled = true;
+      const mock = manage([], { used: 2, total: 3 }, {
+        [LIST]: () => list([ME, { ...AMINA, mfaEnrolled: enrolled }], { used: 2, total: 3 }),
+        [MFA_RESET]: () => { enrolled = false; return reply(201, {}); },
+      });
+      renderScreen();
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('button', { name: 'Reset two-step sign-in for Amina Wanjiru' }));
+
+      const confirm = await screen.findByRole('dialog', { name: 'Reset two-step sign-in for Amina Wanjiru?' });
+      expect(confirm).toHaveTextContent('Their password does not change.');
+      expect(callsTo(mock, MFA_RESET)).toHaveLength(0);
+      await u.click(within(confirm).getByRole('button', { name: 'Reset two-step sign-in' }));
+
+      expect(await screen.findByText(/Two-step sign-in was reset for/)).toHaveTextContent('Amina Wanjiru');
+      expect(callsTo(mock, MFA_RESET)).toHaveLength(1);
+      expect(callsTo(mock, MFA_RESET)[0]?.[1]?.method).toBe('POST');
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Reset two-step sign-in for Amina Wanjiru' })).not.toBeInTheDocument());
+      expect(callsTo(mock, LIST).length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('cancelling the question sends nothing', async () => {
+      const mock = manage([ME, AMINA_MFA], { used: 2, total: 3 }, { [MFA_RESET]: reply(201, {}) });
+      renderScreen();
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('button', { name: 'Reset two-step sign-in for Amina Wanjiru' }));
+      const confirm = await screen.findByRole('dialog', { name: 'Reset two-step sign-in for Amina Wanjiru?' });
+      await u.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(callsTo(mock, MFA_RESET)).toHaveLength(0);
+    });
+
+    it.each(['MFA_NOT_ENROLLED', 'CANNOT_RESET_OWN_MFA'] as const)('shows %s as an error', async (code) => {
+      const mock = manage([ME, AMINA_MFA], { used: 2, total: 3 }, { [MFA_RESET]: reply(409, { code }) });
+      renderScreen();
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('button', { name: 'Reset two-step sign-in for Amina Wanjiru' }));
+      const confirm = await screen.findByRole('dialog', { name: 'Reset two-step sign-in for Amina Wanjiru?' });
+      const before = callsTo(mock, LIST).length;
+      await u.click(within(confirm).getByRole('button', { name: 'Reset two-step sign-in' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(enErrors[code]);
+      // Already off: the row was out of date, so the list is read again.
+      if (code === 'MFA_NOT_ENROLLED') await waitFor(() => expect(callsTo(mock, LIST).length).toBe(before + 1));
+    });
+  });
+
   it('shows the error and a retry when the list cannot be loaded', async () => {
     let fail = true;
     stubApi({

@@ -1,7 +1,10 @@
 import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode,
 } from 'react';
-import { DEFAULT_CURRENCY, DEFAULT_TIMEZONE, ERROR_CODES, type CurrencyValue, type LoginInput, type SignupInput } from '@raseed/shared';
+import {
+  DEFAULT_CURRENCY, DEFAULT_TIMEZONE, ERROR_CODES, type CurrencyValue, type LoginInput, type MfaVerifyInput, type MfaVerifyResult,
+  type SignupInput,
+} from '@raseed/shared';
 import {
   ApiError, NETWORK_ERROR, REQUEST_TIMEOUT_MS, USER_CHANGED, apiFetch, isGatewayError, withTimeout, type FetchOptions,
 } from '../api/client';
@@ -69,6 +72,12 @@ interface AuthValue {
   notice: SignedOutNotice | null;
   signup: (input: SignupInput) => Promise<void>;
   login: (input: Omit<LoginInput, 'deviceId'>) => Promise<void>;
+  /**
+   * M14 (O1, D-110): the second step after `login` threw 401 MFA_REQUIRED. POST /auth/mfa/verify with the challenge
+   * and a code or a recovery code. Nothing is adopted yet: the caller shows how many recovery codes are left (after a
+   * recovery code) and then calls `finish`, which takes the session exactly as a password-only login does.
+   */
+  verifyMfa: (input: MfaVerifyInput) => Promise<MfaVerified>;
   logout: () => Promise<void>;
   /**
    * apiFetch with the current token. Refreshes once on an expired token and
@@ -95,6 +104,14 @@ interface AuthValue {
    * on real evidence (no flapping). Single flight; resolves to whether the server answered the last ping.
    */
   checkConnection: () => Promise<boolean>;
+}
+
+/** What a verified second step hands the sign-in screen (see `verifyMfa`). */
+export interface MfaVerified {
+  /** Present after a recovery code: how many are left. */
+  recoveryCodesRemaining?: number;
+  /** Takes the session (locale, snapshot, as login). */
+  finish: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthValue | null>(null);
@@ -392,6 +409,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [adopt]);
 
+  const verifyMfa = useCallback(async (input: MfaVerifyInput): Promise<MfaVerified> => {
+    setLoading(true);
+    try {
+      const { recoveryCodesRemaining, ...next } = await apiFetch<MfaVerifyResult<Session>>(
+        '/auth/mfa/verify', { method: 'POST', body: JSON.stringify(input) },
+      );
+      return { recoveryCodesRemaining, finish: () => adopt(next) };
+    } finally {
+      setLoading(false);
+    }
+  }, [adopt]);
+
   const authedFetch = useCallback(
     async <T,>(path: string, init: RequestInit = {}, options: FetchOptions = {}): Promise<T> => {
       const { expectUserId } = options;
@@ -550,9 +579,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AuthValue>(
     () => ({
-      session, loading, restoring, offline, notice, signup, login, logout, authedFetch, updateSessionCompany, acceptSession, checkConnection,
+      session, loading, restoring, offline, notice, signup, login, verifyMfa, logout, authedFetch, updateSessionCompany, acceptSession,
+      checkConnection,
     }),
-    [session, loading, restoring, offline, notice, signup, login, logout, authedFetch, updateSessionCompany, acceptSession, checkConnection],
+    [
+      session, loading, restoring, offline, notice, signup, login, verifyMfa, logout, authedFetch, updateSessionCompany, acceptSession,
+      checkConnection,
+    ],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

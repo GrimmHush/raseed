@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as auth from '../auth/AuthProvider';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
+import enErrors from '../locales/en/errors.json';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { Login } from './Login';
 
@@ -184,7 +185,7 @@ describe('Login', () => {
     await setLocale('en');
     vi.spyOn(auth, 'useAuth').mockReturnValue({
       session: null, loading: false, restoring: false, offline: false, notice,
-      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(), acceptSession: vi.fn(), checkConnection: vi.fn(async () => true),
+      signup: vi.fn(), login: vi.fn(), verifyMfa: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(), acceptSession: vi.fn(), checkConnection: vi.fn(async () => true),
     });
     renderLogin();
     expect(await screen.findByRole('alert')).toHaveTextContent(text);
@@ -194,7 +195,7 @@ describe('Login', () => {
     vi.spyOn(auth, 'useAuth').mockReturnValue({
       session: { accessToken: 't', user: { id: 'u', name: 'Saif', role: 'MANAGEMENT', locale: 'en', homeProjectId: null }, company: { id: 'c', name: 'X', defaultLocale: 'en' } },
       loading: false, restoring: false, offline: false, notice: null,
-      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(), acceptSession: vi.fn(), checkConnection: vi.fn(async () => true),
+      signup: vi.fn(), login: vi.fn(), verifyMfa: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(), acceptSession: vi.fn(), checkConnection: vi.fn(async () => true),
     } as unknown as ReturnType<typeof auth.useAuth>);
     render(
       <MemoryRouter initialEntries={['/login']}>
@@ -211,11 +212,165 @@ describe('Login', () => {
     await setLocale('en');
     vi.spyOn(auth, 'useAuth').mockReturnValue({
       session: null, loading: false, restoring: true, offline: false, notice: null,
-      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(), acceptSession: vi.fn(), checkConnection: vi.fn(async () => true),
+      signup: vi.fn(), login: vi.fn(), verifyMfa: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(), acceptSession: vi.fn(), checkConnection: vi.fn(async () => true),
     });
     renderLogin();
     expect(await screen.findByRole('status', { name: 'Loading' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Log in' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument();
+  });
+
+  describe('two-step sign-in (M14, O1, D-110)', () => {
+    const MFA_TOKEN = 'mfa-challenge-token';
+    const challenge = reply(401, { code: 'MFA_REQUIRED', details: { mfaToken: MFA_TOKEN } });
+
+    function renderRoutes() {
+      return render(
+        <MemoryRouter initialEntries={['/login']}>
+          <AuthProvider>
+            <Routes>
+              <Route path="/login" element={<Login />} />
+              <Route path="/" element={<p>home</p>} />
+            </Routes>
+          </AuthProvider>
+        </MemoryRouter>,
+      );
+    }
+
+    async function passwordStep() {
+      await userEvent.type(await screen.findByLabelText('Email or phone'), 'saif@example.com');
+      await userEvent.type(screen.getByLabelText('Password'), 'correct horse battery');
+      await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
+    }
+
+    function storageText(): string {
+      return JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }) + window.location.href;
+    }
+
+    it('a 401 MFA_REQUIRED asks for the code (no refresh, no sign-out), then the code signs in', async () => {
+      const api = stubApi({ '/auth/login': challenge, '/auth/mfa/verify': okSession });
+      await setLocale('en');
+      renderRoutes();
+      await passwordStep();
+
+      const code = await screen.findByLabelText('Authentication code');
+      expect(screen.getByRole('heading', { level: 1, name: 'Two-step sign-in' })).toBeInTheDocument();
+      expect(code).toHaveAttribute('inputmode', 'numeric');
+      expect(code).toHaveAttribute('autocomplete', 'one-time-code');
+      // The password step's 401 is not an expired token: only the boot refresh was ever called.
+      expect(callsTo(api, '/auth/refresh')).toHaveLength(1);
+      expect(storageText()).not.toContain(MFA_TOKEN);
+
+      await userEvent.type(code, '123 456');
+      await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+      expect(await screen.findByText('home')).toBeInTheDocument();
+      expect(bodyOf(callsTo(api, '/auth/mfa/verify')[0])).toEqual({ mfaToken: MFA_TOKEN, code: '123456' });
+      expect(storageText()).not.toContain('secret-access-token');
+    });
+
+    it('a recovery code signs in after saying how many are left, warning when few are', async () => {
+      const api = stubApi({
+        '/auth/login': challenge,
+        '/auth/mfa/verify': reply(200, { ...(await okSession.json() as object), recoveryCodesRemaining: 2 }),
+      });
+      await setLocale('en');
+      renderRoutes();
+      await passwordStep();
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Use a recovery code' }));
+      await userEvent.type(screen.getByLabelText('Recovery code'), 'ABCDE-12345');
+      await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+
+      expect(await screen.findByRole('heading', { level: 1, name: 'Signed in with a recovery code' })).toBeInTheDocument();
+      expect(screen.getByText('That code is now spent. 2 recovery codes are left.')).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent('Only a few recovery codes are left.');
+      expect(bodyOf(callsTo(api, '/auth/mfa/verify')[0])).toEqual({ mfaToken: MFA_TOKEN, recoveryCode: 'ABCDE-12345' });
+      expect(screen.queryByText('home')).toBeNull();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      expect(await screen.findByText('home')).toBeInTheDocument();
+    });
+
+    it('a recovery code with plenty left shows no warning', async () => {
+      stubApi({
+        '/auth/login': challenge,
+        '/auth/mfa/verify': reply(200, { ...(await okSession.json() as object), recoveryCodesRemaining: 9 }),
+      });
+      await setLocale('en');
+      renderRoutes();
+      await passwordStep();
+      await userEvent.click(await screen.findByRole('button', { name: 'Use a recovery code' }));
+      await userEvent.type(screen.getByLabelText('Recovery code'), 'ABCDE-12345');
+      await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+      expect(await screen.findByText('That code is now spent. 9 recovery codes are left.')).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('a wrong code stays on the step, says so and clears the field', async () => {
+      stubApi({ '/auth/login': challenge, '/auth/mfa/verify': reply(401, { code: 'MFA_INVALID_CODE' }) });
+      await setLocale('en');
+      renderRoutes();
+      await passwordStep();
+      const code = await screen.findByLabelText('Authentication code');
+      await userEvent.type(code, '000000');
+      await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(enErrors.MFA_INVALID_CODE);
+      expect(screen.getByLabelText('Authentication code')).toHaveValue('');
+    });
+
+    it('a throttled step (RATE_LIMITED) stays on the step with the message', async () => {
+      stubApi({ '/auth/login': challenge, '/auth/mfa/verify': reply(429, { code: 'RATE_LIMITED' }) });
+      await setLocale('en');
+      renderRoutes();
+      await passwordStep();
+      await userEvent.type(await screen.findByLabelText('Authentication code'), '000000');
+      await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(enErrors.RATE_LIMITED);
+      expect(screen.getByLabelText('Authentication code')).toBeInTheDocument();
+    });
+
+    it('an expired or spent challenge (MFA_TOKEN_INVALID) goes back to the password step and says why', async () => {
+      stubApi({ '/auth/login': challenge, '/auth/mfa/verify': reply(401, { code: 'MFA_TOKEN_INVALID' }) });
+      await setLocale('en');
+      renderRoutes();
+      await passwordStep();
+      await userEvent.type(await screen.findByLabelText('Authentication code'), '123456');
+      await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(enErrors.MFA_TOKEN_INVALID);
+      expect(screen.getByLabelText('Password')).toBeInTheDocument();
+      expect(screen.queryByLabelText('Authentication code')).toBeNull();
+    });
+
+    it('"Back to sign-in" returns to the password step', async () => {
+      stubApi({ '/auth/login': challenge });
+      await setLocale('en');
+      renderRoutes();
+      await passwordStep();
+      await userEvent.click(await screen.findByRole('button', { name: 'Back to sign-in' }));
+      expect(await screen.findByLabelText('Password')).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('a malformed code is refused on the device', async () => {
+      const api = stubApi({ '/auth/login': challenge });
+      await setLocale('en');
+      renderRoutes();
+      await passwordStep();
+      await userEvent.type(await screen.findByLabelText('Authentication code'), '12');
+      await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+      await waitFor(() => expect(screen.getByLabelText('Authentication code')).toHaveAttribute('aria-invalid', 'true'));
+      expect(callsTo(api, '/auth/mfa/verify')).toHaveLength(0);
+    });
+
+    it('renders the code step in Arabic', async () => {
+      stubApi({ '/auth/login': challenge });
+      await setLocale('ar');
+      renderRoutes();
+      await userEvent.type(await screen.findByLabelText('البريد الإلكتروني أو الهاتف'), 'saif@example.com');
+      await userEvent.type(screen.getByLabelText('كلمة المرور'), 'correct horse battery');
+      await userEvent.click(screen.getByRole('button', { name: 'تسجيل الدخول' }));
+      expect(await screen.findByRole('heading', { level: 1, name: 'تسجيل الدخول بخطوتين' })).toBeInTheDocument();
+      expect(screen.getByLabelText('رمز التحقق')).toHaveAttribute('dir', 'ltr');
+    });
   });
 });

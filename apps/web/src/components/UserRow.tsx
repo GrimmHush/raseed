@@ -26,12 +26,17 @@ interface Props {
   onReactivate: (user: User) => Promise<boolean>;
   /** M8 Task 10 (R8): asks for a temporary password for this user (the page confirms first). */
   onResetPassword: (user: User) => void;
+  /**
+   * M14 (O1, D-110): asks to reset this user's two-step sign-in (the page confirms first). Offered only when the API
+   * says it is on (`mfaEnrolled`, sent to MANAGEMENT only), and, as every control here, never on one's own row.
+   */
+  onResetMfa?: (user: User) => void;
   /** O6 (D-109): MANAGEMENT only, the last sign-in's time, device and IP (the API sends them to MANAGEMENT only). */
   showLastSignIn?: boolean;
 }
 
 /** One user: name, role, contact, and for MANAGEMENT the edit / deactivate / reactivate controls. */
-export function UserRow({ user, projects, canManage, fallbackProjectId, busy, onUpdate, onDeactivate, onReactivate, onResetPassword, showLastSignIn = false }: Props) {
+export function UserRow({ user, projects, canManage, fallbackProjectId, busy, onUpdate, onDeactivate, onReactivate, onResetPassword, onResetMfa, showLastSignIn = false }: Props) {
   const { t } = useTranslation(['settings', 'common']);
   const [draft, setDraft] = useState<{ role: RoleValue; homeProjectId: string } | null>(null);
 
@@ -114,6 +119,18 @@ export function UserRow({ user, projects, canManage, fallbackProjectId, busy, on
             >
               {t('settings:users.reset.action')}
             </Button>
+            {onResetMfa && user.mfaEnrolled === true && (
+              <Button
+                variant="ghost"
+                writes
+                className="min-h-11"
+                disabled={busy}
+                aria-label={t('settings:users.mfaReset.actionFor', { name: user.name })}
+                onClick={() => onResetMfa(user)}
+              >
+                {t('settings:users.mfaReset.action')}
+              </Button>
+            )}
           </div>
         )}
       </div>

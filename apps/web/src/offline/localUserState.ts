@@ -23,3 +23,31 @@ export function clearLocalUserState(): void {
     // No storage (private mode, blocked): there is nothing of ours to clear.
   }
 }
+
+/**
+ * M14 (O1, D-110): the MANAGEMENT "turn on two-step sign-in" reminder, dismissed per user for this long.
+ * Deliberately NOT under LOCAL_USER_PREFIX: `clearLocalUserState` runs on every sign-out, and a reminder that came
+ * back at each sign-in would not be "dismissed for 30 days". The key holds the user id and a time, nothing else
+ * (the same kind of record as the subscription banner's per-company dismissal).
+ */
+export const MFA_NUDGE_PREFIX = 'raseed.mfaNudgeDismissed.';
+export const MFA_NUDGE_SNOOZE_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** True while this user's dismissal is younger than 30 days. A missing, unreadable or future value reads as not dismissed. */
+export function isMfaNudgeDismissed(userId: string, now = Date.now()): boolean {
+  try {
+    const at = Number(localStorage.getItem(MFA_NUDGE_PREFIX + userId));
+    return Number.isFinite(at) && at > 0 && at <= now && now - at < MFA_NUDGE_SNOOZE_MS;
+  } catch {
+    return false;
+  }
+}
+
+/** Records the dismissal; storage errors are swallowed (the reminder then shows again next time). */
+export function dismissMfaNudge(userId: string, now = Date.now()): void {
+  try {
+    localStorage.setItem(MFA_NUDGE_PREFIX + userId, String(now));
+  } catch {
+    // No storage: nothing to remember it in.
+  }
+}

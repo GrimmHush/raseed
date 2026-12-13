@@ -17,7 +17,7 @@ function signInAs(role: string, homeProjectId: string | null = null, userId = 'u
       company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
     } : null,
     loading: false, restoring: false, offline: false, notice: null,
-    signup: vi.fn(), login: vi.fn(), logout: vi.fn(),
+    signup: vi.fn(), login: vi.fn(), verifyMfa: vi.fn(), logout: vi.fn(),
     authedFetch: vi.fn(async () => ({ count: 0, total: 0 }) as never), updateSessionCompany: vi.fn(), acceptSession: vi.fn(), checkConnection: vi.fn(async () => true),
   });
 }

@@ -124,8 +124,9 @@ function checkClientLevel(response: Response): void {
  * M13-g (ruling T8-b): any successful write is the engagement the install prompt waits for. Session endpoints are
  * not a save, nor is the sync, which marks it only when it applied something (OfflineProvider), nor the platform realm.
  * Final review M4: nor a preference (switching language) or resending the verification email: neither is work saved.
+ * M14 (D-110): nor the user's own two-step sign-in settings (`/me/mfa/...`).
  */
-const NOT_A_SAVE = /^\/((auth|sync|platform)(\/|$)|me\/(locale|verification-email)$)/;
+const NOT_A_SAVE = /^\/((auth|sync|platform)(\/|$)|me\/(locale|verification-email|mfa\/[a-z/-]+)$)/;
 function noteSave(path: string, method: string | undefined): void {
   if (!/^(POST|PUT|PATCH|DELETE)$/i.test(method ?? 'GET') || NOT_A_SAVE.test(path)) return;
   markEngaged();
