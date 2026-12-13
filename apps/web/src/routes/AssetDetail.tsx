@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
-import { AssetCondition, dayInZone, formatInt, formatMoney, Role, type LocaleValue } from '@raseed/shared';
+import { AssetCondition, COMPANY_WIDE_ROLES, dayInZone, formatInt, formatMoney, Role, type LocaleValue, type RoleValue } from '@raseed/shared';
 import { useApi, type AssetDetail as AssetDetailData, type Project } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
@@ -30,6 +30,8 @@ export function AssetDetail() {
   const timeZone = useCompanyTimeZone();
   const { forError } = useErrorText();
   const canWrite = session?.user.role === Role.STORES_MANAGER;
+  // O4 (D-107): a STOREKEEPER's or ACCOUNTANT's figures and history are their project's only; the subtitle says so.
+  const projectScoped = session !== null && !COMPANY_WIDE_ROLES.includes(session.user.role as RoleValue);
   const [asset, setAsset] = useState<AssetDetailData | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -109,7 +111,14 @@ export function AssetDetail() {
             <PageHeader
               title={<bdi>{asset.name}</bdi>}
               docTitle={asset.name}
-              subtitle={asset.active ? undefined : <InactiveBadge />}
+              subtitle={
+                projectScoped || !asset.active ? (
+                  <>
+                    {projectScoped && t('assets:introProject')}
+                    {!asset.active && <> <InactiveBadge /></>}
+                  </>
+                ) : undefined
+              }
               actions={canWrite && (
                 <>
                   <Button variant="ghost" writes className="min-h-11" onClick={() => setEditing(true)}>{t('assets:form.edit')}</Button>

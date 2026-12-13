@@ -4,6 +4,7 @@ import {
   EditRequestKind,
   EditRequestStatus,
   ERROR_CODES,
+  MovementType,
   Role,
   createIssueSchema,
   type CreateEditRequestInput,
@@ -131,6 +132,8 @@ export class EditRequestsService {
       // malformed at approval; 422 with `replacement.` paths otherwise.
       const entry = parseReplacementFor(target, input.replacement);
       await this.assertItemExists(entry.input.itemId);
+      // A return's source is checked now too (RETURN_SOURCE_INVALID); its quantity only at approval, after the void.
+      if (entry.type === MovementType.RETURN_FROM_SITE) await this.movements.assertReturnSource(entry.input);
       proposed = input.replacement as Prisma.InputJsonValue;
     }
 
