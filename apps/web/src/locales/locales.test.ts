@@ -1,3 +1,4 @@
+import i18next from 'i18next';
 import { describe, expect, it } from 'vitest';
 import { ERROR_CODES } from '@raseed/shared';
 import enCommon from './en/common.json';
@@ -30,6 +31,11 @@ import enBilling from './en/billing.json';
 import arBilling from './ar/billing.json';
 import enLanding from './en/landing.json';
 import arLanding from './ar/landing.json';
+import enReports from './en/reports.json';
+import arReports from './ar/reports.json';
+import enPlatform from './en/platform.json';
+import arPlatform from './ar/platform.json';
+import arAll from './ar/index';
 
 function flatten(obj: Record<string, unknown>, prefix = ''): string[] {
   return Object.entries(obj).flatMap(([k, v]) =>
@@ -60,6 +66,8 @@ const pairs = [
   ['offline', enOffline, arOffline],
   ['billing', enBilling, arBilling],
   ['landing', enLanding, arLanding],
+  ['reports', enReports, arReports],
+  ['platform', enPlatform, arPlatform],
 ] as const;
 
 const PLURAL_SUFFIX = /_(zero|one|two|few|many|other)$/;
@@ -98,6 +106,36 @@ describe('locale catalogues', () => {
     expect(pluralBases(ar as Record<string, unknown>).sort()).toEqual(pluralBases(en as Record<string, unknown>).sort());
   });
 
+  it('every plural key renders for 0, 1, 2, 3, 11 and 100 in Arabic with the right CLDR form', async () => {
+    const i18n = i18next.createInstance();
+    await i18n.init({ resources: { ar: arAll }, lng: 'ar', ns: Object.keys(arAll), interpolation: { escapeValue: false } });
+    const rules = new Intl.PluralRules('ar');
+    const bases = Object.entries(arAll).flatMap(([ns, cat]) => pluralBases(cat as Record<string, unknown>).map((b) => `${ns}:${b}`));
+    expect(bases.length).toBeGreaterThan(0);
+    for (const key of bases) {
+      for (const count of [0, 1, 2, 3, 11, 100]) {
+        const form = rules.select(count);
+        const template = i18n.t(`${key}_${form}`);
+        // Every placeholder gets the count, so the selected form is the only thing that can differ.
+        const vars = Object.fromEntries([...template.matchAll(/\{\{(\w+)\}\}/g)].map(([, name]) => [name, String(count)]));
+        const rendered = i18n.t(key, { ...vars, count });
+        expect(rendered, `${key} with ${count}`).toBe(template.replace(/\{\{(\w+)\}\}/g, String(count)));
+        if (/\{\{count\}\}/.test(template)) expect(rendered, `${key} with ${count}`).toContain(String(count));
+        expect(rendered).not.toMatch(/[\u0660-\u0669\u06F0-\u06F9]/);
+      }
+    }
+  });
+
+  it('checklist 06: count strings are plurals', () => {
+    const plural = (cat: Record<string, unknown>, base: string) => pluralBases(cat).includes(base);
+    expect(plural(enLanding, 'pricing.upToProjects')).toBe(true);
+    expect(plural(enBilling, 'summary.seatUsage')).toBe(true);
+    expect(plural(enBilling, 'downgrade.seatOver')).toBe(true);
+    expect(plural(enCommon, 'nav.pendingCount')).toBe(true);
+    expect(plural(enReports, 'tooLarge')).toBe(true);
+    expect(plural(enAssets, 'assign.insufficient')).toBe(true);
+  });
+
   it.each(pairs)('%s has no empty Arabic value at any depth', (_name, _en, ar) => {
     const empties = leaves(ar as Record<string, unknown>).filter(([, v]) => typeof v !== 'string' || v.trim() === '');
     expect(empties).toEqual([]);
@@ -131,8 +169,9 @@ describe('locale catalogues', () => {
   });
 
   it.each(pairs)('%s Arabic has Arabic script in every value, not an English fallback', (_name, _en, ar) => {
+    // A value that is only placeholders and punctuation ("{{label}}: {{value}}") has no words to translate.
     const latinOnly = leaves(ar as Record<string, unknown>)
-      .filter(([, v]) => typeof v !== 'string' || !/[\u0600-\u06FF]/.test(v))
+      .filter(([, v]) => typeof v !== 'string' || (!/[\u0600-\u06FF]/.test(v) && /[A-Za-z]/.test(v.replace(/\{\{\w+\}\}/g, ''))))
       .map(([k]) => k);
     // Brand/language names that are intentionally Latin (the language picker shows "English" as-is).
     expect(latinOnly.filter((k) => k !== 'language.en')).toEqual([]);

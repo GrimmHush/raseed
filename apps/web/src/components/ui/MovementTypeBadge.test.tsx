@@ -27,6 +27,15 @@ describe('MovementTypeBadge', () => {
     }
   });
 
+  it('mirrors the directional return icons in RTL, and only those (checklist 06)', () => {
+    for (const type of TYPES) {
+      const { container, unmount } = render(<MovementTypeBadge type={type} />);
+      const mirrored = container.querySelector('svg')!.classList.contains('rtl:-scale-x-100');
+      expect(mirrored, type).toBe(type === 'RETURN_FROM_SITE' || type === 'RETURN_TO_SUPPLIER');
+      unmount();
+    }
+  });
+
   it('says the Arabic label in Arabic', async () => {
     await setLocale('ar');
     render(<MovementTypeBadge type="TRANSFER_IN" />);

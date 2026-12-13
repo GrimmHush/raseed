@@ -9,7 +9,7 @@ import { DEFAULT_CURRENCY } from '@raseed/shared';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
-import { isolateName } from '../components/isolateName';
+import { isolateName, isolateValues } from '../components/isolateName';
 import { formatInstant, formatRelative } from '../components/relativeTime';
 import { isValidReason, movementFieldErrors, nearBackdateLimit } from '../components/movementBody';
 import { Alert } from '../components/ui/Alert';
@@ -204,6 +204,8 @@ interface EntryFacts {
   unit: string | null;
   date: string | null;
   project: string;
+  /** A transfer receipt's two projects, so each can be isolated on screen; `project` reads "Karen to Westlands". */
+  route: { from: string; to: string } | null;
   /** The entry's own reason (a return's or an adjustment's), if any. */
   entryReason: string | null;
   /** Type-specific fields for Copy details: direction, price or cost, expiry, issue tags (fix round 1). */
@@ -231,7 +233,8 @@ function useEntryFacts() {
           : t('offline:sync.transferUnknown'),
         qty: null, qtyNumber: null, unit: null,
         date,
-        project: transfer ? `${transfer.from.name} → ${transfer.to.name}` : t('offline:sync.unknownProject'),
+        project: transfer ? t('offline:sync.fromTo', { from: transfer.from.name, to: transfer.to.name }) : t('offline:sync.unknownProject'),
+        route: transfer ? { from: transfer.from.name, to: transfer.to.name } : null,
         entryReason: null,
         extra: [],
       };
@@ -264,6 +267,7 @@ function useEntryFacts() {
       qtyNumber, unit,
       date,
       project: project?.name ?? t('offline:sync.unknownProject'),
+      route: null,
       entryReason,
       extra,
     };
@@ -273,15 +277,18 @@ function useEntryFacts() {
 function EntrySummary({ command, reference }: { command: Pick<OutboxCommand, 'type' | 'payload'>; reference: CachedReference | null }) {
   const { t } = useTranslation('offline');
   const facts = useEntryFacts()(command, reference);
+  const route = facts.route
+    ? isolateValues(t, 'sync.fromTo', { from: <bdi>{facts.route.from}</bdi>, to: <bdi>{facts.route.to}</bdi> })
+    : <bdi>{facts.project}</bdi>;
   return (
     <div className="space-y-0.5">
-      <p className="font-semibold text-ink">{facts.typeLabel}: <bdi>{facts.item}</bdi></p>
+      <p className="font-semibold text-ink">{isolateValues(t, 'sync.facts.heading', { item: <bdi>{facts.item}</bdi> }, { type: facts.typeLabel })}</p>
       <p className="text-ink-muted">
-        {facts.qty && <><span>{t('sync.qty')}: </span><bdi dir="ltr" /* logical-css-ignore: a quantity is direction-fixed content */>{facts.qty}</bdi>{' · '}</>}
-        {facts.date && <><span>{t('sync.date')}: </span><bdi dir="ltr" /* logical-css-ignore: a day is direction-fixed content */>{facts.date}</bdi>{' · '}</>}
-        <span>{t('sync.project')}: </span><bdi>{facts.project}</bdi>
+        {facts.qty && <><span>{isolateValues(t, 'sync.facts.qty', { value: <bdi dir="ltr" /* logical-css-ignore: a quantity is direction-fixed content */>{facts.qty}</bdi> })}</span>{' · '}</>}
+        {facts.date && <><span>{isolateValues(t, 'sync.facts.date', { value: <bdi dir="ltr" /* logical-css-ignore: a day is direction-fixed content */>{facts.date}</bdi> })}</span>{' · '}</>}
+        <span>{isolateValues(t, 'sync.facts.project', { value: route })}</span>
       </p>
-      {facts.entryReason && <p className="text-ink-muted"><span>{t('sync.entryReason')}: </span><bdi>{facts.entryReason}</bdi></p>}
+      {facts.entryReason && <p className="text-ink-muted">{isolateValues(t, 'sync.facts.entryReason', { value: <bdi>{facts.entryReason}</bdi> })}</p>}
     </div>
   );
 }
@@ -391,14 +398,14 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
   }
 
   const summary = [
-    `${t('offline:sync.type')}: ${facts.typeLabel}`,
-    `${t('offline:sync.item')}: ${facts.item}`,
-    ...(facts.qty ? [`${t('offline:sync.qty')}: ${facts.qty}`] : []),
-    ...(facts.date ? [`${t('offline:sync.date')}: ${facts.date}`] : []),
-    `${t('offline:sync.project')}: ${facts.project}`,
-    ...facts.extra.map(([label, value]) => `${label}: ${value}`),
-    ...(facts.entryReason ? [`${t('offline:sync.entryReason')}: ${facts.entryReason}`] : []),
-    `${t('offline:sync.refusedBecause')}: ${reasonText}`,
+    t('offline:sync.facts.type', { value: facts.typeLabel }),
+    t('offline:sync.facts.item', { value: facts.item }),
+    ...(facts.qty ? [t('offline:sync.facts.qty', { value: facts.qty })] : []),
+    ...(facts.date ? [t('offline:sync.facts.date', { value: facts.date })] : []),
+    t('offline:sync.facts.project', { value: facts.project }),
+    ...facts.extra.map(([label, value]) => t('offline:sync.facts.other', { label, value })),
+    ...(facts.entryReason ? [t('offline:sync.facts.entryReason', { value: facts.entryReason })] : []),
+    t('offline:sync.facts.refusedBecause', { value: reasonText }),
   ].join('\n');
 
   /** B6 "Copy details": the summary on the clipboard; without a clipboard, shown for the user to copy by hand. */

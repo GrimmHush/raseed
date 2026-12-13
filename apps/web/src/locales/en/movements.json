@@ -132,6 +132,8 @@
     "value": "Value",
     "avgCost": "Average cost",
     "opening": "Opening balance",
+    "openingQty": "Opening quantity",
+    "openingValue": "Opening value",
     "provisional_one": "Value is provisional: {{n}} receipt is waiting for a price.",
     "provisional_other": "Value is provisional: {{n}} receipts are waiting for a price.",
     "goToPending": "Go to the first receipt waiting for a price",
