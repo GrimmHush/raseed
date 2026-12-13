@@ -58,6 +58,21 @@ function zeroEntries(n: number, size: number, extra: Partial<ZipEntryIn> = {}): 
   return Array.from({ length: n }, (_, i) => ({ name: `xl/media/pad${i}.bin`, raw, ...extra }));
 }
 
+/** Appends `copies` more copies of the zip's last central record (all pointing at its local header) and fixes the end record. */
+function duplicateLastCentral(zip: Buffer, copies: number): Buffer {
+  const eocd = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  const cdOffset = zip.readUInt32LE(eocd + 16);
+  const cdSize = zip.readUInt32LE(eocd + 12);
+  const lastStart = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]), eocd);
+  const last = zip.subarray(lastStart, cdOffset + cdSize);
+  const end = Buffer.from(zip.subarray(eocd));
+  const count = zip.readUInt16LE(eocd + 10) + copies;
+  end.writeUInt16LE(count, 8);
+  end.writeUInt16LE(count, 10);
+  end.writeUInt32LE(cdSize + copies * last.length, 12);
+  return Buffer.concat([zip.subarray(0, cdOffset + cdSize), ...Array.from({ length: copies }, () => last), end]);
+}
+
 let base: { name: string; data: Buffer }[];
 let baseline: Awaited<ReturnType<typeof loadWorkbook>>;
 let baseBuffer: Buffer;
@@ -113,8 +128,10 @@ describe('loadWorkbook zip limits (M14-j, D-112)', () => {
   });
 
   it('a single 1 GB entry (about 1 MB compressed, so under 100:1 until 100 MB) stops at the 50 MB total, inside the entry', async () => {
+    const spy = loadSpy();
     const gig = writeZip([...base, { name: 'xl/media/gig.bin', raw: zeroBomb(1024 * 1024, 1024), declaredSize: 100 }]);
     expect(await refusal(loadWorkbook(gig))).toEqual(tooLarge(INFLATED));
+    expect(spy).not.toHaveBeenCalled();
   });
 
   it('the ratio rule starts past 1 MB: an entry of exactly 1 MB at ~1000:1 passes the walk, 1 MB + 16 KiB does not', async () => {
@@ -151,6 +168,21 @@ describe('loadWorkbook zip limits (M14-j, D-112)', () => {
       ok: true,
       entries: IMPORT_MAX_ZIP_ENTRIES,
     });
+  });
+
+  it('refuses central entries that share one local header (overlapping ranges) with IMPORT_FILE_INVALID, before exceljs loads it', async () => {
+    const spy = loadSpy();
+    // A valid workbook plus an entry of empty stored deflate blocks (inflates to nothing), then 50 more
+    // central records pointing at that same local header: every cap passes, so only the overlap check stops it.
+    const empty = Buffer.concat([...Array.from({ length: 1000 }, () => Buffer.from([0x00, 0x00, 0x00, 0xff, 0xff])), DEFLATE_END]);
+    const zip = writeZip([...base, { name: 'xl/media/e.bin', raw: { compressed: empty, size: 0 } }]);
+    const shared = duplicateLastCentral(zip, 50);
+    expect(await refusal(loadWorkbook(shared))).toEqual({ code: ERROR_CODES.IMPORT_FILE_INVALID, status: 422, details: undefined });
+    expect(spy).not.toHaveBeenCalled();
+    // Two entries are enough.
+    expect(await checkZipLimits(duplicateLastCentral(zip, 1))).toEqual({ ok: false, kind: 'invalid' });
+    // Control: the same file without the copies passes the walk.
+    expect(await checkZipLimits(zip)).toMatchObject({ ok: true });
   });
 
   it.each([

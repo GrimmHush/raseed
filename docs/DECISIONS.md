@@ -36,7 +36,8 @@ check on them alone is no check. And `loadWorkbook` walked `ws.columnCount` (up 
   by signature, not by its declared count; sizes and offsets from the central directory (zip64 extra field
   included), and the data after the LOCAL header's name and extra field. Shapes it does not mirror are
   `IMPORT_FILE_INVALID`, never passed on unchecked: bytes before the zip (JSZip shifts every offset), encryption, a
-  method other than stored or deflate, a range past the buffer, a deflate stream that does not inflate.
+  method other than stored or deflate, a range past the buffer, two entries whose ranges overlap, a deflate stream
+  that does not inflate.
 - **Columns: at most 200 in any sheet** (`IMPORT_MAX_COLUMNS`), checked after the load and before the header and row
   loops: `IMPORT_TOO_LARGE` `{ reason: 'COLUMNS', columns, max }`. Every worksheet counts, as the ruling says, not
   only the first (the one read). The count is exceljs's `columnCount`: the widest row that holds a value, so a
@@ -54,7 +55,12 @@ check on them alone is no check. And `loadWorkbook` walked `ws.columnCount` (up 
   entries, local-only extra fields, zip64 records) load the same rows as the exceljs original
   (`read-workbook-limits.test.ts`, built by `test/helpers/zip.ts`, not by real Excel, LibreOffice or Google Sheets
   saves: none is in the repo).
-- exceljs still builds the whole (now bounded) workbook in memory; a streaming reader is not needed under these caps.
+- exceljs still builds the whole workbook in memory, now from at most 50 MiB of XML. Its heap cost for a worst-case
+  sheet (50 MiB of minimal cells) was not measured (the machine had no memory to spare), so whether a streaming reader
+  is still worth having is open, not settled.
+- Entries whose ranges overlap are `IMPORT_FILE_INVALID` (fix round 1): otherwise thousands of central records could
+  point at one local header whose data inflates to nothing, passing every cap while the walk spends minutes of
+  threadpool time on one upload.
 
 ## D-111 — Per-user and per-company rate limits on signed-in routes, and one PDF render per company; rendering stays in the request (M14)
 
