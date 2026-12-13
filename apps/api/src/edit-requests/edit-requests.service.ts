@@ -134,7 +134,10 @@ export class EditRequestsService {
       await this.assertItemExists(entry.input.itemId);
       // A return's source is checked now too (RETURN_SOURCE_INVALID); its quantity only at approval, after the void.
       if (entry.type === MovementType.RETURN_FROM_SITE) await this.movements.assertReturnSource(entry.input);
-      proposed = input.replacement as Prisma.InputJsonValue;
+      // The parsed replacement, never the raw body (audit-10 item 2): keys the type's schema does not name are not
+      // stored or echoed. A JSON round trip, as for an ISSUE request, turns occurredAt back into the ISO string
+      // approval parses again.
+      proposed = JSON.parse(JSON.stringify(entry.input)) as Prisma.InputJsonValue;
     }
 
     let id: string;

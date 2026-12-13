@@ -48,9 +48,12 @@ export class CompanyService {
         if (movements > 0) throw DomainException.conflict(ERROR_CODES.CURRENCY_LOCKED, { movements });
       }
     }
+    const data = settingsOf(input);
     const before = await this.get();
-    const after = await this.prisma.db.company.update({ where: { id: companyId }, data: input, select: COMPANY_SELECT });
-    const changed = (Object.keys(input) as (keyof UpdateCompanyInput)[]).filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]));
+    const after = await this.prisma.db.company.update({ where: { id: companyId }, data, select: COMPANY_SELECT });
+    const changed = (Object.keys(data) as (keyof UpdateCompanyInput)[]).filter(
+      (key) => data[key] !== undefined && JSON.stringify(before[key]) !== JSON.stringify(after[key]),
+    );
     if (changed.length > 0) {
       await this.audit.record({
         action: 'COMPANY_UPDATED',
@@ -62,4 +65,22 @@ export class CompanyService {
     }
     return after;
   }
+}
+
+/**
+ * The columns PATCH /company may write, each named (audit-10 item 2): the row is never written from the input object
+ * itself, so a key the schema did not name (or a future `.passthrough()`) cannot reach `nextInvoiceNumber`,
+ * `signupEmailKey` or any other column. The mapped type makes a field added to `updateCompanySchema` a compile error
+ * here until it is listed.
+ */
+function settingsOf(input: UpdateCompanyInput): { [K in keyof Required<UpdateCompanyInput>]: UpdateCompanyInput[K] } {
+  return {
+    name: input.name,
+    timezone: input.timezone,
+    currency: input.currency,
+    backdateLimitDays: input.backdateLimitDays,
+    expiryAlertDays: input.expiryAlertDays,
+    transferOverdueDays: input.transferOverdueDays,
+    hiddenIssueFields: input.hiddenIssueFields,
+  };
 }
