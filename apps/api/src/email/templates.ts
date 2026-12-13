@@ -85,6 +85,28 @@ export function passwordChangedEmail(locale: string): EmailContent {
 }
 
 /**
+ * M14 (D-110): sent after a manager (or the operator's CLI) turned the user's two-step sign-in off, the lost-phone
+ * way back. Every device was signed out. No link: the way back is the ordinary sign-in, then Settings.
+ */
+export function mfaResetEmail(locale: string): EmailContent {
+  const lang = langOf(locale);
+  if (lang === 'en') {
+    const lines = [
+      'Two-step sign-in was just turned off for your Raseed account, and every device was signed out.',
+      'You can sign in with your password alone now. To protect your account again, turn two-step sign-in back on in Settings.',
+      "If you did not ask for this, contact your company's administrator right away.",
+    ];
+    return { subject: 'Two-step sign-in was turned off for your Raseed account', text: lines.join('\n\n'), html: html('en', lines.map(escapeHtml)) };
+  }
+  const lines = [
+    'تم للتو إيقاف التحقق بخطوتين لحسابك في رصيد، وسُجّل خروجك من جميع الأجهزة.',
+    'يمكنك الآن تسجيل الدخول بكلمة المرور وحدها. لحماية حسابك مجددًا، فعّل التحقق بخطوتين من الإعدادات.',
+    'إذا لم تطلب ذلك، فتواصل مع مسؤول شركتك فورًا.',
+  ];
+  return { subject: 'تم إيقاف التحقق بخطوتين لحسابك في رصيد', text: lines.join('\n\n'), html: html('ar', lines.map(escapeHtml)) };
+}
+
+/**
  * M11 Task 4 (gap 9, Ruling M11-e): the signup email's verification link
  * (`${PUBLIC_WEB_URL}/verify-email?token=...`), valid 48 hours and once. Verifying keeps the 7-day trial (a
  * signup that never verifies has 3 days). The link is the secret: never log what this returns.

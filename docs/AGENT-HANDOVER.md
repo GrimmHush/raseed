@@ -102,6 +102,7 @@ controller's final gate comes next, then the PR.
 |---|---|
 | Platform admin login | `out/railway/platform-admin.txt` |
 | `PLATFORM_MFA_KEY` (M10; the owner creates it with `openssl rand -base64 32`, a recovery secret like the age key) | `out/railway/platform-mfa-key.txt` |
+| `TENANT_MFA_KEY` (M14, D-110; `openssl rand -base64 32`, different from the platform key; set on `api` before the M14 release) | `out/railway/tenant-mfa-key.txt` |
 | Sentry DSNs / org auth token | `out/sentry/dsns.txt` / `out/sentry/sentry token.txt` |
 | Better Stack API token / heartbeat URLs | `out/betterstack/betterstackapi.txt` / `out/betterstack/heartbeats.txt` |
 | R2 key id, secret, endpoint | `out/cloudflare/api.txt` (line 1 key id, 2 secret, 3 endpoint) |

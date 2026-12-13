@@ -7,6 +7,87 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-110 — Tenant users may turn on two-step sign-in (TOTP), with recovery codes, a MANAGEMENT reset and an operator CLI (M14)
+
+**Date:** 2026-12-14
+**Status:** Decided (owner ruling O1, controller ruling M14-g). **Amends Ruling M10-a (D-088)**: tenant-user 2FA is no
+longer deferred; gap 7 is closed for tenants too. Built on `m14-checklists-08-10` (Task 7, audit-08 items 33 and 34;
+migration `20261214110000_m14_tenant_mfa`). The web side is Task 8.
+
+**Context.** D-088 made TOTP mandatory for the two platform admins and deferred it for tenant users, so a tenant account
+could be taken over by its password alone. O1: optional TOTP for every tenant user, with recovery codes; a MANAGEMENT
+user can reset another user's lost authenticator; offline sign-in keeps working on a device that already signed in.
+
+**Decision.**
+- **Optional, every role.** Nobody is forced to enrol. `GET /me` reports `mfaEnrolled` (the web nudges MANAGEMENT).
+- **Storage.** A separate tenant table `user_mfa` (one row per user, `companyId` NOT NULL, composite FK to
+  `users (companyId, id)` per D-014, ENABLE + FORCE RLS `tenant_isolation`, `raseed_app` SELECT/INSERT/UPDATE/DELETE,
+  **no `raseed_auth` grant**), so the pre-authentication role never reads a secret. The password step reads only
+  `users."mfaEnabled"`. Lock order in any transaction that writes both: `user_mfa`, then `users`.
+- **Shared code.** The pure TOTP, crypto and recovery-code helpers moved from `platform/mfa` to `common/mfa`, so `auth`
+  does not import `platform`. `otpauthUri` takes an issuer (`Raseed` for tenants, `Raseed Platform` unchanged).
+- **Key (`TENANT_MFA_KEY`).** Its own key, base64 of 32 bytes, required in production by the boot guard (D-058) with the
+  platform key's rules (no dev placeholder, exactly 32 bytes) and it must differ from `PLATFORM_MFA_KEY`. The blob is
+  `v2.<kid>.<iv>.<tag>.<ct>`: the key id is the first 8 base64url characters of sha256("raseed-mfa-kid" + key) and the
+  user id is bound as AES-GCM additional data (a blob copied to another user does not decrypt). An optional
+  `TENANT_MFA_KEY_PREVIOUS` is accepted on read, and a secret read under it is written back under the current key at
+  the user's next successful code. **Rotation needs no mass reset** (`credential-rotation.md`). Outside production a
+  missing key answers `INTERNAL` on the MFA routes, as the platform's does.
+- **Password step (`POST /auth/login`).** Unchanged up to the `ACCOUNT_INACTIVE` check. For an enrolled user it then
+  **writes nothing** (no `sessionVersion` bump, no device binding, no lock clear, no `USER_LOGGED_IN`, no cookie), so a
+  password alone cannot sign the real device out, and answers **401 `MFA_REQUIRED` with `details.mfaToken`**. A 401 makes
+  an old cached bundle fail closed with a generic error instead of mis-reading a 200 with no token; only users who
+  enrolled from a new bundle can meet it, so no `CLIENT_LEVEL` bump.
+- **Challenge.** `TokenService.signMfa`: HS256 with `JWT_ACCESS_SECRET`, issuer `raseed`, audience `raseed-tenant-mfa`,
+  `typ: 'mfa'`, 5 minutes, claims `{ sub, cid, sv, did }`. `verifyAccess` already checks `typ` and the access audience
+  positively, so a challenge is not a bearer token; `verifyMfa` checks both the other way round.
+- **Verify (`POST /auth/mfa/verify`).** Public, login-throttled, and same-origin checked like refresh (403
+  `CSRF_REJECTED`: it sets the refresh cookie). Body `{ mfaToken, code }` or `{ mfaToken, recoveryCode }`, exactly one.
+  It reads the user in the challenge's company (an ordinary tenant context), spends one unit of the per-account budget,
+  checks the code, then in **one transaction** claims the TOTP step (or removes the recovery code) and binds the session
+  with a **compare-and-set** on `sessionVersion = claims.sv`, `active`, `mfaEnabled`. Of two verifies on one challenge,
+  whatever codes they carry, exactly one signs in; the loser's spend rolls back with it. **The challenge is single use**,
+  which closes for tenants the platform's "the verify token is reusable for 5 minutes" gap (D-088). The answer is
+  login's, plus `recoveryCodesRemaining` after a recovery code. After the commit: the lock is cleared, `USER_LOGGED_IN`
+  carries `after.mfa: 'totp' | 'recovery'`, and `USER_RECOVERY_CODE_USED` `{ remaining }`. A wrong code is 401
+  `MFA_INVALID_CODE` and `USER_MFA_FAILED` (not awaited, as D-109's failures); a dead challenge is 401 `MFA_TOKEN_INVALID`.
+- **One budget.** Password and code guesses (at sign-in and on `/me/mfa`) share the per-account budget (D-086, R10):
+  10 per 15 minutes. A lock tripped by a code emails and audits as D-109's. Only a completed sign-in (or a MANAGEMENT or
+  CLI reset) clears it.
+- **`completeLogin`.** The password-only login and the verify step share one tail: bind the session, clear the lock,
+  write `USER_LOGGED_IN`, issue. **Order change:** the lock clear now runs after the session is bound and is
+  best-effort (logged, not thrown), as after a password change; before, it ran first and a store fault failed the login.
+- **mustChangePassword comes after the code.** Password, then code, then the forced-change screen. The `/me/mfa` routes
+  stay outside the password gate's four routes.
+- **Self-service (`/me/mfa`, every role, `@AllowWhenReadOnly`, `@ManualTenantTransaction`, login-throttled).**
+  `enroll/start` (a pending secret; 409 `MFA_ALREADY_ENROLLED` when on), `enroll/confirm { code }` (ten recovery codes
+  shown once; 409 `MFA_NOT_ENROLLED` with nothing pending), `disable { currentPassword, code }` and
+  `recovery-codes { code }`. Each code check spends the per-account budget and claims the TOTP step, so the code that
+  just signed the user in cannot also turn MFA off. Enrolling and disabling keep the calling session. Audited
+  `USER_MFA_ENROLLED`, `USER_MFA_DISABLED`, `USER_RECOVERY_CODES_REGENERATED`.
+- **Lost authenticator.** A recovery code; or **`POST /users/:id/mfa/reset` (MANAGEMENT)**, which refuses oneself (409
+  `CANNOT_RESET_OWN_MFA`), and in one transaction deletes the `user_mfa` row, clears `mfaEnabled`, bumps
+  `sessionVersion` (the phone may be in someone else's hands; every session and pending challenge dies) and writes
+  `USER_MFA_RESET`; then clears the lock and emails the user (fire-and-forget, EN/AR `mfaResetEmail`). The sole
+  MANAGEMENT user's own lost phone goes to the operator: **`tenant:reset-mfa --company <uuid> --email <email>`**
+  (`dist/scripts/reset-tenant-mfa.js` in the image). It takes the company explicitly and runs as an ordinary system
+  tenant context under RLS (no cross-tenant client), writes `USER_MFA_RESET` with a null actor and `via: 'cli'`, bumps
+  `sessionVersion` and clears the lock. The password is not touched and no email is sent (the operator is already in
+  contact). Runbook: `docs/runbooks/platform-mfa.md`.
+- **A forgot-password reset keeps TOTP.** The link proves the mailbox, not the second factor.
+- **Offline.** Nothing to gate: a device holds a snapshot only after a full online sign-in, which now includes the code.
+  `POST /auth/refresh` never asks for a code. **No "remember this device"**: the device id is not a secret.
+- **Error codes.** The platform's `MFA_INVALID_CODE` and `MFA_TOKEN_INVALID` are reused (append-only codes; same
+  meaning). New: `MFA_REQUIRED`, `MFA_NOT_ENROLLED`, `MFA_ALREADY_ENROLLED`, `CANNOT_RESET_OWN_MFA`.
+
+**Consequences.**
+- **Owner release step: set `TENANT_MFA_KEY` on the Railway `api` service BEFORE this release** (`openssl rand -base64 32`,
+  a copy in `out/railway/tenant-mfa-key.txt`), or the boot guard stops the deploy.
+- Losing `TENANT_MFA_KEY` (not rotating it) makes every tenant authenticator unreadable: those users sign in with a
+  recovery code, or a manager resets them. Keep it like the age key.
+- A user who loses both the phone and the recovery codes, and is the company's only MANAGEMENT user, needs the operator.
+- The challenge and the verify step add one short read and one transaction to an enrolled user's sign-in.
+
 ## D-109 — Tenant sign-ins are audited, failures and lockouts included; the lock emails the user; MANAGEMENT sees the last sign-in device (M14)
 
 **Date:** 2026-12-14

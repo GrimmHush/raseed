@@ -57,6 +57,7 @@ export const PARAM_FIXTURES: Record<string, string> = {
   'PATCH /users/:id:id': 'user',
   'POST /users/:id/deactivate:id': 'user',
   'POST /users/:id/reset-password:id': 'user',
+  'POST /users/:id/mfa/reset:id': 'user',
   'POST /users/:id/reactivate:id': 'user',
 };
 
@@ -329,6 +330,7 @@ export const NO_BODY_IDS = new Set([
   'PATCH /custom-fields/:id',
   'POST /users/:id/deactivate',
   'POST /users/:id/reset-password',
+  'POST /users/:id/mfa/reset',
   'POST /users/:id/reactivate',
   'POST /catalog/categories',
   'PATCH /catalog/categories/:id',

@@ -10,12 +10,14 @@ import {
 import { AuditService } from '../audit/audit.service';
 import { Clock } from '../common/clock';
 import { DomainException } from '../common/errors/domain.exception';
+import { EmailRegistry } from '../email/email.registry';
+import { mfaResetEmail } from '../email/templates';
 import { encryptKeyedSecret } from '../common/mfa/mfa-crypto';
 import { generateRecoveryCodes } from '../common/mfa/recovery-codes';
 import { base32Encode, generateSecret, otpauthUri, TENANT_TOTP_ISSUER, verifyTotp } from '../common/mfa/totp';
 import { PrismaService } from '../prisma/prisma.service';
-import type { TenantContext } from '../tenancy/tenant-context';
-import { TenantSessionCheck } from '../tenancy/tenant-session-check';
+import { requireUserId, type TenantContext } from '../tenancy/tenant-context';
+import { TenantSessionCheck, type SubscriptionGate } from '../tenancy/tenant-session-check';
 import type { TenantDb } from '../tenancy/tenant.extension';
 import { AuthService, type AuthRequestMeta, type LoginCandidate } from './auth.service';
 import { PasswordService } from './password.service';
@@ -50,7 +52,39 @@ export class MfaService {
     private readonly passwords: PasswordService,
     private readonly audit: AuditService,
     private readonly clock: Clock,
+    private readonly email: EmailRegistry,
   ) {}
+
+  /**
+   * `POST /users/:id/mfa/reset` (MANAGEMENT): the lost-phone way back for a colleague. In one transaction: the
+   * session and subscription check (a write route), the target (another company's id is 404 under RLS), 409
+   * CANNOT_RESET_OWN_MFA on oneself (a manager's own lost phone goes to another manager or the operator's CLI), 409
+   * MFA_NOT_ENROLLED when it is off; then the authenticator row goes, `mfaEnabled` clears, `sessionVersion` moves (every
+   * session and outstanding challenge of the target dies: the phone may be in someone else's hands) and USER_MFA_RESET
+   * is written. After the commit, best-effort: the target's failed-attempt count is cleared, and the target is
+   * emailed (fire-and-forget; none for a phone-only user). The target's password is unchanged.
+   */
+  async resetForUser(id: string, session: { partial: Omit<TenantContext, 'db'>; auth: AccessPayload; gate: SubscriptionGate }): Promise<void> {
+    const target = await this.prisma.runInTenant(session.partial, async (db) => {
+      await TenantSessionCheck.verify(db, session.auth, session.gate);
+      // The row first, then the self-check on its canonical id (a re-cased uuid still matches, as reset-password).
+      const found = await db.user.findFirst({ where: { id }, select: { id: true, email: true, locale: true, active: true, mfaEnabled: true } });
+      if (!found) throw DomainException.notFound('user');
+      if (found.id === requireUserId()) throw DomainException.conflict(ERROR_CODES.CANNOT_RESET_OWN_MFA);
+      if (!found.mfaEnabled) throw notEnrolled();
+      await clearTenantMfa(db, found.id, { endSessions: true });
+      await this.audit.record({ action: 'USER_MFA_RESET', entity: 'User', entityId: found.id, after: { mfaEnabled: false } });
+      return found;
+    });
+    await this.auth.codeAccepted(target.id, session.partial.requestId);
+    const provider = this.email.provider();
+    if (provider && target.email && target.active) {
+      this.auth.deliver(provider, { to: target.email, ...mfaResetEmail(target.locale) }, 'mfa reset', target.id, {
+        requestId: session.partial.requestId,
+        ip: session.partial.ip,
+      });
+    }
+  }
 
   /**
    * `POST /me/mfa/enroll/start`: a new secret, stored encrypted as pending (replacing any earlier pending one), and
