@@ -53,6 +53,13 @@ describe('InstallBanner (M13-g)', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
+  it('wraps its buttons under the message on a narrow screen (final review M5)', () => {
+    capture(fakeEvent());
+    render(ui());
+    act(() => markEngaged());
+    expect(screen.getByRole('status')).toHaveClass('flex-wrap');
+  });
+
   it('Not now hides it for good on this device', async () => {
     capture(fakeEvent());
     render(ui());
@@ -69,6 +76,8 @@ describe('InstallBanner (M13-g)', () => {
     act(() => markEngaged());
     await userEvent.click(screen.getByRole('button', { name: 'How to install' }));
     const dialog = await screen.findByRole('dialog');
+    // Final review M5: the dialog is not inside the live region, which would read it out as a status update.
+    expect(screen.getByRole('status')).not.toContainElement(dialog);
     expect(dialog).toHaveTextContent('Share');
     expect(dialog).toHaveTextContent('Add to Home Screen');
     await userEvent.click(screen.getByRole('button', { name: 'Done' }));
