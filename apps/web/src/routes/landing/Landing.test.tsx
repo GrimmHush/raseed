@@ -40,6 +40,12 @@ describe('Landing', () => {
     expect(container.textContent).toContain('1,240');
   });
 
+  it.each([['en', 'Works on computer and phone, from any browser.'], ['ar', 'يعمل على الكمبيوتر والهاتف من أي متصفح']] as const)('says it works on any browser under the hero body (%s)', async (lng, line) => {
+    await setLocale(lng);
+    renderLanding();
+    expect(screen.getByText(line)).toBeInTheDocument();
+  });
+
   it('links the trial buttons to signup and log in to login', () => {
     renderLanding();
     for (const link of screen.getAllByRole('link', { name: /free trial/i })) {

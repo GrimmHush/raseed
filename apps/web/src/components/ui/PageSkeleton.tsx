@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 export function PageSkeleton() {
   const { t } = useTranslation('common');
   return (
-    <div role="status" aria-busy="true" className="min-h-screen bg-surface">
+    <div role="status" aria-busy="true" className="min-h-dvh bg-surface">
       <span className="sr-only">{t('loading')}</span>
       <div aria-hidden className="h-14 border-b border-slate-200 bg-white" />
       <div aria-hidden className="mx-auto w-full max-w-5xl space-y-4 p-4 motion-safe:animate-pulse sm:p-6">
