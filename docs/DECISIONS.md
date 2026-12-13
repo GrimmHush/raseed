@@ -7,6 +7,55 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-112 — Import uploads are inflated and counted before exceljs loads them; at most 200 columns in any sheet (M14)
+
+**Date:** 2026-12-14
+**Status:** Decided (controller ruling M14-j). Built on `m14-checklists-08-10` (Task 10, audit-10 item 14). Closes
+`docs/M4B-CLOSEOUT.md` known gap A2 (the zip-expansion memory gap) and amends D-039's upload checks.
+
+**Context.** The 5 MB upload cap (D-039) bounded the bytes on the wire, not what they expand to: exceljs (through
+JSZip) inflated every entry of the zip into memory before a row was counted, so a few kilobytes could expand to
+gigabytes before `IMPORT_TOO_LARGE` could refuse anything. The sizes in a zip's headers are written by the sender, so a
+check on them alone is no check. And `loadWorkbook` walked `ws.columnCount` (up to 16,384) cells for every row.
+
+**Decision.**
+- **Counted on the bytes actually inflated, before exceljs sees the buffer.** `checkZipLimits`
+  (`apps/api/src/imports/workbook/zip-limits.ts`) walks the zip and streams every entry through node's
+  `zlib.createInflateRaw`, counting and discarding the output, and destroys the stream at the first breach. No new
+  dependency. A stored (method 0) entry counts its real bytes. Refused with the existing `IMPORT_TOO_LARGE` (422) and
+  a `details.reason`:
+  - `INFLATED_SIZE` `{ maxBytes }`: more than 50 MiB (`IMPORT_MAX_INFLATED_BYTES`, 52,428,800) inflated in all,
+    across entries (the running total is checked on every chunk, so one large entry stops inside itself);
+  - `COMPRESSION_RATIO` `{ maxRatio }`: an entry past 1 MiB inflated at more than 100:1 to its compressed size;
+  - `ZIP_ENTRIES` `{ max }`: more than 10,000 central-directory entries, refused before anything is inflated. The
+    ruling names no entry cap; the dispatch asked for a too-many-entries refusal, so the number is this task's
+    choice: a workbook has tens of entries, and the 5 MB cap alone allows about 69,000 empty ones.
+  - Precedence: entries, then entry by entry in central-directory order, the total before the ratio on each chunk.
+- **The walk mirrors JSZip 3.10 (exceljs's zip reader)**, so every byte exceljs would inflate is counted first: the
+  last end-of-central-directory signature; zip64 records when its fields are saturated; the central directory walked
+  by signature, not by its declared count; sizes and offsets from the central directory (zip64 extra field
+  included), and the data after the LOCAL header's name and extra field. Shapes it does not mirror are
+  `IMPORT_FILE_INVALID`, never passed on unchecked: bytes before the zip (JSZip shifts every offset), encryption, a
+  method other than stored or deflate, a range past the buffer, a deflate stream that does not inflate.
+- **Columns: at most 200 in any sheet** (`IMPORT_MAX_COLUMNS`), checked after the load and before the header and row
+  loops: `IMPORT_TOO_LARGE` `{ reason: 'COLUMNS', columns, max }`. Every worksheet counts, as the ruling says, not
+  only the first (the one read). The count is exceljs's `columnCount`: the widest row that holds a value, so a
+  formatted empty cell past column 200 in such a row counts (a row with no value is skipped by exceljs). The web
+  message says to delete empty formatted columns too.
+- **The row cap is unchanged** (`{ rows, max }`, no `reason`). The web names each reason (`imports.form.tooManyColumns`,
+  `imports.form.tooMuchData`, en and ar) instead of falling back to the row-cap text. No new error code.
+
+**Consequences.**
+- A legitimate workbook past the caps has to be split. Measured on exceljs-written files the worst entry ratio is
+  10-13:1; 5,000 rows x 200 columns of mixed values inflate to about 29 MB. The largest that could pass the 5 MB cap
+  (5,000 x 200 distinct strings, about 61 MB inflated) is already over 5 MB on the wire.
+- Every upload is inflated twice (once counted, once by exceljs): about 1.5 MB more inflation for a 5,000-row file.
+- Fixtures shaped like other writers' (data descriptors with and without the signature, stored entries, folder
+  entries, local-only extra fields, zip64 records) load the same rows as the exceljs original
+  (`read-workbook-limits.test.ts`, built by `test/helpers/zip.ts`, not by real Excel, LibreOffice or Google Sheets
+  saves: none is in the repo).
+- exceljs still builds the whole (now bounded) workbook in memory; a streaming reader is not needed under these caps.
+
 ## D-111 — Per-user and per-company rate limits on signed-in routes, and one PDF render per company; rendering stays in the request (M14)
 
 **Date:** 2026-12-14

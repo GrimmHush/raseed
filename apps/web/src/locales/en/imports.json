@@ -20,7 +20,9 @@
   "form": {
     "missing": "These required columns are missing: {{columns}}.",
     "duplicate": "These columns appear more than once: {{columns}}.",
-    "tooManyRows": "This file has {{rows}} rows. One upload takes at most {{max}}. Split it and upload the parts."
+    "tooManyRows": "This file has {{rows}} rows. One upload takes at most {{max}}. Split it and upload the parts.",
+    "tooManyColumns": "A sheet in this file has {{columns}} columns. A sheet can have at most {{max}}. Delete the extra columns, empty formatted ones included, and upload it again.",
+    "tooMuchData": "This file holds more data than one upload can take once it is unpacked. Split it and upload the parts."
   },
   "preview": {
     "title": "Preview: {{file}}",

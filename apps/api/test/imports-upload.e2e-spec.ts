@@ -10,7 +10,11 @@ import {
   bilingualHeader,
   ERROR_CODES,
   EXAMPLE_MARKER,
+  IMPORT_MAX_COLUMNS,
+  IMPORT_MAX_FILE_BYTES,
+  IMPORT_MAX_INFLATED_BYTES,
   IMPORT_TEMPLATES,
+  ImportTooLargeReason,
   importJobDtoSchema,
   importJobListItemSchema,
   type ImportIssue,
@@ -24,6 +28,7 @@ import { tenantCreate } from '../src/tenancy/tenant-create';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { pgRejection } from './helpers/pg-error';
 import { forgeAccess, makeTenant, type Tenant } from './helpers/tenants';
+import { readZip, writeZip, zeroBomb } from './helpers/zip';
 
 /**
  * A stand-in pipeline (Task 2: the real ones are Tasks 3 and 4), registered only in this test app.
@@ -310,6 +315,35 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       restore();
       expect(res.body).toEqual({ code: ERROR_CODES.IMPORT_FILE_INVALID });
       expect(seen.calls.map((c) => c[2])).toEqual([undefined]);
+      expect(await ctx.owner.importJob.count()).toBe(0);
+    });
+
+    it('M14-j: a workbook that inflates past 50 MB, its headers lying about the sizes, gives 422 IMPORT_TOO_LARGE { reason } before any transaction but the pre-check, and no job', async () => {
+      // A real items workbook plus 53 media entries of 1,000,000 zeros, each declaring 10 bytes: ~60 KB on the wire.
+      const pad = zeroBomb(1_000_000, 1);
+      const bomb = writeZip([
+        ...readZip(await itemsWorkbook([['A-1', 'One', null, 'Cat', 'pcs']])),
+        ...Array.from({ length: 53 }, (_, i) => ({ name: `xl/media/pad${i}.bin`, raw: pad, declaredSize: 10 })),
+      ]);
+      expect(bomb.length).toBeLessThan(IMPORT_MAX_FILE_BYTES);
+      const { seen, restore } = watchTransactions();
+      const res = await upload(smA, bomb, { kind: 'ITEMS' }).expect(422);
+      restore();
+      expect(res.body).toEqual({
+        code: ERROR_CODES.IMPORT_TOO_LARGE,
+        details: { reason: ImportTooLargeReason.INFLATED_SIZE, maxBytes: IMPORT_MAX_INFLATED_BYTES },
+      });
+      expect(seen.calls.map((c) => c[2])).toEqual([undefined]);
+      expect(await ctx.owner.importJob.count()).toBe(0);
+    });
+
+    it('M14-j: a 201-column sheet gives 422 IMPORT_TOO_LARGE { reason: COLUMNS, columns, max }', async () => {
+      const wide = await itemsWorkbook([['A-1', 'One', null, 'Cat', 'pcs']], Array.from({ length: IMPORT_MAX_COLUMNS + 1 - ITEMS.columns.length }, (_, i) => `extra ${i}`));
+      const res = await upload(smA, wide, { kind: 'ITEMS' }).expect(422);
+      expect(res.body).toEqual({
+        code: ERROR_CODES.IMPORT_TOO_LARGE,
+        details: { reason: ImportTooLargeReason.COLUMNS, columns: IMPORT_MAX_COLUMNS + 1, max: IMPORT_MAX_COLUMNS },
+      });
       expect(await ctx.owner.importJob.count()).toBe(0);
     });
 

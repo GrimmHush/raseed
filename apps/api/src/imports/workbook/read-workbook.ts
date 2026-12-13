@@ -4,8 +4,10 @@ import {
   cleanCellText,
   ERROR_CODES,
   EXAMPLE_MARKER,
+  IMPORT_MAX_COLUMNS,
   IMPORT_MAX_ROWS,
   ImportIssueCode,
+  ImportTooLargeReason,
   ISSUES_HEADER,
   matchHeader,
   type ImportCell,
@@ -16,6 +18,7 @@ import {
 import { DomainException } from '../../common/errors/domain.exception';
 import { canonicalJson, sha256Hex } from '../canonical-json';
 import type { ParsedRow } from '../pipeline/types';
+import { checkZipLimits } from './zip-limits';
 
 /**
  * Phase A of reading (A5): the first worksheet, loaded and normalised, with no knowledge of the
@@ -115,11 +118,18 @@ function isExampleRow(cells: ImportCell[]): boolean {
 /**
  * Phase A. Refuses a body that is not an xlsx (no `PK` zip magic, or exceljs cannot load it) with
  * IMPORT_FILE_INVALID, and more than IMPORT_MAX_ROWS non-blank data rows with IMPORT_TOO_LARGE
- * `{ rows, max }` (A2: formatted empty rows and the example row do not count). exceljs builds the
- * whole workbook first; the 5 MB byte cap is what bounds that (A2, a recorded known gap).
+ * `{ rows, max }` (A2: formatted empty rows and the example row do not count).
+ *
+ * M14-j (D-112, closes A2's zip-expansion gap): before exceljs sees the buffer, `checkZipLimits`
+ * inflates every entry counting the real bytes, and refuses with IMPORT_TOO_LARGE `{ reason, ... }`
+ * past 50 MiB in all, an entry past 1 MiB at more than 100:1, or more than 10,000 entries. After the
+ * load, any sheet wider than IMPORT_MAX_COLUMNS is IMPORT_TOO_LARGE `{ reason: 'COLUMNS', columns, max }`,
+ * before the header and row loops that walk every column.
  */
 export async function loadWorkbook(buffer: Buffer): Promise<LoadedSheet> {
   if (buffer.length < 4 || buffer[0] !== 0x50 || buffer[1] !== 0x4b) throw fileInvalid();
+  const limits = await checkZipLimits(buffer);
+  if (!limits.ok) throw limits.kind === 'invalid' ? fileInvalid() : unprocessable(ERROR_CODES.IMPORT_TOO_LARGE, limits.details);
   const wb = new ExcelJS.Workbook();
   try {
     // exceljs types its input as its own `Buffer extends ArrayBuffer`; since TypeScript 5.7 a Node Buffer
@@ -130,6 +140,12 @@ export async function loadWorkbook(buffer: Buffer): Promise<LoadedSheet> {
   }
   const ws = wb.worksheets[0];
   if (!ws) throw fileInvalid();
+  for (const sheet of wb.worksheets) {
+    const columns = sheet.columnCount;
+    if (columns > IMPORT_MAX_COLUMNS) {
+      throw unprocessable(ERROR_CODES.IMPORT_TOO_LARGE, { reason: ImportTooLargeReason.COLUMNS, columns, max: IMPORT_MAX_COLUMNS });
+    }
+  }
 
   const width = ws.columnCount;
   const header: string[] = [];
