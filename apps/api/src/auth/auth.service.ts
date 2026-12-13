@@ -70,7 +70,7 @@ export interface AuthRequestMeta {
 }
 
 /** The account a sign-in attempt names: what login's lookup returns, without the company. */
-type LoginCandidate = Pick<User, 'id' | 'companyId' | 'role' | 'homeProjectId' | 'email' | 'locale' | 'active'>;
+export type LoginCandidate = Pick<User, 'id' | 'companyId' | 'role' | 'homeProjectId' | 'email' | 'locale' | 'active'>;
 
 /** What a completed sign-in issues tokens from: the bound user row and its company. */
 type SignedInUser = User & { company: { id: string; name: string; defaultLocale: string; timezone: string; currency: string } };
@@ -470,20 +470,10 @@ export class AuthService implements OnModuleDestroy {
     if (!mfa?.totpSecretEnc || !mfa.totpEnabledAt) throw mfaTokenInvalid();
 
     const device = deviceLabel(meta.userAgent);
-    try {
-      await this.accountLock.reserveAttempt(this.accountLock.keyFor('user', found.id, ''));
-    } catch (error) {
-      // O2 (D-109): a lock tripped by the code step emails and audits exactly as one tripped by the password.
-      if (isFirstLockout(error)) this.onAccountLockedSafely(found, claims.did, device, meta);
-      throw error;
-    }
+    await this.reserveCodeAttempt(found, claims.did, meta);
 
     const method = input.code !== undefined ? ('totp' as const) : ('recovery' as const);
-    const refused = () => {
-      // Never the code itself in the row or the log.
-      this.signInRowSafely(found, { action: 'USER_MFA_FAILED', after: { method, device } }, claims.did, meta);
-      return mfaCodeInvalid();
-    };
+    const refused = () => this.mfaCodeRefused(found, method, claims.did, meta);
 
     let step: bigint | null = null;
     let reencrypted: string | undefined;
@@ -530,6 +520,35 @@ export class AuthService implements OnModuleDestroy {
       after: { remaining, device },
     });
     return { ...result, recoveryCodesRemaining: remaining };
+  }
+
+  /**
+   * M14 (D-110, R10): spends one unit of the account's per-account budget before an MFA code is checked, the budget
+   * the password step spends (one budget for both, so a guesser cannot get ten passwords AND ten codes a window).
+   * A lock tripped here emails and audits exactly as one tripped by the password (O2, D-109). Used by the sign-in
+   * verify step and by the /me/mfa routes (MfaService).
+   */
+  async reserveCodeAttempt(found: LoginCandidate, deviceId: string, meta: AuthRequestMeta): Promise<void> {
+    try {
+      await this.accountLock.reserveAttempt(this.accountLock.keyFor('user', found.id, ''));
+    } catch (error) {
+      if (isFirstLockout(error)) this.onAccountLockedSafely(found, deviceId, deviceLabel(meta.userAgent), meta);
+      throw error;
+    }
+  }
+
+  /**
+   * M14 (D-110): a refused MFA code (wrong, replayed or spent) for a known account: USER_MFA_FAILED with the method
+   * and the device label, not awaited, as a system actor; never the code itself. Returns the 401 to throw.
+   */
+  mfaCodeRefused(found: LoginCandidate, method: 'totp' | 'recovery', deviceId: string, meta: AuthRequestMeta): DomainException {
+    this.signInRowSafely(found, { action: 'USER_MFA_FAILED', after: { method, device: deviceLabel(meta.userAgent) } }, deviceId, meta);
+    return mfaCodeInvalid();
+  }
+
+  /** M14 (D-110): a successful code ends the account's failed-attempt count (best-effort, as after a sign-in). */
+  async codeAccepted(userId: string, requestId: string | undefined): Promise<void> {
+    await this.clearAccountLock(userId, requestId);
   }
 
   /**

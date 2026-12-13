@@ -22,6 +22,8 @@ export interface MeUser {
   homeProjectId: string | null;
   mustChangePassword: boolean;
   emailVerified: boolean;
+  /** M14 (D-110): two-step sign-in (TOTP) is on for this user; the settings card keys on it. */
+  mfaEnrolled: boolean;
   /** Controller Ruling R3: the verification banner's key. See `TrialVerification`. */
   trialVerification: TrialVerification;
 }

@@ -7,6 +7,7 @@ import { AccountLockService } from './account-lock.service';
 import { AuthController } from './auth.controller';
 import { BreachedPasswordRegistry } from './breached-password/breached-password.registry';
 import { AuthService } from './auth.service';
+import { MfaService } from './mfa.service';
 import { authThrottlerOptions } from './auth.throttle';
 import { PasswordService } from './password.service';
 import { PgThrottlerStorage } from './pg-throttler.storage';
@@ -38,7 +39,9 @@ import { TokenService } from './token.service';
     AccountLockService,
     // M10 gap 10: the breached-password checker, chosen by BREACHED_PASSWORD_CHECK.
     BreachedPasswordRegistry,
+    // M14 (D-110): the signed-in user's own two-step sign-in, behind /me/mfa (MeModule).
+    MfaService,
   ],
-  exports: [TokenService, PasswordService, PgThrottlerStorage, AccountLockService, AuthService],
+  exports: [TokenService, PasswordService, PgThrottlerStorage, AccountLockService, AuthService, MfaService],
 })
 export class AuthModule {}

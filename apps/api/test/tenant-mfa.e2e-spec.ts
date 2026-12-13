@@ -4,8 +4,12 @@ import { JwtService } from '@nestjs/jwt';
 import { ERROR_CODES, mfaRequiredDetailsSchema } from '@raseed/shared';
 import { AccountLockService } from '../src/auth/account-lock.service';
 import { AuthService } from '../src/auth/auth.service';
+import { PasswordService } from '../src/auth/password.service';
 import { MFA_TOKEN_AUDIENCE, TOKEN_ISSUER } from '../src/auth/token.service';
-import { base32Encode } from '../src/common/mfa/totp';
+import { keyId } from '../src/common/mfa/mfa-crypto';
+import { hashRecoveryCode } from '../src/common/mfa/recovery-codes';
+import { base32Decode, base32Encode } from '../src/common/mfa/totp';
+import { resetEnvCache } from '../src/config/env';
 import { EmailRegistry } from '../src/email/email.registry';
 import { FakeEmailProvider } from '../src/email/fake.provider';
 import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
@@ -78,6 +82,27 @@ describe('tenant two-step sign-in (M14, D-110)', () => {
     const res = await verify({ mfaToken: await challenge(deviceId), code: code(secret, offset) });
     expect(res.status).toBe(200);
     return res;
+  };
+
+  /**
+   * Holds every request at the per-account reserve until `n` have arrived, so all of them have done their reads
+   * (the verify step's pre-transaction check; a /me/mfa route's read inside its transaction) before any of them
+   * commits. Only the conditional writes can then stop the second one.
+   */
+  const holdVerifiesUntil = (n: number) => {
+    const lock = ctx.app.get(AccountLockService);
+    const reserve = lock.reserveAttempt.bind(lock);
+    let arrived = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return jest.spyOn(lock, 'reserveAttempt').mockImplementation(async (key: string) => {
+      await reserve(key);
+      arrived += 1;
+      if (arrived === n) release();
+      await gate;
+    });
   };
 
   beforeAll(async () => {
@@ -211,27 +236,6 @@ describe('tenant two-step sign-in (M14, D-110)', () => {
       expectCode(await verify({ mfaToken: token, recoveryCode: recoveryCodes[0]! }), 401, ERROR_CODES.MFA_TOKEN_INVALID);
       expect((await mfaRow())!.recoveryCodeHashes).toHaveLength(10);
     });
-
-    /**
-     * Holds every verify at the per-account reserve until `n` have arrived, so all of them have passed the
-     * pre-transaction read (which already refuses a challenge whose sessionVersion has moved) before any of them
-     * commits. Only the compare-and-set inside the transaction can then stop the second sign-in.
-     */
-    const holdVerifiesUntil = (n: number) => {
-      const lock = ctx.app.get(AccountLockService);
-      const reserve = lock.reserveAttempt.bind(lock);
-      let arrived = 0;
-      let release!: () => void;
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      return jest.spyOn(lock, 'reserveAttempt').mockImplementation(async (key: string) => {
-        await reserve(key);
-        arrived += 1;
-        if (arrived === n) release();
-        await gate;
-      });
-    };
 
     it('two parallel verifies give exactly one 200 (one challenge, a code and a recovery code, both past the pre-check); the loser spends nothing', async () => {
       const { secret, recoveryCodes } = await enrol();
@@ -443,6 +447,231 @@ describe('tenant two-step sign-in (M14, D-110)', () => {
       const res = await login('device-a', NEW);
       expectCode(res, 401, ERROR_CODES.MFA_REQUIRED);
       expect((await verify({ mfaToken: res.body.details.mfaToken, code: code(secret) })).status).toBe(200);
+    });
+  });
+
+  describe('/me/mfa: the user\'s own two-step sign-in', () => {
+    const post = (path: string, token: string, body?: Record<string, unknown>) => bearer(http().post(`/me/mfa/${path}`), token).send(body ?? {});
+    /** A signed-in session for a user without two-step sign-in. */
+    const session = async (deviceId = 'device-a') => {
+      const res = await login(deviceId);
+      expect(res.status).toBe(200);
+      return res.body.accessToken as string;
+    };
+    const startEnrolment = async (token: string) => {
+      const res = await post('enroll/start', token);
+      expect(res.status).toBe(200);
+      sensitive.add(res.body.secret);
+      return { secret: Buffer.from(base32Decode(res.body.secret)), body: res.body as { secret: string; otpauthUri: string } };
+    };
+    /** Enrols through the routes; returns the session token, the secret and the recovery codes. */
+    const enrolThroughRoutes = async () => {
+      const token = await session();
+      const { secret } = await startEnrolment(token);
+      const res = await post('enroll/confirm', token, { code: code(secret) });
+      expect(res.status).toBe(200);
+      (res.body.recoveryCodes as string[]).forEach((c) => sensitive.add(c));
+      return { token, secret, recoveryCodes: res.body.recoveryCodes as string[] };
+    };
+    const me = async (token: string) => (await bearer(http().get('/me'), token).expect(200)).body;
+
+    it('enrol/start answers the secret and the otpauth URI (issuer Raseed, the email), stores it encrypted as pending, and turns nothing on', async () => {
+      const token = await session();
+      const { secret, body } = await startEnrolment(token);
+      expect(Object.keys(body).sort()).toEqual(['otpauthUri', 'secret']);
+      expect(body.secret).toMatch(/^[A-Z2-7]{32}$/);
+      expect(body.otpauthUri).toBe(
+        `otpauth://totp/Raseed:${encodeURIComponent(founder.email)}?secret=${body.secret}&issuer=Raseed&algorithm=SHA1&digits=6&period=30`,
+      );
+      const row = await mfaRow();
+      expect(row).toMatchObject({ companyId: founder.companyId, totpSecretEnc: null, totpEnabledAt: null });
+      expect(row!.totpPendingEnc).toMatch(/^v2\./);
+      expect(row!.totpPendingEnc).not.toContain(body.secret);
+      expect(row!.totpPendingEnc).not.toContain(secret.toString('base64'));
+      expect((await userRow()).mfaEnabled).toBe(false);
+      expect((await me(token)).mfaEnrolled).toBe(false);
+      // Still a one-step sign-in.
+      expect((await login('device-a')).status).toBe(200);
+    });
+
+    it('enrol/confirm with the first code turns it on: ten recovery codes, mfaEnrolled, USER_MFA_ENROLLED; the session stays; the next sign-in asks for a code', async () => {
+      const before = (await userRow()).sessionVersion;
+      const { token, secret, recoveryCodes } = await enrolThroughRoutes();
+      expect(recoveryCodes).toHaveLength(10);
+      recoveryCodes.forEach((c) => expect(c).toMatch(/^[a-z0-9]{5}-[a-z0-9]{5}$/));
+      const row = await mfaRow();
+      expect(row!.totpPendingEnc).toBeNull();
+      expect(row!.totpSecretEnc).toMatch(/^v2\./);
+      expect(row!.recoveryCodeHashes).toHaveLength(10);
+      expect(row!.recoveryCodeHashes).not.toContain(recoveryCodes[0]);
+      const user = await userRow();
+      expect(user.mfaEnabled).toBe(true);
+      expect(user.sessionVersion).toBe(before + 1); // the session() sign-in, not the enrolment
+      expect((await me(token)).mfaEnrolled).toBe(true);
+      const [row2] = await rowsOf('USER_MFA_ENROLLED');
+      expect(row2).toMatchObject({ entityId: founder.id, actorId: founder.id });
+      expect(JSON.stringify(row2)).not.toContain(recoveryCodes[0]!);
+      // The code just used at confirm cannot sign in (its step is claimed).
+      expectCode(await verify({ mfaToken: await challenge('device-b'), code: code(secret) }), 401, ERROR_CODES.MFA_INVALID_CODE);
+      ctx.clock.advance(STEP_MS);
+      expect((await verify({ mfaToken: await challenge('device-b'), code: code(secret) })).status).toBe(200);
+    });
+
+    it('enrol/confirm refuses a wrong code (401 MFA_INVALID_CODE, USER_MFA_FAILED, nothing turned on), confirm with no start (409 MFA_NOT_ENROLLED), and start or confirm once on (409 MFA_ALREADY_ENROLLED)', async () => {
+      const token = await session();
+      expectCode(await post('enroll/confirm', token, { code: '123456' }), 409, ERROR_CODES.MFA_NOT_ENROLLED);
+      const { secret } = await startEnrolment(token);
+      const wrong = code(secret) === '000000' ? '111111' : '000000';
+      expectCode(await post('enroll/confirm', token, { code: wrong }), 401, ERROR_CODES.MFA_INVALID_CODE);
+      expect((await userRow()).mfaEnabled).toBe(false);
+      expect((await mfaRow())!.totpEnabledAt).toBeNull();
+      expect((await rowsOf('USER_MFA_FAILED'))[0]!.after).toMatchObject({ method: 'totp' });
+      expect((await post('enroll/confirm', token, { code: code(secret) })).status).toBe(200);
+      expectCode(await post('enroll/start', token), 409, ERROR_CODES.MFA_ALREADY_ENROLLED);
+      ctx.clock.advance(STEP_MS);
+      expectCode(await post('enroll/confirm', token, { code: code(secret) }), 409, ERROR_CODES.MFA_ALREADY_ENROLLED);
+    });
+
+    it('a second enrol/start replaces the pending secret: a code from the first is refused', async () => {
+      const token = await session();
+      const first = await startEnrolment(token);
+      const second = await startEnrolment(token);
+      expect(second.body.secret).not.toBe(first.body.secret);
+      expectCode(await post('enroll/confirm', token, { code: code(first.secret) }), 401, ERROR_CODES.MFA_INVALID_CODE);
+      expect((await post('enroll/confirm', token, { code: code(second.secret) })).status).toBe(200);
+    });
+
+    it('two parallel confirms, both past their reads, give exactly one set of recovery codes', async () => {
+      const token = await session();
+      const { secret } = await startEnrolment(token);
+      const c = code(secret);
+      const hold = holdVerifiesUntil(2);
+      try {
+        const results = await Promise.all([post('enroll/confirm', token, { code: c }), post('enroll/confirm', token, { code: c })]);
+        expect(results.map((r) => r.status).sort()).toEqual([200, 401]);
+        const winner = results.find((r) => r.status === 200)!;
+        expect((await mfaRow())!.recoveryCodeHashes).toEqual((winner.body.recoveryCodes as string[]).map(hashRecoveryCode));
+        expect(await rowsOf('USER_MFA_ENROLLED')).toHaveLength(1);
+      } finally {
+        hold.mockRestore();
+      }
+    });
+
+    it('two parallel recovery-code requests with one code, both past their reads, give exactly one 200 (the step is claimed once)', async () => {
+      const { token, secret } = await enrolThroughRoutes();
+      ctx.clock.advance(STEP_MS);
+      const c = code(secret);
+      const hold = holdVerifiesUntil(2);
+      try {
+        const results = await Promise.all([post('recovery-codes', token, { code: c }), post('recovery-codes', token, { code: c })]);
+        expect(results.map((r) => r.status).sort()).toEqual([200, 401]);
+        expect(await rowsOf('USER_RECOVERY_CODES_REGENERATED')).toHaveLength(1);
+      } finally {
+        hold.mockRestore();
+      }
+    });
+
+    it('disable needs the current password and a fresh code; it turns it off, keeps the session, and the next sign-in is one step again', async () => {
+      const { token, secret } = await enrolThroughRoutes();
+      ctx.clock.advance(STEP_MS);
+      expectCode(await post('disable', token, { currentPassword: WRONG, code: code(secret) }), 401, ERROR_CODES.WRONG_CURRENT_PASSWORD);
+      const wrong = code(secret) === '000000' ? '111111' : '000000';
+      expectCode(await post('disable', token, { currentPassword: PASSWORD, code: wrong }), 401, ERROR_CODES.MFA_INVALID_CODE);
+      expect((await userRow()).mfaEnabled).toBe(true);
+      expect((await post('disable', token, { currentPassword: PASSWORD, code: code(secret) })).body).toEqual({});
+      expect((await userRow()).mfaEnabled).toBe(false);
+      expect(await mfaRow()).toBeNull();
+      expect((await me(token)).mfaEnrolled).toBe(false);
+      expect(await rowsOf('USER_MFA_DISABLED')).toHaveLength(1);
+      expect((await login('device-b')).status).toBe(200);
+      expectCode(await post('disable', (await session('device-c')), { currentPassword: PASSWORD, code: '000000' }), 409, ERROR_CODES.MFA_NOT_ENROLLED);
+    });
+
+    it('the code that just signed in cannot also turn two-step sign-in off (the step is claimed)', async () => {
+      const { secret } = await enrol();
+      const signedIn = await verify({ mfaToken: await challenge('device-a'), code: code(secret) });
+      expect(signedIn.status).toBe(200);
+      expectCode(
+        await post('disable', signedIn.body.accessToken, { currentPassword: PASSWORD, code: code(secret) }),
+        401,
+        ERROR_CODES.MFA_INVALID_CODE,
+      );
+      expect((await userRow()).mfaEnabled).toBe(true);
+    });
+
+    it('a challenge issued before a disable is dead after it', async () => {
+      const { token, secret } = await enrolThroughRoutes();
+      const pending = await challenge('device-b');
+      ctx.clock.advance(STEP_MS);
+      expect((await post('disable', token, { currentPassword: PASSWORD, code: code(secret) })).status).toBe(200);
+      ctx.clock.advance(STEP_MS);
+      expectCode(await verify({ mfaToken: pending, code: code(secret) }), 401, ERROR_CODES.MFA_TOKEN_INVALID);
+    });
+
+    it('recovery-codes replaces every earlier code, with USER_RECOVERY_CODES_REGENERATED', async () => {
+      const { token, secret, recoveryCodes: old } = await enrolThroughRoutes();
+      ctx.clock.advance(STEP_MS);
+      const res = await post('recovery-codes', token, { code: code(secret) });
+      expect(res.status).toBe(200);
+      const fresh: string[] = res.body.recoveryCodes;
+      fresh.forEach((c) => sensitive.add(c));
+      expect(fresh).toHaveLength(10);
+      expect(fresh).not.toContain(old[0]);
+      expectCode(await verify({ mfaToken: await challenge('device-b'), recoveryCode: old[0]! }), 401, ERROR_CODES.MFA_INVALID_CODE);
+      expect((await verify({ mfaToken: await challenge('device-c'), recoveryCode: fresh[0]! })).status).toBe(200);
+      expect((await rowsOf('USER_RECOVERY_CODES_REGENERATED'))[0]!.after).toEqual({ count: 10 });
+    });
+
+    it('wrong codes on /me/mfa spend the per-account budget the sign-in uses', async () => {
+      const { token, secret } = await enrolThroughRoutes();
+      const wrong = () => (code(secret) === '000000' ? '111111' : '000000');
+      for (let i = 0; i < LIMIT; i++) expectCode(await post('recovery-codes', token, { code: wrong() }), 401, ERROR_CODES.MFA_INVALID_CODE);
+      expectCode(await post('recovery-codes', token, { code: wrong() }), 429, ERROR_CODES.RATE_LIMITED);
+      expectCode(await login('device-b'), 429, ERROR_CODES.RATE_LIMITED);
+    });
+
+    it('is refused to a user who must change a temporary password (403 PASSWORD_CHANGE_REQUIRED), and works for every tenant role', async () => {
+      const token = await session();
+      await ctx.owner.user.update({ where: { id: founder.id }, data: { mustChangePassword: true } });
+      expectCode(await post('enroll/start', token), 403, ERROR_CODES.PASSWORD_CHANGE_REQUIRED);
+      await ctx.owner.user.update({ where: { id: founder.id }, data: { mustChangePassword: false } });
+
+      const project = await ctx.owner.project.create({ data: { companyId: founder.companyId, name: 'Site' } });
+      const keeperEmail = 'keeper@mfa.test';
+      await ctx.owner.user.create({
+        data: {
+          companyId: founder.companyId,
+          homeProjectId: project.id,
+          role: 'STOREKEEPER',
+          name: 'Keeper',
+          email: keeperEmail,
+          passwordHash: await ctx.app.get(PasswordService).hash(PASSWORD),
+        },
+      });
+      const keeper = await login('device-k', PASSWORD, keeperEmail);
+      expect(keeper.status).toBe(200);
+      const { secret } = await startEnrolment(keeper.body.accessToken);
+      expect((await post('enroll/confirm', keeper.body.accessToken, { code: code(secret) })).status).toBe(200);
+      expectCode(await login('device-k2', PASSWORD, keeperEmail), 401, ERROR_CODES.MFA_REQUIRED);
+    });
+
+    it('a secret read under TENANT_MFA_KEY_PREVIOUS still verifies and is written back under the new key', async () => {
+      const { secret } = await enrol();
+      const oldKey = process.env.TENANT_MFA_KEY;
+      const oldBlob = (await mfaRow())!.totpSecretEnc!;
+      process.env.TENANT_MFA_KEY_PREVIOUS = oldKey;
+      process.env.TENANT_MFA_KEY = Buffer.alloc(32, 7).toString('base64');
+      resetEnvCache();
+      try {
+        expect((await verify({ mfaToken: await challenge('device-a'), code: code(secret) })).status).toBe(200);
+        const newBlob = (await mfaRow())!.totpSecretEnc!;
+        expect(newBlob.split('.')[1]).not.toBe(oldBlob.split('.')[1]);
+        expect(newBlob.split('.')[1]).toBe(keyId(Buffer.alloc(32, 7)));
+      } finally {
+        process.env.TENANT_MFA_KEY = oldKey;
+        delete process.env.TENANT_MFA_KEY_PREVIOUS;
+        resetEnvCache();
+      }
     });
   });
 

@@ -139,6 +139,11 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'GET /me': tenant('ANY'),
   'PATCH /me/locale': tenant('ANY'),
   'POST /me/verification-email': tenant('ANY'),
+  // M14 (D-110): every role may turn on its own two-step sign-in.
+  'POST /me/mfa/enroll/start': tenant('ANY'),
+  'POST /me/mfa/enroll/confirm': tenant('ANY'),
+  'POST /me/mfa/disable': tenant('ANY'),
+  'POST /me/mfa/recovery-codes': tenant('ANY'),
 
   // Movements. ACCOUNTANT is on no quantity route; it reaches only the price (D-106 holds the storekeeper's).
   'POST /movements/:id/correct': tenant([SM, SK]),
