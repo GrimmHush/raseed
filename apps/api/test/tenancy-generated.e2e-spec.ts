@@ -1,6 +1,8 @@
 import request from 'supertest';
+import { randomUUID } from 'node:crypto';
 import { DiscoveryModule } from '@nestjs/core';
-import { Role } from '@raseed/shared';
+import type { z } from 'zod';
+import { Role, type RoleValue } from '@raseed/shared';
 import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
 import { discoverRoutes, pathParams, type Route } from './helpers/route-inventory';
 import { buildTenantFixture, snapshotTenant, type TenantFixture } from './helpers/tenancy-fixtures';
@@ -10,8 +12,9 @@ import { buildTenantFixture, snapshotTenant, type TenantFixture } from './helper
  * with a path parameter fails `every parameterised tenant route has a fixture` until it is mapped here, and is
  * then probed by every test below without anyone writing a case for it.
  *
- * Scope: ids in path parameters (and the `projectId` query of the read-scope routes). Ids sent in request
- * BODIES (a foreign `itemId` in a movement) are not generated here: cross-tenant-fk.e2e-spec.ts and RLS cover them.
+ * Scope: ids in path parameters (and the `projectId` query of the read-scope routes), and ids in request BODIES
+ * (`BODY_ID_FIXTURES`, audit-09 T-09c): a foreign `itemId`, `projectId`, `lineId` ... in an otherwise valid body.
+ * `every body id field has a fixture` reads each route's zod body schema, so a new id field fails until it is mapped.
  */
 
 /** `"METHOD /path:param"` (exact) or `":param"` (fallback) -> a fixture name in `TenantFixture.ids`. `:id` has no fallback on purpose. */
@@ -77,12 +80,14 @@ const COMPANY_WIDE_FIXTURES: Record<string, string> = {
   item: 'the catalog is company-wide (HANDOVER 7.1); stock per project is the card, behind its projectId',
   category: 'the catalog is company-wide',
   customField: 'field definitions are company-wide (D-035)',
-  asset: 'equipment is company-wide (HANDOVER 15); only its assignments name a project',
   invoice: 'billing is the company\'s (and MANAGEMENT-only)',
 };
 
-/** Rows inside P2: a P1 storekeeper's lists must never hold one. P2's own id is not here: GET /transfers/destinations names it by design. */
-const P2_SCOPED_FIXTURES = ['movement', 'transfer', 'transferLine', 'editRequest', 'assetAssignment', 'planLine', 'listEntry', 'importJob'];
+/**
+ * Rows inside P2: a P1 storekeeper's (or accountant's) lists must never hold one. P2's own id is not here: GET
+ * /transfers/destinations names it by design. The asset is here since O4 (D-107): its only assignment is P2's.
+ */
+const P2_SCOPED_FIXTURES = ['movement', 'transfer', 'transferLine', 'editRequest', 'asset', 'assetAssignment', 'planLine', 'listEntry', 'importJob'];
 
 /** Minimal valid bodies, so a write reaches the ownership check instead of stopping at validation. */
 const bodies = (ids: Record<string, string>): Record<string, object> => {
@@ -112,6 +117,258 @@ const bodies = (ids: Record<string, string>): Record<string, object> => {
     'PUT /items/:itemId/project-settings': { projectId: ids.projectP2, minQty: '1' },
   };
 };
+
+// ---- Body ids (audit-09 T-09c) ----
+
+/**
+ * Body fields named like an id that do not name a tenant row, so are not probed. Anything else ending in `Id` or
+ * `Ids` in a body schema needs a fixture below.
+ */
+const NOT_ROW_REFERENCES: Record<string, string> = {
+  clientCommandId: 'an idempotency key the client mints; the ledger is keyed per company (composite key), so a foreign one is just a new key',
+  planId: 'a plan code (BASIC, PROFESSIONAL, ...), the same word in every company',
+};
+
+/** One body for a route: built from the caller's own tenant, with each listed path naming a fixture row. */
+interface BodyIdCase {
+  body: (ids: Record<string, string>) => object;
+  /** Dotted path in the body (`lines[].itemId` is the first line's) -> the fixture name it holds in `body`. */
+  ids: Record<string, string>;
+}
+interface BodyIdFixture {
+  cases: BodyIdCase[];
+  /** The token that sends it, when `tokenFor`'s choice (management first) is not admitted to what the body does. */
+  token?: keyof TenantFixture['tokens'];
+  /** Paths the zod schema cannot show (a `z.unknown()` the service parses later), declared here instead. */
+  unschematised?: string[];
+  /** For a route that answers 200 with per-item results (sync): whether the answer is a refusal. */
+  refused?: (res: request.Response) => boolean;
+  /** Multipart instead of JSON (the import upload). */
+  multipart?: boolean;
+  /**
+   * A domain refusal accepted for one field instead of 403/404, with why. Each is the answer any unknown uuid gets
+   * there (it says nothing about the foreign row) and writes nothing.
+   */
+  refusedWith?: Record<string, { code: string; why: string }>;
+  /** What the own-tenant body answers when it is not a 2xx, and why that still proves the ids were checked first. */
+  ownAnswer?: { code: string; why: string };
+}
+
+const anHourAgoIso = () => new Date(Date.now() - 3_600_000).toISOString();
+const twoHoursAgoIso = () => new Date(Date.now() - 7_200_000).toISOString();
+const syncCommand = (type: string, payload: object) => ({
+  commands: [{ id: randomUUID(), type, payload, createdAt: new Date().toISOString(), deviceId: 'device-tenancy' }],
+});
+/** The sync answer is 200 with one result per command: the command's refusal is in it. */
+const syncCode = (res: request.Response): string | undefined =>
+  res.status === 200 && res.body.results?.[0]?.status === 'REJECTED' ? (res.body.results[0].code as string) : undefined;
+const RETURN_SOURCE = { code: 'RETURN_SOURCE_INVALID', why: 'a source issue not found in the return\'s own project and item (returns-adjustments.e2e-spec.ts)' };
+const LINES_MISMATCH = { code: 'TRANSFER_LINES_MISMATCH', why: 'the lines must be exactly the transfer\'s own; any other line id is a mismatch' };
+const SAME_PROJECT = { code: 'VALIDATION_FAILED', why: 'a correction keeps its movement\'s project (parseReplacementFor); another project is a field error' };
+const movementBody = (ids: Record<string, string>, extra: object = {}) => ({
+  projectId: ids.projectP1,
+  itemId: ids.item,
+  qty: '1',
+  occurredAt: anHourAgoIso(),
+  ...extra,
+});
+const PROJECT_AND_ITEM = { projectId: 'projectP1', itemId: 'item' };
+
+/**
+ * Every write route whose body names a tenant row, with a valid own-tenant body. The probes swap ONE id at a time
+ * for a foreign one (another company's, or P2's for the P1 roles), so each check is proven on its own. Own-tenant
+ * values are P1's: the P1 storekeeper's and accountant's bodies must be their own project's to mean anything.
+ */
+export const BODY_ID_FIXTURES: Record<string, BodyIdFixture> = {
+  'POST /billing/extra-seats': { cases: [{ body: (ids) => ({ projectId: ids.projectP1, qty: 1 }), ids: { projectId: 'projectP1' } }] },
+  'POST /assets/:id/assign': {
+    cases: [{ body: (ids) => ({ qty: 1, projectId: ids.projectP1, issuedAt: anHourAgoIso() }), ids: { projectId: 'projectP1' } }],
+  },
+  'PUT /items/:itemId/project-settings': { cases: [{ body: (ids) => ({ projectId: ids.projectP1, minQty: '1' }), ids: { projectId: 'projectP1' } }] },
+  'POST /users': {
+    cases: [{ body: (ids) => ({ name: 'Probe user', email: `probe-${ids.company}@example.com`, role: 'STOREKEEPER', homeProjectId: ids.projectP1 }), ids: { homeProjectId: 'projectP1' } }],
+  },
+  'PATCH /users/:id': { cases: [{ body: (ids) => ({ homeProjectId: ids.projectP1 }), ids: { homeProjectId: 'projectP1' } }] },
+  'POST /catalog/items': {
+    cases: [{ body: (ids) => ({ code: 'PRB-01', nameEn: 'Probe item', categoryId: ids.category, unit: 'bag' }), ids: { categoryId: 'category' } }],
+  },
+  'PATCH /catalog/items/:id': { cases: [{ body: (ids) => ({ categoryId: ids.category }), ids: { categoryId: 'category' } }] },
+  'POST /plans': { cases: [{ body: (ids) => ({ projectId: ids.projectP1, itemId: ids.item, plannedQty: '5' }), ids: PROJECT_AND_ITEM }] },
+  'POST /movements/opening-balance': { cases: [{ body: (ids) => movementBody(ids, { unitCost: '5' }), ids: PROJECT_AND_ITEM }] },
+  'POST /movements/receipt': { cases: [{ body: (ids) => movementBody(ids), ids: PROJECT_AND_ITEM }] },
+  'POST /movements/issue': { cases: [{ body: (ids) => movementBody(ids), ids: PROJECT_AND_ITEM }] },
+  'POST /movements/return-from-site': {
+    cases: [
+      {
+        body: (ids) => movementBody(ids, { returnReason: 'EXCESS', sourceMovementId: ids.issueP1 }),
+        ids: { ...PROJECT_AND_ITEM, sourceMovementId: 'issueP1' },
+      },
+    ],
+    refusedWith: { sourceMovementId: RETURN_SOURCE },
+  },
+  'POST /movements/return-to-supplier': { cases: [{ body: (ids) => movementBody(ids, { returnReason: 'EXCESS' }), ids: PROJECT_AND_ITEM }] },
+  'POST /movements/adjustment': { cases: [{ body: (ids) => movementBody(ids, { direction: 'IN', reason: 'tenancy probe' }), ids: PROJECT_AND_ITEM }] },
+  'POST /movements/:id/correct': {
+    unschematised: ['replacement.projectId', 'replacement.itemId'],
+    cases: [
+      {
+        // 99 of the 100 received: P2 has sent 10 on, so a smaller receipt would take it negative.
+        // Two hours back, before P2's transfers out, as the receipt it replaces is.
+        body: (ids) => ({ reason: 'tenancy probe', replacement: { projectId: ids.projectP2, itemId: ids.item, qty: '99', unitPrice: '800', occurredAt: twoHoursAgoIso() } }),
+        ids: { 'replacement.projectId': 'projectP2', 'replacement.itemId': 'item' },
+      },
+    ],
+    refusedWith: { 'replacement.projectId': SAME_PROJECT },
+  },
+  'POST /edit-requests': {
+    token: 'storekeeperP1',
+    unschematised: ['replacement.projectId', 'replacement.itemId'],
+    cases: [
+      // Two receipts: one pending request per movement (EDIT_REQUEST_PENDING).
+      { body: (ids) => ({ kind: 'VOID', movementId: ids.movementP1b, reason: 'tenancy probe' }), ids: { movementId: 'movementP1b' } },
+      {
+        body: (ids) => ({ kind: 'CORRECT', movementId: ids.movementP1, reason: 'tenancy probe', replacement: movementBody(ids, { qty: '200' }) }),
+        ids: { 'replacement.projectId': 'projectP1', 'replacement.itemId': 'item' },
+      },
+      {
+        body: (ids) => ({ kind: 'ISSUE', reason: 'tenancy probe', proposed: movementBody(ids) }),
+        ids: { 'proposed.projectId': 'projectP1', 'proposed.itemId': 'item' },
+      },
+    ],
+    refusedWith: { 'replacement.projectId': SAME_PROJECT },
+  },
+  'POST /transfers': {
+    cases: [
+      {
+        body: (ids) => ({ fromProjectId: ids.projectP1, toProjectId: ids.projectP3, occurredAt: anHourAgoIso(), lines: [{ itemId: ids.item, qty: '1' }] }),
+        ids: { fromProjectId: 'projectP1', toProjectId: 'projectP3', 'lines[].itemId': 'item' },
+      },
+    ],
+  },
+  'POST /transfers/:id/receive': {
+    cases: [{ body: (ids) => ({ occurredAt: anHourAgoIso(), lines: [{ lineId: ids.transferLine, receivedQty: '1' }] }), ids: { 'lines[].lineId': 'transferLine' } }],
+    refusedWith: { 'lines[].lineId': LINES_MISMATCH },
+  },
+  'POST /imports': {
+    multipart: true,
+    ownAnswer: { code: 'IMPORT_NO_ROWS', why: 'the template has no rows; the project is checked before the rows are (ImportsService.upload)' },
+    cases: [{ body: (ids) => ({ kind: 'OPENING_BALANCES', projectId: ids.projectP1 }), ids: { projectId: 'projectP1' } }] },
+  'POST /sync/commands': {
+    token: 'storesManager',
+    refused: (res) => ['FORBIDDEN', 'NOT_FOUND'].includes(syncCode(res) ?? ''),
+    refusedWith: { 'commands[].payload.sourceMovementId': RETURN_SOURCE, 'commands[].payload.lines[].lineId': LINES_MISMATCH },
+    cases: [
+      { body: (ids) => syncCommand('RECEIPT', movementBody(ids)), ids: { 'commands[].payload.projectId': 'projectP1', 'commands[].payload.itemId': 'item' } },
+      {
+        body: (ids) => syncCommand('RETURN_FROM_SITE', movementBody(ids, { returnReason: 'EXCESS', sourceMovementId: ids.issueP1 })),
+        ids: { 'commands[].payload.sourceMovementId': 'issueP1' },
+      },
+      {
+        body: (ids) =>
+          syncCommand('TRANSFER_RECEIVE', {
+            transferId: ids.transferToP1,
+            occurredAt: anHourAgoIso(),
+            lines: [{ lineId: ids.transferToP1Line, receivedQty: '1' }],
+          }),
+        ids: { 'commands[].payload.transferId': 'transferToP1', 'commands[].payload.lines[].lineId': 'transferToP1Line' },
+      },
+    ],
+  },
+};
+
+/** Write routes whose body names no tenant row (or that take no body). A new route must be placed in one of the two lists. */
+export const NO_BODY_IDS = new Set([
+  'POST /billing/checkout',
+  'POST /billing/invoices/:id/pay',
+  'POST /billing/upgrade',
+  'POST /billing/extra-projects',
+  'PUT /billing/extra-projects',
+  'POST /billing/plan',
+  'POST /billing/cancel',
+  'POST /billing/export-request',
+  'POST /auth/change-password',
+  'POST /auth/logout',
+  'POST /me/verification-email',
+  'PATCH /me/locale',
+  'PATCH /company',
+  'POST /projects',
+  'PATCH /projects/:id',
+  'POST /projects/:id/archive',
+  'POST /projects/:projectId/lists',
+  'DELETE /projects/:projectId/lists/:id',
+  'PATCH /plans/:id',
+  'DELETE /plans/:id',
+  'POST /assets',
+  'PATCH /assets/:id',
+  'POST /assets/assignments/:id/return',
+  'POST /custom-fields',
+  'PATCH /custom-fields/:id',
+  'POST /users/:id/deactivate',
+  'POST /users/:id/reset-password',
+  'POST /users/:id/reactivate',
+  'POST /catalog/categories',
+  'PATCH /catalog/categories/:id',
+  'PATCH /movements/:id/price',
+  'POST /movements/:id/void',
+  'POST /edit-requests/:id/approve',
+  'POST /edit-requests/:id/reject',
+  'POST /edit-requests/:id/cancel',
+  'POST /transfers/:id/cancel',
+  'POST /imports/:id/commit',
+]);
+
+/** Every path in a zod schema whose last key ends in `Id` or `Ids` (`lines[].itemId` for an array of objects). */
+export function bodyIdPaths(schema: unknown, prefix = ''): string[] {
+  const def = (schema as { _def: Record<string, unknown> & { typeName: string } })._def;
+  const inner = (s: unknown, p = prefix) => bodyIdPaths(s, p);
+  switch (def.typeName) {
+    case 'ZodObject': {
+      const shape = (schema as z.AnyZodObject).shape as Record<string, unknown>;
+      return Object.entries(shape).flatMap(([key, value]) => [...(/Ids?$/.test(key) ? [`${prefix}${key}`] : []), ...inner(value, `${prefix}${key}.`)]);
+    }
+    case 'ZodEffects':
+      return inner(def.schema);
+    case 'ZodOptional':
+    case 'ZodNullable':
+    case 'ZodDefault':
+    case 'ZodCatch':
+    case 'ZodReadonly':
+      return inner(def.innerType);
+    case 'ZodBranded':
+      return inner(def.type);
+    case 'ZodArray':
+      return inner(def.type, `${prefix.replace(/\.$/, '')}[].`);
+    case 'ZodUnion':
+    case 'ZodDiscriminatedUnion':
+      return [...new Set((def.options as unknown[]).flatMap((o) => inner(o)))];
+    case 'ZodIntersection':
+      return [...inner(def.left), ...inner(def.right)];
+    case 'ZodPipeline':
+      return inner(def.in);
+    default:
+      return [];
+  }
+}
+
+/** A copy of `body` with the value at a dotted path (`a[].b` is `a[0].b`) replaced. */
+function withPath(body: object, path: string, value: string): object {
+  const copy = structuredClone(body) as Record<string, unknown>;
+  const keys = path.split('.');
+  let node: Record<string, unknown> = copy;
+  keys.forEach((raw, i) => {
+    const isArray = raw.endsWith('[]');
+    const key = isArray ? raw.slice(0, -2) : raw;
+    if (i === keys.length - 1) {
+      if (!(key in node)) throw new Error(`withPath: ${path} is not in the fixture body`);
+      node[key] = value;
+      return;
+    }
+    const next = node[key];
+    node = (isArray ? (next as Record<string, unknown>[])[0] : next) as Record<string, unknown>;
+    if (node === undefined) throw new Error(`withPath: ${path} is not in the fixture body`);
+  });
+  return copy;
+}
 
 /** Queries a parameterless list needs to answer 200 at all, naming the caller's own project and item. */
 const listQuery = (route: Route, ids: Record<string, string>, ownProjectId: string): string => {
@@ -264,13 +521,20 @@ describe('tenancy, generated from the route inventory (gap 13)', () => {
     expect(transfers.text).toContain(b.ids.transfer);
   });
 
-  it('cross-project: a P1 storekeeper cannot reach P2 by id', async () => {
+  /** The project-scoped roles of P1 (Q2: an ACCOUNTANT is scoped like a STOREKEEPER), with the routes each is admitted to. */
+  const scopedReaders: { role: RoleValue; token: (f: TenantFixture) => string }[] = [
+    { role: Role.STOREKEEPER, token: (f) => f.tokens.storekeeperP1 },
+    { role: Role.ACCOUNTANT, token: (f) => f.tokens.accountantP1 },
+  ];
+  const admits = (route: Route, role: RoleValue) => (route.roles ?? []).length === 0 || route.roles!.includes(role);
+
+  const crossProjectById = async (role: RoleValue, token: string) => {
     const wrong: string[] = [];
     const valid = bodies(a.ids);
-    const storekeeperRoutes = byIdRoutes().filter((r) => (r.roles ?? []).length === 0 || r.roles!.includes(Role.STOREKEEPER));
+    const admitted = byIdRoutes().filter((r) => admits(r, role));
     // A company-wide param skips a route, unless the route is read-scoped by its projectId query (D-031): the item
     // card names a company-wide item, but what it shows is one project's stock.
-    const probed = storekeeperRoutes.filter(
+    const probed = admitted.filter(
       (r) => PROJECT_QUERY_ROUTES.has(r.key) || !pathParams(r.path).some((p) => fixtureFor(r, p)! in COMPANY_WIDE_FIXTURES),
     );
     // The read-scope routes whose params are constants (reports) or absent (stock balance) are not by-id routes:
@@ -281,26 +545,214 @@ describe('tenancy, generated from the route inventory (gap 13)', () => {
       const resolved = resolveParams(route, a.ids);
       const path =
         route.key === 'GET /stock/balance' ? `${resolved}?itemId=${a.ids.item}&projectId=${a.ids.projectP2}` : withQuery(route, resolved, a.ids.projectP2!);
-      const res = await send(route, path, a.tokens.storekeeperP1, valid[route.key]);
+      const res = await send(route, path, token, valid[route.key]);
       if (res.status !== 403 && res.status !== 404) wrong.push(`${route.key} ${path} -> ${res.status} ${JSON.stringify(res.body).slice(0, 300)}`);
     }
+    return { probed, wrong };
+  };
+
+  it('cross-project: a P1 storekeeper cannot reach P2 by id', async () => {
+    const { probed, wrong } = await crossProjectById(Role.STOREKEEPER, a.tokens.storekeeperP1);
     expect(probed.length).toBeGreaterThan(5);
+    expect(probed.map((r) => r.key)).toContain('GET /assets/:id');
     expect(wrong).toEqual([]);
   });
 
-  it('cross-project: P1 storekeeper lists never contain P2 project-scoped ids', async () => {
+  it('an ACCOUNTANT of project 1 cannot reach project 2 by id', async () => {
+    const { probed, wrong } = await crossProjectById(Role.ACCOUNTANT, a.tokens.accountantP1);
+    expect(probed.length).toBeGreaterThan(5);
+    expect(probed.map((r) => r.key)).toEqual(expect.arrayContaining(['GET /assets/:id', 'GET /transfers/:id', 'PATCH /movements/:id/price']));
+    expect(wrong).toEqual([]);
+  });
+
+  it('positive control: the P1 storekeeper and accountant reach P1 and their own lists answer', async () => {
+    for (const { token } of scopedReaders) {
+      const card = await http().get(`/items/${a.ids.item}/card?projectId=${a.ids.projectP1}`).set('Authorization', `Bearer ${token(a)}`).expect(200);
+      expect(card.text).toContain(a.ids.movementP1);
+    }
+  });
+
+  it.each(scopedReaders.map((r) => [r.role, r] as const))('cross-project: P1 %s lists never contain P2 project-scoped ids', async (_role, reader) => {
     const wrong: string[] = [];
     const p2Ids = P2_SCOPED_FIXTURES.map((n) => a.ids[n]!);
-    const admitted = listRoutes().filter((r) => (r.roles ?? []).length === 0 || r.roles!.includes(Role.STOREKEEPER));
+    const admitted = listRoutes().filter((r) => admits(r, reader.role));
     let answered = 0;
     for (const route of admitted) {
       const path = withQuery(route, resolveParams(route, a.ids), a.ids.projectP1!) + (PROJECT_QUERY_ROUTES.has(route.key) ? '' : listQuery(route, a.ids, a.ids.projectP1!));
-      const res = await send(route, path, a.tokens.storekeeperP1);
+      const res = await send(route, path, reader.token(a));
       if (res.status === 200) answered += 1;
       const found = leaked(res.text ?? '', p2Ids);
       if (found.length > 0) wrong.push(`${route.key} -> holds P2's ${found.map((id) => Object.keys(a.ids).find((k) => a.ids[k] === id)).join(', ')}`);
     }
     expect(answered).toBeGreaterThan(5);
     expect(wrong).toEqual([]);
+  });
+
+  // ---- Body ids (audit-09 T-09c) ----
+
+  /** Non-GET tenant routes: what the body-id lists must cover. */
+  const writeRoutes = () => tenantRoutes().filter((r) => r.method !== 'GET');
+
+  it('every body id field has a fixture', () => {
+    const keys = writeRoutes().map((r) => r.key);
+    // Every write route is placed exactly once, and every placed key is a real route.
+    expect(keys.filter((k) => !(k in BODY_ID_FIXTURES) && !NO_BODY_IDS.has(k))).toEqual([]);
+    expect(keys.filter((k) => k in BODY_ID_FIXTURES && NO_BODY_IDS.has(k))).toEqual([]);
+    expect([...Object.keys(BODY_ID_FIXTURES), ...NO_BODY_IDS].filter((k) => !keys.includes(k))).toEqual([]);
+
+    const missing: string[] = [];
+    const stale: string[] = [];
+    let read = 0;
+    for (const route of writeRoutes()) {
+      const fixture = BODY_ID_FIXTURES[route.key];
+      const declared = new Set(fixture?.cases.flatMap((c) => Object.keys(c.ids)) ?? []);
+      const schema = route.body?.schema;
+      if (schema === undefined) {
+        // Parsed by hand or by a custom pipe: the fixture's declaration is all there is, so it must declare something
+        // if the route is in BODY_ID_FIXTURES. The opaque bodies are listed so a new one is noticed.
+        if (route.body !== undefined && !['PATCH /company', 'POST /imports', 'POST /sync/commands'].includes(route.key)) {
+          missing.push(`${route.key}: a body with no readable zod schema; add it to the opaque list after mapping its ids`);
+        }
+        continue;
+      }
+      read += 1;
+      const inSchema = bodyIdPaths(schema).filter((p) => !(p.split('.').pop()! in NOT_ROW_REFERENCES));
+      for (const path of inSchema) if (!declared.has(path)) missing.push(`${route.key}: ${path}`);
+      for (const path of declared) if (!inSchema.includes(path) && !fixture?.unschematised?.includes(path)) stale.push(`${route.key}: ${path}`);
+    }
+    expect(missing).toEqual([]);
+    expect(stale).toEqual([]);
+    expect(read).toBeGreaterThan(40);
+    // Every fixture name a body names exists in the fixture.
+    const names = Object.values(BODY_ID_FIXTURES).flatMap((f) => f.cases.flatMap((c) => Object.values(c.ids)));
+    expect(names.filter((n) => !(n in a.ids))).toEqual([]);
+  });
+
+  it('the schema reader finds nested, array and union ids', () => {
+    const route = routes.find((r) => r.key === 'POST /edit-requests')!;
+    expect(bodyIdPaths(route.body!.schema).sort()).toEqual(['movementId', 'proposed.clientCommandId', 'proposed.itemId', 'proposed.projectId'].sort());
+    expect(bodyIdPaths(routes.find((r) => r.key === 'POST /transfers')!.body!.schema)).toEqual(['fromProjectId', 'toProjectId', 'lines[].itemId']);
+  });
+
+  const tokenOf = (route: Route, f: TenantFixture) => {
+    const name = BODY_ID_FIXTURES[route.key]?.token;
+    return name ? f.tokens[name] : tokenFor(route, f);
+  };
+
+  let importTemplate: Buffer | undefined;
+  /** Sends one body: JSON, or multipart with the import template as the file. */
+  const sendBody = async (route: Route, path: string, token: string, body: object) => {
+    if (!BODY_ID_FIXTURES[route.key]?.multipart) return send(route, path, token, body);
+    importTemplate ??= (
+      await http()
+        .get('/imports/templates/OPENING_BALANCES.xlsx')
+        .set('Authorization', `Bearer ${a.tokens.storesManager}`)
+        .buffer(true)
+        .parse((res, cb) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => chunks.push(c));
+          res.on('end', () => cb(null, Buffer.concat(chunks)));
+        })
+        .expect(200)
+    ).body as Buffer;
+    let r = http().post(path).set('Authorization', `Bearer ${token}`);
+    for (const [k, v] of Object.entries(body)) r = r.field(k, String(v));
+    return r.attach('file', importTemplate, 'opening.xlsx');
+  };
+  const isRefusal = (route: Route, field: string, res: request.Response) => {
+    const fixture = BODY_ID_FIXTURES[route.key]!;
+    const accepted = fixture.refusedWith?.[field]?.code;
+    if (accepted !== undefined && (res.body?.code === accepted || syncCode(res) === accepted) && (res.status >= 400 || fixture.refused)) return true;
+    return fixture.refused ? fixture.refused(res) : res.status === 403 || res.status === 404;
+  };
+
+  /** Extra seats are free in a trial (BILLING_ACTION_UNAVAILABLE before the project is read): A is put on a paid period. */
+  const activateA = () =>
+    ctx.owner.subscription.update({
+      where: { companyId: a.companyId },
+      data: { status: 'ACTIVE', trialEndsAt: null, periodEndsAt: new Date(Date.now() + 30 * 86_400_000) },
+    });
+
+  /** Fixture rows a P1 role must not reach: P2 itself and everything inside it. */
+  const p2Scoped = (name: string) => name === 'projectP2' || P2_SCOPED_FIXTURES.includes(name);
+  /** P1's own row in a body -> P2's row of the same kind, for the cross-project body probes. */
+  const P2_COUNTERPART: Record<string, string> = {
+    projectP1: 'projectP2',
+    movementP1: 'movement',
+    movementP1b: 'movement',
+    issueP1: 'movement',
+    transferToP1: 'transfer',
+    transferToP1Line: 'transferLine',
+  };
+
+  it('cross-tenant: a body naming any of B\'s rows is refused and writes nothing', async () => {
+    await activateA();
+    const snapshotA = await snapshotTenant(ctx, a.companyId);
+    const wrong: string[] = [];
+    let probes = 0;
+    for (const route of writeRoutes().filter((r) => r.key in BODY_ID_FIXTURES)) {
+      const path = resolveParams(route, a.ids);
+      for (const c of BODY_ID_FIXTURES[route.key]!.cases) {
+        for (const [field, name] of Object.entries(c.ids)) {
+          const body = withPath(c.body(a.ids), field, b.ids[name]!);
+          const res = await sendBody(route, path, tokenOf(route, a), body);
+          probes += 1;
+          if (!isRefusal(route, field, res)) wrong.push(`${route.key} ${field}=B.${name} -> ${res.status} ${JSON.stringify(res.body).slice(0, 300)}`);
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+    expect(probes).toBeGreaterThan(30);
+    expect(await snapshotTenant(ctx, a.companyId)).toEqual(snapshotA);
+    expect(await snapshotTenant(ctx, b.companyId)).toEqual(snapshotB);
+  });
+
+  it.each(scopedReaders.map((r) => [r.role, r] as const))('cross-project: a P1 %s naming P2 in a body is refused', async (_role, reader) => {
+    const snapshotA = await snapshotTenant(ctx, a.companyId);
+    const wrong: string[] = [];
+    let probes = 0;
+    // Routes the role is admitted to whose path names nothing of P2's (those are the by-id probes' business).
+    const probed = writeRoutes().filter(
+      (r) => r.key in BODY_ID_FIXTURES && admits(r, reader.role) && !pathParams(r.path).some((p) => p2Scoped(fixtureFor(r, p) ?? '')),
+    );
+    for (const route of probed) {
+      const path = resolveParams(route, a.ids);
+      for (const c of BODY_ID_FIXTURES[route.key]!.cases) {
+        for (const [field, name] of Object.entries(c.ids)) {
+          // Swap the field for P2's own row of the same kind, where the fixture has one.
+          const p2Name = P2_COUNTERPART[name] ?? name;
+          if (!p2Scoped(p2Name)) continue;
+          const res = await sendBody(route, path, reader.token(a), withPath(c.body(a.ids), field, a.ids[p2Name]!));
+          probes += 1;
+          if (!isRefusal(route, field, res)) wrong.push(`${route.key} ${field}=${p2Name} -> ${res.status} ${JSON.stringify(res.body).slice(0, 300)}`);
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+    expect(probes).toBeGreaterThan(reader.role === Role.STOREKEEPER ? 10 : 0);
+    expect(await snapshotTenant(ctx, a.companyId)).toEqual(snapshotA);
+  });
+
+  // Last, since it writes: each probe above swapped one id in a body that is otherwise accepted. Without this, a
+  // body refused for some other reason (a drifted schema, a business rule) would make every probe pass vacuously.
+  it('positive control: every own-tenant body is accepted', async () => {
+    const wrong: string[] = [];
+    const accepted = (res: request.Response) =>
+      res.status >= 200 && res.status < 300 && (res.body?.results === undefined || res.body.results[0]?.status === 'APPLIED');
+    await activateA();
+    let sent = 0;
+    for (const route of writeRoutes().filter((r) => r.key in BODY_ID_FIXTURES)) {
+      // Each body is sent once (most are not repeatable), by the P1 storekeeper where the route admits it and its path
+      // names nothing of P2's, else by the probes' token: a body a storekeeper may send, a stores manager may too.
+      const byStorekeeper = admits(route, Role.STOREKEEPER) && !pathParams(route.path).some((p) => p2Scoped(fixtureFor(route, p) ?? ''));
+      const token = byStorekeeper ? a.tokens.storekeeperP1 : tokenOf(route, a);
+      for (const [i, c] of BODY_ID_FIXTURES[route.key]!.cases.entries()) {
+        const res = await sendBody(route, resolveParams(route, a.ids), token, c.body(a.ids));
+        sent += 1;
+        if (!accepted(res) && res.body?.code !== BODY_ID_FIXTURES[route.key]!.ownAnswer?.code) wrong.push(`${route.key} case ${i} (${byStorekeeper ? 'storekeeper' : 'probe token'}) -> ${res.status} ${JSON.stringify(res.body).slice(0, 300)}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+    expect(sent).toBeGreaterThan(20);
   });
 });
