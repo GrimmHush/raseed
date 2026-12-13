@@ -334,6 +334,32 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
       expect((await listMine('u'))[0]!.id).toBe(first);
     });
 
+    it('with no server (the ping fails too), a resubmit queues under the client id the first POST carried', async () => {
+      const mock = openOnline({ '/movements/issue': unreachable, '/sync/commands': unreachable, '/health/live': unreachable });
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
+      await pick(u, 'ce');
+      setQty('4');
+      const broken = vi.spyOn(db.outbox, 'put').mockRejectedValueOnce(new Error('QuotaExceededError'));
+      await submit(u);
+      await waitFor(() => expect(broken).toHaveBeenCalled());
+      // M13-h: the ping found no server, so the app is in offline mode before the second tap.
+      await waitFor(() => expect(callsTo(mock, '/health/live').length).toBeGreaterThan(0));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Record movement' })).not.toBeDisabled());
+      expect(await listMine('u')).toHaveLength(0);
+
+      await submit(u);
+      expect(await screen.findByText(QUEUED)).toBeInTheDocument();
+      const [first] = posts(mock, '/movements/issue').map((call) => bodyOf(call).clientCommandId);
+      expect(first).toBeDefined();
+      // Offline mode by the second tap: it was queued straight away, with no second POST.
+      expect(posts(mock, '/movements/issue')).toHaveLength(1);
+      for (const call of posts(mock, '/movements/issue')) expect(bodyOf(call).clientCommandId).toBe(first);
+      const mine = await listMine('u');
+      expect(mine).toHaveLength(1);
+      expect(mine[0]!.id).toBe(first);
+    });
+
     it('an edit between the two submits gives the entry a new client id', async () => {
       const mock = openOnline({ '/movements/issue': reply(422, { code: 'VALIDATION_FAILED', fields: [{ path: 'qty', code: 'too_big' }] }) });
       const u = userEvent.setup();
