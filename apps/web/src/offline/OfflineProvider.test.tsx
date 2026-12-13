@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthProvider, useAuth } from '../auth/AuthProvider';
+import { AuthProvider, PING_CONFIRM_MS, useAuth } from '../auth/AuthProvider';
 import { initI18n } from '../i18n';
 import { callsTo, reply, stubApi } from '../test/stubApi';
 import { resolveDeviceId } from '../auth/deviceId';
@@ -316,10 +316,15 @@ describe('OfflineProvider: honest connectivity (M13-h, Review Focus 2)', () => {
     serverUp = false;
     renderProviders();
 
-    // The boot sync fails with NETWORK while the browser says online: the ping fails too, so offline it is,
-    // and the state is AuthProvider's (the session is kept, in offline mode).
+    // The boot sync fails with NETWORK while the browser says online: one failed ping is not enough (fix round 1)...
+    await until(() => callsTo(fetch, '/health/live').length === 1);
+    await settle();
+    expect(screen.getByTestId('auth')).toHaveTextContent('in:u1:online');
+    // ...the second, about 3 s later, fails too, so offline it is, and the state is AuthProvider's (the session is
+    // kept, in offline mode).
+    await act(async () => { await vi.advanceTimersByTimeAsync(PING_CONFIRM_MS); });
     await until(() => screen.getByTestId('auth').textContent === 'in:u1:offline');
-    expect(callsTo(fetch, '/health/live').length).toBeGreaterThanOrEqual(1);
+    expect(callsTo(fetch, '/health/live').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByTestId('net')).toHaveTextContent('down');
 
     // No flapping: backoff retries and ticks while the server stays away never show online.

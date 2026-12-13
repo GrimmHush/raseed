@@ -55,11 +55,15 @@ interface AuthValue {
   /** The boot-time attempt to restore a session from the refresh cookie is in flight. */
   restoring: boolean;
   /**
-   * D-046: the boot refresh could not reach the server and the session came from this device's
-   * snapshot. No token is held: movement entry, transfer receipt and /sync work from the local store,
-   * every other route says it needs a connection. Cleared by the first refresh that succeeds.
-   * M13-h: also set mid-session when a request failed with NETWORK while the browser said online and
-   * the ping found no server. The one offline flag: OfflineProvider reads it and keeps none of its own.
+   * The server cannot be reached: movement entry, transfer receipt and /sync work from the local store,
+   * every other route says it needs a connection (D-046). Two ways in:
+   * - at boot, when the refresh could not reach the server and the session came from this device's
+   *   snapshot (no token is held then);
+   * - M13-h, mid-session, when a request failed with NETWORK or a 502/503/504 while the browser said
+   *   online and two pings about 3 s apart both found no server. The session, its token included, is
+   *   kept, but no call uses that token: `authedFetch` reconnects first while this is set.
+   * Cleared by the first refresh that succeeds (`reconnect()`). The one offline flag: OfflineProvider
+   * reads it and keeps none of its own.
    */
   offline: boolean;
   notice: SignedOutNotice | null;
@@ -85,9 +89,10 @@ interface AuthValue {
   acceptSession: (next: Session) => void;
   /**
    * M13-h: pings the server (GET /api/health/live) and acts on the answer through the one offline flag.
-   * Reachable while offline: `reconnect()`. Unreachable while a session is held online: offline mode.
-   * Anything else changes nothing, so the state only moves on real evidence (no flapping). Single
-   * flight; resolves to whether the server answered.
+   * Reachable while offline: `reconnect()`. Online with a session held, offline mode needs a second failed
+   * ping PING_CONFIRM_MS later (Fix round 1, I1), and is called off when any API response or a newer
+   * session arrives before or between the pings. Anything else changes nothing, so the state only moves
+   * on real evidence (no flapping). Single flight; resolves to whether the server answered the last ping.
    */
   checkConnection: () => Promise<boolean>;
 }
@@ -111,6 +116,18 @@ const isPasswordGate = (error: unknown) => error instanceof ApiError && error.co
 const isNetwork = (error: unknown) => error instanceof ApiError && error.code === NETWORK_ERROR;
 
 const browserOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false;
+
+/** A proxy (Caddy, Railway) answering for an API that is not there: the same doubt as NETWORK (Fix round 1). */
+const isGateway = (error: unknown) => error instanceof ApiError && [502, 503, 504].includes(error.status);
+
+/** Fix round 1 (I1): offline mode mid-session needs a second failed ping this long after the first. */
+export const PING_CONFIRM_MS = 3000;
+
+/**
+ * Fix round 1 (I1): after a mid-session entry into offline mode, how long to wait before each re-ping. The
+ * last delay repeats until the server answers; the schedule starts again on the next entry.
+ */
+export const RECHECK_DELAYS_MS = [15_000, 30_000, 60_000, 5 * 60_000] as const;
 
 /** The server refused the session itself: what is stored for it on this device must go (B7). */
 function isAuthRefusal(error: unknown): boolean {
@@ -147,10 +164,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Read by authedFetch, which a page may hold from an earlier render: a callback captured while
   // offline must see the reconnect at once, not reconnect again with a stale flag.
   const offlineRef = useRef(false);
+  /** Fix round 1 (I1): offline mode was entered mid-session by the pings, so it re-pings on a backoff. */
+  const [recheck, setRecheck] = useState(false);
   const setOffline = useCallback((next: boolean) => {
     offlineRef.current = next;
     setOfflineState(next);
+    if (!next) setRecheck(false);
   }, []);
+  /** Moves whenever any API call through `authedFetch` gets an answer from the API itself (fix round 1). */
+  const answered = useRef(0);
   const [notice, setNotice] = useState<SignedOutNotice | null>(null);
   // The alert total is one user's: drop it whenever the session ends or another user is adopted.
   const owner = ownerKey(session);
@@ -264,22 +286,57 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refreshSession, endSession, setOffline, acceptAs]);
 
   const checking = useRef<Promise<boolean> | null>(null);
+  /** The session generation and the answer count at the latest call: the evidence the pings are weighed against. */
+  const askedAt = useRef({ generation: 0, answered: 0 });
   const checkConnection = useCallback((): Promise<boolean> => {
+    // Every call, including one that joins a check in flight, moves the baseline: a failure after an answer
+    // is newer than that answer, so the check it joins must not be called off by it.
+    askedAt.current = { generation: generation.current, answered: answered.current };
     checking.current ??= (async () => {
-      const before = generation.current;
-      const reachable = await pingServer();
-      // Read again after the ping: a reconnect (the sync engine's, an `online` event's) may have landed meanwhile.
+      // Newer evidence than the latest failure: a session accepted or ended (login, logout, token refresh,
+      // reconnect), or an answer from the API to any other call.
+      const overtaken = () => generation.current !== askedAt.current.generation || answered.current !== askedAt.current.answered;
+      let reachable = await pingServer();
+      if (!reachable && !offlineRef.current) {
+        // One failed ping is a blip, not an outage (I1): ask again a little later before leaving the screen.
+        await new Promise((resolve) => { setTimeout(resolve, PING_CONFIRM_MS); });
+        if (overtaken() || offlineRef.current) return true;
+        reachable = await pingServer();
+      }
+      // Read again after the pings: a reconnect (the sync engine's, an `online` event's) may have landed meanwhile.
       if (reachable) {
         if (offlineRef.current) await reconnect().catch(() => undefined);
-      } else if (!offlineRef.current && currentSession.current && generation.current === before) {
+      } else if (!offlineRef.current && currentSession.current && !overtaken()) {
         // The session is kept (and its snapshot): offline mode works from the store until a ping or a
-        // reconnect finds the server again. A session accepted or ended meanwhile is newer evidence.
+        // reconnect finds the server again.
         setOffline(true);
+        setRecheck(true);
       }
       return reachable;
     })().finally(() => { checking.current = null; });
     return checking.current;
   }, [reconnect, setOffline]);
+
+  // Fix round 1 (I1): out of a mid-session offline mode on its own, soon after the server is back, even with the
+  // browser never firing `online` and nothing queued: re-ping at 15 s, 30 s, 60 s, then every 5 minutes.
+  useEffect(() => {
+    if (!offline || !recheck) return undefined;
+    let step = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let active = true;
+    const schedule = () => {
+      const delay = RECHECK_DELAYS_MS[Math.min(step, RECHECK_DELAYS_MS.length - 1)]!;
+      step += 1;
+      timer = setTimeout(() => {
+        void checkConnection().finally(() => { if (active && offlineRef.current) schedule(); });
+      }, delay);
+    };
+    schedule();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [offline, recheck, checkConnection]);
 
   useEffect(() => {
     if (!offline) return undefined;
@@ -423,9 +480,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
         }
       };
-      return run(false).catch((error: unknown) => {
-        // M13-h: no answer while the browser says online. Is it the server, or this request? The ping decides.
-        if (isNetwork(error) && !offlineRef.current && browserOnline()) void checkConnection();
+      return run(false).then((result) => {
+        answered.current += 1;
+        return result;
+      }, (error: unknown) => {
+        // M13-h: no answer (or a proxy's 502/503/504) while the browser says online. Is it the server, or this
+        // request? The pings decide. Any other answer came from the API itself: it is there.
+        if ((isNetwork(error) || isGateway(error)) && !offlineRef.current && browserOnline()) void checkConnection();
+        else if (error instanceof ApiError && error.status > 0 && error.code !== USER_CHANGED) answered.current += 1;
         throw error;
       });
     },

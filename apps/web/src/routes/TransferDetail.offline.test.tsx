@@ -32,6 +32,18 @@ function render_(handlers: Parameters<typeof stubApi>[0], at = `/transfers/${T1}
 const QUEUED = 'Saved on this phone — will sync when online';
 const posts = (mock: ReturnType<typeof stubApi>, path: string) => callsTo(mock, path).filter(([, init]) => init?.method === 'POST');
 
+/**
+ * Fix round 1: from now on every request fails as if the server were gone, while the stub still records it (so
+ * `posts` and `callsTo` keep counting). Any answer from the API would rightly call off the move to offline mode.
+ */
+function serverGoesAway() {
+  const recorded = globalThis.fetch;
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    await recorded(url, init).catch(() => undefined);
+    throw new TypeError('Failed to fetch');
+  });
+}
+
 describe('TransferDetail offline (D-046, Task 5)', () => {
   beforeEach(async () => {
     localStorage.clear();
@@ -216,10 +228,12 @@ describe('TransferDetail offline (D-046, Task 5)', () => {
     });
     const u = userEvent.setup();
     await screen.findByLabelText(/Cement/);
+    serverGoesAway();
     const broken = vi.spyOn(db.outbox, 'put').mockRejectedValueOnce(new Error('QuotaExceededError'));
     await u.click(screen.getByRole('button', { name: 'Confirm receipt' }));
     await waitFor(() => expect(broken).toHaveBeenCalled());
-    await waitFor(() => expect(callsTo(mock, '/health/live').length).toBeGreaterThan(0));
+    // M13-h, fix round 1: two failed pings about 3 s apart before offline mode (real timers here).
+    await waitFor(() => expect(callsTo(mock, '/health/live')).toHaveLength(2), { timeout: 6000 });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm receipt' })).not.toBeDisabled());
     await u.click(screen.getByRole('button', { name: 'Confirm receipt' }));
     expect(await screen.findByText(QUEUED)).toBeInTheDocument();
@@ -233,7 +247,7 @@ describe('TransferDetail offline (D-046, Task 5)', () => {
     const mine = await listMine('u');
     expect(mine).toHaveLength(1);
     expect(mine[0]!.id).toBe(first);
-  });
+  }, 15_000);
 
   it('with no server at the receipt (the ping fails too), the queued receipt syncs once the server is back and the form does not come back', async () => {
     let reads = 0;
