@@ -492,8 +492,12 @@ export interface Asset {
   totalQty: number;
   outstandingQty: number;
   lostQty: number;
-  availableQty: number;
-  value: string;
+  /**
+   * null for a STOREKEEPER or ACCOUNTANT (O4, D-107): their figures count only their home project's assignments, and
+   * available and value need every project's, so the server does not send them. Never computed here.
+   */
+  availableQty: number | null;
+  value: string | null;
   active: boolean;
 }
 
@@ -518,7 +522,7 @@ export interface AssetAssignment {
   returnedByName: string | null;
 }
 
-/** GET /assets/:id: the asset, its count per return condition, and every assignment newest first. */
+/** GET /assets/:id: the asset, its count per return condition, and its assignments newest first (a STOREKEEPER's or ACCOUNTANT's: their project's only, O4). */
 export interface AssetDetail extends Asset {
   notes: string | null;
   serialNumbers: string[];

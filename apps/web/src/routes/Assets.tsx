@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { formatInt, formatMoney, Role, type LocaleValue } from '@raseed/shared';
+import { COMPANY_WIDE_ROLES, formatInt, formatMoney, Role, type LocaleValue, type RoleValue } from '@raseed/shared';
 import { useApi, type Asset } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
@@ -19,7 +19,9 @@ import { TableWrap } from '../components/ui/TableWrap';
 
 /**
  * Assets (HANDOVER 7.7, D-028): company-wide equipment. Total, assigned, lost, available and value are
- * the server figures shown as given; this screen does no arithmetic on them. Every role reads.
+ * the server figures shown as given; this screen does no arithmetic on them. Every role reads, but a STOREKEEPER or
+ * ACCOUNTANT reads their home project's share only (O4, D-107): the server sends no available or value for them, and
+ * those columns are not drawn.
  */
 export function Assets() {
   const { t, i18n } = useTranslation(['assets', 'common']);
@@ -32,6 +34,7 @@ export function Assets() {
 
   const [creating, setCreating] = useState(false);
   const canWrite = session?.user.role === Role.STORES_MANAGER;
+  const projectScoped = session !== null && !COMPANY_WIDE_ROLES.includes(session.user.role as RoleValue);
   // Only the latest read may set state: a slower, superseded response is dropped.
   const latest = useRef(0);
 
@@ -54,12 +57,14 @@ export function Assets() {
   if (!session) return null;
   // The first fetch is in flight: the list says so, and its region is busy (an error ends it too).
   const loading = assets === null && loadError === null;
+  // Drawn from what the server sent, not from the role: a figure it did not send is never shown as 0.
+  const fullFigures = assets !== null && assets.some((a) => a.availableQty !== null && a.value !== null);
   return (
     <AppShell>
       <main id="main" aria-busy={loading || undefined} className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <PageHeader
           title={t('assets:title')}
-          subtitle={t('assets:intro')}
+          subtitle={t(projectScoped ? 'assets:introProject' : 'assets:intro')}
           actions={canWrite && <Button writes className="min-h-11" onClick={() => setCreating(true)}>{t('assets:form.new')}</Button>}
         />
         {canWrite && <ReadOnlyReason />}
@@ -73,7 +78,7 @@ export function Assets() {
         {assets && assets.length === 0 && (
           <Card>
             <EmptyState
-              title={t('assets:empty')}
+              title={t(projectScoped ? 'assets:emptyProject' : 'assets:empty')}
               body={t(canWrite ? 'assets:emptyNext' : 'assets:emptyAsk')}
               action={canWrite && <Button writes className="min-h-11" onClick={() => setCreating(true)}>{t('assets:form.new')}</Button>}
             />
@@ -91,9 +96,9 @@ export function Assets() {
                     <th scope="col" className={TH_NUM}>{t('assets:total')}</th>
                     <th scope="col" className={TH_NUM}>{t('assets:assigned')}</th>
                     <th scope="col" className={TH_NUM}>{t('assets:lost')}</th>
-                    <th scope="col" className={TH_NUM}>{t('assets:available')}</th>
+                    {fullFigures && <th scope="col" className={TH_NUM}>{t('assets:available')}</th>}
                     <th scope="col" className={TH_NUM}>{t('assets:unitPrice')}</th>
-                    <th scope="col" className={TH_NUM}>{t('assets:value')}</th>
+                    {fullFigures && <th scope="col" className={TH_NUM}>{t('assets:value')}</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -107,9 +112,9 @@ export function Assets() {
                       <td className={TD_NUM}>{formatInt(a.totalQty, locale)}</td>
                       <td className={TD_NUM}>{formatInt(a.outstandingQty, locale)}</td>
                       <td className={TD_NUM}>{formatInt(a.lostQty, locale)}</td>
-                      <td className={TD_NUM}>{formatInt(a.availableQty, locale)}</td>
+                      {fullFigures && <td className={TD_NUM}>{a.availableQty !== null ? formatInt(a.availableQty, locale) : ''}</td>}
                       <td className={TD_NUM}>{formatMoney(a.unitPrice, locale)}</td>
-                      <td className={TD_NUM}>{formatMoney(a.value, locale)}</td>
+                      {fullFigures && <td className={TD_NUM}>{a.value !== null ? formatMoney(a.value, locale) : ''}</td>}
                     </tr>
                   ))}
                 </tbody>

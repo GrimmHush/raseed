@@ -116,7 +116,8 @@ describe('assets', () => {
     expect(after).toMatchObject({ availableQty: 4, lostQty: 1 });
     expect(after.byCondition.DAMAGED).toBe(2);
 
-    const list = (await get('/assets', sk.token).expect(200)).body;
+    // The list carries the same figures (a storekeeper's is scoped, O4: "the asset scope" below).
+    const list = (await get('/assets', sm.token).expect(200)).body;
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ id: asset.id, availableQty: 4, value: '1002' });
   });
@@ -264,6 +265,108 @@ describe('assets', () => {
     expect((await get('/assets', osm.token).expect(200)).body).toEqual([]);
     // A foreign project cannot be assigned to either.
     await assign(asset.id, { qty: 1, projectId: other.projectId }).expect(404);
+  });
+
+  /**
+   * O4 (D-107, amends D-028): a STOREKEEPER or ACCOUNTANT sees an asset only through its assignments in their home
+   * project, and only figures derived from those. Every figure below differs between the scoped and the full view.
+   */
+  describe('the asset scope (O4)', () => {
+    let projectB: string;
+    let drill: { id: string };
+    let ladder: { id: string };
+    let unused: { id: string };
+    let ownIds: string[];
+    let otherIds: string[];
+
+    beforeEach(async () => {
+      projectB = (await ctx.owner.project.create({ data: { companyId, name: 'Site B' } })).id;
+      drill = await makeAsset({ name: 'Drill', unitPrice: '100', totalQty: 20 });
+      // Site A (the scoped users' home): 2 out, 1 back DAMAGED.
+      const aOut = (await assign(drill.id, { qty: 2 }).expect(201)).body;
+      const aBack = (await assign(drill.id, { qty: 1 }).expect(201)).body;
+      await giveBack(aBack.id, { condition: 'DAMAGED' }).expect(201);
+      // Site B: 3 out, 4 LOST, 5 back GOOD. A person: 1 out.
+      const bOut = (await assign(drill.id, { qty: 3, projectId: projectB }).expect(201)).body;
+      const bLost = (await assign(drill.id, { qty: 4, projectId: projectB }).expect(201)).body;
+      await giveBack(bLost.id, { condition: 'LOST' }).expect(201);
+      const bGood = (await assign(drill.id, { qty: 5, projectId: projectB }).expect(201)).body;
+      await giveBack(bGood.id).expect(201);
+      const person = (await assign(drill.id, { qty: 1, projectId: undefined, personName: 'Omar' }).expect(201)).body;
+      ownIds = [aOut.id, aBack.id];
+      otherIds = [bOut.id, bLost.id, bGood.id, person.id];
+      // Only Site B holds the ladder; nobody holds the unused asset.
+      ladder = await makeAsset({ name: 'Ladder', unitPrice: '40', totalQty: 4 });
+      await assign(ladder.id, { qty: 1, projectId: projectB }).expect(201);
+      unused = await makeAsset({ name: 'Unused', unitPrice: '1', totalQty: 1 });
+    });
+
+    const full = { totalQty: 20, outstandingQty: 6, lostQty: 4, availableQty: 10, value: '1600' };
+    const fullConditions = { GOOD: 5, NEEDS_MAINTENANCE: 0, DAMAGED: 1, LOST: 4 };
+
+    const expectScoped = async (token: string) => {
+      const list = await get('/assets', token).expect(200);
+      expect(list.body.map((a: { name: string }) => a.name)).toEqual(['Drill']);
+      // The asset's own fields stay; the figures are Site A's; available and value (which need every project) are not served.
+      expect(list.body[0]).toEqual({
+        id: drill.id,
+        name: 'Drill',
+        category: null,
+        unitPrice: '100',
+        totalQty: 20,
+        outstandingQty: 2,
+        lostQty: 0,
+        availableQty: null,
+        value: null,
+        active: true,
+      });
+
+      const one = await get(`/assets/${drill.id}`, token).expect(200);
+      expect(one.body).toMatchObject({ outstandingQty: 2, lostQty: 0, availableQty: null, value: null });
+      expect(one.body.byCondition).toEqual({ GOOD: 0, NEEDS_MAINTENANCE: 0, DAMAGED: 1, LOST: 0 });
+      expect(one.body.assignments.map((a: { id: string }) => a.id).sort()).toEqual([...ownIds].sort());
+      for (const text of [list.text, one.text]) {
+        expect(otherIds.filter((id) => text.includes(id))).toEqual([]);
+        expect(text).not.toContain(projectB);
+        expect(text).not.toContain('Site B');
+        expect(text).not.toContain('Omar');
+      }
+
+      // No assignment in Site A: the asset reads as missing, the same answer as another company's.
+      for (const id of [ladder.id, unused.id]) {
+        const res = await get(`/assets/${id}`, token).expect(404);
+        expect(res.body.code).toBe(ERROR_CODES.NOT_FOUND);
+      }
+    };
+
+    it('a project-1 storekeeper sees a two-project asset with only its project-1 assignment', async () => {
+      await expectScoped(sk.token);
+    });
+
+    it('an ACCOUNTANT of project 1 sees the same, and only that', async () => {
+      const accountant = await newUser(companyId, founderToken, 'ACCOUNTANT', projectId);
+      await expectScoped(accountant.token);
+    });
+
+    it('MANAGEMENT and the STORES_MANAGER still see every asset, every assignment and the full figures', async () => {
+      const mgmt = await newUser(companyId, founderToken, 'MANAGEMENT', projectId);
+      for (const token of [mgmt.token, sm.token]) {
+        const list = await get('/assets', token).expect(200);
+        expect(list.body.map((a: { name: string }) => a.name)).toEqual(['Drill', 'Ladder', 'Unused']);
+        expect(list.body[0]).toMatchObject(full);
+        const one = await get(`/assets/${drill.id}`, token).expect(200);
+        expect(one.body).toMatchObject(full);
+        expect(one.body.byCondition).toEqual(fullConditions);
+        expect(one.body.assignments.map((a: { id: string }) => a.id).sort()).toEqual([...ownIds, ...otherIds].sort());
+        await get(`/assets/${ladder.id}`, token).expect(200);
+        await get(`/assets/${unused.id}`, token).expect(200);
+      }
+    });
+
+    it('the stores manager\'s writes still judge every project: assigning past what is free is refused at the full figure', async () => {
+      const refused = await assign(drill.id, { qty: 11 }).expect(409);
+      expect(refused.body.details).toMatchObject({ available: 10 });
+    });
   });
 
   it('every write is audited', async () => {

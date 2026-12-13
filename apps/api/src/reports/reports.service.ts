@@ -856,11 +856,11 @@ export class ReportsService {
   }
 
   /**
-   * Asset register (D-038): one row per asset, figures exactly as `AssetsService.list` computes them
+   * Asset register (D-038): one row per asset, figures exactly as `AssetsService.register` computes them
    * (no second formula), sorted by name in code-point order, then id. Inactive assets are listed.
    */
   private async assetRegister(ctx: Ctx) {
-    const assets = [...(await this.assets.list())].sort((a, b) => compare(a.name, b.name) || compare(a.id, b.id));
+    const assets = [...(await this.assets.register())].sort((a, b) => compare(a.name, b.name) || compare(a.id, b.id));
     const rows = assets.map(
       (a): Row => ({
         assetId: a.id,

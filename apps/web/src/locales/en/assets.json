@@ -2,6 +2,8 @@
   "title": "Assets",
   "intro": "Equipment the company owns, shared across projects. Available units are the total less what is assigned out and what was lost.",
   "empty": "There are no assets yet.",
+  "introProject": "Equipment assigned to your project. Assigned, lost and the history count your project's assignments only.",
+  "emptyProject": "No assets are assigned to your project.",
   "name": "Asset",
   "category": "Category",
   "total": "Total",

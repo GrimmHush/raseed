@@ -7,6 +7,45 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-107 — A STOREKEEPER or ACCOUNTANT sees an asset only through their home project's assignments (M14)
+
+**Date:** 2026-12-13
+**Status:** Decided (owner ruling O4). Amends D-028 ("Every role reads"). Built on `m14-checklists-08-10` (Task 3,
+audit-09 T-09g).
+
+**Context.** D-028 let every role read every asset with every assignment, so a site's storekeeper saw which other projects
+held equipment, how much, and what was lost there. D-038 already refused the asset reports to ACCOUNTANT and STOREKEEPER.
+
+**Decision.**
+- **Who is scoped.** STOREKEEPER and ACCOUNTANT, through `ProjectAccessService.scopeFilter()` (the one scoping rule).
+  MANAGEMENT and STORES_MANAGER see everything, as before. Writes stay STORES_MANAGER-only and are unchanged: assign,
+  edit and return still judge every project's assignments (an assign past what is free is refused at the full figure).
+- **Which assets.** `GET /assets` lists an asset only if it has at least one assignment (open or returned) in the
+  caller's home project. `GET /assets/:id` for any other asset is 404 `NOT_FOUND`, the same answer as another company's
+  asset. An asset with no assignment at all, or assigned only to a person (`projectId` null), is not visible to them.
+- **Which figures.** `outstandingQty`, `lostQty`, `byCondition` and `assignments` count the home project's assignments
+  only. The asset's own fields (name, category, unit price, total, notes, serials, active) stay: they describe the asset,
+  not another project. `availableQty` and `value` are derived from every project's assignments (D-028: total less all
+  outstanding and lost), so a scoped reader could recover the other sites' figures by subtraction; served from the
+  project's tally they would be wrong numbers. **They are not served: both are `null` for a scoped reader.**
+- **Web.** The asset list and detail draw only what the server sends: no Available or Value column or figure when they
+  are null, never a 0 in their place. A scoped reader's intro and empty state say the list is their project's.
+- **One full-figure path.** `AssetsService.register()` returns the unscoped figures and refuses a scoped role (FORBIDDEN);
+  the ASSETS report (D-038) and `list()` for a company-wide role use it, so there is still one formula.
+- **`CLIENT_LEVEL` 1 → 2** (D-103): an old client would throw on a null `value` (`formatMoney`). The API's
+  `MIN_CLIENT_LEVEL` defaults to `CLIENT_LEVEL`, so the release that ships this asks old clients to update.
+
+**Consequences.**
+- A storekeeper cannot see that a piece of equipment exists until it is assigned to their project; asking the stores
+  manager is the way to find it.
+- Tests: `assets.e2e-spec.ts` "the asset scope (O4)" (two projects, a person, decoy figures that differ in every field;
+  each of the five scope sites mutated in turn fails it); `tenancy-generated.e2e-spec.ts` now probes `GET /assets/:id`
+  cross-project and lists the fixture asset among P2's rows; `Assets.test.tsx` for the web.
+- **Cost if wrong:** a STOREKEEPER who needs to know what is free company-wide asks the stores manager. Reopening it is
+  a change to `AssetsService.list`/`get` only.
+
+---
+
 ## D-106 — A storekeeper's price on entry is refused, not stripped, where the project forbids it (M14)
 
 **Date:** 2026-12-13
@@ -3428,7 +3467,8 @@ project. An assignment goes to a project and/or a named person. Returning is who
 a partial return is a return plus a new assignment. Condition on return is GOOD, NEEDS_MAINTENANCE,
 DAMAGED or LOST. LOST quantity never comes back to available; NEEDS_MAINTENANCE and DAMAGED come
 back and are counted per condition. available = totalQty − outstanding − lost, and
-value = (totalQty − lost) × unitPrice. Only STORES_MANAGER writes (§4). Every role reads.
+value = (totalQty − lost) × unitPrice. Only STORES_MANAGER writes (§4). Every role reads (amended by D-107: a STOREKEEPER
+or ACCOUNTANT reads only their home project's assignments).
 - Outstanding (assignments with no return) and lost are derived on read from the assignment rows
   and never stored. Every write that depends on them (assign, edit, return) first takes the asset
   row `FOR UPDATE`, with an explicit `companyId` as well as RLS. Return locks the asset, then the
