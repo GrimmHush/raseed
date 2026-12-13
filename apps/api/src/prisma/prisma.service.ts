@@ -265,10 +265,9 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     const timeoutMs = opts?.timeoutMs ?? DEFAULT_TX_TIMEOUT_MS;
     return scoped.$transaction(
       async (tx) => {
-        await tx.$executeRaw`SELECT set_config('app.current_company_id', ${partial.companyId}, true)`;
-        // Transaction-local (is_local = true), like the tenant id: it ends with the transaction and never
-        // leaks to the next one on this pooled connection.
-        await tx.$executeRaw`SELECT set_config('statement_timeout', ${statementTimeoutFor(timeoutMs)}, true)`;
+        // One round trip. Both are transaction-local (is_local = true): they end with the transaction and never
+        // leak to the next one on this pooled connection. statement_timeout is the transaction's own (M13-a).
+        await tx.$executeRaw`SELECT set_config('app.current_company_id', ${partial.companyId}, true), set_config('statement_timeout', ${statementTimeoutFor(timeoutMs)}, true)`;
         const db = tx as TenantDb;
         return tenantStorage.run({ ...partial, db }, () => fn(db));
       },

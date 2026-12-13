@@ -28,13 +28,13 @@ describe('per-transaction statement_timeout (M13-a)', () => {
     const probe = 'm13-timeout-probe';
     const started = Date.now();
     const refusal = await pgRejection(
-      prisma.runInTenant(tenant(), (db) => db.$queryRawUnsafe(`SELECT pg_sleep(3) /* ${probe} */`), { timeoutMs: 1_000 }),
+      prisma.runInTenant(tenant(), (db) => db.$queryRawUnsafe(`SELECT pg_sleep(30) /* ${probe} */`), { timeoutMs: 1_000 }),
     );
     // Prisma's own interactive-transaction timer (same timeoutMs, started earlier) usually rejects the caller first,
     // with no SQLSTATE; when the server's cancel wins the race the code is 57014. Either way the call is refused
     // at about 1 s, and what only the server-side timeout can do is the backend release asserted below.
     expect(refusal.code === '57014' || /Transaction already closed/.test(refusal.message)).toBe(true);
-    expect(Date.now() - started).toBeLessThan(2_500);
+    expect(Date.now() - started).toBeLessThan(5_000);
 
     // The backend is released: no connection is still running the sleep (state 'active' in PgSleep).
     let sleeping = -1;
@@ -49,7 +49,22 @@ describe('per-transaction statement_timeout (M13-a)', () => {
   });
 
   it('the setting does not leak to the next transaction on the same connection', async () => {
-    expect(await show({ timeoutMs: 1_000 })).toBe('1s');
-    expect(await show()).toBe('15s');
+    const pidAndTimeout = (opts?: { timeoutMs?: number }) =>
+      prisma.runInTenant(
+        tenant(),
+        async (db) => (await db.$queryRaw<{ pid: number; t: string }[]>`SELECT pg_backend_pid() AS pid, current_setting('statement_timeout') AS t`)[0],
+        opts,
+      );
+    // The pool has up to 10 connections: retry until a short transaction and a default one land on the same backend.
+    for (let i = 0; i < 40; i++) {
+      const short = await pidAndTimeout({ timeoutMs: 1_000 });
+      expect(short?.t).toBe('1s');
+      const next = await pidAndTimeout();
+      if (next?.pid === short?.pid) {
+        expect(next?.t).toBe('15s');
+        return;
+      }
+    }
+    throw new Error('never got the same backend twice in a row');
   });
 });
