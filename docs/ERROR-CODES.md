@@ -10,7 +10,7 @@ source files under `apps/web/src` (tests excluded) that name the code (`ERROR_CO
 more than show the text (highlights a field, offers a next step, keeps or drops an offline entry, signs out), and
 also the generic fallbacks (`auth/formErrors.ts`, `api/client.ts`) for the codes they fall back to.
 
-97 codes.
+98 codes.
 
 | Code | English | Arabic | Handled in |
 | --- | --- | --- | --- |
@@ -41,7 +41,7 @@ also the generic fallbacks (`auth/formErrors.ts`, `api/client.ts`) for the codes
 | `INSUFFICIENT_STOCK` | Not enough stock available. | الكمية المتاحة غير كافية. | `routes/MovementEntry.tsx`, `routes/SyncIssues.tsx` |
 | `PROJECT_ARCHIVED` | This project is archived and cannot be changed. | هذا المشروع مؤرشف، ولا يمكن تعديل بياناته. | (text only) |
 | `BACKDATE_NOT_ALLOWED` | That date is older than your back-dating limit. Ask a stores manager to record it. | التاريخ أقدم من الحد المسموح. اطلب من مدير المخازن تسجيلها. | `routes/SyncIssues.tsx` |
-| `PRICE_NOT_ALLOWED` | You cannot enter prices on this project. | لا تملك صلاحية إدخال الأسعار في هذا المشروع. | (text only) |
+| `PRICE_NOT_ALLOWED` | You cannot enter prices on this project. | لا تملك صلاحية إدخال الأسعار في هذا المشروع. | `routes/MovementEntry.tsx` |
 | `PRICE_NOT_PENDING` | This receipt is not waiting for a price. | هذا الاستلام لا ينتظر إدخال سعر. | `components/PriceEntry.tsx` |
 | `PROJECT_NAME_TAKEN` | A project with that name already exists. | يوجد مشروع بهذا الاسم بالفعل. | (text only) |
 | `CATEGORY_NAME_TAKEN` | A category with that name already exists. | يوجد تصنيف بهذا الاسم بالفعل. | (text only) |
@@ -111,6 +111,7 @@ also the generic fallbacks (`auth/formErrors.ts`, `api/client.ts`) for the codes
 | `VERIFICATION_TOKEN_INVALID` | This verification link has expired or was already used. Ask for a new one. | انتهت صلاحية رابط التحقق هذا أو سبق استخدامه. اطلب رابطًا جديدًا. | `routes/VerifyEmail.tsx` |
 | `ALREADY_VERIFIED` | Your email is already verified. | تم التحقق من بريدك الإلكتروني بالفعل. | `components/VerificationBanner.tsx` |
 | `EMAIL_NOT_SET` | Your account has no email address to verify. | لا يوجد في حسابك بريد إلكتروني للتحقق منه. | `components/VerificationBanner.tsx` |
+| `CSRF_REJECTED` | This request came from another site and was refused. Open the app from its own address and try again. | رُفض هذا الطلب لأنه جاء من موقع آخر. افتح التطبيق من عنوانه الخاص وحاول مرة أخرى. | (text only) |
 
 ## Client-side keys
 

@@ -256,6 +256,12 @@ export const ERROR_CODES = {
    * HTTP 409; nothing is sent. There is no SMS channel yet.
    */
   EMAIL_NOT_SET: 'EMAIL_NOT_SET',
+  /**
+   * M14 (Ruling M14-f, D-108): POST /auth/refresh or POST /auth/logout from another site. `Sec-Fetch-Site` is
+   * `same-site` or `cross-site`, or (without it) `Origin` is neither the request's own origin nor in CORS_ORIGINS.
+   * HTTP 403, deliberately not 401: the web client must not read it as a refused session and sign out.
+   */
+  CSRF_REJECTED: 'CSRF_REJECTED',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

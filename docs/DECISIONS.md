@@ -7,6 +7,60 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-108 — Tokens carry iss/aud/typ; the refresh cookie is `__Host-raseed_refresh`; refresh and logout refuse other sites (M14)
+
+**Date:** 2026-12-14
+**Status:** Decided (plan rulings M14-d, M14-e, M14-f). Amends D-005 and D-006. Built on `m14-checklists-08-10`
+(Task 5, audit-08 items 12, 15, 36, 37, 39 and Task B). **Follow-up due 2027-01-13** (below).
+
+**Context.** Tenant tokens had no `iss` or `aud`, and `verifyAccess` refused only a token whose `typ` was `refresh`, so
+any other token signed with `JWT_ACCESS_SECRET` (a later tenant MFA challenge, Task 7) would pass as access. The refresh
+cookie was `raseed_rt`: Secure, HttpOnly, Lax and `Path=/` with no Domain in production, but without the `__Host-`
+prefix, so a sibling subdomain could plant one. D-006 made SameSite=Lax the only CSRF control on `POST /auth/refresh`.
+
+**Decision.**
+- **Tokens (M14-d, `token.service.ts`).** Access and refresh tokens are signed with `iss: 'raseed-api'` and
+  `aud: 'raseed'` (`TOKEN_ISSUER`, `TOKEN_AUDIENCE`); access tokens now carry `typ: 'access'`. `verifyAccess` is strict
+  at once: it passes `issuer` and `audience` to the library AND checks `typ === 'access'` and `aud === 'raseed'`
+  exactly (the library accepts an audience array that merely contains `raseed`). An access token lives 15 minutes, so
+  one issued before the release costs its holder one refresh. `verifyRefresh` accepts a claim-less refresh token (no
+  `iss`, no `aud`: issued before M14); a token carrying either claim must carry both, exactly.
+- **Cookie (M14-e, `refresh-cookie.ts`).** Wherever the cookie is Secure (the condition that set Secure before:
+  `NODE_ENV === 'production'`, `refreshCookieIsSecure`), it is named `__Host-raseed_refresh`: HttpOnly, SameSite=Lax,
+  `Path=/`, no Domain. Where it is not Secure (dev and test over http) it stays `raseed_rt`, because a browser drops a
+  `__Host-` cookie without Secure; that remains the non-Secure name after the follow-up. For 30 days the API **writes
+  both names** with the same value where Secure, so a rollback to an API that reads only `raseed_rt` signs nobody out,
+  and **reads either**, the `__Host-` one first (it cannot be planted). Logout clears both; the `__Host-` deletion is
+  always sent with Secure and `Path=/`, without which a browser ignores it.
+- **CSRF (M14-f, `same-origin-check.ts`, amends D-006).** `POST /auth/refresh` and `POST /auth/logout` run
+  `assertSameOriginRequest` before anything else in the handler (on refresh, before the cookie is read). `Sec-Fetch-Site`,
+  when present, is decisive: `same-origin` and `none` pass, anything else is refused. Without it (Safari before 16.4),
+  an `Origin`, if sent, must equal the request's own origin (`req.protocol` plus the Host, or `X-Forwarded-Host` only
+  when `trust proxy` trusts the peer, port kept) or be in `CORS_ORIGINS`. Neither header passes (curl, server-side
+  callers, stale clients). The refusal is **403 `CSRF_REJECTED`**, not 401, so the web client does not read it as a
+  refused session and sign out. No custom header: an old cached bundle would not send one, and the browser sends
+  `Sec-Fetch-Site` and `Origin` whatever the bundle. SameSite=Lax stays the first control, and D-006's Condition stands.
+- **D-005 is unchanged in substance:** a stolen refresh cookie still works until the next login or logout; the prefix
+  stops planting, not theft.
+
+**Follow-up, after 2027-01-13** (30 days, `JWT_REFRESH_TTL`, after the release; dated TODOs in `token.service.ts`,
+`refresh-cookie.ts` and `auth.controller.ts`):
+1. `verifyRefresh` passes `issuer` and `audience` and drops the claim-less branch.
+2. Where Secure, write and read only `__Host-raseed_refresh`; elsewhere only `raseed_rt`. Logout clears the name in use.
+3. The pilot loader (`scripts/pilot/load.ts`) already accepts either name and needs no change.
+
+**Consequences.**
+- A browser that sends neither `Sec-Fetch-Site` nor `Origin` on a POST is protected by SameSite only (none in the
+  browser floor: each sends `Origin` on a POST fetch).
+- Rollback, then roll forward: a user who signed in on the rolled-back API has a fresh `raseed_rt` beside an older
+  `__Host-` cookie, which is read first and carries the old `sessionVersion`, so that user signs in once more. Accepted.
+- Behind Railway's edge the own-origin rule depends on the forwarded host and scheme Caddy passes on; it matters only
+  for browsers without `Sec-Fetch-Site` and is an owner check after the release, with the DevTools cookie screenshot.
+- Tests: `token.service.test.ts`, `refresh-cookie.test.ts` (production attributes, the only place Secure is proven),
+  `same-origin-check.test.ts` (a trusted proxy), and `auth.e2e-spec.ts` "token and cookie hardening (D-108)".
+
+---
+
 ## D-107 — A STOREKEEPER or ACCOUNTANT sees an asset only through their home project's assignments (M14)
 
 **Date:** 2026-12-13
@@ -4487,7 +4541,8 @@ forged value). It is unverified on Railway until the first-deploy check in `docs
 ## D-006 — CSRF protection for the refresh cookie is SameSite=Lax
 
 **Date:** 2026-11-07
-**Status:** Accepted for M0
+**Status:** Accepted for M0. Amended by D-108 (M14): a Sec-Fetch-Site / Origin check on refresh and logout (403
+`CSRF_REJECTED`), and the cookie is `__Host-raseed_refresh` where Secure.
 
 **Context.** `HANDOVER.md` section 13 requires CSRF protection on cookie-authenticated
 endpoints. `POST /auth/refresh` is cookie-authenticated (the `raseed_rt` cookie) and
@@ -4539,7 +4594,8 @@ covered; the supported baseline is evergreen browsers.
 ## D-005 — Refresh cookies are not theft-proof in M0
 
 **Date:** 2026-11-07
-**Status:** Accepted for M0
+**Status:** Accepted for M0. Amended by D-108 (M14): tokens carry `iss`/`aud`/`typ`; the cookie name and the dual write
+are there. Theft is still not prevented.
 
 **Context.** `POST /auth/refresh` authenticates with a signed, httpOnly cookie (path `/`,
 see D-006's correction) and compares the token's `sv` with the user's `sessionVersion`. It also compares

@@ -3,6 +3,8 @@ import { JwtService } from '@nestjs/jwt';
 import type { INestApplication } from '@nestjs/common';
 import { ERROR_CODES } from '@raseed/shared';
 import { PasswordService } from '../src/auth/password.service';
+import { LEGACY_REFRESH_COOKIE, REFRESH_COOKIE } from '../src/auth/refresh-cookie';
+import { getEnv } from '../src/config/env';
 import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
 
 const signup = {
@@ -594,6 +596,189 @@ describe('auth', () => {
       await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
       await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(409);
       expect(await rows('COMPANY_CREATED')).toHaveLength(1);
+    });
+  });
+  /**
+   * M14 (Rulings M14-d, M14-e, M14-f; D-108). Every hand-signed token below is right in every claim but the one
+   * under test, and each refusal has a passing control beside it, so a refusal cannot come from a claim the test
+   * forgot.
+   */
+  describe('token and cookie hardening (D-108)', () => {
+    let user: { id: string; companyId: string; sessionVersion: number; activeDeviceId: string | null; role: string; homeProjectId: string | null };
+    const jwt = new JwtService();
+
+    beforeEach(async () => {
+      await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
+      user = await ctx.owner.user.findFirstOrThrow({ where: { email: signup.email } });
+    });
+
+    const access = (overrides: Record<string, unknown> = {}, expiresIn = 60) =>
+      jwt.sign(
+        { sub: user.id, cid: user.companyId, role: user.role, hpid: user.homeProjectId, sv: user.sessionVersion, did: user.activeDeviceId, typ: 'access', iss: 'raseed-api', aud: 'raseed', ...overrides },
+        { secret: process.env.JWT_ACCESS_SECRET!, expiresIn },
+      );
+    const refresh = (overrides: Record<string, unknown> = {}, expiresIn = 60) =>
+      jwt.sign(
+        { sub: user.id, cid: user.companyId, sv: user.sessionVersion, did: user.activeDeviceId, typ: 'refresh', iss: 'raseed-api', aud: 'raseed', ...overrides },
+        { secret: process.env.JWT_REFRESH_SECRET!, expiresIn },
+      );
+    const me = (token: string) => request(app.getHttpServer()).get('/me').set('Authorization', `Bearer ${token}`);
+    const refreshWith = (cookie?: string, headers: Record<string, string> = {}) => {
+      const req = request(app.getHttpServer()).post('/auth/refresh');
+      if (cookie !== undefined) req.set('Cookie', cookie);
+      for (const [k, v] of Object.entries(headers)) req.set(k, v);
+      return req.send({});
+    };
+    const setCookieNames = (res: request.Response) =>
+      ((res.headers['set-cookie'] as unknown as string[] | undefined) ?? []).map((c) => c.split('=')[0]);
+
+    describe('access tokens (verified strictly)', () => {
+      it('a hand-signed access token right in every claim works (the control)', async () => {
+        await me(access()).expect(200);
+      });
+
+      it('an expired access token is 401 UNAUTHENTICATED', async () => {
+        expect((await me(access({}, -1)).expect(401)).body).toEqual({ code: ERROR_CODES.UNAUTHENTICATED });
+      });
+
+      it('alg none, or the right claims under another secret, is 401', async () => {
+        const part = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
+        const [, body] = access().split('.');
+        await me(`${part({ alg: 'none', typ: 'JWT' })}.${body}.`).expect(401);
+        const forged = jwt.sign(jwt.decode(access()) as object, { secret: 'x'.repeat(40) });
+        await me(forged).expect(401);
+      });
+
+      it('the wrong audience or issuer, or a token with neither (issued before M14), is 401', async () => {
+        await me(access({ aud: 'raseed-tenant-mfa' })).expect(401);
+        await me(access({ iss: 'raseed-platform' })).expect(401);
+        await me(access({ iss: undefined, aud: undefined, typ: undefined })).expect(401);
+      });
+
+      it('a typ other than access is 401', async () => {
+        await me(access({ typ: 'refresh' })).expect(401);
+      });
+
+      it('login issues an access token carrying iss, aud and typ', async () => {
+        const login = await request(app.getHttpServer())
+          .post('/auth/login')
+          .send({ identifier: signup.email, password: signup.password, deviceId: 'device-a' })
+          .expect(200);
+        expect(jwt.decode(login.body.accessToken)).toMatchObject({ iss: 'raseed-api', aud: 'raseed', typ: 'access' });
+      });
+    });
+
+    describe('refresh tokens and the cookie names', () => {
+      it('an expired refresh token is 401', async () => {
+        await refreshWith(`${LEGACY_REFRESH_COOKIE}=${refresh()}`).expect(200);
+        expect((await refreshWith(`${LEGACY_REFRESH_COOKIE}=${refresh({}, -1)}`).expect(401)).body).toEqual({
+          code: ERROR_CODES.UNAUTHENTICATED,
+        });
+      });
+
+      it('a refresh token with the wrong audience or issuer is 401', async () => {
+        await refreshWith(`${LEGACY_REFRESH_COOKIE}=${refresh({ aud: 'raseed-tenant-mfa' })}`).expect(401);
+        await refreshWith(`${LEGACY_REFRESH_COOKIE}=${refresh({ iss: 'raseed-platform' })}`).expect(401);
+      });
+
+      it('a claim-less refresh token from before M14 (no iss, no aud) still refreshes, and the new one carries both', async () => {
+        const old = refresh({ iss: undefined, aud: undefined });
+        expect(jwt.decode(old)).not.toHaveProperty('iss');
+        const res = await refreshWith(`${LEGACY_REFRESH_COOKIE}=${old}`).expect(200);
+        const issued = ((res.headers['set-cookie'] as unknown as string[])[0]!.split(';')[0]!).split('=')[1]!;
+        expect(jwt.decode(issued)).toMatchObject({ iss: 'raseed-api', aud: 'raseed', typ: 'refresh' });
+      });
+
+      it('the legacy name raseed_rt refreshes, and so does __Host-raseed_refresh', async () => {
+        await refreshWith(`${LEGACY_REFRESH_COOKIE}=${refresh()}`).expect(200);
+        await refreshWith(`${REFRESH_COOKIE}=${refresh()}`).expect(200);
+      });
+
+      it('with both names present, the __Host- one is the one read', async () => {
+        await refreshWith(`${LEGACY_REFRESH_COOKIE}=garbage; ${REFRESH_COOKIE}=${refresh()}`).expect(200);
+        await refreshWith(`${LEGACY_REFRESH_COOKIE}=${refresh()}; ${REFRESH_COOKIE}=garbage`).expect(401);
+      });
+
+      it('under test (not Secure) a refresh sets raseed_rt only; production sets both (refresh-cookie.test.ts)', async () => {
+        expect(setCookieNames(await refreshWith(`${REFRESH_COOKIE}=${refresh()}`).expect(200))).toEqual([LEGACY_REFRESH_COOKIE]);
+      });
+
+      it('logout clears both names, and the refresh then fails', async () => {
+        const agent = request.agent(app.getHttpServer());
+        const login = await agent
+          .post('/auth/login')
+          .send({ identifier: signup.email, password: signup.password, deviceId: 'device-a' })
+          .expect(200);
+        const out = await request(app.getHttpServer())
+          .post('/auth/logout')
+          .set('Authorization', `Bearer ${login.body.accessToken}`)
+          .expect(204);
+        const cleared = (out.headers['set-cookie'] as unknown as string[]).filter((c) => /Expires=Thu, 01 Jan 1970/.test(c));
+        expect(cleared.map((c) => c.split('=')[0])).toEqual([REFRESH_COOKIE, LEGACY_REFRESH_COOKIE]);
+        await agent.post('/auth/refresh').send({}).expect(401);
+      });
+    });
+
+    describe('Sec-Fetch-Site and Origin on refresh and logout (Ruling M14-f)', () => {
+      const cookie = () => `${LEGACY_REFRESH_COOKIE}=${refresh()}`;
+      const rejected = { code: ERROR_CODES.CSRF_REJECTED };
+
+      it('Sec-Fetch-Site cross-site or same-site is 403 CSRF_REJECTED and sets no cookie', async () => {
+        for (const site of ['cross-site', 'same-site']) {
+          const res = await refreshWith(cookie(), { 'Sec-Fetch-Site': site }).expect(403);
+          expect(res.body).toEqual(rejected);
+          expect(res.headers['set-cookie']).toBeUndefined();
+        }
+      });
+
+      it('is checked before the cookie: a cross-site refresh with no cookie is 403, not 401', async () => {
+        expect((await refreshWith(undefined, { 'Sec-Fetch-Site': 'cross-site' }).expect(403)).body).toEqual(rejected);
+      });
+
+      it('Sec-Fetch-Site same-origin or none is 200, even with a foreign Origin (the header is decisive)', async () => {
+        await refreshWith(cookie(), { 'Sec-Fetch-Site': 'same-origin', Origin: 'https://evil.example' }).expect(200);
+        await refreshWith(cookie(), { 'Sec-Fetch-Site': 'none' }).expect(200);
+      });
+
+      it('without Sec-Fetch-Site, a foreign Origin is 403', async () => {
+        expect((await refreshWith(cookie(), { Origin: 'https://evil.example' }).expect(403)).body).toEqual(rejected);
+      });
+
+      it('without Sec-Fetch-Site, the app own origin passes though it is not in CORS_ORIGINS', async () => {
+        const own = 'http://raseed-own-origin.test:8080';
+        expect(getEnv().CORS_ORIGINS).not.toContain(own);
+        await refreshWith(cookie(), { Host: 'raseed-own-origin.test:8080', Origin: own }).expect(200);
+      });
+
+      it('without Sec-Fetch-Site, an Origin in CORS_ORIGINS passes', async () => {
+        await refreshWith(cookie(), { Host: 'api.internal', Origin: getEnv().CORS_ORIGINS[0]! }).expect(200);
+      });
+
+      it('X-Forwarded-Host is ignored without trust proxy: it cannot make a foreign Origin the own one', async () => {
+        await refreshWith(cookie(), { Host: 'api.internal', 'X-Forwarded-Host': 'evil.example', Origin: 'http://evil.example' }).expect(403);
+      });
+
+      it('neither header is 200 (curl, stale clients)', async () => {
+        await refreshWith(cookie()).expect(200);
+      });
+
+      it('logout from another site is 403 and the session survives; same-origin logs out', async () => {
+        const login = await request(app.getHttpServer())
+          .post('/auth/login')
+          .send({ identifier: signup.email, password: signup.password, deviceId: 'device-a' })
+          .expect(200);
+        const pair = (login.headers['set-cookie'] as unknown as string[])[0]!.split(';')[0]!;
+        const logout = (headers: Record<string, string>) => {
+          const req = request(app.getHttpServer()).post('/auth/logout').set('Authorization', `Bearer ${login.body.accessToken}`);
+          for (const [k, v] of Object.entries(headers)) req.set(k, v);
+          return req;
+        };
+        expect((await logout({ 'Sec-Fetch-Site': 'cross-site' }).expect(403)).body).toEqual(rejected);
+        expect((await logout({ Origin: 'https://evil.example' }).expect(403)).body).toEqual(rejected);
+        await refreshWith(pair).expect(200);
+        await logout({ 'Sec-Fetch-Site': 'same-origin' }).expect(204);
+        await refreshWith(pair).expect(401);
+      });
     });
   });
 });
