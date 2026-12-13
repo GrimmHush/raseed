@@ -19,7 +19,7 @@ import {
  * each entry's sizes and offset from the central directory (zip64 extra field included), and its
  * data after the LOCAL header's name and extra field. A shape this walk does not mirror (bytes
  * before the zip, an encrypted entry, a method other than stored or deflate, a range outside the
- * buffer, a deflate stream that does not inflate) is refused as `invalid`, never passed on unchecked.
+ * buffer, two entries whose ranges overlap, a deflate stream that does not inflate) is refused as `invalid`, never passed on unchecked.
  */
 export type ZipLimitVerdict =
   | { ok: true; entries: number; inflatedBytes: number }
@@ -182,20 +182,31 @@ const tooLarge = (reason: Breach): ZipLimitVerdict => {
 
 /**
  * Checks, in order: the entry count (from the central directory walk, before anything is
- * inflated), then each entry in central-directory order, the running total across entries before
- * the entry's ratio on every chunk. Stored entries count their real bytes and have ratio 1.
+ * inflated); that every entry's local header and data lie inside the buffer and no two entries
+ * overlap (D-112 fix round 1: otherwise thousands of central entries can point at one local header
+ * whose data inflates to nothing, and the walk burns minutes of threadpool time under every cap);
+ * then each entry in central-directory order, the running total across entries before the entry's
+ * ratio on every chunk. Stored entries count their real bytes and have ratio 1.
  */
 export async function checkZipLimits(b: Buffer): Promise<ZipLimitVerdict> {
   try {
     const entries = centralDirectory(b);
     if (entries === null) return tooLarge(ImportTooLargeReason.ZIP_ENTRIES);
-    let total = 0;
-    for (const e of entries) {
+    const spans = entries.map((e) => {
       const at = e.localHeaderOffset;
       if (u32(b, at) !== SIG_LOCAL) throw new Invalid();
       const start = at + 30 + u16(b, at + 26) + u16(b, at + 28);
       const end = start + e.compressedSize;
       if (end > b.length) throw new Invalid();
+      return { e, at, start, end };
+    });
+    // Disjoint: sorted by local header, each starts at or after the previous entry's data ends.
+    const byOffset = [...spans].sort((x, y) => x.at - y.at);
+    for (let i = 1; i < byOffset.length; i++) {
+      if (byOffset[i]!.at < byOffset[i - 1]!.end) throw new Invalid();
+    }
+    let total = 0;
+    for (const { e, start, end } of spans) {
       const data = b.subarray(start, end);
       if (data.length === 0 && (e.method === 0 || e.method === 8)) {
         continue; // an empty entry (a folder); nothing to inflate
