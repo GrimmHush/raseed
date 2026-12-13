@@ -259,6 +259,8 @@ function FieldDialog({ entity, def, onClose, onSaved }: {
             <label htmlFor="cf-options" className="block text-sm font-semibold text-ink">{t('settings:customFields.form.options')}</label>
             <textarea
               id="cf-options"
+              // Options are free text in either script: each reads in its own direction (checklist 06).
+              dir="auto"
               rows={4}
               value={options}
               aria-invalid={Boolean(errors.options) || undefined}
