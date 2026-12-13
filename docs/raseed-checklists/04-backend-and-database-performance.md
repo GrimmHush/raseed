@@ -75,8 +75,8 @@ Spec targets: movement save under 500ms p95 online; item card for 10k movements 
 ## Load and capacity
 - [x] Seed script generates a large tenant (50k movements, 2k items, 10 projects)
   - Evidence (`1369e60`): `apps/api/test/perf/large-tenant.ts` `buildLargeTenant` (default 2,000 items, 10 projects, 50,000 movements, one hot ledger of 10,000), about 30 s to build.
-- [x] Load test (k6 or Artillery) on movement save, sync endpoint, item card, and dashboard
-  - Evidence (`1369e60`): `apps/api/test/perf/load.e2e-spec.ts`, 200 requests per endpoint at concurrency 10, a distinct user per slot. **No k6 or Artillery**: a dependency-free runner inside the spec, by decision (M13 close-out, deferred).
+- [ ] Load test (k6 or Artillery) on movement save, sync endpoint, item card, and dashboard
+  - Open as written: **no k6 or Artillery** (deferred, M13 close-out). What exists instead (`1369e60`): `apps/api/test/perf/load.e2e-spec.ts`, 200 requests per endpoint at concurrency 10, a distinct user per slot, a dependency-free runner inside the spec. It gives the p95 report below; unticked because the item names the tool (final review I5).
 - [ ] Capacity estimate: how many tenants the current Railway plan supports
   - Not done.
 

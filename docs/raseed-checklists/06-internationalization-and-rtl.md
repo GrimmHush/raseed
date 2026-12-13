@@ -10,7 +10,7 @@ Arabic (`ar`, RTL) and English (`en`, LTR), switchable per user.
 - [x] All user-facing strings in translation files from day one; lint rule or test fails on hardcoded JSX strings
   - Evidence (`c5566d0`, `59c6f3e`): `react/jsx-no-literals` for `apps/web/src/**/*.tsx` (tests excluded) in `apps/web/.eslintrc.cjs`, part of root `pnpm lint`. A planted `<p>Hello</p>` failed it. 45 existing hits were all punctuation. Limit: `:` is allow-listed, so a JSX label split from its value by a literal colon passes (close-out, known gaps), and a template string is invisible to the rule.
 - [ ] Translation keys namespaced by feature; no concatenated sentences
-  - Namespaced, yes. The audited concatenations are fixed (`c5566d0`, `59c6f3e`: Alerts, SyncIssues, ItemCard, AssetDialogs, and the `→` between projects). About 15 more label:value splits outside the audit list remain behind the `:` allow-list (`CompanyDetail.tsx` 332-339, `AssetDetail.tsx`, `EditRequests.tsx`, `Billing.tsx` 329, `CardTable.tsx`, `CustomFieldInputs.tsx`, `AppShell.tsx`); see the close-out.
+  - Namespaced, yes. The audited concatenations are fixed (`c5566d0`, `59c6f3e`: Alerts, SyncIssues, ItemCard, AssetDialogs, and the `→` between projects). About 18 more label:value splits outside the audit list (the Task 9 review's count) remain behind the `:` allow-list (`CompanyDetail.tsx` 332-339, `AssetDetail.tsx`, `EditRequests.tsx`, `Billing.tsx` 329, `CardTable.tsx`, `CustomFieldInputs.tsx`, `AppShell.tsx`); see the close-out.
 - [ ] ICU message format for plurals (Arabic has six plural forms: zero, one, two, few, many, other)
   - Done for the five audited count strings plus `assets:assign.insufficient` (`c5566d0`), with i18next suffix plurals (not ICU syntax). Two count strings are still not plurals: `auth.json` «لمدة {{days}} أيام» (the trial, four keys) and `billing downgrade.projectsCount` (close-out, known gaps).
 - [ ] Interpolation used for variables, never string concatenation
@@ -104,6 +104,6 @@ Arabic (`ar`, RTL) and English (`en`, LTR), switchable per user.
 - [x] Translation key parity check output
   - Evidence (`c5566d0`): `apps/web/src/locales/locales.test.ts` (web suite: 119 files, 1,541 tests at `59c6f3e`).
 - [x] Generate one PDF and one Excel export per report in Arabic; attach
-  - Evidence (`d7d08af`): `pnpm --filter @raseed/api reports:samples` writes 40 files, `out/reports-samples/{ar,en}/<report>.{pdf,xlsx}` (10 reports, git-ignored). **The RETURNS sample has no rows** (no return is seeded), and the PDFs have not been read by a person.
+  - Evidence (`d7d08af`): `pnpm --filter @raseed/api reports:samples` writes 40 files, `out/reports-samples/{ar,en}/<report>.{pdf,xlsx}` (10 reports, git-ignored). Every sample has rows: the fixture seeds a return of each kind and the spec asserts at least one data row per report and language (`26ec834`, final review M3). The PDFs have not been read by a person.
 - [x] Plural test: Arabic strings for 0, 1, 2, 3, 11, 100 items render correctly
   - Evidence (`c5566d0`): `locales.test.ts` `every plural key renders for 0, 1, 2, 3, 11 and 100 in Arabic with the right CLDR form` (every `_other` base in every namespace; mutation: deleting `ar/transfers.json` `list.lines_zero` fails it), and `checklist 06: count strings are plurals`.
