@@ -18,12 +18,14 @@
     "EDIT_REQUESTS_PENDING": "Edit requests awaiting approval"
   },
   "unknownType": "Other alert ({{type}})",
-  "qty": "Quantity",
-  "planned": "Planned",
-  "threshold": "Minimum",
-  "date": "Date",
-  "value": "Value",
-  "count": "Requests",
+  "facts": {
+    "qty": "Quantity: {{value}}",
+    "planned": "Planned: {{value}}",
+    "threshold": "Minimum: {{value}}",
+    "date": "Date: {{value}}",
+    "value": "Value: {{value}}",
+    "count": "Requests: {{value}}"
+  },
   "transfer": "Transfer",
   "open": "Open",
   "emptyNext": "An alert appears here when stock, a plan or a transfer needs attention.",

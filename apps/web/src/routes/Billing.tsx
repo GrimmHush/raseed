@@ -326,7 +326,7 @@ export function Billing() {
           <ul className="mt-1 space-y-1 text-sm text-ink">
             {summary.usage.seats.map((seat) => (
               <li key={seat.projectId}>
-                <bdi>{seat.name}</bdi>: {t('billing:summary.seatUsage', { used: formatInt(seat.used, locale), total: formatInt(seat.total, locale) })}
+                <bdi>{seat.name}</bdi>: {t('billing:summary.seatUsage', { count: seat.total, used: formatInt(seat.used, locale), total: formatInt(seat.total, locale) })}
               </li>
             ))}
           </ul>
@@ -666,7 +666,7 @@ function DowngradeBlocked({ block, summary }: { block: DowngradeBlock; summary: 
         <ul aria-label={t('billing:downgrade.seatsList')} className="list-disc ps-5">
           {block.seatOverflows?.map((o) => (
             <li key={o.projectId}>
-              {t('billing:downgrade.seatOver', { name: nameOf(o.projectId), used: formatInt(o.used, locale), total: formatInt(o.total, locale) })}
+              {t('billing:downgrade.seatOver', { count: o.used, name: nameOf(o.projectId), used: formatInt(o.used, locale), total: formatInt(o.total, locale) })}
             </li>
           ))}
         </ul>

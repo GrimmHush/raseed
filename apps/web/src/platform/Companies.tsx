@@ -15,6 +15,9 @@ import { usePlatformLoad } from './usePlatformLoad';
 
 const th = 'p-2 text-start font-semibold text-slate-600';
 const td = 'p-2 align-top';
+/** Money aligns to the end, header and cell, so the column's figures line up in both directions. */
+const thMoney = 'p-2 text-end font-semibold text-slate-600';
+const tdMoney = `${td} text-end tabular-nums`;
 
 function exportState(row: PlatformCompanyRow): 'used' | 'requested' | 'none' {
   if (row.exportUsed) return 'used';
@@ -46,7 +49,7 @@ export function Companies() {
                   <th scope="col" className={th}>{t('platform:companies.col.plan')}</th>
                   <th scope="col" className={th}>{t('platform:companies.col.endsAt')}</th>
                   <th scope="col" className={th}>{t('platform:companies.col.daysLeft')}</th>
-                  <th scope="col" className={th}>{t('platform:companies.col.open')}</th>
+                  <th scope="col" className={thMoney}>{t('platform:companies.col.open')}</th>
                   <th scope="col" className={th}>{t('platform:companies.col.export')}</th>
                 </tr>
               </thead>
@@ -65,7 +68,7 @@ export function Companies() {
                       </td>
                       <td className={`${td} tabular-nums`}>{ends ? day(ends) : t('platform:none')}</td>
                       <td className={`${td} tabular-nums`}>{c.daysLeft === null ? t('platform:none') : t('platform:companies.daysLeft', { count: c.daysLeft })}</td>
-                      <td className={`${td} tabular-nums`}>{kes(c.openInvoiceTotalKes)}</td>
+                      <td className={tdMoney}>{kes(c.openInvoiceTotalKes)}</td>
                       <td className={td}>{t(`platform:export.${exportState(c)}`)}</td>
                     </tr>
                   );

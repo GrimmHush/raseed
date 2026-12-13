@@ -8,7 +8,7 @@ import { initI18n, setLocale } from '../i18n';
 import { db, type SyncIssue } from '../offline/db';
 import { OfflineProvider } from '../offline/OfflineProvider';
 import { discardIssue, enqueueCommand, listIssues, listMine, notifyOutboxChange } from '../offline/outbox';
-import { I1, P1, localDate, referenceData, seedReference, seedSnapshot, sessionReply, unreachable } from '../test/offlineFixtures';
+import { I1, P1, T1, localDate, referenceData, seedReference, seedSnapshot, sessionReply, unreachable } from '../test/offlineFixtures';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { MovementEntry, prefillFromCommand } from './MovementEntry';
 import { movementTags } from './movementTags';
@@ -375,6 +375,31 @@ describe('SyncIssues (D-046, Task 7)', () => {
     expect(within(card).getByText(`الكمية غير كافية: المتاح ${quN('5', 'bag')}، والمطلوب ${quN('8', 'bag')}.`)).toBeInTheDocument();
     expect(card.textContent).toContain('أسمنت');
     expect(document.body.textContent).not.toMatch(/[٠-٩۰-۹]/);
+  });
+
+  it('a transfer receipt names both projects as "Karen to Westlands", each isolated, and copies the same words (checklist 06)', async () => {
+    await seedReference();
+    await seedIssue({ code: 'BACKDATE_NOT_ALLOWED', details: {} }, { transferId: T1 }, 'TRANSFER_RECEIVE');
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await openOffline();
+    const card = await issueCard();
+    expect(card.textContent).toContain('Project: Karen to Westlands');
+    expect(card.textContent).not.toContain('\u2192');
+    const isolated = [...card.querySelectorAll('bdi')].map((b) => b.textContent);
+    expect(isolated).toEqual(expect.arrayContaining(['Karen', 'Westlands']));
+    fireEvent.click(within(card).getByRole('button', { name: 'Copy details' }));
+    await within(card).findByText('Details copied. Send them to a stores manager.');
+    expect((writeText.mock.calls[0] as unknown as [string])[0]).toContain('Project: Karen to Westlands');
+  });
+
+  it('a transfer receipt in Arabic reads «من Karen إلى Westlands»', async () => {
+    await setLocale('ar');
+    await seedReference();
+    await seedIssue({ code: 'BACKDATE_NOT_ALLOWED', details: {} }, { transferId: T1 }, 'TRANSFER_RECEIVE');
+    await openOffline();
+    const card = await issueCard();
+    expect(card.textContent).toContain('المشروع: من Karen إلى Westlands');
   });
 
   // ---- fix round 1 ----------------------------------------------------------------------------

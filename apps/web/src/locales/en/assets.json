@@ -52,7 +52,8 @@
     "confirm": "Assign",
     "needsTarget": "Choose a project or enter a person.",
     "invalid": "Check this value.",
-    "insufficient": "Only {{available}} unassigned units are available."
+    "insufficient_one": "Not enough unassigned units of this asset. Only {{available}} unassigned unit is available.",
+    "insufficient_other": "Not enough unassigned units of this asset. Only {{available}} unassigned units are available."
   },
   "return": {
     "open": "Return",

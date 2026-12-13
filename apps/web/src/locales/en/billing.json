@@ -39,7 +39,8 @@
     "projectsUsage": "{{used}} of {{max}}",
     "projectsUnlimited": "{{used}} (no limit)",
     "seats": "Seats per project",
-    "seatUsage": "{{used}} of {{total}} seats used"
+    "seatUsage_one": "{{used}} of {{total}} seat used",
+    "seatUsage_other": "{{used}} of {{total}} seats used"
   },
   "plans": {
     "BASIC": "Basic",
@@ -95,7 +96,8 @@
     "projectsCount": "You have {{active}} active projects and the smaller plan allows {{max}}.",
     "projectsList": "Projects to archive first",
     "seatsList": "Seats to free first",
-    "seatOver": "{{name}}: {{used}} seats used, {{total}} allowed"
+    "seatOver_one": "{{name}}: {{used}} seat used, {{total}} allowed",
+    "seatOver_other": "{{name}}: {{used}} seats used, {{total}} allowed"
   },
   "seats": {
     "title": "Extra seats",
