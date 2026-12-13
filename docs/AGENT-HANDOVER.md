@@ -10,8 +10,12 @@ from it.
 
 > **Update 2026-12-13 (supersedes the text below where they differ):** M12 is merged (PR #27, `31ee2ab`) and **released**
 > (`release` = `31ee2ab`; migration `20261212120000_m12_search_fold` applied; the R20 check passed on production). Only the
-> owner's R25 copy review is still owed. **M13 (checklists 04–07: backend performance, devices and PWA, i18n, offline) is in
-> progress** on branch `m13-checklists-04-07`; plan `docs/superpowers/plans/2026-12-13-m13-checklists-04-07.md`.
+> owner's R25 copy review is still owed. **M13 (checklists 04–07: backend performance, devices and PWA, i18n, offline):
+> tasks 1 to 10 are complete on branch `m13-checklists-04-07`; the final whole-branch review is pending, and nothing is
+> merged or released.** Plan `docs/superpowers/plans/2026-12-13-m13-checklists-04-07.md`; record `docs/M13-CLOSEOUT.md`
+> (draft: its "Final review and fix wave" and gate are filled in after the review); decisions D-101 to D-105. What M13 owes
+> the owner is in that close-out: the production role SQL (`docs/DEPLOY-RAILWAY.md` §2), real-device checks, a native
+> Arabic read, and two decisions (the install prompt for read-only users, `clearEngaged` at sign-out).
 
 **In short:** M0 to M11 are merged and LIVE. master = release = `dd4c40b` ("Merge M11 ...", PR #22). **M12 (checklists 01 to
 03: UX, accessibility, frontend performance) is built on branch `m12-ux-a11y-perf`, NOT merged and NOT released**; its record
