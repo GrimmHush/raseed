@@ -6,7 +6,15 @@ first Railway deploy; on 2026-12-11 after M9 went live; on 2026-12-12 after M11 
 specification is `HANDOVER.md`: it is binding, and everything below explains how we have worked
 from it.
 
-## 1. Where the build stands (updated 2026-12-13, M12 released; M13 in review)
+## 1. Where the build stands (updated 2026-12-13, M13 released; M14 in progress)
+
+> **Update 2026-12-13 (night, supersedes everything below where they differ):** M13 is merged (PR #28, `cd8a4fe`) and
+> **released** (`release` = `cd8a4fe`; migration `20261213100000_m13_indexes` applied; the production role timeouts and
+> `log_min_duration_statement` are set). **M14 (checklists 08–10: authentication, authorization, application security)
+> is in progress on branch `m14-checklists-08-10`**; plan `docs/superpowers/plans/2026-12-13-m14-checklists-08-10.md`, with
+> the owner's rulings O1–O7 in its header. The owner asked for M15 (checklists 11–14) straight after; its rulings are in
+> the agent memory and will go in the M15 plan header. M14 adds `TENANT_MFA_KEY`, which must be set on Railway before
+> M14 is released.
 
 > **Update 2026-12-13 (supersedes the text below where they differ):** M12 is merged (PR #27, `31ee2ab`) and **released**
 > (`release` = `31ee2ab`; migration `20261212120000_m12_search_fold` applied; the R20 check passed on production). Only the
