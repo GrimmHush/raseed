@@ -102,7 +102,7 @@ async function download(page: Page, click: () => Promise<void>): Promise<{ name:
  */
 async function filled(template: Buffer, minQtyOfSecond: string, path: string): Promise<string> {
   const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(template);
+  await wb.xlsx.load(template as unknown as ArrayBuffer);
   const sheet = wb.worksheets[0]!;
   const columnOf = new Map<string, number>();
   sheet.getRow(1).eachCell((cell, n) => {

@@ -474,7 +474,7 @@ describe('imports: ITEMS, ASSETS and PLAN_LINES pipelines (D-041)', () => {
       expect(res.headers['content-type']).toContain('spreadsheetml.sheet');
       expect(res.headers['content-disposition']).toMatch(/^attachment; filename="import-issues-opening-balances-\d{4}-\d{2}-\d{2}\.xlsx"$/);
       const wb = new ExcelJS.Workbook();
-      await wb.xlsx.load(res.body as Buffer);
+      await wb.xlsx.load(res.body as unknown as ArrayBuffer);
       const ws = wb.worksheets[0]!;
       const col = OB.length + 1;
       expect(String(ws.getRow(3).getCell(col).value)).toContain('تاريخ غير واضح');
@@ -490,7 +490,7 @@ describe('imports: ITEMS, ASSETS and PLAN_LINES pipelines (D-041)', () => {
       await ctx.owner.user.updateMany({ where: { companyId: a.companyId, role: 'STORES_MANAGER' }, data: { locale: 'en' } });
       const res = await report(job.id).expect(200);
       const wb = new ExcelJS.Workbook();
-      await wb.xlsx.load(res.body as Buffer);
+      await wb.xlsx.load(res.body as unknown as ArrayBuffer);
       const cell = String(wb.worksheets[0]!.getRow(3).getCell(OB.length + 1).value);
       expect(cell).toContain('Error - Date: Ambiguous date');
       expect(cell).toContain('"1/2/3/4"');

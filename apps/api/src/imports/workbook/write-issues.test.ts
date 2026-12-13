@@ -31,7 +31,7 @@ const issues: ImportIssue[] = [
 
 async function open(buf: Buffer) {
   const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(buf);
+  await wb.xlsx.load(buf as unknown as ArrayBuffer);
   return wb;
 }
 

@@ -122,7 +122,9 @@ export async function loadWorkbook(buffer: Buffer): Promise<LoadedSheet> {
   if (buffer.length < 4 || buffer[0] !== 0x50 || buffer[1] !== 0x4b) throw fileInvalid();
   const wb = new ExcelJS.Workbook();
   try {
-    await wb.xlsx.load(buffer);
+    // exceljs types its input as its own `Buffer extends ArrayBuffer`; since TypeScript 5.7 a Node Buffer
+    // (Uint8Array) no longer matches it, though exceljs reads one at runtime as it always has.
+    await wb.xlsx.load(buffer as unknown as ArrayBuffer);
   } catch {
     throw fileInvalid();
   }

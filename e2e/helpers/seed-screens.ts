@@ -79,7 +79,7 @@ async function itemsWorkbook(api: APIRequestContext, auth: { authorization: stri
   const template = await api.get('/imports/templates/ITEMS.xlsx', { headers: auth });
   expect(template.status()).toBe(200);
   const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(await template.body());
+  await wb.xlsx.load((await template.body()) as unknown as ArrayBuffer);
   const sheet = wb.worksheets[0]!;
   const columnOf = new Map<string, number>();
   sheet.getRow(1).eachCell((cell, n) => {
