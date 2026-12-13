@@ -20,11 +20,13 @@ function wasDismissed(key: string): boolean {
 
 /**
  * D-054, on every signed-in screen above the alert strip:
- *   TRIALING, 2 days or fewer left   amber warning
+ *   TRIALING, 2 days or fewer left   amber warning, MANAGEMENT only (D-096: only management can pay, and
+ *                                    nothing has changed yet for anyone else)
  *   GRACE                            red, with the days until read-only; dismissible for the current company day
  *   READ_ONLY, CANCELLED             red, not dismissible
- * Management is sent to billing; every other role is told to ask their manager. The server decides what is
- * refused; this only says so.
+ * Grace and read-only show to every role, because they change what every user can do. Management is sent
+ * to billing; every other role is told to ask their manager. The server decides what is refused; this
+ * only says so.
  */
 export function SubscriptionBanner() {
   const { t } = useTranslation('billing');
@@ -37,7 +39,9 @@ export function SubscriptionBanner() {
   let text: string;
   let tone: 'warning' | 'danger';
   let dismissKey: string | null = null;
+  const management = session.user.role === Role.MANAGEMENT;
   if (status === SubscriptionStatus.TRIALING && daysLeft !== null && daysLeft <= TRIAL_WARNING_DAYS) {
+    if (!management) return null;
     text = t('banner.trialing', { count: daysLeft });
     tone = 'warning';
   } else if (status === SubscriptionStatus.GRACE) {
@@ -77,7 +81,7 @@ export function SubscriptionBanner() {
     >
       <span>{text}</span>
       <span className="flex items-center gap-3">
-        {session.user.role === Role.MANAGEMENT ? (
+        {management ? (
           <Link to="/settings/billing" className="min-h-11 content-center underline">{t('banner.goToBilling')}</Link>
         ) : (
           <span className="font-normal">{t('banner.askManager')}</span>

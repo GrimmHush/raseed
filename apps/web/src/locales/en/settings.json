@@ -89,7 +89,8 @@
       "title": "Reset the password for {{name}}?",
       "body": "Their current password stops working and they are signed out on every device. You get a temporary password to give them, and they choose their own when they next sign in.",
       "confirm": "Reset password"
-    }
+    },
+    "seatsUpgrade": "Buy a seat or upgrade your plan"
   },
   "audit": {
     "title": "Audit log",
@@ -175,7 +176,10 @@
       "USER_LOGGED_IN": "Signed in",
       "USER_LOGGED_OUT": "Signed out",
       "EMAIL_VERIFIED": "Email verified"
-    }
+    },
+    "emptyAll": "Changes to items, movements, users and settings are recorded here as they happen.",
+    "emptyFiltered": "Change or clear the filters to see more.",
+    "clearFilters": "Clear filters"
   },
   "lists": {
     "title": "Lists for {{name}}",
@@ -199,7 +203,7 @@
     },
     "empty": "No custom fields yet.",
     "add": "Add field",
-    "addTo": "Add a field to {{entity}}",
+    "addTo": "Add field to {{entity}}",
     "edit": "Edit",
     "editLabel": "Edit {{label}}",
     "inactive": "Inactive",

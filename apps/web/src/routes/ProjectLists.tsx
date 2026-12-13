@@ -50,7 +50,7 @@ export function ProjectLists() {
 
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6">
+      <main id="main" className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6">
         <Link to="/settings/projects" className="inline-block min-h-11 py-2.5 text-sm font-semibold text-brand-700 underline">
           {t('settings:lists.back')}
         </Link>

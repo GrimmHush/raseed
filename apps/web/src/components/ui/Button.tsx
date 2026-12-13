@@ -10,13 +10,14 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const VARIANTS = {
-  primary: 'bg-brand-700 text-white hover:bg-brand-600 disabled:bg-slate-300',
+  primary: 'bg-brand-700 text-white hover:bg-brand-800 disabled:bg-slate-300',
   secondary: 'border border-slate-300 bg-white text-ink hover:bg-surface disabled:opacity-50',
   ghost: 'text-brand-700 hover:bg-brand-50 disabled:opacity-50',
   danger: 'bg-danger-600 text-white hover:bg-danger-700 disabled:bg-slate-300',
 } as const;
 
-const SIZES = { sm: 'px-3 py-1.5 text-sm', md: 'px-4 py-2.5 text-sm' } as const;
+/** md meets the 44px target (WCAG 2.5.5); sm stays compact under a mouse and grows to 44px on a touch screen. */
+const SIZES = { sm: 'min-h-8 coarse:min-h-11 px-3 py-1.5 text-sm', md: 'min-h-11 px-4 py-2.5 text-sm' } as const;
 
 export function Button({
   variant = 'primary',

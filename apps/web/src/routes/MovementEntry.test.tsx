@@ -1,13 +1,17 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, type To } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
+import { AnnounceContext } from '../components/ui/LiveAnnouncer';
+import { recentItems } from '../components/recentItems';
 import { initI18n, setLocale } from '../i18n';
 import { addDays, dayInZone } from '@raseed/shared';
-import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { bodyOf, callsTo, deferred, reply, stubApi } from '../test/stubApi';
 import { COMPANY_ZONE, LATE, NAIROBI_DAY, pinProcessTimeZone } from '../test/timeZone';
 import { MovementEntry } from './MovementEntry';
+import { movementTags } from './movementTags';
+import { qu } from '../test/qtyUnit';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
 const P2 = '22222222-2222-4222-8222-222222222222';
@@ -39,7 +43,7 @@ const sessionAs = (role: string) =>
     company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: COMPANY_ZONE },
   });
 
-function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}, at: { path: string; to: To; state?: unknown; mode?: 'correct' | 'request' } | null = null) {
+function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}, at: { path: string; to: To; state?: unknown; mode?: 'correct' | 'request' } | null = null, announce: (message: string) => void = () => undefined) {
   const mock = stubApi({
     '/auth/refresh': sessionAs(role),
     '/projects': projects(project(P1, 'Westlands')),
@@ -50,33 +54,40 @@ function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}, at: { 
     ...handlers,
   });
   render(
-    <AuthProvider>
-      <MemoryRouter initialEntries={at ? [{ ...(typeof at.to === 'string' ? { pathname: at.to } : at.to), state: at.state }] : ['/movements/new']}>
-        <Routes>
-          <Route path={at?.path ?? '/movements/new'} element={<MovementEntry mode={at?.mode} />} />
-          <Route path="/transfers/new" element={<p>transfer screen</p>} />
-        </Routes>
-      </MemoryRouter>
-    </AuthProvider>,
+    <AnnounceContext.Provider value={announce}>
+      <AuthProvider>
+        <MemoryRouter initialEntries={at ? [{ ...(typeof at.to === 'string' ? { pathname: at.to } : at.to), state: at.state }] : ['/movements/new']}>
+          <Routes>
+            <Route path={at?.path ?? '/movements/new'} element={<MovementEntry mode={at?.mode} />} />
+            <Route path="/transfers/new" element={<p>transfer screen</p>} />
+            <Route path="/items/:id/card" element={<p>item card</p>} />
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    </AnnounceContext.Provider>,
   );
   return mock;
 }
 
 /** Finds cement through the picker and chooses it. */
 async function pickCement(u: ReturnType<typeof userEvent.setup>) {
-  await u.type(await screen.findByRole('searchbox', { name: 'Find an item' }), 'ce');
-  await u.click(await screen.findByRole('button', { name: /CEM-01/ }));
+  await u.type(await screen.findByRole('combobox', { name: 'Find an item' }), 'ce');
+  await u.click(await screen.findByRole('option', { name: /CEM-01/ }));
 }
 
 /** A day relative to the company's today (D-024): the day the date input offers and the server counts. */
 const localDate = (offsetDays = 0) => addDays(dayInZone(new Date(), COMPANY_ZONE), offsetDays);
-const setQty = (value: string) => fireEvent.change(screen.getByLabelText('Quantity'), { target: { value } });
+const setQty = (value: string) => fireEvent.change(screen.getByLabelText(/^Quantity/), { target: { value } });
 const submit = (u: ReturnType<typeof userEvent.setup>) => u.click(screen.getByRole('button', { name: 'Record movement' }));
 const posts = (mock: ReturnType<typeof stubApi>, path: string) => callsTo(mock, path).filter(([, init]) => init?.method === 'POST');
 /** Text of a paragraph, whole: the unit sits in its own <bdi>, so no single text node holds the sentence. */
 const para = (match: string | RegExp) => (_content: string, el: Element | null) =>
   el?.tagName === 'P' && (typeof match === 'string' ? el.textContent === match : match.test(el.textContent ?? ''));
 const optionsOf = (el: HTMLElement) => Array.from(el.querySelectorAll('option')).map((o) => o.textContent);
+/** The movement types offered, in order, as the radiogroup names them. */
+const typesOffered = async () => within(await screen.findByRole('radiogroup', { name: 'Movement type' })).getAllByRole('radio').map((r) => r.textContent);
+/** Leaves the confirmation of a save for the cleared form. */
+const recordAnother = async (u: ReturnType<typeof userEvent.setup>) => u.click(await screen.findByRole('button', { name: 'Record another' }));
 
 describe('MovementEntry', () => {
   beforeEach(async () => {
@@ -109,43 +120,283 @@ describe('MovementEntry', () => {
 
   it('has one page heading', async () => {
     open('STOREKEEPER');
-    await screen.findByLabelText('Movement type');
+    await screen.findByRole('radiogroup', { name: 'Movement type' });
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
+  describe('faster and clearer entry (M12 Task 8)', () => {
+    /** Answers the balance with each figure in turn, then the last one: the re-read after a save sees the new figure. */
+    const balances = (...figures: string[]) => {
+      let call = 0;
+      return () => stock(figures[Math.min(call++, figures.length - 1)]!);
+    };
+
+    it('type is a radiogroup; Transfer is a link to /transfers/new', async () => {
+      open('STOREKEEPER');
+      const group = await screen.findByRole('radiogroup', { name: 'Movement type' });
+      expect(within(group).getByRole('radio', { name: 'Receipt' })).toBeChecked();
+      expect(within(group).queryByRole('radio', { name: 'Transfer' })).not.toBeInTheDocument();
+      const transfer = screen.getByRole('link', { name: 'Transfer' });
+      expect(transfer).toHaveAttribute('href', '/transfers/new');
+      const u = userEvent.setup();
+      await u.click(within(group).getByRole('radio', { name: 'Issue' }));
+      expect(within(group).getByRole('radio', { name: 'Issue' })).toBeChecked();
+      // The issue's own fields came with it.
+      expect(await screen.findByLabelText('Block')).toBeInTheDocument();
+    });
+
+    it('the quantity label carries the unit', async () => {
+      open('STOREKEEPER');
+      const u = userEvent.setup();
+      // No item yet, so no unit to name.
+      expect(await screen.findByLabelText('Quantity')).toBeInTheDocument();
+      await pickCement(u);
+      const field = await screen.findByLabelText('Quantity (bag)');
+      const label = document.querySelector('label[for="movement-qty"]')!;
+      expect(label.textContent).toBe('Quantity (bag)');
+      // The unit is isolated, so a Latin unit cannot reorder the Arabic label around it.
+      expect(label.querySelector('bdi')?.textContent).toBe('bag');
+      expect(field).toHaveAttribute('id', 'movement-qty');
+    });
+
+    it('the quantity label carries the unit in Arabic', async () => {
+      await setLocale('ar');
+      open('STOREKEEPER');
+      const u = userEvent.setup();
+      await u.type(await screen.findByRole('combobox', { name: 'ابحث عن صنف' }), 'ce');
+      await u.click(await screen.findByRole('option', { name: /CEM-01/ }));
+      expect(await screen.findByLabelText('الكمية (bag)')).toBeInTheDocument();
+      expect(document.querySelector('label[for="movement-qty"] bdi')?.textContent).toBe('bag');
+    });
+
+    it('the quantity field is described by the available line', async () => {
+      open('STOREKEEPER');
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
+      await pickCement(u);
+      const line = (await screen.findByText(para(`Available: ${qu('5', 'bag')}`))).closest('p')!;
+      const qty = screen.getByLabelText('Quantity (bag)');
+      expect(qty.getAttribute('aria-describedby')?.split(' ')).toContain(line.id);
+      expect(qty).toHaveAccessibleDescription(`Available: ${qu('5', 'bag')}`);
+      // Over the figure, the warning is added to the description; the available line stays in it.
+      setQty('8');
+      expect(qty.getAttribute('aria-describedby')?.split(' ')).toEqual([line.id, 'movement-over-issue']);
+    });
+
+    it('a date before today shows the back-dated hint', async () => {
+      const mock = open('STOREKEEPER', { '/movements/receipt': created('RECEIPT') });
+      const u = userEvent.setup();
+      await pickCement(u);
+      const date = screen.getByLabelText('Date');
+      const hint = 'This day is before today, so the movement will be recorded as back-dated.';
+      expect(screen.queryByText(hint)).not.toBeInTheDocument();
+      fireEvent.change(date, { target: { value: localDate(-2) } });
+      // Online, before anything is queued: the hint is on the form, and read with the date field.
+      expect(screen.getByText(hint)).toBeInTheDocument();
+      expect(date).toHaveAccessibleDescription(hint);
+      fireEvent.change(date, { target: { value: localDate(0) } });
+      expect(screen.queryByText(hint)).not.toBeInTheDocument();
+      expect(posts(mock, '/movements/receipt')).toHaveLength(0);
+    });
+
+    it('block, floor and element from the last save are restored on the next visit', async () => {
+      const mock = open('STOREKEEPER', { [LISTS]: blockList, '/movements/issue': created('ISSUE') });
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
+      await u.selectOptions(await screen.findByLabelText('Block'), 'Block B');
+      fireEvent.change(screen.getByLabelText('Floor'), { target: { value: '3' } });
+      fireEvent.change(screen.getByLabelText('Element'), { target: { value: 'Slab' } });
+      fireEvent.change(screen.getByLabelText('Apartment'), { target: { value: '12' } });
+      await pickCement(u);
+      setQty('4');
+      await submit(u);
+      await waitFor(() => expect(posts(mock, '/movements/issue')).toHaveLength(1));
+      await screen.findByText('Movement recorded.');
+      cleanup();
+
+      // The next visit: a fresh screen, nothing carried in memory.
+      open('STOREKEEPER', { [LISTS]: blockList });
+      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
+      await waitFor(() => expect(screen.getByLabelText('Block')).toHaveValue('Block B'));
+      expect(screen.getByLabelText('Floor')).toHaveValue('3');
+      expect(screen.getByLabelText('Element')).toHaveValue('Slab');
+      // The apartment belongs to one entry and is not remembered.
+      expect(screen.getByLabelText('Apartment')).toHaveValue('');
+    });
+
+    it('a remembered tag the list no longer holds is not restored, and one for a field the company hides is not sent', async () => {
+      movementTags.write('u', P1, { block: 'Block Z', floor: '3', element: 'Slab' });
+      const mock = open('STOREKEEPER', {
+        [LISTS]: blockList,
+        '/company': reply(200, { hiddenIssueFields: ['element'] }),
+        '/movements/issue': created('ISSUE'),
+      });
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
+      await waitFor(() => expect(screen.getByLabelText('Floor')).toHaveValue('3'));
+      // Block Z was delisted: the select offers it nowhere, and nothing is chosen.
+      expect(screen.getByLabelText('Block')).toHaveValue('');
+      expect(screen.queryByLabelText('Element')).not.toBeInTheDocument();
+      await pickCement(u);
+      setQty('4');
+      await submit(u);
+      await waitFor(() => expect(posts(mock, '/movements/issue')).toHaveLength(1));
+      const body = bodyOf(posts(mock, '/movements/issue')[0]);
+      expect(body).toMatchObject({ floor: '3' });
+      expect(body).not.toHaveProperty('block');
+      expect(body).not.toHaveProperty('element');
+    });
+
+    it('after save the confirmation names type, item, quantity with unit and the new balance, with Record another and Open item card', async () => {
+      const announced: string[] = [];
+      // The POST answers with the movement only (qty 8 here, a decoy): the quantity shown is the one entered, and the
+      // balance is the server's, read again after the save (5 before, 1 after).
+      const mock = open('STOREKEEPER', { [BALANCE]: balances('5', '1'), '/movements/issue': created('ISSUE') }, null, (m) => announced.push(m));
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
+      await pickCement(u);
+      await screen.findByText(para(`Available: ${qu('5', 'bag')}`));
+      setQty('4');
+      await submit(u);
+      const heading = await screen.findByRole('heading', { name: 'Movement recorded.' });
+      const panel = screen.getByTestId('movement-confirmation');
+      await waitFor(() => expect(within(panel).getByText(para(/^New balance/))).toBeInTheDocument());
+      const lines = Array.from(panel.querySelectorAll('p')).map((line) => line.textContent);
+      expect(lines).toEqual(['Type: Issue', 'Item: CEM-01 Cement', `Quantity: ${qu('4', 'bag')}`, `New balance: ${qu('1', 'bag')}`]);
+      // The item and the unit are each isolated: the item in a bdi, the unit in FSI ... PDI from formatQtyUnit.
+      expect(Array.from(panel.querySelectorAll('bdi')).map((b) => b.textContent)).toEqual(['CEM-01 Cement']);
+      expect(callsTo(mock, BALANCE)).toHaveLength(2);
+      expect(heading).toBeInTheDocument();
+      // The form is gone until Record another: nothing to submit twice by accident.
+      expect(screen.queryByRole('button', { name: 'Record movement' })).not.toBeInTheDocument();
+      const again = screen.getByRole('button', { name: 'Record another' });
+      expect(again).toHaveFocus();
+      expect(screen.getByRole('link', { name: 'Open item card' })).toHaveAttribute('href', `/items/${I1}/card?projectId=${P1}`);
+      // Said once, with the balance, through the app's live region (the picker announced its results before).
+      expect(announced.filter((m) => m.startsWith('Recorded'))).toEqual([`Recorded: Issue, ${qu('4', 'bag')} of CEM-01. New balance ${qu('1', 'bag')}.`]);
+    });
+
+    it('a failed balance re-read leaves the confirmation standing, without a balance', async () => {
+      let call = 0;
+      const announced: string[] = [];
+      open('STOREKEEPER', {
+        [BALANCE]: () => (call++ === 0 ? stock('5') : reply(500, { code: 'INTERNAL' })),
+        '/movements/receipt': created('RECEIPT'),
+      }, null, (m) => announced.push(m));
+      const u = userEvent.setup();
+      await pickCement(u);
+      await screen.findByText(para(`Available: ${qu('5', 'bag')}`));
+      setQty('4');
+      await submit(u);
+      await screen.findByRole('heading', { name: 'Movement recorded.' });
+      await waitFor(() => expect(announced.filter((m) => m.startsWith('Recorded'))).toEqual([`Recorded: Receipt, ${qu('4', 'bag')} of CEM-01.`]));
+      expect(screen.queryByText(para(/^New balance/))).not.toBeInTheDocument();
+      expect(screen.getByText(para(`Quantity: ${qu('4', 'bag')}`))).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('leaving for the item card before the balance re-read settles announces nothing on the next screen', async () => {
+      const announced: string[] = [];
+      const late = deferred<ReturnType<typeof stock>>();
+      let call = 0;
+      const mock = open('STOREKEEPER', {
+        // The first read fills the available line; the re-read after the save is held until the screen is gone.
+        [BALANCE]: () => (call++ === 0 ? stock('5') : late.promise),
+        '/movements/receipt': created('RECEIPT'),
+      }, null, (m) => announced.push(m));
+      const u = userEvent.setup();
+      await pickCement(u);
+      await screen.findByText(para(`Available: ${qu('5', 'bag')}`));
+      setQty('4');
+      await submit(u);
+      await u.click(await screen.findByRole('link', { name: 'Open item card' }));
+      // The entry screen is gone; the card stands in for whatever screen comes next.
+      expect(await screen.findByText('item card')).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Movement recorded.' })).not.toBeInTheDocument();
+      expect(callsTo(mock, BALANCE)).toHaveLength(2);
+      late.resolve(stock('1'));
+      await act(async () => { await late.promise; await new Promise((r) => setTimeout(r, 0)); });
+      expect(announced.filter((m) => m.startsWith('Recorded'))).toEqual([]);
+    });
+
+    it('Record another focuses the item picker', async () => {
+      open('STOREKEEPER', { '/movements/issue': created('ISSUE') });
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
+      await pickCement(u);
+      setQty('4');
+      await submit(u);
+      await u.click(await screen.findByRole('button', { name: 'Record another' }));
+      const picker = await screen.findByRole('combobox', { name: 'Find an item' });
+      await waitFor(() => expect(picker).toHaveFocus());
+      // Cleared for the next entry, with the type kept for the run.
+      expect(screen.getByLabelText('Quantity')).toHaveValue('');
+      expect(screen.getByRole('radio', { name: 'Issue' })).toBeChecked();
+    });
+
+    it('on submit with errors focus moves to the first invalid field', async () => {
+      open('STORES_MANAGER', { '/projects': projects(project(P1, 'Westlands'), project(P2, 'Karen')) });
+      const u = userEvent.setup();
+      await waitFor(() => expect(optionsOf(screen.getByLabelText('Project'))).toContain('Karen'));
+      // No project, no item, no quantity: the project comes first on the form.
+      await submit(u);
+      const select = screen.getByLabelText('Project');
+      await waitFor(() => expect(select).toHaveFocus());
+      expect(select).toHaveAttribute('aria-invalid', 'true');
+      expect(select).toHaveAccessibleDescription('Choose a project.');
+      await u.selectOptions(select, P1);
+      await pickCement(u);
+      // Now only the quantity is missing.
+      await submit(u);
+      await waitFor(() => expect(screen.getByLabelText('Quantity (bag)')).toHaveFocus());
+    });
+
+    it('a server refusal against a field moves the focus there too', async () => {
+      open('STOREKEEPER', { '/movements/receipt': reply(422, { code: 'VALIDATION_FAILED', details: { fields: [{ path: 'qty', code: 'custom' }] } }) });
+      const u = userEvent.setup();
+      await pickCement(u);
+      setQty('4');
+      await submit(u);
+      await waitFor(() => expect(screen.getByLabelText('Quantity (bag)')).toHaveFocus());
+    });
   });
 
   it('a storekeeper sees Return from site and Return to supplier and no Adjustment or Opening balance', async () => {
     open('STOREKEEPER');
-    expect(optionsOf(await screen.findByLabelText('Movement type'))).toEqual(['Receipt', 'Issue', 'Return from site', 'Return to supplier', 'Transfer']);
+    expect(await typesOffered()).toEqual(['Receipt', 'Issue', 'Return from site', 'Return to supplier']);
   });
 
   it('a stores manager sees Adjustment and Opening balance as well', async () => {
     // The control for the test above: without it, "STOREKEEPER sees two" passes if nobody ever sees three.
     open('STORES_MANAGER');
-    expect(optionsOf(await screen.findByLabelText('Movement type'))).toEqual(['Receipt', 'Issue', 'Return from site', 'Return to supplier', 'Transfer', 'Adjustment', 'Opening balance']);
+    expect(await typesOffered()).toEqual(['Receipt', 'Issue', 'Return from site', 'Return to supplier', 'Adjustment', 'Opening balance']);
   });
 
   it('shows the available quantity for the picked item and project', async () => {
     const mock = open('STOREKEEPER');
     await pickCement(userEvent.setup());
-    expect(await screen.findByText(para('Available: 5 bag'))).toBeInTheDocument();
+    expect(await screen.findByText(para(`Available: ${qu('5', 'bag')}`))).toBeInTheDocument();
     expect(callsTo(mock, BALANCE)).toHaveLength(1);
   });
 
-  it('warns before submitting an issue larger than the cached balance, and still lets the server decide', async () => {
+  // Formerly "warns before submitting an issue larger than the cached balance, and still lets the server decide".
+  it('over-issue still warns and still submits (D-097)', async () => {
     const mock = open('STOREKEEPER', { '/movements/issue': created('ISSUE') });
     const u = userEvent.setup();
-    await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+    await u.click(await screen.findByRole('radio', { name: 'Issue' }));
     await pickCement(u);
-    await screen.findByText(para('Available: 5 bag'));
+    await screen.findByText(para(`Available: ${qu('5', 'bag')}`));
 
     setQty('4');
-    expect(screen.queryByText(para(/more than the 5 bag available/))).not.toBeInTheDocument();
+    expect(screen.queryByText(para(new RegExp(`more than the ${qu('5', 'bag')} available`)))).not.toBeInTheDocument();
     setQty('8');
-    expect(screen.getByText(para(/more than the 5 bag available/))).toBeInTheDocument();
+    expect(screen.getByText(para(new RegExp(`more than the ${qu('5', 'bag')} available`)))).toBeInTheDocument();
     // The warning is early help, not a gate: nothing has been sent, and the submit still reaches the server.
     expect(posts(mock, '/movements/issue')).toHaveLength(0);
     await submit(u);
     await waitFor(() => expect(posts(mock, '/movements/issue')).toHaveLength(1));
+    // The server took it, so it is confirmed like any other entry.
+    expect(await screen.findByText('Movement recorded.')).toBeInTheDocument();
   });
 
   it('does not show the previous project figure for the next project while it loads', async () => {
@@ -160,22 +411,21 @@ describe('MovementEntry', () => {
     await waitFor(() => expect(optionsOf(screen.getByLabelText('Project'))).toContain('Karen'));
     await u.selectOptions(screen.getByLabelText('Project'), P1);
     await pickCement(u);
-    expect(await screen.findByText(para('Available: 5 bag'))).toBeInTheDocument();
+    expect(await screen.findByText(para(`Available: ${qu('5', 'bag')}`))).toBeInTheDocument();
     await u.selectOptions(screen.getByLabelText('Project'), P2);
-    await waitFor(() => expect(screen.queryByText(para('Available: 5 bag'))).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(para(`Available: ${qu('5', 'bag')}`))).not.toBeInTheDocument());
   });
 
-  it('isolates the unit in its own bdi, so a Latin unit cannot reorder an Arabic sentence', async () => {
+  it('isolates the unit (FSI ... PDI), so a Latin unit cannot reorder an Arabic sentence', async () => {
     await setLocale('ar');
     open('STOREKEEPER');
     const u = userEvent.setup();
-    // The picker is labelled in Arabic here, so it is found by role alone.
-    await u.type(await screen.findByRole('searchbox'), 'ce');
-    await u.click(await screen.findByRole('button', { name: /CEM-01/ }));
+    // The picker is labelled in Arabic here.
+    await u.type(await screen.findByRole('combobox', { name: 'ابحث عن صنف' }), 'ce');
+    await u.click(await screen.findByRole('option', { name: /CEM-01/ }));
     const line = (await screen.findByText(para(/5/))).closest('p')!;
-    expect(line.querySelector('bdi')?.textContent).toBe('bag');
     // The whole sentence, so the unit cannot be isolated inside an otherwise broken line.
-    expect(line.textContent).toBe('المتاح: 5 bag');
+    expect(line.textContent).toBe(`المتاح: ${qu('5', 'bag')}`);
   });
 
   describe('Arabic keyboards', () => {
@@ -188,7 +438,7 @@ describe('MovementEntry', () => {
       await pickCement(u);
       setQty(typed);
       // The field shows what will be sent, so nothing differs silently from what was typed.
-      expect(screen.getByLabelText('Quantity')).toHaveValue(western);
+      expect(screen.getByLabelText(/^Quantity/)).toHaveValue(western);
       await submit(u);
       await waitFor(() => expect(posts(mock, '/movements/receipt')).toHaveLength(1));
       expect(bodyOf(posts(mock, '/movements/receipt')[0]).qty).toBe(western);
@@ -210,7 +460,7 @@ describe('MovementEntry', () => {
     open('STOREKEEPER');
     const u = userEvent.setup();
     await pickCement(u);
-    await screen.findByText(para('Available: 5 bag'));
+    await screen.findByText(para(`Available: ${qu('5', 'bag')}`));
     setQty('500');
     expect(screen.queryByText(para(/more than the/))).not.toBeInTheDocument();
   });
@@ -222,9 +472,9 @@ describe('MovementEntry', () => {
       '/movements/issue': reply(409, { code: 'INSUFFICIENT_STOCK', details: { available: '5', requested: '8' } }),
     });
     const u = userEvent.setup();
-    await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+    await u.click(await screen.findByRole('radio', { name: 'Issue' }));
     await pickCement(u);
-    await screen.findByText(para('Available: 100 bag'));
+    await screen.findByText(para(`Available: ${qu('100', 'bag')}`));
     setQty('8');
     expect(screen.queryByText(para(/more than the/))).not.toBeInTheDocument();
     await submit(u);
@@ -238,17 +488,44 @@ describe('MovementEntry', () => {
   it('records an issue and confirms it, clearing the item and quantity for the next one', async () => {
     const mock = open('STOREKEEPER', { '/movements/issue': created('ISSUE') });
     const u = userEvent.setup();
-    await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+    await u.click(await screen.findByRole('radio', { name: 'Issue' }));
     await pickCement(u);
-    await screen.findByText(para('Available: 5 bag'));
+    await screen.findByText(para(`Available: ${qu('5', 'bag')}`));
     setQty('4');
     await submit(u);
     expect(await screen.findByText('Movement recorded.')).toBeInTheDocument();
     const body = bodyOf(posts(mock, '/movements/issue')[0]);
     expect(body).toMatchObject({ projectId: P1, itemId: I1, qty: '4' });
     expect(body).not.toHaveProperty('unitPrice');
-    expect(screen.getByRole('searchbox', { name: 'Find an item' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Quantity')).toHaveValue('');
+    await recordAnother(u);
+    expect(screen.getByRole('combobox', { name: 'Find an item' })).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Quantity/)).toHaveValue('');
+  });
+
+  it('puts a saved item at the head of the recent items for its project, which the empty picker then lists', async () => {
+    open('STOREKEEPER', { '/movements/receipt': created('RECEIPT') });
+    const u = userEvent.setup();
+    await pickCement(u);
+    // Picking alone is not using: nothing is remembered until the entry is saved.
+    expect(recentItems.read('u', P1)).toEqual([]);
+    setQty('8');
+    await submit(u);
+    expect(await screen.findByText('Movement recorded.')).toBeInTheDocument();
+    expect(recentItems.read('u', P1)).toEqual([{ id: I1, code: 'CEM-01', nameEn: 'Cement', nameAr: 'أسمنت', unit: 'bag' }]);
+    await recordAnother(u);
+    await u.click(screen.getByRole('combobox', { name: 'Find an item' }));
+    const recent = await screen.findByRole('listbox', { name: 'Recent items' });
+    expect(within(recent).getByRole('option', { name: /CEM-01/ })).toBeInTheDocument();
+  });
+
+  it('remembers nothing when the save is refused', async () => {
+    open('STOREKEEPER', { '/movements/receipt': reply(422, { code: 'VALIDATION_FAILED' }) });
+    const u = userEvent.setup();
+    await pickCement(u);
+    setQty('8');
+    await submit(u);
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeInTheDocument());
+    expect(recentItems.read('u', P1)).toEqual([]);
   });
 
 
@@ -262,9 +539,9 @@ describe('MovementEntry', () => {
       '/movements/issue': created('ISSUE'),
     });
     const u = userEvent.setup();
-    await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+    await u.click(await screen.findByRole('radio', { name: 'Issue' }));
     await pickCement(u);
-    await screen.findByText(para('Available: 5 bag'));
+    await screen.findByText(para(`Available: ${qu('5', 'bag')}`));
     expect(screen.queryByLabelText('Apartment')).not.toBeInTheDocument();
     await u.type(screen.getByLabelText('Supervisor'), 'Hassan');
     await u.selectOptions(await screen.findByLabelText('Gate'), 'South');
@@ -284,7 +561,7 @@ describe('MovementEntry', () => {
     });
     const u = userEvent.setup();
     await pickCement(u);
-    await screen.findByText(para('Available: 5 bag'));
+    await screen.findByText(para(`Available: ${qu('5', 'bag')}`));
     setQty('4');
     await submit(u);
     expect(await screen.findByText('This field is required.')).toBeInTheDocument();
@@ -297,9 +574,9 @@ describe('MovementEntry', () => {
       '/edit-requests': reply(201, { id: 'r1', status: 'PENDING' }),
     });
     const u = userEvent.setup();
-    await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+    await u.click(await screen.findByRole('radio', { name: 'Issue' }));
     await pickCement(u);
-    await screen.findByText(para('Available: 5 bag'));
+    await screen.findByText(para(`Available: ${qu('5', 'bag')}`));
     setQty('4');
     await submit(u);
 
@@ -326,7 +603,7 @@ describe('MovementEntry', () => {
       const mock = open('STOREKEEPER', { '/movements/receipt': created('RECEIPT') });
       const u = userEvent.setup();
       await pickCement(u);
-      await screen.findByText(para('Available: 5 bag'));
+      await screen.findByText(para(`Available: ${qu('5', 'bag')}`));
       expect(screen.queryByLabelText('Unit price (KES)')).not.toBeInTheDocument();
       setQty('8');
       await submit(u);
@@ -365,14 +642,14 @@ describe('MovementEntry', () => {
       open('STORES_MANAGER');
       const u = userEvent.setup();
       await screen.findByLabelText('Unit price (KES)');
-      await u.selectOptions(screen.getByLabelText('Movement type'), 'ISSUE');
+      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
       expect(screen.queryByLabelText('Unit price (KES)')).not.toBeInTheDocument();
     });
 
     it('is required as a unit cost for an opening balance', async () => {
       const mock = open('STORES_MANAGER', { '/movements/opening-balance': created('OPENING_BALANCE') });
       const u = userEvent.setup();
-      await u.selectOptions(await screen.findByLabelText('Movement type'), 'OPENING_BALANCE');
+      await u.click(await screen.findByRole('radio', { name: 'Opening balance' }));
       await pickCement(u);
       setQty('20');
       await submit(u);
@@ -490,14 +767,14 @@ describe('MovementEntry', () => {
     });
   });
 
-  it('sends an Arabic search term as typed and renders each result as a full-width min-h-11 button', async () => {
+  it('sends an Arabic search term as typed and renders each result as a full-width min-h-11 option', async () => {
     // Class names only: jsdom has no layout, so this does not prove the 360px layout or a 44px rendered
     // target. Task 15's browser spec carries that, with a real 360px viewport.
     const arabic = encodeURIComponent('أسمنت');
     const mock = open('STOREKEEPER', { [`/catalog/items?q=${arabic}`]: found });
     const u = userEvent.setup();
-    await u.type(await screen.findByRole('searchbox', { name: 'Find an item' }), 'أسمنت');
-    const result = await screen.findByRole('button', { name: /CEM-01/ });
+    await u.type(await screen.findByRole('combobox', { name: 'Find an item' }), 'أسمنت');
+    const result = await screen.findByRole('option', { name: /CEM-01/ });
     expect(callsTo(mock, `/catalog/items?q=${arabic}`)).toHaveLength(1);
     expect(result.className).toContain('min-h-11');
     expect(result.className).toContain('w-full');
@@ -505,9 +782,10 @@ describe('MovementEntry', () => {
 
   it('makes quantity a decimal keypad field and every action a 44px target', async () => {
     open('STOREKEEPER');
-    expect(await screen.findByLabelText('Quantity')).toHaveAttribute('inputmode', 'decimal');
+    expect(await screen.findByLabelText(/^Quantity/)).toHaveAttribute('inputmode', 'decimal');
     expect(screen.getByRole('button', { name: 'Record movement' }).className).toContain('min-h-11');
-    expect(screen.getByLabelText('Movement type').className).toContain('min-h-11');
+    for (const option of await screen.findAllByRole('radio')) expect(option.className).toContain('min-h-11');
+    expect(screen.getByRole('link', { name: 'Transfer' }).className).toContain('min-h-11');
   });
 
   it('puts a server 422 against the quantity field', async () => {
@@ -566,7 +844,7 @@ describe('MovementEntry', () => {
     it('OTHER without a note shows the field error and sends nothing', async () => {
       const mock = open('STOREKEEPER', { [ISSUES]: issues, '/movements/return-from-site': created('RETURN_FROM_SITE') });
       const u = userEvent.setup();
-      await u.selectOptions(await screen.findByLabelText('Movement type'), 'RETURN_FROM_SITE');
+      await u.click(await screen.findByRole('radio', { name: 'Return from site' }));
       await pickCement(u);
       setQty('2');
       await u.selectOptions(screen.getByLabelText('Reason'), 'OTHER');
@@ -578,7 +856,7 @@ describe('MovementEntry', () => {
     it('sends the chosen source issue and reason with a return from site', async () => {
       const mock = open('STOREKEEPER', { [ISSUES]: issues, '/movements/return-from-site': created('RETURN_FROM_SITE') });
       const u = userEvent.setup();
-      await u.selectOptions(await screen.findByLabelText('Movement type'), 'RETURN_FROM_SITE');
+      await u.click(await screen.findByRole('radio', { name: 'Return from site' }));
       await pickCement(u);
       await u.selectOptions(await screen.findByLabelText('Returning from'), ISSUE_1);
       setQty('2');
@@ -591,7 +869,7 @@ describe('MovementEntry', () => {
     it('treats "Not from a specific issue" as valid and sends no source', async () => {
       const mock = open('STOREKEEPER', { [ISSUES]: issues, '/movements/return-from-site': created('RETURN_FROM_SITE') });
       const u = userEvent.setup();
-      await u.selectOptions(await screen.findByLabelText('Movement type'), 'RETURN_FROM_SITE');
+      await u.click(await screen.findByRole('radio', { name: 'Return from site' }));
       await pickCement(u);
       expect(await screen.findByRole('option', { name: 'Not from a specific issue' })).toBeInTheDocument();
       setQty('2');
@@ -605,18 +883,18 @@ describe('MovementEntry', () => {
       await setLocale('ar');
       open('STOREKEEPER', { [ISSUES]: issues });
       const u = userEvent.setup();
-      await u.selectOptions(await screen.findByLabelText('نوع الحركة'), 'RETURN_FROM_SITE');
-      await u.type(await screen.findByRole('searchbox'), 'ce');
-      await u.click(await screen.findByRole('button', { name: /CEM-01/ }));
+      await u.click(await screen.findByRole('radio', { name: 'مرتجع من الموقع' }));
+      await u.type(await screen.findByRole('combobox', { name: 'ابحث عن صنف' }), 'ce');
+      await u.click(await screen.findByRole('option', { name: /CEM-01/ }));
       await u.selectOptions(await screen.findByLabelText('المرتجع من'), ISSUE_1);
       const line = (await screen.findByText(para(/7\.5/))).closest('p')!;
-      expect(line.textContent).toBe('المتاح للإرجاع من هذا الصرف: 7.5 bag');
+      expect(line.textContent).toBe(`المتاح للإرجاع من هذا الصرف: ${qu('7.5', 'bag')}`);
     });
 
     it('sends an adjustment with its direction and reason, and offers a cost for IN only', async () => {
       const mock = open('STORES_MANAGER', { '/movements/adjustment': created('ADJUSTMENT') });
       const u = userEvent.setup();
-      await u.selectOptions(await screen.findByLabelText('Movement type'), 'ADJUSTMENT');
+      await u.click(await screen.findByRole('radio', { name: 'Adjustment' }));
       await pickCement(u);
       setQty('3');
       expect(screen.getByLabelText('Unit cost (KES)')).toBeInTheDocument();
@@ -634,14 +912,14 @@ describe('MovementEntry', () => {
 
     it('sends the user to the transfer screen when Transfer is chosen', async () => {
       open('STOREKEEPER');
-      await userEvent.setup().selectOptions(await screen.findByLabelText('Movement type'), 'TRANSFER');
+      await userEvent.setup().click(await screen.findByRole('link', { name: 'Transfer' }));
       expect(await screen.findByText('transfer screen')).toBeInTheDocument();
     });
 
     it('RETURN_EXCEEDS_ISSUED renders its translated message', async () => {
       open('STOREKEEPER', { [ISSUES]: issues, '/movements/return-from-site': reply(409, { code: 'RETURN_EXCEEDS_ISSUED' }) });
       const u = userEvent.setup();
-      await u.selectOptions(await screen.findByLabelText('Movement type'), 'RETURN_FROM_SITE');
+      await u.click(await screen.findByRole('radio', { name: 'Return from site' }));
       await pickCement(u);
       setQty('99');
       await u.selectOptions(screen.getByLabelText('Reason'), 'EXCESS');
@@ -676,9 +954,11 @@ describe('MovementEntry', () => {
         { path: '/movements/:id/correct', to: '/movements/m1/correct', state: { movement }, mode: 'correct' },
       );
       const u = userEvent.setup();
-      expect(await screen.findByLabelText('Quantity')).toHaveValue('8');
-      expect(screen.getByLabelText('Movement type')).toBeDisabled();
-      expect(screen.getByLabelText('Movement type')).toHaveValue('RECEIPT');
+      expect(await screen.findByLabelText(/^Quantity/)).toHaveValue('8');
+      // The type is locked: the only option offered is the corrected movement's own, and there is no way to Transfer.
+      expect(await typesOffered()).toEqual(['Receipt']);
+      expect(screen.getByRole('radio', { name: 'Receipt' })).toBeChecked();
+      expect(screen.queryByRole('link', { name: 'Transfer' })).not.toBeInTheDocument();
       expect(screen.getByLabelText('Project')).toBeDisabled();
       await screen.findByText(/CEM-01/);
       setQty('9');
@@ -710,7 +990,7 @@ describe('MovementEntry', () => {
         { path: '/movements/:id/correct', to: '/movements/m1/correct', state: { movement: issue }, mode: 'correct' },
       );
       const u = userEvent.setup();
-      expect(await screen.findByLabelText('Quantity')).toHaveValue('8');
+      expect(await screen.findByLabelText(/^Quantity/)).toHaveValue('8');
       await screen.findByText(/CEM-01/);
       setQty('12');
       await u.type(screen.getByLabelText('Reason for the change'), 'Miscounted');
@@ -772,13 +1052,13 @@ describe('MovementEntry', () => {
     it('shows an error instead of a blank form when the correct screen is opened without the movement', async () => {
       open('STOREKEEPER', {}, { path: '/movements/:id/correct', to: '/movements/m1/correct', mode: 'correct' });
       expect(await screen.findByText(/open the movement from its item card/i)).toBeInTheDocument();
-      expect(screen.queryByLabelText('Quantity')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/^Quantity/)).not.toBeInTheDocument();
     });
 
     it('shows the missing-movement error when the prefilled type cannot be recorded here', async () => {
       open('STOREKEEPER', editable, { path: '/movements/:id/correct', to: '/movements/m1/correct', state: { movement: { ...movement, type: 'TRANSFER_OUT' } }, mode: 'correct' });
       expect(await screen.findByText(/open the movement from its item card/i)).toBeInTheDocument();
-      expect(screen.queryByLabelText('Quantity')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/^Quantity/)).not.toBeInTheDocument();
     });
 
     it('the request mode posts kind CORRECT with replacement', async () => {
@@ -856,7 +1136,7 @@ describe('MovementEntry', () => {
       const u = userEvent.setup();
       await pickCement(u);
       expect(await screen.findByLabelText('Expiry date')).toBeInTheDocument();
-      await u.selectOptions(screen.getByLabelText('Movement type'), 'ISSUE');
+      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
       // The item is still chosen (its name is shown), so the field is gone because of the type alone.
       expect(screen.getByText(/CEM-01/)).toBeInTheDocument();
       expect(screen.queryByLabelText('Expiry date')).not.toBeInTheDocument();
@@ -866,7 +1146,7 @@ describe('MovementEntry', () => {
   describe('issue tags from the project lists (D-025)', () => {
     const issueTarget = (extra: Record<string, unknown> = {}) => ({ '/movements/issue': created('ISSUE'), ...extra });
     async function toIssue(u: ReturnType<typeof userEvent.setup>) {
-      await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
     }
 
     it('with a BLOCK list the issue form offers a select, without one a text field', async () => {
@@ -887,7 +1167,7 @@ describe('MovementEntry', () => {
       const u = userEvent.setup();
       await toIssue(u);
       expect((await screen.findByLabelText('Block')).tagName).toBe('INPUT');
-      await u.selectOptions(screen.getByLabelText('Movement type'), 'RECEIPT');
+      await u.click(await screen.findByRole('radio', { name: 'Receipt' }));
       expect(screen.queryByLabelText('Block')).not.toBeInTheDocument();
     });
 
@@ -932,6 +1212,7 @@ describe('MovementEntry', () => {
       await submit(u);
       await waitFor(() => expect(posts(mock, '/movements/issue')).toHaveLength(1));
       await screen.findByText('Movement recorded.');
+      await recordAnother(u);
       expect(screen.getByLabelText('Apartment')).toHaveValue('');
       expect(screen.getByLabelText('Block')).toHaveValue('Block B');
       expect(screen.getByLabelText('Floor')).toHaveValue('3');

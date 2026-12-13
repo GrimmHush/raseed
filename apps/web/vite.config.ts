@@ -1,7 +1,9 @@
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA, type VitePWAOptions } from 'vite-plugin-pwa';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
+import { visualizer } from 'rollup-plugin-visualizer';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { CONTENT_SECURITY_POLICY, SECURITY_HEADERS } from './security-headers';
 import { assertEuSentryDsn } from './sentry-dsn';
@@ -18,6 +20,30 @@ if (uploadMaps && !process.env.VITE_RELEASE) {
   throw new Error('SENTRY_AUTH_TOKEN is set but VITE_RELEASE is not: refusing to build source maps that cannot be matched to a release');
 }
 
+/**
+ * react-router 7's package exports point every condition at dist/development (no "production" condition), so a
+ * production build shipped the dev-warning build (M12). The two builds differ only in ENABLE_DEV_WARNINGS; this
+ * points `react-router` and `react-router/dom` (both, or the app would get two routers) at dist/production in builds
+ * only. Fails the build if an upgrade moves the files, rather than silently going back to the dev build.
+ */
+export function reactRouterProduction(): Plugin {
+  return {
+    name: 'raseed:react-router-production',
+    apply: 'build',
+    enforce: 'pre',
+    async resolveId(source, importer, options) {
+      if (source !== 'react-router' && source !== 'react-router/dom') return null;
+      const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+      if (!resolved) return null;
+      const id = resolved.id.replace(/([\\/])dist\1development\1/, '$1dist$1production$1');
+      if (id === resolved.id || !existsSync(id)) {
+        throw new Error(`react-router-production: no production build beside ${resolved.id}`);
+      }
+      return { ...resolved, id };
+    },
+  };
+}
+
 /** Exported so a test can pin them (src/pwa/pwaConfig.test.ts). */
 export const pwaOptions: Partial<VitePWAOptions> = {
   // A new version waits for the user's Reload (D-047); registration is in src/pwa/updateStore.ts.
@@ -27,7 +53,16 @@ export const pwaOptions: Partial<VitePWAOptions> = {
   // cached API response must never read as live (D-047).
   // sourcemap: false stops Workbox leaving a sourceMappingURL in sw.js / workbox-*.js on a token build
   // (scripts/check-no-sourcemaps.mjs would fail it).
-  workbox: { navigateFallback: 'index.html', navigateFallbackDenylist: [/^\/api\//, /^\/\.well-known\//], sourcemap: false },
+  // globIgnores: the opt-in bundle report (ANALYZE=1) lands in dist and must never be precached or served offline.
+  workbox: {
+    navigateFallback: 'index.html',
+    navigateFallbackDenylist: [/^\/api\//, /^\/\.well-known\//],
+    sourcemap: false,
+    // guide/**: the import guide's screenshots (about 1.1 MB) belong to an online screen and are never precached (R5).
+    globIgnores: ['**/node_modules/**/*', 'stats.html', 'guide/**'],
+    // woff2 (M12): the trimmed Latin and Arabic font files, so the offline UI renders in its own typeface.
+    globPatterns: ['**/*.{js,css,html,woff2,png,svg,webmanifest}'],
+  },
   manifest: {
     // Keeps the identity of any existing install now that start_url is /login (F-2).
     id: '/',
@@ -50,8 +85,11 @@ export const pwaOptions: Partial<VitePWAOptions> = {
 
 export default defineConfig({
   plugins: [
+    reactRouterProduction(),
     react(),
     VitePWA(pwaOptions),
+    // M12: `ANALYZE=1 pnpm --filter @raseed/web build` writes the bundle report to dist/stats.html.
+    ...(process.env.ANALYZE === '1' ? [visualizer({ filename: 'dist/stats.html', gzipSize: true })] : []),
     // Last, so it sees the final chunks.
     ...(uploadMaps
       ? [

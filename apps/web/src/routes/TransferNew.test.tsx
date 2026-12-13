@@ -7,6 +7,7 @@ import { initI18n, setLocale } from '../i18n';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { COMPANY_ZONE, LATE, NAIROBI_DAY, pinProcessTimeZone } from '../test/timeZone';
 import { TransferNew } from './TransferNew';
+import { qu } from '../test/qtyUnit';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
 const P2 = '22222222-2222-4222-8222-222222222222';
@@ -55,8 +56,8 @@ function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}) {
 }
 
 async function pickCement(u: ReturnType<typeof userEvent.setup>) {
-  await u.type(await screen.findByRole('searchbox', { name: 'Find an item' }), 'ce');
-  await u.click(await screen.findByRole('button', { name: /CEM-01/ }));
+  await u.type(await screen.findByRole('combobox', { name: 'Find an item' }), 'ce');
+  await u.click(await screen.findByRole('option', { name: /CEM-01/ }));
 }
 const optionsOf = (el: HTMLElement) => Array.from(el.querySelectorAll('option')).map((o) => o.textContent);
 const posts = (mock: ReturnType<typeof stubApi>) => callsTo(mock, '/transfers').filter(([, init]) => init?.method === 'POST');
@@ -73,6 +74,13 @@ describe('TransferNew', () => {
     open('STOREKEEPER');
     await screen.findByLabelText('To project');
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
+  // Checklist 01: a clear back path on a nested screen.
+  it('TransferNew and EditRequests have a back link: the dispatch form back to the transfers list', async () => {
+    open('STOREKEEPER');
+    await screen.findByLabelText('To project');
+    expect(screen.getByRole('link', { name: 'All transfers' })).toHaveAttribute('href', '/transfers');
   });
 
   it("a storekeeper's dispatch form fixes the source to the home project and excludes it from destinations", async () => {
@@ -97,7 +105,7 @@ describe('TransferNew', () => {
     await screen.findByRole('option', { name: 'Karen' });
     await u.selectOptions(to, P2);
     await pickCement(u);
-    expect(await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === 'Available: 25 bag')).toBeInTheDocument();
+    expect(await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === `Available: ${qu('25', 'bag')}`)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '5' } });
     await u.click(screen.getByRole('button', { name: 'Dispatch' }));
     await screen.findByText('detail screen');

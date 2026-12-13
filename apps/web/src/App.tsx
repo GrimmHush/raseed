@@ -1,42 +1,53 @@
+import { Suspense, useEffect, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useRoutes, type RouteObject } from 'react-router-dom';
 import { COMPANY_WIDE_ROLES, Role } from '@raseed/shared';
 import { AuthProvider } from './auth/AuthProvider';
 import { SubscriptionProvider } from './auth/SubscriptionProvider';
 import { RequireAuth } from './auth/RequireAuth';
 import { RequireRole } from './auth/RequireRole';
-import { Billing } from './routes/Billing';
-import { FakeCheckout } from './routes/FakeCheckout';
-import { Alerts } from './routes/Alerts';
-import { AssetDetail } from './routes/AssetDetail';
-import { Assets } from './routes/Assets';
-import { AuditLog } from './routes/AuditLog';
-import { CompanySettings } from './routes/CompanySettings';
-import { ChangePassword } from './routes/ChangePassword';
-import { CustomFieldsSettings } from './routes/CustomFieldsSettings';
-import { Catalog } from './routes/Catalog';
-import { HomeGate } from './routes/HomeGate';
-import { EditRequests } from './routes/EditRequests';
-import { ImportGuide } from './routes/ImportGuide';
-import { Imports } from './routes/Imports';
-import { ItemCard } from './routes/ItemCard';
-import { ItemForm } from './routes/ItemForm';
-import { ForgotPassword } from './routes/ForgotPassword';
-import { ResetPassword } from './routes/ResetPassword';
-import { VerifyEmail } from './routes/VerifyEmail';
-import { Login } from './routes/Login';
+import { ChunkErrorBoundary } from './components/ChunkErrorBoundary';
+import { RouteFocus } from './components/RouteFocus';
+import { HomeProjectProvider } from './components/shell/HomeProject';
+import { LiveAnnouncer } from './components/ui/LiveAnnouncer';
+import { PageSkeleton } from './components/ui/PageSkeleton';
+import { lazyRoute } from './lazyRoute';
 import { OfflineProvider } from './offline/OfflineProvider';
-import { MovementEntry } from './routes/MovementEntry';
-import { Plan } from './routes/Plan';
-import { Reports } from './routes/Reports';
-import { Projects } from './routes/Projects';
-import { ProjectLists } from './routes/ProjectLists';
-import { Signup } from './routes/Signup';
-import { SyncIssues } from './routes/SyncIssues';
-import { TransferDetail } from './routes/TransferDetail';
-import { TransferNew } from './routes/TransferNew';
-import { Transfers } from './routes/Transfers';
-import { Users } from './routes/Users';
-import { PlatformApp } from './platform/PlatformApp';
+// Static: the sign-in screen and the home gate (with its splash) are the first paint for most visits.
+import { HomeGate } from './routes/HomeGate';
+import { Login } from './routes/Login';
+
+// M12: every other screen is its own chunk, loaded on first visit (lazyRoute reloads once on a failed chunk).
+// Workbox precaches every chunk, and preloadOfflineRoutes below fetches the offline screens up front.
+const Alerts = lazyRoute(() => import('./routes/Alerts'), 'Alerts');
+const AssetDetail = lazyRoute(() => import('./routes/AssetDetail'), 'AssetDetail');
+const Assets = lazyRoute(() => import('./routes/Assets'), 'Assets');
+const AuditLog = lazyRoute(() => import('./routes/AuditLog'), 'AuditLog');
+const Billing = lazyRoute(() => import('./routes/Billing'), 'Billing');
+const Catalog = lazyRoute(() => import('./routes/Catalog'), 'Catalog');
+const ChangePassword = lazyRoute(() => import('./routes/ChangePassword'), 'ChangePassword');
+const CompanySettings = lazyRoute(() => import('./routes/CompanySettings'), 'CompanySettings');
+const CustomFieldsSettings = lazyRoute(() => import('./routes/CustomFieldsSettings'), 'CustomFieldsSettings');
+const EditRequests = lazyRoute(() => import('./routes/EditRequests'), 'EditRequests');
+const FakeCheckout = lazyRoute(() => import('./routes/FakeCheckout'), 'FakeCheckout');
+const ForgotPassword = lazyRoute(() => import('./routes/ForgotPassword'), 'ForgotPassword');
+const ImportGuide = lazyRoute(() => import('./routes/ImportGuide'), 'ImportGuide');
+const Imports = lazyRoute(() => import('./routes/Imports'), 'Imports');
+const ItemCard = lazyRoute(() => import('./routes/ItemCard'), 'ItemCard');
+const ItemForm = lazyRoute(() => import('./routes/ItemForm'), 'ItemForm');
+const MovementEntry = lazyRoute(() => import('./routes/MovementEntry'), 'MovementEntry');
+const Plan = lazyRoute(() => import('./routes/Plan'), 'Plan');
+const ProjectLists = lazyRoute(() => import('./routes/ProjectLists'), 'ProjectLists');
+const Projects = lazyRoute(() => import('./routes/Projects'), 'Projects');
+const Reports = lazyRoute(() => import('./routes/Reports'), 'Reports');
+const ResetPassword = lazyRoute(() => import('./routes/ResetPassword'), 'ResetPassword');
+const Signup = lazyRoute(() => import('./routes/Signup'), 'Signup');
+const SyncIssues = lazyRoute(() => import('./routes/SyncIssues'), 'SyncIssues');
+const TransferDetail = lazyRoute(() => import('./routes/TransferDetail'), 'TransferDetail');
+const TransferNew = lazyRoute(() => import('./routes/TransferNew'), 'TransferNew');
+const Transfers = lazyRoute(() => import('./routes/Transfers'), 'Transfers');
+const Users = lazyRoute(() => import('./routes/Users'), 'Users');
+const VerifyEmail = lazyRoute(() => import('./routes/VerifyEmail'), 'VerifyEmail');
+const PlatformApp = lazyRoute(() => import('./platform/PlatformApp'), 'PlatformApp');
 
 /**
  * The route table as data, so a test can ask which paths are real and which fall
@@ -150,19 +161,61 @@ export const appRoutes: RouteObject[] = [
   { path: '*', element: <Navigate to="/" replace /> },
 ];
 
+/** A chunk that failed after its one reload shows errors:chunkLoad; a first load shows the skeleton. */
+function RouteChunks({ children }: { children: ReactNode }) {
+  return (
+    <ChunkErrorBoundary>
+      <Suspense fallback={<PageSkeleton />}>{children}</Suspense>
+    </ChunkErrorBoundary>
+  );
+}
+
 export function AppRoutes() {
-  return useRoutes(appRoutes);
+  return <RouteChunks>{useRoutes(appRoutes)}</RouteChunks>;
+}
+
+/**
+ * The screens marked `offlineOk` above. App.test.tsx checks this list against the route table, so a new
+ * offline screen cannot be left out.
+ */
+export const OFFLINE_SCREENS = [ChangePassword, MovementEntry, Transfers, TransferDetail, SyncIssues];
+
+let offlinePreloaded = false;
+
+/**
+ * Fetches the offline screens' chunks once, when the browser is idle, so opening one offline never
+ * depends on the service worker's precache alone (before it controls the page, there is none). A failed
+ * preload is ignored: it must not count as lazyRoute's one reload.
+ */
+export function preloadOfflineRoutes(): void {
+  if (offlinePreloaded) return;
+  offlinePreloaded = true;
+  const run = () => {
+    for (const screen of OFFLINE_SCREENS) void screen.preload().catch(() => {});
+  };
+  if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(run);
+  else setTimeout(run, 1);
 }
 
 /** Everything tenant: the session, the offline store and the subscription state. Never mounted under /platform. */
 function TenantApp() {
+  useEffect(preloadOfflineRoutes, []);
   return (
     <AuthProvider>
-      <OfflineProvider>
-        <SubscriptionProvider>
-          <AppRoutes />
-        </SubscriptionProvider>
-      </OfflineProvider>
+      {/* Here, not in AppShell: the shell remounts on every route, and RouteFocus must see the change. */}
+      <RouteFocus />
+      {/* The one polite live region (useAnnounce), here for the same reason: a message said just before a
+          navigation must outlive the shell it was said from. */}
+      <LiveAnnouncer>
+        <OfflineProvider>
+          <SubscriptionProvider>
+            {/* The shell's project chip, read once per session here for the same reason (no pop-in per route). */}
+            <HomeProjectProvider>
+              <AppRoutes />
+            </HomeProjectProvider>
+          </SubscriptionProvider>
+        </OfflineProvider>
+      </LiveAnnouncer>
     </AuthProvider>
   );
 }
@@ -173,7 +226,7 @@ export function App() {
       <Routes>
         {/* D-054: the platform console is its own realm (own login, in-memory token), so it mounts
             outside the tenant providers: no refresh call, no /me, no offline store. */}
-        <Route path="/platform/*" element={<PlatformApp />} />
+        <Route path="/platform/*" element={<RouteChunks><PlatformApp /></RouteChunks>} />
         <Route path="*" element={<TenantApp />} />
       </Routes>
     </BrowserRouter>

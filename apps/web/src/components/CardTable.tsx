@@ -1,13 +1,15 @@
 import { Fragment, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { dayInZone, formatMoney, formatQty, MovementType, type LocaleValue } from '@raseed/shared';
+import { dayInZone, formatMoney, formatQty, MovementType, type LocaleValue, type MovementTypeValue } from '@raseed/shared';
 import type { CardRow } from '../api/queries';
 import type { MovementPrefill } from './movementBody';
 import { PriceEntry } from './PriceEntry';
 import { VoidDialog } from './VoidDialog';
 import { Button } from './ui/Button';
 import { Badge } from './ui/Badge';
+import { TableWrap } from './ui/TableWrap';
+import { MovementTypeBadge } from './ui/MovementTypeBadge';
 
 const DASH = '—';
 
@@ -98,6 +100,9 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
   const [voiding, setVoiding] = useState<string | null>(null);
   const th = 'whitespace-nowrap px-3 py-2 text-start text-xs font-semibold text-slate-600';
   const td = 'px-3 py-2 text-start align-top tabular-nums';
+  // Figures line up on their last digit. Logical `end`, so in Arabic they sit on the left with the reading order.
+  const thNum = 'whitespace-nowrap px-3 py-2 text-end text-xs font-semibold text-slate-600';
+  const tdNum = 'px-3 py-2 text-end align-top tabular-nums';
 
   const offersPrice = (row: CardRow): boolean =>
     needsPrice(row) && canEnterPrice !== undefined && onPriceSettled !== undefined && canEnterPrice(row);
@@ -112,7 +117,7 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
   const columns = 8 + (projectName ? 1 : 0) + (tagged ? 1 : 0) + (actions ? 1 : 0);
 
   return (
-    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+    <TableWrap label={t('card.ledger')} className="rounded-xl border border-slate-200 bg-white">
       <table className="w-full min-w-[40rem] text-sm">
         <caption className="sr-only">{t('card.ledger')}</caption>
         <thead className="bg-slate-50">
@@ -121,12 +126,12 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
             {projectName && <th scope="col" className={th}>{t('card.project')}</th>}
             <th scope="col" className={th}>{t('card.type')}</th>
             {tagged && <th scope="col" className={th}>{t('card.place')}</th>}
-            <th scope="col" className={th}>{t('card.in')}</th>
-            <th scope="col" className={th}>{t('card.out')}</th>
-            <th scope="col" className={th}>{t('card.unitCost')}</th>
-            <th scope="col" className={th}>{t('card.total')}</th>
-            <th scope="col" className={th}>{t('card.runningQty')}</th>
-            <th scope="col" className={th}>{t('card.runningValue')}</th>
+            <th scope="col" className={thNum}>{t('card.in')}</th>
+            <th scope="col" className={thNum}>{t('card.out')}</th>
+            <th scope="col" className={thNum}>{t('card.unitCost')}</th>
+            <th scope="col" className={thNum}>{t('card.total')}</th>
+            <th scope="col" className={thNum}>{t('card.runningQty')}</th>
+            <th scope="col" className={thNum}>{t('card.runningValue')}</th>
             {actions && <th scope="col" className={th}>{t('card.actions')}</th>}
           </tr>
         </thead>
@@ -142,14 +147,14 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
                 // Focusable only programmatically, for the notice's own control: it is a row, not a
                 // stop on the way to the save button.
                 tabIndex={row.id === anchor ? -1 : undefined}
-                className={row.voided ? 'text-slate-400 line-through' : 'text-slate-800'}
+                className={row.voided ? 'text-slate-600 line-through' : 'text-slate-800'}
               >
                 <td className={td}>{dayInZone(row.occurredAt, timeZone)}</td>
                 {/* A project name is user data of unknown direction, so it is isolated as AppShell isolates a company name. */}
                 {projectName && <td className={td}><bdi>{projectName(row.projectId)}</bdi></td>}
                 <td className={td}>
                   <div className="space-y-1">
-                    <span className="block">{t(`types.${row.type}`)}</span>
+                    <span className="block"><MovementTypeBadge type={row.type as MovementTypeValue} /></span>
                     {/* Inline-block badges: a parent's line-through is not drawn through them, and they are what explains it. */}
                     <span className="flex flex-wrap gap-1">
                       {row.voided && <Badge tone="neutral">{t('card.voided')}</Badge>}
@@ -164,7 +169,7 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
                       </span>
                     )}
                     {row.transferId && (
-                      <Link to={`/transfers/${row.transferId}`} className="inline-block text-xs font-semibold text-brand-700 underline">
+                      <Link to={`/transfers/${row.transferId}`} className="inline-flex min-h-11 items-center text-xs font-semibold text-brand-700 underline">
                         {t('card.viewTransfer')}
                       </Link>
                     )}
@@ -172,12 +177,12 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
                 </td>
                 {/* Tags are user text of unknown direction: isolated like a project name. */}
                 {tagged && <td className={td}>{placeOf(row) && <bdi>{placeOf(row)}</bdi>}</td>}
-                <td className={td} data-cell={row.direction === 'IN' ? 'qty' : undefined}>{row.direction === 'IN' ? qty : ''}</td>
-                <td className={td} data-cell={row.direction === 'OUT' ? 'qty' : undefined}>{row.direction === 'OUT' ? qty : ''}</td>
-                <td className={td}>{row.unitCost === null ? DASH : formatMoney(row.unitCost, locale)}</td>
-                <td className={td}>{row.totalValue === null ? DASH : formatMoney(row.totalValue, locale)}</td>
-                <td className={td} data-testid="running-qty">{row.runningBalance ? formatQty(row.runningBalance.qty, locale) : DASH}</td>
-                <td className={td} data-testid="running-value">{row.runningBalance ? formatMoney(row.runningBalance.value, locale) : DASH}</td>
+                <td className={tdNum} data-cell={row.direction === 'IN' ? 'qty' : undefined}>{row.direction === 'IN' ? qty : ''}</td>
+                <td className={tdNum} data-cell={row.direction === 'OUT' ? 'qty' : undefined}>{row.direction === 'OUT' ? qty : ''}</td>
+                <td className={tdNum}>{row.unitCost === null ? DASH : formatMoney(row.unitCost, locale)}</td>
+                <td className={tdNum}>{row.totalValue === null ? DASH : formatMoney(row.totalValue, locale)}</td>
+                <td className={tdNum} data-testid="running-qty">{row.runningBalance ? formatQty(row.runningBalance.qty, locale) : DASH}</td>
+                <td className={tdNum} data-testid="running-value">{row.runningBalance ? formatMoney(row.runningBalance.value, locale) : DASH}</td>
                 {actions && (
                   <td className={td}>
                     <div className="flex flex-wrap gap-1">
@@ -234,6 +239,6 @@ export function CardTable({ rows, locale, timeZone, projectName, canEnterPrice, 
           onVoided={() => { setVoiding(null); onVoided?.(); }}
         />
       )}
-    </div>
+    </TableWrap>
   );
 }

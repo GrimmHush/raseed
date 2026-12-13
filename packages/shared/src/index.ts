@@ -21,3 +21,5 @@ export * from './imports';
 export * from './schemas/sync';
 export * from './schemas/billing';
 export * from './schemas/platform';
+export * from './search-fold';
+export * from './search-fold.fixtures';

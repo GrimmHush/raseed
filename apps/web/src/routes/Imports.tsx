@@ -176,11 +176,11 @@ export function Imports() {
 
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <main id="main" className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <PageHeader
           title={t('title')}
           subtitle={t('intro')}
-          actions={<Link to="/imports/guide" className="text-sm font-semibold text-brand-700 underline hover:text-brand-600">{t('guideLink')}</Link>}
+          actions={<Link to="/imports/guide" className="text-sm font-semibold text-brand-700 underline hover:text-brand-800">{t('guideLink')}</Link>}
         />
 
         <Card>

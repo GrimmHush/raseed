@@ -532,20 +532,21 @@ describe('Users', () => {
       await fillNewUser(u);
       const page = screen.getByRole('main').parentElement!;
       const add = screen.getByRole('button', { name: 'Add user' });
-      let inertWhenFocused: boolean | null = null;
+      // Every hand-back is recorded: the page's own, and Dialog's restore to its opener (M12), which runs as it unmounts.
+      let inertWhenFocused: boolean[] = [];
       const realFocus = add.focus.bind(add);
-      const focus = vi.spyOn(add, 'focus').mockImplementation(() => { inertWhenFocused = page.hasAttribute('inert'); realFocus(); });
+      const focus = vi.spyOn(add, 'focus').mockImplementation(() => { inertWhenFocused.push(page.hasAttribute('inert')); realFocus(); });
       await u.click(add);
       const dialog = await screen.findByRole('dialog');
       expect(page).toHaveAttribute('inert'); // control: it was inert while the dialog was open
       // Clicking focused the button once already (before any dialog); only the hand-back counts.
       focus.mockClear();
-      inertWhenFocused = null;
+      inertWhenFocused = [];
       await u.click(within(dialog).getByRole('checkbox'));
       await u.click(within(dialog).getByRole('button', { name: 'Done' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-      expect(focus).toHaveBeenCalledTimes(1);
-      expect(inertWhenFocused).toBe(false);
+      expect(focus).toHaveBeenCalled();
+      expect(inertWhenFocused).not.toContain(true);
       expect(add).toHaveFocus();
     });
 

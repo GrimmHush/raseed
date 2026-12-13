@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ImportJobDto } from '@raseed/shared';
 import { AppRoutes } from '../App';
 import { AuthProvider } from '../auth/AuthProvider';
+import { HOME_H1 } from '../test/roleHome';
 import { initI18n, setLocale } from '../i18n';
 import { callsTo, fileReply, reply, spyOnSave, stubApi, type Reply } from '../test/stubApi';
 import { Imports } from './Imports';
@@ -168,14 +169,14 @@ describe('Imports route guard', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it.each(['STOREKEEPER', 'ACCOUNTANT', 'MANAGEMENT'])('sends %s from the import centre to the dashboard', async (role) => {
+  it.each(['STOREKEEPER', 'ACCOUNTANT', 'MANAGEMENT'])('sends %s from the import centre home (D-100)', async (role) => {
     const mock = stubApi({ '/auth/refresh': sessionAs(role) });
     render(
       <AuthProvider>
         <MemoryRouter initialEntries={['/imports']}><AppRoutes /></MemoryRouter>
       </AuthProvider>,
     );
-    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: HOME_H1[role]!, level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Import centre', level: 1 })).not.toBeInTheDocument();
     expect(callsTo(mock, '/imports')).toHaveLength(0);
   });

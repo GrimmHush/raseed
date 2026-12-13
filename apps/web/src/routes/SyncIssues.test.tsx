@@ -11,7 +11,9 @@ import { discardIssue, enqueueCommand, listIssues, listMine } from '../offline/o
 import { I1, P1, localDate, referenceData, seedReference, seedSnapshot, sessionReply, unreachable } from '../test/offlineFixtures';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { MovementEntry, prefillFromCommand } from './MovementEntry';
+import { movementTags } from './movementTags';
 import { SyncIssues } from './SyncIssues';
+import { qu, quN } from '../test/qtyUnit';
 
 /** Yesterday, in the company's day, at a set instant: Edit and retry must keep it exactly (B3). */
 const AT = `${localDate(-1)}T09:30:00.000Z`;
@@ -100,19 +102,19 @@ describe('SyncIssues (D-046, Task 7)', () => {
 
     const card = await issueCard();
     expect(within(card).getByText('Issue:', { exact: false })).toHaveTextContent('CEM-01 Cement');
-    expect(within(card).getByText('Not enough stock: 5 bag available, 8 bag requested.')).toBeInTheDocument();
+    expect(within(card).getByText(`Not enough stock: ${quN('5', 'bag')} available, ${quN('8', 'bag')} requested.`)).toBeInTheDocument();
     expect(within(card).getByText('Westlands')).toBeInTheDocument();
 
     await u.click(within(card).getByRole('link', { name: 'Edit and retry' }));
     expect(await screen.findByRole('heading', { name: 'Edit and retry' })).toBeInTheDocument();
     // Prefilled from the refused command: type, project, item, qty and date.
-    expect(await screen.findByLabelText('Quantity')).toHaveValue('8');
-    expect(screen.getByLabelText('Movement type')).toHaveValue('ISSUE');
+    expect(await screen.findByLabelText(/^Quantity/)).toHaveValue('8');
+    expect(screen.getByRole('radio', { name: 'Issue' })).toBeChecked();
     expect(screen.getByLabelText('Project')).toHaveValue(P1);
     expect(screen.getByLabelText('Date')).toHaveValue(localDate(-1));
     expect(screen.getByText(/CEM-01/)).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText(/^Quantity/), { target: { value: '3' } });
     await u.click(screen.getByRole('button', { name: 'Save and retry' }));
 
     // Back on /sync; the issue is gone and the entry waits under a new id, its instant untouched.
@@ -124,6 +126,40 @@ describe('SyncIssues (D-046, Task 7)', () => {
     expect(queued!.type).toBe('ISSUE');
     expect(queued!.payload).toMatchObject({ projectId: P1, itemId: I1, qty: '3', occurredAt: AT });
     expect(await screen.findByText('No sync issues.')).toBeInTheDocument();
+  });
+
+  it('with nothing queued and no issues, each empty list says what it means', async () => {
+    openOnline();
+    // The issues list is read after the queue, so both empty states are there only once it answers.
+    await waitFor(() => expect(screen.getAllByTestId('empty-state')).toHaveLength(2));
+    const empties = screen.getAllByTestId('empty-state');
+    expect(empties[0]).toHaveTextContent('Nothing is waiting to sync.');
+    expect(empties[0]).toHaveTextContent('Everything recorded on this phone has reached the server.');
+    expect(empties[1]).toHaveTextContent('No sync issues.');
+    expect(empties[1]).toHaveTextContent('If the server turns down something recorded offline, it appears here for you to fix.');
+  });
+
+  it('Edit and retry never takes on the block, floor or element remembered from this user\'s last issue (M12 Task 8)', async () => {
+    // Remembered tags fill a new entry only: a retried command is the refused entry, and must not gain tags it never had.
+    movementTags.write('u', P1, { block: 'Block A', floor: '3', element: 'Slab' });
+    await seedReference();
+    await seedIssue();
+    await openOffline();
+    const u = userEvent.setup();
+    await u.click(within(await issueCard()).getByRole('link', { name: 'Edit and retry' }));
+    expect(await screen.findByLabelText(/^Quantity/)).toHaveValue('8');
+    // The lists have been read (the tag fields show), so a restore would have run by now.
+    await screen.findByLabelText('Floor');
+    expect(screen.getByLabelText('Block')).toHaveValue('');
+    expect(screen.getByLabelText('Floor')).toHaveValue('');
+    expect(screen.getByLabelText('Element')).toHaveValue('');
+    fireEvent.change(screen.getByLabelText(/^Quantity/), { target: { value: '3' } });
+    await u.click(screen.getByRole('button', { name: 'Save and retry' }));
+    expect(await screen.findByText('Queued again. It will sync as soon as it can.')).toBeInTheDocument();
+    const [queued] = await listMine('u');
+    expect(queued!.payload).not.toHaveProperty('block');
+    expect(queued!.payload).not.toHaveProperty('floor');
+    expect(queued!.payload).not.toHaveProperty('element');
   });
 
   it('shows the added-negative refusal (a back-dated entry would leave a later movement short) in words, not ids', async () => {
@@ -228,11 +264,11 @@ describe('SyncIssues (D-046, Task 7)', () => {
 
     const dialog = await screen.findByRole('dialog', { name: 'This entry may already be recorded' });
     expect(within(dialog).getByText(/Check the item card first/)).toBeInTheDocument();
-    expect(screen.queryByLabelText('Quantity')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Quantity/)).not.toBeInTheDocument();
 
     await u.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(await screen.findByRole('heading', { name: 'Sync' })).toBeInTheDocument();
-    expect(screen.queryByLabelText('Quantity')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Quantity/)).not.toBeInTheDocument();
     expect(await listIssues('u')).toHaveLength(1);
   });
 
@@ -243,7 +279,7 @@ describe('SyncIssues (D-046, Task 7)', () => {
     render_({ '/auth/refresh': unreachable, '/sync/commands': unreachable }, `/movements/new?retry=${ISSUE_ID}`);
     const u = userEvent.setup();
     await u.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Retry anyway' }));
-    expect(await screen.findByLabelText('Quantity')).toHaveValue('8');
+    expect(await screen.findByLabelText(/^Quantity/)).toHaveValue('8');
   });
 
   it('PLAN_APPROVAL_REQUIRED offers Request approval, disabled offline', async () => {
@@ -288,7 +324,7 @@ describe('SyncIssues (D-046, Task 7)', () => {
     const text = (writeText.mock.calls[0] as unknown as [string])[0];
     expect(text).toContain('Type: Issue');
     expect(text).toContain('Item: CEM-01 Cement');
-    expect(text).toContain('Quantity: 8 bag');
+    expect(text).toContain(`Quantity: ${qu('8', 'bag')}`);
     expect(text).toContain(`Date: ${localDate(-1)}`);
     expect(text).toContain('Project: Westlands');
     expect(text).toContain('Refused because: By the time it synced');
@@ -335,7 +371,7 @@ describe('SyncIssues (D-046, Task 7)', () => {
     await openOffline();
     const card = await issueCard();
     expect(document.documentElement.dir).toBe('rtl');
-    expect(within(card).getByText('الكمية غير كافية: المتاح 5 bag، والمطلوب 8 bag.')).toBeInTheDocument();
+    expect(within(card).getByText(`الكمية غير كافية: المتاح ${quN('5', 'bag')}، والمطلوب ${quN('8', 'bag')}.`)).toBeInTheDocument();
     expect(card.textContent).toContain('أسمنت');
     expect(document.body.textContent).not.toMatch(/[٠-٩۰-۹]/);
   });
@@ -346,19 +382,19 @@ describe('SyncIssues (D-046, Task 7)', () => {
     await seedReference();
     await seedIssue();
     openOnline(ENTRY_READS, `/movements/new?retry=${ISSUE_ID}`);
-    expect(await screen.findByLabelText('Quantity')).toHaveValue('8');
-    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '3' } });
+    expect(await screen.findByLabelText(/^Quantity/)).toHaveValue('8');
+    fireEvent.change(screen.getByLabelText(/^Quantity/), { target: { value: '3' } });
 
     const onLine = vi.spyOn(navigator, 'onLine', 'get');
     onLine.mockReturnValue(false);
     act(() => { window.dispatchEvent(new Event('offline')); });
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
-    expect(screen.getByLabelText('Quantity')).toHaveValue('3');
+    expect(screen.getByLabelText(/^Quantity/)).toHaveValue('3');
 
     onLine.mockReturnValue(true);
     act(() => { window.dispatchEvent(new Event('online')); });
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
-    expect(screen.getByLabelText('Quantity')).toHaveValue('3');
+    expect(screen.getByLabelText(/^Quantity/)).toHaveValue('3');
   });
 
   it('a double tap on Retry queues once; while it is in flight, Discard and Edit and retry are disabled', async () => {
@@ -477,20 +513,20 @@ describe('Edit and retry across issues (round 2)', () => {
     const command = { id: B_ID, type: 'ISSUE', payload: { projectId: P1, itemId: I1, qty: '6', occurredAt: AT }, createdAt: new Date().toISOString(), userId: 'u', userName: 'Saif', deviceId: await resolveDeviceId() };
     await db.issues.put({ id: B_ID, command, userId: 'u', code: 'INSUFFICIENT_STOCK', details: {}, createdAt: new Date().toISOString() });
     await openAt(`/movements/new?retry=${ISSUE_ID}`);
-    expect(await screen.findByLabelText('Quantity')).toHaveValue('8');
-    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '1' } });
+    expect(await screen.findByLabelText(/^Quantity/)).toHaveValue('8');
+    fireEvent.change(screen.getByLabelText(/^Quantity/), { target: { value: '1' } });
     act(() => { void go(`/movements/new?retry=${B_ID}`); });
-    await waitFor(() => expect(screen.getByLabelText('Quantity')).toHaveValue('6'));
+    await waitFor(() => expect(screen.getByLabelText(/^Quantity/)).toHaveValue('6'));
   });
 
   it('going from ?retry=A to a missing B shows no form, only the alert, and leaves A untouched', async () => {
     await seedReference();
     await seedIssue();
     await openAt(`/movements/new?retry=${ISSUE_ID}`);
-    expect(await screen.findByLabelText('Quantity')).toHaveValue('8');
+    expect(await screen.findByLabelText(/^Quantity/)).toHaveValue('8');
     act(() => { void go('/movements/new?retry=missing-issue'); });
     expect(await screen.findByText('This sync issue is no longer on this phone, or its entry cannot be edited here.')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Quantity')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Quantity/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save and retry' })).not.toBeInTheDocument();
     expect(await listIssues('u')).toHaveLength(1);
     expect(await listMine('u')).toHaveLength(0);

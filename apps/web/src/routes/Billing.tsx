@@ -31,10 +31,12 @@ import { Alert } from '../components/ui/Alert';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { CONTROL_BORDER } from '../components/ui/control';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
-import { TABLE, TABLE_WRAP, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
+import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
+import { TableWrap } from '../components/ui/TableWrap';
 
 /** M-Pesa confirmation is polled every 3 s for up to 2 minutes (D-054). */
 export const POLL_INTERVAL_MS = 3000;
@@ -369,8 +371,9 @@ export function Billing() {
       <Card title={t('billing:table.title')} className="space-y-3">
         <ReadOnlyReason />
         {blocked && <DowngradeBlocked block={blocked} summary={summary} />}
-        <div className={TABLE_WRAP}>
-          <table aria-label={t('billing:table.title')} className={TABLE}>
+        <TableWrap label={t('billing:table.title')}>
+          <table className={TABLE}>
+            <caption className="sr-only">{t('billing:table.title')}</caption>
             <thead>
               <tr>
                 <th scope="col" className={TH}>{t('billing:table.plan')}</th>
@@ -418,7 +421,7 @@ export function Billing() {
               })}
             </tbody>
           </table>
-        </div>
+        </TableWrap>
       </Card>
 
       {(trialing || active) && (
@@ -515,8 +518,9 @@ export function Billing() {
         {invoices.length === 0 ? (
           <p className="text-sm text-ink-muted">{t('billing:invoices.none')}</p>
         ) : (
-          <div className={TABLE_WRAP}>
-            <table aria-label={t('billing:invoices.title')} className={TABLE}>
+          <TableWrap label={t('billing:invoices.title')}>
+            <table className={TABLE}>
+              <caption className="sr-only">{t('billing:invoices.title')}</caption>
               <thead>
                 <tr>
                   <th scope="col" className={TH}>{t('billing:invoices.number')}</th>
@@ -550,7 +554,7 @@ export function Billing() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableWrap>
         )}
       </Card>
 
@@ -591,7 +595,7 @@ export function Billing() {
 function Shell({ title, children }: { title: string; children: ReactNode }) {
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-4xl space-y-6 p-4 sm:p-6">
+      <main id="main" className="mx-auto w-full max-w-4xl space-y-6 p-4 sm:p-6">
         <PageHeader title={title} />
         {children}
       </main>
@@ -634,7 +638,7 @@ function IntervalControl({ id, invalid, options, value, onChange, ...aria }: Int
       aria-invalid={invalid || undefined}
       value={value}
       onChange={(e) => onChange(e.target.value as BillingIntervalValue)}
-      className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-start text-base sm:w-56"
+      className={`w-full rounded-lg border ${CONTROL_BORDER} px-3 py-2.5 text-start text-base sm:w-56`}
       {...aria}
     >
       {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}

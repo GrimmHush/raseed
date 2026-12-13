@@ -113,7 +113,7 @@ test('a trial lapses to read-only, is paid by card, and the platform admin sees 
     });
 
     await test.step('the founder adds a project and a stores manager', async () => {
-      await founder.getByRole('link', { name: arCommon.nav.projects }).click();
+      await founder.getByRole('link', { name: arCommon.nav.projects, exact: true }).click();
       await founder.getByLabel(arSettings.projects.nameLabel, { exact: true }).fill(PROJECT);
       await founder.getByRole('button', { name: arSettings.projects.add }).click();
       await expect(founder.getByRole('list', { name: arSettings.projects.listLabel })).toContainText(PROJECT);
@@ -233,10 +233,10 @@ test('a trial lapses to read-only, is paid by card, and the platform admin sees 
     await test.step('the entry screen works again: the stores manager saves a receipt', async () => {
       await manager.reload();
       await expect(manager.getByTestId('subscription-banner')).toHaveCount(0);
-      await manager.getByLabel(arMovements.entry.type, { exact: true }).selectOption({ label: arMovements.types.RECEIPT });
+      await manager.getByRole('radio', { name: arMovements.types.RECEIPT, exact: true }).click();
       await manager.getByLabel(arMovements.picker.label, { exact: true }).fill(ITEM.code);
-      await manager.getByRole('list', { name: arMovements.picker.results }).getByRole('button', { name: ITEM.code }).click();
-      await manager.getByLabel(arMovements.entry.qty, { exact: true }).fill('10');
+      await manager.getByRole('listbox', { name: arMovements.picker.results }).getByRole('option', { name: ITEM.code }).click();
+      await manager.getByLabel(new RegExp(`^${arMovements.entry.qty}`)).fill('10');
       await manager.getByLabel(PRICE_LABEL, { exact: true }).fill('800');
       const created = manager.waitForResponse((r) => /\/api\/movements\/receipt$/.test(r.url()) && r.request().method() === 'POST');
       await manager.getByRole('button', { name: arMovements.entry.submit, exact: true }).click();
@@ -266,10 +266,10 @@ test('a trial lapses to read-only, is paid by card, and the platform admin sees 
         expect((await recorded).status()).toBe(201);
         await expect(fee.getByText(arPlatform.detail.setupFee.done)).toBeVisible();
         // The detail re-reads: the renewal invoice and the PAID setup fee, and the payment under its reference.
-        const invoices = ops.getByRole('region', { name: arPlatform.detail.invoices });
+        const invoices = ops.getByRole('region', { name: arPlatform.detail.invoices, exact: true });
         await expect(invoices.locator('tbody tr')).toHaveCount(2);
         await expect(invoices.locator('tbody tr').filter({ hasText: interpolate(arPlatform.kes, { amount: '20,000' }) })).toContainText(arPlatform.invoiceStatus.PAID);
-        await expect(ops.getByRole('region', { name: arPlatform.detail.payments })).toContainText(`BANK-${stamp}`);
+        await expect(ops.getByRole('region', { name: arPlatform.detail.payments, exact: true })).toContainText(`BANK-${stamp}`);
       } finally {
         await consoleContext.close();
       }

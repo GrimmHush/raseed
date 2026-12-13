@@ -2,48 +2,89 @@
 
 Target devices are mid-range and low-end Android phones on mobile data.
 
+*M12 (2026-12-13, branch `m12-ux-a11y-perf`, record in `docs/M12-CLOSEOUT.md`): each done item carries a one-line evidence pointer. "Deferred (M12 close-out)" items have their reason in the close-out. **[owner]** items need the owner's phone. Lab numbers below were measured at `c97a5c9` on the local stack (`vite preview` + the API on the test database), never against production.*
+
 ## Targets
-- [ ] First load of app shell under 3s on a mid-range Android over 4G; repeat loads under 1s from service worker cache
-- [ ] INP under 200ms on movement entry and item picker
+- [ ] First load of app shell under 3s on a mid-range Android over 4G; repeat loads under 1s from service worker cache **[owner]**
+  - Lab only: Lighthouse mobile (simulated Moto G Power, slow 4G, 4x CPU) gives FCP 2.1 s and LCP 3.6 s on `/login`, FCP 2.1 s and LCP 3.8 s on the signed-in dashboard (`scripts/perf/lighthouse.mjs`). LCP is over 3 s under that throttling (a gap). The real-device first and repeat loads belong to the owner's Android run.
+- [x] INP under 200ms on movement entry and item picker
+  - M12 evidence (`scripts/perf/inp-trace.mjs`): INP **48 ms** (good) at 4x CPU slowdown on a 412x915 viewport, three storekeeper issues (type, picker search by code, pick, recent pick, quantity, record, Record another); the slowest interaction was Record another (48 ms). A desktop CPU at 4x is not a mid-range phone; the owner's Android run is the real check.
 - [ ] CLS under 0.1
-- [ ] Initial JS under 200KB gzipped; each lazy route chunk under 100KB where possible
-- [ ] Performance budget enforced in CI (bundle size check)
+  - Lab: `/login` 0.000, signed-in dashboard **0.164** (a gap): `<main>` shifts twice while the dashboard loads, about 0.10 and 0.07 (Lighthouse `layout-shifts`), about 95 px and 69 px, 164 px in all. That matches the banner stack (subscription, verify-email, alert strip) mounting after `/api/me` and `/api/alerts` answer; Lighthouse's web-font attribution of the larger shift is proximity (the fonts arrive next to the `/api/me` answer). Measured with the seeded founder's verify-email banner showing. Not fixed in M12: the fix is to reserve the banner space or settle `/me` and `/alerts` before the first paint.
+- [x] Initial JS under 200KB gzipped; each lazy route chunk under 100KB where possible
+  - M12 evidence (`983125a`, `21d4360`, D-098): initial JS **170.38 KB** gzip (from 281 KB before M12); the largest lazy chunks are the language catalogs, 26.86 KB (ar) and 22.47 KB (en).
+- [x] Performance budget enforced in CI (bundle size check)
+  - M12 evidence (`21d4360`, `f9d8e03`): `apps/web/scripts/check-bundle-size.mjs` runs in the web `build` script (CI's build job) and fails over 200 KB initial or 100 KB per lazy chunk, with `node --test` fixtures.
 
 ## Bundle
-- [ ] Route-level code splitting with `React.lazy` and Vite dynamic imports
-- [ ] Heavy features lazy-loaded: charts, reports, import centre, admin, date libraries
-- [ ] No full lodash, moment, or large icon packs; icons imported individually
-- [ ] Locale data (i18n catalogs) loaded per language, not both
-- [ ] Bundle analyzed (`rollup-plugin-visualizer`); top 10 modules reviewed
+- [x] Route-level code splitting with `React.lazy` and Vite dynamic imports
+  - M12 evidence (`983125a`, D-098): every route and `PlatformApp` through `lazyRoute`, reload-once on a failed chunk (`lazyRoute.test.ts`); never-visited offline screens open from precache (`a never-visited offline screen opens from precache`).
+- [x] Heavy features lazy-loaded: charts, reports, import centre, admin, date libraries
+  - M12 evidence (`983125a`): Reports, Imports, the platform console and the dashboard chart are their own chunks; the QR library is a lazy chunk (9.88 KB). The app has no date library.
+- [x] No full lodash, moment, or large icon packs; icons imported individually
+  - Evidence: no lodash, moment or date library in `apps/web/package.json`; lucide icons are named imports (lucide-react is about 8 KiB gzip in the entry).
+- [x] Locale data (i18n catalogs) loaded per language, not both
+  - M12 evidence (`21d4360`, `2c4275a`): `loads only the active language at start`, `setLocale loads the new language before switching`.
+- [x] Bundle analyzed (`rollup-plugin-visualizer`); top 10 modules reviewed
+  - M12 evidence (`983125a`): `ANALYZE=1 pnpm --filter @raseed/web build`. Top 10 of the entry at `c97a5c9` (161 modules, gzip per module): dexie 50.3 KiB, react-dom 41.7, decimal.js 31.3, react-router (production build) 20.8, i18next 17.5, zod 16.3, shared `errors.ts` 5.3, `api/queries.ts` 3.5, shared import templates 3.1, `offline/sync.ts` 2.9. All are needed by the shell or the offline engine on first paint.
 - [ ] Dependencies checked for duplicates in the lockfile
+  - Checked 2026-12-13: `pnpm dedupe --check` fails (80 lockfile lines would change, among them a second `decimal.js` 10.4.3 and duplicate `browserslist`, `rollup`, `lru-cache`). Not applied in M12 (a lockfile change wants its own gated PR).
 
 ## Rendering
 - [ ] Long lists (item catalog with 600+ items, item card with 10k movements) virtualized or paginated
+  - Partly: the catalog and the item card ledger are cursor-paginated (the ledger 50 a page). Item card windowing and the 10k-movement fixture: Deferred (M12 close-out).
 - [ ] Expensive derived values memoized; no recalculation of balances in render
-- [ ] Item picker search debounced and runs against an indexed in-memory or IndexedDB structure
+  - Not verified in M12 beyond the offline search keys (memoised per snapshot, `f4a7f25`). Balances come from the server.
+- [x] Item picker search debounced and runs against an indexed in-memory or IndexedDB structure
+  - Evidence: the picker waits `SEARCH_DELAY_MS` before searching; offline, the folded keys are memoised once per reference snapshot (`offline search folds the query once and reuses item keys`, `f4a7f25`).
 - [ ] No unnecessary re-renders on keystroke in large forms (React DevTools profiler checked)
-- [ ] Charts render with sampled data when ranges are large
+  - Not profiled in M12. The INP run shows no slow keystroke on movement entry (at 4x CPU the quantity keystroke took 40 ms; no picker keystroke was among the ten slowest interactions).
+- [x] Charts render with sampled data when ranges are large
+  - N/A: the one chart shows a fixed number of top movers, whatever the range.
 
 ## Data fetching
 - [ ] Server state layer (`apps/web/src/api`) deduplicates requests and invalidates the right data after mutations
+  - Deferred (M12 close-out): a server-state cache is an architecture change with no measured pain yet.
 - [ ] Paginated or cursor-based fetching for lists
+  - Partly: the catalog, item card and audit log page; assets, alerts and imports are unpaged.
 - [ ] Prefetch next likely screen data on hover/intent where cheap
+  - Deferred (M12 close-out). Only the offline screens' code is preloaded at idle (`preloadOfflineRoutes`, `983125a`).
 - [ ] No waterfalls: parallel requests for independent data
+  - Not verified in M12.
 - [ ] Responses compressed (gzip/brotli) and only include needed fields
+  - Partly: Caddy serves the web origin with `encode zstd gzip` (`apps/web/Caddyfile`). API response fields were not reviewed in M12.
 
 ## Assets
 - [ ] Fonts self-hosted, subset; Arabic font loaded only when Arabic is active or present
+  - Partly (`21d4360`): self-hosted, and only the Latin and Arabic subsets, weights 400 and 600, as woff2. The built CSS has no `unicode-range`, so loading the Arabic face only on demand is left to the browser's fallback rules and was not verified. Without a range the Arabic face is requested only after the Latin one has loaded (the dashboard waterfall: Latin at 144 ms, `arabic-600` at 173 ms); the effect in Arabic is unmeasured. All four files are precached (the service worker fetches them for offline use either way).
 - [ ] `font-display: swap` with metric-matched fallbacks
-- [ ] Item images resized server-side or via CDN; thumbnails in lists
-- [ ] SVG icons inline or sprite
+  - Partly: the built CSS declares `font-display: swap` on all four faces; no metric-matched fallback faces. Lighthouse attributes the dashboard's largest layout shift to a font load, but that is proximity: the banners cause it (see CLS above).
+- [x] Item images resized server-side or via CDN; thumbnails in lists
+  - N/A: items have no images.
+- [x] SVG icons inline or sprite
+  - Evidence: lucide-react renders inline SVG components.
 
 ## IndexedDB
 - [ ] Indexed lookups for item search and balances
+  - Not verified in M12. Offline search scans the cached reference with memoised folded keys (`f4a7f25`), not an IndexedDB index.
 - [ ] Bulk reads/writes in transactions; no per-row transactions for large syncs
+  - Not verified in M12.
 - [ ] Storage usage measured for the largest pilot tenant
+  - Deferred (M12 close-out): needs the pilot data loaded in a browser.
 
 ## Verify before done
-- [ ] Lighthouse mobile on login and dashboard; report scores
-- [ ] Chrome DevTools performance trace of movement entry on CPU 4x slowdown; report INP
+- [x] Lighthouse mobile on login and dashboard; report scores
+  - M12 evidence (`scripts/perf/lighthouse.mjs`, Lighthouse 12.8.2, mobile, simulated throttling; reports in `out/evidence/m12-lighthouse/`, git-ignored):
+
+    | Page | Performance | Accessibility | Best practices | FCP | LCP | TBT | CLS |
+    |---|---|---|---|---|---|---|---|
+    | `/login` | 88 | 100 | 96 | 2.1 s | 3.6 s | 6 ms | 0.000 |
+    | `/` as MANAGEMENT (dashboard) | 80 | 98 | 100 | 2.1 s | 3.8 s | 2 ms | 0.164 |
+
+    The signed-in run is a scripted login in Playwright Chromium, then the Lighthouse CLI attached to that browser (user-flow needs packages the repo does not install). Its storage reset clears the service worker and caches, so it is a cold load; the run is checked to have restored the session and loaded `/dashboard`.
+- [x] Chrome DevTools performance trace of movement entry on CPU 4x slowdown; report INP
+  - M12 evidence (`scripts/perf/inp-trace.mjs`): INP 48 ms at 4x CPU, measured with the web-vitals attribution build (injected through CDP, CSP intact, no violations); the trace is `out/evidence/m12-inp/movement-entry-trace.json` (open in DevTools > Performance).
 - [ ] Item card with 10k movements renders and scrolls smoothly; report timing
-- [ ] Bundle visualizer output attached
+  - Deferred (M12 close-out): follows the API's full-replay-per-page cost (audit gap 22).
+- [x] Bundle visualizer output attached
+  - M12 evidence: `out/evidence/m12-bundle-stats.html` (git-ignored), regenerated at `c97a5c9`.

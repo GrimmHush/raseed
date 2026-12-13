@@ -120,7 +120,7 @@ export function CompanySettings() {
 
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-6">
+      <main id="main" className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-6">
         <PageHeader title={t('settings:company.title')} />
         {loadError && (
           <div className="space-y-2">

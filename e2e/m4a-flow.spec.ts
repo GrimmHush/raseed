@@ -1,5 +1,6 @@
 import { request, type APIRequestContext, type Download, type Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
+import { homeHeading } from './helpers/home.ts';
 import { readFile } from 'node:fs/promises';
 import arAuth from '../apps/web/src/locales/ar/auth.json' with { type: 'json' };
 import arCommon from '../apps/web/src/locales/ar/common.json' with { type: 'json' };
@@ -111,7 +112,8 @@ async function signIn(page: Page, who: Credentials): Promise<void> {
   await page.getByLabel(arAuth.login.identifier, { exact: true }).fill(who.email);
   await page.getByLabel(arAuth.login.password, { exact: true }).fill(who.password);
   await page.getByRole('button', { name: arAuth.login.submit }).click();
-  await expect(page.getByRole('heading', { name: arCommon.dashboard.title })).toBeVisible();
+  // D-100: each role's own home (a storekeeper's is Record).
+  await expect(homeHeading(page)).toBeVisible();
 }
 
 async function signOut(page: Page): Promise<void> {
@@ -200,16 +202,16 @@ test.describe.serial('M4a: custom fields, a hidden field and the assets report, 
     await test.step('the storekeeper has no apartment, has the supervisor, and cannot issue without the gate', async () => {
       await signIn(page, seeded.storekeeper);
       await page.goto('/movements/new');
-      await page.getByLabel(arMovements.entry.type, { exact: true }).selectOption({ label: arMovements.types.ISSUE });
+      await page.getByRole('radio', { name: arMovements.types.ISSUE, exact: true }).click();
       await page.getByLabel(arMovements.picker.label, { exact: true }).fill(ITEM_CODE);
-      await page.getByRole('list', { name: arMovements.picker.results }).getByRole('button', { name: ITEM_CODE }).click();
+      await page.getByRole('listbox', { name: arMovements.picker.results }).getByRole('option', { name: ITEM_CODE }).click();
 
       await expect(page.getByLabel(arMovements.entry.tags.apartment, { exact: true })).toHaveCount(0);
       await expect(page.getByLabel(arMovements.entry.tags.supervisor, { exact: true })).toBeVisible();
       const gate = page.getByLabel(`${GATE_LABEL_AR} *`, { exact: true });
       await expect(gate).toBeVisible();
 
-      await page.getByLabel(arMovements.entry.qty, { exact: true }).fill('5');
+      await page.getByLabel(new RegExp(`^${arMovements.entry.qty}`)).fill('5');
       await page.getByLabel(arMovements.entry.tags.supervisor, { exact: true }).fill('Omar');
       const refused = page.waitForResponse((r) => /\/api\/movements\/issue$/.test(r.url()) && r.request().method() === 'POST');
       await page.getByRole('button', { name: arMovements.entry.submit, exact: true }).click();

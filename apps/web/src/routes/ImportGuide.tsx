@@ -5,7 +5,8 @@ import { useAuth } from '../auth/AuthProvider';
 import { AppShell } from '../components/shell/AppShell';
 import { Card } from '../components/ui/Card';
 import { PageHeader } from '../components/ui/PageHeader';
-import { TABLE, TABLE_WRAP, TD, TH } from '../components/ui/table';
+import { TABLE, TD, TH } from '../components/ui/table';
+import { TableWrap } from '../components/ui/TableWrap';
 
 const STEPS = [1, 2, 3, 4, 5, 6] as const;
 const RULES = ['dates', 'numbers', 'booleans', 'formulas'] as const;
@@ -33,12 +34,12 @@ export function ImportGuide() {
 
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <main id="main" className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <PageHeader
           title={t('title')}
           subtitle={t('intro')}
           actions={canImport && (
-            <Link to="/imports" className="inline-flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-600">
+            <Link to="/imports" className="inline-flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
               {t('openCentre')}
             </Link>
           )}
@@ -76,7 +77,7 @@ export function ImportGuide() {
             const template = IMPORT_TEMPLATES[kind];
             return (
               <div key={kind} className="space-y-2">
-                <div className={TABLE_WRAP}>
+                <TableWrap label={t(`imports:kinds.${kind}`)}>
                   <table className={TABLE}>
                     <caption className="pb-2 text-start text-lg font-semibold text-ink">{t(`imports:kinds.${kind}`)}</caption>
                     <thead>
@@ -101,7 +102,7 @@ export function ImportGuide() {
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </TableWrap>
                 {template.needsProject && <p className="text-sm text-ink-muted">{t('columns.needsProject')}</p>}
                 {WITH_CUSTOM.has(kind) && <p className="text-sm text-ink-muted">{t('columns.custom')}</p>}
               </div>

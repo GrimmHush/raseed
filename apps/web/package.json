@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -p tsconfig.json --noEmit && vite build && node scripts/check-sw.mjs && node scripts/check-no-sourcemaps.mjs",
+    "build": "tsc -p tsconfig.json --noEmit && vite build && node scripts/check-sw.mjs && node scripts/check-no-sourcemaps.mjs && node scripts/check-bundle-size.mjs",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:scripts": "node --test scripts/check-bundle-size.test.mjs",
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint --max-warnings 0 src"
@@ -39,6 +40,7 @@
     "fake-indexeddb": "6.2.9",
     "jsdom": "25.0.1",
     "postcss": "8.5.34",
+    "rollup-plugin-visualizer": "7.3.0",
     "sharp": "0.35.6",
     "tailwindcss": "3.4.19",
     "typescript": "5.9.3",

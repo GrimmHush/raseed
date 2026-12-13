@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { COMPANY_WIDE_ROLES, CustomFieldEntity, formatInt, formatMoney, formatQty, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
 import { useApi, type CardRow, type ItemCard as ItemCardData, type ItemDetail, type Project } from '../api/queries';
 import { useAuth, useCompanyCurrency, useCompanyTimeZone } from '../auth/AuthProvider';
@@ -13,6 +13,7 @@ import { displayName } from '../components/itemName';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { useDownload } from '../components/useDownload';
 import { Alert } from '../components/ui/Alert';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -55,10 +56,12 @@ export function ItemCard() {
 
   // The fetched item counts only while it is the one the route names (as on the item form).
   const current = item && item.id === id ? item : null;
+  // The first fetch is in flight: the list says so, and its region is busy (an error ends it too).
+  const loading = (current === null || projects === null) && loadError === null;
 
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <main id="main" aria-busy={loading || undefined} className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <Link to="/items" className="flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 hover:underline">
           {t('movements:card.back')}
         </Link>
@@ -71,6 +74,7 @@ export function ItemCard() {
         )}
         {/* Keyed on the item, so another item is another card and not this one with stale rows. */}
         {/* The role is known before the scope is chosen: the scope is picked once, from the role, when the body mounts. */}
+        {loading && <LoadingStatus />}
         {session && current && projects && <CardBody key={current.id} item={current} projects={projects} />}
       </main>
     </AppShell>
@@ -89,9 +93,23 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
   // Only a company-wide role may ask for the consolidated card. The API refuses it to anyone else
   // (a site's figure labelled as the company's is a wrong number), so it is not offered either.
   const companyWide = session !== null && (COMPANY_WIDE_ROLES as readonly string[]).includes(session.user.role);
-  const [projectId, setProjectId] = useState(companyWide ? '' : (projects[0]?.id ?? ''));
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  // Deep links (checklist 01): `?projectId=&from=&to=` is the card's window, so a link opens the same ledger. A project
+  // the picker does not offer (another site's, or a stale id) is ignored: the card opens on the role's default scope.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedProject = searchParams.get('projectId');
+  const projectId = requestedProject !== null && projects.some((p) => p.id === requestedProject)
+    ? requestedProject
+    : (companyWide ? '' : (projects[0]?.id ?? ''));
+  const from = searchParams.get('from') ?? '';
+  const to = searchParams.get('to') ?? '';
+  /** A filter change rewrites the address in place; an emptied filter (the consolidated card, no day) leaves it. */
+  const setFilter = (key: 'projectId' | 'from' | 'to', value: string) =>
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      if (value) next.set(key, value);
+      else next.delete(key);
+      return next;
+    }, { replace: true });
   const [data, setData] = useState<ItemCardData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -178,15 +196,15 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
       </Card>
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <SelectField id="card-project" label={t('card.project')} className="min-h-11" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
+        <SelectField id="card-project" label={t('card.project')} className="min-h-11" value={projectId} onChange={(event) => setFilter('projectId', event.target.value)}>
           {companyWide && <option value="">{t('card.allProjects')}</option>}
           {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </SelectField>
         <Field id="card-from" label={t('card.from')}>
-          <Input ltr type="date" className="min-h-11" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} />
+          <Input ltr type="date" className="min-h-11" value={from} max={to || undefined} onChange={(event) => setFilter('from', event.target.value)} />
         </Field>
         <Field id="card-to" label={t('card.to')}>
-          <Input ltr type="date" className="min-h-11" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />
+          <Input ltr type="date" className="min-h-11" value={to} min={from || undefined} onChange={(event) => setFilter('to', event.target.value)} />
         </Field>
       </div>
 
@@ -218,6 +236,8 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
         </p>
       )}
 
+      {/* The ledger for this scope is in flight. */}
+      {canAsk && data === null && error === null && <LoadingStatus />}
       {data && (
         <>
           <section aria-label={t('card.balance')} className="grid grid-cols-2 gap-3 sm:grid-cols-3">

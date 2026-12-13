@@ -31,6 +31,7 @@
     "row": "Row",
     "column": "Column",
     "issue": "Issue",
+    "issuesTable": "Issues found",
     "value": "Value",
     "file": "File",
     "existingMovement": "Existing movement",
@@ -82,7 +83,9 @@
     "date": "Date",
     "who": "By",
     "open": "Open",
-    "empty": "No imports yet."
+    "empty": "No imports yet.",
+    "emptyNext": "Bring in your opening stock from a spreadsheet. The guide shows how.",
+    "openGuide": "Open import guide"
   },
   "issues": {
     "REQUIRED": "Required value is missing",

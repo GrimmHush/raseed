@@ -47,7 +47,9 @@
     "copy": "Copy details",
     "copied": "Details copied. Send them to a stores manager.",
     "copyManual": "Copy these details and send them to a stores manager:",
-    "approvalNeedsConnection": "Requesting approval needs a connection."
+    "approvalNeedsConnection": "Requesting approval needs a connection.",
+    "pendingEmptyNext": "Everything recorded on this phone has reached the server.",
+    "issuesEmptyNext": "If the server turns down something recorded offline, it appears here for you to fix."
   },
   "signOut": {
     "title": "Entries waiting to sync",
@@ -62,7 +64,9 @@
     "waiting_one": "{{count}} waiting to sync",
     "waiting_other": "{{count}} waiting to sync",
     "issues_one": "{{count}} sync issue",
-    "issues_other": "{{count}} sync issues"
+    "issues_other": "{{count}} sync issues",
+    "announceOffline": "You are offline. New entries are kept on this device and sync later.",
+    "announceSynced": "All entries are synced."
   },
   "queued": {
     "saved": "Saved on this phone — will sync when online",
@@ -83,7 +87,7 @@
   },
   "reasons": {
     "SYNC_STUCK": "This entry was set aside so your other entries could sync: the server did not take it after several tries. Last error: {{reason}} Retry sends it again; if it keeps failing, discard it and enter it again.",
-    "insufficient": "Not enough stock: {{available}} {{unit}} available, {{requested}} {{unit}} requested.",
+    "insufficient": "Not enough stock: {{available}} available, {{requested}} requested.",
     "insufficientLater": "Not enough stock: recorded on {{date}}, this entry would leave a later movement of this item short (the stock would go below zero after it).",
     "BACKDATE_NOT_ALLOWED": "By the time it synced, this date was older than your back-dating limit. A stores manager must record it: copy the details and send them.",
     "SYNC_WRONG_DEVICE": "This entry was saved under a different device id (this phone's storage was reset, or it came from another device). Retry sends it again from this phone.",

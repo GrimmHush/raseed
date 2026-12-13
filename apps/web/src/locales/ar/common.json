@@ -1,7 +1,10 @@
 {
+  "loading": "جارٍ التحميل",
+  "skipToContent": "انتقل إلى المحتوى الرئيسي",
+  "tableRegion": "جدول: {{name}}",
   "app": { "name": "رصيد", "tagline": "إدارة المخازن والمشاريع", "loading": "جارٍ التحميل" },
   "update": { "available": "نسخة جديدة متاحة", "reload": "إعادة التحميل", "confirmDirty": "لديك إدخال غير محفوظ في هذه الصفحة. هل تريد إعادة التحميل وفقدانه؟", "offlineReady": "التطبيق جاهز للعمل دون اتصال", "dismiss": "إغلاق" },
-  "nav": { "open": "فتح القائمة", "settingsGroup": "الإعدادات", "transfers": "التحويلات", "plan": "الخطة", "reports": "التقارير", "alerts": "التنبيهات", "assets": "الأصول", "label": "التنقل الرئيسي", "dashboard": "لوحة المعلومات", "items": "الأصناف", "movements": "تسجيل حركة", "users": "المستخدمون", "imports": "الاستيراد", "editRequests": "طلبات التعديل", "pendingCount": "{{n}} معلق", "projects": "المشاريع", "audit": "سجل التدقيق", "company": "الشركة", "customFields": "الحقول المخصصة", "billing": "الفوترة", "logout": "تسجيل الخروج" },
+  "nav": { "open": "فتح القائمة", "settingsGroup": "الإعدادات", "transfers": "التحويلات", "plan": "الخطة", "reports": "التقارير", "alerts": "التنبيهات", "assets": "الأصول", "label": "التنقل الرئيسي", "dashboard": "لوحة المعلومات", "items": "الأصناف", "movements": "تسجيل حركة", "users": "المستخدمون", "imports": "الاستيراد", "editRequests": "طلبات التعديل", "pendingCount": "{{n}} معلق", "projects": "المشاريع", "audit": "سجل التدقيق", "company": "الشركة", "customFields": "الحقول المخصصة", "billing": "الفوترة", "project": "المشروع", "backHome": "العودة إلى الرئيسية", "logout": "تسجيل الخروج" },
   "language": { "label": "اللغة", "en": "English", "ar": "العربية", "switchTo": "التبديل إلى {{language}}" },
   "dashboard": {
     "title": "لوحة المعلومات",
@@ -18,6 +21,9 @@
     "bottomMovers": "الأصناف الأقل طلباً (في المخزون)",
     "moversCaption": "المصروف خلال آخر {{days}} يوماً",
     "noMovers": "لا توجد أصناف للعرض",
+    "chartItem": "الصنف",
+    "chartIssued": "المصروف",
+    "moversReport": "فتح تقرير سرعة الحركة",
     "valueByProject": "القيمة حسب المشروع"
   },
   "customFields": {

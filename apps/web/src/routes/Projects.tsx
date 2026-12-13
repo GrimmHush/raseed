@@ -195,7 +195,7 @@ export function Projects() {
 
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <main id="main" className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <PageHeader title={t('settings:projects.title')} />
         {(canAdd || canEditSettings) && <ReadOnlyReason />}
 

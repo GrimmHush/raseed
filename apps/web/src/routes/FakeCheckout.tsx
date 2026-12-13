@@ -44,7 +44,7 @@ export function FakeCheckout() {
 
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-xl space-y-4 p-4 sm:p-6">
+      <main id="main" className="mx-auto w-full max-w-xl space-y-4 p-4 sm:p-6">
         <PageHeader title={t('fake.title')} />
         <Card className="space-y-4">
           <p className="text-ink">{t('fake.body')}</p>

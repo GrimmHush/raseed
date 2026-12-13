@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
+import { recentItems } from '../components/recentItems';
 import { initI18n, setLocale } from '../i18n';
 import { OfflineProvider } from '../offline/OfflineProvider';
 import { db } from '../offline/db';
@@ -13,6 +14,7 @@ import {
   I1, ISSUE_1, P1, localDate, referenceData, seedReference, seedSnapshot, sessionReply, unreachable,
 } from '../test/offlineFixtures';
 import { MovementEntry } from './MovementEntry';
+import { qu } from '../test/qtyUnit';
 
 const created = reply(201, { id: 'm1', type: 'ISSUE', projectId: P1, itemId: I1, qty: '4', pricePending: false });
 
@@ -60,10 +62,10 @@ function openOnline(handlers: Parameters<typeof stubApi>[0] = {}, at?: typeof CO
 }
 
 async function pick(u: ReturnType<typeof userEvent.setup>, term: string) {
-  await u.type(await screen.findByRole('searchbox', { name: 'Find an item' }), term);
-  await u.click(await screen.findByRole('button', { name: /CEM-01/ }));
+  await u.type(await screen.findByRole('combobox', { name: 'Find an item' }), term);
+  await u.click(await screen.findByRole('option', { name: /CEM-01/ }));
 }
-const setQty = (value: string) => fireEvent.change(screen.getByLabelText('Quantity'), { target: { value } });
+const setQty = (value: string) => fireEvent.change(screen.getByLabelText(/^Quantity/), { target: { value } });
 const submit = (u: ReturnType<typeof userEvent.setup>) => u.click(screen.getByRole('button', { name: 'Record movement' }));
 const posts = (mock: ReturnType<typeof stubApi>, path: string) => callsTo(mock, path).filter(([, init]) => init?.method === 'POST');
 const QUEUED = 'Saved on this phone — will sync when online';
@@ -88,15 +90,15 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
     await seedReference();
     const mock = await openOffline();
     const u = userEvent.setup();
-    await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+    await u.click(await screen.findByRole('radio', { name: 'Issue' }));
     expect(screen.getByLabelText('Project')).toHaveValue(P1);
 
     // An Arabic spelling without the hamza still finds it.
-    await u.type(await screen.findByRole('searchbox', { name: 'Find an item' }), 'اسمنت');
-    expect(await screen.findByRole('button', { name: /CEM-01/ })).toBeInTheDocument();
-    await u.clear(screen.getByRole('searchbox', { name: 'Find an item' }));
+    await u.type(await screen.findByRole('combobox', { name: 'Find an item' }), 'اسمنت');
+    expect(await screen.findByRole('option', { name: /CEM-01/ })).toBeInTheDocument();
+    await u.clear(screen.getByRole('combobox', { name: 'Find an item' }));
     await pick(u, 'cem');
-    expect(await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === 'Available: 5 bag')).toBeInTheDocument();
+    expect(await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === `Available: ${qu('5', 'bag')}`)).toBeInTheDocument();
 
     // The project's cached list and the cached custom field are offered.
     await u.selectOptions(await screen.findByLabelText('Block'), 'Block A');
@@ -113,19 +115,21 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
     expect(command!.payload).not.toHaveProperty('clientCommandId');
     expect(posts(mock, '/movements/issue')).toHaveLength(0);
     // Ready for the next entry.
-    expect(screen.getByLabelText('Quantity')).toHaveValue('');
+    expect(screen.getByLabelText(/^Quantity/)).toHaveValue('');
+    // A queued entry counts as used: the item heads this user's recent items in the project.
+    expect(recentItems.read('u', P1).map((r) => r.id)).toEqual([I1]);
   });
 
   it('refuses an over-issue against a fresh cache with the online message, and queues nothing', async () => {
     await seedReference();
     await openOffline();
     const u = userEvent.setup();
-    await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+    await u.click(await screen.findByRole('radio', { name: 'Issue' }));
     await pick(u, 'cem');
     setQty('8');
     await submit(u);
     expect(await screen.findByText('Not enough stock available.')).toBeInTheDocument();
-    expect(screen.getByText((_c, el) => el?.tagName === 'P' && /more than the 5 bag available/.test(el.textContent ?? ''))).toBeInTheDocument();
+    expect(screen.getByText((_c, el) => el?.tagName === 'P' && (el.textContent ?? '').includes(`more than the ${qu('5', 'bag')} available`))).toBeInTheDocument();
     expect(await listMine('u')).toHaveLength(0);
     expect(screen.queryByText(QUEUED)).not.toBeInTheDocument();
   });
@@ -135,9 +139,9 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
     await enqueueCommand({ type: 'ISSUE', payload: { projectId: P1, itemId: I1, qty: '4', occurredAt: new Date().toISOString() }, userId: 'u', userName: 'Saif', deviceId: 'd' });
     await openOffline();
     const u = userEvent.setup();
-    await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+    await u.click(await screen.findByRole('radio', { name: 'Issue' }));
     await pick(u, 'cem');
-    expect(await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === 'Available: 1 bag')).toBeInTheDocument();
+    expect(await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === `Available: ${qu('1', 'bag')}`)).toBeInTheDocument();
     setQty('2');
     await submit(u);
     expect(await screen.findByText('Not enough stock available.')).toBeInTheDocument();
@@ -148,7 +152,7 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
     await seedReference(referenceData(), Date.now() - 2 * 60 * 60 * 1000);
     await openOffline();
     const u = userEvent.setup();
-    await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+    await u.click(await screen.findByRole('radio', { name: 'Issue' }));
     await pick(u, 'cem');
     setQty('8');
     await submit(u);
@@ -201,7 +205,7 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
     await seedReference();
     await openOffline();
     const u = userEvent.setup();
-    await u.selectOptions(await screen.findByLabelText('Movement type'), 'RETURN_FROM_SITE');
+    await u.click(await screen.findByRole('radio', { name: 'Return from site' }));
     await pick(u, 'cem');
     const source = await screen.findByLabelText('Returning from');
     await waitFor(() => expect(source.querySelectorAll('option')).toHaveLength(2));
@@ -225,7 +229,7 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
   it('online, a double tap on Record movement posts once: the outbox read does not leave the button live', async () => {
     const mock = openOnline({ '/movements/issue': created });
     const u = userEvent.setup();
-    await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+    await u.click(await screen.findByRole('radio', { name: 'Issue' }));
     await pick(u, 'ce');
     setQty('3');
     const button = screen.getByRole('button', { name: 'Record movement' });
@@ -250,7 +254,7 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
         },
       });
       const u = userEvent.setup();
-      await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
       await pick(u, 'ce');
       setQty('4');
       await submit(u);
@@ -266,9 +270,9 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
     it('the direct POST carries a client id; a NETWORK failure queues the same id with the same body (Review Focus 1)', async () => {
       const mock = openOnline({ '/movements/issue': unreachable });
       const u = userEvent.setup();
-      await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
       await pick(u, 'ce');
-      await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === 'Available: 5 bag');
+      await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === `Available: ${qu('5', 'bag')}`);
       setQty('4');
       await submit(u);
 
@@ -284,7 +288,7 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
     it('with an empty outbox a submit is a direct POST, recorded as before', async () => {
       const mock = openOnline({ '/movements/issue': created });
       const u = userEvent.setup();
-      await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
       await pick(u, 'ce');
       setQty('4');
       await submit(u);
@@ -298,9 +302,9 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
       // The cache the provider fetched is fresh, and holds 5: offline this issue of 8 would be refused.
       await waitFor(async () => expect(await readReference('u')).not.toBeNull());
       const u = userEvent.setup();
-      await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
       await pick(u, 'ce');
-      await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === 'Available: 5 bag');
+      await screen.findByText((_c, el) => el?.tagName === 'P' && el.textContent === `Available: ${qu('5', 'bag')}`);
       setQty('8');
       await submit(u);
       expect(await screen.findByText(QUEUED)).toBeInTheDocument();
@@ -313,7 +317,7 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
     it('a resubmit after a failed enqueue reuses the client id the first POST carried', async () => {
       const mock = openOnline({ '/movements/issue': unreachable });
       const u = userEvent.setup();
-      await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
       await pick(u, 'ce');
       setQty('4');
       const broken = vi.spyOn(db.outbox, 'put').mockRejectedValueOnce(new Error('QuotaExceededError'));
@@ -333,7 +337,7 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
     it('an edit between the two submits gives the entry a new client id', async () => {
       const mock = openOnline({ '/movements/issue': reply(422, { code: 'VALIDATION_FAILED', fields: [{ path: 'qty', code: 'too_big' }] }) });
       const u = userEvent.setup();
-      await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
       await pick(u, 'ce');
       setQty('4');
       await submit(u);
@@ -377,7 +381,7 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
       await enqueueCommand({ type: 'RECEIPT', payload: { projectId: P1, itemId: I1, qty: '10', occurredAt: new Date().toISOString() }, userId: 'u', userName: 'Saif', deviceId: 'd' });
       const mock = openOnline({ '/movements/issue': created, '/sync/commands': unreachable });
       const u = userEvent.setup();
-      await u.selectOptions(await screen.findByLabelText('Movement type'), 'ISSUE');
+      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
       await pick(u, 'ce');
       setQty('4');
       await submit(u);

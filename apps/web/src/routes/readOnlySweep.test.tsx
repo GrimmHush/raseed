@@ -176,7 +176,10 @@ describe('read-only sweep (D-054)', () => {
 
   it('Assets: New asset', async () => {
     mount(<Assets />, 'STORES_MANAGER', { '/assets': reply(200, []) });
-    await expectLocked(() => screen.getByRole('button', { name: 'New asset' }));
+    // The empty list offers New asset too (M12 Task 10): the header's and the empty state's are both locked.
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'New asset' })).toHaveLength(2));
+    await expectLocked(() => screen.getAllByRole('button', { name: 'New asset' })[0]!);
+    await expectLocked(() => screen.getAllByRole('button', { name: 'New asset' })[1]!);
   });
 
   it('AssetDialogs: the dialog submit', async () => {
@@ -258,7 +261,7 @@ describe('read-only sweep (D-054)', () => {
       '/custom-fields?entity=ITEM': reply(200, []),
       '/custom-fields?entity=MOVEMENT': reply(200, [gate]),
     });
-    await expectLocked(() => screen.getByRole('button', { name: 'Add a field to Movement fields (receipts and issues)' }));
+    await expectLocked(() => screen.getByRole('button', { name: 'Add field to Movement fields (receipts and issues)' }));
     await expectLocked(() => screen.getByRole('button', { name: 'Edit Gate' }));
   });
 

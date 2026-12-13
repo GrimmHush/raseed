@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router-dom';
-import { createPlanLineSchema, formatQty, Role, updatePlanLineSchema, type LocaleValue } from '@raseed/shared';
+import { Link, useSearchParams } from 'react-router-dom';
+import { createPlanLineSchema, formatPercent, formatQty, formatQtyUnit, Role, updatePlanLineSchema, type LocaleValue } from '@raseed/shared';
 import { useApi, type Item, type PlanVsActualRow, type Project, type ProjectLists } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
@@ -11,6 +11,7 @@ import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { ItemPicker } from '../components/ItemPicker';
 import { IssueFields, NO_TAGS, type TagField, type Tags } from '../components/movement-fields/IssueFields';
 import { Alert } from '../components/ui/Alert';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -19,7 +20,8 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { SelectField } from '../components/ui/SelectField';
-import { TABLE, TABLE_WRAP, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
+import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
+import { TableWrap } from '../components/ui/TableWrap';
 import { westernDigits } from '../components/westernDigits';
 
 const PLAN_TAGS: readonly TagField[] = ['block', 'element'];
@@ -241,14 +243,28 @@ export function Plan() {
   useEffect(() => { void load(); }, [load]);
 
   if (!session) return null;
+  // The first fetch is in flight: the list says so, and its region is busy (an error ends it too).
+  // Rows are asked for only once a project is chosen; with none chosen nothing is in flight.
+  const loading = loadError === null && (projects === null || (projectId !== '' && rows === null));
 
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <main id="main" aria-busy={loading || undefined} className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <PageHeader title={t('plan:title')} subtitle={t('plan:intro')} />
         {canEdit && <ReadOnlyReason />}
 
-        {projects && projects.length === 0 && <Card><EmptyState title={t('plan:noProjects')} /></Card>}
+        {projects && projects.length === 0 && (
+          <Card>
+            {/* Only management adds projects (Projects.tsx canAdd). */}
+            <EmptyState
+              title={t('plan:noProjects')}
+              body={t(session.user.role === Role.MANAGEMENT ? 'plan:noProjectsNext' : 'plan:noProjectsAsk')}
+              action={session.user.role === Role.MANAGEMENT && (
+                <Link to="/settings/projects" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline hover:text-brand-800">{t('plan:addProject')}</Link>
+              )}
+            />
+          </Card>
+        )}
         {projects && projects.length > 1 && (
           <SelectField id="plan-project" label={t('plan:project')} className="min-h-11" value={projectId} onChange={(event) => { setRows(null); setLoadError(null); setProjectId(event.target.value); }}>
             <option value="">{t('plan:projectPlaceholder')}</option>
@@ -263,11 +279,14 @@ export function Plan() {
           </div>
         )}
 
-        {rows && rows.length === 0 && <Card><EmptyState title={t('plan:empty')} /></Card>}
+        {loading && <LoadingStatus />}
+        {/* A stores manager's add-line form sits below the table, so the copy points there rather than repeating it. */}
+        {rows && rows.length === 0 && <Card><EmptyState title={t('plan:empty')} body={t(canEdit ? 'plan:emptyNext' : 'plan:emptyAsk')} /></Card>}
         {rows && rows.length > 0 && (
           <Card className="!p-0">
-            <div className={TABLE_WRAP}>
+            <TableWrap label={t('plan:title')}>
               <table className={TABLE}>
+                <caption className="sr-only">{t('plan:title')}</caption>
                 <thead>
                   <tr>
                     <th scope="col" className={TH}>{t('plan:item')}</th>
@@ -296,18 +315,18 @@ export function Plan() {
                       </th>
                       <td className={`${TD} align-top`}>{row.block ? <bdi>{row.block}</bdi> : t('plan:any')}</td>
                       <td className={`${TD} align-top`}>{row.element ? <bdi>{row.element}</bdi> : t('plan:any')}</td>
-                      <td className={`${TD_NUM} align-top`}>{formatQty(row.planned, locale)} <bdi>{row.item.unit}</bdi></td>
+                      <td className={`${TD_NUM} align-top`}>{formatQtyUnit(row.planned, row.item.unit, locale)}</td>
                       <td className={`${TD_NUM} align-top`}>{formatQty(row.issued, locale)}</td>
                       <td className={`${TD_NUM} align-top`}>{formatQty(row.returned, locale)}</td>
                       <td className={`${TD_NUM} align-top`}>{formatQty(row.actual, locale)}</td>
                       <td className={`${TD_NUM} align-top`}>{formatQty(row.remaining, locale)}</td>
-                      <td className={`${TD_NUM} align-top`}>{t('plan:percent', { value: formatQty(row.pctUsed, locale) })}</td>
+                      <td className={`${TD_NUM} align-top`}>{formatPercent(row.pctUsed, locale)}</td>
                       {canEdit && <td className={`${TD} align-top`}><LineActions row={row} onChanged={load} /></td>}
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableWrap>
           </Card>
         )}
 

@@ -10,7 +10,8 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
-import { TABLE, TABLE_WRAP, TD, TH } from '../components/ui/table';
+import { TABLE, TD, TH } from '../components/ui/table';
+import { TableWrap } from '../components/ui/TableWrap';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 
@@ -74,10 +75,11 @@ export function AuditLog() {
     });
 
   const td = `${TD} align-top`;
+  const filtered = entity.trim() !== '' || from !== '' || to !== '';
 
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-5xl space-y-5 p-4 sm:p-6">
+      <main id="main" className="mx-auto w-full max-w-5xl space-y-5 p-4 sm:p-6">
         <PageHeader title={t('settings:audit.title')} />
 
         <Card className="grid gap-3 sm:grid-cols-3">
@@ -98,10 +100,23 @@ export function AuditLog() {
             <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
           </div>
         )}
-        {rows && rows.length === 0 && !error && <Card><EmptyState title={t('settings:audit.empty')} /></Card>}
+        {rows && rows.length === 0 && !error && (
+          <Card>
+            <EmptyState
+              title={t('settings:audit.empty')}
+              body={t(filtered ? 'settings:audit.emptyFiltered' : 'settings:audit.emptyAll')}
+              action={filtered && (
+                <Button variant="ghost" className="min-h-11" onClick={() => { setEntity(''); setFrom(''); setTo(''); }}>
+                  {t('settings:audit.clearFilters')}
+                </Button>
+              )}
+            />
+          </Card>
+        )}
         {rows && rows.length > 0 && (
-          <div className={`${TABLE_WRAP} rounded-card border border-slate-200 bg-white shadow-card`}>
+          <TableWrap label={t('settings:audit.title')} className="rounded-card border border-slate-200 bg-white shadow-card">
             <table className={TABLE}>
+              <caption className="sr-only">{t('settings:audit.title')}</caption>
               <thead className="bg-slate-50">
                 <tr>
                   <th scope="col" className={TH}>{t('settings:audit.col.time')}</th>
@@ -156,7 +171,7 @@ export function AuditLog() {
                 })}
               </tbody>
             </table>
-          </div>
+          </TableWrap>
         )}
         {cursor && (
           <Button

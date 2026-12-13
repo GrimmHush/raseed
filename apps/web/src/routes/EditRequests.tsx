@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { dayInZone, dec, EditRequestStatus, formatMoney, formatQty, Role, type LocaleValue } from '@raseed/shared';
+import { Link } from 'react-router-dom';
+import { dayInZone, dec, EditRequestStatus, formatMoney, formatQty, formatQtyUnit, Role, type LocaleValue } from '@raseed/shared';
 import { useApi, type EditRequestMovement, type EditRequestView, type Item } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
@@ -15,7 +16,9 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
-import { TABLE, TABLE_WRAP, TD, TH } from '../components/ui/table';
+import { TABLE, TD, TH } from '../components/ui/table';
+import { TableWrap } from '../components/ui/TableWrap';
+import { EDIT_REQUESTS_CHANGED } from './editRequestsChanged';
 
 const DASH = '—';
 
@@ -29,8 +32,6 @@ function ProjectLine({ request }: { request: EditRequestView }) {
   );
 }
 
-/** Told to the nav so its pending badge follows a decision without a reload. */
-export const EDIT_REQUESTS_CHANGED = 'raseed:edit-requests-changed';
 
 const same = (a: string | null | undefined, b: string | null | undefined): boolean => {
   if (a == null || b == null) return a == b;
@@ -86,8 +87,9 @@ function Comparison({ request, locale }: { request: EditRequestView; locale: Loc
   const rows = compare(movement, proposed, locale, (d) => t(`editRequests.direction.${d}`, { defaultValue: d }), timeZone);
   const td = `${TD} text-start tabular-nums`;
   return (
-    <div className={TABLE_WRAP}>
+    <TableWrap label={t('editRequests.comparison')}>
       <table className={TABLE}>
+        <caption className="sr-only">{t('editRequests.comparison')}</caption>
         <thead>
           <tr>
             <th scope="col" className={TH}>{t('editRequests.field')}</th>
@@ -111,7 +113,7 @@ function Comparison({ request, locale }: { request: EditRequestView; locale: Loc
           ))}
         </tbody>
       </table>
-    </div>
+    </TableWrap>
   );
 }
 
@@ -177,8 +179,7 @@ function ProposedIssueSummary({ request, locale, proposedItem }: { request: Edit
       )}
       <ProjectLine request={request} />
       <p className="text-sm text-ink-muted">
-        {qty === null ? DASH : formatQty(qty, locale)}
-        {item && <> <bdi>{item.unit}</bdi></>} · {day ?? DASH}
+        {qty === null ? DASH : item ? formatQtyUnit(qty, item.unit, locale) : formatQty(qty, locale)} · {day ?? DASH}
         {tags.map((tag) => (
           <span key={tag}> · <bdi>{tag}</bdi></span>
         ))}
@@ -353,7 +354,11 @@ export function EditRequests() {
 
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <main id="main" className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+        {/* Reached from an alert or the menu: back is home, each role's own (D-100). */}
+        <Link to="/" className="flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 hover:underline">
+          {t('common:nav.backHome')}
+        </Link>
         <PageHeader title={t('movements:editRequests.title')} subtitle={t(isManager ? 'movements:editRequests.managerHint' : 'movements:editRequests.ownHint')} />
         <ReadOnlyReason />
         {error && (
@@ -362,7 +367,20 @@ export function EditRequests() {
             <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
           </div>
         )}
-        {items && items.length === 0 && <Card><EmptyState title={t(isManager ? 'movements:editRequests.emptyQueue' : 'movements:editRequests.emptyOwn')} /></Card>}
+        {items && items.length === 0 && (
+          <Card>
+            {isManager ? (
+              <EmptyState title={t('movements:editRequests.emptyQueue')} body={t('movements:editRequests.emptyQueueNext')} />
+            ) : (
+              // A change is asked for from the movement's row on its item card, so the catalog is the way there.
+              <EmptyState
+                title={t('movements:editRequests.emptyOwn')}
+                body={t('movements:editRequests.emptyOwnNext')}
+                action={<Link to="/items" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline hover:text-brand-800">{t('movements:editRequests.openCatalog')}</Link>}
+              />
+            )}
+          </Card>
+        )}
         {items && items.length > 0 && (
           <ul className="space-y-4">
             {items.map((request) =>

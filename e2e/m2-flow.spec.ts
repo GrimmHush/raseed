@@ -1,12 +1,14 @@
 import { createRequire } from 'node:module';
 import { request, type APIRequestContext, type Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
+import { homeHeading } from './helpers/home.ts';
 import arAuth from '../apps/web/src/locales/ar/auth.json' with { type: 'json' };
 import arCommon from '../apps/web/src/locales/ar/common.json' with { type: 'json' };
 import arMovements from '../apps/web/src/locales/ar/movements.json' with { type: 'json' };
 import arTransfers from '../apps/web/src/locales/ar/transfers.json' with { type: 'json' };
 import { databaseNameFromUrl } from './assert-test-database.ts';
 import { settleTemporaryPassword } from './temporary-password.ts';
+import { qtyUnit } from './helpers/qty-unit.ts';
 
 // The price label names the company currency (M8, R7); a new company's is KES.
 const PRICE_LABEL = arMovements.entry.price.replace('{{currency}}', arCommon.currency.KES);
@@ -150,7 +152,8 @@ async function signIn(page: Page, who: Credentials): Promise<void> {
   await page.getByLabel(arAuth.login.identifier, { exact: true }).fill(who.email);
   await page.getByLabel(arAuth.login.password, { exact: true }).fill(who.password);
   await page.getByRole('button', { name: arAuth.login.submit }).click();
-  await expect(page.getByRole('heading', { name: arCommon.dashboard.title })).toBeVisible();
+  // D-100: each role's own home (a storekeeper's is Record).
+  await expect(homeHeading(page)).toBeVisible();
 }
 
 async function signOut(page: Page): Promise<void> {
@@ -162,18 +165,18 @@ async function signOut(page: Page): Promise<void> {
 async function pickItem(page: Page): Promise<void> {
   await page.getByLabel(arMovements.picker.label, { exact: true }).fill(ITEM_CODE);
   await page
-    .getByRole('list', { name: arMovements.picker.results })
-    .getByRole('button', { name: ITEM_CODE })
+    .getByRole('listbox', { name: arMovements.picker.results })
+    .getByRole('option', { name: ITEM_CODE })
     .click();
 }
 
 /** One movement through the entry screen; returns the id the server gave it. */
 async function enterMovement(page: Page, entry: { type: string; qty: string; price?: string }): Promise<string> {
   await page.goto('/movements/new');
-  await page.getByLabel(arMovements.entry.type, { exact: true }).selectOption({ label: entry.type });
+  await page.getByRole('radio', { name: entry.type, exact: true }).click();
   // A storekeeper's only project is her home project, so the project select has already chosen it.
   await pickItem(page);
-  await page.getByLabel(arMovements.entry.qty, { exact: true }).fill(entry.qty);
+  await page.getByLabel(new RegExp(`^${arMovements.entry.qty}`)).fill(entry.qty);
   if (entry.price !== undefined) await page.getByLabel(PRICE_LABEL, { exact: true }).fill(entry.price);
   const created = page.waitForResponse(
     (r) => /\/api\/movements\/(receipt|issue)$/.test(r.url()) && r.request().method() === 'POST',
@@ -219,13 +222,15 @@ test.describe.serial('M2: transfers and approved corrections, in Arabic', () => 
       await enterMovement(page, { type: arMovements.types.RECEIPT, qty: '100', price: '50' });
 
       await page.getByRole('link', { name: arCommon.nav.transfers }).click();
-      await page.getByRole('link', { name: arTransfers.newTransfer }).click();
+      // The page header's action: an empty list repeats it in its empty state (M12 Task 10), and whether that
+      // has rendered yet depends on the list read, so the header is the one that is always there.
+      await page.getByRole('main').locator('header').getByRole('link', { name: arTransfers.newTransfer }).click();
       // The destinations come from GET /transfers/destinations: a storekeeper's own project list holds only A.
       const destination = page.getByLabel(arTransfers.new.destination, { exact: true });
       await expect(destination.locator('option', { hasText: PROJECT_B })).toHaveCount(1);
       await destination.selectOption({ label: PROJECT_B });
       await pickItem(page);
-      await expect(page.getByText(interpolate(arTransfers.new.available, { qty: '100', name: UNIT }))).toBeVisible();
+      await expect(page.getByText(interpolate(arTransfers.new.available, { qty: qtyUnit('100', UNIT) }))).toBeVisible();
       await page.getByLabel(arTransfers.new.qty, { exact: true }).fill('40');
 
       const dispatched = page.waitForResponse((r) => /\/api\/transfers$/.test(r.url()) && r.request().method() === 'POST');
@@ -260,7 +265,7 @@ test.describe.serial('M2: transfers and approved corrections, in Arabic', () => 
       // Item, sent, received, short, short value.
       const cells = shortRow.getByRole('cell');
       await expect(cells.nth(2)).toContainText('35');
-      await expect(cells.nth(3)).toHaveText(`5 ${UNIT}`);
+      await expect(cells.nth(3)).toHaveText(qtyUnit('5', UNIT));
       await expect(cells.nth(4)).toHaveText('250.00');
       await expect(page.getByText(shortBadge, { exact: true })).toBeVisible();
       await signOut(page);
@@ -307,7 +312,7 @@ test.describe.serial('M2: transfers and approved corrections, in Arabic', () => 
 
       await issue.getByRole('link', { name: arMovements.card.rowActions.requestEdit, exact: true }).click();
       await expect(page.getByRole('heading', { name: arMovements.entry.mode.requestTitle })).toBeVisible();
-      const qty = page.getByLabel(arMovements.entry.qty, { exact: true });
+      const qty = page.getByLabel(new RegExp(`^${arMovements.entry.qty}`));
       await expect(qty).toHaveValue('10');
       await qty.fill('8');
       await page.getByLabel(arMovements.entry.mode.changeReason, { exact: true }).fill(CHANGE_REASON);

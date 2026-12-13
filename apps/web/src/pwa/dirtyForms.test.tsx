@@ -67,7 +67,7 @@ describe('the update banner over the real forms', () => {
     await seedReference();
     await seedSnapshot('STOREKEEPER');
     mount('/movements/new', <MovementEntry />, '/movements/new');
-    fireEvent.change(await screen.findByLabelText('Quantity'), { target: { value: '4' } });
+    fireEvent.change(await screen.findByLabelText(/^Quantity/), { target: { value: '4' } });
     await reloadAndExpectAsk();
   });
 

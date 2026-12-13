@@ -23,10 +23,22 @@
     "cost": "Unit cost ({{currency}})",
     "expiry": "Expiry date",
     "expiryHint": "Optional. Leave blank if this delivery has no expiry date.",
-    "available": "Available: {{qty}} {{name}}",
-    "overIssue": "This is more than the {{qty}} {{name}} available here. The server checks again when you record it.",
+    "available": "Available: {{qty}}",
+    "overIssue": "This is more than the {{qty}} available here. The server checks again when you record it.",
     "submit": "Record movement",
     "saved": "Movement recorded.",
+    "qtyWithUnit": "Quantity ({{name}})",
+    "backdated": "This day is before today, so the movement will be recorded as back-dated.",
+    "confirm": {
+      "type": "Type: {{type}}",
+      "item": "Item: {{name}}",
+      "qty": "Quantity: {{qty}}",
+      "balance": "New balance: {{qty}}",
+      "recordAnother": "Record another",
+      "openCard": "Open item card",
+      "announce": "Recorded: {{type}}, {{qty}} of {{code}}.",
+      "announceBalance": "Recorded: {{type}}, {{qty}} of {{code}}. New balance {{balance}}."
+    },
     "errors": {
       "item": "Choose an item.",
       "project": "Choose a project.",
@@ -62,7 +74,7 @@
     "source": {
       "label": "Returning from",
       "none": "Not from a specific issue",
-      "returnable": "Returnable from this issue: {{qty}} {{name}}",
+      "returnable": "Returnable from this issue: {{qty}}",
       "notListed": "Original issue (not in the current list)"
     },
     "direction": "Direction",
@@ -101,7 +113,10 @@
     "more": "Showing the first matches. Type more to narrow them down.",
     "change": "Change item",
     "selected": "Item",
-    "inactive": "Inactive"
+    "inactive": "Inactive",
+    "recent": "Recent items",
+    "count_one": "{{count}} item found",
+    "count_other": "{{count}} items found"
   },
   "card": {
     "pdf": "PDF",
@@ -161,6 +176,9 @@
     "ownHint": "Changes you have asked a manager to make.",
     "emptyQueue": "No requests are waiting.",
     "emptyOwn": "You have not made any requests.",
+    "emptyQueueNext": "When a storekeeper asks to change a movement, the request appears here for you to approve or reject.",
+    "emptyOwnNext": "To ask for a change, open the item's card and choose Request change on the movement.",
+    "openCatalog": "Open the catalog",
     "requestedBy": "Requested by",
     "kindVoid": "Void",
     "kindCorrect": "Correction",
@@ -171,6 +189,7 @@
     "voidProposal": "Void this movement.",
     "field": "Field",
     "original": "Original",
+    "comparison": "Original and proposed values",
     "proposed": "Proposed",
     "fields": { "qty": "Quantity", "unitPrice": "Unit price", "date": "Date", "direction": "Direction" },
     "direction": { "IN": "In", "OUT": "Out" },

@@ -16,13 +16,13 @@ export function NeedsConnection() {
   const canRecord = !!session && MOVEMENT_ROLES.includes(session.user.role);
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-5xl space-y-4 p-4 sm:p-6">
+      <main id="main" className="mx-auto w-full max-w-5xl space-y-4 p-4 sm:p-6">
         <PageHeader title={t('needsConnection.title')} />
         <Card className="space-y-4">
           <p className="text-ink-muted">{t('needsConnection.body')}</p>
           <div className="flex flex-wrap gap-3">
             {canRecord && (
-              <Link to="/movements/new" className="rounded-lg bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-600">
+              <Link to="/movements/new" className="rounded-lg bg-brand-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-800">
                 {t('needsConnection.recordMovement')}
               </Link>
             )}
