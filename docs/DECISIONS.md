@@ -7,6 +7,216 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-105 — Indexes go in a plain migration at pilot size, and only those the EXPLAIN run justifies (M13)
+
+**Date:** 2026-12-13
+**Status:** Decided (Ruling M13-c, with rulings T3-a and T3-b made in Task 3). Built on `m13-checklists-04-07`
+(`6532a18`). Migration `20261213100000_m13_indexes`.
+
+**Context.** `docs/OPERATIONS.md` §4 says a new index on a large table (`movements`, `audit_logs`) is created by hand with
+`CREATE INDEX CONCURRENTLY`, outside a transaction, and that a measured need comes first. Production is pilot-sized (a few
+thousand movements), where a plain `CREATE INDEX` takes well under a second. Task 2 (`1369e60`) built a large-tenant
+fixture (2,000 items, 10 projects, about 51,000 movements) and captured `EXPLAIN (ANALYZE, BUFFERS)` for the top queries as
+`raseed_app`.
+
+**Decision.**
+- **A normal Prisma migration, with `CREATE INDEX IF NOT EXISTS`** (Ruling M13-c). It adds three `movements` indexes:
+  - `movements_companyId_createdById_idx` on `("companyId", "createdById")`, and `movements_companyId_editRequestId_idx`
+    on `("companyId", "editRequestId")`. Both are foreign keys with no index, added regardless of the plans, so deleting a
+    user or an edit request does not scan `movements`. The FKs are composite, so `companyId` leads.
+  - `movements_companyId_occurredAt_issue_idx` on `("companyId", "occurredAt") WHERE "type" = 'ISSUE' AND NOT "voided"`.
+    It is partial, so it lives in SQL only: Prisma cannot model it, and `prisma migrate diff` shows no drift (checked
+    against a shadow database and against `raseed_test`, as for `edit_requests_one_pending`).
+- **The ISSUE partial index rests on a rolled-back, synthetic, history-shaped experiment, not on the fixture** (Ruling
+  T3-a).
+  - On the fixture the planner still chooses the Seq Scan after the index exists (issued-by-item 12.84 ms before, 12.90
+    after; consumption 62.38 and 67.58; sync-reference-09 44.61 and 46.92), because every ISSUE sits inside the 30-day
+    window and one tenant holds nearly every row, so the filter matches about half the table.
+  - The experiment: on `raseed_test`, as `raseed_app` with the tenant GUC set, inside a transaction that was rolled back, 95%
+    of the large tenant's movements were moved back 31 to 730 days and the table was analysed, so the 30-day window was
+    about 5% of the tenant's history. Without the index each of the three queries read the whole table and removed 48,597
+    to 50,204 rows. With it, all three used the partial index and removed nothing (execution 7.70 to 7.28 ms, 18.09 to
+    16.35 ms, 9.82 to 6.81 ms). The files are in `out/perf/m13/task3-history-shaped/` (git-ignored).
+  - The data is synthetic. It models a tenant with a year or two of history and a 30-day movers window, which is what
+    production will be; it is not production data.
+- **Rejected, with the reason** (the rule was: a captured plan with a Seq Scan, or a filter over 1,000 rows, that the index
+  removes):
+  - `movements (companyId, itemId)`: no captured query filters by item without a project; the replay index serves them.
+  - `item_balances (companyId, itemId)`: the Seq Scans read the tenant's 2,000 rows on purpose, with no filter.
+  - `movements (companyId, projectId) WHERE pricePending AND NOT voided`: dashboard-12 and dashboard-15 already use the
+    existing `(companyId, projectId, pricePending)` index and return no rows.
+  - `transfers (companyId, …) WHERE status = 'DISPATCHED'`: the fixture has no transfers, so no plan can justify it.
+- **Recorded, not indexed** (Ruling T3-b): the `alerts-expiry` Seq Scan on `movements` (49,804 rows removed, about 20 ms)
+  and the RETURN_FROM_SITE branch of `consumption` (51,206 removed, no returns in the fixture). Both are milliseconds with
+  no budget pressure.
+
+**Consequences.**
+- **The indexes are not free to write.** Each movement insert now maintains up to three more indexes (the partial one only
+  for ISSUE rows). Save p95 went from 62 ms to 89 ms between the Task 2 and Task 3 runs. The machine was shared with
+  other agents, so that is inside the noise, but the run cannot show that the cost is zero, and this entry does not claim
+  it. Both numbers are far under the 500 ms budget.
+- **`OPERATIONS.md` §4 stays the rule once `movements` is large.** M13 was a pilot-size exception; past it, the
+  `CONCURRENTLY` steps apply again (the section now says so).
+- **Revisit when a tenant passes about 100,000 movements:** the two Seq Scans above, and a transfers fixture for the
+  DISPATCHED candidate.
+- **Cost if wrong:** one unused partial index and its write overhead on ISSUE inserts. Dropping it is three lines (the
+  third statement in the migration and the comment in `schema.prisma`); the two FK indexes stand on their own. A brief
+  write block on `movements` during the deploy, well under a second at pilot size.
+
+---
+
+## D-104 — The install prompt: after the first successful write, every tenant role, a banner that stays dismissed for 30 days (M13)
+
+**Date:** 2026-12-13
+**Status:** Decided by the owner (Ruling P-1, 2026-12-13), with rulings T8-a and T8-b. Built on `m13-checklists-04-07`
+(`0d8ccd5`, fix `581659f`).
+
+**Context.** Raseed had no Android install prompt and no iOS install guide (audit gap 25). A storekeeper who opens the app in a
+browser tab loses the home-screen icon, the standalone window and the better storage durability. Checklist 05 asks for a
+custom prompt "at a sensible moment, not on first load", and an iOS guide in both languages. The plan's recommendation
+(Ruling M13-g) was put to the owner, because who sees it is a product call.
+
+**Decision.**
+- **The owner's choice: offered to every signed-in tenant role, after the first successful save, as a dismissible banner,
+  remembered for 30 days per device, and never on the platform screens.** (The owner answered "as recommended".)
+- **Ruling T8-b: any successful write engages the prompt, for every role.** The first hook (an online movement save and the
+  first sync that applies commands) would never fire for an ACCOUNTANT or a MANAGEMENT user whose first writes are not
+  movements. `apiFetch` (`apps/web/src/api/client.ts`) now marks the session engaged on any 2xx POST, PUT, PATCH or
+  DELETE, except under `/auth`, `/sync` and `/platform`. `/sync` keeps its own hook in `OfflineProvider`, which fires
+  only after a run that applied commands. A failed write, a network failure and a GET do not count.
+- **`installStore`** (`apps/web/src/pwa/installStore.ts`, the `useSyncExternalStore` pattern of `updateStore`) captures
+  `beforeinstallprompt` early (`main.tsx`), and exposes `markEngaged`, `clearEngaged`, `dismiss(now)` and `prompt()`. The
+  dismissal is `localStorage` `raseed.installDismissedAt`, per device, and survives sign-out. Never shown in standalone mode.
+- **iOS Safari (not standalone)** gets the same banner, whose button opens a two-step guide dialog (Share, then "Add to Home
+  Screen"), text only, in both languages. iOS is detected from the user agent.
+- **Ruling T8-a: the update banner wins.** While an update is pending, the install banner is hidden.
+- **Sign-out clears the in-memory engagement** (`clearSessionData` calls `clearEngaged`, added by the implementer beyond the
+  brief), so the next user on the page needs a save of their own. The 30-day dismissal is kept.
+
+**Consequences.**
+- **A read-only user who never writes never sees the prompt.** A MANAGEMENT or ACCOUNTANT user who only reads reports is
+  never engaged. Surfaced to the owner (see `docs/M13-CLOSEOUT.md`, "Owed to you"); the cost of changing it is a second
+  trigger, for example a number of visits.
+- **Clearing the engagement at sign-out** means a shared device shows the prompt again only after the next user's first
+  write. The owner may prefer to keep it for the page's lifetime.
+- **Real devices decide the rest:** the Android prompt and the iOS guide are unit-tested with synthetic events only. A real
+  `beforeinstallprompt`, and Safari's real Share sheet, are owner checks.
+- Non-Safari browsers on iOS see the Safari wording (UA detection), a known minor.
+- **Cost if wrong:** a nag for desktop users who never wanted it, or a prompt after an approval rather than a stock save.
+  Each is one constant or one predicate.
+
+---
+
+## D-103 — The client level is advisory: a breaking API change asks old clients to update, and never refuses a request (M13)
+
+**Date:** 2026-12-13
+**Status:** Decided (Ruling M13-e, with ruling T6-a). Built on `m13-checklists-04-07` (`b1ba505`, fix `872a9c0`).
+
+**Context.** The service worker serves the old web build until the user accepts an update. After a breaking API change an
+old client can keep talking to the new API for days (checklist 05, "old service worker does not serve stale code after a
+breaking API change"). A hard cut-off would be wrong here: an old offline client may hold queued commands, and the outbox
+is never dropped (D-044).
+
+**Decision.**
+- `CLIENT_LEVEL` (`packages/shared/src/client-level.ts`, now 1) is the level of the web build. The API sends
+  `X-Raseed-Min-Client: <int>` on every response, from `MIN_CLIENT_LEVEL` (default `CLIENT_LEVEL`, validated in
+  `env.ts`), and CORS exposes the header.
+- `apiFetch` compares it with the build's own `CLIENT_LEVEL`. A higher minimum calls `updateStore.requireUpdate()` once,
+  which asks the service worker for an update and shows the update banner with `common:update.required`. The dirty-form
+  guard still applies, so an update never interrupts a form. **Advisory: the request still resolves normally.** The server's
+  own validation still rejects commands it cannot read, as sync issues.
+- **Ruling T6-a:** if the update is required and no waiting worker exists, Reload runs the dirty-form guard and then
+  `window.location.reload()`. A full reload with no new worker is harmless; it fetches the latest `index.html`.
+- **The rule for later milestones:** bump `CLIENT_LEVEL` only with a breaking API change, and raise `MIN_CLIENT_LEVEL` on the
+  API only after that web release is live (`docs/DEPLOY-RAILWAY.md`, variables).
+
+**Consequences.**
+- A truly incompatible old client keeps sending until the user reloads.
+- Dismissing the banner suppresses the prompt until the next page load; it reappears on the next response after a reload.
+  A reload with no new worker installed reloads the old bundle.
+- The latch is module-level, so the client test depends on test order (a reset helper is a known minor).
+- No real service worker was driven in a browser test; the owner's "ship a test update" check covers it.
+- **Cost if wrong:** an incompatible old client keeps failing until the user reloads. The alternative (refusing requests)
+  could strand an outbox, which D-044 forbids.
+
+---
+
+## D-102 — The browser floor: Chrome and Edge 92, Safari and iOS 15.4, Firefox 90, Samsung Internet 16 (M13)
+
+**Date:** 2026-12-13
+**Status:** Decided by the owner on 2026-12-13 (Ruling M13-d; Ruling R34 deferred it to checklist 05). Built on
+`m13-checklists-04-07` (`b00382e`, fix `e2073d6`).
+
+**Context.** The web app uses `Object.hasOwn` (`MovementTypeBadge.tsx`, `Transfers.tsx`; Ruling R34 accepted it after M12). There was no
+`build.target` and no `browserslist`, so the floor was implicit. The plan calls the floor below "the `Object.hasOwn`
+floor".
+
+**Decision.**
+- **The floor is Chrome/Edge 92, Safari and iOS 15.4, Firefox 90, Samsung Internet 16.** `apps/web/package.json` carries
+  `browserslist`: `chrome >= 92`, `edge >= 92`, `firefox >= 90`, `safari >= 15.4`, `ios_saf >= 15.4`, `samsung >= 16`.
+  `apps/web/vite.config.ts` sets `build.target` to `['chrome92', 'edge92', 'firefox90', 'safari15.4', 'ios15.4']`, pinned
+  by `apps/web/src/pwa/pwaConfig.test.ts`. esbuild does not polyfill, so the target declares the floor and does not make
+  an older browser work.
+- The same task made the floor honest in the shell: `min-h-dvh` instead of `min-h-screen` (a source scan bans `h-screen`,
+  `100vh`, `100svh` and `100lvh`), the safe-area inset on the top-edge elements only, `cleanupOutdatedCaches` set
+  explicitly (D-047 still forbids `runtimeCaching`), the `apple-mobile-web-app-*` meta tags, two manifest shortcuts
+  (Record movement `/movements/new`, Incoming transfers `/transfers?tab=incoming`), and a devices line on the landing
+  page ("Works on computer and phone, from any browser").
+- **Ruling T4-a:** the plan's check found that `Transfers.tsx` read no `tab` parameter, so the incoming-transfers shortcut
+  needed one. It now opens the Incoming tab when `?tab=incoming` is present.
+
+**Consequences.**
+- **iPhones stuck on iOS 15.0 to 15.3 get a broken app,** about 0.1% of iOS today.
+- **Check the Chrome and Firefox numbers against a compatibility table.** From memory of MDN, `Object.hasOwn` first
+  shipped in Chrome and Edge 93 and Firefox 92, one version above the owner-approved floor in each; Safari and iOS 15.4 is
+  exact. The plan did not record a source for 92 and 90. If that is right, the floor is one version generous for those two
+  engines, which changes nothing in the build and can be tightened with the same one-line edits.
+- Shortcut names are English only: a static manifest has one language. Known limit.
+- The manifest `lang` and `dir` stay `en` and `ltr` for the same reason.
+- **Cost if wrong:** raising or lowering the floor is one `build.target` line, one `browserslist` entry and one test.
+
+---
+
+## D-101 — A per-transaction statement timeout, role backstops, and a cancelled statement stays a 500 (M13)
+
+**Date:** 2026-12-13
+**Status:** Decided (Rulings M13-a and M13-b). Built on `m13-checklists-04-07` (`8143635`, fix `5c8f001`). **The production
+role step is the owner's and has not been run.**
+
+**Context.** No `statement_timeout` existed anywhere (audit gap 21). Prisma's interactive-transaction timeout is
+client-side only: the caller gives up, but a running statement is not cancelled on the server. Long legitimate
+transactions exist: an import upload (60 s) and commit (120 s, D-039), a sync command (15 s), the platform export (120 s).
+
+**Decision.**
+- **The timeout is per transaction, from `runInTenant`'s own `timeoutMs`** (Ruling M13-a). `runInTenant` runs one
+  statement, `set_config('app.current_company_id', …, true)` and `set_config('statement_timeout', statementTimeoutFor(timeoutMs),
+  true)`, so the import commit gets 120 s and a default transaction 15 s with no extra configuration. It is
+  transaction-local, so it never leaks to the next transaction on the same connection (tested with a pinned backend).
+- **Role defaults are a backstop:** `raseed_app` 30 s, `raseed_auth` 10 s, `raseed_platform` 120 s, and
+  `idle_in_transaction_session_timeout = '60s'` on all three. They are in `docker/init-db.sql`,
+  `docker/provision-roles.sql` (idempotent) and both CI role steps. A migration cannot set them: `raseed_owner` is
+  NOCREATEROLE. **Production gets them from the owner**, as `postgres`, with the SQL in `docs/DEPLOY-RAILWAY.md` §2,
+  plus the optional `ALTER DATABASE … SET log_min_duration_statement = '500ms'`.
+- **No `lock_timeout`.** A save that waits behind an import on the same item must not start failing.
+- **A cancelled statement (SQLSTATE 57014) stays a reported 500 INTERNAL** (Ruling M13-b): a server fault, not a client
+  error, so no new error code and no new text. Error codes stay append-only.
+- No transaction over 120 s was found: the longest are the import commit and the platform export, both 120 s through
+  `runInTenant`; `pilot:load` is HTTP only.
+- The same commit sets `Cache-Control: no-store` on every API response unless a handler set its own, and turns ETag off
+  (checklist 04, "no-store on authenticated API responses"), and batches `planVsActual` into one actuals query.
+
+**Consequences.**
+- **Until the owner applies the role step, a runaway query outside `runInTenant` on production runs unbounded.** Inside
+  `runInTenant` the per-transaction timeout already applies.
+- Prisma's own timer, at the same `timeoutMs` and started earlier, rejects the caller first with "Transaction already
+  closed". The server-side cancel still matters: it frees the backend. The test therefore asserts a bounded caller time (5 s
+  against a 30 s sleep) and no leftover backend, and fails with the `set_config` removed.
+- Users see the generic error text on a timeout.
+- **Cost if wrong:** a timeout that is too short for a legitimate job shows as a generic 500. The per-route value
+  (`@TenantTransactionTimeout`) is the lever, and it moves the statement timeout with it.
+
+---
+
 ## D-100 — Each role opens on its own home screen (M12)
 
 **Date:** 2026-12-12
