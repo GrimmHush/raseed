@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { loginSchema } from '@raseed/shared';
-import { ApiError, NETWORK_ERROR } from '../api/client';
+import { ApiError, NETWORK_ERROR, isGatewayError } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AuthScreen } from '../components/AuthScreen';
@@ -48,7 +48,8 @@ export function Login() {
       void navigate('/', { replace: true }); // BrowserRouter: sync at runtime, typed void | Promise<void>
     } catch (error) {
       setFormError(forError(error));
-      setUnreachable(error instanceof ApiError && error.code === NETWORK_ERROR);
+      // Final review I3: a proxy's 502/503/504 is the API not being there, as NETWORK is the network not being there.
+      setUnreachable((error instanceof ApiError && error.code === NETWORK_ERROR) || isGatewayError(error));
     }
   }
 

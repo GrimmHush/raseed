@@ -3,7 +3,9 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initI18n, setLocale } from '../i18n';
 import { NeedsConnection } from '../routes/NeedsConnection';
-import { seedSnapshot, sessionReply, unreachable, user, company } from '../test/offlineFixtures';
+import { readSnapshot } from '../offline/session';
+import { seedReference, seedSnapshot, sessionReply, unreachable, user, company } from '../test/offlineFixtures';
+import { db } from '../offline/db';
 import { callsTo, reply, stubApi } from '../test/stubApi';
 import { AuthProvider, PING_CONFIRM_MS, RECHECK_DELAYS_MS, useAuth } from './AuthProvider';
 
@@ -111,6 +113,29 @@ describe('checkConnection: entering offline mode mid-session (fix round 1, I1)',
     expect(mode()).toBe('offline');
   });
 
+  it('a failure sent BEFORE that answer is older evidence: it joins the check without reviving it (final review I4)', async () => {
+    // C goes out before B's answer and fails after it (a half-open socket timing out). Its failure says nothing about
+    // the server after B answered, so the check B called off stays called off, even though ping 2 would fail.
+    let failC!: () => void;
+    const mock = await bootOnline({
+      '/data': fail,
+      '/ok': reply(200, { fine: true }),
+      '/slow': () => new Promise<never>((_, reject) => { failC = () => reject(new TypeError('Failed to fetch')); }),
+      '/health/live': fail,
+    });
+    fire('/data');
+    await settle();
+    expect(callsTo(mock, '/health/live')).toHaveLength(1);
+    fire('/slow');
+    await settle();
+    await act(async () => { await auth!.authedFetch('/ok'); });
+    act(() => { failC(); });
+    await settle();
+    await advance(PING_CONFIRM_MS);
+    expect(mode()).toBe('online');
+    expect(callsTo(mock, '/health/live')).toHaveLength(1);
+  });
+
   it('a refused answer from the API (a 4xx) between the pings cancels too: the API is there', async () => {
     await bootOnline({ '/data': fail, '/nope': reply(404, { code: 'NOT_FOUND' }), '/health/live': fail });
     fire('/data');
@@ -195,6 +220,39 @@ describe('checkConnection: entering offline mode mid-session (fix round 1, I1)',
     expect(mode()).toBe('online');
   });
 
+  it.each([502, 503, 504])('a %i on the refresh of an expired token keeps the session and its cache, and pings (final review M2)', async (status) => {
+    let refreshes = 0;
+    const mock = await bootOnline({
+      '/auth/refresh': () => { refreshes += 1; return refreshes === 1 ? sessionReply('STOREKEEPER') : reply(status, {}); },
+      '/data': reply(401, { code: 'UNAUTHENTICATED' }),
+      '/health/live': reply(200, { status: 'ok' }),
+    });
+    await seedReference();
+    await expect(auth!.authedFetch('/data')).rejects.toMatchObject({ status });
+    await settle();
+    expect(mode()).toBe('online');
+    expect(auth!.notice).toBeNull();
+    expect(await readSnapshot()).not.toBeNull();
+    expect(await db.reference.get('snapshot')).toBeDefined();
+    // A connectivity doubt, decided by the pings like a NETWORK failure.
+    expect(callsTo(mock, '/health/live')).toHaveLength(1);
+  });
+
+  it('a 401 on the refresh of an expired token still signs out and clears the cache (final review M2)', async () => {
+    let refreshes = 0;
+    await bootOnline({
+      '/auth/refresh': () => { refreshes += 1; return refreshes === 1 ? sessionReply('STOREKEEPER') : reply(401, { code: 'UNAUTHENTICATED' }); },
+      '/data': reply(401, { code: 'UNAUTHENTICATED' }),
+    });
+    await seedReference();
+    await expect(auth!.authedFetch('/data')).rejects.toMatchObject({ status: 401 });
+    await settle();
+    expect(mode()).toBe('out');
+    expect(auth!.notice).toBe('UNAUTHENTICATED');
+    expect(await readSnapshot()).toBeNull();
+    expect(await db.reference.get('snapshot')).toBeUndefined();
+  });
+
   it('a 500 does not trigger the ping', async () => {
     const mock = await bootOnline({ '/data': reply(500, { code: 'INTERNAL' }), '/health/live': reply(200, { status: 'ok' }) });
     fire('/data');
@@ -263,6 +321,48 @@ describe('checkConnection: entering offline mode mid-session (fix round 1, I1)',
     const before = pings();
     await advance(RECHECK_DELAYS_MS[0]);
     expect(pings()).toBe(before + 1);
+  });
+});
+
+describe('cold start with the API down behind the proxy (final review I3)', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    auth = null;
+  });
+
+  it.each([502, 503, 504])('a %i on the boot refresh opens offline mode from the snapshot, and re-pings on the backoff', async (status) => {
+    await seedSnapshot('STOREKEEPER');
+    let up = false;
+    const mock = stubApi({
+      '/auth/refresh': () => (up ? sessionReply('STOREKEEPER') : reply(status, {})),
+      '/health/live': () => (up ? reply(200, { status: 'ok' }) : reply(status, {})),
+    });
+    render(<AuthProvider><Probe /></AuthProvider>);
+    await until(() => mode() === 'offline');
+    // The browser is online, so no `online` event will come: the backoff brings it back.
+    up = true;
+    await advance(RECHECK_DELAYS_MS[0]);
+    await until(() => mode() === 'online');
+    expect(callsTo(mock, '/health/live')).toHaveLength(1);
+  });
+
+  it('a 401 on the boot refresh stays signed out and drops the snapshot', async () => {
+    await seedSnapshot('STOREKEEPER');
+    stubApi({ '/auth/refresh': reply(401, { code: 'UNAUTHENTICATED' }) });
+    render(<AuthProvider><Probe /></AuthProvider>);
+    await until(() => auth !== null && !auth.restoring);
+    await settle();
+    expect(mode()).toBe('out');
+    expect(await readSnapshot()).toBeNull();
   });
 });
 

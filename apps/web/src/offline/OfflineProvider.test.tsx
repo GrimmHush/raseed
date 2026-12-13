@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthProvider, PING_CONFIRM_MS, useAuth } from '../auth/AuthProvider';
+import { AuthProvider, PING_CONFIRM_MS, RECHECK_DELAYS_MS, useAuth } from '../auth/AuthProvider';
 import { initI18n } from '../i18n';
 import { callsTo, reply, stubApi } from '../test/stubApi';
 import { resolveDeviceId } from '../auth/deviceId';
@@ -287,7 +287,7 @@ describe('OfflineProvider: honest connectivity (M13-h, Review Focus 2)', () => {
     expect(callsTo(fetch, '/sync/reference')).toHaveLength(1);
   });
 
-  it('while offline, the tick pings and a 200 calls reconnect once', async () => {
+  it('while offline, the tick and the backoff ping, and a 200 calls reconnect once', async () => {
     fakeTimers();
     await saveSnapshot(session as never, resolveDeviceId());
     await settled();
@@ -306,19 +306,24 @@ describe('OfflineProvider: honest connectivity (M13-h, Review Focus 2)', () => {
     expect(refreshes).toBe(1);
     expect(screen.getByTestId('net')).toHaveTextContent('down');
 
-    // The server stays away: the tick pings, nothing else is tried, and the app stays offline.
+    // The server stays away: the pings run, nothing else is tried, and the app stays offline. Final review I3: a
+    // cold start offline with the browser online re-pings on the backoff too (15 s, 30 s, 60 s), beside the tick.
     await act(async () => { await vi.advanceTimersByTimeAsync(SYNC_INTERVAL_MS); });
     await settle();
-    expect(callsTo(fetch, '/health/live')).toHaveLength(1);
+    expect(callsTo(fetch, '/health/live')).toHaveLength(3 + 1);
     expect(refreshes).toBe(1);
     expect(screen.getByTestId('auth')).toHaveTextContent('in:u1:offline');
 
-    // The server answers (the browser never fired `online`): the next tick's ping reconnects, once.
+    // The server answers (the browser never fired `online`): the next ping (the backoff's 5-minute one, before the
+    // tick) reconnects, once; the tick after it finds the app online and does not ping.
     serverUp = true;
-    await act(async () => { await vi.advanceTimersByTimeAsync(SYNC_INTERVAL_MS); });
+    const backoffAt = RECHECK_DELAYS_MS.reduce((sum, delay) => sum + delay, 0);
+    await act(async () => { await vi.advanceTimersByTimeAsync(backoffAt - SYNC_INTERVAL_MS); });
     await until(() => screen.getByTestId('auth').textContent === 'in:u1:online');
     await settle();
-    expect(callsTo(fetch, '/health/live')).toHaveLength(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2 * SYNC_INTERVAL_MS - backoffAt); });
+    await settle();
+    expect(callsTo(fetch, '/health/live')).toHaveLength(3 + 1 + 1);
     expect(refreshes).toBe(2);
     expect(screen.getByTestId('net')).toHaveTextContent('up');
   });

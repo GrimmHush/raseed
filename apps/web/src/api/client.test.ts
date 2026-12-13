@@ -1,7 +1,7 @@
 import { CLIENT_LEVEL } from '@raseed/shared';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readInstall, resetInstallStore, capture } from '../pwa/installStore';
-import { ApiError, apiFetch, withTimeout } from './client';
+import { ApiError, apiFetch, resetClientLevelForTests, withTimeout } from './client';
 
 function mockFetch(status: number, body: unknown, ok = status < 400) {
   return vi.fn().mockResolvedValue({
@@ -98,6 +98,8 @@ describe('advisory client level (M13-e)', () => {
     if (level !== null) headers.set('x-raseed-min-client', level);
     return vi.fn().mockResolvedValue({ ok: status < 400, status, json: async () => body, headers });
   }
+  // Final review M7: the latch is module state; each test starts from a fresh page load.
+  beforeEach(() => resetClientLevelForTests());
   afterEach(() => requireUpdate.mockClear());
 
   it('a response whose X-Raseed-Min-Client exceeds CLIENT_LEVEL requires an update once', async () => {
@@ -118,8 +120,14 @@ describe('advisory client level (M13-e)', () => {
   it('the request still resolves normally', async () => {
     vi.stubGlobal('fetch', withLevel(String(CLIENT_LEVEL + 1), 200, { id: '1' }));
     await expect(apiFetch('/me')).resolves.toEqual({ id: '1' });
+    // The header was acted on (not skipped by a latch left over from another test), and the answer still came back.
+    expect(requireUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('an error answer with the header still rejects with its own code, and prompts the update', async () => {
     vi.stubGlobal('fetch', withLevel(String(CLIENT_LEVEL + 1), 404, { code: 'NOT_FOUND' }));
     await expect(apiFetch('/me')).rejects.toMatchObject({ code: 'NOT_FOUND', status: 404 });
+    expect(requireUpdate).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -185,4 +193,12 @@ describe('apiFetch and the install prompt (M13-g, T8-b)', () => {
       expect(await run(path, { method: 'POST' })).toBe(false);
     },
   );
+
+  // Final review M4: a preference or a resend is not the first save D-104 waits for.
+  it.each([
+    ['switching language', '/me/locale', 'PATCH'],
+    ['resending the verification email', '/me/verification-email', 'POST'],
+  ])('%s does not', async (_name, path, method) => {
+    expect(await run(path, { method })).toBe(false);
+  });
 });

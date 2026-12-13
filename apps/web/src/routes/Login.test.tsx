@@ -106,6 +106,17 @@ describe('Login', () => {
     );
   });
 
+  it.each([502, 503, 504])('a %i from the proxy (the API down) shows the open-online-once message too (final review I3)', async (status) => {
+    stubApi({ '/auth/login': reply(status, {}) });
+    await setLocale('en');
+    renderLogin();
+    await userEvent.type(await screen.findByLabelText('Email or phone'), 'saif@example.com');
+    await userEvent.type(screen.getByLabelText('Password'), 'correct horse battery');
+    await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
+    await screen.findByRole('alert');
+    expect(screen.getByTestId('login-offline-first-use')).toBeInTheDocument();
+  });
+
   it('a refused sign-in does not show the open-online-once message', async () => {
     stubApi({ '/auth/login': reply(401, { code: 'INVALID_CREDENTIALS' }) });
     await setLocale('en');

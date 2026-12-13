@@ -17,6 +17,14 @@ export const NETWORK_ERROR = 'NETWORK';
  */
 export const USER_CHANGED = 'USER_CHANGED';
 
+/**
+ * A proxy (Caddy, Railway) answering 502/503/504 for an API that is not there: the same doubt as NETWORK, never an
+ * answer from the API itself (M13-h fix round 1, T5-b; final review I3).
+ */
+export function isGatewayError(error: unknown): boolean {
+  return error instanceof ApiError && [502, 503, 504].includes(error.status);
+}
+
 /** What `authedFetch` can be told beyond the request itself. */
 export interface FetchOptions {
   /**
@@ -97,6 +105,11 @@ export function filenameFrom(disposition: string | null): string | null {
 
 let updateRequired = false;
 
+/** Final review M7: the latch lasts one page load; a test is one page load. Never called by the app. */
+export function resetClientLevelForTests(): void {
+  updateRequired = false;
+}
+
 /** M13-e, advisory: a server asking for a newer client than this one prompts an update, once. Never refuses a request. */
 function checkClientLevel(response: Response): void {
   if (updateRequired) return;
@@ -110,8 +123,9 @@ function checkClientLevel(response: Response): void {
 /**
  * M13-g (ruling T8-b): any successful write is the engagement the install prompt waits for. Session endpoints are
  * not a save, nor is the sync, which marks it only when it applied something (OfflineProvider), nor the platform realm.
+ * Final review M4: nor a preference (switching language) or resending the verification email: neither is work saved.
  */
-const NOT_A_SAVE = /^\/(auth|sync|platform)(\/|$)/;
+const NOT_A_SAVE = /^\/((auth|sync|platform)(\/|$)|me\/(locale|verification-email)$)/;
 function noteSave(path: string, method: string | undefined): void {
   if (!/^(POST|PUT|PATCH|DELETE)$/i.test(method ?? 'GET') || NOT_A_SAVE.test(path)) return;
   markEngaged();
