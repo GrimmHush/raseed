@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   platformMfaEnrollConfirmSchema,
@@ -7,7 +7,9 @@ import {
   type PlatformMfaVerifyResult,
 } from '@raseed/shared';
 import { useErrorText } from '../auth/formErrors';
-import { CodeInput, RecoveryCodeInput, RecoveryCodeSpent, RecoveryCodes, SetupKey, useCodeForm } from '../components/MfaParts';
+import {
+  CodeInput, QrImage, RecoveryCodeInput, RecoveryCodeSpent, RecoveryCodes, SetupKey, useCodeForm, useQrDataUrl,
+} from '../components/MfaParts';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
@@ -109,15 +111,6 @@ function VerifyStep({ mfaToken, onRestart }: { mfaToken: string; onRestart: Plat
   );
 }
 
-/**
- * The QR as a PNG data URL (the CSP allows `img-src data:`). qrcode is loaded with import(), so it is its own chunk,
- * out of the main bundle (the service worker still precaches it). It is CommonJS: its API is the default export.
- */
-async function qrDataUrl(text: string): Promise<string> {
-  const { default: qrcode } = await import('qrcode');
-  return qrcode.toDataURL(text, { errorCorrectionLevel: 'M', margin: 1, width: 192 });
-}
-
 interface EnrollStepProps {
   mfaToken: string;
   otpauthUri: string;
@@ -129,15 +122,8 @@ function EnrollStep({ mfaToken, otpauthUri, secret, onRestart }: EnrollStepProps
   const { t } = useTranslation('platform');
   const { forIssues } = useErrorText();
   const form = useCodeForm(onRestart);
-  const [qr, setQr] = useState<string | null>(null);
+  const qr = useQrDataUrl(otpauthUri);
   const [enrolled, setEnrolled] = useState<PlatformMfaEnrollConfirmResult | null>(null);
-
-  useEffect(() => {
-    let live = true;
-    // A failed encoder leaves the setup key, which works on its own.
-    qrDataUrl(otpauthUri).then((src) => { if (live) setQr(src); }, () => undefined);
-    return () => { live = false; };
-  }, [otpauthUri]);
 
   if (enrolled) {
     return (
@@ -173,9 +159,7 @@ function EnrollStep({ mfaToken, otpauthUri, secret, onRestart }: EnrollStepProps
         <p className="text-sm text-slate-600">{t('mfa.enroll.subtitle')}</p>
       </div>
       <div className="flex flex-col items-center gap-3 rounded-card border border-slate-200 bg-white p-4">
-        <div className="flex size-48 items-center justify-center">
-          {qr && <img src={qr} alt={t('mfa.enroll.qrAlt')} width={192} height={192} />}
-        </div>
+        <QrImage src={qr} alt={t('mfa.enroll.qrAlt')} />
         <SetupKey secret={secret} label={t('mfa.enroll.secret')} />
       </div>
       {form.formError && <Alert>{form.formError}</Alert>}

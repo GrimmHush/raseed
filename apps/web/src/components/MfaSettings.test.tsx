@@ -10,6 +10,11 @@ import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { sessionAs } from '../test/subscriptionFixtures';
 import { MfaSettings } from './MfaSettings';
 
+// jsdom has no canvas, which qrcode's browser build draws on: the encoder is stubbed (as in PlatformMfa.test.tsx), and
+// the browser e2e (e2e/tenant-mfa.spec.ts) proves the real PNG.
+const qr = vi.hoisted(() => ({ toDataURL: vi.fn(async (_text: string, _options?: unknown) => 'data:image/png;base64,iVBORw0KGgo=') }));
+vi.mock('qrcode', () => ({ default: qr, ...qr }));
+
 const SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 const URI = `otpauth://totp/Raseed:saif%40example.co.ke?secret=${SECRET}&issuer=Raseed&algorithm=SHA1&digits=6&period=30`;
 const CODES = Array.from({ length: 10 }, (_, i) => `abcde-fgh${String(i).padStart(2, '0')}`);
@@ -86,14 +91,18 @@ describe('MfaSettings (M14, O1, D-110)', () => {
     expect(screen.getByTestId('mfa-setup-key')).toHaveAttribute('dir', 'ltr');
     expect(screen.getByTestId('mfa-otpauth-uri')).toHaveTextContent(URI);
     expect(screen.getByRole('link', { name: 'Open in my authenticator app' })).toHaveAttribute('href', URI);
+    expect(await screen.findByRole('img', { name: 'QR code for your authenticator app' })).toHaveAttribute('src', 'data:image/png;base64,iVBORw0KGgo=');
+    expect(qr.toDataURL).toHaveBeenCalledWith(URI, expect.anything());
     expect(storageText()).not.toContain(SECRET);
 
-    await u.type(screen.getByLabelText('Current password'), PASSWORD);
+    await u.type(screen.getByLabelText('Your password (to confirm)'), PASSWORD);
     await u.type(screen.getByLabelText('Code from the app'), '123456');
     await u.click(screen.getByRole('button', { name: 'Turn on two-step sign-in' }));
 
     const list = await screen.findByRole('list', { name: 'Save your recovery codes' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(10);
+    // On already while the codes are shown, not "Off" until they are put away.
+    expect(within(card).getByText('On')).toBeInTheDocument();
     expect(bodyOf(callsTo(api, '/me/mfa/enroll/confirm')[0])).toEqual({ currentPassword: PASSWORD, code: '123456' });
     expect(storageText()).not.toContain(CODES[0]);
 
@@ -112,7 +121,7 @@ describe('MfaSettings (M14, O1, D-110)', () => {
       '/me/mfa/enroll/confirm': reply(200, { recoveryCodes: CODES }),
     });
     await u.click(await screen.findByRole('button', { name: 'Set up two-step sign-in' }));
-    await u.type(await screen.findByLabelText('Current password'), PASSWORD);
+    await u.type(await screen.findByLabelText('Your password (to confirm)'), PASSWORD);
     await u.type(screen.getByLabelText('Code from the app'), '123456');
     await u.click(screen.getByRole('button', { name: 'Turn on two-step sign-in' }));
     await u.click(await screen.findByRole('button', { name: 'Copy' }));
@@ -128,10 +137,10 @@ describe('MfaSettings (M14, O1, D-110)', () => {
       '/me/mfa/enroll/confirm': () => answer,
     });
     await u.click(await screen.findByRole('button', { name: 'Set up two-step sign-in' }));
-    await u.type(await screen.findByLabelText('Current password'), 'not my password');
+    await u.type(await screen.findByLabelText('Your password (to confirm)'), 'not my password');
     await u.type(screen.getByLabelText('Code from the app'), '123456');
     await u.click(screen.getByRole('button', { name: 'Turn on two-step sign-in' }));
-    await waitFor(() => expect(screen.getByLabelText('Current password')).toHaveAttribute('aria-invalid', 'true'));
+    await waitFor(() => expect(screen.getByLabelText('Your password (to confirm)')).toHaveAttribute('aria-invalid', 'true'));
     expect(screen.getByText(enErrors.WRONG_CURRENT_PASSWORD)).toBeInTheDocument();
     expect(screen.getByLabelText('Code from the app')).toHaveValue('123456');
 
@@ -139,7 +148,7 @@ describe('MfaSettings (M14, O1, D-110)', () => {
     await u.click(screen.getByRole('button', { name: 'Turn on two-step sign-in' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(enErrors.MFA_INVALID_CODE);
     expect(screen.getByLabelText('Code from the app')).toHaveValue('');
-    expect(screen.getByLabelText('Current password')).not.toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('Your password (to confirm)')).not.toHaveAttribute('aria-invalid', 'true');
   });
 
   it('a throttled confirm (RATE_LIMITED) says so and keeps the form', async () => {
@@ -149,7 +158,7 @@ describe('MfaSettings (M14, O1, D-110)', () => {
       '/me/mfa/enroll/confirm': reply(429, { code: 'RATE_LIMITED' }),
     });
     await u.click(await screen.findByRole('button', { name: 'Set up two-step sign-in' }));
-    await u.type(await screen.findByLabelText('Current password'), PASSWORD);
+    await u.type(await screen.findByLabelText('Your password (to confirm)'), PASSWORD);
     await u.type(screen.getByLabelText('Code from the app'), '123456');
     await u.click(screen.getByRole('button', { name: 'Turn on two-step sign-in' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(enErrors.RATE_LIMITED);
@@ -162,7 +171,7 @@ describe('MfaSettings (M14, O1, D-110)', () => {
     await u.click(await screen.findByRole('button', { name: 'Set up two-step sign-in' }));
     await u.type(await screen.findByLabelText('Code from the app'), '12');
     await u.click(screen.getByRole('button', { name: 'Turn on two-step sign-in' }));
-    await waitFor(() => expect(screen.getByLabelText('Current password')).toHaveAttribute('aria-invalid', 'true'));
+    await waitFor(() => expect(screen.getByLabelText('Your password (to confirm)')).toHaveAttribute('aria-invalid', 'true'));
     expect(screen.getByLabelText('Code from the app')).toHaveAttribute('aria-invalid', 'true');
     expect(callsTo(api, '/me/mfa/enroll/confirm')).toHaveLength(0);
   });
@@ -174,7 +183,7 @@ describe('MfaSettings (M14, O1, D-110)', () => {
       '/me/mfa/enroll/confirm': () => { state.enrolled = true; return reply(409, { code: 'MFA_ALREADY_ENROLLED' }); },
     });
     await u.click(await screen.findByRole('button', { name: 'Set up two-step sign-in' }));
-    await u.type(await screen.findByLabelText('Current password'), PASSWORD);
+    await u.type(await screen.findByLabelText('Your password (to confirm)'), PASSWORD);
     await u.type(screen.getByLabelText('Code from the app'), '123456');
     const reads = callsTo(api, '/me').length;
     await u.click(screen.getByRole('button', { name: 'Turn on two-step sign-in' }));
@@ -199,7 +208,7 @@ describe('MfaSettings (M14, O1, D-110)', () => {
       '/me/mfa/disable': () => { state.enrolled = false; return reply(200, {}); },
     });
     await u.click(await screen.findByRole('button', { name: 'Turn off two-step sign-in' }));
-    await u.type(screen.getByLabelText('Current password'), PASSWORD);
+    await u.type(screen.getByLabelText('Your password (to confirm)'), PASSWORD);
     await u.type(screen.getByLabelText('Code from the app'), '654321');
     await u.click(screen.getByRole('button', { name: 'Turn off' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Two-step sign-in is off.');

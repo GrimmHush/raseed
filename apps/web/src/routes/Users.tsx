@@ -52,6 +52,7 @@ export function Users() {
   const [mfaResetName, setMfaResetName] = useState<string | null>(null);
   // After a reset the row's button is gone: focus goes to the line that says it was done.
   const mfaResetDoneRef = useRef<HTMLParagraphElement>(null);
+  const actionErrorRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   // Where focus was when the user was added, to return to when the password dialog closes.
   const openerRef = useRef<HTMLElement | null>(null);
@@ -154,8 +155,13 @@ export function Users() {
     } catch (error) {
       setActionError(forError(error));
       // Already off (reset elsewhere, or turned off by its owner): the list is out of date.
-      if (error instanceof ApiError && error.code === ERROR_CODES.MFA_NOT_ENROLLED) await loadUsers();
-      opener?.focus();
+      if (error instanceof ApiError && error.code === ERROR_CODES.MFA_NOT_ENROLLED) {
+        await loadUsers();
+        // The row's button is gone with the re-read: focus goes to the error that says why.
+        actionErrorRef.current?.focus();
+      } else {
+        opener?.focus();
+      }
     } finally {
       setBusyId(null);
     }
@@ -209,7 +215,7 @@ export function Users() {
               <Button variant="ghost" onClick={() => void retry()}>{t('common:actions.retry')}</Button>
             </div>
           )}
-          {actionError && <Alert>{actionError}</Alert>}
+          {actionError && <div ref={actionErrorRef} tabIndex={-1}><Alert>{actionError}</Alert></div>}
           {canManage && <ReadOnlyReason />}
           {mfaResetName && (
             <p ref={mfaResetDoneRef} tabIndex={-1} role="status" className="rounded-lg border border-success-700/30 bg-success-50 px-3 py-2.5 text-sm text-success-700">

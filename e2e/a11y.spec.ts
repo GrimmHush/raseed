@@ -729,6 +729,8 @@ for (const lang of ['en', 'ar'] as const) {
       await signedOut.getByLabel(auth.mfa.verify.recoveryCode, { exact: true }).fill('abcde-12345');
       await signedOut.getByRole('button', { name: auth.mfa.verify.submit }).click();
       await visit(signedOut, `login-mfa-codes-left-${lang}`, { url: /\/login$/, h1: auth.mfa.recoveryUsed.title, loaded: signedOut.getByText(auth.mfa.recoveryUsed.low) });
+      await signedOut.context().close();
+      contexts = contexts.filter((c) => c !== signedOut.context());
     });
 
     // ---- STORES_MANAGER ---------------------------------------------------------------------------------------------

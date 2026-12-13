@@ -338,6 +338,7 @@ describe('Login', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
       expect(await screen.findByRole('alert')).toHaveTextContent(enErrors.MFA_TOKEN_INVALID);
       expect(screen.getByLabelText('Password')).toBeInTheDocument();
+      expect(screen.getByLabelText('Email or phone')).toHaveValue('saif@example.com');
       expect(screen.queryByLabelText('Authentication code')).toBeNull();
     });
 
@@ -347,8 +348,10 @@ describe('Login', () => {
       renderRoutes();
       await passwordStep();
       await userEvent.click(await screen.findByRole('button', { name: 'Back to sign-in' }));
-      expect(await screen.findByLabelText('Password')).toBeInTheDocument();
+      expect(await screen.findByLabelText('Password')).toHaveValue('');
       expect(screen.queryByRole('alert')).toBeNull();
+      // The identifier is kept; only the password is typed again.
+      expect(screen.getByLabelText('Email or phone')).toHaveValue('saif@example.com');
     });
 
     it('a malformed code is refused on the device', async () => {

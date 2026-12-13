@@ -1,4 +1,4 @@
-import { useId, useState, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ComponentProps, type ReactNode } from 'react';
 import { ERROR_CODES } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useErrorText } from '../auth/formErrors';
@@ -80,6 +80,36 @@ export function RecoveryCodeInput({ value, onChange, ...wired }: WiredInput) {
       onChange={(e) => onChange(e.target.value)}
       ltr
     />
+  );
+}
+
+/**
+ * The QR as a PNG data URL (the CSP allows `img-src data:`). qrcode is loaded with import(), so it is its own chunk,
+ * out of the main bundle (the service worker still precaches it). It is CommonJS: its API is the default export.
+ */
+async function qrDataUrl(text: string): Promise<string> {
+  const { default: qrcode } = await import('qrcode');
+  return qrcode.toDataURL(text, { errorCorrectionLevel: 'M', margin: 1, width: 192 });
+}
+
+/** The otpauth URI as a QR image, null until encoded. A failed encoder stays null: the setup key works on its own. */
+export function useQrDataUrl(text: string): string | null {
+  const [qr, setQr] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setQr(null);
+    qrDataUrl(text).then((src) => { if (live) setQr(src); }, () => undefined);
+    return () => { live = false; };
+  }, [text]);
+  return qr;
+}
+
+/** The QR in a fixed 192 px box, so the layout does not jump when it arrives. */
+export function QrImage({ src, alt }: { src: string | null; alt: string }) {
+  return (
+    <div className="flex size-48 items-center justify-center">
+      {src && <img src={src} alt={alt} width={192} height={192} />}
+    </div>
   );
 }
 

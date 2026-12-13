@@ -29,6 +29,8 @@ export function Login() {
   // M14 (O1, D-110): the password was right and the account has two-step sign-in. The challenge lives in this
   // component's state only (never the URL or storage) and is single-use, valid for 5 minutes.
   const [mfaToken, setMfaToken] = useState<string | null>(null);
+  // Kept across the code step, so "Back" or an expired challenge returns to a form that still has it (not the password).
+  const [identifier, setIdentifier] = useState('');
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -36,6 +38,7 @@ export function Login() {
     setUnreachable(false);
 
     const form = new FormData(event.currentTarget);
+    setIdentifier(String(form.get('identifier') ?? ''));
     const parsed = loginFormSchema.safeParse({
       identifier: form.get('identifier'),
       password: form.get('password'),
@@ -102,7 +105,7 @@ export function Login() {
       <form onSubmit={(e) => void onSubmit(e)} noValidate className="space-y-4">
         {/* Email or an E.164 phone number: both read LTR. */}
         <Field id="identifier" label={t('auth:login.identifier')} error={fieldErrors['identifier']}>
-          <Input name="identifier" autoComplete="username" autoCapitalize="none" ltr required />
+          <Input name="identifier" autoComplete="username" autoCapitalize="none" defaultValue={identifier} ltr required />
         </Field>
         <Field id="password" label={t('auth:login.password')} error={fieldErrors['password']}>
           <Input name="password" type="password" autoComplete="current-password" required />
