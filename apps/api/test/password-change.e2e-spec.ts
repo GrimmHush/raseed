@@ -309,7 +309,7 @@ describe('password change and reset', () => {
       const command = {
         id: randomUUID(),
         type: 'RECEIPT',
-        payload: { projectId, itemId, qty: '10', unitPrice: '800', occurredAt: new Date(Date.now() - 3_600_000).toISOString() },
+        payload: { projectId, itemId, qty: '10', occurredAt: new Date(Date.now() - 3_600_000).toISOString() },
         createdAt: new Date().toISOString(),
         deviceId: DEVICE_SK,
       };

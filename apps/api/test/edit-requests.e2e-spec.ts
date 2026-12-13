@@ -111,7 +111,8 @@ describe('edit requests', () => {
       .expect(200);
     founderToken = login.body.accessToken;
 
-    projectId = (await ctx.owner.project.create({ data: { companyId, name: 'Site A' } })).id;
+    // This spec's storekeeper enters priced receipts (and requests corrections of them), so storekeepers may enter prices (O3, D-106).
+    projectId = (await ctx.owner.project.create({ data: { companyId, name: 'Site A', storekeeperCanEnterPrices: true } })).id;
     sm = await newUser('STORES_MANAGER', projectId);
     sm2 = await newUser('STORES_MANAGER', projectId);
     sk = await newUser('STOREKEEPER', projectId);

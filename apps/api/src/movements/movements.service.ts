@@ -114,7 +114,7 @@ export function isBeyondBackdateLimit(occurredAt: Date, limitDays: number, tz: s
 }
 
 /** Prices land in a Decimal(18,4) column; rounding them as money (2dp) would lose a real digit. */
-function roundUnitCost(value: string): Decimal {
+export function roundUnitCost(value: string): Decimal {
   return dec(value).toDecimalPlaces(UNIT_COST_DP);
 }
 
@@ -187,6 +187,12 @@ export class MovementsService {
   async createReceipt(input: CreateReceiptInput) {
     // The scope check first, as createIssue does, so a foreign project is FORBIDDEN, not a field error.
     await this.projects.assertCanAccess(input.projectId);
+    // Owner ruling O3 (D-106): a price on entry is held to the late-price rule. Refused, never stripped. In
+    // `setPrice`'s order: an archived project is PROJECT_ARCHIVED first (`create` checks it again, cheaply).
+    if (input.unitPrice !== undefined) {
+      await this.projects.assertWritable(input.projectId);
+      await this.assertMayEnterPrices(input.projectId);
+    }
     const entry = await this.normaliseEntry({ type: MovementType.RECEIPT, input });
     return this.create(MovementType.RECEIPT, entry.input as CreateReceiptInput, entryFor(entry));
   }
@@ -681,9 +687,10 @@ export class MovementsService {
    * projects with no accountant. The route's @Roles has already refused every other role,
    * so this is the service-level half of the same rule ("the UI hiding a button is not
    * security"). Every role other than STOREKEEPER returns early, an unresolved (null) role
-   * included -- the guard is what refuses those, not this method.
+   * included -- the guard is what refuses those, not this method. Public for a correction's
+   * RECEIPT replacement (O3, D-106): the one copy of the rule, for every price a user enters.
    */
-  private async assertMayEnterPrices(projectId: string): Promise<void> {
+  async assertMayEnterPrices(projectId: string): Promise<void> {
     const { role } = currentTenant();
     if (role !== Role.STOREKEEPER) return;
     const project = await this.prisma.db.project.findFirst({

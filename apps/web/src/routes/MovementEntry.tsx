@@ -607,7 +607,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
         tags: resolveTags(prefill ? tags : { ...tags, ...Object.fromEntries(hiddenIssueFields.map((field) => [field, ''])) }, projectLists),
         ...(hasCustomFields ? { customFields: customFieldsBody(customDefs ?? [], customValues, 'create') } : {}),
         returnReason, returnNote, sourceMovementId: sourceId, direction, reason: adjustReason,
-        ...(mode === 'create' ? {} : { changeReason, originalOccurredAt: prefill?.occurredAt }),
+        ...(mode === 'create' ? {} : { changeReason, originalOccurredAt: prefill?.occurredAt, keptPrice: prefill?.unitPrice }),
         // B3: Edit and retry keeps the refused entry's instant unless the user changed its day.
         ...(retry ? { originalOccurredAt: retry.prefill.occurredAt } : {}),
       },

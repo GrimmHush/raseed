@@ -98,7 +98,7 @@ describe('plans', () => {
     const categoryId = (await post('/catalog/categories', { nameEn: 'Tiles' }, sm.token).expect(201)).body.id;
     itemId = (await post('/catalog/items', { code: 'TIL-01', nameEn: 'Floor tile', categoryId, unit: 'm2' }, sm.token).expect(201))
       .body.id;
-    await post('/movements/receipt', { projectId, itemId, qty: '1000', unitPrice: '10', occurredAt: ago(10 * HOUR) }, sk.token).expect(201);
+    await post('/movements/receipt', { projectId, itemId, qty: '1000', occurredAt: ago(10 * HOUR) }, sk.token).expect(201);
   });
 
   it('plan vs actual: lines (item), (item, Block A), (item, Block B, slab); returns count only through the issue they name', async () => {
@@ -291,7 +291,7 @@ describe('plans', () => {
     it("a storekeeper's correction to another item already over plan is 409 PLAN_APPROVAL_REQUIRED", async () => {
       const categoryId = (await post('/catalog/categories', { nameEn: 'Paint' }, sm.token).expect(201)).body.id;
       const otherItem = (await post('/catalog/items', { code: 'PNT-01', nameEn: 'Paint', categoryId, unit: 'l' }, sm.token).expect(201)).body.id;
-      await post('/movements/receipt', { projectId, itemId: otherItem, qty: '100', unitPrice: '5', occurredAt: ago(10 * HOUR) }, sk.token).expect(201);
+      await post('/movements/receipt', { projectId, itemId: otherItem, qty: '100', occurredAt: ago(10 * HOUR) }, sk.token).expect(201);
       await post('/plans', { projectId, itemId: otherItem, plannedQty: '1' }, sm.token).expect(201);
       await requireApproval();
       // A manager's issue takes the other item's line over its plan.
@@ -364,7 +364,7 @@ describe('plans', () => {
     it('moving an issue onto an item that is over plan is 409', async () => {
       const categoryId = (await post('/catalog/categories', { nameEn: 'Paint' }, sm.token).expect(201)).body.id;
       const otherItem = (await post('/catalog/items', { code: 'PNT-02', nameEn: 'Paint', categoryId, unit: 'l' }, sm.token).expect(201)).body.id;
-      await post('/movements/receipt', { projectId, itemId: otherItem, qty: '100', unitPrice: '5', occurredAt: ago(10 * HOUR) }, sk.token).expect(201);
+      await post('/movements/receipt', { projectId, itemId: otherItem, qty: '100', occurredAt: ago(10 * HOUR) }, sk.token).expect(201);
       await post('/plans', { projectId, itemId: otherItem, plannedQty: '1' }, sm.token).expect(201);
       await requireApproval();
       await issue({ itemId: otherItem, qty: '2' }, sm.token).expect(201);
