@@ -140,6 +140,10 @@ test.describe.serial('tenant two-step sign-in (M14, O1)', () => {
     const card = page.getByRole('region', { name: arAuth.mfa.settings.title });
     await expect(card.getByText(arAuth.mfa.settings.off, { exact: true })).toBeVisible();
     await card.getByRole('button', { name: arAuth.mfa.settings.start }).click();
+    // The QR is a real PNG (the lazy qrcode chunk, an <img> data URL the CSP allows), the key and link its fallbacks.
+    const qr = card.getByRole('img', { name: arAuth.mfa.settings.qrAlt });
+    await expect(qr).toHaveAttribute('src', /^data:image\/png;base64,/);
+    await expect.poll(() => qr.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
     const key = await page.getByTestId('mfa-setup-key').textContent();
     expect(key).toMatch(/^([A-Z2-7]{4} ){7}[A-Z2-7]{4}$/);
     const secret = base32Decode(key ?? '');

@@ -9,7 +9,7 @@ import { useApi } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { useSubscription } from '../auth/useSubscription';
-import { CodeInput, RecoveryCodes, SetupKey, useCodeForm } from './MfaParts';
+import { CodeInput, QrImage, RecoveryCodes, SetupKey, useCodeForm, useQrDataUrl } from './MfaParts';
 import { MFA_SETTINGS_ANCHOR } from './MfaNudgeBanner';
 import { Alert } from './ui/Alert';
 import { Badge } from './ui/Badge';
@@ -27,8 +27,8 @@ type Phase =
 
 /**
  * M14 (O1, D-110): the signed-in user's own two-step sign-in, a card on the account page for every role.
- *   off      "Set up" asks the server for a secret, shown as a grouped setup key and as the otpauth link (text and a
- *            link; no QR encoder in the tenant bundle). The current password and the first code turn it on, and the
+ *   off      "Set up" asks the server for a secret, shown as a QR (the platform's lazy qrcode chunk, an <img> data
+ *            URL), with the grouped setup key and the otpauth link (text and a link) as the fallbacks. The current password and the first code turn it on, and the
  *            10 recovery codes are shown once, with a copy button, until "I have saved them".
  *   on       new recovery codes (a current code; the old ones stop working), or turning it off (password and code).
  * Hidden while the state is unknown (before /me answers, offline) and while a temporary password must be changed (the
@@ -57,10 +57,23 @@ export function MfaSettings() {
     void refetch();
   }
 
+  // Recovery codes on screen are only ever issued while it is on (after a confirm, or new codes).
+  const on = mfaEnrolled === true || phase.kind === 'codes';
   let body;
   switch (phase.kind) {
     case 'setup':
-      body = <SetupForm start={phase.start} onCancel={() => done()} onEnrolled={(codes) => setPhase({ kind: 'codes', codes })} onStale={done} />;
+      body = (
+        <SetupForm
+          start={phase.start}
+          onCancel={() => done()}
+          onEnrolled={(codes) => {
+            setPhase({ kind: 'codes', codes });
+            // It is on now: the badge (and the MANAGEMENT nudge) read /me.
+            void refetch();
+          }}
+          onStale={done}
+        />
+      );
       break;
     case 'codes':
       body = (
@@ -94,7 +107,7 @@ export function MfaSettings() {
     <div id={MFA_SETTINGS_ANCHOR} ref={anchorRef} data-testid="mfa-settings">
       <Card
         title={t('auth:mfa.settings.title')}
-        actions={<Badge tone={mfaEnrolled ? 'success' : 'neutral'}>{t(mfaEnrolled ? 'auth:mfa.settings.on' : 'auth:mfa.settings.off')}</Badge>}
+        actions={<Badge tone={on ? 'success' : 'neutral'}>{t(on ? 'auth:mfa.settings.on' : 'auth:mfa.settings.off')}</Badge>}
       >
         <div className="space-y-4">
           {notice && <p role="status" className="text-sm text-ink">{notice}</p>}
@@ -220,6 +233,7 @@ function SetupForm({ start, onCancel, onEnrolled, onStale }: {
   const { t } = useTranslation('auth');
   const api = useApi();
   const { form, password, setPassword, passwordError, run } = usePasswordAndCode(onStale);
+  const qr = useQrDataUrl(start.otpauthUri);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -235,9 +249,10 @@ function SetupForm({ start, onCancel, onEnrolled, onStale }: {
         <h3 className="font-semibold text-ink">{t('mfa.settings.setupTitle')}</h3>
         <p className="text-sm text-ink-muted">{t('mfa.settings.setupBody')}</p>
       </div>
-      <div className="space-y-3 rounded-card border border-slate-200 bg-white p-4">
+      <div className="flex flex-col items-center gap-3 rounded-card border border-slate-200 bg-white p-4">
+        <QrImage src={qr} alt={t('mfa.settings.qrAlt')} />
         <SetupKey secret={start.secret} label={t('mfa.settings.secret')} />
-        <dl className="space-y-1">
+        <dl className="w-full space-y-1">
           <dt className="text-sm font-semibold text-ink-muted">{t('mfa.settings.uri')}</dt>
           <dd>
             <code

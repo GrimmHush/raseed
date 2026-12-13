@@ -167,7 +167,7 @@ describe('AppShell', () => {
 
   it.each(['STOREKEEPER', 'MANAGEMENT'])('offers %s a change-password link in the top bar (M8 Task 10)', (role) => {
     renderShell(role);
-    expect(screen.getByRole('link', { name: 'Change password' })).toHaveAttribute('href', '/account/password');
+    expect(screen.getByRole('link', { name: 'Password and sign-in' })).toHaveAttribute('href', '/account/password');
   });
 
   it('hides settings from a storekeeper', () => {

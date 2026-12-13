@@ -734,7 +734,11 @@ describe('Users', () => {
       await u.click(within(confirm).getByRole('button', { name: 'Reset two-step sign-in' }));
       expect(await screen.findByRole('alert')).toHaveTextContent(enErrors[code]);
       // Already off: the row was out of date, so the list is read again.
-      if (code === 'MFA_NOT_ENROLLED') await waitFor(() => expect(callsTo(mock, LIST).length).toBe(before + 1));
+      if (code === 'MFA_NOT_ENROLLED') {
+        await waitFor(() => expect(callsTo(mock, LIST).length).toBe(before + 1));
+        // The opener is gone with the re-read: focus is on the error.
+        await waitFor(() => expect(document.activeElement).toHaveTextContent(enErrors.MFA_NOT_ENROLLED));
+      }
     });
   });
 
