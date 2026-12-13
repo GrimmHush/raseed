@@ -3,6 +3,7 @@ import request from 'supertest';
 import { JwtService } from '@nestjs/jwt';
 import { ERROR_CODES, mfaRequiredDetailsSchema } from '@raseed/shared';
 import { AccountLockService } from '../src/auth/account-lock.service';
+import { AuditService } from '../src/audit/audit.service';
 import { AuthService } from '../src/auth/auth.service';
 import { PasswordService } from '../src/auth/password.service';
 import { MFA_TOKEN_AUDIENCE, TOKEN_ISSUER } from '../src/auth/token.service';
@@ -12,6 +13,9 @@ import { base32Decode, base32Encode } from '../src/common/mfa/totp';
 import { resetEnvCache } from '../src/config/env';
 import { EmailRegistry } from '../src/email/email.registry';
 import { FakeEmailProvider } from '../src/email/fake.provider';
+import { mfaResetEmail } from '../src/email/templates';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { parseArgs, resetTenantMfa } from '../scripts/reset-tenant-mfa';
 import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
 import { codeAt } from './helpers/platform';
 import { enrolUserDirectly, testTenantMfaKey } from './helpers/tenant-mfa';
@@ -672,6 +676,111 @@ describe('tenant two-step sign-in (M14, D-110)', () => {
         delete process.env.TENANT_MFA_KEY_PREVIOUS;
         resetEnvCache();
       }
+    });
+  });
+
+  describe('resets: MANAGEMENT and the operator CLI', () => {
+    /** A colleague in the founder's company, with a real password. */
+    const colleague = async (role: 'STOREKEEPER' | 'MANAGEMENT', email: string) => {
+      const project = await ctx.owner.project.create({ data: { companyId: founder.companyId, name: `Site ${email}` } });
+      return ctx.owner.user.create({
+        data: {
+          companyId: founder.companyId,
+          homeProjectId: role === 'MANAGEMENT' ? null : project.id,
+          role,
+          name: `Colleague ${role}`,
+          email,
+          locale: 'ar',
+          passwordHash: await ctx.app.get(PasswordService).hash(PASSWORD),
+        },
+      });
+    };
+    const resetOf = (id: string, token: string) => bearer(http().post(`/users/${id}/mfa/reset`), token).send({});
+
+    it('MANAGEMENT reset clears TOTP, bumps the session, is audited; refused on oneself and for other roles', async () => {
+      const fake = ctx.app.get(EmailRegistry).provider();
+      if (!(fake instanceof FakeEmailProvider)) throw new Error('the suite expects EMAIL_PROVIDER=fake');
+      const keeper = await colleague('STOREKEEPER', 'keeper@mfa.test');
+      const { secret } = await enrol({ id: keeper.id, companyId: founder.companyId });
+      const keeperSession = await verify({ mfaToken: await challenge('device-k', 'keeper@mfa.test'), code: code(secret) });
+      expect(keeperSession.status).toBe(200);
+      const keeperToken: string = keeperSession.body.accessToken;
+      const managerToken = (await login('device-m')).body.accessToken as string;
+
+      // Other roles: 403. Oneself: 409, whether or not it is on.
+      expectCode(await resetOf(founder.id, keeperToken), 403, ERROR_CODES.FORBIDDEN);
+      expectCode(await resetOf(keeper.id, keeperToken), 403, ERROR_CODES.FORBIDDEN);
+      expectCode(await resetOf(founder.id, managerToken), 409, ERROR_CODES.CANNOT_RESET_OWN_MFA);
+      await enrol(); // the manager's own, on: still refused, and still on
+      expectCode(await resetOf(founder.id, managerToken), 409, ERROR_CODES.CANNOT_RESET_OWN_MFA);
+      expect((await userRow(founder.id)).mfaEnabled).toBe(true);
+      expect((await userRow(keeper.id)).mfaEnabled).toBe(true);
+
+      // A challenge the keeper's phone-holder started, and a spent lock: both end with the reset.
+      ctx.clock.advance(STEP_MS);
+      const pending = await challenge('device-x', 'keeper@mfa.test');
+      const before = await userRow(keeper.id);
+      fake.sent.length = 0;
+
+      const res = await resetOf(keeper.id, managerToken);
+      expect({ status: res.status, body: res.body }).toEqual({ status: 201, body: {} });
+      const after = await userRow(keeper.id);
+      expect(after.mfaEnabled).toBe(false);
+      expect(after.sessionVersion).toBe(before.sessionVersion + 1);
+      expect(after.passwordHash).toBe(before.passwordHash);
+      expect(await mfaRow(keeper.id)).toBeNull();
+      expectCode(await bearer(http().get('/me'), keeperToken), 401, ERROR_CODES.SESSION_REPLACED);
+      expectCode(await verify({ mfaToken: pending, code: code(secret) }), 401, ERROR_CODES.MFA_TOKEN_INVALID);
+      const [row] = await rowsOf('USER_MFA_RESET');
+      expect(row).toMatchObject({ entityId: keeper.id, actorId: founder.id, after: { mfaEnabled: false } });
+      expect(fake.sent.map((m) => m.to)).toEqual(['keeper@mfa.test']);
+      expect(fake.sent[0]!.subject).toBe(mfaResetEmail('ar').subject);
+      // One step again; a second reset has nothing to reset.
+      expect((await login('device-k2', PASSWORD, 'keeper@mfa.test')).status).toBe(200);
+      expectCode(await resetOf(keeper.id, managerToken), 409, ERROR_CODES.MFA_NOT_ENROLLED);
+    });
+
+    it('a MANAGEMENT reset clears the target\'s sign-in lock; another company\'s user is 404', async () => {
+      const keeper = await colleague('STOREKEEPER', 'locked@mfa.test');
+      await enrol({ id: keeper.id, companyId: founder.companyId });
+      for (let i = 0; i < LIMIT; i++) expectCode(await login('device-l', WRONG, 'locked@mfa.test'), 401, ERROR_CODES.INVALID_CREDENTIALS);
+      expectCode(await login('device-l', PASSWORD, 'locked@mfa.test'), 429, ERROR_CODES.RATE_LIMITED);
+      const managerToken = (await login('device-m')).body.accessToken as string;
+      expect((await resetOf(keeper.id, managerToken)).status).toBe(201);
+      expect((await login('device-l', PASSWORD, 'locked@mfa.test')).status).toBe(200);
+
+      const other = await http()
+        .post('/auth/signup')
+        .send({ companyName: 'Other Co', name: 'Other', email: 'other@mfa.test', password: PASSWORD, locale: 'en' })
+        .expect(201);
+      await enrol({ id: other.body.user.id, companyId: other.body.company.id });
+      expectCode(await resetOf(other.body.user.id, managerToken), 404, ERROR_CODES.NOT_FOUND);
+      expect((await userRow(other.body.user.id)).mfaEnabled).toBe(true);
+    });
+
+    it('the operator CLI resets a user named by company and email: system actor, via cli, session bumped; refuses the wrong company, an unknown or unenrolled user', async () => {
+      const deps = { prisma: ctx.app.get(PrismaService), audit: ctx.app.get(AuditService), accountLock: ctx.app.get(AccountLockService) };
+      const other = await http()
+        .post('/auth/signup')
+        .send({ companyName: 'Other Co', name: 'Other', email: 'other@mfa.test', password: PASSWORD, locale: 'en' })
+        .expect(201);
+      await enrol();
+      const before = await userRow();
+
+      await expect(resetTenantMfa(other.body.company.id, founder.email, deps)).rejects.toThrow(/no user with email/);
+      await expect(resetTenantMfa('not-a-uuid', founder.email, deps)).rejects.toThrow(/company must be a uuid/);
+      await expect(resetTenantMfa(founder.companyId, 'nobody@mfa.test', deps)).rejects.toThrow(/no user with email/);
+      expect((await userRow()).mfaEnabled).toBe(true);
+
+      expect(await resetTenantMfa(founder.companyId, founder.email.toUpperCase(), deps)).toEqual({ id: founder.id, email: founder.email });
+      const after = await userRow();
+      expect(after.mfaEnabled).toBe(false);
+      expect(after.sessionVersion).toBe(before.sessionVersion + 1);
+      expect(await mfaRow()).toBeNull();
+      const [row] = await rowsOf('USER_MFA_RESET');
+      expect(row).toMatchObject({ entityId: founder.id, actorId: null, after: { mfaEnabled: false, via: 'cli' } });
+      await expect(resetTenantMfa(founder.companyId, founder.email, deps)).rejects.toThrow(/not on/);
+      expect(parseArgs(['--company', 'c', '--email=e@x.test'])).toEqual({ company: 'c', email: 'e@x.test' });
     });
   });
 

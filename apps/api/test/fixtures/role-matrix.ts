@@ -213,6 +213,8 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'POST /users/:id/deactivate': tenant([M]),
   'POST /users/:id/reactivate': tenant([M]),
   'POST /users/:id/reset-password': tenant([M]),
+  // M14 (D-110): a colleague's lost phone.
+  'POST /users/:id/mfa/reset': tenant([M]),
 };
 
 /** The roles a matrix row admits, `ANY` spelled out. */

@@ -1162,8 +1162,9 @@ export class AuthService implements OnModuleDestroy {
    * Sends without awaiting, so the provider's latency and failures never reach the response. `send` runs
    * synchronously up to its first await, so the fake has recorded the message before this returns. A
    * failure is logged at error level by kind and user id only: never the recipient, the link or the body.
+   * Also used by MfaService for the MFA-reset notice (M14).
    */
-  private deliver(provider: EmailProvider, msg: EmailMessage, kind: string, userId: string, meta: AuthRequestMeta): void {
+  deliver(provider: EmailProvider, msg: EmailMessage, kind: string, userId: string, meta: AuthRequestMeta): void {
     let pending: Promise<void>;
     try {
       pending = provider.send(msg);

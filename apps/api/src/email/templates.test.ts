@@ -1,4 +1,4 @@
-import { accountLockedEmail } from './templates';
+import { accountLockedEmail, mfaResetEmail } from './templates';
 
 /** O2 (D-109): the email a user gets when the per-account sign-in lock trips. */
 describe('accountLockedEmail', () => {
@@ -39,5 +39,25 @@ describe('accountLockedEmail', () => {
   it('leaves out the IP line when the IP is unknown', () => {
     expect(accountLockedEmail('en', { attempts: 10, minutes: 15 }).text).not.toMatch(/IP address/);
     expect(accountLockedEmail('ar', { attempts: 10, minutes: 15 }).text).not.toContain('IP');
+  });
+});
+
+/** M14 (D-110): the email a user gets when a manager or the CLI turned their two-step sign-in off. */
+describe('mfaResetEmail', () => {
+  it('in English says it was turned off, every device signed out, and how to turn it back on; no link', () => {
+    const mail = mfaResetEmail('en');
+    expect(mail.subject).toBe('Two-step sign-in was turned off for your Raseed account');
+    expect(mail.text).toMatch(/signed out/);
+    expect(mail.text).toMatch(/Settings/);
+    expect(mail.html).toContain('lang="en" dir="ltr"');
+    expect(`${mail.text}${mail.html}`).not.toMatch(/https?:\/\/|<a /);
+  });
+
+  it('in Arabic (any locale but en) reads right to left', () => {
+    const mail = mfaResetEmail('ar');
+    expect(mail.subject).toMatch(/[\u0600-\u06ff]/);
+    expect(mail.text).toContain('التحقق بخطوتين');
+    expect(mail.html).toContain('lang="ar" dir="rtl"');
+    expect(mfaResetEmail('fr').subject).toBe(mail.subject);
   });
 });
