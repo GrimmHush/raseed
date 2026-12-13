@@ -78,7 +78,7 @@ describe('project lists', () => {
       .body.id;
     await post(
       '/movements/receipt',
-      { projectId, itemId, qty: '100', unitPrice: '800', occurredAt: ago(10 * HOUR) },
+      { projectId, itemId, qty: '100', occurredAt: ago(10 * HOUR) },
       sk.token,
     ).expect(201);
   });

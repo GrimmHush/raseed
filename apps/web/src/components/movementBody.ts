@@ -25,8 +25,13 @@ export interface EntryValues {
   /** A calendar day, YYYY-MM-DD, as a date input holds it. */
   date: string;
   price: string;
-  /** Whether the price field was on offer; when it was not, nothing is sent however the state looks. */
+  /** Whether the price field was on offer; when it was not, nothing is sent however the state looks, but `keptPrice`. */
   priceOffered: boolean;
+  /**
+   * A correction or edit request of a receipt only: the price stored on the corrected receipt, re-sent unchanged when the
+   * price field is hidden (a STOREKEEPER where the project forbids it, O3 / D-106), so fixing a quantity keeps the price.
+   */
+  keptPrice?: string | null;
   /** A receipt of an item that tracks expiry only: a day, YYYY-MM-DD, or blank for none. Ignored when `expiryOffered` is false. */
   expiryDate?: string;
   expiryOffered?: boolean;
@@ -165,7 +170,9 @@ export function buildEntry(values: EntryValues, now: Date, timeZone: string): Bu
       break;
     case MovementType.RECEIPT:
       // Blank means "price pending", which is its own state on the server, so the field is left out rather than sent empty.
-      body = values.priceOffered && price ? { ...base, unitPrice: price } : base;
+      // A hidden field sends the stored price back as it was, which the server does not count as entering one.
+      if (values.priceOffered) body = price ? { ...base, unitPrice: price } : base;
+      else body = values.keptPrice ? { ...base, unitPrice: values.keptPrice } : base;
       if (values.customFields) body = { ...body, customFields: values.customFields };
       // Optional: blank is "no expiry date", so the field is left out rather than sent empty.
       if (values.expiryOffered && values.expiryDate?.trim()) body = { ...body, expiryDate: values.expiryDate.trim() };

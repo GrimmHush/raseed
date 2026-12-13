@@ -18,7 +18,7 @@ import { currentTenant, requireUserId } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { ValuationService, type LedgerKey } from '../valuation/valuation.service';
 import { actionsFor } from './movement-actions';
-import { MovementsService, entryFor, type EntryInput } from './movements.service';
+import { MovementsService, entryFor, roundUnitCost, type EntryInput } from './movements.service';
 
 /** Everything the void path decides on, read under the ledger lock. */
 const TARGET_SELECT = {
@@ -139,6 +139,11 @@ export class CorrectionsService {
     const target = await this.readLocked(id);
     await this.assertVoidable(target);
     this.assertPermitted(target, 'correct');
+    // Owner ruling O3 (D-106): a RECEIPT replacement enters a price only where it differs from the one stored on
+    // the row it replaces (read under the lock), so re-sending the accountant's price with a new quantity passes.
+    if (entry.type === MovementType.RECEIPT && entersNewPrice(entry.input.unitPrice, target.unitPrice)) {
+      await this.movements.assertMayEnterPrices(target.projectId);
+    }
 
     const voidMovementId = await this.writeVoid(target, reason, ctx);
     if (entry.type === MovementType.RETURN_FROM_SITE) await this.movements.assertReturnable(entry.input);
@@ -346,6 +351,12 @@ function parseReplacement(type: MovementTypeValue, replacement: unknown): EntryI
     throw new ZodError(parsed.error.issues.map((issue) => ({ ...issue, path: ['replacement', ...issue.path] })));
   }
   return { type, input: parsed.data } as EntryInput;
+}
+
+/** Whether a replacement carries a price (0 counts) other than the stored one; none sent is not a price. */
+function entersNewPrice(sent: string | undefined, stored: Prisma.Decimal | null): boolean {
+  if (sent === undefined) return false;
+  return stored === null || !roundUnitCost(sent).equals(stored.toString());
 }
 
 function summary(target: Target) {

@@ -80,6 +80,13 @@ describe('buildEntry', () => {
     expect(built.ok && built.body).not.toHaveProperty('unitPrice');
   });
 
+  it('re-sends the kept price of a corrected receipt when the field is hidden, never the typed one (O3)', () => {
+    const built = buildEntry({ ...base, price: '10', priceOffered: false, keptPrice: '12' }, NOW, TZ);
+    expect(built.ok && (built.body as { unitPrice?: string }).unitPrice).toBe('12');
+    // A price-pending receipt has no kept price, so its replacement stays pending.
+    expect(buildEntry({ ...base, priceOffered: false, keptPrice: null }, NOW, TZ)).toMatchObject({ ok: true, body: expect.not.objectContaining({ unitPrice: expect.anything() }) });
+  });
+
   it('accepts a free delivery priced at zero, which is not the same as no price', () => {
     const built = buildEntry({ ...base, price: '0' }, NOW, TZ);
     expect(built.ok && (built.body as { unitPrice?: string }).unitPrice).toBe('0');

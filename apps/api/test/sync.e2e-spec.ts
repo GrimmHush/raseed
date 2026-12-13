@@ -67,8 +67,10 @@ describe('sync commands', () => {
       .send({ identifier: email, password: PASSWORD, deviceId: `device-founder-${slug}` })
       .expect(200);
     const founderToken: string = login.body.accessToken;
-    const projectA = (await ctx.owner.project.create({ data: { companyId, name: 'Site A' } })).id;
-    const projectB = (await ctx.owner.project.create({ data: { companyId, name: 'Site B' } })).id;
+    // The storekeepers here sync priced receipts to test the sync machinery, so both projects let storekeepers
+    // enter prices (O3, D-106). "a priced storekeeper RECEIPT ..." turns it off to test the refusal.
+    const projectA = (await ctx.owner.project.create({ data: { companyId, name: 'Site A', storekeeperCanEnterPrices: true } })).id;
+    const projectB = (await ctx.owner.project.create({ data: { companyId, name: 'Site B', storekeeperCanEnterPrices: true } })).id;
 
     const newUser = async (role: RoleValue, homeProjectId: string | null) => {
       const user = await ctx.owner.user.create({
@@ -155,6 +157,25 @@ describe('sync commands', () => {
     expect(again[2]!.code).toBe(ERROR_CODES.INSUFFICIENT_STOCK);
     expect(await qtyOf()).toBe('6');
     expect(await ctx.owner.movement.count({ where: { companyId: c.companyId } })).toBe(2);
+  });
+
+  it('O3: a priced storekeeper RECEIPT is REJECTED PRICE_NOT_ALLOWED when storekeepers may not enter prices; the next command applies', async () => {
+    await ctx.owner.project.update({ where: { id: c.projectA }, data: { storekeeperCanEnterPrices: false } });
+    await post('/movements/receipt', { projectId: c.projectA, itemId: c.itemId, qty: '10', occurredAt: ago(3 * HOUR) }, c.sm.token).expect(201);
+    const batch = [receiptCmd('5'), issueCmd('4')];
+    const results = (await sync(batch, c.skA.token).expect(200)).body.results as SyncResult[];
+    expect(results[0]).toEqual({ id: batch[0]!.id, status: 'REJECTED', code: ERROR_CODES.PRICE_NOT_ALLOWED, details: { projectId: c.projectA } });
+    expect(results[1]).toMatchObject({ id: batch[1]!.id, status: 'APPLIED' });
+    // Refused, not stripped: no row carries the rejected command, and it is not recorded as applied.
+    expect(await ctx.owner.movement.count({ where: { clientCommandId: batch[0]!.id } })).toBe(0);
+    expect((await syncRows()).map((r) => r.id)).toEqual([batch[1]!.id]);
+    expect(await qtyOf()).toBe('6');
+
+    // The same receipt without a price applies, waiting for one.
+    const unpriced = receiptCmd('5', { unitPrice: undefined });
+    const retried = (await sync([unpriced], c.skA.token).expect(200)).body.results as SyncResult[];
+    expect(retried[0]).toMatchObject({ status: 'APPLIED' });
+    expect((await ctx.owner.movement.findUniqueOrThrow({ where: { id: retried[0]!.resultId } })).pricePending).toBe(true);
   });
 
   describe('online endpoints with a clientCommandId share the ledger (Task 1b, Review Focus 1, B1)', () => {

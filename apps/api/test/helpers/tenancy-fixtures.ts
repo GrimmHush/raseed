@@ -41,9 +41,11 @@ export async function buildTenantFixture(app: INestApplication, ctx: TestApp, sl
   const companyId: string = signup.body.company.id;
   await ctx.owner.subscription.update({ where: { companyId }, data: { planId: 'ENTERPRISE' } });
 
-  const project = async (name: string) => (await ctx.owner.project.create({ data: { companyId, name: `${name} ${slug}` } })).id;
+  const project = async (name: string, storekeeperCanEnterPrices = false) =>
+    (await ctx.owner.project.create({ data: { companyId, name: `${name} ${slug}`, storekeeperCanEnterPrices } })).id;
   const projectP1 = await project('P1');
-  const projectP2 = await project('P2');
+  // P2's storekeeper enters the priced receipt below, so P2 lets storekeepers enter prices (O3, D-106).
+  const projectP2 = await project('P2', true);
   const projectP3 = await project('P3');
   await ctx.owner.user.update({ where: { id: signup.body.user.id }, data: { homeProjectId: projectP1 } }); // before login: the token carries it
   const login = await http().post('/auth/login').send({ identifier: email, password: PASSWORD, deviceId: DEVICE }).expect(200);

@@ -994,6 +994,26 @@ describe('MovementEntry', () => {
       expect((body.replacement as { occurredAt: string }).occurredAt).toBe(movement.occurredAt);
     });
 
+    it('the correct mode hides the price from a STOREKEEPER when the project forbids it, and re-sends the stored price unchanged (O3)', async () => {
+      // The default project has storekeeperCanEnterPrices off; the corrected receipt was priced at 12.
+      const mock = open(
+        'STOREKEEPER',
+        { ...editable, '/movements/m1/correct': reply(201, { void: {}, replacement: {} }) },
+        { path: '/movements/:id/correct', to: '/movements/m1/correct', state: { movement }, mode: 'correct' },
+      );
+      const u = userEvent.setup();
+      expect(await screen.findByLabelText(/^Quantity/)).toHaveValue('8');
+      await screen.findByText(/CEM-01/);
+      expect(screen.queryByLabelText('Unit price (KES)')).not.toBeInTheDocument();
+      setQty('9');
+      await u.type(screen.getByLabelText('Reason for the change'), 'Miscounted');
+      await u.click(screen.getByRole('button', { name: 'Submit correction' }));
+      await waitFor(() => expect(posts(mock, '/movements/m1/correct')).toHaveLength(1));
+      const replacement = bodyOf(posts(mock, '/movements/m1/correct')[0]).replacement as Record<string, unknown>;
+      // Fixing a quantity keeps the accountant's price: the server refuses only a price that differs from the stored one.
+      expect(replacement).toMatchObject({ qty: '9', unitPrice: '12' });
+    });
+
     it('an over-plan correction of an issue offers Request approval, which posts kind CORRECT with the refused body', async () => {
       const issue = { ...movement, type: 'ISSUE', direction: 'OUT', unitPrice: null, unitCost: '12' };
       const lines = [{ planLineId: 'L1', planned: '10', actual: '8', requested: '4' }];

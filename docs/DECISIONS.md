@@ -7,6 +7,46 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-106 — A storekeeper's price on entry is refused, not stripped, where the project forbids it (M14)
+
+**Date:** 2026-12-13
+**Status:** Decided (owner ruling O3). Built on `m14-checklists-08-10` (Task 1, audit-09 T-09a).
+
+**Context.** HANDOVER §4 lets a STOREKEEPER enter prices only where the project's `storekeeperCanEnterPrices` is on.
+`MovementsService.assertMayEnterPrices` enforced it on the late price (`PATCH /movements/:id/price`) only. A
+STOREKEEPER could still set a price by sending `unitPrice` on `POST /movements/receipt`, on a queued `RECEIPT` sync
+command (the same `createReceipt`), or on a RECEIPT correction's replacement. The UI hid the field; the server did not
+check it.
+
+**Decision.**
+- **Refused, never silently changed** (O3). Online the answer is 403 `PRICE_NOT_ALLOWED` with `details.projectId`, and
+  nothing is written. An offline-queued command becomes a REJECTED sync issue with the same code: the existing per-command
+  path (`rejectionOf`) maps the `DomainException`, and the next command in the batch still runs. The user retries the
+  entry from the sync issue without a price; the receipt then waits for one.
+- **One copy of the rule.** `createReceipt` and `CorrectionsService.correctMovement` both call `assertMayEnterPrices`
+  (now public), which passes every role but STOREKEEPER. ACCOUNTANT, STORES_MANAGER and MANAGEMENT are unchanged.
+- **"Carrying a price"** means `unitPrice` present (0 counts as a price).
+- **A correction is refused only when its price differs from the stored one.** The comparison is made under the ledger
+  lock, against the row being replaced, at the stored precision (4 dp). A storekeeper who fixes the quantity of a receipt
+  the accountant priced, and re-sends that price unchanged, is accepted. A storekeeper who prices a price-pending receipt
+  through a correction is refused. To make the first case real, the web correction and edit-request form now re-sends
+  the corrected receipt's stored price when the price field is hidden. Before, it sent none, and the replacement silently
+  went back to price-pending.
+- A storekeeper's CORRECT **edit request** with a changed price is not refused at submit. It is executed by the approver
+  (STORES_MANAGER), under the approver's role.
+- **Nothing retroactive.** A priced storekeeper receipt already written (online, or synced before this change) is left
+  as it is: no migration, no re-pricing, no audit sweep.
+
+**Consequences.**
+- An offline storekeeper with a stale project setting (allowed when they went offline, forbidden by the time they
+  synced) gets a REJECTED sync issue, not a quietly price-pending receipt.
+- The refusal order matches the late price: scope (FORBIDDEN), then an archived project (`PROJECT_ARCHIVED`), then
+  `PRICE_NOT_ALLOWED`.
+- Test fixtures where a storekeeper enters prices on purpose turn `storekeeperCanEnterPrices` on; fixtures about
+  something else drop the price.
+
+---
+
 ## D-105 — Indexes go in a plain migration at pilot size, and only those the EXPLAIN run justifies (M13)
 
 **Date:** 2026-12-13

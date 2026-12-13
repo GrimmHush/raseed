@@ -57,7 +57,7 @@ describe('custom field values', () => {
     sk = await tokenFor('STOREKEEPER');
     categoryId = (await post('/catalog/categories', { nameEn: 'Cement' }, sm).expect(201)).body.id;
     itemId = (await post('/catalog/items', { code: 'CEM-01', nameEn: 'Cement', categoryId, unit: 'bag' }, sm).expect(201)).body.id;
-    await post('/movements/receipt', { projectId: t.projectId, itemId, qty: '100', unitPrice: '8', occurredAt: ago(10 * HOUR) }, sk).expect(201);
+    await post('/movements/receipt', { projectId: t.projectId, itemId, qty: '100', occurredAt: ago(10 * HOUR) }, sk).expect(201);
   });
 
   it('refuses an item created with an unknown key', async () => {
@@ -87,7 +87,7 @@ describe('custom field values', () => {
 
   it('holds a receipt to the MOVEMENT definitions too', async () => {
     await define(gate);
-    const res = await post('/movements/receipt', { projectId: t.projectId, itemId, qty: '1', unitPrice: '8', occurredAt: ago(HOUR), customFields: { gate: 'Z' } }, sk).expect(422);
+    const res = await post('/movements/receipt', { projectId: t.projectId, itemId, qty: '1', occurredAt: ago(HOUR), customFields: { gate: 'Z' } }, sk).expect(422);
     expect(res.body.details.fields[0]).toEqual({ key: 'gate', reason: 'OPTION' });
   });
 
