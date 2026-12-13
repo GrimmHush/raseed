@@ -200,6 +200,12 @@
       "USER_LOGIN_FAILED": "فشل تسجيل الدخول",
       "USER_LOGIN_LOCKED": "إيقاف تسجيل الدخول مؤقتًا",
       "USER_LOGGED_OUT": "تسجيل الخروج",
+      "USER_MFA_ENROLLED": "تفعيل التحقق بخطوتين",
+      "USER_MFA_DISABLED": "إيقاف التحقق بخطوتين",
+      "USER_MFA_RESET": "إعادة تعيين التحقق بخطوتين",
+      "USER_MFA_FAILED": "رفض رمز تسجيل الدخول",
+      "USER_RECOVERY_CODE_USED": "استخدام رمز استرداد",
+      "USER_RECOVERY_CODES_REGENERATED": "استبدال رموز الاسترداد",
       "EMAIL_VERIFIED": "التحقق من البريد الإلكتروني"
     },
     "emptyAll": "تُسجَّل هنا التغييرات على الأصناف والحركات والمستخدمين والإعدادات فور حدوثها.",

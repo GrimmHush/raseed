@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { loginSchema, signupSchema, verifyEmailSchema } from './auth';
+import {
+  loginSchema,
+  MFA_TOKEN_TTL_SECONDS,
+  mfaDisableSchema,
+  mfaEnrollConfirmSchema,
+  mfaRecoveryCodesSchema,
+  mfaRequiredDetailsSchema,
+  mfaVerifySchema,
+  signupSchema,
+  verifyEmailSchema,
+} from './auth';
 
 const valid = {
   companyName: 'Nairobi Contractors Ltd',
@@ -99,5 +109,28 @@ describe('verifyEmailSchema (M11 Task 4)', () => {
     expect(verifyEmailSchema.safeParse({ token: 'short' }).success).toBe(false);
     expect(verifyEmailSchema.safeParse({ token: 'A'.repeat(101) }).success).toBe(false);
     expect(verifyEmailSchema.safeParse({ token, userId: 'x' }).success).toBe(false);
+  });
+});
+
+describe('tenant two-step sign-in schemas (M14, D-110)', () => {
+  const mfaToken = 'a.b.c';
+
+  it('verify takes exactly one of a code and a recovery code', () => {
+    expect(mfaVerifySchema.parse({ mfaToken, code: '123 456' })).toEqual({ mfaToken, code: '123456' });
+    expect(mfaVerifySchema.parse({ mfaToken, recoveryCode: ' abcde-fghij ' })).toEqual({ mfaToken, recoveryCode: 'abcde-fghij' });
+    expect(mfaVerifySchema.safeParse({ mfaToken }).success).toBe(false);
+    expect(mfaVerifySchema.safeParse({ mfaToken, code: '123456', recoveryCode: 'abcde-fghij' }).success).toBe(false);
+    expect(mfaVerifySchema.safeParse({ mfaToken, code: '12345' }).success).toBe(false);
+    expect(mfaVerifySchema.safeParse({ mfaToken: '', code: '123456' }).success).toBe(false);
+    expect(mfaVerifySchema.safeParse({ mfaToken, code: '123456', extra: 1 }).success).toBe(false);
+  });
+
+  it('enrol confirm, disable and recovery-codes take a six-digit code; disable also the current password', () => {
+    expect(mfaEnrollConfirmSchema.parse({ code: '654321' })).toEqual({ code: '654321' });
+    expect(mfaRecoveryCodesSchema.safeParse({ code: 'abcdef' }).success).toBe(false);
+    expect(mfaDisableSchema.parse({ currentPassword: 'x', code: '000000' })).toEqual({ currentPassword: 'x', code: '000000' });
+    expect(mfaDisableSchema.safeParse({ code: '000000' }).success).toBe(false);
+    expect(mfaRequiredDetailsSchema.parse({ mfaToken })).toEqual({ mfaToken });
+    expect(MFA_TOKEN_TTL_SECONDS).toBe(300);
   });
 });

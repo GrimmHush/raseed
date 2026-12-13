@@ -68,6 +68,8 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'POST /auth/forgot-password': PUBLIC,
   'POST /auth/login': PUBLIC,
   'POST /auth/logout': tenant('ANY'),
+  // M14 (D-110): the second sign-in step; no session exists yet.
+  'POST /auth/mfa/verify': PUBLIC,
   'POST /auth/refresh': PUBLIC,
   'POST /auth/reset-password': PUBLIC,
   'POST /auth/signup': PUBLIC,

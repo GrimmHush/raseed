@@ -1,6 +1,6 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import type { RoleValue } from '@raseed/shared';
+import { MFA_TOKEN_TTL_SECONDS, type RoleValue } from '@raseed/shared';
 import { getEnv, type Env } from '../config/env';
 
 /**
@@ -10,6 +10,25 @@ import { getEnv, type Env } from '../config/env';
  */
 export const TOKEN_ISSUER = 'raseed-api';
 export const TOKEN_AUDIENCE = 'raseed';
+
+/**
+ * M14 (O1, D-110): the tenant two-step sign-in challenge's audience. Signed with JWT_ACCESS_SECRET like an access
+ * token, so it is the audience and `typ: 'mfa'` that keep it from passing as one (verifyAccess checks both
+ * positively), and verifyMfa refuses an access token the same way.
+ */
+export const MFA_TOKEN_AUDIENCE = 'raseed-tenant-mfa';
+
+/**
+ * The password step's challenge (D-110): who, which company, the `sessionVersion` the password step saw, and the
+ * device that asked. The verify step binds exactly this device, and finishes only if `sessionVersion` is still
+ * `sv` (a compare-and-set), so a challenge signs in at most once.
+ */
+export interface MfaChallengePayload {
+  sub: string;
+  cid: string;
+  sv: number;
+  did: string;
+}
 
 export interface AccessPayload {
   /** User id. */
@@ -90,6 +109,39 @@ export class TokenService {
     if (payload.typ !== 'access') throw new Error('jwt typ invalid: not an access token');
     if (payload.aud !== TOKEN_AUDIENCE) throw new Error('jwt audience invalid: not exactly raseed');
     return payload;
+  }
+
+  /** D-110: the five-minute challenge the password step hands an enrolled user. */
+  signMfa(payload: MfaChallengePayload): string {
+    return this.jwt.sign(
+      { sub: payload.sub, cid: payload.cid, sv: payload.sv, did: payload.did, typ: 'mfa' },
+      {
+        secret: this.env.JWT_ACCESS_SECRET,
+        expiresIn: MFA_TOKEN_TTL_SECONDS,
+        issuer: TOKEN_ISSUER,
+        audience: MFA_TOKEN_AUDIENCE,
+      },
+    );
+  }
+
+  /**
+   * Throws on a bad signature, expiry, another issuer or audience (an access token included), another `typ`, or
+   * claims of the wrong type. The caller still checks `cid` and `sub` are uuids before opening a tenant context.
+   */
+  verifyMfa(token: string): MfaChallengePayload {
+    const claims = this.jwt.verify<Record<string, unknown>>(token, {
+      secret: this.env.JWT_ACCESS_SECRET,
+      algorithms: ['HS256'],
+      issuer: TOKEN_ISSUER,
+      audience: MFA_TOKEN_AUDIENCE,
+    });
+    if (claims.typ !== 'mfa') throw new Error('jwt typ invalid: not an MFA challenge');
+    if (claims.aud !== MFA_TOKEN_AUDIENCE) throw new Error('jwt audience invalid: not exactly the MFA audience');
+    const { sub, cid, sv, did } = claims;
+    if (typeof sub !== 'string' || typeof cid !== 'string' || typeof sv !== 'number' || typeof did !== 'string') {
+      throw new Error('malformed MFA challenge');
+    }
+    return { sub, cid, sv, did };
   }
 
   verifyRefresh(token: string): RefreshPayload {

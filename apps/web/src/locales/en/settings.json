@@ -188,6 +188,12 @@
       "USER_LOGIN_FAILED": "Sign-in failed",
       "USER_LOGIN_LOCKED": "Sign-in locked",
       "USER_LOGGED_OUT": "Signed out",
+      "USER_MFA_ENROLLED": "Two-step sign-in turned on",
+      "USER_MFA_DISABLED": "Two-step sign-in turned off",
+      "USER_MFA_RESET": "Two-step sign-in reset",
+      "USER_MFA_FAILED": "Sign-in code refused",
+      "USER_RECOVERY_CODE_USED": "Recovery code used",
+      "USER_RECOVERY_CODES_REGENERATED": "Recovery codes replaced",
       "EMAIL_VERIFIED": "Email verified"
     },
     "emptyAll": "Changes to items, movements, users and settings are recorded here as they happen.",
