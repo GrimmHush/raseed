@@ -68,6 +68,18 @@ async function pick(u: ReturnType<typeof userEvent.setup>, term: string) {
 const setQty = (value: string) => fireEvent.change(screen.getByLabelText(/^Quantity/), { target: { value } });
 const submit = (u: ReturnType<typeof userEvent.setup>) => u.click(screen.getByRole('button', { name: 'Record movement' }));
 const posts = (mock: ReturnType<typeof stubApi>, path: string) => callsTo(mock, path).filter(([, init]) => init?.method === 'POST');
+
+/**
+ * Fix round 1: from now on every request fails as if the server were gone, while the stub still records it (so
+ * `posts` and `callsTo` keep counting). Any answer from the API would rightly call off the move to offline mode.
+ */
+function serverGoesAway() {
+  const recorded = globalThis.fetch;
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    await recorded(url, init).catch(() => undefined);
+    throw new TypeError('Failed to fetch');
+  });
+}
 const QUEUED = 'Saved on this phone — will sync when online';
 
 describe('MovementEntry offline (D-046, Task 5)', () => {
@@ -340,11 +352,12 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
       await u.click(await screen.findByRole('radio', { name: 'Issue' }));
       await pick(u, 'ce');
       setQty('4');
+      serverGoesAway();
       const broken = vi.spyOn(db.outbox, 'put').mockRejectedValueOnce(new Error('QuotaExceededError'));
       await submit(u);
       await waitFor(() => expect(broken).toHaveBeenCalled());
-      // M13-h: the ping found no server, so the app is in offline mode before the second tap.
-      await waitFor(() => expect(callsTo(mock, '/health/live').length).toBeGreaterThan(0));
+      // M13-h, fix round 1: two failed pings about 3 s apart put the app in offline mode before the second tap.
+      await waitFor(() => expect(callsTo(mock, '/health/live')).toHaveLength(2), { timeout: 6000 });
       await waitFor(() => expect(screen.getByRole('button', { name: 'Record movement' })).not.toBeDisabled());
       expect(await listMine('u')).toHaveLength(0);
 
@@ -358,7 +371,7 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
       const mine = await listMine('u');
       expect(mine).toHaveLength(1);
       expect(mine[0]!.id).toBe(first);
-    });
+    }, 15_000);
 
     it('an edit between the two submits gives the entry a new client id', async () => {
       const mock = openOnline({ '/movements/issue': reply(422, { code: 'VALIDATION_FAILED', fields: [{ path: 'qty', code: 'too_big' }] }) });
