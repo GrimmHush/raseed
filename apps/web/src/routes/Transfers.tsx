@@ -73,7 +73,7 @@ export function Transfers() {
   const statusParam = params.get('status') ?? '';
   // Offline there is one list and no filters (below), so the address's status does not apply.
   // Own keys only: a token named like an Object.prototype member (constructor) is unknown too.
-  const status = offline || !Object.hasOwn(URL_STATUS, statusParam) ? undefined : URL_STATUS[statusParam];
+  const status = offline || !Object.prototype.hasOwnProperty.call(URL_STATUS, statusParam) ? undefined : URL_STATUS[statusParam];
   const setStatus = (value: string) =>
     setParams((current) => {
       const next = new URLSearchParams(current);

@@ -48,10 +48,25 @@ describe('VitePWA options (D-047)', () => {
   });
 });
 
+function walkSrc(visit: (path: string, text: string) => void, dir = join(__dirname, '..')): void {
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) walkSrc(visit, path);
+    else if (/\.(tsx?|css)$/.test(name) && !name.endsWith('pwaConfig.test.ts')) visit(path, readFileSync(path, 'utf8'));
+  }
+}
+
+const DVH_FALLBACK = /@supports not \(height: 1dvh\) \{\n[\s\S]*?\n\}\n/;
+const dvhFallbackBlock = (css: string) => DVH_FALLBACK.exec(css)?.[0] ?? '';
+const withoutDvhFallback = (css: string) => css.replace(DVH_FALLBACK, '');
+
 describe('browser floor and manifest (M13, ruling M13-d)', () => {
-  it('declares the browser floor', async () => {
+  // Ruling F-2: Firefox 98 (native <dialog>), not 90.
+  it('declares the browser floor, the same in build.target and browserslist', async () => {
     const config = (await import('../../vite.config')).default as { build?: { target?: unknown } };
-    expect(config.build?.target).toEqual(['chrome92', 'edge92', 'firefox90', 'safari15.4', 'ios15.4']);
+    expect(config.build?.target).toEqual(['chrome92', 'edge92', 'firefox98', 'safari15.4', 'ios15.4']);
+    const pkg = JSON.parse(readFileSync(join(__dirname, '../../package.json'), 'utf8')) as { browserslist: string[] };
+    expect(pkg.browserslist).toEqual(['chrome >= 92', 'edge >= 92', 'firefox >= 98', 'safari >= 15.4', 'ios_saf >= 15.4', 'samsung >= 16']);
   });
 
   it('pins cleanupOutdatedCaches', () => {
@@ -65,17 +80,30 @@ describe('browser floor and manifest (M13, ruling M13-d)', () => {
     for (const s of shortcuts) expect(s.icons).toEqual([{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }]);
   });
 
-  it('no min-h-screen or 100vh in src', () => {
+  it('no min-h-screen or 100vh in src (the dvh fallback block of index.css aside)', () => {
     const hits: string[] = [];
-    const walk = (dir: string) => {
-      for (const name of readdirSync(dir)) {
-        const path = join(dir, name);
-        if (statSync(path).isDirectory()) walk(path);
-        else if (/\.(tsx?|css)$/.test(name) && !name.endsWith('pwaConfig.test.ts') && /(?:min-|max-)?h-screen|\b100[sl]?vh\b/.test(readFileSync(path, 'utf8'))) hits.push(path);
-      }
-    };
-    walk(join(__dirname, '..'));
+    walkSrc((path, text) => {
+      if (/(?:min-|max-)?h-screen|\b\d+[sl]?vh\b/.test(path.endsWith('index.css') ? withoutDvhFallback(text) : text)) hits.push(path);
+    });
     expect(hits).toEqual([]);
+  });
+
+  // Final review M1: dvh needs Chrome/Edge 108, Firefox 101, Samsung 21, above the floor. Below it the declaration is
+  // dropped; every dvh utility the app uses gets the vh value there instead.
+  it('every dvh utility in src has a vh fallback for browsers without dvh', () => {
+    const used = new Set<string>();
+    walkSrc((path, text) => {
+      if (!path.endsWith('.tsx') || path.endsWith('.test.tsx')) return;
+      for (const m of text.matchAll(/(?<![\w-])((?:min-|max-)?h-(?:dvh|\[\d+dvh\]))(?![\w-])/g)) used.add(m[1]!);
+    });
+    expect(used.size).toBeGreaterThan(0);
+    const fallback = dvhFallbackBlock(readFileSync(join(__dirname, '../index.css'), 'utf8'));
+    for (const utility of used) {
+      const selector = `.${utility.replace(/[[\]]/g, (c) => `\\${c}`)}`;
+      const value = /\[(\d+)dvh\]/.exec(utility)?.[1] ?? '100';
+      const property = utility.startsWith('min-') ? 'min-height' : utility.startsWith('max-') ? 'max-height' : 'height';
+      expect(fallback, utility).toContain(`${selector} {\n    ${property}: ${value}vh;\n  }`);
+    }
   });
 });
 
