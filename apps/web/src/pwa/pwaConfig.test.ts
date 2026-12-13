@@ -71,7 +71,7 @@ describe('browser floor and manifest (M13, ruling M13-d)', () => {
       for (const name of readdirSync(dir)) {
         const path = join(dir, name);
         if (statSync(path).isDirectory()) walk(path);
-        else if (/\.(tsx?|css)$/.test(name) && !name.endsWith('pwaConfig.test.ts') && /min-h-screen|100vh/.test(readFileSync(path, 'utf8'))) hits.push(path);
+        else if (/\.(tsx?|css)$/.test(name) && !name.endsWith('pwaConfig.test.ts') && /(?:min-|max-)?h-screen|\b100[sl]?vh\b/.test(readFileSync(path, 'utf8'))) hits.push(path);
       }
     };
     walk(join(__dirname, '..'));
