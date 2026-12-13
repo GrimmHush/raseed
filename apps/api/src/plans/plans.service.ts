@@ -43,7 +43,6 @@ export function planLineKey(itemId: string, block: string | null | undefined, el
   return JSON.stringify([itemId, (block ?? '').toLowerCase(), (element ?? '').toLowerCase()]);
 }
 
-/** A line's figures as plan vs actual reports them: `actual = issued − returned` (D-026). */
 /** One `vsActual` row from an actuals row. */
 function toVsActualRow(r: ActualRow) {
   const { planned, issued, returned, actual } = figures(r);
@@ -63,6 +62,7 @@ function toVsActualRow(r: ActualRow) {
   };
 }
 
+/** A line's figures as plan vs actual reports them: `actual = issued − returned` (D-026). */
 function figures(r: ActualRow) {
   const planned = dec(r.planned.toString());
   const issued = dec(r.issued.toString());

@@ -1,7 +1,21 @@
 import request from 'supertest';
-import type { INestApplication } from '@nestjs/common';
+import { Controller, Get, Module, Res, type INestApplication } from '@nestjs/common';
 import { getEnv } from '../src/config/env';
+import { Public } from '../src/auth/decorators/public.decorator';
 import { createTestApp, type TestApp } from './helpers/app';
+
+/** A test-only route that sets its own Cache-Control, to prove the no-store default yields to a handler. */
+@Controller('test-own-cache-control')
+class OwnCacheControlProbe {
+  @Public()
+  @Get()
+  get(@Res({ passthrough: true }) res: { setHeader(n: string, v: string): void }) {
+    res.setHeader('Cache-Control', 'private, max-age=60');
+    return { ok: true };
+  }
+}
+@Module({ controllers: [OwnCacheControlProbe] })
+class OwnCacheControlModule {}
 
 describe('HTTP security controls (helmet, CORS allowlist)', () => {
   let ctx: TestApp;
@@ -9,7 +23,7 @@ describe('HTTP security controls (helmet, CORS allowlist)', () => {
   const allowed = (): string => getEnv().CORS_ORIGINS[0] as string;
 
   beforeAll(async () => {
-    ctx = await createTestApp();
+    ctx = await createTestApp([OwnCacheControlModule]);
     app = ctx.app;
   });
   afterAll(async () => ctx.close());
@@ -33,6 +47,11 @@ describe('HTTP security controls (helmet, CORS allowlist)', () => {
       expect(res.headers['cache-control']).toBe('no-store');
       expect(res.headers['etag']).toBeUndefined();
     }
+  });
+
+  it('keeps a Cache-Control a handler set itself', async () => {
+    const res = await request(app.getHttpServer()).get('/test-own-cache-control').expect(200);
+    expect(res.headers['cache-control']).toBe('private, max-age=60');
   });
 
   it('allows a listed origin, with credentials', async () => {
