@@ -426,4 +426,37 @@ describe('/users', () => {
     expect(await activeIn(projectId)).toBe(3);
     expect(await ctx.owner.user.count({ where: { companyId } })).toBe(3);
   });
+
+  // Checklist 09's own shape (audit-09, T-09d): ten at once against the last free seat. Ten parked
+  // requests hold ten pooled connections, so TEST_DATABASE_URL's connection_limit is 15 (.env.example, ci.yml).
+  it('10 parallel adds at seat 2 of 3 give exactly 1 success', async () => {
+    await post('/users', newUser('second')).expect(201);
+    expect(await activeIn(projectId)).toBe(2);
+
+    const keys = Array.from({ length: 10 }, (_, i) => `ten-${i}`);
+    const results = await raceOnCompanyLock({
+      owner: ctx.owner,
+      companyId,
+      waiters: 10,
+      timeoutMs: 10_000,
+      fire: () =>
+        Promise.allSettled(
+          keys.map((k) =>
+            request(app.getHttpServer())
+              .post('/users')
+              .set('authorization', `Bearer ${token}`)
+              .send(newUser(k)),
+          ),
+        ),
+    });
+    const fulfilled = results.filter((r): r is PromiseFulfilledResult<Response> => r.status === 'fulfilled');
+    expect(fulfilled).toHaveLength(10);
+    const statuses = fulfilled.map((r) => r.value.status);
+    expect(statuses.filter((s) => s === 201)).toHaveLength(1);
+    expect(statuses.filter((s) => s === 409)).toHaveLength(9);
+    expect(fulfilled.filter((r) => r.value.status === 409).every((r) => r.value.body.code === ERROR_CODES.SEAT_LIMIT)).toBe(true);
+    // The persisted half: without the company lock every request counts 2 and inserts.
+    expect(await activeIn(projectId)).toBe(3);
+    expect(await ctx.owner.user.count({ where: { companyId } })).toBe(3);
+  });
 });
