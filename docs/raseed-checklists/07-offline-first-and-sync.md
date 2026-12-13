@@ -80,8 +80,8 @@ Scope in v1: movement entry and transfer receive confirmation work offline. Repo
   - Evidence (`4747c76`): `e2e/m5-offline.spec.ts` `entries queued before a reload under a new service worker survive and sync`. **Stated judgment:** it unregisters the worker and reloads (the worker registers again), because driving a real second build is out of reach, and it asserts one registered worker, so it cannot prove a different one. The outbox is in IndexedDB, which a worker change does not touch.
 
 ## Verify before done
-- [x] Airplane-mode test (spec M5): record 10 movements offline, reconnect, all sync or surface issues; screen recording attached
-  - Evidence: `e2e/m5-offline.spec.ts` `ten movements and a transfer receipt recorded offline sync on reconnect, and the one refused is edited and retried` (M5; passes at the end of M13). No screen recording is attached.
+- [ ] Airplane-mode test (spec M5): record 10 movements offline, reconnect, all sync or surface issues; screen recording attached **[owner]**
+  - The test half is done: `e2e/m5-offline.spec.ts` `ten movements and a transfer receipt recorded offline sync on reconnect, and the one refused is edited and retried` (M5; passes at the end of M13). **No screen recording is attached**, so the item stays open (final review I5); the recording on a real device is the owner's, with the installed airplane-mode launch (checklist 05).
 - [x] Conflict test: two devices issue the last stock offline; one is rejected and shown as a sync issue
   - Evidence (`4747c76`): `e2e/m5-offline.spec.ts` `two storekeepers issue the last stock offline; the second to sync is rejected and shown as a sync issue` (two browser contexts, A APPLIED, B REJECTED with `INSUFFICIENT_STOCK`; 7 of 7 three runs in a row).
 - [x] Duplicate send test: same command posted twice creates one movement

@@ -15,7 +15,7 @@
 - [x] Safe-area insets respected (`env(safe-area-inset-*)`)
   - Evidence (`b00382e`, fix `e2073d6`): the inset is added to the top-edge elements only, the `AppShell` header and the `MobileDrawer` content (`pt-[calc(… + env(safe-area-inset-top))]`); the bottom inset is in `apps/web/src/index.css`. `UpdateBanner` was reverted to plain padding because it sits under the header, which already carries the inset. Looks right only on a real notched phone: owner.
 - [x] `100dvh` instead of `100vh`
-  - Evidence (`b00382e`, `e2073d6`): `min-h-dvh` in `ChunkErrorBoundary`, `PageSkeleton`, `HomeGate` and `Landing`; the test `no min-h-screen or 100vh in src` (`apps/web/src/pwa/pwaConfig.test.ts`) also bans `h-screen`, `max-h-screen`, `100svh` and `100lvh`.
+  - Evidence (`b00382e`, `e2073d6`, fallback `4242bb2`): `min-h-dvh`/`h-dvh` in the shell, `ChunkErrorBoundary`, `PageSkeleton`, `HomeGate`, `Landing` and the platform screens; the test `no min-h-screen or 100vh in src` (`apps/web/src/pwa/pwaConfig.test.ts`) bans `h-screen` and `vh` everywhere but the fallback. `dvh` needs Chrome 108, below the floor, so an `@supports not (height: 1dvh)` block in `index.css` gives each `dvh` utility its `vh` value there (test `every dvh utility in src has a vh fallback for browsers without dvh`; the built CSS carries both, D-102).
 - [ ] On-screen keyboard does not hide the submit button or active field **[owner]**
   - M12's sticky Record button (Ruling R24) needs a check on a real Android keyboard.
 - [ ] Readable in bright sunlight (contrast, no thin light-grey text) **[owner]**
@@ -25,9 +25,9 @@
 - [ ] Chrome (Android, desktop), Safari (iOS, macOS), Edge, Firefox, Samsung Internet **[owner]**
   - The browser matrix is the owner's. The floor is declared (below) and CI runs Chromium only.
 - [x] `browserslist` defined; Vite build target matches
-  - Evidence (`b00382e`, D-102): `apps/web/package.json` `browserslist` (chrome and edge 92, firefox 90, safari and ios_saf 15.4, samsung 16) and `build.target` `['chrome92', 'edge92', 'firefox90', 'safari15.4', 'ios15.4']` in `apps/web/vite.config.ts`, pinned by `apps/web/src/pwa/pwaConfig.test.ts` (`declares the browser floor`). It declares the floor; esbuild does not polyfill.
+  - Evidence (`b00382e`, `4242bb2`, D-102): `apps/web/package.json` `browserslist` (chrome and edge 92, firefox 98, safari and ios_saf 15.4, samsung 16) and `build.target` `['chrome92', 'edge92', 'firefox98', 'safari15.4', 'ios15.4']` in `apps/web/vite.config.ts`, both pinned by `apps/web/src/pwa/pwaConfig.test.ts` (`declares the browser floor, the same in build.target and browserslist`). Firefox 98 by Ruling F-2. esbuild does not polyfill, so `eslint-browser-floor.cjs` fails the root `pnpm lint` on APIs above the floor (`Object.hasOwn`, `structuredClone` and others, Ruling F-1).
 - [x] Features without full support (e.g. Background Sync on iOS) have fallbacks
-  - Evidence: no Background Sync is used (no `SyncManager` in `apps/web/src`); the one-runner lock uses `navigator.locks` with a `localStorage` lease fallback (`apps/web/src/offline/sync.ts`); `storage.persist()` is feature-checked (`offline/session.ts`).
+  - Evidence: no Background Sync is used (no `SyncManager` in `apps/web/src`); the one-runner lock uses `navigator.locks` with a `localStorage` lease fallback (`apps/web/src/offline/sync.ts`); `storage.persist()` is feature-checked (`offline/session.ts`); `crypto.randomUUID` falls back to `getRandomValues` and `requestIdleCallback` is feature-checked. Checked against the floor in the final review (`4242bb2`): `dvh` falls back to `vh` below Chrome 108; native `<dialog>` is at the floor since it moved to Firefox 98 (Ruling F-2); `Object.hasOwn` was replaced (Ruling F-1). One progressive use has no fallback and needs none: `html:has(.entry-form)` scroll padding (Chrome 105), below which a focused field can sit behind the sticky bar until scrolled (D-102).
 
 ## PWA install
 - [ ] Web app manifest: name, short_name ("Raseed" / "رصيد"), icons (192, 512, maskable), `start_url`, `display: standalone`, `theme_color`, `background_color`, `lang`, `dir`

@@ -82,13 +82,17 @@ custom prompt "at a sensible moment, not on first load", and an iOS guide in bot
 - **Ruling T8-b: any successful write engages the prompt, for every role.** The first hook (an online movement save and the
   first sync that applies commands) would never fire for an ACCOUNTANT or a MANAGEMENT user whose first writes are not
   movements. `apiFetch` (`apps/web/src/api/client.ts`) now marks the session engaged on any 2xx POST, PUT, PATCH or
-  DELETE, except under `/auth`, `/sync` and `/platform`. `/sync` keeps its own hook in `OfflineProvider`, which fires
-  only after a run that applied commands. A failed write, a network failure and a GET do not count.
+  DELETE, except under `/auth`, `/sync` and `/platform`, and except `PATCH /me/locale` (switching language) and
+  `POST /me/verification-email` (final review M4: neither is work saved). `/sync` keeps its own hook in
+  `OfflineProvider`, which fires only after a run that applied commands. A failed write, a network failure and a GET do
+  not count.
 - **`installStore`** (`apps/web/src/pwa/installStore.ts`, the `useSyncExternalStore` pattern of `updateStore`) captures
   `beforeinstallprompt` early (`main.tsx`), and exposes `markEngaged`, `clearEngaged`, `dismiss(now)` and `prompt()`. The
-  dismissal is `localStorage` `raseed.installDismissedAt`, per device, and survives sign-out. Never shown in standalone mode.
+  dismissal is `localStorage` `raseed.installDismissedAt`, per device, and survives sign-out. A stamp in the future (the
+  clock set back since) or one that is not a number reads as no dismissal (final review M6). Never shown in standalone mode.
 - **iOS Safari (not standalone)** gets the same banner, whose button opens a two-step guide dialog (Share, then "Add to Home
-  Screen"), text only, in both languages. iOS is detected from the user agent.
+  Screen"), text only, in both languages. iOS is detected from the user agent. The dialog is a sibling of the banner's
+  `role="status"` region, not inside it, and the banner wraps on a narrow screen (final review M5).
 - **Ruling T8-a: the update banner wins.** While an update is pending, the install banner is hidden.
 - **Sign-out clears the in-memory engagement** (`clearSessionData` calls `clearEngaged`, added by the implementer beyond the
   brief), so the next user on the page needs a save of their own. The 30-day dismissal is kept.
@@ -134,46 +138,62 @@ is never dropped (D-044).
 - A truly incompatible old client keeps sending until the user reloads.
 - Dismissing the banner suppresses the prompt until the next page load; it reappears on the next response after a reload.
   A reload with no new worker installed reloads the old bundle.
-- The latch is module-level, so the client test depends on test order (a reset helper is a known minor).
+- The latch is module-level; `resetClientLevelForTests()` resets it between tests (final review M7). The app never calls it.
 - No real service worker was driven in a browser test; the owner's "ship a test update" check covers it.
 - **Cost if wrong:** an incompatible old client keeps failing until the user reloads. The alternative (refusing requests)
   could strand an outbox, which D-044 forbids.
 
 ---
 
-## D-102 — The browser floor: Chrome and Edge 92, Safari and iOS 15.4, Firefox 90, Samsung Internet 16 (M13)
+## D-102 — The browser floor: Chrome and Edge 92, Safari and iOS 15.4, Firefox 98, Samsung Internet 16 (M13)
 
 **Date:** 2026-12-13
-**Status:** Decided by the owner on 2026-12-13 (Ruling M13-d; Ruling R34 deferred it to checklist 05). Built on
-`m13-checklists-04-07` (`b00382e`, fix `e2073d6`).
+**Status:** Decided by the owner on 2026-12-13 (Ruling M13-d; Ruling R34 deferred it to checklist 05). Firefox raised from
+90 to 98 by Ruling F-2; the `Object.hasOwn` calls removed by Ruling F-1. Built on `m13-checklists-04-07` (`b00382e`, fix
+`e2073d6`; final fix wave `4242bb2`).
 
-**Context.** The web app uses `Object.hasOwn` (`MovementTypeBadge.tsx`, `Transfers.tsx`; Ruling R34 accepted it after M12). There was no
-`build.target` and no `browserslist`, so the floor was implicit. The plan calls the floor below "the `Object.hasOwn`
-floor".
+**Context.** The web app used `Object.hasOwn` (`MovementTypeBadge.tsx`, `Transfers.tsx`; Ruling R34 accepted it after M12).
+There was no `build.target` and no `browserslist`, so the floor was implicit. The plan called the floor below "the
+`Object.hasOwn` floor". It was not: `Object.hasOwn` needs Chrome and Edge 93 and Firefox 92 (MDN), one version above the
+owner's Chrome 92, so the item card, every movement-type badge and `/transfers` threw a `TypeError` on the floor (final
+review I1). The final review also found native `<dialog>` (Firefox 98) and `dvh` units (Chrome 108) above it.
 
 **Decision.**
-- **The floor is Chrome/Edge 92, Safari and iOS 15.4, Firefox 90, Samsung Internet 16.** `apps/web/package.json` carries
-  `browserslist`: `chrome >= 92`, `edge >= 92`, `firefox >= 90`, `safari >= 15.4`, `ios_saf >= 15.4`, `samsung >= 16`.
-  `apps/web/vite.config.ts` sets `build.target` to `['chrome92', 'edge92', 'firefox90', 'safari15.4', 'ios15.4']`, pinned
-  by `apps/web/src/pwa/pwaConfig.test.ts`. esbuild does not polyfill, so the target declares the floor and does not make
-  an older browser work.
-- The same task made the floor honest in the shell: `min-h-dvh` instead of `min-h-screen` (a source scan bans `h-screen`,
-  `100vh`, `100svh` and `100lvh`), the safe-area inset on the top-edge elements only, `cleanupOutdatedCaches` set
-  explicitly (D-047 still forbids `runtimeCaching`), the `apple-mobile-web-app-*` meta tags, two manifest shortcuts
-  (Record movement `/movements/new`, Incoming transfers `/transfers?tab=incoming`), and a devices line on the landing
-  page ("Works on computer and phone, from any browser").
+- **The floor is Chrome/Edge 92, Safari and iOS 15.4, Firefox 98, Samsung Internet 16.** `apps/web/package.json` carries
+  `browserslist`: `chrome >= 92`, `edge >= 92`, `firefox >= 98`, `safari >= 15.4`, `ios_saf >= 15.4`, `samsung >= 16`.
+  `apps/web/vite.config.ts` sets `build.target` to `['chrome92', 'edge92', 'firefox98', 'safari15.4', 'ios15.4']`.
+  `apps/web/src/pwa/pwaConfig.test.ts` pins both. The owner named iOS/Safari 15.4 and Chrome 92; Firefox 90 was the plan's
+  own detail, and 98 is native `<dialog>`, which every dialog, the mobile menu and sign-out use (Ruling F-2).
+- **The floor is kept by a lint rule, not by the build.** esbuild lowers syntax to `build.target`; it never polyfills a
+  library call. `Object.hasOwn` is replaced by `Object.prototype.hasOwnProperty.call` (Ruling F-1), and
+  `eslint-browser-floor.cjs` (`no-restricted-properties`, `no-restricted-globals`) fails the root `pnpm lint` on
+  `Object.hasOwn`, `structuredClone`, `Object.groupBy`, `Promise.withResolvers`, `AbortSignal.timeout`/`any`,
+  `Array.fromAsync` and the ES2023 array methods (`findLast`, `toSorted`, ...), in `apps/web` and `packages/shared`.
+  Test files, which run in Node, are exempt. The rule is syntactic: it sees a name where it is written, not an alias.
+- **`dvh` has a fallback.** The shell uses `min-h-dvh`/`h-dvh` (a source scan bans `h-screen` and `vh` elsewhere), which
+  needs Chrome/Edge 108, Firefox 101 and Samsung 21. Below those, an `@supports not (height: 1dvh)` block in
+  `index.css` gives each `dvh` utility its `vh` value (the full screen, without the dynamic-toolbar adjustment). A test
+  requires a fallback line for every `dvh` utility in `src`; the built CSS carries both.
+- **`:has()` is progressive.** The one use, `html:has(.entry-form)` (`index.css`, M12), adds scroll padding under the
+  sticky submit bar on a phone. Below Chrome 105 / Firefox 121 a focused field near the foot can sit behind the bar until
+  the user scrolls; nothing else changes. Accepted (Ruling F-3).
+- The same task set the safe-area inset on the top-edge elements only, `cleanupOutdatedCaches` explicitly (D-047 still
+  forbids `runtimeCaching`), the `apple-mobile-web-app-*` meta tags, two manifest shortcuts (Record movement
+  `/movements/new`, Incoming transfers `/transfers?tab=incoming`), and a devices line on the landing page ("Works on
+  computer and phone, from any browser").
 - **Ruling T4-a:** the plan's check found that `Transfers.tsx` read no `tab` parameter, so the incoming-transfers shortcut
   needed one. It now opens the Incoming tab when `?tab=incoming` is present.
 
 **Consequences.**
-- **iPhones stuck on iOS 15.0 to 15.3 get a broken app,** about 0.1% of iOS today.
-- **Check the Chrome and Firefox numbers against a compatibility table.** From memory of MDN, `Object.hasOwn` first
-  shipped in Chrome and Edge 93 and Firefox 92, one version above the owner-approved floor in each; Safari and iOS 15.4 is
-  exact. The plan did not record a source for 92 and 90. If that is right, the floor is one version generous for those two
-  engines, which changes nothing in the build and can be tightened with the same one-line edits.
-- Shortcut names are English only: a static manifest has one language. Known limit.
-- The manifest `lang` and `dir` stay `en` and `ltr` for the same reason.
-- **Cost if wrong:** raising or lowering the floor is one `build.target` line, one `browserslist` entry and one test.
+- **iPhones stuck on iOS 15.0 to 15.3 get a broken app,** about 0.1% of iOS today. **Firefox 90 to 97 is unsupported**
+  (ESR 91 is end-of-life).
+- A new browser API needs a look at its support table; the lint list covers the likeliest ones, not all.
+- Shortcut names are English only: a static manifest has one language. Known limit. The manifest `lang` and `dir` stay
+  `en` and `ltr` for the same reason.
+- **The "Record movement" shortcut cannot vary by role** (final review M8, deferred): ACCOUNTANT, MANAGEMENT and PM users
+  land on `/` without a word, and a signed-out launch loses the target (Login navigates to `/`). Known limit.
+- **Cost if wrong:** raising or lowering the floor is one `build.target` line, one `browserslist` entry and one test, plus
+  the lint list.
 
 ---
 

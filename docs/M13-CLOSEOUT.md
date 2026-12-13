@@ -9,12 +9,13 @@ decisions are D-101 to D-105. The audits it started from are `.superpowers/sdd/2
 
 **Status:**
 - Tasks 1 to 10 are implemented and committed on the branch. Task 1, 4, 5, 6 and 8 each needed one fix round after their
-  review; Tasks 2, 3, 7 and 10 were approved as built. **Task 9's review (opus) is not recorded in the ledger at the time of
-  writing: the controller fills that in.** Task 11 is this documentation.
-- **The final whole-branch review is pending.** Nothing is merged and nothing was released. No Railway command was run and
-  no production URL was touched.
+  review; Tasks 2, 3, 7, 9 and 10 were approved as built (Task 9: "complete (commits d7d08af..59c6f3e, review clean)", with
+  the minors listed under "Known gaps: deferred minors"). Task 11 is this documentation.
+- **The final whole-branch review answered "with fixes"** (I1 to I6, M1 to M10); the fix wave is listed under "Final review
+  and fix wave". Nothing is merged and nothing was released. No Railway command was run and no production URL was touched.
 - The only schema change is one migration, `20261213100000_m13_indexes` (three `movements` indexes). No error code was
-  added, Dexie stays at `version(1)`, and there is no new dependency.
+  added, Dexie stays at `version(1)`, and there is no new dependency (the browser-floor lint guard, `eslint-browser-floor.cjs`,
+  uses ESLint's own rules).
 
 ## What M13 built
 
@@ -66,7 +67,8 @@ one tenant with 51,206 movements. Files are in `out/perf/m13/` (git-ignored), so
 ## Decisions
 
 - **D-101:** a per-transaction `statement_timeout`, role backstops, and a cancelled statement stays a 500 (Rulings M13-a, M13-b).
-- **D-102:** the browser floor, Chrome and Edge 92, Safari and iOS 15.4, Firefox 90, Samsung Internet 16 (Ruling M13-d).
+- **D-102:** the browser floor, Chrome and Edge 92, Safari and iOS 15.4, Firefox 98, Samsung Internet 16 (Ruling M13-d;
+  Firefox from 90 to 98 by Ruling F-2), kept by a lint rule (Ruling F-1), with a `vh` fallback for `dvh`.
 - **D-103:** the client level is advisory, and never refuses a request (Ruling M13-e, T6-a).
 - **D-104:** the install prompt, after the first successful write, for every tenant role (Rulings M13-g, P-1, T8-a, T8-b).
 - **D-105:** indexes in a plain migration at pilot size, and only those the EXPLAIN run justifies (Rulings M13-c, T3-a, T3-b).
@@ -101,6 +103,13 @@ one tenant with 51,206 movements. Files are in `out/perf/m13/` (git-ignored), so
 - Ruling O-1: run Task 10 before Task 9 — Task 10 is api-only and disjoint from Task 8's review/fix files; Task 9 touches locales/common shared with Task 8 — cost: none (no dependency between 9 and 10).
 - Ruling T8-b: engagement also on any 2xx POST/PUT/PATCH/DELETE via api/client.ts, excluding auth/session endpoints and /sync (own hook) — owner said "all roles, after first save"; a read-only user who never writes still never sees it (surface to owner) — cost if wrong: prompt appears after e.g. an approval rather than a stock save.
 - Ruling T11-a: delegate drafting to keep controller context; controller verifies before final review — cost: a doc review pass.
+- Ruling F-1: Object.hasOwn (Chrome/Edge 93, Firefox 92) is below the owner-approved floor chrome92/firefox90 (used in MovementTypeBadge.tsx:48, Transfers.tsx:76; also R34 in M12) — keep the owner's floor, replace the calls and add a guard — cost if wrong: none (hasOwnProperty.call is equivalent).
+- Ruling F-2: raise the Firefox floor 90 -> 98 (browserslist, build.target, pwaConfig pin, D-102). The owner's answer named iOS/Safari 15.4+ and Chrome 92+; Firefox 90 was the plan's own detail. Cost if wrong: Firefox 90-97 users (ESR 91 is end-of-life) are unsupported.
+- Ruling F-3: the fix wave also takes M1 (a dvh fallback for Chrome <108; :has usage checked and degraded or accepted), M2 (with I3), M3, M4, M5, M6, M7, M9. Deferred: M8 (the shortcut target is lost when signed out), M10 (Try again shows nothing when the ping succeeds but the refresh fails). Cost: a larger fix wave.
+
+**A plan error, not an implementation one:** M13-d above says "This is the `Object.hasOwn` floor". It was not:
+`Object.hasOwn` needs Chrome/Edge 93 and Firefox 92, one version above the floor, so the build shipped a `TypeError` on it
+(final review I1). Ruling F-1 kept the owner's floor and removed the calls; D-102 records it.
 
 Two other ledger lines settle a point and are kept here: "Audit 'high' = ignored zod GHSA (exit 0). Trailer Sonnet vs Opus:
 accepted (harness attribution per agent)", and the pre-flight line "T1 self | ci.yml edit | pushing needs gh workflow scope |
@@ -128,7 +137,8 @@ These are the implementers' numbers, not the controller's:
 ### Gate (SHA ...)
 
 > **Placeholder, to be filled by the controller.** The final gate: every step of `.github/workflows/ci.yml` in order, with
-> the SHA it ran at, and the result of the root `pnpm test` against CI's `pnpm -r test` (see the load flake under "Known gaps").
+> the SHA it ran at, and the result of the root `pnpm test` against CI's `pnpm -r --workspace-concurrency=1 test` (see the
+> load flake under "Known gaps", fixed in the fix wave).
 
 ## Owed to you
 
@@ -156,7 +166,7 @@ These are the implementers' numbers, not the controller's:
    the Try again strings), the `facts.*` labels and `fromTo` on the sync issue card, the six plural forms of the five count
    strings and `assets:assign.insufficient`, and the landing devices line. **Also read the Arabic PDFs** in
    `out/reports-samples/ar/` (40 files; regenerate with `pnpm --filter @raseed/api reports:samples`): Task 10 asserts
-   direction and headers, and nobody has opened them. The RETURNS sample shows headers only.
+   direction and headers, and nobody has opened them. Every sample now has rows (RETURNS included, final review M3).
 5. **Decide the read-only user (D-104, Ruling T8-b).** A MANAGEMENT or ACCOUNTANT user who only reads never makes a write,
    so never sees the install prompt. Options: leave it, or add a second trigger (for example the third visit).
 6. **Decide `clearEngaged` at sign-out.** The implementer made sign-out clear the in-memory engagement (beyond the brief),
@@ -195,15 +205,16 @@ These are the implementers' numbers, not the controller's:
   `consumption` RETURN_FROM_SITE branch (51,206 removed, 0 returned; the fixture has no returns). Revisit when a tenant
   passes about 100,000 movements. A possible index for the first is `(companyId, expiryDate) WHERE type = 'RECEIPT' AND NOT
   voided AND expiryDate IS NOT NULL`. `catalog-search-ids` is a Seq Scan on `items` (the search fold, 10 ms at 2,000 items).
-- **The root `pnpm test` load flake.** Under the full parallel run on this machine, `apps/api/scripts/pilot/convert.test.ts`
-  (5,000 ms timeout; seen four times, and the T4 ledger line sent it to the final wave) and several web files time out:
-  `MovementEntry.offline.test.tsx` (every run from Task 5 on), `SyncIssues`, `Assets`, `Users`. Each passes alone. It predates
-  M13 (it is in M12's list too). CI uses `pnpm -r test`, so the controller checks at the final gate whether CI shows it.
-  Since Task 5, the `MovementEntry` and `TransferDetail` "no server" sibling tests wait a real 3 s for the second ping (15 s
-  test timeout), which adds to the load.
-- **The RETURNS report sample has no rows** (Task 10): no return movement is seeded, and the spec asserts no row counts, so
-  any report could silently go empty. A final-wave candidate.
-- **About 15 label:value splits are hidden by the `:` allow-list** in `react/jsx-no-literals` (Task 9; the rule gave 45 hits,
+- **The root `pnpm test` load flake: fixed in the fix wave (final review I2, `01da0f4`).** Under the parallel
+  `pnpm -r test`, `apps/api/scripts/pilot/convert.test.ts` (5,000 ms timeout; seen five times, the fifth at the pre-final
+  gate) and several web files timed out: `MovementEntry.offline.test.tsx` (every run from Task 5 on), `SyncIssues`,
+  `Assets`, `Users`. Each passed alone. The cause was API jest and web vitest running side by side, each sizing its workers
+  to every core. CI and the root `test` script now run `pnpm -r --workspace-concurrency=1 test` (on this machine 66 s
+  against 79 s; the api suite 14.4 s against 41.9 s), both configs have a 15 s `testTimeout` backstop, and the
+  `MovementEntry` and `TransferDetail` "no server" tests jump the 3 s ping wait on a test clock.
+- **The RETURNS report sample had no rows** (Task 10): fixed (final review M3, `26ec834`). The fixture seeds a return of each
+  kind, and the spec asserts at least one data row for every report and language.
+- **About 18 label:value splits are hidden by the `:` allow-list** in `react/jsx-no-literals` (Task 9; the Task 9 review's count; the rule gave 45 hits,
   all punctuation, and the brief asked for `:` to be allowed). Sites: `CompanyDetail.tsx` 332-339 (8), `AssetDetail.tsx`
   146, 150, 153, `EditRequests.tsx` 30, 187, 295, `Billing.tsx` 329, `CardTable.tsx` 168, `CustomFieldInputs.tsx` 160,
   `AppShell.tsx` 128. Template strings such as `` `${t(x)}: ${v}` `` are invisible to the rule. A follow-up converts them and
@@ -211,9 +222,14 @@ These are the implementers' numbers, not the controller's:
 - **Arabic plurals outside Task 9's list.** `auth.json` `verifyEmail.done`, `verifyBanner.available`, `availableNoDate` and
   `readOnly` say «لمدة {{days}} أيام» with the trial length; if it is 14 days, Arabic needs «14 يومًا» (the many form).
   `billing downgrade.projectsCount` «لديك {{active}} مشروعًا نشطًا» is also a count string. They predate M13.
-- **The Task 5 N1 race (Ruling T5-c).** A success during the second ping, followed by an older request's timeout failure
-  joining the check, moves the baseline and overwrites the generation. The reviewer's fix is to capture `answered` and the
-  generation when the request is sent. Cost: a rare spurious offline entry, recovered by the backoff or Try again.
+- **The Task 5 N1 race (Ruling T5-c): fixed (final review I4, `3821d56`).** `authedFetch` records `answered` and the
+  generation when each request is sent, and the check's baseline only moves forward to the newest send among its joiners,
+  so an older request's failure cannot revive a check a newer success called off.
+- **Deferred by Ruling F-3:**
+  - **M8:** the "Record movement" shortcut lands ACCOUNTANT, MANAGEMENT and PM users on `/` without a word, and a
+    signed-out launch loses the target (`RequireAuth.tsx`, then Login navigates to `/`). Recorded in D-102.
+  - **M10:** Try again gives no feedback when the ping succeeds but the refresh fails (Postgres down, or a 500 on
+    `/auth/refresh`): `checkConnection` resolves true, so `NeedsConnection` shows nothing.
 - **Other known limits:**
   - Manifest shortcut names, `lang` and `dir` are English and LTR only (a static manifest has one language).
   - No test drives a real service worker update: the client-level tests are unit tests, and the reload test (Task 7) cannot
@@ -251,7 +267,7 @@ text; they say so.
 - Task 8: implementer concerns: load-sensitive timeouts in full root test; in-memory engagement also reset at sign-out (decision beyond brief); iOS detection is UA-based and includes non-Safari iOS browsers; the e2e issue lowers seeded stock by 1.
 - Task 10: minor (deferred): guard compares TEST_* names only (precedent); RETURNS sample empty (no return seeded) + no row-count assertion — final-wave candidate; ar assertions headers/flag/dir only; asserted HTML is a 2nd render call; ar regex literal chars; sample tenant stays until next resetDb.
 - Task 10 (summary of the report, not ledger text): implementer concern: `tsx` cannot boot Nest (esbuild emits no decorator metadata), so the script is an importable core and `pnpm --filter @raseed/api reports:samples` runs the spec under Jest with `REPORT_SAMPLES_OUT=1`; `reports:samples` runs `resetDb` (TRUNCATE on the test database) like every e2e spec.
-- Task 9 (summary of the implementer's concerns, not ledger text, `59c6f3e`; the review is not in the ledger yet): the guard leaves label and value split at the sites listed under "Known gaps"; Arabic plural bugs outside the list (trial and `projectsCount`); `MovementEntry.offline.test.tsx` load timeouts with or without the change; the Arabic wording is the agent's (native review owed); two Arabic test exemptions for placeholder-only values (`sync.facts.heading`, `sync.facts.other`) after the narrowing in `59c6f3e`.
+- Task 9: complete (commits d7d08af..59c6f3e, review clean). Minor (deferred): assign.insufficient_* duplicates errors.json text; ':' allow-list hides ~18 label:value splits (Billing.tsx:329 touched); Billing seatOver project name without <bdi>; ar Latin exemption matches key w/o namespace; thMoney/tdMoney duplicated; inputMode=numeric branch untested; plural test uses fresh i18next instance; MovementEntry.offline flake. (`seatOver` fixed in the fix wave, final review M9; the flake fixed by I2)
 - Watch: root `pnpm test` web timeouts under load (SyncIssues, MovementEntry.offline, Assets, Users) seen in T2 and T3 — check at the final gate against CI's `pnpm -r test`.
 
 ## Final review and fix wave
@@ -261,16 +277,30 @@ text; they say so.
 > Candidates the ledger already names: the Task 5 N1 race, the `convert.test.ts` flake, the RETURNS sample row count and a
 > row-count assertion for every report.
 
+Fix-wave commits (the fixer's list, for the controller to verify; the report is
+`.superpowers/sdd/2026-12-13-m13-checklists-04-07/final-fix-report.md`):
+
+| Commit | Findings |
+|---|---|
+| `3821d56` | I3 (502/503/504 at cold start open offline mode; Login's offline hint), M2 (a gateway status on the mid-session refresh keeps the session and its cache), I4 (failures dated by their send), M4 (`/me/locale` and `/me/verification-email` are not a save), M7 (client-level latch reset) |
+| `4242bb2` | I1 (no `Object.hasOwn`; `eslint-browser-floor.cjs`, Ruling F-1), I6 (Firefox 98, Ruling F-2), M1 (`dvh` fallback; `:has()` accepted as progressive) |
+| `ebeb27e` | M5 (iOS guide outside `role="status"`, wrapping banner), M6 (future or non-numeric dismissal stamp), M9 (`seatOver` isolated) |
+| `26ec834` | M3 (a return of each kind in the samples; a row per report and language asserted) |
+| `01da0f4` | I2 (`pnpm -r --workspace-concurrency=1 test` in CI and the root script, 15 s backstop, fake timers for the 3 s ping wait) |
+| the docs commit | I5 (D-102, D-103, D-104, this file, checklists 04 to 07 and the audit counts) |
+
+Deferred (Ruling F-3): M8 and M10, under "Known gaps".
+
 ## Seams (for the final review)
 
 | Producer | Consumer | Crossing value |
 |---|---|---|
 | Task 1 `runInTenant` timeout and `set_config` | every tenant request, imports (60 s, 120 s), sync (15 s) | the statement timeout follows `timeoutMs`; the import commit is not cut at the role's 30 s |
 | Task 1 `no-store` middleware | Task 6 `X-Raseed-Min-Client` middleware | two separate middlewares in `configure-app.ts`; a handler's own `Cache-Control` survives |
-| Task 2 `buildLargeTenant` | Tasks 3 (EXPLAIN evidence) and 10 (report samples) | the fixture shape; no transfers, no returns |
+| Task 2 `buildLargeTenant` | Tasks 3 (EXPLAIN evidence) and 10 (report samples) | the fixture shape; no transfers, no returns (the samples add a transfer and two returns) |
 | Task 5 `checkConnection`, `reconnect()` | Tasks 7 (browser tests) and 8 (`markEngaged` after an applying sync) | one `offline` flag in `AuthProvider`; `OfflineProvider` refresh wrapper |
 | Task 6 `requireUpdate()` | `UpdateBanner`, Task 8 (the update banner hides the install banner) | `common:update.required`; the dirty-form guard |
-| Task 8 `apiFetch` engagement | every role's first successful write | excluded prefixes `/auth`, `/sync`, `/platform` |
+| Task 8 `apiFetch` engagement | every role's first successful write | excluded prefixes `/auth`, `/sync`, `/platform`, and `/me/locale`, `/me/verification-email` |
 | Task 9 `Input` `dir`, `isolateValues` | Tasks 5 and 8 strings, the sync issue card | `jsx-no-literals` over the new components (no hits) |
 
 ## What comes next
