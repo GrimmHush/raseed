@@ -14,7 +14,7 @@ import { AccountLockService } from '../src/auth/account-lock.service';
 import { OffChecker } from '../src/auth/breached-password/breached-password.checker';
 import { PasswordService } from '../src/auth/password.service';
 import { resetEnvCache } from '../src/config/env';
-import { base32Decode, base32Encode } from '../src/platform/mfa/totp';
+import { base32Decode, base32Encode } from '../src/common/mfa/totp';
 import { PlatformDirectoryService } from '../src/platform/platform-directory.service';
 import { PlatformService } from '../src/platform/platform.service';
 import { resetPlatformMfa } from '../scripts/reset-platform-mfa';

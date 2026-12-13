@@ -34,9 +34,9 @@ import { getEnv } from '../config/env';
 import { PrismaService } from '../prisma/prisma.service';
 import { systemTenantContext } from '../tenancy/tenant-context';
 import { FullExportService } from './full-export.service';
-import { decryptSecret, encryptSecret } from './mfa/mfa-crypto';
-import { generateRecoveryCodes, hashRecoveryCode } from './mfa/recovery-codes';
-import { base32Encode, generateSecret, otpauthUri, verifyTotp } from './mfa/totp';
+import { decryptSecret, encryptSecret } from '../common/mfa/mfa-crypto';
+import { generateRecoveryCodes, hashRecoveryCode } from '../common/mfa/recovery-codes';
+import { base32Encode, generateSecret, otpauthUri, verifyTotp } from '../common/mfa/totp';
 import {
   PlatformDirectoryService,
   type DirectoryAdminMfa,

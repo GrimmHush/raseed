@@ -945,7 +945,7 @@ model PlatformAdmin {
   sessionVersion Int      @default(0)
   createdAt      DateTime @default(now())
 
-  /// M10 gap 7: the TOTP secret, AES-256-GCM under PLATFORM_MFA_KEY (src/platform/mfa/mfa-crypto.ts). Null until
+  /// M10 gap 7: the TOTP secret, AES-256-GCM under PLATFORM_MFA_KEY (src/common/mfa/mfa-crypto.ts). Null until
   /// the admin enrols. `totpPendingEnc` is an enrolment in progress, promoted to `totpSecretEnc` on a good code.
   totpSecretEnc      String?   @map("totp_secret_enc")
   totpPendingEnc     String?   @map("totp_pending_enc")

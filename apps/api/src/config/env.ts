@@ -87,7 +87,7 @@ const envSchema = z
     PLATFORM_JWT_SECRET: z.string().min(32, 'PLATFORM_JWT_SECRET must be at least 32 characters'),
     /**
      * M10 gap 7 (Ruling R3): the AES-256-GCM key that encrypts platform admins' TOTP secrets at rest
-     * (src/platform/mfa/mfa-crypto.ts): base64 of exactly 32 bytes. Required at boot only when
+     * (src/common/mfa/mfa-crypto.ts): base64 of exactly 32 bytes. Required at boot only when
      * NODE_ENV=production (`productionProblems`). Elsewhere it is optional and the MFA operations
      * refuse when it is absent. Losing or rotating it means every admin re-enrols
      * (docs/runbooks/credential-rotation.md).
