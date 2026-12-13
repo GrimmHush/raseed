@@ -43,7 +43,8 @@ export function LandingHero() {
       <div className="mx-auto grid max-w-6xl items-end gap-9 px-4 pt-12 sm:px-6 md:grid-cols-[1.05fr_1fr] md:pt-16">
         <div className="pb-2 md:pb-12">
           <h1 className="mb-4 text-3xl font-bold leading-tight sm:text-4xl">{t('hero.title')}</h1>
-          <p className="mb-6 text-base leading-relaxed text-white/90 sm:text-lg">{t('hero.body')}</p>
+          <p className="mb-3 text-base leading-relaxed text-white/90 sm:text-lg">{t('hero.body')}</p>
+          <p className="mb-6 text-sm text-white/90">{t('hero.devices')}</p>
           <Link
             to="/signup"
             className="inline-block rounded-control bg-white px-5 py-3 text-base font-semibold text-brand-700 transition hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-brand-700"

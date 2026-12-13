@@ -1,4 +1,6 @@
-import { ERROR_CODES } from '@raseed/shared';
+import { CLIENT_LEVEL, ERROR_CODES, MIN_CLIENT_HEADER } from '@raseed/shared';
+import { markEngaged } from '../pwa/installStore';
+import { requireUpdate } from '../pwa/updateStore';
 
 // Always the page's own origin. There is deliberately no VITE_API_URL: Vite reads
 // .env from apps/web (not the repo root), so it never took effect, and a
@@ -14,6 +16,14 @@ export const NETWORK_ERROR = 'NETWORK';
  * (a refresh or reconnect adopted a sign-in made in another tab). Nothing was sent (D-046).
  */
 export const USER_CHANGED = 'USER_CHANGED';
+
+/**
+ * A proxy (Caddy, Railway) answering 502/503/504 for an API that is not there: the same doubt as NETWORK, never an
+ * answer from the API itself (M13-h fix round 1, T5-b; final review I3).
+ */
+export function isGatewayError(error: unknown): boolean {
+  return error instanceof ApiError && [502, 503, 504].includes(error.status);
+}
 
 /** What `authedFetch` can be told beyond the request itself. */
 export interface FetchOptions {
@@ -93,6 +103,34 @@ export function filenameFrom(disposition: string | null): string | null {
   return plain?.[1]?.trim() ?? null;
 }
 
+let updateRequired = false;
+
+/** Final review M7: the latch lasts one page load; a test is one page load. Never called by the app. */
+export function resetClientLevelForTests(): void {
+  updateRequired = false;
+}
+
+/** M13-e, advisory: a server asking for a newer client than this one prompts an update, once. Never refuses a request. */
+function checkClientLevel(response: Response): void {
+  if (updateRequired) return;
+  const min = Number(response.headers.get(MIN_CLIENT_HEADER));
+  if (Number.isFinite(min) && min > CLIENT_LEVEL) {
+    updateRequired = true;
+    requireUpdate();
+  }
+}
+
+/**
+ * M13-g (ruling T8-b): any successful write is the engagement the install prompt waits for. Session endpoints are
+ * not a save, nor is the sync, which marks it only when it applied something (OfflineProvider), nor the platform realm.
+ * Final review M4: nor a preference (switching language) or resending the verification email: neither is work saved.
+ */
+const NOT_A_SAVE = /^\/((auth|sync|platform)(\/|$)|me\/(locale|verification-email)$)/;
+function noteSave(path: string, method: string | undefined): void {
+  if (!/^(POST|PUT|PATCH|DELETE)$/i.test(method ?? 'GET') || NOT_A_SAVE.test(path)) return;
+  markEngaged();
+}
+
 export async function apiFetch<T>(path: string, init: RequestInit = {}, accessToken?: string): Promise<T> {
   let response: Response;
   try {
@@ -113,6 +151,10 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, accessTo
     // connection" rather than "something went wrong".
     throw new ApiError(NETWORK_ERROR, 0);
   }
+
+  checkClientLevel(response);
+
+  if (response.ok) noteSave(path, init.method);
 
   if (!response.ok) {
     let body: { code?: string; details?: Record<string, unknown> } = {};

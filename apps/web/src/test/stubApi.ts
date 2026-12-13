@@ -29,10 +29,15 @@ type Handler = Reply | ((init: RequestInit) => Reply | Promise<Reply>);
  * Stubs fetch with per-path handlers. AuthProvider calls /auth/refresh at mount,
  * so it is signed out (401) unless a test says otherwise. A path with no handler
  * fails the test loudly rather than hanging on a real network call.
+ *
+ * M13-h: the server is up unless a test says otherwise. A request that fails with NETWORK online makes
+ * AuthProvider ping /health/live; an unhandled path is a test's loud failure, not an absent server, so
+ * the ping answers 200 and the app stays online. A test of a server that is gone stubs the ping too.
  */
 export function stubApi(handlers: Record<string, Handler> = {}) {
   const table: Record<string, Handler> = {
     '/auth/refresh': reply(401, { code: 'UNAUTHENTICATED' }),
+    '/health/live': reply(200, { status: 'ok' }),
     ...handlers,
   };
   const mock = vi.fn(async (url: string, init: RequestInit = {}) => {

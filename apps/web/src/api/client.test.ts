@@ -1,5 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, apiFetch, withTimeout } from './client';
+import { CLIENT_LEVEL } from '@raseed/shared';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readInstall, resetInstallStore, capture } from '../pwa/installStore';
+import { ApiError, apiFetch, resetClientLevelForTests, withTimeout } from './client';
 
 function mockFetch(status: number, body: unknown, ok = status < 400) {
   return vi.fn().mockResolvedValue({
@@ -87,6 +89,48 @@ describe('apiFetch', () => {
   });
 });
 
+describe('advisory client level (M13-e)', () => {
+  const requireUpdate = vi.hoisted(() => vi.fn());
+  vi.mock('../pwa/updateStore', () => ({ requireUpdate }));
+
+  function withLevel(level: string | null, status = 200, body: unknown = { ok: true }) {
+    const headers = new Headers({ 'content-type': 'application/json' });
+    if (level !== null) headers.set('x-raseed-min-client', level);
+    return vi.fn().mockResolvedValue({ ok: status < 400, status, json: async () => body, headers });
+  }
+  // Final review M7: the latch is module state; each test starts from a fresh page load.
+  beforeEach(() => resetClientLevelForTests());
+  afterEach(() => requireUpdate.mockClear());
+
+  it('a response whose X-Raseed-Min-Client exceeds CLIENT_LEVEL requires an update once', async () => {
+    vi.stubGlobal('fetch', withLevel(String(CLIENT_LEVEL + 1)));
+    await apiFetch('/me');
+    await apiFetch('/me');
+    expect(requireUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('a lower or missing header does nothing', async () => {
+    for (const level of [String(CLIENT_LEVEL), '0', null, 'garbage']) {
+      vi.stubGlobal('fetch', withLevel(level));
+      await apiFetch('/me');
+    }
+    expect(requireUpdate).not.toHaveBeenCalled();
+  });
+
+  it('the request still resolves normally', async () => {
+    vi.stubGlobal('fetch', withLevel(String(CLIENT_LEVEL + 1), 200, { id: '1' }));
+    await expect(apiFetch('/me')).resolves.toEqual({ id: '1' });
+    // The header was acted on (not skipped by a latch left over from another test), and the answer still came back.
+    expect(requireUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('an error answer with the header still rejects with its own code, and prompts the update', async () => {
+    vi.stubGlobal('fetch', withLevel(String(CLIENT_LEVEL + 1), 404, { code: 'NOT_FOUND' }));
+    await expect(apiFetch('/me')).rejects.toMatchObject({ code: 'NOT_FOUND', status: 404 });
+    expect(requireUpdate).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('withTimeout', () => {
   afterEach(() => vi.useRealTimers());
 
@@ -107,5 +151,54 @@ describe('withTimeout', () => {
     const settled = expect(call).rejects.toMatchObject({ code: 'NETWORK', status: 0 });
     await vi.advanceTimersByTimeAsync(60_000);
     await settled;
+  });
+});
+
+describe('apiFetch and the install prompt (M13-g, T8-b)', () => {
+  const engaged = () => {
+    // Visible needs something to offer; hand it a captured prompt.
+    capture(Object.assign(new Event('beforeinstallprompt'), { prompt: async () => {}, userChoice: new Promise<never>(() => {}) }));
+    return readInstall().visible;
+  };
+  const run = async (path: string, init: RequestInit, status = 200) => {
+    resetInstallStore();
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query }));
+    vi.stubGlobal('fetch', mockFetch(status, {}));
+    await apiFetch(path, init).catch(() => {});
+    return engaged();
+  };
+
+  it.each([
+    ['an item create', '/items', 'POST'],
+    ['an approval', '/edit-requests/abc/approve', 'POST'],
+    ['an update', '/company', 'PATCH'],
+    ['a replace', '/projects/1', 'PUT'],
+    ['a delete', '/assets/1', 'DELETE'],
+  ])('%s engages on a 2xx', async (_name, path, method) => {
+    expect(await run(path, { method })).toBe(true);
+  });
+
+  it('a failed write does not', async () => {
+    expect(await run('/items', { method: 'POST' }, 409)).toBe(false);
+  });
+
+  it('a GET (or no method) does not', async () => {
+    expect(await run('/items', {})).toBe(false);
+    expect(await run('/items', { method: 'GET' })).toBe(false);
+  });
+
+  it.each(['/auth/login', '/auth/refresh', '/auth/logout', '/auth/change-password', '/auth/reset-password', '/sync/commands', '/platform/auth/login'])(
+    'a POST to %s does not',
+    async (path) => {
+      expect(await run(path, { method: 'POST' })).toBe(false);
+    },
+  );
+
+  // Final review M4: a preference or a resend is not the first save D-104 waits for.
+  it.each([
+    ['switching language', '/me/locale', 'PATCH'],
+    ['resending the verification email', '/me/verification-email', 'POST'],
+  ])('%s does not', async (_name, path, method) => {
+    expect(await run(path, { method })).toBe(false);
   });
 });

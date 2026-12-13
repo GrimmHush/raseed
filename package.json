@@ -3,6 +3,7 @@
   "private": true,
   "//type": "ESM for the root package only: it decides how TypeScript and Node read playwright.config.ts and e2e/*.ts, which is what tsconfig.json's NodeNext resolution needs to enforce import extensions on BOTH of them. Each app and package carries its own package.json and is unaffected; the root .cjs and .mjs files name their format explicitly.",
   "type": "module",
+  "//test": "One package's suite at a time (final review I2): API jest and web vitest side by side each sized their workers to every core and starved each other's async tests past the timeout. CI's check job runs the same `pnpm -r --workspace-concurrency=1 test` (.github/workflows/ci.yml).",
   "packageManager": "pnpm@9.12.0",
   "engines": {
     "node": ">=24.17.0"
@@ -10,7 +11,7 @@
   "scripts": {
     "build": "pnpm -r build",
     "dev": "pnpm --filter @raseed/shared build && pnpm -r --parallel dev",
-    "test": "pnpm -r test && pnpm --filter @raseed/web test:scripts && pnpm docs:errors:test",
+    "test": "pnpm -r --workspace-concurrency=1 test && pnpm --filter @raseed/web test:scripts && pnpm docs:errors:test",
     "lint": "pnpm -r lint && pnpm lint:rtl && pnpm lint:tokens && pnpm lint:root",
     "lint:rtl": "node scripts/check-logical-css.mjs",
     "lint:rtl:test": "node --test scripts/check-logical-css.test.mjs",

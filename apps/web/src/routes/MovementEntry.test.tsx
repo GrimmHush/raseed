@@ -9,6 +9,7 @@ import { initI18n, setLocale } from '../i18n';
 import { addDays, dayInZone } from '@raseed/shared';
 import { bodyOf, callsTo, deferred, reply, stubApi } from '../test/stubApi';
 import { COMPANY_ZONE, LATE, NAIROBI_DAY, pinProcessTimeZone } from '../test/timeZone';
+import { readInstall, resetInstallStore } from '../pwa/installStore';
 import { MovementEntry } from './MovementEntry';
 import { movementTags } from './movementTags';
 import { qu } from '../test/qtyUnit';
@@ -274,6 +275,22 @@ describe('MovementEntry', () => {
       expect(screen.getByRole('link', { name: 'Open item card' })).toHaveAttribute('href', `/items/${I1}/card?projectId=${P1}`);
       // Said once, with the balance, through the app's live region (the picker announced its results before).
       expect(announced.filter((m) => m.startsWith('Recorded'))).toEqual([`Recorded: Issue, ${qu('4', 'bag')} of CEM-01. New balance ${qu('1', 'bag')}.`]);
+    });
+
+    it('an online save makes the install prompt eligible (M13-g)', async () => {
+      vi.stubGlobal('navigator', { ...navigator, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/604.1', standalone: false });
+      resetInstallStore();
+      open('STOREKEEPER', { [BALANCE]: balances('5', '1'), '/movements/issue': created('ISSUE') });
+      const u = userEvent.setup();
+      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
+      await pickCement(u);
+      await screen.findByText(para(`Available: ${qu('5', 'bag')}`));
+      expect(readInstall().visible).toBe(false);
+      setQty('4');
+      await submit(u);
+      await screen.findByRole('heading', { name: 'Movement recorded.' });
+      expect(readInstall().visible).toBe(true);
+      vi.unstubAllGlobals();
     });
 
     it('a failed balance re-read leaves the confirmation standing, without a balance', async () => {

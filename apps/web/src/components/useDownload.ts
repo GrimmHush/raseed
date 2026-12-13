@@ -56,7 +56,7 @@ export function useDownload() {
         if (mine !== latest.current) return;
         const count = failure instanceof ApiError ? failure.details?.count : undefined;
         if (failure instanceof ApiError && failure.code === ERROR_CODES.REPORT_TOO_LARGE && typeof count === 'number') {
-          setError(t('reports:tooLarge', { n: formatInt(count, i18n.language as LocaleValue) }));
+          setError(t('reports:tooLarge', { count, n: formatInt(count, i18n.language as LocaleValue) }));
         } else {
           setError(forError(failure));
         }

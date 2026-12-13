@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthProvider } from '../auth/AuthProvider';
+import { AuthProvider, PING_CONFIRM_MS } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
 import { OfflineProvider } from '../offline/OfflineProvider';
 import { db } from '../offline/db';
@@ -32,6 +32,18 @@ function render_(handlers: Parameters<typeof stubApi>[0], at = `/transfers/${T1}
 const QUEUED = 'Saved on this phone — will sync when online';
 const posts = (mock: ReturnType<typeof stubApi>, path: string) => callsTo(mock, path).filter(([, init]) => init?.method === 'POST');
 
+/**
+ * Fix round 1: from now on every request fails as if the server were gone, while the stub still records it (so
+ * `posts` and `callsTo` keep counting). Any answer from the API would rightly call off the move to offline mode.
+ */
+function serverGoesAway() {
+  const recorded = globalThis.fetch;
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    await recorded(url, init).catch(() => undefined);
+    throw new TypeError('Failed to fetch');
+  });
+}
+
 describe('TransferDetail offline (D-046, Task 5)', () => {
   beforeEach(async () => {
     localStorage.clear();
@@ -39,7 +51,7 @@ describe('TransferDetail offline (D-046, Task 5)', () => {
     await setLocale('en');
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
   });
-  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
   it('opens an incoming transfer from the cache and queues TRANSFER_RECEIVE with the lines', async () => {
     await seedReference();
@@ -201,6 +213,75 @@ describe('TransferDetail offline (D-046, Task 5)', () => {
     const [first, second] = posts(mock, `/transfers/${T1}/receive`).map((call) => bodyOf(call).clientCommandId);
     expect(second).toBe(first);
     expect((await listMine('u'))[0]!.id).toBe(first);
+  });
+
+  // M13-h: the same flows when the server is really gone (the ping fails too): the app goes into offline mode
+  // between the two taps, and the invariants still hold.
+  it('with no server (the ping fails too), a resubmit queues under the client id the first POST carried', async () => {
+    // Final review I2: the 3 s between the pings on a test clock, not a real wait. Time still flows (the store and
+    // React settle on it); only the confirmation wait is jumped.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    const { mock } = render_({
+      '/auth/refresh': sessionReply('STOREKEEPER'),
+      '/sync/reference': reply(200, referenceData()),
+      '/sync/commands': unreachable,
+      '/health/live': unreachable,
+      [`/transfers/${T1}`]: reply(200, incoming),
+      [`/transfers/${T1}/receive`]: unreachable,
+    });
+    const u = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+    await screen.findByLabelText(/Cement/);
+    serverGoesAway();
+    const broken = vi.spyOn(db.outbox, 'put').mockRejectedValueOnce(new Error('QuotaExceededError'));
+    await u.click(screen.getByRole('button', { name: 'Confirm receipt' }));
+    await waitFor(() => expect(broken).toHaveBeenCalled());
+    // M13-h, fix round 1: two failed pings about 3 s apart before offline mode.
+    await waitFor(() => expect(callsTo(mock, '/health/live').length).toBeGreaterThanOrEqual(1));
+    await act(async () => { await vi.advanceTimersByTimeAsync(PING_CONFIRM_MS); });
+    await waitFor(() => expect(callsTo(mock, '/health/live')).toHaveLength(2));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm receipt' })).not.toBeDisabled());
+    await u.click(screen.getByRole('button', { name: 'Confirm receipt' }));
+    expect(await screen.findByText(QUEUED)).toBeInTheDocument();
+    const [first] = posts(mock, `/transfers/${T1}/receive`).map((call) => bodyOf(call).clientCommandId);
+    expect(first).toBeDefined();
+    // D-044: whether or not a second POST went out, the queued entry is the first POST's id, so a POST that landed
+    // is answered DUPLICATE at sync and never doubled.
+    // Offline mode by the second tap: it was queued straight away, with no second POST.
+    expect(posts(mock, `/transfers/${T1}/receive`)).toHaveLength(1);
+    for (const call of posts(mock, `/transfers/${T1}/receive`)) expect(bodyOf(call).clientCommandId).toBe(first);
+    const mine = await listMine('u');
+    expect(mine).toHaveLength(1);
+    expect(mine[0]!.id).toBe(first);
+  });
+
+  it('with no server at the receipt (the ping fails too), the queued receipt syncs once the server is back and the form does not come back', async () => {
+    let reads = 0;
+    let serverUp = false;
+    const done = { ...incoming, status: 'RECEIVED', canReceive: false, canCancel: false, receivedAt: new Date().toISOString(), receivedBy: { id: 'u', name: 'Saif' }, lines: [{ ...incoming.lines[0]!, receivedQty: '10', shortQty: '0', shortValue: '0.00' }] };
+    let refreshes = 0;
+    const { mock } = render_({
+      '/auth/refresh': () => { refreshes += 1; return refreshes === 1 || serverUp ? sessionReply('STOREKEEPER') : unreachable(); },
+      '/sync/reference': () => (serverUp ? reply(200, referenceData()) : unreachable()),
+      '/health/live': () => (serverUp ? reply(200, { status: 'ok' }) : unreachable()),
+      '/sync/commands': (init) => {
+        if (!serverUp) return unreachable();
+        const { commands } = JSON.parse(init.body as string) as { commands: { id: string }[] };
+        return reply(200, { results: commands.map((c) => ({ id: c.id, status: 'APPLIED', resultId: T1 })) });
+      },
+      [`/transfers/${T1}`]: () => { reads += 1; return reply(200, reads === 1 ? incoming : done); },
+      [`/transfers/${T1}/receive`]: unreachable,
+    });
+    const u = userEvent.setup();
+    await screen.findByLabelText(/Cement/);
+    await u.click(screen.getByRole('button', { name: 'Confirm receipt' }));
+    expect(await screen.findByText(QUEUED)).toBeInTheDocument();
+    await waitFor(() => expect(callsTo(mock, '/health/live').length).toBeGreaterThan(0));
+    expect(await listMine('u')).toHaveLength(1);
+    // The server is back; the browser fires `online` (offline mode reconnects on it), and the queue drains.
+    serverUp = true;
+    window.dispatchEvent(new Event('online'));
+    await waitFor(async () => expect(await listMine('u')).toHaveLength(0));
+    expect(screen.queryByRole('button', { name: 'Confirm receipt' })).not.toBeInTheDocument();
   });
 
   describe('the transfers list (fix round 1, T5-e)', () => {

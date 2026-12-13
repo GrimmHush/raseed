@@ -8,7 +8,7 @@ import { Landing } from './Landing';
 function mockAuth(notice: string | null = null) {
   vi.spyOn(auth, 'useAuth').mockReturnValue({
     session: null, loading: false, restoring: false, offline: false, notice,
-    signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(), acceptSession: vi.fn(),
+    signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(), acceptSession: vi.fn(), checkConnection: vi.fn(async () => true),
   } as unknown as ReturnType<typeof auth.useAuth>);
 }
 
@@ -38,6 +38,12 @@ describe('Landing', () => {
     const { container } = renderLanding();
     expect(container.textContent).not.toMatch(/KES|شلن/);
     expect(container.textContent).toContain('1,240');
+  });
+
+  it.each([['en', 'Works on computer and phone, from any browser.'], ['ar', 'يعمل على الكمبيوتر والهاتف من أي متصفح']] as const)('says it works on any browser under the hero body (%s)', async (lng, line) => {
+    await setLocale(lng);
+    renderLanding();
+    expect(screen.getByText(line)).toBeInTheDocument();
   });
 
   it('links the trial buttons to signup and log in to login', () => {

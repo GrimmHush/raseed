@@ -93,6 +93,41 @@ describe('Login', () => {
     expect(JSON.stringify({ ...localStorage })).not.toContain('secret-access-token');
   });
 
+  it('an offline sign-in failure explains the app must be opened online once on this device', async () => {
+    stubApi({ '/auth/login': () => Promise.reject(new TypeError('Failed to fetch')) });
+    await setLocale('en');
+    renderLogin();
+    await userEvent.type(await screen.findByLabelText('Email or phone'), 'saif@example.com');
+    await userEvent.type(screen.getByLabelText('Password'), 'correct horse battery');
+    await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
+    expect(await screen.findByText('No connection. Check your network and try again.')).toBeInTheDocument();
+    expect(screen.getByTestId('login-offline-first-use')).toHaveTextContent(
+      'To work offline, open Raseed online and sign in once on this device. After that it opens without a connection too.',
+    );
+  });
+
+  it.each([502, 503, 504])('a %i from the proxy (the API down) shows the open-online-once message too (final review I3)', async (status) => {
+    stubApi({ '/auth/login': reply(status, {}) });
+    await setLocale('en');
+    renderLogin();
+    await userEvent.type(await screen.findByLabelText('Email or phone'), 'saif@example.com');
+    await userEvent.type(screen.getByLabelText('Password'), 'correct horse battery');
+    await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
+    await screen.findByRole('alert');
+    expect(screen.getByTestId('login-offline-first-use')).toBeInTheDocument();
+  });
+
+  it('a refused sign-in does not show the open-online-once message', async () => {
+    stubApi({ '/auth/login': reply(401, { code: 'INVALID_CREDENTIALS' }) });
+    await setLocale('en');
+    renderLogin();
+    await userEvent.type(await screen.findByLabelText('Email or phone'), 'saif@example.com');
+    await userEvent.type(screen.getByLabelText('Password'), 'correct horse battery');
+    await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
+    await screen.findByRole('alert');
+    expect(screen.queryByTestId('login-offline-first-use')).toBeNull();
+  });
+
   it('shows a translated error for INVALID_CREDENTIALS', async () => {
     stubApi({ '/auth/login': reply(401, { code: 'INVALID_CREDENTIALS' }) });
     await setLocale('en');
@@ -149,7 +184,7 @@ describe('Login', () => {
     await setLocale('en');
     vi.spyOn(auth, 'useAuth').mockReturnValue({
       session: null, loading: false, restoring: false, offline: false, notice,
-      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(), acceptSession: vi.fn(),
+      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(), acceptSession: vi.fn(), checkConnection: vi.fn(async () => true),
     });
     renderLogin();
     expect(await screen.findByRole('alert')).toHaveTextContent(text);
@@ -159,7 +194,7 @@ describe('Login', () => {
     vi.spyOn(auth, 'useAuth').mockReturnValue({
       session: { accessToken: 't', user: { id: 'u', name: 'Saif', role: 'MANAGEMENT', locale: 'en', homeProjectId: null }, company: { id: 'c', name: 'X', defaultLocale: 'en' } },
       loading: false, restoring: false, offline: false, notice: null,
-      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(), acceptSession: vi.fn(),
+      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(), acceptSession: vi.fn(), checkConnection: vi.fn(async () => true),
     } as unknown as ReturnType<typeof auth.useAuth>);
     render(
       <MemoryRouter initialEntries={['/login']}>
@@ -176,7 +211,7 @@ describe('Login', () => {
     await setLocale('en');
     vi.spyOn(auth, 'useAuth').mockReturnValue({
       session: null, loading: false, restoring: true, offline: false, notice: null,
-      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(), acceptSession: vi.fn(),
+      signup: vi.fn(), login: vi.fn(), logout: vi.fn(), authedFetch: vi.fn(), updateSessionCompany: vi.fn(), acceptSession: vi.fn(), checkConnection: vi.fn(async () => true),
     });
     renderLogin();
     expect(await screen.findByRole('status', { name: 'Loading' })).toBeInTheDocument();

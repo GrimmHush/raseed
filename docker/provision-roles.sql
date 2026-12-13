@@ -53,6 +53,16 @@ WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'raseed_auth') \gexec
 SELECT format('CREATE ROLE raseed_platform WITH LOGIN PASSWORD %L NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE', :'platform_password')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'raseed_platform') \gexec
 
+-- M13-a: server-side backstops. runInTenant's transaction-local statement_timeout overrides these; they cover
+-- anything that does not come through it. No lock_timeout (lock waits are bounded by the transaction timeout).
+-- ALTER ROLE ... SET is idempotent (it overwrites), and applies to new sessions. KEEP IN STEP with docker/init-db.sql.
+ALTER ROLE raseed_app SET statement_timeout = '30s';
+ALTER ROLE raseed_auth SET statement_timeout = '10s';
+ALTER ROLE raseed_platform SET statement_timeout = '120s';
+ALTER ROLE raseed_app SET idle_in_transaction_session_timeout = '60s';
+ALTER ROLE raseed_auth SET idle_in_transaction_session_timeout = '60s';
+ALTER ROLE raseed_platform SET idle_in_transaction_session_timeout = '60s';
+
 -- The database this session is connected to.
 SELECT current_database() AS db \gset
 

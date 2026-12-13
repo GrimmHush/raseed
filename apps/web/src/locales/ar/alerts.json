@@ -22,12 +22,14 @@
     "EDIT_REQUESTS_PENDING": "طلبات تعديل بانتظار الموافقة"
   },
   "unknownType": "تنبيه آخر ({{type}})",
-  "qty": "الكمية",
-  "planned": "المخطط",
-  "threshold": "الحد الأدنى",
-  "date": "التاريخ",
-  "value": "القيمة",
-  "count": "الطلبات",
+  "facts": {
+    "qty": "الكمية: {{value}}",
+    "planned": "المخطط: {{value}}",
+    "threshold": "الحد الأدنى: {{value}}",
+    "date": "التاريخ: {{value}}",
+    "value": "القيمة: {{value}}",
+    "count": "الطلبات: {{value}}"
+  },
   "transfer": "التحويل",
   "open": "فتح",
   "emptyNext": "يظهر التنبيه هنا عندما يحتاج مخزون أو خطة أو تحويل إلى انتباه.",

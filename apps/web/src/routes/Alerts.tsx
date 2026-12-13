@@ -99,15 +99,15 @@ export function Alerts() {
     const out: string[] = [];
     // The project is the row's sub-heading, so it is not repeated here.
     if (a.type === AlertType.EDIT_REQUESTS_PENDING) {
-      if (a.qty !== undefined) out.push(`${t('alerts:count')}: ${formatInt(Number(a.qty), locale)}`);
-    } else if (a.qty !== undefined) out.push(`${t('alerts:qty')}: ${formatQty(a.qty, locale)}`);
+      if (a.qty !== undefined) out.push(t('alerts:facts.count', { value: formatInt(Number(a.qty), locale) }));
+    } else if (a.qty !== undefined) out.push(t('alerts:facts.qty', { value: formatQty(a.qty, locale) }));
     if (a.threshold !== undefined) {
       const planRow = a.type === AlertType.PLAN_REACHED || a.type === AlertType.PLAN_EXCEEDED;
-      out.push(`${t(planRow ? 'alerts:planned' : 'alerts:threshold')}: ${formatQty(a.threshold, locale)}`);
+      out.push(t(planRow ? 'alerts:facts.planned' : 'alerts:facts.threshold', { value: formatQty(a.threshold, locale) }));
     }
     // A calendar day already in the company zone (D-024): shown as given, never re-zoned.
-    if (a.date) out.push(`${t('alerts:date')}: ${a.date}`);
-    if (a.value !== undefined) out.push(`${t('alerts:value')}: ${formatMoney(a.value, locale)}`);
+    if (a.date) out.push(t('alerts:facts.date', { value: a.date }));
+    if (a.value !== undefined) out.push(t('alerts:facts.value', { value: formatMoney(a.value, locale) }));
     return out;
   };
   // The first fetch is in flight: the list says so, and its region is busy (an error ends it too).

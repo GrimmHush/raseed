@@ -119,7 +119,7 @@ export function AssignDialog({ assetId, assetName, projects, onClose, onDone }: 
       const available = error instanceof ApiError ? error.details?.available : undefined;
       setFailure(
         error instanceof ApiError && error.code === ERROR_CODES.ASSET_INSUFFICIENT_QTY && typeof available === 'number'
-          ? `${forError(error)} ${t('assign.insufficient', { available: formatInt(available, locale) })}`
+          ? t('assign.insufficient', { count: available, available: formatInt(available, locale) })
           : forError(error),
       );
       setSaving(false);

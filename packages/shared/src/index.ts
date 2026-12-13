@@ -23,3 +23,4 @@ export * from './schemas/billing';
 export * from './schemas/platform';
 export * from './search-fold';
 export * from './search-fold.fixtures';
+export * from './client-level';

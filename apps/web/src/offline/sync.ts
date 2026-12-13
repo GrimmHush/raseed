@@ -42,6 +42,13 @@ export const SYNC_INTERVAL_MS = 5 * 60_000;
 export const SYNC_BATCH_BYTES = 1_000_000;
 /** Runs in a row stopped at the same head entry before it is set aside as SYNC_STUCK. */
 export const SYNC_STUCK_RUNS = 3;
+/** M13-f: the oldest queued entry has waited longer than this: the indicator and /sync warn. */
+export const UNSYNCED_WARN_MS = 24 * 60 * 60 * 1000;
+
+/** True when the oldest queued entry (ms) has waited more than UNSYNCED_WARN_MS. */
+export function unsyncedTooLong(oldestPendingAt: number | null, now: number = Date.now()): boolean {
+  return oldestPendingAt !== null && now - oldestPendingAt > UNSYNCED_WARN_MS;
+}
 const LOCK_NAME = 'raseed-sync';
 
 export type RunOutcome =
