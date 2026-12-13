@@ -42,6 +42,20 @@ describe('report samples (checklist 06)', () => {
     expect(new Set(samples.map((s) => `${s.locale}/${sampleFileName(s.id)}`)).size).toBe(samples.length);
   });
 
+  // Final review M3: an empty report proves nothing about its layout, so checklist 06 cannot count it as evidence.
+  it.each(allReports)('%s: has at least one data row in both languages', (id) => {
+    for (const locale of ['ar', 'en'] as const) {
+      const s = samples.find((x) => x.id === id && x.locale === locale)!;
+      // Named in the failure: which report, which language.
+      expect({ id, locale, empty: s.result.rows.length === 0 }).toEqual({ id, locale, empty: false });
+    }
+  });
+
+  it('the returns sample has both kinds of return', () => {
+    const s = samples.find((x) => x.id === ReportId.RETURNS && x.locale === 'en')!;
+    expect(new Set(s.result.rows.map((r) => r['typeCode']))).toEqual(new Set(['RETURN_FROM_SITE', 'RETURN_TO_SUPPLIER']));
+  });
+
   it('writes a real PDF and a real workbook for each', () => {
     for (const s of samples) {
       expect(s.pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');
