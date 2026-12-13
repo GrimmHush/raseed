@@ -172,6 +172,32 @@ describe('SyncIndicator (D-046)', () => {
     expect(announce).not.toHaveBeenCalled();
   });
 
+  async function seedAged(hours: number) {
+    const createdAt = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
+    await db.outbox.put({ id: `aged-${hours}`, type: 'ISSUE', payload: {}, createdAt, userId: 'u1', userName: 'Saif', deviceId: 'd' });
+    // Newer entries never hide the oldest one's age.
+    await seed(1);
+  }
+
+  it('warns when the oldest pending entry is over 24 hours old', async () => {
+    await seedAged(25);
+    stubApi({ '/auth/refresh': reply(200, session) });
+    renderIndicator();
+    await waitFor(() => expect(screen.getByTestId('sync-pending')).toHaveTextContent('2 waiting to sync'));
+    const warning = await screen.findByTestId('sync-age');
+    expect(warning).toHaveTextContent('Not synced for over a day');
+    expect(warning.firstElementChild?.className).toContain('warning');
+  });
+
+  it('is silent about age at 23 hours', async () => {
+    await seedAged(23);
+    stubApi({ '/auth/refresh': reply(200, session) });
+    renderIndicator();
+    await waitFor(() => expect(screen.getByTestId('sync-pending')).toHaveTextContent('2 waiting to sync'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.queryByTestId('sync-age')).toBeNull();
+  });
+
   it('renders the Arabic copy', async () => {
     await seed(3);
     stubApi({ '/auth/refresh': reply(200, { ...session, user: { ...session.user, locale: 'ar' } }) });

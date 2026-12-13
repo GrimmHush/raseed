@@ -8,6 +8,8 @@ import { OfflineProvider, useOffline } from './OfflineProvider';
 import { enqueueCommand, hasPending, listIssues } from './outbox';
 import { readReference } from './reference';
 import { saveSnapshot, settled } from './session';
+import { db } from './db';
+import { SYNC_INTERVAL_MS } from './sync';
 
 const session = {
   accessToken: 'tok',
@@ -30,6 +32,7 @@ function Probe() {
       <p data-testid="auth">{s ? `in:${s.user.id}:${offline ? 'offline' : 'online'}` : `out:${notice ?? 'none'}`}</p>
       <p data-testid="sync">{sync?.stopped ? 'stopped' : 'running'}:{sync?.lastError?.code ?? 'none'}</p>
       <p data-testid="syncing">{sync?.syncing ? 'syncing' : 'idle'}</p>
+      <p data-testid="net">{sync?.online ? 'up' : 'down'}</p>
     </>
   );
 }
@@ -189,6 +192,194 @@ describe('OfflineProvider (D-046)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('OfflineProvider: honest connectivity (M13-h, Review Focus 2)', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  /** React and fake-indexeddb settle on setImmediate, which stays real under these fake timers. */
+  const until = async (check: () => boolean) => {
+    for (let i = 0; i < 500; i += 1) {
+      if (check()) return;
+      await act(async () => { await new Promise((resolve) => setImmediate(resolve)); });
+    }
+    throw new Error('until: condition never held');
+  };
+  const settle = async () => {
+    for (let i = 0; i < 20; i += 1) await act(async () => { await new Promise((resolve) => setImmediate(resolve)); });
+  };
+  const fakeTimers = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+
+  it('a visibilitychange to visible syncs and refreshes a stale cache', async () => {
+    const fetch = stubApi({
+      '/auth/refresh': reply(200, session),
+      '/sync/reference': reply(200, snapshot),
+      // A whole-request server error: nothing applied, so the engine itself refreshes nothing.
+      '/sync/commands': reply(503, { code: 'INTERNAL' }),
+    });
+    renderProviders();
+    await waitFor(async () => expect(await readReference('u1')).not.toBeNull());
+    await waitFor(() => expect(callsTo(fetch, '/sync/reference')).toHaveLength(1));
+    // Queued behind the provider's back (no sync triggered), and a cache fetched two hours ago.
+    await enqueueCommand({ type: 'ISSUE', payload: { qty: '1' }, userId: 'u1', userName: 'Saif', deviceId: 'd' });
+    const cached = await readReference('u1');
+    await db.reference.put({ key: 'snapshot', value: { ...cached!, fetchedAt: Date.now() - 2 * 60 * 60 * 1000 } });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(callsTo(fetch, '/sync/commands')).toHaveLength(0);
+
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+
+    await waitFor(() => expect(callsTo(fetch, '/sync/commands')).toHaveLength(1));
+    await waitFor(() => expect(callsTo(fetch, '/sync/reference')).toHaveLength(2));
+  });
+
+  it('a visibilitychange to visible leaves a fresh cache alone, and a hidden one does nothing', async () => {
+    const fetch = stubApi({ '/auth/refresh': reply(200, session), '/sync/reference': reply(200, snapshot) });
+    renderProviders();
+    await waitFor(() => expect(callsTo(fetch, '/sync/reference')).toHaveLength(1));
+    await waitFor(async () => expect(await readReference('u1')).not.toBeNull());
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    visibility.mockReturnValue('visible');
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+    expect(callsTo(fetch, '/sync/reference')).toHaveLength(1);
+  });
+
+  it('while offline, the tick pings and a 200 calls reconnect once', async () => {
+    fakeTimers();
+    await saveSnapshot(session as never, resolveDeviceId());
+    await settled();
+    let refreshes = 0;
+    let serverUp = false;
+    const fetch = stubApi({
+      '/auth/refresh': () => {
+        refreshes += 1;
+        return serverUp ? reply(200, session) : Promise.reject(new TypeError('Failed to fetch'));
+      },
+      '/health/live': () => (serverUp ? reply(200, { status: 'ok' }) : Promise.reject(new TypeError('Failed to fetch'))),
+      '/sync/reference': reply(200, snapshot),
+    });
+    renderProviders();
+    await until(() => screen.getByTestId('auth').textContent === 'in:u1:offline');
+    expect(refreshes).toBe(1);
+    expect(screen.getByTestId('net')).toHaveTextContent('down');
+
+    // The server stays away: the tick pings, nothing else is tried, and the app stays offline.
+    await act(async () => { await vi.advanceTimersByTimeAsync(SYNC_INTERVAL_MS); });
+    await settle();
+    expect(callsTo(fetch, '/health/live')).toHaveLength(1);
+    expect(refreshes).toBe(1);
+    expect(screen.getByTestId('auth')).toHaveTextContent('in:u1:offline');
+
+    // The server answers (the browser never fired `online`): the next tick's ping reconnects, once.
+    serverUp = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(SYNC_INTERVAL_MS); });
+    await until(() => screen.getByTestId('auth').textContent === 'in:u1:online');
+    await settle();
+    expect(callsTo(fetch, '/health/live')).toHaveLength(2);
+    expect(refreshes).toBe(2);
+    expect(screen.getByTestId('net')).toHaveTextContent('up');
+  });
+
+  it('a NETWORK failure while navigator says online pings, and a failed ping keeps the indicator offline', async () => {
+    fakeTimers();
+    await enqueueCommand({ type: 'ISSUE', payload: { qty: '1' }, userId: 'u1', userName: 'Saif', deviceId: 'd' });
+    let refreshes = 0;
+    // Up at boot, then gone: the phone keeps its connection, the server stops answering.
+    let serverUp = true;
+    const down = () => Promise.reject(new TypeError('Failed to fetch'));
+    const fetch = stubApi({
+      '/auth/refresh': () => {
+        refreshes += 1;
+        return refreshes === 1 || serverUp ? reply(200, session) : down();
+      },
+      '/health/live': () => (serverUp ? reply(200, { status: 'ok' }) : down()),
+      '/sync/reference': () => (serverUp ? reply(200, snapshot) : down()),
+      '/sync/commands': (init) => {
+        if (!serverUp) return down();
+        const { commands } = JSON.parse(init.body as string) as { commands: { id: string }[] };
+        return reply(200, { results: commands.map((c) => ({ id: c.id, status: 'APPLIED', resultId: 'm' })) });
+      },
+    });
+    serverUp = false;
+    renderProviders();
+
+    // The boot sync fails with NETWORK while the browser says online: the ping fails too, so offline it is,
+    // and the state is AuthProvider's (the session is kept, in offline mode).
+    await until(() => screen.getByTestId('auth').textContent === 'in:u1:offline');
+    expect(callsTo(fetch, '/health/live').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByTestId('net')).toHaveTextContent('down');
+
+    // No flapping: backoff retries and ticks while the server stays away never show online.
+    const seen = new Set<string>();
+    for (let i = 0; i < 6; i += 1) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(SYNC_INTERVAL_MS / 2); });
+      await settle();
+      seen.add(screen.getByTestId('net').textContent ?? '');
+      seen.add(screen.getByTestId('auth').textContent ?? '');
+    }
+    expect([...seen].sort()).toEqual(['down', 'in:u1:offline']);
+    expect(await hasPending('u1')).toBe(true);
+
+    // The server answers again: back online on its own, no reload, and the queue drains.
+    serverUp = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(SYNC_INTERVAL_MS); });
+    await until(() => screen.getByTestId('auth').textContent === 'in:u1:online');
+    await until(() => screen.getByTestId('net').textContent === 'up');
+    for (let i = 0; i < 50 && (await hasPending('u1')); i += 1) await settle();
+    expect(await hasPending('u1')).toBe(false);
+  });
+
+  it('a NETWORK failure with a server that answers the ping stays online', async () => {
+    await enqueueCommand({ type: 'ISSUE', payload: { qty: '1' }, userId: 'u1', userName: 'Saif', deviceId: 'd' });
+    const fetch = stubApi({
+      '/auth/refresh': reply(200, session),
+      '/health/live': reply(200, { status: 'ok' }),
+      '/sync/reference': reply(200, snapshot),
+      '/sync/commands': () => Promise.reject(new TypeError('Failed to fetch')),
+    });
+    renderProviders();
+    await waitFor(() => expect(callsTo(fetch, '/health/live')).toHaveLength(1));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+    expect(screen.getByTestId('auth')).toHaveTextContent('in:u1:online');
+    expect(screen.getByTestId('net')).toHaveTextContent('up');
+  });
+
+  it('exposes lastRefreshedAt (the device-clock fetchedAt) and oldestPendingAt', async () => {
+    const old = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+    await db.outbox.put({ id: 'c-old', type: 'ISSUE', payload: {}, createdAt: old, userId: 'u1', userName: 'Saif', deviceId: 'd' });
+    await db.outbox.put({ id: 'c-new', type: 'ISSUE', payload: {}, createdAt: new Date().toISOString(), userId: 'u1', userName: 'Saif', deviceId: 'd' });
+    let seen: { lastRefreshedAt: number | null; oldestPendingAt: number | null } | null = null;
+    function Meta() {
+      const sync = useOffline();
+      seen = sync ? { lastRefreshedAt: sync.lastRefreshedAt, oldestPendingAt: sync.oldestPendingAt } : null;
+      return null;
+    }
+    // The server is reachable but /sync/commands is not answered here: nothing drains the queue.
+    stubApi({
+      '/auth/refresh': reply(200, session),
+      '/sync/reference': reply(200, snapshot),
+      '/sync/commands': reply(503, { code: 'INTERNAL' }),
+    });
+    const before = Date.now();
+    render(<AuthProvider><OfflineProvider><Meta /></OfflineProvider></AuthProvider>);
+    await waitFor(() => expect(seen?.lastRefreshedAt).not.toBeNull());
+    const cached = await readReference('u1');
+    expect(seen!.lastRefreshedAt).toBe(cached!.fetchedAt);
+    expect(seen!.lastRefreshedAt).toBeGreaterThanOrEqual(before);
+    expect(seen!.oldestPendingAt).toBe(Date.parse(old));
   });
 });
 
