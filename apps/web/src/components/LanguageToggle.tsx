@@ -9,7 +9,12 @@ export function LanguageToggle() {
   const next: LocaleValue = i18n.language === Locale.AR ? Locale.EN : Locale.AR;
 
   async function onToggle() {
-    await setLocale(next);
+    try {
+      await setLocale(next);
+    } catch {
+      // The language chunk did not load: stay in the current language, and record no change on the user.
+      return;
+    }
     if (session) {
       // Persisted on the user so the choice follows them to another device
       // (HANDOVER section 12). Failure is non-fatal: the UI has already switched.
@@ -26,7 +31,7 @@ export function LanguageToggle() {
       onClick={() => void onToggle()}
       lang={next}
       aria-label={t('language.switchTo', { language: t(`language.${next}`) })}
-      className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+      className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
     >
       {t(`language.${next}`)}
     </button>

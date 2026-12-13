@@ -1,0 +1,8 @@
+[
+  {
+    "file": "packages/shared/src/imports/parse-decimal.ts",
+    "rule": "format",
+    "line": "d.isZero() ? '0' : d.toFixed()",
+    "reason": "Decimal.toFixed() with no argument canonicalises a parsed import cell to a plain decimal string for the API (no exponent, no grouping, no locale). It is a wire value, never shown to a reader, so the display formatters do not apply."
+  }
+]

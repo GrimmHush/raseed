@@ -22,6 +22,18 @@ describe('VitePWA options (D-047)', () => {
     expect(pwaOptions.manifest).toMatchObject({ id: '/' });
   });
 
+  it('never precaches the opt-in bundle report (M12), and keeps Workbox\'s own node_modules ignore', () => {
+    expect(pwaOptions.workbox!.globIgnores).toEqual(expect.arrayContaining(['stats.html', '**/node_modules/**/*']));
+  });
+
+  it('never precaches the import guide screenshots, which belong to an online screen (M12, R5)', () => {
+    expect(pwaOptions.workbox!.globIgnores).toContain('guide/**');
+  });
+
+  it('precaches the trimmed woff2 fonts with the shell (M12)', () => {
+    expect(pwaOptions.workbox!.globPatterns).toEqual(['**/*.{js,css,html,woff2,png,svg,webmanifest}']);
+  });
+
   it('falls back to index.html except for /api, and caches no API response', () => {
     const w = pwaOptions.workbox!;
     expect(w.navigateFallback).toBe('index.html');

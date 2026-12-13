@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import type { PlatformAuditEntry, PlatformAuditList } from '@raseed/shared';
 import { useErrorText } from '../auth/formErrors';
 import { Alert } from '../components/ui/Alert';
+import { TableWrap } from '../components/ui/TableWrap';
 import { Button } from '../components/ui/Button';
 import { platformFetch } from './platformClient';
 
@@ -71,8 +72,8 @@ export function PlatformAudit() {
       {!items && !error && <p className="text-sm text-slate-600">{t('platform:loading')}</p>}
       {items && items.length === 0 && <p className="text-sm text-slate-600">{t('platform:audit.empty')}</p>}
       {items && items.length > 0 && (
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-          <table className="w-full text-sm">
+        <TableWrap label={t('platform:audit.title')} className="rounded-xl border border-slate-200 bg-white">
+          <table aria-labelledby="audit-title" className="w-full text-sm">
             <thead>
               <tr className="border-b border-slate-200">
                 <th scope="col" className={th}>{t('platform:audit.col.time')}</th>
@@ -100,7 +101,7 @@ export function PlatformAudit() {
               ))}
             </tbody>
           </table>
-        </div>
+        </TableWrap>
       )}
       {cursor && (
         <Button

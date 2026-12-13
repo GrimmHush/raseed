@@ -1,8 +1,10 @@
 import { createRequire } from 'node:module';
 import { request, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
+import { homeHeading } from './helpers/home.ts';
 import arAuth from '../apps/web/src/locales/ar/auth.json' with { type: 'json' };
 import arCommon from '../apps/web/src/locales/ar/common.json' with { type: 'json' };
+import arErrors from '../apps/web/src/locales/ar/errors.json' with { type: 'json' };
 import arMovements from '../apps/web/src/locales/ar/movements.json' with { type: 'json' };
 import arOffline from '../apps/web/src/locales/ar/offline.json' with { type: 'json' };
 import arTransfers from '../apps/web/src/locales/ar/transfers.json' with { type: 'json' };
@@ -214,7 +216,8 @@ async function signIn(page: Page, who: Credentials): Promise<void> {
   await page.getByLabel(arAuth.login.identifier, { exact: true }).fill(who.email);
   await page.getByLabel(arAuth.login.password, { exact: true }).fill(who.password);
   await page.getByRole('button', { name: arAuth.login.submit }).click();
-  await expect(page.getByRole('heading', { name: arCommon.dashboard.title })).toBeVisible();
+  // D-100: each role's own home (a storekeeper's is Record).
+  await expect(homeHeading(page)).toBeVisible();
 }
 
 interface Entry {
@@ -228,11 +231,11 @@ interface Entry {
 
 /** Records one movement on the entry screen while offline and waits for the outbox to hold `expectWaiting`. */
 async function recordOffline(page: Page, entry: Entry, expectWaiting: number): Promise<void> {
-  await page.getByLabel(arMovements.entry.type, { exact: true }).selectOption({ label: arMovements.types[entry.type] });
+  await page.getByRole('radio', { name: arMovements.types[entry.type], exact: true }).click();
   // The storekeeper has one project, so the project select has already chosen it.
   await page.getByLabel(arMovements.picker.label, { exact: true }).fill(entry.item.code);
-  await page.getByRole('list', { name: arMovements.picker.results }).getByRole('button', { name: entry.item.code }).click();
-  await page.getByLabel(arMovements.entry.qty, { exact: true }).fill(entry.qty);
+  await page.getByRole('listbox', { name: arMovements.picker.results }).getByRole('option', { name: entry.item.code }).click();
+  await page.getByLabel(new RegExp(`^${arMovements.entry.qty}`)).fill(entry.qty);
   if (entry.price !== undefined) await page.getByLabel(PRICE_LABEL, { exact: true }).fill(entry.price);
   if (entry.returnReason !== undefined) {
     // The source list is read from the reference cache offline (B4); its one entry is the seeded issue of 10.
@@ -299,6 +302,8 @@ test.describe.serial('M5: airplane mode, in Arabic', () => {
 
     await test.step('the storekeeper signs in online; the reference cache loads and the service worker takes control', async () => {
       await signIn(page, seeded.storekeeper);
+      // D-100: a storekeeper's home is the entry screen.
+      await expect(page.getByRole('heading', { name: arMovements.entry.title, exact: true })).toBeVisible();
       // The worker registers in prompt mode and does not claim the page that installed it, so it
       // controls the page only after a reload. The reload restores the session online and downloads
       // the reference again; both must have happened before the network goes (B8).
@@ -306,7 +311,7 @@ test.describe.serial('M5: airplane mode, in Arabic', () => {
       const reference = page.waitForResponse((r) => r.url().endsWith('/api/sync/reference') && r.request().method() === 'GET');
       await page.reload();
       expect((await reference).status()).toBe(200);
-      await expect(page.getByRole('heading', { name: arCommon.dashboard.title })).toBeVisible();
+      await expect(page.getByRole('heading', { name: arMovements.entry.title, exact: true })).toBeVisible();
       await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
       await expect(page.getByTestId('sync-status')).toHaveText(arOffline.indicator.online);
       // The reference table is written after the response is read; wait for the cache, not the network.
@@ -426,7 +431,7 @@ test.describe.serial('M5: airplane mode, in Arabic', () => {
 
       await issue.getByRole('link', { name: arOffline.sync.editRetry, exact: true }).click();
       await expect(page.getByRole('heading', { name: arOffline.retry.title, exact: true })).toBeVisible();
-      const qty = page.getByLabel(arMovements.entry.qty, { exact: true });
+      const qty = page.getByLabel(new RegExp(`^${arMovements.entry.qty}`));
       await expect(qty).toHaveValue('70');
       await qty.fill('30');
       const retried = page.waitForResponse((r) => r.url().endsWith('/api/sync/commands') && r.request().method() === 'POST');
@@ -451,5 +456,125 @@ test.describe.serial('M5: airplane mode, in Arabic', () => {
         expect(transfer.status).toBe('RECEIVED');
       });
     });
+  });
+});
+
+// M12 Task 2: every screen but the sign-in and the home gate is a lazy chunk. Workbox precaches every chunk,
+// TenantApp preloads the offline screens' chunks once idle, and lazyRoute reloads once on a failed chunk.
+// Both tests sign in as a fresh company's founder (MANAGEMENT), each in a context of its own.
+test.describe.serial('M12: lazy route chunks and the network going away', () => {
+  let founder: Credentials;
+
+  test.beforeAll(async () => {
+    const api = await request.newContext({ baseURL: API });
+    try {
+      const email = `e2e-${Date.now()}-m12-chunks@example.com`;
+      await json(await api.post('/auth/signup', {
+        data: { companyName: 'Chunk Contractors', name: 'M12 Founder', email, password: PASSWORD, locale: 'ar' },
+      }), 201);
+      founder = { email, password: PASSWORD };
+    } finally {
+      await api.dispose();
+    }
+  });
+
+  test('a never-visited offline screen opens from precache', async ({ browser }) => {
+    const context = await browser.newContext({ baseURL: 'http://localhost:5173', serviceWorkers: 'allow' });
+    // The idle preload never runs in this context, so the /sync chunk can only come from the worker's precache.
+    await context.addInitScript(() => {
+      window.requestIdleCallback = () => 0;
+    });
+    const page = await context.newPage();
+    try {
+      await signIn(page, founder);
+      // The same sequence as the M5 test: the worker controls the page only after a reload.
+      await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+      await page.reload();
+      await expect(page.getByRole('heading', { name: arCommon.dashboard.title })).toBeVisible();
+      await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+
+      await context.setOffline(true);
+      await expectApiUnreachable(page);
+      // /sync has not been visited in this context; the header's sync status links to it.
+      await page.getByTestId('sync-status').click();
+      await expect(page).toHaveURL(/\/sync$/);
+      await expect(page.getByRole('heading', { name: arOffline.sync.title, level: 1 })).toBeVisible();
+      await expect(page.getByText(arErrors.chunkLoad)).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('first session, before the worker controls the page: a chunk failure reloads into the app', async ({ browser }) => {
+    const context = await browser.newContext({ baseURL: 'http://localhost:5173', serviceWorkers: 'allow' });
+    const page = await context.newPage();
+    try {
+      await signIn(page, founder);
+      await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+      // No reload yet: the worker is active but does not control this page, so a chunk this page has not
+      // loaded is fetched from the network.
+      expect(await page.evaluate(() => navigator.serviceWorker.controller)).toBeNull();
+      let loads = 0;
+      page.on('load', () => { loads += 1; });
+
+      await context.setOffline(true);
+      await expectApiUnreachable(page);
+      // Reports is not an offline screen, so nothing preloaded its chunk: the import fails, and lazyRoute
+      // reloads. The reload is a navigation the worker now serves from precache, and the app cold-starts in
+      // offline mode (D-046), where /reports says it needs a connection.
+      await page.getByRole('link', { name: arCommon.nav.reports, exact: true }).click();
+      await expect(page).toHaveURL(/\/reports$/);
+      await expect(page.getByRole('heading', { name: arOffline.needsConnection.title, level: 1 })).toBeVisible();
+      await expect.poll(() => loads).toBe(1);
+      // The reload was lazyRoute's (its flag is set), and it was the only one.
+      expect(await page.evaluate(() => sessionStorage.getItem('raseed.chunkReload'))).toBe('1');
+      expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+      await page.waitForTimeout(500);
+      expect(loads).toBe(1);
+      await expect(page.getByText(arErrors.chunkLoad)).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+  });
+});
+
+// M12: each language is its own chunk and only the stored one loads at start. Offline, the Arabic chunk and the
+// Arabic font come from the worker's precache, so a cold start in Arabic still renders Arabic, right to left.
+test.describe('M12: per-language locale chunks offline', () => {
+  test('boots offline in Arabic', async ({ browser }) => {
+    const api = await request.newContext({ baseURL: API });
+    const email = `e2e-${Date.now()}-m12-arabic@example.com`;
+    try {
+      await json(await api.post('/auth/signup', {
+        data: { companyName: 'Arabic Offline Contractors', name: 'M12 Arabic Founder', email, password: PASSWORD, locale: 'ar' },
+      }), 201);
+    } finally {
+      await api.dispose();
+    }
+    // The stored choice, as e2e/arabic-first.storage.json sets it.
+    const context = await browser.newContext({
+      baseURL: 'http://localhost:5173',
+      serviceWorkers: 'allow',
+      storageState: { cookies: [], origins: [{ origin: 'http://localhost:5173', localStorage: [{ name: 'raseed.locale', value: 'ar' }] }] },
+    });
+    const page = await context.newPage();
+    try {
+      await signIn(page, { email, password: PASSWORD });
+      // The same sequence as the M5 test: the worker controls the page only after a reload.
+      await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+      await page.reload();
+      await expect(page.getByRole('heading', { name: arCommon.dashboard.title })).toBeVisible();
+      await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+
+      await context.setOffline(true);
+      await expectApiUnreachable(page);
+      await page.reload();
+      await expect(page.locator('html[lang="ar"][dir="rtl"]')).toHaveCount(1);
+      // The dashboard needs the network, so the offline cold start lands on the screen that says so, in Arabic.
+      await expect(page.getByRole('heading', { name: arOffline.needsConnection.title, level: 1 })).toBeVisible();
+      await expect(page.getByText(arErrors.chunkLoad)).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
   });
 });

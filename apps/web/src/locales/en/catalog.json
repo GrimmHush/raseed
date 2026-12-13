@@ -49,5 +49,8 @@
     "namesHint": "Enter at least one name.",
     "namesRequired": "A category needs a name in English or Arabic. Keep at least one.",
     "add": "Add category"
-  }
+  },
+  "emptyNext": "Add your first item to start recording stock.",
+  "emptyAsk": "Your stores manager adds items to the catalog.",
+  "noResultsNext": "Check the spelling, or search by item code."
 }

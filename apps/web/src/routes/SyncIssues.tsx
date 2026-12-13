@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
-import { dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, Role, SyncCommandType, type LocaleValue } from '@raseed/shared';
+import { dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, formatQtyUnit, Role, SyncCommandType, type LocaleValue } from '@raseed/shared';
 import { useApi, type IssueBody, type OverPlanLine } from '../api/queries';
 import { DEFAULT_CURRENCY } from '@raseed/shared';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
@@ -13,6 +13,7 @@ import { Alert } from '../components/ui/Alert';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { CONTROL_BORDER } from '../components/ui/control';
 import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Field } from '../components/ui/Field';
@@ -77,7 +78,7 @@ export function SyncIssues() {
 
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6">
+      <main id="main" className="mx-auto w-full max-w-3xl space-y-6 p-4 sm:p-6">
         <PageHeader title={t('sync.title')} />
 
         {notice === 'requeued' && (
@@ -115,7 +116,7 @@ export function SyncIssues() {
 
         <Card title={t('sync.pendingTitle')} className="space-y-2">
           {pending.length === 0
-            ? <EmptyState title={t('sync.pendingEmpty')} />
+            ? <EmptyState title={t('sync.pendingEmpty')} body={t('sync.pendingEmptyNext')} />
             : (
               <ul className="space-y-2">
                 {pending.map((command) => (
@@ -134,7 +135,7 @@ export function SyncIssues() {
         </Card>
 
         <Card title={t('sync.issuesTitle')} className="space-y-3">
-          {issues !== null && issues.length === 0 && <EmptyState title={t('sync.issuesEmpty')} />}
+          {issues !== null && issues.length === 0 && <EmptyState title={t('sync.issuesEmpty')} body={t('sync.issuesEmptyNext')} />}
           {issues?.map((issue) => <IssueCard key={issue.id} issue={issue} reference={reference} online={online} />)}
         </Card>
       </main>
@@ -217,7 +218,7 @@ function useEntryFacts() {
     return {
       typeLabel,
       item: item ? `${item.code} ${locale === 'ar' ? item.nameAr : item.nameEn}` : t('offline:sync.unknownItem'),
-      qty: qtyNumber ? `${formatQty(qtyNumber, locale)}${unit ? ` ${unit}` : ''}` : null,
+      qty: qtyNumber ? (unit ? formatQtyUnit(qtyNumber, unit, locale) : formatQty(qtyNumber, locale)) : null,
       qtyNumber, unit,
       date,
       project: project?.name ?? t('offline:sync.unknownProject'),
@@ -278,9 +279,10 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
       const available = asString(details.available);
       const requested = asString(details.requested);
       if (available !== null && requested !== null) {
+        const withUnit = (qty: string) => (facts.unit ? formatQtyUnit(qty, facts.unit, locale) : formatQty(qty, locale));
         return t('offline:reasons.insufficient', {
-          available: formatQty(available, locale), requested: formatQty(requested, locale), unit: facts.unit ?? '',
-        }).replace(/\s+([.،,])/g, '$1').replace(/\s{2,}/g, ' ').trim();
+          available: withUnit(available), requested: withUnit(requested),
+        });
       }
       if (Array.isArray(details.addedAt)) return t('offline:reasons.insufficientLater', { date: facts.date ?? '' });
     }
@@ -413,7 +415,7 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
             rows={7}
             value={summary}
             onFocus={(event) => event.currentTarget.select()}
-            className="w-full rounded-control border border-slate-300 bg-white p-2 text-sm"
+            className={`w-full rounded-control border ${CONTROL_BORDER} bg-white p-2 text-sm`}
           />
         </div>
       )}

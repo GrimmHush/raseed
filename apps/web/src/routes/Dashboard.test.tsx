@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { initI18n, setLocale } from '../i18n';
 import * as auth from '../auth/AuthProvider';
 import { Dashboard } from './Dashboard';
+import { qu, quN } from '../test/qtyUnit';
 
 const session = {
   accessToken: 't',
@@ -59,6 +60,25 @@ describe('Dashboard', () => {
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
     await screen.findByText('1,234,567.50');
     expect(screen.getByText('Open alerts').nextElementSibling!.className).not.toContain('text-danger-700');
+  });
+
+  // Checklist 01: every number links to the report behind it. STOCK_VALUATION is the valuation report's id (Reports.tsx
+  // reads `?report=`); IN_TRANSIT is the Transfers list's address for its DISPATCHED filter.
+  it('every figure links to its report', async () => {
+    await setLocale('en');
+    signIn('MANAGEMENT', 'en');
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    await screen.findByText('1,234,567.50');
+    const link = (name: RegExp) => within(screen.getByRole('main')).getByRole('link', { name });
+    expect(link(/^Total stock value/)).toHaveAttribute('href', '/reports?report=STOCK_VALUATION');
+    expect(link(/^In transit/)).toHaveAttribute('href', '/transfers?status=IN_TRANSIT');
+    expect(link(/^Open alerts/)).toHaveAttribute('href', '/alerts');
+    expect(link(/^Projects/)).toHaveAttribute('href', '/settings/projects');
+    expect(link(/^Site A/)).toHaveAttribute('href', '/reports?report=STOCK_VALUATION&projectId=p1');
+    expect(link(/^Site B/)).toHaveAttribute('href', '/reports?report=STOCK_VALUATION&projectId=p2');
+    const movers = screen.getAllByRole('link', { name: 'Open the movers report' });
+    expect(movers).toHaveLength(2);
+    for (const m of movers) expect(m).toHaveAttribute('href', '/reports?report=MOVERS');
   });
 
   it('greets the user by name in Arabic', async () => {
@@ -168,14 +188,16 @@ describe('Dashboard', () => {
     expect(screen.queryByTestId('provisional-badge')).toBeNull();
   });
 
-  it('draws one labelled bar per item, in the viewer language with fallback, Western digits', async () => {
+  it('draws one bar per item and a table of the values, in the viewer language with fallback, Western digits', async () => {
     signIn('MANAGEMENT', 'ar');
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
     const bars = await screen.findAllByTestId('bar');
     expect(bars).toHaveLength(3);
-    expect(screen.getByRole('img', { name: 'إسمنت: 120 bag' })).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'Sand: 30 bag' })).toBeInTheDocument();
-    expect(screen.getByText('120 bag')).toBeInTheDocument();
+    const table = screen.getByRole('table', { name: 'الأصناف الأكثر طلباً' });
+    const cement = within(table).getByRole('rowheader', { name: 'إسمنت' }).closest('tr')!;
+    expect(within(cement).getByRole('cell').textContent).toBe(qu('120', 'bag'));
+    const sand = within(table).getByRole('rowheader', { name: 'Sand' }).closest('tr')!;
+    expect(within(sand).getByRole('cell').textContent).toBe(qu('30', 'bag'));
     expect(document.body.textContent).not.toMatch(/[٠-٩]/);
   });
 
@@ -193,6 +215,6 @@ describe('Dashboard', () => {
     bars = await screen.findAllByTestId('bar');
     expect(bars[0]).toHaveAttribute('x', '0%');
     expect(bars[1]).toHaveAttribute('x', '75%');
-    expect(within(bars[1]!.closest('li')!).getByText('30 bag')).toBeInTheDocument();
+    expect(within(bars[1]!.closest('tr')!).getByText(quN('30', 'bag'))).toBeInTheDocument();
   });
 });

@@ -58,7 +58,7 @@ export function ProjectMinTable({ itemId }: { itemId: string }) {
     <section aria-labelledby="item-project-mins" className="space-y-3">
       <div>
         <h2 id="item-project-mins" className="text-lg font-bold text-slate-900">{t('form.projectMins.title')}</h2>
-        <p className="text-xs text-slate-500">{t('form.projectMins.hint')}</p>
+        <p className="text-xs text-ink-muted">{t('form.projectMins.hint')}</p>
       </div>
       {loadError && (
         <Alert>{t('form.projectMins.loadFailed')} {loadError}</Alert>

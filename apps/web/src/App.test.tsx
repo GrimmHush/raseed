@@ -1,12 +1,16 @@
 import { render, screen } from '@testing-library/react';
+import { isValidElement, type ReactNode } from 'react';
 import { MemoryRouter, matchRoutes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AppRoutes, appRoutes } from './App';
+import userEvent from '@testing-library/user-event';
+import { App, AppRoutes, OFFLINE_SCREENS, appRoutes, preloadOfflineRoutes } from './App';
+import { RequireAuth } from './auth/RequireAuth';
 import { AuthProvider } from './auth/AuthProvider';
 import { NAV_ENTRIES } from './components/AppNav';
 import { initI18n, setLocale } from './i18n';
 import { db } from './offline/db';
 import { reply, stubApi } from './test/stubApi';
+import { HOME_H1 } from './test/roleHome';
 
 /**
  * Nav links whose route a later task has not registered yet. Each task REMOVES its
@@ -41,6 +45,36 @@ describe('navigation targets', () => {
     expect(isRealRoute('/assets/a1')).toBe(true);
     expect(isRealRoute('/account/password')).toBe(true);
     expect(isRealRoute('/no/such/page')).toBe(false);
+  });
+});
+
+/** The innermost element under a route's guards: the screen it opens. */
+function screenOf(node: ReactNode): unknown {
+  if (!isValidElement<{ children?: ReactNode }>(node)) return undefined;
+  return node.props.children === undefined ? node.type : screenOf(node.props.children);
+}
+
+describe('offline screens (M12 Task 2)', () => {
+  it('preloads exactly the screens whose route is marked offlineOk', () => {
+    const offlineOk = appRoutes
+      .map((route) => route.element)
+      .filter((element) => isValidElement<{ offlineOk?: boolean }>(element) && element.type === RequireAuth && element.props.offlineOk === true)
+      .map(screenOf);
+    // Control: the walk finds the five screens D-046 and M8 mark, not an empty list.
+    expect(offlineOk).toHaveLength(5);
+    expect(new Set(offlineOk)).toEqual(new Set(OFFLINE_SCREENS));
+  });
+
+  it('fetches each offline chunk once, when the browser is idle', () => {
+    const idle = vi.fn((run: () => void) => { run(); return 1; });
+    vi.stubGlobal('requestIdleCallback', idle);
+    const preloads = OFFLINE_SCREENS.map((screen) => vi.spyOn(screen, 'preload').mockResolvedValue({}));
+    preloadOfflineRoutes();
+    preloadOfflineRoutes();
+    expect(idle).toHaveBeenCalledTimes(1);
+    for (const preload of preloads) expect(preload).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 });
 
@@ -103,9 +137,9 @@ describe('route guards', () => {
     expect(screen.queryByRole('heading', { name: "Know what's in every site store, right now." })).not.toBeInTheDocument();
   });
 
-  it.each(['STOREKEEPER', 'ACCOUNTANT'])('sends %s from the projects settings to the dashboard', async (role) => {
+  it.each(['STOREKEEPER', 'ACCOUNTANT'])('sends %s from the projects settings home (D-100)', async (role) => {
     open(role);
-    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: HOME_H1[role]!, level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Projects', level: 1 })).not.toBeInTheDocument();
   });
 
@@ -128,9 +162,9 @@ describe('route guards', () => {
     );
   };
 
-  it.each(['STOREKEEPER', 'ACCOUNTANT', 'MANAGEMENT'])('storekeeper sees no list management: %s is sent to the dashboard', async (role) => {
+  it.each(['STOREKEEPER', 'ACCOUNTANT', 'MANAGEMENT'])('storekeeper sees no list management: %s is sent home (D-100)', async (role) => {
     openLists(role);
-    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: HOME_H1[role]!, level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Westlands Tower/ })).not.toBeInTheDocument();
   });
 
@@ -152,9 +186,9 @@ describe('route guards', () => {
     );
   };
 
-  it.each(['STOREKEEPER', 'ACCOUNTANT'])('sends %s from the users settings to the dashboard', async (role) => {
+  it.each(['STOREKEEPER', 'ACCOUNTANT'])('sends %s from the users settings home (D-100)', async (role) => {
     openUsers(role);
-    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: HOME_H1[role]!, level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Users', level: 1 })).not.toBeInTheDocument();
   });
 
@@ -176,9 +210,9 @@ describe('route guards', () => {
     );
   };
 
-  it.each(['STOREKEEPER', 'ACCOUNTANT', 'MANAGEMENT'])('sends %s from the add-item form to the dashboard', async (role) => {
+  it.each(['STOREKEEPER', 'ACCOUNTANT', 'MANAGEMENT'])('sends %s from the add-item form home (D-100)', async (role) => {
     openAt(role, '/items/new');
-    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: HOME_H1[role]!, level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Add item', level: 1 })).not.toBeInTheDocument();
   });
 
@@ -204,10 +238,10 @@ describe('route guards', () => {
     );
   };
 
-  it.each(['ACCOUNTANT', 'MANAGEMENT'])('sends %s from movement entry to the dashboard', async (role) => {
+  it.each(['ACCOUNTANT', 'MANAGEMENT'])('sends %s from movement entry home (D-100)', async (role) => {
     // The API refuses these roles' writes (section 4); the screen is not theirs to open.
     openMovements(role);
-    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: HOME_H1[role]!, level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Record movement', level: 1 })).not.toBeInTheDocument();
   });
 
@@ -307,7 +341,21 @@ describe('offline mode routes (D-046)', () => {
     </AuthProvider>,
   );
 
-  it.each(['/reports', '/', '/transfers/new', '/movements/m1/correct', '/items'])('shows "needs connection" at %s', async (path) => {
+  // D-100: the snapshot is a storekeeper's, whose `/` is the entry screen, which opens offline.
+  it('opens the entry screen at / for an offline storekeeper (D-100)', async () => {
+    openOffline('/');
+    expect(await screen.findByRole('heading', { name: 'Record movement', level: 1 })).toBeInTheDocument();
+  });
+
+  it('shows "needs connection" at / for offline management (the dashboard)', async () => {
+    const row = await db.session.get('snapshot');
+    const snapshot = row!.value as { user: Record<string, unknown> };
+    await db.session.put({ key: 'snapshot', value: { ...snapshot, user: { ...snapshot.user, role: 'MANAGEMENT' } } });
+    openOffline('/');
+    expect(await screen.findByRole('heading', { name: 'Needs a connection', level: 1 })).toBeInTheDocument();
+  });
+
+  it.each(['/reports', '/transfers/new', '/movements/m1/correct', '/items'])('shows "needs connection" at %s', async (path) => {
     openOffline(path);
     expect(await screen.findByRole('heading', { name: 'Needs a connection', level: 1 })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Record a movement' })).toHaveAttribute('href', '/movements/new');
@@ -355,6 +403,20 @@ describe('offline mode routes (D-046)', () => {
     openOffline('/transfers');
     expect(await screen.findByRole('heading', { name: 'Incoming transfers', level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Needs a connection', level: 1 })).not.toBeInTheDocument();
+  });
+
+  it('keeps one live region above the routes: the same node across a navigation (R14)', async () => {
+    window.history.pushState({}, '', '/reports');
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Needs a connection', level: 1 })).toBeInTheDocument();
+    const [region] = screen.getAllByTestId('live-announcer');
+    expect(screen.getAllByTestId('live-announcer')).toHaveLength(1);
+    // The shell remounts on this navigation; the region, mounted in TenantApp, must not.
+    await userEvent.click(screen.getByRole('link', { name: 'Record a movement' }));
+    expect(await screen.findByRole('heading', { name: 'Record movement', level: 1 })).toBeInTheDocument();
+    expect(screen.getAllByTestId('live-announcer')).toHaveLength(1);
+    expect(screen.getByTestId('live-announcer')).toBe(region);
+    window.history.pushState({}, '', '/');
   });
 
   it('lets a transfer open', async () => {

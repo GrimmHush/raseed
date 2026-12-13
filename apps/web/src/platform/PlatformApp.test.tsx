@@ -291,6 +291,28 @@ describe('PlatformApp', () => {
     });
   });
 
+  it('keeps one live region above its routes, the same node across a navigation (R14), and named table regions', async () => {
+    signedIn();
+    stubApi({
+      '/platform/companies': list(row()),
+      '/platform/payment-events/unmatched': reply(200, unmatched),
+      [`/platform/companies/${COMPANY}`]: reply(200, detail()),
+    });
+    renderAt('/platform');
+    const link = await screen.findByRole('link', { name: 'Acme Builders' });
+    const region = screen.getByTestId('live-announcer');
+    // Both scroll boxes on the list page are focusable regions, and each table is named by its heading.
+    expect(screen.getByRole('region', { name: 'Table: Companies' })).toHaveAttribute('tabindex', '0');
+    expect(screen.getByRole('region', { name: 'Table: Unmatched payment events' })).toHaveAttribute('tabindex', '0');
+    expect(screen.getByRole('table', { name: 'Companies' })).toBeInTheDocument();
+    await userEvent.click(link);
+    await screen.findByRole('heading', { name: 'Record a payment' });
+    expect(screen.getByRole('region', { name: 'Table: Invoices' })).toHaveAttribute('tabindex', '0');
+    expect(screen.getByRole('table', { name: 'Invoices' })).toBeInTheDocument();
+    expect(screen.getAllByTestId('live-announcer')).toHaveLength(1);
+    expect(screen.getByTestId('live-announcer')).toBe(region);
+  });
+
   it('is mounted by App outside the tenant providers: no refresh, no /me', async () => {
     const api = stubApi();
     window.history.pushState({}, '', '/platform/login');

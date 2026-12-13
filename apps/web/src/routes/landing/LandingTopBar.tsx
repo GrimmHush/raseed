@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { LanguageToggle } from '../../components/LanguageToggle';
 import { BrandMark } from '../../components/shell/BrandMark';
 
-export const TRIAL_LINK = 'whitespace-nowrap rounded-control bg-brand-700 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-brand-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2';
+export const TRIAL_LINK = 'whitespace-nowrap rounded-control bg-brand-700 px-3.5 py-2 text-sm font-semibold text-white transition hover:bg-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2';
 export const LOGIN_LINK = 'whitespace-nowrap rounded-control px-3 py-2 text-sm font-semibold text-ink hover:bg-surface';
 
 export function LandingTopBar() {
@@ -19,7 +19,7 @@ export function LandingTopBar() {
           <a href="#features" className="hover:text-ink">{t('landing:nav.features')}</a>
           <a href="#pricing" className="hover:text-ink">{t('landing:nav.pricing')}</a>
         </nav>
-        <div className="ms-auto flex items-center gap-1.5 sm:gap-2">
+        <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
           <LanguageToggle />
           <Link to="/login" className={LOGIN_LINK}>{t('landing:nav.login')}</Link>
           <Link to="/signup" className={TRIAL_LINK}>{t('landing:nav.trial')}</Link>

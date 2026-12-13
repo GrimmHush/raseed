@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router-dom';
 import {
   addDays,
   COMPANY_WIDE_ROLES,
   dayInZone,
   formatInt,
   formatMoney,
+  formatPercent,
   formatQty,
   isCompanyWideReport,
   isPeriodReport,
@@ -19,6 +21,7 @@ import {
 import { useApi, type Project, type ReportColumn, type ReportResult } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
+import { ensureLocale } from '../i18n';
 import { AppShell } from '../components/shell/AppShell';
 import { displayName } from '../components/itemName';
 import { useDownload } from '../components/useDownload';
@@ -30,7 +33,8 @@ import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { PageHeader } from '../components/ui/PageHeader';
 import { SelectField } from '../components/ui/SelectField';
-import { TABLE, TABLE_WRAP, TD, TH } from '../components/ui/table';
+import { TABLE, TD, TH } from '../components/ui/table';
+import { TableWrap } from '../components/ui/TableWrap';
 
 /** The default window of a period report: the last 30 company days, today included. */
 const DEFAULT_WINDOW_DAYS = 29;
@@ -55,7 +59,7 @@ function valueText(kind: ReportColumn['kind'], raw: string | null | undefined, l
   switch (kind) {
     case 'qty': return formatQty(raw, locale);
     case 'money': return formatMoney(raw, locale);
-    case 'percent': return `${formatQty(raw, locale)}%`;
+    case 'percent': return formatPercent(raw, locale);
     case 'int': return formatInt(Number(raw), locale);
     default: return raw;
   }
@@ -68,7 +72,7 @@ export function Reports() {
   const role = session?.user.role as RoleValue | undefined;
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <main id="main" className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <PageHeader title={t('title')} />
         {role && session && <ReportsBody role={role} homeProjectId={session.user.homeProjectId} />}
       </main>
@@ -87,11 +91,29 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
   const available = useMemo(() => reportsFor(role), [role]);
   const companyWide = (COMPANY_WIDE_ROLES as readonly string[]).includes(role);
 
-  const [id, setId] = useState<ReportIdValue>(available[0]!);
-  // Company days (D-024): today in the company's zone, not the device's.
-  const [to, setTo] = useState(() => dayInZone(new Date(), timeZone));
-  const [from, setFrom] = useState(() => addDays(dayInZone(new Date(), timeZone), -DEFAULT_WINDOW_DAYS));
-  const [chosenProject, setChosenProject] = useState('');
+  // Deep links (checklist 01): `?report=<id>&projectId=&from=&to=` is the screen's state, so a link (a dashboard
+  // figure, a bookmark) opens the same report. A report the role may not run opens the first one it may; a scoped
+  // role's projectId is never read from the address (D-031: it always names its home project).
+  const [params, setParams] = useSearchParams();
+  const requested = params.get('report');
+  const id: ReportIdValue = requested !== null && (available as readonly string[]).includes(requested) ? (requested as ReportIdValue) : available[0]!;
+  // Company days (D-024): today in the company's zone, not the device's. The default window, when the address names none.
+  const [defaultTo] = useState(() => dayInZone(new Date(), timeZone));
+  const [defaultFrom] = useState(() => addDays(dayInZone(new Date(), timeZone), -DEFAULT_WINDOW_DAYS));
+  // `has`, not a truthy read: a day the reader cleared stays cleared rather than snapping back to the default.
+  const to = params.has('to') ? params.get('to')! : defaultTo;
+  const from = params.has('from') ? params.get('from')! : defaultFrom;
+  const chosenProject = companyWide ? (params.get('projectId') ?? '') : '';
+
+  /** A filter change rewrites the address in place: the back button leaves the screen, not undoes a filter. */
+  const setParam = (key: 'report' | 'projectId' | 'from' | 'to', value: string) =>
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      // A cleared day is kept as `from=`; "all projects" is the absence of a projectId.
+      if (value === '' && key === 'projectId') next.delete(key);
+      else next.set(key, value);
+      return next;
+    }, { replace: true });
   const [projects, setProjects] = useState<Project[]>([]);
   const [result, setResult] = useState<ReportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -156,11 +178,11 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
     <div className="space-y-6">
       <Card>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <SelectField id="report-id" label={t('reports:picker')} className="min-h-11" value={id} onChange={(event) => setId(event.target.value as ReportIdValue)}>
+          <SelectField id="report-id" label={t('reports:picker')} className="min-h-11" value={id} onChange={(event) => setParam('report', event.target.value)}>
             {available.map((rid) => <option key={rid} value={rid}>{t(`reports:names.${rid}`)}</option>)}
           </SelectField>
           {companyWide && !wholeCompany && (
-            <SelectField id="report-project" label={t('reports:project')} className="min-h-11" value={chosenProject} onChange={(event) => setChosenProject(event.target.value)}>
+            <SelectField id="report-project" label={t('reports:project')} className="min-h-11" value={chosenProject} onChange={(event) => setParam('projectId', event.target.value)}>
               <option value="">{t('reports:allProjects')}</option>
               {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </SelectField>
@@ -168,10 +190,10 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
           {period && (
             <>
               <Field id="report-from" label={t('reports:from')}>
-                <Input ltr type="date" className="min-h-11" value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} />
+                <Input ltr type="date" className="min-h-11" value={from} max={to || undefined} onChange={(event) => setParam('from', event.target.value)} />
               </Field>
               <Field id="report-to" label={t('reports:to')}>
-                <Input ltr type="date" className="min-h-11" value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />
+                <Input ltr type="date" className="min-h-11" value={to} min={from || undefined} onChange={(event) => setParam('to', event.target.value)} />
               </Field>
             </>
           )}
@@ -212,6 +234,7 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
               <div key={section.key} className="space-y-2">
                 <h3 className="text-base font-semibold text-ink">{section.label}</h3>
                 <ReportTable
+                  label={`${result.title}: ${section.label}`}
                   result={result}
                   rows={result.rows.filter((r) => r.section === section.key)}
                   withTotals={index === all.length - 1}
@@ -219,7 +242,7 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
               </div>
             ))
           ) : (
-            <ReportTable result={result} rows={result.rows} withTotals />
+            <ReportTable label={result.title} result={result} rows={result.rows} withTotals />
           )}
 
           {result.notes?.map((note) => <p key={note} className="text-sm italic text-ink-muted">{note}</p>)}
@@ -229,18 +252,25 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
   );
 }
 
-function ReportTable({ result, rows, withTotals }: { result: ReportResult; rows: ReportResult['rows']; withTotals: boolean }) {
+function ReportTable({ result, rows, withTotals, label }: { result: ReportResult; rows: ReportResult['rows']; withTotals: boolean; label: string }) {
   const { t, i18n } = useTranslation('reports');
   const { columns, totals, locale } = result;
-  // The totals label follows the report's language, like the column labels the server sent.
-  const totalLabel = useMemo(() => i18n.getFixedT(locale, 'reports')('total'), [i18n, locale]);
+  // The totals label follows the report's language, like the column labels the server sent. Only the UI's
+  // language is loaded up front (M12), so a report in the other one loads it first.
+  const hasLocale = i18n.hasResourceBundle(locale, 'reports');
+  const [, setLoaded] = useState(0);
+  useEffect(() => {
+    if (!hasLocale) void ensureLocale(locale).then(() => setLoaded((n) => n + 1), () => undefined);
+  }, [hasLocale, locale]);
+  const totalLabel = useMemo(() => (hasLocale ? i18n.getFixedT(locale, 'reports')('total') : ''), [i18n, locale, hasLocale]);
   // The label goes in the first text column the totals leave empty, as in the PDF and the workbook.
   const labelAt = totals ? columns.findIndex((c) => c.kind === 'text' && totals[c.key] === undefined) : -1;
   const align = (c: ReportColumn) => (isNumeric(c.kind) ? 'text-end tabular-nums' : 'text-start');
   const ltr = (c: ReportColumn) => isNumeric(c.kind) || c.kind === 'date' || c.kind === 'datetime';
   return (
-    <div className={TABLE_WRAP}>
+    <TableWrap label={label}>
       <table className={TABLE}>
+        <caption className="sr-only">{label}</caption>
         <thead className="bg-surface">
           <tr>{columns.map((c) => <th key={c.key} scope="col" className={`${TH} ${align(c)}`}>{c.label}</th>)}</tr>
         </thead>
@@ -268,6 +298,6 @@ function ReportTable({ result, rows, withTotals }: { result: ReportResult; rows:
           )}
         </tbody>
       </table>
-    </div>
+    </TableWrap>
   );
 }

@@ -1,36 +1,30 @@
 /**
  * Item search over the cached catalogue (D-046), for the item picker in offline mode. The server's
  * search matches code, English name and Arabic name at once, ignoring case; this does the same, and
- * also forgives the spellings an Arabic keyboard varies on, so "اسمنت" finds "أسمنت".
+ * also forgives the spellings an Arabic keyboard varies on, so "اسمنت" finds "أسمنت". The folding
+ * rule is the shared `searchFold`, which the server's search applies too (M12).
  */
 
-import { westernDigits } from '../components/westernDigits';
-
-const TATWEEL = /ـ/g;
-/** Harakat, superscript alef and the Quranic marks: never part of how an item is told apart. */
-const DIACRITICS = /[ً-ٰٟۖ-ۭ]/g;
-/** أ إ آ ٱ → ا */
-const ALEF_FORMS = /[آأإٱ]/g;
-/** ى ئ ی → ي */
-const YA_FORMS = /[ىئی]/g;
+import { searchFold } from '@raseed/shared';
 
 /**
- * Lower case and Western digits, with the Arabic letter forms folded. NFKC first, so the lam-alef ligatures and the
- * other presentation forms become their letters; then alef forms to alef, ta marbuta to ha, alef maqsura, ئ and
- * Persian ya to ya, ؤ to waw, Persian kaf to kaf, and a standalone hamza dropped.
+ * Joins an item's three fields into one key, folded once. A typed term never holds U+0000, so a
+ * match cannot run across two fields; and the term is trimmed, so the fields' own trimming changes
+ * nothing about what it matches.
  */
-export function normaliseSearch(text: string): string {
-  return westernDigits(text.normalize('NFKC'))
-    .toLowerCase()
-    .replace(TATWEEL, '')
-    .replace(DIACRITICS, '')
-    .replace(ALEF_FORMS, 'ا')
-    .replace(/ة/g, 'ه')
-    .replace(YA_FORMS, 'ي')
-    .replace(/ؤ/g, 'و')
-    .replace(/ک/g, 'ك')
-    .replace(/ء/g, '')
-    .trim();
+const FIELD_SEPARATOR = '\u0000';
+
+/**
+ * The folded key of each item in the last snapshot searched, by its unfolded key. The cache is read
+ * afresh from IndexedDB for every term, so the same snapshot arrives as new objects each time: keying
+ * on the content, not on object identity, is what lets one snapshot's keys be folded only once. Each
+ * search keeps only the current snapshot's entries, so this never holds more than one catalogue.
+ */
+let foldedKeys = new Map<string, string>();
+
+/** Forgets the folded keys: sign-out (`clearSessionData`) calls this, so no catalogue outlives its user's session. */
+export function clearSearchMemo(): void {
+  foldedKeys = new Map();
 }
 
 export interface SearchableItem {
@@ -39,14 +33,27 @@ export interface SearchableItem {
   nameAr: string | null;
 }
 
+function keysOf(items: readonly SearchableItem[]): string[] {
+  const next = new Map<string, string>();
+  const keys = items.map((item) => {
+    const raw = [item.code, item.nameEn ?? '', item.nameAr ?? ''].join(FIELD_SEPARATOR);
+    let key = next.get(raw) ?? foldedKeys.get(raw);
+    if (key === undefined) key = searchFold(raw);
+    next.set(raw, key);
+    return key;
+  });
+  foldedKeys = next;
+  return keys;
+}
+
 /** The first `limit` items whose code or either name contains `term`, in the cache's order; `more` when others matched too. */
 export function searchItems<T extends SearchableItem>(items: readonly T[], term: string, limit = 50): { items: T[]; more: boolean } {
-  const wanted = normaliseSearch(term);
+  const wanted = searchFold(term);
   if (!wanted) return { items: [], more: false };
+  const keys = keysOf(items);
   const found: T[] = [];
-  for (const item of items) {
-    const fields = [item.code, item.nameEn ?? '', item.nameAr ?? ''];
-    if (!fields.some((f) => normaliseSearch(f).includes(wanted))) continue;
+  for (const [index, item] of items.entries()) {
+    if (!keys[index]!.includes(wanted)) continue;
     if (found.length === limit) return { items: found, more: true };
     found.push(item);
   }

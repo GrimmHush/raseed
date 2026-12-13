@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
-import { dayInZone, dispatchTransferSchema, formatQty, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
+import { Link, useNavigate } from 'react-router-dom';
+import { dayInZone, dispatchTransferSchema, formatQtyUnit, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
 import { useApi, type Item, type Project, type TransferProjectRef } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { serverFields, useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
-import { isolateName } from '../components/isolateName';
 import { ItemPicker } from '../components/ItemPicker';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { earliestAllowedDay, instantFor } from '../components/movementBody';
@@ -79,7 +78,10 @@ export function TransferNew() {
 
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-6">
+      <main id="main" className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-6">
+        <Link to="/transfers" className="flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 hover:underline">
+          {t('transfers:detail.back')}
+        </Link>
         <PageHeader title={t('transfers:new.title')} />
         {loadError && (
           <div className="space-y-2">
@@ -303,7 +305,7 @@ function LineRow({ n, line, fromId, error, canRemove, onItem, onQty, onRemove }:
       <ItemPicker selected={line.item} onSelect={onItem} onClear={() => onItem(null)} error={error?.item ? t('transfers:new.errors.item') : undefined} />
       {line.item && available !== null && (
         <p className="text-sm font-semibold text-ink">
-          {isolateName(t, 'transfers:new.available', line.item.unit, { qty: formatQty(available, locale) })}
+          {t('transfers:new.available', { qty: formatQtyUnit(available, line.item.unit, locale) })}
         </p>
       )}
       <Field id={`transfer-qty-${line.key}`} label={t('transfers:new.qty')} error={error?.qty ? t('transfers:new.errors.qty') : undefined}>

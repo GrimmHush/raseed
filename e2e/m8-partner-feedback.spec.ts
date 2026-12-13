@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { request, type APIRequestContext, type Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
+import { homeHeading } from './helpers/home.ts';
 import arAuth from '../apps/web/src/locales/ar/auth.json' with { type: 'json' };
 import arBilling from '../apps/web/src/locales/ar/billing.json' with { type: 'json' };
 import arCommon from '../apps/web/src/locales/ar/common.json' with { type: 'json' };
@@ -68,7 +69,8 @@ async function signIn(page: Page, who: Credentials): Promise<void> {
   await page.getByLabel(arAuth.login.identifier, { exact: true }).fill(who.email);
   await page.getByLabel(arAuth.login.password, { exact: true }).fill(who.password);
   await page.getByRole('button', { name: arAuth.login.submit }).click();
-  await expect(page.getByRole('heading', { name: arCommon.dashboard.title })).toBeVisible();
+  // D-100: each role's own home (a storekeeper's is Record).
+  await expect(homeHeading(page)).toBeVisible();
 }
 
 interface Seeded {
@@ -178,13 +180,14 @@ test('a storekeeper added by MANAGEMENT changes the temporary password and recor
       await expect(sk).toHaveURL(/\/account\/password$/);
       await expect(sk.getByRole('navigation')).toHaveCount(0);
       await completeForcedChange(sk, temporaryPassword);
-      await expect(sk.getByRole('heading', { name: arCommon.dashboard.title })).toBeVisible();
+      // D-100: choosing the password goes home, and a storekeeper's home is the entry screen.
+      await expect(sk.getByRole('heading', { name: arMovements.entry.title, exact: true })).toBeVisible();
 
       await sk.getByRole('link', { name: arCommon.nav.movements, exact: true }).click();
-      await sk.getByLabel(arMovements.entry.type, { exact: true }).selectOption({ label: arMovements.types.RECEIPT });
+      await sk.getByRole('radio', { name: arMovements.types.RECEIPT, exact: true }).click();
       await sk.getByLabel(arMovements.picker.label, { exact: true }).fill(ITEM.code);
-      await sk.getByRole('list', { name: arMovements.picker.results }).getByRole('button', { name: ITEM.code }).click();
-      await sk.getByLabel(arMovements.entry.qty, { exact: true }).fill('5');
+      await sk.getByRole('listbox', { name: arMovements.picker.results }).getByRole('option', { name: ITEM.code }).click();
+      await sk.getByLabel(new RegExp(`^${arMovements.entry.qty}`)).fill('5');
       expect(priceLabel('KES')).toBe('سعر الوحدة (شلن)');
       await sk.getByLabel('سعر الوحدة (شلن)', { exact: true }).fill('20');
       const created = sk.waitForResponse((r) => /\/api\/movements\/receipt$/.test(r.url()) && r.request().method() === 'POST');
@@ -288,7 +291,7 @@ test('MANAGEMENT sets the currency to EGP and the entry screen label follows', a
     await test.step('the stores manager sees the receipt price label in جنيه', async () => {
       await signIn(manager, seeded.storesManager);
       await manager.getByRole('link', { name: arCommon.nav.movements, exact: true }).click();
-      await manager.getByLabel(arMovements.entry.type, { exact: true }).selectOption({ label: arMovements.types.RECEIPT });
+      await manager.getByRole('radio', { name: arMovements.types.RECEIPT, exact: true }).click();
       expect(priceLabel('EGP')).toBe('سعر الوحدة (جنيه)');
       await expect(manager.getByLabel('سعر الوحدة (جنيه)', { exact: true })).toBeVisible();
     });
@@ -332,7 +335,7 @@ test('desktop offline: an issue recorded offline leaves the outbox on reconnect'
       const reference = page.waitForResponse((r) => r.url().endsWith('/api/sync/reference') && r.request().method() === 'GET');
       await page.reload();
       expect((await reference).status()).toBe(200);
-      await expect(page.getByRole('heading', { name: arCommon.dashboard.title })).toBeVisible();
+      await expect(page.getByRole('heading', { name: arMovements.entry.title, exact: true })).toBeVisible();
       await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
       await expect(page.getByTestId('sync-status')).toHaveText(arOffline.indicator.online);
       await expect
@@ -355,10 +358,10 @@ test('desktop offline: an issue recorded offline leaves the outbox on reconnect'
     await test.step('offline, an issue is recorded and waits in the outbox', async () => {
       await context.setOffline(true);
       await expect(page.getByTestId('sync-status')).toHaveText(arOffline.indicator.offline);
-      await page.getByLabel(arMovements.entry.type, { exact: true }).selectOption({ label: arMovements.types.ISSUE });
+      await page.getByRole('radio', { name: arMovements.types.ISSUE, exact: true }).click();
       await page.getByLabel(arMovements.picker.label, { exact: true }).fill(ITEM.code);
-      await page.getByRole('list', { name: arMovements.picker.results }).getByRole('button', { name: ITEM.code }).click();
-      await page.getByLabel(arMovements.entry.qty, { exact: true }).fill('3');
+      await page.getByRole('listbox', { name: arMovements.picker.results }).getByRole('option', { name: ITEM.code }).click();
+      await page.getByLabel(new RegExp(`^${arMovements.entry.qty}`)).fill('3');
       await page.getByRole('button', { name: arMovements.entry.submit, exact: true }).click();
       await expect(page.getByTestId('sync-pending')).toHaveText(counted(arOffline.indicator, 'waiting', 1));
       await expect(page.getByText(arOffline.queued.saved)).toBeVisible();

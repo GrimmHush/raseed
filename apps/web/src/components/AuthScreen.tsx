@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Check } from 'lucide-react';
 import { LanguageToggle } from './LanguageToggle';
+import { usePageTitle } from './usePageTitle';
 import { BrandMark } from './shell/BrandMark';
 
 interface AuthScreenProps {
@@ -22,6 +23,7 @@ const FEATURE_KEYS = ['offline', 'transfers', 'reports'] as const;
  */
 export function AuthScreen({ title, subtitle, alerts, footer, children }: AuthScreenProps) {
   const { t } = useTranslation(['common', 'landing']);
+  usePageTitle(title);
   return (
     <div className="relative grid min-h-dvh grid-rows-[auto_1fr] lg:grid-cols-2 lg:grid-rows-1">
       <div className="absolute end-4 top-4 z-10">
@@ -36,7 +38,7 @@ export function AuthScreen({ title, subtitle, alerts, footer, children }: AuthSc
           <span>{t('common:app.name')}</span>
         </Link>
         <div className="hidden space-y-6 lg:block">
-          <p className="max-w-sm text-3xl font-bold leading-tight">{t('common:app.tagline')}</p>
+          <p className="max-w-sm text-3xl font-bold leading-normal">{t('common:app.tagline')}</p>
           <ul className="space-y-3">
             {FEATURE_KEYS.map((key) => (
               <li key={key} className="flex items-center gap-3 text-base text-white/90">

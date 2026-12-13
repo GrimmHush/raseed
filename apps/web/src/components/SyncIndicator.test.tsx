@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,9 +6,10 @@ import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
 import { db } from '../offline/db';
 import { OfflineProvider } from '../offline/OfflineProvider';
-import { enqueueCommand } from '../offline/outbox';
+import { enqueueCommand, notifyOutboxChange } from '../offline/outbox';
 import { reply, stubApi } from '../test/stubApi';
 import { SyncIndicator } from './SyncIndicator';
+import { AnnounceContext } from './ui/LiveAnnouncer';
 
 const session = {
   accessToken: 'tok',
@@ -91,6 +92,84 @@ describe('SyncIndicator (D-046)', () => {
     expect(screen.queryByTestId('sync-pending')).toBeNull();
     await seed(1);
     await waitFor(() => expect(screen.getByTestId('sync-pending')).toHaveTextContent('1 waiting to sync'));
+  });
+
+  it('announces offline and synced transitions once', async () => {
+    onLine = true;
+    stubApi({
+      '/auth/refresh': reply(200, session),
+      // Unreachable: the queued entries stay queued until the test drains them.
+      '/sync/reference': reply(503, {}),
+      '/sync/commands': reply(503, {}),
+    });
+    const announce = vi.fn();
+    render(
+      <AuthProvider>
+        <OfflineProvider>
+          <AnnounceContext.Provider value={announce}>
+            <MemoryRouter><SyncIndicator /></MemoryRouter>
+          </AnnounceContext.Provider>
+        </OfflineProvider>
+      </AuthProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('sync-status')).toHaveTextContent('Online'));
+    await seed(2);
+    await waitFor(() => expect(screen.getByTestId('sync-pending')).toHaveTextContent('2 waiting to sync'));
+    // Mounting online, and entries joining the queue, say nothing.
+    expect(announce).not.toHaveBeenCalled();
+
+    onLine = false;
+    act(() => { window.dispatchEvent(new Event('offline')); });
+    await waitFor(() => expect(screen.getByTestId('sync-status')).toHaveTextContent('Offline'));
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenLastCalledWith('You are offline. New entries are kept on this device and sync later.');
+
+    // Back online with entries still queued: not yet synced.
+    onLine = true;
+    act(() => { window.dispatchEvent(new Event('online')); });
+    await waitFor(() => expect(screen.getByTestId('sync-status')).toHaveTextContent('Online'));
+    expect(announce).toHaveBeenCalledTimes(1);
+
+    // The queue drains online (as an applied sync batch does, then notifies): synced, said once.
+    await db.outbox.clear();
+    notifyOutboxChange();
+    await waitFor(() => expect(screen.queryByTestId('sync-pending')).toBeNull());
+    expect(announce).toHaveBeenCalledTimes(2);
+    expect(announce).toHaveBeenLastCalledWith('All entries are synced.');
+
+    // Nothing changes: nothing more is said.
+    act(() => { window.dispatchEvent(new Event('online')); });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(announce).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not say "synced" when the queue drained into sync issues', async () => {
+    onLine = true;
+    stubApi({
+      '/auth/refresh': reply(200, session),
+      '/sync/reference': reply(503, {}),
+      '/sync/commands': reply(503, {}),
+    });
+    const announce = vi.fn();
+    render(
+      <AuthProvider>
+        <OfflineProvider>
+          <AnnounceContext.Provider value={announce}>
+            <MemoryRouter><SyncIndicator /></MemoryRouter>
+          </AnnounceContext.Provider>
+        </OfflineProvider>
+      </AuthProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('sync-status')).toHaveTextContent('Online'));
+    const entry = await enqueueCommand({ type: 'ISSUE', payload: {}, userId: 'u1', userName: 'Saif', deviceId: 'd' });
+    await waitFor(() => expect(screen.getByTestId('sync-pending')).toHaveTextContent('1 waiting to sync'));
+    // The server refused it: it leaves the queue as a sync issue, as the engine does.
+    await db.outbox.delete(entry.id);
+    await db.issues.put({ id: entry.id, command: entry, userId: 'u1', code: 'INSUFFICIENT_STOCK', createdAt: entry.createdAt });
+    notifyOutboxChange();
+    await screen.findByTestId('sync-issues');
+    expect(screen.queryByTestId('sync-pending')).toBeNull();
+    expect(announce).not.toHaveBeenCalled();
   });
 
   it('renders the Arabic copy', async () => {

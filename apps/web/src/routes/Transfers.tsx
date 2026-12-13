@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
-import { COMPANY_WIDE_ROLES, dayInZone, Role } from '@raseed/shared';
+import { Link, useSearchParams } from 'react-router-dom';
+import { COMPANY_WIDE_ROLES, dayInZone, Role, TransferStatus, type TransferStatusValue } from '@raseed/shared';
 import { useApi, type Project, type TransferListItem, type TransferPage } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
 import { TransferStatusBadge } from '../components/TransferStatusBadge';
 import { Alert } from '../components/ui/Alert';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -21,10 +22,22 @@ type Tab = 'all' | 'incoming' | 'outgoing';
 /** Wraps a user-supplied name so it cannot reorder the punctuation of an Arabic sentence. */
 const isolate = (name: string) => `⁨${name}⁩`;
 
+/**
+ * The status filter as the address spells it (`?status=`), so a link opens the list on it: the dashboard's in-transit
+ * figure links to `?status=IN_TRANSIT`. IN_TRANSIT is the address's name for DISPATCHED (what "In transit" means, and
+ * what the in-transit value sums); the other statuses keep their own names. Anything else is ignored.
+ */
+const URL_STATUS: Record<string, TransferStatusValue> = {
+  IN_TRANSIT: TransferStatus.DISPATCHED,
+  RECEIVED: TransferStatus.RECEIVED,
+  PARTIALLY_RECEIVED: TransferStatus.PARTIALLY_RECEIVED,
+  CANCELLED: TransferStatus.CANCELLED,
+};
+
 /** The cached incoming transfers (D-045) as list rows, newest first. */
-function cachedIncoming(reference: CachedReference, projectId: string): TransferPage {
+function cachedIncoming(reference: CachedReference, projectId: string, status?: TransferStatusValue): TransferPage {
   const items = reference.data.incomingTransfers
-    .filter((t) => !projectId || t.to.id === projectId)
+    .filter((t) => (!projectId || t.to.id === projectId) && (!status || t.status === status))
     .map((t): TransferListItem => ({
       id: t.id, status: t.status, from: t.from, to: t.to, occurredAt: t.occurredAt, receivedAt: t.receivedAt,
       lineCount: t.lines.length, hasDiscrepancy: t.hasDiscrepancy, discrepancyValue: t.discrepancyValue,
@@ -55,6 +68,18 @@ export function Transfers() {
   const [chosen, setTab] = useState<Tab | null>(null);
   // Until the reader picks a tab, the default follows the role, which is known only once the session is.
   const tab: Tab = chosen ?? (companyWide ? 'all' : 'incoming');
+  const [params, setParams] = useSearchParams();
+  const statusParam = params.get('status') ?? '';
+  // Offline there is one list and no filters (below), so the address's status does not apply.
+  // Own keys only: a token named like an Object.prototype member (constructor) is unknown too.
+  const status = offline || !Object.hasOwn(URL_STATUS, statusParam) ? undefined : URL_STATUS[statusParam];
+  const setStatus = (value: string) =>
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      if (value) next.set('status', value);
+      else next.delete('status');
+      return next;
+    }, { replace: true });
   const [projectId, setProjectId] = useState('');
   const [projects, setProjects] = useState<Project[]>([]);
   const [rows, setRows] = useState<TransferListItem[] | null>(null);
@@ -73,11 +98,12 @@ export function Transfers() {
       const page = await read(
         () => api.listTransfers({
           ...(direction ? { direction } : {}),
+          ...(status ? { status } : {}),
           ...(projectId ? { projectId } : {}),
           ...(after ? { cursor: after } : {}),
         }),
         // The cache holds no outgoing transfers, and has no next page to append.
-        (reference) => (!after && (offline || direction !== 'outgoing') ? cachedIncoming(reference, offline ? '' : projectId) : null),
+        (reference) => (!after && (offline || direction !== 'outgoing') ? cachedIncoming(reference, offline ? '' : projectId, status) : null),
       );
       setRows((current) => (after && current ? [...current, ...page.items] : page.items));
       setCursor(page.nextCursor);
@@ -85,7 +111,7 @@ export function Transfers() {
     } catch (failure) {
       setError(forError(failure));
     }
-  }, [api, forError, direction, projectId, read, offline]);
+  }, [api, forError, direction, status, projectId, read, offline]);
 
   useEffect(() => {
     // The default tab depends on the role, so nothing is asked for before the session is known.
@@ -96,14 +122,16 @@ export function Transfers() {
 
   // Offline there is one list, the cached incoming transfers: no tabs, no project filter.
   const tabs: Tab[] = offline ? [] : companyWide ? ['all', 'incoming', 'outgoing'] : ['incoming', 'outgoing'];
+  // The first fetch is in flight: the list says so, and its region is busy (an error ends it too).
+  const loading = rows === null && error === null;
 
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-3xl space-y-5 p-4 sm:p-6">
+      <main id="main" aria-busy={loading || undefined} className="mx-auto w-full max-w-3xl space-y-5 p-4 sm:p-6">
         <PageHeader
           title={offline ? t('offline:transfers.title') : t('transfers:title')}
           actions={canDispatch && !offline && (
-            <Link to="/transfers/new" className="inline-flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-600">
+            <Link to="/transfers/new" className="inline-flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
               {t('transfers:newTransfer')}
             </Link>
           )}
@@ -125,6 +153,19 @@ export function Transfers() {
           ))}
         </div>}
 
+        {!offline && (
+          <SelectField
+            id="transfer-status"
+            label={t('transfers:filter.status')}
+            className="min-h-11"
+            value={status ? statusParam : ''}
+            onChange={(event) => setStatus(event.target.value)}
+          >
+            <option value="">{t('transfers:filter.allStatuses')}</option>
+            {Object.entries(URL_STATUS).map(([token, value]) => <option key={token} value={token}>{t(`transfers:status.${value}`)}</option>)}
+          </SelectField>
+        )}
+
         {companyWide && !offline && (
           <SelectField id="transfer-project" label={t('transfers:filter.project')} className="min-h-11" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
             <option value="">{t('transfers:filter.allProjects')}</option>
@@ -138,7 +179,22 @@ export function Transfers() {
             <Button variant="ghost" className="min-h-11" onClick={() => void load()}>{t('common:actions.retry')}</Button>
           </div>
         )}
-        {rows && rows.length === 0 && !error && <Card><EmptyState title={offline ? t('offline:transfers.empty') : t('transfers:list.empty')} /></Card>}
+        {loading && <LoadingStatus />}
+        {rows && rows.length === 0 && !error && (
+          <Card>
+            {offline ? <EmptyState title={t('offline:transfers.empty')} /> : (
+              <EmptyState
+                title={t('transfers:list.empty')}
+                body={t(canDispatch ? 'transfers:list.emptyNext' : 'transfers:list.emptyView')}
+                action={canDispatch && (
+                  <Link to="/transfers/new" className="inline-flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
+                    {t('transfers:newTransfer')}
+                  </Link>
+                )}
+              />
+            )}
+          </Card>
+        )}
         {rows && rows.length > 0 && (
           <ul className="divide-y divide-slate-200 rounded-card border border-slate-200 bg-white shadow-card">
             {rows.map((row) => (

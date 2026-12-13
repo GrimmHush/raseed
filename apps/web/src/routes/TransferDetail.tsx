@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router-dom';
-import { dayInZone, dec, ERROR_CODES, formatMoney, formatQty, receiveTransferSchema, Role, SyncCommandType, type LocaleValue } from '@raseed/shared';
+import { dayInZone, dec, ERROR_CODES, formatMoney, formatQtyUnit, receiveTransferSchema, Role, SyncCommandType, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useApi, type TransferLineView, type TransferView } from '../api/queries';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
@@ -17,7 +17,8 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { PageHeader } from '../components/ui/PageHeader';
-import { TABLE, TABLE_WRAP, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
+import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
+import { TableWrap } from '../components/ui/TableWrap';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { isNetworkFailure, transferFromCache, useCacheRead } from '../offline/cache';
@@ -96,7 +97,7 @@ export function TransferDetail() {
 
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-3xl space-y-5 p-4 sm:p-6">
+      <main id="main" className="mx-auto w-full max-w-3xl space-y-5 p-4 sm:p-6">
         <Link to="/transfers" className="inline-block min-h-11 py-2.5 text-sm font-semibold text-brand-700 underline">{t('transfers:detail.back')}</Link>
         {loadError && (
           <div className="space-y-2">
@@ -180,8 +181,9 @@ function LinesTable({ view, locale }: { view: TransferView; locale: LocaleValue 
   const { t } = useTranslation('transfers');
   return (
     <Card title={t('detail.lines')}>
-      <div className={TABLE_WRAP}>
+      <TableWrap label={t('detail.lines')}>
         <table className={TABLE}>
+          <caption className="sr-only">{t('detail.lines')}</caption>
           <thead>
             <tr>
               <th scope="col" className={TH}>{t('detail.item')}</th>
@@ -195,7 +197,7 @@ function LinesTable({ view, locale }: { view: TransferView; locale: LocaleValue 
             {view.lines.map((line) => <LineRow key={line.id} line={line} locale={locale} />)}
           </tbody>
         </table>
-      </div>
+      </TableWrap>
     </Card>
   );
 }
@@ -203,7 +205,7 @@ function LinesTable({ view, locale }: { view: TransferView; locale: LocaleValue 
 function LineRow({ line, locale }: { line: TransferLineView; locale: LocaleValue }) {
   const { t } = useTranslation('transfers');
   const short = line.shortQty !== null && dec(line.shortQty).greaterThan(0);
-  const qty = (value: string | null) => (value === null ? '' : <><bdi>{formatQty(value, locale)}</bdi> <bdi>{line.item.unit}</bdi></>);
+  const qty = (value: string | null) => (value === null ? '' : formatQtyUnit(value, line.item.unit, locale));
   return (
     <tr className={short ? 'bg-danger-50' : undefined}>
       <td className={TD}>
@@ -328,7 +330,7 @@ function ReceiveForm({ view, onReceived, onQueued, onStale }: {
               <Field
                 id={`receive-${line.id}`}
                 label={t('transfers:receive.qty', { name: `⁨${name}⁩` })}
-                hint={`${formatQty(line.sentQty, locale)} ${line.item.unit}`}
+                hint={formatQtyUnit(line.sentQty, line.item.unit, locale)}
                 error={bad.has(line.id) ? t('transfers:receive.errors.receivedQty') : undefined}
                 invalid={below}
               >

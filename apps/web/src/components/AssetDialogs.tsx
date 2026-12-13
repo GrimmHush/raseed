@@ -24,6 +24,7 @@ import { westernDigits } from './westernDigits';
 import { Alert } from './ui/Alert';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
+import { CONTROL_BORDER } from './ui/control';
 import { Dialog } from './ui/Dialog';
 import { Field } from './ui/Field';
 import { Input } from './ui/Input';
@@ -222,7 +223,7 @@ export function ReturnDialog({ assignmentId, qty, onClose, onDone }: {
   );
 }
 
-const TEXTAREA = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-start text-base outline-none transition focus:ring-2 focus:ring-brand-500/40';
+const TEXTAREA = `w-full rounded-lg border ${CONTROL_BORDER} bg-white px-3 py-2.5 text-start text-base outline-none transition focus:ring-2 focus:ring-brand-600`;
 
 /**
  * Creates an asset, or edits one when `asset` is given (D-028). The shared schemas decide what is valid;

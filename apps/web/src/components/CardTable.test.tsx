@@ -60,6 +60,75 @@ const bodyCells = () =>
 
 const headers = () => screen.getAllByRole('columnheader').map((h) => h.textContent ?? '');
 
+describe('CardTable scroll region', () => {
+  beforeEach(async () => {
+    await initI18n();
+    await setLocale('en');
+  });
+
+  it('is a named region a keyboard user can tab to, holding the ledger (it always scrolls on a phone)', () => {
+    render(<CardTable rows={[row('t1')]} locale="en" timeZone={ZONE} itemId={ITEM} />);
+    const region = screen.getByRole('region', { name: 'Table: Movements' });
+    expect(region).toHaveAttribute('tabindex', '0');
+    expect(region).toHaveClass('overflow-x-auto');
+    expect(region).toContainElement(screen.getByRole('table', { name: 'Movements' }));
+    region.focus();
+    expect(region).toHaveFocus();
+  });
+
+  it('is named in Arabic too', async () => {
+    await setLocale('ar');
+    render(<CardTable rows={[row('t1')]} locale="ar" timeZone={ZONE} itemId={ITEM} />);
+    expect(screen.getByRole('region', { name: 'جدول: الحركات' })).toHaveAttribute('tabindex', '0');
+  });
+});
+
+describe('CardTable type column', () => {
+  beforeEach(async () => {
+    await initI18n();
+    await setLocale('en');
+  });
+
+  // The type is a badge (M12 Task 11): its text is the type's label, its icon is hidden, and each family has its own colour.
+  it('shows each type as a badge whose text is the label and whose icon is hidden', () => {
+    render(<CardTable rows={[row('t1'), row('t2', { direction: 'OUT', type: 'ISSUE' })]} locale="en" timeZone={ZONE} itemId={ITEM} />);
+    const badges = screen.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[1]!.querySelector('svg')!.parentElement!);
+    expect(badges.map((b) => b.textContent)).toEqual(['Receipt', 'Issue']);
+    for (const badge of badges) expect(badge.querySelector(':scope > svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(badges[0]!.className).not.toBe(badges[1]!.className);
+  });
+});
+
+describe('CardTable alignment', () => {
+  beforeEach(async () => {
+    await initI18n();
+    await setLocale('en');
+  });
+
+  // Figures line up on their last digit (checklist 01); `text-end` is logical, so in Arabic they sit on the left.
+  it('numeric columns are end-aligned', () => {
+    const NUMERIC = new Set(['In', 'Out', 'Unit cost', 'Value', 'Balance quantity', 'Balance value']);
+    // Every optional column present: project, place and actions.
+    render(
+      <CardTable
+        rows={[row('t1', { block: 'A', actions: { ...NONE, void: true } }), row('t2', { direction: 'OUT', type: 'ISSUE' })]}
+        locale="en" timeZone={ZONE} itemId={ITEM} projectName={(id) => NAMES[id] ?? DASH}
+      />,
+    );
+    const names = headers();
+    expect(names).toEqual(['Date', 'Project', 'Type', 'Location', 'In', 'Out', 'Unit cost', 'Value', 'Balance quantity', 'Balance value', 'Actions']);
+    const align = (el: Element) => [el.classList.contains('text-end'), el.classList.contains('text-start')];
+    screen.getAllByRole('columnheader').forEach((h, i) => {
+      expect.soft(align(h), `header ${names[i]}`).toEqual(NUMERIC.has(names[i]!) ? [true, false] : [false, true]);
+    });
+    for (const r of screen.getAllByRole('row').slice(1)) {
+      within(r).getAllByRole('cell').forEach((c, i) => {
+        expect.soft(align(c), `cell ${names[i]}`).toEqual(NUMERIC.has(names[i]!) ? [true, false] : [false, true]);
+      });
+    }
+  });
+});
+
 describe('CardTable block / floor / element column', () => {
   beforeEach(async () => {
     await initI18n();

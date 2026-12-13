@@ -55,6 +55,13 @@ describe('EditRequests as the stores manager', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 
+  // Checklist 01: a clear back path. The queue is reached from an alert or the menu, so back is home (each role's own, D-100).
+  it('TransferNew and EditRequests have a back link: the edit requests back home', async () => {
+    open('STORES_MANAGER', { '/edit-requests?status=PENDING': queue([request('r1')]) });
+    await screen.findByText('Cement');
+    expect(screen.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
+  });
+
   it('asks for the pending queue and shows each request beside the original', async () => {
     const mock = open('STORES_MANAGER', { '/edit-requests?status=PENDING': queue([request('r1')]) });
     expect(await screen.findByText('Cement')).toBeInTheDocument();
@@ -87,6 +94,13 @@ describe('EditRequests as the stores manager', () => {
     fireEvent.click(within(first).getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(screen.getAllByTestId('edit-request')).toHaveLength(1));
     expect(bodyOf(callsTo(mock, '/edit-requests/r1/approve')[0])).toEqual({ note: 'ok' });
+  });
+
+  it('an empty queue says where requests come from', async () => {
+    open('STORES_MANAGER', { '/edit-requests?status=PENDING': queue([]) });
+    const empty = await screen.findByTestId('empty-state');
+    expect(empty).toHaveTextContent('No requests are waiting.');
+    expect(empty).toHaveTextContent('When a storekeeper asks to change a movement, the request appears here for you to approve or reject.');
   });
 
   it('reject calls its endpoint and removes the request', async () => {
@@ -169,6 +183,14 @@ describe('EditRequests as a storekeeper', () => {
     await setLocale('en');
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it('an empty list says how to ask for a change, and opens the catalog', async () => {
+    open('STOREKEEPER', { '/edit-requests': reply(200, { items: [], nextCursor: null }) });
+    const empty = await screen.findByTestId('empty-state');
+    expect(empty).toHaveTextContent('You have not made any requests.');
+    expect(empty).toHaveTextContent("To ask for a change, open the item's card and choose Request change on the movement.");
+    expect(within(empty).getByRole('link', { name: 'Open the catalog' })).toHaveAttribute('href', '/items');
+  });
 
   it("the storekeeper's list offers Cancel only on PENDING", async () => {
     const mock = open('STOREKEEPER', {

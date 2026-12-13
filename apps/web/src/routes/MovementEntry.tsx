@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { CustomFieldEntity, dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, MovementType, type CurrencyValue, type HideableIssueField, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
+import { CustomFieldEntity, dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, formatQtyUnit, MovementType, type CurrencyValue, type HideableIssueField, ProjectStatus, Role, type LocaleValue } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import {
   useApi,
@@ -25,6 +25,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { CustomFieldInputs, customFieldsBody, customFieldValues, useCustomFieldDefinitions, type CustomFieldIssue } from '../components/CustomFieldInputs';
 import { isolateName } from '../components/isolateName';
 import { ItemPicker } from '../components/ItemPicker';
+import { recentItems } from '../components/recentItems';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { AdjustmentFields } from '../components/movement-fields/AdjustmentFields';
 import { IssueFields, NO_TAGS, resolveTags, type TagField, type Tags } from '../components/movement-fields/IssueFields';
@@ -39,6 +40,7 @@ import {
   movementFieldErrors,
   nearBackdateLimit,
   type EntryErrors,
+  type EntryField,
   type EntryType,
   type MovementPrefill,
 } from '../components/movementBody';
@@ -49,11 +51,15 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { useAnnounce } from '../components/ui/LiveAnnouncer';
+import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { SelectField } from '../components/ui/SelectField';
 import { isNetworkFailure, itemFromCache, projectFromCache, useCacheRead } from '../offline/cache';
 import { useOffline } from '../offline/OfflineProvider';
 import { useDirtyForm } from '../pwa/dirtyForm';
 import { earlyBalanceCheck, getIssue, IssueGoneError } from '../offline/outbox';
+import { movementTags } from './movementTags';
+import { displayName } from '../components/itemName';
 
 /** `create` records a new movement; `correct` voids one and enters its replacement; `request` asks a manager to do either. */
 export type EntryMode = 'create' | 'correct' | 'request';
@@ -101,8 +107,6 @@ export function prefillFromCommand(issueId: string, type: string, payload: unkno
 }
 
 const ENTRY_TYPES = new Set<string>(ENTRY_MOVEMENT_TYPES);
-/** Not a movement type: choosing it leaves for the transfer screen. */
-const TRANSFER = 'TRANSFER';
 
 /**
  * Receipt, issue, returns and (for a stores manager) adjustments and opening balances on one screen, plus the
@@ -228,7 +232,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
   const title = mode === 'correct' ? 'movements:entry.mode.correctTitle' : mode === 'request' ? 'movements:entry.mode.requestTitle' : retrying ? 'offline:retry.title' : 'movements:entry.title';
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-6">
+      <main id="main" className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-6">
         <PageHeader title={t(title)} />
         {mode !== 'create' && !movement && <Alert>{t('movements:entry.mode.prefillMissing')}</Alert>}
         {prefillError && <Alert>{prefillError}</Alert>}
@@ -264,6 +268,35 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
 
 /** The cached balance and which item and project it was read for, so a stale answer is never shown for another pair. */
 interface Cached { key: string; qty: string }
+
+/** What the confirmation after an online save names. */
+interface Confirmation {
+  type: EntryType;
+  item: { id: string; code: string; name: string; unit: string };
+  projectId: string;
+  qty: string;
+  /** The ledger's balance read again after the save; undefined while it is read, null when the read failed. */
+  balance?: string | null;
+}
+
+/** The confirmation's first action, which takes the focus after a save. */
+const RECORD_ANOTHER_ID = 'movement-record-another';
+
+/** The control each entry error is shown against. */
+const FIELD_IDS: Record<EntryField, string> = {
+  project: 'movement-project',
+  item: 'movement-item',
+  qty: 'movement-qty',
+  returnReason: 'movement-return-reason',
+  returnNote: 'movement-return-note',
+  direction: 'movement-direction',
+  reason: 'movement-adjustment-reason',
+  price: 'movement-price',
+  expiry: 'movement-expiry',
+  future: 'movement-date',
+  date: 'movement-date',
+  changeReason: 'movement-change-reason',
+};
 
 interface EntryFormProps {
   projects: Project[];
@@ -327,7 +360,21 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   const [listed, setListed] = useState<{ projectId: string; lists: ProjectLists } | null>(null);
   const [errors, setErrors] = useState<EntryErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  // The entry just recorded online, shown in place of the form until "Record another". A snapshot taken at the save:
+  // the form's own item and quantity are cleared for the next entry, and nothing flows back from here into them.
+  // `balance` is undefined while the re-read is in flight and null when it failed (the entry is recorded either way).
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const confirmRun = useRef(0);
+  // Leaving the screen (Open item card, a nav link, sign-out) retires a balance re-read still in flight: the live region
+  // sits above the routes, so a late answer would otherwise be announced on the next screen, or to the next user.
+  useEffect(() => () => { confirmRun.current += 1; }, []);
+  const announce = useAnnounce();
+  // Where the focus goes after the next render: the confirmation's first action, or the item picker.
+  const focusNext = useRef<'confirmation' | 'picker' | null>(null);
+  // Set by a submit: once its errors are shown, the first invalid field takes the focus.
+  const focusInvalid = useRef(false);
+  // The project whose remembered block, floor and element were last restored into the form.
+  const restoredFor = useRef<string | null>(null);
   // D-046: the last entry went to the outbox; `stale` and `backdate` are the warnings it was queued with (B8, B6).
   const [queued, setQueued] = useState<{ stale: boolean; backdate: boolean } | null>(null);
   // D-046 early check: the queued over-issue was refused against this available figure.
@@ -348,7 +395,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   const [approvalReason, setApprovalReason] = useState('');
   const [approvalReasonError, setApprovalReasonError] = useState(false);
   const attempted = useRef<IssueBody | null>(null);
-  useDirtyForm(qty !== '' && !saved && !done && !queued);
+  useDirtyForm(qty !== '' && !confirmation && !done && !queued);
 
   const project = projects.find((p) => p.id === projectId);
   // The service enforces this per project (section 4); the field is hidden to match, not to protect.
@@ -380,6 +427,23 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
     return () => { live = false; };
   }, [api, wantsLists, projectId, read]);
   const projectLists = listed?.projectId === projectId ? listed.lists : null;
+
+  // A new issue starts from this user's last block, floor and element in the project, once its lists are read (a tag
+  // the list no longer holds is dropped). Only into a blank field: what the user typed or a prefill carries is kept. A
+  // field the company hides is not rendered, and the submit leaves it out, so a remembered value never goes unseen.
+  const restoring = mode === 'create' && !prefill && wantsLists && projectLists !== null && Boolean(userId);
+  useEffect(() => {
+    if (!restoring || !userId || restoredFor.current === projectId) return;
+    restoredFor.current = projectId;
+    const remembered = movementTags.read(userId, projectId, projectLists);
+    setTags((current) => {
+      const next = { ...current };
+      for (const field of ['block', 'floor', 'element'] as const) {
+        if (next[field] === '' && remembered[field]) next[field] = remembered[field]!;
+      }
+      return next;
+    });
+  }, [restoring, userId, projectId, projectLists]);
   // Only receipts and issues carry custom fields (the other entry types have no such column).
   const hasCustomFields = type === MovementType.RECEIPT || type === MovementType.ISSUE;
 
@@ -412,9 +476,37 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   const overIssue = mode === 'create' && leavesStock && ((available !== null && exceedsAvailable(qty, available)) || blocked !== null);
   const shownAvailable = blocked ?? available;
 
+  // After "Record another", the picker; after a save, the confirmation's first action (the submit it replaced is gone).
+  useEffect(() => {
+    const target = focusNext.current;
+    if (target === 'confirmation' && confirmation) {
+      focusNext.current = null;
+      document.getElementById(RECORD_ANOTHER_ID)?.focus();
+    } else if (target === 'picker' && !confirmation) {
+      focusNext.current = null;
+      document.getElementById('movement-item')?.focus();
+    }
+  }, [confirmation]);
+
+  // A submit that comes back with field errors (found here or by the server) puts the focus on the first one on the
+  // form. Driven by the errors themselves, not by aria-invalid: the over-issue warning marks the quantity too, and it
+  // is not an error (D-097).
+  useEffect(() => {
+    if (!focusInvalid.current) return;
+    const ids = [
+      ...(Object.keys(errors) as EntryField[]).filter((field) => errors[field]).map((field) => FIELD_IDS[field]),
+      ...(Object.keys(refusedTags) as TagField[]).map((field) => `movement-${field}`),
+      ...customErrors.map((issue) => `custom-${issue.key}`),
+    ];
+    const controls = ids.map((id) => document.getElementById(id)).filter((el): el is HTMLElement => el !== null);
+    if (controls.length === 0) return;
+    controls.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    focusInvalid.current = false;
+    controls[0]!.focus();
+  }, [errors, refusedTags, customErrors]);
+
   function edited() {
     commandId.current = null;
-    setSaved(false);
     setQueued(null);
     setBlocked(null);
     setFormError(null);
@@ -477,10 +569,10 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
     setRefusedTags({});
     setCustomErrors([]);
     setFormError(null);
-    setSaved(false);
     setQueued(null);
     setBlocked(null);
     setSyncFirst(false);
+    focusInvalid.current = true;
     setOverPlan(null);
 
     // Ruling T5-f: a correction or edit request goes straight to the server, so it must not overtake entries still
@@ -511,7 +603,8 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
     const built = buildEntry(
       {
         type, projectId, itemId: item?.id ?? '', qty, date, price, priceOffered, expiryDate, expiryOffered,
-        tags: resolveTags(tags, projectLists),
+        // A new entry never sends a tag the company hides: the form does not show it, so only a restored value could fill it.
+        tags: resolveTags(prefill ? tags : { ...tags, ...Object.fromEntries(hiddenIssueFields.map((field) => [field, ''])) }, projectLists),
         ...(hasCustomFields ? { customFields: customFieldsBody(customDefs ?? [], customValues, 'create') } : {}),
         returnReason, returnNote, sourceMovementId: sourceId, direction, reason: adjustReason,
         ...(mode === 'create' ? {} : { changeReason, originalOccurredAt: prefill?.occurredAt }),
@@ -542,7 +635,10 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
       const id = commandId.current;
       if (retry) {
         // B3 Edit and retry: always queued under a new id, replacing the issue in the same transaction; then back to /sync.
-        if (await queue(built.type, built.body, id, true, retry.issueId)) void navigate('/sync', { state: { notice: 'requeued' } });
+        if (await queue(built.type, built.body, id, true, retry.issueId)) {
+          remember(built.body.projectId);
+          void navigate('/sync', { state: { notice: 'requeued' } });
+        }
         return;
       }
       // Busy before the outbox read, as `send` was before it: a second tap must not start a second entry.
@@ -577,9 +673,11 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
           if (!(await queue(built.type, built.body, id, false))) return;
         } else {
           if (!ok) return;
-          setSaved(true);
+          confirm(built.type, built.body);
         }
       }
+      remember(built.body.projectId);
+      if (built.type === MovementType.ISSUE) rememberTags(built.body as IssueBody);
       // Ready for the next one: the item, quantity and apartment are what change between entries, so they are
       // cleared (a stale item is how the wrong one gets issued); type, project and date carry over.
       setItem(null);
@@ -594,6 +692,62 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
       setAdjustReason('');
       commandId.current = null;
     }
+  }
+
+  /**
+   * Shows the confirmation of an entry recorded online, then reads the ledger's balance again through the call that
+   * fills the available line (`api.stockBalance`): the POST answers with the movement, not the balance. The read is
+   * the server's figure, never one worked out here; if it fails, the confirmation stands without it. Its result is
+   * announced once, through the app's live region, and the focus moves to "Record another".
+   */
+  function confirm(entryType: EntryType, body: EntryBody) {
+    if (!item) return;
+    const run = ++confirmRun.current;
+    const snapshot: Confirmation = {
+      type: entryType,
+      item: { id: item.id, code: item.code, name: displayName(item, locale), unit: item.unit },
+      projectId: body.projectId,
+      qty: body.qty,
+    };
+    setConfirmation(snapshot);
+    focusNext.current = 'confirmation';
+    const say = (balance: string | null) => {
+      const values = { type: t(`movements:types.${entryType}`), qty: formatQtyUnit(snapshot.qty, snapshot.item.unit, locale), code: snapshot.item.code };
+      announce(balance === null
+        ? t('movements:entry.confirm.announce', values)
+        : t('movements:entry.confirm.announceBalance', { ...values, balance: formatQtyUnit(balance, snapshot.item.unit, locale) }));
+    };
+    api.stockBalance(body.itemId, body.projectId).then(
+      (read) => {
+        if (run !== confirmRun.current) return;
+        setConfirmation((current) => (current ? { ...current, balance: read.qty } : current));
+        say(read.qty);
+      },
+      () => {
+        if (run !== confirmRun.current) return;
+        setConfirmation((current) => (current ? { ...current, balance: null } : current));
+        say(null);
+      },
+    );
+  }
+
+  /** "Record another": the form, already cleared for the next entry, comes back with the focus in the item picker. */
+  function recordAnother() {
+    confirmRun.current += 1;
+    setConfirmation(null);
+    focusNext.current = 'picker';
+  }
+
+  /** The block, floor and element of an issue just saved or queued, for this user's next issue in its project. */
+  function rememberTags(body: IssueBody) {
+    if (!userId) return;
+    movementTags.write(userId, body.projectId, { block: body.block, floor: body.floor, element: body.element });
+  }
+
+  /** The item just saved or queued heads this user's recent items in its project, for the picker's empty box. */
+  function remember(entryProjectId: string) {
+    if (!userId || !item) return;
+    recentItems.push(userId, entryProjectId, { id: item.id, code: item.code, nameEn: item.nameEn, nameAr: item.nameAr, unit: item.unit });
   }
 
   /** "Sync now" from the T5-f refusal: the notice goes once the outbox is empty. */
@@ -664,10 +818,43 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
         MovementType.ISSUE,
         MovementType.RETURN_FROM_SITE,
         MovementType.RETURN_TO_SUPPLIER,
-        TRANSFER,
         ...(role === Role.STORES_MANAGER ? [MovementType.ADJUSTMENT, MovementType.OPENING_BALANCE] : []),
       ];
   const warningId = 'movement-over-issue';
+  const availableId = 'movement-available';
+  const today = dayInZone(new Date(), timeZone);
+  // Said online as well as when queued: a day before today is easy to leave set from the last entry.
+  const backdated = mode === 'create' && date !== '' && date < today;
+
+  if (confirmation) {
+    // Each line isolates its user-supplied part (the item, the unit), so a Latin name cannot reorder an Arabic line:
+    // the item through isolateName, the unit inside formatQtyUnit.
+    const amount = (key: string, value: string) => t(key, { qty: formatQtyUnit(value, confirmation.item.unit, locale) });
+    return (
+      <section aria-labelledby="movement-confirmation-title" className="space-y-4">
+        <h2 id="movement-confirmation-title" className="rounded-lg border border-success-600/30 bg-success-50 px-3 py-2.5 text-base font-semibold text-success-700">
+          {t('movements:entry.saved')}
+        </h2>
+        <div className="space-y-1.5 text-sm text-ink" data-testid="movement-confirmation">
+          <p>{t('movements:entry.confirm.type', { type: t(`movements:types.${confirmation.type}`) })}</p>
+          <p>{isolateName(t, 'movements:entry.confirm.item', `${confirmation.item.code} ${confirmation.item.name}`)}</p>
+          <p>{amount('movements:entry.confirm.qty', confirmation.qty)}</p>
+          {typeof confirmation.balance === 'string' && (
+            <p className="font-semibold">{amount('movements:entry.confirm.balance', confirmation.balance)}</p>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button id={RECORD_ANOTHER_ID} className="min-h-11" onClick={recordAnother}>{t('movements:entry.confirm.recordAnother')}</Button>
+          <Link
+            to={`/items/${confirmation.item.id}/card?projectId=${confirmation.projectId}`}
+            className="inline-flex min-h-11 items-center px-2 text-sm font-semibold text-brand-700 underline"
+          >
+            {t('movements:entry.confirm.openCard')}
+          </Link>
+        </div>
+      </section>
+    );
+  }
 
   if (done) {
     return (
@@ -681,7 +868,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
   }
 
   return (
-    <form onSubmit={(event) => void onSubmit(event)} noValidate className="space-y-5">
+    <form onSubmit={(event) => void onSubmit(event)} noValidate className="entry-form space-y-5">
       {formError && <Alert>{formError}</Alert>}
       {syncFirst && (
         <div role="alert" className="space-y-2 rounded-lg border border-warning-600/30 bg-warning-50 px-3 py-2.5 text-sm text-warning-700">
@@ -689,7 +876,6 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
           <Button variant="ghost" className="min-h-11" loading={offlineCtx?.syncing} onClick={() => void syncWaiting()}>{t('offline:syncFirst.action')}</Button>
         </div>
       )}
-      {saved && <p role="status" className="rounded-lg border border-success-600/30 bg-success-50 px-3 py-2.5 text-sm text-success-700">{t('movements:entry.saved')}</p>}
       {queued && (
         <div role="status" className="space-y-1 rounded-lg border border-success-600/30 bg-success-50 px-3 py-2.5 text-sm text-success-700">
           <p>{t('offline:queued.saved')}</p>
@@ -712,28 +898,28 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
 
       {editing && (
         <>
-          <SelectField
-            id="movement-type"
-            label={t('movements:entry.type')}
-            className="min-h-11"
-            value={type}
-            disabled={Boolean(prefill)}
-            onChange={(event) => {
-              if (event.target.value === TRANSFER) {
-                void navigate('/transfers/new');
-                return;
-              }
-              setType(event.target.value as EntryType);
-              setPrice('');
-              setSourceId('');
-              setErrors({});
-              edited();
-            }}
-          >
-            {typeOptions.map((option) => (
-              <option key={option} value={option}>{option === TRANSFER ? t('movements:entry.transfer') : t(`movements:types.${option}`)}</option>
-            ))}
-          </SelectField>
+          <div className="space-y-2">
+            <SegmentedControl
+              name="movement-type"
+              label={t('movements:entry.type')}
+              value={type}
+              options={typeOptions.map((option) => ({ value: option, label: t(`movements:types.${option}`) }))}
+              onChange={(value) => {
+                if (value === type) return;
+                setType(value as EntryType);
+                setPrice('');
+                setSourceId('');
+                setErrors({});
+                edited();
+              }}
+            />
+            {/* A transfer is not a movement this form records: it has its own screen. A prefilled entry keeps its type. */}
+            {!prefill && (
+              <Link to="/transfers/new" className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 underline">
+                {t('movements:entry.transfer')}
+              </Link>
+            )}
+          </div>
 
           <SelectField
             id="movement-project"
@@ -743,16 +929,18 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
             // A correction stays in its movement's project; the server refuses a replacement that moves it. Edit and retry may move it.
             disabled={mode !== 'create' && Boolean(prefill)}
             onChange={(event) => { setProjectId(event.target.value); setSourceId(''); setTags(NO_TAGS); setRefusedTags({}); edited(); }}
+            aria-invalid={errors.project || undefined}
+            aria-describedby={errors.project ? 'movement-project-error' : undefined}
           >
             <option value="">{t('movements:entry.projectPlaceholder')}</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </SelectField>
-          {errors.project && <p role="alert" className="text-xs font-medium text-danger-700">{errorText('project')}</p>}
+          {errors.project && <p id="movement-project-error" role="alert" className="text-xs font-medium text-danger-700">{errorText('project')}</p>}
 
-          <ItemPicker selected={item} onSelect={(picked) => { setItem(picked); setExpiryDate(''); setSourceId(''); edited(); }} onClear={() => { commandId.current = null; setItem(null); setExpiryDate(''); setSourceId(''); }} error={errorText('item')} />
+          <ItemPicker projectId={projectId || undefined} selected={item} onSelect={(picked) => { setItem(picked); setExpiryDate(''); setSourceId(''); edited(); }} onClear={() => { commandId.current = null; setItem(null); setExpiryDate(''); setSourceId(''); }} error={errorText('item')} />
           {item && available !== null && (
-            <p className="text-sm font-semibold text-ink">
-              {isolateName(t, 'movements:entry.available', item.unit, { qty: formatQty(available, locale) })}
+            <p id={availableId} className="text-sm font-semibold text-ink">
+              {t('movements:entry.available', { qty: formatQtyUnit(available, item.unit, locale) })}
             </p>
           )}
 
@@ -772,10 +960,10 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
 
           <Field
             id="movement-qty"
-            label={t('movements:entry.qty')}
+            label={item ? isolateName(t, 'movements:entry.qtyWithUnit', item.unit) : t('movements:entry.qty')}
             error={errorText('qty')}
             invalid={overIssue}
-            describedBy={overIssue ? warningId : undefined}
+            describedBy={[item && available !== null ? availableId : null, overIssue ? warningId : null].filter(Boolean).join(' ') || undefined}
           >
             <Input ltr className="min-h-11" inputMode="decimal" value={qty} onChange={(event) => { setQty(westernDigits(event.target.value)); edited(); }} />
           </Field>
@@ -802,7 +990,7 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
           )}
           {overIssue && item && shownAvailable !== null && (
             <p id={warningId} role="status" className="rounded-lg border border-warning-600/30 bg-warning-50 px-3 py-2.5 text-sm text-warning-700">
-              {isolateName(t, 'movements:entry.overIssue', item.unit, { qty: formatQty(shownAvailable, locale) })}
+              {t('movements:entry.overIssue', { qty: formatQtyUnit(shownAvailable, item.unit, locale) })}
             </p>
           )}
 
@@ -854,8 +1042,8 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
             />
           )}
 
-          <Field id="movement-date" label={t('movements:entry.date')} error={errorText('future') ?? errorText('date')}>
-            <Input ltr type="date" className="min-h-11" value={date} min={earliest} max={dayInZone(new Date(), timeZone)} onChange={(event) => { setDate(event.target.value); edited(); }} />
+          <Field id="movement-date" label={t('movements:entry.date')} hint={backdated ? t('movements:entry.backdated') : undefined} error={errorText('future') ?? errorText('date')}>
+            <Input ltr type="date" className="min-h-11" value={date} min={earliest} max={today} onChange={(event) => { setDate(event.target.value); edited(); }} />
           </Field>
         </>
       )}
@@ -866,10 +1054,14 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
         </Field>
       )}
 
-      <ReadOnlyReason />
-      <Button type="submit" writes loading={saving} className="min-h-11 w-full">
-        {t(mode === 'correct' ? 'movements:entry.mode.submitCorrection' : mode === 'request' ? 'movements:entry.mode.submitRequest' : retry ? 'offline:retry.submit' : 'movements:entry.submit')}
-      </Button>
+      {/* Below sm the submit row stays in reach at the foot of the screen; index.css pads it for the home indicator and
+          gives the page scroll padding to match, so a focused field never sits behind it. */}
+      <div className="entry-submit-bar sticky bottom-0 z-10 -mx-4 space-y-2 bg-white/95 px-4 pt-3 sm:static sm:mx-0 sm:bg-transparent sm:px-0 sm:pt-0">
+        <ReadOnlyReason />
+        <Button type="submit" writes loading={saving} className="min-h-11 w-full">
+          {t(mode === 'correct' ? 'movements:entry.mode.submitCorrection' : mode === 'request' ? 'movements:entry.mode.submitRequest' : retry ? 'offline:retry.submit' : 'movements:entry.submit')}
+        </Button>
+      </div>
     </form>
   );
 }

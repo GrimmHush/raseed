@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import { Locale, type LocaleValue } from '@raseed/shared';
+import { RouteFocus } from '../components/RouteFocus';
+import { LiveAnnouncer } from '../components/ui/LiveAnnouncer';
 import { Button } from '../components/ui/Button';
 import { setLocale } from '../i18n';
 import { CompanyDetail } from './CompanyDetail';
@@ -17,10 +19,11 @@ export function PlatformLanguageToggle() {
   return (
     <button
       type="button"
-      onClick={() => void setLocale(next)}
+      // A failed language chunk leaves the current language in place (setLocale changes nothing before it loads).
+      onClick={() => void setLocale(next).catch(() => undefined)}
       lang={next}
       aria-label={t('language.switchTo', { language: t(`language.${next}`) })}
-      className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+      className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
     >
       {t(`language.${next}`)}
     </button>
@@ -39,8 +42,8 @@ function Shell({ children }: { children: ReactNode }) {
             <span className="text-sm text-slate-500">{t('platform:nav.title')}</span>
           </div>
           <nav className="flex items-center gap-3 text-sm font-semibold">
-            <Link to="/platform" className="text-brand-700 hover:underline">{t('platform:nav.companies')}</Link>
-            <Link to="/platform/audit" className="text-brand-700 hover:underline">{t('platform:nav.audit')}</Link>
+            <Link to="/platform" className="inline-flex min-h-11 items-center text-brand-700 hover:underline">{t('platform:nav.companies')}</Link>
+            <Link to="/platform/audit" className="inline-flex min-h-11 items-center text-brand-700 hover:underline">{t('platform:nav.audit')}</Link>
           </nav>
           <div className="flex items-center gap-2">
             {admin && <span className="truncate text-sm text-slate-500"><bdi>{admin.name}</bdi></span>}
@@ -67,12 +70,15 @@ function RequirePlatform({ children }: { children: ReactNode }) {
  */
 export function PlatformApp() {
   return (
-    <Routes>
-      <Route path="login" element={<PlatformLogin />} />
-      <Route path="" element={<RequirePlatform><Companies /></RequirePlatform>} />
-      <Route path="companies/:id" element={<RequirePlatform><CompanyDetail /></RequirePlatform>} />
-      <Route path="audit" element={<RequirePlatform><PlatformAudit /></RequirePlatform>} />
-      <Route path="*" element={<Navigate to="/platform" replace />} />
-    </Routes>
+    <LiveAnnouncer>
+      <RouteFocus />
+      <Routes>
+        <Route path="login" element={<PlatformLogin />} />
+        <Route path="" element={<RequirePlatform><Companies /></RequirePlatform>} />
+        <Route path="companies/:id" element={<RequirePlatform><CompanyDetail /></RequirePlatform>} />
+        <Route path="audit" element={<RequirePlatform><PlatformAudit /></RequirePlatform>} />
+        <Route path="*" element={<Navigate to="/platform" replace />} />
+      </Routes>
+    </LiveAnnouncer>
   );
 }

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
@@ -50,7 +50,12 @@ const sessionAs = (role: string) =>
 const CARD = `/items/${I1}/card`;
 const CARD_P1 = `${CARD}?projectId=${P1}`;
 
-function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}) {
+function Where() {
+  const { search } = useLocation();
+  return <output data-testid="search">{search}</output>;
+}
+
+function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}, entry = `/items/${I1}/card`) {
   const mock = stubApi({
     '/auth/refresh': sessionAs(role),
     [`/catalog/items/${I1}`]: reply(200, cement),
@@ -59,8 +64,9 @@ function open(role: string, handlers: Parameters<typeof stubApi>[0] = {}) {
   });
   render(
     <AuthProvider>
-      <MemoryRouter initialEntries={[`/items/${I1}/card`]}>
+      <MemoryRouter initialEntries={[entry]}>
         <Routes><Route path="/items/:id/card" element={<ItemCard />} /></Routes>
+        <Where />
       </MemoryRouter>
     </AuthProvider>,
   );
@@ -74,6 +80,34 @@ describe('ItemCard', () => {
     await setLocale('en');
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  // Deep links (checklist 01): the card's filters live in the address, so a link opens the same window.
+  it('opening the card with ?projectId=&from=&to= reads that window', async () => {
+    const windowUrl = `${CARD}?projectId=${P2}&from=2026-11-01&to=2026-11-30`;
+    const mock = open('STORES_MANAGER', { [windowUrl]: card([row('m1', { projectId: P2 })]) }, `/items/${I1}/card?projectId=${P2}&from=2026-11-01&to=2026-11-30`);
+    await screen.findByTestId('balance-qty');
+    expect(screen.getByLabelText('Project')).toHaveValue(P2);
+    expect(screen.getByLabelText('From')).toHaveValue('2026-11-01');
+    expect(screen.getByLabelText('To')).toHaveValue('2026-11-30');
+    expect(callsTo(mock, windowUrl)).toHaveLength(1);
+    expect(callsTo(mock, CARD)).toHaveLength(0);
+  });
+
+  it('a filter the reader changes is written to the address', async () => {
+    open('STORES_MANAGER', { [CARD]: card([row('m1')]), [CARD_P1]: card([row('m1')]), [`${CARD}?projectId=${P1}&from=2026-11-01`]: card([row('m1')]) });
+    await screen.findByTestId('balance-qty');
+    fireEvent.change(screen.getByLabelText('Project'), { target: { value: P1 } });
+    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(`?projectId=${P1}`));
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-11-01' } });
+    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(`?projectId=${P1}&from=2026-11-01`));
+  });
+
+  it('a project the reader cannot pick from is ignored: the card opens on its default scope', async () => {
+    const mock = open('STORES_MANAGER', { [CARD]: card([row('m1')]) }, `/items/${I1}/card?projectId=99999999-9999-4999-8999-999999999999`);
+    await screen.findByTestId('balance-qty');
+    expect(screen.getByLabelText('Project')).toHaveValue('');
+    expect(callsTo(mock, CARD)).toHaveLength(1);
+  });
 
   it('has one page heading', async () => {
     open('STORES_MANAGER', { [CARD]: card([row('m1')], { balance: { ...bal('90', '700', '63000'), provisional: false } }) });

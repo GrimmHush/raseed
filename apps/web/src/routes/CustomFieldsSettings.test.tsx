@@ -59,8 +59,8 @@ describe('CustomFieldsSettings', () => {
 
   it('is not reachable by a stores manager: no create button, no definitions read', async () => {
     const mock = open('STORES_MANAGER', { '/': reply(200, {}) });
-    await waitFor(() => expect(callsTo(mock, '/auth/refresh').length).toBeGreaterThan(0));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Sent to the dashboard (a lazy chunk since M12): wait for it before asserting what is absent.
+    expect(await screen.findByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Add field/ })).not.toBeInTheDocument();
     expect(callsTo(mock, '/custom-fields?entity=ITEM')).toHaveLength(0);
   });
@@ -70,7 +70,7 @@ describe('CustomFieldsSettings', () => {
       '/custom-fields': (init) => reply(init.method === 'POST' ? 201 : 200, { ...gate, id: 'f9' }),
     });
     const u = userEvent.setup();
-    await u.click(await screen.findByRole('button', { name: 'Add a field to Item fields' }));
+    await u.click(await screen.findByRole('button', { name: 'Add field to Item fields' }));
     const dialog = await screen.findByRole('dialog');
     await u.type(within(dialog).getByLabelText('Key'), 'colour');
     await u.type(within(dialog).getByLabelText('Label (English)'), 'Colour');
@@ -88,7 +88,7 @@ describe('CustomFieldsSettings', () => {
       '/custom-fields': () => reply(409, { code: 'CUSTOM_FIELD_KEY_TAKEN' }),
     });
     const u = userEvent.setup();
-    await u.click(await screen.findByRole('button', { name: 'Add a field to Item fields' }));
+    await u.click(await screen.findByRole('button', { name: 'Add field to Item fields' }));
     const dialog = await screen.findByRole('dialog');
     await u.type(within(dialog).getByLabelText('Key'), 'gate');
     await u.type(within(dialog).getByLabelText('Label (English)'), 'Gate');

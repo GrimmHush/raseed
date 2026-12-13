@@ -9,7 +9,7 @@ import {
 import { COMPANY_WIDE_ROLES, formatInt, Role, type LocaleValue } from '@raseed/shared';
 import { useApi } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
-import { EDIT_REQUESTS_CHANGED } from '../routes/EditRequests';
+import { EDIT_REQUESTS_CHANGED } from '../routes/editRequestsChanged';
 
 export interface NavEntry {
   to: string;
@@ -25,7 +25,8 @@ export interface NavEntry {
 // the API refusal is the guarantee, and the routes behind these links do not
 // rely on this list.
 export const NAV_ENTRIES: readonly NavEntry[] = [
-  { to: '/', labelKey: 'nav.dashboard', group: 'main', icon: LayoutDashboard },
+  // D-100: a storekeeper's and an accountant's `/` is their own screen (HomeGate), so the dashboard is not offered.
+  { to: '/', labelKey: 'nav.dashboard', roles: COMPANY_WIDE_ROLES, group: 'main', icon: LayoutDashboard },
   { to: '/items', labelKey: 'nav.items', group: 'main', icon: Package },
   { to: '/movements/new', labelKey: 'nav.movements', roles: [Role.STOREKEEPER, Role.STORES_MANAGER], group: 'main', icon: ArrowLeftRight },
   { to: '/transfers', labelKey: 'nav.transfers', group: 'main', icon: Truck },
@@ -86,7 +87,7 @@ export function AppNavLinks({ onNavigate }: { onNavigate?: () => void } = {}) {
         {groups.map((group) => (
           <li key={group.key}>
             {group.heading && (
-              <p className="mb-1 px-3 text-xs font-semibold uppercase tracking-wide text-white/90">{group.heading}</p>
+              <p className="mb-1 px-3 text-xs font-semibold uppercase tracking-wide text-white/90 rtl:normal-case rtl:tracking-normal">{group.heading}</p>
             )}
             <ul className="space-y-0.5">
               {group.entries.map((entry) => (

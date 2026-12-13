@@ -57,4 +57,6 @@ export default async function globalSetup(): Promise<void> {
   // Workers inherit the environment the global setup leaves behind.
   process.env.E2E_PLATFORM_ADMIN_EMAIL = createPlatformAdmin('e2e-platform');
   process.env.E2E_PLATFORM_MFA_ADMIN_EMAIL = createPlatformAdmin('e2e-platform-mfa');
+  // M12 Task 12: the a11y spec enrols its own admin to scan the console's screens.
+  process.env.E2E_PLATFORM_A11Y_ADMIN_EMAIL = createPlatformAdmin('e2e-platform-a11y');
 }

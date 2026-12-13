@@ -1,6 +1,6 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
@@ -20,11 +20,19 @@ const session = (role: string) =>
     company: { id: 'c', name: 'Co', defaultLocale: 'en', timezone: COMPANY_ZONE },
   });
 
-function open(role: string, handlers: Parameters<typeof stubApi>[0]) {
+/** A status badge, not the status filter's option of the same name. */
+const BADGE = { ignore: 'option, script, style' };
+
+function Where() {
+  const { search } = useLocation();
+  return <output data-testid="search">{search}</output>;
+}
+
+function open(role: string, handlers: Parameters<typeof stubApi>[0], entry = '/transfers') {
   const mock = stubApi({ '/auth/refresh': session(role), '/projects': reply(200, { projects: [] }), ...handlers });
   render(
     <AuthProvider>
-      <MemoryRouter><Transfers /></MemoryRouter>
+      <MemoryRouter initialEntries={[entry]}><Transfers /><Where /></MemoryRouter>
     </AuthProvider>,
   );
   return mock;
@@ -40,13 +48,28 @@ describe('Transfers list', () => {
 
   it('has one page heading', async () => {
     open('STOREKEEPER', { '/transfers?direction=incoming': page(row()), '/transfers?direction=outgoing': page() });
-    await screen.findByText('In transit');
+    await screen.findByText('In transit', BADGE);
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
+  it('an empty list offers New transfer to a role that may dispatch', async () => {
+    open('STOREKEEPER', { '/transfers?direction=incoming': page(), '/transfers?direction=outgoing': page() });
+    const empty = await screen.findByTestId('empty-state');
+    expect(empty).toHaveTextContent('No transfers here yet.');
+    expect(empty).toHaveTextContent('To send stock to another project, start a new transfer.');
+    expect(within(empty).getByRole('link', { name: 'New transfer' })).toHaveAttribute('href', '/transfers/new');
+  });
+
+  it('an empty list offers no transfer to a role that may not dispatch', async () => {
+    open('MANAGEMENT', { '/transfers': page() });
+    const empty = await screen.findByTestId('empty-state');
+    expect(empty).toHaveTextContent('Transfers to and from your projects appear here.');
+    expect(within(empty).queryByRole('link')).not.toBeInTheDocument();
   });
 
   it('a storekeeper has Incoming and Outgoing tabs and no All tab', async () => {
     const mock = open('STOREKEEPER', { '/transfers?direction=incoming': page(row()), '/transfers?direction=outgoing': page() });
-    expect(await screen.findByText('In transit')).toBeInTheDocument();
+    expect(await screen.findByText('In transit', BADGE)).toBeInTheDocument();
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Incoming', 'Outgoing']);
     await userEvent.setup().click(screen.getByRole('tab', { name: 'Outgoing' }));
     expect(await screen.findByText('No transfers here yet.')).toBeInTheDocument();
@@ -55,9 +78,55 @@ describe('Transfers list', () => {
 
   it('a company-wide role gets an All tab and a project filter', async () => {
     open('MANAGEMENT', { '/transfers': page(row()) });
-    expect(await screen.findByText('In transit')).toBeInTheDocument();
+    expect(await screen.findByText('In transit', BADGE)).toBeInTheDocument();
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['All', 'Incoming', 'Outgoing']);
     expect(screen.getByLabelText('Project')).toBeInTheDocument();
+  });
+
+  // The dashboard's in-transit figure links here (checklist 01). IN_TRANSIT is the address's name for DISPATCHED.
+  it('?status=IN_TRANSIT opens on that filter', async () => {
+    const mock = open('MANAGEMENT', { '/transfers?status=DISPATCHED': page(row()), '/transfers': page(row({ id: 'b', status: 'RECEIVED' })) }, '/transfers?status=IN_TRANSIT');
+    expect(await screen.findByText('In transit', BADGE)).toBeInTheDocument();
+    expect(screen.getByLabelText('Status')).toHaveValue('IN_TRANSIT');
+    expect(callsTo(mock, '/transfers?status=DISPATCHED')).toHaveLength(1);
+    expect(callsTo(mock, '/transfers')).toHaveLength(0);
+    // Clearing the filter clears it from the address too.
+    await userEvent.setup().selectOptions(screen.getByLabelText('Status'), 'All statuses');
+    expect(await screen.findByText('Received', BADGE)).toBeInTheDocument();
+    expect(callsTo(mock, '/transfers')).toHaveLength(1);
+    expect(screen.getByTestId('search')).toHaveTextContent(/^$/);
+  });
+
+  it('a scoped role gets the status filter on its direction tab, and choosing one writes the address', async () => {
+    const mock = open('STOREKEEPER', {
+      '/transfers?direction=incoming': page(row({ status: 'RECEIVED' })),
+      '/transfers?direction=incoming&status=CANCELLED': page(row({ status: 'CANCELLED' })),
+    });
+    expect(await screen.findByText('Received', BADGE)).toBeInTheDocument();
+    await userEvent.setup().selectOptions(screen.getByLabelText('Status'), 'Cancelled');
+    expect(await screen.findByText('Cancelled', BADGE)).toBeInTheDocument();
+    expect(callsTo(mock, '/transfers?direction=incoming&status=CANCELLED')).toHaveLength(1);
+    expect(screen.getByTestId('search')).toHaveTextContent('?status=CANCELLED');
+  });
+
+  it('an unknown status in the address is ignored', async () => {
+    const mock = open('MANAGEMENT', { '/transfers': page(row()) }, '/transfers?status=LOST');
+    expect(await screen.findByText('In transit', BADGE)).toBeInTheDocument();
+    expect(screen.getByLabelText('Status')).toHaveValue('');
+    expect(callsTo(mock, '/transfers')).toHaveLength(1);
+  });
+
+  // A status named like an Object.prototype member must not resolve through the prototype chain and be sent.
+  it('?status=constructor is ignored like any unknown status', async () => {
+    const mock = open('MANAGEMENT', { '/transfers': page(row()) }, '/transfers?status=constructor');
+    const listCalls = () => mock.mock.calls.map(([url]) => String(url)).filter((url) => url.includes('/transfers'));
+    await waitFor(() => expect(listCalls()).not.toEqual([]));
+    expect(listCalls().filter((url) => url.includes('status='))).toEqual([]);
+    expect(await screen.findByText('In transit', BADGE)).toBeInTheDocument();
+    const status = screen.getByLabelText('Status');
+    expect(status).toHaveValue('');
+    expect((status as HTMLSelectElement).selectedOptions[0]).toHaveTextContent('All statuses');
+    expect(callsTo(mock, '/transfers')).toHaveLength(1);
   });
 
   it("the list's red badge shows the discrepancy value with Western digits in Arabic", async () => {
@@ -65,7 +134,7 @@ describe('Transfers list', () => {
     open('STOREKEEPER', {
       '/transfers?direction=incoming': page(row({ status: 'PARTIALLY_RECEIVED', hasDiscrepancy: true, discrepancyValue: '1234.5' })),
     });
-    const badge = await screen.findByText(/ناقص/);
+    const badge = await screen.findByText(/ناقص/, BADGE);
     expect(badge.textContent).toBe('ناقص 1,234.50');
     expect(badge.className).toContain('bg-danger-50');
     expect(badge.textContent).not.toMatch(/[٠-٩]/);
@@ -75,9 +144,9 @@ describe('Transfers list', () => {
     open('MANAGEMENT', {
       '/transfers': page(row({ id: 'a' }), row({ id: 'b', status: 'RECEIVED' }), row({ id: 'c', status: 'CANCELLED' })),
     });
-    await waitFor(() => expect(screen.getByText('In transit').className).toContain('warning'));
-    expect(screen.getByText('Received').className).toContain('success');
-    expect(screen.getByText('Cancelled').className).toContain('slate');
+    await waitFor(() => expect(screen.getByText('In transit', BADGE).className).toContain('warning'));
+    expect(screen.getByText('Received', BADGE).className).toContain('success');
+    expect(screen.getByText('Cancelled', BADGE).className).toContain('slate');
   });
 });
 

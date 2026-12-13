@@ -26,6 +26,7 @@ import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { SelectField } from '../components/ui/SelectField';
+import { TableWrap } from '../components/ui/TableWrap';
 import { platformPost } from './platformClient';
 import { usePlatformLoad } from './usePlatformLoad';
 
@@ -223,7 +224,7 @@ function SetupFee({ companyId, onDone }: { companyId: string; onDone: () => void
         </Button>
       </div>
       <form key={formKey} onSubmit={(e) => void onSubmit(e)} noValidate className="space-y-3">
-        <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+        <label className="flex min-h-11 items-center gap-2 text-sm font-semibold text-slate-700">
           <input type="checkbox" checked={withMigration} onChange={(e) => setWithMigration(e.target.checked)} />
           {t('platform:detail.setupFee.withMigration')}
         </label>
@@ -350,14 +351,14 @@ export function CompanyDetail() {
 
           <Section id="invoices-title" title={t('platform:detail.invoices')}>
             {data.invoices.length === 0 ? <p className="text-sm text-slate-600">{t('platform:detail.noInvoices')}</p> : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+              <TableWrap label={t('platform:detail.invoices')}>
+                <table aria-labelledby="invoices-title" className="w-full text-sm">
                   <thead><tr className="border-b border-slate-200">
-                    <th className={th}>{t('platform:detail.col.number')}</th>
-                    <th className={th}>{t('platform:detail.col.kind')}</th>
-                    <th className={th}>{t('platform:detail.col.status')}</th>
-                    <th className={th}>{t('platform:detail.col.amount')}</th>
-                    <th className={th}>{t('platform:detail.col.date')}</th>
+                    <th scope="col" className={th}>{t('platform:detail.col.number')}</th>
+                    <th scope="col" className={th}>{t('platform:detail.col.kind')}</th>
+                    <th scope="col" className={th}>{t('platform:detail.col.status')}</th>
+                    <th scope="col" className={th}>{t('platform:detail.col.amount')}</th>
+                    <th scope="col" className={th}>{t('platform:detail.col.date')}</th>
                   </tr></thead>
                   <tbody>
                     {data.invoices.map((i) => (
@@ -371,20 +372,20 @@ export function CompanyDetail() {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </TableWrap>
             )}
           </Section>
 
           <Section id="payments-title" title={t('platform:detail.payments')}>
             {data.payments.length === 0 ? <p className="text-sm text-slate-600">{t('platform:detail.noPayments')}</p> : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+              <TableWrap label={t('platform:detail.payments')}>
+                <table aria-labelledby="payments-title" className="w-full text-sm">
                   <thead><tr className="border-b border-slate-200">
-                    <th className={th}>{t('platform:detail.col.date')}</th>
-                    <th className={th}>{t('platform:detail.col.amount')}</th>
-                    <th className={th}>{t('platform:detail.col.method')}</th>
-                    <th className={th}>{t('platform:detail.col.reference')}</th>
-                    <th className={th}>{t('platform:detail.col.applied')}</th>
+                    <th scope="col" className={th}>{t('platform:detail.col.date')}</th>
+                    <th scope="col" className={th}>{t('platform:detail.col.amount')}</th>
+                    <th scope="col" className={th}>{t('platform:detail.col.method')}</th>
+                    <th scope="col" className={th}>{t('platform:detail.col.reference')}</th>
+                    <th scope="col" className={th}>{t('platform:detail.col.applied')}</th>
                   </tr></thead>
                   <tbody>
                     {data.payments.map((p) => (
@@ -398,7 +399,7 @@ export function CompanyDetail() {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </TableWrap>
             )}
           </Section>
 

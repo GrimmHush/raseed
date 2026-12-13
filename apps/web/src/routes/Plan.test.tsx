@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,6 +7,7 @@ import { initI18n, setLocale } from '../i18n';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { COMPANY_ZONE } from '../test/timeZone';
 import { Plan } from './Plan';
+import { qu, quN } from '../test/qtyUnit';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
 const I1 = '33333333-3333-4333-8333-333333333333';
@@ -60,6 +61,46 @@ describe('Plan', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 
+  it('an empty plan tells a stores manager to add lines below, and other roles who sets it', async () => {
+    open('STORES_MANAGER', { [VS]: reply(200, { rows: [] }) });
+    expect(await screen.findByTestId('empty-state')).toHaveTextContent('Add a line below for each item this project will use.');
+    cleanup();
+    open('ACCOUNTANT', { [VS]: reply(200, { rows: [] }) });
+    expect(await screen.findByTestId('empty-state')).toHaveTextContent("Your stores manager sets this project's plan.");
+  });
+
+  it('with no projects, offers management Add a project; others are told who adds them', async () => {
+    open('MANAGEMENT', { '/projects': reply(200, { projects: [] }) });
+    const empty = await screen.findByTestId('empty-state');
+    expect(empty).toHaveTextContent('There are no projects yet.');
+    expect(within(empty).getByRole('link', { name: 'Add a project' })).toHaveAttribute('href', '/settings/projects');
+    cleanup();
+    open('STORES_MANAGER', { '/projects': reply(200, { projects: [] }) });
+    const other = await screen.findByTestId('empty-state');
+    expect(other).toHaveTextContent('Management adds projects in Settings.');
+    expect(within(other).queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('shows a loading status until the plan rows arrive, and none while no project is chosen', async () => {
+    let arrive: () => void = () => undefined;
+    const mock = open('ACCOUNTANT', { [VS]: () => new Promise((resolve) => { arrive = () => resolve(reply(200, { rows: [row()] })); }) });
+    // Loading from the project list through to the rows: checked once the rows are asked for.
+    await waitFor(() => expect(callsTo(mock, VS)).toHaveLength(1));
+    expect(screen.getByRole('status')).toHaveTextContent(/^Loading$/);
+    expect(screen.getByRole('main')).toHaveAttribute('aria-busy', 'true');
+    arrive();
+    await screen.findAllByTestId('plan-row');
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('main')).not.toHaveAttribute('aria-busy');
+    cleanup();
+
+    // Two projects and none chosen: nothing is in flight, so nothing says it is loading.
+    open('ACCOUNTANT', { '/projects': reply(200, { projects: [project, { ...project, id: 'p2', name: 'Karen' }] }) });
+    await screen.findByLabelText('Project');
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('main')).not.toHaveAttribute('aria-busy');
+  });
+
   it('plan table shows planned/actual/remaining/% from the server; overrun rows red; no client arithmetic', async () => {
     // The figures are deliberately not self-consistent (remaining is not planned - actual): whatever the
     // server says is what is shown, and a client that calculated anything would show something else.
@@ -75,9 +116,9 @@ describe('Plan', () => {
     const rows = await screen.findAllByTestId('plan-row');
     expect(rows).toHaveLength(3);
     const cells = (r: HTMLElement) => within(r).getAllByRole('cell').map((c) => c.textContent);
-    expect(cells(rows[0]!)).toEqual(['All', 'All', '100 bag', '40', '5', '35', '65', '35%']);
-    expect(cells(rows[1]!)).toEqual(['Block A', 'All', '10 bag', '14', '1', '13', '-3', '130%']);
-    expect(cells(rows[2]!)).toEqual(['All', 'All', '50 bag', '1', '0', '1', '77', '9.5%']);
+    expect(cells(rows[0]!)).toEqual(['All', 'All', `${qu('100', 'bag')}`, '40', '5', '35', '65', '35%']);
+    expect(cells(rows[1]!)).toEqual(['Block A', 'All', `${qu('10', 'bag')}`, '14', '1', '13', '-3', '130%']);
+    expect(cells(rows[2]!)).toEqual(['All', 'All', `${qu('50', 'bag')}`, '1', '0', '1', '77', '9.5%']);
     expect(rows[1]).toHaveAttribute('data-overrun', 'true');
     expect(rows[1]!.className).toContain('bg-danger-50');
     expect(rows[0]).toHaveAttribute('data-overrun', 'false');
@@ -96,7 +137,7 @@ describe('Plan', () => {
       { '/projects': projects, [`/plans/vs-actual?projectId=${P2}`]: reply(200, { rows: [row({ planLineId: 'B', planned: '7' })] }) },
       `/plan?projectId=${P2}`,
     );
-    expect(await screen.findByText(/^7$/)).toBeInTheDocument();
+    expect(await screen.findByText(quN('7', 'bag'))).toBeInTheDocument();
     expect(screen.getByLabelText('Project')).toHaveValue(P2);
     expect(callsTo(mock, VS)).toHaveLength(0);
   });
@@ -127,7 +168,7 @@ describe('Plan', () => {
     const select = await screen.findByLabelText('Project');
     await u.selectOptions(select, P1);
     await u.selectOptions(select, P2);
-    expect(await screen.findByText(/^7$/)).toBeInTheDocument();
+    expect(await screen.findByText(quN('7', 'bag'))).toBeInTheDocument();
     release({ rows: [row({ planLineId: 'A', planned: '999' })] });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByText(/^999$/)).not.toBeInTheDocument();
@@ -149,8 +190,8 @@ describe('Plan', () => {
     await screen.findByTestId('plan-row');
 
     // Add: the first attempt names a taken line, the second succeeds.
-    await u.type(screen.getByRole('searchbox', { name: 'Find an item' }), 'ce');
-    await u.click(await screen.findByRole('button', { name: /CEM-01/ }));
+    await u.type(screen.getByRole('combobox', { name: 'Find an item' }), 'ce');
+    await u.click(await screen.findByRole('option', { name: /CEM-01/ }));
     await u.type(screen.getByLabelText('Planned'), '25');
     await u.click(screen.getByRole('button', { name: 'Add line' }));
     expect(await screen.findByText('This item already has a plan line for that block and element.')).toBeInTheDocument();
@@ -172,7 +213,7 @@ describe('Plan', () => {
     expect(patch[1]?.method).toBe('PATCH');
     expect(bodyOf(patch)).toEqual({ plannedQty: '120' });
     // The row leaves edit mode and shows the server's new figure, rather than staying stuck saving.
-    expect(await screen.findByText(/^120$/)).toBeInTheDocument();
+    expect(await screen.findByText(quN('120', 'bag'))).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
   });

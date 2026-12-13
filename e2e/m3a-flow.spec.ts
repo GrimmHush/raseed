@@ -1,5 +1,6 @@
 import { request, type APIRequestContext, type Page } from '@playwright/test';
 import { expect, test } from './fixtures.ts';
+import { homeHeading } from './helpers/home.ts';
 import arAlerts from '../apps/web/src/locales/ar/alerts.json' with { type: 'json' };
 import arAssets from '../apps/web/src/locales/ar/assets.json' with { type: 'json' };
 import arAuth from '../apps/web/src/locales/ar/auth.json' with { type: 'json' };
@@ -8,6 +9,7 @@ import arMovements from '../apps/web/src/locales/ar/movements.json' with { type:
 import arPlan from '../apps/web/src/locales/ar/plan.json' with { type: 'json' };
 import arSettings from '../apps/web/src/locales/ar/settings.json' with { type: 'json' };
 import { settleTemporaryPassword } from './temporary-password.ts';
+import { qtyUnit } from './helpers/qty-unit.ts';
 
 // M3a's flow end to end, in Arabic, against the built bundle (playwright.config.ts): a project
 // list and a plan line kept by the stores manager, an issue held to the list's spelling, a second
@@ -138,7 +140,8 @@ async function signIn(page: Page, who: Credentials): Promise<void> {
   await page.getByLabel(arAuth.login.identifier, { exact: true }).fill(who.email);
   await page.getByLabel(arAuth.login.password, { exact: true }).fill(who.password);
   await page.getByRole('button', { name: arAuth.login.submit }).click();
-  await expect(page.getByRole('heading', { name: arCommon.dashboard.title })).toBeVisible();
+  // D-100: each role's own home (a storekeeper's is Record).
+  await expect(homeHeading(page)).toBeVisible();
 }
 
 async function signOut(page: Page): Promise<void> {
@@ -150,8 +153,8 @@ async function signOut(page: Page): Promise<void> {
 async function pickItem(page: Page): Promise<void> {
   await page.getByLabel(arMovements.picker.label, { exact: true }).fill(ITEM_CODE);
   await page
-    .getByRole('list', { name: arMovements.picker.results })
-    .getByRole('button', { name: ITEM_CODE })
+    .getByRole('listbox', { name: arMovements.picker.results })
+    .getByRole('option', { name: ITEM_CODE })
     .click();
 }
 
@@ -191,7 +194,7 @@ test.describe.serial('M3a: plan, approval beyond plan, alerts and assets, in Ara
       await expect(row).toHaveCount(1);
       await expect(row).toHaveAttribute('data-overrun', 'false');
       await expect(row.getByRole('cell').nth(0)).toHaveText(BLOCK);
-      await expect(row.getByRole('cell').nth(2)).toHaveText(`10 ${UNIT}`);
+      await expect(row.getByRole('cell').nth(2)).toHaveText(qtyUnit('10', UNIT));
       await signOut(page);
     });
 
@@ -236,10 +239,10 @@ test.describe.serial('M3a: plan, approval beyond plan, alerts and assets, in Ara
 
     await test.step('a second issue of 5 is refused as beyond plan, and the storekeeper requests approval', async () => {
       await page.goto('/movements/new');
-      await page.getByLabel(arMovements.entry.type, { exact: true }).selectOption({ label: arMovements.types.ISSUE });
+      await page.getByRole('radio', { name: arMovements.types.ISSUE, exact: true }).click();
       await pickItem(page);
       await page.getByLabel(arMovements.entry.tags.block, { exact: true }).selectOption({ label: BLOCK });
-      await page.getByLabel(arMovements.entry.qty, { exact: true }).fill('5');
+      await page.getByLabel(new RegExp(`^${arMovements.entry.qty}`)).fill('5');
       const refused = page.waitForResponse((r) => /\/api\/movements\/issue$/.test(r.url()) && r.request().method() === 'POST');
       await page.getByRole('button', { name: arMovements.entry.submit, exact: true }).click();
       const refusal = await refused;
@@ -279,7 +282,7 @@ test.describe.serial('M3a: plan, approval beyond plan, alerts and assets, in Ara
       await expect(row).toContainText(arPlan.overrun);
       // Block, element, planned, issued, returned, actual, remaining.
       const cells = row.getByRole('cell');
-      await expect(cells.nth(2)).toHaveText(`10 ${UNIT}`);
+      await expect(cells.nth(2)).toHaveText(qtyUnit('10', UNIT));
       await expect(cells.nth(3)).toHaveText('13');
       await expect(cells.nth(5)).toHaveText('13');
 
@@ -300,7 +303,8 @@ test.describe.serial('M3a: plan, approval beyond plan, alerts and assets, in Ara
     await test.step('the stores manager creates an asset of 5, assigns 2 to the project, and returns 1 lost: 3 available', async () => {
       await page.getByRole('link', { name: arCommon.nav.assets, exact: true }).click();
       await expect(page.getByRole('heading', { name: arAssets.title, exact: true })).toBeVisible();
-      await page.getByRole('button', { name: arAssets.form.new, exact: true }).click();
+      // No asset yet: the empty state offers New asset beside the header's (M12 Task 10); the first comes from it.
+      await page.getByTestId('empty-state').getByRole('button', { name: arAssets.form.new, exact: true }).click();
       const form = page.getByRole('dialog', { name: arAssets.form.newTitle });
       await form.getByLabel(arAssets.form.name, { exact: true }).fill(ASSET_NAME);
       await form.getByLabel(arAssets.form.unitPrice, { exact: true }).fill('1500');

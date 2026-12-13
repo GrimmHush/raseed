@@ -11,6 +11,7 @@ import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { WriteLink } from '../components/WriteLink';
 import { displayName } from '../components/itemName';
 import { Alert } from '../components/ui/Alert';
+import { LoadingStatus } from '../components/ui/LoadingStatus';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -74,14 +75,16 @@ export function Catalog() {
 
   if (!session) return null;
   const canEdit = session.user.role === Role.STORES_MANAGER;
+  // The first fetch is in flight: the list says so, and its region is busy (an error ends it too).
+  const loading = page === null && loadError === null;
 
   return (
     <AppShell>
-      <main className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
+      <main id="main" aria-busy={loading || undefined} className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
         <PageHeader
           title={t('catalog:title')}
           actions={canEdit && (
-            <WriteLink to="/items/new" className="flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-600">
+            <WriteLink to="/items/new" className="flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
               {t('catalog:add')}
             </WriteLink>
           )}
@@ -101,8 +104,23 @@ export function Catalog() {
           </div>
         )}
 
+        {loading && <LoadingStatus />}
         {page && (page.items.length === 0 ? (
-          <Card><EmptyState title={term ? t('catalog:noResults') : t('catalog:empty')} /></Card>
+          <Card>
+            {term ? (
+              <EmptyState title={t('catalog:noResults')} body={t('catalog:noResultsNext')} />
+            ) : (
+              <EmptyState
+                title={t('catalog:empty')}
+                body={t(canEdit ? 'catalog:emptyNext' : 'catalog:emptyAsk')}
+                action={canEdit && (
+                  <WriteLink to="/items/new" className="flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
+                    {t('catalog:add')}
+                  </WriteLink>
+                )}
+              />
+            )}
+          </Card>
         ) : (
           <ul aria-label={t('catalog:listLabel')} className="divide-y divide-slate-200 rounded-card border border-slate-200 bg-white shadow-card">
             {page.items.map((item) => (

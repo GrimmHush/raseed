@@ -63,7 +63,7 @@ describe('Landing', () => {
   it('shows six feature cards and the pricing anchor', () => {
     const { container } = renderLanding();
     const features = container.querySelector('#features')!;
-    expect(within(features as HTMLElement).getAllByRole('heading', { level: 3 })).toHaveLength(6);
+    expect(within(features as HTMLElement).getAllByRole('heading', { level: 2 })).toHaveLength(6);
     expect(container.querySelector('#pricing')).not.toBeNull();
     expect(document.title).toBe('Raseed: construction stores and inventory, online and offline');
   });

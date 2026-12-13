@@ -97,5 +97,6 @@
   "ALREADY_VERIFIED": "Your email is already verified.",
   "EMAIL_NOT_SET": "Your account has no email address to verify.",
   "USER_CHANGED": "Another account signed in on this phone (in another tab), so this was not recorded. Check who is signed in, then enter it again.",
-  "NETWORK": "No connection. Check your network and try again."
+  "NETWORK": "No connection. Check your network and try again.",
+  "chunkLoad": "This page could not be loaded. Check your connection, then reload."
 }

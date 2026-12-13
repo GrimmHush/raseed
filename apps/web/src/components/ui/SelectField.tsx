@@ -1,4 +1,5 @@
 import type { ReactNode, SelectHTMLAttributes } from 'react';
+import { CONTROL_BORDER } from './control';
 
 interface SelectFieldProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, 'id' | 'children'> {
   id: string;
@@ -23,7 +24,7 @@ export function SelectField({ id, label, hint, children, className = '', ...prop
         id={id}
         aria-describedby={hint ? `${id}-hint` : undefined}
         // text-start, not a physical alignment: in Arabic this must align to the right.
-        className={`w-full rounded-control border border-slate-300 bg-white px-3 py-2.5 text-start text-base outline-none transition focus-visible:ring-2 focus-visible:ring-brand-600 ${className}`}
+        className={`w-full rounded-control border ${CONTROL_BORDER} bg-white px-3 py-2.5 text-start text-base outline-none transition focus-visible:ring-2 focus-visible:ring-brand-600 ${className}`}
         {...props}
       >
         {children}

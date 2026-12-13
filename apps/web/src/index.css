@@ -1,7 +1,10 @@
-@import '@fontsource/ibm-plex-sans/400.css';
-@import '@fontsource/ibm-plex-sans/600.css';
-@import '@fontsource/ibm-plex-sans-arabic/400.css';
-@import '@fontsource/ibm-plex-sans-arabic/600.css';
+/* Only the subsets the UI can show (M12): Latin from IBM Plex Sans, Arabic from IBM Plex Sans Arabic (the Arabic
+   family is second in the stack, so its Latin subset would never be used). The weights are the two the app has
+   always loaded; font-medium and font-bold resolve to the nearest of them. Each file is precached (vite.config.ts). */
+@import '@fontsource/ibm-plex-sans/latin-400.css';
+@import '@fontsource/ibm-plex-sans/latin-600.css';
+@import '@fontsource/ibm-plex-sans-arabic/arabic-400.css';
+@import '@fontsource/ibm-plex-sans-arabic/arabic-600.css';
 
 @tailwind base;
 @tailwind components;
@@ -15,6 +18,46 @@
   }
   body {
     @apply bg-surface text-ink antialiased;
+  }
+  /* One visible keyboard focus indicator everywhere (WCAG 2.4.7, 2.4.13). In the base layer, so a control that
+     draws its own ring (focus-visible:outline-none focus-visible:ring-2) keeps just that one. */
+  :focus-visible {
+    outline: 2px solid theme(colors.brand.700);
+    outline-offset: 2px;
+  }
+  /* The outline is drawn on the surface around the control. On the brand gradient (sidebar, drawer, landing band)
+     and on the red grace and read-only subscription banner (bg-danger-700, every role sees it) the teal outline
+     would all but vanish (about 1.2:1 on the red): white instead. Tailwind treats these class selectors in a layer
+     like utilities, so markup with lg:bg-brand-gradient (the auth panel, a gradient from lg up only) gets the same rule
+     inside the lg media query, and below lg, where that panel is white, the teal outline stays.
+     focusOutline.test.ts checks the compiled rules. */
+  .bg-brand-gradient :focus-visible,
+  .bg-danger-700 :focus-visible {
+    outline-color: theme(colors.white);
+  }
+}
+
+/* The user asked for less motion: no transitions or animations anywhere (WCAG 2.3.3). !important, because every
+   `transition` utility would otherwise win over it. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* Movement entry (M12 Task 8): below sm the submit row is sticky at the foot of the screen (MovementEntry). It clears
+   the home indicator, and while the form is on the page the document (the element that scrolls) keeps that much room
+   at its end, so a field the focus moves to is scrolled above the bar rather than behind it. The 7rem covers the bar:
+   its top padding, a 44px button and the read-only note when it shows, plus the inset. */
+@media (max-width: 639.98px) {
+  .entry-submit-bar {
+    padding-block-end: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  }
+  html:has(.entry-form) {
+    scroll-padding-block-end: calc(7rem + env(safe-area-inset-bottom, 0px));
   }
 }
 

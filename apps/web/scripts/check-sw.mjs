@@ -1,6 +1,6 @@
 // Runs after `vite build` (see the build script): fails the build if dist/sw.js could ever serve
 // /api from the shell or the cache (D-047).
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const sw = readFileSync(fileURLToPath(new URL('../dist/sw.js', import.meta.url)), 'utf8');
@@ -13,6 +13,22 @@ if (!sw.includes('index.html')) problems.push('index.html is not precached');
 // index.html loads it as a blocking script (the CSP allows no inline one): offline, a missing precache entry
 // would drop the Arabic direction boot (M9, checklist 10).
 if (!/url["']?\s*:\s*["']locale-boot\.js["']/.test(sw)) problems.push('locale-boot.js is not precached');
+// M12: every route is a lazy chunk, and the offline screens must open offline even if never visited, so
+// every script in assets/ is precached. The opt-in bundle report (ANALYZE=1) never is.
+const assetNames = readdirSync(fileURLToPath(new URL('../dist/assets', import.meta.url)));
+const assets = assetNames.filter((name) => name.endsWith('.js'));
+const unprecached = assets.filter((name) => !sw.includes(`assets/${name}`));
+if (unprecached.length) problems.push(`chunks not precached: ${unprecached.join(', ')}`);
+// The UI's own Latin and Arabic woff2 files are precached too, so offline text renders in its typeface (M12).
+const fonts = assetNames.filter((name) => name.endsWith('.woff2'));
+for (const subset of ['ibm-plex-sans-latin-', 'ibm-plex-sans-arabic-arabic-']) {
+  if (!fonts.some((name) => name.startsWith(subset))) problems.push(`no ${subset}*.woff2 font in dist/assets`);
+}
+const unprecachedFonts = fonts.filter((name) => !sw.includes(`assets/${name}`));
+if (unprecachedFonts.length) problems.push(`fonts not precached: ${unprecachedFonts.join(', ')}`);
+if (sw.includes('stats.html')) problems.push('the bundle report stats.html is precached');
+// The import guide's screenshots belong to an online screen: about 1.1 MB the precache must not carry (M12, R5).
+if (/["']guide\//.test(sw)) problems.push('the guide screenshots are precached');
 // generateSW emits registerRoute() only for runtimeCaching entries; the app configures none, so
 // any call at all means something started caching requests.
 if (/registerRoute\s*\(/.test(sw.replace(/registerRoute\s*\(\s*new [\w.]*NavigationRoute/g, ''))) problems.push('a runtime caching route is registered');

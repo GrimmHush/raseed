@@ -1,7 +1,7 @@
 {
   "title": "Alerts",
   "intro": "Conditions that need attention. They are worked out from current stock, plans and transfers, so an alert clears by itself once the cause is dealt with.",
-  "empty": "There are no alerts.",
+  "empty": "No open alerts",
   "banner_one": "{{count}} alert needs attention",
   "banner_other": "{{count}} alerts need attention",
   "unknown": "Could not check alerts. Open the alerts page.",
@@ -18,7 +18,6 @@
     "EDIT_REQUESTS_PENDING": "Edit requests awaiting approval"
   },
   "unknownType": "Other alert ({{type}})",
-  "project": "Project",
   "qty": "Quantity",
   "planned": "Planned",
   "threshold": "Minimum",
@@ -26,5 +25,17 @@
   "value": "Value",
   "count": "Requests",
   "transfer": "Transfer",
-  "open": "Open"
+  "open": "Open",
+  "emptyNext": "An alert appears here when stock, a plan or a transfer needs attention.",
+  "todo": {
+    "MIN_QTY": "Order more, or transfer stock in from another project.",
+    "EXPIRY_SOON": "Issue this stock first, before it expires.",
+    "EXPIRED": "Do not issue this stock. Check it and decide whether to dispose of it.",
+    "PLAN_REACHED": "Everything planned has been issued. If more is needed, a stores manager can raise the plan. Further issues are reported as over plan; where the project requires approval, a storekeeper's further issue needs a stores manager's approval.",
+    "PLAN_EXCEEDED": "More has been issued than planned. Check the issues, or raise the plan.",
+    "TRANSFER_OVERDUE": "Sent but not yet received. If it has arrived, the receiving project should receive it on the transfer; if not, follow up between the two projects.",
+    "TRANSFER_SHORT": "Less arrived than was sent. Check the difference with both projects.",
+    "PRICE_PENDING": "Open the item card and enter the price of the receipt.",
+    "EDIT_REQUESTS_PENDING": "Open the requests and approve or reject each one."
+  }
 }

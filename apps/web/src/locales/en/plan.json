@@ -15,7 +15,6 @@
   "actual": "Actual",
   "remaining": "Remaining",
   "pctUsed": "Used",
-  "percent": "{{value}}%",
   "overrun": "Over plan",
   "actions": "Actions",
   "addTitle": "Add a plan line",
@@ -25,5 +24,10 @@
   "delete": "Delete",
   "confirmDelete": "Confirm delete",
   "save": "Save",
-  "cancel": "Cancel"
+  "cancel": "Cancel",
+  "emptyNext": "Add a line below for each item this project will use.",
+  "emptyAsk": "Your stores manager sets this project's plan.",
+  "noProjectsAsk": "Management adds projects in Settings.",
+  "addProject": "Add a project",
+  "noProjectsNext": "Add a project first. Its stores manager then sets the plan here."
 }

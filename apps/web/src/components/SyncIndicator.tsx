@@ -1,6 +1,8 @@
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Badge } from './ui/Badge';
+import { useAnnounce } from './ui/LiveAnnouncer';
 import { useOffline } from '../offline/OfflineProvider';
 
 /**
@@ -10,6 +12,24 @@ import { useOffline } from '../offline/OfflineProvider';
 export function SyncIndicator() {
   const { t } = useTranslation('offline');
   const offline = useOffline();
+  const announce = useAnnounce();
+
+  // Two transitions are said, once each: going offline, and the queue draining online with no new issue.
+  // Nothing is said at mount (the shell remounts on every navigation) or while entries join the queue.
+  const last = useRef<{ online: boolean; pending: number; issues: number } | null>(null);
+  const present = offline !== null;
+  const isOnline = offline?.online ?? false;
+  const waiting = offline?.pending ?? 0;
+  const issueCount = offline?.issues ?? 0;
+  useEffect(() => {
+    if (!present) return;
+    const before = last.current;
+    last.current = { online: isOnline, pending: waiting, issues: issueCount };
+    if (!before) return;
+    if (before.online && !isOnline) announce(t('indicator.announceOffline'));
+    else if (isOnline && before.pending > 0 && waiting === 0 && issueCount <= before.issues) announce(t('indicator.announceSynced'));
+  }, [announce, t, present, isOnline, waiting, issueCount]);
+
   if (!offline) return null;
   const { online, pending, issues } = offline;
 
