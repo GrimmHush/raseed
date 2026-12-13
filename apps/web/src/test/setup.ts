@@ -6,7 +6,7 @@ import { resetLocalStore } from '../offline/session';
 
 // findBy*/waitFor wait up to 3 s instead of 1 s. Under the parallel `pnpm -r test` that CI's check job runs (API
 // jest beside web vitest), a different handful of findBy* calls missed the 1 s default each run (M11 final gate); alone
-// they pass. Kept under Vitest's 5 s test timeout. No assertion changes: a missing element still fails, later.
+// they pass. Kept under the 15 s test timeout (vitest.config.ts; final review I2). No assertion changes: a missing element still fails, later.
 configure({ asyncUtilTimeout: 3000 });
 
 // Each test starts with an empty local store (D-046), as it starts with a fresh fetch stub.
