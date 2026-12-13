@@ -16,6 +16,7 @@ import { renderExcel } from '../src/reports/excel.renderer';
 import type { ReportResult } from '../src/reports/report.types';
 import { ReportsService } from '../src/reports/reports.service';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { ValuationService } from '../src/valuation/valuation.service';
 import { buildLargeTenant } from '../test/perf/large-tenant';
 import type { TestApp } from '../test/helpers/app';
 
@@ -55,8 +56,8 @@ function isoDay(offsetDays: number): string {
 }
 
 /**
- * Builds one small tenant (Task 2's `buildLargeTenant`, plus a transfer, an asset with an assignment and a
- * plan line, so those reports have rows) and renders every report in both languages as its MANAGEMENT user.
+ * Builds one small tenant (Task 2's `buildLargeTenant`, plus a transfer, an asset with an assignment, a
+ * plan line and two returns, so those reports have rows) and renders every report in both languages as its MANAGEMENT user.
  */
 export async function renderReportSamples(ctx: TestApp, opts: SampleTenantOptions = {}): Promise<ReportSample[]> {
   const built = await buildLargeTenant(ctx, { items: 30, projects: 2, movements: 300, ...opts });
@@ -82,6 +83,23 @@ export async function renderReportSamples(ctx: TestApp, opts: SampleTenantOption
   const reports = ctx.app.get(ReportsService);
   const pdfRenderer = ctx.app.get(PdfRenderer);
   const tenant = { companyId, userId, role: Role.MANAGEMENT, homeProjectId: null };
+
+  // Final review M3: one return of each kind on the hot ledger, the latest rows in it, so RETURNS has rows. The
+  // ledger is then valued again (the large tenant's own step), which prices both at its running average.
+  const returnedAt = new Date();
+  await ctx.owner.movement.createMany({
+    data: [
+      {
+        companyId, projectId: fromProject, itemId: built.hotItemId, type: 'RETURN_FROM_SITE', direction: 'IN', qty: 2,
+        occurredAt: returnedAt, createdById: userId, returnReason: 'EXCESS', returnNote: 'Left over after the slab pour',
+      },
+      {
+        companyId, projectId: fromProject, itemId: built.hotItemId, type: 'RETURN_TO_SUPPLIER', direction: 'OUT', qty: 1,
+        occurredAt: new Date(returnedAt.getTime() + 60_000), createdById: userId, returnReason: 'DAMAGED', docNo: 'RTS-SAMPLE-1',
+      },
+    ],
+  });
+  await prisma.runInTenant(tenant, () => ctx.app.get(ValuationService).recompute(fromProject, built.hotItemId), { timeoutMs: 120_000 });
 
   const samples: ReportSample[] = [];
   for (const id of Object.values(ReportId)) {
