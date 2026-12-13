@@ -88,6 +88,26 @@ describe('password change and reset', () => {
       tempToken = (await login(keeper.email, keeper.temporaryPassword).expect(200)).body.accessToken;
     });
 
+    it('a wrong current password spends the shared per-account budget: the 11th try is 429 (M14, D-110)', async () => {
+      // The temporary-password sign-in cleared the count; ten wrong current passwords spend it.
+      for (let i = 0; i < 10; i++) {
+        const res = await changePassword(tempToken, { currentPassword: 'not the password!!', newPassword: NEW_PASSWORD });
+        expect({ status: res.status, code: res.body.code }).toEqual({ status: 401, code: ERROR_CODES.WRONG_CURRENT_PASSWORD });
+      }
+      const blocked = await changePassword(tempToken, { currentPassword: keeper.temporaryPassword, newPassword: NEW_PASSWORD });
+      expect({ status: blocked.status, code: blocked.body.code }).toEqual({ status: 429, code: ERROR_CODES.RATE_LIMITED });
+      expect((await ctx.owner.user.findUniqueOrThrow({ where: { id: keeper.id } })).mustChangePassword).toBe(true);
+      // It is the same budget as sign-in: the password step is refused too.
+      expect((await login(keeper.email, keeper.temporaryPassword)).status).toBe(429);
+    });
+
+    it('a correct change clears the count a few wrong tries left (control)', async () => {
+      for (let i = 0; i < 9; i++) await changePassword(tempToken, { currentPassword: 'not the password!!', newPassword: NEW_PASSWORD }).expect(401);
+      const changed = await changePassword(tempToken, { currentPassword: keeper.temporaryPassword, newPassword: NEW_PASSWORD }).expect(200);
+      for (let i = 0; i < 9; i++) await changePassword(changed.body.accessToken, { currentPassword: 'not the password!!', newPassword: PASSWORD }).expect(401);
+      await changePassword(changed.body.accessToken, { currentPassword: NEW_PASSWORD, newPassword: 'yet another passphrase' }).expect(200);
+    });
+
     it('refuses a wrong current password with 401 WRONG_CURRENT_PASSWORD and changes nothing', async () => {
       const res = await changePassword(tempToken, { currentPassword: 'not the password!!', newPassword: NEW_PASSWORD });
       expect(res.status).toBe(401);

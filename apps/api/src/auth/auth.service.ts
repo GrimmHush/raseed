@@ -20,6 +20,7 @@ import {
   type SignupInput,
   type TrialVerification,
   type VerifyEmailInput,
+  type MfaVerifyResult as SharedMfaVerifyResult,
 } from '@raseed/shared';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { AuditService, type AuditEntry } from '../audit/audit.service';
@@ -79,7 +80,7 @@ type SignedInUser = User & { company: { id: string; name: string; defaultLocale:
 type SessionColumns = ReturnType<typeof lastSignInColumns> & { activeDeviceId: string };
 
 /** M14 (D-110): `POST /auth/mfa/verify`'s answer: a login's, plus how many recovery codes are left when one was spent. */
-export type MfaVerifyResult = AuthResult & { recoveryCodesRemaining?: number };
+export type MfaVerifyResult = SharedMfaVerifyResult<AuthResult>;
 
 /** Thrown inside the verify transaction when the code (or recovery code) is refused there, so the caller audits it. */
 class MfaCodeRefused extends Error {}
@@ -470,7 +471,7 @@ export class AuthService implements OnModuleDestroy {
     if (!mfa?.totpSecretEnc || !mfa.totpEnabledAt) throw mfaTokenInvalid();
 
     const device = deviceLabel(meta.userAgent);
-    await this.reserveCodeAttempt(found, claims.did, meta);
+    await this.reserveAccountAttempt(found, claims.did, meta);
 
     const method = input.code !== undefined ? ('totp' as const) : ('recovery' as const);
     const refused = () => this.mfaCodeRefused(found, method, claims.did, meta);
@@ -523,12 +524,13 @@ export class AuthService implements OnModuleDestroy {
   }
 
   /**
-   * M14 (D-110, R10): spends one unit of the account's per-account budget before an MFA code is checked, the budget
-   * the password step spends (one budget for both, so a guesser cannot get ten passwords AND ten codes a window).
-   * A lock tripped here emails and audits exactly as one tripped by the password (O2, D-109). Used by the sign-in
-   * verify step and by the /me/mfa routes (MfaService).
+   * M14 (D-110, R10): spends one unit of the account's per-account budget before an MFA code or a signed-in user's
+   * current password is checked, the budget the password step spends (one budget for all, so a guesser cannot get ten
+   * passwords AND ten codes a window, nor guess passwords through change-password). A lock tripped here emails and
+   * audits exactly as one tripped by the sign-in (O2, D-109). Used by the sign-in verify step, change-password and
+   * the /me/mfa routes (MfaService).
    */
-  async reserveCodeAttempt(found: LoginCandidate, deviceId: string, meta: AuthRequestMeta): Promise<void> {
+  async reserveAccountAttempt(found: LoginCandidate, deviceId: string, meta: AuthRequestMeta): Promise<void> {
     try {
       await this.accountLock.reserveAttempt(this.accountLock.keyFor('user', found.id, ''));
     } catch (error) {
@@ -751,7 +753,10 @@ export class AuthService implements OnModuleDestroy {
 
     const updated = await this.prisma.runInTenant(context, async (db) => {
       await TenantSessionCheck.verify(db, auth, undefined, { allowPasswordChangeRequired: true });
-      const row = await db.user.findUniqueOrThrow({ where: { id: auth.sub }, select: { passwordHash: true } });
+      const row = await db.user.findUniqueOrThrow({ where: { id: auth.sub } });
+      // M14 (D-110): reserve, then verify, as login does: a stolen session is not an unbudgeted password oracle.
+      // The unit is spent even if this transaction rolls back (the store is outside it); a correct change clears it.
+      await this.reserveAccountAttempt(row, auth.did, { ip: context.ip, requestId: context.requestId });
       if (!(await this.passwords.verify(row.passwordHash, input.currentPassword))) {
         throw DomainException.unauthenticated(ERROR_CODES.WRONG_CURRENT_PASSWORD);
       }

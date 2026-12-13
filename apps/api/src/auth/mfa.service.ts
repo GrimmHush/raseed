@@ -111,7 +111,9 @@ export class MfaService {
   }
 
   /**
-   * `POST /me/mfa/enroll/confirm`: the first code, against the pending secret. On success the secret is promoted,
+   * `POST /me/mfa/enroll/confirm`: the current password (a stolen access token alone must not bind an attacker's
+   * authenticator; 401 WRONG_CURRENT_PASSWORD on the shared budget, as disable) and the first code, against the
+   * pending secret. On success the secret is promoted,
    * `users.mfaEnabled` set, ten recovery codes issued (shown this once, stored as SHA-256) and USER_MFA_ENROLLED
    * written, in one transaction. The calling session stays: there is no outstanding challenge to kill before
    * enrolment. 409 MFA_NOT_ENROLLED with no pending secret, 409 MFA_ALREADY_ENROLLED when it is already on.
@@ -124,6 +126,7 @@ export class MfaService {
       const pending = found.mfa?.totpPendingEnc;
       if (!pending) throw notEnrolled();
       await this.reserve(found, context);
+      await this.checkPassword(found.passwordHash, input.currentPassword);
       const { plain } = readTenantSecret(pending, ring, found.id);
       const result = verifyTotp(plain, input.code, this.clock.now().getTime(), null);
       if (!result.ok) throw new CodeRefused();
@@ -156,9 +159,7 @@ export class MfaService {
     await this.withCode(auth, context, async (db, found) => {
       if (!found.mfaEnabled || !found.mfa?.totpSecretEnc) throw notEnrolled();
       await this.reserve(found, context);
-      if (!(await this.passwords.verify(found.passwordHash, input.currentPassword))) {
-        throw DomainException.unauthenticated(ERROR_CODES.WRONG_CURRENT_PASSWORD);
-      }
+      await this.checkPassword(found.passwordHash, input.currentPassword);
       await this.spendCode(db, found.id, found.mfa, ring, input.code);
       await clearTenantMfa(db, found.id, { endSessions: false });
       await this.audit.record({ action: 'USER_MFA_DISABLED', entity: 'User', entityId: found.id, after: { mfaEnabled: false } });
@@ -216,7 +217,7 @@ export class MfaService {
   }
 
   private reserve(found: LoginCandidate, context: MfaRequestContext): Promise<void> {
-    return this.auth.reserveCodeAttempt(found, context.deviceId ?? '', this.meta(context));
+    return this.auth.reserveAccountAttempt(found, context.deviceId ?? '', this.meta(context));
   }
 
   /** Checks `code` against the enrolled secret and claims its step (a replayed or already-used code is refused). */
@@ -232,6 +233,11 @@ export class MfaService {
     if (!result.ok) throw new CodeRefused();
     const reencrypted = stale ? encryptKeyedSecret(plain, ring.current, userId) : undefined;
     if (!(await claimTotpStep(db, userId, result.step, reencrypted))) throw new CodeRefused();
+  }
+
+  /** 401 WRONG_CURRENT_PASSWORD, after the caller reserved the attempt (as change-password). No audit row, as there. */
+  private async checkPassword(passwordHash: string, currentPassword: string): Promise<void> {
+    if (!(await this.passwords.verify(passwordHash, currentPassword))) throw DomainException.unauthenticated(ERROR_CODES.WRONG_CURRENT_PASSWORD);
   }
 
   private meta(context: MfaRequestContext): AuthRequestMeta {

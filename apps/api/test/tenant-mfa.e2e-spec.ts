@@ -472,7 +472,7 @@ describe('tenant two-step sign-in (M14, D-110)', () => {
     const enrolThroughRoutes = async () => {
       const token = await session();
       const { secret } = await startEnrolment(token);
-      const res = await post('enroll/confirm', token, { code: code(secret) });
+      const res = await post('enroll/confirm', token, { currentPassword: PASSWORD, code: code(secret) });
       expect(res.status).toBe(200);
       (res.body.recoveryCodes as string[]).forEach((c) => sensitive.add(c));
       return { token, secret, recoveryCodes: res.body.recoveryCodes as string[] };
@@ -523,17 +523,17 @@ describe('tenant two-step sign-in (M14, D-110)', () => {
 
     it('enrol/confirm refuses a wrong code (401 MFA_INVALID_CODE, USER_MFA_FAILED, nothing turned on), confirm with no start (409 MFA_NOT_ENROLLED), and start or confirm once on (409 MFA_ALREADY_ENROLLED)', async () => {
       const token = await session();
-      expectCode(await post('enroll/confirm', token, { code: '123456' }), 409, ERROR_CODES.MFA_NOT_ENROLLED);
+      expectCode(await post('enroll/confirm', token, { currentPassword: PASSWORD, code: '123456' }), 409, ERROR_CODES.MFA_NOT_ENROLLED);
       const { secret } = await startEnrolment(token);
       const wrong = code(secret) === '000000' ? '111111' : '000000';
-      expectCode(await post('enroll/confirm', token, { code: wrong }), 401, ERROR_CODES.MFA_INVALID_CODE);
+      expectCode(await post('enroll/confirm', token, { currentPassword: PASSWORD, code: wrong }), 401, ERROR_CODES.MFA_INVALID_CODE);
       expect((await userRow()).mfaEnabled).toBe(false);
       expect((await mfaRow())!.totpEnabledAt).toBeNull();
       expect((await rowsOf('USER_MFA_FAILED'))[0]!.after).toMatchObject({ method: 'totp' });
-      expect((await post('enroll/confirm', token, { code: code(secret) })).status).toBe(200);
+      expect((await post('enroll/confirm', token, { currentPassword: PASSWORD, code: code(secret) })).status).toBe(200);
       expectCode(await post('enroll/start', token), 409, ERROR_CODES.MFA_ALREADY_ENROLLED);
       ctx.clock.advance(STEP_MS);
-      expectCode(await post('enroll/confirm', token, { code: code(secret) }), 409, ERROR_CODES.MFA_ALREADY_ENROLLED);
+      expectCode(await post('enroll/confirm', token, { currentPassword: PASSWORD, code: code(secret) }), 409, ERROR_CODES.MFA_ALREADY_ENROLLED);
     });
 
     it('a second enrol/start replaces the pending secret: a code from the first is refused', async () => {
@@ -541,8 +541,8 @@ describe('tenant two-step sign-in (M14, D-110)', () => {
       const first = await startEnrolment(token);
       const second = await startEnrolment(token);
       expect(second.body.secret).not.toBe(first.body.secret);
-      expectCode(await post('enroll/confirm', token, { code: code(first.secret) }), 401, ERROR_CODES.MFA_INVALID_CODE);
-      expect((await post('enroll/confirm', token, { code: code(second.secret) })).status).toBe(200);
+      expectCode(await post('enroll/confirm', token, { currentPassword: PASSWORD, code: code(first.secret) }), 401, ERROR_CODES.MFA_INVALID_CODE);
+      expect((await post('enroll/confirm', token, { currentPassword: PASSWORD, code: code(second.secret) })).status).toBe(200);
     });
 
     it('two parallel confirms, both past their reads, give exactly one set of recovery codes', async () => {
@@ -551,7 +551,7 @@ describe('tenant two-step sign-in (M14, D-110)', () => {
       const c = code(secret);
       const hold = holdVerifiesUntil(2);
       try {
-        const results = await Promise.all([post('enroll/confirm', token, { code: c }), post('enroll/confirm', token, { code: c })]);
+        const results = await Promise.all([post('enroll/confirm', token, { currentPassword: PASSWORD, code: c }), post('enroll/confirm', token, { currentPassword: PASSWORD, code: c })]);
         expect(results.map((r) => r.status).sort()).toEqual([200, 401]);
         const winner = results.find((r) => r.status === 200)!;
         expect((await mfaRow())!.recoveryCodeHashes).toEqual((winner.body.recoveryCodes as string[]).map(hashRecoveryCode));
@@ -655,7 +655,7 @@ describe('tenant two-step sign-in (M14, D-110)', () => {
       const keeper = await login('device-k', PASSWORD, keeperEmail);
       expect(keeper.status).toBe(200);
       const { secret } = await startEnrolment(keeper.body.accessToken);
-      expect((await post('enroll/confirm', keeper.body.accessToken, { code: code(secret) })).status).toBe(200);
+      expect((await post('enroll/confirm', keeper.body.accessToken, { currentPassword: PASSWORD, code: code(secret) })).status).toBe(200);
       expectCode(await login('device-k2', PASSWORD, keeperEmail), 401, ERROR_CODES.MFA_REQUIRED);
     });
 
@@ -767,20 +767,53 @@ describe('tenant two-step sign-in (M14, D-110)', () => {
       await enrol();
       const before = await userRow();
 
-      await expect(resetTenantMfa(other.body.company.id, founder.email, deps)).rejects.toThrow(/no user with email/);
-      await expect(resetTenantMfa('not-a-uuid', founder.email, deps)).rejects.toThrow(/company must be a uuid/);
-      await expect(resetTenantMfa(founder.companyId, 'nobody@mfa.test', deps)).rejects.toThrow(/no user with email/);
+      await expect(resetTenantMfa(other.body.company.id, { email: founder.email }, deps)).rejects.toThrow(/no user with email/);
+      await expect(resetTenantMfa('not-a-uuid', { email: founder.email }, deps)).rejects.toThrow(/company must be a uuid/);
+      await expect(resetTenantMfa(founder.companyId, { email: 'nobody@mfa.test' }, deps)).rejects.toThrow(/no user with email/);
       expect((await userRow()).mfaEnabled).toBe(true);
 
-      expect(await resetTenantMfa(founder.companyId, founder.email.toUpperCase(), deps)).toEqual({ id: founder.id, email: founder.email });
+      expect(await resetTenantMfa(founder.companyId, { email: founder.email.toUpperCase() }, deps)).toEqual({ id: founder.id, contact: founder.email });
       const after = await userRow();
       expect(after.mfaEnabled).toBe(false);
       expect(after.sessionVersion).toBe(before.sessionVersion + 1);
       expect(await mfaRow()).toBeNull();
       const [row] = await rowsOf('USER_MFA_RESET');
       expect(row).toMatchObject({ entityId: founder.id, actorId: null, after: { mfaEnabled: false, via: 'cli' } });
-      await expect(resetTenantMfa(founder.companyId, founder.email, deps)).rejects.toThrow(/not on/);
+      await expect(resetTenantMfa(founder.companyId, { email: founder.email }, deps)).rejects.toThrow(/not on/);
       expect(parseArgs(['--company', 'c', '--email=e@x.test'])).toEqual({ company: 'c', email: 'e@x.test' });
+      expect(parseArgs(['--company=c', '--phone', '+254712345678'])).toEqual({ company: 'c', phone: '+254712345678' });
+    });
+  });
+
+  describe('fix round 1', () => {
+    it('the operator CLI finds a phone-only owner by phone (E.164), and refuses both, neither or a malformed phone', async () => {
+      const deps = { prisma: ctx.app.get(PrismaService), audit: ctx.app.get(AuditService), accountLock: ctx.app.get(AccountLockService) };
+      const phone = '+254712345678';
+      await ctx.owner.user.update({ where: { id: founder.id }, data: { email: null, phone } });
+      await enrol();
+      await expect(resetTenantMfa(founder.companyId, {}, deps)).rejects.toThrow(/exactly one/);
+      await expect(resetTenantMfa(founder.companyId, { email: 'a@b.test', phone }, deps)).rejects.toThrow(/exactly one/);
+      await expect(resetTenantMfa(founder.companyId, { phone: '0712345678' }, deps)).rejects.toThrow(/E\.164/);
+      await expect(resetTenantMfa(founder.companyId, { phone: '+254700000000' }, deps)).rejects.toThrow(/no user with phone/);
+      expect((await userRow()).mfaEnabled).toBe(true);
+      expect(await resetTenantMfa(founder.companyId, { phone: ` ${phone} ` }, deps)).toEqual({ id: founder.id, contact: phone });
+      expect((await userRow()).mfaEnabled).toBe(false);
+      expect(await mfaRow()).toBeNull();
+      expect((await rowsOf('USER_MFA_RESET'))[0]).toMatchObject({ entityId: founder.id, actorId: null, after: { via: 'cli' } });
+    });
+
+    it('enrol/confirm needs the current password: a wrong one is 401 WRONG_CURRENT_PASSWORD, turns nothing on, and spends the budget', async () => {
+      const token = (await login('device-a')).body.accessToken as string;
+      const start = await bearer(http().post('/me/mfa/enroll/start'), token).send({}).expect(200);
+      sensitive.add(start.body.secret);
+      const secret = Buffer.from(base32Decode(start.body.secret));
+      const confirm = (body: Record<string, unknown>) => bearer(http().post('/me/mfa/enroll/confirm'), token).send(body);
+      expect((await confirm({ code: code(secret) })).status).toBe(422);
+      expectCode(await confirm({ currentPassword: WRONG, code: code(secret) }), 401, ERROR_CODES.WRONG_CURRENT_PASSWORD);
+      expect((await userRow()).mfaEnabled).toBe(false);
+      for (let i = 0; i < LIMIT - 1; i++) expectCode(await confirm({ currentPassword: WRONG, code: code(secret) }), 401, ERROR_CODES.WRONG_CURRENT_PASSWORD);
+      expectCode(await confirm({ currentPassword: PASSWORD, code: code(secret) }), 429, ERROR_CODES.RATE_LIMITED);
+      expect((await userRow()).mfaEnabled).toBe(false);
     });
   });
 

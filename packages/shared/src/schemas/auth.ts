@@ -145,8 +145,11 @@ export interface MfaEnrollStartResult {
   otpauthUri: string;
 }
 
-/** `POST /me/mfa/enroll/confirm`: the first code from the authenticator. */
-export const mfaEnrollConfirmSchema = z.object({ code: totpCodeField }).strict();
+/**
+ * `POST /me/mfa/enroll/confirm`: the current password and the first code from the authenticator. The password is
+ * asked so that a stolen access token alone cannot bind an attacker's authenticator to the account (D-110).
+ */
+export const mfaEnrollConfirmSchema = z.object({ currentPassword: z.string().min(1).max(128), code: totpCodeField }).strict();
 export type MfaEnrollConfirmInput = z.infer<typeof mfaEnrollConfirmSchema>;
 
 /** `POST /me/mfa/disable`: the current password and a current code, both. */
@@ -161,3 +164,18 @@ export type MfaRecoveryCodesInput = z.infer<typeof mfaRecoveryCodesSchema>;
 export interface MfaRecoveryCodesResult {
   recoveryCodes: string[];
 }
+
+/** `POST /me/mfa/disable`: an empty object. */
+export type MfaDisableResult = Record<string, never>;
+
+/** `POST /users/:id/mfa/reset` (MANAGEMENT): 201 with an empty object. */
+export type MfaResetResult = Record<string, never>;
+
+/**
+ * `POST /auth/mfa/verify` → 200: exactly what `POST /auth/login` answers (`accessToken`, `user`, `company`; the refresh
+ * cookie is set), plus `recoveryCodesRemaining` when a recovery code was spent. `user` and `company` are typed by the
+ * caller's existing login result type, which this extends.
+ */
+export type MfaVerifyResult<TLogin extends { accessToken: string } = { accessToken: string; user: unknown; company: unknown }> = TLogin & {
+  recoveryCodesRemaining?: number;
+};

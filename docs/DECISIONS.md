@@ -20,6 +20,8 @@ user can reset another user's lost authenticator; offline sign-in keeps working 
 
 **Decision.**
 - **Optional, every role.** Nobody is forced to enrol. `GET /me` reports `mfaEnrolled` (the web nudges MANAGEMENT).
+  `GET /users` reports each user's `mfaEnrolled` to a MANAGEMENT caller only (as D-109's last sign-in), so the reset
+  action shows only where it applies.
 - **Storage.** A separate tenant table `user_mfa` (one row per user, `companyId` NOT NULL, composite FK to
   `users (companyId, id)` per D-014, ENABLE + FORCE RLS `tenant_isolation`, `raseed_app` SELECT/INSERT/UPDATE/DELETE,
   **no `raseed_auth` grant**), so the pre-authentication role never reads a secret. The password step reads only
@@ -38,7 +40,7 @@ user can reset another user's lost authenticator; offline sign-in keeps working 
   password alone cannot sign the real device out, and answers **401 `MFA_REQUIRED` with `details.mfaToken`**. A 401 makes
   an old cached bundle fail closed with a generic error instead of mis-reading a 200 with no token; only users who
   enrolled from a new bundle can meet it, so no `CLIENT_LEVEL` bump.
-- **Challenge.** `TokenService.signMfa`: HS256 with `JWT_ACCESS_SECRET`, issuer `raseed`, audience `raseed-tenant-mfa`,
+- **Challenge.** `TokenService.signMfa`: HS256 with `JWT_ACCESS_SECRET`, issuer `raseed-api` (`TOKEN_ISSUER`, D-108), audience `raseed-tenant-mfa`,
   `typ: 'mfa'`, 5 minutes, claims `{ sub, cid, sv, did }`. `verifyAccess` already checks `typ` and the access audience
   positively, so a challenge is not a bearer token; `verifyMfa` checks both the other way round.
 - **Verify (`POST /auth/mfa/verify`).** Public, login-throttled, and same-origin checked like refresh (403
@@ -51,7 +53,11 @@ user can reset another user's lost authenticator; offline sign-in keeps working 
   login's, plus `recoveryCodesRemaining` after a recovery code. After the commit: the lock is cleared, `USER_LOGGED_IN`
   carries `after.mfa: 'totp' | 'recovery'`, and `USER_RECOVERY_CODE_USED` `{ remaining }`. A wrong code is 401
   `MFA_INVALID_CODE` and `USER_MFA_FAILED` (not awaited, as D-109's failures); a dead challenge is 401 `MFA_TOKEN_INVALID`.
-- **One budget.** Password and code guesses (at sign-in and on `/me/mfa`) share the per-account budget (D-086, R10):
+- **One budget.** Password and code guesses (at sign-in, on `/me/mfa`, and the current password of
+  `POST /auth/change-password`, which reserves before it verifies like login: a stolen session is no longer an
+  unbudgeted password oracle; amends D-086. **Amends M10-d's "a password change clears the lock":** a correct change
+  still clears the count, but once the account is locked change-password answers 429 like login; the ways past a lock
+  are the forgot-password link and a MANAGEMENT reset) share the per-account budget (D-086, R10):
   10 per 15 minutes. A lock tripped by a code emails and audits as D-109's. A completed sign-in, a right code on a
   `/me/mfa` route (the caller already holds a session and the authenticator), or a MANAGEMENT or CLI reset clears it;
   the password step alone never does.
@@ -61,8 +67,9 @@ user can reset another user's lost authenticator; offline sign-in keeps working 
 - **mustChangePassword comes after the code.** Password, then code, then the forced-change screen. The `/me/mfa` routes
   stay outside the password gate's four routes.
 - **Self-service (`/me/mfa`, every role, `@AllowWhenReadOnly`, `@ManualTenantTransaction`, login-throttled).**
-  `enroll/start` (a pending secret; 409 `MFA_ALREADY_ENROLLED` when on), `enroll/confirm { code }` (ten recovery codes
-  shown once; 409 `MFA_NOT_ENROLLED` with nothing pending), `disable { currentPassword, code }` and
+  `enroll/start` (a pending secret; 409 `MFA_ALREADY_ENROLLED` when on), `enroll/confirm { currentPassword, code }`
+  (ten recovery codes shown once; 409 `MFA_NOT_ENROLLED` with nothing pending; the password so that a stolen access
+  token alone cannot bind an attacker's authenticator, Task 7 fix round 1), `disable { currentPassword, code }` and
   `recovery-codes { code }`. Each code check spends the per-account budget and claims the TOTP step, so the code that
   just signed the user in cannot also turn MFA off. Enrolling and disabling keep the calling session. Audited
   `USER_MFA_ENROLLED`, `USER_MFA_DISABLED`, `USER_RECOVERY_CODES_REGENERATED`.
@@ -70,7 +77,8 @@ user can reset another user's lost authenticator; offline sign-in keeps working 
   `CANNOT_RESET_OWN_MFA`), and in one transaction deletes the `user_mfa` row, clears `mfaEnabled`, bumps
   `sessionVersion` (the phone may be in someone else's hands; every session and pending challenge dies) and writes
   `USER_MFA_RESET`; then clears the lock and emails the user (fire-and-forget, EN/AR `mfaResetEmail`). The sole
-  MANAGEMENT user's own lost phone goes to the operator: **`tenant:reset-mfa --company <uuid> --email <email>`**
+  MANAGEMENT user's own lost phone goes to the operator: **`tenant:reset-mfa --company <uuid> --email <email>`** (or
+  `--phone <+E.164>` for a phone-only owner, exactly one of the two)
   (`dist/scripts/reset-tenant-mfa.js` in the image). It takes the company explicitly and runs as an ordinary system
   tenant context under RLS (no cross-tenant client), writes `USER_MFA_RESET` with a null actor and `via: 'cli'`, bumps
   `sessionVersion` and clears the lock. The password is not touched and no email is sent (the operator is already in

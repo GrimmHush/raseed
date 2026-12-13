@@ -337,13 +337,18 @@ describe('/users', () => {
   it('MANAGEMENT sees last sign-in device and IP; STORES_MANAGER does not', async () => {
     const ua = 'Mozilla/5.0 (Linux; Android 13; SM-A515F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Mobile Safari/537.36';
     token = (await login(founderEmail).set('User-Agent', ua).expect(200)).body.accessToken;
-    const lastSignIn = ['lastLoginDeviceId', 'lastLoginDevice', 'lastLoginIp'];
+    const lastSignIn = ['lastLoginDeviceId', 'lastLoginDevice', 'lastLoginIp', 'mfaEnrolled'];
 
     const managed = (await get(`/users?projectId=${projectId}`).expect(200)).body.users as Record<string, unknown>[];
     const founder = managed.find((u) => u.id === founderId)!;
     expect(founder).toMatchObject({ lastLoginDeviceId: 'device-founder', lastLoginDevice: 'Chrome 119 · Android' });
     expect(founder.lastLoginIp).toEqual(expect.stringMatching(/\d|:/));
     expect(founder.lastLoginAt).toEqual(expect.any(String));
+    // M14 (D-110): whether two-step sign-in is on, for MANAGEMENT only.
+    expect(managed.every((u) => u.mfaEnrolled === false)).toBe(true);
+    await ctx.owner.user.update({ where: { id: founderId }, data: { mfaEnabled: true } });
+    expect(((await get(`/users?projectId=${projectId}`).expect(200)).body.users as Record<string, unknown>[]).find((u) => u.id === founderId)!.mfaEnrolled).toBe(true);
+    await ctx.owner.user.update({ where: { id: founderId }, data: { mfaEnabled: false } });
 
     const t = await userToken('STORES_MANAGER', projectId);
     const listed = (await get(`/users?projectId=${projectId}`, t).expect(200)).body.users as Record<string, unknown>[];

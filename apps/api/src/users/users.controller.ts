@@ -6,6 +6,7 @@ import {
   Role,
   updateUserSchema,
   type CreateUserInput,
+  type MfaResetResult,
   type UpdateUserInput,
 } from '@raseed/shared';
 import { z } from 'zod';
@@ -101,7 +102,7 @@ export class UsersController {
   @Roles(Role.MANAGEMENT)
   @HttpCode(201)
   @ManualTenantTransaction()
-  async resetMfa(@Param('id', idParam) id: string, @Req() req: Request): Promise<Record<string, never>> {
+  async resetMfa(@Param('id', idParam) id: string, @Req() req: Request): Promise<MfaResetResult> {
     const auth = req.auth;
     if (!auth) throw DomainException.unauthenticated();
     await this.mfa.resetForUser(id, {
