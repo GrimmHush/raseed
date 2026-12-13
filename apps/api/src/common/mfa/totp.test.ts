@@ -1,4 +1,4 @@
-import { base32Decode, base32Encode, generateSecret, otpauthUri, totpAt, verifyTotp } from './totp';
+import { base32Decode, base32Encode, generateSecret, otpauthUri, TENANT_TOTP_ISSUER, totpAt, verifyTotp } from './totp';
 
 // RFC 6238 appendix B, SHA1: the ASCII secret "12345678901234567890", 8 digits.
 const rfc = Buffer.from('12345678901234567890', 'ascii');
@@ -88,5 +88,11 @@ describe('base32Encode and otpauthUri', () => {
     expect(uri.searchParams.get('algorithm')).toBe('SHA1');
     expect(uri.searchParams.get('digits')).toBe('6');
     expect(uri.searchParams.get('period')).toBe('30');
+  });
+
+  it('names the tenant issuer when given one (D-110)', () => {
+    const uri = new URL(otpauthUri('MZXW6YTB', 'keeper@example.com', TENANT_TOTP_ISSUER));
+    expect(decodeURIComponent(uri.pathname)).toBe('/Raseed:keeper@example.com');
+    expect(uri.searchParams.get('issuer')).toBe('Raseed');
   });
 });

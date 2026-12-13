@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { LEGACY_REFRESH_COOKIE, REFRESH_COOKIE } from '../../src/auth/refresh-cookie';
-import { base32Decode, TOTP_PERIOD_SECONDS, totpAt } from '../../src/platform/mfa/totp';
+import { base32Decode, TOTP_PERIOD_SECONDS, totpAt } from '../../src/common/mfa/totp';
 import type { MigrationSummary } from './index';
 
 /**

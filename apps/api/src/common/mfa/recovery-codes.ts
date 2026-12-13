@@ -2,7 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { base32Encode } from './totp';
 
 /**
- * Single-use recovery codes for platform admins (M10 gap 7). A code is `xxxxx-xxxxx`: ten lower-case base32
+ * Single-use recovery codes for platform admins (M10 gap 7) and tenant users (M14, D-110). A code is `xxxxx-xxxxx`: ten lower-case base32
  * characters, 50 bits. Only the sha256 hex of the normalised code is stored. Spending one in the database is
  * the caller's conditional UPDATE using `hashRecoveryCode`; `consumeRecoveryCode` is the pure equivalent.
  */
