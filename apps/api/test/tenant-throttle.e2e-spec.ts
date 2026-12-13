@@ -4,6 +4,7 @@ import type { INestApplication } from '@nestjs/common';
 import { DiscoveryModule } from '@nestjs/core';
 import { ERROR_CODES, type RoleValue } from '@raseed/shared';
 import { resetEnvCache } from '../src/config/env';
+import { PasswordService } from '../src/auth/password.service';
 import {
   EXPORT_THROTTLER,
   IMPORT_THROTTLER,
@@ -12,6 +13,7 @@ import {
   type OptInThrottler,
 } from '../src/common/throttle/tenant-throttle';
 import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
+import { platformLogin } from './helpers/platform';
 import { discoverRoutes } from './helpers/route-inventory';
 import { forgeAccess, makeTenant, type Tenant } from './helpers/tenants';
 
@@ -157,6 +159,24 @@ describe('per-user and per-company rate limits (M14-i, D-111)', () => {
       const refreshed = await http().post('/auth/refresh').set('Cookie', cookie).expect(200);
       expect(typeof refreshed.body.accessToken).toBe('string');
       await http().get('/health').expect(200);
+    });
+
+    // Fix round 1 (controller ruling A): signing out always works, even at the limit.
+    it('POST /auth/logout is not refused by an exhausted user bucket', async () => {
+      limit({ USER_RATE_LIMIT: 1 });
+      await get('/me', a.token).expect(200);
+      await expectRefused(get('/me', a.token));
+      await http().post('/auth/logout').set('authorization', `Bearer ${a.token}`).expect(204);
+    });
+
+    // The platform console is not a tenant session: its calls are never counted here.
+    it('platform console calls are not counted: two GETs at a limit of 1 both succeed', async () => {
+      limit({ USER_RATE_LIMIT: 1 });
+      const email = 'ops-rl@example.com';
+      await ctx.owner.platformAdmin.create({ data: { email, name: 'Ops', passwordHash: await app.get(PasswordService).hash(PASSWORD) } });
+      const { accessToken } = await platformLogin(ctx, email, PASSWORD);
+      await get('/platform/companies', accessToken).expect(200);
+      await get('/platform/companies', accessToken).expect(200);
     });
 
     // Review Focus 3: the login bucket is not a global limit. With the production login limit (10 per

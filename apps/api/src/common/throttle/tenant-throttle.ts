@@ -34,8 +34,8 @@ export const TenantRateLimit = (...buckets: OptInThrottler[]) => SetMetadata(TEN
 
 /**
  * The `@SkipThrottle` map for a route that none of these buckets may count (M14-i: `/auth/refresh`,
- * health and the payment webhooks). Those routes are `@Public`, so the guard already passes them
- * (no `req.auth`); the decorator says so where the route is declared, and holds if one ever is not.
+ * health and the payment webhooks, which are `@Public` and so already passed for want of `req.auth`; and
+ * `POST /auth/logout`, which is signed in and is skipped by this map alone: signing out must always work).
  */
 export const SKIP_TENANT_THROTTLERS: Record<TenantThrottler, true> = { user: true, sync: true, import: true, export: true };
 

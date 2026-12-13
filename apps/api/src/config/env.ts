@@ -144,7 +144,7 @@ const envSchema = z
     AUTH_ACCOUNT_FAIL_TTL: z.coerce.number().int().positive().default(900),
     /**
      * The per-user and per-company limits on signed-in tenant routes (M14-i, docs/DECISIONS.md D-111,
-     * src/common/throttle/user-throttle.ts). Keyed on the token's user id (`sub`) or, for EXPORT, its
+     * src/common/throttle/tenant-throttle.ts). Keyed on the token's user id (`sub`) or, for EXPORT, its
      * company id (`cid`), never on the IP: a site office's phones share one NAT address. Same semantics
      * as the per-IP limits above (the limit is the count that succeeds; every request counts) and the
      * same shared store. TTLs in seconds.
