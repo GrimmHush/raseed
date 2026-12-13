@@ -130,7 +130,7 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
   const retryId = useSearchParams()[0].get('retry');
   const retrying = mode === 'create' && Boolean(retryId);
   const navigate = useNavigate();
-  const [retry, setRetry] = useState<{ issueId: string; prefill: RetryPrefill; idConflict: boolean } | null>(null);
+  const [retry, setRetry] = useState<{ issueId: string; prefill: RetryPrefill; idConflict: boolean; priceRefused: boolean } | null>(null);
   // Ruling F-9: the issue whose "may already be recorded" confirmation the user has accepted.
   const [confirmedId, setConfirmedId] = useState<string | null>(null);
   const [retryError, setRetryError] = useState(false);
@@ -214,7 +214,12 @@ export function MovementEntry({ mode = 'create' }: { mode?: EntryMode }) {
         if (!live) return;
         loadedRetry.current = key;
         setPrefillItem(found);
-        setRetry({ issueId: issue.id, prefill, idConflict: issue.code === ERROR_CODES.SYNC_ID_CONFLICT });
+        setRetry({
+          issueId: issue.id,
+          prefill,
+          idConflict: issue.code === ERROR_CODES.SYNC_ID_CONFLICT,
+          priceRefused: issue.code === ERROR_CODES.PRICE_NOT_ALLOWED,
+        });
       } catch {
         if (live) setRetryError(true);
       }
@@ -308,7 +313,7 @@ interface EntryFormProps {
   movement: MovementPrefill | undefined;
   initialItem: Item | null;
   /** Edit and retry (create mode): the sync issue a submit replaces, and the prefill from its command. */
-  retry?: { issueId: string; prefill: RetryPrefill } | null;
+  retry?: { issueId: string; prefill: RetryPrefill; priceRefused?: boolean } | null;
 }
 
 function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueFields, mode, movement, initialItem, retry }: EntryFormProps) {
@@ -399,7 +404,10 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
 
   const project = projects.find((p) => p.id === projectId);
   // The service enforces this per project (section 4); the field is hidden to match, not to protect.
-  const canEnterPrices = role !== Role.STOREKEEPER || Boolean(project?.storekeeperCanEnterPrices);
+  // O3 (D-106): an issue the server refused PRICE_NOT_ALLOWED is retried without its price whatever the project setting
+  // reads here. Offline that setting comes from the cached snapshot, which can still say "allowed", and re-queuing the
+  // price would only be refused again at sync.
+  const canEnterPrices = (role !== Role.STOREKEEPER || Boolean(project?.storekeeperCanEnterPrices)) && !retry?.priceRefused;
   // A stores manager may back-date past the limit, so their input is not bounded; everyone else's is, up front.
   // A correction keeps the original's date, so it is not bounded here either: the server decides.
   const earliest = mode === 'create' && role !== Role.STORES_MANAGER && backdateLimitDays !== null ? earliestAllowedDay(new Date(), backdateLimitDays, timeZone) : undefined;
@@ -607,7 +615,8 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
         tags: resolveTags(prefill ? tags : { ...tags, ...Object.fromEntries(hiddenIssueFields.map((field) => [field, ''])) }, projectLists),
         ...(hasCustomFields ? { customFields: customFieldsBody(customDefs ?? [], customValues, 'create') } : {}),
         returnReason, returnNote, sourceMovementId: sourceId, direction, reason: adjustReason,
-        ...(mode === 'create' ? {} : { changeReason, originalOccurredAt: prefill?.occurredAt, keptPrice: prefill?.unitPrice }),
+        // O3 (D-106): the stored price is re-sent only on the same item; it was set per unit of that item.
+        ...(mode === 'create' ? {} : { changeReason, originalOccurredAt: prefill?.occurredAt, keptPrice: item?.id === prefill?.itemId ? prefill?.unitPrice : null }),
         // B3: Edit and retry keeps the refused entry's instant unless the user changed its day.
         ...(retry ? { originalOccurredAt: retry.prefill.occurredAt } : {}),
       },

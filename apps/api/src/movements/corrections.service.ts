@@ -141,7 +141,8 @@ export class CorrectionsService {
     this.assertPermitted(target, 'correct');
     // Owner ruling O3 (D-106): a RECEIPT replacement enters a price only where it differs from the one stored on
     // the row it replaces (read under the lock), so re-sending the accountant's price with a new quantity passes.
-    if (entry.type === MovementType.RECEIPT && entersNewPrice(entry.input.unitPrice, target.unitPrice)) {
+    // A price moved onto another item is a new price: it was set per unit of the original item.
+    if (entry.type === MovementType.RECEIPT && entersNewPrice(entry.input, target)) {
       await this.movements.assertMayEnterPrices(target.projectId);
     }
 
@@ -353,10 +354,18 @@ function parseReplacement(type: MovementTypeValue, replacement: unknown): EntryI
   return { type, input: parsed.data } as EntryInput;
 }
 
-/** Whether a replacement carries a price (0 counts) other than the stored one; none sent is not a price. */
-function entersNewPrice(sent: string | undefined, stored: Prisma.Decimal | null): boolean {
-  if (sent === undefined) return false;
-  return stored === null || !roundUnitCost(sent).equals(stored.toString());
+/**
+ * Whether a replacement carries a price (0 counts) other than the stored one, or the stored one moved onto another
+ * item; none sent is not a price.
+ */
+function entersNewPrice(
+  sent: { itemId: string; unitPrice?: string },
+  stored: { itemId: string; unitPrice: Prisma.Decimal | null },
+): boolean {
+  if (sent.unitPrice === undefined) return false;
+  // uuids: a client may send upper case for the same item.
+  if (sent.itemId.toLowerCase() !== stored.itemId.toLowerCase() || stored.unitPrice === null) return true;
+  return !roundUnitCost(sent.unitPrice).equals(stored.unitPrice.toString());
 }
 
 function summary(target: Target) {

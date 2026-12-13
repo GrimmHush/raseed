@@ -480,6 +480,16 @@ describe('voids and corrections', () => {
       expect((await movementRow(id)).voided).toBe(false);
     });
 
+    it('a storekeeper correction that changes the item and re-sends the stored price is refused: the price was per unit of the old item', async () => {
+      const id = await pricedByAccountant();
+      const res = await correct(id, receiptBody({ itemId: item2Id, unitPrice: '800' })).expect(403);
+      expect(res.body.code).toBe(ERROR_CODES.PRICE_NOT_ALLOWED);
+      expect(await voidRows()).toBe(0);
+      // Control: the same item change without a price is accepted, and the replacement waits for one.
+      const ok = await correct(id, receiptBody({ itemId: item2Id, unitPrice: undefined })).expect(201);
+      expect(ok.body.replacement).toMatchObject({ itemId: item2Id, unitPrice: null, pricePending: true });
+    });
+
     it('a storekeeper correction that prices a price-pending receipt is refused, zero included', async () => {
       await ctx.owner.project.update({ where: { id: projectId }, data: { storekeeperCanEnterPrices: false } });
       const rec = (await receipt({ unitPrice: undefined }).expect(201)).body;
