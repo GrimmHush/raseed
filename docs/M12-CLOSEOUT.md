@@ -352,6 +352,8 @@ evidence is in `.superpowers/sdd/2026-12-12-m12-ux-a11y-perf/fix-wave-report.md`
 | 9 | The R20 release check adds the ctype and `lower('É')` queries ("Owed to you", item 2; the handover) | the docs commit |
 | 10 | This section, the CLS paragraph, the duplicated R24 dropped, checklists 01–03 updated | the docs commit |
 
+- Ruling R34 (2026-12-13, after this close-out, on the owner's review of item 6): `Object.hasOwn` is accepted, and the browser floor (browserslist and the Vite build target) is deferred to checklist 05. M13 declares it (`docs/superpowers/plans/2026-12-13-m13-checklists-04-07.md`, M13-d).
+
 ## Seams (for the final review)
 
 | Producer | Consumer | Crossing value |
