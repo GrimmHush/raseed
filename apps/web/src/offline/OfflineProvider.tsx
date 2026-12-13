@@ -113,27 +113,36 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     { lastRefreshedAt: null, oldestPendingAt: null },
   );
 
-  /** The counts, the cache's time and the oldest entry's age, read together and set in one render. */
-  const refreshCounts = useCallback(async () => {
+  /**
+   * The counts and the oldest entry's age, read together and set in one render; with `withReference`, the cache's
+   * time too. The cache row holds the whole snapshot, so it is read only where its time can have changed: at start
+   * and after each refresh attempt (an applied sync marks it stale, then refreshes it), never per queued entry.
+   */
+  const refreshCounts = useCallback(async (withReference = false) => {
     if (!userId) {
       setCounts({ pending: 0, issues: 0, waitingFor: [] });
       setMeta({ lastRefreshedAt: null, oldestPendingAt: null });
       return;
     }
-    const [next, reference, mine] = await Promise.all([outboxCounts(userId), readReference(userId), listMine(userId)]);
+    const [next, mine, reference] = await Promise.all([
+      outboxCounts(userId), listMine(userId), withReference ? readReference(userId) : Promise.resolve(undefined),
+    ]);
     setCounts(next);
     if (currentUser.current !== userId) return;
-    const fetchedAt = reference?.fetchedAt;
     const oldest = mine[0] ? Date.parse(mine[0].createdAt) : Number.NaN;
-    const lastRefreshedAt = typeof fetchedAt === 'number' ? fetchedAt : null;
     const oldestPendingAt = Number.isFinite(oldest) ? oldest : null;
-    setMeta((current) => (current.lastRefreshedAt === lastRefreshedAt && current.oldestPendingAt === oldestPendingAt
-      ? current
-      : { lastRefreshedAt, oldestPendingAt }));
+    setMeta((current) => {
+      const lastRefreshedAt = reference === undefined
+        ? current.lastRefreshedAt
+        : typeof reference?.fetchedAt === 'number' ? reference.fetchedAt : null;
+      return current.lastRefreshedAt === lastRefreshedAt && current.oldestPendingAt === oldestPendingAt
+        ? current
+        : { lastRefreshedAt, oldestPendingAt };
+    });
   }, [userId]);
 
   useEffect(() => {
-    void refreshCounts();
+    void refreshCounts(true);
     return onOutboxChange(() => { void refreshCounts(); });
   }, [refreshCounts]);
 
@@ -142,7 +151,7 @@ export function OfflineProvider({ children }: { children: ReactNode }) {
     if (onlyIfStale && !isReferenceStale(await readReference(userId))) return;
     await refreshReference(() => api.syncReference({ expectUserId: userId }), userId).catch(() => false);
     // Nothing notifies on a reference write: read its time again here.
-    await refreshCounts();
+    await refreshCounts(true);
   }, [api, userId, gated, refreshCounts]);
 
   useEffect(() => {

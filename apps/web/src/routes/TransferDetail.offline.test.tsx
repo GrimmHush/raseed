@@ -203,6 +203,68 @@ describe('TransferDetail offline (D-046, Task 5)', () => {
     expect((await listMine('u'))[0]!.id).toBe(first);
   });
 
+  // M13-h: the same flows when the server is really gone (the ping fails too): the app goes into offline mode
+  // between the two taps, and the invariants still hold.
+  it('with no server (the ping fails too), a resubmit queues under the client id the first POST carried', async () => {
+    const { mock } = render_({
+      '/auth/refresh': sessionReply('STOREKEEPER'),
+      '/sync/reference': reply(200, referenceData()),
+      '/sync/commands': unreachable,
+      '/health/live': unreachable,
+      [`/transfers/${T1}`]: reply(200, incoming),
+      [`/transfers/${T1}/receive`]: unreachable,
+    });
+    const u = userEvent.setup();
+    await screen.findByLabelText(/Cement/);
+    const broken = vi.spyOn(db.outbox, 'put').mockRejectedValueOnce(new Error('QuotaExceededError'));
+    await u.click(screen.getByRole('button', { name: 'Confirm receipt' }));
+    await waitFor(() => expect(broken).toHaveBeenCalled());
+    await waitFor(() => expect(callsTo(mock, '/health/live').length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm receipt' })).not.toBeDisabled());
+    await u.click(screen.getByRole('button', { name: 'Confirm receipt' }));
+    expect(await screen.findByText(QUEUED)).toBeInTheDocument();
+    const [first] = posts(mock, `/transfers/${T1}/receive`).map((call) => bodyOf(call).clientCommandId);
+    expect(first).toBeDefined();
+    // D-044: whether or not a second POST went out, the queued entry is the first POST's id, so a POST that landed
+    // is answered DUPLICATE at sync and never doubled.
+    // Offline mode by the second tap: it was queued straight away, with no second POST.
+    expect(posts(mock, `/transfers/${T1}/receive`)).toHaveLength(1);
+    for (const call of posts(mock, `/transfers/${T1}/receive`)) expect(bodyOf(call).clientCommandId).toBe(first);
+    const mine = await listMine('u');
+    expect(mine).toHaveLength(1);
+    expect(mine[0]!.id).toBe(first);
+  });
+
+  it('with no server at the receipt (the ping fails too), the queued receipt syncs once the server is back and the form does not come back', async () => {
+    let reads = 0;
+    let serverUp = false;
+    const done = { ...incoming, status: 'RECEIVED', canReceive: false, canCancel: false, receivedAt: new Date().toISOString(), receivedBy: { id: 'u', name: 'Saif' }, lines: [{ ...incoming.lines[0]!, receivedQty: '10', shortQty: '0', shortValue: '0.00' }] };
+    let refreshes = 0;
+    const { mock } = render_({
+      '/auth/refresh': () => { refreshes += 1; return refreshes === 1 || serverUp ? sessionReply('STOREKEEPER') : unreachable(); },
+      '/sync/reference': () => (serverUp ? reply(200, referenceData()) : unreachable()),
+      '/health/live': () => (serverUp ? reply(200, { status: 'ok' }) : unreachable()),
+      '/sync/commands': (init) => {
+        if (!serverUp) return unreachable();
+        const { commands } = JSON.parse(init.body as string) as { commands: { id: string }[] };
+        return reply(200, { results: commands.map((c) => ({ id: c.id, status: 'APPLIED', resultId: T1 })) });
+      },
+      [`/transfers/${T1}`]: () => { reads += 1; return reply(200, reads === 1 ? incoming : done); },
+      [`/transfers/${T1}/receive`]: unreachable,
+    });
+    const u = userEvent.setup();
+    await screen.findByLabelText(/Cement/);
+    await u.click(screen.getByRole('button', { name: 'Confirm receipt' }));
+    expect(await screen.findByText(QUEUED)).toBeInTheDocument();
+    await waitFor(() => expect(callsTo(mock, '/health/live').length).toBeGreaterThan(0));
+    expect(await listMine('u')).toHaveLength(1);
+    // The server is back; the browser fires `online` (offline mode reconnects on it), and the queue drains.
+    serverUp = true;
+    window.dispatchEvent(new Event('online'));
+    await waitFor(async () => expect(await listMine('u')).toHaveLength(0));
+    expect(screen.queryByRole('button', { name: 'Confirm receipt' })).not.toBeInTheDocument();
+  });
+
   describe('the transfers list (fix round 1, T5-e)', () => {
     it('offline, lists the cached incoming transfers, each linking to its detail', async () => {
       await seedReference();
