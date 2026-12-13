@@ -1,3 +1,4 @@
+import { CLIENT_LEVEL } from '@raseed/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, apiFetch, withTimeout } from './client';
 
@@ -84,6 +85,40 @@ describe('apiFetch', () => {
     vi.stubGlobal('fetch', f);
     await apiFetch('/x', { method: 'POST', body: '{}' });
     expect(((f.mock.calls[0]?.[1] as RequestInit).headers as Record<string, string>)['content-type']).toBe('application/json');
+  });
+});
+
+describe('advisory client level (M13-e)', () => {
+  const requireUpdate = vi.hoisted(() => vi.fn());
+  vi.mock('../pwa/updateStore', () => ({ requireUpdate }));
+
+  function withLevel(level: string | null, status = 200, body: unknown = { ok: true }) {
+    const headers = new Headers({ 'content-type': 'application/json' });
+    if (level !== null) headers.set('x-raseed-min-client', level);
+    return vi.fn().mockResolvedValue({ ok: status < 400, status, json: async () => body, headers });
+  }
+  afterEach(() => requireUpdate.mockClear());
+
+  it('a response whose X-Raseed-Min-Client exceeds CLIENT_LEVEL requires an update once', async () => {
+    vi.stubGlobal('fetch', withLevel(String(CLIENT_LEVEL + 1)));
+    await apiFetch('/me');
+    await apiFetch('/me');
+    expect(requireUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('a lower or missing header does nothing', async () => {
+    for (const level of [String(CLIENT_LEVEL), '0', null, 'garbage']) {
+      vi.stubGlobal('fetch', withLevel(level));
+      await apiFetch('/me');
+    }
+    expect(requireUpdate).not.toHaveBeenCalled();
+  });
+
+  it('the request still resolves normally', async () => {
+    vi.stubGlobal('fetch', withLevel(String(CLIENT_LEVEL + 1), 200, { id: '1' }));
+    await expect(apiFetch('/me')).resolves.toEqual({ id: '1' });
+    vi.stubGlobal('fetch', withLevel(String(CLIENT_LEVEL + 1), 404, { code: 'NOT_FOUND' }));
+    await expect(apiFetch('/me')).rejects.toMatchObject({ code: 'NOT_FOUND', status: 404 });
   });
 });
 

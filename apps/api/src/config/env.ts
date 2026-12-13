@@ -1,3 +1,4 @@
+import { CLIENT_LEVEL } from '@raseed/shared';
 import { z } from 'zod';
 
 /** `user@domain` or `Display Name <user@domain>`: the two forms Resend's `from` accepts. */
@@ -168,6 +169,13 @@ const envSchema = z
     EMAIL_FROM: z
       .preprocess((v) => (v === '' ? undefined : v), z.string().max(320).optional())
       .refine((v) => v === undefined || isSenderAddress(v), 'must be an address, or "Name <address>"'),
+
+    /**
+     * M13-e: the minimum web-client level, sent on every response as X-Raseed-Min-Client. Advisory: a client
+     * below it prompts the user to update; no request is refused. Default CLIENT_LEVEL (packages/shared). Raise it
+     * only after the web release that carries the new CLIENT_LEVEL is live.
+     */
+    MIN_CLIENT_LEVEL: z.preprocess((v) => (v === '' ? undefined : v), z.coerce.number().int().min(0).default(CLIENT_LEVEL)),
 
     /**
      * M10 gap 10 (Ruling M10-f): refuse passwords found in known breaches (HIBP range API, fail-open).

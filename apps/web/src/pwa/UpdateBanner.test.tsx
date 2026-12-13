@@ -4,11 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UpdateBanner } from '../components/UpdateBanner';
 import { initI18n, setLocale } from '../i18n';
 import { useDirtyForm } from './dirtyForm';
-import { registerUpdates, resetUpdateStore } from './updateStore';
+import { registerUpdates, requireUpdate, resetUpdateStore } from './updateStore';
 
 const hooks = vi.hoisted(() => ({
   updateSW: vi.fn(async () => {}),
-  options: {} as { onNeedRefresh?: () => void; onOfflineReady?: () => void },
+  options: {} as {
+    onNeedRefresh?: () => void;
+    onOfflineReady?: () => void;
+    onRegisteredSW?: (url: string, r: { update: () => Promise<void> } | undefined) => void;
+  },
+  registrationUpdate: vi.fn(async () => {}),
 }));
 vi.mock('virtual:pwa-register', () => ({
   registerSW: (options: typeof hooks.options) => {
@@ -27,6 +32,7 @@ describe('UpdateBanner (D-047)', () => {
     await initI18n();
     await setLocale('en');
     hooks.updateSW.mockClear();
+    hooks.registrationUpdate.mockClear();
     resetUpdateStore();
     registerUpdates();
   });
@@ -77,5 +83,48 @@ describe('UpdateBanner (D-047)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
     expect(confirm).not.toHaveBeenCalled();
     expect(hooks.updateSW).toHaveBeenCalledWith(true);
+  });
+
+  describe('requireUpdate (M13-e, advisory)', () => {
+    beforeEach(() => hooks.options.onRegisteredSW?.('/sw.js', { update: hooks.registrationUpdate }));
+
+    it('shows the required text, checks for a new worker, and never reloads by itself', () => {
+      render(<UpdateBanner />);
+      act(() => requireUpdate());
+      expect(screen.getByText('This version is out of date. Reload to update.')).toBeInTheDocument();
+      expect(hooks.registrationUpdate).toHaveBeenCalledTimes(1);
+      expect(hooks.updateSW).not.toHaveBeenCalled();
+    });
+
+    it('is requested once however often it is called', () => {
+      render(<UpdateBanner />);
+      act(() => {
+        requireUpdate();
+        requireUpdate();
+      });
+      expect(hooks.registrationUpdate).toHaveBeenCalledTimes(1);
+    });
+
+    it('still asks before reloading over a dirty form', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      render(
+        <>
+          <Dirty dirty />
+          <UpdateBanner />
+        </>,
+      );
+      act(() => requireUpdate());
+      await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(hooks.updateSW).not.toHaveBeenCalled();
+    });
+
+    it('is in Arabic when the locale is Arabic', async () => {
+      await setLocale('ar');
+      render(<UpdateBanner />);
+      act(() => requireUpdate());
+      expect(screen.getByText('هذه النسخة قديمة. أعد التحميل للتحديث.')).toBeInTheDocument();
+      await setLocale('en');
+    });
   });
 });

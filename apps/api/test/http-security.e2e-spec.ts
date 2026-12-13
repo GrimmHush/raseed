@@ -49,6 +49,19 @@ describe('HTTP security controls (helmet, CORS allowlist)', () => {
     }
   });
 
+  // M13-e: advisory client level. Every response says the minimum web-client level, errors and 404s included.
+  it('every API response carries X-Raseed-Min-Client', async () => {
+    const ok = await request(app.getHttpServer()).get('/health').expect(200);
+    const notFound = await request(app.getHttpServer()).get('/no-such-route').expect(404);
+    const unauthorised = await request(app.getHttpServer()).get('/me').expect(401);
+    for (const res of [ok, notFound, unauthorised]) expect(res.headers['x-raseed-min-client']).toBe(String(getEnv().MIN_CLIENT_LEVEL));
+  });
+
+  it('the CORS config exposes X-Raseed-Min-Client to the browser', async () => {
+    const res = await request(app.getHttpServer()).get('/health').set('Origin', allowed());
+    expect(res.headers['access-control-expose-headers']).toMatch(/x-raseed-min-client/i);
+  });
+
   it('keeps a Cache-Control a handler set itself', async () => {
     const res = await request(app.getHttpServer()).get('/test-own-cache-control').expect(200);
     expect(res.headers['cache-control']).toBe('private, max-age=60');
