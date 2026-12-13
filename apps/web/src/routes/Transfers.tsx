@@ -67,12 +67,13 @@ export function Transfers() {
 
   const [chosen, setTab] = useState<Tab | null>(null);
   // Until the reader picks a tab, the default follows the role, which is known only once the session is.
-  const tab: Tab = chosen ?? (companyWide ? 'all' : 'incoming');
   const [params, setParams] = useSearchParams();
+  // The installed app's "Incoming transfers" shortcut opens /transfers?tab=incoming (M13).
+  const tab: Tab = chosen ?? (params.get('tab') === 'incoming' ? 'incoming' : companyWide ? 'all' : 'incoming');
   const statusParam = params.get('status') ?? '';
   // Offline there is one list and no filters (below), so the address's status does not apply.
   // Own keys only: a token named like an Object.prototype member (constructor) is unknown too.
-  const status = offline || !Object.hasOwn(URL_STATUS, statusParam) ? undefined : URL_STATUS[statusParam];
+  const status = offline || !Object.prototype.hasOwnProperty.call(URL_STATUS, statusParam) ? undefined : URL_STATUS[statusParam];
   const setStatus = (value: string) =>
     setParams((current) => {
       const next = new URLSearchParams(current);

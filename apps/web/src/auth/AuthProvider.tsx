@@ -3,9 +3,10 @@ import {
 } from 'react';
 import { DEFAULT_CURRENCY, DEFAULT_TIMEZONE, ERROR_CODES, type CurrencyValue, type LoginInput, type SignupInput } from '@raseed/shared';
 import {
-  ApiError, NETWORK_ERROR, REQUEST_TIMEOUT_MS, USER_CHANGED, apiFetch, withTimeout, type FetchOptions,
+  ApiError, NETWORK_ERROR, REQUEST_TIMEOUT_MS, USER_CHANGED, apiFetch, isGatewayError, withTimeout, type FetchOptions,
 } from '../api/client';
 import { setLocale } from '../i18n';
+import { pingServer } from '../offline/connectivity';
 import {
   clearSessionData, isLogoutPending, readSnapshot, requestPersistentStorage, saveSnapshot, setLogoutPending,
 } from '../offline/session';
@@ -54,9 +55,15 @@ interface AuthValue {
   /** The boot-time attempt to restore a session from the refresh cookie is in flight. */
   restoring: boolean;
   /**
-   * D-046: the boot refresh could not reach the server and the session came from this device's
-   * snapshot. No token is held: movement entry, transfer receipt and /sync work from the local store,
-   * every other route says it needs a connection. Cleared by the first refresh that succeeds.
+   * The server cannot be reached: movement entry, transfer receipt and /sync work from the local store,
+   * every other route says it needs a connection (D-046). Two ways in:
+   * - at boot, when the refresh could not reach the server and the session came from this device's
+   *   snapshot (no token is held then);
+   * - M13-h, mid-session, when a request failed with NETWORK or a 502/503/504 while the browser said
+   *   online and two pings about 3 s apart both found no server. The session, its token included, is
+   *   kept, but no call uses that token: `authedFetch` reconnects first while this is set.
+   * Cleared by the first refresh that succeeds (`reconnect()`). The one offline flag: OfflineProvider
+   * reads it and keeps none of its own.
    */
   offline: boolean;
   notice: SignedOutNotice | null;
@@ -80,6 +87,14 @@ interface AuthValue {
    * the flag cleared) as the session. The refresh cookie was set by the same answer.
    */
   acceptSession: (next: Session) => void;
+  /**
+   * M13-h: pings the server (GET /api/health/live) and acts on the answer through the one offline flag.
+   * Reachable while offline: `reconnect()`. Online with a session held, offline mode needs a second failed
+   * ping PING_CONFIRM_MS later (Fix round 1, I1), and is called off when any API response or a newer
+   * session arrives before or between the pings. Anything else changes nothing, so the state only moves
+   * on real evidence (no flapping). Single flight; resolves to whether the server answered the last ping.
+   */
+  checkConnection: () => Promise<boolean>;
 }
 
 const AuthContext = createContext<AuthValue | null>(null);
@@ -99,6 +114,23 @@ function terminalNotice(error: unknown): SignedOutNotice | null {
 const isPasswordGate = (error: unknown) => error instanceof ApiError && error.code === ERROR_CODES.PASSWORD_CHANGE_REQUIRED;
 
 const isNetwork = (error: unknown) => error instanceof ApiError && error.code === NETWORK_ERROR;
+
+const browserOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false;
+
+/** A proxy (Caddy, Railway) answering for an API that is not there: the same doubt as NETWORK (Fix round 1). */
+const isGateway = isGatewayError;
+
+/** Fix round 1 (I1): offline mode mid-session needs a second failed ping this long after the first. */
+export const PING_CONFIRM_MS = 3000;
+
+/**
+ * Fix round 1 (I1): after a mid-session entry into offline mode, how long to wait before each re-ping. The
+ * last delay repeats until the server answers; the schedule starts again on the next entry.
+ */
+export const RECHECK_DELAYS_MS = [15_000, 30_000, 60_000, 5 * 60_000] as const;
+
+/** Final review I4: the session generation and the API's answer count at one moment (a request's send). */
+interface Evidence { generation: number; answered: number }
 
 /** The server refused the session itself: what is stored for it on this device must go (B7). */
 function isAuthRefusal(error: unknown): boolean {
@@ -135,10 +167,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Read by authedFetch, which a page may hold from an earlier render: a callback captured while
   // offline must see the reconnect at once, not reconnect again with a stale flag.
   const offlineRef = useRef(false);
+  /** Fix round 1 (I1): offline mode was entered mid-session by the pings, so it re-pings on a backoff. */
+  const [recheck, setRecheck] = useState(false);
   const setOffline = useCallback((next: boolean) => {
     offlineRef.current = next;
     setOfflineState(next);
+    if (!next) setRecheck(false);
   }, []);
+  /** Moves whenever any API call through `authedFetch` gets an answer from the API itself (fix round 1). */
+  const answered = useRef(0);
   const [notice, setNotice] = useState<SignedOutNotice | null>(null);
   // The alert total is one user's: drop it whenever the session ends or another user is adopted.
   const owner = ownerKey(session);
@@ -191,13 +228,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         void requestPersistentStorage();
       })
       .catch(async (error: unknown) => {
-        if (isNetwork(error)) {
+        // Final review I3: a proxy's 502/503/504 is the API not being there, the same doubt as NETWORK (T5-b).
+        if (isNetwork(error) || isGateway(error)) {
           // D-046 cold start offline: this device's snapshot, if there is one, opens offline mode.
           // Not while a sign-out made offline is unfinished: that user asked to leave.
           const [snapshot, deviceId, leaving] = await Promise.all([readSnapshot(), resolveDeviceId(), isLogoutPending()]);
           if (active && !leaving && snapshot && snapshot.deviceId === deviceId) {
             acceptAs({ accessToken: '', user: snapshot.user, company: snapshot.company });
             setOffline(true);
+            // With the browser online (the API down, or a captive network), no `online` event will come to end it:
+            // the re-ping backoff does, as after a mid-session entry.
+            if (browserOnline()) setRecheck(true);
           }
           return;
         }
@@ -251,6 +292,68 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [refreshSession, endSession, setOffline, acceptAs]);
 
+  const checking = useRef<Promise<boolean> | null>(null);
+  /** The session generation and the answer count the pings are weighed against: the newest evidence of a failure. */
+  const askedAt = useRef<Evidence>({ generation: 0, answered: 0 });
+  const checkConnection = useCallback((sentAt?: Evidence): Promise<boolean> => {
+    // Final review I4: a failure is as new as the moment its request was SENT, not the moment it came back. A
+    // failure sent after an answer is newer than that answer, so the check it joins must not be called off by it
+    // (the MovementEntry case of T5-c). A failure sent before an answer is older, so it must not move the baseline
+    // past that answer and revive a check the answer called off. A caller with no request (the tick, Try again,
+    // coming back to the app) asks now. The baseline only ever moves forward: the newest evidence among the joiners.
+    const at = sentAt ?? { generation: generation.current, answered: answered.current };
+    askedAt.current = checking.current
+      ? {
+        generation: Math.max(askedAt.current.generation, at.generation),
+        answered: Math.max(askedAt.current.answered, at.answered),
+      }
+      : at;
+    checking.current ??= (async () => {
+      // Newer evidence than the latest failure: a session accepted or ended (login, logout, token refresh,
+      // reconnect), or an answer from the API to any other call.
+      const overtaken = () => generation.current !== askedAt.current.generation || answered.current !== askedAt.current.answered;
+      let reachable = await pingServer();
+      if (!reachable && !offlineRef.current) {
+        // One failed ping is a blip, not an outage (I1): ask again a little later before leaving the screen.
+        await new Promise((resolve) => { setTimeout(resolve, PING_CONFIRM_MS); });
+        if (overtaken() || offlineRef.current) return true;
+        reachable = await pingServer();
+      }
+      // Read again after the pings: a reconnect (the sync engine's, an `online` event's) may have landed meanwhile.
+      if (reachable) {
+        if (offlineRef.current) await reconnect().catch(() => undefined);
+      } else if (!offlineRef.current && currentSession.current && !overtaken()) {
+        // The session is kept (and its snapshot): offline mode works from the store until a ping or a
+        // reconnect finds the server again.
+        setOffline(true);
+        setRecheck(true);
+      }
+      return reachable;
+    })().finally(() => { checking.current = null; });
+    return checking.current;
+  }, [reconnect, setOffline]);
+
+  // Fix round 1 (I1): out of a mid-session offline mode on its own, soon after the server is back, even with the
+  // browser never firing `online` and nothing queued: re-ping at 15 s, 30 s, 60 s, then every 5 minutes.
+  useEffect(() => {
+    if (!offline || !recheck) return undefined;
+    let step = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let active = true;
+    const schedule = () => {
+      const delay = RECHECK_DELAYS_MS[Math.min(step, RECHECK_DELAYS_MS.length - 1)]!;
+      step += 1;
+      timer = setTimeout(() => {
+        void checkConnection().finally(() => { if (active && offlineRef.current) schedule(); });
+      }, delay);
+    };
+    schedule();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [offline, recheck, checkConnection]);
+
   useEffect(() => {
     if (!offline) return undefined;
     const onOnline = () => { reconnect().catch(() => undefined); };
@@ -295,6 +398,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const refuseOtherUser = (userId: string | undefined) => {
         if (expectUserId !== undefined && userId !== expectUserId) throw new ApiError(USER_CHANGED, 401);
       };
+      /** Final review I4: the evidence when the last attempt of this call went out (the first, a retry or a replay). */
+      let sentAt: Evidence = { generation: generation.current, answered: answered.current };
+      const send = (token: string | undefined) => {
+        sentAt = { generation: generation.current, answered: answered.current };
+        return apiFetch<T>(path, init, token);
+      };
 
       /**
        * Final review I2: `sent` is the generation a request went out under. A session refusal
@@ -323,7 +432,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           refuseOtherUser(fresh.user.id);
           const sent = generation.current;
           try {
-            return await apiFetch<T>(path, init, fresh.accessToken);
+            return await send(fresh.accessToken);
           } catch (error) {
             const replay = supersede(error, sent, fresh.user.id, replayed);
             if (replay) return replay;
@@ -339,7 +448,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const sent = generation.current;
         refuseOtherUser(sentWith?.user.id);
         try {
-          return await apiFetch<T>(path, init, sentWith?.accessToken);
+          return await send(sentWith?.accessToken);
         } catch (error) {
           const replay = supersede(error, sent, sentWith?.user.id, replayed);
           if (replay) return replay;
@@ -361,8 +470,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             fresh = await refreshSession();
           } catch (refreshError) {
             // The signal dropped between the two calls: the session may well be fine, so keep it
-            // (and its snapshot) and report the missing connection.
-            if (isNetwork(refreshError)) throw refreshError;
+            // (and its snapshot) and report the missing connection. Final review M2: a proxy's 502/503/504 is the
+            // same doubt, never a refusal: thrown on, it reaches the pings below like a NETWORK failure.
+            if (isNetwork(refreshError) || isGateway(refreshError)) throw refreshError;
             // A newer session was accepted (or the session ended) while the refresh was out: whatever the
             // refresh answered, it is not about the session now held, so nothing is ended here.
             const later = supersede(refreshError, sent, sentWith?.user.id, replayed, true);
@@ -382,7 +492,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           refuseOtherUser(fresh.user.id);
           const retried = generation.current;
           try {
-            return await apiFetch<T>(path, init, fresh.accessToken);
+            return await send(fresh.accessToken);
           } catch (retryError) {
             const replay = supersede(retryError, retried, fresh.user.id, replayed);
             if (replay) return replay;
@@ -393,9 +503,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
         }
       };
-      return run(false);
+      return run(false).then((result) => {
+        answered.current += 1;
+        return result;
+      }, (error: unknown) => {
+        // M13-h: no answer (or a proxy's 502/503/504) while the browser says online. Is it the server, or this
+        // request? The pings decide. Any other answer came from the API itself: it is there.
+        if ((isNetwork(error) || isGateway(error)) && !offlineRef.current && browserOnline()) void checkConnection(sentAt);
+        else if (error instanceof ApiError && error.status > 0 && error.code !== USER_CHANGED) answered.current += 1;
+        throw error;
+      });
     },
-    [reconnect, refreshSession, endSession, flagPasswordChange, acceptAs],
+    [reconnect, refreshSession, endSession, flagPasswordChange, acceptAs, checkConnection],
   );
 
   const logout = useCallback(async () => {
@@ -430,8 +549,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [setOffline, acceptAs]);
 
   const value = useMemo<AuthValue>(
-    () => ({ session, loading, restoring, offline, notice, signup, login, logout, authedFetch, updateSessionCompany, acceptSession }),
-    [session, loading, restoring, offline, notice, signup, login, logout, authedFetch, updateSessionCompany, acceptSession],
+    () => ({
+      session, loading, restoring, offline, notice, signup, login, logout, authedFetch, updateSessionCompany, acceptSession, checkConnection,
+    }),
+    [session, loading, restoring, offline, notice, signup, login, logout, authedFetch, updateSessionCompany, acceptSession, checkConnection],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

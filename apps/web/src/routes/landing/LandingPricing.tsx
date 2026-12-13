@@ -80,7 +80,7 @@ export function LandingPricing() {
                         ? t('pricing.unlimitedProjects')
                         : plan.maxProjects === 1
                           ? t('pricing.oneProject')
-                          : t('pricing.upToProjects', { n: formatInt(plan.maxProjects, locale) })}
+                          : t('pricing.upToProjects', { count: plan.maxProjects, n: formatInt(plan.maxProjects, locale) })}
                     </li>
                     <li>{t('pricing.seats', { n: formatInt(plan.seatsPerProject, locale) })}</li>
                   </ul>

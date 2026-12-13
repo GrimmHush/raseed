@@ -6,7 +6,16 @@ first Railway deploy; on 2026-12-11 after M9 went live; on 2026-12-12 after M11 
 specification is `HANDOVER.md`: it is binding, and everything below explains how we have worked
 from it.
 
-## 1. Where the build stands (updated 2026-12-13, M12 built on a branch, not merged)
+## 1. Where the build stands (updated 2026-12-13, M12 released; M13 in review)
+
+> **Update 2026-12-13 (supersedes the text below where they differ):** M12 is merged (PR #27, `31ee2ab`) and **released**
+> (`release` = `31ee2ab`; migration `20261212120000_m12_search_fold` applied; the R20 check passed on production). Only the
+> owner's R25 copy review is still owed. **M13 (checklists 04–07: backend performance, devices and PWA, i18n, offline):
+> tasks 1 to 10, the final whole-branch review and its fix wave are complete on branch `m13-checklists-04-07`; the final
+> gate passed at `8d4147e`; the PR is open and awaits the owner. Nothing is merged or released.** Plan `docs/superpowers/plans/2026-12-13-m13-checklists-04-07.md`; record `docs/M13-CLOSEOUT.md`
+> (complete); decisions D-101 to D-105. What M13 owes
+> the owner is in that close-out: the production role SQL (`docs/DEPLOY-RAILWAY.md` §2), real-device checks, a native
+> Arabic read, and two decisions (the install prompt for read-only users, `clearEngaged` at sign-out).
 
 **In short:** M0 to M11 are merged and LIVE. master = release = `dd4c40b` ("Merge M11 ...", PR #22). **M12 (checklists 01 to
 03: UX, accessibility, frontend performance) is built on branch `m12-ux-a11y-perf`, NOT merged and NOT released**; its record

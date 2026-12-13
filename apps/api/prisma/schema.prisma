@@ -460,6 +460,12 @@ model Movement {
   @@index([companyId, transferLineId])
   // The rows one offline command created (D-044, B2).
   @@index([companyId, clientCommandId])
+  // The createdBy and editRequest foreign keys (M13 Task 3): without them, deleting a user or an
+  // edit request scans movements to check the NoAction constraint.
+  @@index([companyId, createdById])
+  @@index([companyId, editRequestId])
+  // Also on movements, in SQL only (Prisma cannot model a partial index), migration 20261213100000_m13_indexes:
+  // "movements_companyId_occurredAt_issue_idx" ("companyId", "occurredAt") WHERE type = 'ISSUE' AND NOT voided.
   @@map("movements")
 }
 

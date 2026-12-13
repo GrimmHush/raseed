@@ -20,7 +20,8 @@ const TONES = {
   unknown: 'bg-slate-100 text-ink-muted',
 } as const;
 
-type Style = { tone: keyof typeof TONES; icon: LucideIcon };
+/** `mirror`: the icon points along the reading direction (back, forward), so RTL flips it. */
+type Style = { tone: keyof typeof TONES; icon: LucideIcon; mirror?: boolean };
 const UNKNOWN: Style = { tone: 'unknown', icon: CircleDot };
 
 /** A Record keyed by the enum, so a new movement type without a badge is a compile error. */
@@ -28,8 +29,8 @@ export const MOVEMENT_TYPE_TONE: Record<MovementTypeValue, Style> = {
   OPENING_BALANCE: { tone: 'opening', icon: Flag },
   RECEIPT: { tone: 'receipt', icon: ArrowDownToLine },
   ISSUE: { tone: 'issue', icon: ArrowUpFromLine },
-  RETURN_FROM_SITE: { tone: 'return', icon: Undo2 },
-  RETURN_TO_SUPPLIER: { tone: 'return', icon: Redo2 },
+  RETURN_FROM_SITE: { tone: 'return', icon: Undo2, mirror: true },
+  RETURN_TO_SUPPLIER: { tone: 'return', icon: Redo2, mirror: true },
   TRANSFER_OUT: { tone: 'transfer', icon: ArrowLeftRight },
   TRANSFER_IN: { tone: 'transfer', icon: ArrowLeftRight },
   ADJUSTMENT: { tone: 'adjustment', icon: SlidersHorizontal },
@@ -44,10 +45,10 @@ export function MovementTypeBadge({ type }: { type: MovementTypeValue }) {
   const { t } = useTranslation('movements');
   // A type this build does not know (a newer server than the cached app) still renders, plainly.
   // Own keys only: a name like constructor would otherwise resolve through Object.prototype.
-  const { tone, icon: Icon } = Object.hasOwn(MOVEMENT_TYPE_TONE, type) ? MOVEMENT_TYPE_TONE[type] : UNKNOWN;
+  const { tone, icon: Icon, mirror } = Object.prototype.hasOwnProperty.call(MOVEMENT_TYPE_TONE, type) ? MOVEMENT_TYPE_TONE[type] : UNKNOWN;
   return (
     <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${TONES[tone]}`}>
-      <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+      <Icon aria-hidden="true" className={`size-3.5 shrink-0${mirror ? ' rtl:-scale-x-100' : ''}`} />
       <span>{t(`types.${type}`)}</span>
     </span>
   );

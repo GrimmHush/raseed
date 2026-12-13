@@ -63,11 +63,11 @@ Method: read `docs/AGENT-HANDOVER.md`, `docs/M7-CLOSEOUT.md` (Owed to you, Known
 |---|---|---|---|
 | 19 | No property-based tests for valuation | 11, 18 | fast-check over random receipt/issue/void/back-date sequences: no negative stock, replay equals incremental. Cheap, high value. |
 | 20 | Refresh tokens are stateless JWTs without rotation or reuse detection | 08 | Mitigated by `sessionVersion` and single-device sessions. Record the trade-off as a D-entry; revisit if tokens are ever stolen in practice. |
-| 21 | No DB-level `statement_timeout` | 04 | Transaction timeouts exist per route; a role-level statement timeout is a backstop. |
-| 22 | First save on a bulk-unvalued 10k ledger takes about 9.4 s | 04 | Known gap; only after SQL bulk inserts. M12 deferred item card windowing and the 10k-movement fixture (checklist 03) behind this gap. |
+| 21 | No DB-level `statement_timeout` | 04 | Transaction timeouts exist per route; a role-level statement timeout is a backstop. **Addressed in M13** (branch `m13-checklists-04-07`, not yet merged; `8143635`, `5c8f001`, D-101): every tenant transaction sets a transaction-local `statement_timeout` equal to its own timeout, and the role backstops (`raseed_app` 30 s, `raseed_auth` 10 s, `raseed_platform` 120 s, idle-in-transaction 60 s) are in the provisioning SQL and CI. **Owed (owner): run the role SQL on production** (`docs/DEPLOY-RAILWAY.md` §2), and optionally `log_min_duration_statement`. |
+| 22 | First save on a bulk-unvalued 10k ledger takes about 9.4 s | 04 | Known gap; only after SQL bulk inserts. M12 deferred item card windowing and the 10k-movement fixture (checklist 03) behind this gap. **Deferred again in M13** (`docs/M13-CLOSEOUT.md`): both spec targets are met (card about 250 ms sequential, and p95 1,633 ms of 2,000 ms at concurrency 10; save p95 62 ms), so the item card's SQL windowing (or checkpoints) and background or provisional replay get their own milestone. M13 left `buildLargeTenant` and `load.e2e-spec.ts` as the before and after harness (`1369e60`). |
 | 23 | No OpenAPI spec | 12 | Low priority while the only client is the PWA and schemas are shared. Useful if integrations come. |
 | 24 | No `security.txt` | 10 | Five-minute fix once the domain (Q7) exists. **Done in M11** (not yet merged; `a41ef3d`, D-091, `apps/web/security-txt.test.ts`): `/.well-known/security.txt` with the support line as contact, and a CI reminder before it expires on 2027-12-11. |
-| 25 | No Android install prompt or iOS install guide | 05 | Helps storekeepers get the app onto their home screens. |
+| 25 | No Android install prompt or iOS install guide | 05 | Helps storekeepers get the app onto their home screens. **Addressed in M13** (not yet merged; `0d8ccd5`, `581659f`, D-104): an install banner after the first successful write (every tenant role, 30-day dismissal, never on platform screens) and a text guide for iOS Safari, in both languages. Unit-tested with synthetic events only: **real-device checks on Android Chrome and iOS Safari are owed (owner).** |
 | 26 | Ageing toolchain | 19, 24 | ESLint 8 is end-of-life; React 19, NestJS 11, Prisma 6.x latest, Vite 7 available. Plan upgrades between milestones, one at a time. |
 | 27 | No product analytics | 22 | Activation and conversion metrics matter once there is more than one tenant. |
 | 28 | Native Arabic review of strings from M4a to M7 | 06 | Welcome, not blocking (D-029). |
@@ -104,6 +104,17 @@ Branch `m12-ux-a11y-perf` (not yet merged), record in `docs/M12-CLOSEOUT.md`, de
 | 01 Product UX | 39 | 24 | the owner's Android timing run; over-issue warns by design (D-097); global search, acknowledgement, bottom navigation, sortable and sticky tables, chips, card views, toasts, on-blur validation, dashboard date range (deferred); unsaved-changes guard and reasons on archive/deactivate (not built) |
 | 02 Accessibility | 34 | 10 | the NVDA/TalkBack pass (owner); required-field text, error summary, Transfers tab arrow keys (not built); keyboard shortcuts (deferred, optional); four items that apply once a deferred feature lands (sorting, card views, virtualization, toasts) |
 | 03 Frontend performance | 15 | 17 | dashboard CLS 0.164 and LCP 3.6 to 3.8 s in Lighthouse's simulated mobile (lab gaps); server-state cache, prefetch, item card windowing, pilot storage (deferred); lockfile duplicates (`pnpm dedupe --check` fails) |
+
+### Checklists 04 to 07 (M13, 2026-12-13)
+
+Branch `m13-checklists-04-07` (not yet merged), record in `docs/M13-CLOSEOUT.md`, decisions D-101 to D-105. Each checklist is ticked item by item with an evidence pointer; what is left is marked there as Deferred (M13 close-out), **[owner]**, or not verified. Gaps 21 and 25 are addressed above; gap 22 is deferred.
+
+| Checklist | Ticked | Left open | Main open items |
+|---|---|---|---|
+| 04 Backend and database performance | 22 | 13 | k6 or Artillery (a dependency-free runner instead, deferred); production role timeouts and `log_min_duration_statement` (owner); item card windowing and background replay, `occurredAt`-forward replay (deferred, gap 22); deadlock retry, queue and dead-letter, application cache (deferred); capacity estimate; foreign keys outside `movements` not audited; EXPLAIN not captured for every report and list |
+| 05 Devices, browsers and PWA install | 15 | 13 | the device and browser matrix, 360 px and landscape, keyboard, sunlight, splash, installed airplane-mode launch, a shipped test update, Edge on a laptop (all owner); a static manifest keeps `lang` `en` and Latin names |
+| 06 Internationalization and RTL | 32 | 12 | native Arabic review and the glossary (partner); `:lang(ar)` size and line height (deferred); about 18 label:value splits hidden by the `:` allow-list and the Arabic trial and billing `projectsCount` plurals (known gaps); Arabic PDFs not read by a person; thousands separators, currency placement and horizontal animations not checked; 360/1440 screenshot matrix |
+| 07 Offline-first and sync | 35 | 2 | the iOS next-day test and the airplane-mode screen recording (owner) |
 
 ## Open owner and client decisions (not code)
 

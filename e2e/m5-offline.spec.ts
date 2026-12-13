@@ -578,3 +578,234 @@ test.describe('M12: per-language locale chunks offline', () => {
     }
   });
 });
+
+// M13 Task 7 (checklist 07): two devices, a replaced session and a reload with a pending outbox. One company, one
+// project (SITE OFFLINE) with 10 bags of CEM-OFF, a stores manager, and four storekeepers on it: A and B for the
+// conflict, C for the replaced session, D for the reload. Each storekeeper has a browser context of her own, so the
+// sessions never collide (single active device, HANDOVER section 5).
+//
+// Judgement calls (the channel changes, never the intent):
+//  - The two "devices" are two browser contexts of two distinct storekeepers, as the brief says.
+//  - The replaced session is made through the API as the same user, on another device id, which is exactly what a
+//    second phone signing in does.
+//  - A real second build of the app cannot be driven here. "Entries queued before a reload under a new service
+//    worker" is the unregister plus reload, where the worker registers again. The reload must be online (an
+//    unregistered worker serves no shell), and an online page would sync at once, so POST /api/sync/commands is
+//    aborted at the network until the reload is done. Only that call is blocked, so the app boots online as it would
+//    after an update.
+//  - Offline is context.setOffline, not a failing server: the two-ping rule (Task 5) is not what these tests prove.
+async function referenceCached(page: Page): Promise<void> {
+  await expect
+    .poll(() => page.evaluate(() => new Promise<number>((resolve, reject) => {
+      const open = indexedDB.open('raseed');
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        if (!db.objectStoreNames.contains('reference')) { db.close(); resolve(0); return; }
+        const count = db.transaction('reference').objectStore('reference').count();
+        count.onsuccess = () => { db.close(); resolve(count.result); };
+        count.onerror = () => { db.close(); reject(count.error); };
+      };
+    })))
+    .toBeGreaterThan(0);
+}
+
+const isSyncCommands = (r: { url(): string; request(): { method(): string } }) =>
+  r.url().endsWith('/api/sync/commands') && r.request().method() === 'POST';
+
+interface SyncAnswer { results: { status: string; code?: string; details?: Record<string, unknown> }[] }
+
+test.describe.serial('M13: offline sync verification, in Arabic', () => {
+  interface Fixture { projectId: string; cementId: string; storekeepers: Record<'a' | 'b' | 'c' | 'd', Credentials> }
+  let fixture: Fixture;
+  const openContexts: BrowserContext[] = [];
+
+  test.beforeAll(async () => {
+    const admin = adminClient();
+    const api = await request.newContext({ baseURL: API });
+    try {
+      const stamp = Date.now();
+      const founderEmail = `e2e-${stamp}-m13@example.com`;
+      const signup = await json<{ company: { id: string } }>(
+        await api.post('/auth/signup', {
+          data: { companyName: 'Two Device Contractors', name: 'M13 Founder', email: founderEmail, password: PASSWORD, locale: 'ar' },
+        }),
+        201,
+      );
+      const login = () => bearer(api, { email: founderEmail, password: PASSWORD }, `e2e-m13-founder-${stamp}`);
+      await admin.$executeRawUnsafe(`UPDATE subscriptions SET "planId" = 'PROFESSIONAL' WHERE "companyId" = $1::uuid`, signup.company.id);
+      let founder = await login();
+      const projectId = (await json<{ id: string }>(await api.post('/projects', { headers: founder, data: { name: PROJECT } }), 201)).id;
+      founder = await login();
+      // Three seats come with a project and this one has a founder, a manager and four storekeepers; billing is M6.
+      await admin.$executeRawUnsafe(`UPDATE projects SET "extraSeats" = 10 WHERE id = $1::uuid`, projectId);
+      // Storekeepers price their own receipts, so the reload test's receipts wait for nothing.
+      await json(await api.patch(`/projects/${projectId}`, { headers: founder, data: { storekeeperCanEnterPrices: true } }), 200);
+
+      const user = async (slug: string, role: string): Promise<Credentials> => {
+        const email = `e2e-${stamp}-m13-${slug}@example.com`;
+        const created = await json<{ temporaryPassword: string }>(
+          await api.post('/users', { headers: founder, data: { name: `M13 ${slug}`, email, role, homeProjectId: projectId } }),
+          201,
+        );
+        return { email, password: await settleTemporaryPassword(api, email, created.temporaryPassword, `e2e-m13-settle-${stamp}-${slug}`) };
+      };
+      const manager = await user('stores', 'STORES_MANAGER');
+      const storekeepers = { a: await user('sk-a', 'STOREKEEPER'), b: await user('sk-b', 'STOREKEEPER'), c: await user('sk-c', 'STOREKEEPER'), d: await user('sk-d', 'STOREKEEPER') };
+
+      const auth = await bearer(api, manager, `e2e-m13-sm-${stamp}`);
+      const category = await json<{ id: string }>(
+        await api.post('/catalog/categories', { headers: auth, data: { nameEn: 'Building', nameAr: 'مواد بناء' } }),
+        201,
+      );
+      const cementId = (await json<{ id: string }>(
+        await api.post('/catalog/items', {
+          headers: auth,
+          data: { code: CEMENT.code, nameEn: CEMENT.nameEn, nameAr: CEMENT.nameAr, categoryId: category.id, unit: CEMENT.unit },
+        }),
+        201,
+      )).id;
+      await json(await api.post('/movements/receipt', {
+        headers: auth, data: { projectId, itemId: cementId, qty: '10', unitPrice: '10', occurredAt: minutesAgo(120) },
+      }), 201);
+      fixture = { projectId, cementId, storekeepers };
+    } finally {
+      await api.dispose();
+      await admin.$disconnect();
+    }
+  });
+
+  test.afterAll(async () => {
+    for (const context of openContexts) await context.close();
+  });
+
+  /** A browser context of its own, signed in online with the reference cache loaded. */
+  async function signedInDevice(browser: import('@playwright/test').Browser, who: Credentials): Promise<{ context: BrowserContext; page: Page }> {
+    const context = await browser.newContext({ baseURL: 'http://localhost:5173', serviceWorkers: 'allow' });
+    openContexts.push(context);
+    const page = await context.newPage();
+    await signIn(page, who);
+    await expect(page.getByRole('heading', { name: arMovements.entry.title, exact: true })).toBeVisible();
+    await referenceCached(page);
+    await expect(page.getByTestId('sync-status')).toHaveText(arOffline.indicator.online);
+    return { context, page };
+  }
+
+  test('two storekeepers issue the last stock offline; the second to sync is rejected and shown as a sync issue', async ({ browser }) => {
+    test.slow();
+    const a = await signedInDevice(browser, fixture.storekeepers.a);
+    const b = await signedInDevice(browser, fixture.storekeepers.b);
+
+    // Task 5 left GET /api/health/live unverified against the real stack (its unit tests stub it).
+    const live = await a.context.request.get('/api/health/live');
+    expect(live.status(), await live.text()).toBe(200);
+
+    await a.context.setOffline(true);
+    await b.context.setOffline(true);
+    await expectApiUnreachable(a.page);
+    await expectApiUnreachable(b.page);
+    // Both see the full balance of 10 in their cache and issue all of it.
+    await recordOffline(a.page, { type: 'ISSUE', item: CEMENT, qty: '10' }, 1);
+    await recordOffline(b.page, { type: 'ISSUE', item: CEMENT, qty: '10' }, 1);
+
+    // A reconnects first: its issue is APPLIED.
+    const answerA = a.page.waitForResponse(isSyncCommands);
+    await a.context.setOffline(false);
+    const responseA = await answerA;
+    expect(responseA.status()).toBe(200);
+    expect(((await responseA.json()) as SyncAnswer).results.map((r) => r.status)).toEqual(['APPLIED']);
+    await expect(a.page.getByTestId('sync-pending')).toHaveCount(0);
+    await expect(a.page.getByTestId('sync-issues')).toHaveCount(0);
+
+    // B reconnects second: the stock is gone. The server refuses with INSUFFICIENT_STOCK (the pre-check shape).
+    const answerB = b.page.waitForResponse(isSyncCommands);
+    await b.context.setOffline(false);
+    const responseB = await answerB;
+    expect(responseB.status()).toBe(200);
+    const bodyB = (await responseB.json()) as SyncAnswer;
+    expect(bodyB.results.map((r) => r.status)).toEqual(['REJECTED']);
+    expect(bodyB.results[0]!.code).toBe('INSUFFICIENT_STOCK');
+    expect(bodyB.results[0]!.details).toMatchObject({ available: '0', requested: '10' });
+
+    await expect(b.page.getByTestId('sync-pending')).toHaveCount(0);
+    await expect(b.page.getByTestId('sync-issues')).toHaveText(counted(arOffline.indicator, 'issues', 1));
+    await b.page.getByTestId('sync-issues').click();
+    await expect(b.page.getByRole('heading', { name: arOffline.sync.title, exact: true })).toBeVisible();
+    const issue = b.page.getByTestId('sync-issue');
+    await expect(issue).toHaveCount(1);
+    // The figures are formatted with the unit; the sentence up to them is the pre-check reason.
+    await expect(issue).toContainText(arOffline.reasons.insufficient.split('{{')[0]!.trim());
+    await expect(issue).toContainText(CEMENT.code);
+
+    await a.context.close();
+    await b.context.close();
+  });
+
+  test('a session replaced while offline keeps the outbox, and it syncs after signing in again', async ({ browser }) => {
+    test.slow();
+    const who = fixture.storekeepers.c;
+    const { context, page } = await signedInDevice(browser, who);
+    await context.setOffline(true);
+    await expectApiUnreachable(page);
+    await recordOffline(page, { type: 'RECEIPT', item: CEMENT, qty: '2', price: '10' }, 1);
+    await recordOffline(page, { type: 'RECEIPT', item: CEMENT, qty: '3', price: '10' }, 2);
+
+    // Another device signs the same user in: the browser's session is replaced (single active device).
+    await asUser(who, `e2e-m13-other-phone-${Date.now()}`, async () => {});
+
+    // Back online, the refresh is refused with SESSION_REPLACED: the login screen explains, the outbox stays.
+    await context.setOffline(false);
+    await expect(page.getByRole('heading', { name: arAuth.login.title, level: 1 })).toBeVisible();
+    await expect(page.getByText(arErrors.SESSION_REPLACED)).toBeVisible();
+
+    // Signing in again sends both entries.
+    const synced = page.waitForResponse(isSyncCommands);
+    await signIn(page, who);
+    const response = await synced;
+    expect(response.status()).toBe(200);
+    expect(((await response.json()) as SyncAnswer).results.map((r) => r.status)).toEqual(['APPLIED', 'APPLIED']);
+    await expect(page.getByTestId('sync-pending')).toHaveCount(0);
+    await expect(page.getByTestId('sync-issues')).toHaveCount(0);
+    await context.close();
+  });
+
+  test('entries queued before a reload under a new service worker survive and sync', async ({ browser }) => {
+    test.slow();
+    const { context, page } = await signedInDevice(browser, fixture.storekeepers.d);
+    await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+    await context.setOffline(true);
+    await expectApiUnreachable(page);
+    await recordOffline(page, { type: 'RECEIPT', item: CEMENT, qty: '2', price: '10' }, 1);
+    await recordOffline(page, { type: 'RECEIPT', item: CEMENT, qty: '3', price: '10' }, 2);
+
+    // Online again, but the sync call goes nowhere until the reload is done.
+    await context.route('**/api/sync/commands', (route) => route.abort('connectionfailed'));
+    await context.setOffline(false);
+    await expect(page.getByTestId('sync-pending')).toHaveText(counted(arOffline.indicator, 'waiting', 2));
+
+    // The old worker goes; the reload brings the app up and a worker registers again.
+    const unregistered = await page.evaluate(async () => {
+      const registrations = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(registrations.map((r) => r.unregister()));
+      return (await navigator.serviceWorker.getRegistrations()).length;
+    });
+    expect(unregistered).toBe(0);
+    await page.reload();
+    await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+    expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(1);
+    await expect(page.getByRole('heading', { name: arMovements.entry.title, exact: true })).toBeVisible();
+    await expect(page.getByTestId('sync-pending')).toHaveText(counted(arOffline.indicator, 'waiting', 2));
+
+    // The network is back for the sync call; an offline-to-online flip makes the app sync at once.
+    await context.unroute('**/api/sync/commands');
+    const synced = page.waitForResponse(isSyncCommands);
+    await context.setOffline(true);
+    await context.setOffline(false);
+    const response = await synced;
+    expect(response.status()).toBe(200);
+    expect(((await response.json()) as SyncAnswer).results.map((r) => r.status)).toEqual(['APPLIED', 'APPLIED']);
+    await expect(page.getByTestId('sync-pending')).toHaveCount(0);
+    await expect(page.getByTestId('sync-issues')).toHaveCount(0);
+    await context.close();
+  });
+});

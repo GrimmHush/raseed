@@ -9,7 +9,7 @@ import { Button } from './ui/Button';
 function ChunkLoadFailed() {
   const { t } = useTranslation(['errors', 'common']);
   return (
-    <main className="flex min-h-screen items-center justify-center bg-surface p-4">
+    <main className="flex min-h-dvh items-center justify-center bg-surface p-4">
       <div role="alert" className="max-w-md space-y-4 text-center">
         <p className="text-ink">{t('errors:chunkLoad')}</p>
         {/* A full reload: React.lazy keeps the rejected load, so re-rendering would fail the same way. */}

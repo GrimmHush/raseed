@@ -1,7 +1,21 @@
 import request from 'supertest';
-import type { INestApplication } from '@nestjs/common';
+import { Controller, Get, Module, Res, type INestApplication } from '@nestjs/common';
 import { getEnv } from '../src/config/env';
+import { Public } from '../src/auth/decorators/public.decorator';
 import { createTestApp, type TestApp } from './helpers/app';
+
+/** A test-only route that sets its own Cache-Control, to prove the no-store default yields to a handler. */
+@Controller('test-own-cache-control')
+class OwnCacheControlProbe {
+  @Public()
+  @Get()
+  get(@Res({ passthrough: true }) res: { setHeader(n: string, v: string): void }) {
+    res.setHeader('Cache-Control', 'private, max-age=60');
+    return { ok: true };
+  }
+}
+@Module({ controllers: [OwnCacheControlProbe] })
+class OwnCacheControlModule {}
 
 describe('HTTP security controls (helmet, CORS allowlist)', () => {
   let ctx: TestApp;
@@ -9,7 +23,7 @@ describe('HTTP security controls (helmet, CORS allowlist)', () => {
   const allowed = (): string => getEnv().CORS_ORIGINS[0] as string;
 
   beforeAll(async () => {
-    ctx = await createTestApp();
+    ctx = await createTestApp([OwnCacheControlModule]);
     app = ctx.app;
   });
   afterAll(async () => ctx.close());
@@ -19,6 +33,38 @@ describe('HTTP security controls (helmet, CORS allowlist)', () => {
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(res.headers['x-frame-options']).toBeDefined();
     expect(res.headers['x-powered-by']).toBeUndefined();
+  });
+
+  // M13-a: an API response is never cached by a browser or an intermediary, and carries no ETag (so no 304 revalidation).
+  it('authenticated API responses are Cache-Control: no-store and carry no ETag', async () => {
+    const signup = await request(app.getHttpServer())
+      .post('/auth/signup')
+      .send({ companyName: 'No Store Co', name: 'Founder', email: `nostore-${Date.now()}@example.com`, password: 'correct horse battery', locale: 'en' })
+      .expect(201);
+    const me = await request(app.getHttpServer()).get('/me').set('Authorization', `Bearer ${signup.body.accessToken}`).expect(200);
+    const plans = await request(app.getHttpServer()).get('/public/plans').expect(200);
+    for (const res of [me, plans]) {
+      expect(res.headers['cache-control']).toBe('no-store');
+      expect(res.headers['etag']).toBeUndefined();
+    }
+  });
+
+  // M13-e: advisory client level. Every response says the minimum web-client level, errors and 404s included.
+  it('every API response carries X-Raseed-Min-Client', async () => {
+    const ok = await request(app.getHttpServer()).get('/health').expect(200);
+    const notFound = await request(app.getHttpServer()).get('/no-such-route').expect(404);
+    const unauthorised = await request(app.getHttpServer()).get('/me').expect(401);
+    for (const res of [ok, notFound, unauthorised]) expect(res.headers['x-raseed-min-client']).toBe(String(getEnv().MIN_CLIENT_LEVEL));
+  });
+
+  it('the CORS config exposes X-Raseed-Min-Client to the browser', async () => {
+    const res = await request(app.getHttpServer()).get('/health').set('Origin', allowed());
+    expect(res.headers['access-control-expose-headers']).toMatch(/x-raseed-min-client/i);
+  });
+
+  it('keeps a Cache-Control a handler set itself', async () => {
+    const res = await request(app.getHttpServer()).get('/test-own-cache-control').expect(200);
+    expect(res.headers['cache-control']).toBe('private, max-age=60');
   });
 
   it('allows a listed origin, with credentials', async () => {

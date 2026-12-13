@@ -51,7 +51,12 @@
     "projectsUsage": "{{used}} من {{max}}",
     "projectsUnlimited": "{{used}} (بلا حد)",
     "seats": "المقاعد لكل مشروع",
-    "seatUsage": "{{used}} من {{total}} مقعدًا مستخدمة"
+    "seatUsage_zero": "{{used}} من {{total}} مقعد مستخدم",
+    "seatUsage_one": "{{used}} من مقعد واحد مستخدم",
+    "seatUsage_two": "{{used}} من مقعدين مستخدمين",
+    "seatUsage_few": "{{used}} من {{total}} مقاعد مستخدمة",
+    "seatUsage_many": "{{used}} من {{total}} مقعدًا مستخدمًا",
+    "seatUsage_other": "{{used}} من {{total}} مقعد مستخدم"
   },
   "plans": {
     "BASIC": "الأساسية",
@@ -115,7 +120,12 @@
     "projectsCount": "لديك {{active}} مشروعًا نشطًا والباقة الأصغر تسمح بـ {{max}}.",
     "projectsList": "المشاريع التي يجب أرشفتها أولًا",
     "seatsList": "المقاعد التي يجب تحريرها أولًا",
-    "seatOver": "{{name}}: {{used}} مقاعد مستخدمة، المسموح {{total}}"
+    "seatOver_zero": "{{name}}: {{used}} مقعد مستخدم، المسموح {{total}}",
+    "seatOver_one": "{{name}}: مقعد واحد مستخدم، المسموح {{total}}",
+    "seatOver_two": "{{name}}: مقعدان مستخدمان، المسموح {{total}}",
+    "seatOver_few": "{{name}}: {{used}} مقاعد مستخدمة، المسموح {{total}}",
+    "seatOver_many": "{{name}}: {{used}} مقعدًا مستخدمًا، المسموح {{total}}",
+    "seatOver_other": "{{name}}: {{used}} مقعد مستخدم، المسموح {{total}}"
   },
   "seats": {
     "title": "المقاعد الإضافية",

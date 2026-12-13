@@ -43,7 +43,9 @@ jobs:
       # docs/ERROR-CODES.md is generated (scripts/error-code-table.mjs); this fails when it is stale.
       - run: pnpm docs:errors:test
       - run: pnpm test:e2e:guard
-      - run: pnpm -r test
+      # One package's suite at a time, as the root `pnpm test` (final review I2): jest and vitest side by side each
+      # take every core, and async tests starve past their timeout.
+      - run: pnpm -r --workspace-concurrency=1 test
       # The web build scripts' node tests (M12 bundle budget); the root `pnpm test` runs them too.
       - run: pnpm --filter @raseed/web test:scripts
 
@@ -110,6 +112,15 @@ jobs:
             GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO raseed_app;
           ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
             GRANT USAGE, SELECT ON SEQUENCES TO raseed_app;
+
+          -- M13-a: the role backstops of docker/init-db.sql (runInTenant's per-transaction
+          -- statement_timeout overrides them). Keep in step with that file.
+          ALTER ROLE raseed_app SET statement_timeout = '30s';
+          ALTER ROLE raseed_auth SET statement_timeout = '10s';
+          ALTER ROLE raseed_platform SET statement_timeout = '120s';
+          ALTER ROLE raseed_app SET idle_in_transaction_session_timeout = '60s';
+          ALTER ROLE raseed_auth SET idle_in_transaction_session_timeout = '60s';
+          ALTER ROLE raseed_platform SET idle_in_transaction_session_timeout = '60s';
           SQL
 
       # Every db:* script runs through `dotenv-cli -e ../../.env`, so CI needs
@@ -255,6 +266,15 @@ jobs:
             GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO raseed_app;
           ALTER DEFAULT PRIVILEGES FOR ROLE raseed_owner IN SCHEMA public
             GRANT USAGE, SELECT ON SEQUENCES TO raseed_app;
+
+          -- M13-a: the role backstops of docker/init-db.sql (runInTenant's per-transaction
+          -- statement_timeout overrides them). Keep in step with that file.
+          ALTER ROLE raseed_app SET statement_timeout = '30s';
+          ALTER ROLE raseed_auth SET statement_timeout = '10s';
+          ALTER ROLE raseed_platform SET statement_timeout = '120s';
+          ALTER ROLE raseed_app SET idle_in_transaction_session_timeout = '60s';
+          ALTER ROLE raseed_auth SET idle_in_transaction_session_timeout = '60s';
+          ALTER ROLE raseed_platform SET idle_in_transaction_session_timeout = '60s';
           SQL
 
       # Every db:* script runs through `dotenv-cli -e ../../.env`, so CI needs

@@ -33,6 +33,9 @@ import { usePlatformLoad } from './usePlatformLoad';
 const box = 'space-y-3 rounded-xl border border-slate-200 bg-white p-4';
 const th = 'p-2 text-start font-semibold text-slate-600';
 const td = 'p-2 align-top';
+/** Money aligns to the end, header and cell, so the column's figures line up in both directions. */
+const thMoney = 'p-2 text-end font-semibold text-slate-600';
+const tdMoney = `${td} text-end tabular-nums`;
 const MANUAL_METHODS = ['BANK_TRANSFER', 'OTHER'] as const;
 
 /** `yyyy-mm-ddThh:mm` in the browser's zone, the value a datetime-local input holds. */
@@ -357,7 +360,7 @@ export function CompanyDetail() {
                     <th scope="col" className={th}>{t('platform:detail.col.number')}</th>
                     <th scope="col" className={th}>{t('platform:detail.col.kind')}</th>
                     <th scope="col" className={th}>{t('platform:detail.col.status')}</th>
-                    <th scope="col" className={th}>{t('platform:detail.col.amount')}</th>
+                    <th scope="col" className={thMoney}>{t('platform:detail.col.amount')}</th>
                     <th scope="col" className={th}>{t('platform:detail.col.date')}</th>
                   </tr></thead>
                   <tbody>
@@ -366,7 +369,7 @@ export function CompanyDetail() {
                         <td className={td} dir="ltr">{i.displayNumber}</td>{/* logical-css-ignore: invoice numbers are direction-fixed */}
                         <td className={td}><bdi>{i.description}</bdi></td>
                         <td className={td}>{t(`platform:invoiceStatus.${i.status}`)}</td>
-                        <td className={`${td} tabular-nums`}>{kes(i.amountKes)}</td>
+                        <td className={tdMoney}>{kes(i.amountKes)}</td>
                         <td className={`${td} tabular-nums`}>{day(i.createdAt)}</td>
                       </tr>
                     ))}
@@ -382,7 +385,7 @@ export function CompanyDetail() {
                 <table aria-labelledby="payments-title" className="w-full text-sm">
                   <thead><tr className="border-b border-slate-200">
                     <th scope="col" className={th}>{t('platform:detail.col.date')}</th>
-                    <th scope="col" className={th}>{t('platform:detail.col.amount')}</th>
+                    <th scope="col" className={thMoney}>{t('platform:detail.col.amount')}</th>
                     <th scope="col" className={th}>{t('platform:detail.col.method')}</th>
                     <th scope="col" className={th}>{t('platform:detail.col.reference')}</th>
                     <th scope="col" className={th}>{t('platform:detail.col.applied')}</th>
@@ -391,7 +394,7 @@ export function CompanyDetail() {
                     {data.payments.map((p) => (
                       <tr key={p.id} className="border-b border-slate-100 last:border-0">
                         <td className={`${td} tabular-nums`}>{day(p.paidAt)}</td>
-                        <td className={`${td} tabular-nums`}>{kes(p.amountKes)}</td>
+                        <td className={tdMoney}>{kes(p.amountKes)}</td>
                         <td className={td}>{t(`platform:method.${p.method}`)}</td>
                         <td className={td} dir="ltr">{p.providerRef ?? t('platform:none')}</td>{/* logical-css-ignore: provider references are direction-fixed */}
                         <td className={td}>{p.applied ? t('platform:detail.applied') : t('platform:detail.unapplied', { reason: p.unappliedReason ?? '' })}</td>

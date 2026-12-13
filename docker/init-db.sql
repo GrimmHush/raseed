@@ -31,6 +31,19 @@ CREATE ROLE raseed_auth WITH LOGIN PASSWORD 'raseed_auth_dev' NOBYPASSRLS;
 CREATE ROLE raseed_platform WITH LOGIN PASSWORD 'raseed_platform_dev'
   NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
 
+-- M13-a: server-side backstops, per role. runInTenant sets a transaction-local statement_timeout equal to the
+-- transaction's own timeout (15 s default, 60 s import upload, 120 s import commit and platform export), which
+-- overrides these; they cover any statement that does not come through it. raseed_platform's 120 s is the
+-- longest transaction the app opens. idle_in_transaction_session_timeout ends a session that opens a transaction
+-- and goes quiet. Deliberately no lock_timeout: lock waits are bounded by the transaction timeout.
+-- Role-level settings take effect for NEW sessions. KEEP IN STEP with docker/provision-roles.sql and the CI role steps.
+ALTER ROLE raseed_app SET statement_timeout = '30s';
+ALTER ROLE raseed_auth SET statement_timeout = '10s';
+ALTER ROLE raseed_platform SET statement_timeout = '120s';
+ALTER ROLE raseed_app SET idle_in_transaction_session_timeout = '60s';
+ALTER ROLE raseed_auth SET idle_in_transaction_session_timeout = '60s';
+ALTER ROLE raseed_platform SET idle_in_transaction_session_timeout = '60s';
+
 -- Dev database is created by POSTGRES_DB; the test database is not.
 CREATE DATABASE raseed_test OWNER raseed;
 

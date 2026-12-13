@@ -391,6 +391,6 @@ test.describe('landing page prices', () => {
     await page.goto('/');
     const pricing = page.locator('#pricing');
     await expect(pricing.getByText('$230', { exact: true })).toBeVisible();
-    await expect(pricing.getByText(interpolate(enLanding.pricing.upToProjects, { n: '5' }), { exact: true })).toBeVisible();
+    await expect(pricing.getByText(interpolate(enLanding.pricing.upToProjects_other, { n: '5' }), { exact: true })).toBeVisible();
   });
 });

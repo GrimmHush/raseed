@@ -246,8 +246,8 @@ function CardBody({ item, projects }: { item: ItemDetail; projects: Project[] })
             <Figure label={t('card.avgCost')} testId="balance-avg" value={formatMoney(data.balance.avgCost, locale)} />
             {from && (
               <>
-                <Figure label={`${t('card.opening')} · ${t('card.qtyOnHand')}`} testId="opening-qty" value={formatQty(data.openingBalance.qty, locale)} />
-                <Figure label={`${t('card.opening')} · ${t('card.value')}`} testId="opening-value" value={formatMoney(data.openingBalance.value, locale)} />
+                <Figure label={t('card.openingQty')} testId="opening-qty" value={formatQty(data.openingBalance.qty, locale)} />
+                <Figure label={t('card.openingValue')} testId="opening-value" value={formatMoney(data.openingBalance.value, locale)} />
               </>
             )}
           </section>

@@ -7,13 +7,14 @@ import { resolveDeviceId } from '../auth/deviceId';
 import { initI18n, setLocale } from '../i18n';
 import { db, type SyncIssue } from '../offline/db';
 import { OfflineProvider } from '../offline/OfflineProvider';
-import { discardIssue, enqueueCommand, listIssues, listMine } from '../offline/outbox';
-import { I1, P1, localDate, referenceData, seedReference, seedSnapshot, sessionReply, unreachable } from '../test/offlineFixtures';
+import { discardIssue, enqueueCommand, listIssues, listMine, notifyOutboxChange } from '../offline/outbox';
+import { I1, P1, T1, localDate, referenceData, seedReference, seedSnapshot, sessionReply, unreachable } from '../test/offlineFixtures';
 import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
 import { MovementEntry, prefillFromCommand } from './MovementEntry';
 import { movementTags } from './movementTags';
 import { SyncIssues } from './SyncIssues';
 import { qu, quN } from '../test/qtyUnit';
+import { pinProcessTimeZone } from '../test/timeZone';
 
 /** Yesterday, in the company's day, at a set instant: Edit and retry must keep it exactly (B3). */
 const AT = `${localDate(-1)}T09:30:00.000Z`;
@@ -376,6 +377,31 @@ describe('SyncIssues (D-046, Task 7)', () => {
     expect(document.body.textContent).not.toMatch(/[٠-٩۰-۹]/);
   });
 
+  it('a transfer receipt names both projects as "Karen to Westlands", each isolated, and copies the same words (checklist 06)', async () => {
+    await seedReference();
+    await seedIssue({ code: 'BACKDATE_NOT_ALLOWED', details: {} }, { transferId: T1 }, 'TRANSFER_RECEIVE');
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await openOffline();
+    const card = await issueCard();
+    expect(card.textContent).toContain('Project: Karen to Westlands');
+    expect(card.textContent).not.toContain('\u2192');
+    const isolated = [...card.querySelectorAll('bdi')].map((b) => b.textContent);
+    expect(isolated).toEqual(expect.arrayContaining(['Karen', 'Westlands']));
+    fireEvent.click(within(card).getByRole('button', { name: 'Copy details' }));
+    await within(card).findByText('Details copied. Send them to a stores manager.');
+    expect((writeText.mock.calls[0] as unknown as [string])[0]).toContain('Project: Karen to Westlands');
+  });
+
+  it('a transfer receipt in Arabic reads «من Karen إلى Westlands»', async () => {
+    await setLocale('ar');
+    await seedReference();
+    await seedIssue({ code: 'BACKDATE_NOT_ALLOWED', details: {} }, { transferId: T1 }, 'TRANSFER_RECEIVE');
+    await openOffline();
+    const card = await issueCard();
+    expect(card.textContent).toContain('المشروع: من Karen إلى Westlands');
+  });
+
   // ---- fix round 1 ----------------------------------------------------------------------------
 
   it('Edit and retry keeps the user\u2019s edits when the connection changes (the form is loaded once per issue)', async () => {
@@ -530,6 +556,102 @@ describe('Edit and retry across issues (round 2)', () => {
     expect(screen.queryByRole('button', { name: 'Save and retry' })).not.toBeInTheDocument();
     expect(await listIssues('u')).toHaveLength(1);
     expect(await listMine('u')).toHaveLength(0);
+  });
+});
+
+describe('SyncIssues: honest status (M13 Task 5)', () => {
+  // The device zone is UTC; the company is in Nairobi (UTC+3 all year): only the company zone gives its hour.
+  pinProcessTimeZone('UTC');
+  beforeEach(async () => {
+    localStorage.clear();
+    await initI18n();
+    await setLocale('en');
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(navigator, 'storage');
+  });
+
+  const HOUR = 60 * 60 * 1000;
+  /** The instant as a Nairobi wall clock, worked out by hand (UTC plus three hours) rather than read in a zone. */
+  const nairobiClock = (ms: number) =>
+    new Intl.DateTimeFormat('en-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(ms + 3 * HOUR);
+  const stubEstimate = (estimate: (() => Promise<StorageEstimate>) | undefined) => {
+    Object.defineProperty(navigator, 'storage', { configurable: true, value: estimate ? { estimate } : {} });
+  };
+
+  it('shows when the reference data was last refreshed, in the company zone', async () => {
+    const fetchedAt = Date.now() - 2 * HOUR - 5 * 60 * 1000;
+    await seedReference(referenceData(), fetchedAt);
+    await openOffline();
+    const line = await screen.findByTestId('last-refreshed');
+    expect(line).toHaveTextContent('2 hours ago');
+    expect(line).toHaveTextContent(nairobiClock(fetchedAt));
+    // The device's own zone (UTC here) is never shown.
+    const deviceClock = new Intl.DateTimeFormat('en-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(fetchedAt);
+    expect(line.textContent).not.toContain(deviceClock);
+  });
+
+  it('says last refreshed with Western digits in Arabic', async () => {
+    await setLocale('ar');
+    await seedReference(referenceData(), Date.now() - 5 * HOUR - 60_000);
+    await openOffline();
+    const line = await screen.findByTestId('last-refreshed');
+    expect(line.textContent).toMatch(/5/);
+    expect(line.textContent).not.toMatch(/[٠-٩۰-۹]/);
+  });
+
+  it('shows no last-refreshed time while the cache is marked stale', async () => {
+    await seedReference(referenceData(), null);
+    await openOffline();
+    await screen.findByText('Nothing is waiting to sync.');
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.queryByTestId('last-refreshed')).toBeNull();
+  });
+
+  it('warns when storage use is over 80% of quota', async () => {
+    stubEstimate(async () => ({ usage: 850, quota: 1000 }));
+    await seedReference();
+    await openOffline();
+    expect(await screen.findByTestId('quota-warning')).toHaveTextContent('Storage on this phone is 85% full.');
+  });
+
+  it('is silent about storage at 80% of quota or under', async () => {
+    stubEstimate(async () => ({ usage: 800, quota: 1000 }));
+    await seedReference();
+    await openOffline();
+    await screen.findByText('Nothing is waiting to sync.');
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.queryByTestId('quota-warning')).toBeNull();
+  });
+
+  it('is silent about storage when estimate is missing', async () => {
+    stubEstimate(undefined);
+    await seedReference();
+    await openOffline();
+    await screen.findByText('Nothing is waiting to sync.');
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.queryByTestId('quota-warning')).toBeNull();
+  });
+
+  it('warns when the oldest pending entry is over 24 hours old, and is silent at 23 hours', async () => {
+    await seedReference();
+    const device = await resolveDeviceId();
+    const queue = (id: string, hours: number) => db.outbox.put({
+      id, type: 'ISSUE', payload: { projectId: P1, itemId: I1, qty: '1', occurredAt: AT },
+      createdAt: new Date(Date.now() - hours * HOUR).toISOString(), userId: 'u', userName: 'Saif', deviceId: device,
+    });
+    await queue('aaaaaaaa-0000-4000-8000-000000000023', 23);
+    await openOffline();
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Waiting to sync' }).querySelectorAll('li')).toHaveLength(1));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.queryByTestId('unsynced-age')).toBeNull();
+
+    await queue('aaaaaaaa-0000-4000-8000-000000000025', 25);
+    act(() => { notifyOutboxChange(); });
+    expect(await screen.findByTestId('unsynced-age')).toHaveTextContent(/waited more than 24 hours/);
   });
 });
 

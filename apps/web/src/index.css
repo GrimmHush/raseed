@@ -61,6 +61,22 @@
   }
 }
 
+/* Final review M1: dvh needs Chrome/Edge 108, Firefox 101 and Samsung Internet 21, above the floor (D-102). Below
+   them the dvh declaration is dropped, so each dvh utility the app uses takes the vh value there instead: the full
+   screen, without the dynamic toolbar adjustment. pwaConfig.test.ts checks every dvh utility has its line here, and
+   allows vh nowhere else. */
+@supports not (height: 1dvh) {
+  .min-h-dvh {
+    min-height: 100vh;
+  }
+  .h-dvh {
+    height: 100vh;
+  }
+  .max-h-\[90dvh\] {
+    max-height: 90vh;
+  }
+}
+
 /* D-054 (M6-j): a read-only company may not print its data either. SubscriptionProvider sets data-readonly on
    the root while the subscription is not writable; a screen's content is then left off the page. */
 @media print {

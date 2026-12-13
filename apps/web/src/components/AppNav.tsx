@@ -108,7 +108,7 @@ export function AppNavLinks({ onNavigate }: { onNavigate?: () => void } = {}) {
                     {entry.to === '/edit-requests' && isManager && pending > 0 && (
                       <span
                         data-testid="pending-badge"
-                        aria-label={t('nav.pendingCount', { n: formatInt(pending, locale) })}
+                        aria-label={t('nav.pendingCount', { count: pending, n: formatInt(pending, locale) })}
                         className="ms-1.5 rounded-full bg-white px-1.5 text-xs font-bold text-brand-700 tabular-nums"
                       >
                         {formatInt(pending, locale)}

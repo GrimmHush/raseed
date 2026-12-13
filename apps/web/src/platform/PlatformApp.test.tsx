@@ -161,6 +161,15 @@ describe('PlatformApp', () => {
       expect(await screen.findByText('ref-zzz')).toBeInTheDocument();
     });
 
+    it('aligns money to the end, header and cell (checklist 06)', async () => {
+      signedIn();
+      stubApi({ '/platform/companies': list(row()), '/platform/payment-events/unmatched': reply(200, { events: [] }) });
+      renderAt('/platform');
+      const cell = await screen.findByText('KES 15,000');
+      expect(cell.closest('td')).toHaveClass('text-end');
+      expect(screen.getByRole('columnheader', { name: 'Open invoices' })).toHaveClass('text-end');
+    });
+
     it('renders Arabic status text and plural forms with Western digits', async () => {
       await setLocale('ar');
       signedIn();
@@ -182,6 +191,23 @@ describe('PlatformApp', () => {
         ...extra,
       });
     }
+
+    it('aligns invoice and payment amounts to the end (checklist 06)', async () => {
+      signedIn();
+      stubApi({
+        [`/platform/companies/${COMPANY}`]: reply(200, {
+          ...detail(),
+          payments: [{ id: 'p1', paidAt: '2026-12-02T08:00:00.000Z', amountKes: 12000, method: 'BANK_TRANSFER', providerRef: 'BANK-1', applied: true, unappliedReason: null }],
+        }),
+      });
+      renderAt(`/platform/companies/${COMPANY}`);
+      const invoices = await screen.findByRole('region', { name: 'Invoices' });
+      expect(within(invoices).getByText('KES 15,000').closest('td')).toHaveClass('text-end');
+      expect(within(invoices).getByRole('columnheader', { name: 'Amount' })).toHaveClass('text-end');
+      const payments = screen.getByRole('region', { name: 'Payments' });
+      expect(within(payments).getByText('KES 12,000').closest('td')).toHaveClass('text-end');
+      expect(within(payments).getByRole('columnheader', { name: 'Amount' })).toHaveClass('text-end');
+    });
 
     it('validates the payment form before sending anything', async () => {
       signedIn();

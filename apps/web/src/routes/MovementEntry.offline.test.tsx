@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthProvider } from '../auth/AuthProvider';
+import { AuthProvider, PING_CONFIRM_MS } from '../auth/AuthProvider';
 import { recentItems } from '../components/recentItems';
 import { initI18n, setLocale } from '../i18n';
 import { OfflineProvider } from '../offline/OfflineProvider';
@@ -68,6 +68,18 @@ async function pick(u: ReturnType<typeof userEvent.setup>, term: string) {
 const setQty = (value: string) => fireEvent.change(screen.getByLabelText(/^Quantity/), { target: { value } });
 const submit = (u: ReturnType<typeof userEvent.setup>) => u.click(screen.getByRole('button', { name: 'Record movement' }));
 const posts = (mock: ReturnType<typeof stubApi>, path: string) => callsTo(mock, path).filter(([, init]) => init?.method === 'POST');
+
+/**
+ * Fix round 1: from now on every request fails as if the server were gone, while the stub still records it (so
+ * `posts` and `callsTo` keep counting). Any answer from the API would rightly call off the move to offline mode.
+ */
+function serverGoesAway() {
+  const recorded = globalThis.fetch;
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    await recorded(url, init).catch(() => undefined);
+    throw new TypeError('Failed to fetch');
+  });
+}
 const QUEUED = 'Saved on this phone — will sync when online';
 
 describe('MovementEntry offline (D-046, Task 5)', () => {
@@ -77,7 +89,7 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
     await setLocale('en');
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
   });
-  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
   it('offline, the price label takes the currency from the cached reference (the snapshot predates the setting)', async () => {
     await setLocale('ar');
@@ -332,6 +344,38 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
       const [first, second] = posts(mock, '/movements/issue').map((call) => bodyOf(call).clientCommandId);
       expect(second).toBe(first);
       expect((await listMine('u'))[0]!.id).toBe(first);
+    });
+
+    it('with no server (the ping fails too), a resubmit queues under the client id the first POST carried', async () => {
+      // Final review I2: the 3 s between the pings on a test clock, not a real wait. Time still flows (the store and
+      // React settle on it); only the confirmation wait is jumped.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+      const mock = openOnline({ '/movements/issue': unreachable, '/sync/commands': unreachable, '/health/live': unreachable });
+      const u = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+      await u.click(await screen.findByRole('radio', { name: 'Issue' }));
+      await pick(u, 'ce');
+      setQty('4');
+      serverGoesAway();
+      const broken = vi.spyOn(db.outbox, 'put').mockRejectedValueOnce(new Error('QuotaExceededError'));
+      await submit(u);
+      await waitFor(() => expect(broken).toHaveBeenCalled());
+      // M13-h, fix round 1: two failed pings about 3 s apart put the app in offline mode before the second tap.
+      await waitFor(() => expect(callsTo(mock, '/health/live').length).toBeGreaterThanOrEqual(1));
+      await act(async () => { await vi.advanceTimersByTimeAsync(PING_CONFIRM_MS); });
+      await waitFor(() => expect(callsTo(mock, '/health/live')).toHaveLength(2));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Record movement' })).not.toBeDisabled());
+      expect(await listMine('u')).toHaveLength(0);
+
+      await submit(u);
+      expect(await screen.findByText(QUEUED)).toBeInTheDocument();
+      const [first] = posts(mock, '/movements/issue').map((call) => bodyOf(call).clientCommandId);
+      expect(first).toBeDefined();
+      // Offline mode by the second tap: it was queued straight away, with no second POST.
+      expect(posts(mock, '/movements/issue')).toHaveLength(1);
+      for (const call of posts(mock, '/movements/issue')) expect(bodyOf(call).clientCommandId).toBe(first);
+      const mine = await listMine('u');
+      expect(mine).toHaveLength(1);
+      expect(mine[0]!.id).toBe(first);
     });
 
     it('an edit between the two submits gives the entry a new client id', async () => {

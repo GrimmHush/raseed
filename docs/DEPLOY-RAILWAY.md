@@ -77,6 +77,24 @@ psql "$DATABASE_PUBLIC_URL" -v ON_ERROR_STOP=1 \
   (on Git Bash set `MSYS_NO_PATHCONV=1`).
 - **Idempotent:** a second run changes nothing. A role that exists keeps its password; rotate one with
   `ALTER ROLE raseed_app WITH PASSWORD '…'` and then update the matching URL in section 3.
+- **Timeout backstops (M13-a).** `provision-roles.sql` also sets, per role, `statement_timeout`
+  (`raseed_app` 30s, `raseed_auth` 10s, `raseed_platform` 120s) and `idle_in_transaction_session_timeout = '60s'`
+  (all three), so a re-run of it is the way to apply them. The app additionally sets a transaction-local
+  `statement_timeout` equal to each transaction's own timeout, which overrides the role value. On an
+  already-provisioned production database, run once as the Postgres superuser (no password needed, no lock_timeout):
+
+  ```sql
+  ALTER ROLE raseed_app SET statement_timeout = '30s';
+  ALTER ROLE raseed_auth SET statement_timeout = '10s';
+  ALTER ROLE raseed_platform SET statement_timeout = '120s';
+  ALTER ROLE raseed_app SET idle_in_transaction_session_timeout = '60s';
+  ALTER ROLE raseed_auth SET idle_in_transaction_session_timeout = '60s';
+  ALTER ROLE raseed_platform SET idle_in_transaction_session_timeout = '60s';
+  -- Optional: log statements slower than 500 ms (replace the name with the app database, `railway` on Railway).
+  ALTER DATABASE railway SET log_min_duration_statement = '500ms';
+  ```
+
+  Role settings apply to NEW sessions: restart the api service (or wait for the pool to recycle) afterwards.
 - **No hand grants:** the migrations grant table privileges. Do not grant `raseed_auth` or
   `raseed_platform` anything by hand; the m6 migration checks that `raseed_platform` holds nothing more
   than it grants.
@@ -145,6 +163,7 @@ section 2. `<host>` is `postgres.railway.internal:5432` and `<db>` is `${{Postgr
 | `RESEND_API_KEY` | `re_…` | Resend dashboard, API keys (a sending-only key is enough). Required with `resend`. |
 | `EMAIL_FROM` | `Raseed <no-reply@<your domain>>` or `no-reply@<your domain>` | An address on a domain verified in Resend (see below). Required with `resend`. `MAIL_FROM` is older and sends nothing; keep it set. |
 | `BREACHED_PASSWORD_CHECK` | optional: `hibp` or `off` | M10 gap 10 (Ruling M10-f). Refuses a chosen password found in a known breach (400 `PASSWORD_BREACHED`) through the Have I Been Pwned range API: only a 5-character hash prefix leaves the server. Fail-open with a 3 s timeout. Default `hibp` in production, `off` elsewhere. |
+| `MIN_CLIENT_LEVEL` | optional: a whole number, default the current `CLIENT_LEVEL` | M13-e. The minimum web-client level, sent on every response as `X-Raseed-Min-Client`. A web client below it asks the user to reload; no request is refused. Bump `CLIENT_LEVEL` (`packages/shared/src/client-level.ts`) only with a breaking API change, and raise this only after that web release is live. |
 | `LOG_LEVEL` | optional: `fatal`, `error`, `warn`, `info` (default), `debug`, `trace`, `silent` | M9 (D-078). Logs are JSON, one object per line. |
 | `SENTRY_DSN` | optional: an EU DSN (`https://…@….ingest.de.sentry.io/…`) | M9 (D-079). Unset means error tracking is off; a malformed value or a non-EU host is refused at boot. Sentry project `raseed-api`. |
 | `SENTRY_ENVIRONMENT` | optional, default `NODE_ENV` | M9. |

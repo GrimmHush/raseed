@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
-import { dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatQty, formatQtyUnit, Role, SyncCommandType, type LocaleValue } from '@raseed/shared';
+import {
+  dayInZone, ENTRY_MOVEMENT_TYPES, ERROR_CODES, formatPercent, formatQty, formatQtyUnit, Role, SyncCommandType, type LocaleValue,
+} from '@raseed/shared';
 import { useApi, type IssueBody, type OverPlanLine } from '../api/queries';
 import { DEFAULT_CURRENCY } from '@raseed/shared';
 import { useAuth, useCompanyTimeZone } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AppShell } from '../components/shell/AppShell';
-import { isolateName } from '../components/isolateName';
+import { isolateName, isolateValues } from '../components/isolateName';
+import { formatInstant, formatRelative } from '../components/relativeTime';
 import { isValidReason, movementFieldErrors, nearBackdateLimit } from '../components/movementBody';
 import { Alert } from '../components/ui/Alert';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -23,6 +26,18 @@ import { useOffline } from '../offline/OfflineProvider';
 import { listIssues, listMine, onOutboxChange } from '../offline/outbox';
 import { readReference, type CachedReference } from '../offline/reference';
 import { readStoragePersisted } from '../offline/session';
+import { unsyncedTooLong } from '../offline/sync';
+
+/** Over this share of the browser's quota, the page warns before entries fail to save (audit 07). */
+const QUOTA_WARN_RATIO = 0.8;
+
+/** The share of the quota in use, or null where the browser cannot say (no StorageManager, no estimate, no quota). */
+async function storageUseRatio(): Promise<number | null> {
+  const storage = typeof navigator === 'undefined' ? undefined : (navigator.storage as StorageManager | undefined);
+  if (typeof storage?.estimate !== 'function') return null;
+  const { usage, quota } = await storage.estimate();
+  return typeof usage === 'number' && typeof quota === 'number' && quota > 0 ? usage / quota : null;
+}
 
 const ENTRY_TYPES = new Set<string>(ENTRY_MOVEMENT_TYPES);
 
@@ -33,8 +48,10 @@ const ENTRY_TYPES = new Set<string>(ENTRY_MOVEMENT_TYPES);
  * come from the reference cache, never from the server.
  */
 export function SyncIssues() {
-  const { t } = useTranslation(['offline', 'common']);
+  const { t, i18n } = useTranslation(['offline', 'common']);
+  const locale = i18n.language as LocaleValue;
   const { session } = useAuth();
+  const timeZone = useCompanyTimeZone();
   const offlineCtx = useOffline();
   const { forCode } = useErrorText();
   const userId = session?.user.id;
@@ -72,9 +89,18 @@ export function SyncIssues() {
     readStoragePersisted().then(setPersisted, () => setPersisted(null));
   }, []);
 
+  const [storageRatio, setStorageRatio] = useState<number | null>(null);
+  useEffect(() => {
+    let active = true;
+    storageUseRatio().then((ratio) => { if (active && ratio !== null) setStorageRatio(ratio); }, () => undefined);
+    return () => { active = false; };
+  }, [pending.length]);
+
   const online = offlineCtx?.online ?? true;
   const lastError = offlineCtx?.lastError ?? null;
   const backdateLimit = reference?.data.company.backdateLimitDays ?? null;
+  const lastRefreshedAt = offlineCtx?.lastRefreshedAt ?? null;
+  const oldestPendingAt = pending[0] ? Date.parse(pending[0].createdAt) : null;
 
   return (
     <AppShell>
@@ -85,11 +111,27 @@ export function SyncIssues() {
           <p role="status" className="rounded-control border border-success-700 bg-success-50 px-3 py-2.5 text-sm text-success-700">{t('sync.requeued')}</p>
         )}
         {persisted === false && <p className="text-sm text-warning-700" data-testid="storage-notice">{t('sync.notPersisted')}</p>}
+        {storageRatio !== null && storageRatio > QUOTA_WARN_RATIO && (
+          <Alert tone="warning">
+            <span data-testid="quota-warning">{t('sync.quota', { percent: formatPercent(Math.round(storageRatio * 100), locale) })}</span>
+          </Alert>
+        )}
 
         <Card>
           <section aria-labelledby="sync-status" className="space-y-2">
             <h2 id="sync-status" className="sr-only">{t('sync.statusTitle')}</h2>
             <p className="text-sm text-ink-muted">{online ? t('indicator.online') : t('sync.offline')}</p>
+            {lastRefreshedAt !== null && (
+              <p className="text-sm text-ink-muted" data-testid="last-refreshed">
+                {t('sync.lastRefreshed', {
+                  relative: formatRelative(lastRefreshedAt, Date.now(), locale),
+                  time: formatInstant(lastRefreshedAt, timeZone, locale),
+                })}
+              </p>
+            )}
+            {unsyncedTooLong(oldestPendingAt) && (
+              <Alert tone="warning"><span data-testid="unsynced-age">{t('sync.tooLong')}</span></Alert>
+            )}
             {offlineCtx?.stopped && <Alert tone="warning">{t('sync.signInAgain')}</Alert>}
             {!offlineCtx?.stopped && lastError && (
               <Alert tone="warning">
@@ -162,6 +204,8 @@ interface EntryFacts {
   unit: string | null;
   date: string | null;
   project: string;
+  /** A transfer receipt's two projects, so each can be isolated on screen; `project` reads "Karen to Westlands". */
+  route: { from: string; to: string } | null;
   /** The entry's own reason (a return's or an adjustment's), if any. */
   entryReason: string | null;
   /** Type-specific fields for Copy details: direction, price or cost, expiry, issue tags (fix round 1). */
@@ -189,7 +233,8 @@ function useEntryFacts() {
           : t('offline:sync.transferUnknown'),
         qty: null, qtyNumber: null, unit: null,
         date,
-        project: transfer ? `${transfer.from.name} → ${transfer.to.name}` : t('offline:sync.unknownProject'),
+        project: transfer ? t('offline:sync.fromTo', { from: transfer.from.name, to: transfer.to.name }) : t('offline:sync.unknownProject'),
+        route: transfer ? { from: transfer.from.name, to: transfer.to.name } : null,
         entryReason: null,
         extra: [],
       };
@@ -222,6 +267,7 @@ function useEntryFacts() {
       qtyNumber, unit,
       date,
       project: project?.name ?? t('offline:sync.unknownProject'),
+      route: null,
       entryReason,
       extra,
     };
@@ -231,15 +277,18 @@ function useEntryFacts() {
 function EntrySummary({ command, reference }: { command: Pick<OutboxCommand, 'type' | 'payload'>; reference: CachedReference | null }) {
   const { t } = useTranslation('offline');
   const facts = useEntryFacts()(command, reference);
+  const route = facts.route
+    ? isolateValues(t, 'sync.fromTo', { from: <bdi>{facts.route.from}</bdi>, to: <bdi>{facts.route.to}</bdi> })
+    : <bdi>{facts.project}</bdi>;
   return (
     <div className="space-y-0.5">
-      <p className="font-semibold text-ink">{facts.typeLabel}: <bdi>{facts.item}</bdi></p>
+      <p className="font-semibold text-ink">{isolateValues(t, 'sync.facts.heading', { item: <bdi>{facts.item}</bdi> }, { type: facts.typeLabel })}</p>
       <p className="text-ink-muted">
-        {facts.qty && <><span>{t('sync.qty')}: </span><bdi dir="ltr" /* logical-css-ignore: a quantity is direction-fixed content */>{facts.qty}</bdi>{' · '}</>}
-        {facts.date && <><span>{t('sync.date')}: </span><bdi dir="ltr" /* logical-css-ignore: a day is direction-fixed content */>{facts.date}</bdi>{' · '}</>}
-        <span>{t('sync.project')}: </span><bdi>{facts.project}</bdi>
+        {facts.qty && <><span>{isolateValues(t, 'sync.facts.qty', { value: <bdi dir="ltr" /* logical-css-ignore: a quantity is direction-fixed content */>{facts.qty}</bdi> })}</span>{' · '}</>}
+        {facts.date && <><span>{isolateValues(t, 'sync.facts.date', { value: <bdi dir="ltr" /* logical-css-ignore: a day is direction-fixed content */>{facts.date}</bdi> })}</span>{' · '}</>}
+        <span>{isolateValues(t, 'sync.facts.project', { value: route })}</span>
       </p>
-      {facts.entryReason && <p className="text-ink-muted"><span>{t('sync.entryReason')}: </span><bdi>{facts.entryReason}</bdi></p>}
+      {facts.entryReason && <p className="text-ink-muted">{isolateValues(t, 'sync.facts.entryReason', { value: <bdi>{facts.entryReason}</bdi> })}</p>}
     </div>
   );
 }
@@ -349,14 +398,14 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
   }
 
   const summary = [
-    `${t('offline:sync.type')}: ${facts.typeLabel}`,
-    `${t('offline:sync.item')}: ${facts.item}`,
-    ...(facts.qty ? [`${t('offline:sync.qty')}: ${facts.qty}`] : []),
-    ...(facts.date ? [`${t('offline:sync.date')}: ${facts.date}`] : []),
-    `${t('offline:sync.project')}: ${facts.project}`,
-    ...facts.extra.map(([label, value]) => `${label}: ${value}`),
-    ...(facts.entryReason ? [`${t('offline:sync.entryReason')}: ${facts.entryReason}`] : []),
-    `${t('offline:sync.refusedBecause')}: ${reasonText}`,
+    t('offline:sync.facts.type', { value: facts.typeLabel }),
+    t('offline:sync.facts.item', { value: facts.item }),
+    ...(facts.qty ? [t('offline:sync.facts.qty', { value: facts.qty })] : []),
+    ...(facts.date ? [t('offline:sync.facts.date', { value: facts.date })] : []),
+    t('offline:sync.facts.project', { value: facts.project }),
+    ...facts.extra.map(([label, value]) => t('offline:sync.facts.other', { label, value })),
+    ...(facts.entryReason ? [t('offline:sync.facts.entryReason', { value: facts.entryReason })] : []),
+    t('offline:sync.facts.refusedBecause', { value: reasonText }),
   ].join('\n');
 
   /** B6 "Copy details": the summary on the clipboard; without a clipboard, shown for the user to copy by hand. */

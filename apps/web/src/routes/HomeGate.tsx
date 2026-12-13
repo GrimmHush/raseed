@@ -14,7 +14,7 @@ const Landing = lazyRoute(() => import('./landing/Landing'), 'Landing');
 export function Splash() {
   const { t } = useTranslation('common');
   return (
-    <div role="status" aria-label={t('app.loading')} className="flex min-h-screen items-center justify-center bg-surface">
+    <div role="status" aria-label={t('app.loading')} className="flex min-h-dvh items-center justify-center bg-surface">
       <img src="/icons/icon-192.png" alt="" aria-hidden className="h-16 w-16 rounded-card" />
     </div>
   );
