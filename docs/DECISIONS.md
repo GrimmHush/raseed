@@ -33,13 +33,17 @@ held equipment, how much, and what was lost there. D-038 already refused the ass
 - **One full-figure path.** `AssetsService.register()` returns the unscoped figures and refuses a scoped role (FORBIDDEN);
   the ASSETS report (D-038) and `list()` for a company-wide role use it, so there is still one formula.
 - **`CLIENT_LEVEL` 1 → 2** (D-103): an old client would throw on a null `value` (`formatMoney`). The API's
-  `MIN_CLIENT_LEVEL` defaults to `CLIENT_LEVEL`, so the release that ships this asks old clients to update.
+  `MIN_CLIENT_LEVEL` defaults to `CLIENT_LEVEL`, so the release that ships this asks old clients to update. The level
+  is advisory: until a scoped user reloads, an old open tab (level 1) fails to render the asset list and detail
+  (`formatMoney(null)` throws) and shows blank; a reload fixes it, and nothing is lost. If Railway pins
+  `MIN_CLIENT_LEVEL`, it goes to 2 with this release.
 
 **Consequences.**
 - A storekeeper cannot see that a piece of equipment exists until it is assigned to their project; asking the stores
   manager is the way to find it.
 - Tests: `assets.e2e-spec.ts` "the asset scope (O4)" (two projects, a person, decoy figures that differ in every field;
-  each of the five scope sites mutated in turn fails it); `tenancy-generated.e2e-spec.ts` now probes `GET /assets/:id`
+  each of the six scope sites (the list and detail asset filters, both tallies, the history filter and the null figures)
+  mutated in turn fails it); `tenancy-generated.e2e-spec.ts` now probes `GET /assets/:id`
   cross-project and lists the fixture asset among P2's rows; `Assets.test.tsx` for the web.
 - **Cost if wrong:** a STOREKEEPER who needs to know what is free company-wide asks the stores manager. Reopening it is
   a change to `AssetsService.list`/`get` only.
@@ -3799,6 +3803,11 @@ again at approval against the then-current ledger.
 `ProjectAccessService.assertWritable` on the target's project (the movement's, for VOID and
 CORRECT; the proposed issue's, for ISSUE), so a request against an archived project is refused
 `PROJECT_ARCHIVED` at submit rather than filed and then refused at approval.
+
+**Amendment (M14 Task 3, audit-09 T-09c, 2026-12-14): filing checks the ids the body names.** The proposed item (a
+CORRECT replacement's or an ISSUE's) must be the company's, else 404 `NOT_FOUND`; a RETURN_FROM_SITE replacement's
+`sourceMovementId` must be a live ISSUE of the same project and item, else 409 `RETURN_SOURCE_INVALID`
+(`MovementsService.assertReturnSource`). The returnable quantity is still judged at approval, after the target is voided.
 
 ---
 

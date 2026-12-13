@@ -2,7 +2,7 @@ import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import { DiscoveryModule } from '@nestjs/core';
 import type { z } from 'zod';
-import { Role, type RoleValue } from '@raseed/shared';
+import { movementInputByType, Role, type RoleValue } from '@raseed/shared';
 import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
 import { discoverRoutes, pathParams, type Route } from './helpers/route-inventory';
 import { buildTenantFixture, snapshotTenant, type TenantFixture } from './helpers/tenancy-fixtures';
@@ -14,7 +14,9 @@ import { buildTenantFixture, snapshotTenant, type TenantFixture } from './helper
  *
  * Scope: ids in path parameters (and the `projectId` query of the read-scope routes), and ids in request BODIES
  * (`BODY_ID_FIXTURES`, audit-09 T-09c): a foreign `itemId`, `projectId`, `lineId` ... in an otherwise valid body.
- * `every body id field has a fixture` reads each route's zod body schema, so a new id field fails until it is mapped.
+ * `every body id field has a fixture` reads each route's zod body schema, and for a correction's `replacement` (a
+ * `z.unknown()` parsed later by the target's type) every correctable type's schema, so a new id field fails until it is
+ * mapped.
  */
 
 /** `"METHOD /path:param"` (exact) or `":param"` (fallback) -> a fixture name in `TenantFixture.ids`. `:id` has no fallback on purpose. */
@@ -134,13 +136,18 @@ interface BodyIdCase {
   body: (ids: Record<string, string>) => object;
   /** Dotted path in the body (`lines[].itemId` is the first line's) -> the fixture name it holds in `body`. */
   ids: Record<string, string>;
+  /** Path parameters for this case only (param -> fixture name), where the route's own fixture is the wrong target. */
+  params?: Record<string, string>;
 }
 interface BodyIdFixture {
   cases: BodyIdCase[];
   /** The token that sends it, when `tokenFor`'s choice (management first) is not admitted to what the body does. */
   token?: keyof TenantFixture['tokens'];
-  /** Paths the zod schema cannot show (a `z.unknown()` the service parses later), declared here instead. */
-  unschematised?: string[];
+  /**
+   * The body carries a movement `replacement` (a `z.unknown()` the service parses by the target's type): its id paths
+   * are `REPLACEMENT_ID_PATHS`, read from the correctable types' schemas, and every one must be declared.
+   */
+  replacement?: true;
   /** For a route that answers 200 with per-item results (sync): whether the answer is a refusal. */
   refused?: (res: request.Response) => boolean;
   /** Multipart instead of JSON (the import upload). */
@@ -173,6 +180,8 @@ const movementBody = (ids: Record<string, string>, extra: object = {}) => ({
   ...extra,
 });
 const PROJECT_AND_ITEM = { projectId: 'projectP1', itemId: 'item' };
+/** A return from site of P1 against its issue: a correction's replacement for a return target. */
+const returnBody = (ids: Record<string, string>) => movementBody(ids, { returnReason: 'EXCESS', sourceMovementId: ids.issueP1 });
 
 /**
  * Every write route whose body names a tenant row, with a valid own-tenant body. The probes swap ONE id at a time
@@ -209,7 +218,7 @@ export const BODY_ID_FIXTURES: Record<string, BodyIdFixture> = {
   'POST /movements/return-to-supplier': { cases: [{ body: (ids) => movementBody(ids, { returnReason: 'EXCESS' }), ids: PROJECT_AND_ITEM }] },
   'POST /movements/adjustment': { cases: [{ body: (ids) => movementBody(ids, { direction: 'IN', reason: 'tenancy probe' }), ids: PROJECT_AND_ITEM }] },
   'POST /movements/:id/correct': {
-    unschematised: ['replacement.projectId', 'replacement.itemId'],
+    replacement: true,
     cases: [
       {
         // 99 of the 100 received: P2 has sent 10 on, so a smaller receipt would take it negative.
@@ -217,12 +226,18 @@ export const BODY_ID_FIXTURES: Record<string, BodyIdFixture> = {
         body: (ids) => ({ reason: 'tenancy probe', replacement: { projectId: ids.projectP2, itemId: ids.item, qty: '99', unitPrice: '800', occurredAt: twoHoursAgoIso() } }),
         ids: { 'replacement.projectId': 'projectP2', 'replacement.itemId': 'item' },
       },
+      {
+        // A return of P1's as the target, so the replacement names a source.
+        params: { id: 'returnP1a' },
+        body: (ids) => ({ reason: 'tenancy probe', replacement: returnBody(ids) }),
+        ids: { 'replacement.sourceMovementId': 'issueP1' },
+      },
     ],
-    refusedWith: { 'replacement.projectId': SAME_PROJECT },
+    refusedWith: { 'replacement.projectId': SAME_PROJECT, 'replacement.sourceMovementId': RETURN_SOURCE },
   },
   'POST /edit-requests': {
     token: 'storekeeperP1',
-    unschematised: ['replacement.projectId', 'replacement.itemId'],
+    replacement: true,
     cases: [
       // Two receipts: one pending request per movement (EDIT_REQUEST_PENDING).
       { body: (ids) => ({ kind: 'VOID', movementId: ids.movementP1b, reason: 'tenancy probe' }), ids: { movementId: 'movementP1b' } },
@@ -234,8 +249,12 @@ export const BODY_ID_FIXTURES: Record<string, BodyIdFixture> = {
         body: (ids) => ({ kind: 'ISSUE', reason: 'tenancy probe', proposed: movementBody(ids) }),
         ids: { 'proposed.projectId': 'projectP1', 'proposed.itemId': 'item' },
       },
+      {
+        body: (ids) => ({ kind: 'CORRECT', movementId: ids.returnP1b, reason: 'tenancy probe', replacement: returnBody(ids) }),
+        ids: { 'replacement.sourceMovementId': 'issueP1' },
+      },
     ],
-    refusedWith: { 'replacement.projectId': SAME_PROJECT },
+    refusedWith: { 'replacement.projectId': SAME_PROJECT, 'replacement.sourceMovementId': RETURN_SOURCE },
   },
   'POST /transfers': {
     cases: [
@@ -348,6 +367,19 @@ export function bodyIdPaths(schema: unknown, prefix = ''): string[] {
     default:
       return [];
   }
+}
+
+/** The id paths of a correction's `replacement`: every correctable movement type's, read from its schema. */
+const REPLACEMENT_ID_PATHS = [...new Set(Object.values(movementInputByType).flatMap((schema) => bodyIdPaths(schema)))].map((p) => `replacement.${p}`);
+
+/** The route's path for one case: the case's own parameter fixtures where it names them, else the route's. */
+function casePath(route: Route, c: BodyIdCase, ids: Record<string, string>): string {
+  if (!c.params) return resolveParams(route, ids);
+  return route.path.replace(/:(\w+)/g, (_m, param: string) => {
+    const name = c.params![param];
+    if (name === undefined || ids[name] === undefined) throw new Error(`casePath: ${route.key} case names no fixture for :${param}`);
+    return ids[name]!;
+  });
 }
 
 /** A copy of `body` with the value at a dotted path (`a[].b` is `a[0].b`) replaced. */
@@ -616,15 +648,19 @@ describe('tenancy, generated from the route inventory (gap 13)', () => {
         continue;
       }
       read += 1;
-      const inSchema = bodyIdPaths(schema).filter((p) => !(p.split('.').pop()! in NOT_ROW_REFERENCES));
+      const inSchema = [...bodyIdPaths(schema), ...(fixture?.replacement ? REPLACEMENT_ID_PATHS : [])].filter(
+        (p) => !(p.split('.').pop()! in NOT_ROW_REFERENCES),
+      );
       for (const path of inSchema) if (!declared.has(path)) missing.push(`${route.key}: ${path}`);
-      for (const path of declared) if (!inSchema.includes(path) && !fixture?.unschematised?.includes(path)) stale.push(`${route.key}: ${path}`);
+      for (const path of declared) if (!inSchema.includes(path)) stale.push(`${route.key}: ${path}`);
     }
     expect(missing).toEqual([]);
     expect(stale).toEqual([]);
     expect(read).toBeGreaterThan(40);
     // Every fixture name a body names exists in the fixture.
-    const names = Object.values(BODY_ID_FIXTURES).flatMap((f) => f.cases.flatMap((c) => Object.values(c.ids)));
+    const names = Object.values(BODY_ID_FIXTURES).flatMap((f) => f.cases.flatMap((c) => [...Object.values(c.ids), ...Object.values(c.params ?? {})]));
+    // A route whose body carries a replacement has a `replacement` (z.unknown) field the schema reader cannot enter.
+    expect(REPLACEMENT_ID_PATHS).toEqual(expect.arrayContaining(['replacement.projectId', 'replacement.itemId', 'replacement.sourceMovementId']));
     expect(names.filter((n) => !(n in a.ids))).toEqual([]);
   });
 
@@ -691,8 +727,8 @@ describe('tenancy, generated from the route inventory (gap 13)', () => {
     const wrong: string[] = [];
     let probes = 0;
     for (const route of writeRoutes().filter((r) => r.key in BODY_ID_FIXTURES)) {
-      const path = resolveParams(route, a.ids);
       for (const c of BODY_ID_FIXTURES[route.key]!.cases) {
+        const path = casePath(route, c, a.ids);
         for (const [field, name] of Object.entries(c.ids)) {
           const body = withPath(c.body(a.ids), field, b.ids[name]!);
           const res = await sendBody(route, path, tokenOf(route, a), body);
@@ -707,7 +743,12 @@ describe('tenancy, generated from the route inventory (gap 13)', () => {
     expect(await snapshotTenant(ctx, b.companyId)).toEqual(snapshotB);
   });
 
-  it.each(scopedReaders.map((r) => [r.role, r] as const))('cross-project: a P1 %s naming P2 in a body is refused', async (_role, reader) => {
+  // For the ACCOUNTANT this is a guard for the future: today the only body-id route admitting it is POST /sync/commands,
+  // where the role check refuses every movement command before any id is read.
+  it.each([
+    ['STOREKEEPER naming P2 in a body is refused', scopedReaders[0]!],
+    ['ACCOUNTANT naming P2 in a body is refused (a future guard: today only sync admits it, and its role refuses first)', scopedReaders[1]!],
+  ] as const)('cross-project: a P1 %s', async (_title, reader) => {
     const snapshotA = await snapshotTenant(ctx, a.companyId);
     const wrong: string[] = [];
     let probes = 0;
@@ -716,8 +757,8 @@ describe('tenancy, generated from the route inventory (gap 13)', () => {
       (r) => r.key in BODY_ID_FIXTURES && admits(r, reader.role) && !pathParams(r.path).some((p) => p2Scoped(fixtureFor(r, p) ?? '')),
     );
     for (const route of probed) {
-      const path = resolveParams(route, a.ids);
       for (const c of BODY_ID_FIXTURES[route.key]!.cases) {
+        const path = casePath(route, c, a.ids);
         for (const [field, name] of Object.entries(c.ids)) {
           // Swap the field for P2's own row of the same kind, where the fixture has one.
           const p2Name = P2_COUNTERPART[name] ?? name;
@@ -747,7 +788,7 @@ describe('tenancy, generated from the route inventory (gap 13)', () => {
       const byStorekeeper = admits(route, Role.STOREKEEPER) && !pathParams(route.path).some((p) => p2Scoped(fixtureFor(route, p) ?? ''));
       const token = byStorekeeper ? a.tokens.storekeeperP1 : tokenOf(route, a);
       for (const [i, c] of BODY_ID_FIXTURES[route.key]!.cases.entries()) {
-        const res = await sendBody(route, resolveParams(route, a.ids), token, c.body(a.ids));
+        const res = await sendBody(route, casePath(route, c, a.ids), token, c.body(a.ids));
         sent += 1;
         if (!accepted(res) && res.body?.code !== BODY_ID_FIXTURES[route.key]!.ownAnswer?.code) wrong.push(`${route.key} case ${i} (${byStorekeeper ? 'storekeeper' : 'probe token'}) -> ${res.status} ${JSON.stringify(res.body).slice(0, 300)}`);
       }

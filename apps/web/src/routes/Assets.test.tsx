@@ -262,6 +262,13 @@ describe('Assets', () => {
     expect(screen.queryByTestId('fig-available')).not.toBeInTheDocument();
     expect(screen.queryByTestId('fig-value')).not.toBeInTheDocument();
     expect(screen.getByTestId('fig-unitPrice').textContent).toBe('1,500.50');
+    expect(screen.getByText('Equipment assigned to your project. Assigned, lost and the history count your project\'s assignments only.')).toBeInTheDocument();
+  });
+
+  it('a stores manager\'s detail has no project-only subtitle', async () => {
+    openDetail('STORES_MANAGER', { [`/assets/${A1}`]: reply(200, detail([assignment()])) });
+    await screen.findByTestId('assignment-row');
+    expect(screen.queryByText(/your project/)).not.toBeInTheDocument();
   });
 
   it('storekeeper sees no write actions', async () => {

@@ -108,6 +108,22 @@ export async function buildTenantFixture(app: INestApplication, ctx: TestApp, sl
     as(storekeeperP1.token).post('/movements/receipt', { projectId: projectP1, itemId: item, qty: '5', occurredAt: anHourAgo }),
   );
   const movementP1b = (receiptP1b.id ?? receiptP1b.movement?.id) as string;
+  // Two returns against that issue: correction targets whose replacement names a source (one direct, one requested).
+  const returnP1 = async () => {
+    const body = await created(
+      as(storekeeperP1.token).post('/movements/return-from-site', {
+        projectId: projectP1,
+        itemId: item,
+        qty: '1',
+        occurredAt: anHourAgo,
+        returnReason: 'EXCESS',
+        sourceMovementId: issueP1,
+      }),
+    );
+    return (body.id ?? body.movement?.id) as string;
+  };
+  const returnP1a = await returnP1();
+  const returnP1b = await returnP1();
   const transferBody = await created(
     sm.post('/transfers', { fromProjectId: projectP2, toProjectId: projectP3, occurredAt: anHourAgo, lines: [{ itemId: item, qty: '5' }] }),
   );
@@ -168,6 +184,8 @@ export async function buildTenantFixture(app: INestApplication, ctx: TestApp, sl
       movementP1,
       movementP1b,
       issueP1,
+      returnP1a,
+      returnP1b,
       user: storekeeperP2.id,
       category,
       item,

@@ -385,7 +385,27 @@ export class MovementsService {
    * after the original's void flag is flipped, so a corrected return's own quantity reads as freed.
    */
   async assertReturnable(input: CreateReturnFromSiteInput): Promise<void> {
-    if (input.sourceMovementId === undefined) return;
+    const issue = await this.assertReturnSource(input);
+    if (issue === null) return;
+    const returnable = dec(issue.qty).minus(await this.returnedQtyAgainst(issue.id));
+    if (roundQty(input.qty).greaterThan(returnable)) {
+      throw DomainException.conflict(ERROR_CODES.RETURN_EXCEEDS_ISSUED, {
+        returnableQty: returnable.toString(),
+      });
+    }
+    if (input.occurredAt < issue.occurredAt) throw fieldInvalid('occurredAt');
+  }
+
+  /**
+   * The source half of `assertReturnable`: a named source must be a live ISSUE of the return's own project and item
+   * (RETURN_SOURCE_INVALID otherwise; RLS makes another company's read as missing). Null when none is named. Also
+   * called without the ledger lock when an edit request only proposes a return (D-021): the quantity half depends on
+   * the target being voided first, so it waits for approval.
+   */
+  async assertReturnSource(
+    input: Pick<CreateReturnFromSiteInput, 'sourceMovementId' | 'projectId' | 'itemId'>,
+  ): Promise<{ id: string; qty: Prisma.Decimal; occurredAt: Date } | null> {
+    if (input.sourceMovementId === undefined) return null;
     const issue = await this.prisma.db.movement.findFirst({
       where: { id: input.sourceMovementId },
       select: { type: true, voided: true, projectId: true, itemId: true, qty: true, occurredAt: true },
@@ -401,13 +421,7 @@ export class MovementsService {
         sourceMovementId: input.sourceMovementId,
       });
     }
-    const returnable = dec(issue.qty).minus(await this.returnedQtyAgainst(input.sourceMovementId));
-    if (roundQty(input.qty).greaterThan(returnable)) {
-      throw DomainException.conflict(ERROR_CODES.RETURN_EXCEEDS_ISSUED, {
-        returnableQty: returnable.toString(),
-      });
-    }
-    if (input.occurredAt < issue.occurredAt) throw fieldInvalid('occurredAt');
+    return { id: input.sourceMovementId, qty: issue.qty, occurredAt: issue.occurredAt };
   }
 
   /**
