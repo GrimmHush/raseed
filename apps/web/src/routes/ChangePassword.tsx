@@ -7,6 +7,7 @@ import { useApi } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
 import { AuthScreen } from '../components/AuthScreen';
+import { MfaSettings } from '../components/MfaSettings';
 import { SignOutButton } from '../components/SignOutButton';
 import { AppShell } from '../components/shell/AppShell';
 import { Alert } from '../components/ui/Alert';
@@ -24,7 +25,8 @@ type FieldName = 'currentPassword' | 'newPassword' | 'confirmPassword';
  * - Forced (the session's `mustChangePassword`, a temporary password from MANAGEMENT): every other screen
  *   redirects here (RequireAuth), so it is a frame of its own with no navigation, only the language toggle
  *   and sign-out, both of which the server still allows.
- * - Chosen (the top bar's link): the same form inside the app frame.
+ * - Chosen (the top bar's link): the same form inside the app frame, with the two-step sign-in card below it
+ *   (M14, D-110; not in the forced frame, where the server refuses /me/mfa).
  *
  * Success answers like login: the new token is taken as the session (other devices are signed out, R10),
  * and the user goes home. The sync engine, held back while the flag was set, starts again (OfflineProvider).
@@ -52,6 +54,8 @@ export function ChangePassword() {
       <main id="main" className="mx-auto w-full max-w-xl space-y-6 p-4 sm:p-6">
         <PageHeader title={t('auth:changePassword.title')} subtitle={t('auth:changePassword.signsOut')} />
         <Card>{form}</Card>
+        {/* M14 (O1, D-110): the account page also holds the user's own two-step sign-in, for every role. */}
+        <MfaSettings />
       </main>
     </AppShell>
   );

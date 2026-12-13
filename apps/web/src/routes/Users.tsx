@@ -47,6 +47,9 @@ export function Users() {
   // M8 Task 10 (R8): the user whose password the manager asked to reset, until confirmed or cancelled.
   const [resetting, setResetting] = useState<User | null>(null);
   const resetOpenerRef = useRef<HTMLElement | null>(null);
+  // M14 (O1, D-110): the user whose two-step sign-in the manager asked to reset, until confirmed or cancelled.
+  const [resettingMfa, setResettingMfa] = useState<User | null>(null);
+  const [mfaResetName, setMfaResetName] = useState<string | null>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   // Where focus was when the user was added, to return to when the password dialog closes.
   const openerRef = useRef<HTMLElement | null>(null);
@@ -133,11 +136,34 @@ export function Users() {
     }
   }
 
+  /** M14 (O1, D-110): clears another user's lost authenticator; they are signed out everywhere, the password kept. */
+  async function resetMfa(target: User) {
+    const opener = resetOpenerRef.current;
+    setResettingMfa(null);
+    setActionError(null);
+    setReauthName(null);
+    setMfaResetName(null);
+    setBusyId(target.id);
+    try {
+      await api.resetUserMfa(target.id);
+      setMfaResetName(target.name);
+      await loadUsers();
+    } catch (error) {
+      setActionError(forError(error));
+      // Already off (reset elsewhere, or turned off by its owner): the list is out of date.
+      if (error instanceof ApiError && error.code === ERROR_CODES.MFA_NOT_ENROLLED) await loadUsers();
+    } finally {
+      setBusyId(null);
+      opener?.focus();
+    }
+  }
+
   function chooseProject(id: string) {
     // The previous project's users and seats must not sit under the new project's name,
     // whether the new answer is slow or never arrives: seatsFull is computed from them.
     setData(null);
     setReauthName(null);
+    setMfaResetName(null);
     setActionError(null);
     setLoadError(null);
     setProjectId(id);
@@ -182,6 +208,11 @@ export function Users() {
           )}
           {actionError && <Alert>{actionError}</Alert>}
           {canManage && <ReadOnlyReason />}
+          {mfaResetName && (
+            <p role="status" className="rounded-lg border border-success-700/30 bg-success-50 px-3 py-2.5 text-sm text-success-700">
+              {isolateName(t, 'settings:users.mfaReset.done', mfaResetName)}
+            </p>
+          )}
           {reauthName && (
             <p role="status" className="rounded-lg border border-warning-700/30 bg-warning-50 px-3 py-2.5 text-sm text-warning-700">
               {isolateName(t, 'settings:users.reauthNotice', reauthName)}
@@ -245,6 +276,10 @@ export function Users() {
                         resetOpenerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
                         setResetting(target);
                       }}
+                      onResetMfa={(target) => {
+                        resetOpenerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+                        setResettingMfa(target);
+                      }}
                     />
                   ))}
                 </ul>
@@ -279,6 +314,15 @@ export function Users() {
           confirm={t('settings:users.reset.confirm')}
           onCancel={() => setResetting(null)}
           onConfirm={() => void resetPassword(resetting)}
+        />
+      )}
+      {resettingMfa && (
+        <ConfirmDialog
+          title={t('settings:users.mfaReset.title', { name: resettingMfa.name })}
+          body={t('settings:users.mfaReset.body')}
+          confirm={t('settings:users.mfaReset.confirm')}
+          onCancel={() => setResettingMfa(null)}
+          onConfirm={() => void resetMfa(resettingMfa)}
         />
       )}
       {issued && (
