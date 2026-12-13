@@ -1,5 +1,6 @@
 import { CLIENT_LEVEL } from '@raseed/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readInstall, resetInstallStore, capture } from '../pwa/installStore';
 import { ApiError, apiFetch, withTimeout } from './client';
 
 function mockFetch(status: number, body: unknown, ok = status < 400) {
@@ -143,4 +144,45 @@ describe('withTimeout', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     await settled;
   });
+});
+
+describe('apiFetch and the install prompt (M13-g, T8-b)', () => {
+  const engaged = () => {
+    // Visible needs something to offer; hand it a captured prompt.
+    capture(Object.assign(new Event('beforeinstallprompt'), { prompt: async () => {}, userChoice: new Promise<never>(() => {}) }));
+    return readInstall().visible;
+  };
+  const run = async (path: string, init: RequestInit, status = 200) => {
+    resetInstallStore();
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query }));
+    vi.stubGlobal('fetch', mockFetch(status, {}));
+    await apiFetch(path, init).catch(() => {});
+    return engaged();
+  };
+
+  it.each([
+    ['an item create', '/items', 'POST'],
+    ['an approval', '/edit-requests/abc/approve', 'POST'],
+    ['an update', '/company', 'PATCH'],
+    ['a replace', '/projects/1', 'PUT'],
+    ['a delete', '/assets/1', 'DELETE'],
+  ])('%s engages on a 2xx', async (_name, path, method) => {
+    expect(await run(path, { method })).toBe(true);
+  });
+
+  it('a failed write does not', async () => {
+    expect(await run('/items', { method: 'POST' }, 409)).toBe(false);
+  });
+
+  it('a GET (or no method) does not', async () => {
+    expect(await run('/items', {})).toBe(false);
+    expect(await run('/items', { method: 'GET' })).toBe(false);
+  });
+
+  it.each(['/auth/login', '/auth/refresh', '/auth/logout', '/auth/change-password', '/auth/reset-password', '/sync/commands', '/platform/auth/login'])(
+    'a POST to %s does not',
+    async (path) => {
+      expect(await run(path, { method: 'POST' })).toBe(false);
+    },
+  );
 });

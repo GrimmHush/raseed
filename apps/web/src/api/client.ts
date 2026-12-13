@@ -1,4 +1,5 @@
 import { CLIENT_LEVEL, ERROR_CODES, MIN_CLIENT_HEADER } from '@raseed/shared';
+import { markEngaged } from '../pwa/installStore';
 import { requireUpdate } from '../pwa/updateStore';
 
 // Always the page's own origin. There is deliberately no VITE_API_URL: Vite reads
@@ -106,6 +107,16 @@ function checkClientLevel(response: Response): void {
   }
 }
 
+/**
+ * M13-g (ruling T8-b): any successful write is the engagement the install prompt waits for. Session endpoints are
+ * not a save, nor is the sync, which marks it only when it applied something (OfflineProvider), nor the platform realm.
+ */
+const NOT_A_SAVE = /^\/(auth|sync|platform)(\/|$)/;
+function noteSave(path: string, method: string | undefined): void {
+  if (!/^(POST|PUT|PATCH|DELETE)$/i.test(method ?? 'GET') || NOT_A_SAVE.test(path)) return;
+  markEngaged();
+}
+
 export async function apiFetch<T>(path: string, init: RequestInit = {}, accessToken?: string): Promise<T> {
   let response: Response;
   try {
@@ -128,6 +139,8 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, accessTo
   }
 
   checkClientLevel(response);
+
+  if (response.ok) noteSave(path, init.method);
 
   if (!response.ok) {
     let body: { code?: string; details?: Record<string, unknown> } = {};
