@@ -144,7 +144,7 @@ section 2. `<host>` is `postgres.railway.internal:5432` and `<db>` is `${{Postgr
 | `TRUST_PROXY` | `3` | Measured on Railway (D-077): Railway's edge counts as two hops, plus Caddy. Re-check with section 5 step 4 on every new environment and after any CDN or proxy change. |
 | `DATABASE_URL` | `postgresql://raseed_app:<APP>@<host>/<db>?schema=public&connection_limit=10` | Section 2. `connection_limit` is required in production: it is the ceiling on in-flight requests. |
 | `MIGRATION_DATABASE_URL` | `postgresql://raseed_owner:<OWNER>@<host>/<db>?schema=public` | Section 2. Migrations and the seed only. |
-| `AUTH_DATABASE_URL` | `postgresql://raseed_auth:<AUTH>@<host>/<db>?schema=public&connection_limit=5` | Section 2. Login lookup and signup. |
+| `AUTH_DATABASE_URL` | `postgresql://raseed_auth:<AUTH>@<host>/<db>?schema=public&connection_limit=10` | Section 2. Login lookup and signup, and (M14-i, D-111) the rate-limit store's write on every signed-in tenant request. **Release step for M14:** raise `connection_limit` from 5 to 10. A store failure fails closed (500), deliberately. |
 | `PLATFORM_DATABASE_URL` | `postgresql://raseed_platform:<PLATFORM>@<host>/<db>?schema=public&connection_limit=5` | Section 2. Webhooks and the platform console (D-055). |
 | `JWT_ACCESS_SECRET` | 32+ random characters | `openssl rand -base64 48`. Never a `dev-only…` value: production refuses it. |
 | `JWT_REFRESH_SECRET` | 32+ random characters, different from the access secret | `openssl rand -base64 48` |

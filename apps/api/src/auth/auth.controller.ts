@@ -214,6 +214,8 @@ export class AuthController {
 
   // D-049: a read-only company can still sign out. M8 Task 9: so can a user who must change a password.
   // D-108: refused from another site (403 CSRF_REJECTED), like refresh; clears both cookie names.
+  // M14-i (D-111): never refused by the per-user limit either: signing out must always work.
+  @SkipThrottle(SKIP_TENANT_THROTTLERS)
   @AllowWhenReadOnly()
   @AllowWhenPasswordChangeRequired()
   @Post('logout')

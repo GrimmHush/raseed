@@ -31,8 +31,13 @@ stays unlimited (D-085).
 - **Who is counted.** Only a request with `req.auth` (a signed-in tenant token). Every `@Public` route (sign-in,
   signup, password reset, `/auth/refresh`, health, the payment webhooks, the platform console) is passed untouched;
   refresh, health and the webhooks also carry `@SkipThrottle(SKIP_TENANT_THROTTLERS)` where they are declared.
+  `POST /auth/logout` is signed in but carries the same skip (controller ruling, fix round 1): signing out always works.
+- **Revoked tokens still spend.** The guard runs before `TenantTransactionInterceptor` checks `sessionVersion` and the
+  device, so a token whose session was revoked or replaced still spends its user's bucket until it expires. Accepted:
+  the access token lives at most 15 minutes, and it can only exhaust its own user's budget.
 - **Limits** (env, with defaults; TTLs in seconds; same store and semantics as D-085: the limit is the count that
-  succeeds, every request counts, the N+1th is 429 `RATE_LIMITED` until the window ends):
+  succeeds, every request counts; the N+1th is 429 `RATE_LIMITED`, and the bucket then stays blocked for one full
+  TTL from that refused hit (the throttler's `blockDuration` defaults to the TTL), not merely until the window ends):
 
   | Bucket | Routes | Key | Default |
   |---|---|---|---|
@@ -63,6 +68,11 @@ stays unlimited (D-085).
   renders get longer or instances many.
 
 **Consequences.**
+- **The auth pool now serves every signed-in request.** The store writes through `unsafeCrossTenantAuth`
+  (`raseed_auth`, `AUTH_DATABASE_URL`), which until now served only sign-in and signup. **Owner release step:** raise
+  production's `AUTH_DATABASE_URL` `connection_limit` from 5 to 10 before this release (`docs/DEPLOY-RAILWAY.md`). A
+  throttle-store failure (pool exhausted, database error) fails CLOSED, deliberately: the request answers 500 rather
+  than going on unlimited (the auth buckets share the store, and so the behaviour).
 - Every signed-in request now does one or two extra upserts in `rate_limit_buckets` (one for `user`, one more on a
   `sync`/`import`/`export` route). The M13 load harness (`pnpm --filter @raseed/api test:perf`, concurrency 10, same
   machine) measured p95 before / after: movement save 71 / 73 ms, sync batch of 5 281 / 276 ms, item card 1,867 /
