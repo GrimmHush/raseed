@@ -9,7 +9,7 @@ import {
   type UpdatePlanLineInput,
 } from '@raseed/shared';
 import { z } from 'zod';
-import { Roles } from '../auth/decorators/roles.decorator';
+import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { PlansService } from './plans.service';
 
@@ -22,11 +22,13 @@ export class PlansController {
   constructor(private readonly plans: PlansService) {}
 
   @Get()
+  @AnyTenantRole()
   list(@Query(projectQuery) query: PlanProjectQuery) {
     return this.plans.list(query.projectId);
   }
 
   @Get('vs-actual')
+  @AnyTenantRole()
   vsActual(@Query(projectQuery) query: PlanProjectQuery) {
     return this.plans.vsActual(query.projectId);
   }

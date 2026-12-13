@@ -13,7 +13,7 @@ import {
   type UpdateItemInput,
 } from '@raseed/shared';
 import { z } from 'zod';
-import { Roles } from '../auth/decorators/roles.decorator';
+import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { CategoriesService } from './categories.service';
 import { ItemsService } from './items.service';
@@ -33,6 +33,7 @@ export class CatalogController {
   ) {}
 
   @Get('categories')
+  @AnyTenantRole()
   listCategories() {
     return this.categories.list();
   }
@@ -53,11 +54,13 @@ export class CatalogController {
   }
 
   @Get('items')
+  @AnyTenantRole()
   listItems(@Query(new ZodValidationPipe(itemQuerySchema)) query: ItemQuery) {
     return this.items.list(query);
   }
 
   @Get('items/:id')
+  @AnyTenantRole()
   getItem(@Param('id', idParam) id: string) {
     return this.items.detail(id);
   }

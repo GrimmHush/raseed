@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpStatus, Patch, type PipeTransform } from '@nestjs/common';
 import { ERROR_CODES, Role, updateCompanySchema, type UpdateCompanyInput } from '@raseed/shared';
-import { Roles } from '../auth/decorators/roles.decorator';
+import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
 import { DomainException } from '../common/errors/domain.exception';
 import { CompanyService } from './company.service';
 
@@ -27,6 +27,7 @@ export class CompanyController {
 
   /** Every role: the day settings shape what each of them sees. */
   @Get()
+  @AnyTenantRole()
   get() {
     return this.company.get();
   }

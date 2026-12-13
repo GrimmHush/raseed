@@ -7,6 +7,7 @@ import {
   type StockBalanceQuery,
 } from '@raseed/shared';
 import { z } from 'zod';
+import { AnyTenantRole } from '../auth/decorators/roles.decorator';
 import { SubscriptionExport } from '../billing/subscription-access.decorators';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { PrismaService } from '../prisma/prisma.service';
@@ -37,6 +38,7 @@ export class ItemCardController {
    * ASCII only.
    */
   @Get('items/:itemId/card.pdf')
+  @AnyTenantRole()
   @SubscriptionExport()
   async itemCardPdf(
     @Param('itemId', idParam) itemId: string,
@@ -48,6 +50,7 @@ export class ItemCardController {
   }
 
   @Get('items/:itemId/card')
+  @AnyTenantRole()
   itemCard(
     @Param('itemId', idParam) itemId: string,
     @Query(new ZodValidationPipe(itemCardQuerySchema)) query: ItemCardQuery,
@@ -56,6 +59,7 @@ export class ItemCardController {
   }
 
   @Get('stock/balance')
+  @AnyTenantRole()
   stockBalance(@Query(new ZodValidationPipe(stockBalanceQuerySchema)) query: StockBalanceQuery) {
     return this.card.balance(query);
   }

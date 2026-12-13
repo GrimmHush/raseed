@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { RequestMethod, type INestApplication } from '@nestjs/common';
-import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { GUARDS_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
 import type { RoleValue } from '@raseed/shared';
 import { IS_PUBLIC_KEY } from '../../src/auth/decorators/public.decorator';
@@ -17,6 +17,8 @@ export interface Route {
   access: SubscriptionAccess;
   /** Whether a boolean metadata key (handler over class) is set on this route, e.g. a gate's allow marker. */
   flag: (key: string) => boolean;
+  /** Whether `@UseGuards(guard)` is on this route, on the handler or its class (e.g. `PlatformAuthGuard`). */
+  usesGuard: (guard: abstract new (...args: never[]) => unknown) => boolean;
 }
 
 /**
@@ -42,10 +44,12 @@ export function discoverRoutes(app: INestApplication): Route[] {
       const flag = (key: string) => reflector.getAllAndOverride<boolean | undefined>(key, [handler, type]) === true;
       const roles = reflector.getAllAndOverride<RoleValue[] | undefined>(ROLES_KEY, [handler, type]);
       const access = classifyAccess(method, marksOf(reflector, [handler, type]));
+      const guards: unknown[] = [handler, type].flatMap((t) => (Reflect.getMetadata(GUARDS_METADATA, t) as unknown[] | undefined) ?? []);
+      const usesGuard = (guard: abstract new (...args: never[]) => unknown) => guards.includes(guard);
       for (const prefix of prefixes) {
         for (const p of ([] as string[]).concat(paths)) {
           const path = `/${[prefix, p].filter((s) => s && s !== '/').join('/')}`.replace(/\/+/g, '/');
-          routes.push({ key: `${method} ${path}`, method, path, isPublic: flag(IS_PUBLIC_KEY), roles, access, flag });
+          routes.push({ key: `${method} ${path}`, method, path, isPublic: flag(IS_PUBLIC_KEY), roles, access, flag, usesGuard });
         }
       }
     }
