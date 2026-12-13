@@ -18,6 +18,7 @@ export const updateCompanySchema = z.object({
   timezone: z
     .string()
     .trim()
+    .max(64)
     .refine(isValidTimeZone, { message: 'Unknown timezone' })
     .optional(),
   /** M8 R7: only while the company has no movements (CURRENCY_LOCKED after). */
@@ -72,7 +73,7 @@ const assetFields = {
   unitPrice: decimalString(UNIT_COST_DP),
   totalQty: z.number().int().min(0).max(ASSET_TOTAL_QTY_MAX),
   notes: z.string().trim().max(1000).optional(),
-  serialNumbers: z.array(z.string().trim().min(1)).max(200).optional(),
+  serialNumbers: z.array(z.string().trim().min(1).max(100)).max(200).optional(),
 };
 export const createAssetSchema = z.object(assetFields);
 export type CreateAssetInput = z.infer<typeof createAssetSchema>;
@@ -83,7 +84,7 @@ export type UpdateAssetInput = z.infer<typeof updateAssetSchema>;
 
 export const assignAssetSchema = z
   .object({
-    qty: z.number().int().min(1),
+    qty: z.number().int().min(1).max(ASSET_TOTAL_QTY_MAX),
     projectId: z.string().uuid().optional(),
     personName: z.string().trim().min(1).max(120).optional(),
     issuedAt: occurredAt,
