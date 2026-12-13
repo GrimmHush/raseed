@@ -28,7 +28,7 @@ also the generic fallbacks (`auth/formErrors.ts`, `api/client.ts`) for the codes
 | `CONTACT_REQUIRED` | Enter an email address or a phone number. | أدخل بريداً إلكترونياً أو رقم هاتف. | (text only) |
 | `EMAIL_REQUIRED` | Enter an email address. | أدخل بريداً إلكترونياً. | (text only) |
 | `PASSWORD_CHANGE_REQUIRED` | Change your temporary password first. | غيّر كلمة المرور المؤقتة أولاً. | `auth/AuthProvider.tsx`, `offline/sync.ts` |
-| `WRONG_CURRENT_PASSWORD` | The current password is wrong. | كلمة المرور الحالية غير صحيحة. | `routes/ChangePassword.tsx` |
+| `WRONG_CURRENT_PASSWORD` | The current password is wrong. | كلمة المرور الحالية غير صحيحة. | `components/MfaSettings.tsx`, `routes/ChangePassword.tsx` |
 | `CANNOT_RESET_OWN_PASSWORD` | You cannot reset your own password. Change it from your account instead. | لا يمكنك إعادة تعيين كلمة مرورك. غيّرها من حسابك. | (text only) |
 | `RESET_LINK_INVALID` | This link has expired or was already used. Ask for a new one. | انتهت صلاحية هذا الرابط أو سبق استخدامه. اطلب رابطًا جديدًا. | `routes/ResetPassword.tsx` |
 | `PLAN_PROJECT_LIMIT` | Your plan does not allow more projects. Upgrade to add another. | خطتك لا تسمح بمزيد من المشاريع. قم بالترقية لإضافة مشروع آخر. | `routes/Projects.tsx` |
@@ -104,17 +104,17 @@ also the generic fallbacks (`auth/formErrors.ts`, `api/client.ts`) for the codes
 | `BILLING_ACTION_UNAVAILABLE` | This billing action is not available for your subscription right now. Refresh the billing page. | هذا الإجراء غير متاح لاشتراكك حالياً. حدّث صفحة الفوترة. | (text only) |
 | `PAYMENT_REQUEST_DECLINED` | The payment could not be started. Check the phone number, or try another payment method. | تعذّر بدء الدفع. تحقق من رقم الهاتف أو جرّب طريقة دفع أخرى. | (text only) |
 | `SETUP_FEE_ALREADY_RECORDED` | A setup fee with this reference is already recorded for this company. | رسوم إعداد بهذا المرجع مسجّلة بالفعل لهذه الشركة. | (text only) |
-| `MFA_INVALID_CODE` | The code is not correct, or it has already been used. Try the current code. | الرمز غير صحيح أو سبق استخدامه. جرّب الرمز الحالي. | `platform/PlatformMfa.tsx` |
-| `MFA_TOKEN_INVALID` | This sign-in step has expired. Sign in with your password again. | انتهت صلاحية خطوة الدخول هذه. سجّل الدخول بكلمة المرور مرة أخرى. | `platform/PlatformMfa.tsx` |
+| `MFA_INVALID_CODE` | The code is not correct, or it has already been used. Try the current code. | الرمز غير صحيح أو سبق استخدامه. جرّب الرمز الحالي. | `components/MfaParts.tsx` |
+| `MFA_TOKEN_INVALID` | This sign-in step has expired. Sign in with your password again. | انتهت صلاحية خطوة الدخول هذه. سجّل الدخول بكلمة المرور مرة أخرى. | `components/MfaParts.tsx` |
 | `PASSWORD_BREACHED` | This password has appeared in a known data breach. Choose a different one. | ظهرت كلمة المرور هذه في تسريب بيانات معروف. اختر كلمة مرور أخرى. | (text only) |
 | `DISPOSABLE_EMAIL` | Temporary email addresses can't be used. Enter an email you will keep. | لا يمكن استخدام بريد إلكتروني مؤقت. أدخل بريداً دائماً. | `routes/Signup.tsx` |
 | `VERIFICATION_TOKEN_INVALID` | This verification link has expired or was already used. Ask for a new one. | انتهت صلاحية رابط التحقق هذا أو سبق استخدامه. اطلب رابطًا جديدًا. | `routes/VerifyEmail.tsx` |
 | `ALREADY_VERIFIED` | Your email is already verified. | تم التحقق من بريدك الإلكتروني بالفعل. | `components/VerificationBanner.tsx` |
 | `EMAIL_NOT_SET` | Your account has no email address to verify. | لا يوجد في حسابك بريد إلكتروني للتحقق منه. | `components/VerificationBanner.tsx` |
 | `CSRF_REJECTED` | This request came from another site and was refused. Open the app from its own address and try again. | رُفض هذا الطلب لأنه جاء من موقع آخر. افتح التطبيق من عنوانه الخاص وحاول مرة أخرى. | (text only) |
-| `MFA_REQUIRED` | Enter the code from your authenticator app to finish signing in. | أدخل الرمز من تطبيق المصادقة لإكمال تسجيل الدخول. | (text only) |
-| `MFA_NOT_ENROLLED` | Two-step sign-in is not set up for this account. | التحقق بخطوتين غير مُعدّ لهذا الحساب. | (text only) |
-| `MFA_ALREADY_ENROLLED` | Two-step sign-in is already on. Turn it off first to set up a new authenticator. | التحقق بخطوتين مفعّل بالفعل. أوقفه أولًا لإعداد تطبيق مصادقة جديد. | (text only) |
+| `MFA_REQUIRED` | Enter the code from your authenticator app to finish signing in. | أدخل الرمز من تطبيق المصادقة لإكمال تسجيل الدخول. | `routes/Login.tsx` |
+| `MFA_NOT_ENROLLED` | Two-step sign-in is not set up for this account. | التحقق بخطوتين غير مُعدّ لهذا الحساب. | `components/MfaSettings.tsx`, `routes/Users.tsx` |
+| `MFA_ALREADY_ENROLLED` | Two-step sign-in is already on. Turn it off first to set up a new authenticator. | التحقق بخطوتين مفعّل بالفعل. أوقفه أولًا لإعداد تطبيق مصادقة جديد. | `components/MfaSettings.tsx` |
 | `CANNOT_RESET_OWN_MFA` | You cannot reset your own two-step sign-in. Turn it off from your account instead. | لا يمكنك إعادة تعيين التحقق بخطوتين لحسابك. أوقفه من حسابك بدلًا من ذلك. | (text only) |
 
 ## Client-side keys
