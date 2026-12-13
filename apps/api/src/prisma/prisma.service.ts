@@ -8,6 +8,16 @@ import { applyTenantExtension, type TenantDb } from '../tenancy/tenant.extension
 /** The request transaction's timeout unless a route sets its own (D-039, @TenantTransactionTimeout). */
 export const DEFAULT_TX_TIMEOUT_MS = 15_000;
 
+/**
+ * The Postgres `statement_timeout` value for a transaction of `timeoutMs` (M13-a), for example `'15000ms'`.
+ * The server cancels a statement that outlives its transaction instead of leaving it running after the
+ * client gave up; the role-level `ALTER ROLE ... SET statement_timeout` is only the backstop for code that
+ * does not come through `runInTenant`.
+ */
+export function statementTimeoutFor(timeoutMs: number): string {
+  return `${Math.ceil(timeoutMs)}ms`;
+}
+
 @Injectable()
 export class PrismaService implements OnModuleInit, OnModuleDestroy {
   /** Unscoped app-role client. RLS still applies, so it sees nothing tenant-scoped outside a context. */
@@ -252,13 +262,17 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     // Extend first, then open the transaction on the extended client, so every
     // model call made through `tx` carries the tenancy rewrite.
     const scoped = applyTenantExtension(this.raw, partial.companyId);
+    const timeoutMs = opts?.timeoutMs ?? DEFAULT_TX_TIMEOUT_MS;
     return scoped.$transaction(
       async (tx) => {
         await tx.$executeRaw`SELECT set_config('app.current_company_id', ${partial.companyId}, true)`;
+        // Transaction-local (is_local = true), like the tenant id: it ends with the transaction and never
+        // leaks to the next one on this pooled connection.
+        await tx.$executeRaw`SELECT set_config('statement_timeout', ${statementTimeoutFor(timeoutMs)}, true)`;
         const db = tx as TenantDb;
         return tenantStorage.run({ ...partial, db }, () => fn(db));
       },
-      { maxWait: 5_000, timeout: opts?.timeoutMs ?? DEFAULT_TX_TIMEOUT_MS },
+      { maxWait: 5_000, timeout: timeoutMs },
     );
   }
 }

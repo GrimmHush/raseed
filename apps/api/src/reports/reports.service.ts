@@ -596,12 +596,17 @@ export class ReportsService {
    * and element (blank first) and the plan line id: the order of the plan screen.
    */
   private async planVsActual(ctx: Ctx) {
-    const projects = ctx.scope
-      ? [{ id: ctx.scope, name: ctx.filters.projectName ?? '' }]
-      : await this.prisma.db.project.findMany({ select: { id: true, name: true } });
-    const found: { name: string; projectId: string; row: Awaited<ReturnType<PlansService['vsActual']>>['rows'][number] }[] = [];
-    for (const p of projects) {
-      for (const row of (await this.plans.vsActual(p.id)).rows) found.push({ name: p.name, projectId: p.id, row });
+    type VsRow = Awaited<ReturnType<PlansService['vsActual']>>['rows'][number];
+    const found: { name: string; projectId: string; row: VsRow }[] = [];
+    if (ctx.scope) {
+      const name = ctx.filters.projectName ?? '';
+      for (const row of (await this.plans.vsActual(ctx.scope)).rows) found.push({ name, projectId: ctx.scope, row });
+    } else {
+      // Two queries for the whole company, not one per project (M13).
+      const names = new Map((await this.prisma.db.project.findMany({ select: { id: true, name: true } })).map((p) => [p.id, p.name]));
+      for (const { projectId, ...row } of await this.plans.vsActualAllProjects()) {
+        found.push({ name: names.get(projectId) ?? '', projectId, row });
+      }
     }
     found.sort(
       (a, b) =>

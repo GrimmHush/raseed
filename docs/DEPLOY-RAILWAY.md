@@ -77,6 +77,24 @@ psql "$DATABASE_PUBLIC_URL" -v ON_ERROR_STOP=1 \
   (on Git Bash set `MSYS_NO_PATHCONV=1`).
 - **Idempotent:** a second run changes nothing. A role that exists keeps its password; rotate one with
   `ALTER ROLE raseed_app WITH PASSWORD '…'` and then update the matching URL in section 3.
+- **Timeout backstops (M13-a).** `provision-roles.sql` also sets, per role, `statement_timeout`
+  (`raseed_app` 30s, `raseed_auth` 10s, `raseed_platform` 120s) and `idle_in_transaction_session_timeout = '60s'`
+  (all three), so a re-run of it is the way to apply them. The app additionally sets a transaction-local
+  `statement_timeout` equal to each transaction's own timeout, which overrides the role value. On an
+  already-provisioned production database, run once as the Postgres superuser (no password needed, no lock_timeout):
+
+  ```sql
+  ALTER ROLE raseed_app SET statement_timeout = '30s';
+  ALTER ROLE raseed_auth SET statement_timeout = '10s';
+  ALTER ROLE raseed_platform SET statement_timeout = '120s';
+  ALTER ROLE raseed_app SET idle_in_transaction_session_timeout = '60s';
+  ALTER ROLE raseed_auth SET idle_in_transaction_session_timeout = '60s';
+  ALTER ROLE raseed_platform SET idle_in_transaction_session_timeout = '60s';
+  -- Optional: log statements slower than 500 ms (replace the name with the app database, `railway` on Railway).
+  ALTER DATABASE railway SET log_min_duration_statement = '500ms';
+  ```
+
+  Role settings apply to NEW sessions: restart the api service (or wait for the pool to recycle) afterwards.
 - **No hand grants:** the migrations grant table privileges. Do not grant `raseed_auth` or
   `raseed_platform` anything by hand; the m6 migration checks that `raseed_platform` holds nothing more
   than it grants.
