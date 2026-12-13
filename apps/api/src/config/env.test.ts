@@ -35,6 +35,15 @@ describe('parseEnv', () => {
     expect(env.AUTH_VERIFY_RATE_TTL).toBe(60);
   });
 
+  it('defaults the per-user and per-company limits to M14-i (D-111)', () => {
+    const env = parseEnv(base);
+    expect([env.USER_RATE_LIMIT, env.USER_RATE_TTL]).toEqual([600, 60]);
+    expect([env.SYNC_RATE_LIMIT, env.SYNC_RATE_TTL]).toEqual([60, 60]);
+    expect([env.IMPORT_RATE_LIMIT, env.IMPORT_RATE_TTL]).toEqual([20, 600]);
+    expect([env.EXPORT_RATE_LIMIT, env.EXPORT_RATE_TTL]).toEqual([30, 60]);
+    expect(() => parseEnv({ ...base, EXPORT_RATE_LIMIT: '0' })).toThrow(/EXPORT_RATE_LIMIT/);
+  });
+
   it('reads the auth rate limits from the environment', () => {
     const env = parseEnv({ ...base, AUTH_LOGIN_RATE_LIMIT: '3', AUTH_SIGNUP_RATE_TTL: '30' });
     expect(env.AUTH_LOGIN_RATE_LIMIT).toBe(3);

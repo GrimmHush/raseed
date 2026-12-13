@@ -7,6 +7,73 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-111 — Per-user and per-company rate limits on signed-in routes, and one PDF render per company; rendering stays in the request (M14)
+
+**Date:** 2026-12-14
+**Status:** Decided (controller ruling M14-i). Built on `m14-checklists-08-10` (Task 9, audit-10 items 10, 24 and 26).
+Amends D-033 (the PDF semaphore) and extends D-008/D-085 (the per-IP auth buckets, unchanged).
+
+**Context.** Only the pre-authentication routes were limited (per IP, D-008, D-085) plus the per-account sign-in lock
+(D-086). A signed-in user, or a script with a stolen token, could call any route, sync, import or export without limit,
+and one company printing PDFs could hold both Chromium slots, so every other company got 503 `EXPORT_FAILED` after the
+20 s queue wait. The audit's design traps: a global `ThrottlerGuard` would put every route under the login bucket
+(every route under that guard is counted by every named throttler it does not skip); routes already under
+`ThrottlerGuard` must not be counted twice by the same bucket; a per-user key needs `req.auth` first; `/auth/refresh`
+stays unlimited (D-085).
+
+**Decision.**
+- **A second guard class, its own buckets.** `UserThrottlerGuard` (`src/common/user-throttler.guard.ts`) extends
+  `ThrottlerGuard` with its own throttler list (`src/common/throttle/tenant-throttle.ts`), not the module's. The
+  route-level `ThrottlerGuard` on the auth routes still reads only login, signup, public and verify; the new guard
+  reads only `user`, `sync`, `import` and `export`. It is an `APP_GUARD` built by a factory (the parent's constructor
+  injects the module's options), registered right after `JwtAuthGuard` and before `RolesGuard`, so `req.auth` is set
+  and a refused (403) call is counted too.
+- **Who is counted.** Only a request with `req.auth` (a signed-in tenant token). Every `@Public` route (sign-in,
+  signup, password reset, `/auth/refresh`, health, the payment webhooks, the platform console) is passed untouched;
+  refresh, health and the webhooks also carry `@SkipThrottle(SKIP_TENANT_THROTTLERS)` where they are declared.
+- **Limits** (env, with defaults; TTLs in seconds; same store and semantics as D-085: the limit is the count that
+  succeeds, every request counts, the N+1th is 429 `RATE_LIMITED` until the window ends):
+
+  | Bucket | Routes | Key | Default |
+  |---|---|---|---|
+  | `user` (`USER_RATE_*`) | every signed-in tenant route | user id (`auth.sub`) | 600 / 60 s |
+  | `sync` (`SYNC_RATE_*`) | `/sync/*` | user id | 60 / 60 s |
+  | `import` (`IMPORT_RATE_*`) | `POST /imports`, `POST /imports/:id/commit` | user id | 20 / 600 s |
+  | `export` (`EXPORT_RATE_*`) | every `.pdf` and `.xlsx` download (reports, item card, import template and issues) | company id (`auth.cid`) | 30 / 60 s |
+
+  `sync`, `import` and `export` are opt-in per route (`@TenantRateLimit(...)`); an e2e inventory fails if a tenant
+  `.pdf`/`.xlsx` route, a `/sync/*` route or the import upload/commit is not on its bucket, or another route is.
+- **Keys, never the IP.** The bucket key is the bucket name and the user (or company) id, not the route: `user` is one
+  budget across every route, and a company's PDF and Excel downloads share one `export` budget. The IP is never part
+  of it: a site office's phones share one NAT address, and two users behind it have two buckets.
+- **Counted by two buckets on purpose.** `/me/mfa/*` and `POST /auth/change-password` are signed-in routes already on
+  the per-IP `login` bucket; they are counted there and in `user`. Two different buckets, so nothing is counted twice
+  by one bucket.
+- **Sync clients.** A 429 refuses the batch as a whole and the web client keeps it queued, unnarrowed, and retries
+  later (`apps/web/src/offline/sync.ts` treats 408 and 429 as transient), so the limit loses no offline work.
+- **One PDF render per company.** `BrowserPool` keeps its 2 slots and gives any one company at most 1
+  (`PdfLimits.perCompany()`). A company's second render **waits** for its own slot, bounded by the existing queue wait
+  (20 s, then 503 `EXPORT_FAILED`); a freed slot goes to the longest waiter whose company is not already rendering, so
+  another company is never stuck behind it. `PdfRenderer.prepare` captures the company id inside the request's tenant
+  context (the render itself runs after the commit, outside it).
+- **Rendering stays in the request, not a job queue.** Checklist 10 item 10 asks for a job queue. At this scale the
+  in-request render is kept: inputs are bounded (`REPORT_MAX_ROWS`), the render runs after the commit and holds no DB
+  connection (D-033), each render has a 20 s budget and a wedged Chromium is killed, and the per-company slot plus the
+  `export` bucket stop one tenant from starving the others. A background queue (and a download link) is deferred until
+  renders get longer or instances many.
+
+**Consequences.**
+- Every signed-in request now does one or two extra upserts in `rate_limit_buckets` (one for `user`, one more on a
+  `sync`/`import`/`export` route). The M13 load harness (`pnpm --filter @raseed/api test:perf`, concurrency 10, same
+  machine) measured p95 before / after: movement save 71 / 73 ms, sync batch of 5 281 / 276 ms, item card 1,867 /
+  1,850 ms, dashboard 481 / 378 ms: within run-to-run noise.
+- Too tight for a heavy user is an env change (no deploy of code). The test suites raise every limit
+  (`apps/api/test/setup-env.ts`, `playwright.config.ts`, `.env.test.example`) with the guard still running;
+  `test/tenant-throttle.e2e-spec.ts` lowers them per case and proves each 429.
+- The response carries `X-RateLimit-*-user` (and `-sync`/`-import`/`-export`) headers, as the auth buckets do.
+
+---
+
 ## D-110 — Tenant users may turn on two-step sign-in (TOTP), with recovery codes, a MANAGEMENT reset and an operator CLI (M14)
 
 **Date:** 2026-12-14

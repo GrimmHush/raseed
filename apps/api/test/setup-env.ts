@@ -37,6 +37,20 @@ process.env.AUTH_SIGNUP_RATE_TTL ??= '60';
 process.env.AUTH_VERIFY_RATE_LIMIT ??= '200';
 process.env.AUTH_VERIFY_RATE_TTL ??= '60';
 
+// ---- Per-user and per-company limits (M14-i, docs/DECISIONS.md D-111) ----
+// RAISED the same way: UserThrottlerGuard still runs on every signed-in request and still writes its
+// bucket rows; only the ceiling is above what any suite does (the role matrix and the generated tenancy
+// spec make thousands of signed-in calls as a handful of users). tenant-throttle.e2e-spec.ts lowers them
+// per test and proves each 429.
+process.env.USER_RATE_LIMIT ??= '100000';
+process.env.USER_RATE_TTL ??= '60';
+process.env.SYNC_RATE_LIMIT ??= '100000';
+process.env.SYNC_RATE_TTL ??= '60';
+process.env.IMPORT_RATE_LIMIT ??= '100000';
+process.env.IMPORT_RATE_TTL ??= '60';
+process.env.EXPORT_RATE_LIMIT ??= '100000';
+process.env.EXPORT_RATE_TTL ??= '60';
+
 // ---- Payments (docs/DECISIONS.md D-052) ----
 // The suite runs against the fake provider, whose webhooks are HMAC-SHA256 signed with this
 // secret. A spec that needs another provider (or none) changes PAYMENT_PROVIDER, calls

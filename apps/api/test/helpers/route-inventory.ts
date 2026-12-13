@@ -19,6 +19,8 @@ export interface Route {
   access: SubscriptionAccess;
   /** Whether a boolean metadata key (handler over class) is set on this route, e.g. a gate's allow marker. */
   flag: (key: string) => boolean;
+  /** A metadata value (handler over class), e.g. `@TenantRateLimit`'s bucket list. */
+  meta: <T>(key: string) => T | undefined;
   /** Whether `@UseGuards(guard)` is on this route, on the handler or its class (e.g. `PlatformAuthGuard`). */
   usesGuard: (guard: abstract new (...args: never[]) => unknown) => boolean;
   /**
@@ -68,6 +70,7 @@ export function discoverRoutes(app: INestApplication): Route[] {
       if (paths === undefined || methodId === undefined) continue;
       const method = RequestMethod[methodId];
       const flag = (key: string) => reflector.getAllAndOverride<boolean | undefined>(key, [handler, type]) === true;
+      const meta = <T>(key: string) => reflector.getAllAndOverride<T | undefined>(key, [handler, type]);
       const roles = reflector.getAllAndOverride<RoleValue[] | undefined>(ROLES_KEY, [handler, type]);
       const access = classifyAccess(method, marksOf(reflector, [handler, type]));
       const guards: unknown[] = [handler, type].flatMap((t) => (Reflect.getMetadata(GUARDS_METADATA, t) as unknown[] | undefined) ?? []);
@@ -77,7 +80,7 @@ export function discoverRoutes(app: INestApplication): Route[] {
       for (const prefix of prefixes) {
         for (const p of ([] as string[]).concat(paths)) {
           const path = `/${[prefix, p].filter((s) => s && s !== '/').join('/')}`.replace(/\/+/g, '/');
-          routes.push({ key: `${method} ${path}`, method, path, isPublic: flag(IS_PUBLIC_KEY), roles, access, flag, usesGuard, body, inputs });
+          routes.push({ key: `${method} ${path}`, method, path, isPublic: flag(IS_PUBLIC_KEY), roles, access, flag, meta, usesGuard, body, inputs });
         }
       }
     }

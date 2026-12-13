@@ -3,6 +3,7 @@ import type { Request } from 'express';
 import { ERROR_CODES, SYNC_BATCH_MAX, syncBatchSchema, type SyncReference, type SyncResponse } from '@raseed/shared';
 import { AnyTenantRole } from '../auth/decorators/roles.decorator';
 import { DomainException } from '../common/errors/domain.exception';
+import { SYNC_THROTTLER, TenantRateLimit } from '../common/throttle/tenant-throttle';
 import { ReadOnlyCheckedPerCommand } from '../billing/subscription-access.decorators';
 import { ManualTenantTransaction } from '../tenancy/transaction-timeout.decorator';
 import { SyncReferenceService } from './sync-reference.service';
@@ -12,8 +13,12 @@ import { SyncService } from './sync.service';
  * Offline sync (D-044). `@AnyTenantRole()`: every tenant role is admitted, and each command is held to
  * its own online endpoint's roles, so a refusal is a per-command FORBIDDEN the client shows as a
  * sync issue, never a refused batch that would leave the whole queue stuck.
+ *
+ * M14-i (D-111): both routes are on the per-user `sync` bucket. A 429 refuses the batch whole, and the
+ * client keeps it queued and tries again later (apps/web/src/offline/sync.ts), so nothing is lost.
  */
 @Controller('sync')
+@TenantRateLimit(SYNC_THROTTLER)
 export class SyncController {
   constructor(
     private readonly sync: SyncService,

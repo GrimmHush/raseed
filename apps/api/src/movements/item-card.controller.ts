@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { AnyTenantRole } from '../auth/decorators/roles.decorator';
 import { SubscriptionExport } from '../billing/subscription-access.decorators';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { EXPORT_THROTTLER, TenantRateLimit } from '../common/throttle/tenant-throttle';
 import { PrismaService } from '../prisma/prisma.service';
 import { callerLocale } from '../reports/caller-locale';
 import type { DeferredFile } from '../reports/pdf/after-commit';
@@ -40,6 +41,7 @@ export class ItemCardController {
   @Get('items/:itemId/card.pdf')
   @AnyTenantRole()
   @SubscriptionExport()
+  @TenantRateLimit(EXPORT_THROTTLER)
   async itemCardPdf(
     @Param('itemId', idParam) itemId: string,
     @Query(new ZodValidationPipe(itemCardQuerySchema)) query: ItemCardQuery,

@@ -59,6 +59,7 @@ const planted = (overrides: Partial<Route> = {}): Route => ({
   roles: undefined,
   access: 'read',
   flag: () => false,
+  meta: () => undefined,
   usesGuard: () => false,
   inputs: [],
   ...overrides,

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { CurrencyValue } from '@raseed/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { currentTenant } from '../tenancy/tenant-context';
 import { BrowserPool } from './pdf/browser-pool';
 import { DeferredFile } from './pdf/after-commit';
 import { isLandscape, renderReportHtml, type PrintableReport } from './pdf/report.template';
@@ -21,7 +22,9 @@ export class PdfRenderer {
     const company = await this.prisma.db.company.findFirstOrThrow({ select: { name: true, timezone: true, currency: true } });
     const html = renderReportHtml(report, { companyName: company.name, timezone: company.timezone, currency: company.currency as CurrencyValue });
     const landscape = isLandscape(report);
-    return new DeferredFile(() => this.pool.render(html, { landscape }), {
+    // Read now: the render runs after the commit, outside the tenant context (M14-i, the per-company PDF slot).
+    const { companyId } = currentTenant();
+    return new DeferredFile(() => this.pool.render(html, { landscape, companyId }), {
       'Content-Type': 'application/pdf',
       'Content-Disposition': `attachment; filename="${filename}"`,
       'Cache-Control': 'no-store',
