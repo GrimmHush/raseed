@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { RequestMethod, type INestApplication } from '@nestjs/common';
-import { GUARDS_METADATA, METHOD_METADATA, PATH_METADATA, ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
+import { GUARDS_METADATA, METHOD_METADATA, PATH_METADATA, PIPES_METADATA, ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
 import { RouteParamtypes } from '@nestjs/common/enums/route-paramtypes.enum';
 import { DiscoveryService, MetadataScanner, Reflector } from '@nestjs/core';
 import type { RoleValue } from '@raseed/shared';
@@ -26,7 +26,26 @@ export interface Route {
    * subclass), read from the pipe; undefined when the body is parsed some other way (a custom pipe, or by hand).
    */
   body?: { schema?: unknown };
+  /**
+   * Every client-supplied argument the handler takes (`@Body`, `@RawBody`, `@Query`, `@Param`), and whether a
+   * `ZodValidationPipe` (or a subclass) checks it: on the argument itself, or by `@UsePipes` on the handler or class.
+   */
+  inputs: RouteInput[];
 }
+
+export interface RouteInput {
+  kind: 'BODY' | 'RAW_BODY' | 'QUERY' | 'PARAM';
+  /** The key the decorator names (`@Param('id')`), absent for the whole object. */
+  name?: string;
+  validated: boolean;
+}
+
+const INPUT_KINDS: Partial<Record<RouteParamtypes, RouteInput['kind']>> = {
+  [RouteParamtypes.BODY]: 'BODY',
+  [RouteParamtypes.RAW_BODY]: 'RAW_BODY',
+  [RouteParamtypes.QUERY]: 'QUERY',
+  [RouteParamtypes.PARAM]: 'PARAM',
+};
 
 /**
  * Every controller route, read from Nest's own metadata: a new route is in this list without anyone adding it.
@@ -54,10 +73,11 @@ export function discoverRoutes(app: INestApplication): Route[] {
       const guards: unknown[] = [handler, type].flatMap((t) => (Reflect.getMetadata(GUARDS_METADATA, t) as unknown[] | undefined) ?? []);
       const usesGuard = (guard: abstract new (...args: never[]) => unknown) => guards.includes(guard);
       const body = bodyOf(type, name);
+      const inputs = inputsOf(type, name, handler);
       for (const prefix of prefixes) {
         for (const p of ([] as string[]).concat(paths)) {
           const path = `/${[prefix, p].filter((s) => s && s !== '/').join('/')}`.replace(/\/+/g, '/');
-          routes.push({ key: `${method} ${path}`, method, path, isPublic: flag(IS_PUBLIC_KEY), roles, access, flag, usesGuard, body });
+          routes.push({ key: `${method} ${path}`, method, path, isPublic: flag(IS_PUBLIC_KEY), roles, access, flag, usesGuard, body, inputs });
         }
       }
     }
@@ -73,6 +93,25 @@ function bodyOf(type: object, name: string): Route['body'] {
   if (!entry) return undefined;
   const pipe = (entry[1].pipes ?? []).find((p): p is ZodValidationPipe<unknown> => p instanceof ZodValidationPipe);
   return { schema: pipe ? (pipe as unknown as { schema: unknown }).schema : undefined };
+}
+
+const isZodPipe = (pipe: unknown): boolean => pipe instanceof ZodValidationPipe;
+
+/** The handler's client-supplied arguments, each with whether a zod pipe validates it (see `Route.inputs`). */
+function inputsOf(type: object, name: string, handler: object): RouteInput[] {
+  const args = (Reflect.getMetadata(ROUTE_ARGS_METADATA, type, name) ?? {}) as Record<string, { data?: unknown; pipes?: unknown[] }>;
+  // `@UsePipes` runs on every argument (ZodValidationPipe passes only `custom` ones through).
+  const methodPipes = [handler, type].flatMap((t) => (Reflect.getMetadata(PIPES_METADATA, t) as unknown[] | undefined) ?? []);
+  const byMethod = methodPipes.some(isZodPipe);
+  const inputs: RouteInput[] = [];
+  for (const [key, arg] of Object.entries(args)) {
+    // Built-in decorators are keyed `<RouteParamtypes>:<index>`; custom ones carry a non-numeric prefix.
+    const kind = INPUT_KINDS[Number(key.split(':')[0]) as RouteParamtypes];
+    if (!kind) continue;
+    const validated = byMethod || (arg.pipes ?? []).some(isZodPipe);
+    inputs.push({ kind, ...(typeof arg.data === 'string' ? { name: arg.data } : {}), validated });
+  }
+  return inputs;
 }
 
 /** The `:param` names in a route path, in order. */
