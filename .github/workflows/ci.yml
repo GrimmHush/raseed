@@ -43,7 +43,9 @@ jobs:
       # docs/ERROR-CODES.md is generated (scripts/error-code-table.mjs); this fails when it is stale.
       - run: pnpm docs:errors:test
       - run: pnpm test:e2e:guard
-      - run: pnpm -r test
+      # One package's suite at a time, as the root `pnpm test` (final review I2): jest and vitest side by side each
+      # take every core, and async tests starve past their timeout.
+      - run: pnpm -r --workspace-concurrency=1 test
       # The web build scripts' node tests (M12 bundle budget); the root `pnpm test` runs them too.
       - run: pnpm --filter @raseed/web test:scripts
 

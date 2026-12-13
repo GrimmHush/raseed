@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthProvider } from '../auth/AuthProvider';
+import { AuthProvider, PING_CONFIRM_MS } from '../auth/AuthProvider';
 import { recentItems } from '../components/recentItems';
 import { initI18n, setLocale } from '../i18n';
 import { OfflineProvider } from '../offline/OfflineProvider';
@@ -89,7 +89,7 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
     await setLocale('en');
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
   });
-  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
   it('offline, the price label takes the currency from the cached reference (the snapshot predates the setting)', async () => {
     await setLocale('ar');
@@ -347,8 +347,11 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
     });
 
     it('with no server (the ping fails too), a resubmit queues under the client id the first POST carried', async () => {
+      // Final review I2: the 3 s between the pings on a test clock, not a real wait. Time still flows (the store and
+      // React settle on it); only the confirmation wait is jumped.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
       const mock = openOnline({ '/movements/issue': unreachable, '/sync/commands': unreachable, '/health/live': unreachable });
-      const u = userEvent.setup();
+      const u = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
       await u.click(await screen.findByRole('radio', { name: 'Issue' }));
       await pick(u, 'ce');
       setQty('4');
@@ -357,7 +360,9 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
       await submit(u);
       await waitFor(() => expect(broken).toHaveBeenCalled());
       // M13-h, fix round 1: two failed pings about 3 s apart put the app in offline mode before the second tap.
-      await waitFor(() => expect(callsTo(mock, '/health/live')).toHaveLength(2), { timeout: 6000 });
+      await waitFor(() => expect(callsTo(mock, '/health/live')).toHaveLength(1));
+      await act(async () => { await vi.advanceTimersByTimeAsync(PING_CONFIRM_MS); });
+      await waitFor(() => expect(callsTo(mock, '/health/live')).toHaveLength(2));
       await waitFor(() => expect(screen.getByRole('button', { name: 'Record movement' })).not.toBeDisabled());
       expect(await listMine('u')).toHaveLength(0);
 
@@ -371,7 +376,7 @@ describe('MovementEntry offline (D-046, Task 5)', () => {
       const mine = await listMine('u');
       expect(mine).toHaveLength(1);
       expect(mine[0]!.id).toBe(first);
-    }, 15_000);
+    });
 
     it('an edit between the two submits gives the entry a new client id', async () => {
       const mock = openOnline({ '/movements/issue': reply(422, { code: 'VALIDATION_FAILED', fields: [{ path: 'qty', code: 'too_big' }] }) });

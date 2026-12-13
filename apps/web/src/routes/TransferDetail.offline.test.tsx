@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthProvider } from '../auth/AuthProvider';
+import { AuthProvider, PING_CONFIRM_MS } from '../auth/AuthProvider';
 import { initI18n, setLocale } from '../i18n';
 import { OfflineProvider } from '../offline/OfflineProvider';
 import { db } from '../offline/db';
@@ -51,7 +51,7 @@ describe('TransferDetail offline (D-046, Task 5)', () => {
     await setLocale('en');
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
   });
-  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
   it('opens an incoming transfer from the cache and queues TRANSFER_RECEIVE with the lines', async () => {
     await seedReference();
@@ -218,6 +218,9 @@ describe('TransferDetail offline (D-046, Task 5)', () => {
   // M13-h: the same flows when the server is really gone (the ping fails too): the app goes into offline mode
   // between the two taps, and the invariants still hold.
   it('with no server (the ping fails too), a resubmit queues under the client id the first POST carried', async () => {
+    // Final review I2: the 3 s between the pings on a test clock, not a real wait. Time still flows (the store and
+    // React settle on it); only the confirmation wait is jumped.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
     const { mock } = render_({
       '/auth/refresh': sessionReply('STOREKEEPER'),
       '/sync/reference': reply(200, referenceData()),
@@ -226,14 +229,16 @@ describe('TransferDetail offline (D-046, Task 5)', () => {
       [`/transfers/${T1}`]: reply(200, incoming),
       [`/transfers/${T1}/receive`]: unreachable,
     });
-    const u = userEvent.setup();
+    const u = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
     await screen.findByLabelText(/Cement/);
     serverGoesAway();
     const broken = vi.spyOn(db.outbox, 'put').mockRejectedValueOnce(new Error('QuotaExceededError'));
     await u.click(screen.getByRole('button', { name: 'Confirm receipt' }));
     await waitFor(() => expect(broken).toHaveBeenCalled());
-    // M13-h, fix round 1: two failed pings about 3 s apart before offline mode (real timers here).
-    await waitFor(() => expect(callsTo(mock, '/health/live')).toHaveLength(2), { timeout: 6000 });
+    // M13-h, fix round 1: two failed pings about 3 s apart before offline mode.
+    await waitFor(() => expect(callsTo(mock, '/health/live')).toHaveLength(1));
+    await act(async () => { await vi.advanceTimersByTimeAsync(PING_CONFIRM_MS); });
+    await waitFor(() => expect(callsTo(mock, '/health/live')).toHaveLength(2));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm receipt' })).not.toBeDisabled());
     await u.click(screen.getByRole('button', { name: 'Confirm receipt' }));
     expect(await screen.findByText(QUEUED)).toBeInTheDocument();
@@ -247,7 +252,7 @@ describe('TransferDetail offline (D-046, Task 5)', () => {
     const mine = await listMine('u');
     expect(mine).toHaveLength(1);
     expect(mine[0]!.id).toBe(first);
-  }, 15_000);
+  });
 
   it('with no server at the receipt (the ping fails too), the queued receipt syncs once the server is back and the form does not come back', async () => {
     let reads = 0;
