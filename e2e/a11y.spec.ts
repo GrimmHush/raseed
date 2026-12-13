@@ -530,6 +530,22 @@ for (const lang of ['en', 'ar'] as const) {
       await page.setViewportSize(DESKTOP);
     });
 
+    test('dashboard with the two-step sign-in reminder (M14, O1)', async () => {
+      // The founder is unverified, and the reminder steps aside for the verification banner: /me is answered as for a
+      // verified founder (trialVerification null) so the reminder shows where it would.
+      await page.route('**/api/me', async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...((await response.json()) as object), trialVerification: null, mfaEnrolled: false } });
+      });
+      try {
+        await page.goto('/');
+        await visit(page, `dashboard-mfa-nudge-${lang}`, { url: /\/$/, h1: common.dashboard.title, loaded: page.getByTestId('mfa-nudge') });
+        await expect(page.getByTestId('verification-banner')).toHaveCount(0);
+      } finally {
+        await page.unroute('**/api/me');
+      }
+    });
+
     test('items list', async () => {
       await page.goto('/items');
       await visit(page, `items-${lang}`, { url: /\/items$/, h1: catalog.title, loaded: page.getByText(seeded.item.code, { exact: true }) });
@@ -559,6 +575,26 @@ for (const lang of ['en', 'ar'] as const) {
       await issued.getByRole('checkbox', { name: settings.users.password.confirm }).check();
       await issued.getByRole('button', { name: settings.users.password.done }).click();
       await expect(page.getByRole('dialog')).toHaveCount(0);
+    });
+
+    test('users, the Reset two-step sign-in ConfirmDialog (M14, O1)', async () => {
+      // No seeded user has two-step sign-in on, and turning it on for one would change how the later tests sign in: the
+      // list is answered as the API would for an enrolled user (mfaEnrolled is MANAGEMENT's to see), and the dialog is
+      // only opened and closed, so nothing is sent.
+      await page.route('**/api/users?*', async (route) => {
+        const response = await route.fetch();
+        const body = (await response.json()) as { users: { mfaEnrolled?: boolean }[] };
+        await route.fulfill({ response, json: { ...body, users: body.users.map((u) => ({ ...u, mfaEnrolled: true })) } });
+      });
+      try {
+        await page.goto('/settings/users');
+        await expect(page.getByText('A11y Stores')).toBeVisible();
+        await page.getByLabel(settings.users.projectLabel, { exact: true }).selectOption({ label: seeded.projectB.name });
+        const row = page.getByRole('listitem').filter({ hasText: seeded.resettable.name });
+        await dialog(page, `users-mfa-reset-dialog-${lang}`, () => row.getByRole('button', { name: fill(settings.users.mfaReset.actionFor, { name: seeded.resettable.name }) }).click());
+      } finally {
+        await page.unroute('**/api/users?*');
+      }
     });
 
     test('projects', async () => {
@@ -640,6 +676,59 @@ for (const lang of ['en', 'ar'] as const) {
         h1: auth.changePassword.title,
         loaded: page.getByLabel(auth.changePassword.current, { exact: true }),
       });
+    });
+
+    test('two-step sign-in on the account page: the card, its setup and the recovery codes (M14, O1)', async () => {
+      await page.goto('/account/password');
+      const card = page.getByRole('region', { name: auth.mfa.settings.title });
+      await card.getByRole('button', { name: auth.mfa.settings.start }).click();
+      // A started setup is only a pending secret: the account's sign-in does not change until a code confirms it.
+      await visit(page, `mfa-setup-${lang}`, { url: /\/account\/password$/, h1: auth.changePassword.title, loaded: page.getByTestId('mfa-setup-key') });
+      // The codes are shown once, after a confirm the API is not asked for here (the owner's later sign-ins stay password-only).
+      await page.route('**/api/me/mfa/enroll/confirm', (route) => route.fulfill({
+        status: 200,
+        json: { recoveryCodes: Array.from({ length: 10 }, (_, i) => `a11yq-code${i}`) },
+      }));
+      try {
+        await card.getByLabel(auth.mfa.settings.currentPassword, { exact: true }).fill('not sent anywhere');
+        await card.getByLabel(auth.mfa.settings.code, { exact: true }).fill('123456');
+        await card.getByRole('button', { name: auth.mfa.settings.confirm }).click();
+        await visit(page, `mfa-recovery-codes-${lang}`, {
+          url: /\/account\/password$/,
+          h1: auth.changePassword.title,
+          loaded: page.getByRole('list', { name: auth.mfa.recovery.title }),
+        });
+        await page.getByRole('button', { name: auth.mfa.recovery.saved }).click();
+        await expect(card.getByRole('button', { name: auth.mfa.settings.start })).toBeVisible();
+      } finally {
+        await page.unroute('**/api/me/mfa/enroll/confirm');
+      }
+    });
+
+    test('the sign-in code step, the recovery-code step and the codes-left notice (M14, O1)', async ({ browser }) => {
+      // Signed out, in a context of its own: the password step is answered 401 MFA_REQUIRED and the verify with a
+      // recovery code's answer, so no seeded account's sign-in changes. "Continue" is never pressed.
+      const signedOut = await newPage(browser);
+      await signedOut.route('**/api/auth/login', (route) => route.fulfill({ status: 401, json: { code: 'MFA_REQUIRED', details: { mfaToken: 'a11y-challenge' } } }));
+      await signedOut.route('**/api/auth/mfa/verify', (route) => route.fulfill({
+        status: 200,
+        json: {
+          accessToken: 'a11y-not-a-token',
+          user: { id: '00000000-0000-4000-8000-000000000000', name: 'A11y', role: 'STOREKEEPER', locale: lang, homeProjectId: null },
+          company: { id: '00000000-0000-4000-8000-000000000001', name: 'A11y', defaultLocale: lang, timezone: 'Africa/Nairobi' },
+          recoveryCodesRemaining: 2,
+        },
+      }));
+      await signedOut.goto('/login');
+      await signedOut.getByLabel(auth.login.identifier, { exact: true }).fill('a11y@example.com');
+      await signedOut.getByLabel(auth.login.password, { exact: true }).fill('not sent anywhere');
+      await signedOut.getByRole('button', { name: auth.login.submit }).click();
+      await visit(signedOut, `login-mfa-code-${lang}`, { url: /\/login$/, h1: auth.mfa.verify.title, loaded: signedOut.getByLabel(auth.mfa.verify.code, { exact: true }) });
+      await signedOut.getByRole('button', { name: auth.mfa.verify.useRecovery }).click();
+      await visit(signedOut, `login-mfa-recovery-${lang}`, { url: /\/login$/, h1: auth.mfa.verify.title, loaded: signedOut.getByLabel(auth.mfa.verify.recoveryCode, { exact: true }) });
+      await signedOut.getByLabel(auth.mfa.verify.recoveryCode, { exact: true }).fill('abcde-12345');
+      await signedOut.getByRole('button', { name: auth.mfa.verify.submit }).click();
+      await visit(signedOut, `login-mfa-codes-left-${lang}`, { url: /\/login$/, h1: auth.mfa.recoveryUsed.title, loaded: signedOut.getByText(auth.mfa.recoveryUsed.low) });
     });
 
     // ---- STORES_MANAGER ---------------------------------------------------------------------------------------------
