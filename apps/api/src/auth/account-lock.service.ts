@@ -12,6 +12,23 @@ export type AccountLockScope = 'user' | 'platform';
 const HMAC_KEY_INFO = 'raseed-account-lock';
 
 /**
+ * The refusal `reserveAttempt` throws: the IP throttle's own answer (429 RATE_LIMITED, no details), so nothing in
+ * the body tells a known identifier from an unknown one. `firstOfWindow` is for the caller only, never serialised:
+ * true for exactly one refusal per window, the attempt that found the budget just spent (O2, D-109), so the
+ * lockout email and the lock row happen once per window however many refusals follow or race.
+ */
+export class AccountLockedException extends DomainException {
+  constructor(readonly firstOfWindow: boolean) {
+    super(ERROR_CODES.RATE_LIMITED, HttpStatus.TOO_MANY_REQUESTS);
+  }
+}
+
+/** True for the one refusal of a window that tripped the lock (see AccountLockedException). */
+export function isFirstLockout(error: unknown): boolean {
+  return error instanceof AccountLockedException && error.firstOfWindow;
+}
+
+/**
  * The per-account failed-login limit (M10 gap 8, Ruling M10-d): AUTH_ACCOUNT_FAIL_LIMIT attempts per
  * AUTH_ACCOUNT_FAIL_TTL seconds per identifier (defaults 10 per 900 s), on top of the per-IP throttle,
  * so a guesser spread over many addresses still meets a ceiling per account.
@@ -53,15 +70,18 @@ export class AccountLockService {
   }
 
   /**
-   * Spends one attempt from `key`'s budget, atomically, and throws 429 RATE_LIMITED when the budget was
-   * already spent. Call it BEFORE verifying; call `clear` on success. The first attempt opens a window
-   * of AUTH_ACCOUNT_FAIL_TTL seconds.
+   * Spends one attempt from `key`'s budget, atomically, and throws AccountLockedException (429 RATE_LIMITED)
+   * when the budget was already spent. Call it BEFORE verifying; call `clear` on success. The first attempt
+   * opens a window of AUTH_ACCOUNT_FAIL_TTL seconds.
+   *
+   * The count comes from the one atomic upsert, so exactly one caller per window sees LIMIT + 1: that refusal
+   * is marked `firstOfWindow` (O2, D-109).
    */
   async reserveAttempt(key: string): Promise<void> {
     const env = getEnv();
     const attempts = await this.storage.hit(key, env.AUTH_ACCOUNT_FAIL_TTL * 1000);
     if (attempts > env.AUTH_ACCOUNT_FAIL_LIMIT) {
-      throw new DomainException(ERROR_CODES.RATE_LIMITED, HttpStatus.TOO_MANY_REQUESTS);
+      throw new AccountLockedException(attempts === env.AUTH_ACCOUNT_FAIL_LIMIT + 1);
     }
   }
 

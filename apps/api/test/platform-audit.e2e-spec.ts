@@ -89,7 +89,7 @@ describe('platform audit (M10 Task 5)', () => {
       expect(serialized).not.toContain(ADMIN_PASSWORD);
     });
 
-    it('a sign-in refused 429 by the per-account lock writes no row', async () => {
+    it('only the refusal that trips the per-account lock writes a row, PLATFORM_SIGN_IN_LOCKED (D-109); later 429s write none', async () => {
       const saved = process.env.AUTH_ACCOUNT_FAIL_LIMIT;
       process.env.AUTH_ACCOUNT_FAIL_LIMIT = '3';
       resetEnvCache();
@@ -102,7 +102,7 @@ describe('platform audit (M10 Task 5)', () => {
         else process.env.AUTH_ACCOUNT_FAIL_LIMIT = saved;
         resetEnvCache();
       }
-      expect((await rows()).map((r) => r.action)).toEqual(Array(3).fill('PLATFORM_SIGN_IN_FAILED'));
+      expect((await rows()).map((r) => r.action).sort()).toEqual([...Array(3).fill('PLATFORM_SIGN_IN_FAILED'), 'PLATFORM_SIGN_IN_LOCKED'].sort());
     });
   });
 

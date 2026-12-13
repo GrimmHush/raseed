@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { createHash, createHmac, hkdfSync } from 'node:crypto';
 import { ERROR_CODES } from '@raseed/shared';
+import { AuthService } from '../src/auth/auth.service';
 import { PasswordService } from '../src/auth/password.service';
 import { resetEnvCache } from '../src/config/env';
 import { EmailRegistry } from '../src/email/email.registry';
@@ -23,6 +24,7 @@ const NEW_PASSWORD = 'a brand new passphrase';
 const WRONG = 'wrong password entirely';
 const DEVICE = 'device-lock';
 const LIMIT = 10;
+const FIREFOX_LINUX = 'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:121.0) Gecko/20100101 Firefox/121.0';
 
 const ENV_KEYS = ['AUTH_LOGIN_RATE_LIMIT', 'AUTH_LOGIN_RATE_TTL', 'AUTH_ACCOUNT_FAIL_LIMIT', 'AUTH_ACCOUNT_FAIL_TTL'] as const;
 
@@ -226,6 +228,110 @@ describe('per-account failed-login limit (M10 gap 8, M10-d)', () => {
         `acct:platform:h:${sha('ghost@lock.test')}`,
       ].sort(),
     );
+  });
+
+  describe('O2 (D-109): the lockout email and the sign-in rows', () => {
+    const fakeProvider = () => {
+      const fake = ctx.app.get(EmailRegistry).provider();
+      if (!(fake instanceof FakeEmailProvider)) throw new Error('the suite expects EMAIL_PROVIDER=fake');
+      return fake;
+    };
+    const lockouts = (to: string) => fakeProvider().sent.filter((m) => m.to === to && /paused/.test(m.subject));
+    const rowsOf = (action: string) => ctx.owner.auditLog.findMany({ where: { action }, orderBy: { at: 'asc' } });
+    const settled = () => ctx.app.get(AuthService).settled();
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('the first lockout of a window sends one email and writes one USER_LOGIN_LOCKED row', async () => {
+      fakeProvider().sent.length = 0;
+      await failTimes(LIMIT, () => login(founder.email, WRONG).set('User-Agent', FIREFOX_LINUX));
+      expect(lockouts(founder.email)).toHaveLength(0);
+      expectLocked(await login(founder.email, PASSWORD).set('User-Agent', FIREFOX_LINUX));
+      expectLocked(await login(founder.email, PASSWORD));
+      expectLocked(await login(founder.phone, PASSWORD));
+      await settled();
+
+      const sent = lockouts(founder.email);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.text).toContain(`${LIMIT} times`);
+      expect(sent[0]!.text).toContain('15 minutes');
+      expect(fakeProvider().sent).toHaveLength(1);
+
+      const locked = await rowsOf('USER_LOGIN_LOCKED');
+      expect(locked).toHaveLength(1);
+      expect(locked[0]).toMatchObject({ actorId: null, entity: 'User', entityId: founderId, deviceId: DEVICE });
+      expect(locked[0]!.ip).toEqual(expect.stringMatching(/\d|:/));
+      expect((locked[0]!.after as { device: string }).device).toBe('Firefox 121 · Linux');
+      // Every reserved attempt that reached the verify wrote its failure; the refusals by the lock did not.
+      expect(await rowsOf('USER_LOGIN_FAILED')).toHaveLength(LIMIT);
+    });
+
+    it('an unknown or phone-only identifier gets the same 429 and no email', async () => {
+      const passwords = new PasswordService();
+      const phoneOnly = await ctx.owner.user.create({
+        data: {
+          companyId: (await ctx.owner.user.findUniqueOrThrow({ where: { id: founderId } })).companyId,
+          role: 'STOREKEEPER',
+          name: 'Phone Only',
+          phone: '+254711222333',
+          passwordHash: await passwords.hash(PASSWORD),
+          locale: 'en',
+        },
+      });
+      fakeProvider().sent.length = 0;
+      const unknown = 'nobody@lock.test';
+      await failTimes(LIMIT, () => login(unknown, WRONG));
+      await failTimes(LIMIT, () => login(phoneOnly.phone!, WRONG));
+      const unknownRes = await login(unknown, PASSWORD);
+      const phoneRes = await login(phoneOnly.phone!, PASSWORD);
+      expectLocked(unknownRes);
+      expectLocked(phoneRes);
+      expect(unknownRes.body).toEqual(phoneRes.body);
+      await settled();
+
+      expect(fakeProvider().sent).toHaveLength(0);
+      // The phone-only user is a known account, so the trip is audited; the unknown identifier has no company to row under.
+      const locked = await rowsOf('USER_LOGIN_LOCKED');
+      expect(locked.map((r) => r.entityId)).toEqual([phoneOnly.id]);
+    });
+
+    it('the platform lock writes one PLATFORM_SIGN_IN_LOCKED per window, for a known and an unknown email alike', async () => {
+      const passwords = new PasswordService();
+      const admin = await ctx.owner.platformAdmin.create({ data: { email: ADMIN_EMAIL, name: 'Ops', passwordHash: await passwords.hash(ADMIN_PASSWORD) } });
+      await failTimes(LIMIT, () => platformLogin(ADMIN_EMAIL, WRONG));
+      expectLocked(await platformLogin(ADMIN_EMAIL, ADMIN_PASSWORD));
+      expectLocked(await platformLogin(ADMIN_EMAIL, ADMIN_PASSWORD));
+      await failTimes(LIMIT, () => platformLogin('nobody@lock.test', WRONG));
+      expectLocked(await platformLogin('nobody@lock.test', WRONG));
+      expectLocked(await platformLogin('nobody@lock.test', WRONG));
+
+      const rows = await ctx.owner.platformAuditLog.findMany({ where: { action: 'PLATFORM_SIGN_IN_LOCKED' }, orderBy: { at: 'asc' } });
+      expect(rows.map((r) => r.platformAdminId)).toEqual([admin.id, null]);
+      for (const row of rows) expect(row.ip).toEqual(expect.stringMatching(/\d|:/));
+      expect(JSON.stringify(rows)).not.toContain('nobody@lock.test');
+    });
+
+    it('the response time does not wait on the email', async () => {
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const send = jest.fn(() => held);
+      jest.spyOn(ctx.app.get(EmailRegistry), 'provider').mockReturnValue({ send });
+
+      await failTimes(LIMIT, () => login(founder.email, WRONG));
+      try {
+        const res = await Promise.race([
+          login(founder.email, PASSWORD).then((r) => r),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('the 429 waited on the email')), 5_000)),
+        ]);
+        expectLocked(res);
+        // The provider was called, and its send is still pending: the answer did not wait for it.
+        expect(send).toHaveBeenCalledTimes(1);
+      } finally {
+        release();
+      }
+    });
   });
 
   it('a password reset clears the lock', async () => {

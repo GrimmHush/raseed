@@ -253,6 +253,8 @@ export const PLATFORM_AUDIT_ACTIONS = [
   'EXPORT_RESET',
   'PLATFORM_ADMIN_DEACTIVATED',
   'PLATFORM_ADMIN_REACTIVATED',
+  // M14 (D-109): the refusal that trips the per-account sign-in lock, once per window.
+  'PLATFORM_SIGN_IN_LOCKED',
 ] as const;
 export type PlatformAuditAction = (typeof PLATFORM_AUDIT_ACTIONS)[number];
 

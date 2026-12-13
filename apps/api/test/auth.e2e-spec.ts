@@ -2,6 +2,7 @@ import request from 'supertest';
 import { JwtService } from '@nestjs/jwt';
 import type { INestApplication } from '@nestjs/common';
 import { ERROR_CODES } from '@raseed/shared';
+import { AuthService } from '../src/auth/auth.service';
 import { PasswordService } from '../src/auth/password.service';
 import { LEGACY_REFRESH_COOKIE, REFRESH_COOKIE } from '../src/auth/refresh-cookie';
 import { getEnv } from '../src/config/env';
@@ -14,6 +15,8 @@ const signup = {
   password: 'correct horse battery',
   locale: 'ar',
 };
+
+const CHROME_WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
 const secondSignup = {
   companyName: 'Mombasa Builders Ltd',
@@ -579,17 +582,59 @@ describe('auth', () => {
       expect(row!.companyId).toBe(res.body.company.id);
     });
 
-    it('writes no login row for a refused login', async () => {
-      await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
+    it('a refused login for a known account writes USER_LOGIN_FAILED with IP and device', async () => {
+      const created = await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
       await request(app.getHttpServer())
         .post('/auth/login')
+        .set('User-Agent', CHROME_WINDOWS)
         .send({ identifier: signup.email, password: 'wrong password entirely', deviceId: 'device-x' })
         .expect(401);
+      await ctx.owner.user.update({ where: { id: created.body.user.id }, data: { active: false } });
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .set('User-Agent', CHROME_WINDOWS)
+        .send({ identifier: signup.email, password: signup.password, deviceId: 'device-y' })
+        .expect(401);
+      // D-109: written after the answer, never awaited by it.
+      await app.get(AuthService).settled();
+
+      const failed = await ctx.owner.auditLog.findMany({ where: { action: 'USER_LOGIN_FAILED' }, orderBy: { at: 'asc' } });
+      expect(failed).toHaveLength(2);
+      expect(failed.map((r) => (r.after as { reason: string }).reason)).toEqual([ERROR_CODES.INVALID_CREDENTIALS, ERROR_CODES.ACCOUNT_INACTIVE]);
+      expect(failed.map((r) => r.deviceId)).toEqual(['device-x', 'device-y']);
+      for (const row of failed) {
+        expect(row).toMatchObject({ companyId: created.body.company.id, actorId: null, entity: 'User', entityId: created.body.user.id });
+        expect(row.ip).toEqual(expect.stringMatching(/\d|:/));
+        expect((row.after as { device: string }).device).toBe('Chrome 120 · Windows');
+        // Never what was typed.
+        expect(JSON.stringify(row)).not.toMatch(/saif@example\.com|wrong password|correct horse/);
+      }
+      expect(await rows('USER_LOGGED_IN')).toHaveLength(0);
+    });
+
+    it('an unknown identifier writes no row', async () => {
+      await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
+      const before = await ctx.owner.auditLog.count();
       await request(app.getHttpServer())
         .post('/auth/login')
         .send({ identifier: 'nobody@example.com', password: signup.password, deviceId: 'device-x' })
         .expect(401);
-      expect(await rows('USER_LOGGED_IN')).toHaveLength(0);
+      await app.get(AuthService).settled();
+      expect(await ctx.owner.auditLog.count()).toBe(before);
+    });
+
+    it('a login records its device label and IP on the USER_LOGGED_IN row and the user row', async () => {
+      const created = await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .set('User-Agent', CHROME_WINDOWS)
+        .send({ identifier: signup.email, password: signup.password, deviceId: 'device-z' })
+        .expect(200);
+      const [row] = await rows('USER_LOGGED_IN');
+      expect((row!.after as { device: string }).device).toBe('Chrome 120 · Windows');
+      const user = await ctx.owner.user.findUniqueOrThrow({ where: { id: created.body.user.id } });
+      expect(user).toMatchObject({ lastLoginDeviceId: 'device-z', lastLoginDevice: 'Chrome 120 · Windows', lastLoginIp: row!.ip });
+      expect(user.lastLoginIp).toEqual(expect.stringMatching(/\d|:/));
     });
 
     it('writes no signup row for a refused signup', async () => {

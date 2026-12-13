@@ -128,3 +128,51 @@ export function verifyEmailEmail(locale: string, link: string): EmailContent {
     ]),
   };
 }
+
+/** What the lockout email states: the limit that was reached, the pause, and the refused attempt's IP when known. */
+export interface AccountLockedFacts {
+  attempts: number;
+  minutes: number;
+  ip?: string;
+}
+
+/** Arabic counted nouns: 1, 2, 3 to 10 (plural), 11 and up (singular accusative). Western digits. */
+const arCount = (n: number, one: string, two: string, few: string, many: string): string =>
+  n === 1 ? one : n === 2 ? two : n >= 3 && n <= 10 ? `${n} ${few}` : `${n} ${many}`;
+
+/**
+ * M14 (O2, D-109): sent once per lock window when the per-account sign-in lock trips (AccountLockService). It
+ * says what happened and the way out, and carries no link (a link in an unexpected security email is what a
+ * phishing copy would carry). The IP of the refused attempt is in the body only, never the subject, which some
+ * mail clients show on a locked screen.
+ */
+export function accountLockedEmail(locale: string, facts: AccountLockedFacts): EmailContent {
+  const lang = langOf(locale);
+  const { attempts, minutes, ip } = facts;
+  if (lang === 'en') {
+    const lines = [
+      `Someone entered a wrong password for your Raseed account ${attempts} times. To protect it, signing in is paused for ${minutes} minutes.`,
+      ...(ip ? [`The last attempt came from the IP address ${ip}.`] : []),
+      'If this was you, wait and try again, or choose "Forgot password?" on the sign-in page.',
+      "If this wasn't you, reset your password from \"Forgot password?\" on the sign-in page, and tell your company's administrator.",
+    ];
+    return { subject: 'Sign-in to your Raseed account is paused', text: lines.join('\n\n'), html: html('en', lines.map(escapeHtml)) };
+  }
+  const tries = arCount(attempts, 'مرة واحدة', 'مرتين', 'مرات', 'مرة');
+  const pause = arCount(minutes, 'دقيقة واحدة', 'دقيقتين', 'دقائق', 'دقيقة');
+  const head = `أدخل أحدهم كلمة مرور خاطئة لحسابك في رصيد ${tries}. لحماية الحساب، أوقفنا تسجيل الدخول لمدة ${pause}.`;
+  const tail = [
+    'إذا كنت أنت، فانتظر ثم حاول مرة أخرى، أو اختر «نسيت كلمة المرور؟» في صفحة تسجيل الدخول.',
+    'إذا لم تكن أنت، فأعد تعيين كلمة المرور من «نسيت كلمة المرور؟» في صفحة تسجيل الدخول، وأبلغ مسؤول شركتك.',
+  ];
+  const ipLead = 'جاءت المحاولة الأخيرة من عنوان IP:';
+  return {
+    subject: 'تم إيقاف تسجيل الدخول إلى حسابك في رصيد مؤقتًا',
+    text: [head, ...(ip ? [`${ipLead} ${ip}`] : []), ...tail].join('\n\n'),
+    html: html('ar', [
+      escapeHtml(head),
+      ...(ip ? [`${escapeHtml(ipLead)} <span dir="ltr">${escapeHtml(ip)}</span>`] : []),
+      ...tail.map(escapeHtml),
+    ]),
+  };
+}

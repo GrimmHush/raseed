@@ -67,6 +67,22 @@ describe('GET /audit-logs', () => {
     expect([...ats].sort().reverse()).toEqual(ats);
   });
 
+  it('filters by action (D-109: the sign-in events of one user)', async () => {
+    await row(a, 1, { action: 'USER_LOGIN_FAILED', entity: 'User', entityId: a.userId, actorId: null, ip: '203.0.113.7', deviceId: 'dev-1' });
+    await row(a, 2, { action: 'USER_LOGGED_IN', entity: 'User', entityId: a.userId });
+    await row(a, 3);
+
+    const failed = (await get('/audit-logs?action=USER_LOGIN_FAILED').expect(200)).body.rows;
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toMatchObject({ action: 'USER_LOGIN_FAILED', ip: '203.0.113.7', deviceId: 'dev-1' });
+    const mine = (await get(`/audit-logs?action=USER_LOGGED_IN&entity=User&entityId=${a.userId}`).expect(200)).body.rows as AuditRowOut[];
+    // makeTenant signed in too, so there may be more than the row above; there is nothing else.
+    expect(mine.length).toBeGreaterThan(0);
+    expect(new Set(mine.map((r) => `${r.action} ${r.entityId}`))).toEqual(new Set([`USER_LOGGED_IN ${a.userId}`]));
+    expect((await get('/audit-logs?action=NOTHING_LIKE_THIS').expect(200)).body.rows).toEqual([]);
+    await get(`/audit-logs?action=${'A'.repeat(101)}`).expect(422);
+  });
+
   it('paging is stable across an insert between pages', async () => {
     for (let i = 1; i <= 5; i++) await row(a, i);
     const total = await ctx.owner.auditLog.count({ where: { companyId: a.companyId } });

@@ -155,6 +155,10 @@ export interface User {
   locale: string;
   active: boolean;
   lastLoginAt: string | null;
+  /** O6 (D-109): the last sign-in's device id, "Browser · OS" label and IP. Sent to MANAGEMENT only; absent otherwise. */
+  lastLoginDeviceId?: string | null;
+  lastLoginDevice?: string | null;
+  lastLoginIp?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -550,6 +554,8 @@ export interface AuditPage {
 
 export interface AuditListParams {
   entity?: string;
+  /** D-109: one action code, e.g. USER_LOGIN_FAILED. */
+  action?: string;
   from?: string;
   to?: string;
   cursor?: string;
