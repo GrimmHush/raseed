@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ASSET_TOTAL_QTY_MAX,
   assignAssetSchema,
   createAssetSchema,
   createPlanLineSchema,
@@ -54,6 +55,27 @@ describe('M3a schemas', () => {
     expect(updateAssetSchema.parse({ active: false })).toEqual({ active: false });
     expect(updateAssetSchema.safeParse({ active: 'no' }).success).toBe(false);
     expect('active' in createAssetSchema.parse({ name: 'Drill', unitPrice: '10', totalQty: 2, active: false })).toBe(false);
+  });
+  // audit-10 item 3: one boundary each for the caps added in M14.
+  it('createAssetSchema and updateAssetSchema take a 100-character serial number and refuse 101', () => {
+    const asset = (serial: string) => ({ name: 'Drill', unitPrice: '10', totalQty: 2, serialNumbers: [serial] });
+    expect(createAssetSchema.safeParse(asset('S'.repeat(100))).success).toBe(true);
+    const over = createAssetSchema.safeParse(asset('S'.repeat(101)));
+    expect(over.error?.issues.map((i) => [i.code, i.path])).toEqual([['too_big', ['serialNumbers', 0]]]);
+    expect(updateAssetSchema.safeParse({ serialNumbers: ['S'.repeat(101)] }).success).toBe(false);
+  });
+  it('assignAssetSchema caps qty at ASSET_TOTAL_QTY_MAX', () => {
+    const base = { issuedAt: '2026-01-01T00:00:00Z', personName: 'Ali' };
+    expect(assignAssetSchema.safeParse({ ...base, qty: ASSET_TOTAL_QTY_MAX }).success).toBe(true);
+    const over = assignAssetSchema.safeParse({ ...base, qty: ASSET_TOTAL_QTY_MAX + 1 });
+    expect(over.error?.issues.map((i) => [i.code, i.path])).toEqual([['too_big', ['qty']]]);
+  });
+  it('updateCompanySchema caps timezone at 64 characters before the zone lookup', () => {
+    // The zone lookup alone refuses junk too, so the cap is told apart by its own too_big issue.
+    expect(updateCompanySchema.safeParse({ timezone: 'America/Argentina/ComodRivadavia' }).success).toBe(true);
+    const over = updateCompanySchema.safeParse({ timezone: 'A'.repeat(65) });
+    expect(over.error?.issues.map((i) => i.code)).toContain('too_big');
+    expect(over.error?.issues.find((i) => i.code === 'too_big')?.path).toEqual(['timezone']);
   });
   it('planProjectQuerySchema needs a project uuid', () => {
     expect(planProjectQuerySchema.safeParse({ projectId: id }).success).toBe(true);
