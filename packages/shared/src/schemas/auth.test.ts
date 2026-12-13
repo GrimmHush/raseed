@@ -125,8 +125,9 @@ describe('tenant two-step sign-in schemas (M14, D-110)', () => {
     expect(mfaVerifySchema.safeParse({ mfaToken, code: '123456', extra: 1 }).success).toBe(false);
   });
 
-  it('enrol confirm, disable and recovery-codes take a six-digit code; disable also the current password', () => {
-    expect(mfaEnrollConfirmSchema.parse({ code: '654321' })).toEqual({ code: '654321' });
+  it('enrol confirm, disable and recovery-codes take a six-digit code; confirm and disable also the current password', () => {
+    expect(mfaEnrollConfirmSchema.parse({ currentPassword: 'x', code: '654321' })).toEqual({ currentPassword: 'x', code: '654321' });
+    expect(mfaEnrollConfirmSchema.safeParse({ code: '654321' }).success).toBe(false);
     expect(mfaRecoveryCodesSchema.safeParse({ code: 'abcdef' }).success).toBe(false);
     expect(mfaDisableSchema.parse({ currentPassword: 'x', code: '000000' })).toEqual({ currentPassword: 'x', code: '000000' });
     expect(mfaDisableSchema.safeParse({ code: '000000' }).success).toBe(false);

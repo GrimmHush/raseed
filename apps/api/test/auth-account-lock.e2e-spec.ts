@@ -421,17 +421,24 @@ describe('per-account failed-login limit (M10 gap 8, M10-d)', () => {
     expect((await login(founder.email, NEW_PASSWORD)).status).toBe(200);
   });
 
-  it('a password change clears the lock', async () => {
+  it('a password change clears a count below the limit; once locked, change-password is refused too (M14, D-110)', async () => {
     const session = await login(founder.email, PASSWORD).expect(200);
+    const change = (currentPassword: string, newPassword: string) =>
+      http().post('/auth/change-password').set('Authorization', `Bearer ${session.body.accessToken as string}`).send({ currentPassword, newPassword });
+
+    // Below the limit: nine wrong passwords, then the change itself spends the tenth unit, succeeds and clears the count.
+    await failTimes(LIMIT - 1, () => login(founder.email, WRONG));
+    await change(PASSWORD, NEW_PASSWORD).expect(200);
+    const fresh = await login(founder.email, NEW_PASSWORD).expect(200);
+
+    // At the limit: change-password reserves before it verifies (D-110), so it is no way past a lock; the reset
+    // link (above) and a MANAGEMENT reset still are.
     await failTimes(LIMIT, () => login(founder.email, WRONG));
-    expectLocked(await login(founder.email, PASSWORD));
-
-    await http()
+    expectLocked(await login(founder.email, NEW_PASSWORD));
+    const locked = await http()
       .post('/auth/change-password')
-      .set('Authorization', `Bearer ${session.body.accessToken as string}`)
-      .send({ currentPassword: PASSWORD, newPassword: NEW_PASSWORD })
-      .expect(200);
-
-    expect((await login(founder.email, NEW_PASSWORD)).status).toBe(200);
+      .set('Authorization', `Bearer ${fresh.body.accessToken as string}`)
+      .send({ currentPassword: NEW_PASSWORD, newPassword: PASSWORD });
+    expect({ status: locked.status, body: locked.body }).toEqual({ status: 429, body: { code: ERROR_CODES.RATE_LIMITED } });
   });
 });

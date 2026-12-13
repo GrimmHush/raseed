@@ -8,7 +8,7 @@
 #   npm run db:release                              migrations + plan seed (Railway's pre-deploy command)
 #   node dist/scripts/create-platform-admin.js ...  the first platform admin (PLATFORM_ADMIN_PASSWORD in env)
 #   node dist/scripts/reset-platform-mfa.js --email ...  a platform admin's lost authenticator (docs/runbooks/platform-mfa.md)
-#   node dist/scripts/reset-tenant-mfa.js --company ... --email ...  a tenant user's lost authenticator (same runbook, M14)
+#   node dist/scripts/reset-tenant-mfa.js --company ... --email|--phone ...  a tenant user's lost authenticator (same runbook, M14)
 #   node dist/scripts/platform-admin.js list|deactivate|reactivate [--email ...]  platform admin maintenance (same runbook)
 #   node dist/scripts/load-pilot.js --help          load pilot:migrate's output through a running deployment
 

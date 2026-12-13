@@ -7,7 +7,7 @@ import type { TenantDb } from '../tenancy/tenant.extension';
 
 /**
  * M14 (O1, Ruling M14-g, D-110): the tenant two-step sign-in's shared pieces, used by the verify step
- * (AuthService), the /me/mfa routes (MfaService) and the resets (UsersService, scripts/reset-tenant-mfa.ts).
+ * (AuthService), the /me/mfa routes (MfaService) and the resets (MfaService.resetForUser, scripts/reset-tenant-mfa.ts).
  *
  * LOCK ORDER: every transaction that writes both tables writes `user_mfa` first, then `users`, so two of them
  * never wait on each other in opposite orders (a deadlock would surface as a 500).

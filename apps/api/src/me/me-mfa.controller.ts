@@ -6,6 +6,7 @@ import {
   mfaEnrollConfirmSchema,
   mfaRecoveryCodesSchema,
   type MfaDisableInput,
+  type MfaDisableResult,
   type MfaEnrollConfirmInput,
   type MfaEnrollStartResult,
   type MfaRecoveryCodesInput,
@@ -47,7 +48,7 @@ export class MeMfaController {
     return this.mfa.enrollStart(auth, context);
   }
 
-  /** 200 `{recoveryCodes}` (ten, shown once); 401 MFA_INVALID_CODE; 409 MFA_NOT_ENROLLED / MFA_ALREADY_ENROLLED. */
+  /** Body `{currentPassword, code}`. 200 `{recoveryCodes}` (ten, shown once); 401 WRONG_CURRENT_PASSWORD / MFA_INVALID_CODE; 409 MFA_NOT_ENROLLED / MFA_ALREADY_ENROLLED. */
   @Post('enroll/confirm')
   @HttpCode(200)
   async enrollConfirm(
@@ -61,7 +62,7 @@ export class MeMfaController {
   /** 200 `{}`; 401 WRONG_CURRENT_PASSWORD / MFA_INVALID_CODE; 409 MFA_NOT_ENROLLED. */
   @Post('disable')
   @HttpCode(200)
-  async disable(@Body(new ZodValidationPipe(mfaDisableSchema)) body: MfaDisableInput, @Req() req: Request): Promise<Record<string, never>> {
+  async disable(@Body(new ZodValidationPipe(mfaDisableSchema)) body: MfaDisableInput, @Req() req: Request): Promise<MfaDisableResult> {
     const [auth, context] = requestContext(req);
     await this.mfa.disable(auth, context, body);
     return {};

@@ -39,12 +39,15 @@ const USER_SELECT = {
 /**
  * O6 (D-109): the last sign-in's device id, device label and IP, added to the list for a MANAGEMENT caller only.
  * A STORES_MANAGER reads the same list without them (the keys are absent, not null); `lastLoginAt` stays for both.
+ * M14 (D-110): `mfaEnrolled` likewise, for MANAGEMENT only (the reset is theirs).
  */
 const LAST_SIGN_IN_SELECT = {
   ...USER_SELECT,
   lastLoginDeviceId: true,
   lastLoginDevice: true,
   lastLoginIp: true,
+  // M14 (D-110): reported as `mfaEnrolled`, so the "Reset two-step sign-in" action shows only for enrolled users.
+  mfaEnabled: true,
 } satisfies Prisma.UserSelect;
 
 /** No O/0, I/l/1: a manager reads this aloud or types it on a phone. 54 symbols. */
@@ -99,11 +102,15 @@ export class UsersService {
    * It feeds the "2 of 3 used" counter (section 8.13) only; it takes no lock and decides nothing.
    */
   async list(projectId?: string) {
-    const users = await this.prisma.db.user.findMany({
-      where: projectId ? { homeProjectId: projectId } : {},
-      select: currentTenant().role === Role.MANAGEMENT ? LAST_SIGN_IN_SELECT : USER_SELECT,
-      orderBy: { createdAt: 'asc' },
-    });
+    const where = projectId ? { homeProjectId: projectId } : {};
+    const orderBy = { createdAt: 'asc' as const };
+    const users =
+      currentTenant().role === Role.MANAGEMENT
+        ? (await this.prisma.db.user.findMany({ where, select: LAST_SIGN_IN_SELECT, orderBy })).map(({ mfaEnabled, ...user }) => ({
+            ...user,
+            mfaEnrolled: mfaEnabled,
+          }))
+        : await this.prisma.db.user.findMany({ where, select: USER_SELECT, orderBy });
     const seatProject = projectId ?? currentTenant().homeProjectId;
     return { users, seats: seatProject ? await this.entitlements.seatUsage(seatProject) : null };
   }

@@ -174,10 +174,13 @@ Any tenant user may turn on two-step sign-in in Settings (optional). Their secre
 railway ssh --service api -- node dist/scripts/reset-tenant-mfa.js --company <company uuid> --email owner@example.com
 ```
 
-(Locally: `pnpm --filter @raseed/api tenant:reset-mfa --company <uuid> --email <email>`.)
+A phone-only owner (no email on the account) is found by phone instead, in E.164 form, exactly one of the two:
+`node dist/scripts/reset-tenant-mfa.js --company <company uuid> --phone +254712345678`.
 
-It finds the user by email **inside that company only** (an email registered elsewhere is "no user"), turns
+(Locally: `pnpm --filter @raseed/api tenant:reset-mfa --company <uuid> --email <email>` or `--phone <+E.164>`.)
+
+It finds the user by email or phone **inside that company only** (one registered elsewhere is "no user"), turns
 two-step sign-in off, bumps `sessionVersion` (every session ends), clears the failed sign-in count, and writes
 `USER_MFA_RESET` to the company's audit log with no actor and `via: cli`. It does not touch the password and sends
-no email. It exits 1, changing nothing, for an invalid company id or email, an unknown user, or a user without
+no email. It exits 1, changing nothing, for an invalid company id, email or phone, both or neither given, an unknown user, or a user without
 two-step sign-in. Tell the person to sign in with their password and turn it on again in Settings.
