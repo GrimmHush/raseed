@@ -57,7 +57,6 @@ import { SelectField } from '../components/ui/SelectField';
 import { isNetworkFailure, itemFromCache, projectFromCache, useCacheRead } from '../offline/cache';
 import { useOffline } from '../offline/OfflineProvider';
 import { useDirtyForm } from '../pwa/dirtyForm';
-import { markEngaged } from '../pwa/installStore';
 import { earlyBalanceCheck, getIssue, IssueGoneError } from '../offline/outbox';
 import { movementTags } from './movementTags';
 import { displayName } from '../components/itemName';
@@ -703,7 +702,6 @@ function EntryForm({ projects, backdateLimitDays, readCurrency, hiddenIssueField
    */
   function confirm(entryType: EntryType, body: EntryBody) {
     if (!item) return;
-    markEngaged(); // a saved entry: the install prompt may now show (M13-g)
     const run = ++confirmRun.current;
     const snapshot: Confirmation = {
       type: entryType,
