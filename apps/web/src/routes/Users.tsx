@@ -50,6 +50,8 @@ export function Users() {
   // M14 (O1, D-110): the user whose two-step sign-in the manager asked to reset, until confirmed or cancelled.
   const [resettingMfa, setResettingMfa] = useState<User | null>(null);
   const [mfaResetName, setMfaResetName] = useState<string | null>(null);
+  // After a reset the row's button is gone: focus goes to the line that says it was done.
+  const mfaResetDoneRef = useRef<HTMLParagraphElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   // Where focus was when the user was added, to return to when the password dialog closes.
   const openerRef = useRef<HTMLElement | null>(null);
@@ -146,15 +148,16 @@ export function Users() {
     setBusyId(target.id);
     try {
       await api.resetUserMfa(target.id);
-      setMfaResetName(target.name);
+      flushSync(() => setMfaResetName(target.name));
       await loadUsers();
+      mfaResetDoneRef.current?.focus();
     } catch (error) {
       setActionError(forError(error));
       // Already off (reset elsewhere, or turned off by its owner): the list is out of date.
       if (error instanceof ApiError && error.code === ERROR_CODES.MFA_NOT_ENROLLED) await loadUsers();
+      opener?.focus();
     } finally {
       setBusyId(null);
-      opener?.focus();
     }
   }
 
@@ -209,7 +212,7 @@ export function Users() {
           {actionError && <Alert>{actionError}</Alert>}
           {canManage && <ReadOnlyReason />}
           {mfaResetName && (
-            <p role="status" className="rounded-lg border border-success-700/30 bg-success-50 px-3 py-2.5 text-sm text-success-700">
+            <p ref={mfaResetDoneRef} tabIndex={-1} role="status" className="rounded-lg border border-success-700/30 bg-success-50 px-3 py-2.5 text-sm text-success-700">
               {isolateName(t, 'settings:users.mfaReset.done', mfaResetName)}
             </p>
           )}

@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router-dom';
 import {
   ERROR_CODES, mfaDisableSchema, mfaEnrollConfirmSchema, mfaRecoveryCodesSchema, type MfaEnrollStartResult,
 } from '@raseed/shared';
@@ -39,6 +40,14 @@ export function MfaSettings() {
   const { mfaEnrolled, refetch } = useSubscription();
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const [notice, setNotice] = useState<string | null>(null);
+  const { hash } = useLocation();
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const shown = !!session && !session.user.mustChangePassword && !offline && mfaEnrolled != null;
+
+  // The nudge links to `#two-step`: the router does not scroll to a hash, so the card does, once it is there.
+  useEffect(() => {
+    if (shown && hash === `#${MFA_SETTINGS_ANCHOR}`) anchorRef.current?.scrollIntoView?.({ block: 'start' });
+  }, [shown, hash]);
 
   if (!session || session.user.mustChangePassword || offline || (mfaEnrolled == null && phase.kind === 'idle')) return null;
 
@@ -82,7 +91,7 @@ export function MfaSettings() {
   }
 
   return (
-    <div id={MFA_SETTINGS_ANCHOR} data-testid="mfa-settings">
+    <div id={MFA_SETTINGS_ANCHOR} ref={anchorRef} data-testid="mfa-settings">
       <Card
         title={t('auth:mfa.settings.title')}
         actions={<Badge tone={mfaEnrolled ? 'success' : 'neutral'}>{t(mfaEnrolled ? 'auth:mfa.settings.on' : 'auth:mfa.settings.off')}</Badge>}

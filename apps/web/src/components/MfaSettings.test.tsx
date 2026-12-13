@@ -21,7 +21,7 @@ const me = (mfaEnrolled: boolean | undefined) => reply(200, {
 });
 
 /** /me answers `enrolled` until a write flips it, as the server would. */
-function open(enrolled: boolean | undefined, extra: Parameters<typeof stubApi>[0] = {}, role = 'STOREKEEPER') {
+function open(enrolled: boolean | undefined, extra: Parameters<typeof stubApi>[0] = {}, role = 'STOREKEEPER', path = '/account/password') {
   const state = { enrolled };
   const api = stubApi({
     '/auth/refresh': sessionAs(role),
@@ -30,7 +30,7 @@ function open(enrolled: boolean | undefined, extra: Parameters<typeof stubApi>[0
   });
   render(
     <AuthProvider><SubscriptionProvider>
-      <MemoryRouter><MfaSettings /></MemoryRouter>
+      <MemoryRouter initialEntries={[path]}><MfaSettings /></MemoryRouter>
     </SubscriptionProvider></AuthProvider>,
   );
   return { api, state };
@@ -215,6 +215,14 @@ describe('MfaSettings (M14, O1, D-110)', () => {
     await u.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(await screen.findByRole('button', { name: 'Make new recovery codes' })).toBeInTheDocument();
     expect(callsTo(api, '/me/mfa/disable')).toHaveLength(0);
+  });
+
+  it('scrolls itself into view when opened from the nudge (#two-step)', async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    open(false, {}, 'MANAGEMENT', '/account/password#two-step');
+    await screen.findByTestId('mfa-settings');
+    await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
   });
 
   it('renders in Arabic, the key and link left to right', async () => {

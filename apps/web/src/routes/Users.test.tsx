@@ -709,6 +709,8 @@ describe('Users', () => {
       expect(callsTo(mock, MFA_RESET)[0]?.[1]?.method).toBe('POST');
       await waitFor(() => expect(screen.queryByRole('button', { name: 'Reset two-step sign-in for Amina Wanjiru' })).not.toBeInTheDocument());
       expect(callsTo(mock, LIST).length).toBeGreaterThanOrEqual(2);
+      // The button it was opened from is gone: focus is on the line that says it was done.
+      await waitFor(() => expect(document.activeElement).toHaveTextContent(/Two-step sign-in was reset for/));
     });
 
     it('cancelling the question sends nothing', async () => {
