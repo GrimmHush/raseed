@@ -5,6 +5,7 @@ import { KeyRound, Menu } from 'lucide-react';
 import { Role } from '@raseed/shared';
 import { useAuth } from '../../auth/AuthProvider';
 import { AlertBanner } from '../AlertBanner';
+import { InstallBanner } from '../InstallBanner';
 import { LanguageToggle } from '../LanguageToggle';
 import { SignOutButton } from '../SignOutButton';
 import { SubscriptionBanner } from '../SubscriptionBanner';
@@ -145,6 +146,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
         <UpdateBanner />
+        <InstallBanner />
         <SubscriptionBanner />
         <VerificationBanner />
         <AlertBanner />

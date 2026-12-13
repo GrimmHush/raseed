@@ -675,6 +675,31 @@ for (const lang of ['en', 'ar'] as const) {
       await page.emulateMedia({ reducedMotion: null });
     });
 
+    test('the install banner after a first save, and the iOS install guide (M13-g)', async () => {
+      await page.goto('/movements/new');
+      await expect(page.getByRole('heading', { level: 1, name: movements.entry.title })).toBeVisible();
+      // Chromium offers no install prompt in the suite: hand the page the event it would fire. No install button is
+      // wanted here, only the banner's markup and colours to scan.
+      await page.evaluate(() => {
+        window.dispatchEvent(Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt: async () => {}, userChoice: new Promise(() => {}) }));
+      });
+      await expect(page.getByRole('button', { name: common.install.install })).toHaveCount(0); // not before a save
+      await page.getByRole('radiogroup', { name: movements.entry.type, exact: true }).getByRole('radio', { name: movements.types.ISSUE, exact: true }).click();
+      await page.getByLabel(movements.entry.project, { exact: true }).selectOption({ label: seeded.projectA.name });
+      await page.getByRole('combobox', { name: movements.picker.label }).fill(seeded.item.code);
+      await page.getByRole('listbox', { name: movements.picker.results }).getByRole('option', { name: new RegExp(escape(seeded.item.code)) }).first().click();
+      await page.getByLabel(new RegExp(`^${escape(movements.entry.qty)}`)).fill('1');
+      await page.getByRole('button', { name: movements.entry.submit, exact: true }).click();
+      await expect(page.getByRole('button', { name: movements.entry.confirm.recordAnother, exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: common.install.install })).toBeVisible();
+      await settle(page);
+      await axe(page, `install-banner-${lang}`);
+      await page.setViewportSize(PHONE);
+      await settle(page);
+      await axe(page, `install-banner-phone-${lang}`, { gradient: false, phone: true });
+      await page.setViewportSize(DESKTOP);
+    });
+
     test('item card with a voided row, the Void dialog, and a correction', async () => {
       await page.goto(`/items/${seeded.item.id}/card`);
       const ledger = tableRegion(page, copy);

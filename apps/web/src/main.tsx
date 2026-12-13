@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './index.css';
 import { initI18n } from './i18n';
+import { registerInstallCapture } from './pwa/installStore';
 import { registerUpdates } from './pwa/updateStore';
 import { initErrorTracking } from './observability/sentry';
 
@@ -10,6 +11,8 @@ import { initErrorTracking } from './observability/sentry';
 // the Arabic UI never paints in the wrong direction. Rendering first and fixing
 // the direction in an effect would flash LTR.
 registerUpdates();
+// Early too: the browser can offer the install prompt before the first render.
+registerInstallCapture();
 // Not awaited: error tracking must never delay or break the first render. It never rejects.
 void initErrorTracking();
 
