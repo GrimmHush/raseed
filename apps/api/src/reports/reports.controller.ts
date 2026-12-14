@@ -11,6 +11,7 @@ import { PdfRenderer, exportFileName } from './pdf.renderer';
 import type { DeferredFile } from './pdf/after-commit';
 import { ReportsService } from './reports.service';
 import type { ReportResult } from './report.types';
+import type { AuditActionCode } from './report-labels';
 
 /**
  * GET /reports/:id returns the JSON `ReportResult` (D-030). Open to every authenticated role at
@@ -32,7 +33,7 @@ export class ReportsController {
   private recordExport(result: ReportResult, format: 'pdf' | 'xlsx'): Promise<void> {
     const { from, to, projectId } = result.filters;
     return this.audit.record({
-      action: 'REPORT_EXPORTED',
+      action: 'REPORT_EXPORTED' satisfies AuditActionCode,
       entity: 'Report',
       entityId: result.id,
       after: { reportId: result.id, format, filters: { from, to, projectId }, rows: result.rows.length },

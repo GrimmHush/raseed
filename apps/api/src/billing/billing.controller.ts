@@ -39,6 +39,7 @@ import { BillingService } from './billing.service';
 import { PaymentsService } from './payments.service';
 import { AllowWhenReadOnly } from './subscription-access.decorators';
 import { SubscriptionService } from './subscription.service';
+import type { AuditActionCode } from '../reports/report-labels';
 
 const idParam = new ZodValidationPipe(z.string().uuid());
 const emptyBody = new ZodValidationPipe(z.object({}).strict());
@@ -100,7 +101,7 @@ export class BillingController {
   @TenantRateLimit(EXPORT_THROTTLER)
   async invoicePdf(@Param('id', idParam) id: string): Promise<DeferredFile> {
     const { report, number, day } = await this.billing.printableInvoice(id, await callerLocale(this.prisma));
-    await this.audit.record({ action: 'INVOICE_DOWNLOADED', entity: 'Invoice', entityId: id, after: { invoiceId: id, number } });
+    await this.audit.record({ action: 'INVOICE_DOWNLOADED' satisfies AuditActionCode, entity: 'Invoice', entityId: id, after: { invoiceId: id, number } });
     return this.pdf.prepare(report, exportFileName(`invoice-${formatInvoiceNumber(number)}`, null, null, day, 'pdf'));
   }
 

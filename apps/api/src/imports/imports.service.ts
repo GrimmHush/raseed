@@ -35,6 +35,7 @@ import type { ImportPipeline, ParsedRow, PipelineContext } from './pipeline/type
 import { loadWorkbook, mapSheet, sheetRowsSha256 } from './workbook/read-workbook';
 import { issuesFileName, writeIssuesWorkbook } from './workbook/write-issues';
 import { templateFileName, writeTemplate, type TemplateCustomDef } from './workbook/write-template';
+import type { AuditActionCode } from '../reports/report-labels';
 
 /** D-039, A5: the upload's own transaction may run this long (validation of up to 5,000 rows). */
 export const UPLOAD_TX_TIMEOUT_MS = 60_000;
@@ -361,7 +362,7 @@ export class ImportsService {
   async issueReport(id: string): Promise<{ file: Buffer; fileName: string }> {
     const job = await this.prisma.db.importJob.findFirst({ where: { id }, select: { kind: true, rows: true, issues: true, date1904: true } });
     if (!job) throw DomainException.notFound('importJob');
-    await this.audit.record({ action: 'IMPORT_ISSUES_EXPORTED', entity: 'ImportJob', entityId: id, after: { jobId: id, kind: job.kind } });
+    await this.audit.record({ action: 'IMPORT_ISSUES_EXPORTED' satisfies AuditActionCode, entity: 'ImportJob', entityId: id, after: { jobId: id, kind: job.kind } });
     const [locale, customDefs, company] = await Promise.all([
       callerLocale(this.prisma),
       this.customDefs(job.kind),

@@ -22,6 +22,7 @@ import type { PrintableReport } from '../reports/pdf/report.template';
 import { PdfRenderer, asciiPart, exportFileName } from '../reports/pdf.renderer';
 import { ReportLimits } from '../reports/report-limits';
 import { ItemCardService } from './item-card.service';
+import type { AuditActionCode } from '../reports/report-labels';
 
 const idParam = new ZodValidationPipe(z.string().uuid());
 
@@ -90,7 +91,7 @@ export class ItemCardController {
     const { report, itemCode } = await this.card.printable(itemId, query, await callerLocale(this.prisma), this.limits.maxRows());
     const { from, to, projectId, projectName } = report.filters;
     await this.audit.record({
-      action: 'ITEM_CARD_EXPORTED',
+      action: 'ITEM_CARD_EXPORTED' satisfies AuditActionCode,
       entity: 'Item',
       entityId: itemId,
       after: { itemId, format, filters: { from, to, projectId } },

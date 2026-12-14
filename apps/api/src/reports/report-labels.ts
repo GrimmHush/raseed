@@ -278,6 +278,8 @@ const en = {
 
 export type ReportLabels = typeof en;
 export type ColumnKey = keyof ReportLabels['columns'];
+/** An audit action code the audit log report has a label for; export routes check their literal against it (T15 minor). */
+export type AuditActionCode = keyof ReportLabels['auditActions'];
 
 const ar: ReportLabels = {
   titles: {
