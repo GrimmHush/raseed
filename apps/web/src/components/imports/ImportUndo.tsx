@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { Fragment, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ERROR_CODES,
@@ -34,21 +34,46 @@ export function canUndoImport(job: Pick<ImportJobDto, 'status' | 'committedAt'>,
   return !Number.isNaN(committedAt) && now <= committedAt + IMPORT_UNDO_WINDOW_MS;
 }
 
+// A private-use mark that cannot occur in a translation, a code or a file name (ImportPreview's MARKS idea).
+const SLOT = '\uE001';
+
+/** `text` with its one SLOT replaced by `node`: the value is isolated (<bdi>), never spliced into the sentence. */
+function withSlot(text: string, node: ReactNode): ReactNode {
+  return text.split(SLOT).map((piece, i) => (
+    <Fragment key={i}>
+      {i > 0 && node}
+      {piece}
+    </Fragment>
+  ));
+}
+
+/** The codes reasons name in a sentence: ITEM_IN_USE and ITEM_EDITED list the item codes. */
+const LISTS_ITEMS = new Set<string>([ImportUndoReason.ITEM_IN_USE, ImportUndoReason.ITEM_EDITED]);
+
 /**
  * IMPORT_UNDO_UNSAFE's reasons as sentences, one per kind of reason and in a fixed order, never per row: a
- * thousand-row file refused for one reason reads as one line. Item codes are listed (the user can find them);
- * movement and asset ids are not (they mean nothing on screen).
+ * thousand-row file refused for one reason reads as one line. Item codes are listed (the user can find them), each
+ * in its own <bdi> so a Latin code keeps its order inside an Arabic sentence; movement, asset and plan line ids are
+ * not (they mean nothing on screen).
  */
-export function undoReasonLines(reasons: readonly ImportUndoReasonDetail[], t: (key: string, opts?: Record<string, unknown>) => string, locale: LocaleValue): string[] {
+export function undoReasonLines(
+  reasons: readonly ImportUndoReasonDetail[],
+  t: (key: string, opts?: Record<string, unknown>) => string,
+  locale: LocaleValue,
+): { code: string; node: ReactNode }[] {
   const order = Object.values(ImportUndoReason);
   const codes = order.filter((code) => reasons.some((r) => r.code === code));
   const separator = locale === 'ar' ? '، ' : ', ';
   return codes.map((code) => {
-    if (code === ImportUndoReason.ITEM_IN_USE) {
-      const items = [...new Set(reasons.filter((r) => r.code === code && r.itemCode).map((r) => r.itemCode!))];
-      return t(`imports:undo.reasons.${code}`, { items: items.join(separator) });
-    }
-    return t(`imports:undo.reasons.${code}`);
+    if (!LISTS_ITEMS.has(code)) return { code, node: t(`imports:undo.reasons.${code}`) };
+    const items = [...new Set(reasons.filter((r) => r.code === code && r.itemCode).map((r) => r.itemCode!))];
+    const list = items.map((item, i) => (
+      <Fragment key={item}>
+        {i > 0 && separator}
+        <bdi>{item}</bdi>
+      </Fragment>
+    ));
+    return { code, node: withSlot(t(`imports:undo.reasons.${code}`, { items: SLOT }), list) };
   });
 }
 
@@ -66,7 +91,7 @@ export function ImportUndo({ job, onUndone }: { job: ImportJobDto; onUndone: (ne
   const [reason, setReason] = useState('');
   const [invalid, setInvalid] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const [reasons, setReasons] = useState<string[]>([]);
+  const [reasons, setReasons] = useState<{ code: string; node: ReactNode }[]>([]);
   const [canDeactivate, setCanDeactivate] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -118,7 +143,7 @@ export function ImportUndo({ job, onUndone }: { job: ImportJobDto; onUndone: (ne
         {t('undo.button')}
       </Button>
       {open && (
-        <Dialog open onClose={close} title={t('undo.title', { file: job.fileName })}>
+        <Dialog open onClose={close} title={withSlot(t('undo.title', { file: SLOT }), <bdi>{job.fileName}</bdi>)}>
           <form onSubmit={submit} noValidate className="space-y-4">
             <p className="text-sm text-ink-muted">{t(`undo.body.${job.kind}`)}</p>
             {failure && (
@@ -127,7 +152,7 @@ export function ImportUndo({ job, onUndone }: { job: ImportJobDto; onUndone: (ne
                 {reasons.length > 0 && (
                   <ul data-testid="undo-reasons" className="mt-1 list-disc space-y-0.5 ps-5">
                     {reasons.map((line) => (
-                      <li key={line}>{line}</li>
+                      <li key={line.code}>{line.node}</li>
                     ))}
                   </ul>
                 )}

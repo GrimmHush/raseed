@@ -257,14 +257,16 @@ export class CorrectionsService {
    * VOID rows carry no `importJobId`: they are the undo's rows, not the import's (C24). Returns the VOID ids, in
    * target order.
    *
-   * PRECONDITION (`ImportUndoService.undoLedger`): every target is live and is its job's; the caller holds every
+   * PRECONDITION (`ImportUndoService.undoLedger`): every target is live and is job `jobId`'s (the flag update is
+   * filtered on that tag and the company, and refuses to flip anything else); the caller holds every
    * target's ledger lock (`lockLedgers`), has made the job's refusals (dependents, edit requests, prices) under it,
    * and judges the final state afterwards (`assertNoNewNegatives` with these ids inserted and the targets voided).
    * No audit row here: the undo audits the job as a whole. A flag count other than the chunk's size (a target
    * already voided) fails loudly rather than leaving a VOID that reverses nothing.
    */
-  async voidImported(targets: readonly VoidTarget[], reason: string): Promise<string[]> {
+  async voidImported(jobId: string, targets: readonly VoidTarget[], reason: string): Promise<string[]> {
     const userId = requireUserId();
+    const { companyId } = currentTenant();
     const voidIds: string[] = [];
     for (let i = 0; i < targets.length; i += VOID_CHUNK) {
       const chunk = targets.slice(i, i + VOID_CHUNK);
@@ -286,7 +288,8 @@ export class CorrectionsService {
         ),
       });
       const flipped = await this.prisma.db.movement.updateMany({
-        where: { id: { in: chunk.map((t) => t.id) }, voided: false },
+        // The job's own live rows only: a target id from anywhere else flips nothing and fails the count below.
+        where: { id: { in: chunk.map((t) => t.id) }, companyId, importJobId: jobId, voided: false },
         data: { voided: true },
       });
       if (flipped.count !== chunk.length) {
@@ -382,12 +385,36 @@ export async function assertVoidableState(
     throw DomainException.conflict(ERROR_CODES.MOVEMENT_NOT_VOIDABLE, { movementId: target.id });
   }
   if (target.type === MovementType.ISSUE) {
-    const returns = await prisma.db.movement.count({
-      where: { sourceMovementId: target.id, type: MovementType.RETURN_FROM_SITE, voided: false },
-    });
+    const returns = (await liveReturnsNaming(prisma, [target.id])).get(target.id) ?? 0;
     // D-019: those returns are valued at this issue's cost; void them first.
     if (returns > 0) throw DomainException.conflict(ERROR_CODES.MOVEMENT_HAS_DEPENDENTS, { movementId: target.id, returns });
   }
+}
+
+/**
+ * D-019's dependents of issues: how many live RETURN_FROM_SITE rows name each of `issueIds` (an issue no live
+ * return names is absent), leaving out the returns in `except`. The one copy of the query, shared by
+ * `assertVoidableState` (nothing excluded) and an import undo (`except` = the job's own rows, which it voids with
+ * their issue, D-121).
+ */
+export async function liveReturnsNaming(
+  prisma: PrismaService,
+  issueIds: readonly string[],
+  except: ReadonlySet<string> = new Set(),
+): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  if (issueIds.length === 0) return counts;
+  const returns = await prisma.db.movement.findMany({
+    where: {
+      sourceMovementId: { in: [...issueIds] },
+      type: MovementType.RETURN_FROM_SITE,
+      voided: false,
+      ...(except.size > 0 ? { id: { notIn: [...except] } } : {}),
+    },
+    select: { sourceMovementId: true },
+  });
+  for (const { sourceMovementId } of returns) counts.set(sourceMovementId!, (counts.get(sourceMovementId!) ?? 0) + 1);
+  return counts;
 }
 
 /**

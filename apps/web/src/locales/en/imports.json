@@ -100,7 +100,10 @@
       "PROJECT_ARCHIVED": "The project is archived.",
       "LATE_PRICE": "A price has been entered since on an imported receipt.",
       "ITEM_IN_USE": "These items have been used since the import: {{items}}.",
-      "ASSET_ASSIGNED": "An imported asset has been assigned."
+      "ASSET_ASSIGNED": "An imported asset has been assigned.",
+      "ITEM_EDITED": "These items have been edited since the import, and undoing it would discard the changes: {{items}}.",
+      "ASSET_EDITED": "An imported asset has been edited since the import, and undoing it would discard the changes.",
+      "PLAN_LINE_EDITED": "An imported plan line has been edited since the import, and undoing it would discard the changes."
     }
   },
   "history": {

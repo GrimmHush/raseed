@@ -91,7 +91,7 @@ neighbour `20261215140100_m15_import_job_tags`) tagged every row an import write
   (refused while read-only, D-049), on the `import` bucket, with the commit's 120 s transaction (`COMMIT_TX_TIMEOUT_MS`).
   Answers 200 with the job, now REVERSED.
 - **Order** (`ImportsService.undo`): the job row `FOR UPDATE`; REVERSED is 409 `IMPORT_ALREADY_REVERSED`; INVALID or
-  VALIDATED is 409 `IMPORT_NOT_COMMITTED` `{ id, status }`; `deactivateItems` on another kind than ITEMS is 422
+  VALIDATED is 409 `IMPORT_NOT_COMMITTED` `{ id, status }`; `deactivateItems: true` on another kind than ITEMS is 422
   `VALIDATION_FAILED`; `now > committedAt + 7 x 24 h` (`Clock`, exact milliseconds, D-048's rule: the instant itself is
   still inside) is 409 `IMPORT_UNDO_EXPIRED`, and so is a job no row carries the id of (committed before the tags, C24:
   no backfill); then the project's scope; then the kind's reversal (`ImportUndoService`); then REVERSED with
@@ -102,23 +102,37 @@ neighbour `20261215140100_m15_import_job_tags`) tagged every row an import write
   is `MOVEMENT_ALREADY_VOIDED` (found by its flag and by the untagged VOID or replacement on top of it,
   `voidsMovementId`/`replacesMovementId`); a live RETURN_FROM_SITE the job did not write naming a tagged issue is
   `MOVEMENT_HAS_DEPENDENTS` (a return the job wrote is voided with its issue); a PENDING edit request on a tagged row is
-  `EDIT_REQUEST_PENDING`; a `MOVEMENT_PRICE_SET` audit row naming a tagged receipt is `LATE_PRICE`; an archived project
+  `EDIT_REQUEST_PENDING` (the returns query is `liveReturnsNaming`, the one `assertVoidableState` uses, with the job's
+  own rows excluded); a `MOVEMENT_PRICE_SET` audit row naming a tagged receipt is `LATE_PRICE`; an archived project
   is `PROJECT_ARCHIVED` (a reason, not a thrown refusal; a project the caller cannot see still throws). Then one VOID
-  per live tagged row (`CorrectionsService.voidImported`: `createMany` of VOID rows and one `updateMany({ voided: true })`
-  per 500, the D-120 trigger allows false to true; the VOIDs are untagged, they are the undo's rows) and each ledger is
-  judged on its own (`assertNoNewNegatives` with the VOIDs inserted and the targets voided, D-016): every ledger left
+  per live tagged row (`CorrectionsService.voidImported(jobId, ...)`: `createMany` of VOID rows and one
+  `updateMany({ voided: true })` per 500 filtered on the ids, `companyId`, `importJobId = job` and `voided = false`, a
+  count mismatch throws; the D-120 trigger allows false to true; the VOIDs are untagged, they are the undo's rows) and
+  each ledger is judged on its own with its own VOIDs and targets (`assertNoNewNegatives`, D-016): every ledger left
   with a new negative position is `INSUFFICIENT_STOCK { projectId, itemId }`. Stock transferred to another project since
   is one of these: the TRANSFER_OUT goes negative. Any reason throws 409 `IMPORT_UNDO_UNSAFE { id, reasons }` and the
   transaction, VOIDs included, rolls back. The VOID pairs stay on the item card.
+- **Edited since (audit-14, fix round 1).** A tagged item, asset or plan line edited by hand since the import refuses:
+  `ITEM_EDITED { itemCode }`, `ASSET_EDITED { assetId }`, `PLAN_LINE_EDITED { planLineId }`, read under the row locks
+  below. "Edited" is `updatedAt <> createdAt`, not the ruling's `updatedAt > committedAt`: the import's `createMany`
+  stamps both columns with one instant and every edit path moves `updatedAt` only (Prisma `@updatedAt` on `Item`,
+  `Asset`, `PlanLine`, `Category`; the edit paths are `ItemsService.update`, `AssetsService.update`,
+  `PlansService.update`, all Prisma updates, and no raw UPDATE touches these tables), while `committedAt` is a later,
+  separate clock reading: a fresh plan line was measured stamped 6 ms after its job's `committedAt`, so the ruling's
+  comparison refused untouched imports. Any `update` counts as an edit, a deactivation or reactivation included.
 - **ITEMS (C23).** The tagged items are locked `FOR UPDATE` in id order (it conflicts with the ledger lock and with the
-  `FOR KEY SHARE` of any row naming an item). An item with any movement (voided ones included: movements are never
-  deleted), balance row, plan line, project item setting or transfer line is `ITEM_IN_USE { itemCode }`, refused with
-  `details.canDeactivate: true`. `deactivateItems: true` instead sets `active = false` on every tagged item (codes stay
-  taken) and deletes nothing. Otherwise the tagged items are deleted, then the tagged categories no item uses any more:
-  a category the import created that a hand-made item was put in since is kept (it is not a refusal).
-- **ASSETS (C23).** The tagged assets are locked `FOR UPDATE`; an asset ever assigned, open or returned, is
-  `ASSET_ASSIGNED { assetId }` (the assignment row keeps it); otherwise they are deleted.
-- **PLAN_LINES.** The tagged lines are deleted (archived project: `PROJECT_ARCHIVED`). Nothing references a plan line.
+  `FOR KEY SHARE` of any row naming an item), then the tagged categories `FOR UPDATE` in id order. Every reason is
+  collected: an item with any movement (voided ones included: movements are never deleted), balance row, plan line,
+  project item setting or transfer line is `ITEM_IN_USE { itemCode }`, and an edited one `ITEM_EDITED`. Any refuses;
+  `details.canDeactivate: true` comes only with an ITEM_IN_USE. `deactivateItems: true` instead sets `active = false` on
+  every tagged item (codes stay taken; in use or edited, it discards nothing) and deletes nothing. Otherwise the tagged
+  items are deleted, then the tagged categories no item uses any more: a category the import created that a hand-made
+  item was put in since is kept (it is not a refusal).
+- **ASSETS (C23).** The tagged assets are locked `FOR UPDATE` in id order; every reason is collected: an asset ever
+  assigned, open or returned, is `ASSET_ASSIGNED { assetId }` (the assignment row keeps it), an edited one
+  `ASSET_EDITED`; otherwise they are deleted.
+- **PLAN_LINES.** The tagged lines are locked `FOR UPDATE` in id order; an archived project is `PROJECT_ARCHIVED` and an
+  edited line `PLAN_LINE_EDITED`, both collected; otherwise the lines are deleted. Nothing references a plan line.
 - **Every delete and deactivation** filters `importJobId = job.id` and `companyId`: an undo never touches a row made
   by hand.
 - **Re-import (amends D-043 T4b-b).** `alreadyImported` matches COMMITTED only, so an undone job no longer blocks the same
@@ -128,19 +142,19 @@ neighbour `20261215140100_m15_import_job_tags`) tagged every row an import write
   `NOT_FOUND` at sync, and the next command applies.
 - **Web.** `ImportPreview` offers "Undo import" on a COMMITTED job to a STORES_MANAGER until `committedAt + 7 x 24 h`
   (`canUndoImport`), with a dialog for the reason; a refusal lists its reasons once per kind (item codes listed), and
-  `canDeactivate` offers "Deactivate the imported items". The history label for REVERSED stays "Undone" / "تم التراجع عنه".
+  `canDeactivate` offers "Deactivate the imported items". Item codes and the file name are isolated in `<bdi>`. The history label for REVERSED stays "Undone" / "تم التراجع عنه".
 
 **Consequences.**
 - Error codes `IMPORT_NOT_COMMITTED`, `IMPORT_ALREADY_REVERSED`, `IMPORT_UNDO_EXPIRED`, `IMPORT_UNDO_UNSAFE` (409), en and
   ar. Audit action `IMPORT_REVERSED` in both label catalogues.
 - D-120's A3 list gains `CorrectionsService.voidImported` (`voided` to true, in bulk); its `writeVoid` remark about the
   undo is superseded.
-- Not built from audit-14's table: "the item edited since" and "the plan line edited since" (`updatedAt > committedAt`)
-  refuse nothing; the brief's reason list is the spec.
 - A job whose rows were all removed by hand since (plan lines can be deleted one by one) reads as having no tags and is
   `IMPORT_UNDO_EXPIRED`.
 - Tests: `imports-undo.e2e-spec.ts` (one case per kind and per reason, each asserting nothing written; the 7-day
-  boundary; a re-import; the role; two races on the ledger lock), `sync.e2e-spec.ts` (A5), `ImportPreview.test.tsx`,
+  boundary; a re-import; the role; two races on the ledger lock and one of an ITEMS undo against a movement on an
+  imported item; ITEM_IN_USE through a transfer line and a project item setting; one edited-since refusal per kind with
+  an untouched control), `append-only.e2e-spec.ts` (voidImported under the trigger), `sync.e2e-spec.ts` (A5), `ImportPreview.test.tsx`,
   the route inventories.
 
 ---
@@ -167,14 +181,14 @@ prevented it (`MovementsService.setPrice`'s `PRICE_NOT_PENDING`; only `Correctio
 - It binds every role, the owner and a superuser included. `UPDATE OF` keeps it off the replay's hot path.
 - **A3, every application UPDATE on movements, by symbol:** `CorrectionsService.writeVoid` (`voided` → true),
   `MovementsService.setPrice` (`unitPrice`, `pricePending` → false on a pending, unvoided RECEIPT),
-  `ValuationService.recomputeOne` (`unitCost`, `totalValue`) and `ValuationService.carryTransferCosts`
-  (`sourceUnitCost`). Import commit and undo make no direct UPDATE on movements (they insert; an undo's voids go through
-  `writeVoid`). The test fixtures that update movements on the admin connection (`createdAt`, `editWindowFrom`,
+  `ValuationService.recomputeOne` (`unitCost`, `totalValue`), `ValuationService.carryTransferCosts`
+  (`sourceUnitCost`) and `CorrectionsService.voidImported` (`voided` → true in bulk, an import undo, D-121). Import
+  commit makes no UPDATE on movements (it inserts). The test fixtures that update movements on the admin connection (`createdAt`, `editWindowFrom`,
   `voided` → true, `unitCost`/`totalValue`) are all allowed transitions.
 
 **Consequences.**
 - Tests: `append-only.e2e-spec.ts` "movement value rules hold for every role" (the four refusals as the app role and on
-  the admin connection, with controls) and "the trigger allows every app UPDATE" (the four symbols, through HTTP). Its
+  the admin connection, with controls) and "the trigger allows every app UPDATE" (the five symbols, through HTTP). Its
   "allows the valuation columns to be written" now writes legal transitions only. Mutation-proved: with the trigger
   disabled the eight refusals and the presence check fail; without the `NOT OLD.voided` conjunct the voided-receipt
   refusal fails.

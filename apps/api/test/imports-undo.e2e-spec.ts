@@ -46,6 +46,9 @@ async function workbook(kind: ImportKindValue, rows: Record<string, unknown>[]):
 /** A company day as the template's day-first text. */
 const dmy = (day: string) => `${+day.slice(8, 10)}/${+day.slice(5, 7)}/${day.slice(0, 4)}`;
 
+/** ITEMS rows: one item per code, all in `category`. */
+const items = (codes: string[], category: string) => codes.map((code) => ({ code, nameEn: `Item ${code}`, category, unit: 'pc' }));
+
 interface Reason {
   code: string;
   projectId?: string;
@@ -53,6 +56,7 @@ interface Reason {
   movementId?: string;
   itemCode?: string;
   assetId?: string;
+  planLineId?: string;
 }
 
 describe('imports: undo (O1, C22-C24, D-121)', () => {
@@ -335,7 +339,6 @@ describe('imports: undo (O1, C22-C24, D-121)', () => {
   });
 
   describe('ITEMS', () => {
-    const items = (codes: string[], category: string) => codes.map((code) => ({ code, nameEn: `Item ${code}`, category, unit: 'pc' }));
 
     it('ITEMS undo deletes unused items and the categories it created', async () => {
       const id = await imported('ITEMS', [...items(['NEW-001', 'NEW-002'], 'Imported cat'), ...items(['NEW-003'], 'General'), ...items(['NEW-004'], 'Shared cat')], null);
@@ -392,10 +395,45 @@ describe('imports: undo (O1, C22-C24, D-121)', () => {
       expect(audit.after).toMatchObject({ kind: 'ITEMS', counts: { items: 3 }, mode: 'DEACTIVATED', reason: 'wrong list' });
     });
 
-    it('deactivateItems on a job that is not ITEMS is a validation error', async () => {
+    it('deactivateItems: true on a job that is not ITEMS is a validation error; false is accepted', async () => {
       const id = await imported('MOVEMENTS', [{ date: daysAgo(3), type: 'RECEIPT', itemCode: 'CEM-001', qty: 10, unitPrice: '5' }]);
       const res = await undo(id, { reason: 'x', deactivateItems: true }).expect(422);
       expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+      await undo(id, { reason: 'x', deactivateItems: false }).expect(200);
+    });
+
+    it('ITEM_IN_USE through a transfer line and through a project item setting', async () => {
+      const id = await imported('ITEMS', items(['NEW-001', 'NEW-002', 'NEW-003'], 'Imported cat'), null);
+      const [n1, n2] = await ctx.owner.item.findMany({ where: { companyId: a.companyId, importJobId: id }, orderBy: { code: 'asc' } });
+      // A transfer line alone (no movement): planted, since the API always writes its TRANSFER_OUT with it.
+      const b = await ctx.owner.project.create({ data: { companyId: a.companyId, name: 'Site B' } });
+      const transfer = await ctx.owner.transfer.create({
+        data: { companyId: a.companyId, fromProjectId: a.projectId, toProjectId: b.id, occurredAt: new Date(), dispatchedById: smId },
+      });
+      await ctx.owner.transferLine.create({ data: { companyId: a.companyId, transferId: transfer.id, itemId: n1!.id, sentQty: '1' } });
+      await ctx.owner.projectItemSetting.create({ data: { companyId: a.companyId, projectId: a.projectId, itemId: n2!.id, minQty: '3' } });
+      const body = await expectUnsafe(id, [
+        { code: 'ITEM_IN_USE', itemCode: 'NEW-001' },
+        { code: 'ITEM_IN_USE', itemCode: 'NEW-002' },
+      ]);
+      expect(body.details.canDeactivate).toBe(true);
+    });
+
+    it('an item edited since the commit refuses with ITEM_EDITED (no deactivate offer); an untouched job still undoes', async () => {
+      const id = await imported('ITEMS', items(['NEW-001', 'NEW-002'], 'Imported cat'), null);
+      const [n1] = await ctx.owner.item.findMany({ where: { companyId: a.companyId, importJobId: id }, orderBy: { code: 'asc' } });
+      await request(server()).patch(`/catalog/items/${n1!.id}`).set(auth(sm)).send({ nameEn: 'Renamed by hand' }).expect(200);
+      const body = await expectUnsafe(id, [{ code: 'ITEM_EDITED', itemCode: 'NEW-001' }]);
+      expect(body.details.canDeactivate).toBeUndefined();
+      expect((await ctx.owner.item.findUniqueOrThrow({ where: { id: n1!.id } })).nameEn).toBe('Renamed by hand');
+      // Deactivating discards no edit, so it is still allowed.
+      await undo(id, { reason: 'wrong list', deactivateItems: true }).expect(200);
+      expect((await ctx.owner.item.findUniqueOrThrow({ where: { id: n1!.id } })).active).toBe(false);
+
+      // Control: an untouched ITEMS job undoes.
+      const id2 = await imported('ITEMS', items(['NEW-009'], 'Other cat'), null);
+      await undo(id2).expect(200);
+      expect(await ctx.owner.item.count({ where: { companyId: a.companyId, importJobId: id2 } })).toBe(0);
     });
   });
 
@@ -419,6 +457,33 @@ describe('imports: undo (O1, C22-C24, D-121)', () => {
       expect(await ctx.owner.asset.count({ where: { companyId: a.companyId, importJobId: id } })).toBe(2);
       const audit = await ctx.owner.auditLog.findFirstOrThrow({ where: { companyId: a.companyId, action: 'IMPORT_REVERSED' } });
       expect(audit.after).toMatchObject({ kind: 'ASSETS', counts: { assets: 1 }, mode: 'DELETED' });
+    });
+
+    it('an asset edited since the commit refuses with ASSET_EDITED; an untouched job still undoes', async () => {
+      const id = await imported('ASSETS', [
+        { name: 'Drill', unitPrice: '100', totalQty: 2 },
+        { name: 'Saw', unitPrice: '50', totalQty: 1 },
+      ], null);
+      const [drill] = await ctx.owner.asset.findMany({ where: { companyId: a.companyId, importJobId: id }, orderBy: { name: 'asc' } });
+      await request(server()).patch(`/assets/${drill!.id}`).set(auth(sm)).send({ unitPrice: '120' }).expect(200);
+      await expectUnsafe(id, [{ code: 'ASSET_EDITED', assetId: drill!.id }]);
+      expect((await ctx.owner.asset.findUniqueOrThrow({ where: { id: drill!.id } })).unitPrice.toString()).toBe('120');
+
+      const id2 = await imported('ASSETS', [{ name: 'Mixer', unitPrice: '300', totalQty: 1 }], null);
+      await undo(id2).expect(200);
+      expect(await ctx.owner.asset.count({ where: { companyId: a.companyId, importJobId: id2 } })).toBe(0);
+    });
+
+    it('a plan line edited since the commit refuses with PLAN_LINE_EDITED; an untouched job still undoes', async () => {
+      const id = await imported('PLAN_LINES', [{ itemCode: 'TIL-002', plannedQty: 12 }]);
+      const line = await ctx.owner.planLine.findFirstOrThrow({ where: { companyId: a.companyId, importJobId: id } });
+      await request(server()).patch(`/plans/${line.id}`).set(auth(sm)).send({ plannedQty: '15' }).expect(200);
+      await expectUnsafe(id, [{ code: 'PLAN_LINE_EDITED', planLineId: line.id }]);
+      expect((await ctx.owner.planLine.findUniqueOrThrow({ where: { id: line.id } })).plannedQty.toString()).toBe('15');
+
+      const id2 = await imported('PLAN_LINES', [{ itemCode: 'CEM-001', plannedQty: 4 }]);
+      await undo(id2).expect(200);
+      expect(await ctx.owner.planLine.count({ where: { companyId: a.companyId, importJobId: id2 } })).toBe(0);
     });
 
     it('PLAN_LINES undo deletes its lines', async () => {
@@ -543,14 +608,14 @@ describe('imports: undo (O1, C22-C24, D-121)', () => {
      * database before the next starts), then releases. Row-lock waiters are served in arrival
      * order, so the first request runs first.
      */
-    async function inOrder<T>(fires: (() => Promise<T>)[]): Promise<T[]> {
+    async function inOrder<T>(fires: (() => Promise<T>)[], itemId = cem.id): Promise<T[]> {
       let release!: () => void;
       const released = new Promise<void>((r) => (release = r));
       let held!: () => void;
       const holding = new Promise<void>((r) => (held = r));
       const holder = ctx.owner.$transaction(
         async (tx) => {
-          await tx.$queryRaw`SELECT "id" FROM "items" WHERE "id" = ${cem.id}::uuid FOR UPDATE`;
+          await tx.$queryRaw`SELECT "id" FROM "items" WHERE "id" = ${itemId}::uuid FOR UPDATE`;
           held();
           await released;
         },
@@ -628,6 +693,28 @@ describe('imports: undo (O1, C22-C24, D-121)', () => {
       });
       expect(live).toBe(1);
       expect((await ctx.owner.movement.findUniqueOrThrow({ where: { id: issue.id } })).voided).toBe(false);
+    });
+
+    it('ITEMS undo against a concurrent movement on an imported item: the movement first refuses the undo cleanly; the undo first leaves nothing to move', async () => {
+      const id = await imported('ITEMS', items(['NEW-001'], 'Imported cat'), null);
+      const n1 = await ctx.owner.item.findFirstOrThrow({ where: { companyId: a.companyId, importJobId: id } });
+      const receipt = () =>
+        post('/movements/receipt', { projectId: a.projectId, itemId: n1.id, qty: '2', unitPrice: '5', occurredAt: ago(HOUR) }).then((r) => r);
+      const [recRes, undoRes] = await inOrder([receipt, () => undo(id).then((r) => r)], n1.id);
+      expect([recRes!.status, undoRes!.status]).toEqual([201, 409]);
+      expect(undoRes!.body.details.reasons).toEqual([{ code: 'ITEM_IN_USE', itemCode: 'NEW-001' }]);
+
+      const id2 = await imported('ITEMS', items(['NEW-002'], 'Second cat'), null);
+      const n2 = await ctx.owner.item.findFirstOrThrow({ where: { companyId: a.companyId, importJobId: id2 } });
+      const [undo2, rec2] = await inOrder(
+        [
+          () => undo(id2).then((r) => r),
+          () => post('/movements/receipt', { projectId: a.projectId, itemId: n2.id, qty: '2', unitPrice: '5', occurredAt: ago(HOUR) }).then((r) => r),
+        ],
+        n2.id,
+      );
+      expect([undo2!.status, rec2!.status]).toEqual([200, 404]);
+      expect(await ctx.owner.movement.count({ where: { companyId: a.companyId, itemId: n2.id } })).toBe(0);
     });
   });
 });

@@ -9,11 +9,11 @@ import {
   type ImportUndoReasonDetail,
 } from '@raseed/shared';
 import { DomainException } from '../common/errors/domain.exception';
-import { CorrectionsService } from '../movements/corrections.service';
+import { CorrectionsService, liveReturnsNaming } from '../movements/corrections.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
 import { currentTenant } from '../tenancy/tenant-context';
-import { ValuationService, type LedgerKey } from '../valuation/valuation.service';
+import { ledgerKey, ValuationService, type LedgerKey } from '../valuation/valuation.service';
 
 /** The job an undo reverses, as `ImportsService.undo` read it under the job's row lock. */
 export interface UndoJob {
@@ -33,6 +33,14 @@ export interface UndoResult {
 /** The audit action a late price entry writes (`MovementsService.setPrice`); its `entityId` is the receipt. */
 const PRICE_SET_ACTION = 'MOVEMENT_PRICE_SET';
 
+/**
+ * EDITED_SINCE: a tagged row was edited by hand after the import wrote it when its `updatedAt` differs from its
+ * `createdAt`. The import's `createMany` stamps both with one instant, and every edit path (Prisma's `@updatedAt`:
+ * `ItemsService.update`, `AssetsService.update`, `PlansService.update`; no raw UPDATE touches these tables) moves
+ * `updatedAt` only. Not `updatedAt > committedAt` (the ruling's wording): `committedAt` and the row stamps are not one
+ * clock reading, and a measured row was stamped 6 ms after its job's `committedAt`, so the fresh import itself
+ * read as edited.
+ */
 const byCode = (a: ImportUndoReasonDetail, b: ImportUndoReasonDetail) => JSON.stringify(a).localeCompare(JSON.stringify(b));
 
 /**
@@ -45,6 +53,8 @@ const byCode = (a: ImportUndoReasonDetail, b: ImportUndoReasonDetail) => JSON.st
  *   the tagged items deactivated (codes stay taken, C23).
  * - ASSETS: the tagged assets deleted (the DELETE grant of migration 20261215140100, RLS applies).
  * - PLAN_LINES: the tagged plan lines deleted.
+ * A row the catalog kinds would delete that was edited by hand since the commit refuses (ITEM_EDITED, ASSET_EDITED,
+ * PLAN_LINE_EDITED: `updatedAt`, which Prisma's `@updatedAt` sets on every edit path, differs from `createdAt`; see `EDITED_SINCE`).
  *
  * Every reason the undo is unsafe is collected, never only the first, and refused together as 409
  * IMPORT_UNDO_UNSAFE `{ id, reasons }`. The throw rolls the request transaction back, so a refusal writes
@@ -166,21 +176,9 @@ export class ImportUndoService {
     for (const movementId of reversed) reasons.push({ code: ImportUndoReason.MOVEMENT_ALREADY_VOIDED, movementId });
 
     const issueIds = rows.filter((r) => r.type === MovementType.ISSUE).map((r) => r.id);
-    if (issueIds.length > 0) {
-      // `importJobId <> job` alone would drop the NULL tags of hand-made returns, which are the point.
-      const returns = await db.movement.findMany({
-        where: {
-          companyId,
-          type: MovementType.RETURN_FROM_SITE,
-          voided: false,
-          sourceMovementId: { in: issueIds },
-          OR: [{ importJobId: null }, { importJobId: { not: job.id } }],
-        },
-        select: { sourceMovementId: true },
-        distinct: ['sourceMovementId'],
-      });
-      for (const r of returns) reasons.push({ code: ImportUndoReason.MOVEMENT_HAS_DEPENDENTS, movementId: r.sourceMovementId! });
-    }
+    // The job's own returns are voided with their issue, so they do not count (assertVoidableState's query).
+    const dependents = await liveReturnsNaming(this.prisma, issueIds, new Set(taggedIds));
+    for (const movementId of dependents.keys()) reasons.push({ code: ImportUndoReason.MOVEMENT_HAS_DEPENDENTS, movementId });
 
     const requests = await db.editRequest.findMany({
       where: { companyId, status: EditRequestStatus.PENDING, movementId: { in: taggedIds } },
@@ -202,11 +200,19 @@ export class ImportUndoService {
     // The VOIDs are written even when a reason is already known, so the stock reasons are listed too; the
     // refusal below rolls them back.
     const live = rows.filter((r) => !reversed.has(r.id));
-    const voidIds = await this.corrections.voidImported(live, reason);
-    const voidedIds = live.map((r) => r.id);
+    const voidIds = await this.corrections.voidImported(job.id, live, reason);
+    // Each ledger is judged with its own rows only: `voidImported` returns the VOID ids in target order.
+    const perLedger = new Map<string, { insertedIds: string[]; voidedIds: string[] }>(
+      keys.map((key) => [ledgerKey(key), { insertedIds: [], voidedIds: [] }]),
+    );
+    live.forEach((row, i) => {
+      const own = perLedger.get(ledgerKey(row))!;
+      own.voidedIds.push(row.id);
+      own.insertedIds.push(voidIds[i]!);
+    });
     for (const key of keys) {
       try {
-        await this.valuation.assertNoNewNegatives({ keys: [key], insertedIds: voidIds, voidedIds, replaces: [] });
+        await this.valuation.assertNoNewNegatives({ keys: [key], ...perLedger.get(ledgerKey(key))!, replaces: [] });
       } catch (error) {
         if (!(error instanceof DomainException) || error.code !== ERROR_CODES.INSUFFICIENT_STOCK) throw error;
         reasons.push({ code: ImportUndoReason.INSUFFICIENT_STOCK, projectId: key.projectId, itemId: key.itemId });
@@ -222,18 +228,26 @@ export class ImportUndoService {
    * with the ledger lock (`FOR NO KEY UPDATE`) and with the `FOR KEY SHARE` every row naming an item takes, so
    * nothing can start using an item between the check and the delete, and the refusal is ITEM_IN_USE, never a
    * foreign-key 500. In use = any movement (voided ones included: movements are never deleted and keep the item),
-   * a balance row, a plan line, a project item setting or a transfer line.
+   * a balance row, a plan line, a project item setting or a transfer line. The tagged categories are locked next,
+   * the same way, so no item can be put into one between the check and its delete.
    *
-   * With `deactivate`, every tagged item is deactivated instead, in use or not, and nothing is deleted.
-   * Otherwise an item in use refuses the whole undo, with `canDeactivate: true`; else the items are deleted, then
-   * every category the job created that no item uses any more (a hand-made item put in one since keeps it).
+   * With `deactivate`, every tagged item is deactivated instead, in use or edited or not (deactivating discards no
+   * edit), and nothing is deleted. Otherwise every reason is collected: ITEM_IN_USE, and ITEM_EDITED for an item
+   * edited since the commit (`EDITED_SINCE`, read under the lock; deleting it would discard the edit).
+   * Any reason refuses the whole undo; `canDeactivate: true` comes with an ITEM_IN_USE. With none, the items are
+   * deleted, then every category the job created that no item uses any more (a hand-made item put in one since
+   * keeps it).
    */
   private async undoItems(job: UndoJob, deactivate: boolean): Promise<UndoResult> {
     const db = this.prisma.db;
     const { companyId } = currentTenant();
     const mine = { companyId, importJobId: job.id };
-    const items = await db.$queryRaw<{ id: string; code: string }[]>`
-      SELECT "id"::text AS id, "code" FROM "items"
+    const items = await db.$queryRaw<{ id: string; code: string; edited: boolean }[]>`
+      SELECT "id"::text AS id, "code", ("updatedAt" <> "createdAt") AS edited FROM "items"
+      WHERE "companyId" = ${companyId}::uuid AND "importJobId" = ${job.id}::uuid
+      ORDER BY "id" FOR UPDATE`;
+    await db.$queryRaw`
+      SELECT "id" FROM "categories"
       WHERE "companyId" = ${companyId}::uuid AND "importJobId" = ${job.id}::uuid
       ORDER BY "id" FOR UPDATE`;
 
@@ -256,10 +270,11 @@ export class ImportUndoService {
     ]) {
       for (const row of found) used.add(row.itemId);
     }
-    if (used.size > 0) {
-      const reasons = items.filter((i) => used.has(i.id)).map((i) => ({ code: ImportUndoReason.ITEM_IN_USE, itemCode: i.code }));
-      throw this.unsafe(job, reasons, { canDeactivate: true });
-    }
+    const reasons: ImportUndoReasonDetail[] = [
+      ...items.filter((i) => used.has(i.id)).map((i) => ({ code: ImportUndoReason.ITEM_IN_USE, itemCode: i.code })),
+      ...items.filter((i) => i.edited).map((i) => ({ code: ImportUndoReason.ITEM_EDITED, itemCode: i.code })),
+    ];
+    if (reasons.length > 0) throw this.unsafe(job, reasons, used.size > 0 ? { canDeactivate: true } : {});
 
     const deletedItems = await db.item.deleteMany({ where: mine });
     const deletedCategories = await db.category.deleteMany({ where: { ...mine, items: { none: {} } } });
@@ -268,15 +283,16 @@ export class ImportUndoService {
 
   /**
    * ASSETS (C23). The tagged assets are locked `FOR UPDATE` first (an assignment's insert takes `FOR KEY SHARE`
-   * on its asset, so none can start meanwhile); an asset ever assigned, open or returned, refuses the undo
-   * (ASSET_ASSIGNED: the assignment row keeps it). Otherwise they are deleted.
+   * on its asset, so none can start meanwhile). Every reason is collected: an asset ever assigned, open or
+   * returned (ASSET_ASSIGNED: the assignment row keeps it), and an asset edited since the commit (ASSET_EDITED,
+   * `EDITED_SINCE` read under the lock: deleting it would discard the edit). Otherwise they are deleted.
    */
   private async undoAssets(job: UndoJob): Promise<UndoResult> {
     const db = this.prisma.db;
     const { companyId } = currentTenant();
     const mine = { companyId, importJobId: job.id };
-    const assets = await db.$queryRaw<{ id: string }[]>`
-      SELECT "id"::text AS id FROM "assets"
+    const assets = await db.$queryRaw<{ id: string; edited: boolean }[]>`
+      SELECT "id"::text AS id, ("updatedAt" <> "createdAt") AS edited FROM "assets"
       WHERE "companyId" = ${companyId}::uuid AND "importJobId" = ${job.id}::uuid
       ORDER BY "id" FOR UPDATE`;
     const assigned = await db.assetAssignment.findMany({
@@ -284,19 +300,34 @@ export class ImportUndoService {
       select: { assetId: true },
       distinct: ['assetId'],
     });
-    if (assigned.length > 0) {
-      throw this.unsafe(job, assigned.map((x) => ({ code: ImportUndoReason.ASSET_ASSIGNED, assetId: x.assetId })));
-    }
+    const reasons: ImportUndoReasonDetail[] = [
+      ...assigned.map((x) => ({ code: ImportUndoReason.ASSET_ASSIGNED, assetId: x.assetId })),
+      ...assets.filter((x) => x.edited).map((x) => ({ code: ImportUndoReason.ASSET_EDITED, assetId: x.id })),
+    ];
+    if (reasons.length > 0) throw this.unsafe(job, reasons);
     const { count } = await db.asset.deleteMany({ where: mine });
     return { counts: { assets: count }, mode: 'DELETED' };
   }
 
-  /** PLAN_LINES: the tagged lines deleted, unless the project is archived. Nothing references a plan line. */
+  /**
+   * PLAN_LINES. The tagged lines are locked `FOR UPDATE` in id order (a concurrent `plannedQty` edit waits, then
+   * finds them gone). Every reason is collected: PROJECT_ARCHIVED, and PLAN_LINE_EDITED for a line edited since
+   * the commit (`EDITED_SINCE`, read under the lock: deleting it would discard the edit). Otherwise they
+   * are deleted. Nothing references a plan line.
+   */
   private async undoPlanLines(job: UndoJob): Promise<UndoResult> {
-    const reasons = job.projectId === null ? [] : await this.archivedReason(job.projectId);
-    if (reasons.length > 0) throw this.unsafe(job, reasons);
+    const db = this.prisma.db;
     const { companyId } = currentTenant();
-    const { count } = await this.prisma.db.planLine.deleteMany({ where: { companyId, importJobId: job.id } });
+    const reasons = job.projectId === null ? [] : await this.archivedReason(job.projectId);
+    const lines = await db.$queryRaw<{ id: string; edited: boolean }[]>`
+      SELECT "id"::text AS id, ("updatedAt" <> "createdAt") AS edited FROM "plan_lines"
+      WHERE "companyId" = ${companyId}::uuid AND "importJobId" = ${job.id}::uuid
+      ORDER BY "id" FOR UPDATE`;
+    for (const line of lines) {
+      if (line.edited) reasons.push({ code: ImportUndoReason.PLAN_LINE_EDITED, planLineId: line.id });
+    }
+    if (reasons.length > 0) throw this.unsafe(job, reasons);
+    const { count } = await db.planLine.deleteMany({ where: { companyId, importJobId: job.id } });
     return { counts: { planLines: count }, mode: 'DELETED' };
   }
 }

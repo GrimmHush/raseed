@@ -507,7 +507,7 @@ export class ImportsService {
    *
    *  1. the job row `FOR UPDATE` (a concurrent undo or commit of the same job waits, then reads its outcome);
    *  2. REVERSED is 409 IMPORT_ALREADY_REVERSED; INVALID or VALIDATED is 409 IMPORT_NOT_COMMITTED;
-   *     `deactivateItems` on a kind other than ITEMS is 422 VALIDATION_FAILED;
+   *     `deactivateItems: true` on a kind other than ITEMS is 422 VALIDATION_FAILED;
    *  3. past `committedAt + 7 x 24 h` (`Clock`, exact milliseconds: the instant itself is still inside), or with
    *     no row carrying the job's id (committed before imports were tagged, C24), 409 IMPORT_UNDO_EXPIRED;
    *  4. the project's scope (`assertCanAccess`);
@@ -528,7 +528,7 @@ export class ImportsService {
     if (job.status !== ImportStatus.COMMITTED || job.committedAt === null) {
       throw DomainException.conflict(ERROR_CODES.IMPORT_NOT_COMMITTED, { id, status: job.status });
     }
-    if (input.deactivateItems !== undefined && job.kind !== ImportKind.ITEMS) throw invalidField('deactivateItems');
+    if (input.deactivateItems === true && job.kind !== ImportKind.ITEMS) throw invalidField('deactivateItems');
 
     const now = this.clock.now();
     const expired = () => DomainException.conflict(ERROR_CODES.IMPORT_UNDO_EXPIRED, { id, committedAt: job.committedAt!.toISOString() });

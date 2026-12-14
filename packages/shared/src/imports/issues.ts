@@ -137,6 +137,10 @@ export const ImportUndoReason = {
   LATE_PRICE: 'LATE_PRICE',
   ITEM_IN_USE: 'ITEM_IN_USE',
   ASSET_ASSIGNED: 'ASSET_ASSIGNED',
+  /** An imported item, asset or plan line was edited by hand since the commit (`updatedAt > committedAt`): deleting it would discard the edit. */
+  ITEM_EDITED: 'ITEM_EDITED',
+  ASSET_EDITED: 'ASSET_EDITED',
+  PLAN_LINE_EDITED: 'PLAN_LINE_EDITED',
 } as const;
 export type ImportUndoReasonValue = (typeof ImportUndoReason)[keyof typeof ImportUndoReason];
 
@@ -148,4 +152,5 @@ export interface ImportUndoReasonDetail {
   movementId?: string;
   itemCode?: string;
   assetId?: string;
+  planLineId?: string;
 }

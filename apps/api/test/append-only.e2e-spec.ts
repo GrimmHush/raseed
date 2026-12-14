@@ -3,7 +3,8 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
-import type { RoleValue } from '@raseed/shared';
+import ExcelJS from 'exceljs';
+import { bilingualHeader, EXAMPLE_MARKER, IMPORT_TEMPLATES, type RoleValue } from '@raseed/shared';
 import { PrismaModule } from '../src/prisma/prisma.module';
 import { PrismaService } from '../src/prisma/prisma.service';
 import {
@@ -560,7 +561,7 @@ describe('the value trigger allows every application UPDATE (A3, D-120)', () => 
     await resetDb(ctx);
   });
 
-  it('the trigger allows every app UPDATE: CorrectionsService.writeVoid, MovementsService.setPrice, ValuationService.recomputeOne (unitCost/totalValue), ValuationService.carryTransferCosts (sourceUnitCost)', async () => {
+  it('the trigger allows every app UPDATE: CorrectionsService.writeVoid, MovementsService.setPrice, ValuationService.recomputeOne (unitCost/totalValue), ValuationService.carryTransferCosts (sourceUnitCost), CorrectionsService.voidImported (an import undo)', async () => {
     // Not vacuous: the trigger is present and enabled.
     const trigger = await ctx.owner.$queryRaw<{ tgenabled: string }[]>`
       SELECT tgenabled::text AS tgenabled FROM pg_trigger WHERE tgrelid = 'public.movements'::regclass AND tgname = 'movements_value_rules'`;
@@ -612,5 +613,35 @@ describe('the value trigger allows every application UPDATE (A3, D-120)', () => 
     const issue = (await post('/movements/issue', { projectId: projectB, itemId, qty: '10', occurredAt: ago(3) }, skB).expect(201)).body;
     await post(`/movements/${issue.id}/void`, { reason: 'entered twice' }, founderToken).expect(201);
     expect((await ctx.owner.movement.findUniqueOrThrow({ where: { id: issue.id } })).voided).toBe(true);
+
+    // voidImported (voided, filtered on the job's tag): a MOVEMENTS import of one receipt at A, then its undo.
+    const columns = IMPORT_TEMPLATES.MOVEMENTS.columns;
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('data');
+    ws.addRow(columns.map((c) => bilingualHeader(c)));
+    ws.addRow([EXAMPLE_MARKER, ...columns.slice(1).map((c) => c.example)]);
+    const day = new Date(Date.now() - 48 * 3_600_000);
+    const cells: Record<string, unknown> = {
+      date: `${day.getUTCDate()}/${day.getUTCMonth() + 1}/${day.getUTCFullYear()}`,
+      type: 'RECEIPT',
+      itemCode: 'CEM-01',
+      qty: 5,
+      unitPrice: '700',
+    };
+    ws.addRow(columns.map((c) => cells[c.key] ?? null));
+    const up = await http()
+      .post('/imports')
+      .set('authorization', `Bearer ${sm}`)
+      .field('kind', 'MOVEMENTS')
+      .field('projectId', projectA)
+      .attach('file', Buffer.from(await wb.xlsx.writeBuffer()), {
+        filename: 'append-only.xlsx',
+        contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      })
+      .expect(201);
+    await post(`/imports/${up.body.id}/commit`, {}, sm).expect(200);
+    const imported = await ctx.owner.movement.findFirstOrThrow({ where: { importJobId: up.body.id } });
+    await post(`/imports/${up.body.id}/undo`, { reason: 'wrong file' }, sm).expect(200);
+    expect((await ctx.owner.movement.findUniqueOrThrow({ where: { id: imported.id } })).voided).toBe(true);
   });
 });

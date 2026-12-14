@@ -291,9 +291,9 @@ export const ERROR_CODES = {
   IMPORT_UNDO_EXPIRED: 'IMPORT_UNDO_EXPIRED',
   /**
    * M15 (O1, C22, C23, D-121): POST /imports/:id/undo refused because something since depends on what the import wrote.
-   * HTTP 409; nothing is written. details: { id, reasons: [{ code, projectId?, itemId?, movementId?, itemCode?, assetId? }],
-   * canDeactivate? } -- every reason, not only the first. `canDeactivate: true` (an ITEMS job whose only reasons are
-   * ITEM_IN_USE): send `deactivateItems: true` to deactivate the imported items instead.
+   * HTTP 409; nothing is written. details: { id, reasons: [{ code, projectId?, itemId?, movementId?, itemCode?, assetId?, planLineId? }],
+   * canDeactivate? } -- every reason, not only the first. `canDeactivate: true` (an ITEMS job with an ITEM_IN_USE
+   * reason; deactivating keeps every item and its edits): send `deactivateItems: true` to deactivate the imported items instead.
    */
   IMPORT_UNDO_UNSAFE: 'IMPORT_UNDO_UNSAFE',
 } as const;

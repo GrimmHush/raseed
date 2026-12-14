@@ -391,6 +391,9 @@ describe('ImportPreview', () => {
       expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
         'These items have been used since the import: NEW-001, NEW-002.',
       ]);
+      // Each code, and the file name in the title, is isolated so a Latin value keeps its order in Arabic.
+      expect([...list.querySelectorAll('bdi')].map((b) => b.textContent)).toEqual(['NEW-001', 'NEW-002']);
+      expect([...within(dialog).getByRole('heading').querySelectorAll('bdi')].map((b) => b.textContent)).toEqual([committedJob(DAY).fileName]);
       expect(within(dialog).getByText('This import cannot be undone because later entries depend on it. Nothing was changed.')).toBeInTheDocument();
       await user.click(within(dialog).getByRole('button', { name: 'Deactivate the imported items' }));
       await screen.findByTestId('import-reversed');
@@ -426,7 +429,14 @@ describe('ImportPreview', () => {
       await setLocale('ar');
       const user = userEvent.setup();
       open(committedJob(DAY, { kind: 'MOVEMENTS', projectId: P1 }), {
-        [`/imports/${JOB}/undo`]: unsafe([...ledgerReasons, { code: 'ITEM_IN_USE', itemCode: 'CEM-001' }, { code: 'ITEM_IN_USE', itemCode: 'TIL-002' }]),
+        [`/imports/${JOB}/undo`]: unsafe([
+          ...ledgerReasons,
+          { code: 'ITEM_IN_USE', itemCode: 'CEM-001' },
+          { code: 'ITEM_IN_USE', itemCode: 'TIL-002' },
+          { code: 'ITEM_EDITED', itemCode: 'CEM-001' },
+          { code: 'ASSET_EDITED', assetId: 'a1' },
+          { code: 'PLAN_LINE_EDITED', planLineId: 'l1' },
+        ]),
       });
       await user.click(await screen.findByRole('button', { name: 'تراجع عن الاستيراد' }));
       const dialog = await screen.findByRole('dialog');
@@ -439,7 +449,11 @@ describe('ImportPreview', () => {
         'المشروع مؤرشف.',
         'أُدخل سعر منذ ذلك الحين على استلام مستورد.',
         'استُخدمت هذه الأصناف منذ الاستيراد: CEM-001، TIL-002.',
+        'عُدّلت هذه الأصناف منذ الاستيراد، والتراجع عنه سيلغي التعديلات: CEM-001.',
+        'عُدّل أصل مستورد منذ الاستيراد، والتراجع عنه سيلغي التعديلات.',
+        'عُدّل بند خطة مستورد منذ الاستيراد، والتراجع عنه سيلغي التعديلات.',
       ]);
+      expect([...list.querySelectorAll('bdi')].map((b) => b.textContent)).toEqual(['CEM-001', 'TIL-002', 'CEM-001']);
       expect(within(dialog).getByText('لا يمكن التراجع عن هذا الاستيراد لأن قيودًا لاحقة تعتمد عليه. لم يتغير شيء.')).toBeInTheDocument();
     });
   });
