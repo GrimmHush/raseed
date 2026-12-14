@@ -17,6 +17,22 @@ const FLOAT_BAN = /decimal\.js only in the valuation/;
 /** One ESLint per package root, shared by every case: each instance re-reads the config chain and the TS program. */
 const linters = new Map<string, ESLint>();
 
+/**
+ * Under CI=true, typescript-eslint infers a single CLI run and parses each file's FIRST lint from a program it built
+ * from the disk, so `lintText` linted the real replay.ts, money.ts and so on instead of the code given (the second
+ * lint of a path parses the given text): every first case per file saw no ban. `pnpm lint` reads the disk, so it is
+ * unaffected; this suite lints text, so it opts out of single-run mode, as a long-lived (IDE) session does.
+ */
+let singleRun: string | undefined;
+beforeAll(() => {
+  singleRun = process.env.TSESTREE_SINGLE_RUN;
+  process.env.TSESTREE_SINGLE_RUN = 'false';
+});
+afterAll(() => {
+  if (singleRun === undefined) delete process.env.TSESTREE_SINGLE_RUN;
+  else process.env.TSESTREE_SINGLE_RUN = singleRun;
+});
+
 async function messagesFor(cwd: string, file: string, code: string): Promise<string[]> {
   let eslint = linters.get(cwd);
   if (!eslint) {
@@ -69,5 +85,10 @@ describe('the valuation float ban (C1, D-118)', () => {
     expect(await messagesFor(API, 'src/reports/excel.renderer.ts', code)).toEqual([]);
     expect(await messagesFor(API, 'src/billing/pricing.ts', code)).toEqual([]);
     expect(await messagesFor(SHARED, 'src/format.ts', code)).toEqual([]);
+    // The control: the same paths do report what the given text does, so the empty arrays above are this code's.
+    const crossTenant = 'export const f = (p: { unsafeCrossTenantAuth: unknown }): unknown => p.unsafeCrossTenantAuth;\n';
+    for (const [cwd, file] of [[API, 'src/reports/excel.renderer.ts'], [API, 'src/billing/pricing.ts'], [SHARED, 'src/format.ts']] as const) {
+      expect((await messagesFor(cwd, file, crossTenant)).some((m) => /CROSS-TENANT pre-authentication client/.test(m))).toBe(true);
+    }
   });
 });
