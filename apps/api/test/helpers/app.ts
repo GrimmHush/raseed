@@ -11,6 +11,7 @@ import { configureApp } from '../../src/common/configure-app';
 import { buildPinoHttpOptions } from '../../src/common/logging/pino-options';
 import { getEnv } from '../../src/config/env';
 import { FakeClock } from './clock';
+import { installErrorContract } from './error-contract';
 
 export interface TestApp {
   app: INestApplication;
@@ -53,6 +54,8 @@ export async function createTestApp(
   const app = moduleRef.createNestApplication();
   // As main.ts does: the exception filter's Nest Logger writes through pino.
   app.useLogger(app.get(Logger));
+  // M15 (D-127): first, so it sees every error response, a body parser's refusal included. Test-only.
+  installErrorContract(app);
   // The same HTTP surface main.ts serves. It has no `trust proxy` (supertest talks
   // to the socket directly) and no global ValidationPipe (zod is applied per route).
   configureApp(app);

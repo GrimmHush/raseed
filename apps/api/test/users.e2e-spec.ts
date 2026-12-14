@@ -124,24 +124,24 @@ describe('/users', () => {
 
     it('rejects an email already taken in another company with EMAIL_TAKEN, revealing nothing else', async () => {
       const res = await post('/users', newUser('x', { email: other.email })).expect(409);
-      expect(res.body).toEqual({ code: ERROR_CODES.EMAIL_TAKEN });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.EMAIL_TAKEN });
       expect(await ctx.owner.user.count({ where: { companyId } })).toBe(1);
     });
 
     it('rejects an email taken in the same company with the same plain code', async () => {
       const res = await post('/users', newUser('x', { email: founderEmail })).expect(409);
-      expect(res.body).toEqual({ code: ERROR_CODES.EMAIL_TAKEN });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.EMAIL_TAKEN });
     });
 
     it('rejects a phone taken in another company with PHONE_TAKEN', async () => {
       const { email: _e, ...rest } = newUser('x');
       const res = await post('/users', { ...rest, phone: '+254700000001' }).expect(409);
-      expect(res.body).toEqual({ code: ERROR_CODES.PHONE_TAKEN });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.PHONE_TAKEN });
     });
 
     it('names the phone when the email is free but the phone is taken, and keeps no half-created user', async () => {
       const res = await post('/users', newUser('x', { phone: '+254700000001' })).expect(409);
-      expect(res.body).toEqual({ code: ERROR_CODES.PHONE_TAKEN });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.PHONE_TAKEN });
       expect(await ctx.owner.user.count({ where: { companyId } })).toBe(1);
     });
   });
@@ -164,7 +164,7 @@ describe('/users', () => {
     await post('/users', newUser('a')).expect(201);
     await post('/users', newUser('b')).expect(201);
     const res = await post('/users', newUser('c')).expect(409);
-    expect(res.body).toEqual({ code: ERROR_CODES.SEAT_LIMIT, details: { projectId, used: 3, total: 3 } });
+    expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.SEAT_LIMIT, details: { projectId, used: 3, total: 3 } });
     expect(await activeIn(projectId)).toBe(3);
   });
 
@@ -283,9 +283,9 @@ describe('/users', () => {
       await userToken('MANAGEMENT', projectId);
       const own = founderId.toUpperCase();
       const demote = await patch(`/users/${own}`, { role: 'STOREKEEPER' });
-      expect({ status: demote.status, body: demote.body }).toEqual({ status: 403, body: { code: ERROR_CODES.FORBIDDEN, details: { reason: 'SELF_CHANGE' } } });
+      expect({ status: demote.status, body: demote.body }).toEqual({ status: 403, body: { requestId: expect.any(String), code: ERROR_CODES.FORBIDDEN, details: { reason: 'SELF_CHANGE' } } });
       const deactivate = await post(`/users/${own}/deactivate`);
-      expect({ status: deactivate.status, body: deactivate.body }).toEqual({ status: 403, body: { code: ERROR_CODES.FORBIDDEN, details: { reason: 'SELF_CHANGE' } } });
+      expect({ status: deactivate.status, body: deactivate.body }).toEqual({ status: 403, body: { requestId: expect.any(String), code: ERROR_CODES.FORBIDDEN, details: { reason: 'SELF_CHANGE' } } });
       const row = await ctx.owner.user.findUniqueOrThrow({ where: { id: founderId } });
       expect([row.role, row.active]).toEqual(['MANAGEMENT', true]);
     });
@@ -312,7 +312,7 @@ describe('/users', () => {
 
       expect(results.map((r) => r.status).sort()).toEqual([200, 403]);
       const loser = results.find((r) => r.status === 403)!;
-      expect(loser.body).toEqual({ code: ERROR_CODES.FORBIDDEN, details: { reason: 'LAST_MANAGEMENT' } });
+      expect(loser.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.FORBIDDEN, details: { reason: 'LAST_MANAGEMENT' } });
       expect(await ctx.owner.user.count({ where: { companyId, role: 'MANAGEMENT', active: true } })).toBe(1);
     });
 

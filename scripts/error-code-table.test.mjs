@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildDoc, handlersByCode, OUT, parseCodes, renderTable } from './error-code-table.mjs';
+import { buildDoc, handlersByCode, OUT, parseCodes, parseStatuses, renderTable } from './error-code-table.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -41,14 +41,42 @@ test('lists the files that name a code, and only for that code', () => {
   assert.deepEqual(handlers.get('NOT_FOUND'), []);
 });
 
-test('a row has the code, both texts and its handlers; a missing text says what forCode shows instead', () => {
+test('a row has the code, its status, both texts and its handlers; a missing text says what forCode shows instead', () => {
   const doc = renderTable(
     ['SEAT_LIMIT', 'NEW_CODE'],
     { en: { SEAT_LIMIT: 'All seats | in use.', chunkLoad: 'Reload.' }, ar: { SEAT_LIMIT: 'المقاعد مشغولة.', chunkLoad: 'أعد التحميل.' } },
     new Map([['SEAT_LIMIT', ['routes/Users.tsx']], ['NEW_CODE', []]]),
+    new Map([['SEAT_LIMIT', [409]], ['NEW_CODE', []]]),
   );
-  assert.match(doc, /^\| `SEAT_LIMIT` \| All seats \\\| in use\. \| المقاعد مشغولة\. \| `routes\/Users\.tsx` \|$/m);
-  assert.match(doc, /^\| `NEW_CODE` \| \(none: shows INTERNAL's text\) \| \(none: shows INTERNAL's text\) \| \(text only\) \|$/m);
+  assert.match(doc, /^\| `SEAT_LIMIT` \| 409 \| All seats \\\| in use\. \| المقاعد مشغولة\. \| `routes\/Users\.tsx` \|$/m);
+  assert.match(doc, /^\| `NEW_CODE` \| \(not a response code\) \| \(none: shows INTERNAL's text\) \| \(none: shows INTERNAL's text\) \| \(text only\) \|$/m);
   assert.match(doc, /^\| `chunkLoad` \| Reload\. \| أعد التحميل\. \|$/m);
   assert.match(doc, /^2 codes\.$/m);
+});
+
+// M15 (C10, D-127): the status column.
+test('reads ERROR_HTTP_STATUS, one line per code, several statuses and none', () => {
+  const source = [
+    'export const ERROR_HTTP_STATUS: Record<ErrorCode, readonly number[]> = {',
+    '  VALIDATION_FAILED: [400, 422],',
+    '  /** A note. */',
+    '  SYNC_STUCK: [],',
+    '  // a trailing comment',
+    '};',
+  ].join('\n');
+  assert.deepEqual([...parseStatuses(source, ['VALIDATION_FAILED', 'SYNC_STUCK'])], [['VALIDATION_FAILED', [400, 422]], ['SYNC_STUCK', []]]);
+});
+
+test('refuses a status map missing a code, naming an unknown one, or absent', () => {
+  const map = (lines) => ['export const ERROR_HTTP_STATUS: Record<ErrorCode, readonly number[]> = {', ...lines, '};'].join('\n');
+  assert.throws(() => parseStatuses(map(['  A: [409],']), ['A', 'B']), /no line for B/);
+  assert.throws(() => parseStatuses(map(['  A: [409],', '  C: [404],']), ['A']), /names C, which is not in ERROR_CODES/);
+  assert.throws(() => parseStatuses('export const OTHER = {};', ['A']), /no "export const ERROR_HTTP_STATUS/);
+});
+
+test("the generated doc carries each code's status", async () => {
+  const doc = await buildDoc();
+  assert.match(doc, /^\| `SEAT_LIMIT` \| 409 \|/m);
+  assert.match(doc, /^\| `VALIDATION_FAILED` \| 400, 422 \|/m);
+  assert.match(doc, /^\| `SYNC_STUCK` \| \(not a response code\) \|/m);
 });

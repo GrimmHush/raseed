@@ -707,12 +707,12 @@ describe('sync commands', () => {
 
     it('refuses a body past 2 MB with 413', async () => {
       const res = await sync([padded(2_200_000)], c.skA.token).expect(413);
-      expect(res.body).toEqual({ code: ERROR_CODES.REQUEST_TOO_LARGE });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.REQUEST_TOO_LARGE });
     });
 
     it('keeps the 100 KB default on every other route', async () => {
       const res = await http().post('/auth/login').send({ email: 'x@example.com', password: 'x'.repeat(150_000), deviceId: DEVICE }).expect(413);
-      expect(res.body).toEqual({ code: ERROR_CODES.REQUEST_TOO_LARGE });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.REQUEST_TOO_LARGE });
     });
   });
 

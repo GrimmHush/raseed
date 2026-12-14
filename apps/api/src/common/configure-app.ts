@@ -5,6 +5,7 @@ import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { getEnv } from '../config/env';
 import { AllExceptionsFilter } from './errors/all-exceptions.filter';
+import { assignRequestId } from './logging/request-id.middleware';
 
 /**
  * The HTTP surface shared by the real server (main.ts) and the e2e app
@@ -24,6 +25,12 @@ export const SYNC_COMMANDS_BODY_LIMIT = '2mb';
 export const WEBHOOK_BODY_LIMIT = '100kb';
 
 export function configureApp(app: INestApplication): void {
+  // M15 (C9, D-127): first of all, so every response, a body parser's refusal included, carries its request id (in the
+  // header, and in the error body AllExceptionsFilter writes). RequestIdMiddleware then finds the id set and keeps it.
+  app.use(function requestId(req: Parameters<typeof assignRequestId>[0], res: Parameters<typeof assignRequestId>[1], next: () => void) {
+    assignRequestId(req, res);
+    next();
+  });
   // M14-k: helmet's defaults, except that no page may frame an API response (X-Frame-Options DENY and
   // frame-ancestors 'none'), and the CSP allows nothing else either: the API serves JSON and attachments, never a
   // page (the web downloads them with fetch into a blob, components/useDownload.ts, and frames none of them).

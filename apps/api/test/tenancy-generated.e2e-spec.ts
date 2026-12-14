@@ -540,6 +540,41 @@ describe('tenancy, generated from the route inventory (gap 13)', () => {
     expect(await snapshotTenant(ctx, b.companyId)).toEqual(snapshotB);
   });
 
+  /**
+   * M15 (C13, audit-12 T-12e): no existence oracle. Another company's id must get exactly the answer a uuid nobody holds
+   * gets, (status, code), on every tenant route that names a row, reads and writes alike; 403-or-404 above is not enough,
+   * since a 403 for a found-but-foreign row and a 404 for a missing one would tell the two apart. The random variant
+   * swaps every row id in the path, and the read-scope query's project, for a fresh uuid; the token and the body are
+   * the same for both sends, and the body names only A's own rows (A's valid body), so the path id alone differs.
+   */
+  it("cross-tenant: B's id and a random uuid get the same (status, code) on every tenant :id route", async () => {
+    const differ: string[] = [];
+    const ownBodies = bodies(a.ids);
+    let compared = 0;
+    for (const route of byIdRoutes()) {
+      const fresh: Record<string, string> = { projectP2: randomUUID() };
+      for (const p of pathParams(route.path)) {
+        const name = fixtureFor(route, p)!;
+        if (!(name in CONSTANT_FIXTURES)) fresh[name] = randomUUID();
+      }
+      const randomIds = { ...b.ids, ...fresh };
+      const body = route.method === 'GET' ? undefined : (ownBodies[route.key] ?? {});
+      const answer = async (ids: Record<string, string>) => {
+        const res = await send(route, withQuery(route, resolveParams(route, ids), ids.projectP2!), tokenFor(route, a), body);
+        return { status: res.status, code: (res.body as { code?: string } | undefined)?.code };
+      };
+      const foreign = await answer(b.ids);
+      const unknown = await answer(randomIds);
+      compared += 1;
+      if (foreign.status !== unknown.status || foreign.code !== unknown.code) {
+        differ.push(`${route.key}: B's id -> ${foreign.status} ${foreign.code}, a random uuid -> ${unknown.status} ${unknown.code}`);
+      }
+    }
+    expect(differ).toEqual([]);
+    expect(compared).toBeGreaterThan(30);
+    expect(await snapshotTenant(ctx, b.companyId)).toEqual(snapshotB);
+  });
+
   /** Every id in the fixture, as text, for a body search. */
   const leaked = (body: string, ids: string[]) => ids.filter((id) => body.includes(id));
 

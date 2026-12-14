@@ -2,6 +2,9 @@ import { CLIENT_LEVEL } from '@raseed/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readInstall, resetInstallStore, capture } from '../pwa/installStore';
 import { ApiError, apiFetch, resetClientLevelForTests, withTimeout } from './client';
+import { reportError } from '../observability/sentry';
+
+vi.mock('../observability/sentry', () => ({ reportError: vi.fn() }));
 
 function mockFetch(status: number, body: unknown, ok = status < 400) {
   return vi.fn().mockResolvedValue({
@@ -203,5 +206,47 @@ describe('apiFetch and the install prompt (M13-g, T8-b)', () => {
     ['new recovery codes', '/me/mfa/recovery-codes', 'POST'],
   ])('%s does not', async (_name, path, method) => {
     expect(await run(path, { method })).toBe(false);
+  });
+});
+
+// M15 (C9, D-127): the request id of an API error.
+describe('ApiError.requestId', () => {
+  const RID = '3f2a9c1e-7b4d-4e8a-9f10-2b3c4d5e6f70';
+  const answer = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+    vi.fn().mockResolvedValue({
+      ok: false, status,
+      json: async () => { if (body === undefined) throw new SyntaxError('not json'); return body; },
+      headers: new Headers(headers),
+    });
+  const failure = (fetchMock: ReturnType<typeof vi.fn>) => {
+    vi.stubGlobal('fetch', fetchMock);
+    return apiFetch('/items').then(
+      (): ApiError => { throw new Error('expected a failure'); },
+      (e: unknown) => e as ApiError,
+    );
+  };
+  beforeEach(() => vi.mocked(reportError).mockClear());
+
+  it('is the body\'s requestId', async () => {
+    const e = await failure(answer(409, { code: 'SEAT_LIMIT', requestId: RID }, { 'x-request-id': 'header-id' }));
+    expect(e.requestId).toBe(RID);
+  });
+
+  it('falls back to the x-request-id header when the body has none (a proxy page)', async () => {
+    const e = await failure(answer(500, undefined, { 'x-request-id': RID }));
+    expect(e).toMatchObject({ code: 'INTERNAL', requestId: RID });
+  });
+
+  it('is absent when neither has one', async () => {
+    expect((await failure(answer(409, { code: 'SEAT_LIMIT' }))).requestId).toBeUndefined();
+  });
+
+  it('an INTERNAL answer is reported once with its request id; a domain refusal and a gateway error are not', async () => {
+    const internal = await failure(answer(500, { code: 'INTERNAL', requestId: RID }));
+    expect(reportError).toHaveBeenCalledTimes(1);
+    expect(reportError).toHaveBeenCalledWith(internal, { requestId: RID });
+    await failure(answer(409, { code: 'SEAT_LIMIT', requestId: RID }));
+    await failure(answer(502, undefined));
+    expect(reportError).toHaveBeenCalledTimes(1);
   });
 });

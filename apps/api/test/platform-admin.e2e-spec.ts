@@ -406,7 +406,7 @@ describe('platform admin (D-053)', () => {
       const res = await bearer(http().post(`/platform/companies/${companyId}/payments`), token)
         .send({ ...body, paidAt: new Date(T0.getTime() + 5 * 60_000 + 1_000).toISOString() })
         .expect(422);
-      expect(res.body).toEqual({ code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'paidAt', code: 'custom' }] } });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'paidAt', code: 'custom' }] } });
       expect(await ctx.owner.payment.count()).toBe(0);
       // Within the 5-minute allowance (a clock a little ahead of the server's) it is accepted.
       await bearer(http().post(`/platform/companies/${companyId}/payments`), token)
@@ -450,7 +450,7 @@ describe('platform admin (D-053)', () => {
       const res = await bearer(http().post(`/platform/companies/${companyId}/setup-fee`), token)
         .send({ ...body, paidAt: new Date(T0.getTime() + 5 * 60_000 + 1_000).toISOString() })
         .expect(422);
-      expect(res.body).toEqual({ code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'paidAt', code: 'custom' }] } });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'paidAt', code: 'custom' }] } });
       expect(await ctx.owner.invoice.count({ where: { companyId } })).toBe(0);
       expect(await ctx.owner.payment.count()).toBe(0);
       await bearer(http().post(`/platform/companies/${companyId}/setup-fee`), token)
@@ -463,7 +463,7 @@ describe('platform admin (D-053)', () => {
       const body = { withMigration: false, amountKes: 20_000, reference: 'EQUITY-77', paidAt: T0.toISOString() };
       const first = invoiceSchema.parse((await bearer(http().post(`/platform/companies/${companyId}/setup-fee`), token).send(body).expect(201)).body);
       const res = await bearer(http().post(`/platform/companies/${companyId}/setup-fee`), token).send(body).expect(409);
-      expect(res.body).toEqual({ code: ERROR_CODES.SETUP_FEE_ALREADY_RECORDED, details: { reference: 'EQUITY-77', invoiceId: first.id } });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.SETUP_FEE_ALREADY_RECORDED, details: { reference: 'EQUITY-77', invoiceId: first.id } });
       expect(await ctx.owner.invoice.count({ where: { companyId, kind: 'SETUP_FEE' } })).toBe(1);
       expect(await ctx.owner.payment.count({ where: { companyId } })).toBe(1);
 

@@ -156,7 +156,7 @@ describe('payments through Paystack (D-052, Task 5c)', () => {
       const fetch = mockFetch(() => jsonResponse(200, fixture('charge-mpesa-response')));
       try {
         const res = await pay(inv.id, { method: 'MPESA' }).expect(422);
-        expect(res.body).toEqual({ code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'phone', code: 'custom' }] } });
+        expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.VALIDATION_FAILED, details: { fields: [{ path: 'phone', code: 'custom' }] } });
       } finally {
         fetch.restore();
       }
@@ -199,7 +199,7 @@ describe('payments through Paystack (D-052, Task 5c)', () => {
       const fetch = mockFetch(() => jsonResponse(400, fixture('charge-400-response')));
       try {
         const res = await pay(inv.id).expect(422);
-        expect(res.body).toEqual({ code: ERROR_CODES.PAYMENT_REQUEST_DECLINED });
+        expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.PAYMENT_REQUEST_DECLINED });
       } finally {
         fetch.restore();
       }

@@ -411,7 +411,7 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       await setActive('BASIC', missed);
       ctx.clock.set(new Date(missed.getTime() + DAY_MS));
       const grace = await auth(http().post('/billing/upgrade')).send({ planId: 'PROFESSIONAL' }).expect(409);
-      expect(grace.body).toEqual({ code: ERROR_CODES.SUBSCRIPTION_RENEWAL_DUE, details: { status: 'GRACE' } });
+      expect(grace.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.SUBSCRIPTION_RENEWAL_DUE, details: { status: 'GRACE' } });
       ctx.clock.set(new Date(missed.getTime() + 6 * DAY_MS));
       const ro = await auth(http().post('/billing/upgrade')).send({ planId: 'PROFESSIONAL' }).expect(403);
       expect(ro.body.code).toBe(ERROR_CODES.SUBSCRIPTION_READ_ONLY);
@@ -432,6 +432,7 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       const b = await makeProject('Site B');
       const res = await auth(http().post('/billing/plan')).send({ planId: 'BASIC' }).expect(409);
       expect(res.body).toEqual({
+        requestId: expect.any(String),
         code: ERROR_CODES.PLAN_DOWNGRADE_BLOCKED,
         details: {
           activeProjects: 2,

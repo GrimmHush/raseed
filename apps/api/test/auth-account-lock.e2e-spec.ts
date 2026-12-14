@@ -9,6 +9,7 @@ import { resetEnvCache } from '../src/config/env';
 import { EmailRegistry } from '../src/email/email.registry';
 import { FakeEmailProvider } from '../src/email/fake.provider';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
+import { withoutRequestId } from './helpers/error-contract';
 import { enrollAdminDirectly, platformLogin as fullPlatformLogin } from './helpers/platform';
 
 /**
@@ -48,12 +49,12 @@ describe('per-account failed-login limit (M10 gap 8, M10-d)', () => {
     for (let i = 0; i < n; i += 1) {
       const res = await send();
       expect(res.status).toBe(401);
-      expect(res.body).toEqual({ code: ERROR_CODES.INVALID_CREDENTIALS });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.INVALID_CREDENTIALS });
     }
   };
   const expectLocked = (res: request.Response) => {
     expect(res.status).toBe(429);
-    expect(res.body).toEqual({ code: ERROR_CODES.RATE_LIMITED });
+    expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.RATE_LIMITED });
   };
 
   beforeAll(async () => {
@@ -106,7 +107,7 @@ describe('per-account failed-login limit (M10 gap 8, M10-d)', () => {
     const knownRes = await login(founder.email, PASSWORD);
     expectLocked(unknownRes);
     expectLocked(knownRes);
-    expect(unknownRes.body).toEqual(knownRes.body);
+    expect(withoutRequestId(unknownRes.body)).toEqual(withoutRequestId(knownRes.body));
   });
 
   it('a success before the limit clears the count', async () => {
@@ -122,7 +123,7 @@ describe('per-account failed-login limit (M10 gap 8, M10-d)', () => {
     for (let i = 0; i < LIMIT; i += 1) {
       const res = await login(founder.email, PASSWORD);
       expect(res.status).toBe(401);
-      expect(res.body).toEqual({ code: ERROR_CODES.ACCOUNT_INACTIVE });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.ACCOUNT_INACTIVE });
     }
     expectLocked(await login(founder.email, PASSWORD));
   });
@@ -131,8 +132,8 @@ describe('per-account failed-login limit (M10 gap 8, M10-d)', () => {
     const results = await Promise.all(Array.from({ length: 2 * LIMIT }, () => login(founder.email, WRONG)));
     const verified = results.filter((r) => r.status !== 429);
     expect(verified.length).toBeLessThanOrEqual(LIMIT);
-    for (const r of verified) expect(r.body).toEqual({ code: ERROR_CODES.INVALID_CREDENTIALS });
-    for (const r of results.filter((x) => x.status === 429)) expect(r.body).toEqual({ code: ERROR_CODES.RATE_LIMITED });
+    for (const r of verified) expect(r.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.INVALID_CREDENTIALS });
+    for (const r of results.filter((x) => x.status === 429)) expect(r.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.RATE_LIMITED });
     expectLocked(await login(founder.email, PASSWORD));
   });
 
@@ -306,7 +307,7 @@ describe('per-account failed-login limit (M10 gap 8, M10-d)', () => {
       const phoneRes = await login(phoneOnly.phone!, PASSWORD);
       expectLocked(unknownRes);
       expectLocked(phoneRes);
-      expect(unknownRes.body).toEqual(phoneRes.body);
+      expect(withoutRequestId(unknownRes.body)).toEqual(withoutRequestId(phoneRes.body));
       await settled();
 
       expect(fakeProvider().sent).toHaveLength(0);
@@ -457,6 +458,6 @@ describe('per-account failed-login limit (M10 gap 8, M10-d)', () => {
       .post('/auth/change-password')
       .set('Authorization', `Bearer ${fresh.body.accessToken as string}`)
       .send({ currentPassword: NEW_PASSWORD, newPassword: PASSWORD });
-    expect({ status: locked.status, body: locked.body }).toEqual({ status: 429, body: { code: ERROR_CODES.RATE_LIMITED } });
+    expect({ status: locked.status, body: locked.body }).toEqual({ status: 429, body: { requestId: expect.any(String), code: ERROR_CODES.RATE_LIMITED } });
   });
 });

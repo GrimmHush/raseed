@@ -159,7 +159,7 @@ describe('mass assignment', () => {
     // `role` is a real field here (MANAGEMENT only), so on oneself it meets the self-change guard, not the strip.
     const selfBefore = await ctx.owner.user.findUniqueOrThrow({ where: { id: a.userId } });
     const res = await send('patch', `/users/${a.userId}`, { name: 'Self', ...forged(), role: 'STOREKEEPER' });
-    expect({ status: res.status, body: res.body }).toEqual({ status: 403, body: { code: ERROR_CODES.FORBIDDEN, details: { reason: 'SELF_CHANGE' } } });
+    expect({ status: res.status, body: res.body }).toEqual({ status: 403, body: { requestId: expect.any(String), code: ERROR_CODES.FORBIDDEN, details: { reason: 'SELF_CHANGE' } } });
     expect(await ctx.owner.user.findUniqueOrThrow({ where: { id: a.userId } })).toEqual(selfBefore);
   });
 
@@ -205,7 +205,7 @@ describe('mass assignment', () => {
 
   it('a 150 KB JSON body on an ordinary route is 413 REQUEST_TOO_LARGE and writes nothing', async () => {
     const res = await send('patch', '/me/locale', { locale: 'ar', pad: 'x'.repeat(150 * 1024) }).expect(413);
-    expect(res.body).toEqual({ code: ERROR_CODES.REQUEST_TOO_LARGE });
+    expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.REQUEST_TOO_LARGE });
     expect((await ctx.owner.user.findUniqueOrThrow({ where: { id: a.userId } })).locale).toBe('en');
   });
 });

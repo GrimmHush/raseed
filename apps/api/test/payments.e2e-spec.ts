@@ -337,7 +337,7 @@ describe('payments: pay endpoint, fake provider, webhooks (D-052)', () => {
       await ctx.owner.company.update({ where: { id: companyId }, data: { country: 'EG' } });
       expect((await auth(http().get('/billing/summary')).expect(200)).body.paymentMethods).toEqual(['CARD']);
       const refused = await pay(inv.id, mpesa).expect(422);
-      expect(refused.body).toEqual({ code: ERROR_CODES.PAYMENT_METHOD_UNAVAILABLE });
+      expect(refused.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.PAYMENT_METHOD_UNAVAILABLE });
       expect(await ctx.owner.paymentAttempt.count({ where: { invoiceId: inv.id } })).toBe(0);
       await ctx.owner.company.update({ where: { id: companyId }, data: { country: null } });
       expect((await auth(http().get('/billing/summary')).expect(200)).body.paymentMethods).toEqual(['MPESA', 'CARD']);

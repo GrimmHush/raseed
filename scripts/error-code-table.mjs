@@ -7,7 +7,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 // The error code table (M12 Task 13, checklist 01 "error code table"): `node scripts/error-code-table.mjs` writes
 // docs/ERROR-CODES.md from the codes the API may return (packages/shared/src/errors.ts, ERROR_CODES), the text the
 // web app shows for each (apps/web/src/locales/{en,ar}/errors.json), and the screens that handle a code themselves
-// (every non-test source file under apps/web/src that names ERROR_CODES.<code> or calls forCode('<code>')).
+// (every non-test source file under apps/web/src that names ERROR_CODES.<code> or calls forCode('<code>')), and, since M15
+// (C10, D-127), the HTTP statuses each code is answered with (ERROR_HTTP_STATUS, in the same file).
 // scripts/error-code-table.test.mjs fails when the committed doc differs from what this script would write.
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -44,13 +45,30 @@ export function handlersByCode(codes, sources) {
   return out;
 }
 
+/**
+ * ERROR_HTTP_STATUS (M15, C10, D-127): code -> the statuses it is answered with, one `CODE: [n, ...],` per line. Every
+ * code must have a line (the TypeScript Record type says so too); a line for a name not in `codes` is refused.
+ */
+export function parseStatuses(source, codes) {
+  const block = /export const ERROR_HTTP_STATUS: Record<ErrorCode, readonly number\[\]> = \{([\s\S]*?)\n\};/.exec(source);
+  if (!block) throw new Error(`${ERRORS_TS}: no "export const ERROR_HTTP_STATUS: Record<ErrorCode, readonly number[]> = { ... };" block`);
+  const out = new Map();
+  for (const m of block[1].matchAll(/^\s+([A-Z][A-Z0-9_]*): \[([0-9, ]*)\],\s*$/gm)) {
+    if (!codes.includes(m[1])) throw new Error(`${ERRORS_TS}: ERROR_HTTP_STATUS names ${m[1]}, which is not in ERROR_CODES`);
+    out.set(m[1], m[2].split(',').map((x) => x.trim()).filter(Boolean).map(Number));
+  }
+  const missing = codes.filter((code) => !out.has(code));
+  if (missing.length) throw new Error(`${ERRORS_TS}: ERROR_HTTP_STATUS has no line for ${missing.join(', ')}`);
+  return out;
+}
+
 const cell = (text) => String(text).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
 
 /**
  * The document. `messages` is { en, ar } (errors.json each), `handlers` from handlersByCode. A code with no text in
  * a language is shown as such: forCode (apps/web/src/auth/formErrors.ts) then shows INTERNAL's text instead.
  */
-export function renderTable(codes, messages, handlers) {
+export function renderTable(codes, messages, handlers, statuses) {
   const text = (lang, code) => (typeof messages[lang][code] === 'string' ? cell(messages[lang][code]) : `(none: shows INTERNAL's text)`);
   const lines = [
     '# Error codes',
@@ -65,14 +83,20 @@ export function renderTable(codes, messages, handlers) {
     'more than show the text (highlights a field, offers a next step, keeps or drops an offline entry, signs out), and',
     'also the generic fallbacks (`auth/formErrors.ts`, `api/client.ts`) for the codes they fall back to.',
     '',
+    '"Status" is the HTTP status the API answers the code with (`ERROR_HTTP_STATUS`, D-127): validation is 422 (400 for a',
+    'body that is not JSON); a business rule is 409 for a state or limit conflict, 403 for a permission-like rule, 422 for',
+    'input acceptable in shape but refused. "(not a response code)" marks a code that only appears inside a 200 (a sync',
+    'result), as a validation message, or on the client.',
+    '',
     `${codes.length} codes.`,
     '',
-    '| Code | English | Arabic | Handled in |',
-    '| --- | --- | --- | --- |',
+    '| Code | Status | English | Arabic | Handled in |',
+    '| --- | --- | --- | --- | --- |',
   ];
   for (const code of codes) {
     const files = handlers.get(code) ?? [];
-    lines.push(`| \`${code}\` | ${text('en', code)} | ${text('ar', code)} | ${files.length ? files.map((f) => `\`${f}\``).join(', ') : '(text only)'} |`);
+    const status = statuses.get(code) ?? [];
+    lines.push(`| \`${code}\` | ${status.length ? status.join(', ') : '(not a response code)'} | ${text('en', code)} | ${text('ar', code)} | ${files.length ? files.map((f) => `\`${f}\``).join(', ') : '(text only)'} |`);
   }
   const clientOnly = Object.keys(messages.en).filter((key) => !codes.includes(key));
   if (clientOnly.length) {
@@ -80,7 +104,7 @@ export function renderTable(codes, messages, handlers) {
       '',
       '## Client-side keys',
       '',
-      'Keys in errors.json that are not API codes: the web app raises these itself.',
+      'Keys in errors.json that are not API codes: the web app raises these itself, or adds them to another text (`reference`, after INTERNAL\'s).',
       '',
       '| Key | English | Arabic |',
       '| --- | --- | --- |',
@@ -92,7 +116,9 @@ export function renderTable(codes, messages, handlers) {
 
 /** Reads the inputs from the repository and returns the document. */
 export async function buildDoc(root = ROOT) {
-  const codes = parseCodes(readFileSync(join(root, ERRORS_TS), 'utf8'));
+  const errorsSource = readFileSync(join(root, ERRORS_TS), 'utf8');
+  const codes = parseCodes(errorsSource);
+  const statuses = parseStatuses(errorsSource, codes);
   const messages = Object.fromEntries(Object.entries(LOCALES).map(([lang, path]) => [lang, JSON.parse(readFileSync(join(root, path), 'utf8'))]));
   const sources = [];
   for await (const file of glob(`${WEB}/**/*.{ts,tsx}`, { cwd: root })) {
@@ -100,7 +126,7 @@ export async function buildDoc(root = ROOT) {
     if (/\.test\.(ts|tsx)$/.test(path) || path.startsWith(`${WEB}/test/`)) continue;
     sources.push({ file: slash(relative(WEB, path)), source: readFileSync(join(root, path), 'utf8') });
   }
-  return renderTable(codes, messages, handlersByCode(codes, sources));
+  return renderTable(codes, messages, handlersByCode(codes, sources), statuses);
 }
 
 async function main() {

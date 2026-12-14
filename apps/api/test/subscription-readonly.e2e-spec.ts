@@ -224,7 +224,7 @@ describe('READ_ONLY enforcement (D-049)', () => {
 
     const refused = (res: request.Response) => {
       expect(res.status).toBe(403);
-      expect(res.body).toEqual({ code: ERROR_CODES.SUBSCRIPTION_READ_ONLY, details: { status } });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.SUBSCRIPTION_READ_ONLY, details: { status } });
     };
 
     it('reads: GET /catalog/items is 200', async () => {
@@ -313,7 +313,7 @@ describe('READ_ONLY enforcement (D-049)', () => {
         req.write(head);
         req.write(Buffer.alloc(64 * 1024, 0x41)); // the rest of the declared body is never sent
       });
-      expect(answer).toEqual({ status: 403, body: { code: ERROR_CODES.SUBSCRIPTION_READ_ONLY, details: { status } } });
+      expect(answer).toEqual({ status: 403, body: { requestId: expect.any(String), code: ERROR_CODES.SUBSCRIPTION_READ_ONLY, details: { status } } });
       expect(await ctx.owner.importJob.count({ where: { companyId } })).toBe(0);
     });
 
@@ -331,7 +331,7 @@ describe('READ_ONLY enforcement (D-049)', () => {
     ctx.clock.advance(UNVERIFIED_TRIAL_DAYS * DAY_MS);
     const res = await auth(http().post('/catalog/categories'), tokens.STORES_MANAGER).send({ nameEn: 'Cement' });
     expect(res.status).toBe(403);
-    expect(res.body).toEqual({ code: ERROR_CODES.SUBSCRIPTION_READ_ONLY, details: { status: 'READ_ONLY' } });
+    expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.SUBSCRIPTION_READ_ONLY, details: { status: 'READ_ONLY' } });
     expect((await ctx.owner.subscription.findFirstOrThrow({ where: { companyId } })).status).toBe('READ_ONLY');
     expect(await ctx.owner.auditLog.count({ where: { companyId, action: 'SUBSCRIPTION_STATUS_CHANGED' } })).toBe(1);
     expect(await ctx.owner.category.count({ where: { companyId } })).toBe(0);

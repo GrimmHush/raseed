@@ -109,6 +109,6 @@ describe('HTTP security controls (helmet, CORS allowlist)', () => {
       .set('content-type', 'application/json')
       .send('{"identifier":');
     expect(res.status).toBe(400);
-    expect(res.body).toEqual({ code: 'VALIDATION_FAILED' });
+    expect(res.body).toEqual({ requestId: expect.any(String), code: 'VALIDATION_FAILED' });
   });
 });

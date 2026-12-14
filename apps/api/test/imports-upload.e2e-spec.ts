@@ -267,7 +267,7 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
     it('Ruling T2-a: the untouched template uploaded back gives 422 IMPORT_NO_ROWS and no job', async () => {
       const tpl = await request(server()).get('/imports/templates/ITEMS.xlsx').set(auth(smA)).buffer(true).parse(binary).expect(200);
       const res = await upload(smA, tpl.body as Buffer, { kind: 'ITEMS' }).expect(422);
-      expect(res.body).toEqual({ code: ERROR_CODES.IMPORT_NO_ROWS });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.IMPORT_NO_ROWS });
       expect(items.validated).toHaveLength(0);
       expect(await ctx.owner.importJob.count()).toBe(0);
     });
@@ -302,7 +302,7 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
         throw e;
       });
       expect(res.status).toBe(413);
-      expect(res.body).toEqual({ code: ERROR_CODES.FILE_TOO_LARGE });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.FILE_TOO_LARGE });
       restore();
       // Only the A4 pre-check (the default timeout, not the upload's 60 s), already committed.
       expect(seen.calls.map((c) => c[2])).toEqual([undefined]);
@@ -313,7 +313,7 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       const { seen, restore } = watchTransactions();
       const res = await upload(smA, Buffer.from('code,name\nA-1,One\n'), { kind: 'ITEMS' }, 'items.txt').expect(422);
       restore();
-      expect(res.body).toEqual({ code: ERROR_CODES.IMPORT_FILE_INVALID });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.IMPORT_FILE_INVALID });
       expect(seen.calls.map((c) => c[2])).toEqual([undefined]);
       expect(await ctx.owner.importJob.count()).toBe(0);
     });
@@ -330,6 +330,7 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       const res = await upload(smA, bomb, { kind: 'ITEMS' }).expect(422);
       restore();
       expect(res.body).toEqual({
+        requestId: expect.any(String),
         code: ERROR_CODES.IMPORT_TOO_LARGE,
         details: { reason: ImportTooLargeReason.INFLATED_SIZE, maxBytes: IMPORT_MAX_INFLATED_BYTES },
       });
@@ -341,6 +342,7 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       const wide = await itemsWorkbook([['A-1', 'One', null, 'Cat', 'pcs']], Array.from({ length: IMPORT_MAX_COLUMNS + 1 - ITEMS.columns.length }, (_, i) => `extra ${i}`));
       const res = await upload(smA, wide, { kind: 'ITEMS' }).expect(422);
       expect(res.body).toEqual({
+        requestId: expect.any(String),
         code: ERROR_CODES.IMPORT_TOO_LARGE,
         details: { reason: ImportTooLargeReason.COLUMNS, columns: IMPORT_MAX_COLUMNS + 1, max: IMPORT_MAX_COLUMNS },
       });
@@ -351,7 +353,7 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       const wb = new ExcelJS.Workbook();
       wb.addWorksheet('data').addRow(['code', 'nameEn']);
       const res = await upload(smA, Buffer.from(await wb.xlsx.writeBuffer()), { kind: 'ITEMS' }).expect(422);
-      expect(res.body).toEqual({ code: ERROR_CODES.IMPORT_TEMPLATE_MISMATCH, details: { missing: ['category', 'unit'] } });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.IMPORT_TEMPLATE_MISMATCH, details: { missing: ['category', 'unit'] } });
     });
 
     it('no file or an unknown kind gives 422 VALIDATION_FAILED', async () => {
@@ -450,7 +452,7 @@ describe('imports: jobs, upload, template (D-039, A5)', () => {
       const user = await ctx.owner.user.findFirstOrThrow({ where: { companyId: a.companyId, role: 'STORES_MANAGER' } });
       await ctx.owner.user.update({ where: { id: user.id }, data: { sessionVersion: 2 } });
       const res = await upload(smA, await twoRows(), { kind: 'ITEMS' }).expect(401);
-      expect(res.body).toEqual({ code: ERROR_CODES.SESSION_REPLACED });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.SESSION_REPLACED });
       const demoted = await roleToken(a, 'STORES_MANAGER');
       const row = await ctx.owner.user.findFirstOrThrow({ where: { companyId: a.companyId, role: 'STORES_MANAGER', sessionVersion: 1 } });
       await ctx.owner.user.update({ where: { id: row.id }, data: { role: 'MANAGEMENT' } });

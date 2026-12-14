@@ -268,7 +268,9 @@ and "What is deferred" sections.
   - an entry in `apps/api/src/tenancy/tenant-models.ts` `TENANT_MODELS`;
   - an entry in the TRUNCATE list in `apps/api/test/helpers/app.ts`.
 - **Error codes are append-only.** Never rename one, because offline phones may hold older
-  commands. Each new code needs en and ar text in `apps/web/src/locales/{en,ar}/errors.json`. A new
+  commands. Each new code needs en and ar text in `apps/web/src/locales/{en,ar}/errors.json`, and a
+  line in `ERROR_HTTP_STATUS` (`packages/shared/src/errors.ts`, D-127) with the status it is answered with, chosen
+  by D-127's rule; then `pnpm docs:errors`. An error body is `apiErrorSchema` (strict); every e2e file checks it. A new
   audit action needs labels in `settings.json` `audit.actions` and in
   `apps/api/src/reports/report-labels.ts`.
 - **Web copy and layout:**

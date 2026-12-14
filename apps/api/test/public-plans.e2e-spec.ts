@@ -106,7 +106,7 @@ describe('GET /public/plans (D-064)', () => {
     for (let i = 0; i < PUBLIC_LIMIT; i += 1) expect((await read()).status).toBe(200);
     const refused = await read();
     expect(refused.status).toBe(429);
-    expect(refused.body).toEqual({ code: ERROR_CODES.RATE_LIMITED });
+    expect(refused.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.RATE_LIMITED });
   });
 
   it('does not spend login attempts', async () => {

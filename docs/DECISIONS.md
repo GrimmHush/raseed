@@ -7,6 +7,67 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-127 — One error contract: a shared strict error schema with a request id, a written status rule, no existence oracle (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (controller rulings C8, C9, C10, C13). Built on `m15-checklists-11-14` (Task 11). Audit-12
+T-12a, T-12b, T-12e.
+
+**Context.** Error bodies were `{ code, details? }` by convention only: nothing checked the shape, a user reporting an
+"Something went wrong" had nothing to quote, the HTTP status of each code was decided site by site and written down
+nowhere, and the tenancy suite accepted "403 or 404" for another company's row, which would not notice a service that
+answers 403 for a row that exists elsewhere and 404 for one that does not (an existence oracle).
+
+**Decision.**
+- **C8 — no OpenAPI and no `/v1` prefix** until an outside integration is committed (audit-12 owner item 2). What a
+  spec would be built from is kept current instead: the route inventory, the shared request schemas, and now the shared
+  error schema.
+- **The error body is `apiErrorSchema`** (`packages/shared/src/errors.ts`): `{ code: <an ERROR_CODES value>, details?:
+  record, requestId: string }`, strict. `AllExceptionsFilter` writes only that type. `details` stays free-form per code
+  (VALIDATION_FAILED's `fields: [{ path, code }]`, CUSTOM_FIELD_INVALID's `fields: [{ key, reason }]`, unchanged).
+- **C9 — `requestId`** is the id `RequestIdMiddleware`'s rule gave the request (an inbound `x-request-id` only when it
+  is a well-formed UUID, else a fresh one), the same value as the `x-request-id` response header, and nothing else.
+  The assignment moved to the first layer of `configureApp` (`assignRequestId`), so a body parser's refusal (a body
+  that is not JSON, past its limit, aborted) carries an id too; the Nest middleware keeps any id already set. The web
+  keeps it on `ApiError.requestId` (the body's, else the header's), shows the first 8 characters after INTERNAL's text
+  ("Reference: 3f2a9c1e", the id isolated in Arabic), and reports an INTERNAL answer once, at `apiFetch`, with
+  `reportError(err, { requestId })` (a gateway 502/503/504 is not reported: it is the same doubt as being offline).
+  Additive: no `CLIENT_LEVEL` bump.
+- **C10 — the status rule, written down, nothing re-mapped.** Validation is 422 (400 only for a body that is not
+  JSON). A business rule is 409 when it is a state or limit conflict, 403 when it is a permission-like rule
+  (back-dating, the edit window, read-only), and 422 when the input is acceptable in shape but refused (imports, a
+  declined payment). Existing codes keep the statuses they have, even where the rule would choose otherwise: the
+  offline outbox's batch-halving and session rules key on statuses (D-046), and moving a code changes no screen.
+  `ERROR_HTTP_STATUS: Record<ErrorCode, readonly number[]>` records each code's actual statuses (an empty list for
+  a code that is never a response's top-level code: SYNC_UNKNOWN_TYPE, a per-command result; SYNC_STUCK, client-side;
+  CONTACT_REQUIRED and EMAIL_REQUIRED, zod messages; TRANSFER_SAME_PROJECT, refused by the schema as
+  VALIDATION_FAILED). `docs/ERROR-CODES.md` gains a generated Status column. A new code adds its line (the Record
+  type refuses a missing one).
+- **C13 — no existence oracle.** For every tenant route whose path names a row, another company's id and a uuid
+  nobody holds must get the same `(status, code)`.
+
+**Tests.**
+- `apps/api/src/common/errors/error-http-status.test.ts` reads every DomainException throw site in `apps/api/src`
+  (literal sites, the helpers, ternaries, subclasses, two listed wrappers) and fails on a pair missing from the map,
+  or on a site it cannot read; and checks the filter's own status-to-code table.
+- The e2e error contract: `createTestApp` installs a first layer (`test/helpers/error-contract.ts`) that checks
+  every response with status 400 or more: written with `res.json`, `apiErrorSchema`-valid, `requestId` equal to the
+  `x-request-id` header, and a status the map lists for its code. `test/setup-error-contract.ts`
+  (`setupFilesAfterEnv`: `afterAll` does not exist in a `setupFiles` file) fails the file on any breach. So every e2e
+  file is a contract test. Allowlisted: `/health/ready` (the readiness probe's own body).
+- `test/tenancy-generated.e2e-spec.ts` "cross-tenant: B's id and a random uuid get the same (status, code) on every
+  tenant :id route" (C13).
+- `all-exceptions.filter.test.ts`, web `client.test.ts` and `auth/formErrors.test.tsx`, `scripts/error-code-table.test.mjs`.
+
+**Consequences.**
+- A test comparing two error answers for sameness compares them without the request id (`withoutRequestId`), since
+  that differs per request by design.
+- M15 Task 12's `STALE_WRITE` (409) adds its `ERROR_HTTP_STATUS` line at the end of the map.
+- A status the API answers that the map does not list fails the e2e file that caused it; the fix is a D-entry and a
+  map line, never a silent re-map.
+
+---
+
 ## D-126 — Transfer dispatch is idempotent: an optional clientCommandId through the sync command ledger (M15)
 
 **Date:** 2026-12-14

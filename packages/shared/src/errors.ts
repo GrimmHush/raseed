@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 /**
  * Stable API error codes (HANDOVER section 12). The web app translates these;
  * the API never returns a user-facing sentence.
@@ -308,3 +310,153 @@ export const ERROR_CODES = {
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
+
+const ERROR_CODE_VALUES = Object.values(ERROR_CODES) as [ErrorCode, ...ErrorCode[]];
+
+/**
+ * M15 (C8, C9, D-127): the body of every API error, the one shape AllExceptionsFilter writes. Strict: an extra key is a
+ * contract break the e2e error contract fails on. `details` is free-form per code (VALIDATION_FAILED's
+ * `fields: [{ path, code }]`, CUSTOM_FIELD_INVALID's `fields: [{ key, reason }]`, ...). `requestId` is the id
+ * RequestIdMiddleware gave the request (also the `x-request-id` response header), so a user can quote it and the
+ * server log and the error report can be found by it. Never a message: the web shows text keyed on `code`.
+ */
+export const apiErrorSchema = z
+  .object({
+    code: z.enum(ERROR_CODE_VALUES),
+    details: z.record(z.unknown()).optional(),
+    requestId: z.string().min(1),
+  })
+  .strict();
+
+export type ApiErrorBody = z.infer<typeof apiErrorSchema>;
+
+
+/**
+ * M15 (C10, D-127): the HTTP statuses each code is answered with, as the API answers it today. Documentation, not a
+ * re-mapping: the offline outbox keys its retry rules on statuses (D-046), so a status only ever changes with a
+ * D-entry of its own. The rule new codes follow (D-127): validation is 422 (400 only for a body that is not JSON); a
+ * business rule is 409 when it is a state or limit conflict, 403 when it is a permission-like rule (back-dating, the
+ * edit window, read-only), and 422 when the input is acceptable in shape but refused (imports, a declined payment).
+ *
+ * An empty list: the code is never a response's top-level code (see its note).
+ * `apps/api/src/common/errors/error-http-status.test.ts` scans every throw site in apps/api/src and fails on a
+ * (code, status) pair missing here; the e2e error contract (apps/api/test/helpers/error-contract.ts) checks every
+ * answered error against it. `scripts/error-code-table.mjs` reads this block (one `CODE: [n, ...],` per line) for
+ * the status column of docs/ERROR-CODES.md.
+ */
+export const ERROR_HTTP_STATUS: Record<ErrorCode, readonly number[]> = {
+VALIDATION_FAILED: [400, 422],
+  NOT_FOUND: [404],
+  UNAUTHENTICATED: [401],
+  FORBIDDEN: [403],
+  INTERNAL: [500],
+  RATE_LIMITED: [429],
+  EMAIL_TAKEN: [409],
+  PHONE_TAKEN: [409],
+  INVALID_CREDENTIALS: [401],
+  ACCOUNT_INACTIVE: [401],
+  SESSION_REPLACED: [401],
+  /** a zod issue message (schemas/user.ts); the API answers it as 422 VALIDATION_FAILED, the web shows it client-side. */
+  CONTACT_REQUIRED: [],
+  /** a zod issue message (schemas/auth.ts); the API answers it as 422 VALIDATION_FAILED, the web shows it client-side. */
+  EMAIL_REQUIRED: [],
+  PASSWORD_CHANGE_REQUIRED: [403],
+  WRONG_CURRENT_PASSWORD: [401],
+  CANNOT_RESET_OWN_PASSWORD: [409],
+  RESET_LINK_INVALID: [400],
+  PLAN_PROJECT_LIMIT: [409],
+  SEAT_LIMIT: [409],
+  SUBSCRIPTION_READ_ONLY: [403],
+  TENANT_CONTEXT_MISSING: [500],
+  ITEM_CODE_TAKEN: [409],
+  ITEM_CODE_IMMUTABLE: [409],
+  ITEM_INACTIVE: [409],
+  INSUFFICIENT_STOCK: [409],
+  PROJECT_ARCHIVED: [409],
+  BACKDATE_NOT_ALLOWED: [403],
+  PRICE_NOT_ALLOWED: [403],
+  PRICE_NOT_PENDING: [409],
+  PROJECT_NAME_TAKEN: [409],
+  CATEGORY_NAME_TAKEN: [409],
+  HOME_PROJECT_REQUIRED: [422],
+  MOVEMENT_ALREADY_VOIDED: [409],
+  MOVEMENT_NOT_VOIDABLE: [409],
+  MOVEMENT_HAS_DEPENDENTS: [409],
+  EDIT_WINDOW_CLOSED: [403],
+  RETURN_SOURCE_INVALID: [409],
+  RETURN_EXCEEDS_ISSUED: [409],
+  EDIT_REQUEST_PENDING: [409],
+  EDIT_REQUEST_NOT_PENDING: [409],
+  /** not raised today (a same-project dispatch is refused by the schema as 422 VALIDATION_FAILED); kept, codes are append-only. */
+  TRANSFER_SAME_PROJECT: [],
+  TRANSFER_NOT_IN_TRANSIT: [409],
+  TRANSFER_LINES_MISMATCH: [409],
+  PROJECT_HAS_TRANSFERS_IN_TRANSIT: [409],
+  CURRENCY_LOCKED: [409],
+  INVALID_TIMEZONE: [422],
+  PROJECT_LIST_VALUE_TAKEN: [409],
+  TAG_NOT_IN_PROJECT_LIST: [422],
+  PLAN_LINE_TAKEN: [409],
+  PLAN_APPROVAL_REQUIRED: [409],
+  ASSET_INSUFFICIENT_QTY: [409],
+  ASSET_ASSIGNMENT_RETURNED: [409],
+  ASSET_QTY_BELOW_ASSIGNED: [409],
+  ASSET_INACTIVE: [409],
+  REPORT_TOO_LARGE: [422],
+  EXPORT_FAILED: [503],
+  CUSTOM_FIELD_KEY_TAKEN: [409],
+  CUSTOM_FIELD_LIMIT: [409],
+  CUSTOM_FIELD_INVALID: [422],
+  FILE_TOO_LARGE: [413],
+  IMPORT_FILE_INVALID: [422],
+  IMPORT_TEMPLATE_MISMATCH: [422],
+  IMPORT_TOO_LARGE: [422],
+  IMPORT_NO_ROWS: [422],
+  IMPORT_HAS_ERRORS: [422],
+  IMPORT_NEGATIVE_NOT_ACCEPTED: [422],
+  IMPORT_ALREADY_COMMITTED: [409],
+  SYNC_WRONG_DEVICE: [409],
+  SYNC_BATCH_TOO_LARGE: [422],
+  /** a per-command REJECTED result inside a 200 from POST /sync/commands, never a response status. */
+  SYNC_UNKNOWN_TYPE: [],
+  SYNC_ID_CONFLICT: [409],
+  REQUEST_TOO_LARGE: [413],
+  /** client-side only (D-046), never sent by the server. */
+  SYNC_STUCK: [],
+  SUBSCRIPTION_RENEWAL_DUE: [409],
+  EXTRA_SEATS_PAYMENT_REQUIRED: [409],
+  EXTRA_PROJECTS_PAYMENT_REQUIRED: [409],
+  EXTRA_PROJECTS_IN_USE: [409],
+  EXTRA_PROJECTS_MAX: [409],
+  PLAN_DOWNGRADE_BLOCKED: [409],
+  EXPORT_ALREADY_REQUESTED: [409],
+  EXPORT_ALREADY_USED: [409],
+  EXPORT_NOT_REQUESTED: [409],
+  EXPORT_TOO_LARGE: [409],
+  PAYMENT_PROVIDER_UNAVAILABLE: [503],
+  BILLING_EMAIL_REQUIRED: [422],
+  WEBHOOK_SIGNATURE_INVALID: [401],
+  INVOICE_NOT_PAYABLE: [409],
+  BILLING_ACTION_UNAVAILABLE: [409],
+  PAYMENT_REQUEST_DECLINED: [422],
+  SETUP_FEE_ALREADY_RECORDED: [409],
+  MFA_INVALID_CODE: [401],
+  MFA_TOKEN_INVALID: [401],
+  PASSWORD_BREACHED: [400],
+  DISPOSABLE_EMAIL: [400],
+  VERIFICATION_TOKEN_INVALID: [400],
+  ALREADY_VERIFIED: [409],
+  EMAIL_NOT_SET: [409],
+  CSRF_REJECTED: [403],
+  MFA_REQUIRED: [401],
+  MFA_NOT_ENROLLED: [409],
+  MFA_ALREADY_ENROLLED: [409],
+  CANNOT_RESET_OWN_MFA: [409],
+  IMPORT_NOT_COMMITTED: [409],
+  IMPORT_ALREADY_REVERSED: [409],
+  IMPORT_UNDO_EXPIRED: [409],
+  IMPORT_UNDO_UNSAFE: [409],
+  PAYMENT_IN_PROGRESS: [409],
+  PAYMENT_METHOD_UNAVAILABLE: [422],
+  // A code added to ERROR_CODES is added here too, at the end, in the same order (M15 Task 12: STALE_WRITE: [409]).
+};
