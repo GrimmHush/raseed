@@ -1,79 +1,121 @@
 # 08 Authentication and Sessions
 
+*M14 (2026-12-14, branch `m14-checklists-08-10`, record in `docs/M14-CLOSEOUT.md`): each done item carries an "M14 evidence" pointer (a `file:symbol`, a test name or a D-number; paths under `apps/api/` unless they start with another top folder). Items marked "(audit-08)" were found already done when the code was read for the M14 audit (`.superpowers/sdd/2026-12-13-m14-checklists-08-10/audit-08.md`). Lines a decision amends keep their wording, with the amendment under them. **[owner]** items need the owner on production or a decision. Threat model: `docs/THREAT-MODEL.md` sections 6 and 7.*
+
 ## Passwords [v1]
-- [ ] argon2id with parameters tuned to roughly 250 to 500ms on production hardware
-- [ ] Minimum length 8 (12 recommended for MANAGEMENT); no composition rules; maximum length at least 64
+- [x] argon2id with parameters tuned to roughly 250 to 500ms on production hardware
+  - **Amended (D-113, ruling M14-a): OWASP minimum, production time logged.** `src/auth/password.service.ts` `PasswordService` reads `ARGON2_MEMORY_KIB` and `ARGON2_TIME_COST` (`src/config/env.ts` `argon2Params`; default and floor 19 MiB, t=2), `needsRehash` upgrades a weaker hash at the next sign-in (compare-and-set, no session bump), and `onModuleInit` logs one line with the measured hash time. Raising the cost is an env change. Tests: `password.service.test.ts`, `env.test.ts`, `test/auth.e2e-spec.ts` (a weak hash signs in and is upgraded). The owner reads the boot line on Railway after the release.
+- [x] Minimum length 8 (12 recommended for MANAGEMENT); no composition rules; maximum length at least 64
+  - M14 evidence (audit-08): `packages/shared/src/schemas/auth.ts` `passwordField` is 12 to 128 with no composition rule, on every password that is set (signup, change, reset, platform admin); temporary passwords are 16 characters (`src/users/users.service.ts` `generateTemporaryPassword`). The login password is only compared, so it is `min(1).max(128)` (D-113). Tests: `packages/shared/src/schemas/auth.test.ts`, `test/auth.e2e-spec.ts` (a short stored password signs in).
 - [x] Checked against breached-password list (HIBP k-anonymity API or local top list)
   - M10 evidence (`2ccf0d2`, D-089, Ruling M10-f): `src/auth/breached-password/` asks the HIBP range API with a 5-character SHA-1 prefix and `Add-Padding`; a hit refuses with 400 `PASSWORD_BREACHED` on signup, change, reset and platform-admin creation, never on login, never for server-generated temporary passwords. Fail-open with a 3 s timeout (one `warn` line, no password or hash). `BREACHED_PASSWORD_CHECK` defaults to `hibp` in production. Tests: `test/breached-password.e2e-spec.ts` (only the prefix is sent; fail-open; login never asks), `breached-password.checker.test.ts`. Existing passwords are not re-checked.
-- [ ] Passwords never logged, never returned, never in error messages
-- [ ] Constant-time comparison for any token or secret
+- [x] Passwords never logged, never returned, never in error messages
+  - M14 evidence (audit-08): `src/common/logging/pino-options.ts` `buildPinoHttpOptions` (whitelist serializers; `redact` removes authorization, cookie, set-cookie and bodies), `src/common/errors/sentry-scrub.ts`, `USER_SELECT` never selects `passwordHash`, temporary passwords never stored or audited (D-011). Tests: `test/logging.e2e-spec.ts` (a failed login logs no password), `pino-options.test.ts`, `test/users.e2e-spec.ts` (the temporary password is never returned again nor audited), `test/tenant-mfa.e2e-spec.ts` `logs` and `test/platform-mfa.e2e-spec.ts` `logs` (no secret in any log line).
+- [x] Constant-time comparison for any token or secret
+  - M14 evidence (audit-08): TOTP `src/common/mfa/totp.ts` `verifyTotp` and recovery codes `src/common/mfa/recovery-codes.ts` `consumeRecoveryCode` (`timingSafeEqual`; shared by platform and tenant MFA since M14); webhook signatures `src/billing/providers/paystack.provider.ts` `parseWebhook` and the fake provider (`timingSafeEqual` after a length check); reset and verification links are looked up by `sha256(token)` through a unique index, never compared raw; JWTs by the library's HMAC check; passwords by `argon2.verify`.
 - [x] Every user can change their own password (current password required); other sessions invalidated and the user notified *(added 2026-12-10, partner feedback)*
   - M8 evidence (`991e193`, `d58f828`, `ae0d605`, `6c40385`, D-076): `POST /auth/change-password` requires the current password and bumps `sessionVersion`. Other devices get `SESSION_REPLACED`, and this one gets fresh tokens. The screen warns «سيُسجَّل خروج حسابك من الأجهزة الأخرى.». A user with an email also gets the "password changed" email (final review I3; fire-and-forget, never the password), and any outstanding reset link dies with the change (I1). A request still in flight with the old token no longer signs out or re-flags the new session (I2). Tests: `test/password-change.e2e-spec.ts` (the fake provider records exactly one email; a phone-only user gets none), `ChangePassword.test.tsx`, `AuthProvider.test.tsx`.
+  - M14 (D-110, amends M10-d): a wrong current password now spends the shared per-account budget, and a locked account's change-password answers 429.
 - [x] A temporary password issued by MANAGEMENT must be changed at first login (`mustChangePassword`): the API refuses other routes until it is changed *(added 2026-12-10, partner feedback)*
   - M8 evidence (`991e193`, `267870a`, `d58f828`, D-074): `users.mustChangePassword`. `TenantSessionCheck.verify` refuses with 403 `PASSWORD_CHANGE_REQUIRED` outside 4 allowlisted routes. Tests: `test/password-gate.e2e-spec.ts` (route inventory), `test/password-change.e2e-spec.ts`, `App.test.tsx` redirects, browser `m8-partner-feedback.spec.ts` (a).
 
 ## Login [v1]
-- [ ] Login with email or phone; phone normalized to E.164 (+254...)
-- [ ] Generic error ("Invalid credentials") without revealing whether the account exists
+- [x] Login with email or phone; phone normalized to E.164 (+254...)
+  - M14 evidence (`39e6cbd`, D-113, ruling M14-c): `packages/shared/src/schemas/auth.ts` `normalizeLoginIdentifier` strips spaces, dashes, dots and parentheses and turns a leading `00` into `+`; `loginSchema.identifier` and `phoneField` both use it, so login and storage follow one rule. A national `07…` number is not guessed into a country (no company at login); the field hint says to start with the country code. Tests: `packages/shared/src/schemas/auth.test.ts`, `test/auth.e2e-spec.ts` (the spaced, `00` and parenthesised forms sign in; `07…` gets the generic 401).
+- [x] Generic error ("Invalid credentials") without revealing whether the account exists
+  - M14 evidence (audit-08): `src/auth/auth.service.ts` answers 401 `INVALID_CREDENTIALS` for an unknown identifier (after `PasswordService.dummyVerify`) and a wrong password; `ACCOUNT_INACTIVE` only after the right password; the account lock answers the same 429 for known and unknown identifiers (D-086); forgot-password always 202. The D-109 failure rows are written in the background so a known account's refusal takes the same time. Tests: `test/auth.e2e-spec.ts` "answers an unknown identifier exactly as it answers a wrong password", `test/auth-account-lock.e2e-spec.ts`, `test/password-reset.e2e-spec.ts`.
 - [ ] Rate limiting per IP and per account with progressive delay; temporary lockout with notification
   - M10 evidence, partly done (`db5fd64`, `069e93a`, `24a07f2`, D-085, D-086, Ruling M10-d): the per-IP buckets now live in Postgres and are shared by every instance (`test/pg-throttler-storage.e2e-spec.ts`, `test/auth-throttle.e2e-spec.ts`). A per-account limit of 10 failures per 15 minutes answers 429 `RATE_LIMITED` for known and unknown identifiers alike, reserved before the verify so a parallel burst cannot outrun it, with no plaintext identifier in the key (`test/auth-account-lock.e2e-spec.ts`, `account-lock.service.test.ts`). **Still open:** the delay is a fixed window, not progressive, and nobody is notified of a lockout.
-- [ ] Login events audited (success, failure, lockout) with IP and device
+  - M14 evidence (`daa0e5a`, `47bcd78`, D-109, ruling O2): the notification is done. `src/auth/account-lock.service.ts` `AccountLockedException` marks the first refusal of a window, and `src/auth/auth.service.ts` `onAccountLocked` sends `accountLockedEmail` (EN/AR) to a known active user with an email, never awaited. Tests: `test/auth-account-lock.e2e-spec.ts` "the first lockout of a window sends one email and writes one USER_LOGIN_LOCKED row", "the response time does not wait on the email".
+  - **Not built by decision (ruling M14-b, D-113): no progressive delay.** Escalating windows make "keep someone locked out" easier; the fixed lock plus the email is the control. Left unticked for that reason.
+- [x] Login events audited (success, failure, lockout) with IP and device
   - M10 evidence, platform admins only (`0c49259`, D-087): sign-in, failed sign-in and MFA events are rows in `platform_audit_logs` with the IP and request id (`test/platform-audit.e2e-spec.ts`). A lockout (429) writes no row. **Still open:** tenant-user login events were not changed in M10.
-- [ ] Inactive users and users of archived projects cannot log in
+  - M14 evidence (`daa0e5a`, `47bcd78`, D-109, amends D-009 and D-087): tenant `USER_LOGGED_IN`, `USER_LOGIN_FAILED` (known accounts only; `audit_logs` needs a company) and `USER_LOGIN_LOCKED`, each with IP, device id and a coarse device label (`src/auth/device-label.ts` `deviceLabel`); the platform writes `PLATFORM_SIGN_IN_LOCKED`. MFA sign-ins add `USER_MFA_FAILED` and `after.mfa` (D-110). Tests: `test/auth.e2e-spec.ts` "a refused login for a known account writes USER_LOGIN_FAILED with IP and device", `test/auth-account-lock.e2e-spec.ts`, `test/platform-audit.e2e-spec.ts`, `AuditLog.test.tsx`.
+- [x] Inactive users and users of archived projects cannot log in
+  - **Amended (D-113, owner ruling O5): users of archived projects keep read-only sign-in.** Every write refuses them through the archived check, and the offline scope narrows to ACTIVE projects. Inactive users: `src/auth/auth.service.ts` refuses `ACCOUNT_INACTIVE` after the password, and `TenantSessionCheck.verify` and refresh refuse on every request (audit-08). Tests: `test/auth.e2e-spec.ts` "refuses a deactivated account", `AuthProvider.test.tsx`.
 
 ## Tokens [v1]
-- [ ] Short-lived JWT access token (5 to 15 minutes), signed with an asymmetric key (EdDSA or RS256) or a strong HMAC secret, with `iss`, `aud`, `exp`, `sub`, `companyId`, `sessionVersion`
-- [ ] Algorithm pinned on verification (no `alg: none`, no algorithm confusion)
-- [ ] Access token kept in memory, not localStorage
-- [ ] Refresh token in an httpOnly, Secure, SameSite cookie scoped to the refresh path
-- [ ] Refresh tokens either rotated with reuse detection and stored hashed server-side, or (current design) stateless and revoked through `sessionVersion`; the chosen trade-off recorded in DECISIONS
-- [ ] Key rotation procedure documented
+- [x] Short-lived JWT access token (5 to 15 minutes), signed with an asymmetric key (EdDSA or RS256) or a strong HMAC secret, with `iss`, `aud`, `exp`, `sub`, `companyId`, `sessionVersion`
+  - M14 evidence (`18dde02`, D-108, ruling M14-d): `src/auth/token.service.ts` signs HS256 with `JWT_ACCESS_SECRET` (32+ characters, development values refused in production), 900 s, claims `sub`, `cid`, `sv`, `exp` plus `iss` `TOKEN_ISSUER` (`raseed-api`) and `aud` `TOKEN_AUDIENCE` (`raseed`); `verifyAccess` checks `typ` and `aud` exactly. Refresh tokens without `iss`/`aud` are accepted until 2027-01-13 (D-108 follow-up). Tests: `src/auth/token.service.test.ts` (wrong issuer, audience or typ; expired), `test/auth.e2e-spec.ts` "token and cookie hardening (D-108)".
+- [x] Algorithm pinned on verification (no `alg: none`, no algorithm confusion)
+  - M14 evidence (audit-08): `TokenService.verifyAccess`, `verifyRefresh` and `verifyMfa` pass `algorithms: ['HS256']`. Tests: `token.service.test.ts` (`alg: none`, another HMAC algorithm, a wrong secret), `test/auth.e2e-spec.ts` (a refresh token signed with HS512 is refused).
+- [x] Access token kept in memory, not localStorage
+  - M14 evidence (audit-08, `39e6cbd`): `apps/web/src/auth/AuthProvider.tsx` holds the session in state only; `apps/web/src/offline/session.ts` `saveSnapshot` builds the snapshot field by field (D-046); the MFA challenge stays in component state (`apps/web/src/routes/Login.tsx`). Browser check: `e2e/auth-session.spec.ts` "no token in localStorage or sessionStorage after sign-in and refresh" (localStorage, sessionStorage and every IndexedDB store).
+- [x] Refresh token in an httpOnly, Secure, SameSite cookie scoped to the refresh path
+  - M14 evidence (`18dde02`, D-108; path by D-006): `src/auth/refresh-cookie.ts` `setRefreshCookies` writes `__Host-raseed_refresh`, HttpOnly, Secure, SameSite=Lax, no Domain, where the cookie is Secure (`refreshCookieIsSecure`). **The path is `/`, not the refresh path:** the browser calls `/api/auth/refresh` and the proxy strips `/api` (D-006), and the `__Host-` prefix requires `Path=/`. Tests: `src/auth/refresh-cookie.test.ts` (production attributes), `test/auth.e2e-spec.ts` "token and cookie hardening (D-108)".
+- [x] Refresh tokens either rotated with reuse detection and stored hashed server-side, or (current design) stateless and revoked through `sessionVersion`; the chosen trade-off recorded in DECISIONS
+  - M14 evidence (audit-08): D-005 records the stateless design and its residual risk (an exfiltrated cookie works until the next login, logout or password change); revocation through `sessionVersion` (`TenantSessionCheck.verify`, `AuthService.refresh`). D-108 amends it with `iss`/`aud`.
+- [x] Key rotation procedure documented
+  - M14 evidence (audit-08): `docs/runbooks/credential-rotation.md` "JWT secrets" (all three at once, a hard sign-out), `PLATFORM_MFA_KEY`, and since M14 `TENANT_MFA_KEY` (rotation through `TENANT_MFA_KEY_PREVIOUS`, no mass reset; D-110).
 
 ## Single active device [v1]
-- [ ] Login increments `sessionVersion` and binds `activeDeviceId`
-- [ ] Every request checks `sessionVersion`; stale returns `SESSION_REPLACED`
-- [ ] Old device shows a clear translated message and keeps its outbox
-- [ ] Device ID generated once per install and stored durably
-- [ ] Abuse case considered: users fighting over one account show up in the audit log; MANAGEMENT can see last login device per user
+- [x] Login increments `sessionVersion` and binds `activeDeviceId`
+  - M14 evidence (audit-08): `src/auth/auth.service.ts` `completeLogin` (the shared tail of a password login and an MFA verify, D-110). Test: `test/auth.e2e-spec.ts` "bumps sessionVersion and rebinds the device on a second login". For an enrolled user the password step binds nothing (`test/tenant-mfa.e2e-spec.ts` "the password step alone does not replace the other device's session").
+- [x] Every request checks `sessionVersion`; stale returns `SESSION_REPLACED`
+  - M14 evidence (audit-08): `src/tenancy/tenant-session-check.ts` `TenantSessionCheck.verify`, called by `TenantTransactionInterceptor` on every authenticated route and by the manual-transaction routes. Tests: `test/auth.e2e-spec.ts` "invalidates the first device token after a login elsewhere", `test/sync.e2e-spec.ts`.
+- [x] Old device shows a clear translated message and keeps its outbox
+  - M14 evidence (audit-08): `apps/web/src/offline/session.ts` `clearSessionData` keeps the outbox; `SESSION_REPLACED` in `apps/web/src/locales/{en,ar}/errors.json`. Tests: browser `e2e/auth-session.spec.ts`, `e2e/m5-offline.spec.ts` "a session replaced while offline keeps the outbox, and it syncs after signing in again", `AuthProvider.test.tsx`.
+- [x] Device ID generated once per install and stored durably
+  - M14 evidence (audit-08): `apps/web/src/auth/deviceId.ts` `resolveDeviceId` (IndexedDB and localStorage copies, each restores the other; `navigator.storage.persist()`, D-046). Tests: `auth/deviceId.test.ts`, `AuthProvider.test.tsx`.
+- [x] Abuse case considered: users fighting over one account show up in the audit log; MANAGEMENT can see last login device per user
+  - M14 evidence (`daa0e5a`, D-109, rulings O2 and O6): every sign-in row carries the device id and label, so a tug of war shows as alternating devices; `users."lastLoginDeviceId"`, `"lastLoginDevice"` and `"lastLoginIp"` are written with `lastLoginAt` and returned to MANAGEMENT only (`src/users/users.service.ts` `LAST_SIGN_IN_SELECT`); the Users screen shows a "Last sign-in" line and the AuditLog screen shows IP and device with an action filter. Tests: `test/users.e2e-spec.ts` (MANAGEMENT sees last sign-in device and IP; STORES_MANAGER does not), `Users.test.tsx`, `AuditLog.test.tsx`.
 
 ## Password reset and account recovery [v1]
 - [ ] Reset via email link or SMS/WhatsApp OTP for phone-only users **[owner: SMS/WhatsApp provider]**
-- [ ] Reset tokens single-use, short expiry (15 to 30 minutes), stored hashed
-- [ ] Same response whether or not the account exists
-- [ ] Reset invalidates all sessions (increments `sessionVersion`)
+  - M14 note (audit-08): the email link is done (`AuthService.forgotPassword` and `resetPassword`); a phone-only user recovers through a MANAGEMENT reset (`POST /users/:id/reset-password`, D-074). No SMS or WhatsApp provider exists. **[owner]:** choose one, or rule that the MANAGEMENT reset is the phone-only path.
+- [x] Reset tokens single-use, short expiry (15 to 30 minutes), stored hashed
+  - M14 evidence (audit-08): `AuthService` (32 random bytes, `sha256Hex` in `password_reset_tokens.tokenHash`, 30 minutes, claimed by a conditional update; a new request or a change voids older links). Tests: `test/password-reset.e2e-spec.ts` (the same link twice, concurrent uses give one 204, an older link after a newer request, past 30 minutes on the simulated clock).
+- [x] Same response whether or not the account exists
+  - M14 evidence (audit-08): `AuthService.forgotPassword` always resolves and the controller answers 202 `{}`, with the same dummy-hash cost. Test: `test/password-reset.e2e-spec.ts` (an unknown email: the same 202, no email, no row).
+- [x] Reset invalidates all sessions (increments `sessionVersion`)
+  - M14 evidence (audit-08): `AuthService.resetPassword` and `UsersService.resetPassword` bump `sessionVersion`. A forgot-password reset keeps TOTP (D-110; `test/tenant-mfa.e2e-spec.ts` "a forgot-password reset keeps TOTP"). Test: `test/password-reset.e2e-spec.ts`.
 - [x] User notified when password changes
   - M8 evidence (`f7377e4`, `ae0d605`, D-076): the "password changed" email (EN/AR, `passwordChangedEmail`) goes out after a reset through a link and after a self-service change, to users with an email, after the commit and never awaited. Tests: `test/password-reset.e2e-spec.ts`, `test/password-change.e2e-spec.ts`. A MANAGEMENT reset sends none: the manager hands the temporary password over in person, and most site staff have no email. A live send waits on the provider (Q7).
-- [ ] MANAGEMENT can reset a storekeeper's password (audited), since many site staff will lack email
+- [x] MANAGEMENT can reset a storekeeper's password (audited), since many site staff will lack email
+  - M14 evidence (audit-08): `src/users/users.controller.ts` `POST /users/:id/reset-password` (`@Roles(MANAGEMENT)`) → `UsersService.resetPassword` (temporary password shown once, `mustChangePassword`, session bump, `USER_PASSWORD_RESET` in the same transaction, refuses one's own; D-074). Tests: `test/password-change.e2e-spec.ts`, `test/auth-account-lock.e2e-spec.ts`, browser `e2e/m8-partner-feedback.spec.ts`.
 - [ ] Email provider: Resend (free tier, 3,000 emails/month), sending from the product domain with SPF/DKIM/DMARC *(added 2026-12-10, partner feedback)*
   - M8 evidence (`f7377e4`, D-075): the `EMAIL_PROVIDER=fake|resend|unset` seam and `ResendEmailProvider` are built; production refuses `fake`. Still open **[owner]**: the domain (Q7), SPF/DKIM/DMARC in Resend, and a live send.
+  - M14 note (audit-08): the domain is no longer open. `raseedstock.com` is verified in Resend, the app sends as `no-reply@raseedstock.com`, and public DNS on 2026-12-13 had the DKIM key, Resend's return-path SPF and `_dmarc` `p=reject`. **Still owed [owner]:** one live forgot-password email to the inbox (not spam), in Arabic, with the date recorded here.
 - [x] User manual has a section on recovering a forgotten password and changing the temporary password after first login *(added 2026-12-10, partner feedback)*
   - M8 evidence (Task 14, git-ignored `out/manual/`): chapter 3 «كلمة المرور: التغيير والاستعادة» covers the first sign-in change, a change at any time and a forgotten password. Chapter 4 covers MANAGEMENT's reset. Fresh screenshots 44–49.
 
 ## Invitations
-- [ ] Invite links single-use, expiring, bound to company, project, and role
-- [ ] Seat limit checked at invite acceptance, not only at invite creation
+- [x] Invite links single-use, expiring, bound to company, project, and role
+  - N/A: there are no invite links (D-011). MANAGEMENT creates the user with `POST /users` (company, home project and role fixed at creation) and a temporary password shown once, which must be changed at first sign-in (D-074).
+- [x] Seat limit checked at invite acceptance, not only at invite creation
+  - N/A: there is no acceptance step (D-011). The seat is checked when it is taken: `UsersService.create` and reactivation call `EntitlementsService.assertCanAddSeat` under the company lock (D-015, D-114).
 
 ## Two-factor authentication
-- [ ] TOTP 2FA available for all users, strongly encouraged for MANAGEMENT and required for platform admin
+- [x] TOTP 2FA available for all users, strongly encouraged for MANAGEMENT and required for platform admin
   - M10 evidence, platform admins done, **TENANT USERS STILL OPEN** (`ead42a1`, `1c834b3`, `dd47624`, `ed503b4`, `eebb7b8`, `13f3000`, D-088, Rulings M10-a to M10-c): TOTP is mandatory for platform admins, enrolled at the next sign-in. Tests: `test/platform-mfa.e2e-spec.ts` (enrolment, replay, parallel races, shared budget, CLI reset as a real process, no secret in the logs), `src/platform/mfa/*.test.ts`, `PlatformMfa.test.tsx`, browser `e2e/platform-mfa.spec.ts`. Tenant-user TOTP is deferred to a later milestone: it touches offline login and the single active device rule (M10-a).
+  - M14 evidence (`daadd27`..`8b58ec0`, `1db10b7`..`ee9f4d3`, D-110, owner ruling O1; amends M10-a): optional TOTP for every tenant role. The password step answers 401 `MFA_REQUIRED` and writes nothing; `POST /auth/mfa/verify` (`src/auth/auth.service.ts` `verifyMfa`) is single use, compare-and-set on `sessionVersion`; secrets in `user_mfa` under `TENANT_MFA_KEY` (`src/common/mfa/mfa-crypto.ts`); MANAGEMENT is nudged (`apps/web/src/components/MfaNudgeBanner.tsx`) and can reset a colleague (`POST /users/:id/mfa/reset`); `tenant:reset-mfa` for the sole manager. Tests: `test/tenant-mfa.e2e-spec.ts`, `src/common/mfa/*.test.ts`, `MfaSettings.test.tsx`, `MfaNudgeBanner.test.tsx`, browser `e2e/tenant-mfa.spec.ts`. Owner release step: set `TENANT_MFA_KEY` on Railway first.
 - [x] Recovery codes generated and stored hashed (platform admins only)
   - M10 evidence, platform admins (`ead42a1`, `dd47624`, D-088): 10 single-use codes at enrolment, shown once, stored as sha256, spent by one conditional UPDATE (case and hyphen ignored). Tests: `src/platform/mfa/recovery-codes.test.ts`, `test/platform-mfa.e2e-spec.ts` ("recovery codes": once only; two parallel spends of one code let exactly one through). Tenant users have no recovery codes because they have no 2FA yet.
+  - M14 evidence (D-110): tenant users get the same 10 codes (`src/common/mfa/recovery-codes.ts` `generateRecoveryCodes`, `hashRecoveryCode`; spent by `src/auth/tenant-mfa.ts` `spendRecoveryCode`), regenerated from the account page. Tests: `src/common/mfa/recovery-codes.test.ts`, `test/tenant-mfa.e2e-spec.ts`.
 - [ ] Passkeys (WebAuthn) considered for a later version
+  - M14 note: not recorded. No decision mentions passkeys; audit-08 item 35 proposed a short "considered, deferred" D-entry (the single-device binding, shared site phones, low-end Android authenticators, an offline-first boot that never re-authenticates). Ticks once that entry exists.
 
 ## CSRF and cookies [v1]
-- [ ] CSRF protection on cookie-authenticated endpoints (refresh, logout): SameSite plus a double-submit or custom header check
-- [ ] Cookies: `Secure`, `HttpOnly`, `SameSite=Lax` or `Strict`, `__Host-` prefix where possible
+- [x] CSRF protection on cookie-authenticated endpoints (refresh, logout): SameSite plus a double-submit or custom header check
+  - M14 evidence (`18dde02`, D-108, ruling M14-f; amends D-006): `src/auth/same-origin-check.ts` `assertSameOriginRequest` runs first on `POST /auth/refresh`, `/auth/logout` and `/auth/mfa/verify`: `Sec-Fetch-Site` decides when present; otherwise an `Origin` must be the request's own origin or in `CORS_ORIGINS`; 403 `CSRF_REJECTED`. No custom header, so stale clients keep working. Tests: `same-origin-check.test.ts`, `test/auth.e2e-spec.ts` "token and cookie hardening (D-108)".
+- [x] Cookies: `Secure`, `HttpOnly`, `SameSite=Lax` or `Strict`, `__Host-` prefix where possible
+  - M14 evidence (`18dde02`, D-108, ruling M14-e): `src/auth/refresh-cookie.ts` (`REFRESH_COOKIE` `__Host-raseed_refresh` wherever Secure; `LEGACY_REFRESH_COOKIE` `raseed_rt` written beside it and read until 2027-01-13; logout clears both). Over plain http (dev, test, the local smoke stack) only `raseed_rt` is written, because a browser drops a `__Host-` cookie without Secure. Test: `src/auth/refresh-cookie.test.ts`.
 
 ## Platform admin
 - [x] Separate admin auth with mandatory 2FA, IP allowlist if practical
   - M10 evidence (`dd47624`, `eebb7b8`, D-088): `POST /platform/auth/login` never returns a token; the sign-in finishes at `/platform/auth/mfa/enroll/confirm` or `/mfa/verify` with a TOTP or recovery code (`test/platform-mfa.e2e-spec.ts`; the web console `PlatformMfa.tsx`). The authenticator secret is AES-256-GCM under `PLATFORM_MFA_KEY`, and production refuses to boot without it (`src/config/env.test.ts`, `test/boot-guard.e2e-spec.ts`). Lost device: a recovery code, or `platform:reset-mfa` (`docs/runbooks/platform-mfa.md`). **No IP allowlist:** not built, judged not practical (two admins on changing addresses, and a wrong list would lock the owners out of production), which is what the "if practical" clause allows.
-- [ ] Impersonation (if added) requires a reason, is time-limited, visible to the tenant in the audit log
+- [x] Impersonation (if added) requires a reason, is time-limited, visible to the tenant in the audit log
+  - N/A: no impersonation exists. The platform console reads company detail through `runInTenant` and writes only manual payments and setup fees, each audited in `platform_audit_logs` and mirrored to the tenant's audit log (D-053, D-087). If impersonation is ever built, this line applies.
 
 ## Verify before done
-- [ ] Test suite covers: wrong password, lockout, token expiry, refresh rotation, refresh reuse detection, SESSION_REPLACED, reset flow, invite expiry
+- [x] Test suite covers: wrong password, lockout, token expiry, refresh rotation, refresh reuse detection, SESSION_REPLACED, reset flow, invite expiry
+  - M14 evidence: wrong password and SESSION_REPLACED `test/auth.e2e-spec.ts`; lockout `test/auth-account-lock.e2e-spec.ts`; token expiry `src/auth/token.service.test.ts` ("refuses an expired access token", "refuses an expired refresh token") and `test/auth.e2e-spec.ts` ("an expired access token is 401 UNAUTHENTICATED", "an expired refresh token is 401"); refresh re-issue `test/auth.e2e-spec.ts` (the cookie re-issued with the same attributes); reset flow `test/password-reset.e2e-spec.ts`. **N/A:** refresh reuse detection (none by design, D-005) and invite expiry (no invites, D-011).
 - [x] Tests cover self password change and the forced first-login change of a temporary password *(added 2026-12-10, partner feedback)*
   - M8 evidence: `test/password-change.e2e-spec.ts`, `test/password-gate.e2e-spec.ts`, `test/password-reset.e2e-spec.ts`, `offline/syncPasswordGate.test.ts`, `ChangePassword.test.tsx`, browser `e2e/m8-partner-feedback.spec.ts` (a) and `e2e/m1-flow.spec.ts` (through the change screen).
-- [ ] Manual check: access token absent from localStorage and sessionStorage
+- [x] Manual check: access token absent from localStorage and sessionStorage
+  - M14 evidence (`39e6cbd`, `1928947`): automated instead of manual. `e2e/auth-session.spec.ts` "no token in localStorage or sessionStorage after sign-in and refresh" captures the login and refresh tokens, dumps localStorage, sessionStorage and every IndexedDB store right after sign-in and after a reload, and asserts neither token nor its signature appears (and that the dump is not empty).
 - [ ] Cookie attributes screenshot from DevTools
-- [ ] Rate limit test output
+  - **[owner]:** after the release, on https://raseedstock.com, a DevTools screenshot of `__Host-raseed_refresh` (HttpOnly, Secure, SameSite=Lax, Path=/). The local stack runs over http, where only `raseed_rt` without Secure is written. The attributes are pinned by `src/auth/refresh-cookie.test.ts` meanwhile.
+- [x] Rate limit test output
   - M10 note: the specs that produce it are `test/auth-throttle.e2e-spec.ts`, `test/auth-account-lock.e2e-spec.ts` and `test/pg-throttler-storage.e2e-spec.ts`; their CI output is the evidence once the branch runs. Not ticked until that run is attached.
+  - M14 evidence (audit-08): CI run 49120574938 (the M13 PR, 2026-12-13, success), job "API e2e against Postgres": `PASS test/auth-account-lock.e2e-spec.ts`, `PASS test/auth-throttle.e2e-spec.ts`, `PASS test/pg-throttler-storage.e2e-spec.ts`. M14 adds `test/tenant-throttle.e2e-spec.ts` (the per-user, sync, import and export buckets, D-111), which the M14 PR's CI run reports.

@@ -7,6 +7,63 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-114 — The company lock is `SELECT … FOR NO KEY UPDATE` on the company row, not `FOR UPDATE` (M14)
+
+**Date:** 2026-12-14
+**Status:** Decided. It records a choice that was already built (`EntitlementsService.lockCompany`, before M14) and
+that checklist 09 ("`SELECT ... FOR UPDATE` on the company row") and the earlier decisions describe only as "the
+company lock". M14 Task 3 proved it at the checklist's shape. Built on `m14-checklists-08-10` (Task 13, audit-09
+"Limits checked in a transaction").
+
+**Context.** Plan and seat limits are read-then-decide: count the active projects or the seat holders, compare with
+the plan, then insert. Two requests that both read before either inserts would both pass. The checklist asks for
+`SELECT ... FOR UPDATE` on the company row, held for the rest of the request's transaction, so the second check waits
+for the first to commit and then counts its row.
+
+But nearly every tenant row has a composite foreign key to `companies` (D-014). Postgres takes `FOR KEY SHARE` on the
+referenced company row for each insert or key update of such a row, and `FOR KEY SHARE` conflicts with `FOR UPDATE`.
+Under `FOR UPDATE`, every movement, audit row, sync command or item written by anyone in the company would queue
+behind a limit check, and an insert made before the lock in the same company (an insert-before-assert ordering
+mistake) becomes a deadlock.
+
+**Decision.**
+- `apps/api/src/entitlements/entitlements.service.ts` `lockCompany()` runs
+  `SELECT "id" FROM "companies" WHERE "id" = <current company> FOR NO KEY UPDATE` inside the caller's tenant
+  transaction. `FOR NO KEY UPDATE` conflicts with itself and with `FOR UPDATE`, so two lock holders still serialise,
+  but it does not conflict with `FOR KEY SHARE`, so foreign-key inserts that reference the company are not blocked.
+- It fails closed: RLS scopes the statement, so a missing or forged context selects no row, and anything other than
+  exactly one row is `TENANT_CONTEXT_MISSING` (500). A missing lock never reads as a taken one.
+- **What it serialises.** Every caller that must decide from company-wide state:
+  - the limit checks `assertCanAddProject`, `assertCanAddSeat`, `assertExtraSeatsFit` and `downgradeFit`
+    (`EntitlementsService`);
+  - `UsersService.update` (it takes the lock first and reads after it: the last-MANAGEMENT guard, home-project moves);
+  - `ProjectsService.archive` (company lock, then `FOR UPDATE` on the project row: that mode is the one that waits for
+    a transfer dispatch's `FOR KEY SHARE` on the project, which is why the project row lock is the stronger one);
+  - `CompanyService.update`, `CustomFieldsService.create`;
+  - billing: `BillingService.applyPayment`, `recordSetupFee`, `voidOpenInvoices` and `locked()` (checkout, upgrade,
+    extra seats, plan change, cancel, export request), and `PaymentsService.pay` (attempt numbering).
+- **Lock order.** Subscription row, then company row (D-052: `current()` before `lockCompany()`), then a project row.
+  Every path above follows it; `applyPayment`'s doc comment forbids taking the company lock before calling it.
+- It is re-entrant within a transaction (taking it twice is a no-op) and is released only at commit or rollback.
+
+**Consequences.**
+- Movement writes, sync commands, imports and audit rows never wait on a limit check, billing action or settings
+  change.
+- Everything in the list above runs one at a time per company. A burst of user creations or billing actions queues;
+  each waiter holds a pooled connection while it waits. Ten parked `POST /users` need ten connections, so the e2e
+  `TEST_DATABASE_URL` runs with `connection_limit=15` (`.env.example`, both e2e jobs in `ci.yml`, M14 Task 3).
+- A future check that is read-then-decide on company-wide state must call `lockCompany()` before its read, and must
+  keep the order above. A plain `UPDATE` of a `companies` column that is not a key takes the same lock mode
+  implicitly, so it serialises with these callers too; a key change or a `DELETE` of a company takes `FOR UPDATE` and
+  waits for all of them.
+- Tests: `apps/api/test/entitlements.lock.e2e-spec.ts` "serialises two concurrent limit checks on the same company"
+  (and the seat check takes the same lock); `apps/api/test/users.e2e-spec.ts` "10 parallel adds at seat 2 of 3 give
+  exactly 1 success" (with `lockCompany` removed from `assertCanAddSeat` it fails with ten 201s);
+  `entitlements.limits.e2e-spec.ts` (five parallel creates with one slot left); `projects.e2e-spec.ts`. The parked
+  requests use `apps/api/test/helpers/company-lock.ts`, which holds the row with `FOR UPDATE` from outside.
+
+---
+
 ## D-113 — argon2id cost is env-tunable at OWASP's minimum and upgraded at sign-in; no progressive delay; one rule for typed phones; archived-project users keep read-only sign-in (M14)
 
 **Date:** 2026-12-14

@@ -282,6 +282,13 @@ and "What is deferred" sections.
   (`ARG NODE_IMAGE` in both app Dockerfiles) is a manual bump: Dependabot may not follow an `ARG`,
   so check its first monthly docker run (D-115).
 - **Business rules live in API services.** The UI may warn early, but the server decides.
+- **A background job (none exists yet) runs tenant work per company through
+  `prisma.runInTenant(systemTenantContext(companyId, requestId), …)`** (`apps/api/src/tenancy/tenant-context.ts`), as
+  the payment webhook and the platform console do: the app role under RLS, with the company id set explicitly per
+  run (checklist 09, D-052, D-055). Read-then-decide on company-wide state takes `EntitlementsService.lockCompany()`
+  first (D-114).
+- **Trust boundaries are in `docs/THREAT-MODEL.md`.** A change that adds a realm, role, upload, outbound call,
+  background job or secret updates its section in the same commit.
 - **Days are company-zone calendar days** (D-024).
 - **Single active device per user:** an API login for a user ends that user's browser session.
   Browser tests must use different users for side traffic.

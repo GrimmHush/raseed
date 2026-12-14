@@ -1,0 +1,439 @@
+# Threat model
+
+Written in M14 (2026-12-14, branch `m14-checklists-08-10`) for checklist 10 "Threat model written for: tenancy,
+offline sync, payments webhooks, imports, PDF rendering". It also covers tenant MFA and sign-in/sessions, which M14
+rebuilt. Update the section a milestone touches when it changes a trust boundary (a new realm, role, upload, outbound
+call, background job or secret), in the same commit.
+
+How to read it:
+- **Controls** are given as `path:symbol` (paths under `apps/api/src/` unless they start with another top folder),
+  with the test or D-entry that proves them. Every symbol named here was checked to exist when this was written.
+- **STRIDE** letters: **S**poofing, **T**ampering, **R**epudiation, **I**nformation disclosure, **D**enial of service,
+  **E**levation of privilege.
+- **Residual risk** lists only what a decision accepted or a review deferred (DECISIONS consequences and the M14
+  ledger's deferred minors), not general worries.
+
+The worst outcome for Raseed is one company reading or changing another company's stock or prices. Tenancy comes
+first for that reason.
+
+---
+
+## 1. Tenancy: row-level security, `runInTenant`, the role matrix
+
+**Assets.** Every tenant row (items, movements, balances, prices, users, audit trail, invoices); the company boundary;
+the project boundary inside a company (STOREKEEPER and ACCOUNTANT are scoped to their home project); role rules
+(who may write quantities, prices, users).
+
+**Entry points.** Every signed-in tenant route (each one a row of the role matrix); the request body ids; `POST
+/sync/commands` (one route that carries many command types); the platform console (`/platform/*`); the payment
+webhook (no tenant until the attempt is found); operator CLIs (`apps/api/scripts/`).
+
+**Threats.**
+
+| STRIDE | Threat |
+|---|---|
+| E | A user of company A reads or writes company B's row by naming its id in a path, query or body. |
+| E | A STOREKEEPER or ACCOUNTANT reaches another project of their own company. |
+| E | A role reaches a route it should not (a new route shipped without a role, or a quantity route admitting ACCOUNTANT). |
+| T | A body field (`companyId`, `role`, `unitCost`, `voided`) is mass-assigned. |
+| I | A pooled connection keeps one request's tenant setting for the next request. |
+| I | A raw SQL query or a cross-tenant client runs without the tenant filter. |
+| E | The app's database role bypasses RLS (superuser, BYPASSRLS, table owner). |
+| T | Two parallel requests both pass a plan or seat limit. |
+| E | A stale token keeps a demoted role or a moved home project. |
+
+**Controls.**
+- **Database layer (D-003, D-004, D-055).** Every tenant table has `ENABLE` and `FORCE ROW LEVEL SECURITY` and a
+  `tenant_isolation` policy on `app_current_company()`; the app connects as `raseed_app` with `NOBYPASSRLS`
+  (`docker/provision-roles.sql`). `prisma/prisma.service.ts:assertConstrained` refuses to boot when a runtime role is
+  a superuser, holds BYPASSRLS, owns a tenant table, or sees a company row with no context. Tests:
+  `apps/api/test/rls.e2e-spec.ts` ("returns no rows when no company context is set", the catalog coverage guard),
+  `apps/api/test/boot-guard.e2e-spec.ts`.
+- **Context per transaction.** `prisma/prisma.service.ts:runInTenant` sets `app.current_company_id` with
+  `set_config(..., true)` (transaction-local) as the first statement; `tenancy/tenant-transaction.interceptor.ts:TenantTransactionInterceptor`
+  opens one per request. Test: `rls.e2e-spec.ts` "does not leak the context across transactions on a pooled connection".
+- **Company from the token only.** `tenancy/tenant-session-check.ts:TenantSessionCheck` (`contextFor`, `verify`) builds
+  the context from the token's `cid` and re-reads `role`, `homeProjectId`, `active` and `sessionVersion` from the user
+  row on every request, so a demotion or a move takes effect at once.
+- **Prisma extension (defence in depth).** `tenancy/tenant.extension.ts:applyTenantExtension`, `buildTenantArgs` and
+  `assertNotForged` inject and check `companyId`; `tenancy/tenant-models.ts:GLOBAL_MODELS` lists the tables that are
+  global on purpose (`tenant.extension.test.ts` fails on an unlisted model).
+- **Composite foreign keys (D-014).** A body id of another company cannot be referenced:
+  `apps/api/test/cross-tenant-fk.e2e-spec.ts`.
+- **Generated id probes.** `apps/api/test/tenancy-generated.e2e-spec.ts` builds path-id and body-id probes from the
+  route inventory (`BODY_ID_FIXTURES`, `NO_BODY_IDS`; "every body id field has a fixture" fails on an unmapped id
+  field), for company B's ids and for a P1 STOREKEEPER and ACCOUNTANT naming P2 ("an ACCOUNTANT of project 1 cannot
+  reach project 2 by id"). Sync: `apps/api/test/sync.e2e-spec.ts` "a storekeeper command naming another project is
+  FORBIDDEN".
+- **Project scope.** `projects/project-access.service.ts:assertCanAccess`, `scopeFilter`, `resolveReadScope`. Assets
+  are scoped through it for STOREKEEPER and ACCOUNTANT (`assets/assets.service.ts:scopedView`, D-107,
+  `apps/api/test/assets.e2e-spec.ts` "the asset scope (O4)").
+- **Roles deny by default (M14-h).** `auth/guards/roles.guard.ts:RolesGuard` refuses a non-public route with no roles
+  (`NO_ROLE_DECLARED`); `auth/decorators/roles.decorator.ts:AnyTenantRole` is the explicit "every role".
+  `apps/api/test/fixtures/role-matrix.ts:ROLE_MATRIX` is the expected answer for every route;
+  `apps/api/test/role-matrix.e2e-spec.ts` ("every tenant route has a matrix entry", "every role gets exactly the
+  matrix answer", "an ACCOUNTANT cannot post a quantity movement", "no tenant token reaches a platform route").
+  Sync re-applies each handler's roles per command (`sync/sync.service.ts:rolesOf`).
+- **Business rules in services.** Storekeeper prices: `movements/movements.service.ts:assertMayEnterPrices` from
+  `createReceipt` and `movements/corrections.service.ts:entersNewPrice` (D-106).
+- **Mass assignment.** Zod strips unknown keys on every argument (`apps/api/test/validation-coverage.e2e-spec.ts`
+  "every body, query and param argument has a zod pipe"); `apps/api/test/mass-assignment.e2e-spec.ts` sends
+  `companyId`, `role`, `unitCost`, `voided`, `id`, `createdById`, `plan`, `status` and checks the stored rows.
+- **Limits under one lock.** `entitlements/entitlements.service.ts:lockCompany` (`FOR NO KEY UPDATE`, D-114) before
+  every limit check. Test: `apps/api/test/users.e2e-spec.ts` "10 parallel adds at seat 2 of 3 give exactly 1 success".
+- **Cross-tenant clients are named and fenced.** Only `prisma/prisma.service.ts:unsafeCrossTenantAuth` (pre-auth and
+  the throttle store) and `unsafeCrossTenantPlatform` (the platform directory) cross tenants; the root `.eslintrc.cjs`
+  `crossTenantSelectors` bans them outside their files. Unsafe raw SQL (`$queryRawUnsafe`, `$executeRawUnsafe`,
+  `Prisma.raw`) is banned under `apps/api/src` by `apps/api/.eslintrc.cjs`.
+- **System work.** Payment webhooks, platform actions and the `tenant:reset-mfa` CLI run tenant work through
+  `runInTenant(systemTenantContext(companyId, requestId))` (`tenancy/tenant-context.ts:systemTenantContext`) as the
+  app role under RLS. There are no in-process background jobs; a future one must do the same
+  (`docs/AGENT-HANDOVER.md` §4).
+
+**Residual risk.**
+- `EMAIL_TAKEN` and `PHONE_TAKEN` reveal that an address is registered in some company (email and phone are global
+  sign-in identifiers). Accepted; no decision records it (audit-09 owner item 5).
+- ACCOUNTANT scope (Q2) and the seat rule (Q1) are built on the working assumption, without the client's sign-off.
+- The role-matrix check does not yet require `isPublic` on platform-realm routes, and nothing probes that public routes
+  stay reachable without a token (M14 ledger, Task 2 deferred minors).
+- `validation-coverage.e2e-spec.ts` cannot see a body read through `@Req().body`, a custom decorator or a class-level
+  pipe (Task 4 deferred minor). The four manual parses are allowlisted by name.
+- A CORRECT edit request with a changed price is not refused at submit; the approver (never a STOREKEEPER) decides
+  (D-106, surfaced to the owner).
+
+---
+
+## 2. Offline sync
+
+**Assets.** The outbox on the phone (entries not yet on the server); the reference snapshot (items, own-project
+balances, incoming transfers); the ledger on the server; the device binding (one active device per user).
+
+**Entry points.** `POST /sync/commands` (batch of up to 50 commands, 2 MB); `GET /sync/reference`; the device's
+IndexedDB and localStorage; a phone left unlocked.
+
+**Threats.**
+
+| STRIDE | Threat |
+|---|---|
+| S | A command is replayed or sent under another user's or another device's session. |
+| T | A command carries fields its online route would refuse (another project, a price, a back-date, a role's forbidden type). |
+| T | A replayed command applies twice. |
+| I | The cached snapshot or outbox outlives a sign-out and is read by the next user of a shared phone. |
+| I | A token is stored on the device. |
+| S | Someone holding an unlocked phone queues entries as the snapshot's user. |
+| D | One user floods `/sync/*`; a 429 drops offline work. |
+| R | An offline write cannot be tied to the user and device that made it. |
+
+**Controls.**
+- **The server decides (D-044).** `sync/sync.service.ts:SyncService` parses each payload with the online route's schema
+  (`safeParse`), re-applies the handler's roles (`rolesOf`), runs the same service method (so `assertCanAccess`,
+  `assertMayEnterPrices`, the back-date and stock checks apply), and turns a refusal into a per-command REJECTED
+  result (`rejectionOf`). Tests: `apps/api/test/sync.e2e-spec.ts` (the O3 price case, "a storekeeper command naming
+  another project is FORBIDDEN", the ACCOUNTANT RECEIPT case).
+- **Idempotency.** `sync/sync-command-ledger.service.ts:SyncCommandLedger` (`once`): `sync_commands` keyed by the
+  client command id returns the first result on a replay (D-044).
+- **Session and device.** Every command is checked against the session; `COMMAND_TX_TIMEOUT_MS`
+  (`sync/sync.service.ts`) bounds each command's transaction.
+- **Read-only per command.** `billing/subscription-access.decorators.ts:ReadOnlyCheckedPerCommand` (D-049).
+- **Limits.** `SYNC_BATCH_MAX` (`packages/shared/src/schemas/sync.ts`), `SYNC_COMMANDS_BODY_LIMIT`
+  (`common/configure-app.ts`), and the per-user `sync` bucket (`common/throttle/tenant-throttle.ts:TenantRateLimit`,
+  D-111). The client keeps the queue on a 429 (`apps/web/src/offline/sync.ts:isRequestRefusal`; test "a 429
+  RATE_LIMITED mid-queue keeps every unsent entry queued" in `sync.test.ts`).
+- **No secret on the device (D-046).** `apps/web/src/offline/session.ts:saveSnapshot` builds the snapshot field by
+  field so no token rides along; `clearSessionData` drops the snapshot and reference on sign-out,
+  `SESSION_REPLACED`, `ACCOUNT_INACTIVE` or a refused refresh, and keeps the outbox. Browser check:
+  `e2e/auth-session.spec.ts` "no token in localStorage or sessionStorage after sign-in and refresh".
+- **Device id.** `apps/web/src/auth/deviceId.ts:resolveDeviceId` (IndexedDB and localStorage copies).
+- **Attribution.** Each applied command is a `sync_commands` row with its user, device, type and the movement or
+  transfer it produced (`apps/api/prisma/schema.prisma` `SyncCommand`); the command's device must be the session's
+  (`command.deviceId !== auth.did` refuses `SYNC_WRONG_DEVICE`).
+
+**Residual risk.**
+- **Offline mode opens with no authentication** (D-046 B7). Anyone holding the unlocked phone sees the cached
+  reference data and can queue entries under the snapshot's user. They sync only after that user signs in again, and
+  the server re-checks everything.
+- The device id is not a secret; it binds a session, it does not authenticate one (D-110: no "remember this device").
+- An offline storekeeper whose project setting changed while offline gets a REJECTED `PRICE_NOT_ALLOWED` issue, not a
+  silently changed receipt (D-106). Work is kept, not lost.
+- Entries queued on a phone whose storage the browser clears are lost; the sync page warns when persistent storage
+  was refused (D-046).
+
+---
+
+## 3. Payment webhooks (Paystack)
+
+**Assets.** Invoices and their status; the subscription state (ACTIVE, READ_ONLY); `PAYSTACK_SECRET_KEY` (signs
+outbound calls and verifies webhooks); `payment_events` (global, idempotency).
+
+**Entry points.** `POST /billing/webhooks/:provider` (public, raw body); `POST /billing/fake/complete` (fake provider
+only); `POST /billing/invoices/:id/pay` (MANAGEMENT).
+
+**Threats.**
+
+| STRIDE | Threat |
+|---|---|
+| S | A forged webhook marks an invoice paid. |
+| T | A replayed or reordered webhook applies a payment twice. |
+| T | A webhook names another company's invoice, or an amount or currency that does not match. |
+| E | The webhook, which has no tenant, writes outside the paying company. |
+| D | A webhook flood, or a deadlock between a webhook and a write request. |
+| R | A payment cannot be traced to its provider event. |
+| I | Logs carry the body or the key. |
+
+**Controls.**
+- **Signature over the raw bytes.** `billing/providers/paystack.provider.ts:PaystackPaymentProvider` (`parseWebhook`):
+  a 128-hex `x-paystack-signature`, `timingSafeEqual` against HMAC-SHA512 of the raw body; otherwise 401
+  `WEBHOOK_SIGNATURE_INVALID` and nothing is recorded. The raw body is mounted only on `/billing/webhooks` with a
+  100 KB limit (`common/configure-app.ts:WEBHOOK_BODY_LIMIT`, D-052 A9).
+- **The tenant comes from our own attempt, not the body.** `billing/payment-webhook.service.ts:PaymentWebhookService`
+  records the event (`platform/platform-directory.service.ts:recordEvent`), finds the attempt by its reference
+  (`findAttemptByRef`; unknown → `UNMATCHED`), ignores a non-KES or unpaid event, then runs
+  `runInTenant(systemTenantContext(owner.companyId, requestId))` → `billing/billing.service.ts:applyPayment`.
+- **Idempotent apply.** `applyPayment` takes an advisory lock on `provider:eventId` (`PAYMENT_LOCK_CLASS`) and the
+  `(companyId, provider, providerEventId)` unique; a replay is `DUPLICATE` and never re-applies (D-052 A1). Lock order
+  (subscription row, then company) avoids the deadlock with write requests; one retry on 40P01.
+- **Amount.** A payment that does not cover the invoice's current price is recorded `UNAPPLIED` with a
+  `PAYMENT_UNAPPLIED` audit row, not applied (`applyPayment`, D-050).
+- **Fake provider fenced.** `billing/payment-webhook.controller.ts:FakeProviderOnly` answers 404 unless the provider is
+  fake; production refuses to boot with the fake provider (`config/env.ts:productionProblems`, D-058).
+- **Logs** carry provider, event id, reference and outcome, never the body or the key.
+- Tests: `apps/api/test/payments.e2e-spec.ts` (signature over exact bytes, replay, two event ids, unknown reference, bad
+  signature, A1 crash-and-retry, the deadlock race), `apps/api/test/payments-paystack.e2e-spec.ts`,
+  `billing/providers/paystack.provider.test.ts`.
+
+**Residual risk.**
+- The Paystack adapter is unverified against a live sandbox (gap 16; no merchant account yet, D-052).
+- Paystack's newer `Paystack-Signature` scheme (timestamped, per-endpoint secret) is not used; the documented
+  `x-paystack-signature` has no timestamp, so replay protection rests on the event-id idempotency (D-052).
+- The same key signs outbound calls and webhooks; rotation is `docs/runbooks/credential-rotation.md` "Paystack".
+- Webhooks are not rate limited (public, skipped by the tenant buckets, D-111); a signature failure costs one HMAC.
+
+---
+
+## 4. Imports (xlsx upload, zip limits)
+
+**Assets.** The API process memory and CPU; the catalog and ledger the import writes; other tenants sharing the
+instance.
+
+**Entry points.** `POST /imports` (multipart, STORES_MANAGER), `POST /imports/:id/commit`; the template and issue
+downloads.
+
+**Threats.**
+
+| STRIDE | Threat |
+|---|---|
+| D | A zip bomb: a small upload that inflates to gigabytes, lies about its sizes, or has overlapping entries. |
+| D | A sheet with 16,384 columns, or thousands of zip entries. |
+| T | A file that is not an xlsx (by extension or MIME) reaches the parser. |
+| E | An imported row names another company's or project's row. |
+| T | Formula injection: user text written back into an issue report becomes a formula. |
+| D | One user repeats large uploads. |
+
+**Controls.**
+- **Size before parsing.** Multer `memoryStorage` with `IMPORT_MAX_FILE_BYTES` (5 MB), one file
+  (`imports/imports.controller.ts`); the read-only gate answers before the body is read (D-049).
+- **Content, not name.** `imports/workbook/read-workbook.ts:loadWorkbook` checks the `PK` magic and needs exceljs to
+  load it; the MIME type is never read.
+- **Real inflated bytes (M14-j, D-112).** `imports/workbook/zip-limits.ts:checkZipLimits` walks the zip as exceljs's
+  reader does and inflates each entry with `zlib.createInflateRaw`, counting real output, before exceljs loads it:
+  50 MiB in all (`IMPORT_MAX_INFLATED_BYTES`), 100:1 per entry past 1 MiB (`IMPORT_MAX_COMPRESSION_RATIO`), 10,000
+  entries (`IMPORT_MAX_ZIP_ENTRIES`), overlapping ranges refused as invalid. Then at most 200 columns in any sheet
+  (`IMPORT_MAX_COLUMNS`) and 5,000 rows (`IMPORT_MAX_ROWS`). Constants: `packages/shared/src/imports/issues.ts`.
+  Tests: `imports/workbook/read-workbook-limits.test.ts`, `apps/api/test/imports-upload.e2e-spec.ts` (the bomb and the
+  201-column upload refused with no job).
+- **Nothing stored.** The buffer is parsed and dropped; parsed cells live in `import_jobs.rows` under RLS.
+- **Scope.** The import runs through `assertCanAccess` and the same service writes as the online routes.
+- **Formula injection.** Writers emit typed string cells only (`imports/workbook/write-issues.ts:cellValue`);
+  `apps/api/test/xlsx-formula-injection.test.ts` covers all four xlsx writers with `=HYPERLINK(...)`, `+`, `-`, `@`,
+  tab and CR payloads. No `'` prefix, so the issue report round-trips.
+- **Rate.** The `import` bucket, 20 per 10 minutes per user (`TenantRateLimit`, D-111).
+
+**Residual risk.**
+- exceljs still builds the whole workbook in memory, from up to 50 MiB of XML; the heap cost of a worst-case sheet
+  was not measured (D-112, Task 10 deferred minor).
+- Every upload is inflated twice (counted, then by exceljs).
+- A legitimate workbook past the caps has to be split.
+- The other-writer fixtures (Excel, LibreOffice, Google Sheets zip shapes) are built by a test helper, not saved by
+  those programs (D-112).
+
+---
+
+## 5. PDF rendering (Chromium, SSRF)
+
+**Assets.** The API host's network position (Railway private network, cloud metadata at 169.254.169.254); the
+Chromium process; tenant data inside the rendered report; render capacity shared by all tenants.
+
+**Entry points.** `GET /reports/:id.pdf`, `GET /items/:itemId/card.pdf`; user text that reaches the template (item
+names, notes, supplier and company names).
+
+**Threats.**
+
+| STRIDE | Threat |
+|---|---|
+| I/E | SSRF: user text becomes an element (`<img>`, `<link>`, `<iframe>`) whose request reaches an internal service or the metadata address. |
+| E | Script runs in the render page. |
+| D | One tenant holds every render slot; a wedged Chromium. |
+| I | A report holds data outside the caller's scope. |
+
+**Controls.**
+- **Escaping first.** `reports/pdf/report.template.ts:escapeHtml` and `renderReportHtml` escape every value
+  (`report.template.test.ts`).
+- **No script, no network.** `reports/pdf/browser-pool.ts:BrowserPool` renders in a context with
+  `javaScriptEnabled: false` and `offline: true`, and a `page.route` that aborts every request but `data:` (D-033,
+  D-115). Proof in real Chromium: `apps/api/test/pdf-ssrf.e2e-spec.ts` ("BrowserPool.render: no variant reaches the
+  network, not even a TCP connection", 17 variants plus 4 nested in `data:` and `srcdoc` documents, a positive control,
+  and an item named like an `<img>`). The mutation matrix showed each guard alone leaks something (route alone: a
+  prefetch; offline alone: frames), so both stay.
+- **Bounded work.** `PDF_TIMEOUT_MS` per render and `queueTimeoutMs` for a slot; a wedged browser is killed;
+  `reports/report-limits.ts:REPORT_MAX_ROWS`; the render runs after the commit and holds no database connection
+  (D-033).
+- **Fair share (M14-i, D-111).** At most one render per company of the pool's two slots (`PdfLimits.perCompany`,
+  `reports/pdf.renderer.ts:PdfRenderer.prepare` captures the company); the `export` bucket, 30 per 60 s per company.
+- **Scope.** The `.pdf` routes call the same report service as the JSON route (D-030, D-031).
+- **Chromium updates.** Dependabot proposes `playwright-core` minors and patches as one group;
+  `apps/api/test/playwright-version.test.ts` keeps the Dockerfile's Chromium install equal to the package (D-115).
+
+**Residual risk.**
+- Rendering is in the request, not a job queue, and Chromium has no memory cap of its own beyond the service limit
+  (D-111: accepted at this scale).
+- Which guard covers which request shape is Chromium behaviour and may change with a Playwright bump; the SSRF spec is
+  the alarm (D-115).
+- A Dependabot Playwright PR needs a hand edit of the Dockerfile line before it merges (D-115).
+
+---
+
+## 6. Tenant MFA (TOTP)
+
+**Assets.** Each enrolled user's TOTP secret (`user_mfa`, encrypted); recovery codes (stored as sha256);
+`TENANT_MFA_KEY` (and `TENANT_MFA_KEY_PREVIOUS` during rotation); the second factor's guarantee that a password alone
+cannot sign in.
+
+**Entry points.** `POST /auth/login` (password step), `POST /auth/mfa/verify`, `/me/mfa/enroll/start`,
+`/me/mfa/enroll/confirm`, `/me/mfa/disable`, `/me/mfa/recovery-codes`, `POST /users/:id/mfa/reset` (MANAGEMENT),
+the `tenant:reset-mfa` CLI.
+
+**Threats.**
+
+| STRIDE | Threat |
+|---|---|
+| S | A stolen password signs in, or signs the real device out, without the code. |
+| S | The MFA challenge token is used as a bearer token, or used twice; two parallel verifies both succeed. |
+| S | A code is replayed in the same 30 s step; codes are guessed. |
+| E | A stolen 15-minute access token enrols the attacker's authenticator, or turns MFA off. |
+| I | Secrets or codes appear in logs; the pre-auth role reads secrets; a secret blob is copied to another user. |
+| D | Losing `TENANT_MFA_KEY` locks every enrolled user out. |
+| R | A reset of someone's authenticator is not traceable. |
+
+**Controls (D-110).**
+- **Password step writes nothing.** For an enrolled user `auth/auth.service.ts` answers 401 `MFA_REQUIRED` with a
+  challenge and no session bump, device binding or cookie. Test: `apps/api/test/tenant-mfa.e2e-spec.ts` "the password
+  step alone does not replace the other device's session".
+- **Challenge.** `auth/token.service.ts:signMfa` / `verifyMfa`: audience `raseed-tenant-mfa`, `typ: 'mfa'`, 5 minutes;
+  `verifyAccess` checks `typ` and audience positively, so a challenge is never access ("an MFA token is not a bearer
+  token").
+- **Single use.** `AuthService.verifyMfa` claims the TOTP step (or spends the recovery code) and binds the session in
+  one transaction, compare-and-set on `sessionVersion` ("a challenge cannot be used twice", "two parallel verifies give
+  exactly one 200"); the shared tail is `completeLogin`.
+- **Codes.** `common/mfa/totp.ts:verifyTotp` (constant time, strictly later step), `auth/tenant-mfa.ts:claimTotpStep`,
+  `common/mfa/recovery-codes.ts:consumeRecoveryCode` and `hashRecoveryCode`, `auth/tenant-mfa.ts:spendRecoveryCode`.
+  Every code attempt spends the per-account budget (`auth/account-lock.service.ts:AccountLockService.reserveAttempt`,
+  10 per 15 minutes, shared with passwords).
+- **Step-up for changes.** `auth/mfa.service.ts:MfaService.enrollConfirm` and `disable` need the current password and a
+  code (Task 7 fix round 1).
+- **Secret at rest.** `common/mfa/mfa-crypto.ts:encryptSecret` / `decryptSecret`, AES-256-GCM, blob `v2.<kid>...`,
+  the user id bound as additional data (`auth/tenant-mfa.ts:readTenantSecret`, `tenantMfaKeys`). `user_mfa` has no
+  `raseed_auth` grant. Production refuses to boot without a valid `TENANT_MFA_KEY` that differs from
+  `PLATFORM_MFA_KEY` (`config/env.ts:productionProblems`; `boot-guard.e2e-spec.ts`).
+- **Recovery paths.** `users/users.controller.ts:resetMfa` (MANAGEMENT, never oneself, bumps the session, audited
+  `USER_MFA_RESET`, emailed with `email/templates.ts:mfaResetEmail`); `apps/api/scripts/reset-tenant-mfa.ts` for the
+  sole MANAGEMENT user, in a system tenant context. A forgot-password reset keeps TOTP ("a forgot-password reset keeps
+  TOTP").
+- **Logs.** `tenant-mfa.e2e-spec.ts` "logs": no secret, code, recovery code or token in any log line.
+- **Web.** The challenge stays in component state (`apps/web/src/routes/Login.tsx`, `LoginMfaStep.tsx`); browser spec
+  `e2e/tenant-mfa.spec.ts`, including "an enrolled user's device opens offline after sign-in".
+
+**Residual risk.**
+- **Optional.** Users who do not enrol stay password-only; MANAGEMENT gets a nudge (`apps/web/src/components/MfaNudgeBanner.tsx`),
+  hidden for a phone-only trial (Task 8 deferred minor).
+- Offline sign-in on an already trusted device asks no code (O1: by design; the device holds a snapshot only after a
+  full online sign-in).
+- Losing `TENANT_MFA_KEY` (not rotating it) makes every authenticator unreadable; users then need a recovery code or a
+  reset (D-110). **`TENANT_MFA_KEY` must be set on Railway before the release.**
+- A secret stored under an unknown key id answers a raw 500 and the user has no self-service way out (disable and
+  regenerate need a code); a manager reset is the path (Task 7 deferred minor).
+- The sole MANAGEMENT user who loses both phone and recovery codes needs the operator CLI.
+- Platform admins: the platform verify token is still reusable for its 5 minutes (D-088; closed for tenants only).
+
+---
+
+## 7. Sign-in and sessions
+
+**Assets.** Passwords (argon2id hashes); access tokens (15 minutes, memory only); the refresh cookie (30 days); the
+single active device binding (`sessionVersion`, `activeDeviceId`); reset links; the audit trail of sign-ins.
+
+**Entry points.** `POST /auth/login`, `/auth/signup`, `/auth/refresh`, `/auth/logout`, `/auth/forgot-password`,
+`/auth/reset-password`, `/auth/change-password`, `POST /users/:id/reset-password` (MANAGEMENT).
+
+**Threats.**
+
+| STRIDE | Threat |
+|---|---|
+| S | Password guessing per account or spread across accounts; credential stuffing. |
+| I | The answer or its timing reveals whether an account exists. |
+| S | A token is forged (`alg: none`, algorithm confusion, a token of another type or audience). |
+| S | CSRF on the cookie-authenticated refresh and logout; a sibling subdomain plants a cookie. |
+| I | Tokens or passwords stored in the browser or written to logs. |
+| S | A stolen refresh cookie is reused. |
+| R | Failed and locked sign-ins are not visible to the account's owner or manager. |
+| D | An attacker who knows an email keeps the account locked. |
+
+**Controls.**
+- **Passwords.** `auth/password.service.ts:PasswordService`: argon2id at OWASP's minimum by default, env-tunable
+  (`config/env.ts:argon2Params`, `ARGON2_MEMORY_KIB`), `needsRehash` upgrades at sign-in, one boot line logs the hash
+  time (D-113); `dummyVerify` evens timing for unknown identifiers. Breached passwords refused on set
+  (`auth/breached-password/`, D-089).
+- **Generic answers.** One 401 `INVALID_CREDENTIALS` for unknown and wrong (`auth.e2e-spec.ts` "answers an unknown
+  identifier exactly as it answers a wrong password"); the lock answers the same 429 for known and unknown identifiers.
+- **Rate limits.** Per IP on the pre-auth routes (`auth/auth.throttle.ts:LOGIN_THROTTLER`, store
+  `auth/pg-throttler.storage.ts:PgThrottlerStorage`, D-085); per account (`AccountLockService.reserveAttempt`, 10 per
+  15 minutes, D-086); per user on every signed-in route (`common/user-throttler.guard.ts:UserThrottlerGuard`, D-111).
+- **Lockout notice and audit (D-109).** `auth/account-lock.service.ts:AccountLockedException` marks the first refusal of
+  a window; `auth/auth.service.ts:onAccountLocked` emails `accountLockedEmail` and writes `USER_LOGIN_LOCKED`;
+  `loginRefused` writes `USER_LOGIN_FAILED` with IP and `auth/device-label.ts:deviceLabel`; both run in the background
+  (`inBackground`) so timing does not separate known from unknown accounts. MANAGEMENT sees the last sign-in device
+  (`users/users.service.ts:LAST_SIGN_IN_SELECT`).
+- **Tokens (D-108).** `auth/token.service.ts`: HS256 pinned (`algorithms`), `TOKEN_ISSUER` / `TOKEN_AUDIENCE`, strict
+  `typ` and `aud` in `verifyAccess`; separate access and refresh secrets of at least 32 characters, refused in
+  production when they look like development values (D-058).
+- **Cookie and CSRF (D-108).** `auth/refresh-cookie.ts:setRefreshCookies` writes `__Host-raseed_refresh` (Secure,
+  HttpOnly, SameSite=Lax, Path=/, no Domain) where Secure; `readRefreshCookie` prefers it. `auth/same-origin-check.ts:assertSameOriginRequest`
+  on refresh, logout and MFA verify: `Sec-Fetch-Site` decides; else `Origin` must be own-origin or in `CORS_ORIGINS`.
+- **Single active device.** Login bumps `sessionVersion` and binds the device; `TenantSessionCheck.verify` answers
+  `SESSION_REPLACED` on every request (D-005).
+- **Nothing secret in the browser or logs.** Access token in React state only (`apps/web/src/auth/AuthProvider.tsx`;
+  browser check in `e2e/auth-session.spec.ts`); `common/logging/pino-options.ts:buildPinoHttpOptions` redacts
+  authorization, cookies and bodies; `common/errors/sentry-scrub.ts` drops headers and tokens.
+- **Reset.** Links are 32 random bytes stored as sha256, 30 minutes, single use, and void older links; a reset bumps
+  `sessionVersion` (`auth.service.ts`, D-074). A MANAGEMENT reset is audited (`users/users.service.ts:resetPassword`).
+- **Phone identifiers.** `packages/shared/src/schemas/auth.ts:normalizeLoginIdentifier`, one rule for login and
+  storage (D-113).
+
+**Residual risk.**
+- **No progressive delay** (M14-b): an attacker gets about 40 guesses an hour per account; the email tells the owner.
+- Anyone who knows a user's email can lock the account for 15 minutes and trigger one email per window (D-086,
+  D-109).
+- **Refresh tokens are stateless** (D-005): an exfiltrated cookie works until the next login, logout or password
+  change; there is no reuse detection.
+- A browser that sends neither `Sec-Fetch-Site` nor `Origin` on a POST is protected by SameSite only (none in the
+  browser floor, D-108). The own-origin rule behind Railway's edge is an owner check after the release.
+- The refresh-token `iss`/`aud` leniency and the legacy cookie name `raseed_rt` stay until 2027-01-13 (D-108).
+- argon2 stays at OWASP's minimum (about 20 ms on the workstation, below the checklist's 250-500 ms) until the owner
+  raises the env; raising it opens a temporary enumeration-timing gap until each user signs in (D-113). Platform-admin
+  hashes are not upgraded at sign-in (D-113).
+- Failure and lock audit rows are best effort and may be lost if the process dies (D-109). The background lock audit
+  can hold a second pool connection inside the caller's transaction (Task 7 deferred minor: pool sizing).
+- The throttle store now serves every signed-in request through the auth pool; production's `AUTH_DATABASE_URL`
+  `connection_limit` must be raised from 5 to 10 before the release, and a store failure fails closed (D-111).
+- No CAPTCHA on signup (Ruling M11-b, D-090); one trial per mailbox and email verification are the controls.
+- The private network hops (web to API, API to Postgres) are plain inside Railway's network; the API does not require
+  `sslmode` (audit-10 item 23; production URLs not inspected).
