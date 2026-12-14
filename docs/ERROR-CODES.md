@@ -120,7 +120,7 @@ also the generic fallbacks (`auth/formErrors.ts`, `api/client.ts`) for the codes
 | `IMPORT_ALREADY_REVERSED` | This import has already been undone. Upload the file again to import it. | تم التراجع عن هذا الاستيراد من قبل. ارفع الملف مرة أخرى لاستيراده. | (text only) |
 | `IMPORT_UNDO_EXPIRED` | This import can no longer be undone: undo is possible for 7 days after it was committed, and only for imports made since undo was added. | لم يعد بالإمكان التراجع عن هذا الاستيراد: التراجع متاح خلال 7 أيام من اعتماده، وللاستيرادات التي تمت بعد إضافة التراجع فقط. | (text only) |
 | `IMPORT_UNDO_UNSAFE` | This import cannot be undone because later entries depend on it. Nothing was changed. | لا يمكن التراجع عن هذا الاستيراد لأن قيودًا لاحقة تعتمد عليه. لم يتغير شيء. | `components/imports/ImportUndo.tsx` |
-| `PAYMENT_IN_PROGRESS` | A payment for this invoice was started less than 2 minutes ago. Check your phone, then try again in a moment. | بدأ دفع لهذه الفاتورة قبل أقل من 2 دقيقة. تحقق من هاتفك، ثم حاول مجددًا بعد قليل. | (text only) |
+| `PAYMENT_IN_PROGRESS` | A payment for your company was started a moment ago. Check your phone, then try again in a few minutes. | بدأت عملية دفع لشركتك قبل قليل. تحقق من هاتفك، ثم حاول مجددًا بعد بضع دقائق. | (text only) |
 | `PAYMENT_METHOD_UNAVAILABLE` | This payment method is not available for your company. Pay by card instead. | طريقة الدفع هذه غير متاحة لشركتك. ادفع بالبطاقة بدلًا من ذلك. | (text only) |
 
 ## Client-side keys

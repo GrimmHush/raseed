@@ -26,10 +26,12 @@ export type InitiateResult = { kind: 'STK_SENT' } | { kind: 'REDIRECT'; url: str
 /**
  * M15 (C21, P-d, D-123): what the provider says about one reference. SUCCESS is information only: payment is taken from
  * the signed webhook alone (D-052). FAILED: the payment ended unpaid (`reason` is the provider's text, if any).
- * PENDING: anything else, including a reference the provider does not know yet.
+ * ABANDONED: the provider calls it abandoned, which for an M-Pesa push may still be live on the phone; the caller
+ * counts it as failed only past the approval window (fix round 1). PENDING: anything else, including a reference the
+ * provider does not know yet.
  */
 export interface VerifyResult {
-  status: 'SUCCESS' | 'FAILED' | 'PENDING';
+  status: 'SUCCESS' | 'FAILED' | 'ABANDONED' | 'PENDING';
   reason: string | null;
 }
 

@@ -184,7 +184,7 @@ describe('Billing', () => {
     expect(callsTo(mock, '/me').length).toBeGreaterThan(meBefore);
   });
 
-  it('M-Pesa: gives up after 2 minutes with a timeout message', async () => {
+  it('M-Pesa: gives up after 3 minutes (the server hold) with a timeout message', async () => {
     let polls = 0;
     open(PRO_ACTIVE, {
       [`/billing/invoices/${INV}/pay`]: reply(200, { kind: 'STK_SENT' }),
@@ -196,13 +196,13 @@ describe('Billing', () => {
     await u.type(screen.getByLabelText('M-Pesa phone number'), '0712345678');
     await u.click(screen.getByRole('button', { name: 'Send payment request' }));
     await screen.findByText(/Waiting for the M-Pesa prompt/);
-    await act(async () => { await vi.advanceTimersByTimeAsync(117_000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(177_000); });
     expect(screen.queryByText(/did not receive the payment confirmation/)).not.toBeInTheDocument();
     await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
     expect(screen.getByText(/did not receive the payment confirmation/)).toBeInTheDocument();
-    expect(polls).toBe(40);
+    expect(polls).toBe(60);
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
-    expect(polls).toBe(40);
+    expect(polls).toBe(60);
   });
 
   it('hides M-Pesa when paymentMethods lacks it (M15, C18): card is the only choice and is chosen', async () => {
@@ -251,7 +251,9 @@ describe('Billing', () => {
     expect([polls, checks]).toEqual([4, 0]);
     await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
     expect(checks).toBe(1);
-    expect(await screen.findByText(message)).toBeInTheDocument();
+    // The provider's text is isolated (<bdi>), so Latin text cannot reorder the Arabic sentence around it.
+    const reason = await screen.findByText('Wrong PIN entered', { selector: 'bdi' });
+    expect(reason.closest('[role="alert"]')?.textContent).toBe(message);
     // Stopped: no more polls.
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
     expect([polls, checks]).toEqual([5, 1]);
@@ -282,7 +284,7 @@ describe('Billing', () => {
     await u.click(await screen.findByRole('button', { name: 'Pay INV-000007' }));
     await u.type(screen.getByLabelText('M-Pesa phone number'), '0712345678');
     await u.click(screen.getByRole('button', { name: 'Send payment request' }));
-    expect(await screen.findByText(/A payment for this invoice was started less than 2 minutes ago/)).toBeInTheDocument();
+    expect(await screen.findByText(/A payment for your company was started a moment ago/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Send payment request' })).toBeInTheDocument();
   });
 

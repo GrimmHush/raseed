@@ -164,7 +164,7 @@ describe('payments through Paystack (D-052, Task 5c)', () => {
       expect(await attempts(inv.id)).toHaveLength(0);
     });
 
-    it('Paystack unreachable: 503 PAYMENT_PROVIDER_UNAVAILABLE; the committed attempt stays and the next one is n+1', async () => {
+    it('Paystack unreachable: 503 PAYMENT_PROVIDER_UNAVAILABLE; the committed attempt stays and holds; the next one is n+1', async () => {
       const inv = await checkout();
       const down = mockFetch(() => Promise.reject(new TypeError('fetch failed')));
       try {
@@ -174,10 +174,17 @@ describe('payments through Paystack (D-052, Task 5c)', () => {
         down.restore();
       }
       expect(await attempts(inv.id)).toHaveLength(1);
-      // M15 (C14 x C21): nothing was started, so the attempt holds nothing (an INITIATE outcome); no clock move needed.
-      expect(await ctx.owner.paymentAttemptOutcome.findMany({ where: { companyId } })).toEqual([
-        expect.objectContaining({ attemptId: (await attempts(inv.id))[0]!.id, outcome: 'FAILED', source: 'INITIATE', reason: null }),
-      ]);
+      // M15 (fix round 1): an unknown outcome, not a refusal. Paystack may have taken the request before the answer was
+      // lost, so no outcome is recorded and the hold stands: an immediate retry is refused, without a call.
+      expect(await ctx.owner.paymentAttemptOutcome.count({ where: { companyId } })).toBe(0);
+      const early = mockFetch(() => jsonResponse(200, fixture('initialize-response')));
+      try {
+        expect((await pay(inv.id).expect(409)).body.code).toBe(ERROR_CODES.PAYMENT_IN_PROGRESS);
+      } finally {
+        early.restore();
+      }
+      expect(early.calls).toHaveLength(0);
+      ctx.clock.advance(PAYMENT_HOLD_MS);
       const up = mockFetch(() => jsonResponse(200, fixture('initialize-response')));
       try {
         await pay(inv.id).expect(200);
@@ -196,6 +203,17 @@ describe('payments through Paystack (D-052, Task 5c)', () => {
       } finally {
         fetch.restore();
       }
+      // A definite refusal: nothing was started, so an INITIATE outcome releases the hold and a retry goes at once.
+      expect(await ctx.owner.paymentAttemptOutcome.findMany({ where: { companyId } })).toEqual([
+        expect.objectContaining({ attemptId: (await attempts(inv.id))[0]!.id, outcome: 'FAILED', source: 'INITIATE', reason: null }),
+      ]);
+      const up = mockFetch(() => jsonResponse(200, fixture('initialize-response')));
+      try {
+        await pay(inv.id).expect(200);
+      } finally {
+        up.restore();
+      }
+      expect(up.calls[0]!.body.reference).toBe(refOf(inv.id, 2));
     });
 
     it('the route checks the session itself: a replaced session is 401, with no attempt and no call', async () => {

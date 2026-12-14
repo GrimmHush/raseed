@@ -10,6 +10,7 @@ import {
   EXTRA_SEATS_PURCHASE_MAX,
   InvoiceKind,
   InvoiceStatus,
+  PAYMENT_HOLD_MS,
   SubscriptionStatus,
   dayInZone,
   formatInt,
@@ -28,7 +29,7 @@ import { useSubscription } from '../auth/useSubscription';
 import { AppShell } from '../components/shell/AppShell';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { westernDigits } from '../components/westernDigits';
-import { isolateName } from '../components/isolateName';
+import { isolateName, isolateValues } from '../components/isolateName';
 import { Alert } from '../components/ui/Alert';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
@@ -40,9 +41,12 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 
-/** M-Pesa confirmation is polled every 3 s for up to 2 minutes (D-054). */
+/**
+ * M-Pesa confirmation is polled every 3 s (D-054) for up to 3 minutes: as long as the server's hold
+ * (PAYMENT_HOLD_MS, D-123), so the panel never gives up while a second Pay would still be refused.
+ */
 export const POLL_INTERVAL_MS = 3000;
-export const POLL_MAX_TICKS = 40;
+export const POLL_MAX_TICKS = PAYMENT_HOLD_MS / POLL_INTERVAL_MS;
 /** M15 (C21, D-123): every this many ticks (15 s) the poll also asks how the attempt stands, to stop early on a failure. */
 export const ATTEMPT_CHECK_EVERY_TICKS = 5;
 /** What the pay form offers when the summary does not say (an API from before M15): both, as before. */
@@ -828,7 +832,7 @@ function PayPanel({ invoice, kes, methods, returning = false, onClose, onPaid }:
       )}
       {phase === 'failed' && (
         <>
-          <Alert>{failure ? t('billing:pay.failedReason', { reason: failure }) : t('billing:pay.failed')}</Alert>
+          <Alert>{failure ? isolateValues(t, 'billing:pay.failedReason', { reason: <bdi>{failure}</bdi> }) : t('billing:pay.failed')}</Alert>
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => { setFailure(null); setPhase('form'); }}>{t('billing:pay.tryAgain')}</Button>
             <Button variant="ghost" onClick={onClose}>{t('billing:pay.close')}</Button>

@@ -91,11 +91,23 @@ const listMetaSchema = z.object({ pageCount: z.number().int().nonnegative() }).p
 const LIST_PER_PAGE = 100;
 const LIST_MAX_PAGES = 50;
 
-/** Paystack's transaction status, provider-neutral: failed and abandoned ended unpaid; success; anything else pending. */
-function transactionStatus(status: string): VerifyResult['status'] {
+/**
+ * Paystack's transaction status for a list (the reconcile job reads old rows): failed and abandoned ended unpaid;
+ * success; anything else pending.
+ */
+function transactionStatus(status: string): ProviderTransaction['status'] {
   if (status === 'success') return 'SUCCESS';
   if (status === 'failed' || status === 'abandoned') return 'FAILED';
   return 'PENDING';
+}
+
+/**
+ * The same for verify (fix round 1): `abandoned` stays ABANDONED, since an M-Pesa push may still be on the phone; the
+ * caller counts it as failed only past the approval window.
+ */
+function verifyStatus(status: string): VerifyResult['status'] {
+  if (status === 'abandoned') return 'ABANDONED';
+  return transactionStatus(status);
 }
 
 /**
@@ -180,7 +192,8 @@ export class PaystackPaymentProvider implements PaymentProvider {
   }
 
   /**
-   * M15 (C21, P-d): `GET /transaction/verify/:reference`. failed/abandoned -> FAILED with `gateway_response` (cut to 60),
+   * M15 (C21, P-d): `GET /transaction/verify/:reference`. failed -> FAILED and abandoned -> ABANDONED, with
+   * `gateway_response` (cut to 60),
    * success -> SUCCESS (information only), anything else -> PENDING. A reference Paystack refuses (4xx, `status: false`)
    * is PENDING: the push may not be recorded yet. Unreachable, 5xx, 429, our key refused or an unreadable body:
    * 503 PAYMENT_PROVIDER_UNAVAILABLE (the caller answers PENDING).
@@ -196,14 +209,16 @@ export class PaystackPaymentProvider implements PaymentProvider {
     }
     const tx = transactionSchema.safeParse(data);
     if (!tx.success) throw this.unavailable(path, reference, 'no transaction');
-    const status = transactionStatus(tx.data.status);
+    const status = verifyStatus(tx.data.status);
     this.logger.log(`paystack verify: ref=${reference} txStatus=${tx.data.status}`);
-    return { status, reason: status === 'FAILED' ? outcomeReason(tx.data.gateway_response) : null };
+    return { status, reason: status === 'FAILED' || status === 'ABANDONED' ? outcomeReason(tx.data.gateway_response) : null };
   }
 
   /**
    * M15 (C14): `GET /transaction?from&to&perPage=100&page=n`, every page (stops at `meta.pageCount`, an empty page or
    * 50 pages). Any refusal or failure is 503 PAYMENT_PROVIDER_UNAVAILABLE: a partial list must never read as complete.
+   * So is an unreadable `meta` on a non-empty page (fix round 1): without pageCount there is no telling whether more
+   * pages follow.
    */
   async listTransactions(from: Date, to: Date): Promise<ProviderTransaction[]> {
     const out: ProviderTransaction[] = [];
@@ -229,8 +244,10 @@ export class PaystackPaymentProvider implements PaymentProvider {
           reason: outcomeReason(tx.gateway_response),
         });
       }
+      if (rows.data.length === 0) return out;
       const meta = listMetaSchema.safeParse(envelope.meta);
-      if (rows.data.length === 0 || !meta.success || page >= meta.data.pageCount) return out;
+      if (!meta.success) throw this.unavailable('/transaction', `list page ${page}`, 'unreadable meta');
+      if (page >= meta.data.pageCount) return out;
     }
     throw this.unavailable('/transaction', 'list', `more than ${LIST_MAX_PAGES} pages`);
   }

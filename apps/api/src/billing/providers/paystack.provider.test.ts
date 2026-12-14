@@ -271,9 +271,9 @@ describe('PaystackPaymentProvider.verifyTransaction (M15, C21, P-d, D-123)', () 
     expect(call!.init.headers).toEqual({ Authorization: `Bearer ${SECRET}`, Accept: 'application/json' });
   });
 
-  it('abandoned is FAILED; success is SUCCESS (information only); ongoing, pending and anything else are PENDING', async () => {
+  it('failed is FAILED; abandoned is ABANDONED (the caller waits out the approval window); success is SUCCESS (information only); ongoing, pending and anything else are PENDING', async () => {
     const cases: [string, string][] = [
-      ['abandoned', 'FAILED'],
+      ['abandoned', 'ABANDONED'],
       ['failed', 'FAILED'],
       ['success', 'SUCCESS'],
       ['ongoing', 'PENDING'],
@@ -285,7 +285,7 @@ describe('PaystackPaymentProvider.verifyTransaction (M15, C21, P-d, D-123)', () 
       const http = fakeFetch(200, withStatus(status, 'Some text'));
       const answer = await new PaystackPaymentProvider(SECRET, { fetch: http.fn }).verifyTransaction(ref);
       expect([status, answer.status]).toEqual([status, expected]);
-      expect(answer.reason).toBe(expected === 'FAILED' ? 'Some text' : null);
+      expect(answer.reason).toBe(expected === 'FAILED' || expected === 'ABANDONED' ? 'Some text' : null);
     }
   });
 
@@ -351,6 +351,17 @@ describe('PaystackPaymentProvider.listTransactions (M15, C14, D-123)', () => {
         ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE,
       );
     }
+  });
+
+  it('an unreadable meta on a non-empty page is PAYMENT_PROVIDER_UNAVAILABLE: no telling whether more pages follow', async () => {
+    for (const meta of [undefined, {}, { pageCount: 'two' }]) {
+      const http = fakeFetch(200, { status: true, data: [{ status: 'success', reference: 'r', amount: 100 }], meta });
+      expect(await codeOf(() => new PaystackPaymentProvider(SECRET, { fetch: http.fn }).listTransactions(from, to))).toBe(ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE);
+      expect(http.calls).toHaveLength(1);
+    }
+    // An empty page needs no meta: it is the end.
+    const empty = fakeFetch(200, { status: true, data: [] });
+    expect(await new PaystackPaymentProvider(SECRET, { fetch: empty.fn }).listTransactions(from, to)).toEqual([]);
   });
 
   it('stops after 50 pages with PAYMENT_PROVIDER_UNAVAILABLE rather than loop', async () => {

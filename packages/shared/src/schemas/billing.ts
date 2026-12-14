@@ -194,8 +194,11 @@ export function paymentMethodsFor(country: string | null): PayMethod[] {
   return country === null || country === 'KE' ? ['MPESA', 'CARD'] : ['CARD'];
 }
 
-/** The 2-minute hold on a second Pay for the same invoice (C14, D-123), in milliseconds. */
-export const PAYMENT_HOLD_MS = 120_000;
+/**
+ * The hold on a second Pay for the same company (C14, D-123; fix round 1: per company, 180 s, Paystack's M-Pesa
+ * approval window), in milliseconds. Also the age past which a verify `abandoned` counts as failed.
+ */
+export const PAYMENT_HOLD_MS = 180_000;
 
 /**
  * `GET /billing/invoices/:id/attempt` (M15, C21, D-123): how the invoice's latest payment attempt stands.

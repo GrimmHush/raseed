@@ -7,7 +7,7 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
-## D-123 — The pay form: a 2-minute hold per invoice, M-Pesa by company country, failed pushes found by verify (M15)
+## D-123 — The pay form: a 3-minute hold per company, M-Pesa by company country, failed pushes found by verify (M15)
 
 **Date:** 2026-12-14
 **Status:** Decided (controller rulings C14, C18, C19, C21; plan ruling P-d). Built on `m15-checklists-11-14` (Task 7).
@@ -16,30 +16,39 @@ Audit-12 "Idempotency-Key" payments paragraph; audit-13 tasks 6 and 7.
 **Context.** Every Pay wrote attempt n+1 and sent a new M-Pesa prompt, so a second tab or an impatient retry could
 charge twice (the second charge is UNAPPLIED and refunded by hand, M6-b). M-Pesa was offered to every company, and a
 declined, cancelled or wrong-PIN push was invisible: Paystack documents no failure webhook for a charge, so the panel
-simply timed out after 2 minutes.
+simply timed out after 2 minutes (3 minutes since this decision).
 
 **Decision.**
 - **Hold (C14).** `PaymentsService.pay`, in order: the session check, the phone check and the country rule (before
-  any lock); `EntitlementsService.lockCompany`; the invoice lookup (404) and `INVOICE_NOT_PAYABLE`; then the hold: the
-  invoice's latest attempt younger than `PAYMENT_HOLD_MS` (120 s, by the Clock) with no outcome row is 409
-  `PAYMENT_IN_PROGRESS { retryAfterSeconds }` (whole seconds, at least 1); then the attempt (with `method` and the
-  Clock's `createdAt`). Under the company lock, two parallel pays write one attempt. The hold is per invoice and for
-  card too. `pay` voids and creates no invoice, so every refusal leaves D-117's honoured quotes and sibling voids as
+  any lock); `EntitlementsService.lockCompany`; the invoice lookup (404) and `INVOICE_NOT_PAYABLE`; then the hold:
+  any attempt of the COMPANY, for any invoice, younger than `PAYMENT_HOLD_MS` (180 s by the Clock: Paystack's M-Pesa
+  approval window) with no outcome row is 409 `PAYMENT_IN_PROGRESS { retryAfterSeconds }` (whole seconds, at least 1,
+  from the newest such attempt); then the attempt (with `method` and the Clock's `createdAt`). Under the company lock,
+  two parallel pays write one attempt. The hold is per company (fix round 1 ruling: a renewal and an add-on quote are
+  different invoices, and both would prompt the same phone) and for card too. `pay` voids and creates no invoice, so every refusal leaves D-117's honoured quotes and sibling voids as
   they were; `checkout` is unchanged.
 - **Outcomes (C21, A5 C14 x C21).** `payment_attempt_outcomes` (tenant, insert-only, key `attemptId`, composite FK to
   `payment_attempts (companyId, id)`): `outcome` FAILED, `source` INITIATE | VERIFY | WEBHOOK, `reason` (the provider's
   text, cut to 60). Written with `createMany({ skipDuplicates: true })` (ON CONFLICT DO NOTHING), so racing writers
-  never 500. A row releases the hold at once. An `initiate` that throws writes an INITIATE outcome in its own short
-  transaction and rethrows the provider's error whatever that write does.
+  never 500. A row releases the hold at once. Only a DEFINITE refusal from `initiate` (`PAYMENT_REQUEST_DECLINED`, or
+  `VALIDATION_FAILED` for the phone) writes an INITIATE outcome, in its own short transaction; the provider's error is
+  rethrown whatever that write does. A 503 (timeout, transport error, 5xx, 429) writes nothing and the hold stands:
+  Paystack may have sent the prompt before the answer was lost, and verify learns the truth.
 - **Verify (P-d).** `PaymentProvider.verifyTransaction(reference)` (Paystack `GET /transaction/verify/:reference`:
-  failed/abandoned → FAILED with `gateway_response`, success → SUCCESS, anything else, a 4xx or `status: false` →
-  PENDING; unreachable → 503) and `listTransactions(from, to)` (`GET /transaction?from&to&perPage=100&page=n`, every
-  page, at most 50; any failure is 503, never a partial list) for Task 8. `GET /billing/invoices/:id/attempt`
+  failed → FAILED and abandoned → ABANDONED, with `gateway_response`; success → SUCCESS; anything else, a 4xx or
+  `status: false` → PENDING; unreachable → 503) and `listTransactions(from, to)` (`GET /transaction?from&to&perPage=100&page=n`,
+  every page, at most 50; any failure is 503, never a partial list; a non-empty page whose `meta.pageCount` is
+  unreadable is 503 too, since it cannot tell whether more pages follow) for Task 8. **Abandoned (fix round 1):** an
+  M-Pesa push Paystack reports `abandoned` may still be on the customer's phone, so the route counts ABANDONED as FAILED
+  only once the attempt is at least `PAYMENT_HOLD_MS` (180 s) old; younger, it reads PENDING and records nothing.
+  `failed` counts at once. `GET /billing/invoices/:id/attempt`
   (MANAGEMENT, `@ManualTenantTransaction`) answers NONE | PENDING | FAILED | PAID: one short read, then, for an MPESA
   attempt at least 15 s old with no outcome on an OPEN invoice through the configured provider, one provider call
   outside any transaction, at most once per attempt per 10 s per process (an in-process map, stamped before the call,
   stale stamps evicted on every insert and capped at 10,000). A FAILED answer is a VERIFY outcome. SUCCESS is not a
-  payment: only the signed webhook pays (D-052), so it reads PENDING. A provider error reads PENDING, never 5xx.
+  payment: only the signed webhook pays (D-052), so it reads PENDING. A provider error reads PENDING, never 5xx. The
+  invoice's latest attempt is the one with the highest attempt number n of `rsd_<invoice>_<n>` (deterministic; n is
+  written under the company lock).
 - **Method column (departure).** `payment_attempts.method` (MPESA | CARD, NULL before M15) was added, beyond the brief:
   without it the route could not tell a card checkout, which Paystack reports `abandoned` while the customer is still on
   its page, from an M-Pesa push; verifying a card attempt would release the hold falsely. Only MPESA attempts are verified.
@@ -54,14 +63,20 @@ simply timed out after 2 minutes.
   `PUT /platform/companies/:id/country` (`runInTenant(systemTenantContext)` as the app role), audited
   `PLATFORM_COMPANY_COUNTRY_SET { from, to }`. A later company zone change does not move the country.
 - **Web.** The pay form lists `paymentMethods` (M-Pesa first when offered, CARD chosen when it is not); the poll asks
-  `/attempt` every 5th tick (15 s) and stops with the provider's reason on FAILED, with Try again.
+  `/attempt` every 5th tick (15 s) and stops with the provider's reason (bidi-isolated) on FAILED, with Try again. The
+  poll gives up after `PAYMENT_HOLD_MS` (60 ticks of 3 s), never before the hold ends.
 - **Manual payments (C19).** A manual payment keeps its reference and note as the evidence; no upload is built.
 
 **Consequences.**
-- A customer who closes a card checkout waits up to 2 minutes before paying again (card attempts are never verified).
-- Up to 8 verify calls per M-Pesa attempt (2 minutes / 15 s), per API instance.
-- A failed push is shown within about 15 s of Paystack recording it, or at the 2-minute timeout if Paystack never
-  reports `failed`/`abandoned`.
+- A customer who closes a card checkout waits up to 3 minutes before paying again (card attempts are never verified).
+- A company with two open invoices pays them one at a time: the second Pay waits for the first attempt's outcome or
+  the 3 minutes.
+- An initiate that times out holds the company for 3 minutes unless verify finds the push failed.
+- Up to 12 verify calls per M-Pesa attempt (3 minutes / 15 s), per API instance.
+- A failed push is shown within about 15 s of Paystack recording `failed`; an `abandoned` one at 3 minutes; or at the
+  3-minute timeout if Paystack never reports either.
+- Companies created by signup in the window between the migration and the new API going live (the old code is still
+  serving) keep `country` NULL: M-Pesa stays offered to them, as before M15. `docs/runbooks/payment-outage.md`.
 
 ## D-122 — Scheduled work is an API job route the backup cron calls; the ledger reconciliation alerts, never fixes (M15)
 

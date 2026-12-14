@@ -208,8 +208,10 @@ with the secret key to `api.paystack.co`, 10 s timeout each.
   outside any transaction, only for an MPESA attempt at least 15 s old with no outcome, at most once per attempt per
   10 s per process (`takeVerifySlot`: stamped before the call, stale stamps evicted, capped at 10,000 entries). A
   provider error reads PENDING, never a 5xx. The route is MANAGEMENT, tenant-scoped, and 404 for another company's invoice.
-- **Two-minute hold (D-123).** `pay` refuses a second attempt on the same invoice within 120 s of the last one with no
-  outcome (`PAYMENT_IN_PROGRESS`), under the company lock, so two tabs cannot send two M-Pesa prompts.
+- **Three-minute hold (D-123).** `pay` refuses a second attempt for any invoice of the same company within 180 s
+  (`PAYMENT_HOLD_MS`) of an attempt with no outcome (`PAYMENT_IN_PROGRESS`), under the company lock, so two tabs or two
+  invoices cannot send two M-Pesa prompts. Only a definite provider refusal releases it at initiate; a timeout or a 5xx
+  holds (the prompt may have been sent). A verify `abandoned` releases it only once the attempt is 180 s old.
 - Tests: `apps/api/test/payments.e2e-spec.ts` (signature over exact bytes, replay, two event ids, unknown reference, bad
   signature, A1 crash-and-retry, the deadlock race), `apps/api/test/payments-paystack.e2e-spec.ts`,
   `billing/providers/paystack.provider.test.ts`.

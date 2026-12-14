@@ -40,6 +40,20 @@ export const VERIFY_INTERVAL_MS = 10_000;
 /** The verify rate map's hard cap: past it the oldest stamps go first (they are past the interval in practice). */
 const VERIFY_STAMPS_MAX = 10_000;
 
+/** The n of `rsd_<invoice>_<n>` (0 for a reference of another shape). */
+export function attemptNumber(providerRef: string): number {
+  const match = /_(\d+)$/.exec(providerRef);
+  return match ? Number(match[1]) : 0;
+}
+
+/** A refusal that means nothing was started at the provider: the only initiate failures that release the hold. */
+function isDefiniteRefusal(error: unknown): boolean {
+  return (
+    error instanceof DomainException &&
+    (error.code === ERROR_CODES.PAYMENT_REQUEST_DECLINED || error.code === ERROR_CODES.VALIDATION_FAILED)
+  );
+}
+
 /** How an outcome row came to be written (`payment_attempt_outcomes.source`). */
 export type OutcomeSource = 'INITIATE' | 'VERIFY' | 'WEBHOOK';
 
@@ -92,12 +106,16 @@ export class PaymentsService {
    *   1. the session check, the M-Pesa phone check and the country rule (MPESA for a company whose `country` is set
    *      and is not KE: 422 PAYMENT_METHOD_UNAVAILABLE), all before the company lock;
    *   2. the company lock, the invoice lookup (404) and INVOICE_NOT_PAYABLE (409);
-   *   3. the hold: the invoice's latest attempt younger than 2 minutes with no outcome row is 409 PAYMENT_IN_PROGRESS
-   *      { retryAfterSeconds }. Under the company lock, so two parallel pays write one attempt;
+   *   3. the hold, per COMPANY (fix round 1 ruling): any attempt of the company, for any invoice, younger than
+   *      PAYMENT_HOLD_MS (180 s, Paystack's M-Pesa approval window) with no outcome row is 409 PAYMENT_IN_PROGRESS
+   *      { retryAfterSeconds } (from the newest such attempt). Under the company lock, so two parallel pays write one
+   *      attempt, and a renewal and an add-on quote cannot both send a prompt;
    *   4. the attempt (with its method and the Clock's createdAt), committed.
    * `pay` voids and creates no invoice: every refusal above leaves the invoices (and Task 1's honoured quotes) as
-   * they were. An `initiate` that throws records a FAILED INITIATE outcome in its own short transaction, releasing
-   * the hold at once, and the provider's error is rethrown whatever that write does.
+   * they were. Only a DEFINITE refusal from `initiate` (PAYMENT_REQUEST_DECLINED, or VALIDATION_FAILED on the phone)
+   * records a FAILED INITIATE outcome, in its own short transaction, releasing the hold at once. A 503 (timeout,
+   * transport, 5xx, 429) records nothing: Paystack may already have sent the prompt, so the hold stands and verify
+   * learns the truth. The provider's error is rethrown whatever the write does.
    */
   async pay(invoiceId: string, input: PayInvoiceInput, session: PaySession): Promise<PayInvoiceResult> {
     const provider = this.providers.active();
@@ -118,10 +136,14 @@ export class PaymentsService {
       if (invoice.status !== 'OPEN') throw DomainException.conflict(ERROR_CODES.INVOICE_NOT_PAYABLE, { status: invoice.status });
 
       const now = this.clock.now();
-      const latest = await this.latestAttempt(db, invoiceId);
-      if (latest && latest.outcomes.length === 0) {
-        const left = PAYMENT_HOLD_MS - (now.getTime() - latest.createdAt.getTime());
-        if (left > 0) throw DomainException.conflict(ERROR_CODES.PAYMENT_IN_PROGRESS, { retryAfterSeconds: Math.max(1, Math.ceil(left / 1000)) });
+      const held = await db.paymentAttempt.findFirst({
+        where: { createdAt: { gt: new Date(now.getTime() - PAYMENT_HOLD_MS) }, outcomes: { none: {} } },
+        orderBy: [{ createdAt: 'desc' }],
+        select: { createdAt: true },
+      });
+      if (held) {
+        const left = PAYMENT_HOLD_MS - (now.getTime() - held.createdAt.getTime());
+        throw DomainException.conflict(ERROR_CODES.PAYMENT_IN_PROGRESS, { retryAfterSeconds: Math.max(1, Math.ceil(left / 1000)) });
       }
 
       let email: string | null = null;
@@ -160,8 +182,10 @@ export class PaymentsService {
     try {
       return await provider.initiate(request);
     } catch (error) {
-      // C14 x C21: nothing was started, so the attempt holds nothing. A failed write here is logged, never thrown:
-      // the caller must see the provider's answer, and the hold then simply runs its 2 minutes.
+      // An unknown outcome (503: timeout, transport, 5xx) holds: the prompt may be on the phone already.
+      if (!isDefiniteRefusal(error)) throw error;
+      // C14 x C21: the provider refused, nothing was started, so the attempt holds nothing. A failed write here is
+      // logged, never thrown: the caller must see the provider's answer, and the hold then simply runs its course.
       try {
         await this.prisma.runInTenant(session.partial, (db) => this.recordOutcome(db, request.reference, 'INITIATE', null));
       } catch (writeError) {
@@ -203,7 +227,11 @@ export class PaymentsService {
     if (!verifiable || !this.takeVerifySlot(latest.id, now.getTime())) return { status: 'PENDING', reason: null };
 
     const answer = await this.verify(provider, latest.providerRef);
-    if (answer.status !== 'FAILED') return { status: 'PENDING', reason: null };
+    // Fix round 1 ruling: an M-Pesa push Paystack calls `abandoned` may still be live on the phone; it counts as failed
+    // only once the attempt is past the approval window (PAYMENT_HOLD_MS). `failed` counts at once.
+    const failed =
+      answer.status === 'FAILED' || (answer.status === 'ABANDONED' && now.getTime() - latest.createdAt.getTime() >= PAYMENT_HOLD_MS);
+    if (!failed) return { status: 'PENDING', reason: null };
     // Recorded once (ON CONFLICT DO NOTHING); the stored row is the answer, so a racing writer's reason wins consistently.
     const stored = await this.prisma.runInTenant(session.partial, async (db) => {
       await this.recordOutcome(db, latest.providerRef, 'VERIFY', answer.reason);
@@ -236,13 +264,18 @@ export class PaymentsService {
     return count === 1;
   }
 
-  /** The invoice's newest attempt, with its outcome (at most one). */
-  private latestAttempt(db: TenantDb, invoiceId: string) {
-    return db.paymentAttempt.findFirst({
+  /**
+   * The invoice's newest attempt, with its outcome (at most one). Newest = the highest attempt number n of
+   * `rsd_<invoice>_<n>` (written under the company lock, so strictly increasing per invoice), never a uuid tie-break.
+   */
+  private async latestAttempt(db: TenantDb, invoiceId: string) {
+    const rows = await db.paymentAttempt.findMany({
       where: { invoiceId },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: { id: true, provider: true, providerRef: true, method: true, createdAt: true, outcomes: { select: { reason: true } } },
     });
+    let latest: (typeof rows)[number] | null = null;
+    for (const row of rows) if (!latest || attemptNumber(row.providerRef) > attemptNumber(latest.providerRef)) latest = row;
+    return latest;
   }
 
   /** The provider's answer; anything it throws reads PENDING (logged without the body). */

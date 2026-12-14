@@ -297,8 +297,9 @@ export const ERROR_CODES = {
    */
   IMPORT_UNDO_UNSAFE: 'IMPORT_UNDO_UNSAFE',
   /**
-   * M15 (C14, D-123): POST /billing/invoices/:id/pay while the invoice's latest attempt is under 2 minutes old and not
-   * known to have failed (a second M-Pesa prompt could charge twice). HTTP 409; nothing is written.
+   * M15 (C14, D-123): POST /billing/invoices/:id/pay while any attempt of the company (for any invoice) is younger
+   * than PAYMENT_HOLD_MS (180 s) and not known to have failed (a second M-Pesa prompt could charge twice). HTTP 409;
+   * nothing is written.
    * details: { retryAfterSeconds } (whole seconds, at least 1).
    */
   PAYMENT_IN_PROGRESS: 'PAYMENT_IN_PROGRESS',
