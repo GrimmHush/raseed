@@ -94,8 +94,8 @@ export interface PaystackComparison {
  *   with the reference records it too). Not judged while paid in the last PAYSTACK_SETTLE_MS.
  * - AMOUNT_MISMATCH: the payments for the reference add up to another amount, or the transaction is not in KES.
  * - UNAPPLIED: each unresolved unapplied payment recorded less than UNAPPLIED_ALERT_MS before `window.to`; older ones
- *   are `olderUnapplied`. A resolved one is neither, but still counts as unapplied for `refunded` below (a refund is
- *   often why it was resolved; it must not turn into RECORDED_NOT_PAID).
+ *   are `olderUnapplied`. A resolved one is neither, and is not listed as `refunded` either, but it still counts as
+ *   unapplied there: a reversed resolved payment (a refund is often why it was resolved) is never RECORDED_NOT_PAID.
  * - RECORDED_NOT_PAID: a webhook payment whose reference is not a success in the list, judged only well inside the
  *   window (`judged`, PAYSTACK_EDGE_MS and PAYSTACK_SETTLE_MS). A payment that never applied whose transaction is
  *   REVERSED is a refund instead (`refunded`).
@@ -138,13 +138,15 @@ export function comparePaystack(
   }
 
   const unappliedIds = new Set(unapplied.map((u) => u.paymentId));
+  const resolvedIds = new Set(unapplied.filter((u) => u.resolved).map((u) => u.paymentId));
   const refunded: PaystackComparison['refunded'] = [];
   const judgedRefs = new Set<string>();
   for (const p of payments) {
     if (!judged(p, window) || successes.has(p.providerRef) || judgedRefs.has(p.providerRef)) continue;
     judgedRefs.add(p.providerRef);
-    if (reversed.has(p.providerRef) && unappliedIds.has(p.paymentId)) refunded.push({ reference: p.providerRef, paymentId: p.paymentId });
-    else findings.push({ kind: 'RECORDED_NOT_PAID', reference: p.providerRef });
+    if (reversed.has(p.providerRef) && unappliedIds.has(p.paymentId)) {
+      if (!resolvedIds.has(p.paymentId)) refunded.push({ reference: p.providerRef, paymentId: p.paymentId });
+    } else findings.push({ kind: 'RECORDED_NOT_PAID', reference: p.providerRef });
   }
   return { findings, olderUnapplied, refunded };
 }
