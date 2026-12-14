@@ -6,6 +6,8 @@ import {
   billingSummarySchema,
   DAY_MS,
   ERROR_CODES,
+  invoiceListSchema,
+  invoicePageSchema,
   invoiceSchema,
   Role,
   UNVERIFIED_TRIAL_DAYS,
@@ -140,6 +142,71 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       const one = await auth(http().get(`/billing/invoices/${second.id}`)).expect(200);
       expect(invoiceSchema.parse(one.body)).toMatchObject({ id: second.id, number: 2, displayNumber: 'INV-000002', status: 'OPEN' });
       await auth(http().get('/billing/invoices/00000000-0000-4000-8000-000000000000')).expect(404);
+    });
+
+    describe('opt-in pages (M15 Task 13, C12, D-129)', () => {
+      const seed = async (cid: string, n: number) => {
+        const data = Array.from({ length: n }, (_, i) => ({
+          companyId: cid,
+          number: i + 1,
+          kind: 'SUBSCRIPTION' as const,
+          status: 'VOID' as const,
+          amountKes: 1_000,
+          effect: {},
+          description: `Seeded ${i + 1}`,
+          createdAt: T0,
+        }));
+        await ctx.owner.invoice.createMany({ data });
+        return (await ctx.owner.invoice.findMany({ where: { companyId: cid }, select: { id: true } })).map((r) => r.id);
+      };
+
+      it('pages through 120 invoices in 3 pages with no gap or repeat, newest first, and never another company\'s', async () => {
+        const ids = await seed(companyId, 120);
+        const other = await http().post('/auth/signup').send({ companyName: 'Other Co', name: 'Other', email: 'other@billing.test', password: PASSWORD, locale: 'en' }).expect(201);
+        const foreign = await seed(other.body.company.id as string, 5);
+
+        const seen: number[] = [];
+        const seenIds: string[] = [];
+        const sizes: number[] = [];
+        let cursor: string | null = null;
+        do {
+          const path: string = `/billing/invoices?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+          const page = invoicePageSchema.parse((await auth(http().get(path)).expect(200)).body);
+          sizes.push(page.invoices.length);
+          seen.push(...page.invoices.map((i) => i.number));
+          seenIds.push(...page.invoices.map((i) => i.id));
+          cursor = page.nextCursor;
+        } while (cursor !== null);
+
+        expect(sizes).toEqual([50, 50, 20]);
+        expect(seen).toEqual(Array.from({ length: 120 }, (_, i) => 120 - i));
+        expect([...seenIds].sort()).toEqual([...ids].sort());
+        expect(seenIds.filter((id) => foreign.includes(id))).toEqual([]);
+      });
+
+      it('a cursor alone pages at 50', async () => {
+        await seed(companyId, 60);
+        const first = invoicePageSchema.parse((await auth(http().get('/billing/invoices?limit=1')).expect(200)).body);
+        expect(first.invoices.map((i) => i.number)).toEqual([60]);
+        const rest = invoicePageSchema.parse((await auth(http().get(`/billing/invoices?cursor=${encodeURIComponent(first.nextCursor!)}`)).expect(200)).body);
+        expect(rest.invoices.map((i) => i.number)).toEqual(Array.from({ length: 50 }, (_, i) => 59 - i));
+        expect(rest.nextCursor).not.toBeNull();
+      });
+
+      it('limit 101 is 422', async () => {
+        for (const query of ['limit=101', 'limit=0', 'limit=abc', 'cursor=not-a-cursor', `cursor=${Buffer.from('[0]').toString('base64url')}`]) {
+          const res = await auth(http().get(`/billing/invoices?${query}`)).expect(422);
+          expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+        }
+      });
+
+      it('no limit or cursor gives today\'s shape', async () => {
+        const first = await checkout('BASIC');
+        const second = await checkout('PROFESSIONAL');
+        const res = await auth(http().get('/billing/invoices?unrelated=1')).expect(200);
+        expect(Object.keys(res.body)).toEqual(['invoices']);
+        expect(invoiceListSchema.parse(res.body).invoices.map((i) => i.id)).toEqual([second.id, first.id]);
+      });
     });
   });
 

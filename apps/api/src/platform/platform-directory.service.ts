@@ -217,12 +217,26 @@ export class PlatformDirectoryService {
    * resolves the status with `resolveSubscription` at the Clock (D-048); nothing here writes it through.
    * Cross-tenant by nature: the console lists every company, which no tenant context can see. `ids` narrows it to
    * those companies (the audit view's names); an id that matches no company is simply absent.
+   *
+   * `page` (M15 Task 13, D-129) is the console's opt-in keyset page: at most `take` companies after `after` in this same
+   * order, `(createdAt DESC, id ASC)`. The caller decodes the cursor and takes one row more to learn whether a next page
+   * exists.
    */
-  async listCompanies(opts: { id?: string; ids?: string[] } = {}): Promise<DirectoryCompany[]> {
+  async listCompanies(
+    opts: { id?: string; ids?: string[]; page?: { after: { at: Date; id: string } | null; take: number } } = {},
+  ): Promise<DirectoryCompany[]> {
     if (opts.ids && opts.ids.length === 0) return [];
+    const after = opts.page?.after;
     // cross-tenant call 4 of 24 (companies + subscriptions, SELECT across every company).
     return this.prisma.unsafeCrossTenantPlatform.company.findMany({
-      where: opts.id ? { id: opts.id } : opts.ids ? { id: { in: opts.ids } } : {},
+      where: opts.id
+        ? { id: opts.id }
+        : opts.ids
+          ? { id: { in: opts.ids } }
+          : after
+            ? { OR: [{ createdAt: { lt: after.at } }, { createdAt: after.at, id: { gt: after.id } }] }
+            : {},
+      ...(opts.page && { take: opts.page.take }),
       select: {
         id: true,
         name: true,

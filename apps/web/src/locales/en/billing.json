@@ -128,6 +128,7 @@
   "invoices": {
     "title": "Invoices",
     "none": "No invoices yet.",
+    "more": "Load more",
     "number": "Invoice",
     "description": "For",
     "amount": "Amount",

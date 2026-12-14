@@ -10,6 +10,7 @@ import {
   EXTRA_SEATS_PURCHASE_MAX,
   InvoiceKind,
   InvoiceStatus,
+  PAGE_LIMIT_DEFAULT,
   PAYMENT_HOLD_MS,
   SubscriptionStatus,
   dayInZone,
@@ -89,6 +90,11 @@ export function Billing() {
   const [plans, setPlans] = useState<BillingPlan[] | null>(null);
   const [summary, setSummary] = useState<BillingSummary | null>(null);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
+  // M15 Task 13 (C12, D-129): invoices are read a page at a time, newest first; null once the last page is in.
+  const [invoiceCursor, setInvoiceCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  // Bumped by each full read: a page asked for before it is dropped, so it never lands after a fresh first page.
+  const invoiceReads = useRef(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [blocked, setBlocked] = useState<DowngradeBlock | null>(null);
@@ -110,16 +116,36 @@ export function Billing() {
 
   const signedIn = session !== null;
   const load = useCallback(async () => {
+    invoiceReads.current += 1;
     try {
-      const [p, s, i] = await Promise.all([api.billingPlans(), api.billingSummary(), api.billingInvoices()]);
+      const [p, s, i] = await Promise.all([api.billingPlans(), api.billingSummary(), api.billingInvoicePage({ limit: PAGE_LIMIT_DEFAULT })]);
       setPlans(p.plans);
       setSummary(s);
       setInvoices(i.invoices);
+      setInvoiceCursor(i.nextCursor);
       setLoadError(null);
     } catch (error) {
       setLoadError(forError(error));
     }
   }, [api, forError]);
+
+  /** The next page of invoices, appended below the ones shown. */
+  const loadMoreInvoices = useCallback(async () => {
+    if (invoiceCursor === null) return;
+    const read = invoiceReads.current;
+    setLoadingMore(true);
+    try {
+      const page = await api.billingInvoicePage({ limit: PAGE_LIMIT_DEFAULT, cursor: invoiceCursor });
+      if (read !== invoiceReads.current) return;
+      setInvoices((current) => [...current, ...page.invoices]);
+      setInvoiceCursor(page.nextCursor);
+      setActionError(null);
+    } catch (error) {
+      setActionError(forError(error));
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [api, forError, invoiceCursor]);
   useEffect(() => { if (signedIn) void load(); }, [signedIn, load]);
 
   // I1: back from the card page. Once the invoices are read, open the one the reference names, polling until
@@ -566,6 +592,9 @@ export function Billing() {
               </tbody>
             </table>
           </TableWrap>
+        )}
+        {invoiceCursor && (
+          <Button variant="ghost" className="min-h-11" loading={loadingMore} onClick={() => void loadMoreInvoices()}>{t('billing:invoices.more')}</Button>
         )}
       </Card>
 

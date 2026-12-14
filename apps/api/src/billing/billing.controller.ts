@@ -7,6 +7,7 @@ import {
   extraProjectsPurchaseSchema,
   extraProjectsSetSchema,
   extraSeatsPurchaseSchema,
+  pageQuerySchema,
   payInvoiceSchema,
   planChangeSchema,
   Role,
@@ -16,6 +17,7 @@ import {
   type ExtraProjectsPurchaseInput,
   type ExtraProjectsSetInput,
   type ExtraSeatsPurchaseInput,
+  type PageQuery,
   type PayInvoiceInput,
   type PlanChangeInput,
   type UpgradeInput,
@@ -68,9 +70,10 @@ export class BillingController {
     return this.billing.quote(query);
   }
 
+  /** M15 Task 13 (C12, D-129): `?limit=` or `?cursor=` asks for one keyset page and `nextCursor`; neither, every invoice. */
   @Get('invoices')
-  invoices() {
-    return this.billing.listInvoices();
+  invoices(@Query(new ZodValidationPipe(pageQuerySchema)) query: PageQuery) {
+    return this.billing.listInvoices(query);
   }
 
   @Get('invoices/:id')

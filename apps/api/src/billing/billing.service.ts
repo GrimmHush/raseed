@@ -5,6 +5,7 @@ import {
   EXTRA_PROJECTS_MAX,
   formatInvoiceNumber,
   InvoiceKind,
+  pageSize,
   paymentMethodsFor,
   ProjectStatus,
   subscriptionWritable,
@@ -15,6 +16,7 @@ import {
   type ExtraProjectsSetInput,
   type ExtraSeatsPurchaseInput,
   type InvoiceKindValue,
+  type PageQuery,
   type PaymentMethodValue,
   type PlanChangeInput,
   type UpgradeInput,
@@ -265,9 +267,29 @@ export class BillingService {
     };
   }
 
-  async listInvoices() {
-    const rows = await this.prisma.db.invoice.findMany({ orderBy: { number: 'desc' } });
-    return { invoices: rows.map(toInvoice) };
+  /**
+   * `GET /billing/invoices`, newest (highest number) first. With `limit` or `cursor` (M15 Task 13, D-129) it is one
+   * keyset page of that order, keyed by the company-scoped unique `number`, plus `nextCursor`; with neither, every
+   * invoice and no `nextCursor` key, as before. In the request's tenant transaction, so RLS scopes both.
+   */
+  async listInvoices(query: PageQuery = {}) {
+    const size = pageSize(query);
+    if (size === null) {
+      const rows = await this.prisma.db.invoice.findMany({ orderBy: { number: 'desc' } });
+      return { invoices: rows.map(toInvoice) };
+    }
+    const before = query.cursor === undefined ? null : decodeInvoiceCursor(query.cursor);
+    const rows = await this.prisma.db.invoice.findMany({
+      where: before === null ? {} : { number: { lt: before } },
+      orderBy: { number: 'desc' },
+      take: size + 1,
+    });
+    const page = rows.slice(0, size);
+    const last = page[page.length - 1];
+    return {
+      invoices: page.map(toInvoice),
+      nextCursor: rows.length > page.length && last ? encodeInvoiceCursor(last.number) : null,
+    };
   }
 
   async getInvoice(id: string) {
@@ -1147,4 +1169,20 @@ export class BillingService {
     const { _sum } = await this.prisma.db.project.aggregate({ where: { status: ProjectStatus.ACTIVE }, _sum: { extraSeats: true } });
     return _sum.extraSeats ?? 0;
   }
+}
+
+/** The invoice number a page ended at, opaque to the client (M15 Task 13, D-129). */
+function encodeInvoiceCursor(number: number): string {
+  return Buffer.from(JSON.stringify([number])).toString('base64url');
+}
+
+/** The number a cursor names; a malformed one is 422 VALIDATION_FAILED on `cursor`, never a 500. */
+function decodeInvoiceCursor(cursor: string): number {
+  try {
+    const decoded = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as unknown;
+    if (Array.isArray(decoded) && decoded.length === 1 && Number.isSafeInteger(decoded[0]) && (decoded[0] as number) > 0) return decoded[0] as number;
+  } catch {
+    // falls through to the refusal below
+  }
+  throw new DomainException(ERROR_CODES.VALIDATION_FAILED, HttpStatus.UNPROCESSABLE_ENTITY, { fields: [{ path: 'cursor', code: 'custom' }] });
 }

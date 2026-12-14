@@ -1,7 +1,7 @@
 import request from 'supertest';
 import type { Response } from 'supertest';
 import type { INestApplication } from '@nestjs/common';
-import { ERROR_CODES, type RoleValue } from '@raseed/shared';
+import { ERROR_CODES, createdUserSchema, userChangeSchema, userListSchema, userSchema, type RoleValue } from '@raseed/shared';
 import { AuthService } from '../src/auth/auth.service';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { raceOnCompanyLock } from './helpers/company-lock';
@@ -92,6 +92,18 @@ describe('/users', () => {
     expect(res.body.temporaryPassword).not.toMatch(/[O0Il1]/);
     expect(res.body.user.passwordHash).toBeUndefined();
     expect(res.body.user).toMatchObject({ role: 'STOREKEEPER', homeProjectId: projectId, active: true });
+  });
+
+  it('each user answer parses strictly with the shared schemas, for MANAGEMENT and a STORES_MANAGER (M15 Task 13, C8, D-129)', async () => {
+    const created = createdUserSchema.parse((await post('/users', newUser('keeper')).expect(201)).body);
+    const mgmt = userListSchema.parse((await get('/users').expect(200)).body);
+    expect(mgmt.users.find((u) => u.id === created.user.id)).toHaveProperty('mfaEnrolled', false);
+    const sm = userListSchema.parse((await get('/users', await userToken('STORES_MANAGER', projectId)).expect(200)).body);
+    expect(sm.users.every((u) => !('mfaEnrolled' in u) && !('lastLoginIp' in u))).toBe(true);
+    userChangeSchema.parse((await patch(`/users/${created.user.id}`, { name: 'Keeper Renamed' }).expect(200)).body);
+    userChangeSchema.parse((await post(`/users/${created.user.id}/deactivate`).expect(201)).body);
+    userChangeSchema.parse((await post(`/users/${created.user.id}/reactivate`).expect(201)).body);
+    expect(userSchema.safeParse({ ...created.user, passwordHash: 'x' }).success).toBe(false);
   });
 
   it('lets the new user log in with the temporary password', async () => {

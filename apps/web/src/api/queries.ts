@@ -31,10 +31,8 @@ import type {
   AssetConditionValue,
   HideableIssueField,
   AssignAssetInput,
-  CreateAssetInput,
   UpdateAssetInput,
   ReturnAssetInput,
-  CreateCategoryInput,
   CreateFieldDefinitionInput,
   CustomFieldEntityValue,
   CurrencyValue,
@@ -44,17 +42,12 @@ import type {
   ImportJobListItem,
   ImportKindValue,
   UpdateFieldDefinitionInput,
-  CreateItemInput,
-  CreateProjectInput,
   UpdateProjectInput,
-  CreateUserInput,
   ProjectListKindValue,
-  ProjectStatusValue,
   TransferStatusValue,
   LocaleValue,
   ReportIdValue,
   ReportQuery,
-  RoleValue,
   SetReceiptPriceInput,
   SyncBatch,
   SyncReference,
@@ -62,6 +55,27 @@ import type {
   UpdateCompanyInput,
   UpdateItemInput,
   UpdateUserInput,
+  AssetPage,
+  AssetResponse,
+  CardRowResponse,
+  CreatedUserResponse,
+  InvoicePage,
+  ItemCardResponse,
+  ItemPageResponse,
+  ItemResponse,
+  ProjectListResponse,
+  ProjectResponse,
+  StockBalanceResponse,
+  TransferViewResponse,
+  UserChangeResponse,
+  UserListResponse,
+  UserResponse,
+  createAssetSchema,
+  createCategorySchema,
+  createItemSchema,
+  createProjectSchema,
+  createUserSchema,
+  SchemaInput,
 } from '@raseed/shared';
 import { useAuth, type Session } from '../auth/AuthProvider';
 import { REQUEST_TIMEOUT_MS, apiFetch, withTimeout, type DownloadedFile, type FetchOptions } from './client';
@@ -92,7 +106,8 @@ export interface ReportResult {
  * Conventions for adding an endpoint (Tasks 12 to 14 extend this file):
  *  - one method per endpoint, named for what it does, taking one typed argument
  *    (the shared zod schema's input type for a write) and returning the response type;
- *  - response types are written out here from what the API sends, not inferred;
+ *  - a response the shared package has a strict schema for (M15 Task 13, D-129) is typed as `z.infer` of it
+ *    (`ItemResponse` and the like); the rest are still written out here from what the API sends;
  *  - methods throw `ApiError` untouched. Turning a code into text is the caller's
  *    job, through `useErrorText`;
  *  - no business logic: a method sends and receives, nothing more.
@@ -121,32 +136,14 @@ export function qs(params: Record<string, QueryValue>): string {
   return text ? `?${text}` : '';
 }
 
-export interface Project {
-  id: string;
-  name: string;
-  status: ProjectStatusValue;
-  extraSeats: number;
-  storekeeperCanEnterPrices: boolean;
-  requireApprovalOverPlan: boolean;
-  /** M15 (O8, D-128): the edit version a save sends back (409 STALE_WRITE when it is out of date). Absent from an older server. */
-  version?: number;
-  createdAt: string;
-  updatedAt: string;
-}
+/** M15 Task 13 (D-129): the shared strict schema's type. `version` (O8, D-128) is the edit version a save sends back. */
+export type Project = ProjectResponse;
 
-/** `max` is null on a plan with no project limit. */
-export interface ProjectUsage {
-  used: number;
-  max: number | null;
-  /** Projects bought beyond the plan's own limit (M8); `max` already includes them. */
-  extraProjects?: number;
-}
+/** `max` is null on a plan with no project limit; it already includes the projects bought beyond it (M8). */
+export type ProjectUsage = NonNullable<ProjectListResponse['usage']>;
 
-export interface ProjectList {
-  projects: Project[];
-  /** Present only for company-wide roles; the plan limit is not a STOREKEEPER's or ACCOUNTANT's business (section 4). */
-  usage?: ProjectUsage;
-}
+/** `usage` is present only for company-wide roles; the plan limit is not a STOREKEEPER's or ACCOUNTANT's business (section 4). */
+export type ProjectList = ProjectListResponse;
 
 /** One value of a project's block, floor or element list (D-025). */
 export interface ProjectListEntry {
@@ -155,52 +152,22 @@ export interface ProjectListEntry {
 }
 export type ProjectLists = Record<ProjectListKindValue, ProjectListEntry[]>;
 
-/** Never carries a password hash, session version or device id: the API does not select them. */
-export interface User {
-  id: string;
-  name: string;
-  email: string | null;
-  phone: string | null;
-  role: RoleValue;
-  homeProjectId: string | null;
-  locale: string;
-  active: boolean;
-  lastLoginAt: string | null;
-  /** O6 (D-109): the last sign-in's device id, "Browser · OS" label and IP. Sent to MANAGEMENT only; absent otherwise. */
-  lastLoginDeviceId?: string | null;
-  lastLoginDevice?: string | null;
-  lastLoginIp?: string | null;
-  /** M14 (D-110): two-step sign-in is on. Sent to MANAGEMENT only (the reset is theirs); absent otherwise. */
-  mfaEnrolled?: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
+/**
+ * Never carries a password hash, session version or device id: the API does not select them. The last sign-in's
+ * device, label and IP (O6, D-109) and `mfaEnrolled` (D-110) are sent to MANAGEMENT only; absent otherwise.
+ */
+export type User = UserResponse;
 
-export interface SeatUsage {
-  used: number;
-  total: number;
-}
+export type SeatUsage = NonNullable<UserListResponse['seats']>;
 
-export interface UserList {
-  users: User[];
-  /**
-   * For `?projectId`, else the caller's own home project, else null: a MANAGEMENT
-   * user with no home project, before any project exists. Not an error.
-   */
-  seats: SeatUsage | null;
-}
+/** `seats` is for `?projectId`, else the caller's own home project, else null: not an error. */
+export type UserList = UserListResponse;
 
 /** The only response that ever carries `temporaryPassword`; it is shown once and never sent again. */
-export interface CreatedUser {
-  user: User;
-  temporaryPassword: string;
-}
+export type CreatedUser = CreatedUserResponse;
 
 /** `reauthRequired` is the server's decision: the role or home project changed. */
-export interface UserChange {
-  user: User;
-  reauthRequired: boolean;
-}
+export type UserChange = UserChangeResponse;
 
 /** Either name may be null: an item or category has at least one, not necessarily both. */
 export interface Category {
@@ -211,28 +178,8 @@ export interface Category {
   version?: number;
 }
 
-/** Quantities are decimal strings on the wire, never numbers. */
-export interface Item {
-  id: string;
-  code: string;
-  nameEn: string | null;
-  nameAr: string | null;
-  categoryId: string;
-  unit: string;
-  minQty: string | null;
-  tracksExpiry: boolean;
-  dimensions: string | null;
-  pcsPerBox: number | null;
-  m2PerBox: string | null;
-  imageUrl: string | null;
-  notes: string | null;
-  customFields: Record<string, string | null> | null;
-  active: boolean;
-  /** M15 (O8, D-128): the edit version a save sends back (409 STALE_WRITE when it is out of date). Absent from an older server. */
-  version?: number;
-  createdAt: string;
-  updatedAt: string;
-}
+/** Quantities are decimal strings on the wire, never numbers. `version` (O8, D-128) is the edit version a save sends back. */
+export type Item = ItemResponse;
 
 /**
  * One item as GET /catalog/items/:id returns it. `hasMovements` freezes the code (section 7.1). It is
@@ -243,11 +190,7 @@ export interface ItemDetail extends Item {
   hasMovements?: boolean;
 }
 
-export interface ItemPage {
-  items: Item[];
-  /** Null on the last page. */
-  nextCursor: string | null;
-}
+export type ItemPage = ItemPageResponse;
 
 export interface ItemListParams {
   /** Matched against code, English name and Arabic name at once; the server escapes % and _. */
@@ -385,68 +328,14 @@ export interface Movement {
 }
 
 /** `provisional` is true while any receipt in scope still waits for a price (section 7.3). */
-export interface StockBalance {
-  qty: string;
-  avgCost: string;
-  value: string;
-  provisional: boolean;
-}
+export type StockBalance = StockBalanceResponse;
 
-export interface CardRow {
-  id: string;
-  type: string;
-  direction: 'IN' | 'OUT';
-  projectId: string;
-  qty: string;
-  unitPrice: string | null;
-  unitCost: string | null;
-  totalValue: string | null;
-  pricePending: boolean;
-  occurredAt: string;
-  /** A receipt's expiry day, YYYY-MM-DD; null when it has none. */
-  expiryDate?: string | null;
-  /** Reversed by a VOID (section 7.4): shown struck through, not hidden. */
-  voided: boolean;
-  /** An issue's tags; null when it carries none. */
-  block?: string | null;
-  floor?: string | null;
-  apartment?: string | null;
-  element?: string | null;
-  supervisor?: string | null;
-  /** The movement's custom field values by key, when the API sends them. */
-  customFields?: Record<string, string | null> | null;
-  /** False for a row the replay left out. `runningBalance` is null for exactly those rows. */
-  inBalance: boolean;
-  /** The running balance went below zero here. Reported, never an error (section 14). */
-  negative: boolean;
-  runningBalance: { qty: string; avgCost: string; value: string } | null;
-  /** The server's verdict on what this reader may do to the row (actionsFor). The UI offers exactly these and decides nothing. */
-  actions: CardRowActions;
-  /** Why a voided row was voided. */
-  voidReason: string | null;
-  /** The movement that replaced this one in a correction. */
-  replacedBy: string | null;
-  /** Set when the row is one side of a transfer. */
-  transferId: string | null;
-  createdById: string;
-}
+/** One item card row. `actions` is the server's verdict on what this reader may do (actionsFor); the UI decides nothing. */
+export type CardRow = CardRowResponse;
+export type CardRowActions = CardRow['actions'];
 
-export interface CardRowActions {
-  void: boolean;
-  correct: boolean;
-  requestEdit: boolean;
-}
-
-export interface ItemCard {
-  rows: CardRow[];
-  /** Closing balance of the window, the same on every page. */
-  balance: StockBalance;
-  /** Carried into a date window; a windowed card that opens at zero is wrong. */
-  openingBalance: { qty: string; avgCost: string; value: string };
-  /** Non-zero means the valuation is provisional (section 7.3). */
-  pricePendingCount: number;
-  nextCursor: string | null;
-}
+/** `balance` is the window's closing balance, the same on every page; a non-zero `pricePendingCount` makes it provisional. */
+export type ItemCard = ItemCardResponse;
 
 export interface ItemCardParams {
   /** Absent asks for the consolidated view, which the API refuses to a STOREKEEPER or ACCOUNTANT. */
@@ -485,7 +374,6 @@ export interface ItemProjectMin {
   version?: number;
 }
 
-/** One asset as GET /assets answers (D-028). Quantities are whole numbers; price and value are decimal strings. Every figure is the server's. */
 /** One derived alert (D-027). `type` is a string, not the enum: a newer server may send a type this build does not know. */
 export interface AlertRow {
   type: string;
@@ -509,22 +397,8 @@ export interface AlertsResult {
   counts: Record<string, number>;
 }
 
-export interface Asset {
-  id: string;
-  name: string;
-  category: string | null;
-  unitPrice: string;
-  totalQty: number;
-  outstandingQty: number;
-  lostQty: number;
-  /**
-   * null for a STOREKEEPER or ACCOUNTANT (O4, D-107): their figures count only their home project's assignments, and
-   * available and value need every project's, so the server does not send them. Never computed here.
-   */
-  availableQty: number | null;
-  value: string | null;
-  active: boolean;
-}
+/** One asset as GET /assets lists it. `availableQty` and `value` are null for a STOREKEEPER or ACCOUNTANT (O4, D-107); never computed here. */
+export type Asset = AssetResponse;
 
 export interface AssetAssignment {
   id: string;
@@ -609,38 +483,10 @@ export interface TransferListParams {
   cursor?: string;
 }
 
-export interface TransferLineView {
-  id: string;
-  item: { id: string; code: string; nameEn: string | null; nameAr: string | null; unit: string };
-  sentQty: string;
-  receivedQty: string | null;
-  unitCost: string | null;
-  shortQty: string | null;
-  shortValue: string | null;
-}
+export type TransferLineView = TransferView['lines'][number];
 
 /** GET /transfers/:id, and what dispatch, receive and cancel answer. `canReceive` and `canCancel` are the server's verdicts. */
-export interface TransferView {
-  id: string;
-  status: TransferStatusValue;
-  from: TransferProjectRef;
-  to: TransferProjectRef;
-  occurredAt: string;
-  docNo: string | null;
-  note: string | null;
-  dispatchedBy: { id: string; name: string };
-  receivedAt: string | null;
-  receivedBy: { id: string; name: string } | null;
-  cancelledAt: string | null;
-  cancelledBy: { id: string; name: string } | null;
-  cancelReason: string | null;
-  createdAt: string;
-  hasDiscrepancy: boolean;
-  discrepancyValue: string;
-  canReceive: boolean;
-  canCancel: boolean;
-  lines: TransferLineView[];
-}
+export type TransferView = TransferViewResponse;
 
 /** Wire shapes: instants are ISO strings (the shared schema parses them). */
 export interface DispatchTransferBody {
@@ -658,6 +504,12 @@ export interface ReceiveTransferBody {
   lines: { lineId: string; receivedQty: string }[];
   /** D-044/D-046: the client command id of an online receipt, reused if it has to be queued. */
   clientCommandId?: string;
+}
+
+/** M15 Task 13 (C12, D-129): an opt-in page. Sending either key asks for `{ <list>, nextCursor }`. */
+export interface PageParams {
+  limit: number;
+  cursor?: string;
 }
 
 export function createApi(fetcher: Fetcher) {
@@ -680,7 +532,8 @@ export function createApi(fetcher: Fetcher) {
     billingPlans: () => fetcher<{ plans: BillingPlan[] }>('/billing/plans'),
     billingSummary: () => fetcher<BillingSummary>('/billing/summary'),
     billingQuote: (query: BillingQuoteQuery) => fetcher<BillingQuote>(`/billing/quote${qs(query)}`),
-    billingInvoices: () => fetcher<{ invoices: Invoice[] }>('/billing/invoices'),
+    /** M15 Task 13 (C12, D-129): one keyset page, newest first; `nextCursor` is null on the last. */
+    billingInvoicePage: (params: PageParams) => fetcher<InvoicePage>(`/billing/invoices${qs({ ...params })}`),
     billingInvoice: (id: string) => fetcher<Invoice>(`/billing/invoices/${id}`),
     billingCheckout: (input: CheckoutInput) => fetcher<Invoice>('/billing/checkout', json('POST', input)),
     billingUpgrade: (input: UpgradeInput) => fetcher<Invoice>('/billing/upgrade', json('POST', input)),
@@ -711,11 +564,11 @@ export function createApi(fetcher: Fetcher) {
       fetcher<ProjectListEntry & { kind: ProjectListKindValue }>(`/projects/${projectId}/lists`, json('POST', input)),
     removeProjectListEntry: (projectId: string, id: string) =>
       fetcher<void>(`/projects/${projectId}/lists/${id}`, { method: 'DELETE' }),
-    createProject: (input: CreateProjectInput) => fetcher<Project>('/projects', json('POST', input)),
+    createProject: (input: SchemaInput<typeof createProjectSchema>) => fetcher<Project>('/projects', json('POST', input)),
     updateProject: (id: string, input: UpdateProjectInput) => fetcher<Project>(`/projects/${id}`, json('PATCH', input)),
     archiveProject: (id: string) => fetcher<Project>(`/projects/${id}/archive`, { method: 'POST' }),
     listUsers: (projectId?: string) => fetcher<UserList>(`/users${qs({ projectId })}`),
-    createUser: (input: CreateUserInput) => fetcher<CreatedUser>('/users', json('POST', input)),
+    createUser: (input: SchemaInput<typeof createUserSchema>) => fetcher<CreatedUser>('/users', json('POST', input)),
     updateUser: (id: string, input: UpdateUserInput) => fetcher<UserChange>(`/users/${id}`, json('PATCH', input)),
     // These two POST with no body and answer 201 (NestJS's POST default), with the same shape as an update.
     deactivateUser: (id: string) => fetcher<UserChange>(`/users/${id}/deactivate`, { method: 'POST' }),
@@ -727,10 +580,10 @@ export function createApi(fetcher: Fetcher) {
     listCategories: () => fetcher<Category[]>('/catalog/categories'),
     listItems: (params: ItemListParams = {}) => fetcher<ItemPage>(`/catalog/items${qs({ ...params })}`),
     getItem: (id: string) => fetcher<ItemDetail>(`/catalog/items/${id}`),
-    createItem: (input: CreateItemInput) => fetcher<Item>('/catalog/items', json('POST', input)),
+    createItem: (input: SchemaInput<typeof createItemSchema>) => fetcher<Item>('/catalog/items', json('POST', input)),
     /** A blank or null name clears it; an omitted field is left as it is. */
     updateItem: (id: string, input: UpdateItemInput) => fetcher<Item>(`/catalog/items/${id}`, json('PATCH', input)),
-    createCategory: (input: CreateCategoryInput) => fetcher<Category>('/catalog/categories', json('POST', input)),
+    createCategory: (input: SchemaInput<typeof createCategorySchema>) => fetcher<Category>('/catalog/categories', json('POST', input)),
     // An entry POST carries `expectUserId` (the session user at submit, Ruling F-2): a session that became another
     // user's (a sign-in in another tab, adopted by a token refresh) refuses it with USER_CHANGED instead of sending it.
     createReceipt: (input: ReceiptBody, options?: FetchOptions) => fetcher<Movement>('/movements/receipt', json('POST', input), options),
@@ -753,9 +606,10 @@ export function createApi(fetcher: Fetcher) {
     cancelEditRequest: (id: string) => fetcher<EditRequestView>(`/edit-requests/${id}/cancel`, { method: 'POST' }),
     getDashboard: () => fetcher<DashboardResponse>('/dashboard'),
     listAlerts: () => fetcher<AlertsResult>('/alerts'),
-    listAssets: () => fetcher<Asset[]>('/assets'),
+    /** M15 Task 13 (C12, D-129): one keyset page, newest first; `nextCursor` is null on the last. */
+    listAssetPage: (params: PageParams) => fetcher<AssetPage>(`/assets${qs({ ...params })}`),
     getAsset: (id: string) => fetcher<AssetDetail>(`/assets/${id}`),
-    createAsset: (input: CreateAssetInput) => fetcher<Asset>('/assets', json('POST', input)),
+    createAsset: (input: SchemaInput<typeof createAssetSchema>) => fetcher<Asset>('/assets', json('POST', input)),
     updateAsset: (id: string, input: UpdateAssetInput) => fetcher<Asset>(`/assets/${id}`, json('PATCH', input)),
     assignAsset: (id: string, input: AssignAssetInput) => fetcher<AssetAssignment>(`/assets/${id}/assign`, json('POST', input)),
     returnAssignment: (id: string, input: ReturnAssetInput) =>

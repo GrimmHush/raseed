@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { COMPANY_WIDE_ROLES, formatInt, formatMoney, Role, type LocaleValue, type RoleValue } from '@raseed/shared';
+import { COMPANY_WIDE_ROLES, formatInt, formatMoney, PAGE_LIMIT_DEFAULT, Role, type LocaleValue, type RoleValue } from '@raseed/shared';
 import { useApi, type Asset } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
@@ -31,6 +31,10 @@ export function Assets() {
   const { forError } = useErrorText();
   const [assets, setAssets] = useState<Asset[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // M15 Task 13 (C12, D-129): the list is read a page at a time, newest first; null once the last page is in.
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState<string | null>(null);
 
   const [creating, setCreating] = useState(false);
   const canWrite = session?.user.role === Role.STORES_MANAGER;
@@ -41,16 +45,37 @@ export function Assets() {
   const load = useCallback(async () => {
     const mine = ++latest.current;
     try {
-      const result = await api.listAssets();
+      const page = await api.listAssetPage({ limit: PAGE_LIMIT_DEFAULT });
       if (mine !== latest.current) return;
-      setAssets(result);
+      setAssets(page.assets);
+      setCursor(page.nextCursor);
       setLoadError(null);
+      setMoreError(null);
     } catch (failure) {
       if (mine !== latest.current) return;
       setAssets(null);
       setLoadError(forError(failure));
     }
   }, [api, forError]);
+
+  // The next page, appended. A reload started meanwhile wins: this answer is then dropped.
+  const loadMore = useCallback(async () => {
+    if (cursor === null) return;
+    const mine = ++latest.current;
+    setLoadingMore(true);
+    try {
+      const page = await api.listAssetPage({ limit: PAGE_LIMIT_DEFAULT, cursor });
+      if (mine !== latest.current) return;
+      setAssets((current) => [...(current ?? []), ...page.assets]);
+      setCursor(page.nextCursor);
+      setMoreError(null);
+    } catch (failure) {
+      if (mine !== latest.current) return;
+      setMoreError(forError(failure));
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [api, cursor, forError]);
   const signedIn = session !== null;
   useEffect(() => { if (signedIn) void load(); }, [load, signedIn]);
 
@@ -121,6 +146,10 @@ export function Assets() {
               </table>
             </TableWrap>
           </Card>
+        )}
+        {moreError && <Alert>{moreError}</Alert>}
+        {assets && cursor && (
+          <Button variant="ghost" className="min-h-11" loading={loadingMore} onClick={() => void loadMore()}>{t('assets:loadMore')}</Button>
         )}
         {creating && <AssetFormDialog onClose={() => setCreating(false)} onDone={() => { setCreating(false); void load(); }} />}
       </main>

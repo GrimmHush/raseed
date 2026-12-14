@@ -1,0 +1,279 @@
+import { z } from 'zod';
+import { MovementDirection, ProjectStatus, Role, TransferStatus } from '../enums';
+import { invoiceSchema } from './billing';
+import { nextCursorSchema } from './paging';
+import { platformCompanyRowSchema } from './platform';
+
+/**
+ * M15 Task 13 (C8 responses, D-129): what the main resources answer, as strict zod schemas. C8 rules out OpenAPI
+ * and a `/v1`; these are the contract instead. The web's response types are `z.infer` of them, and each e2e
+ * `.parse`s its endpoint's body, so a key the API adds, drops or renames fails a test here rather than a screen.
+ *
+ * Wire forms: instants are ISO strings, decimals are strings, ids are uuids. A movement `type` is a plain string,
+ * not the enum, so a newer API's type does not fail an older client's parse.
+ */
+/** What a client may send for a schema (`z.input`), for a package that does not depend on zod itself: the web's body types. */
+export type SchemaInput<T extends z.ZodTypeAny> = z.input<T>;
+
+const instant = z.string().datetime();
+const decimal = z.string();
+const uuid = z.string().uuid();
+/** The edit version (O8, D-128) a save sends back. */
+const version = z.number().int().nonnegative();
+
+// ---------------------------------------------------------------- catalog
+
+/** One item as the list, create and update answer it. Either name may be null, not both. */
+export const itemSchema = z
+  .object({
+    id: uuid,
+    code: z.string(),
+    nameEn: z.string().nullable(),
+    nameAr: z.string().nullable(),
+    categoryId: uuid,
+    unit: z.string(),
+    minQty: decimal.nullable(),
+    tracksExpiry: z.boolean(),
+    dimensions: z.string().nullable(),
+    pcsPerBox: z.number().int().nullable(),
+    m2PerBox: decimal.nullable(),
+    imageUrl: z.string().nullable(),
+    notes: z.string().nullable(),
+    customFields: z.record(z.string().nullable()).nullable(),
+    active: z.boolean(),
+    version,
+    createdAt: instant,
+    updatedAt: instant,
+  })
+  .strict();
+export type ItemResponse = z.infer<typeof itemSchema>;
+
+/** `GET /catalog/items/:id`: the item and whether it has movements (which freezes its code, section 7.1). */
+export const itemDetailSchema = itemSchema.extend({ hasMovements: z.boolean() }).strict();
+export type ItemDetailResponse = z.infer<typeof itemDetailSchema>;
+
+/** `GET /catalog/items`, keyset-paged by `(code, id)`. */
+export const itemPageSchema = z.object({ items: z.array(itemSchema), nextCursor: nextCursorSchema }).strict();
+export type ItemPageResponse = z.infer<typeof itemPageSchema>;
+
+// ---------------------------------------------------------------- the item card
+
+const balanceFigures = z.object({ qty: decimal, avgCost: decimal, value: decimal }).strict();
+
+/** `provisional` is true while any receipt in scope still waits for a price (section 7.3). */
+export const stockBalanceSchema = balanceFigures.extend({ provisional: z.boolean() }).strict();
+export type StockBalanceResponse = z.infer<typeof stockBalanceSchema>;
+
+/** The server's verdict on what the reader may do to a card row (`actionsFor`). */
+export const cardRowActionsSchema = z.object({ void: z.boolean(), correct: z.boolean(), requestEdit: z.boolean() }).strict();
+
+export const cardRowSchema = z
+  .object({
+    id: uuid,
+    type: z.string(),
+    direction: z.nativeEnum(MovementDirection),
+    projectId: uuid,
+    qty: decimal,
+    /** What was entered; `unitCost` is what the replay valued the movement at. */
+    unitPrice: decimal.nullable(),
+    unitCost: decimal.nullable(),
+    totalValue: decimal.nullable(),
+    pricePending: z.boolean(),
+    occurredAt: instant,
+    createdAt: instant,
+    docNo: z.string().nullable(),
+    supplier: z.string().nullable(),
+    /** A receipt's expiry day, YYYY-MM-DD. */
+    expiryDate: z.string().nullable(),
+    block: z.string().nullable(),
+    floor: z.string().nullable(),
+    apartment: z.string().nullable(),
+    element: z.string().nullable(),
+    supervisor: z.string().nullable(),
+    customFields: z.record(z.string().nullable()).nullable(),
+    /** Reversed by a VOID (section 7.4): shown struck through, not hidden. */
+    voided: z.boolean(),
+    voidReason: z.string().nullable(),
+    replacedBy: uuid.nullable(),
+    transferId: uuid.nullable(),
+    createdById: uuid,
+    /** False for a row the replay left out; `runningBalance` is null for exactly those rows. */
+    inBalance: z.boolean(),
+    /** The running balance went below zero here. Reported, never an error (section 14). */
+    negative: z.boolean(),
+    runningBalance: balanceFigures.nullable(),
+    actions: cardRowActionsSchema,
+  })
+  .strict();
+export type CardRowResponse = z.infer<typeof cardRowSchema>;
+
+/** `GET /items/:id/card`. */
+export const itemCardResponseSchema = z
+  .object({
+    rows: z.array(cardRowSchema),
+    /** Carried into a date window; a windowed card that opens at zero is wrong. */
+    openingBalance: balanceFigures,
+    /** Closing balance of the window, the same on every page. */
+    balance: stockBalanceSchema,
+    pricePendingCount: z.number().int().nonnegative(),
+    nextCursor: nextCursorSchema,
+  })
+  .strict();
+export type ItemCardResponse = z.infer<typeof itemCardResponseSchema>;
+
+// ---------------------------------------------------------------- projects and users
+
+export const projectSchema = z
+  .object({
+    id: uuid,
+    name: z.string(),
+    status: z.nativeEnum(ProjectStatus),
+    extraSeats: z.number().int().nonnegative(),
+    storekeeperCanEnterPrices: z.boolean(),
+    requireApprovalOverPlan: z.boolean(),
+    version,
+    createdAt: instant,
+    updatedAt: instant,
+  })
+  .strict();
+export type ProjectResponse = z.infer<typeof projectSchema>;
+
+/** `GET /projects`. `usage` is sent to company-wide roles only; `max` is null on a plan with no project limit. */
+export const projectListSchema = z
+  .object({
+    projects: z.array(projectSchema),
+    usage: z
+      .object({ used: z.number().int().nonnegative(), max: z.number().int().nonnegative().nullable(), extraProjects: z.number().int().nonnegative() })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type ProjectListResponse = z.infer<typeof projectListSchema>;
+
+/**
+ * A user as the API answers one. Never a password hash, session version or device id. The last sign-in's device,
+ * label and IP (O6, D-109) and `mfaEnrolled` (D-110) are in `GET /users` for MANAGEMENT only; absent otherwise.
+ */
+export const userSchema = z
+  .object({
+    id: uuid,
+    name: z.string(),
+    email: z.string().nullable(),
+    phone: z.string().nullable(),
+    role: z.nativeEnum(Role),
+    homeProjectId: uuid.nullable(),
+    locale: z.string(),
+    active: z.boolean(),
+    lastLoginAt: instant.nullable(),
+    lastLoginDeviceId: z.string().nullable().optional(),
+    lastLoginDevice: z.string().nullable().optional(),
+    lastLoginIp: z.string().nullable().optional(),
+    mfaEnrolled: z.boolean().optional(),
+    createdAt: instant,
+    updatedAt: instant,
+  })
+  .strict();
+export type UserResponse = z.infer<typeof userSchema>;
+
+/** `GET /users`. `seats` is for `?projectId`, else the caller's home project, else null. */
+export const userListSchema = z
+  .object({
+    users: z.array(userSchema),
+    seats: z.object({ used: z.number().int().nonnegative(), total: z.number().int().nonnegative() }).strict().nullable(),
+  })
+  .strict();
+export type UserListResponse = z.infer<typeof userListSchema>;
+
+/** `POST /users`: the only answer that ever carries `temporaryPassword`. */
+export const createdUserSchema = z.object({ user: userSchema, temporaryPassword: z.string() }).strict();
+export type CreatedUserResponse = z.infer<typeof createdUserSchema>;
+
+/** `PATCH /users/:id`, deactivate and reactivate. `reauthRequired` is the server's decision. */
+export const userChangeSchema = z.object({ user: userSchema, reauthRequired: z.boolean() }).strict();
+export type UserChangeResponse = z.infer<typeof userChangeSchema>;
+
+// ---------------------------------------------------------------- transfers
+
+const ref = z.object({ id: uuid, name: z.string() }).strict();
+
+export const transferLineViewSchema = z
+  .object({
+    id: uuid,
+    item: z.object({ id: uuid, code: z.string(), nameEn: z.string().nullable(), nameAr: z.string().nullable(), unit: z.string() }).strict(),
+    sentQty: decimal,
+    receivedQty: decimal.nullable(),
+    unitCost: decimal.nullable(),
+    shortQty: decimal.nullable(),
+    shortValue: decimal.nullable(),
+  })
+  .strict();
+
+/** `GET /transfers/:id`, and what dispatch, receive and cancel answer. `canReceive` and `canCancel` are the server's verdicts. */
+export const transferViewSchema = z
+  .object({
+    id: uuid,
+    status: z.nativeEnum(TransferStatus),
+    from: ref,
+    to: ref,
+    occurredAt: instant,
+    docNo: z.string().nullable(),
+    note: z.string().nullable(),
+    dispatchedBy: ref,
+    receivedAt: instant.nullable(),
+    receivedBy: ref.nullable(),
+    cancelledAt: instant.nullable(),
+    cancelledBy: ref.nullable(),
+    cancelReason: z.string().nullable(),
+    createdAt: instant,
+    hasDiscrepancy: z.boolean(),
+    /** The server's sum; the client only displays it. */
+    discrepancyValue: decimal,
+    canReceive: z.boolean(),
+    canCancel: z.boolean(),
+    lines: z.array(transferLineViewSchema),
+  })
+  .strict();
+export type TransferViewResponse = z.infer<typeof transferViewSchema>;
+
+// ---------------------------------------------------------------- the three opt-in pages (C12)
+
+/**
+ * One asset as `GET /assets` lists it (D-028). `availableQty` and `value` are null for a STOREKEEPER or ACCOUNTANT
+ * (O4, D-107): their figures count only their home project's assignments, and those two need every project's.
+ */
+export const assetSchema = z
+  .object({
+    id: uuid,
+    name: z.string(),
+    category: z.string().nullable(),
+    unitPrice: decimal,
+    totalQty: z.number().int().nonnegative(),
+    outstandingQty: z.number().int().nonnegative(),
+    lostQty: z.number().int().nonnegative(),
+    availableQty: z.number().int().nullable(),
+    value: decimal.nullable(),
+    active: z.boolean(),
+  })
+  .strict();
+export type AssetResponse = z.infer<typeof assetSchema>;
+
+/** `GET /assets` with neither `limit` nor `cursor`: the bare array, by name (the old answer). */
+export const assetListSchema = z.array(assetSchema);
+
+/** `GET /assets?limit=` or `?cursor=`: newest first, keyset-paged by `(createdAt, id)`. */
+export const assetPageSchema = z.object({ assets: z.array(assetSchema), nextCursor: nextCursorSchema }).strict();
+export type AssetPage = z.infer<typeof assetPageSchema>;
+
+/** `GET /billing/invoices` with neither key: every invoice, newest (highest number) first (the old answer). */
+export const invoiceListSchema = z.object({ invoices: z.array(invoiceSchema) }).strict();
+export type InvoiceList = z.infer<typeof invoiceListSchema>;
+
+/** `GET /billing/invoices?limit=` or `?cursor=`: the same order, keyset-paged by `number`. */
+export const invoicePageSchema = z.object({ invoices: z.array(invoiceSchema), nextCursor: nextCursorSchema }).strict();
+export type InvoicePage = z.infer<typeof invoicePageSchema>;
+
+/** `GET /platform/companies?limit=` or `?cursor=`: newest first, keyset-paged by `(createdAt, id)`. */
+export const platformCompanyPageSchema = z
+  .object({ companies: z.array(platformCompanyRowSchema), nextCursor: nextCursorSchema })
+  .strict();
+export type PlatformCompanyPage = z.infer<typeof platformCompanyPageSchema>;

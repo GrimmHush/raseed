@@ -91,6 +91,8 @@ export function itemFromCache(item: CachedItem): Item {
     id: item.id, code: item.code, nameEn: item.nameEn, nameAr: item.nameAr, unit: item.unit, tracksExpiry: item.tracksExpiry,
     customFields: item.customFields, active: true,
     categoryId: '', minQty: null, dimensions: null, pcsPerBox: null, m2PerBox: null, imageUrl: null, notes: null, createdAt: '', updatedAt: '',
+    // Not in the snapshot, and no entry screen saves an item: a save sending it would be refused STALE_WRITE, never applied.
+    version: 0,
   };
 }
 
@@ -98,7 +100,7 @@ export function projectFromCache(project: CachedProject): Project {
   return {
     id: project.id, name: project.name, status: project.status,
     storekeeperCanEnterPrices: project.storekeeperCanEnterPrices, requireApprovalOverPlan: project.requireApprovalOverPlan,
-    extraSeats: 0, createdAt: '', updatedAt: '',
+    extraSeats: 0, createdAt: '', updatedAt: '', version: 0,
   };
 }
 

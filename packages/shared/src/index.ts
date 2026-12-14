@@ -22,6 +22,8 @@ export * from './schemas/sync';
 export * from './schemas/billing';
 export * from './schemas/platform';
 export * from './schemas/jobs';
+export * from './schemas/paging';
+export * from './schemas/responses';
 export * from './search-fold';
 export * from './search-fold.fixtures';
 export * from './client-level';

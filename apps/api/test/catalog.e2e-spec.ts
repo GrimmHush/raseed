@@ -2,7 +2,7 @@ import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
-import { ERROR_CODES, SEARCH_FOLD_PAIRS, searchFold, type RoleValue } from '@raseed/shared';
+import { ERROR_CODES, SEARCH_FOLD_PAIRS, itemDetailSchema, itemPageSchema, itemSchema, searchFold, type RoleValue } from '@raseed/shared';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { forgeAccess, makeTenant } from './helpers/tenants';
 
@@ -157,6 +157,20 @@ describe('/catalog', () => {
     it('creates an item with an English name only', async () => {
       const res = await post('/catalog/items', newItem()).expect(201);
       expect(res.body).toMatchObject({ nameEn: 'Cement 50kg', nameAr: null });
+    });
+
+    it('each item answer parses strictly with the shared schemas (M15 Task 13, C8, D-129)', async () => {
+      const full = newItem({ nameAr: 'إسمنت', minQty: '2.5', tracksExpiry: true, dimensions: '50kg', pcsPerBox: 4, m2PerBox: '1.25', imageUrl: 'https://example.com/c.png', notes: 'n' });
+      const created = itemSchema.parse((await post('/catalog/items', full).expect(201)).body);
+      expect(created).toMatchObject({ minQty: '2.5', m2PerBox: '1.25', version: 0 });
+      const page = itemPageSchema.parse((await get('/catalog/items').expect(200)).body);
+      expect(page.items.map((i) => i.id)).toEqual([created.id]);
+      const detail = itemDetailSchema.parse((await get(`/catalog/items/${created.id}`).expect(200)).body);
+      expect(detail.hasMovements).toBe(false);
+      const updated = itemSchema.parse((await patch(`/catalog/items/${created.id}`, { unit: 'sack', version: created.version }).expect(200)).body);
+      expect(updated.version).toBe(created.version + 1);
+      // Strict: a key the API added would fail the parse, not pass silently.
+      expect(itemSchema.safeParse({ ...updated, extra: 1 }).success).toBe(false);
     });
 
     it('rejects an item with neither name', async () => {

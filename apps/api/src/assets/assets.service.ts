@@ -4,13 +4,15 @@ import {
   AssetCondition,
   ERROR_CODES,
   dec,
+  pageSize,
   roundMoney,
   type AssignAssetInput,
   type CreateAssetInput,
+  type PageQuery,
   type ReturnAssetInput,
   type UpdateAssetInput,
 } from '@raseed/shared';
-import { AuditService } from '../audit/audit.service';
+import { AuditService, decodeCursor, encodeCursor } from '../audit/audit.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
@@ -111,8 +113,13 @@ export class AssetsService {
    * ACCOUNTANT sees only the assets with at least one assignment in their home project, with outstanding and lost
    * counted from those assignments alone; `availableQty` and `value` need every project's assignments, so they are
    * not served (null) rather than served wrong.
+   *
+   * With `limit` or `cursor` (M15 Task 13, D-129) it is `{ assets, nextCursor }`: one keyset page, newest first by
+   * `(createdAt DESC, id DESC)`, with the same scope and figures. With neither, the bare array by name, as before.
    */
-  async list() {
+  async list(query: PageQuery = {}) {
+    const size = pageSize(query);
+    if (size !== null) return this.page(size, query.cursor);
     const scope = this.projects.scopeFilter();
     if (scope.projectId === undefined) return this.register();
     const assets = await this.prisma.db.asset.findMany({
@@ -122,6 +129,31 @@ export class AssetsService {
     });
     const tallies = await this.tallies(assets.map((a) => a.id), scope);
     return assets.map((a) => this.scopedView(a, tallies.get(a.id) ?? emptyTally()));
+  }
+
+  /** One page of `list`. `createdAt` is read for the cursor only; the views do not carry it. */
+  private async page(size: number, cursor: string | undefined) {
+    const scope = this.projects.scopeFilter();
+    const scoped = scope.projectId !== undefined;
+    const after = cursor === undefined ? null : decodeCursor(cursor);
+    const and: Prisma.AssetWhereInput[] = [];
+    if (scoped) and.push({ assignments: { some: scope } });
+    if (after) and.push({ OR: [{ createdAt: { lt: after.at } }, { createdAt: after.at, id: { lt: after.id } }] });
+    const rows = await this.prisma.db.asset.findMany({
+      where: { AND: and },
+      select: { ...ASSET_SELECT, createdAt: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: size + 1,
+    });
+    const page = rows.slice(0, size);
+    const last = page[page.length - 1];
+    const tallies = await this.tallies(page.map((a) => a.id), scoped ? scope : {});
+    return {
+      assets: page.map(({ createdAt: _createdAt, ...a }) =>
+        scoped ? this.scopedView(a, tallies.get(a.id) ?? emptyTally()) : this.view(a, tallies.get(a.id) ?? emptyTally()),
+      ),
+      nextCursor: rows.length > page.length && last ? encodeCursor({ at: last.createdAt, id: last.id }) : null,
+    };
   }
 
   /**

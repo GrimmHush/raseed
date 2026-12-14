@@ -1,7 +1,7 @@
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
-import { ERROR_CODES, type RoleValue } from '@raseed/shared';
+import { ERROR_CODES, transferViewSchema, type RoleValue } from '@raseed/shared';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { forgeAccess } from './helpers/tenants';
 
@@ -130,6 +130,8 @@ describe('transfers', () => {
           { itemId: item2Id, qty: '20' },
         ],
       }).expect(201);
+      // M15 Task 13 (C8, D-129): dispatch, detail, receipt and cancel answers parse strictly with the shared schema.
+      transferViewSchema.parse(sent.body);
       expect(sent.body).toMatchObject({
         status: 'DISPATCHED',
         from: { id: projectA, name: 'Site A' },
@@ -150,13 +152,14 @@ describe('transfers', () => {
       expect(await stockBalance(projectC, skC.token)).toMatchObject({ inTransitQty: '0' });
       expect((await get(`/stock/balance?itemId=${itemId}`, mgmt.token).expect(200)).body).toMatchObject({ qty: '70', inTransitQty: '30' });
 
-      const asB = (await get(`/transfers/${sent.body.id}`, skB.token).expect(200)).body;
+      const asB = transferViewSchema.parse((await get(`/transfers/${sent.body.id}`, skB.token).expect(200)).body);
       expect(asB).toMatchObject({ canReceive: true, canCancel: false });
 
       const res = await receive(sent.body.id, [
         { lineId: line1.id, receivedQty: '30' },
         { lineId: line2.id, receivedQty: '15' },
       ]).expect(201);
+      transferViewSchema.parse(res.body);
       expect(res.body.status).toBe('PARTIALLY_RECEIVED');
       expect(res.body).toMatchObject({ canReceive: false, canCancel: false, hasDiscrepancy: true, discrepancyValue: '50' });
       expect(res.body.lines.find((l: { id: string }) => l.id === line2.id)).toMatchObject({
@@ -278,7 +281,7 @@ describe('transfers', () => {
       expect(await qtyOf(projectA)).toBe('70');
 
       const res = await cancel(sent.id).expect(201);
-      expect(res.body).toMatchObject({ status: 'CANCELLED', cancelReason: 'sent to the wrong site', canReceive: false, canCancel: false });
+      expect(transferViewSchema.parse(res.body)).toMatchObject({ status: 'CANCELLED', cancelReason: 'sent to the wrong site', canReceive: false, canCancel: false });
       expect(res.body.cancelledAt).not.toBeNull();
       expect(await qtyOf(projectA)).toBe('100');
       expect(await stockBalance(projectA, skA.token)).toMatchObject({ qty: '100', inTransitQty: '0' });

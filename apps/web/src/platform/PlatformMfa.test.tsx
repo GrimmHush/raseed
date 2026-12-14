@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initI18n, setLocale } from '../i18n';
-import { bodyOf, callsTo, reply, stubApi } from '../test/stubApi';
+import { bodyOf, callsTo, callsToPath, reply, stubApi } from '../test/stubApi';
 import { PlatformApp } from './PlatformApp';
 import { getPlatformToken, resetPlatformSession } from './platformClient';
 
@@ -248,7 +248,7 @@ describe('platform sign-in, second factor (M10 gap 7)', () => {
       expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(CODES);
       // Not signed in yet: the console waits for "I have saved them".
       expect(getPlatformToken()).toBeNull();
-      expect(callsTo(api, '/platform/companies')).toHaveLength(0);
+      expect(callsToPath(api, '/platform/companies')).toHaveLength(0);
 
       await user.click(screen.getByRole('button', { name: 'Copy' }));
       expect(await navigator.clipboard.readText()).toBe(CODES.join('\n'));

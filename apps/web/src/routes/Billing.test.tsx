@@ -64,7 +64,8 @@ function open(
     '/me': meReply(real(subscription)),
     '/billing/plans': reply(200, plans),
     '/billing/summary': reply(200, summaryOf(subscription, summaryOver)),
-    '/billing/invoices': reply(200, { invoices }),
+    // M15 Task 13 (D-129): the screen asks for a page.
+    '/billing/invoices': reply(200, { invoices, nextCursor: null }),
     ...handlers,
   });
   render(
@@ -97,6 +98,19 @@ describe('Billing', () => {
     open(PRO_ACTIVE);
     await screen.findByText('20 days left');
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
+  it('Load more fetches the next page of invoices (M15 Task 13, C12, D-129)', async () => {
+    const mock = open(PRO_ACTIVE, {
+      '/billing/invoices?limit=50': reply(200, { invoices: [invoice({ id: 'i2', number: 8, displayNumber: 'INV-000008', status: 'PAID' })], nextCursor: 'c2' }),
+      '/billing/invoices?limit=50&cursor=c2': reply(200, { invoices: [invoice({ status: 'PAID' })], nextCursor: null }),
+    });
+    const table = await screen.findByRole('table', { name: 'Invoices' });
+    expect(within(table).getAllByRole('rowheader').map((c) => c.textContent)).toEqual(['INV-000008']);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(within(table).getAllByRole('rowheader').map((c) => c.textContent)).toEqual(['INV-000008', 'INV-000007']));
+    expect(callsTo(mock, '/billing/invoices?limit=50&cursor=c2')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
   });
 
   it('shows the status, days left, plan, period end and usage', async () => {

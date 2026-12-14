@@ -1,6 +1,6 @@
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
-import { ERROR_CODES, formatMoney, formatQty, type RoleValue } from '@raseed/shared';
+import { ERROR_CODES, formatMoney, formatQty, itemCardResponseSchema, type RoleValue } from '@raseed/shared';
 import { ReportLimits } from '../src/reports/report-limits';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { readPdfText } from './helpers/pdf-text';
@@ -126,6 +126,8 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
       await receipt(3, '50', '900');
 
       const res = await card(`?projectId=${projectId}`).expect(200);
+      // M15 Task 13 (C8, D-129): the answer parses strictly with the shared schema.
+      itemCardResponseSchema.parse(res.body);
 
       const rows = res.body.rows as CardRow[];
       expect(rows.map((r) => r.type)).toEqual(['RECEIPT', 'ISSUE', 'RECEIPT']);
@@ -162,7 +164,8 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
       await raw({ customFields: { gate: 'North' }, occurredAt: new Date(daysAgo(3)) });
       await raw({ occurredAt: new Date(daysAgo(2)) });
 
-      const rows = (await card(`?projectId=${projectId}`).expect(200)).body.rows as (CardRow & { customFields: unknown })[];
+      const body = (await card(`?projectId=${projectId}`).expect(200)).body;
+      const rows = itemCardResponseSchema.parse(body).rows;
 
       expect(rows.map((r) => r.customFields)).toEqual([{ gate: 'North' }, null]);
     });
@@ -348,7 +351,8 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
       const line = await ctx.owner.transferLine.create({ data: { companyId, transferId: transfer.id, itemId, sentQty: '1' } });
       const out = await raw({ type: 'TRANSFER_OUT', direction: 'OUT', qty: '1', occurredAt: new Date(daysAgo(1)), transferLineId: line.id });
 
-      const rows = new Map(((await card(`?projectId=${projectId}`).expect(200)).body.rows as (CardRow & Record<string, unknown>)[]).map((r) => [r.id, r]));
+      // Voided, VOID, replacement and transfer rows all parse strictly with the shared schema (M15 Task 13, D-129).
+      const rows = new Map(itemCardResponseSchema.parse((await card(`?projectId=${projectId}`).expect(200)).body).rows.map((r) => [r.id, r]));
 
       expect(rows.get(wrong.id)).toMatchObject({ voided: true, voidReason: 'Wrong quantity', replacedBy: fixed.id, transferId: null, createdById: smUserId });
       expect(rows.get(fixed.id)).toMatchObject({ voided: false, voidReason: null, replacedBy: null });

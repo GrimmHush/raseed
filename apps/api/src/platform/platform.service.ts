@@ -3,14 +3,18 @@ import {
   dayInZone,
   ERROR_CODES,
   PaymentMethod,
+  pageSize,
   PLATFORM_TOKEN_TTL_SECONDS,
   ProjectStatus,
   resolveSubscription,
+  type PageQuery,
   type PlatformAdmin,
   type PlatformAuditAction,
   type PlatformAuditList,
   type PlatformAuditQuery,
   type PlatformCompanyCountryInput,
+  type PlatformCompanyList,
+  type PlatformCompanyPage,
   type PlatformCompanyRow,
   type PlatformLoginInput,
   type PlatformLoginResult,
@@ -24,7 +28,7 @@ import {
   type PlatformManualPaymentInput,
   type PlatformSetupFeeInput,
 } from '@raseed/shared';
-import { AuditService } from '../audit/audit.service';
+import { AuditService, decodeCursor, encodeCursor } from '../audit/audit.service';
 import { AccountLockService, isFirstLockout } from '../auth/account-lock.service';
 import { PasswordService } from '../auth/password.service';
 import { BillingNoticesService } from '../billing/billing-notices.service';
@@ -269,12 +273,29 @@ export class PlatformService {
 
   // ---------------------------------------------------------------- reads
 
-  /** `GET /platform/companies`: every company, its status RESOLVED at the Clock (D-048), never written through. */
-  async listCompanies(): Promise<{ companies: PlatformCompanyRow[] }> {
-    const companies = await this.directory.listCompanies();
+  /**
+   * `GET /platform/companies`: every company, its status RESOLVED at the Clock (D-048), never written through.
+   * With `limit` or `cursor` (M15 Task 13, D-129) it is one keyset page of the same order plus `nextCursor`; with
+   * neither, every company and no `nextCursor` key, as before.
+   */
+  async listCompanies(query: PageQuery = {}): Promise<PlatformCompanyList | PlatformCompanyPage> {
+    const size = pageSize(query);
+    if (size === null) return { companies: await this.companyRows(await this.directory.listCompanies()) };
+    const after = query.cursor === undefined ? null : decodeCursor(query.cursor);
+    const found = await this.directory.listCompanies({ page: { after, take: size + 1 } });
+    const page = found.slice(0, size);
+    const last = page[page.length - 1];
+    return {
+      companies: await this.companyRows(page),
+      nextCursor: found.length > page.length && last ? encodeCursor({ at: last.createdAt, id: last.id }) : null,
+    };
+  }
+
+  /** The listing rows, with the open invoice totals of these companies only. */
+  private async companyRows(companies: DirectoryCompany[]): Promise<PlatformCompanyRow[]> {
     const totals = await this.directory.openInvoiceTotals(companies.map((c) => c.id));
     const now = this.clock.now();
-    return { companies: companies.map((c) => companyRow(c, totals.get(c.id) ?? 0, now)) };
+    return companies.map((c) => companyRow(c, totals.get(c.id) ?? 0, now));
   }
 
   /** `GET /platform/companies/:id`: the row, plus invoices, payments, counts (in the tenant) and its webhook events. */

@@ -1,6 +1,6 @@
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
-import { ERROR_CODES, Role, type RoleValue } from '@raseed/shared';
+import { ERROR_CODES, Role, projectListSchema, projectSchema, type RoleValue } from '@raseed/shared';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { ProjectsService } from '../src/projects/projects.service';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
@@ -155,9 +155,12 @@ describe('/projects', () => {
       for (const role of ['STOREKEEPER', 'ACCOUNTANT'] as const) {
         const res = await get('/projects', await userToken(role, a)).expect(200);
         expect(res.body).not.toHaveProperty('usage');
+        projectListSchema.parse(res.body);
       }
       const manager = await get('/projects', await userToken('STORES_MANAGER', null)).expect(200);
       expect(manager.body.usage).toEqual({ used: 2, max: 1, extraProjects: 0 });
+      // M15 Task 13 (C8, D-129): both shapes parse strictly with the shared schema.
+      projectListSchema.parse(manager.body);
     });
 
     it("never lists another company's projects, for any role", async () => {
@@ -204,6 +207,17 @@ describe('/projects', () => {
     const res = await get('/projects/not-a-uuid');
     expect(res.status).toBeLessThan(500);
     expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+  });
+
+  it('each project answer parses strictly with the shared schemas (M15 Task 13, C8, D-129)', async () => {
+    const created = projectSchema.parse((await post('/projects', { name: 'SYMPHONY' }).expect(201)).body);
+    expect(created).toMatchObject({ name: 'SYMPHONY', status: 'ACTIVE', version: 0 });
+    token = await login(founderEmail);
+    projectSchema.parse((await get(`/projects/${created.id}`).expect(200)).body);
+    const updated = projectSchema.parse((await patch(`/projects/${created.id}`, { requireApprovalOverPlan: true, version: 0 }).expect(200)).body);
+    expect(updated.version).toBe(1);
+    expect(projectSchema.parse((await post(`/projects/${created.id}/archive`, {}).expect(201)).body).status).toBe('ARCHIVED');
+    expect(projectSchema.safeParse({ ...updated, extra: 1 }).success).toBe(false);
   });
 
   it('frees a project slot when the project is archived', async () => {

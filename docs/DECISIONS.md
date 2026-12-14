@@ -7,6 +7,59 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-129 — Shared response schemas, and opt-in keyset pages for companies, assets and invoices (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (C8 responses, C12, A2). Built on `m15-checklists-11-14` (Task 13). Audit-12 T-12f, T-12h.
+
+**Context.** C8 rules out OpenAPI and a `/v1`, so the only contract between the API and its clients was the request
+schemas in `@raseed/shared`; every response type was written out by hand in the web's `queries.ts`, and nothing
+noticed when the two drifted. Three lists had no paging at all and grow without bound: `GET /platform/companies`
+(every tenant), `GET /assets` and `GET /billing/invoices`. Old web builds and the offline cache read those answers as
+they are today, so paging could not change them (A2).
+
+**Decision.**
+- **Strict response schemas** in `packages/shared/src/schemas/responses.ts`: `itemSchema`, `itemDetailSchema`,
+  `itemPageSchema`, `itemCardResponseSchema` (with `cardRowSchema` and `stockBalanceSchema`), `projectSchema` and
+  `projectListSchema`, `userSchema`, `userListSchema`, `createdUserSchema`, `userChangeSchema`, `transferViewSchema`,
+  `assetSchema`, and the page schemas below. `version` (D-128) is required where the endpoint returns it. The
+  MANAGEMENT-only user keys (D-109, D-110) are optional, because they are absent for other readers. A movement `type`
+  is a plain string, so a newer API's type does not fail an older client's parse. Each schema `.parse`s its endpoint's
+  body in the existing e2e (catalog, item-card, projects, users, transfers), under each role whose body differs.
+- **The web's response types are `z.infer` of them** (`Item`, `Project`, `User`, `CardRow`, `ItemCard`,
+  `TransferView`, `Asset` and the rest), and the create bodies are `SchemaInput<typeof create…Schema>`, a re-export
+  of `z.input` so the web needs no zod dependency of its own. The offline cache's placeholder item and project carry
+  `version: 0`: no entry screen saves them, and a save that sent it would be refused STALE_WRITE, never applied.
+- **Opt-in paging** (`pageQuerySchema`): `limit` 1 to 100 and an opaque `cursor`, both optional with no default.
+  When either is sent, the answer is `{ <list key>, nextCursor }` (default size 50 when only `cursor` is sent, and
+  `nextCursor` null on the last page). When neither is sent, the answer is today's, byte for byte: the same body, no
+  `nextCursor` key, the same order. `limit` 101, 0 or not a number is 422 VALIDATION_FAILED from the pipe. A malformed
+  or forged cursor is 422 VALIDATION_FAILED on `cursor` from the decoder, never a 500, and no new error code is added.
+  The query is not strict: these routes ignored unknown keys before and still do.
+  - **Companies:** `{ companies, nextCursor }` in today's order, `(createdAt DESC, id ASC)`, keyed on `(createdAt,
+    id)`. Still cross-tenant call 4 of 24 (`PlatformDirectoryService.listCompanies` gains a `page` option; no new call
+    site), and the open invoice totals are read for the page's companies only.
+  - **Invoices:** `{ invoices, nextCursor }` in today's order, `number DESC`, keyed on the company-scoped unique
+    `number` (index `(companyId, number)` already exists). Inside the request's tenant transaction, so RLS scopes it.
+  - **Assets:** today's unpaged answer is a bare array with no key, so the paged answer names it: `{ assets,
+    nextCursor }`. A page is **newest first**, `(createdAt DESC, id DESC)`, while the unpaged array stays sorted by
+    name. The scope is the same as the unpaged list's (O4, D-107): a STOREKEEPER or ACCOUNTANT pages through their
+    project's assets with the scoped figures. Inside RLS. `register()` (the ASSETS report) stays unpaged.
+- **The web lists send `limit=50`** and show "Load more" (en and ar): the platform Companies screen, Assets and the
+  Billing invoices card.
+
+**Consequences.**
+- A key the API adds, drops or renames on these resources now fails an e2e parse rather than a screen.
+- The Assets screen lists newest first instead of A to Z, because it reads pages. The unpaged API answer is unchanged.
+- Billing's return-from-provider step looks for the returned invoice among the invoices loaded, which are now the 50
+  newest. The invoice just paid is almost always among them; if a company pays one older than its 50 newest, the
+  screen does not reopen the pay panel on return (the payment itself is unaffected, and the summary still updates).
+- No migration. `assets` and `companies` have no index on `createdAt`, so a page sorts the company's assets (or every
+  company) in memory. This is cheap at today's sizes; if either grows large, add `(companyId, createdAt, id)` on assets
+  and `(createdAt, id)` on companies.
+- The web test stub (`stubApi`) now falls back to matching a path without its query, so a stub keyed `/assets`
+  answers `/assets?limit=50`. `callsTo` still matches exactly; `callsToPath` ignores the query.
+
 ## D-128 — Stale saves: an edit version on five tables; users and assets stay last-write-wins (M15)
 
 **Date:** 2026-12-14

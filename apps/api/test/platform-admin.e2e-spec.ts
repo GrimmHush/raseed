@@ -12,6 +12,7 @@ import {
   Role,
   platformCompanyDetailSchema,
   platformCompanyListSchema,
+  platformCompanyPageSchema,
   platformCompanyRowSchema,
   platformLoginResultSchema,
   platformPaymentResultSchema,
@@ -205,6 +206,67 @@ describe('platform admin (D-053)', () => {
       // The listing resolves; it never writes the row through (that is the tenant request's job, D-048).
       expect((await ctx.owner.subscription.findFirstOrThrow({ where: { companyId } })).status).toBe('TRIALING');
       expect(await ctx.owner.auditLog.count({ where: { action: 'SUBSCRIPTION_STATUS_CHANGED' } })).toBe(0);
+    });
+
+    describe('opt-in pages (M15 Task 13, C12, D-129)', () => {
+      /** 119 companies sharing one createdAt (with the signup's, 120), so only the id tie-break orders them. */
+      const seed = async (n: number) => {
+        const data = Array.from({ length: n }, (_, i) => ({ id: randomUUID(), name: `Seeded ${i}`, createdAt: new Date('2026-11-01T08:00:00.000Z') }));
+        await ctx.owner.company.createMany({ data });
+        return data.map((c) => c.id);
+      };
+      const list = (token: string, query = '') => bearer(http().get(`/platform/companies${query}`), token);
+
+      it('pages through 120 companies in 3 pages with no gap or repeat', async () => {
+        const ids = [...(await seed(119)), companyId];
+        const token = await adminToken();
+        const seen: string[] = [];
+        const sizes: number[] = [];
+        let cursor: string | null = null;
+        do {
+          const query: string = `?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+          const page = platformCompanyPageSchema.parse((await list(token, query).expect(200)).body);
+          sizes.push(page.companies.length);
+          seen.push(...page.companies.map((c) => c.id));
+          cursor = page.nextCursor;
+        } while (cursor !== null);
+
+        expect(sizes).toEqual([50, 50, 20]);
+        expect(new Set(seen).size).toBe(120);
+        expect([...seen].sort()).toEqual([...ids].sort());
+        // Newest first (the signup is newer than the seeded day), the same order as the unpaged list.
+        expect(seen[0]).toBe(companyId);
+        const all = platformCompanyListSchema.parse((await list(token).expect(200)).body);
+        expect(seen).toEqual(all.companies.map((c) => c.id));
+      });
+
+      it('a page carries each company\'s open invoice total; a cursor alone pages at 50', async () => {
+        await seed(60);
+        const inv = invoiceSchema.parse((await bearer(http().post('/billing/checkout'), founder).send({ planId: 'BASIC', interval: 'MONTHLY' }).expect(201)).body);
+        const token = await adminToken();
+        const first = platformCompanyPageSchema.parse((await list(token, '?limit=1').expect(200)).body);
+        expect(first.companies).toHaveLength(1);
+        expect(first.companies[0]).toMatchObject({ id: companyId, openInvoiceTotalKes: inv.amountKes });
+        const rest = platformCompanyPageSchema.parse((await list(token, `?cursor=${encodeURIComponent(first.nextCursor!)}`).expect(200)).body);
+        expect(rest.companies).toHaveLength(50);
+        expect(rest.companies.map((c) => c.id)).not.toContain(companyId);
+        expect(rest.nextCursor).not.toBeNull();
+      });
+
+      it('limit 101 is 422', async () => {
+        const token = await adminToken();
+        for (const query of ['limit=101', 'limit=0', 'limit=abc', 'cursor=not-a-cursor', `cursor=${Buffer.from('["x","y"]').toString('base64url')}`]) {
+          const res = await list(token, `?${query}`).expect(422);
+          expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+        }
+      });
+
+      it('no limit or cursor gives today\'s shape', async () => {
+        const token = await adminToken();
+        const res = await list(token, '?unrelated=1').expect(200);
+        expect(Object.keys(res.body)).toEqual(['companies']);
+        expect(platformCompanyListSchema.parse(res.body).companies.map((c) => c.id)).toEqual([companyId]);
+      });
     });
 
     it('shows the open invoice total', async () => {

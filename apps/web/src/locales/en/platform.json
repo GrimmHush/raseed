@@ -67,6 +67,7 @@
   "companies": {
     "title": "Companies",
     "empty": "There are no companies yet.",
+    "more": "Load more",
     "col": {
       "name": "Company",
       "status": "Status",

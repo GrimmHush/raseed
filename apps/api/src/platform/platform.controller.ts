@@ -2,10 +2,12 @@ import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req, Res, Str
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import {
+  pageQuerySchema,
   platformAuditQuerySchema,
   platformCompanyCountrySchema,
   platformManualPaymentSchema,
   platformSetupFeeSchema,
+  type PageQuery,
   type PlatformAdmin,
   type PlatformAuditQuery,
   type PlatformCompanyCountryInput,
@@ -32,9 +34,10 @@ const actor = (admin: PlatformAdmin, req: Request): PlatformActor => ({ admin, r
 export class PlatformController {
   constructor(private readonly platform: PlatformService) {}
 
+  /** M15 Task 13 (C12, D-129): `?limit=` or `?cursor=` asks for one keyset page and `nextCursor`; neither, the whole list. */
   @Get('companies')
-  companies() {
-    return this.platform.listCompanies();
+  companies(@Query(new ZodValidationPipe(pageQuerySchema)) query: PageQuery) {
+    return this.platform.listCompanies(query);
   }
 
   @Get('companies/:id')
