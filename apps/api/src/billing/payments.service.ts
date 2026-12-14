@@ -122,7 +122,7 @@ export class PaymentsService {
    *   1. the session check, the M-Pesa phone check and the country rule (MPESA for a company whose `country` is set
    *      and is not KE: 422 PAYMENT_METHOD_UNAVAILABLE), all before the company lock;
    *   2. the company lock, the invoice lookup (404) and INVOICE_NOT_PAYABLE (409);
-   *   3. the hold, per COMPANY (fix round 1 ruling): any attempt of the company, for any still-OPEN invoice, younger than
+   *   3. the hold, per COMPANY (fix round 1 ruling): any attempt of the company, on any invoice not PAID, younger than
    *      PAYMENT_HOLD_MS (180 s, Paystack's M-Pesa approval window) with no outcome row is 409 PAYMENT_IN_PROGRESS
    *      { retryAfterSeconds } (from the newest such attempt). Under the company lock, so two parallel pays write one
    *      attempt, and a renewal and an add-on quote cannot both send a prompt;
@@ -153,9 +153,10 @@ export class PaymentsService {
 
       const now = this.clock.now();
       const held = await db.paymentAttempt.findFirst({
-        // Only an attempt on a still-OPEN invoice holds (T7 minor): one on an invoice paid or voided since (a superseding
-        // quote, a manual payment) can no longer charge anything, so it must not keep the company waiting.
-        where: { createdAt: { gt: new Date(now.getTime() - PAYMENT_HOLD_MS) }, outcomes: { none: {} }, invoice: { status: 'OPEN' } },
+        // An attempt on an invoice PAID since (by another path) no longer holds (T7 minor): its prompt can no longer
+        // apply. One on a VOIDED invoice still holds (re-review N2): its M-Pesa prompt may still be live on the phone,
+        // and a second prompt for the superseding quote could charge the customer twice (D-123).
+        where: { createdAt: { gt: new Date(now.getTime() - PAYMENT_HOLD_MS) }, outcomes: { none: {} }, invoice: { status: { not: 'PAID' } } },
         orderBy: [{ createdAt: 'desc' }],
         select: { createdAt: true },
       });

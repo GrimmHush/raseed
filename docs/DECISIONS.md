@@ -643,8 +643,9 @@ simply timed out after 2 minutes (3 minutes since this decision).
 **Decision.**
 - **Hold (C14).** `PaymentsService.pay`, in order: the session check, the phone check and the country rule (before
   any lock); `EntitlementsService.lockCompany`; the invoice lookup (404) and `INVOICE_NOT_PAYABLE`; then the hold:
-  any attempt of the COMPANY, for any invoice that is still OPEN (an attempt on one paid or voided since holds nothing:
-  final review, T7 minor), younger than `PAYMENT_HOLD_MS` (180 s by the Clock: Paystack's M-Pesa
+  any attempt of the COMPANY, on any invoice not PAID (an attempt on one paid since by another path holds nothing:
+  final review, T7 minor; one on an invoice voided since still holds, since its M-Pesa prompt may still be live on the
+  phone and a second prompt for the superseding quote could charge twice: re-review N2), younger than `PAYMENT_HOLD_MS` (180 s by the Clock: Paystack's M-Pesa
   approval window) with no outcome row is 409 `PAYMENT_IN_PROGRESS { retryAfterSeconds }` (whole seconds, at least 1,
   from the newest such attempt); then the attempt (with `method` and the Clock's `createdAt`). Under the company lock,
   two parallel pays write one attempt. The hold is per company (fix round 1 ruling: a renewal and an add-on quote are

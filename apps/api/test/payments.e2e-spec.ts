@@ -205,17 +205,32 @@ describe('payments: pay endpoint, fake provider, webhooks (D-052)', () => {
       expect((await pay(a.id, mpesa).expect(409)).body.code).toBe(ERROR_CODES.PAYMENT_IN_PROGRESS);
     });
 
-    it.each(['VOID', 'PAID'] as const)('an attempt on an invoice that is no longer OPEN (%s) holds nothing (T7 minor)', async (status) => {
+    it('an attempt on an invoice PAID since by another path holds nothing (T7 minor)', async () => {
       const a = await checkout();
       const b = await secondInvoice(a);
       await pay(a.id, mpesa).expect(200);
       ctx.clock.advance(60_000);
-      // A was voided (superseded) or paid by another path, with no outcome row on its attempt.
-      await ctx.owner.invoice.update({ where: { id: a.id }, data: { status, ...(status === 'VOID' ? { voidedAt: ctx.clock.now() } : { paidAt: ctx.clock.now() }) } });
+      // A was paid by another path, with no outcome row on its attempt.
+      await ctx.owner.invoice.update({ where: { id: a.id }, data: { status: 'PAID', paidAt: ctx.clock.now() } });
       expect(await ctx.owner.paymentAttemptOutcome.count({ where: { companyId } })).toBe(0);
       await pay(b.id, mpesa).expect(200);
       // B's own attempt holds as before.
       expect((await pay(b.id, mpesa).expect(409)).body.code).toBe(ERROR_CODES.PAYMENT_IN_PROGRESS);
+    });
+
+    it('an attempt on an invoice VOIDED since still holds for 180 s: its prompt may still be live (re-review N2, D-123)', async () => {
+      const a = await checkout();
+      const b = await secondInvoice(a);
+      await pay(a.id, mpesa).expect(200);
+      ctx.clock.advance(60_000);
+      // A was superseded and voided while its prompt was out, with no outcome row on its attempt.
+      await ctx.owner.invoice.update({ where: { id: a.id }, data: { status: 'VOID', voidedAt: ctx.clock.now() } });
+      const held = await pay(b.id, mpesa).expect(409);
+      expect(held.body).toMatchObject({ code: ERROR_CODES.PAYMENT_IN_PROGRESS, details: { retryAfterSeconds: 120 } });
+      ctx.clock.advance(120_000 - 1);
+      expect((await pay(b.id, mpesa).expect(409)).body.code).toBe(ERROR_CODES.PAYMENT_IN_PROGRESS);
+      ctx.clock.advance(1);
+      await pay(b.id, mpesa).expect(200);
     });
 
     it('two parallel pays: one attempt, one PAYMENT_IN_PROGRESS', async () => {
