@@ -265,6 +265,38 @@ describe('transfers', () => {
       expect(await ctx.owner.transfer.count({ where: { companyId } })).toBe(1);
     });
 
+    it('a first attempt that failed records nothing: a retry under the same id applies fresh (201), then replays (T10 minor)', async () => {
+      const clientCommandId = randomUUID();
+      // No stock yet: the first attempt is refused, and its ledger row rolls back with it.
+      const refused = await dispatch({ clientCommandId }).expect(409);
+      expect(refused.body.code).toBe(ERROR_CODES.INSUFFICIENT_STOCK);
+      expect(await ctx.owner.syncCommand.count({ where: { companyId, id: clientCommandId } })).toBe(0);
+      expect(await ctx.owner.transfer.count({ where: { companyId } })).toBe(0);
+      await receipt().expect(201);
+      const applied = await dispatch({ clientCommandId }).expect(201);
+      expect(await ctx.owner.syncCommand.count({ where: { companyId, id: clientCommandId, type: 'TRANSFER_DISPATCH' } })).toBe(1);
+      const replay = await dispatch({ clientCommandId }).expect(200);
+      expect(replay.body).toEqual(applied.body);
+      expect(await transferOuts(applied.body.id)).toHaveLength(1);
+      expect(await qtyOf(projectA)).toBe('70');
+    });
+
+    it('a multi-line dispatch replays as the same transfer with one TRANSFER_OUT per line (T10 minor)', async () => {
+      await receipt().expect(201);
+      await receipt({ itemId: item2Id, qty: '50' }).expect(201);
+      const clientCommandId = randomUUID();
+      const lines = [
+        { itemId, qty: '30' },
+        { itemId: item2Id, qty: '20' },
+      ];
+      const first = await dispatch({ clientCommandId, lines }).expect(201);
+      expect(first.body.lines).toHaveLength(2);
+      const replay = await dispatch({ clientCommandId, lines }).expect(200);
+      expect(replay.body).toEqual(first.body);
+      expect(await ctx.owner.transfer.count({ where: { companyId } })).toBe(1);
+      expect((await transferOuts(first.body.id)).map((m) => m.itemId).sort()).toEqual([itemId, item2Id].sort());
+    });
+
     it('without clientCommandId two posts make two transfers (old client)', async () => {
       await receipt().expect(201);
       const a = await dispatch().expect(201);

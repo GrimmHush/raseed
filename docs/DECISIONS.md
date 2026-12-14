@@ -406,9 +406,10 @@ second transfer and a second set of TRANSFER_OUT rows. Receipt, and the six move
 - **Web.** `TransferNew` sends one uuid per submit and reuses it on a retry of the same form (as `MovementEntry`);
   any edit drops it, because an edited form is a different transfer.
 
-**Consequences.** A dispatch can be retried safely. A cached PWA without the field keeps working. Rolling the
-migration back needs no rows removed first only if no TRANSFER_DISPATCH row exists (the older CHECK would refuse
-re-adding while one does).
+**Consequences.** A dispatch can be retried safely. A cached PWA without the field keeps working. A rollback of the
+migration (re-adding the older CHECK) fails while any `sync_commands` row of type TRANSFER_DISPATCH exists; delete
+those rows first. A first attempt that fails (a 409, a rollback) leaves no ledger row, so a retry under the same id
+applies fresh (`transfers.e2e-spec.ts`, final review T10).
 
 ---
 
