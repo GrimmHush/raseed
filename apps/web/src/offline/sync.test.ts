@@ -388,6 +388,23 @@ describe('outbox and sync engine (D-046)', () => {
       expect(await listIssues(U.id)).toEqual([expect.objectContaining({ id: bad.id, code: 'SYNC_STUCK', details: { lastError: { code: 'VALIDATION_FAILED', status: 422 } } })]);
     });
 
+    // M15 (C9, D-127): the API's request id travels with the failure, so the sync issues screen can quote it.
+    it('keeps the request id of the failure on the last error and on the set-aside entry', async () => {
+      const RID = '3f2a9c1e-7b4d-4e8a-9f10-2b3c4d5e6f70';
+      const [one] = await queue(1);
+      stubApi({ '/sync/commands': reply(422, { code: 'VALIDATION_FAILED', requestId: RID }) });
+      const e = engine();
+      await e.syncNow();
+      expect(await listIssues(U.id)).toEqual([
+        expect.objectContaining({ id: one!.id, code: 'SYNC_STUCK', details: { lastError: { code: 'VALIDATION_FAILED', status: 422, requestId: RID } } }),
+      ]);
+      await queue(1);
+      stubApi({ '/sync/commands': reply(500, { code: 'INTERNAL', requestId: RID }) });
+      await expect(e.syncNow()).resolves.toBe('retry');
+      expect(e.lastError).toEqual({ code: 'INTERNAL', status: 500, requestId: RID });
+      e.dispose();
+    });
+
     it('a 429 or 408 is transient: a single command stays queued', async () => {
       await queue(1);
       stubApi({ '/sync/commands': reply(408, { code: 'INTERNAL' }) });

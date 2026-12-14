@@ -53,7 +53,7 @@ export function SyncIssues() {
   const { session } = useAuth();
   const timeZone = useCompanyTimeZone();
   const offlineCtx = useOffline();
-  const { forCode } = useErrorText();
+  const { forCode, referenceFor } = useErrorText();
   const userId = session?.user.id;
   const notice = (useLocation().state as { notice?: string } | null)?.notice;
   const [pending, setPending] = useState<OutboxCommand[]>([]);
@@ -138,7 +138,7 @@ export function SyncIssues() {
                 {lastError.status === 0
                   ? t('sync.lastError.network')
                   : lastError.status >= 500
-                    ? t('sync.lastError.server')
+                    ? [t('sync.lastError.server'), referenceFor(lastError.requestId)].filter(Boolean).join(' ')
                     : t('sync.lastError.refused', { reason: forCode(lastError.code) })}
               </Alert>
             )}
@@ -299,7 +299,7 @@ const asString = (v: unknown): string | null => (typeof v === 'string' ? v : nul
 
 function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: CachedReference | null; online: boolean }) {
   const { t, i18n } = useTranslation(['offline', 'movements', 'common']);
-  const { forCode, forError } = useErrorText();
+  const { forCode, forError, referenceFor, showsAsInternal } = useErrorText();
   const api = useApi();
   const offlineCtx = useOffline();
   const locale = i18n.language as LocaleValue;
@@ -339,8 +339,13 @@ function IssueCard({ issue, reference, online }: { issue: SyncIssue; reference: 
     if (code === ERROR_CODES.SYNC_WRONG_DEVICE) return t('offline:reasons.SYNC_WRONG_DEVICE');
     if (code === ERROR_CODES.SYNC_ID_CONFLICT) return t('offline:reasons.SYNC_ID_CONFLICT');
     if (code === ERROR_CODES.SYNC_STUCK) {
-      const last = (details.lastError ?? {}) as { code?: unknown };
-      return t('offline:reasons.SYNC_STUCK', { reason: forCode(typeof last.code === 'string' ? last.code : ERROR_CODES.INTERNAL) });
+      const last = (details.lastError ?? {}) as { code?: unknown; requestId?: unknown };
+      const lastCode = typeof last.code === 'string' ? last.code : ERROR_CODES.INTERNAL;
+      // M15 (C9): an INTERNAL failure says its reference; an issue stored before M15 has no requestId and renders as before.
+      const reason = typeof last.requestId === 'string' && showsAsInternal(lastCode)
+        ? `${forCode(lastCode)} ${referenceFor(last.requestId)}`
+        : forCode(lastCode);
+      return t('offline:reasons.SYNC_STUCK', { reason });
     }
     return forCode(code);
   }

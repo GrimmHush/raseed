@@ -128,6 +128,30 @@ export function scan(files: { file: string; source: string }[]): { pairs: Pair[]
 const missingFromMap = (pairs: Pair[]) =>
   pairs.filter((p) => !ERROR_HTTP_STATUS[p.code]?.includes(p.status)).map((p) => `${p.at} ${p.code} ${p.status}`);
 
+/**
+ * Exceptions other than DomainException that may be constructed, with why. Each must be a DomainException subclass in
+ * that file (checked), so its code and status come from a `super(...)` site the scan above reads.
+ */
+const OTHER_EXCEPTIONS: Record<string, { file: string; why: string }> = {
+  AccountLockedException: { file: 'auth/account-lock.service.ts', why: 'a DomainException subclass: super(RATE_LIMITED, 429), read above' },
+};
+
+/** Every `new XException(` that is neither DomainException nor an allowlisted DomainException subclass. */
+export function otherExceptions(files: { file: string; source: string }[]): string[] {
+  const out: string[] = [];
+  for (const { file, source } of files) {
+    for (const m of source.matchAll(/\bnew ([A-Z]\w*Exception)\(/g)) {
+      const name = m[1]!;
+      if (name === 'DomainException') continue;
+      const allowed = OTHER_EXCEPTIONS[name];
+      const subclass = new RegExp(`class ${name} extends DomainException\\b`).test(source);
+      if (allowed?.file === file && subclass) continue;
+      out.push(`${file}:${source.slice(0, m.index).split('\n').length} new ${name}(`);
+    }
+  }
+  return out;
+}
+
 describe('ERROR_HTTP_STATUS against the source (C10, D-127)', () => {
   const files = sourceFiles(SRC).map((path) => ({ file: rel(path), source: readFileSync(path, 'utf8') }));
   const { pairs, unread } = scan(files);
@@ -148,6 +172,12 @@ describe('ERROR_HTTP_STATUS against the source (C10, D-127)', () => {
     filterPairs.push({ code: ERROR_CODES.VALIDATION_FAILED, status: 415, at: 'filter (http-errors 415)' });
     filterPairs.push({ code: ERROR_CODES.REQUEST_TOO_LARGE, status: 413, at: 'filter' }, { code: ERROR_CODES.INTERNAL, status: 500, at: 'filter' });
     expect(missingFromMap(filterPairs)).toEqual([]);
+  });
+
+  // A built-in (ConflictException, ...) or a hand-rolled HttpException carries no code: the filter renders it through
+  // HTTP_STATUS_TO_CODE, as INTERNAL for any status that table does not name, a pair off the map no static check reads.
+  it('no exception other than DomainException is constructed in apps/api/src', () => {
+    expect(otherExceptions(files)).toEqual([]);
   });
 
   it('every wrapper is still where it is listed (a renamed one must not silently stop being read)', () => {
@@ -196,6 +226,18 @@ describe('ERROR_HTTP_STATUS against the source (C10, D-127)', () => {
       expect(one('class A extends DomainException { constructor() { super(ERROR_CODES.RATE_LIMITED, HttpStatus.TOO_MANY_REQUESTS); } }').pairs)
         .toMatchObject([{ code: 'RATE_LIMITED', status: 429 }]);
       expect(one('class B extends Base { constructor() { super(x); } }').pairs).toEqual([]);
+    });
+
+    it('flags a built-in or unlisted exception, and lets a listed DomainException subclass through', () => {
+      expect(otherExceptions([{ file: 'x/y.ts', source: 'throw new ConflictException();\nthrow new HttpException("x", 418);' }])).toEqual([
+        'x/y.ts:1 new ConflictException(',
+        'x/y.ts:2 new HttpException(',
+      ]);
+      const locked = 'class AccountLockedException extends DomainException {}\nthrow new AccountLockedException(true);';
+      expect(otherExceptions([{ file: 'auth/account-lock.service.ts', source: locked }])).toEqual([]);
+      // Listed, but in another file or not a DomainException subclass: flagged.
+      expect(otherExceptions([{ file: 'other.ts', source: locked }])).toHaveLength(1);
+      expect(otherExceptions([{ file: 'auth/account-lock.service.ts', source: 'throw new AccountLockedException(true);' }])).toHaveLength(1);
     });
 
     it('a pair outside the map is reported', () => {

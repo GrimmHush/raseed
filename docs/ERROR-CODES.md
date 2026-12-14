@@ -12,9 +12,8 @@ also the generic fallbacks (`auth/formErrors.ts`, `api/client.ts`) for the codes
 
 "Status" is the HTTP status the API answers the code with (`ERROR_HTTP_STATUS`, D-127): validation is 422 (400 for a
 body that is not JSON, 415 for one in an unreadable charset or encoding); a business rule is 409 for a state or limit
-conflict, 403 for a permission-like rule, 422 for
-input acceptable in shape but refused. "(not a response code)" marks a code that only appears inside a 200 (a sync
-result), as a validation message, or on the client.
+conflict, 403 for a permission-like rule, 422 for input acceptable in shape but refused. "(not a response code)"
+marks a code that only appears inside a 200 (a sync result), as a validation message, or on the client.
 
 108 codes.
 

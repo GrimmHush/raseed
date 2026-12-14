@@ -63,18 +63,30 @@ export function useErrorText() {
   );
 
   /**
-   * M15 (C9, D-127): a failure shown as INTERNAL's text, from an API answer, carries a short reference: the first 8
-   * characters of its request id, enough for support to find the server log line and the error report.
+   * M15 (C9, D-127): the short reference for a request id (its first 8 characters), to follow INTERNAL's text, so support
+   * can find the server log line and the error report. Empty without an id.
    */
+  const referenceFor = useCallback(
+    (requestId: string | undefined) => (requestId ? t('reference', { id: requestId.slice(0, 8) }) : ''),
+    [t],
+  );
+
+  /** Whether a code is shown as INTERNAL's text: INTERNAL itself, or a code with no text of its own. */
+  const showsAsInternal = useCallback(
+    (code: string) => code === ERROR_CODES.INTERNAL || !i18n.exists(`errors:${code}`),
+    [i18n],
+  );
+
+  /** A failure shown as INTERNAL's text, from an API answer with a request id, carries the reference. */
   const forError = useCallback(
     (error: unknown) => {
       const code = error instanceof ApiError ? error.code : ERROR_CODES.INTERNAL;
       const text = forCode(code);
       const requestId = error instanceof ApiError ? error.requestId : undefined;
-      if (!requestId || text !== t(ERROR_CODES.INTERNAL)) return text;
-      return `${text} ${t('reference', { id: requestId.slice(0, 8) })}`;
+      if (!requestId || !showsAsInternal(code)) return text;
+      return `${text} ${referenceFor(requestId)}`;
     },
-    [forCode, t],
+    [forCode, showsAsInternal, referenceFor],
   );
 
   /** First issue per field. A schema message that is itself an error code (e.g. CONTACT_REQUIRED) is used. */
@@ -93,7 +105,7 @@ export function useErrorText() {
     [t, i18n],
   );
 
-  return { forCode, forError, forIssues };
+  return { forCode, forError, forIssues, referenceFor, showsAsInternal };
 }
 
 /**

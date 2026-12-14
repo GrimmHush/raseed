@@ -68,6 +68,11 @@ export interface SyncFailure {
   code: string;
   /** 0 for a network failure or timeout. */
   status: number;
+  /**
+   * M15 (C9, D-127): the API's request id for the failed request, when it answered. Optional: an issue stored before
+   * M15 has none, and still renders.
+   */
+  requestId?: string;
 }
 
 export interface SyncEngineDeps {
@@ -178,7 +183,9 @@ async function setAside(command: OutboxCommand, lastError: SyncFailure): Promise
       command,
       userId: command.userId,
       code: ERROR_CODES.SYNC_STUCK,
-      details: { lastError: { code: lastError.code, status: lastError.status } },
+      details: {
+        lastError: { code: lastError.code, status: lastError.status, ...(lastError.requestId ? { requestId: lastError.requestId } : {}) },
+      },
       createdAt: new Date().toISOString(),
     };
     await db.issues.put(issue);
@@ -219,7 +226,9 @@ const isRequestRefusal = (error: unknown) =>
 interface StuckCount { id: string | null; runs: number }
 
 const failureOf = (error: unknown): SyncFailure =>
-  error instanceof ApiError ? { code: error.code, status: error.status } : { code: ERROR_CODES.INTERNAL, status: 0 };
+  error instanceof ApiError
+    ? { code: error.code, status: error.status, ...(error.requestId ? { requestId: error.requestId } : {}) }
+    : { code: ERROR_CODES.INTERNAL, status: 0 };
 
 interface RunResult { outcome: RunOutcome; applied: boolean; failure: SyncFailure | null }
 

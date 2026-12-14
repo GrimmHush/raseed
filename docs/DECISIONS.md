@@ -32,12 +32,15 @@ answers 403 for a row that exists elsewhere and 404 for one that does not (an ex
   keeps it on `ApiError.requestId` (the body's, else the header's), shows the first 8 characters after INTERNAL's text
   ("Reference: 3f2a9c1e", the id isolated in Arabic), and reports an INTERNAL answer once, at `apiFetch`, with
   `reportError(err, { requestId })` (a gateway 502/503/504 is not reported: it is the same doubt as being offline).
-  Additive: no `CLIENT_LEVEL` bump.
+  The sync engine keeps the id on its last error and on an entry it sets aside (`details.lastError.requestId`,
+  optional: an issue stored before M15 has none), and the sync issues screen shows the same reference after
+  INTERNAL's text. Additive: no `CLIENT_LEVEL` bump.
 - **C10 — the status rule, written down, nothing re-mapped.** Validation is 422 (400 for a body that is not JSON,
-  415 for one in a charset or content-encoding the parser cannot read). A business rule is 409 when it is a state or limit conflict, 403 when it is a permission-like rule
-  (back-dating, the edit window, read-only), and 422 when the input is acceptable in shape but refused (imports, a
-  declined payment). Existing codes keep the statuses they have, even where the rule would choose otherwise: the
-  offline outbox's batch-halving and session rules key on statuses (D-046), and moving a code changes no screen.
+  415 for one in a charset or content-encoding the parser cannot read). A business rule is 409 when it is a state or
+  limit conflict, 403 when it is a permission-like rule (back-dating, the edit window, read-only), and 422 when the
+  input is acceptable in shape but refused (imports, a declined payment). Existing codes keep the statuses they have,
+  even where the rule would choose otherwise: the offline outbox's batch-halving and session rules key on statuses
+  (D-046), and moving a code changes no screen.
   `ERROR_HTTP_STATUS: Record<ErrorCode, readonly number[]>` records each code's actual statuses (an empty list for
   a code that is never a response's top-level code: SYNC_UNKNOWN_TYPE, a per-command result; SYNC_STUCK, client-side;
   CONTACT_REQUIRED and EMAIL_REQUIRED, zod messages; TRANSFER_SAME_PROJECT, refused by the schema as
@@ -58,9 +61,12 @@ answers 403 for a row that exists elsewhere and 404 for one that does not (an ex
   `x-request-id` header, and a status the map lists for its code. `test/setup-error-contract.ts`
   (`setupFilesAfterEnv`: `afterAll` does not exist in a `setupFiles` file) fails the file on any breach. So every e2e
   file is a contract test. Allowlisted: `/health/ready` (the readiness probe's own body).
-- `test/tenancy-generated.e2e-spec.ts` "cross-tenant: B's id and a random uuid get the same (status, code) on every
-  tenant :id route" (C13).
-- `all-exceptions.filter.test.ts`, web `client.test.ts` and `auth/formErrors.test.tsx`, `scripts/error-code-table.test.mjs`.
+- `test/tenancy-generated.e2e-spec.ts` "cross-tenant: B's id and a random uuid get the same (status, code, details)
+  on every tenant :id route" (C13): the status and the whole body, the request id aside, compared deeply.
+- `error-http-status.test.ts` also fails on any `new XException(` other than DomainException (and a listed
+  DomainException subclass): a built-in carries no code and would render INTERNAL at a status off the map.
+- `all-exceptions.filter.test.ts`, web `client.test.ts`, `auth/formErrors.test.tsx`, `offline/sync.test.ts` and
+  `routes/SyncIssues.test.tsx`, `scripts/error-code-table.test.mjs`.
 
 **Consequences.**
 - A test comparing two error answers for sameness compares them without the request id (`withoutRequestId`), since

@@ -29,6 +29,12 @@ describe('useErrorText().forError', () => {
     expect(text).not.toContain(RID.slice(8));
   });
 
+  it('decides INTERNAL on the code, not the text: a code whose own text equals INTERNAL\'s gets no reference', async () => {
+    const i18n = await initI18n();
+    i18n.addResource('en', 'errors', 'TWIN_OF_INTERNAL', i18n.t('errors:INTERNAL'));
+    expect(forError()(new ApiError('TWIN_OF_INTERNAL', 409, undefined, RID))).toBe('Something went wrong. Please try again.');
+  });
+
   it('no reference for a code with its own text, for an error without an id, or for a client-side error', () => {
     expect(forError()(new ApiError('SEAT_LIMIT', 409, undefined, RID))).not.toContain('Reference');
     expect(forError()(new ApiError('INTERNAL', 500))).toBe('Something went wrong. Please try again.');

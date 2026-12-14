@@ -330,14 +330,13 @@ export const apiErrorSchema = z
 
 export type ApiErrorBody = z.infer<typeof apiErrorSchema>;
 
-
 /**
  * M15 (C10, D-127): the HTTP statuses each code is answered with, as the API answers it today. Documentation, not a
  * re-mapping: the offline outbox keys its retry rules on statuses (D-046), so a status only ever changes with a
- * D-entry of its own. The rule new codes follow (D-127): validation is 422 (400 for a body that is not JSON, 415 for one in an
- * unreadable charset or encoding); a
- * business rule is 409 when it is a state or limit conflict, 403 when it is a permission-like rule (back-dating, the
- * edit window, read-only), and 422 when the input is acceptable in shape but refused (imports, a declined payment).
+ * D-entry of its own. The rule new codes follow (D-127): validation is 422 (400 for a body that is not JSON, 415 for
+ * one in an unreadable charset or encoding); a business rule is 409 when it is a state or limit conflict, 403 when it
+ * is a permission-like rule (back-dating, the edit window, read-only), and 422 when the input is acceptable in shape
+ * but refused (imports, a declined payment).
  *
  * An empty list: the code is never a response's top-level code (see its note).
  * `apps/api/src/common/errors/error-http-status.test.ts` scans every throw site in apps/api/src and fails on a
@@ -346,7 +345,7 @@ export type ApiErrorBody = z.infer<typeof apiErrorSchema>;
  * the status column of docs/ERROR-CODES.md.
  */
 export const ERROR_HTTP_STATUS: Record<ErrorCode, readonly number[]> = {
-  /** 415: a body whose charset or content-encoding the parser cannot read (body-parser, through the filter's http-errors branch). */
+  /** 415: a body in a charset or content-encoding the parser cannot read (body-parser, the filter's http-errors branch). */
   VALIDATION_FAILED: [400, 415, 422],
   NOT_FOUND: [404],
   UNAUTHENTICATED: [401],
