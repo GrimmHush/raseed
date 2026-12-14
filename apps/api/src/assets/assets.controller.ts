@@ -1,12 +1,14 @@
-import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import {
   assignAssetSchema,
   createAssetSchema,
+  pageQuerySchema,
   returnAssetSchema,
   Role,
   updateAssetSchema,
   type AssignAssetInput,
   type CreateAssetInput,
+  type PageQuery,
   type ReturnAssetInput,
   type UpdateAssetInput,
 } from '@raseed/shared';
@@ -25,10 +27,11 @@ const idParam = new ZodValidationPipe(z.string().uuid());
 export class AssetsController {
   constructor(private readonly assets: AssetsService) {}
 
+  /** M15 Task 13 (C12, D-129): `?limit=` or `?cursor=` asks for `{ assets, nextCursor }`, newest first; neither, the bare array. */
   @Get()
   @AnyTenantRole()
-  list() {
-    return this.assets.list();
+  list(@Query(new ZodValidationPipe(pageQuerySchema)) query: PageQuery) {
+    return this.assets.list(query);
   }
 
   @Get(':id')

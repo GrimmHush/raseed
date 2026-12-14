@@ -7,6 +7,8 @@ import {
   type ParsedWebhook,
   type PaymentProvider,
   type ProviderPaymentMethod,
+  type ProviderTransaction,
+  type VerifyResult,
 } from './payment-provider';
 
 /** The fake provider's signature header: hex HMAC-SHA256 of the raw body with FAKE_PAYMENT_SECRET. */
@@ -40,6 +42,14 @@ export class FakePaymentProvider implements PaymentProvider {
    * Only the fake needs it: a real provider's webhook carries the channel.
    */
   private readonly methods = new Map<string, ProviderPaymentMethod>();
+  /** M15: what `verifyTransaction` answers per reference (PENDING when unset). Set by tests and by nothing else. */
+  private readonly verifyAnswers = new Map<string, VerifyResult>();
+  /**
+   * M15 (D-124): every paid webhook this process parsed, by reference, as the fake's transaction list. Process memory,
+   * like `methods`: after a restart the reconciliation reads earlier fake payments as RECORDED_NOT_PAID (dev only; the
+   * fake is refused in production).
+   */
+  private readonly paid = new Map<string, ProviderTransaction>();
 
   constructor(
     private readonly secret: string,
@@ -50,6 +60,21 @@ export class FakePaymentProvider implements PaymentProvider {
     this.methods.set(req.reference, req.method);
     if (req.method === 'MPESA') return { kind: 'STK_SENT' };
     return { kind: 'REDIRECT', url: `${this.publicWebUrl.replace(/\/+$/, '')}/billing/fake-checkout?ref=${encodeURIComponent(req.reference)}` };
+  }
+
+  /** M15 (C21): the fake has no real push; a reference is PENDING until a test says otherwise. */
+  async verifyTransaction(reference: string): Promise<VerifyResult> {
+    return this.verifyAnswers.get(reference) ?? { status: 'PENDING', reason: null };
+  }
+
+  /** M15 (D-124): the paid webhooks this process parsed whose paid date is in `[from, to]`. */
+  async listTransactions(from: Date, to: Date): Promise<ProviderTransaction[]> {
+    return [...this.paid.values()].filter((tx) => tx.paidAt !== null && tx.paidAt >= from && tx.paidAt <= to);
+  }
+
+  /** Test hook: what `verifyTransaction` answers for `reference` from now on. */
+  setVerifyAnswer(reference: string, answer: VerifyResult): void {
+    this.verifyAnswers.set(reference, answer);
   }
 
   methodFor(reference: string): ProviderPaymentMethod {
@@ -76,6 +101,10 @@ export class FakePaymentProvider implements PaymentProvider {
     }
     const body = fakeWebhookSchema.safeParse(json);
     if (!body.success) return null;
+    if (body.data.status === 'paid') {
+      const paidAt = new Date(body.data.paidAt);
+      this.paid.set(body.data.reference, { reference: body.data.reference, status: 'SUCCESS', amountKes: body.data.amountKes, currency: body.data.currency, paidAt, reason: null });
+    }
     return {
       eventId: body.data.id,
       reference: body.data.reference,

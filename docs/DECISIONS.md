@@ -7,6 +7,1102 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-132 — Where M15 meets checklists 11 to 14 differently from their wording, on purpose (M15)
+
+**Date:** 2026-12-15
+**Status:** Decided (C6, C16, C19, C25, the audits' recommendations, a Task 5 controller ruling). Written in Task 17,
+docs only. Extended by the M15 final fix wave with the final review's rulings (`Ruling: FR-` lines); the code those
+rulings changed is recorded in the entries each bullet cites.
+
+**Context.** Checklists 11 to 14 ask for some things Raseed does another way, or not yet. The audits (`audit-11.md` to
+`audit-14.md`) recommended recording each one as a decision rather than building it. Without that record, the
+checklist line looks unticked by mistake. Each item below keeps the line's wording in the checklist, with this entry
+cited under it.
+
+**Decision.**
+- **Q6, the cost of a return from site, stays as built (C6, D-019).** A return takes the replayed cost of the issue
+  it names; with no issue named, the current average; onto an empty balance, zero. It stays an owner and client
+  confirmation item. Changing it later is a replay rule, so a different answer needs no data migration.
+- **Trial and grace end at the exact millisecond, not at midnight Nairobi (C16, D-048).** Checklist 13 says a trial
+  "ends at midnight Nairobi time". D-048 counts `TRIAL_DAYS × DAY_MS` from signup instead, and grace the same way.
+  The tests already pin the boundary at ±1 ms on the fake clock. Billing emails use company-zone days only for the
+  once-a-day cap and the grace key (D-125).
+- **A manual payment's evidence is its reference and note (C19, D-053).** `POST /platform/companies/:id/payments`
+  keeps `reference` (1 to 100 characters) and `note` (up to 500). No bank slip is uploaded; the slip stays outside
+  the app. An upload would bring in checklist 10's upload rules for one document.
+- **Import dates are day first, with a warning, and the user is not asked (C25, D-040).** `parseImportDate` reads
+  day first and refuses anything ambiguous or invalid. A Date-typed cell whose day is 12 or less gets
+  `DATE_MAY_BE_SWAPPED`, a warning that shows both readings. No upload asks for the file's date order.
+- **Transactions run at READ COMMITTED with explicit row locks in a fixed order.** No route sets an
+  `isolationLevel`. Correctness comes from `ValuationService.lockLedgers` (items sorted by id), the transfer and edit
+  request row locks, the import job and advisory locks, and `EntitlementsService.lockCompany` (D-114). SERIALIZABLE is
+  not used, so there are no serialization failures to retry. A deadlock (`40P01`) is retried once only on the payment
+  webhook (D-052). Anywhere else it is a 500 and the client's retry repeats the request. A one-retry on keyed routes
+  is deferred to the M15 close-out's list.
+- **The payment webhook is processed inline, not in a job queue (D-052).** `PaymentWebhookService.handle` applies the
+  payment in the request. Paystack retries for 72 hours, and the event-id idempotency (D-052 A1) makes each retry
+  safe, so a queue adds nothing at this scale. The daily Paystack reconciliation (D-124) catches a payment whose
+  webhook never applied.
+- **Subscription status is resolved lazily, and the billing sweep calls the resolver (D-048, D-125).**
+  `SubscriptionService.current()` still decides the status at the next request, by the server clock, with a
+  compare-and-set write. No job exists only for transitions. Since M15 the `billing-sweep` job calls `current()` for
+  every company on each cron run (every 6 hours), so a company nobody opens is also written through and gets its
+  emails.
+- **Header matching is the template version check.** The reader matches columns by label or key (`matchHeader`,
+  D-040). A file whose required columns changed is `IMPORT_TEMPLATE_MISMATCH { missing }`; one with only added
+  columns still reads. No version number is written into the template. A version (and `TEMPLATE_OUTDATED`) is
+  deferred, to be added when a column keeps its name but changes its meaning.
+- **Imports are parsed in the request, with no progress bar (D-039, D-043).** A 2,100-row upload takes about 0.8 s
+  and its commit about 5 s, inside the 60 s and 120 s transaction budgets. A background parse is revisited with the
+  export job queue below.
+- **Exports stay synchronous (D-111, C26).** Every export is rendered in the request, under the 5,000-row cap, the
+  20 s render budget, one PDF slot per company and the `export` throttle bucket. `transfers()` and `returns()` count
+  before reading (D-130). Async exports with a notification are revisited before a tenant passes about 3,000 items.
+  Because no export is a link, "signed, short-lived download links" does not apply: each file is an authenticated GET
+  with `Cache-Control: no-store` (D-031, D-033).
+- **An imported category renamed by hand is not protected by an undo (Task 5 ruling).** An undo refuses an
+  item, asset or plan line edited since the commit (`ITEM_EDITED`, `ASSET_EDITED`, `PLAN_LINE_EDITED`, D-121), but
+  there is no `CATEGORY_EDITED`. A category the import created that no item uses any more is deleted, even if it was
+  renamed. An empty category holds no work beyond its name.
+
+**Final review rulings (M15 fix wave).** Each is marked **owner item**, **M16**, or **fixed** (with where).
+- **Quote and notice windows are counted in 24-hour days from the moment, not in company calendar days (owner
+  item).** `honourUntil` is 7×24 h after the quote (`QUOTE_HONOUR_MS`, D-117), and a price rise starts for a noticed
+  company no earlier than 30×24 h after its notice was sent (`PRICE_NOTICE_MS`). A quote made at 15:00 Nairobi lapses
+  at 15:00 a week later, not at that day's midnight; a notice sent at 06:00 UTC on 1 March holds the rise off until
+  06:00 UTC on 31 March (09:00 in Nairobi), not at midnight.
+  The owner is to confirm. Moving either to company midnight is a pricing change, not a migration.
+- **Migrations run in a UTC session (fixed, D-119).** The probe on a scratch database whose default zone was
+  Pacific/Kiritimati showed Prisma Migrate applying `options=-c TimeZone=UTC` from the URL (and ignoring `PGTZ`).
+  `db:release` now runs `migrate-release.js`, which pins the option on `MIGRATION_DATABASE_URL` before
+  `prisma migrate deploy`. Checking production's `SHOW TimeZone` through psql stays an owner check, no longer a
+  blocking release step.
+- **The fourth append-only trigger rule is deferred (M16).** A rule that `pricePending` may go true→false only with a
+  `unitPrice` needs a migration. `MovementsService.setPrice`, the only writer, always writes both together, so the gap
+  is defence in depth. Bundle it with the next migration.
+- **A PDF whose render fails after the commit keeps its audit row (decided, D-130).** A row with no file is
+  preferred to a file with no row; the export count may over-count by the failed renders.
+- **An index on `movements.reversedById` is deferred (M16).** It needs a migration (final review, Task 4 minor).
+- **The heartbeat tail past 50 items is deferred (M16, FR-M4).**
+- **Fixed in the wave:** the price-notice cohort (FR-I1, D-117); no email provider leaves exempt notices unstamped
+  (FR-I2, D-125); one retry of a refused send (FR-M3, D-125); an edit of a plan line an undo deleted is 404 (FR-M2);
+  the backup job order and the hour read before the dump (FR-M6, D-122); the web reads error bodies leniently (FR-M5,
+  D-127).
+
+**Consequences.**
+- Checklists 11 to 14 tick these lines "amended" or leave them open, citing this entry. The owner can reverse any of
+  them, and each would be a task, not a data migration. A midnight-Nairobi trial end, for example, would change how
+  `trialEndsAt` is computed for new signups only.
+- Owner items stay open: Q6 (C6), whether a bank slip should be kept in the app (C19), the 24-hour-day windows, and
+  production's `SHOW TimeZone`.
+- Deferred to later work (the M15 close-out lists them): the `40P01` retry on keyed routes, a template version, a
+  background parse and async exports; for M16, the fourth trigger rule, the `reversedById` index and the heartbeat
+  tail.
+
+---
+
+## D-131 — The item card as a workbook, the invoice as a PDF, and `docs/reports.md` (M15)
+
+**Date:** 2026-12-15
+**Status:** Decided (C20 document, C28, P-b). Built on `m15-checklists-11-14` (Task 16). Audit-14 "Every report
+exportable", T-14e, T-14h; audit-13 task 5.
+
+**Context.** Every report exported to PDF and Excel, but the item card only to PDF. A company could not download an
+invoice: the Billing page listed them, and the C20 receipt email (D-125) pointed there. No document said what each
+report computes, and nothing checked that the reports agree with the item card.
+
+**Decision.**
+- **Item card workbook (C28).** `GET /items/:itemId/card.xlsx`, with the same decorators as `card.pdf`
+  (`@AnyTenantRole()`, `@SubscriptionExport()`, the `export` throttle bucket). It renders the same
+  `ItemCardService.printable` through `renderExcel`, which now takes a `PrintableReport`. So the workbook has the
+  card's scope, 403s, row cap and figures. The closing balance row carries `totalLabel` ("Closing balance"), and the
+  item line (`subtitle`: code, name, unit) goes below the data, so row 1 stays the column labels. Filename by
+  `exportFileName`, `.xlsx`; one `ITEM_CARD_EXPORTED` row with `format: 'xlsx'` (O7, D-130). The web's item card
+  has an Excel button beside the PDF one.
+- **Invoice PDF (C20, P-b).** `GET /billing/invoices/:id.pdf`, declared before `invoices/:id`: MANAGEMENT only (the
+  class's `@Roles`), `export` throttle bucket. It is not `@SubscriptionExport()`: a READ_ONLY or CANCELLED company
+  downloads its invoices, because it needs them to pay and to account for what it paid (P-b). `@AllowWhenReadOnly()`
+  records the choice; on a GET without `@SubscriptionExport()` the route classifies as `read`. The read-only
+  inventory test lists it as the one file route that is not `export`. `invoiceReport(invoice, company, payment,
+  locale)` (`reports/pdf/invoice.view.ts`) prints one "detail, value" row per fact:
+  - the number (`formatInvoiceNumber`), what it is for, and the day it was issued;
+  - the period. For a PAID SUBSCRIPTION it is the period the payment applied, from the `SUBSCRIPTION_RENEWED` row
+    whose `after.invoiceId` is this invoice; payment recomputes the start (D-050), so the quote can be wrong.
+    Otherwise it is the period `effect` quoted, labelled "(quoted)". An upgrade or an add-on quotes only an end
+    ("until ..."). A kind with no period, or a malformed `effect`, prints none and never fails;
+  - the amount in the web's `billing:kes` wording: `KES 10,000` in English, `10,000 شلن كيني` in Arabic (the figure
+    isolated left to right; final-review T16 minor, wording pending the native-speaker review). The header's currency
+    line says KES, whatever currency the company keeps its stock in (`PrintableReport.currency`);
+  - the status, and for a paid invoice the payment's method, provider reference and day. The payment is the one the
+    `INVOICE_PAID` row names, since an invoice can also carry short, unapplied payments.
+
+  The company's name and "Generated by" are the template's header (`PdfRenderer.prepare`, the per-company PDF slot).
+  In Arabic, a day inside the period sentence is isolated left to right (U+2066 ... U+2069). Another company's id is
+  `404 NOT_FOUND`, the same answer as a random uuid. Each download writes one `INVOICE_DOWNLOADED` row (entity
+  `Invoice`, `after { invoiceId, number }`), registered like Task 15's actions: in `report-labels.ts` (en and ar),
+  both `settings.json` files and the audit screen's filter. A READ_ONLY company's download is audited too.
+  Filename `invoice-INV-000123_<company-day>.pdf`. The Billing page has a PDF button on every invoice row, the rows
+  "Load more" brings in included, and the button is not gated on writing.
+- **`docs/reports.md` (C28, T-14h).** One section per `ReportId` covering inputs, filters, roles (from
+  `REPORT_ROLES`), formula, sort, totals, the provisional rule, the cap and the decisions. `reports-doc.test.ts`
+  fails when a `ReportId` has no heading, a section's roles differ from `REPORT_ROLES`, or a field is missing.
+- **Reports agree with the item card (T-14e).** `reports.e2e-spec.ts` checks that stock on hand, valuation, movers and
+  consumption equal `GET /items/:id/card` for the same scope. It covers two items in two projects and the
+  consolidated view, with a received transfer, a voided issue and a return from site. This is the audit's spot check.
+
+**Consequences.**
+- An invoice PDF's audit row commits before Chromium renders, as for report PDFs (D-130). A failed render leaves an
+  `INVOICE_DOWNLOADED` row for a file that was never delivered.
+- The en and ar invoice samples (`pnpm --filter @raseed/api reports:samples`, `out/reports-samples/{ar,en}/invoice.pdf`)
+  still need a native Arabic speaker's read before release. The close-out lists them.
+- Not built: an invoice for VAT or eTIMS (Q8). The document is not a tax invoice and says nothing about tax.
+
+## D-130 — Export trail, "Generated by" on PDFs, project filenames, and the row cap before reading (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (O7, C26, C27). Built on `m15-checklists-11-14` (Task 15). Audit-14 headlines 3 to 5, T-14d.
+
+**Context.** No tenant download was audited: a report PDF or workbook, the item card or an import issue report could
+take company data out of the system without a trace (only the platform's cancellation export was, `EXPORT_FULFILLED`).
+A printed PDF did not say who printed it. Filenames carried neither project nor company
+(`stock-on-hand-2026-12-07.xlsx`). `transfers()` and `returns()` read every row of the period before the 5,000-row
+cap (D-030) refused it, so a long period on a large tenant loaded everything only to answer REPORT_TOO_LARGE.
+
+**Decision.**
+- **Export trail (O7).** Three tenant audit actions, written with `AuditService.record` inside the request
+  transaction, after the data is read (so a 403, a 404 or REPORT_TOO_LARGE writes nothing) and before the render:
+  - `REPORT_EXPORTED`, entity `Report`, entityId the report id, `after { reportId, format: 'pdf'|'xlsx', filters:
+    { from, to, projectId }, rows }`. The filters are the resolved ones the report ran with (`ReportResult.filters`,
+    so a company-wide report records `projectId: null` whatever was asked), `rows` the result's row count
+    (`ReportsController`).
+  - `ITEM_CARD_EXPORTED`, entity `Item`, `after { itemId, format, filters: { from, to, projectId } }`
+    (`ItemCardController`). Task 16's `card.xlsx` reuses it with `format: 'xlsx'`.
+  - `IMPORT_ISSUES_EXPORTED`, entity `ImportJob`, `after { jobId, kind }`, written in `ImportsService.issueReport`
+    once the job is found and before the workbook is written. The blank import template holds no company data and is
+    not audited.
+
+  The labels are in `report-labels.ts` and the web's `settings.json` (en and ar, kept equal by
+  `report-labels.test.ts`), and the three actions are in the audit screen's action filter. The JSON report and card
+  routes are reads and stay unaudited. Volume is bounded by the `export` throttle bucket.
+- **"Generated by" (O7).** The PDF header's generation stamp now reads "Generated by <name>, <date>" (Arabic
+  "أنشئ بواسطة <name>، <date>"), with the date in the company zone. It replaces the old "Generated: <date>" part, so
+  the date prints once. `PdfRenderer.prepare` reads the caller's `users.name` (`requireUserId()`) with the company,
+  inside the request transaction. The name is escaped and isolated in `<bdi>` like any user text. Excel workbooks are
+  unchanged.
+- **Filenames (C27).** `exportFileName(base, projectName, projectId, day, ext)` in `pdf.renderer.ts` gives
+  `<base>_<project>_<day>.<ext>`, or `<base>_<day>.<ext>` when the export has no project (consolidated or
+  company-wide). The project part is `asciiPart` of the name. A name with no ASCII letter or digit (an Arabic name)
+  falls back to the first 8 characters of the project id. Report and item-card PDFs and workbooks use it:
+  `stock-on-hand_Site-A_2026-12-07.xlsx`, `item-card-CEM-01_Site-A_2026-12-07.pdf`. The separator between parts
+  becomes `_` everywhere, so the old `<report>-<day>` names change. The web saves under the server's filename. The
+  header stays ASCII-only (D-033); no `filename*` is added. The import issue report keeps
+  `import-issues-<kind>-<day>.xlsx`.
+- **Row cap before reading (C26).** `transfers()` counts the transfers and their lines with the report's own filter
+  (its rows are each line plus one subtotal per transfer). `returns()` counts its movements. Each refuses
+  REPORT_TOO_LARGE `{ count, limit }` before `findMany` runs, with the same count the built report would have had,
+  as the audit log already did. The 5,000-row synchronous cap itself stays for v1 (D-030, D-111). Async exports are
+  revisited before a tenant passes about 3,000 items.
+
+**Consequences.**
+- A PDF's audit row commits before Chromium renders (D-033 renders after the commit). A render that then fails with
+  503 EXPORT_FAILED leaves a REPORT_EXPORTED or ITEM_CARD_EXPORTED row for a file the user never received. The row
+  records that the data was requested and read, not that a file was delivered. A workbook renders inside the
+  transaction, so a failed workbook rolls its row back.
+- Every export now writes one row, so the audit log, and the AUDIT_LOG report counted against its cap, grow with
+  downloads.
+- **Residual (checklist 10, formula injection):** exported string cells are written as strings and read back
+  unchanged (M14-l). A cell whose text starts with `=`, `+`, `-` or `@` becomes a formula if a user edits it in Excel
+  and presses Enter. This is accepted: no `'` prefix is added, so a round trip through the import keeps the value
+  exact. The import refuses formulas (`FORMULA_NOT_ALLOWED`, D-040).
+
+## D-129 — Shared response schemas, and opt-in keyset pages for companies, assets and invoices (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (C8 responses, C12, A2). Built on `m15-checklists-11-14` (Task 13). Audit-12 T-12f, T-12h.
+
+**Context.** C8 rules out OpenAPI and a `/v1`, so the only contract between the API and its clients was the request
+schemas in `@raseed/shared`; every response type was written out by hand in the web's `queries.ts`, and nothing
+noticed when the two drifted. Three lists had no paging at all and grow without bound: `GET /platform/companies`
+(every tenant), `GET /assets` and `GET /billing/invoices`. Old web builds and the offline cache read those answers as
+they are today, so paging could not change them (A2).
+
+**Decision.**
+- **Strict response schemas** in `packages/shared/src/schemas/responses.ts`: `itemSchema`, `itemDetailSchema`,
+  `itemPageSchema`, `itemCardResponseSchema` (with `cardRowSchema` and `stockBalanceSchema`), `projectSchema` and
+  `projectListSchema`, `userSchema`, `userListSchema`, `createdUserSchema`, `userChangeSchema`, `transferViewSchema`,
+  `assetSchema`, and the page schemas below. `version` (D-128) is required where the endpoint returns it. The
+  MANAGEMENT-only user keys (D-109, D-110) are optional, because they are absent for other readers. A movement `type`
+  is a plain string, so a newer API's type does not fail an older client's parse. Each schema `.parse`s its endpoint's
+  body in the existing e2e (catalog, item-card, projects, users, transfers), under each role whose body differs.
+- **The web's response types are `z.infer` of them** (`Item`, `Project`, `User`, `CardRow`, `ItemCard`,
+  `TransferView`, `Asset`, `ItemDetail` and the rest; `GET /stock/balance` has its own `stockBalanceLookupSchema`, the
+  card balance plus `inTransitQty`), and the create bodies are `SchemaInput<typeof create…Schema>`, a re-export
+  of `z.input` so the web needs no zod dependency of its own. The offline cache's placeholder item and project carry
+  `version: 0`: no entry screen saves them, and a save that sent it would be refused STALE_WRITE, never applied.
+- **Opt-in paging** (`pageQuerySchema`): `limit` 1 to 100 and an opaque `cursor`, both optional with no default.
+  When either is sent, the answer is `{ <list key>, nextCursor }` (default size 50 when only `cursor` is sent, and
+  `nextCursor` null on the last page). When neither is sent, the answer is today's, byte for byte: the same body, no
+  `nextCursor` key, the same order. Each list pages in its unpaged order. `limit` 101, 0 or not a number is 422
+  VALIDATION_FAILED from the pipe. A malformed or forged cursor is 422 VALIDATION_FAILED on `cursor` from the decoder,
+  never a 500, and no new error code is added. The decoders bound what reaches the query (fix round 1): an `(at, id)`
+  instant must be its own ISO form in years 2000 to 9999 (a year such as +275760 parses in JavaScript but not in
+  Prisma or Postgres); an invoice number must be at most 2,147,483,647 (the INT4 column); an asset name must be at
+  most 120 characters with no NUL or lone surrogate. The cursor itself may be up to 2,048 characters, room for a
+  120-character Arabic name.
+  The query is not strict: these routes ignored unknown keys before and still do.
+  - **Companies:** `{ companies, nextCursor }` in today's order, `(createdAt DESC, id ASC)`, keyed on `(createdAt,
+    id)`. Still cross-tenant call 4 of 24 (`PlatformDirectoryService.listCompanies` gains a `page` option; no new call
+    site), and the open invoice totals are read for the page's companies only.
+  - **Invoices:** `{ invoices, nextCursor }` in today's order, `number DESC`, keyed on the company-scoped unique
+    `number` (index `(companyId, number)` already exists). Inside the request's tenant transaction, so RLS scopes it.
+  - **Assets:** today's unpaged answer is a bare array with no key, so the paged answer names it: `{ assets,
+    nextCursor }`. A page is in the unpaged order, `(name, id)` ascending, keyed on `(name, id)` as the item list is,
+    so the screen stays A to Z (controller ruling, fix round 1: newest first was meant for platform companies only).
+    The scope is the same as the unpaged list's (O4, D-107): a STOREKEEPER or ACCOUNTANT pages through their project's
+    assets with the scoped figures. Inside RLS. `register()` (the ASSETS report) stays unpaged. The web reads a bare
+    array (an API from before paging) as one last page.
+- **The web lists send `limit=50`** and show "Load more" (en and ar): the platform Companies screen, Assets and the
+  Billing invoices card.
+
+**Consequences.**
+- A key the API adds, drops or renames on these resources now fails an e2e parse rather than a screen.
+- Billing's return-from-provider step looks for the returned invoice among the invoices loaded (now the 50 newest),
+  then among the summary's open invoices, then reads it on its own (`GET /billing/invoices/:id`), so an older invoice
+  still reopens the pay panel.
+- No migration. `assets` has no index for its page order and `companies` none on `createdAt`, so a page sorts the
+  company's assets (or every company) in memory. This is cheap at today's sizes; if either grows large, add
+  `(companyId, name, id)` on assets and `(createdAt, id)` on companies. Invoices use the existing `(companyId, number)`.
+- The web test stub (`stubApi`) now falls back to matching a path without its query, so a stub keyed `/assets`
+  answers `/assets?limit=50`. `callsTo` still matches exactly; `callsToPath` ignores the query.
+
+## D-128 — Stale saves: an edit version on five tables; users and assets stay last-write-wins (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (owner ruling O8; plan ruling P-f; addition A2). Built on `m15-checklists-11-14` (Task 12).
+Audit-12 T-12d.
+
+**Context.** Two people editing the same item, category, company settings, project settings or per-project item
+minimum each saved over the other without knowing: the last save won and the first person's change vanished. The
+audit proposed comparing `updatedAt`, but other writes move that stamp: an invoice takes its number from the company
+row (`nextInvoiceNumber`), and an extra-seat purchase writes the project row. Either would have made an open settings
+form refuse to save for a reason the user had nothing to do with. `project_item_settings` has no `updatedAt` at all.
+
+**Decision.**
+- **A dedicated `"version" integer NOT NULL DEFAULT 0`** on `items`, `categories`, `companies`, `projects` and
+  `project_item_settings` (migration `20261215170000_m15_edit_versions`). The other four tables' table-level UPDATE
+  grant covers it; `project_item_settings` gains `GRANT UPDATE ("version")` beside `("minQty")`. Overrides that already
+  existed get version 1 (the column is added with default 1, then the default drops to 0), so a row that exists is
+  always at least 1 and never looks like an absent one.
+- **The covered saves** are PATCH `/catalog/items/:id`, PATCH `/catalog/categories/:id`, PATCH `/company`, PATCH
+  `/projects/:id` and PUT `/items/:itemId/project-settings`. Each takes an optional `version` (`z.number().int().min(0)`,
+  capped at the integer column's maximum so a huge number is a 422, not a database error). Their responses, and the
+  reads they are loaded from (the item, the item list, the category list, GET `/company`, GET `/projects`, the
+  per-project minimum list), carry `version`.
+- **How a save is written.** `updateMany({ where: { id, version: <sent> }, data: { ...changes, version: { increment: 1
+  } } })`: the database decides, under the row lock the UPDATE takes, whether the row still has the version the client
+  loaded. A count of 0 is **409 `STALE_WRITE`** with `details: { current: <the row as the route answers it> }`, and
+  nothing is written or audited. A save without `version` (a cached PWA, A2) is written as before and still bumps the
+  version, so a newer client's copy goes stale; no `CLIENT_LEVEL` bump. `version` is a precondition, never a value:
+  it is not written from the input, not audited, and not a field the STORES_MANAGER-only project check counts.
+- **A save that changes nothing** writes nothing, as before (no bump; import undo reads `updatedAt <> createdAt` as
+  "edited"), but from an outdated copy it is still refused, as the same save would be had it changed a field. PATCH
+  `/company` always writes, so it always bumps.
+- **Per-project minimums.** An absent override is version 0; the insert writes 1, an update bumps it, and a clear
+  deletes the row (version 0 again). A save naming a version other than 0 for an absent override, or a clear naming
+  an outdated one, is refused the same way. The insert is `INSERT ... ON CONFLICT DO NOTHING` (`createMany` with
+  `skipDuplicates`): an insert racing another for the same override waits for it and then skips, and the skip is
+  answered 409 `STALE_WRITE` with the row the other wrote, with or without a version. Catching the unique violation
+  instead would leave the request's transaction aborted, so the 409's row could not be read.
+- **Only these saves bump the version.** No trigger. Invoice numbering, the extra-seat payment effect and the platform
+  admin's country edit write these rows without touching it, so none of them makes an open form stale. Import undo's
+  "deactivate the imported items" does bump it: it changes the items as a save would, and an item form opened before
+  the undo would otherwise save `active: true` over it.
+- **The web** sends the loaded version from the item form, company settings, the project settings toggles and each row
+  of the per-project minimum table. On `STALE_WRITE` it shows "Someone changed this since you opened it" with a Reload
+  action that reads the row again (the minimum table reloads only that row and leaves other rows' typed input alone).
+  Categories have no web edit today; the API covers them. None of these saves can be queued offline (the outbox holds
+  movements and transfer receipts only), so a 409 is always an answer on an open form, never a sync issue.
+- **Users and assets stay last-write-wins** (O8): no version, no stale check. Their edits are rare, made by MANAGEMENT
+  or the stores manager alone, and a lost edit there is visible and cheap to redo; this is revisited if a client
+  reports one.
+
+**Consequences.**
+- Deleting and re-creating a per-project minimum starts its version again at 0 then 1, so a copy loaded at version 1
+  before a clear and a re-set saves over the re-set (an A-B-A the deleted row cannot remember). Accepted: keeping a
+  cleared override as a row would change what import undo reads as the item being in use.
+- A STALE_WRITE carries the whole current row; the web does not use it yet (Reload reads again), but a later client
+  can show the other person's values without a round trip.
+
+## D-127 — One error contract: a shared strict error schema with a request id, a written status rule, no existence oracle (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (controller rulings C8, C9, C10, C13). Built on `m15-checklists-11-14` (Task 11). Audit-12
+T-12a, T-12b, T-12e.
+
+**Context.** Error bodies were `{ code, details? }` by convention only: nothing checked the shape, a user reporting an
+"Something went wrong" had nothing to quote, the HTTP status of each code was decided site by site and written down
+nowhere, and the tenancy suite accepted "403 or 404" for another company's row, which would not notice a service that
+answers 403 for a row that exists elsewhere and 404 for one that does not (an existence oracle).
+
+**Decision.**
+- **C8 — no OpenAPI and no `/v1` prefix** until an outside integration is committed (audit-12 owner item 2). What a
+  spec would be built from is kept current instead: the route inventory, the shared request schemas, and now the shared
+  error schema.
+- **The error body is `apiErrorSchema`** (`packages/shared/src/errors.ts`): `{ code: <an ERROR_CODES value>, details?:
+  record, requestId: string }`, strict. `AllExceptionsFilter` writes only that type. `details` stays free-form per code
+  (VALIDATION_FAILED's `fields: [{ path, code }]`, CUSTOM_FIELD_INVALID's `fields: [{ key, reason }]`, unchanged).
+- **C9 — `requestId`** is the id `RequestIdMiddleware`'s rule gave the request (an inbound `x-request-id` only when it
+  is a well-formed UUID, else a fresh one), the same value as the `x-request-id` response header, and nothing else.
+  The assignment moved to the first layer of `configureApp` (`assignRequestId`), so a body parser's refusal (a body
+  that is not JSON, past its limit, aborted) carries an id too; the Nest middleware keeps any id already set. The web
+  keeps it on `ApiError.requestId` (the body's, else the header's), shows the first 8 characters after INTERNAL's text
+  ("Reference: 3f2a9c1e", the id isolated in Arabic), and reports an INTERNAL answer once, at `apiFetch`, with
+  `reportError(err, { requestId })` (a gateway 502/503/504 is not reported: it is the same doubt as being offline).
+  The sync engine keeps the id on its last error and on an entry it sets aside (`details.lastError.requestId`,
+  optional: an issue stored before M15 has none), and the sync issues screen shows the same reference after
+  INTERNAL's text. Additive: no `CLIENT_LEVEL` bump.
+- **C10 — the status rule, written down, nothing re-mapped.** Validation is 422 (400 for a body that is not JSON,
+  415 for one in a charset or content-encoding the parser cannot read). A business rule is 409 when it is a state or
+  limit conflict, 403 when it is a permission-like rule (back-dating, the edit window, read-only), and 422 when the
+  input is acceptable in shape but refused (imports, a declined payment). Existing codes keep the statuses they have,
+  even where the rule would choose otherwise: the offline outbox's batch-halving and session rules key on statuses
+  (D-046), and moving a code changes no screen.
+  `ERROR_HTTP_STATUS: Record<ErrorCode, readonly number[]>` records each code's actual statuses (an empty list for
+  a code that is never a response's top-level code: SYNC_UNKNOWN_TYPE, a per-command result; SYNC_STUCK, client-side;
+  CONTACT_REQUIRED and EMAIL_REQUIRED, zod messages; TRANSFER_SAME_PROJECT, refused by the schema as
+  VALIDATION_FAILED). `docs/ERROR-CODES.md` gains a generated Status column. A new code adds its line (the Record
+  type refuses a missing one).
+- **Found while building it:** body-parser answers an unreadable charset or `Content-Encoding` 415, which the filter
+  renders VALIDATION_FAILED (its http-errors branch keeps the status). The e2e contract flagged it once probed; it is
+  recorded as `VALIDATION_FAILED: [400, 415, 422]`, not re-mapped (`http-security.e2e-spec.ts` pins it).
+- **C13 — no existence oracle.** For every tenant route whose path names a row, another company's id and a uuid
+  nobody holds must get the same `(status, code, details)`.
+- **The web reads error bodies leniently (FR-M5, final review).** `apps/web/src/api/client.ts` `apiFetch` does not
+  parse with `apiErrorSchema`: it reads `code`, `details` and `requestId` when present and falls back otherwise, and
+  `StaleWriteAlert` keys only on `code`. That is deliberate: an installed PWA can meet an older or newer API, and a
+  strict parse would turn a harmless added field into an error. The strict schema binds the API (the filter and the
+  e2e contract); in the web it holds only in the sense that nothing depends on a shape the schema forbids.
+
+**Tests.**
+- `apps/api/src/common/errors/error-http-status.test.ts` reads every DomainException throw site in `apps/api/src`
+  (literal sites, the helpers, ternaries, subclasses, two listed wrappers) and fails on a pair missing from the map,
+  or on a site it cannot read; and checks the filter's own status-to-code table.
+- The e2e error contract: `createTestApp` installs a first layer (`test/helpers/error-contract.ts`) that checks
+  every response with status 400 or more: written with `res.json`, `apiErrorSchema`-valid, `requestId` equal to the
+  `x-request-id` header, and a status the map lists for its code. `test/setup-error-contract.ts`
+  (`setupFilesAfterEnv`: `afterAll` does not exist in a `setupFiles` file) fails the file on any breach. So every e2e
+  file is a contract test. Allowlisted: `/health/ready` (the readiness probe's own body).
+- `test/tenancy-generated.e2e-spec.ts` "cross-tenant: B's id and a random uuid get the same (status, code, details)
+  on every tenant :id route" (C13): the status and the whole body, the request id aside, compared deeply.
+- `error-http-status.test.ts` also fails on any `new XException(` other than DomainException (and a listed
+  DomainException subclass): a built-in carries no code and would render INTERNAL at a status off the map.
+- `all-exceptions.filter.test.ts`, web `client.test.ts`, `auth/formErrors.test.tsx`, `offline/sync.test.ts` and
+  `routes/SyncIssues.test.tsx`, `scripts/error-code-table.test.mjs`.
+
+**Consequences.**
+- A test comparing two error answers for sameness compares them without the request id (`withoutRequestId`), since
+  that differs per request by design.
+- M15 Task 12's `STALE_WRITE` (409) adds its `ERROR_HTTP_STATUS` line at the end of the map.
+- A status the API answers that the map does not list fails the e2e file that caused it; the fix is a D-entry and a
+  map line, never a silent re-map.
+
+---
+
+## D-126 — Transfer dispatch is idempotent: an optional clientCommandId through the sync command ledger (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (controller ruling C11; advisor addition A2; coordinator ruling: one migration). Built on
+`m15-checklists-11-14` (Task 10). Audit-11 task 5; audit-12 T-12c.
+
+**Context.** `POST /transfers` had no idempotency key: a dispatch whose answer was lost and was sent again made a
+second transfer and a second set of TRANSFER_OUT rows. Receipt, and the six movement endpoints, already took a
+`clientCommandId` through `SyncCommandLedger` (D-044).
+
+**Decision.**
+- `dispatchTransferSchema` gains an optional `clientCommandId` (uuid). `TransfersController.dispatch` mirrors
+  `receive`: `ledger.online(clientCommandId, 'TRANSFER_DISPATCH', () => transfers.dispatch(input), (id) =>
+  transfers.detail(id))`. A replay answers 200 with the transfer re-read (the shape of the first 201); the id used by
+  another user or for another type (a RECEIPT) is 409 `SYNC_ID_CONFLICT`. Absent id: today's behaviour (A2, no
+  `CLIENT_LEVEL` bump).
+- The ledger's type widens to `LedgerCommandType = SyncCommandTypeValue | 'TRANSFER_DISPATCH'`. `SyncCommandType` and
+  `syncCommandTypeSchema` are unchanged, so `SyncService.handlers` needs no handler and `POST /sync/commands` still
+  refuses the type (REJECTED `SYNC_UNKNOWN_TYPE`). Dispatch is online-only; queueing it offline is a checklist 07 question.
+- **One migration**, `20261215160000_m15_sync_type_dispatch`: the audit assumed `sync_commands.type` (VarChar(32)) needed
+  none, but m5 added the CHECK `sync_commands_type_known`, which refused the new value. The migration drops and
+  re-adds it under the same name with 'TRANSFER_DISPATCH' added; the m5 migration is not edited. A test proves the new
+  value is accepted and an unknown one is still refused (23514, by constraint name).
+- **Web.** `TransferNew` sends one uuid per submit and reuses it on a retry of the same form (as `MovementEntry`);
+  any edit drops it, because an edited form is a different transfer.
+
+**Consequences.** A dispatch can be retried safely. A cached PWA without the field keeps working. A rollback of the
+migration (re-adding the older CHECK) fails while any `sync_commands` row of type TRANSFER_DISPATCH exists; delete
+those rows first. A first attempt that fails (a 409, a rollback) leaves no ledger row, so a retry under the same id
+applies fresh (`transfers.e2e-spec.ts`, final review T10).
+
+---
+
+## D-125 — Billing emails: a reserved sent-log, one capped reminder a company a day, price notices and receipts exempt (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (owner rulings O4, O6; controller ruling C20; advisor additions A1, A4; plan rulings P-a, P-c, P-g).
+Built on `m15-checklists-11-14` (Task 9). Audit-13 task 4.
+
+**Context.** Billing reminders were in-app only (the `SubscriptionBanner`, D-054): `email/templates.ts` had no billing
+template and nothing sent one (audit-13 "Reminders ... in the user's language: PARTIAL"). The 30-day price notice A4
+counts from (`billing_notices.sentAt`, D-117) had no writer, so a rise could never reach an existing company. A
+company nobody opens stayed stored TRIALING or ACTIVE (D-048), harmless for enforcement but wrong for dunning.
+
+**Decision.**
+- **Sweep.** `jobs/billing-sweep.ts:BillingSweepJob`, `billing-sweep` on the job route (D-122), called by the backup
+  cron every run (6-hourly). Per company, in its tenant transaction: `SubscriptionService.current()` (writes the status
+  through: GRACE and READ_ONLY now happen on time for an unopened company), then it reserves and never sends:
+  - at most one **capped** reminder, highest priority first (`READ_ONLY > GRACE_DAY > RENEWAL_DUE_1 > TRIAL_ENDING >
+    RENEWAL_DUE_7`; the effective status makes at most one due): `dueReminders` — TRIAL_ENDING while `0 < trialEndsAt −
+    now ≤ 2 d` (key `trialEndsAt`); RENEWAL_DUE_7 while `1 d < periodEndsAt − now ≤ 7 d` and RENEWAL_DUE_1 while
+    `0 < … ≤ 1 d` (key `periodEndsAt`); GRACE_DAY each company-zone day of grace (key the day); READ_ONLY for 3 days
+    after it was entered (key the instant: `graceEndsAt`, or `trialEndsAt` for a trial that ran out, whose READ_ONLY
+    has no grace end — an interpretation of the brief's "key `graceEndsAt`"). `capDay` = the company-zone day; the
+    partial unique index `billing_notices_one_capped_a_day` allows one per company per day, so a later run that day
+    reserves nothing. CANCELLED: none;
+  - a **PRICE_CHANGE** per row `priceRowsToNotice` returns (key and `planPriceId` = the `plan_prices` id, `capDay` null):
+    a row of the company's plan that would RAISE this company's price, judged as `resolvePriceDetailed` does —
+    against what the company would pay at the row's date without it (the older rows, with the notices actually sent),
+    never the plan's previous row — so 10k → 12k (unsent) → 11k notices the 11k row too. Only for a company created
+    before the row, never twice, and not when it is superseded (fix round 1 ruling): a row is skipped when a later row
+    takes effect at or before `max(row.effectiveFrom, now + 30 d)`, the earliest a notice sent now could let it reach
+    the company, so it would never price a charge (a past unsent 12k with an 11k dated under 30 days ahead: only the 11k
+    is noticed). The rows are every row with `effectiveFrom > now`, plus the plan's current row when only a missing
+    notice keeps it from the company (a sweep down past a rise's date: without it the rise would never apply). Not for
+    a CANCELLED company. "Sent" is read by one function, `plan-prices.service.ts:sentPriceNotices`, which the resolver
+    (`companyPricesAt`) uses too;
+  - and picks up the exempt notices reserved over 1 h ago (`NOTICE_RETRY_MS`) and unsent that are still true (fix
+    round 1): a price notice only while its row still needs one on the company's current plan (not after a plan change,
+    a cancellation, a superseding row, or the row's deletion by owner SQL, which nulls `planPriceId`); a receipt only
+    while its payment exists. A reserved notice that cannot be built at send time is left unsent with one warning line,
+    and the retry filter never selects it again.
+- **Reserve → commit → send → stamp.** `billing/billing-notices.service.ts:BillingNoticesService.reserve` is
+  `INSERT … ON CONFLICT DO NOTHING RETURNING id` with no conflict target (both unique indexes answer "nothing", never
+  23505), `reservedAt` = the app Clock. Only the transaction whose insert returned the id sends it. `deliver` runs from
+  the job's `afterCommit` (now awaited by `JobsController`, `JobCompanyResult.afterCommit: () => void | Promise<void>`):
+  a short read-only transaction reads what to send, the sends happen outside any transaction, a second short
+  transaction stamps `sentAt` and `recipients` (`updateMany … where sentAt is null`; the only columns raseed_app may
+  update). `sentAt` is fixed before the first send; a price notice's "reaches you on" date is
+  `companyEffectiveFrom(row, predecessor, company, sentAt)`, then the company's next period start on or after it
+  (`nextPeriodStartFrom`: `periodEndsAt` and every interval after while ACTIVE or GRACE, the trial end at the earliest
+  while TRIALING, else the date itself), and that same `sentAt` is written, so the 30 days `priceAt` counts start at
+  the instant the email states.
+- **Recipients.** Every active MANAGEMENT user with an email, each in their own `users.locale` (the lockout email's
+  precedent, A5). No recipient: stamped with `recipients = 0` and a warning line (P-g: a price notice then counts as
+  sent). No email provider configured (FR-I2, final review; the earlier "counts as sent" widening was never put to the
+  owner): only a capped reminder is stamped `recipients = 0`; a `PRICE_CHANGE` or `PAYMENT_RECEIVED` stays unsent and
+  is retried by every sweep, with a warning line each time, so a rise slides until its notice is really sent (a rise
+  can wait indefinitely while email is down; that is the ruling's accepted cost). With no provider P-g is not yet
+  judged: a company with no MANAGEMENT email is stamped `recipients = 0` once a provider exists. A send the provider
+  refuses with 429 or a 5xx is retried once, after its `Retry-After` (default 1 s, at most 2 s; FR-M3); a transport
+  failure, a timeout or any other status is not. Both attempts carry one `Idempotency-Key`
+  (`billing-notice/<notice>/<email>/<sentAt>`; Resend keeps it 24 hours), so a 5xx answered after Resend accepted the
+  first does not send it twice (re-review N3). A later sweep's attempt has its own `sentAt`, so its own key. At least one recipient reached: sent, `recipients` = how many (a
+  partial failure is a warning). Every send failed, the retry included: nothing stamped, an error line and a Sentry event; a capped reminder is then never
+  retried (at most once), an exempt one is sent by the next sweep an hour or more later (a failed price notice slides
+  the rise to 30 days after the retry; it never shortens notice). The job's `findings` stay 0: a failed email never
+  turns the reconcile heartbeat red.
+- **Receipt (C20, P-a).** `BillingService.applyPayment` reserves `PAYMENT_RECEIVED` (key the payment id) in its own
+  transaction on APPLIED only. After the commit the caller sends it (`BillingNoticesService.sendReceipt`, never throws):
+  `PaymentWebhookService.handle`, `PlatformService.recordPayment`, and `PlatformService.recordSetupFee`
+  (`sendInvoiceReceipt`, by the invoice: the setup fee is a payment too), each after its own records are written (fix
+  round 1): the webhook after the `payment_events` outcome, the platform after its `PAYMENT_RECORDED` /
+  `SETUP_FEE_RECORDED` trail row. A replay (DUPLICATE) and an UNAPPLIED payment
+  reserve nothing. `sendReceipt` is keyed by the payment id, so it cannot send a notice a concurrent sweep reserved.
+- **Templates.** `email/templates.ts`: `trialEndingEmail`, `renewalDueEmail(locale, 7 | 1, …)`, `graceDayEmail`,
+  `readOnlyEmail`, `priceChangeEmail`, `paymentReceivedEmail`. The price notice (fix round 1) carries every KES price
+  of the plan before and after (`monthly`, `annual`, `seat`, `project`) and lists only those that change, the company's
+  own interval first; when its own plan price does not change (a seat- or project-only rise, or a rise of the other
+  interval only) it says "Your plan (… billing) stays at KES X". The Arabic grace days take their plural form by count
+  (`arCount`). en and ar (any other locale reads Arabic), Western
+  digits, company-zone dates as YYYY-MM-DD, amounts `KES 12,000` / `12,000 شلن كيني`, the plan names the web shows, no
+  link (sign in and open Billing). Grace and read-only subjects carry no amount (no digit at all). In the Arabic HTML a
+  date, an amount or an invoice number sits in `<span dir="ltr">`; plain text has no isolation (as the other templates).
+- **Synthetic tenant (P-c).** `JOBS_SKIP_COMPANY_IDS` (the controller): the company is not read, so not even its status
+  is written through.
+- Tests: `jobs/billing-sweep.test.ts` (the windows to the millisecond, the notice rows, the period start),
+  `email/templates.test.ts`, `apps/api/test/billing-sweep.e2e-spec.ts` (Review Focus 5, each kind once in each
+  language, a second run, two concurrent runs, the cap, a notice beside a reminder, the failed notice and the slide,
+  a failed reminder not retried, P-g both ways, P-c, receipts by webhook, replay and UNAPPLIED). Mutation-checked:
+  a naive claim (the existing row's id on conflict) fails the concurrency test; `capDay` null fails the cap; no retry
+  fails the slide; no receipt reservation fails the receipts; dropping the role filter fails Review Focus 5; one
+  locale for all fails each kind; the plan's previous row as predecessor fails 10k → 12k → 11k; not awaiting
+  `afterCommit` fails Review Focus 5 and the second run. Fix round 1: dropping the superseded rule fails the unit and
+  e2e superseded tests; retrying every stale notice fails "not retried after a plan change…"; sending the receipt
+  before the webhook's outcome write fails "the receipt is sent after the webhook recorded its outcome".
+
+**Consequences.**
+- Two sweeps running at once can both re-send an exempt notice whose first send failed over an hour before: the app
+  role can update only `sentAt` and `recipients`, so a retry cannot be claimed. Fresh reservations are exactly-once.
+  The cron is the only caller and runs one job call at a time, so this needs two cron runs overlapping by hours.
+- A capped reminder whose every send failed is lost (O6: at most once), even to a one-off provider blip; the next
+  reminder kind or day goes out as usual. The error line and the Sentry event say so.
+- The sweep's emails are sent inside the job call (awaited `afterCommit`), so they count toward the call's 20 s company
+  budget (`JOB_LIMITS.callBudgetMs`, checked before each company) and the cron's 120 s `curl --max-time`: a slow
+  provider shortens a call to fewer companies (the cursor carries on), and one company with very many managers and
+  notices could in theory pass 120 s (the cron then records that call as failed; the reserved notices stay and the
+  exempt ones are retried).
+- An exempt notice whose every send fails is retried every run (each 6 h) for as long as it fails and is still true;
+  there is no attempt cap. Each failure is an error line and a Sentry event.
+- The facts are read at send time, seconds after the reservation: a GRACE_DAY whose grace a payment ended in between
+  is left unsent (and not retried); a renewal or read-only email reserved just before a payment still goes out. An
+  exempt notice that cannot be built (its price row deleted by owner SQL, P-e) is left unsent with one warning line;
+  the retry filter never selects it again.
+- The renewal email does not state an amount: the price may change before the renewal is paid (O5); the Billing page
+  quotes it.
+
+---
+
+## D-124 — The daily Paystack reconciliation: the last 48 h compared with payments, alerts only (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (owner ruling O2; controller rulings C14, C17). Built on `m15-checklists-11-14` (Task 8). Audit-13
+task 3 (option (b), shared with D-122).
+
+**Context.** Nothing compared what Paystack took with what Raseed recorded (audit-13 "Reconciliation job ... daily:
+MISSING"): a webhook lost past Paystack's 72 h of retries, a payment recorded for a different amount, or a payment that
+did not apply (UNAPPLIED, refunded by hand, M6-b) stayed invisible unless someone opened the platform console.
+
+**Decision.**
+- **Job.** `jobs/paystack-reconcile.ts:PaystackReconcileJob`, `paystack-reconcile` on the job route (D-122), which the
+  backup cron calls on its 00 UTC run. `prepare`, once per HTTP call: `PaymentProvider.listTransactions(now - 48 h,
+  now)` by the app's Clock (every page, D-123). A list that cannot be read (any page) throws 503
+  `PAYMENT_PROVIDER_UNAVAILABLE` out of the call before any company runs, so the cron's `curl -f` fails and the
+  reconcile heartbeat gets `/fail`: a partial list never reads as a clean run. No provider configured: no outbound call,
+  only UNAPPLIED is checked (a warning line per run).
+- **Findings** (pure `comparePaystack(txs, payments, unapplied, window)`; only Paystack SUCCESS counts, so FAILED,
+  `abandoned`, `reversed` (REVERSED, fix round 1) and PENDING are never a finding by themselves):
+  - `UNKNOWN_REFERENCE` (`runGlobal`, once per run, no company): a success in Raseed's own reference format
+    (`billing/payments.service.ts:parseProviderReference`, the exact shape `providerReference` writes) whose reference
+    is no company's attempt, found with `PlatformDirectoryService.findAttemptOwners(provider, references)` (cross-tenant
+    call 24 of 24: reference to company id only). A success in any other format (another integration on a shared
+    Paystack account) is one informational line per run with the count, never a finding (fix round 1 ruling).
+  - `PAID_NOT_RECORDED`: a success of the company with no `payments` row for its reference (any payment: a manual one
+    entered with the Paystack reference records it too).
+  - `AMOUNT_MISMATCH`: the company's payments for the reference add up to another amount, or the transaction is not KES.
+  - `RECORDED_NOT_PAID`: a webhook payment (the provider's id, `providerEventId` set) whose reference the list does not
+    show as a success. A payment that never applied whose transaction Paystack lists as `reversed` is a refund: one
+    informational line, not a finding (fix round 1).
+  - `UNAPPLIED`: a payment of the company with a `PAYMENT_UNAPPLIED` audit row recorded less than 48 h before the list
+    was read (`UNAPPLIED_ALERT_MS`; the audit row's `at`, written in the payment's own transaction, is when the payment
+    row was recorded, since `payments` has no `createdAt`): it alerts on about two daily runs. Every older one is one
+    informational line per company and run (count and the first 10 payment ids), not counted and no Sentry event (fix
+    round 1 ruling: `PAYMENT_UNAPPLIED` rows are append-only and nothing marks one resolved, so counting them for ever
+    would keep the heartbeat failed and hide new findings and outages). A resolve action
+    (`PAYMENT_UNAPPLIED_RESOLVED`) is an M16 follow-up.
+- **The window's edges.** Paystack may date a list entry by when it was created or when it was paid. RECORDED_NOT_PAID
+  is judged only for a payment paid at least 1 h after the window opens (`PAYSTACK_EDGE_MS`) AND whose attempt (written
+  just before the provider call: Paystack's created date, near enough) was created at least 1 h after it, so the
+  transaction is in the list whichever date Paystack filters by; and only when paid at least 10 min before the list
+  was read (`PAYSTACK_SETTLE_MS`), so a transaction PENDING at the read is not judged. A success paid in the last
+  10 min is not PAID_NOT_RECORDED yet (its webhook may be in flight). The judged span (46 h 50 min) is more than a day,
+  so the daily run judges every payment at least once; the next run judges what this one left.
+- **Company work** runs in the company's `runInTenant` as the app role (RLS): its attempts among the listed references,
+  its payments for those plus its webhook payments in the judged span, the attempts' dates, and its unapplied payments.
+- **Alerts only, never a write** (as C7): per finding a log line `paystack mismatch company=<id|none> kind=<KIND>
+  reference=… payment=… invoice=…` (at most 200 per company per run) and ONE `PaystackMismatchError` Sentry event per
+  company per run (and one for the run's unknown references, with no company and the call's request id): counts by
+  kind and the first 10 ids or references, never an amount. A reference is written only when it matches
+  `^[A-Za-z0-9._=-]{1,100}$`, else as `<invalid len=N>` (`loggableReference`). Informational lines are
+  `paystack info company=… …` at info level.
+- **The list (fix round 1).** One list entry that does not parse (a reference over 100 characters, say) is skipped and
+  counted in a warning rather than failing the page, unless its reference starts `rsd_` (this app's own: then 503, so
+  our payment is never skipped; final review, T8 minor); an unreadable page or `meta`, and an empty page before
+  `meta.pageCount` (only page 1 with `meta.total` 0, or a page at or past `pageCount`, ends the list empty), stay 503.
+  `pageCount` may be absent only on that empty first page with `total` 0 (if Paystack omits it on a quiet day, the
+  daily run must not fail; to confirm in the sandbox run). Sent from `afterCommit`. The caps are shared with the ledger job
+  (`jobs/finding-summary.ts:summarizeFindings`; `summarizeMismatches` now delegates to it, unchanged output).
+- **Fake provider.** `FakePaymentProvider.listTransactions` lists the paid webhooks the process parsed (process memory,
+  like its method map), so a development run does not read every fake payment as RECORDED_NOT_PAID.
+
+**Consequences.**
+- An unapplied payment alerts (heartbeat `/fail`, Sentry) for its first 48 h only; after that it is visible in the
+  daily informational log line and the platform console, until refunded or applied by hand. Marking one resolved is an
+  M16 follow-up.
+- A success in another reference format is never alerted (only counted in a log line).
+- A payment whose checkout was opened more than 47 h before it was paid is never judged for RECORDED_NOT_PAID.
+- The audit's "platform audit row" per mismatch is not written: the brief says alerts never write. Sentry and the log
+  are the record.
+- The 25-companies-per-call paging reads the provider list once per call (one page of 100 in practice).
+
+---
+
+## D-123 — The pay form: a 3-minute hold per company, M-Pesa by company country, failed pushes found by verify (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (controller rulings C14, C18, C19, C21; plan ruling P-d). Built on `m15-checklists-11-14` (Task 7).
+Audit-12 "Idempotency-Key" payments paragraph; audit-13 tasks 6 and 7.
+
+**Context.** Every Pay wrote attempt n+1 and sent a new M-Pesa prompt, so a second tab or an impatient retry could
+charge twice (the second charge is UNAPPLIED and refunded by hand, M6-b). M-Pesa was offered to every company, and a
+declined, cancelled or wrong-PIN push was invisible: Paystack documents no failure webhook for a charge, so the panel
+simply timed out after 2 minutes (3 minutes since this decision).
+
+**Decision.**
+- **Hold (C14).** `PaymentsService.pay`, in order: the session check, the phone check and the country rule (before
+  any lock); `EntitlementsService.lockCompany`; the invoice lookup (404) and `INVOICE_NOT_PAYABLE`; then the hold:
+  any attempt of the COMPANY, on any invoice not PAID (an attempt on one paid since by another path holds nothing:
+  final review, T7 minor; one on an invoice voided since still holds, since its M-Pesa prompt may still be live on the
+  phone and a second prompt for the superseding quote could charge twice: re-review N2), younger than `PAYMENT_HOLD_MS` (180 s by the Clock: Paystack's M-Pesa
+  approval window) with no outcome row is 409 `PAYMENT_IN_PROGRESS { retryAfterSeconds }` (whole seconds, at least 1,
+  from the newest such attempt); then the attempt (with `method` and the Clock's `createdAt`). Under the company lock,
+  two parallel pays write one attempt. The hold is per company (fix round 1 ruling: a renewal and an add-on quote are
+  different invoices, and both would prompt the same phone) and for card too. `pay` voids and creates no invoice, so every refusal leaves D-117's honoured quotes and sibling voids as
+  they were; `checkout` is unchanged.
+- **Outcomes (C21, A5 C14 x C21).** `payment_attempt_outcomes` (tenant, insert-only, key `attemptId`, composite FK to
+  `payment_attempts (companyId, id)`): `outcome` FAILED, `source` INITIATE | VERIFY | WEBHOOK, `reason` (the provider's
+  text, cut to 60). Written with `createMany({ skipDuplicates: true })` (ON CONFLICT DO NOTHING), so racing writers
+  never 500. A row releases the hold at once. Only a DEFINITE refusal from `initiate` (`PAYMENT_REQUEST_DECLINED`, or
+  `VALIDATION_FAILED` for the phone) writes an INITIATE outcome, in its own short transaction; the provider's error is
+  rethrown whatever that write does. A 503 (timeout, transport error, 5xx, 429) writes nothing and the hold stands:
+  Paystack may have sent the prompt before the answer was lost, and verify learns the truth.
+- **Verify (P-d).** `PaymentProvider.verifyTransaction(reference)` (Paystack `GET /transaction/verify/:reference`:
+  failed → FAILED and abandoned → ABANDONED, with `gateway_response`; success → SUCCESS; anything else, a 4xx or
+  `status: false` → PENDING; unreachable → 503) and `listTransactions(from, to)` (`GET /transaction?from&to&perPage=100&page=n`,
+  every page, at most 50; any failure is 503, never a partial list; a non-empty page whose `meta.pageCount` is
+  unreadable is 503 too, since it cannot tell whether more pages follow) for Task 8. **Abandoned (fix round 1):** an
+  M-Pesa push Paystack reports `abandoned` may still be on the customer's phone, so the route counts ABANDONED as FAILED
+  only once the attempt is at least `PAYMENT_HOLD_MS` (180 s) old; younger, it reads PENDING and records nothing.
+  `failed` counts at once. `GET /billing/invoices/:id/attempt`
+  (MANAGEMENT, `@ManualTenantTransaction`) answers NONE | PENDING | FAILED | PAID: one short read, then, for an MPESA
+  attempt at least 15 s old with no outcome on an OPEN invoice through the configured provider, one provider call
+  outside any transaction, at most once per attempt per 10 s per process (an in-process map, stamped before the call,
+  stale stamps evicted on every insert and capped at 10,000). A FAILED answer is a VERIFY outcome. SUCCESS is not a
+  payment: only the signed webhook pays (D-052), so it reads PENDING. A provider error reads PENDING, never 5xx. The
+  invoice's latest attempt is the one with the highest attempt number n of `rsd_<invoice>_<n>` (deterministic; n is
+  written under the company lock).
+- **Method column (departure).** `payment_attempts.method` (MPESA | CARD, NULL before M15) was added, beyond the brief:
+  without it the route could not tell a card checkout, which Paystack reports `abandoned` while the customer is still on
+  its page, from an M-Pesa push; verifying a card attempt would release the hold falsely. Only MPESA attempts are verified.
+- **No failure webhook.** Paystack's webhook event list (docs-v2, read 2026-12-14; the current docs answered 403) has
+  `charge.success` and no failed-charge event, so the webhook is unchanged: a `charge.failed`-shaped body is IGNORED and
+  writes no outcome (`payments-paystack.e2e-spec.ts`). The `WEBHOOK` source is kept for a provider that sends one.
+- **Country (C18).** `companies.country` (two capitals, CHECK, or NULL), backfilled KE for Africa/Nairobi; signup
+  writes `timezone: DEFAULT_TIMEZONE` and `country: countryForTimezone(DEFAULT_TIMEZONE)` (KE; signup takes no zone, so
+  "another zone leaves null" is a unit test of `countryForTimezone`). `paymentMethodsFor(country)`: MPESA and CARD
+  unless the country is set and is not KE, then CARD only. The summary's `paymentMethods` drives the web form; `pay`
+  refuses MPESA by the same rule with 422 `PAYMENT_METHOD_UNAVAILABLE`. The platform admin sets or clears it with
+  `PUT /platform/companies/:id/country` (`runInTenant(systemTenantContext)` as the app role), audited
+  `PLATFORM_COMPANY_COUNTRY_SET { from, to }`. A later company zone change does not move the country.
+- **Web.** The pay form lists `paymentMethods` (M-Pesa first when offered, CARD chosen when it is not); the poll asks
+  `/attempt` every 5th tick (15 s) and stops with the provider's reason (bidi-isolated) on FAILED, with Try again. The
+  poll gives up after `PAYMENT_HOLD_MS` (60 ticks of 3 s), never before the hold ends.
+- **Manual payments (C19).** A manual payment keeps its reference and note as the evidence; no upload is built.
+
+**Consequences.**
+- A customer who closes a card checkout waits up to 3 minutes before paying again (card attempts are never verified).
+- A company with two open invoices pays them one at a time: the second Pay waits for the first attempt's outcome or
+  the 3 minutes.
+- An initiate that times out holds the company for 3 minutes unless verify finds the push failed.
+- Up to 12 verify calls per M-Pesa attempt (3 minutes / 15 s), per API instance.
+- A failed push is shown within about 15 s of Paystack recording `failed`; an `abandoned` one at 3 minutes; or at the
+  3-minute timeout if Paystack never reports either.
+- Companies created by signup in the window between the migration and the new API going live (the old code is still
+  serving) keep `country` NULL: M-Pesa stays offered to them, as before M15. `docs/runbooks/payment-outage.md`.
+
+## D-122 — Scheduled work is an API job route the backup cron calls; the ledger reconciliation alerts, never fixes (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (owner ruling O2; controller rulings C7, C17; advisor addition A1; Ruling P-c). Built on
+`m15-checklists-11-14` (Task 6). Audit-11 Task 1 (headline 1); audit-13 Task 3, option (b).
+
+**Context.** Nothing compared `item_balances` with the ledger (audit-11 headline 1): `ValuationService.recomputeOne`
+rewrites a balance on every write, so a bug or a hand edit between writes stayed invisible. The owner ruled the check
+runs in the existing 6-hourly `backup` cron, with alerts through Sentry and Better Stack (O2). That cron is the ops
+image (`postgres:16-alpine`, no Node) as `raseed_backup` (SELECT only), so the TypeScript engine cannot run there, and
+the Paystack key and the email sender (Tasks 8 and 9) live in the API (C17).
+
+**Decision.**
+- **Route.** `POST /jobs/:job`, `job` in `JOB_NAMES` (`packages/shared/src/schemas/jobs.ts`: `ledger-reconcile`,
+  `paystack-reconcile`, `billing-sweep`); body `jobRunBodySchema` `{ cursor?: string <= 200 }` (strict); answer
+  `jobRunResultSchema` `{ job, processed, findings, nextCursor }`. A job named but not registered is 404 (Task 8 and
+  Task 9 register theirs). `@Public()` to the tenant guard, `@SkipThrottle(SKIP_TENANT_THROTTLERS)`, no tenant
+  transaction (the payment webhook's pattern); role-matrix realm `public` ("job realm: bearer JOBS_TOKEN, no tenant
+  session").
+- **Token (A1).** `JobsTokenGuard`: `JOBS_TOKEN` unset → 404 `NOT_FOUND` (no boot guard: the release step sets it); a
+  missing or wrong bearer → 401 `UNAUTHENTICATED`, compared with `timingSafeEqual` over SHA-256 digests (equal-length
+  buffers). `JOBS_TOKEN` is optional in `config/env.ts`, 32+ characters when set.
+- **Paging, stateless.** Each call: the runner's `prepare`, then `runGlobal` on the call with no cursor, then up to 25
+  companies after the cursor (`PlatformDirectoryService.listCompanyIdsAfter`, cross-tenant call 23 of 23, ids only,
+  keyset by id), stopping early once 20 s have passed; `nextCursor` is the last company passed, or null when none
+  remain. Each company runs in `runInTenant(systemTenantContext(companyId, requestId), ..., { timeoutMs: 60_000 })`.
+  `JOBS_SKIP_COMPANY_IDS` (comma-separated uuids, P-c: the synthetic tenant) are passed over, still moving the cursor.
+  Nothing survives between calls. A company whose run throws is logged, reported (`getErrorReporter`), counted as one
+  finding, and the call goes on, so one broken company cannot stop every later one from being checked on every run.
+- **Ledger reconcile (C7).** `LedgerReconcileJob`: keys = the distinct `(projectId, itemId)` of the company's movements
+  UNION its `item_balances` rows; read in batches of whole items (~500 ledgers) with `ValuationService.readLedgers`, and
+  replayed with `replay(toEngine(rows))`, never `recompute`. The pure `compareLedger` checks a missing or orphan balance
+  row, its `qty`, `avgCost` and `value`; each LIVE row's `unitCost` and `totalValue` (exactly the rows the replay
+  values: a voided row, a cancelled VOID pair and a row voided by an import undo, `CorrectionsService.voidImported`,
+  keep history the write path never rewrites either); and D-018's copies: each live TRANSFER_IN's `sourceUnitCost` and
+  each line's `TransferLine.unitCost` against its live TRANSFER_OUT's replayed unit cost (a cancelled line, whose OUT is
+  voided, is not checked). Numbers are compared as decimals, not strings.
+- **Concurrent writes (bounded, fix round 1).** The scan takes no lock, so a write committing between two of its reads
+  could look like drift. Items with a finding are re-checked at the end of the company's transaction, at most 50 items
+  (`RECHECK_ITEM_CAP`), in whole-item batches, each under `SET LOCAL lock_timeout = '3s'` and a savepoint, locked by
+  `ValuationService.lockItems` (the item rows every writer takes, one statement, ascending id, no balance reads); only
+  what that read still finds is reported. A batch whose lock is still busy after 3 s (a 120 s import commit, say) is
+  UNCONFIRMED: one log line `reconcile unconfirmed company=... items=N`, not a finding and not a failed company,
+  checked again next run. Suspect items past the cap are reported from the scan without a re-check (a cause drifting
+  more than 50 items at once is not a passing write). Clean items take no lock.
+- **Alerts only, bounded (controller ruling, fix round 1).** Per company per run: at most 200 log lines `reconcile
+  mismatch company=... project=... item=... field=...` (plus `movement=`/`transferLine=`), then one line counting the
+  rest; and at most ONE Sentry event, `LedgerMismatchError` `ledger mismatch company=... findings=N ledgers=L
+  fields=<field>:<count>,... first=<the first 10 ledgers>` (`summarizeMismatches`). `findings` stays exact. Both are
+  sent from the runner's `afterCommit`, which the controller calls once the company's transaction has committed, so no
+  alert is sent while a lock is held. Never a write.
+- **Cron.** `docker/ops/backup.sh` `run_jobs`, after `heartbeat ""` and `say "done"`, as `run_jobs || true` then
+  `exit 0`, in this order (FR-M6, final review: the customer-facing job first): `billing-sweep` every run, then
+  `paystack-reconcile` only when the hour read at the script's START, before the dump (`jobs_hour`,
+  `${JOBS_HOUR_UTC:-$(date -u +%H)}`), is `00`, so a backup that runs past the hour keeps the day's check, then
+  `ledger-reconcile` every run (a long sweep can push it out of a run: reconcile `/fail`, retried 6 h later); every page while `nextCursor` is non-null (at most 200 calls a job; `curl -fsS
+  --max-time 120`, the bearer on stdin; a `nextCursor` equal to the one just sent stops the job; no call starts after
+  the step's 45-minute deadline, `JOBS_DEADLINE_SECONDS`). Before the jobs the temp dump is removed and the EXIT trap
+  cleared (`trap - EXIT`), so nothing during the jobs, a SIGTERM included, can ping the backup's `/fail`.
+  `RECONCILE_HEARTBEAT_URL` gets a success ping when every call succeeded and both
+  reconciliations found nothing, `/fail` otherwise or when `JOBS_URL`/`JOBS_TOKEN` is unset. A failed backup exits
+  through its trap first, so its run has no jobs.
+- **Public edge.** `apps/web/Caddyfile` answers `/api/jobs` and `/api/jobs/*` with 404 before `/api/*` is proxied; the
+  cron calls `http://api.railway.internal:3000` directly.
+
+**Consequences.**
+- Tests: `jobs/ledger-reconcile.test.ts` (clean; drifted qty, value, avgCost; missing and orphan balance; stale
+  `unitCost`/`totalValue`; stale `sourceUnitCost`; stale `TransferLine.unitCost`; voided rows skipped; numeric
+  comparison); `apps/api/test/jobs.e2e-spec.ts` (404 unset, 401 same and different length, validation, a seeded clean
+  ledger through every movement writer reports 0, an owner-corrupted balance reported and left as it was, three kinds
+  of drift named, paging and the skip list, no tenant charged); `config/env.test.ts`; `scripts/ops-job-test.sh` step 8
+  (Review Focus 2). Mutation-checked: comparing every stored row instead of the replay's live rows fails the clean
+  ledger (unit and e2e). Fix round 1 adds `summarizeMismatches` unit tests (the caps) and e2e tests for a drift fixed
+  before the re-check (suppressed; removing the re-check fails it), a busy lock past `lock_timeout` (unconfirmed;
+  rethrowing the timeout fails it), a throwing company (one finding, the next company still runs) and the time budget
+  (`JOB_LIMITS.callBudgetMs` = 0: one company per call, `nextCursor` the company it ran); ops step 8 adds a repeated
+  cursor and the deadline; `apps/web/security-headers.test.ts` holds the Caddy block before the `/api/*` proxy.
+- Until Tasks 8 and 9 register `paystack-reconcile` and `billing-sweep`, those calls answer 404 and the reconcile
+  heartbeat reports `/fail`; nothing ships before the milestone does. (Task 8 registered `paystack-reconcile`, D-124;
+  Task 9 `billing-sweep`, D-125.)
+- Release items: set `JOBS_TOKEN` on `api` and `backup`, `JOBS_URL` and `RECONCILE_HEARTBEAT_URL` on `backup`,
+  `JOBS_SKIP_COMPANY_IDS` on `api`; create the `reconcile` heartbeat (`docs/runbooks/monitoring.md`).
+- A drifted ledger alerts every run until someone fixes its cause; the next movement on it rewrites the balance from
+  the replay (C7: no automatic fix).
+
+## D-121 — Import undo: VOIDs for the ledger kinds, deletes for the catalog kinds, all or nothing within 7 days (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (owner ruling O1; controller rulings C22-C24; advisor addition A5). Built on `m15-checklists-11-14`
+(Task 5). Amends D-039 (job states), D-041 (what each template does) and D-043 (T4b-b, the re-import guard).
+
+**Context.** Audit-14 T-14a. The owner ruled that a STORES_MANAGER can undo a whole import within 7 days of its commit,
+only while nothing on top of it would go negative, voided with a reason and audited (O1). Task 4 (D-120's migration
+neighbour `20261215140100_m15_import_job_tags`) tagged every row an import writes with its `importJobId` and added
+`ImportStatus.REVERSED`, `reversedAt`/`reversedById` and a DELETE grant on `assets`.
+
+**Decision.**
+- **Route.** `POST /imports/:id/undo`, body `importUndoSchema` `{ reason: 1-500 characters after trimming,
+  deactivateItems?: boolean }` (strict). STORES_MANAGER only (the controller's `@Roles`); MANAGEMENT gets 403. A write
+  (refused while read-only, D-049), on the `import` bucket, with the commit's 120 s transaction (`COMMIT_TX_TIMEOUT_MS`).
+  Answers 200 with the job, now REVERSED.
+- **Order** (`ImportsService.undo`): the job row `FOR UPDATE`; REVERSED is 409 `IMPORT_ALREADY_REVERSED`; INVALID or
+  VALIDATED is 409 `IMPORT_NOT_COMMITTED` `{ id, status }`; `deactivateItems: true` on another kind than ITEMS is 422
+  `VALIDATION_FAILED`; `now > committedAt + 7 x 24 h` (`Clock`, exact milliseconds, D-048's rule: the instant itself is
+  still inside) is 409 `IMPORT_UNDO_EXPIRED`, and so is a job no row carries the id of (committed before the tags, C24:
+  no backfill); then the project's scope; then the kind's reversal (`ImportUndoService`); then REVERSED with
+  `reversedAt`/`reversedById` and one audit row `IMPORT_REVERSED { jobId, kind, projectId, counts, reason, mode }`,
+  `mode` one of `VOIDED`, `DELETED`, `DEACTIVATED`.
+- **MOVEMENTS and OPENING_BALANCES (C22).** The ledgers the job wrote are locked in one `ValuationService.lockLedgers`
+  call; then, under the locks, every reason is collected (never only the first). A tagged row voided or corrected since
+  is `MOVEMENT_ALREADY_VOIDED` (found by its flag and by the untagged VOID or replacement on top of it,
+  `voidsMovementId`/`replacesMovementId`); a live RETURN_FROM_SITE the job did not write naming a tagged issue is
+  `MOVEMENT_HAS_DEPENDENTS` (a return the job wrote is voided with its issue; the returns query is `liveReturnsNaming`,
+  the one `assertVoidableState` uses, with the job's own rows excluded); a PENDING edit request on a tagged row is
+  `EDIT_REQUEST_PENDING`; a `MOVEMENT_PRICE_SET` audit row naming a tagged receipt is `LATE_PRICE`; an archived project
+  is `PROJECT_ARCHIVED` (a reason, not a thrown refusal; a project the caller cannot see still throws). Then one VOID
+  per live tagged row (`CorrectionsService.voidImported(jobId, ...)`: `createMany` of VOID rows and one
+  `updateMany({ voided: true })` per 500 filtered on the ids, `companyId`, `importJobId = job` and `voided = false`, a
+  count mismatch throws; the D-120 trigger allows false to true; the VOIDs are untagged, they are the undo's rows) and
+  each ledger is judged on its own with its own VOIDs and targets (`assertNoNewNegatives`, D-016): every ledger left
+  with a new negative position is `INSUFFICIENT_STOCK { projectId, itemId }`. Stock transferred to another project since
+  is one of these: the TRANSFER_OUT goes negative. Any reason throws 409 `IMPORT_UNDO_UNSAFE { id, reasons }` and the
+  transaction, VOIDs included, rolls back. The VOID pairs stay on the item card.
+- **Edited since (audit-14, fix round 1).** A tagged item, asset or plan line edited by hand since the import refuses:
+  `ITEM_EDITED { itemCode }`, `ASSET_EDITED { assetId }`, `PLAN_LINE_EDITED { planLineId }`, read under the row locks
+  below. "Edited" is `updatedAt <> createdAt`, not the ruling's `updatedAt > committedAt`: the import's `createMany`
+  stamps both columns with one instant and every edit path moves `updatedAt` only (Prisma `@updatedAt` on `Item`,
+  `Asset`, `PlanLine`, `Category`; the edit paths are `ItemsService.update`, `AssetsService.update`,
+  `PlansService.update`, all Prisma updates, and no raw UPDATE touches these tables), while `committedAt` is a later,
+  separate clock reading: a fresh plan line was measured stamped 6 ms after its job's `committedAt`, so the ruling's
+  comparison refused untouched imports. Any `update` counts as an edit, a deactivation or reactivation included.
+- **ITEMS (C23).** The tagged items are locked `FOR UPDATE` in id order (it conflicts with the ledger lock and with the
+  `FOR KEY SHARE` of any row naming an item), then the tagged categories `FOR UPDATE` in id order. Every reason is
+  collected: an item with any movement (voided ones included: movements are never deleted), balance row, plan line,
+  project item setting or transfer line is `ITEM_IN_USE { itemCode }`, and an edited one `ITEM_EDITED`. Any refuses;
+  `details.canDeactivate: true` comes only with an ITEM_IN_USE. `deactivateItems: true` instead sets `active = false` on
+  every tagged item (codes stay taken; in use or edited, it discards nothing) and deletes nothing. Otherwise the tagged
+  items are deleted, then the tagged categories no item uses any more: a category the import created that a hand-made
+  item was put in since is kept (it is not a refusal).
+- **ASSETS (C23).** The tagged assets are locked `FOR UPDATE` in id order; every reason is collected: an asset ever
+  assigned, open or returned, is `ASSET_ASSIGNED { assetId }` (the assignment row keeps it), an edited one
+  `ASSET_EDITED`; otherwise they are deleted.
+- **PLAN_LINES.** The tagged lines are locked `FOR UPDATE` in id order; an archived project is `PROJECT_ARCHIVED` and an
+  edited line `PLAN_LINE_EDITED`, both collected; otherwise the lines are deleted. Nothing references a plan line.
+- **Every delete and deactivation** filters `importJobId = job.id` and `companyId`: an undo never touches a row made
+  by hand.
+- **Re-import (amends D-043 T4b-b).** `alreadyImported` matches COMMITTED only, so an undone job no longer blocks the same
+  file. `ImportsService.commit` refuses a REVERSED job with 409 `IMPORT_ALREADY_REVERSED` (it would otherwise reach the
+  status CHECKs as a 500).
+- **Offline (A5).** A device whose reference snapshot holds an item an undo deleted gets its queued command REJECTED
+  `NOT_FOUND` at sync, and the next command applies.
+- **Web.** `ImportPreview` offers "Undo import" on a COMMITTED job to a STORES_MANAGER until `committedAt + 7 x 24 h`
+  (`canUndoImport`), with a dialog for the reason; a refusal lists its reasons once per kind (item codes listed), and
+  `canDeactivate` offers "Deactivate the imported items". Item codes and the file name are isolated in `<bdi>`. The history label for REVERSED stays "Undone" / "تم التراجع عنه".
+
+**Consequences.**
+- Error codes `IMPORT_NOT_COMMITTED`, `IMPORT_ALREADY_REVERSED`, `IMPORT_UNDO_EXPIRED`, `IMPORT_UNDO_UNSAFE` (409), en and
+  ar. Audit action `IMPORT_REVERSED` in both label catalogues.
+- D-120's A3 list gains `CorrectionsService.voidImported` (`voided` to true, in bulk); its `writeVoid` remark about the
+  undo is superseded.
+- A job whose rows were all removed by hand since (plan lines can be deleted one by one) reads as having no tags and is
+  `IMPORT_UNDO_EXPIRED`.
+- Tests: `imports-undo.e2e-spec.ts` (one case per kind and per reason, each asserting nothing written; the 7-day
+  boundary; a re-import; the role; two races on the ledger lock and one of an ITEMS undo against a movement on an
+  imported item; ITEM_IN_USE through a transfer line and a project item setting; one edited-since refusal per kind with
+  an untouched control), `append-only.e2e-spec.ts` (voidImported under the trigger), `sync.e2e-spec.ts` (A5), `ImportPreview.test.tsx`,
+  the route inventories.
+
+---
+
+## D-120 — A database trigger enforces the movement value rules the grants cannot (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (controller ruling C4; advisor addition A3). Built on `m15-checklists-11-14` (Task 3).
+
+**Context.** Audit-11 headline 4. `raseed_app` may UPDATE six movement columns (`unitCost`, `totalValue`,
+`unitPrice`, `pricePending`, `voided`, `sourceUnitCost`; D-018). A column grant says which columns, not to what, so
+the role could re-price a priced receipt, set `pricePending` back to true, or un-void a row. Only the services
+prevented it (`MovementsService.setPrice`'s `PRICE_NOT_PENDING`; only `CorrectionsService.writeVoid` writes
+`voided`). Checklist 11 asks for the database too.
+
+**Decision.**
+- Migration `20261215130000_m15_movement_value_trigger`: `movements_value_rules`, a `BEFORE UPDATE OF "voided",
+  "pricePending", "unitPrice"` row trigger (plpgsql, `SECURITY INVOKER`, owned by the migration role). It raises
+  SQLSTATE `P0001` with a message naming the column when:
+  1. `OLD.voided AND NOT NEW.voided` (a void is never undone);
+  2. `NOT OLD."pricePending" AND NEW."pricePending"`;
+  3. `NEW."unitPrice" IS DISTINCT FROM OLD."unitPrice"`, unless `OLD."pricePending" AND NOT NEW."pricePending" AND
+     OLD.type = 'RECEIPT' AND NOT OLD.voided` (pricing a pending, unvoided receipt is the only price change).
+- It binds every role, the owner and a superuser included. `UPDATE OF` keeps it off the replay's hot path.
+- **A3, every application UPDATE on movements, by symbol:** `CorrectionsService.writeVoid` (`voided` → true),
+  `MovementsService.setPrice` (`unitPrice`, `pricePending` → false on a pending, unvoided RECEIPT),
+  `ValuationService.recomputeOne` (`unitCost`, `totalValue`), `ValuationService.carryTransferCosts`
+  (`sourceUnitCost`) and `CorrectionsService.voidImported` (`voided` → true in bulk, an import undo, D-121). Import
+  commit makes no UPDATE on movements (it inserts). The test fixtures that update movements on the admin connection (`createdAt`, `editWindowFrom`,
+  `voided` → true, `unitCost`/`totalValue`) are all allowed transitions.
+
+**Consequences.**
+- Tests: `append-only.e2e-spec.ts` "movement value rules hold for every role" (the four refusals as the app role and on
+  the admin connection, with controls) and "the trigger allows every app UPDATE" (the five symbols, through HTTP). Its
+  "allows the valuation columns to be written" now writes legal transitions only. Mutation-proved: with the trigger
+  disabled the eight refusals and the presence check fail; without the `NOT OLD.voided` conjunct the voided-receipt
+  refusal fails.
+- A later change that needs another value transition (say, an un-void) changes the trigger in a migration, in review.
+
+## D-119 — The API sets its database sessions to UTC itself (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (controller ruling C2). Built on `m15-checklists-11-14` (Task 3).
+
+**Context.** Audit-11 headline 2. 53 columns, `movements.createdAt` and `audit_logs.at` among them, are `TIMESTAMP(3)`
+without time zone. `DEFAULT CURRENT_TIMESTAMP` and `now()` write the session's wall clock there, and Prisma reads it
+back as UTC, so a database whose `TimeZone` is not UTC would shift them by hours. `createdAt` is the ledger's second
+sort key and starts the 24-hour edit window. Nothing set or checked the zone.
+
+**Decision.** Two layers, each proven on its own (`test/db-timezone.e2e-spec.ts`, with the app role's default on the
+test database set to Pacific/Kiritimati, UTC+14):
+- **Per transaction.** `runInTenant` adds `set_config('TimeZone', 'UTC', true)` to its existing `set_config` round trip,
+  so every tenant transaction, which is every ledger write, runs in UTC (pg_settings source `session`).
+- **Per connection.** `withUtcSession(url)` adds the startup option `options=-c%20TimeZone%3DUTC` to each of the three
+  `PrismaService` URLs, so the work outside a transaction (boot checks, the auth and platform clients) is UTC too
+  (source `client`). Prisma 6.1's postgres connector passes `options` to the server: tested, not assumed. A
+  client-sent option outranks role and database settings.
+- **Boot log, no refusal.** `onModuleInit` logs one line with each client's `SHOW TimeZone`. Boot is not refused on a
+  non-UTC answer, because both layers set UTC anyway and production's server default is unverified.
+- **Migrations assume a UTC session.** They run as the migration role, outside `PrismaService`, and Task 1's
+  (`20261215110000_m15_previous_period_start`, `20261215120000_m15_earlier_period_starts`) compare `TIMESTAMP(3)`
+  columns with `now()`, which is only right in UTC. From `20261215130000_m15_movement_value_trigger` on, a migration
+  begins with `SET TIME ZONE 'UTC';`. Since the final review (FR-I3) the release pins the migration session too:
+  `db:release` runs `scripts/migrate-release.ts`, which applies `withUtcSession` (now in `src/prisma/utc-session.ts`,
+  free of Nest) to `MIGRATION_DATABASE_URL`, the schema's `directUrl`, and then runs `prisma migrate deploy`. A probe
+  on a scratch database on the test server, whose default was Pacific/Kiritimati, proved Prisma 6.1's schema engine
+  honours the URL option: a migration recording `current_setting('TimeZone')` read `UTC` with source `client`
+  (`Pacific/Kiritimati`, source `database`, without it). `PGTZ` is ignored. `scripts/migrate-release.test.ts` pins the
+  URL and the `db:release` command. A `+` in an existing `options` value is read as a space.
+
+**Consequences.**
+- Mutation-proved: without the transaction `set_config` the `source = session` test fails; without `withUtcSession`
+  the outside-a-transaction test fails; without both the raw `INSERT … DEFAULT` row is 14 hours out. The negative
+  control (a connection with neither layer) is asserted to be more than 13 hours out.
+- Owner items: run `SHOW TimeZone` on production through `psql` with a URL that carries no `options` parameter. The
+  boot log line shows the session the API itself set, which is always UTC, not the server's default. Also confirm that
+  nothing between the API and Postgres (a connection pooler) rejects a startup `options` parameter. If one does, the
+  per-transaction layer still covers every ledger write, but the release migration would fail to connect.
+
+## D-118 — Rounding is half-up everywhere, from one unit-cost rounder; a cents difference is explained, not fixed (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (controller rulings C1, C5). Built on `m15-checklists-11-14` (Task 3). **Records the rounding mode
+D-013 left unstated.**
+
+**Context.** Audit-11 headline 6. D-013 fixes the places (quantity 3, unit and average cost 4, money 2) and
+`packages/shared/src/money.ts` sets `ROUND_HALF_UP` globally, but no decision named the mode, and the rounding of a
+unit cost to 4 places was written three times (`replay.ts`, `movements.service.ts`, `stock-figures.ts`). Nothing stopped
+a JavaScript number entering the valuation.
+
+**Decision.**
+- **Half-up (away from zero on a tie) everywhere.** 4/2/3 places as D-013; every stored money figure derives from the
+  stored, rounded cost beside it (D-013). The mode is the one `Decimal.set` line in `money.ts`, so changing it later is
+  a code change, not a migration.
+- **One unit-cost rounder.** `roundUnitCost` is exported from `money.ts` and used by the replay, a late price entry,
+  a correction's price comparison and `combineBalances`. (`money.test.ts`: `'1.00005'` → `'1.0001'`, `'-1.00005'` →
+  `'-1.0001'`.)
+- **No JavaScript numbers in the valuation.** The root `.eslintrc.cjs` bans `Number(`, `new Number(`, `parseFloat`,
+  `parseInt` (bare and on `Number`) and `Math.round` in `apps/api/src/{valuation,movements,reports,dashboard}/**` and
+  `packages/shared/src/money.ts`; the override spreads the cross-tenant selectors back in, because it replaces the base
+  array. Its globs are package-relative, since each package's config extends the root one. Named exemption:
+  `apps/api/src/reports/excel.renderer.ts` (exceljs numeric cells, D-033). One line-level exemption with its reason:
+  `reports/pdf/report.template.ts`'s whole-count cell handed to `Intl`. `test/valuation-lint.test.ts` lints through the
+  real config chain from both packages.
+- **C5.** Negative stock from imported history stays an acknowledged exception (D-016, D-042); new negatives stay
+  refused. A stock value can differ by cents from the sum of its movement values because each is rounded on its own
+  (D-013). That is accepted, and explained: the stock valuation report's note (`valuationNote`, en and ar, in the PDF,
+  the Excel file and on screen) and the Reports screen's help line (`reports:valuationHelp`).
+
+**Consequences.**
+- A reviewer no longer has to grep for a float in the valuation; the lint fails the build.
+- Owner item (C1): the precision in D-013 stays to be confirmed by the owner.
+
+## D-117 — Effective-dated plan prices, honoured quotes, and the 30-day notice (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (owner rulings O3, O4, O5; controller ruling C15; advisor addition A4; plan rulings P-e, P-g). Built on
+`m15-checklists-11-14` (Task 1; Task 2 added the `billing:set-price` CLI). **Amends D-050** ("Prices come from
+`plans`") **and D-067** (the price on each plan row).
+
+**Context.** Audit-13 headlines 1 and 2. `db:release` runs the seed on every deploy and `seedPlans` upserted every
+plan, so a price edited in the database went back to the code's `PLANS` at the next deploy: the database held the
+prices in name only. And `BillingService.planEffect` re-quoted every invoice at payment from today's `plans` row, so a
+price rise between a quote and its payment (an M-Pesa prompt approved late) recorded the money UNAPPLIED
+(`PRICE_CHANGED`) and left the company unrenewed. Upgrades and seat or project prorations also read today's row
+instead of the prices of the period they prorate.
+
+**Decision.**
+- **`plan_prices`** (migration `20261215100000_m15_plan_prices`): `id`, `planId → plans.id` (ON UPDATE CASCADE),
+  `effectiveFrom timestamptz`, the four KES prices and the four USD display prices, `createdAt`, `createdBy`
+  (`migration`, `seed`, `cli:<email>`); `UNIQUE(planId, effectiveFrom)`; every amount `>= 0`. Platform-global like
+  `plans`: no RLS, `GLOBAL_MODELS`. `raseed_app` SELECT; `raseed_platform` SELECT and INSERT (the CLI); `raseed_auth`
+  nothing. Append-only by grant (P-e): nobody but the owner updates or deletes, so a scheduled rise is cancelled by
+  owner SQL from a runbook, not by the CLI. The migration copies each `plans` row's prices in at the epoch
+  (`createdBy 'migration'`). The price columns on `plans` stay this release, unread by the new code, because the old
+  container reads them during the pre-deploy window; M16 drops them.
+- **The seed is create-only (C15).** `seedPlans` creates a missing plan and a missing epoch baseline price
+  (`createdBy 'seed'`, `skipDuplicates` on the unique key) and updates nothing, so a deploy never puts the code prices
+  back. Boot refuses when BASIC has no price row with `effectiveFrom <= now()` (`PrismaService.assertPlansSeeded`).
+- **One reader: `PlanPricesService`.** `priceAt(planId, interval, at)` (tenant context required) and
+  `companyPricesAt(at)` resolve with the pure `resolvePrice` (`pricing.ts`); `publicPricesAt(at)` is the latest row
+  with `effectiveFrom <= at` per plan, with no company. `GET /billing/plans`, `GET /billing/summary`'s plan, the
+  quotes, `planEffect`'s four price reads (SUBSCRIPTION, UPGRADE, EXTRA_SEAT, EXTRA_PROJECT), `changePlan`'s
+  downgrade-or-upgrade comparison and `GET /public/plans` read it. Limits (`maxProjects`, `seatsPerProject`) stay on
+  `plans`. `billingPlanSchema`'s shape is unchanged (A2).
+- **Which date prices a charge (O5).** A new period: the prices in effect, for this company, on the period's start
+  (`newPeriod(...).start`), so an annual subscriber keeps its price to the end of its period and the renewal pays the
+  new one. A proration (upgrade, extra seat, extra project, and `changePlan`'s comparison): the prices in effect on the
+  start of the period IN PROGRESS. That is `subscriptions."periodStartsAt"` (new column, backfilled as `periodEndsAt`
+  minus one interval; written by every SUBSCRIPTION payment) once it has begun. After an early renewal it is the coming
+  period's start, so the paid starts before it that have not all ended (the one in progress and any later one, after
+  several early renewals) are kept in `subscriptions."earlierPeriodStarts"` (`timestamp[]`, ascending; migration
+  `20261215120000_m15_earlier_period_starts`, fix round 2, replacing fix round 1's single
+  `previousPeriodStartsAt`, which pointed two periods back after two early renewals). The proration date is the latest
+  of these and `periodStartsAt` at or before now; now when none has begun (a trial). Each SUBSCRIPTION payment rebuilds
+  the list (empty when the new period starts at once). The migration backfills it by the same rule (never a start
+  before the trial's end, at most one start at or before now) and so also corrects fix round 1's backfill.
+- **The 30-day notice, and the slide rule (O4, A4).** A row raises a price when any of its four KES amounts is above
+  what the company would pay at that moment without it (`resolvePriceDetailed`: the same resolution over the older
+  rows), never merely its plan predecessor row (fix round 1). So 10,000 → 12,000 (notice never sent) → 11,000 is a rise
+  of 1,000 for a company still on 10,000 and needs its own notice; and a lower row dated before an earlier rise has
+  slid in cannot reach the company before that rise does. A decrease applies at its `effectiveFrom`. A rise applies at
+  its `effectiveFrom` to a company created at or after both that `effectiveFrom` and the row's `createdAt`
+  (`exemptFromNotice`; FR-I1, final review: a company that signed up after the row was written but before it took
+  effect saw the old price, since no plan list shows a row early; re-review N1: a row back-dated by a raw insert, its
+  `effectiveFrom` in the past, exempts no company older than the insert); to any other company the rise applies only once that company's `PRICE_CHANGE` notice (`billing_notices`, Task 9) has a `sentAt`, and then from
+  `max(effectiveFrom, sentAt + 30 days)` (`companyEffectiveFrom`). It is `sentAt`, not the reservation, that counts, so
+  a failed or late sweep slides the date and can never shorten the notice. A notice with zero recipients counts as
+  sent (P-g, owner to confirm). The CLI refuses a rise dated less than 30 days ahead (Task 2). The date a row reached
+  the company (`effectiveForCompanyFrom`, which Task 9 dates notices with) is the first instant of the unbroken run,
+  up to the charge date, in which it has priced that company (fix round 2): a lower row behind a rise that slid reaches
+  the company with the rise, not on its own `effectiveFrom`.
+- **The server stamps `createdAt` (Task 3).** For any role that is not a member of the table's owner role (so the
+  platform role, the CLI's), a `BEFORE INSERT` trigger (`plan_prices_created_now`, migration
+  `20261215130000_m15_movement_value_trigger`) sets `createdAt` to `now()`, so a stolen platform URL cannot back-date a
+  row; a column-level grant was rejected because Prisma names `createdAt` in every insert. The notice exemption is
+  keyed on the later of `effectiveFrom` and this stamped `createdAt` (FR-I1, re-review N1), so a row back-dated to a
+  past `effectiveFrom` still owes every existing company its notice and prices none of them at once.
+- **Honoured quotes (O5, A4).** Every quote stores the `plan_prices` row it used (`effect.priceId`; an upgrade also
+  `fromPriceId`). `honourUntil(invoice)` is, for SUBSCRIPTION, the later of the period start it quoted and 7 days
+  after the quote; for the other quoted kinds 7 days after the quote; null for a setup fee. The window is judged at
+  the payment's `paidAt`, capped at now, and is inclusive (controller ruling, fix round 1): a manual payment entered
+  late for money paid in time is honoured. An upgrade, seat or project invoice paid within its window is priced at its
+  stored rows; outside it, at the period in progress. A SUBSCRIPTION paid within
+  the window requires the amount at its quoted row, with seats and extra projects re-counted live as before (A3); if
+  the live counts raised it, or the window has passed, it is re-priced at the prices in effect on the new period's
+  start, and `PRICE_CHANGED { quoted, required }` stays for a genuinely stale quote. An open invoice from before this
+  release (no `priceId`) is honoured at the row in effect when it was created, which is the baseline, so it keeps its
+  amount.
+- **An honoured renewal is not superseded (fix round 1).** `checkout` returns an open SUBSCRIPTION invoice for the
+  same plan and interval when its amount equals the fresh quote (D-050 I3), and also when it is inside its honour
+  window, its quoted prices with today's seats and extra projects still give its amount, and the fresh quote is higher
+  (a rise since); a cheaper fresh quote still supersedes it. A seat or project quote no longer voids an open renewal
+  inside its window (controller ruling: an add-on must not cancel a renewal the customer may be paying); an upgrade
+  quote still voids it, because the renewal names the old plan. The two cannot both be paid, since each is priced
+  against the subscription the other changes, so whichever of the spared renewal and the seat or project quote is
+  applied first voids the other open one, in the same transaction (`INVOICE_VOIDED`, reason `SUPERSEDED`; controller
+  ruling, fix round 2). A late payment of the voided one is recorded `UNAPPLIED INVOICE_NOT_OPEN`, as for any
+  superseded quote, and nothing is applied twice.
+- **`billing_notices`** (tenant, RLS forced, `TENANT_MODELS`, in `resetDb`): the billing email sent-log Task 9 writes.
+  `kind` (CHECK: TRIAL_ENDING, RENEWAL_DUE_7, RENEWAL_DUE_1, GRACE_DAY, READ_ONLY, PRICE_CHANGE, PAYMENT_RECEIVED),
+  `key`, `capDay date`, `planPriceId`, `reservedAt`, `sentAt`, `recipients`; `UNIQUE(companyId, kind, key)` and a
+  partial `UNIQUE(companyId, capDay) WHERE capDay IS NOT NULL` (O6's one capped email a day; SQL only, Prisma cannot
+  express it). `raseed_app` SELECT, INSERT and UPDATE of `sentAt` and `recipients` only; `raseed_auth` and
+  `raseed_platform` nothing.
+
+**Consequences.**
+- Prices change only by adding `plan_prices` rows; the seed is a fresh-database starting list. HANDOVER §8 and audit
+  gap 17 ("a deploy resets prices") are closed.
+- Tests: `pricing.test.ts` (the slide rule with the 2027-01-01 notice and 2027-01-15 rise: old price at
+  2027-01-30T23:59:59.999Z, new at 2027-01-31; no notice; a later company; a decrease; `honourUntil`),
+  `plan-prices.service.test.ts`, `billing.e2e-spec.ts` "effective-dated prices" (Review Focus 1 both halves, annual,
+  extra seat, a pre-release invoice), `seed.e2e-spec.ts` (create-only, fresh database), `plans-guard.e2e-spec.ts`,
+  `public-plans.e2e-spec.ts`, `rls.e2e-spec.ts`, `platform-role.e2e-spec.ts`.
+- The three edges first recorded here (predecessor comparison, prorations after an early renewal, a second Renew
+  voiding an honoured invoice) are fixed in Task 1's fix round 1, above. Task 2's CLI also refuses a new row while an
+  earlier rise for the plan awaits its notice (controller ruling).
+- Owner item (controller ruling): O5's wording is kept, so an annual early renewal quoted before a noticed rise is
+  honoured until its period starts, up to a year at the old price for an early annual payer.
+- `docs/THREAT-MODEL.md` §8 records the price list's trust surface (the `raseed_platform` INSERT).
+- **CLI (Task 2).** `pnpm --filter @raseed/api billing:set-price list | set --plan P --from YYYY-MM-DD [price flags]`
+  (`apps/api/scripts/set-plan-price.ts`, through `PlatformDirectoryService.listPlanPrices` / `insertPlanPrice`, cross-tenant
+  calls 21 and 22). `--from` is 00:00 Africa/Nairobi of that day; a field left out copies the row in effect at `--from`.
+  It refuses a date before today, an increase (any KES price above the row in effect at `--from`, the same `raisesPrice`
+  the resolver uses) dated less than 30 Nairobi calendar days ahead, annual KES not 10 x monthly without `--allow-non-10x`,
+  a row that changes nothing, a second row for the plan and date, and ANY new row for a plan while a future-dated row
+  for it exists (the platform role cannot see notices, so "awaiting notice" is read as "not yet effective"; rescheduling
+  is owner SQL, `docs/runbooks/plan-prices.md`). The per-company notice slide is enforced at read time by `resolvePrice`,
+  not by the CLI. Each run writes one `PLAN_PRICE_SCHEDULED` platform audit row (null admin id, `details.via = 'cli'`) and
+  `createdBy = cli:<operator>` (`--by`, default the OS user). Test: `plan-prices-cli.e2e-spec.ts`.
+
+---
+
 ## D-116 — Passkeys (WebAuthn) considered, deferred (M14)
 
 **Date:** 2026-12-14
@@ -2555,7 +3651,8 @@ deployed to Railway.
   - It is idempotent.
   - It refuses a missing variable before creating anything.
   - The owner role gets no `CREATEDB` in a deployment.
-- **The release is `npm run db:release`:** `prisma migrate deploy`, then the compiled plan seed. It is
+- **The release is `npm run db:release`:** `prisma migrate deploy` (since M15 FR-I3 through
+  `dist/scripts/migrate-release.js`, which pins the session to UTC, D-119), then the compiled plan seed. It is
   Railway's pre-deploy command (`apps/api/railway.json`), because signup needs the BASIC plan row and
   no migration inserts plans.
 - **`docker-compose.staging.yml`** wires the two images the way Railway runs them.

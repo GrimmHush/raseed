@@ -1,16 +1,21 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import {
   DEFAULT_TIMEZONE,
   dayInZone,
   formatInt,
+  PAGE_LIMIT_DEFAULT,
   type LocaleValue,
-  type PlatformCompanyList,
+  type PlatformCompanyPage,
   type PlatformCompanyRow,
   type PlatformUnmatchedEvents,
 } from '@raseed/shared';
+import { useErrorText } from '../auth/formErrors';
 import { Alert } from '../components/ui/Alert';
+import { Button } from '../components/ui/Button';
 import { TableWrap } from '../components/ui/TableWrap';
+import { platformFetch } from './platformClient';
 import { usePlatformLoad } from './usePlatformLoad';
 
 const th = 'p-2 text-start font-semibold text-slate-600';
@@ -24,11 +29,14 @@ function exportState(row: PlatformCompanyRow): 'used' | 'requested' | 'none' {
   return row.exportRequestedAt ? 'requested' : 'none';
 }
 
-/** The companies list (with each resolved status) and, below it, the platform-wide unmatched webhook events (T6-c). */
+/**
+ * The companies list (with each resolved status), newest first and a page at a time with "Load more" (M15 Task 13,
+ * C12, D-129), and below it the platform-wide unmatched webhook events (T6-c).
+ */
 export function Companies() {
   const { t, i18n } = useTranslation(['platform', 'common']);
   const locale = i18n.language as LocaleValue;
-  const companies = usePlatformLoad<PlatformCompanyList>('/platform/companies');
+  const companies = useCompanyPages();
   const events = usePlatformLoad<PlatformUnmatchedEvents>('/platform/payment-events/unmatched');
   const day = (iso: string) => dayInZone(iso, DEFAULT_TIMEZONE);
   const kes = (amount: number) => t('platform:kes', { amount: formatInt(amount, locale) });
@@ -38,8 +46,8 @@ export function Companies() {
       <section aria-labelledby="companies-title" className="space-y-3">
         <h1 id="companies-title" className="text-xl font-bold text-slate-900">{t('platform:companies.title')}</h1>
         {companies.error && <Alert>{companies.error}</Alert>}
-        {companies.data && companies.data.companies.length === 0 && <p className="text-sm text-slate-600">{t('platform:companies.empty')}</p>}
-        {companies.data && companies.data.companies.length > 0 && (
+        {companies.items && companies.items.length === 0 && <p className="text-sm text-slate-600">{t('platform:companies.empty')}</p>}
+        {companies.items && companies.items.length > 0 && (
           <TableWrap label={t('platform:companies.title')} className="rounded-xl border border-slate-200 bg-white">
             <table aria-labelledby="companies-title" className="w-full text-sm">
               <thead>
@@ -54,7 +62,7 @@ export function Companies() {
                 </tr>
               </thead>
               <tbody>
-                {companies.data.companies.map((c) => {
+                {companies.items.map((c) => {
                   const ends = c.trialEndsAt ?? c.periodEndsAt;
                   return (
                     <tr key={c.id} className="border-b border-slate-100 last:border-0">
@@ -76,6 +84,11 @@ export function Companies() {
               </tbody>
             </table>
           </TableWrap>
+        )}
+        {companies.cursor && (
+          <Button variant="ghost" loading={companies.loadingMore} onClick={companies.loadMore}>
+            {t('platform:companies.more')}
+          </Button>
         )}
       </section>
 
@@ -113,4 +126,41 @@ export function Companies() {
       </section>
     </>
   );
+}
+
+/** `GET /platform/companies` a page at a time: the first on mount, the next appended on `loadMore`. Only the newest request writes. */
+function useCompanyPages() {
+  const { forError } = useErrorText();
+  const [items, setItems] = useState<PlatformCompanyRow[] | null>(null);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const latest = useRef(0);
+
+  const load = useCallback(async (after?: string) => {
+    const mine = ++latest.current;
+    try {
+      const query = `?limit=${PAGE_LIMIT_DEFAULT}${after ? `&cursor=${encodeURIComponent(after)}` : ''}`;
+      const page = await platformFetch<PlatformCompanyPage>(`/platform/companies${query}`);
+      if (mine !== latest.current) return;
+      setItems((current) => (after && current ? [...current, ...page.companies] : page.companies));
+      setCursor(page.nextCursor);
+      setError(null);
+    } catch (failure) {
+      if (mine !== latest.current) return;
+      setError(forError(failure));
+    }
+  }, [forError]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const loadMore = useCallback(() => {
+    if (cursor === null) return;
+    setLoadingMore(true);
+    void load(cursor).finally(() => setLoadingMore(false));
+  }, [cursor, load]);
+
+  return { items, cursor, error, loadingMore, loadMore };
 }

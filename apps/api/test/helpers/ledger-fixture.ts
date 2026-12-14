@@ -142,6 +142,8 @@ export async function deleteLedgerFixture(admin: PrismaClient, f: LedgerFixture)
     await tx.$executeRaw`DELETE FROM item_balances WHERE "companyId" = ${f.companyId}::uuid`;
     await tx.$executeRaw`DELETE FROM items WHERE "companyId" = ${f.companyId}::uuid`;
     await tx.$executeRaw`DELETE FROM categories WHERE "companyId" = ${f.companyId}::uuid`;
+    // Import jobs (M15 Task 4: rows above may carry their importJobId); harmless when there are none.
+    await tx.$executeRaw`DELETE FROM import_jobs WHERE "companyId" = ${f.companyId}::uuid`;
     await tx.$executeRaw`DELETE FROM users WHERE "companyId" = ${f.companyId}::uuid`;
     await tx.$executeRaw`DELETE FROM projects WHERE "companyId" = ${f.companyId}::uuid`;
     await tx.$executeRaw`DELETE FROM companies WHERE id = ${f.companyId}::uuid`;

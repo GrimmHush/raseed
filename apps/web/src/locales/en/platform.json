@@ -67,6 +67,7 @@
   "companies": {
     "title": "Companies",
     "empty": "There are no companies yet.",
+    "more": "Load more",
     "col": {
       "name": "Company",
       "status": "Status",
@@ -157,6 +158,16 @@
       "resetBody": "This lets the company be given its one export again. Do it only when the first file was lost.",
       "resetConfirm": "Allow another export",
       "resetDone": "The export can be provided again."
+    },
+    "country": {
+      "title": "Country",
+      "hint": "M-Pesa is offered unless a country is set and it is not KE. Leave it unset when you do not know.",
+      "current": "Current: {{country}}",
+      "unset": "Current: not set (M-Pesa offered)",
+      "label": "Two-letter country code, for example KE",
+      "save": "Save country",
+      "clear": "Clear country",
+      "saved": "Country saved."
     }
   },
   "audit": {
@@ -176,6 +187,8 @@
       "PLATFORM_SIGNED_IN": "Signed in",
       "PLATFORM_SIGN_IN_FAILED": "Sign-in failed",
       "PLATFORM_SIGN_IN_LOCKED": "Sign-in locked",
+      "PLAN_PRICE_SCHEDULED": "Plan price scheduled",
+      "PLATFORM_COMPANY_COUNTRY_SET": "Company country set",
       "PLATFORM_MFA_ENROLLED": "Two-step verification set up",
       "PLATFORM_MFA_FAILED": "Two-step verification failed",
       "PLATFORM_RECOVERY_CODE_USED": "Recovery code used",

@@ -55,6 +55,29 @@ describe('ledger and catalog CHECK constraints', () => {
     });
   });
 
+  describe('sync_commands_type_known (M15 Task 10, D-126)', () => {
+    afterAll(() => admin.$executeRaw`DELETE FROM sync_commands WHERE "companyId" = ${f.companyId}::uuid`);
+
+    const insertCommand = (type: string) =>
+      pgRejection(
+        admin.$executeRaw`INSERT INTO sync_commands (id, "companyId", "userId", "deviceId", type, "resultId")
+          VALUES (${randomUUID()}, ${f.companyId}::uuid, ${f.userId}::uuid, 'dev', ${type}, ${randomUUID()}::uuid)`,
+      );
+
+    it('accepts TRANSFER_DISPATCH (and the old TRANSFER_RECEIVE as the control)', async () => {
+      await expect(admin.$executeRaw`INSERT INTO sync_commands (id, "companyId", "userId", "deviceId", type, "resultId")
+        VALUES (${randomUUID()}, ${f.companyId}::uuid, ${f.userId}::uuid, 'dev', 'TRANSFER_DISPATCH', ${randomUUID()}::uuid)`).resolves.toBe(1);
+      await expect(admin.$executeRaw`INSERT INTO sync_commands (id, "companyId", "userId", "deviceId", type, "resultId")
+        VALUES (${randomUUID()}, ${f.companyId}::uuid, ${f.userId}::uuid, 'dev', 'TRANSFER_RECEIVE', ${randomUUID()}::uuid)`).resolves.toBe(1);
+    });
+
+    it('still refuses an unknown type, by SQLSTATE and constraint name', async () => {
+      const refusal = await insertCommand('TRANSFER_TELEPORT');
+      expect(refusal.code).toBe('23514');
+      expect(refusal.message).toContain('sync_commands_type_known');
+    });
+  });
+
   // M2. Each refusal is asserted by SQLSTATE and constraint name, so a different CHECK (or a
   // NOT NULL) firing on a malformed probe cannot pass for the one under test.
   describe('M2 transfers, edit requests and void reasons', () => {

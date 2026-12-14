@@ -66,16 +66,18 @@ on the phone, or move to a paid plan for calls (checklist 16).
 | Paystack webhook | HTTP | `https://raseedstock.com/api/billing/webhooks/paystack` | 3 minutes | a 5xx or a timeout. A GET is expected to answer a 4xx: set the expected status range to 4xx so a healthy route is "up". |
 | `backup` | Heartbeat | the cron service pings it | period 6 h, grace 1 h | no ping in 7 hours, or a `/fail` ping |
 | `synthetic` | Heartbeat | the cron service pings it | period 15 minutes, grace 10 minutes | no ping in 25 minutes, or a `/fail` ping |
+| `reconcile` | Heartbeat | the `backup` service pings it after its scheduled jobs (D-122) | period 6 h, grace 1 h | no ping in 7 hours, or a `/fail` ping |
 
 - `GET /api/health` is what Railway uses to gate deploys; do not point the monitor at it. `GET
   /api/health/live` only says the process is up (no database); `/ready` checks the database with a 2 second
   timeout. Neither is written to the request log.
-- Heartbeat URLs are secrets in practice: they go in `BACKUP_HEARTBEAT_URL` and
-  `SYNTHETIC_HEARTBEAT_URL`, never in a commit. The scripts append `/fail` to report a failure at once.
+- Heartbeat URLs are secrets in practice: they go in `BACKUP_HEARTBEAT_URL`, `SYNTHETIC_HEARTBEAT_URL` and
+  `RECONCILE_HEARTBEAT_URL`, never in a commit. The scripts append `/fail` to report a failure at once.
 - Status page for customers: https://raseed.betteruptime.com (see "Live since" above).
 - Every alert has a response: ready failing is `docs/runbooks/restore.md` (database) or
   `docs/runbooks/rollback.md` (a bad release); the webhook monitor is `docs/runbooks/payment-outage.md`;
-  the backup heartbeat is section "Backup service" below; the synthetic heartbeat is "Synthetic service".
+  the backup heartbeat is section "Backup service" below; the synthetic heartbeat is "Synthetic service"; the
+  reconcile heartbeat is "Scheduled jobs".
 
 ## Railway cron services
 
@@ -165,6 +167,49 @@ turn green, and list the bucket (`rclone lsl offsite:<bucket>/<prefix>/daily/`).
 `.incoming/<name>` first and moves it to `daily/YYYY-MM-DD.dump.age`, plus `monthly/YYYY-MM.dump.age` on the
 1st, so a final key never holds a partial file. A failed run pings `/fail` and leaves no final object.
 **Then do a restore drill from that object** (`docs/runbooks/restore.md` B) before trusting it.
+
+#### Scheduled jobs (M15, O2, C17, D-122)
+
+After `backup: done`, the same run calls the API's `POST /jobs/<job>` over the private network, every page of
+each job (`nextCursor`, at most 200 calls a job, 120 s a call), in this order: `billing-sweep` every run,
+`paystack-reconcile` on the 00 UTC run only (the hour is read when the backup starts, so a slow backup keeps it), then
+`ledger-reconcile` every run (FR-M6). Their result never changes the backup's: the backup heartbeat is
+already pinged, and the script exits 0 whatever the jobs did. A failed backup exits before them, so that run has no
+jobs (the backup heartbeat's `/fail` is the alert).
+
+| Variable | Service | Value |
+|---|---|---|
+| `JOBS_URL` | `backup` | `http://api.railway.internal:3000` (the API's private address; no `/api` prefix) |
+| `JOBS_TOKEN` | `backup` and `api` | the same random value, `openssl rand -hex 32`; never in git or a log |
+| `RECONCILE_HEARTBEAT_URL` | `backup` | the Better Stack `reconcile` heartbeat URL |
+| `JOBS_SKIP_COMPANY_IDS` | `api` | the synthetic tenant's company id (P-c), comma-separated if more |
+| `JOBS_HOUR_UTC` | leave unset | tests only: the hour the paystack gate reads |
+| `JOBS_DEADLINE_SECONDS` | leave unset | default 2700 (45 minutes): no job call starts after it, then `/fail` |
+
+The `reconcile` heartbeat gets a success ping only when every job call succeeded and both reconciliations found
+nothing; it gets `/fail` on any failed call (the API down, a 401 or 404 because `JOBS_TOKEN` is missing or differs,
+an answer that is not the job's JSON) or any finding, and also when `JOBS_URL` or `JOBS_TOKEN` is unset on the
+`backup` service, when a job's cursor does not advance, or when the step passes its 45-minute deadline. **Response to
+a `/fail`:** read the `backup` service's log for the `jobs:` lines (which job, which call), then the API's log and
+Sentry: a company's ledger findings are ONE `LedgerMismatchError` event (counts by field, the first 10 ledgers) and up
+to 200 log lines `reconcile mismatch company=… project=… item=… field=…`. A `reconcile unconfirmed` line is not a
+finding: a ledger lock was busy, and the next run checks it again. Nothing is fixed automatically (C7): a mismatch means a
+stored balance or cost disagrees with the replayed ledger, so find the cause (a hand edit, a bug) before anything is
+rewritten; the replay is the truth, and the next movement on that ledger rewrites its balance from it.
+
+`paystack-reconcile` (00 UTC run, D-124) compares Paystack's last 48 h with the payments: ONE `PaystackMismatchError`
+event per company (counts by kind, the first 10 references or payment ids) and log lines `paystack mismatch
+company=… kind=…`. Kinds: `PAID_NOT_RECORDED` (Paystack took the money, no payment row: replay the webhook from the
+Paystack dashboard, `docs/runbooks/payment-outage.md`, or record it manually), `AMOUNT_MISMATCH`, `RECORDED_NOT_PAID`
+(a webhook payment Paystack does not list as paid: check the transaction in the dashboard before anything else),
+`UNAPPLIED` (a payment that did not apply, recorded in the last 48 h: refund or apply it by hand), and
+`UNKNOWN_REFERENCE` (`company=none`: a success in Raseed's `rsd_…` format that no attempt owns). Not findings (info
+lines `paystack info …`, never counted): unapplied payments older than 48 h (one line per company per run with the count
+and the first 10 payment ids; they are not alerted again, and nothing marks one resolved until M16, so work them from
+this line or the platform console), an unapplied payment Paystack lists as `reversed` (refunded), and the count of
+successes in other reference formats (another integration on the same Paystack account). A reference with unusual
+characters is logged as `<invalid len=N>`; look it up in the dashboard by date. A `jobs: paystack-reconcile failed` line with a 503 is Paystack unreachable (or the key refused): nothing
+was compared; the next 00 UTC run tries again. Nothing is fixed automatically.
 
 ### Synthetic service
 

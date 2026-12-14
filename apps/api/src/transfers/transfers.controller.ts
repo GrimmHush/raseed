@@ -35,10 +35,27 @@ export class TransfersController {
     private readonly ledger: SyncCommandLedger,
   ) {}
 
+  /**
+   * An optional `clientCommandId` makes the dispatch idempotent (D-126, C11): the ledger's lock comes before the
+   * service's, and a replay of a recorded id answers 200 with the transfer re-read, the shape of the first answer.
+   * The id used for another type (a RECEIPT) or by another user is 409 `SYNC_ID_CONFLICT`. Online-only: the type is
+   * not an offline command type.
+   */
   @Post()
   @Roles(Role.STOREKEEPER, Role.STORES_MANAGER)
-  dispatch(@Body(new ZodValidationPipe(dispatchTransferSchema)) body: DispatchTransferInput) {
-    return this.transfers.dispatch(body);
+  async dispatch(
+    @Body(new ZodValidationPipe(dispatchTransferSchema)) body: DispatchTransferInput,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { clientCommandId, ...input } = body;
+    const { replayed, result } = await this.ledger.online(
+      clientCommandId,
+      'TRANSFER_DISPATCH',
+      () => this.transfers.dispatch(input),
+      (resultId) => this.transfers.detail(resultId),
+    );
+    if (replayed) res.status(HttpStatus.OK);
+    return result;
   }
 
   @Get()
@@ -60,14 +77,14 @@ export class TransfersController {
     return this.transfers.detail(id);
   }
 
-  @Post(':id/receive')
-  @Roles(Role.STOREKEEPER, Role.STORES_MANAGER)
   /**
    * An optional `clientCommandId` makes the receipt idempotent (D-044, Task 1b, B1): the ledger's
    * lock comes before the transfer row lock, and a replay of a recorded id answers 200 with the
    * transfer re-read, in the same shape as the first answer. A recorded id that named another
    * transfer is 409 `SYNC_ID_CONFLICT` (Ruling T1b-b).
    */
+  @Post(':id/receive')
+  @Roles(Role.STOREKEEPER, Role.STORES_MANAGER)
   async receive(
     @Param('id', idParam) id: string,
     @Body(new ZodValidationPipe(receiveTransferSchema)) body: ReceiveTransferInput,

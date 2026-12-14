@@ -515,7 +515,7 @@ describe('imports: MOVEMENTS, the negative warning and the commit path (D-041 to
   });
 
   describe('Step 3: parity with the row-by-row path (A4)', () => {
-    it('an imported RECEIPT and ISSUE equal the same movements posted over HTTP, column for column', async () => {
+    it('an imported RECEIPT and ISSUE equal the same movements posted over HTTP, column for column; every row an import writes carries its job id, an entry made by hand has no importJobId', async () => {
       await ctx.owner.fieldDefinition.create({
         data: { companyId: a.companyId, entity: 'MOVEMENT', key: 'batch', labelEn: 'Batch', labelAr: 'الدفعة', type: 'TEXT', required: false },
       });
@@ -549,7 +549,10 @@ describe('imports: MOVEMENTS, the negative warning and the commit path (D-041 to
       const posted = all.filter((m) => !imported.some((i) => i.id === m.id));
       expect(posted).toHaveLength(2);
 
-      const strip = ({ id: _id, createdAt: _c, occurredAt: _o, ...rest }: (typeof all)[number]) => rest;
+      // C24: every row an import writes carries its job id; an entry made by hand has no importJobId.
+      expect(imported.map((m) => m.importJobId)).toEqual([res.body.id, res.body.id]);
+      expect(posted.map((m) => m.importJobId)).toEqual([null, null]);
+      const strip = ({ id: _id, createdAt: _c, occurredAt: _o, importJobId: _j, ...rest }: (typeof all)[number]) => rest;
       expect(strip(imported[0]!)).toEqual(strip(posted[0]!));
       expect(strip(imported[1]!)).toEqual(strip(posted[1]!));
       expect(imported[0]).toMatchObject({ type: 'RECEIPT', customFields: { batch: 'B1' }, editWindowFrom: null });
@@ -706,7 +709,7 @@ describe('imports: MOVEMENTS, the negative warning and the commit path (D-041 to
       expect(await ctx.owner.movement.count({ where: { companyId: a.companyId } })).toBe(0);
     });
 
-    it('an imported OPENING_BALANCE equals the same one posted over HTTP, column for column (A4)', async () => {
+    it('an imported OPENING_BALANCE equals the same one posted over HTTP, column for column (A4); every row an import writes carries its job id, an entry made by hand has no importJobId', async () => {
       const day = addDays(today(), -4);
       const res = await uploadOb(await obBook([['CEM-001', '10', '2.5', dmy(day)], ['TIL-002', 4, 1.25, serial(day)]])).expect(201);
       expect(res.body).toMatchObject({ status: 'VALIDATED', issues: [] });
@@ -721,7 +724,10 @@ describe('imports: MOVEMENTS, the negative warning and the commit path (D-041 to
       const posted = all.filter((m) => !imported.some((i) => i.id === m.id));
       expect(posted).toHaveLength(2);
 
-      const strip = ({ id: _id, createdAt: _c, occurredAt: _o, ...rest }: (typeof all)[number]) => rest;
+      // C24: every row an import writes carries its job id; an entry made by hand has no importJobId.
+      expect(imported.map((m) => m.importJobId)).toEqual([res.body.id, res.body.id]);
+      expect(posted.map((m) => m.importJobId)).toEqual([null, null]);
+      const strip = ({ id: _id, createdAt: _c, occurredAt: _o, importJobId: _j, ...rest }: (typeof all)[number]) => rest;
       expect(strip(imported[0]!)).toEqual(strip(posted[0]!));
       expect(strip(imported[1]!)).toEqual(strip(posted[1]!));
       expect(imported[0]).toMatchObject({ type: 'OPENING_BALANCE', direction: 'IN', pricePending: false, editWindowFrom: null });

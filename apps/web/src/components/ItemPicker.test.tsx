@@ -16,7 +16,7 @@ import { LiveAnnouncer } from './ui/LiveAnnouncer';
 const item = (id: string, code: string, over: Partial<Item> = {}): Item => ({
   id, code, nameEn: null, nameAr: null, categoryId: 'c', unit: 'bag', minQty: null, tracksExpiry: false,
   dimensions: null, pcsPerBox: null, m2PerBox: null, imageUrl: null, notes: null, customFields: null,
-  active: true, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', ...over,
+  active: true, version: 0, createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', ...over,
 });
 const page = (items: Item[], nextCursor: string | null = null) => reply(200, { items, nextCursor });
 

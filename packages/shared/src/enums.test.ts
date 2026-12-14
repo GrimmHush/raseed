@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CORRECTABLE_TYPES, ENTRY_MOVEMENT_TYPES, MovementType, fixedDirectionOf } from './enums';
+import { CORRECTABLE_TYPES, DEFAULT_TIMEZONE, ENTRY_MOVEMENT_TYPES, MovementType, countryForTimezone, fixedDirectionOf } from './enums';
 
 describe('fixedDirectionOf', () => {
   it('is total: every movement type has an explicit entry, so a new type cannot default silently to IN', () => {
@@ -36,5 +36,13 @@ describe('fixedDirectionOf', () => {
     expect(CORRECTABLE_TYPES).not.toContain(MovementType.TRANSFER_OUT);
     expect(CORRECTABLE_TYPES).not.toContain(MovementType.TRANSFER_IN);
     expect(CORRECTABLE_TYPES).toHaveLength(6);
+  });
+});
+
+describe('countryForTimezone (M15, C18, D-123)', () => {
+  it('signup in Africa/Nairobi sets KE; another zone leaves null', () => {
+    expect(countryForTimezone('Africa/Nairobi')).toBe('KE');
+    expect(countryForTimezone(DEFAULT_TIMEZONE)).toBe('KE');
+    for (const zone of ['Africa/Cairo', 'Europe/Istanbul', 'UTC', 'Africa/Kampala', '']) expect(countryForTimezone(zone)).toBeNull();
   });
 });

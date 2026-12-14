@@ -37,7 +37,7 @@
       "OPTION": "Choose one of the listed options."
     }
   },
-  "actions": { "save": "Save", "cancel": "Cancel", "retry": "Retry" },
+  "actions": { "save": "Save", "cancel": "Cancel", "retry": "Retry", "reload": "Reload" },
   "currency": { "KES": "KES", "EGP": "EGP", "TRY": "TRY", "USD": "USD" },
   "state": { "loading": "Loading…", "offline": "Offline" }
 }

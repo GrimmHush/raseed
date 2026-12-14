@@ -1,12 +1,16 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, StreamableFile } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req, Res, StreamableFile } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import {
+  pageQuerySchema,
   platformAuditQuerySchema,
+  platformCompanyCountrySchema,
   platformManualPaymentSchema,
   platformSetupFeeSchema,
+  type PageQuery,
   type PlatformAdmin,
   type PlatformAuditQuery,
+  type PlatformCompanyCountryInput,
   type PlatformManualPaymentInput,
   type PlatformSetupFeeInput,
 } from '@raseed/shared';
@@ -30,9 +34,10 @@ const actor = (admin: PlatformAdmin, req: Request): PlatformActor => ({ admin, r
 export class PlatformController {
   constructor(private readonly platform: PlatformService) {}
 
+  /** M15 Task 13 (C12, D-129): `?limit=` or `?cursor=` asks for one keyset page and `nextCursor`; neither, the whole list. */
   @Get('companies')
-  companies() {
-    return this.platform.listCompanies();
+  companies(@Query(new ZodValidationPipe(pageQuerySchema)) query: PageQuery) {
+    return this.platform.listCompanies(query);
   }
 
   @Get('companies/:id')
@@ -61,6 +66,17 @@ export class PlatformController {
     @Req() req: Request,
   ) {
     return this.platform.recordPayment(id, body, actor(admin, req));
+  }
+
+  /** M15 (C18, D-123): set or clear the company's country (M-Pesa is offered unless it is set and not KE). 200 with the row. */
+  @Put('companies/:id/country')
+  setCountry(
+    @Param('id', companyIdParam) id: string,
+    @Body(new ZodValidationPipe(platformCompanyCountrySchema)) body: PlatformCompanyCountryInput,
+    @CurrentPlatformAdmin() admin: PlatformAdmin,
+    @Req() req: Request,
+  ) {
+    return this.platform.setCompanyCountry(id, body, actor(admin, req));
   }
 
   /** 201 with the PAID SETUP_FEE invoice. */

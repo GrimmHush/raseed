@@ -9,6 +9,8 @@ export const dispatchTransferSchema = z
     fromProjectId: z.string().uuid(),
     toProjectId: z.string().uuid(),
     occurredAt,
+    /** D-126: optional, so an old client keeps today's behaviour; a replay answers the first transfer (200). */
+    clientCommandId: clientCommandId.optional(),
     docNo: optionalText(100),
     note: optionalText(500),
     lines: z

@@ -12,6 +12,12 @@ import { tenantCreate } from '../tenancy/tenant-create';
  */
 export const SYNC_LOCK_CLASS = 4_044;
 
+/**
+ * What the ledger records: every offline command type, plus the online-only TRANSFER_DISPATCH (D-126). The offline
+ * types (`SyncCommandType`, `syncCommandTypeSchema`) are unchanged, so `/sync/commands` still refuses it.
+ */
+export type LedgerCommandType = SyncCommandTypeValue | 'TRANSFER_DISPATCH';
+
 export type LedgerOutcome = { duplicate: true; resultId: string } | { duplicate: false; resultId: string };
 
 /** What an online endpoint answers (Task 1b): the result, and whether it is a replay (200, not 201). */
@@ -50,7 +56,7 @@ export class SyncCommandLedger {
    * order every caller shares.
    */
   async once(
-    command: { id: string; type: SyncCommandTypeValue; resultId?: string | undefined },
+    command: { id: string; type: LedgerCommandType; resultId?: string | undefined },
     apply: () => Promise<{ resultId: string }>,
   ): Promise<LedgerOutcome> {
     const tenant = currentTenant();
@@ -102,7 +108,7 @@ export class SyncCommandLedger {
    */
   async online<T extends { id: string }>(
     clientCommandId: string | undefined,
-    type: SyncCommandTypeValue,
+    type: LedgerCommandType,
     create: () => Promise<T>,
     reread: (resultId: string) => Promise<T>,
     resultId?: string,

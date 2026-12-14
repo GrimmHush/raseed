@@ -28,10 +28,38 @@ export const PLANS: PlanSeed[] = [
   { id: PlanId.ENTERPRISE, monthlyPriceKes: 30_000, annualPriceKes: 300_000, maxProjects: 5, seatsPerProject: SEATS_PER_PROJECT, extraSeatPriceKes: EXTRA_SEAT_KES, extraProjectPriceKes: EXTRA_PROJECT_KES, monthlyPriceUsd: 230, annualPriceUsd: 2300, extraSeatPriceUsd: EXTRA_SEAT_USD, extraProjectPriceUsd: EXTRA_PROJECT_USD },
 ];
 
-export async function seedPlans(prisma: PrismaClient): Promise<void> {
+/** The baseline price row's date: every plan's first `plan_prices` row is in effect since the epoch (D-117). */
+export const BASELINE_EFFECTIVE_FROM = new Date('1970-01-01T00:00:00.000Z');
+
+/**
+ * Create-only (M15, C15, D-117): a plan or a baseline price that is missing is created; nothing that exists is ever
+ * updated. `db:release` runs this on every deploy, so an upsert here would put the code's prices back over the
+ * database's. Prices change only through `plan_prices` rows (the billing:set-price CLI); `PLANS` is the list a fresh
+ * database starts from.
+ */
+export async function seedPlans(prisma: Pick<PrismaClient, 'plan' | 'planPrice'>): Promise<void> {
   for (const plan of PLANS) {
-    const { id, ...rest } = plan;
-    await prisma.plan.upsert({ where: { id }, create: plan, update: rest });
+    await prisma.plan.upsert({ where: { id: plan.id }, create: plan, update: {} });
+    await prisma.planPrice.createMany({
+      data: [
+        {
+          planId: plan.id,
+          effectiveFrom: BASELINE_EFFECTIVE_FROM,
+          monthlyPriceKes: plan.monthlyPriceKes,
+          annualPriceKes: plan.annualPriceKes,
+          extraSeatPriceKes: plan.extraSeatPriceKes,
+          extraProjectPriceKes: plan.extraProjectPriceKes,
+          monthlyPriceUsd: plan.monthlyPriceUsd,
+          annualPriceUsd: plan.annualPriceUsd,
+          extraSeatPriceUsd: plan.extraSeatPriceUsd,
+          extraProjectPriceUsd: plan.extraProjectPriceUsd,
+          createdBy: 'seed',
+        },
+      ],
+      // UNIQUE(planId, effectiveFrom): a plan that has its baseline (the migration's backfill, or an earlier seed)
+      // keeps it untouched.
+      skipDuplicates: true,
+    });
   }
 }
 
@@ -42,7 +70,8 @@ async function main(): Promise<void> {
   try {
     await seedPlans(prisma);
     const count = await prisma.plan.count();
-    console.log(`seed: ${count} plans present`);
+    const prices = await prisma.planPrice.count();
+    console.log(`seed: ${count} plans and ${prices} price rows present`);
   } finally {
     await prisma.$disconnect();
   }

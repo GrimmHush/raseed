@@ -8,6 +8,7 @@ import {
   SubscriptionStatus,
   dayInZone,
   formatInt,
+  platformCompanyCountrySchema,
   platformManualPaymentSchema,
   platformSetupFeeSchema,
   type Invoice,
@@ -27,7 +28,7 @@ import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { SelectField } from '../components/ui/SelectField';
 import { TableWrap } from '../components/ui/TableWrap';
-import { platformPost } from './platformClient';
+import { platformPost, platformPut } from './platformClient';
 import { usePlatformLoad } from './usePlatformLoad';
 
 const box = 'space-y-3 rounded-xl border border-slate-200 bg-white p-4';
@@ -314,6 +315,66 @@ function ExportBox({ company, onDone }: { company: PlatformCompanyRow; onDone: (
   );
 }
 
+/** M15 (C18, D-123): the company's country, which decides whether its pay form offers M-Pesa. */
+function CountryBox({ company, onDone }: { company: PlatformCompanyRow; onDone: () => void }) {
+  const { t } = useTranslation(['platform', 'common']);
+  const { forError, forIssues } = useErrorText();
+  const [value, setValue] = useState(company.country ?? '');
+  const [fieldError, setFieldError] = useState<string | undefined>(undefined);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  async function save(country: string | null) {
+    setFormError(null);
+    setDone(false);
+    const parsed = platformCompanyCountrySchema.safeParse({ country });
+    if (!parsed.success) {
+      setFieldError(forIssues(parsed.error.issues)['country']);
+      return;
+    }
+    setFieldError(undefined);
+    setBusy(true);
+    try {
+      const row = await platformPut<PlatformCompanyRow>(`/platform/companies/${company.id}/country`, parsed.data);
+      setValue(row.country ?? '');
+      setDone(true);
+      onDone();
+    } catch (error) {
+      setFormError(forError(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Section id="country-title" title={t('platform:detail.country.title')} hint={t('platform:detail.country.hint')}>
+      <p className="text-sm text-slate-700">
+        {company.country ? t('platform:detail.country.current', { country: company.country }) : t('platform:detail.country.unset')}
+      </p>
+      <form
+        className="space-y-3"
+        noValidate
+        onSubmit={(e) => { e.preventDefault(); void save(westernDigits(value).trim()); }}
+      >
+        <Field id="company-country" label={t('platform:detail.country.label')} error={fieldError}>
+          <Input name="country" autoComplete="off" maxLength={2} ltr value={value} onChange={(e) => setValue(e.target.value)} />
+        </Field>
+        {formError && <Alert>{formError}</Alert>}
+        {done && <p role="status" className="text-sm font-semibold text-success-700">{t('platform:detail.country.saved')}</p>}
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" loading={busy}>{t('platform:detail.country.save')}</Button>
+          {company.country && (
+            <Button variant="ghost" className="border border-brand-700" disabled={busy} onClick={() => void save(null)}>
+              {t('platform:detail.country.clear')}
+            </Button>
+          )}
+        </div>
+      </form>
+    </Section>
+  );
+}
+
 export function CompanyDetail() {
   const { t, i18n } = useTranslation(['platform', 'common']);
   const locale = i18n.language as LocaleValue;
@@ -351,6 +412,7 @@ export function CompanyDetail() {
           <RecordPayment companyId={id} invoices={data.invoices} onDone={reload} />
           <SetupFee companyId={id} onDone={reload} />
           <ExportBox company={data.company} onDone={reload} />
+          <CountryBox company={data.company} onDone={reload} />
 
           <Section id="invoices-title" title={t('platform:detail.invoices')}>
             {data.invoices.length === 0 ? <p className="text-sm text-slate-600">{t('platform:detail.noInvoices')}</p> : (

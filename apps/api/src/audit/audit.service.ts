@@ -27,13 +27,18 @@ export function encodeCursor(row: { at: Date; id: string }): string {
   return Buffer.from(JSON.stringify([row.at.toISOString(), row.id])).toString('base64url');
 }
 
-/** The (at, id) a cursor names; a malformed one is 422 VALIDATION_FAILED on `cursor`. */
+/**
+ * The (at, id) a cursor names; a malformed one is 422 VALIDATION_FAILED on `cursor`. The instant must be exactly the
+ * ISO form `encodeCursor` writes, in years 2000 to 9999 (M15 Task 13 fix round 1): a forged year such as +275760 parses
+ * in JavaScript but not in Prisma or Postgres, and would otherwise reach the query and answer 500.
+ */
 export function decodeCursor(cursor: string): { at: Date; id: string } {
   try {
     const [at, id] = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as unknown[];
     if (typeof at === 'string' && typeof id === 'string' && UUID.test(id)) {
       const date = new Date(at);
-      if (!Number.isNaN(date.getTime())) return { at: date, id };
+      const year = date.getUTCFullYear();
+      if (!Number.isNaN(date.getTime()) && year >= 2000 && year <= 9999 && date.toISOString() === at) return { at: date, id };
     }
   } catch {
     // falls through to the refusal below

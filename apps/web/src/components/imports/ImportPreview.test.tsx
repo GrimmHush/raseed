@@ -30,6 +30,8 @@ const job = (over: Partial<ImportJobDto> = {}): ImportJobDto => ({
   createdById: USER,
   committedAt: null,
   committedById: null,
+  reversedAt: null,
+  reversedById: null,
   negativeKey: null,
   ...over,
 });
@@ -312,5 +314,147 @@ describe('ImportPreview', () => {
     expect(screen.getByText('ليست في قائمة الأدوار في المشروع')).toBeInTheDocument();
     expect(screen.getByText('النوع: تسوية صادرة')).toBeInTheDocument();
     expect(screen.getByText(/الاستيراد السابق:/)).toHaveTextContent('الاستيراد السابق: job-0');
+  });
+
+  describe('undo (O1, D-121)', () => {
+    const DAY = 24 * 3_600_000;
+    const committedJob = (ago: number, over: Partial<ImportJobDto> = {}) =>
+      job({ status: 'COMMITTED', summary: { items: 2 }, committedAt: new Date(Date.now() - ago).toISOString(), committedById: USER, ...over });
+    const sessionAs = (role: string) =>
+      reply(200, {
+        accessToken: 't',
+        user: { id: USER, name: 'Saif', role, locale: 'en', homeProjectId: null },
+        company: { id: 'c', name: 'Nairobi Contractors Ltd', defaultLocale: 'en', timezone: 'Africa/Nairobi' },
+      });
+    const undoButton = () => screen.queryByRole('button', { name: 'Undo import' });
+    const unsafe = (reasons: unknown[], canDeactivate?: boolean) =>
+      reply(409, { code: 'IMPORT_UNDO_UNSAFE', details: { id: JOB, reasons, ...(canDeactivate ? { canDeactivate } : {}) } });
+
+    it('the Undo button is shown to a STORES_MANAGER within 7 days of the commit, and not after', async () => {
+      open(committedJob(6 * DAY + 23 * 3_600_000));
+      expect(await screen.findByRole('button', { name: 'Undo import' })).toBeInTheDocument();
+    });
+
+    it('the Undo button is not shown past 7 days', async () => {
+      open(committedJob(7 * DAY + 60_000));
+      await screen.findByText('Items added: 2');
+      expect(undoButton()).not.toBeInTheDocument();
+    });
+
+    it('the Undo button is not shown to another role, nor on a job that is not COMMITTED', async () => {
+      open(committedJob(DAY), { '/auth/refresh': sessionAs('MANAGEMENT') });
+      await screen.findByText('Items added: 2');
+      expect(undoButton()).not.toBeInTheDocument();
+    });
+
+    it('a VALIDATED or REVERSED job offers no Undo; a REVERSED one says it was undone and offers no Confirm', async () => {
+      open(job({ status: 'REVERSED', committedAt: new Date().toISOString(), reversedAt: new Date().toISOString(), reversedById: USER }));
+      expect(await screen.findByTestId('import-reversed')).toHaveTextContent('This import was undone.');
+      expect(undoButton()).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Confirm import' })).not.toBeInTheDocument();
+    });
+
+    it('asks for a reason, sends it, and shows the job undone', async () => {
+      const user = userEvent.setup();
+      const onSettled = vi.fn();
+      const mock = open(committedJob(DAY), {
+        [`/imports/${JOB}/undo`]: reply(200, committedJob(DAY, { status: 'REVERSED', reversedAt: new Date().toISOString(), reversedById: USER })),
+      }, onSettled);
+      await user.click(await screen.findByRole('button', { name: 'Undo import' }));
+      const dialog = await screen.findByRole('dialog');
+      // An empty reason is not sent.
+      await user.click(within(dialog).getByRole('button', { name: 'Undo import' }));
+      expect(within(dialog).getByText('Enter a reason (up to 500 characters).')).toBeInTheDocument();
+      expect(callsTo(mock, `/imports/${JOB}/undo`)).toHaveLength(0);
+      await user.type(within(dialog).getByLabelText('Reason'), '  wrong file  ');
+      await user.click(within(dialog).getByRole('button', { name: 'Undo import' }));
+      expect(await screen.findByTestId('import-reversed')).toHaveTextContent('This import was undone.');
+      expect(callsTo(mock, `/imports/${JOB}/undo`).map(bodyOf)).toEqual([{ reason: 'wrong file' }]);
+      expect(onSettled).toHaveBeenCalled();
+      expect(undoButton()).not.toBeInTheDocument();
+    });
+
+    it('lists the refusal reasons once per kind, and offers to deactivate the items, which sends deactivateItems', async () => {
+      const user = userEvent.setup();
+      let calls = 0;
+      const mock = open(committedJob(DAY), {
+        [`/imports/${JOB}/undo`]: () =>
+          ++calls === 1
+            ? unsafe([{ code: 'ITEM_IN_USE', itemCode: 'NEW-001' }, { code: 'ITEM_IN_USE', itemCode: 'NEW-002' }], true)
+            : reply(200, committedJob(DAY, { status: 'REVERSED', reversedAt: new Date().toISOString(), reversedById: USER })),
+      });
+      await user.click(await screen.findByRole('button', { name: 'Undo import' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.type(within(dialog).getByLabelText('Reason'), 'wrong list');
+      await user.click(within(dialog).getByRole('button', { name: 'Undo import' }));
+      const list = await within(dialog).findByTestId('undo-reasons');
+      expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+        'These items have been used since the import: NEW-001, NEW-002.',
+      ]);
+      // Each code, and the file name in the title, is isolated so a Latin value keeps its order in Arabic.
+      expect([...list.querySelectorAll('bdi')].map((b) => b.textContent)).toEqual(['NEW-001', 'NEW-002']);
+      expect([...within(dialog).getByRole('heading').querySelectorAll('bdi')].map((b) => b.textContent)).toEqual([committedJob(DAY).fileName]);
+      expect(within(dialog).getByText('This import cannot be undone because later entries depend on it. Nothing was changed.')).toBeInTheDocument();
+      await user.click(within(dialog).getByRole('button', { name: 'Deactivate the imported items' }));
+      await screen.findByTestId('import-reversed');
+      expect(callsTo(mock, `/imports/${JOB}/undo`).map(bodyOf)).toEqual([{ reason: 'wrong list' }, { reason: 'wrong list', deactivateItems: true }]);
+    });
+
+    const ledgerReasons = [
+      { code: 'INSUFFICIENT_STOCK', projectId: P1, itemId: 'i1' },
+      { code: 'INSUFFICIENT_STOCK', projectId: P1, itemId: 'i2' },
+      { code: 'MOVEMENT_ALREADY_VOIDED', movementId: 'm1' },
+      { code: 'LATE_PRICE', movementId: 'm2' },
+      { code: 'PROJECT_ARCHIVED', projectId: P1 },
+    ];
+
+    it('renders the reasons in English, with no deactivate offer for a ledger import', async () => {
+      const user = userEvent.setup();
+      open(committedJob(DAY, { kind: 'MOVEMENTS', projectId: P1 }), { [`/imports/${JOB}/undo`]: unsafe(ledgerReasons) });
+      await user.click(await screen.findByRole('button', { name: 'Undo import' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.type(within(dialog).getByLabelText('Reason'), 'x');
+      await user.click(within(dialog).getByRole('button', { name: 'Undo import' }));
+      const list = await within(dialog).findByTestId('undo-reasons');
+      expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+        'Stock received by this import has since been issued, transferred or returned, so undoing it would take stock below zero.',
+        'An imported row has been voided or corrected since the import.',
+        'The project is archived.',
+        'A price has been entered since on an imported receipt.',
+      ]);
+      expect(within(dialog).queryByRole('button', { name: 'Deactivate the imported items' })).not.toBeInTheDocument();
+    });
+
+    it('renders the reasons in Arabic', async () => {
+      await setLocale('ar');
+      const user = userEvent.setup();
+      open(committedJob(DAY, { kind: 'MOVEMENTS', projectId: P1 }), {
+        [`/imports/${JOB}/undo`]: unsafe([
+          ...ledgerReasons,
+          { code: 'ITEM_IN_USE', itemCode: 'CEM-001' },
+          { code: 'ITEM_IN_USE', itemCode: 'TIL-002' },
+          { code: 'ITEM_EDITED', itemCode: 'CEM-001' },
+          { code: 'ASSET_EDITED', assetId: 'a1' },
+          { code: 'PLAN_LINE_EDITED', planLineId: 'l1' },
+        ]),
+      });
+      await user.click(await screen.findByRole('button', { name: 'تراجع عن الاستيراد' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.type(within(dialog).getByLabelText('السبب'), 'ملف خاطئ');
+      await user.click(within(dialog).getByRole('button', { name: 'تراجع عن الاستيراد' }));
+      const list = await within(dialog).findByTestId('undo-reasons');
+      expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+        'صُرف أو حُوّل أو أُرجع منذ ذلك الحين مخزون استلمه هذا الاستيراد، فالتراجع عنه سيجعل المخزون أقل من الصفر.',
+        'أُلغي صف مستورد أو صُحّح منذ الاستيراد.',
+        'المشروع مؤرشف.',
+        'أُدخل سعر منذ ذلك الحين على استلام مستورد.',
+        'استُخدمت هذه الأصناف منذ الاستيراد: CEM-001، TIL-002.',
+        'عُدّلت هذه الأصناف منذ الاستيراد، والتراجع عنه سيلغي التعديلات: CEM-001.',
+        'عُدّل أصل مستورد منذ الاستيراد، والتراجع عنه سيلغي التعديلات.',
+        'عُدّل بند خطة مستورد منذ الاستيراد، والتراجع عنه سيلغي التعديلات.',
+      ]);
+      expect([...list.querySelectorAll('bdi')].map((b) => b.textContent)).toEqual(['CEM-001', 'TIL-002', 'CEM-001']);
+      expect(within(dialog).getByText('لا يمكن التراجع عن هذا الاستيراد لأن قيودًا لاحقة تعتمد عليه. لم يتغير شيء.')).toBeInTheDocument();
+    });
   });
 });

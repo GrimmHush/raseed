@@ -28,6 +28,7 @@ const stored = {
   notes: null,
   customFields: null,
   active: true,
+  version: 0,
   createdAt: new Date(0),
   updatedAt: new Date(0),
 };
@@ -44,9 +45,10 @@ function setup(movementCount = 0) {
         calls.push('read');
         return stored;
       }),
-      update: jest.fn(async () => {
+      // O8 (D-128): the write is a conditional updateMany; the row is read again for the answer.
+      updateMany: jest.fn(async () => {
         calls.push('write');
-        return stored;
+        return { count: 1 };
       }),
     },
     movement: {
@@ -86,7 +88,7 @@ describe('ItemsService.update', () => {
   it('locks the item before reading it and counts movements only after, when the code changes', async () => {
     const { service, calls } = setup(0);
     await run(() => service.update(ID, { code: 'CEM-02' }));
-    expect(calls).toEqual(['lock', 'read', 'count', 'write']);
+    expect(calls).toEqual(['lock', 'read', 'count', 'write', 'read']);
   });
 
   it('refuses a code change once a movement exists, without writing or auditing', async () => {
@@ -94,7 +96,7 @@ describe('ItemsService.update', () => {
     await expect(run(() => service.update(ID, { code: 'CEM-02' }))).rejects.toMatchObject({
       code: ERROR_CODES.ITEM_CODE_IMMUTABLE,
     });
-    expect(db.item.update).not.toHaveBeenCalled();
+    expect(db.item.updateMany).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
 
@@ -109,26 +111,26 @@ describe('ItemsService.update', () => {
     const { service, db } = setup(5);
     await run(() => service.update(ID, { code: 'CEM-01', unit: 'sack' }));
     expect(db.movement.count).not.toHaveBeenCalled();
-    expect(db.item.update).toHaveBeenCalledTimes(1);
+    expect(db.item.updateMany).toHaveBeenCalledTimes(1);
   });
 
   it('writes and audits nothing when no field differs', async () => {
     const { service, db, audit } = setup();
     await run(() => service.update(ID, { unit: 'bag', nameAr: undefined }));
-    expect(db.item.update).not.toHaveBeenCalled();
+    expect(db.item.updateMany).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
 
   it('maps a P2002 with a null meta.target to ITEM_CODE_TAKEN (D-004)', async () => {
     const { service, db } = setup();
-    db.item.update.mockRejectedValueOnce(knownError('P2002'));
+    db.item.updateMany.mockRejectedValueOnce(knownError('P2002'));
     await expect(run(() => service.update(ID, { code: 'CEM-02' }))).rejects.toMatchObject({ code: ERROR_CODES.ITEM_CODE_TAKEN });
   });
 
   it('leaves an unrecognised database error untouched', async () => {
     const { service, db } = setup();
     const boom = knownError('P2025');
-    db.item.update.mockRejectedValueOnce(boom);
+    db.item.updateMany.mockRejectedValueOnce(boom);
     await expect(run(() => service.update(ID, { unit: 'sack' }))).rejects.toBe(boom);
   });
 });

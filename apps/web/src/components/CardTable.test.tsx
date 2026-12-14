@@ -41,6 +41,16 @@ const row = (id: string, over: Partial<CardRow> = {}): CardRow => ({
   replacedBy: null,
   transferId: null,
   createdById: 'u1',
+  createdAt: '2026-11-03T12:00:00.000Z',
+  docNo: null,
+  supplier: null,
+  expiryDate: null,
+  block: null,
+  floor: null,
+  apartment: null,
+  element: null,
+  supervisor: null,
+  customFields: null,
   ...over,
 });
 

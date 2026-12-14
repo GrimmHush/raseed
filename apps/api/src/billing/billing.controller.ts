@@ -7,6 +7,8 @@ import {
   extraProjectsPurchaseSchema,
   extraProjectsSetSchema,
   extraSeatsPurchaseSchema,
+  formatInvoiceNumber,
+  pageQuerySchema,
   payInvoiceSchema,
   planChangeSchema,
   Role,
@@ -16,20 +18,28 @@ import {
   type ExtraProjectsPurchaseInput,
   type ExtraProjectsSetInput,
   type ExtraSeatsPurchaseInput,
+  type PageQuery,
   type PayInvoiceInput,
   type PlanChangeInput,
   type UpgradeInput,
 } from '@raseed/shared';
 import { z } from 'zod';
+import { AuditService } from '../audit/audit.service';
 import { AnyTenantRole, Roles } from '../auth/decorators/roles.decorator';
 import { DomainException } from '../common/errors/domain.exception';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { EXPORT_THROTTLER, TenantRateLimit } from '../common/throttle/tenant-throttle';
+import { PrismaService } from '../prisma/prisma.service';
+import { callerLocale } from '../reports/caller-locale';
+import type { DeferredFile } from '../reports/pdf/after-commit';
+import { PdfRenderer, exportFileName } from '../reports/pdf.renderer';
 import { TenantSessionCheck } from '../tenancy/tenant-session-check';
 import { ManualTenantTransaction } from '../tenancy/transaction-timeout.decorator';
 import { BillingService } from './billing.service';
 import { PaymentsService } from './payments.service';
 import { AllowWhenReadOnly } from './subscription-access.decorators';
 import { SubscriptionService } from './subscription.service';
+import type { AuditActionCode } from '../reports/report-labels';
 
 const idParam = new ZodValidationPipe(z.string().uuid());
 const emptyBody = new ZodValidationPipe(z.object({}).strict());
@@ -41,6 +51,7 @@ const emptyBody = new ZodValidationPipe(z.object({}).strict());
  * (Ruling T4-a): a lapsed company may lower its extra projects to renew smaller, as it may archive (D-049 I2);
  * the service refuses a raise there with the same `SUBSCRIPTION_READ_ONLY`. Upgrade, extra seats, the
  * extra-project purchase and the plan change are `write`: they mean something only while the company is writable.
+ * The invoice PDF (D-131, P-b) is a file route that is NOT `@SubscriptionExport()`: a lapsed company downloads its invoices.
  */
 @Controller('billing')
 @Roles(Role.MANAGEMENT)
@@ -49,6 +60,9 @@ export class BillingController {
     private readonly billing: BillingService,
     private readonly payments: PaymentsService,
     private readonly subscriptions: SubscriptionService,
+    private readonly pdf: PdfRenderer,
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
   ) {}
 
   /** Any authenticated role: the price list is not company data. */
@@ -68,9 +82,27 @@ export class BillingController {
     return this.billing.quote(query);
   }
 
+  /** M15 Task 13 (C12, D-129): `?limit=` or `?cursor=` asks for one keyset page and `nextCursor`; neither, every invoice. */
   @Get('invoices')
-  invoices() {
-    return this.billing.listInvoices();
+  invoices(@Query(new ZodValidationPipe(pageQuerySchema)) query: PageQuery) {
+    return this.billing.listInvoices(query);
+  }
+
+  /**
+   * C20 (D-131): the invoice as a PDF, in the reader's language, through the report template and the per-company PDF
+   * slot (`PdfRenderer.prepare`; the render runs after the commit). Declared before `invoices/:id`, so `.pdf` is never
+   * read as part of an id. P-b: open to a READ_ONLY or CANCELLED company, which needs its invoices to pay and to account
+   * for what it paid; `@AllowWhenReadOnly()` records that, and without `@SubscriptionExport()` this GET is `read`.
+   * O7: one INVOICE_DOWNLOADED row, written after the invoice is found (a 404 writes none) and before the render.
+   * Filename `invoice-INV-000123_<company-day>.pdf`.
+   */
+  @Get('invoices/:id.pdf')
+  @AllowWhenReadOnly()
+  @TenantRateLimit(EXPORT_THROTTLER)
+  async invoicePdf(@Param('id', idParam) id: string): Promise<DeferredFile> {
+    const { report, number, day } = await this.billing.printableInvoice(id, await callerLocale(this.prisma));
+    await this.audit.record({ action: 'INVOICE_DOWNLOADED' satisfies AuditActionCode, entity: 'Invoice', entityId: id, after: { invoiceId: id, number } });
+    return this.pdf.prepare(report, exportFileName(`invoice-${formatInvoiceNumber(number)}`, null, null, day, 'pdf'));
   }
 
   @Get('invoices/:id')
@@ -99,6 +131,23 @@ export class BillingController {
     const auth = req.auth;
     if (!auth) throw DomainException.unauthenticated();
     return this.payments.pay(id, body, {
+      partial: TenantSessionCheck.contextFor(req, auth),
+      auth,
+      gate: { access: 'exempt', subscriptions: this.subscriptions },
+    });
+  }
+
+  /**
+   * M15 (C21, P-d, D-123): how the invoice's latest payment attempt stands (NONE | PENDING | FAILED | PAID), for the
+   * pay panel's poll. `@ManualTenantTransaction` like pay: the service reads in one short transaction and asks the
+   * provider (an MPESA attempt at least 15 s old, at most once per 10 s per attempt) with no transaction open.
+   */
+  @Get('invoices/:id/attempt')
+  @ManualTenantTransaction()
+  attempt(@Param('id', idParam) id: string, @Req() req: Request) {
+    const auth = req.auth;
+    if (!auth) throw DomainException.unauthenticated();
+    return this.payments.attemptStatus(id, {
       partial: TenantSessionCheck.contextFor(req, auth),
       auth,
       gate: { access: 'exempt', subscriptions: this.subscriptions },

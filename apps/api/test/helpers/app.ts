@@ -11,6 +11,7 @@ import { configureApp } from '../../src/common/configure-app';
 import { buildPinoHttpOptions } from '../../src/common/logging/pino-options';
 import { getEnv } from '../../src/config/env';
 import { FakeClock } from './clock';
+import { installErrorContract } from './error-contract';
 
 export interface TestApp {
   app: INestApplication;
@@ -53,6 +54,8 @@ export async function createTestApp(
   const app = moduleRef.createNestApplication();
   // As main.ts does: the exception filter's Nest Logger writes through pino.
   app.useLogger(app.get(Logger));
+  // M15 (D-127): first, so it sees every error response, a body parser's refusal included. Test-only.
+  installErrorContract(app);
   // The same HTTP surface main.ts serves. It has no `trust proxy` (supertest talks
   // to the socket directly) and no global ValidationPipe (zod is applied per route).
   configureApp(app);
@@ -65,8 +68,8 @@ export async function createTestApp(
   const owner = new PrismaClient({ datasourceUrl: process.env.ADMIN_DATABASE_URL });
 
   // Plans are the platform price list, not tenant data: resetDb leaves them
-  // alone, and signup's subscription row has a foreign key into them. Upsert is
-  // idempotent, so a fresh test database needs no separate seed step.
+  // alone, and signup's subscription row has a foreign key into them. The seed is
+  // create-only (D-117), so a fresh test database needs no separate seed step.
   await seedPlans(owner);
 
   return {
@@ -111,6 +114,9 @@ export async function resetDb(ctx: TestApp): Promise<void> {
   // payment_events, platform_admins, platform_audit_logs and rate_limit_buckets are platform-global: the cascade from
   // companies does not reach them, so they are named here.
   await ctx.owner.$executeRawUnsafe(
-    'TRUNCATE TABLE platform_audit_logs, rate_limit_buckets, password_reset_tokens, email_verification_tokens, user_mfa, payment_attempts, payments, invoices, payment_events, platform_admins, audit_logs, sync_commands, import_jobs, field_definitions, asset_assignments, assets, project_item_settings, plan_lines, project_list_entries, edit_requests, movements, transfer_lines, transfers, item_balances, items, categories, users, projects, subscriptions, companies CASCADE',
+    'TRUNCATE TABLE billing_notices, platform_audit_logs, rate_limit_buckets, password_reset_tokens, email_verification_tokens, user_mfa, payment_attempt_outcomes, payment_attempts, payments, invoices, payment_events, platform_admins, audit_logs, sync_commands, import_jobs, field_definitions, asset_assignments, assets, project_item_settings, plan_lines, project_list_entries, edit_requests, movements, transfer_lines, transfers, item_balances, items, categories, users, projects, subscriptions, companies CASCADE',
   );
+  // plan_prices is the platform price list (D-117): a test's scheduled price rows go, the epoch baselines stay. After
+  // the TRUNCATE, so no billing_notices row still names a deleted price.
+  await ctx.owner.$executeRawUnsafe(`DELETE FROM plan_prices WHERE "effectiveFrom" > 'epoch'`);
 }

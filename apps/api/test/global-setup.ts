@@ -6,7 +6,8 @@ import { seedPlans } from '../prisma/seed';
  * Plans are platform reference data that `db:deploy` does not seed, and
  * PrismaService now refuses to boot without the BASIC plan. Seeding once before
  * any e2e suite means a freshly migrated test database works with no manual
- * step. Idempotent upsert on the admin connection, never on an app role.
+ * step. Create-only (D-117): a missing plan or epoch baseline price is created, nothing existing is changed; on the
+ * admin connection, never on an app role.
  */
 export default async function globalSetup(): Promise<void> {
   config({ path: `${__dirname}/../../../.env` });
@@ -16,6 +17,10 @@ export default async function globalSetup(): Promise<void> {
   try {
     // Self-heal a plan parked by a plans-guard run that was killed mid-test:
     // re-adding BASIC alongside BASIC_PARKED would leave the table subtly wrong.
+    // plan_prices.planId references plans (ON UPDATE CASCADE, D-117): the parked plan's price rows go with it.
+    await admin.$executeRawUnsafe(
+      `DELETE FROM plan_prices WHERE "planId" = 'BASIC_PARKED' AND EXISTS (SELECT 1 FROM plans WHERE id = 'BASIC')`,
+    );
     await admin.$executeRawUnsafe(
       `DELETE FROM plans WHERE id = 'BASIC_PARKED' AND EXISTS (SELECT 1 FROM plans WHERE id = 'BASIC')`,
     );

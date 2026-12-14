@@ -103,3 +103,5 @@ export async function platformFetch<T>(path: string, init: RequestInit = {}): Pr
 
 export const platformPost = <T>(path: string, body?: unknown) =>
   platformFetch<T>(path, { method: 'POST', ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+
+export const platformPut = <T>(path: string, body: unknown) => platformFetch<T>(path, { method: 'PUT', body: JSON.stringify(body) });

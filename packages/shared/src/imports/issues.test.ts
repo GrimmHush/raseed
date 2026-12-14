@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ImportIssueCode } from '../enums';
-import { importCommitBodySchema, importIssueSchema, importJobDtoSchema, importJobListItemSchema, importUploadBodySchema } from './issues';
+import { importCommitBodySchema, importIssueSchema, importUndoSchema, importJobDtoSchema, importJobListItemSchema, importUploadBodySchema } from './issues';
 
 describe('import issue schemas', () => {
   it('accepts an issue and rejects an unknown code', () => {
@@ -24,19 +24,24 @@ describe('import issue schemas', () => {
       createdById: '8f6c1b0e-6a54-4c43-9b5f-0a6a3f3a9a12',
       committedAt: null,
       committedById: null,
+      reversedAt: null,
+      reversedById: null,
       negativeKey: null,
     };
     expect(importJobDtoSchema.safeParse(job).success).toBe(true);
     expect(importJobDtoSchema.safeParse({ ...job, negativeKey: 'a'.repeat(64) }).success).toBe(true);
     expect(importJobDtoSchema.safeParse({ ...job, negativeKey: undefined }).success).toBe(false);
     expect(importJobDtoSchema.safeParse({ ...job, status: 'DONE' }).success).toBe(false);
+    // C24: a REVERSED job carries its reversal.
+    const reversed = { ...job, status: 'REVERSED', committedAt: job.createdAt, committedById: job.createdById, reversedAt: job.createdAt, reversedById: job.createdById };
+    expect(importJobDtoSchema.safeParse(reversed).success).toBe(true);
   });
 
   it('a list item carries counts, never issues', () => {
     const item = {
       id: '8f6c1b0e-6a54-4c43-9b5f-0a6a3f3a9a11', kind: 'ITEMS', projectId: null, status: 'INVALID', fileName: 'a.xlsx', rowCount: 2,
       summary: null, createdAt: '2026-12-03T10:00:00.000Z', createdById: '8f6c1b0e-6a54-4c43-9b5f-0a6a3f3a9a12',
-      committedAt: null, committedById: null, errorCount: 1, warningCount: 0,
+      committedAt: null, committedById: null, reversedAt: null, reversedById: null, errorCount: 1, warningCount: 0,
     };
     expect(importJobListItemSchema.parse(item)).toEqual(item);
     expect(importJobListItemSchema.parse({ ...item, issues: [] })).not.toHaveProperty('issues');
@@ -62,5 +67,16 @@ describe('import issue schemas', () => {
     expect(importCommitBodySchema.safeParse({ acceptNegative: true, negativeKey: 'nope' }).success).toBe(false);
     expect(importCommitBodySchema.safeParse({ acceptNegative: 'yes' }).success).toBe(false);
     expect(importCommitBodySchema.safeParse({ acceptNegative: true, force: true }).success).toBe(false);
+  });
+
+  it('reads the undo body: a reason of 1 to 500 characters after trimming, deactivateItems optional (D-121)', () => {
+    expect(importUndoSchema.parse({ reason: '  wrong file  ' })).toEqual({ reason: 'wrong file' });
+    expect(importUndoSchema.parse({ reason: 'x', deactivateItems: true })).toEqual({ reason: 'x', deactivateItems: true });
+    expect(importUndoSchema.safeParse({ reason: 'x'.repeat(500) }).success).toBe(true);
+    expect(importUndoSchema.safeParse({ reason: 'x'.repeat(501) }).success).toBe(false);
+    expect(importUndoSchema.safeParse({ reason: '   ' }).success).toBe(false);
+    expect(importUndoSchema.safeParse({}).success).toBe(false);
+    expect(importUndoSchema.safeParse({ reason: 'x', deactivateItems: 'yes' }).success).toBe(false);
+    expect(importUndoSchema.safeParse({ reason: 'x', force: true }).success).toBe(false);
   });
 });

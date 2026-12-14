@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
@@ -6,6 +7,8 @@ import {
   MovementDirection,
   MovementType,
   movementInputByType,
+  roundUnitCost,
+  type MovementDirectionValue,
   type MovementTypeValue,
 } from '@raseed/shared';
 import { ZodError } from 'zod';
@@ -18,7 +21,7 @@ import { currentTenant, requireUserId } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { ValuationService, type LedgerKey } from '../valuation/valuation.service';
 import { actionsFor } from './movement-actions';
-import { MovementsService, entryFor, roundUnitCost, type EntryInput } from './movements.service';
+import { MovementsService, entryFor, type EntryInput } from './movements.service';
 
 /** Everything the void path decides on, read under the ledger lock. */
 const TARGET_SELECT = {
@@ -40,6 +43,19 @@ const TARGET_SELECT = {
 } satisfies Prisma.MovementSelect;
 
 type Target = Prisma.MovementGetPayload<{ select: typeof TARGET_SELECT }>;
+
+/** A movement an import undo reverses (`voidImported`): what its VOID row copies. */
+export interface VoidTarget {
+  id: string;
+  projectId: string;
+  itemId: string;
+  direction: MovementDirectionValue;
+  qty: Prisma.Decimal;
+  occurredAt: Date;
+}
+
+/** Rows per `createMany` / `updateMany` in `voidImported`, as the import write (`IMPORT_CHUNK`). */
+const VOID_CHUNK = 500;
 
 /** Approval (Task 6) passes the request it executes; both rows then carry its id. */
 export interface CorrectionContext {
@@ -233,6 +249,57 @@ export class CorrectionsService {
     return this.writeVoid(target, reason, {});
   }
 
+  /**
+   * An import undo's reversal (O1, C22, D-121): `writeVoid`'s VOID row and flag for each target, in bulk -- one
+   * `createMany` of VOID rows and one `updateMany({ voided: true })` per 500 targets (the C4 trigger allows
+   * false -> true). Each VOID is `writeVoid`'s row: the opposite direction, the same quantity, the target's
+   * `occurredAt`, `voidsMovementId` (unique, so a row is never voided twice), `reason`, the caller as creator. The
+   * VOID rows carry no `importJobId`: they are the undo's rows, not the import's (C24). Returns the VOID ids, in
+   * target order.
+   *
+   * PRECONDITION (`ImportUndoService.undoLedger`): every target is live and is job `jobId`'s (the flag update is
+   * filtered on that tag and the company, and refuses to flip anything else); the caller holds every
+   * target's ledger lock (`lockLedgers`), has made the job's refusals (dependents, edit requests, prices) under it,
+   * and judges the final state afterwards (`assertNoNewNegatives` with these ids inserted and the targets voided).
+   * No audit row here: the undo audits the job as a whole. A flag count other than the chunk's size (a target
+   * already voided) fails loudly rather than leaving a VOID that reverses nothing.
+   */
+  async voidImported(jobId: string, targets: readonly VoidTarget[], reason: string): Promise<string[]> {
+    const userId = requireUserId();
+    const { companyId } = currentTenant();
+    const voidIds: string[] = [];
+    for (let i = 0; i < targets.length; i += VOID_CHUNK) {
+      const chunk = targets.slice(i, i + VOID_CHUNK);
+      const ids = chunk.map(() => randomUUID());
+      await this.prisma.db.movement.createMany({
+        data: chunk.map((target, j) =>
+          tenantCreate<Prisma.MovementUncheckedCreateInput>({
+            id: ids[j],
+            projectId: target.projectId,
+            itemId: target.itemId,
+            type: MovementType.VOID,
+            direction: target.direction === MovementDirection.IN ? MovementDirection.OUT : MovementDirection.IN,
+            qty: target.qty.toString(),
+            occurredAt: target.occurredAt,
+            voidsMovementId: target.id,
+            reason,
+            createdById: userId,
+          }),
+        ),
+      });
+      const flipped = await this.prisma.db.movement.updateMany({
+        // The job's own live rows only: a target id from anywhere else flips nothing and fails the count below.
+        where: { id: { in: chunk.map((t) => t.id) }, companyId, importJobId: jobId, voided: false },
+        data: { voided: true },
+      });
+      if (flipped.count !== chunk.length) {
+        throw new Error(`voidImported: ${chunk.length - flipped.count} of ${chunk.length} targets were not live`);
+      }
+      voidIds.push(...ids);
+    }
+    return voidIds;
+  }
+
   /** RLS hides other companies' rows, so a foreign id is NOT_FOUND, never FORBIDDEN. */
   private async locate(id: string) {
     const row = await this.prisma.db.movement.findFirst({
@@ -318,12 +385,36 @@ export async function assertVoidableState(
     throw DomainException.conflict(ERROR_CODES.MOVEMENT_NOT_VOIDABLE, { movementId: target.id });
   }
   if (target.type === MovementType.ISSUE) {
-    const returns = await prisma.db.movement.count({
-      where: { sourceMovementId: target.id, type: MovementType.RETURN_FROM_SITE, voided: false },
-    });
+    const returns = (await liveReturnsNaming(prisma, [target.id])).get(target.id) ?? 0;
     // D-019: those returns are valued at this issue's cost; void them first.
     if (returns > 0) throw DomainException.conflict(ERROR_CODES.MOVEMENT_HAS_DEPENDENTS, { movementId: target.id, returns });
   }
+}
+
+/**
+ * D-019's dependents of issues: how many live RETURN_FROM_SITE rows name each of `issueIds` (an issue no live
+ * return names is absent), leaving out the returns in `except`. The one copy of the query, shared by
+ * `assertVoidableState` (nothing excluded) and an import undo (`except` = the job's own rows, which it voids with
+ * their issue, D-121).
+ */
+export async function liveReturnsNaming(
+  prisma: PrismaService,
+  issueIds: readonly string[],
+  except: ReadonlySet<string> = new Set(),
+): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  if (issueIds.length === 0) return counts;
+  const returns = await prisma.db.movement.findMany({
+    where: {
+      sourceMovementId: { in: [...issueIds] },
+      type: MovementType.RETURN_FROM_SITE,
+      voided: false,
+      ...(except.size > 0 ? { id: { notIn: [...except] } } : {}),
+    },
+    select: { sourceMovementId: true },
+  });
+  for (const { sourceMovementId } of returns) counts.set(sourceMovementId!, (counts.get(sourceMovementId!) ?? 0) + 1);
+  return counts;
 }
 
 /**

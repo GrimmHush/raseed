@@ -76,12 +76,15 @@ describe('writeImportedLedgers (D-043, A3 backstop)', () => {
     await expect(writeImportedLedgers(d.movements, d.valuation, plan, { acceptNegative: true, jobId: 'job-1' })).resolves.toBe(4);
     expect(d.calls).toEqual(['insert', `recompute:${I1}`, `recompute:${I2}`]);
     expect(d.valuation.assertNoNewNegatives).not.toHaveBeenCalled();
+    // C24: the rows are written tagged with the job.
+    expect(d.movements.insertImportedMovements).toHaveBeenCalledWith(plan.rows, 'job-1');
   });
 
   it('without it, judges the recomputed ledgers against the written ids, as a row-by-row write is', async () => {
     const d = deps();
     await writeImportedLedgers(d.movements, d.valuation, plan, { acceptNegative: false, jobId: 'job-1' });
     expect(d.calls).toEqual(['insert', 'assert']);
+    expect(d.movements.insertImportedMovements).toHaveBeenCalledWith(plan.rows, 'job-1');
     expect(d.valuation.assertNoNewNegatives).toHaveBeenCalledWith({ keys: plan.keys, insertedIds: ['m1', 'm2', 'm3', 'm4'], voidedIds: [], replaces: [] });
   });
 

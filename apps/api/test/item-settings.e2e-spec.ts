@@ -89,8 +89,8 @@ describe('item settings (per-project minimum quantities)', () => {
   it('lists every active project with null where there is no override', async () => {
     const res = await get(path(), sm).expect(200);
     expect(res.body).toEqual([
-      { projectId: projectA, projectName: 'Site A', minQty: null },
-      { projectId: projectB, projectName: 'Site B', minQty: null },
+      { projectId: projectA, projectName: 'Site A', minQty: null, version: 0 },
+      { projectId: projectB, projectName: 'Site B', minQty: null, version: 0 },
     ]);
   });
 
@@ -150,5 +150,147 @@ describe('item settings (per-project minimum quantities)', () => {
   it('rejects a bad quantity', async () => {
     await put(path(), { projectId: projectA, minQty: '-1' }, sm).expect(422);
     await put(path(), { projectId: projectA, minQty: 'abc' }, sm).expect(422);
+  });
+
+  describe('stale saves (O8, D-128)', () => {
+    /**
+     * Waits until `n` statements (`verb`: INSERT or UPDATE) on project_item_settings in this test database are waiting
+     * on a lock, and returns how many are. Only this database's sessions and only those statements count, so a lock
+     * wait elsewhere on the server (another suite, another shard) cannot satisfy it early.
+     */
+    async function waitForBlocked(verb: 'INSERT' | 'UPDATE', n: number): Promise<number> {
+      let waiting = 0;
+      for (let i = 0; i < 250 && waiting < n; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        const rows = await ctx.owner.$queryRaw<{ n: bigint }[]>`
+          SELECT count(*)::bigint AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND pid <> pg_backend_pid() AND wait_event_type = 'Lock'
+            AND ltrim(query) ILIKE ${`${verb}%`} AND query LIKE '%"project_item_settings"%'`;
+        waiting = Number(rows[0]!.n);
+      }
+      return waiting;
+    }
+
+    const stored = () => ctx.owner.projectItemSetting.findUnique({ where: { projectId_itemId: { projectId: projectA, itemId } } });
+    const audits = () => ctx.owner.auditLog.count({ where: { companyId, action: 'ITEM_MIN_SET' } });
+
+    it('two saves from the same version: 200 then 409 STALE_WRITE with the current row', async () => {
+      const loaded = (await get(path(), sm).expect(200)).body.find((r: { projectId: string }) => r.projectId === projectA);
+      expect(loaded.version).toBe(0);
+      const first = await put(path(), { projectId: projectA, minQty: '5', version: loaded.version }, sm).expect(200);
+      expect(first.body).toEqual({ projectId: projectA, itemId, minQty: '5', version: 1 });
+
+      // The second save also changes the value, so only the version condition can refuse it.
+      const second = await put(path(), { projectId: projectA, minQty: '9', version: loaded.version }, sm).expect(409);
+      expect(second.body).toMatchObject({
+        code: ERROR_CODES.STALE_WRITE,
+        details: { current: { projectId: projectA, itemId, minQty: '5', version: 1 } },
+      });
+      expect(await stored()).toMatchObject({ version: 1 });
+      expect((await stored())!.minQty!.toString()).toBe('5');
+      expect(await audits()).toBe(1);
+
+      // From the current version it saves, and the version moves on.
+      const third = await put(path(), { projectId: projectA, minQty: '9', version: 1 }, sm).expect(200);
+      expect(third.body).toEqual({ projectId: projectA, itemId, minQty: '9', version: 2 });
+    });
+
+    it('a stale update of an existing override is refused at the write itself', async () => {
+      await put(path(), { projectId: projectA, minQty: '5' }, sm).expect(200);
+      await put(path(), { projectId: projectA, minQty: '6', version: 1 }, sm).expect(200);
+      const res = await put(path(), { projectId: projectA, minQty: '7', version: 1 }, sm).expect(409);
+      expect(res.body).toMatchObject({ code: ERROR_CODES.STALE_WRITE, details: { current: { minQty: '6', version: 2 } } });
+      expect((await stored())!.minQty!.toString()).toBe('6');
+    });
+
+    it('a clear from an outdated copy is refused and the override stays', async () => {
+      await put(path(), { projectId: projectA, minQty: '5' }, sm).expect(200);
+      await put(path(), { projectId: projectA, minQty: '6', version: 1 }, sm).expect(200);
+      const res = await put(path(), { projectId: projectA, minQty: null, version: 1 }, sm).expect(409);
+      expect(res.body).toMatchObject({ code: ERROR_CODES.STALE_WRITE, details: { current: { minQty: '6', version: 2 } } });
+      expect(await stored()).not.toBeNull();
+      // From the current version the clear goes through; the absent override reads as version 0 again.
+      const cleared = await put(path(), { projectId: projectA, minQty: null, version: 2 }, sm).expect(200);
+      expect(cleared.body).toEqual({ projectId: projectA, itemId, minQty: null, version: 0 });
+      expect(await stored()).toBeNull();
+    });
+
+    it('a save that expects an override someone else has cleared is refused with the absent row', async () => {
+      await put(path(), { projectId: projectA, minQty: '5' }, sm).expect(200);
+      await put(path(), { projectId: projectA, minQty: null, version: 1 }, sm).expect(200);
+      const res = await put(path(), { projectId: projectA, minQty: '8', version: 1 }, sm).expect(409);
+      expect(res.body).toMatchObject({
+        code: ERROR_CODES.STALE_WRITE,
+        details: { current: { projectId: projectA, itemId, minQty: null, version: 0 } },
+      });
+      expect(await stored()).toBeNull();
+    });
+
+    it('a save without version still succeeds (old client) and bumps the version', async () => {
+      const created = await put(path(), { projectId: projectA, minQty: '5' }, sm).expect(200);
+      expect(created.body.version).toBe(1);
+      const updated = await put(path(), { projectId: projectA, minQty: '6' }, sm).expect(200);
+      expect(updated.body).toEqual({ projectId: projectA, itemId, minQty: '6', version: 2 });
+      expect(await stored()).toMatchObject({ version: 2 });
+    });
+
+    it('an old client (no version) whose override is cleared meanwhile sets it again, last-write-wins, not a 409', async () => {
+      await put(path(), { projectId: projectA, minQty: '5' }, sm).expect(200);
+      // Another writer's clear is held uncommitted: the PUT still reads the override, then its UPDATE waits on the row
+      // and finds nothing once the clear commits.
+      let deleted!: () => void;
+      let release!: () => void;
+      const deletedNow = new Promise<void>((resolve) => { deleted = resolve; });
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      const other = ctx.owner.$transaction(async (tx) => {
+        await tx.projectItemSetting.delete({ where: { projectId_itemId: { projectId: projectA, itemId } } });
+        deleted();
+        await held;
+      }, { timeout: 15_000 });
+      await deletedNow;
+
+      const pending = put(path(), { projectId: projectA, minQty: '6' }, sm).then((res) => res);
+      expect(await waitForBlocked('UPDATE', 1)).toBe(1);
+      release();
+      await other;
+
+      const res = await pending;
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ projectId: projectA, itemId, minQty: '6', version: 1 });
+      expect((await stored())!.minQty!.toString()).toBe('6');
+    });
+
+    it('a concurrent insert of the same override answers 409 STALE_WRITE, never a 500', async () => {
+      // Another writer's insert is held uncommitted, so each PUT reads no override and inserts too; the insert waits on
+      // the primary key, then finds the row taken once the other commits.
+      let inserted!: () => void;
+      let release!: () => void;
+      const insertedNow = new Promise<void>((resolve) => { inserted = resolve; });
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      const other = ctx.owner.$transaction(async (tx) => {
+        await tx.projectItemSetting.create({ data: { companyId, projectId: projectA, itemId, minQty: '3', version: 1 } });
+        inserted();
+        await held;
+      }, { timeout: 15_000 });
+      await insertedNow;
+
+      // One PUT naming the version it loaded (0: no override then), one from an old client without a version.
+      const puts = [{ projectId: projectA, minQty: '5', version: 0 }, { projectId: projectA, minQty: '5' }].map((body) =>
+        put(path(), body, sm).then((res) => res),
+      );
+      expect(await waitForBlocked('INSERT', 2)).toBe(2);
+      release();
+      await other;
+
+      for (const res of await Promise.all(puts)) {
+        expect(res.status).toBe(409);
+        expect(res.body).toMatchObject({
+          code: ERROR_CODES.STALE_WRITE,
+          details: { current: { projectId: projectA, itemId, minQty: '3', version: 1 } },
+        });
+      }
+      expect((await stored())!.minQty!.toString()).toBe('3');
+      expect(await audits()).toBe(0);
+    });
   });
 });

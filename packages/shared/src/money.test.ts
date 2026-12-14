@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addMoney, dec, mulMoney, roundMoney, roundQty, weightedAverage } from './money';
+import { addMoney, dec, mulMoney, roundMoney, roundQty, roundUnitCost, weightedAverage } from './money';
 
 describe('weightedAverage', () => {
   it('reproduces the cement example from HANDOVER section 7.3', () => {
@@ -81,5 +81,17 @@ describe('dec', () => {
   it('rejects a non-finite value instead of producing NaN', () => {
     expect(() => dec(Number.NaN)).toThrow('not a finite number');
     expect(() => dec('abc')).toThrow('not a finite number');
+  });
+});
+
+describe('roundUnitCost (C1, D-118)', () => {
+  it('roundUnitCost rounds half-up at 4 dp', () => {
+    expect(roundUnitCost('1.00005').toString()).toBe('1.0001');
+    // Half-up is away from zero: a negative half rounds down, never towards zero (that would be half-even's or
+    // half-ceil's answer).
+    expect(roundUnitCost('-1.00005').toString()).toBe('-1.0001');
+    expect(roundUnitCost('1.00004999').toString()).toBe('1');
+    // Half-even would give 1.0002 here.
+    expect(roundUnitCost('1.00025').toString()).toBe('1.0003');
   });
 });

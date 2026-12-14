@@ -6,7 +6,7 @@ import { PlatformDirectoryService } from '../src/platform/platform-directory.ser
 /**
  * D-055: the fourth database role, raseed_platform. It reads companies, subscriptions,
  * invoices, payments and payment_attempts ACROSS tenants through explicit platform_directory
- * policies, reads plans, and reads and writes the platform-global payment_events and
+ * policies, reads plans, reads and appends to plan_prices (D-117), and reads and writes the platform-global payment_events and
  * platform_admins, and reads and appends to platform_audit_logs (M10 Task 5). It writes no tenant table and holds
  * nothing on any other table.
  *
@@ -97,6 +97,67 @@ describe('raseed_platform (D-055)', () => {
       expect(refusal.code).toBe('42501');
     });
 
+    it('reads and inserts plan_prices (the billing:set-price CLI, D-117), but never updates or deletes', async () => {
+      const at = '2031-06-01T00:00:00Z';
+      try {
+        await platform.$executeRawUnsafe(
+          `INSERT INTO plan_prices (id, "planId", "effectiveFrom", "monthlyPriceKes", "annualPriceKes", "extraSeatPriceKes",
+             "extraProjectPriceKes", "monthlyPriceUsd", "annualPriceUsd", "extraSeatPriceUsd", "extraProjectPriceUsd", "createdBy")
+           VALUES (gen_random_uuid(), 'BASIC', '${at}', 11000, 110000, 2000, 5000, 80, 800, 15, 40, 'cli:ops@example.com')`,
+        );
+        const rows = await platform.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM plan_prices WHERE "createdBy" = 'cli:ops@example.com'`;
+        expect(rows[0]?.n).toBe(1);
+        for (const sql of [`UPDATE plan_prices SET "monthlyPriceKes" = 1`, `DELETE FROM plan_prices`]) {
+          const refusal = await pgRejection(platform.$executeRawUnsafe(sql));
+          expect(refusal.code).toBe('42501');
+        }
+      } finally {
+        await ctx.owner.$executeRawUnsafe(`DELETE FROM plan_prices WHERE "effectiveFrom" = '${at}'`);
+      }
+    });
+
+    // D-117 residual risk, closed by migration 20261215130000 (trigger plan_prices_created_now): a rise reaches a company
+    // created at or after its row's createdAt without notice, so the platform role must not be able to back-date it.
+    it('cannot back-date a plan_prices row: the server stamps createdAt for the platform role', async () => {
+      const at = '2031-07-01T00:00:00Z';
+      try {
+        await platform.$executeRawUnsafe(
+          `INSERT INTO plan_prices (id, "planId", "effectiveFrom", "monthlyPriceKes", "annualPriceKes", "extraSeatPriceKes",
+             "extraProjectPriceKes", "monthlyPriceUsd", "annualPriceUsd", "extraSeatPriceUsd", "extraProjectPriceUsd", "createdBy", "createdAt")
+           VALUES (gen_random_uuid(), 'BASIC', '${at}', 11000, 110000, 2000, 5000, 80, 800, 15, 40, 'cli:ops@example.com', '2020-01-01T00:00:00Z')`,
+        );
+        const rows = await ctx.owner.$queryRawUnsafe<{ createdAt: Date }[]>(
+          `SELECT "createdAt" FROM plan_prices WHERE "effectiveFrom" = '${at}'`,
+        );
+        expect(rows).toHaveLength(1);
+        expect(Math.abs(rows[0]!.createdAt.getTime() - Date.now())).toBeLessThan(5_000);
+      } finally {
+        await ctx.owner.$executeRawUnsafe(`DELETE FROM plan_prices WHERE "effectiveFrom" = '${at}'`);
+      }
+    });
+
+    it('the owner connection keeps a createdAt it supplies (fixtures and the runbook date rows on purpose)', async () => {
+      const at = '2031-08-01T00:00:00Z';
+      try {
+        await ctx.owner.$executeRawUnsafe(
+          `INSERT INTO plan_prices (id, "planId", "effectiveFrom", "monthlyPriceKes", "annualPriceKes", "extraSeatPriceKes",
+             "extraProjectPriceKes", "monthlyPriceUsd", "annualPriceUsd", "extraSeatPriceUsd", "extraProjectPriceUsd", "createdBy", "createdAt")
+           VALUES (gen_random_uuid(), 'BASIC', '${at}', 11000, 110000, 2000, 5000, 80, 800, 15, 40, 'migration', '2020-01-01T00:00:00Z')`,
+        );
+        const rows = await ctx.owner.$queryRawUnsafe<{ createdAt: Date }[]>(
+          `SELECT "createdAt" FROM plan_prices WHERE "effectiveFrom" = '${at}'`,
+        );
+        expect(rows[0]?.createdAt.toISOString()).toBe('2020-01-01T00:00:00.000Z');
+      } finally {
+        await ctx.owner.$executeRawUnsafe(`DELETE FROM plan_prices WHERE "effectiveFrom" = '${at}'`);
+      }
+    });
+
+    it('holds nothing on billing_notices (42501)', async () => {
+      const refusal = await pgRejection(platform.$queryRawUnsafe(`SELECT 1 FROM billing_notices LIMIT 1`));
+      expect(refusal.code).toBe('42501');
+    });
+
     it('reads, inserts and updates payment_events and platform_admins, but never deletes', async () => {
       await platform.$executeRaw`
         INSERT INTO payment_events (provider, "eventId", outcome, "updatedAt") VALUES ('fake', 'e-1', 'RECEIVED', now())`;
@@ -110,7 +171,7 @@ describe('raseed_platform (D-055)', () => {
       }
     });
 
-    it('holds no privilege outside its nine tables (catalog)', async () => {
+    it('holds no privilege outside its ten tables (catalog)', async () => {
       const rows = await ctx.owner.$queryRaw<{ relname: string }[]>`
         SELECT c.relname::text AS relname
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -122,7 +183,7 @@ describe('raseed_platform (D-055)', () => {
             OR has_table_privilege('raseed_platform', c.oid, 'TRUNCATE'))
         ORDER BY 1`;
       expect(rows.map((r) => r.relname)).toEqual(
-        ['companies', 'invoices', 'payment_attempts', 'payment_events', 'payments', 'plans', 'platform_admins', 'platform_audit_logs', 'subscriptions'],
+        ['companies', 'invoices', 'payment_attempts', 'payment_events', 'payments', 'plan_prices', 'plans', 'platform_admins', 'platform_audit_logs', 'subscriptions'],
       );
     });
 

@@ -1,0 +1,25 @@
+{
+  "status": true,
+  "message": "Transactions retrieved",
+  "data": [
+    {
+      "id": 4099260516,
+      "status": "success",
+      "reference": "rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_1",
+      "amount": 1250000,
+      "gateway_response": "Approved",
+      "paid_at": "2027-03-01T08:01:00.000Z",
+      "currency": "KES"
+    },
+    {
+      "id": 4099260517,
+      "status": "abandoned",
+      "reference": "rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_2",
+      "amount": 1250000,
+      "gateway_response": "The transaction was not completed",
+      "paid_at": null,
+      "currency": "KES"
+    }
+  ],
+  "meta": { "total": 3, "skipped": 0, "perPage": 2, "page": 1, "pageCount": 2 }
+}

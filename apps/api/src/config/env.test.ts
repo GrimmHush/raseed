@@ -415,4 +415,36 @@ describe('parseEnv', () => {
       },
     );
   });
+  describe('scheduled jobs (M15, C17, A1, D-122)', () => {
+    const token = 't'.repeat(32);
+    const a = '11111111-1111-4111-8111-111111111111';
+    const b = '22222222-2222-4222-8222-222222222222';
+    const messageOf = (source: Record<string, string | undefined>) => {
+      try {
+        parseEnv(source);
+        return '';
+      } catch (e) {
+        return (e as Error).message;
+      }
+    };
+
+    it('JOBS_TOKEN is optional (unset or empty: the job route answers 404), and needs 32+ characters when set', () => {
+      expect(parseEnv(base).JOBS_TOKEN).toBeUndefined();
+      expect(parseEnv({ ...base, JOBS_TOKEN: '' }).JOBS_TOKEN).toBeUndefined();
+      expect(parseEnv({ ...base, JOBS_TOKEN: token }).JOBS_TOKEN).toBe(token);
+      const message = messageOf({ ...base, JOBS_TOKEN: 'short-secret-value' });
+      expect(message).toMatch(/JOBS_TOKEN: .*32/);
+      expect(message).not.toContain('short-secret-value');
+      // No boot guard (A1): production starts without it, the release step sets it.
+      expect(messageOf({ ...base, NODE_ENV: 'production' })).not.toContain('JOBS_TOKEN');
+    });
+
+    it('JOBS_SKIP_COMPANY_IDS is an optional comma-separated list of uuids, trimmed, empty entries dropped', () => {
+      expect(parseEnv(base).JOBS_SKIP_COMPANY_IDS).toEqual([]);
+      expect(parseEnv({ ...base, JOBS_SKIP_COMPANY_IDS: '' }).JOBS_SKIP_COMPANY_IDS).toEqual([]);
+      expect(parseEnv({ ...base, JOBS_SKIP_COMPANY_IDS: ` ${a} ,${b},` }).JOBS_SKIP_COMPANY_IDS).toEqual([a, b]);
+      expect(parseEnv({ ...base, JOBS_SKIP_COMPANY_IDS: a.toUpperCase() }).JOBS_SKIP_COMPANY_IDS).toEqual([a]);
+      expect(messageOf({ ...base, JOBS_SKIP_COMPANY_IDS: `${a},not-a-uuid` })).toMatch(/JOBS_SKIP_COMPANY_IDS: /);
+    });
+  });
 });

@@ -326,6 +326,10 @@ describe('reports', () => {
       expect(before.totals).toEqual({ value: grand.toString() });
       const items = before.rows.filter((x) => x.rowKind === 'ITEM').reduce((s, x) => s.plus(x.value!), dec(0));
       expect(items.toString()).toBe(grand.toString());
+      // C5 (D-118): the note explaining a cents difference from the movements' values.
+      expect(before.notes).toEqual([
+        "Each value is rounded to two decimal places on its own, so a stock value can differ by a few hundredths from the sum of its movements' values.",
+      ]);
 
       // A receipt without a price makes the figures provisional (D-032).
       await post('/movements/receipt', { projectId: projectA, itemId: sand, qty: '1', occurredAt: ago(HOUR) }, skA.token).expect(201);
@@ -531,6 +535,83 @@ describe('reports', () => {
   const day = (ms: number) => dayInZone(new Date(Date.now() - ms), 'Africa/Nairobi');
   const wide = () => ({ from: day(30 * 24 * HOUR), to: day(-24 * HOUR) });
 
+  /**
+   * T-14e (audit-14, D-131): every figure below is read from GET /items/:id/card for the same scope and compared with
+   * the report's, so a report that drifts from the ledger fails here. Two items, two projects, a received transfer, a
+   * voided issue and a return from site.
+   */
+  describe('reports reconcile with the item card', () => {
+    interface CardBody {
+      rows: { type: string; voided: boolean; inBalance: boolean; qty: string; totalValue: string | null }[];
+      balance: { qty: string; avgCost: string; value: string };
+      nextCursor: string | null;
+    }
+    const sumOf = (values: (string | null | undefined)[]) => values.reduce((s, v) => s.plus(dec(v ?? 0)), dec(0)).toString();
+
+    it('stock on hand, valuation, movers and consumption equal the item card for two items in two projects, one with a transfer and a void', async () => {
+      await stockFixture();
+      // The transfer A -> B (2 bags) arrives whole; B issues one of them.
+      const transferId = ((await get('/transfers', sm.token).expect(200)).body.items as { id: string }[])[0]!.id;
+      const detail = (await get(`/transfers/${transferId}`, sm.token).expect(200)).body;
+      await post(`/transfers/${transferId}/receive`, { occurredAt: ago(50 * 60_000), lines: [{ lineId: detail.lines[0].id, receivedQty: '2' }] }, sm.token).expect(201);
+      await issue({ projectId: projectB, itemId: cem, qty: '1', occurredAt: ago(40 * 60_000) });
+      // A tile issue in A entered twice and voided; another tile issue in B; a sourced return to A's store.
+      const twice = await issue({ itemId: tile, qty: '5', occurredAt: ago(3 * HOUR) });
+      await post(`/movements/${twice}/void`, { reason: 'entered twice' }, sm.token).expect(201);
+      const inB = await issue({ projectId: projectB, itemId: tile, qty: '4', occurredAt: ago(90 * 60_000) });
+      await returnFromSite({ projectId: projectB, itemId: tile, qty: '1', sourceMovementId: inB, occurredAt: ago(30 * 60_000) });
+
+      const period = wide();
+      const scopes: (string | null)[] = [projectA, projectB, null];
+      for (const scope of scopes) {
+        const q: Record<string, string> = scope ? { projectId: scope } : {};
+        const [soh, valuation, movers, consumption] = await Promise.all([
+          report('STOCK_ON_HAND', q, sm.token),
+          report('STOCK_VALUATION', q, sm.token),
+          report('MOVERS', { ...q, ...period }, sm.token),
+          report('CONSUMPTION', { ...q, ...period }, sm.token),
+        ]);
+        for (const [itemId, code] of [[tile, 'TIL-01'], [cem, 'CEM-01']] as const) {
+          // The card over the same 30-day window as movers and consumption (T16 minor), so its rows are what they summed.
+          const cardRes = (await get(`/items/${itemId}/card?${new URLSearchParams({ ...q, ...period }).toString()}`, sm.token).expect(200)).body as CardBody;
+          expect(cardRes.nextCursor).toBeNull();
+          const where = `${code} in ${scope ?? 'every project'}`;
+          const live = (type: string) => cardRes.rows.filter((r) => r.type === type && !r.voided && r.inBalance);
+
+          // Stock on hand and valuation: the card's closing balance.
+          const sohRow = byCode(soh.rows, code)[0];
+          expect({ where, qty: sohRow?.qty, value: sohRow?.value }).toEqual({ where, qty: cardRes.balance.qty, value: cardRes.balance.value });
+          expect({ where, avgCost: sohRow?.avgCost }).toEqual({ where, avgCost: cardRes.balance.avgCost });
+          expect({ where, value: one(valuation.rows, code).value }).toEqual({ where, value: cardRes.balance.value });
+
+          // Movers: the card's live issues, counted and summed (the voided one is in neither).
+          const issues = live('ISSUE');
+          const mover = byCode(movers.rows, code)[0];
+          expect({ where, issues: mover?.issues ?? '0', qty: dec(mover?.issuedQty ?? 0).toString(), value: dec(mover?.issuedValue ?? 0).toString() }).toEqual({
+            where,
+            issues: String(issues.length),
+            qty: sumOf(issues.map((r) => r.qty)),
+            value: sumOf(issues.map((r) => r.totalValue)),
+          });
+
+          // Consumption: the card's live issues less its live returns from site, over every block and element.
+          const returns = live('RETURN_FROM_SITE');
+          const lines = byCode(consumption.rows, code);
+          expect({ where, qty: sumOf(lines.map((l) => l.netQty)), value: sumOf(lines.map((l) => l.netValue)) }).toEqual({
+            where,
+            qty: dec(sumOf(issues.map((r) => r.qty))).minus(dec(sumOf(returns.map((r) => r.qty)))).toString(),
+            value: dec(sumOf(issues.map((r) => r.totalValue))).minus(dec(sumOf(returns.map((r) => r.totalValue)))).toString(),
+          });
+        }
+      }
+      // The fixture exercised what it names: a void on the card, a transfer at both ends, a return.
+      const tileA = (await get(`/items/${tile}/card?projectId=${projectA}`, sm.token).expect(200)).body as CardBody;
+      expect(tileA.rows.some((r) => r.type === 'ISSUE' && r.voided)).toBe(true);
+      const cemB = (await get(`/items/${cem}/card?projectId=${projectB}`, sm.token).expect(200)).body as CardBody;
+      expect(cemB.rows.map((r) => r.type)).toEqual(expect.arrayContaining(['TRANSFER_IN', 'ISSUE']));
+    });
+  });
+
   describe('plan vs actual', () => {
     it('is /plans/vs-actual row for row, per project, in one fixed order', async () => {
       await stockFixture();
@@ -634,6 +715,22 @@ describe('reports', () => {
       expect((await report('TRANSFERS', { projectId: projectA, ...wide() }, skA.token)).rows).toHaveLength(2);
       await get(`/reports/TRANSFERS?${new URLSearchParams(wide()).toString()}`, skA.token).expect(403);
       expect((await report('TRANSFERS', { from: '2020-01-01', to: '2020-01-31' }, sm.token)).rows).toHaveLength(0);
+    });
+
+    it('the row cap counts lines and subtotals: exactly at the cap is served, one row over is refused by the count before the read (T15 minor, C26)', async () => {
+      await stockFixture();
+      const rows = (await report('TRANSFERS', wide(), sm.token)).rows.length;
+      expect(rows).toBe(2); // one line and its subtotal
+      const qs = new URLSearchParams(wide()).toString();
+      const limit = jest.spyOn(app.get(ReportLimits), 'maxRows').mockReturnValue(rows);
+      expect((await report('TRANSFERS', wide(), sm.token)).rows).toHaveLength(rows);
+      limit.mockReturnValue(rows - 1);
+      limit.mockClear();
+      const res = await get(`/reports/TRANSFERS?${qs}`, sm.token).expect(422);
+      expect(res.body).toMatchObject({ code: 'REPORT_TOO_LARGE', details: { count: rows, limit: rows - 1 } });
+      // Refused by the COUNT, before the rows were read: the built-result backstop (a second maxRows call) never ran.
+      expect(limit).toHaveBeenCalledTimes(1);
+      jest.restoreAllMocks();
     });
   });
 
@@ -782,7 +879,7 @@ describe('reports', () => {
       }
       for (const [id, name] of [['ASSETS', 'assets'], ['ASSET_ASSIGNMENTS', 'asset-assignments']] as const) {
         const x = await bin(get(`/reports/${id}.xlsx?${new URLSearchParams(range).toString()}`, founder.token)).expect(200);
-        expect(x.headers['content-disposition']).toMatch(new RegExp(`filename="${name}-[0-9]{4}-[0-9]{2}-[0-9]{2}[.]xlsx"`));
+        expect(x.headers['content-disposition']).toMatch(new RegExp(`filename="${name}_[0-9]{4}-[0-9]{2}-[0-9]{2}[.]xlsx"`));
       }
     });
 
@@ -876,7 +973,8 @@ describe('reports', () => {
       const json = await report('STOCK_ON_HAND', q, sm.token);
       const { res, wb } = await xlsx('STOCK_ON_HAND', q, sm.token);
       expect(res.headers['content-type']).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      expect(res.headers['content-disposition']).toMatch(/^attachment; filename="stock-on-hand-\d{4}-\d{2}-\d{2}\.xlsx"$/);
+      // C27 (D-130): the project's ASCII slug between the report and the company day.
+      expect(res.headers['content-disposition']).toMatch(/^attachment; filename="stock-on-hand_Site-A_\d{4}-\d{2}-\d{2}\.xlsx"$/);
 
       const ws = wb.worksheets[0]!;
       expect(ws.views[0]).toMatchObject({ state: 'frozen', ySplit: 1 });
@@ -908,7 +1006,7 @@ describe('reports', () => {
         'AUDIT_LOG',
       ]) {
         const { res, wb } = await xlsx(id, period, founder.token);
-        expect(res.headers['content-disposition']).toContain(`filename="${id.toLowerCase().replace(/_/g, '-')}-`);
+        expect(res.headers['content-disposition']).toMatch(new RegExp(`filename="${id.toLowerCase().replace(/_/g, '-')}_[0-9]{4}-[0-9]{2}-[0-9]{2}[.]xlsx"`));
         expect(wb.worksheets.length).toBeGreaterThan(0);
       }
     });
@@ -969,7 +1067,7 @@ describe('reports', () => {
       const json = await report('STOCK_ON_HAND', { projectId: projectA }, sm.token);
       const { res, body } = await pdf(`/reports/STOCK_ON_HAND.pdf?projectId=${projectA}`, sm.token);
       expect(res.headers['content-type']).toBe('application/pdf');
-      expect(res.headers['content-disposition']).toMatch(/^attachment; filename="stock-on-hand-\d{4}-\d{2}-\d{2}\.pdf"$/);
+      expect(res.headers['content-disposition']).toMatch(/^attachment; filename="stock-on-hand_Site-A_\d{4}-\d{2}-\d{2}\.pdf"$/);
       expect(res.headers['cache-control']).toBe('no-store');
       expect(body.subarray(0, 4).toString('latin1')).toBe('%PDF');
       const text = textOf(body);
@@ -1023,7 +1121,7 @@ describe('reports', () => {
       await stockFixture();
       for (const id of ['STOCK_ON_HAND', 'STOCK_VALUATION', 'MOVERS', 'CONSUMPTION', 'PLAN_VS_ACTUAL', 'TRANSFERS', 'RETURNS', 'AUDIT_LOG']) {
         const { res, body } = await pdf(`/reports/${id}.pdf?${new URLSearchParams(period).toString()}`, founder.token);
-        expect(res.headers['content-disposition']).toContain(`filename="${id.toLowerCase().replace(/_/g, '-')}-`);
+        expect(res.headers['content-disposition']).toMatch(new RegExp(`filename="${id.toLowerCase().replace(/_/g, '-')}_[0-9]{4}-[0-9]{2}-[0-9]{2}[.]pdf"`));
         expect(body.subarray(0, 4).toString('latin1')).toBe('%PDF');
       }
     });
@@ -1068,6 +1166,77 @@ describe('reports', () => {
       expect(cells.some((c) => c.includes('Site A') || c.includes('All projects'))).toBe(false);
       expect(cells.some((c) => c.startsWith('Provisional'))).toBe(false);
       expect(text).not.toContain('Provisional');
+    });
+
+    // O7 (D-130): who printed it and when, in the reader's language.
+    it('the PDF text says Generated by <name> (en and ar)', async () => {
+      await stockFixture();
+      const en = textOf((await pdf(`/reports/STOCK_ON_HAND.pdf?projectId=${projectA}`, founder.token)).body);
+      expect(en).toMatch(/Generated by\s*Founder\s*,\s*\d{4}-\d{2}-\d{2} \d{2}:\d{2}/);
+      await ctx.owner.user.update({ where: { id: founder.id }, data: { locale: 'ar' } });
+      const { text } = readPdfText((await pdf(`/reports/STOCK_ON_HAND.pdf?projectId=${projectA}`, founder.token)).body);
+      // Asserted apart: a Latin name inside an Arabic line is its own run.
+      expect(text).toContain('أنشئ بواسطة');
+      expect(text).toContain('Founder');
+      expect(text).not.toContain('Generated by');
+    });
+
+    it('an English PDF printed by a mixed-script name carries both scripts of it (T15 minor)', async () => {
+      await stockFixture();
+      await ctx.owner.user.update({ where: { id: founder.id }, data: { name: 'Sara سارة' } });
+      const { text } = readPdfText((await pdf(`/reports/STOCK_ON_HAND.pdf?projectId=${projectA}`, founder.token)).body);
+      expect(text).toMatch(/Generated by\s*Sara/);
+      // Asserted apart: the Arabic part is its own run in the extracted text.
+      expect(text).toContain('سارة');
+      expect(text).not.toContain('أنشئ بواسطة');
+    });
+
+    // O7 (D-130): every file export leaves one audit row with what was exported; the JSON route and a refusal none.
+    it('a report PDF and Excel each write one REPORT_EXPORTED row with the filters', async () => {
+      await stockFixture();
+      const exported = () =>
+        ctx.owner.auditLog.findMany({ where: { companyId, action: 'REPORT_EXPORTED' }, orderBy: { at: 'asc' } });
+      await report('STOCK_ON_HAND', { projectId: projectA }, sm.token);
+      expect(await exported()).toHaveLength(0);
+
+      const json = await report('TRANSFERS', { ...period, projectId: projectA }, sm.token);
+      await pdf(`/reports/TRANSFERS.pdf?${new URLSearchParams({ ...period, projectId: projectA }).toString()}`, sm.token);
+      let rows = await exported();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        actorId: sm.id,
+        entity: 'Report',
+        entityId: 'TRANSFERS',
+        after: { reportId: 'TRANSFERS', format: 'pdf', filters: { from: period.from, to: period.to, projectId: projectA }, rows: json.rows.length },
+      });
+
+      const stock = await report('STOCK_ON_HAND', {}, founder.token);
+      await binary(get('/reports/STOCK_ON_HAND.xlsx', founder.token)).expect(200);
+      rows = await exported();
+      expect(rows).toHaveLength(2);
+      expect(rows[1]).toMatchObject({
+        actorId: founder.id,
+        after: { reportId: 'STOCK_ON_HAND', format: 'xlsx', filters: { from: null, to: null, projectId: null }, rows: stock.rows.length },
+      });
+
+      // Refused exports write nothing: a forbidden scope, and a result over the cap.
+      await get('/reports/STOCK_ON_HAND.pdf', skA.token).expect(403);
+      await get(`/reports/STOCK_ON_HAND.xlsx?projectId=${projectB}`, skA.token).expect(403);
+      jest.spyOn(app.get(ReportLimits), 'maxRows').mockReturnValue(1);
+      await get(`/reports/STOCK_ON_HAND.pdf?projectId=${projectA}`, sm.token).expect(422);
+      await get(`/reports/STOCK_ON_HAND.xlsx?projectId=${projectA}`, sm.token).expect(422);
+      jest.restoreAllMocks();
+      expect(await exported()).toHaveLength(2);
+    });
+
+    // C27 (D-130): an Arabic project name has no ASCII to slug, so the project id's first 8 characters stand in.
+    it('an Arabic project name gives the id prefix in the filename', async () => {
+      await stockFixture();
+      await ctx.owner.project.update({ where: { id: projectA }, data: { name: 'موقع الرياض' } });
+      const p = await pdf(`/reports/STOCK_ON_HAND.pdf?projectId=${projectA}`, sm.token);
+      expect(p.res.headers['content-disposition']).toMatch(new RegExp(`^attachment; filename="stock-on-hand_${projectA.slice(0, 8)}_\\d{4}-\\d{2}-\\d{2}\\.pdf"$`));
+      const x = await binary(get(`/reports/STOCK_ON_HAND.xlsx?projectId=${projectA}`, sm.token)).expect(200);
+      expect(x.headers['content-disposition']).toMatch(new RegExp(`^attachment; filename="stock-on-hand_${projectA.slice(0, 8)}_\\d{4}-\\d{2}-\\d{2}\\.xlsx"$`));
     });
 
     it('renders only after the request transaction has committed', async () => {

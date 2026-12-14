@@ -1,9 +1,12 @@
-import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { PlanId } from '@raseed/shared';
 import { getEnv } from '../config/env';
 import { currentTenant, tenantStorage, type TenantContext } from '../tenancy/tenant-context';
 import { applyTenantExtension, type TenantDb } from '../tenancy/tenant.extension';
+import { withUtcSession } from './utc-session';
+
+export { withUtcSession };
 
 /** The request transaction's timeout unless a route sets its own (D-039, @TenantTransactionTimeout). */
 export const DEFAULT_TX_TIMEOUT_MS = 15_000;
@@ -58,7 +61,7 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    * it must find which company a payment reference belongs to before any tenant is known, and
    * list companies, subscriptions and invoices for the operator. It READS companies,
    * subscriptions, invoices, payments and payment_attempts in every company through the
-   * platform_directory policies, reads plans, and reads and writes only the platform-global
+   * platform_directory policies, reads plans, reads and appends to plan_prices (D-117), and reads and writes only the platform-global
    * payment_events and platform_admins, and reads and appends to platform_audit_logs. It writes no tenant row: a tenant write that a platform
    * action causes goes through BillingService inside runInTenant, as the app role. It runs with
    * no tenant context and no tenancy extension.
@@ -73,11 +76,12 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
 
   constructor() {
     const env = getEnv();
-    this.raw = new PrismaClient({ datasourceUrl: env.DATABASE_URL });
+    // Every client opens its sessions in UTC (C2, D-119); runInTenant also sets it per transaction.
+    this.raw = new PrismaClient({ datasourceUrl: withUtcSession(env.DATABASE_URL) });
     // eslint-disable-next-line no-restricted-syntax -- the declaring class constructs it
-    this.unsafeCrossTenantAuth = new PrismaClient({ datasourceUrl: env.AUTH_DATABASE_URL });
+    this.unsafeCrossTenantAuth = new PrismaClient({ datasourceUrl: withUtcSession(env.AUTH_DATABASE_URL) });
     // eslint-disable-next-line no-restricted-syntax -- the declaring class constructs it (D-055)
-    this.unsafeCrossTenantPlatform = new PrismaClient({ datasourceUrl: env.PLATFORM_DATABASE_URL });
+    this.unsafeCrossTenantPlatform = new PrismaClient({ datasourceUrl: withUtcSession(env.PLATFORM_DATABASE_URL) });
   }
 
   async onModuleInit(): Promise<void> {
@@ -87,6 +91,31 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     await this.unsafeCrossTenantPlatform.$connect();
     await this.assertCannotBypassRls();
     await this.assertPlansSeeded();
+    await this.logSessionTimeZones();
+  }
+
+  /**
+   * C2 (D-119): one boot line with each client's session zone, so a deploy log shows what the database handed out.
+   * Logged, never refused: production's server default is unverified, and both layers set UTC regardless. A failure
+   * to read it is logged too and does not stop boot.
+   */
+  private async logSessionTimeZones(): Promise<void> {
+    const logger = new Logger(PrismaService.name);
+    const zoneOf = async (client: PrismaClient): Promise<string> => {
+      try {
+        return (await client.$queryRaw<{ TimeZone: string }[]>`SHOW TimeZone`)[0]?.TimeZone ?? 'unknown';
+      } catch (error) {
+        return `unreadable (${error instanceof Error ? error.message : String(error)})`;
+      }
+    };
+    const zones = [
+      `DATABASE_URL=${await zoneOf(this.raw)}`,
+      // eslint-disable-next-line no-restricted-syntax -- the boot log reports this connection too
+      `AUTH_DATABASE_URL=${await zoneOf(this.unsafeCrossTenantAuth)}`,
+      // eslint-disable-next-line no-restricted-syntax -- the boot log reports this connection too (D-055)
+      `PLATFORM_DATABASE_URL=${await zoneOf(this.unsafeCrossTenantPlatform)}`,
+    ];
+    logger.log(`database session TimeZone: ${zones.join(', ')}`);
   }
 
   /**
@@ -127,14 +156,20 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
    * a foreign key into `plans`. `db:deploy` migrates without seeding, so on a
    * fresh database signup would fail as an unexplained 500. Fail at boot instead,
    * and say what to run. Fail-closed: any error also aborts boot.
+   *
+   * M15 (D-117): every quote reads `plan_prices`, so BASIC must also have a price row
+   * in effect now (`effectiveFrom <= now()`); the seed writes the epoch baseline.
    */
   private async assertPlansSeeded(): Promise<void> {
     const plan = PlanId.BASIC;
     let found: number;
+    let priced: number;
     try {
-      const rows = await this.raw.$queryRaw<{ n: number }[]>`
-        SELECT count(*)::int AS n FROM plans WHERE id = ${plan}`;
+      const rows = await this.raw.$queryRaw<{ n: number; priced: number }[]>`
+        SELECT (SELECT count(*)::int FROM plans WHERE id = ${plan}) AS n,
+               (SELECT count(*)::int FROM plan_prices WHERE "planId" = ${plan} AND "effectiveFrom" <= now()) AS priced`;
       found = rows[0]?.n ?? 0;
+      priced = rows[0]?.priced ?? 0;
     } catch (error) {
       throw new Error(
         `could not verify that the ${plan} plan exists: ${error instanceof Error ? error.message : String(error)}`,
@@ -142,6 +177,9 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     }
     if (found !== 1) {
       throw new Error(`the ${plan} plan is missing from the plans table; run \`pnpm --filter @raseed/api db:seed\``);
+    }
+    if (priced < 1) {
+      throw new Error(`the ${plan} plan has no price in effect in plan_prices; run \`pnpm --filter @raseed/api db:seed\``);
     }
   }
 
@@ -265,9 +303,11 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     const timeoutMs = opts?.timeoutMs ?? DEFAULT_TX_TIMEOUT_MS;
     return scoped.$transaction(
       async (tx) => {
-        // One round trip. Both are transaction-local (is_local = true): they end with the transaction and never
-        // leak to the next one on this pooled connection. statement_timeout is the transaction's own (M13-a).
-        await tx.$executeRaw`SELECT set_config('app.current_company_id', ${partial.companyId}, true), set_config('statement_timeout', ${statementTimeoutFor(timeoutMs)}, true)`;
+        // One round trip. All three are transaction-local (is_local = true): they end with the transaction and never
+        // leak to the next one on this pooled connection. statement_timeout is the transaction's own (M13-a); the
+        // TimeZone makes every ledger write's DEFAULT CURRENT_TIMESTAMP and now() UTC, whatever the session's
+        // default (C2, D-119; withUtcSession covers the work outside a transaction).
+        await tx.$executeRaw`SELECT set_config('app.current_company_id', ${partial.companyId}, true), set_config('statement_timeout', ${statementTimeoutFor(timeoutMs)}, true), set_config('TimeZone', 'UTC', true)`;
         const db = tx as TenantDb;
         return tenantStorage.run({ ...partial, db }, () => fn(db));
       },

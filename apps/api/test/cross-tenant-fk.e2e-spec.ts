@@ -227,4 +227,44 @@ describe('cross-tenant references are refused by the database', () => {
       await expect(setHome(null)).resolves.toBe(1);
     });
   });
+
+  // C24 (M15 Task 4): the import tag on the five tables an import writes, and the job's reverser (D-014).
+  describe('importJobId and import_jobs.reversedById', () => {
+    const jobs: Record<'a' | 'b', string> = { a: randomUUID(), b: randomUUID() };
+    beforeAll(async () => {
+      for (const [key, f] of [['a', a], ['b', b]] as const) {
+        await admin.$executeRaw`INSERT INTO import_jobs (id, "companyId", kind, status, "fileName", "fileSha256", "rowsSha256",
+            date1904, "rowCount", rows, issues, "createdById")
+          VALUES (${jobs[key]}::uuid, ${f.companyId}::uuid, 'ITEMS', 'VALIDATED', 'f.xlsx', ${'0'.repeat(64)}, ${'0'.repeat(64)},
+            false, 0, '[]'::jsonb, '[]'::jsonb, ${f.userId}::uuid)`;
+      }
+    });
+    // One insert per table, each a thunk: only the one a case names runs.
+    const tag: ((jobId: string) => Promise<number>)[] = [
+      (jobId) => admin.$executeRaw`INSERT INTO categories (id, "companyId", "nameEn", "updatedAt", "importJobId")
+        VALUES (${randomUUID()}::uuid, ${a.companyId}::uuid, ${`C-${randomUUID().slice(0, 8)}`}, now(), ${jobId}::uuid)`,
+      (jobId) => admin.$executeRaw`INSERT INTO items (id, "companyId", code, "nameEn", "categoryId", unit, "updatedAt", "importJobId")
+        VALUES (${randomUUID()}::uuid, ${a.companyId}::uuid, ${`T-${randomUUID().slice(0, 8)}`}, 'X', ${a.categoryId}::uuid, 'bag', now(), ${jobId}::uuid)`,
+      (jobId) => admin.$executeRaw`INSERT INTO movements (id, "companyId", "projectId", "itemId", type, direction, qty, "occurredAt", "createdById", "importJobId")
+        VALUES (${randomUUID()}::uuid, ${a.companyId}::uuid, ${a.projectId}::uuid, ${a.itemId}::uuid, 'ISSUE', 'OUT', 1, now(), ${a.userId}::uuid, ${jobId}::uuid)`,
+      (jobId) => admin.$executeRaw`INSERT INTO assets (id, "companyId", name, "unitPrice", "totalQty", "updatedAt", "importJobId")
+        VALUES (${randomUUID()}::uuid, ${a.companyId}::uuid, 'Mixer', 1, 1, now(), ${jobId}::uuid)`,
+      (jobId) => admin.$executeRaw`INSERT INTO plan_lines (id, "companyId", "projectId", "itemId", element, "plannedQty", "updatedAt", "importJobId")
+        VALUES (${randomUUID()}::uuid, ${a.companyId}::uuid, ${a.projectId}::uuid, ${a.itemId}::uuid, ${randomUUID()}, 1, now(), ${jobId}::uuid)`,
+    ];
+    it.each([0, 1, 2, 3, 4].map((i) => [['categories', 'items', 'movements', 'assets', 'plan_lines'][i], i] as const))(
+      '%s refuses another company import job, accepts its own',
+      async (_table, i) => {
+        expect((await pgRejection(tag[i]!(jobs.b))).code).toBe('23503');
+        await expect(tag[i]!(jobs.a)).resolves.toBe(1);
+      },
+    );
+    it('import_jobs refuses another company user as the reverser, accepts its own', async () => {
+      const reverse = (userId: string) =>
+        admin.$executeRaw`UPDATE import_jobs SET status = 'REVERSED', "committedAt" = now(), "committedById" = ${a.userId}::uuid,
+          "reversedAt" = now(), "reversedById" = ${userId}::uuid WHERE id = ${jobs.a}::uuid`;
+      expect((await pgRejection(reverse(b.userId))).code).toBe('23503');
+      await expect(reverse(a.userId)).resolves.toBe(1);
+    });
+  });
 });

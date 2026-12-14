@@ -63,6 +63,7 @@ describe('/company', () => {
       expiryAlertDays: DEFAULT_EXPIRY_ALERT_DAYS,
       transferOverdueDays: DEFAULT_TRANSFER_OVERDUE_DAYS,
       hiddenIssueFields: [],
+      version: 0,
     });
   });
 
@@ -201,6 +202,61 @@ describe('/company', () => {
 
     it('the database CHECK refuses a currency outside the set', async () => {
       await expect(ctx.owner.$executeRaw`UPDATE companies SET currency = 'EUR' WHERE id = ${companyId}::uuid`).rejects.toThrow();
+    });
+  });
+
+  describe('stale saves (O8, D-128)', () => {
+    const stored = () => ctx.owner.company.findUniqueOrThrow({ where: { id: companyId } });
+
+    it('two saves from the same version: 200 then 409 STALE_WRITE with the current row', async () => {
+      const loaded = (await get().expect(200)).body;
+      const first = await patch({ expiryAlertDays: 14, version: loaded.version }).expect(200);
+      expect(first.body).toMatchObject({ expiryAlertDays: 14, version: loaded.version + 1 });
+
+      // The second save changes another setting, so only the version condition can refuse it.
+      const second = await patch({ transferOverdueDays: 9, version: loaded.version }).expect(409);
+      expect(second.body).toMatchObject({
+        code: ERROR_CODES.STALE_WRITE,
+        details: {
+          current: {
+            name: 'Coastal Builders',
+            expiryAlertDays: 14,
+            transferOverdueDays: DEFAULT_TRANSFER_OVERDUE_DAYS,
+            version: loaded.version + 1,
+          },
+        },
+      });
+      expect(await stored()).toMatchObject({ expiryAlertDays: 14, transferOverdueDays: DEFAULT_TRANSFER_OVERDUE_DAYS, version: 1 });
+      expect(await ctx.owner.auditLog.count({ where: { companyId, action: 'COMPANY_UPDATED' } })).toBe(1);
+
+      await patch({ transferOverdueDays: 9, version: loaded.version + 1 }).expect(200);
+      expect(await stored()).toMatchObject({ transferOverdueDays: 9, version: 2 });
+    });
+
+    it('a save without version still succeeds (old client) and bumps the version', async () => {
+      const res = await patch({ name: 'Renamed Builders' }).expect(200);
+      expect(res.body).toMatchObject({ name: 'Renamed Builders', version: 1 });
+      await patch({ expiryAlertDays: 20 }).expect(200);
+      expect(await stored()).toMatchObject({ name: 'Renamed Builders', expiryAlertDays: 20, version: 2 });
+    });
+
+    it('creating an invoice does not make a company settings save stale', async () => {
+      const loaded = (await get().expect(200)).body;
+      const numberBefore = (await stored()).nextInvoiceNumber;
+      // A checkout creates an invoice, which takes the next invoice number from the company row.
+      await http().post('/billing/checkout').set('authorization', `Bearer ${founderToken}`).send({ planId: 'BASIC', interval: 'MONTHLY' }).expect(201);
+      const after = await stored();
+      expect(after.nextInvoiceNumber).toBe(numberBefore + 1);
+      expect(after.version).toBe(loaded.version);
+      await patch({ expiryAlertDays: 21, version: loaded.version }).expect(200);
+      expect(await stored()).toMatchObject({ expiryAlertDays: 21, version: loaded.version + 1 });
+    });
+
+    it('a stale currency change is refused and changes nothing', async () => {
+      await patch({ name: 'Renamed Builders' }).expect(200);
+      const res = await patch({ currency: 'EGP', version: 0 }).expect(409);
+      expect(res.body.code).toBe(ERROR_CODES.STALE_WRITE);
+      expect(await stored()).toMatchObject({ currency: 'KES', version: 1 });
     });
   });
 });

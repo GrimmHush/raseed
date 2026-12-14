@@ -215,7 +215,7 @@ describe('PDF rendering in real Chromium sends no request (audit-10 items 9, 44)
         rows: [{ name: `<img src="${METADATA}/${token}"><link rel="stylesheet" href="${local(listener.port, token, '.css')}">` }],
         provisional: false,
       },
-      { companyName: 'Acme', timezone: 'UTC', currency: 'EGP' },
+      { companyName: 'Acme', timezone: 'UTC', currency: 'EGP', generatedBy: 'Owner' },
     );
     await renderUnguarded(html, true);
     await pool.render(html, { landscape: false, companyId: 'ssrf-a' });

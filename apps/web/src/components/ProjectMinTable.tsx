@@ -3,16 +3,22 @@ import { useTranslation } from 'react-i18next';
 import { upsertItemMinSchema } from '@raseed/shared';
 import { useApi, type ItemProjectMin } from '../api/queries';
 import { useErrorText } from '../auth/formErrors';
+import { isStaleWrite, StaleWriteAlert } from './StaleWriteAlert';
 import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
 import { Input } from './ui/Input';
 import { westernDigits } from './westernDigits';
 
-interface RowState { text: string; saving: boolean; saved: boolean; error: string | null }
+/** `version` (O8, D-128): the override's version as last loaded or saved, sent back with the row's save. */
+interface RowState { text: string; saving: boolean; saved: boolean; error: string | null; stale: boolean; version: number | undefined }
+
+const rowState = (row: ItemProjectMin): RowState => ({ text: row.minQty ?? '', saving: false, saved: false, error: null, stale: false, version: row.version });
 
 /**
  * A stores manager's per-project minimum quantities for one item (HANDOVER 7.1). Each row saves on its own;
  * a blank value clears the override so the item's general minimum applies again. The API refuses anyone else.
+ * A row saved from an outdated copy (STALE_WRITE) offers Reload, which reads that row again and leaves the others'
+ * unsaved input alone.
  */
 export function ProjectMinTable({ itemId }: { itemId: string }) {
   const { t } = useTranslation('catalog');
@@ -26,7 +32,7 @@ export function ProjectMinTable({ itemId }: { itemId: string }) {
     try {
       const list = await api.listItemProjectMins(itemId);
       setRows(list);
-      setState(Object.fromEntries(list.map((r) => [r.projectId, { text: r.minQty ?? '', saving: false, saved: false, error: null }])));
+      setState(Object.fromEntries(list.map((r) => [r.projectId, rowState(r)])));
       setLoadError(null);
     } catch (error) {
       setLoadError(forError(error));
@@ -37,6 +43,23 @@ export function ProjectMinTable({ itemId }: { itemId: string }) {
   const patch = (projectId: string, change: Partial<RowState>) =>
     setState((s) => ({ ...s, [projectId]: { ...s[projectId]!, ...change } }));
 
+  /** Reads the list again and resets this row only (its value and version); every other row keeps what is typed. */
+  async function reloadRow(projectId: string) {
+    try {
+      const list = await api.listItemProjectMins(itemId);
+      setRows(list);
+      const fresh = list.find((r) => r.projectId === projectId);
+      setState((s) => {
+        const next = { ...s };
+        for (const r of list) if (!next[r.projectId] || r === fresh) next[r.projectId] = rowState(r);
+        if (!fresh) delete next[projectId];
+        return next;
+      });
+    } catch (error) {
+      patch(projectId, { stale: false, error: forError(error) });
+    }
+  }
+
   async function save(projectId: string) {
     const text = westernDigits(state[projectId]?.text ?? '').trim();
     const input = { projectId, itemId, minQty: text === '' ? null : text };
@@ -45,12 +68,13 @@ export function ProjectMinTable({ itemId }: { itemId: string }) {
       patch(projectId, { error: t('form.projectMins.invalid'), saved: false });
       return;
     }
-    patch(projectId, { saving: true, error: null, saved: false });
+    patch(projectId, { saving: true, error: null, saved: false, stale: false });
     try {
-      const result = await api.setItemProjectMin(itemId, { projectId, minQty: input.minQty });
-      patch(projectId, { saving: false, saved: true, text: result.minQty ?? '' });
+      const result = await api.setItemProjectMin(itemId, { projectId, minQty: input.minQty, version: state[projectId]?.version });
+      patch(projectId, { saving: false, saved: true, text: result.minQty ?? '', version: result.version });
     } catch (error) {
-      patch(projectId, { saving: false, error: forError(error) });
+      if (isStaleWrite(error)) patch(projectId, { saving: false, stale: true });
+      else patch(projectId, { saving: false, error: forError(error) });
     }
   }
 
@@ -86,6 +110,7 @@ export function ProjectMinTable({ itemId }: { itemId: string }) {
                 </Button>
               </div>
               {s.error && <p role="alert" className="text-sm font-medium text-danger-700">{s.error}</p>}
+              {s.stale && <StaleWriteAlert onReload={() => void reloadRow(row.projectId)} />}
               {s.saved && <p role="status" className="text-sm text-success-700">{t('form.projectMins.saved')}</p>}
             </li>
           );

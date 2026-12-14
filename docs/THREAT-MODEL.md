@@ -166,7 +166,10 @@ IndexedDB and localStorage; a phone left unlocked.
 outbound calls and verifies webhooks); `payment_events` (global, idempotency).
 
 **Entry points.** `POST /billing/webhooks/:provider` (public, raw body); `POST /billing/fake/complete` (fake provider
-only); `POST /billing/invoices/:id/pay` (MANAGEMENT).
+only); `POST /billing/invoices/:id/pay` (MANAGEMENT); `GET /billing/invoices/:id/attempt` (MANAGEMENT, M15);
+`PUT /platform/companies/:id/country` (platform realm, M15). **Outbound calls** (D-123): `GET /transaction/verify/:reference`
+(from the attempt route) and `GET /transaction?from&to&perPage&page` (`listTransactions`, the reconciliation job), both
+with the secret key to `api.paystack.co`, 10 s timeout each.
 
 **Threats.**
 
@@ -179,6 +182,8 @@ only); `POST /billing/invoices/:id/pay` (MANAGEMENT).
 | D | A webhook flood, or a deadlock between a webhook and a write request. |
 | R | A payment cannot be traced to its provider event. |
 | I | Logs carry the body or the key. |
+| D | Pay-panel polling turns into a flood of outbound verify calls, or an unbounded in-process map. |
+| T | A verify answer, or the client, marks an invoice paid. |
 
 **Controls.**
 - **Signature over the raw bytes.** `billing/providers/paystack.provider.ts:PaystackPaymentProvider` (`parseWebhook`):
@@ -198,6 +203,25 @@ only); `POST /billing/invoices/:id/pay` (MANAGEMENT).
   fake; the API refuses to boot with the fake provider unless `NODE_ENV` is `development` or `test`
   (`config/env.ts:parseEnv`, D-052).
 - **Logs** carry provider, event id, reference and outcome, never the body or the key.
+- **Verify never pays (D-123).** `billing/payments.service.ts:PaymentsService.attemptStatus` records only a FAILED
+  outcome; a provider SUCCESS reads PENDING, so payment still comes from the signed webhook alone. The call is made
+  outside any transaction, only for an MPESA attempt at least 15 s old with no outcome, at most once per attempt per
+  10 s per process (`takeVerifySlot`: stamped before the call, stale stamps evicted, capped at 10,000 entries). A
+  provider error reads PENDING, never a 5xx. The route is MANAGEMENT, tenant-scoped, and 404 for another company's invoice.
+- **Three-minute hold (D-123).** `pay` refuses a second attempt for any invoice of the same company within 180 s
+  (`PAYMENT_HOLD_MS`) of an attempt with no outcome (`PAYMENT_IN_PROGRESS`), under the company lock, so two tabs or two
+  invoices cannot send two M-Pesa prompts. Only a definite provider refusal releases it at initiate; a timeout or a 5xx
+  holds (the prompt may have been sent). A verify `abandoned` releases it only once the attempt is 180 s old.
+- **The country write (C18, D-123).** `platform/platform.controller.ts:PlatformController.setCountry`
+  (`PUT /platform/companies/:id/country`) is in the platform realm only (a tenant token is 401) and takes a zod body
+  (`platformCompanyCountrySchema`: two capitals or null; the column's CHECK repeats it).
+  `platform/platform.service.ts:PlatformService.setCompanyCountry` writes through
+  `runInTenant(systemTenantContext(companyId, requestId))` as `raseed_app`, so the platform role still holds no UPDATE
+  on `companies`. Each change writes a `PLATFORM_COMPANY_COUNTRY_SET` platform audit row with the old and new value,
+  after the commit. The country only hides M-Pesa (`PAYMENT_METHOD_UNAVAILABLE`);
+  it never changes a price or an invoice. Tests: `apps/api/test/platform-admin.e2e-spec.ts` "the platform admin sets and
+  clears country, audited", "refuses a bad body (422) and an unknown company (404), writing nothing; a tenant token is
+  401"; `payments.e2e-spec.ts` "a non-KE company's MPESA pay is PAYMENT_METHOD_UNAVAILABLE; null country is accepted".
 - Tests: `apps/api/test/payments.e2e-spec.ts` (signature over exact bytes, replay, two event ids, unknown reference, bad
   signature, A1 crash-and-retry, the deadlock race), `apps/api/test/payments-paystack.e2e-spec.ts`,
   `billing/providers/paystack.provider.test.ts`.
@@ -207,6 +231,8 @@ only); `POST /billing/invoices/:id/pay` (MANAGEMENT).
 - Paystack's newer `Paystack-Signature` scheme (timestamped, per-endpoint secret) is not used; the documented
   `x-paystack-signature` has no timestamp, so replay protection rests on the event-id idempotency (D-052).
 - The same key signs outbound calls and webhooks; rotation is `docs/runbooks/credential-rotation.md` "Paystack".
+- The verify rate map is per process: N API instances may each make one call per attempt per 10 s.
+- Paystack documents no failed-charge webhook, so a failure is learned only by polling verify (D-123).
 - Webhooks are never rate limited, on purpose (`billing/payment-webhook.controller.ts` `@SkipThrottle`, D-111: a
   refused webhook would be retried or lost); a signature failure costs one HMAC.
 
@@ -217,8 +243,8 @@ only); `POST /billing/invoices/:id/pay` (MANAGEMENT).
 **Assets.** The API process memory and CPU; the catalog and ledger the import writes; other tenants sharing the
 instance.
 
-**Entry points.** `POST /imports` (multipart, STORES_MANAGER), `POST /imports/:id/commit`; the template and issue
-downloads.
+**Entry points.** `POST /imports` (multipart, STORES_MANAGER), `POST /imports/:id/commit`, `POST /imports/:id/undo`
+(M15, D-121); the template and issue downloads.
 
 **Threats.**
 
@@ -230,6 +256,7 @@ downloads.
 | E | An imported row names another company's or project's row. |
 | T | Formula injection: user text written back into an issue report becomes a formula. |
 | D | One user repeats large uploads. |
+| T | An undo deletes or voids rows the import did not write, or reverses rows later entries depend on. |
 
 **Controls.**
 - **Size before parsing.** Multer `memoryStorage` with `IMPORT_MAX_FILE_BYTES` (5 MB), one file
@@ -249,6 +276,22 @@ downloads.
   `apps/api/test/xlsx-formula-injection.test.ts` covers all four xlsx writers with `=HYPERLINK(...)`, `+`, `-`, `@`,
   tab and CR payloads. No `'` prefix, so the issue report round-trips.
 - **Rate.** The `import` bucket, 20 per 10 minutes per user (`TenantRateLimit`, D-111).
+- **The import tag (C24, M15 Task 4).** Every row an import writes (movements, items, categories, assets, plan lines)
+  carries `importJobId`, a composite foreign key to its own company's job (D-014). It is set once at insert: the column
+  UPDATE grants on movements, assets and plan_lines leave it out, and the `import_job_id_fixed` trigger refuses any
+  change on all five tables, so a hand-made row cannot be tagged into a later undo (migration
+  `20261215140100_m15_import_job_tags`; `apps/api/test/imports-upload.e2e-spec.ts` "importJobId cannot be updated by the
+  app role"). The same migration grants `raseed_app` DELETE on `assets` for an asset import's undo (C23): RLS keeps it
+  to the company's rows, and `asset_assignments`' foreign key keeps any asset ever assigned (`rls.e2e-spec.ts`,
+  `assets.e2e-spec.ts`).
+- **Undo (O1, D-121).** STORES_MANAGER only, within 7 x 24 h of the commit, on the `import` bucket, refused while
+  read-only. Every delete, deactivation and void is filtered on `importJobId = job.id` and `companyId`
+  (`imports/import-undo.service.ts`), so a hand-made row is never touched. All or nothing in the request transaction:
+  the ledger kinds lock their ledgers first and refuse (409 `IMPORT_UNDO_UNSAFE`, every reason) a row corrected since,
+  a return naming an imported issue, an open edit request, a late price, an archived project or any new negative
+  position; the catalog kinds lock the tagged rows `FOR UPDATE` and refuse an item in use or an asset ever assigned.
+  Tests: `apps/api/test/imports-undo.e2e-spec.ts` (each refusal writes nothing; hand-made rows survive; the
+  lock-ordering race against a concurrent return, mutation-proven).
 
 **Residual risk.**
 - exceljs still builds the whole workbook in memory, from up to 50 MiB of XML; the heap cost of a worst-case sheet
@@ -265,8 +308,8 @@ downloads.
 **Assets.** The API host's network position (Railway private network, cloud metadata at 169.254.169.254); the
 Chromium process; tenant data inside the rendered report; render capacity shared by all tenants.
 
-**Entry points.** `GET /reports/:id.pdf`, `GET /items/:itemId/card.pdf`; user text that reaches the template (item
-names, notes, supplier and company names).
+**Entry points.** `GET /reports/:id.pdf`, `GET /items/:itemId/card.pdf`, `GET /billing/invoices/:id.pdf` (MANAGEMENT,
+M15, D-131); user text that reaches the template (item names, notes, supplier and company names, a payment reference).
 
 **Threats.**
 
@@ -439,3 +482,158 @@ single active device binding (`sessionVersion`, `activeDeviceId`); reset links; 
 - No CAPTCHA on signup (Ruling M11-b, D-090); one trial per mailbox and email verification are the controls.
 - The private network hops (web to API, API to Postgres) are plain inside Railway's network; the API does not require
   `sslmode` (audit-10 item 23; production URLs not inspected).
+
+## 8. Plan prices (effective-dated price list)
+
+**Assets.** `plan_prices` (D-117): the price every quote, payment check and the public price list reads; the 30-day
+notice a price rise owes each existing customer (`billing_notices.sentAt`); open invoices honoured at their quoted
+price.
+
+**Entry points.** Inserts by `raseed_platform` (the `billing:set-price` CLI); the owner connection (seed,
+migrations, the runbook's SQL to cancel a scheduled rise, P-e); reads by `raseed_app` (`PlanPricesService`) and the
+public `GET /public/plans`.
+
+**Threats.**
+
+| STRIDE | Threat |
+|---|---|
+| T | A price row is rewritten or deleted after customers were quoted or notified at it. |
+| T | A deploy puts the code's prices back over the database's (the old upsert seed). |
+| T | A rise reaches a customer without 30 days' notice: a failed sweep, or a lower row scheduled after an unnoticed rise. |
+| E | The app or pre-auth role writes the price list. |
+| R | A price change cannot be traced to who made it. |
+
+**Controls.**
+- **Grants.** `raseed_platform` holds SELECT and INSERT on `plan_prices` and nothing else on it; `raseed_app` SELECT;
+  `raseed_auth` nothing (migration `20261215100000_m15_plan_prices`, its ACL-asserting DO-block). Tests:
+  `apps/api/test/platform-role.e2e-spec.ts` "reads and inserts plan_prices … but never updates or deletes" and the
+  ten-table catalog list; `apps/api/test/rls.e2e-spec.ts` "plan_prices has no RLS" (the app role's UPDATE and DELETE are
+  refused).
+- **Create-only seed.** `prisma/seed.ts:seedPlans` never updates (`apps/api/test/seed.e2e-spec.ts` "a re-seed leaves a
+  CLI price row and the plans row untouched").
+- **Notice cannot be shortened.** `billing/pricing.ts:resolvePriceDetailed` and `companyEffectiveFrom`: a rise judged
+  against what the company pays reaches an existing company only from `max(effectiveFrom, sentAt + 30 d)`, and never
+  without a sent notice (`pricing.test.ts`). `raseed_platform` holds nothing on `billing_notices`, so the CLI cannot
+  mark a notice sent.
+- **Quotes honoured.** `billing/billing.service.ts:subscriptionRequired` and `addOnPrices` (`billing.e2e-spec.ts`
+  "effective-dated prices").
+- **Traceability.** `plan_prices.createdBy` (`cli:<operator>`, `--by` or the OS user); the CLI's platform audit row
+  `PLAN_PRICE_SCHEDULED` (null admin id, `details.via = 'cli'`, the plan, start instant and every price;
+  `plan-prices-cli.e2e-spec.ts` "writes one PLAN_PRICE_SCHEDULED platform audit row").
+- **CLI checks (`scripts/set-plan-price.ts`).** Refuses a past date, a rise dated under 30 Nairobi days ahead, annual
+  not 10 x monthly, a duplicate plan and date, and any new row while a future-dated row for the plan exists, so one
+  mistyped command cannot stack rows or shorten a notice (same test file). Both inserts go through
+  `PlatformDirectoryService` (cross-tenant calls 21 and 22), the only `unsafeCrossTenantPlatform` consumer.
+
+**Residual risk.**
+- Whoever holds the owner URL can rewrite or delete price rows (by design: the runbook cancels a scheduled rise that
+  way, P-e). A cancelled row's notices lose their `planPriceId` (ON DELETE SET NULL).
+- The CLI runs on the operator's machine with the platform URL. A stolen platform URL can insert price rows directly,
+  bypassing the CLI's checks: a decrease applies at once, and a rise still needs a sent notice for each company
+  created before the later of its `effectiveFrom` and its `createdAt`.
+  The row's `createdAt` is not the caller's: for every role that is not a member of the table's owner role, the
+  `plan_prices_created_now` trigger stamps it with the server's `now()` (M15 Task 3, D-117). A raw insert can set a
+  past `effectiveFrom` (no constraint refuses it; only the CLI does), but the exemption uses the later of the two
+  (FR-I1, re-review N1), so a back-dated rise still owes every company created before the insert its 30-day notice
+  and prices none of them at once. The platform audit trail does not see a raw insert.
+- A notice with zero recipients counts as sent (P-g, owner to confirm).
+
+---
+
+## 9. Scheduled jobs (the job route)
+
+Added in M15 Task 6 (O2, C17, A1, D-122).
+
+**Assets.** `JOBS_TOKEN` (the job realm's only credential); every company's ledger, read company by company; the
+integrity alerts themselves (a reconciliation that is silenced or faked hides drift).
+
+**Entry points.** `POST /jobs/:job` (`jobs/jobs.controller.ts:JobsController`), called by the `backup` cron service
+(`docker/ops/backup.sh` `run_jobs`) over Railway's private network at `http://api.railway.internal:3000`. The public
+web service never forwards it: `apps/web/Caddyfile` answers `/api/jobs` and `/api/jobs/*` with a plain 404 before
+`/api/*` is proxied (checked against Caddy 2.11.9 in M15 Task 6, case and `..` variants included). The API has no
+public domain of its own (`docs/DEPLOY-RAILWAY.md`). `paystack-reconcile` (Task 8, D-124) makes the route's one
+outbound call: `GET https://api.paystack.co/transaction?from&to&perPage=100&page=n` with the API's own Paystack secret,
+from the API (the cron never holds the key).
+
+**Threats.**
+
+| STRIDE | Threat |
+|---|---|
+| S | Anyone who reaches the route runs jobs, or a tenant session is accepted in place of the token. |
+| I | The token leaks through a log line, an error body, the cron's output or a process listing. |
+| I | A timing difference reveals the token's length or a prefix. |
+| E | A job reads or writes outside the company it is running, or under a role with more reach than the app's. |
+| T | A reconciliation "repairs" a ledger and destroys the evidence of what went wrong. |
+| D | The route is called in a loop, or one company's run holds a connection or locks for too long. |
+| R | A finding cannot be traced to the company and ledger it is about. |
+| T/D | Paystack's list is unreachable, partial or forged in transit, so money taken reads as reconciled (or a flood of false findings). |
+| I | The list's contents (another integration's references, amounts) leak into logs or Sentry, or one company's payments into another's findings. |
+
+**Controls.**
+- **The token, and nothing else.** `jobs/jobs-token.guard.ts:JobsTokenGuard`: `JOBS_TOKEN` unset → 404 `NOT_FOUND`
+  (the route looks absent; no boot guard, A1); a missing, malformed or wrong `Authorization: Bearer` → 401
+  `UNAUTHENTICATED`, before the job name or body is parsed. The route is `@Public()` to the tenant guard, so a tenant
+  access token is just a wrong token (`apps/api/test/jobs.e2e-spec.ts` "unset JOBS_TOKEN → 404", "wrong token → 401,
+  same length and different length", "a tenant request is never charged / no tenant session needed").
+- **Timing.** `crypto.timingSafeEqual` over the SHA-256 digests of the sent and the expected token: equal-length
+  buffers whatever is sent, so a refusal's time depends on neither the length nor the content.
+- **No secret in a log.** The guard puts nothing from the header in the exception; the request log never carries
+  headers (`common/logging/pino-options.ts`, whitelist plus `redact`); the e2e test asserts neither the token nor a
+  wrong one is in the captured log. `backup.sh` hands the token to curl on stdin (`-H @-`), so it is not in a process
+  listing, turns xtrace off around the jobs, and `scripts/ops-job-test.sh` step 8 asserts the token is never in the
+  script's output.
+- **Tenancy.** Each company runs in its own `runInTenant(systemTenantContext(companyId, requestId))` (60 s
+  transaction, `JOB_COMPANY_TIMEOUT_MS`), as `raseed_app` under RLS, the webhook's pattern (section 3). The only
+  cross-tenant read is the company id list, `platform/platform-directory.service.ts:listCompanyIdsAfter` (cross-tenant
+  call 23 of 24: ids only, keyset by id; call 24 is the Paystack job's reference owners, below). `JOBS_SKIP_COMPANY_IDS` passes over the synthetic tenant (P-c).
+- **Alert, never fix (C7).** `jobs/ledger-reconcile.ts:LedgerReconcileJob` reads through `ValuationService.readLedgers`
+  and the pure `replay`, never `recompute`; a mismatch is a log line naming company, project, item and field plus a
+  `LedgerMismatchError` Sentry event per company per run (ids and counts only; at most 200 log lines), sent after the
+  company's transaction commits. The e2e test "an item_balances row corrupted by the owner connection is reported,
+  names the ledger, and is left as it was" proves nothing is written. It takes item locks (`ValuationService.lockItems`)
+  only to re-check at most 50 items that showed a finding, waiting at most 3 s for each batch (`lock_timeout`), at the
+  end of that company's transaction.
+- **Bounded work.** At most 25 companies per call and no new company after 20 s (`JOB_LIMITS`); the cron makes at
+  most 200 calls per job with a 120 s timeout each, stops a job whose cursor does not advance, and starts no call
+  after the step's 45-minute deadline. `@SkipThrottle` for the
+  tenant buckets (no tenant is charged for the cron's work); the token is the limit.
+- **The Paystack list (Task 8, D-124).** `jobs/paystack-reconcile.ts:PaystackReconcileJob.prepare` reads it once per
+  call through `PaystackPaymentProvider.listTransactions` over HTTPS to the fixed base URL (10 s timeout per page, at
+  most 50 pages, bearer key never logged). Any failure on any page (transport, timeout, 5xx, 429, a refused key, an
+  unreadable body or `meta`) is 503 `PAYMENT_PROVIDER_UNAVAILABLE` out of the whole call before a company runs, so the
+  cron's reconcile heartbeat gets `/fail`; a partial list is never compared (`apps/api/test/jobs.e2e-spec.ts` "a
+  provider outage makes the job call 503 and the cron pings /fail"; `scripts/ops-job-test.sh` step 8
+  `jobs-paystackdown`). The comparison only alerts; it never pays, voids or writes (the e2e snapshots both companies,
+  `payment_events` and `platform_audit_logs`). Which company a reference belongs to is read under RLS in that company's
+  transaction; the one cross-tenant read is `PlatformDirectoryService.findAttemptOwners` (cross-tenant call 24 of 24:
+  reference to company id, nothing else), used only to tell references no company owns (`UNKNOWN_REFERENCE`, reported
+  with no company). Log lines and the one Sentry event per company carry ids, references and kinds, never an amount.
+- **The billing sweep sends only what O6 allows (Task 9, D-125).** `jobs/billing-sweep.ts:BillingSweepJob` reserves
+  each email in `billing_notices` (`BillingNoticesService.reserve`: `INSERT … ON CONFLICT DO NOTHING RETURNING id` in
+  the company's transaction, RLS) before it is sent, so any number of calls or concurrent runs send a reminder once:
+  at most one capped reminder per company per company-zone day (the partial unique index), a price notice once per
+  price row, a receipt once per payment (`apps/api/test/billing-sweep.e2e-spec.ts` "two concurrent runs send each
+  email once", "the cap: …"). Emails go out after the commit, outside any transaction, only to the company's own
+  active MANAGEMENT users with an email (read under RLS in that company's transaction), with no link and no amount in
+  a grace or read-only subject; log lines carry the company id, notice id and kind, never an address. A rise's 30 days
+  count from the stamped `sentAt` only, so a failed or skipped send slides the rise and never shortens notice (A4).
+- **The backup is never at stake.** The jobs run after the backup's heartbeat, report to their own heartbeat
+  (`RECONCILE_HEARTBEAT_URL`), and `backup.sh` exits 0 whatever they do (`scripts/ops-job-test.sh` step 8, Review
+  Focus 2).
+
+**Residual risk.**
+- The token is a long-lived shared secret held by two services; rotation is setting a new value on both and
+  redeploying (`docs/runbooks/monitoring.md` "Scheduled jobs"). Anyone inside the Railway project's private network
+  who holds it can run the jobs; they read and alert, and Task 9's sweep sends only the emails O6 allows.
+- The Caddy block is defence in depth: a future public domain on the `api` service would expose the route to the
+  internet, still behind the token.
+- A company whose run throws is reported and counted as a finding, and the run goes on; the same failure recurs every
+  run until fixed, visible as a `/fail` on the reconcile heartbeat.
+- A reference is written to a log line or the Sentry event only when it is plain (`^[A-Za-z0-9._=-]{1,100}$`, else
+  `<invalid len=N>`, fix round 1), and `UNKNOWN_REFERENCE` is raised only for Raseed's own `rsd_<invoice>_<n>` format;
+  another integration's references are only counted. A plain foreign reference on a company's own attempt cannot
+  occur (attempts are only ever `rsd_…`). Amounts, names and phone numbers are never written.
+- Two billing sweeps running at the same time can both re-send an exempt notice (price notice, receipt) whose first
+  send failed over an hour earlier: raseed_app can update only `sentAt` and `recipients`, so a retry cannot be claimed
+  (D-125). Fresh reservations are exactly-once. A billing email goes through the configured provider (Resend) to the
+  addresses the company's managers entered; a wrong address there receives the company's billing dates and amounts.

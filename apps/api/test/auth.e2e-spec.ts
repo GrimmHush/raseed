@@ -8,6 +8,7 @@ import { PasswordService } from '../src/auth/password.service';
 import { LEGACY_REFRESH_COOKIE, REFRESH_COOKIE } from '../src/auth/refresh-cookie';
 import { getEnv } from '../src/config/env';
 import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
+import { withoutRequestId } from './helpers/error-contract';
 import { enrolUserDirectly } from './helpers/tenant-mfa';
 
 const signup = {
@@ -66,6 +67,14 @@ describe('auth', () => {
       expect(res.body.user.emailVerified).toBe(false);
     });
 
+    it('signup in Africa/Nairobi sets KE (M15, C18, D-123): the zone and the country come from one constant, through raseed_auth', async () => {
+      // Signup takes no zone: every company starts in DEFAULT_TIMEZONE (Africa/Nairobi), so the country is KE. Another
+      // zone leaving null is countryForTimezone's unit test (packages/shared enums.test.ts).
+      const res = await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
+      const company = await ctx.owner.company.findUniqueOrThrow({ where: { id: res.body.company.id } });
+      expect(company).toMatchObject({ timezone: 'Africa/Nairobi', country: 'KE' });
+    });
+
     it('sets an httpOnly refresh cookie', async () => {
       const res = await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
       const cookie = (res.headers['set-cookie'] as unknown as string[]).find((c) => c.startsWith('raseed_rt='));
@@ -77,7 +86,7 @@ describe('auth', () => {
     it('rejects a duplicate email with EMAIL_TAKEN', async () => {
       await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
       const res = await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(409);
-      expect(res.body).toEqual({ code: ERROR_CODES.EMAIL_TAKEN });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.EMAIL_TAKEN });
     });
 
     it('rejects a duplicate phone with PHONE_TAKEN', async () => {
@@ -86,7 +95,7 @@ describe('auth', () => {
         .post('/auth/signup')
         .send({ ...secondSignup, email: 'other@example.com' })
         .expect(409);
-      expect(res.body).toEqual({ code: ERROR_CODES.PHONE_TAKEN });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.PHONE_TAKEN });
     });
 
     it('reports an email registered to a different company as plain EMAIL_TAKEN, with no extra fields', async () => {
@@ -97,7 +106,7 @@ describe('auth', () => {
         .post('/auth/signup')
         .send({ ...secondSignup, email: signup.email })
         .expect(409);
-      expect(res.body).toEqual({ code: ERROR_CODES.EMAIL_TAKEN });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.EMAIL_TAKEN });
     });
 
     it('leaves no orphan company or subscription after a rejected duplicate signup', async () => {
@@ -121,7 +130,7 @@ describe('auth', () => {
       ]);
       expect([a.status, b.status].sort()).toEqual([201, 409]);
       const loser = a.status === 409 ? a : b;
-      expect(loser.body).toEqual({ code: ERROR_CODES.EMAIL_TAKEN });
+      expect(loser.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.EMAIL_TAKEN });
       expect(await ctx.owner.company.count()).toBe(1);
       expect(await ctx.owner.subscription.count()).toBe(1);
     });
@@ -146,7 +155,7 @@ describe('auth', () => {
 
         for (const [n, variant] of ['n.ame+2@googlemail.com', 'NAME@gmail.com', 'na.me@gmail.com'].entries()) {
           const res = await request(app.getHttpServer()).post('/auth/signup').send(at(variant, n + 2)).expect(409);
-          expect(res.body).toEqual({ code: ERROR_CODES.EMAIL_TAKEN });
+          expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.EMAIL_TAKEN });
         }
         expect(await ctx.owner.company.count()).toBe(1);
         expect(await ctx.owner.subscription.count()).toBe(1);
@@ -159,7 +168,7 @@ describe('auth', () => {
       it('drops a plus-tag on any domain, and keeps dots outside Gmail', async () => {
         await request(app.getHttpServer()).post('/auth/signup').send(at('first.last@example.com', 1)).expect(201);
         const res = await request(app.getHttpServer()).post('/auth/signup').send(at('first.last+again@example.com', 2)).expect(409);
-        expect(res.body).toEqual({ code: ERROR_CODES.EMAIL_TAKEN });
+        expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.EMAIL_TAKEN });
         await request(app.getHttpServer()).post('/auth/signup').send(at('firstlast@example.com', 3)).expect(201);
       });
 
@@ -169,7 +178,7 @@ describe('auth', () => {
           request(app.getHttpServer()).post('/auth/signup').send({ ...secondSignup, email: 'r.ace+b@gmail.com' }),
         ]);
         expect([a.status, b.status].sort()).toEqual([201, 409]);
-        expect((a.status === 409 ? a : b).body).toEqual({ code: ERROR_CODES.EMAIL_TAKEN });
+        expect((a.status === 409 ? a : b).body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.EMAIL_TAKEN });
         expect(await ctx.owner.company.count()).toBe(1);
       });
 
@@ -188,7 +197,7 @@ describe('auth', () => {
     it('refuses a throwaway email domain, or a subdomain of one, with DISPOSABLE_EMAIL and writes nothing (D-095)', async () => {
       for (const email of ['x@mailinator.com', 'x@sub.mailinator.com', 'X@MAILINATOR.COM']) {
         const res = await request(app.getHttpServer()).post('/auth/signup').send({ ...signup, email }).expect(400);
-        expect(res.body).toEqual({ code: ERROR_CODES.DISPOSABLE_EMAIL });
+        expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.DISPOSABLE_EMAIL });
       }
       expect(await ctx.owner.company.count()).toBe(0);
       expect(await ctx.owner.user.count()).toBe(0);
@@ -228,7 +237,7 @@ describe('auth', () => {
         .post('/auth/login')
         .send({ identifier: 'saif@example.com', password: 'wrong password!!', deviceId: 'device-a' })
         .expect(401);
-      expect(res.body).toEqual({ code: ERROR_CODES.INVALID_CREDENTIALS });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.INVALID_CREDENTIALS });
     });
 
     it('answers an unknown identifier exactly as it answers a wrong password', async () => {
@@ -241,8 +250,8 @@ describe('auth', () => {
 
       expect(wrongPassword.status).toBe(401);
       expect(unknownUser.status).toBe(wrongPassword.status);
-      expect(unknownUser.body).toEqual(wrongPassword.body);
-      expect(unknownUser.body).toEqual({ code: ERROR_CODES.INVALID_CREDENTIALS });
+      expect(withoutRequestId(unknownUser.body)).toEqual(withoutRequestId(wrongPassword.body));
+      expect(unknownUser.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.INVALID_CREDENTIALS });
       // Neither response may set a cookie: that would also tell them apart.
       expect(unknownUser.headers['set-cookie']).toBeUndefined();
       expect(wrongPassword.headers['set-cookie']).toBeUndefined();
@@ -254,7 +263,7 @@ describe('auth', () => {
         .post('/auth/login')
         .send({ identifier: 'saif@example.com', password: signup.password, deviceId: 'device-a' })
         .expect(401);
-      expect(res.body).toEqual({ code: ERROR_CODES.ACCOUNT_INACTIVE });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.ACCOUNT_INACTIVE });
     });
 
     it('resolves a user in a different company with no company selector (cross-tenant lookup)', async () => {
@@ -284,7 +293,7 @@ describe('auth', () => {
         .post('/auth/login')
         .send({ identifier: 'amina@example.com', password: signup.password, deviceId: 'device-x' })
         .expect(401);
-      expect(res.body).toEqual({ code: ERROR_CODES.INVALID_CREDENTIALS });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.INVALID_CREDENTIALS });
     });
 
     it('M14-c (D-113): logs in by phone typed with spaces, dashes, parentheses or a 00 prefix', async () => {
@@ -300,7 +309,7 @@ describe('auth', () => {
         .post('/auth/login')
         .send({ identifier: '0712345678', password: secondSignup.password, deviceId: 'device-x' })
         .expect(401);
-      expect(res.body).toEqual({ code: ERROR_CODES.INVALID_CREDENTIALS });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.INVALID_CREDENTIALS });
     });
 
     it('M14-c: a phone typed with spaces at signup is saved as E.164, so it signs in either way', async () => {
@@ -315,7 +324,7 @@ describe('auth', () => {
       await ctx.owner.user.updateMany({ where: { email: 'saif@example.com' }, data: { passwordHash: await new PasswordService().hash('old pw') } });
       await request(app.getHttpServer()).post('/auth/login').send({ identifier: 'saif@example.com', password: 'old pw', deviceId: 'device-a' }).expect(200);
       const wrong = await request(app.getHttpServer()).post('/auth/login').send({ identifier: 'saif@example.com', password: 'nope', deviceId: 'device-a' }).expect(401);
-      expect(wrong.body).toEqual({ code: ERROR_CODES.INVALID_CREDENTIALS });
+      expect(wrong.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.INVALID_CREDENTIALS });
     });
   });
 
@@ -426,7 +435,7 @@ describe('auth', () => {
         .get('/me')
         .set('Authorization', `Bearer ${firstToken}`)
         .expect(401);
-      expect(res.body).toEqual({ code: ERROR_CODES.SESSION_REPLACED });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.SESSION_REPLACED });
     });
 
     it('bumps sessionVersion and rebinds the device on a second login', async () => {
@@ -541,7 +550,7 @@ describe('auth', () => {
         .set('Cookie', `raseed_rt=${token}`)
         .send({})
         .expect(401);
-      expect(res.body).toEqual({ code: ERROR_CODES.UNAUTHENTICATED });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.UNAUTHENTICATED });
     });
 
     it('rejects a refresh token signed with HS512, though the secret is right', async () => {
@@ -556,12 +565,12 @@ describe('auth', () => {
         .set('Cookie', `raseed_rt=${token}`)
         .send({})
         .expect(401);
-      expect(res.body).toEqual({ code: ERROR_CODES.UNAUTHENTICATED });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.UNAUTHENTICATED });
     });
 
     it('rejects a request with no cookie', async () => {
       const res = await request(app.getHttpServer()).post('/auth/refresh').send({}).expect(401);
-      expect(res.body).toEqual({ code: ERROR_CODES.UNAUTHENTICATED });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.UNAUTHENTICATED });
     });
 
     it('rejects an access token presented in the refresh cookie', async () => {
@@ -574,7 +583,7 @@ describe('auth', () => {
         .set('Cookie', `raseed_rt=${login.body.accessToken}`)
         .send({})
         .expect(401);
-      expect(res.body).toEqual({ code: ERROR_CODES.UNAUTHENTICATED });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.UNAUTHENTICATED });
     });
 
     it('returns SESSION_REPLACED once another device logs in', async () => {
@@ -584,13 +593,13 @@ describe('auth', () => {
         .expect(200);
 
       const res = await agent.post('/auth/refresh').send({}).expect(401);
-      expect(res.body).toEqual({ code: ERROR_CODES.SESSION_REPLACED });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.SESSION_REPLACED });
     });
 
     it('refuses a deactivated account', async () => {
       await ctx.owner.$executeRawUnsafe(`UPDATE users SET active = false WHERE email = 'saif@example.com'`);
       const res = await agent.post('/auth/refresh').send({}).expect(401);
-      expect(res.body).toEqual({ code: ERROR_CODES.ACCOUNT_INACTIVE });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.ACCOUNT_INACTIVE });
     });
 
     it('stops working after logout', async () => {
@@ -774,7 +783,7 @@ describe('auth', () => {
       });
 
       it('an expired access token is 401 UNAUTHENTICATED', async () => {
-        expect((await me(access({}, -1)).expect(401)).body).toEqual({ code: ERROR_CODES.UNAUTHENTICATED });
+        expect((await me(access({}, -1)).expect(401)).body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.UNAUTHENTICATED });
       });
 
       it('alg none, or the right claims under another secret, is 401', async () => {
@@ -808,6 +817,7 @@ describe('auth', () => {
       it('an expired refresh token is 401', async () => {
         await refreshWith(`${LEGACY_REFRESH_COOKIE}=${refresh()}`).expect(200);
         expect((await refreshWith(`${LEGACY_REFRESH_COOKIE}=${refresh({}, -1)}`).expect(401)).body).toEqual({
+          requestId: expect.any(String),
           code: ERROR_CODES.UNAUTHENTICATED,
         });
       });
@@ -857,7 +867,7 @@ describe('auth', () => {
 
     describe('Sec-Fetch-Site and Origin on refresh and logout (Ruling M14-f)', () => {
       const cookie = () => `${LEGACY_REFRESH_COOKIE}=${refresh()}`;
-      const rejected = { code: ERROR_CODES.CSRF_REJECTED };
+      const rejected = { requestId: expect.any(String), code: ERROR_CODES.CSRF_REJECTED };
 
       it('Sec-Fetch-Site cross-site or same-site is 403 CSRF_REJECTED and sets no cookie', async () => {
         for (const site of ['cross-site', 'same-site']) {

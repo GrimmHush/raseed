@@ -34,6 +34,16 @@ type Handler = Reply | ((init: RequestInit) => Reply | Promise<Reply>);
  * AuthProvider ping /health/live; an unhandled path is a test's loud failure, not an absent server, so
  * the ping answers 200 and the app stays online. A test of a server that is gone stubs the ping too.
  */
+/**
+ * Whether a request URL is for `path`. A key with a query string must match the whole URL's end; a key without one
+ * also matches the URL with its query dropped (M15 Task 13: a list sends `?limit=`), so a stub keyed '/assets'
+ * answers '/assets?limit=50'. A test that cares about the query reads it from the call.
+ */
+export function urlMatches(url: string, path: string): boolean {
+  if (url.endsWith(path)) return true;
+  return !path.includes('?') && url.includes('?') && url.slice(0, url.indexOf('?')).endsWith(path);
+}
+
 export function stubApi(handlers: Record<string, Handler> = {}) {
   const table: Record<string, Handler> = {
     '/auth/refresh': reply(401, { code: 'UNAUTHENTICATED' }),
@@ -41,7 +51,9 @@ export function stubApi(handlers: Record<string, Handler> = {}) {
     ...handlers,
   };
   const mock = vi.fn(async (url: string, init: RequestInit = {}) => {
-    const path = Object.keys(table).find((p) => String(url).endsWith(p));
+    const keys = Object.keys(table);
+    // An exact match first, so a key with the query wins over the same path without it.
+    const path = keys.find((p) => String(url).endsWith(p)) ?? keys.find((p) => urlMatches(String(url), p));
     if (!path) throw new Error(`stubApi: unexpected request to ${String(url)}`);
     const handler = table[path]!;
     return typeof handler === 'function' ? handler(init) : handler;
@@ -53,6 +65,11 @@ export function stubApi(handlers: Record<string, Handler> = {}) {
 /** Calls made to one path, in order. */
 export function callsTo(mock: ReturnType<typeof stubApi>, path: string) {
   return mock.mock.calls.filter(([url]) => String(url).endsWith(path));
+}
+
+/** Calls made to one path whatever their query string ('/assets' counts '/assets?limit=50' too), in order. */
+export function callsToPath(mock: ReturnType<typeof stubApi>, path: string) {
+  return mock.mock.calls.filter(([url]) => urlMatches(String(url), path));
 }
 
 export function bodyOf(call: unknown[] | undefined): Record<string, unknown> {

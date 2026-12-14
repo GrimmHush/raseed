@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initI18n, setLocale } from '../i18n';
-import { bodyOf, callsTo, fileReply, reply, spyOnSave, stubApi } from '../test/stubApi';
+import { bodyOf, callsTo, callsToPath, fileReply, reply, spyOnSave, stubApi } from '../test/stubApi';
 import { App } from '../App';
 import { PlatformApp } from './PlatformApp';
 import { getPlatformToken, resetPlatformSession, setPlatformSession } from './platformClient';
@@ -27,6 +27,7 @@ const row = (over: Record<string, unknown> = {}) => ({
   openInvoiceTotalKes: 15000,
   exportRequestedAt: null,
   exportUsed: false,
+  country: 'KE',
   ...over,
 });
 
@@ -44,7 +45,8 @@ const detail = (company = row()) => ({
 });
 
 const unmatched = { events: [{ provider: 'paystack', eventId: 'evt_1', reference: 'ref-zzz', outcome: 'UNMATCHED', receivedAt: '2026-12-03T10:00:00.000Z' }] };
-const list = (...companies: unknown[]) => reply(200, { companies });
+/** One page of GET /platform/companies?limit= (M15 Task 13, D-129). */
+const list = (...companies: unknown[]) => reply(200, { companies, nextCursor: null });
 
 function renderAt(path: string) {
   return render(
@@ -96,7 +98,7 @@ describe('PlatformApp', () => {
       expect(getPlatformToken()).toBe(TOKEN);
       expect(JSON.stringify({ ...localStorage })).not.toContain(TOKEN);
       expect(JSON.stringify({ ...sessionStorage })).not.toContain(TOKEN);
-      const headers = (callsTo(api, '/platform/companies')[0]![1] as RequestInit).headers as Record<string, string>;
+      const headers = (callsToPath(api, '/platform/companies')[0]![1] as RequestInit).headers as Record<string, string>;
       expect(headers['authorization']).toBe(`Bearer ${TOKEN}`);
     });
 
@@ -159,6 +161,22 @@ describe('PlatformApp', () => {
       expect(text('Late Co')).toContain('Read-only');
       expect(text('Gone Co')).toContain('Cancelled');
       expect(await screen.findByText('ref-zzz')).toBeInTheDocument();
+    });
+
+    it('Load more fetches the next page (M15 Task 13, C12, D-129)', async () => {
+      signedIn();
+      const api = stubApi({
+        '/platform/companies?limit=50': reply(200, { companies: [row()], nextCursor: 'c2' }),
+        '/platform/companies?limit=50&cursor=c2': reply(200, { companies: [row({ id: '33333333-3333-4333-8333-333333333333', name: 'Older Co' })], nextCursor: null }),
+        '/platform/payment-events/unmatched': reply(200, { events: [] }),
+      });
+      renderAt('/platform');
+      const table = await screen.findByRole('table', { name: 'Companies' });
+      expect(within(table).getAllByRole('link').map((a) => a.textContent)).toEqual(['Acme Builders']);
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Load more' }));
+      await waitFor(() => expect(within(table).getAllByRole('link').map((a) => a.textContent)).toEqual(['Acme Builders', 'Older Co']));
+      expect(callsTo(api, '/platform/companies?limit=50&cursor=c2')).toHaveLength(1);
+      expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
     });
 
     it('aligns money to the end, header and cell (checklist 06)', async () => {
@@ -293,6 +311,39 @@ describe('PlatformApp', () => {
       renderAt(`/platform/companies/${COMPANY}`);
       await screen.findByRole('heading', { name: 'Data export' });
       expect(screen.queryByRole('button', { name: 'Download export' })).not.toBeInTheDocument();
+    });
+
+    it('sets the country (upper-cased) and clears it (M15, C18): PUT /platform/companies/:id/country', async () => {
+      signedIn();
+      const api = stubDetail(row({ country: 'KE' }), {
+        [`/platform/companies/${COMPANY}/country`]: (init: RequestInit) => reply(200, row({ country: (JSON.parse(String(init.body)) as { country: string | null }).country })),
+      });
+      renderAt(`/platform/companies/${COMPANY}`);
+      expect(await screen.findByText('Current: KE')).toBeInTheDocument();
+      const input = screen.getByLabelText('Two-letter country code, for example KE');
+      await userEvent.clear(input);
+      await userEvent.type(input, 'eg');
+      await userEvent.click(screen.getByRole('button', { name: 'Save country' }));
+      await waitFor(() => expect(callsTo(api, '/country')).toHaveLength(1));
+      const [put] = callsTo(api, '/country');
+      expect((put![1] as RequestInit).method).toBe('PUT');
+      expect(bodyOf(put)).toEqual({ country: 'EG' });
+      expect(await screen.findByText('Country saved.')).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Clear country' }));
+      await waitFor(() => expect(callsTo(api, '/country')).toHaveLength(2));
+      expect(bodyOf(callsTo(api, '/country')[1])).toEqual({ country: null });
+    });
+
+    it('a country that is not two letters is refused on the page, with no call', async () => {
+      signedIn();
+      const api = stubDetail(row({ country: null }));
+      renderAt(`/platform/companies/${COMPANY}`);
+      expect(await screen.findByText('Current: not set (M-Pesa offered)')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Clear country' })).not.toBeInTheDocument();
+      await userEvent.type(screen.getByLabelText('Two-letter country code, for example KE'), 'K');
+      await userEvent.click(screen.getByRole('button', { name: 'Save country' }));
+      expect(callsTo(api, '/country')).toHaveLength(0);
     });
 
     it('resets a used export only after a confirmation', async () => {

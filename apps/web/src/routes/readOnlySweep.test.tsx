@@ -175,7 +175,7 @@ describe('read-only sweep (D-054)', () => {
   });
 
   it('Assets: New asset', async () => {
-    mount(<Assets />, 'STORES_MANAGER', { '/assets': reply(200, []) });
+    mount(<Assets />, 'STORES_MANAGER', { '/assets': reply(200, { assets: [], nextCursor: null }) });
     // The empty list offers New asset too (M12 Task 10): the header's and the empty state's are both locked.
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'New asset' })).toHaveLength(2));
     await expectLocked(() => screen.getAllByRole('button', { name: 'New asset' })[0]!);

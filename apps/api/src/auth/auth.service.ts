@@ -4,6 +4,8 @@ import {
   DAY_MS,
   type CurrencyValue,
   EMAIL_VERIFICATION_LINK_HOURS,
+  countryForTimezone,
+  DEFAULT_TIMEZONE,
   emailIdentityKey,
   ERROR_CODES,
   PlanId,
@@ -251,7 +253,15 @@ export class AuthService implements OnModuleDestroy {
       const { company, user } = await this.prisma.unsafeCrossTenantAuth.$transaction(async (tx) => {
         const company = await tx.company.create({
           // D-095: the UNIQUE key is the gate against one mailbox starting a trial per address variant.
-          data: { name: input.companyName, defaultLocale: input.locale, signupEmailKey: emailIdentityKey(input.email), createdAt: now },
+          // M15 (C18, D-123): the country follows the company zone, both from one constant (Africa/Nairobi -> KE).
+          data: {
+            name: input.companyName,
+            defaultLocale: input.locale,
+            signupEmailKey: emailIdentityKey(input.email),
+            timezone: DEFAULT_TIMEZONE,
+            country: countryForTimezone(DEFAULT_TIMEZONE),
+            createdAt: now,
+          },
         });
         await tx.subscription.create({
           data: {

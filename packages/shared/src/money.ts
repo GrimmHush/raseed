@@ -1,6 +1,8 @@
 import Decimal from 'decimal.js';
 
-// Half-up matches how invoices and the client's spreadsheets round.
+// Half-up (away from zero on a tie) matches how invoices and the client's spreadsheets round. Every rounding in the
+// valuation goes through the rounders below, so this one line is the mode (C1, D-118); changing it later is a code
+// change, not a migration.
 Decimal.set({ precision: 28, rounding: Decimal.ROUND_HALF_UP });
 
 export const MONEY_DP = 2;
@@ -39,6 +41,14 @@ export function roundMoney(value: Decimal.Value): Decimal {
 
 export function roundQty(value: Decimal.Value): Decimal {
   return dec(value).toDecimalPlaces(QTY_DP);
+}
+
+/**
+ * A unit price, unit cost or average cost at the scale it is stored, Decimal(18,4) (D-013). The one rounder for them
+ * (C1, D-118): the replay, a late price entry, a correction's comparison and the stock figures all call it.
+ */
+export function roundUnitCost(value: Decimal.Value): Decimal {
+  return dec(value).toDecimalPlaces(UNIT_COST_DP);
 }
 
 export interface WeightedAverageArgs {

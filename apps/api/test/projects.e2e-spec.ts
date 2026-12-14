@@ -1,6 +1,6 @@
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
-import { ERROR_CODES, Role, type RoleValue } from '@raseed/shared';
+import { ERROR_CODES, Role, projectListSchema, projectSchema, type RoleValue } from '@raseed/shared';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { ProjectsService } from '../src/projects/projects.service';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
@@ -155,9 +155,12 @@ describe('/projects', () => {
       for (const role of ['STOREKEEPER', 'ACCOUNTANT'] as const) {
         const res = await get('/projects', await userToken(role, a)).expect(200);
         expect(res.body).not.toHaveProperty('usage');
+        projectListSchema.parse(res.body);
       }
       const manager = await get('/projects', await userToken('STORES_MANAGER', null)).expect(200);
       expect(manager.body.usage).toEqual({ used: 2, max: 1, extraProjects: 0 });
+      // M15 Task 13 (C8, D-129): both shapes parse strictly with the shared schema.
+      projectListSchema.parse(manager.body);
     });
 
     it("never lists another company's projects, for any role", async () => {
@@ -204,6 +207,17 @@ describe('/projects', () => {
     const res = await get('/projects/not-a-uuid');
     expect(res.status).toBeLessThan(500);
     expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+  });
+
+  it('each project answer parses strictly with the shared schemas (M15 Task 13, C8, D-129)', async () => {
+    const created = projectSchema.parse((await post('/projects', { name: 'SYMPHONY' }).expect(201)).body);
+    expect(created).toMatchObject({ name: 'SYMPHONY', status: 'ACTIVE', version: 0 });
+    token = await login(founderEmail);
+    projectSchema.parse((await get(`/projects/${created.id}`).expect(200)).body);
+    const updated = projectSchema.parse((await patch(`/projects/${created.id}`, { requireApprovalOverPlan: true, version: 0 }).expect(200)).body);
+    expect(updated.version).toBe(1);
+    expect(projectSchema.parse((await post(`/projects/${created.id}/archive`, {}).expect(201)).body).status).toBe('ARCHIVED');
+    expect(projectSchema.safeParse({ ...updated, extra: 1 }).success).toBe(false);
   });
 
   it('frees a project slot when the project is archived', async () => {
@@ -268,6 +282,87 @@ describe('/projects', () => {
     it('lets MANAGEMENT change the name and extra seats', async () => {
       const res = await patch(`/projects/${p}`, { name: 'Renamed', extraSeats: 2 }).expect(200);
       expect(res.body).toMatchObject({ name: 'Renamed', extraSeats: 2 });
+    });
+
+    describe('stale saves (O8, D-128)', () => {
+      const stored = () => ctx.owner.project.findUniqueOrThrow({ where: { id: p } });
+
+      it('two saves from the same version: 200 then 409 STALE_WRITE with the current row', async () => {
+        const t = await userToken('STORES_MANAGER', null);
+        const loaded = (await get('/projects', t).expect(200)).body.projects.find((x: { id: string }) => x.id === p);
+        expect(loaded.version).toBe(0);
+        // A STORES_MANAGER may send the version with the two settings: it is not a third field.
+        const first = await patch(`/projects/${p}`, { storekeeperCanEnterPrices: true, version: loaded.version }, t).expect(200);
+        expect(first.body).toMatchObject({ storekeeperCanEnterPrices: true, version: 1 });
+
+        // The second save changes the other setting, so only the version condition can refuse it.
+        const second = await patch(`/projects/${p}`, { requireApprovalOverPlan: true, version: loaded.version }, t).expect(409);
+        expect(second.body).toMatchObject({
+          code: ERROR_CODES.STALE_WRITE,
+          details: { current: { id: p, name: 'A', storekeeperCanEnterPrices: true, requireApprovalOverPlan: false, version: 1 } },
+        });
+        expect(await stored()).toMatchObject({ requireApprovalOverPlan: false, version: 1 });
+        const audits = await ctx.owner.auditLog.findMany({ where: { companyId, action: 'PROJECT_UPDATED' } });
+        expect(audits).toHaveLength(1);
+        // The version is a precondition, not a field: it is never audited.
+        expect(audits[0]).toMatchObject({ before: { storekeeperCanEnterPrices: false }, after: { storekeeperCanEnterPrices: true } });
+        expect(Object.keys(audits[0]!.after as object)).toEqual(['storekeeperCanEnterPrices']);
+      });
+
+      it('a save without version still succeeds (old client) and bumps the version', async () => {
+        const res = await patch(`/projects/${p}`, { name: 'Renamed' }).expect(200);
+        expect(res.body).toMatchObject({ name: 'Renamed', version: 1 });
+        await patch(`/projects/${p}`, { requireApprovalOverPlan: true }).expect(200);
+        expect(await stored()).toMatchObject({ name: 'Renamed', requireApprovalOverPlan: true, version: 2 });
+      });
+
+      it('a stale save that changes nothing is refused too, and writes nothing', async () => {
+        await patch(`/projects/${p}`, { name: 'Renamed' }).expect(200);
+        const res = await patch(`/projects/${p}`, { name: 'Renamed', version: 0 }).expect(409);
+        expect(res.body).toMatchObject({ code: ERROR_CODES.STALE_WRITE, details: { current: { name: 'Renamed', version: 1 } } });
+        expect((await patch(`/projects/${p}`, { name: 'Renamed', version: 1 }).expect(200)).body.version).toBe(1);
+        expect(await stored()).toMatchObject({ version: 1 });
+      });
+
+      it('a PATCH racing an archive does not write to the archived project; it answers PROJECT_ARCHIVED', async () => {
+        // The archive is held uncommitted: the PATCH's early read still sees ACTIVE, then its UPDATE waits on the row
+        // and re-checks its WHERE against the archived row once the archive commits.
+        let archived!: () => void;
+        let release!: () => void;
+        const archivedNow = new Promise<void>((resolve) => { archived = resolve; });
+        const held = new Promise<void>((resolve) => { release = resolve; });
+        const other = ctx.owner.$transaction(async (tx) => {
+          await tx.project.update({ where: { id: p }, data: { status: 'ARCHIVED' } });
+          archived();
+          await held;
+        }, { timeout: 15_000 });
+        await archivedNow;
+
+        const pending = patch(`/projects/${p}`, { name: 'Renamed', version: 0 }).then((res) => res);
+        let waiting = 0;
+        for (let i = 0; i < 250 && waiting < 1; i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          const rows = await ctx.owner.$queryRaw<{ n: bigint }[]>`
+            SELECT count(*)::bigint AS n FROM pg_stat_activity
+            WHERE datname = current_database() AND pid <> pg_backend_pid() AND wait_event_type = 'Lock'
+              AND ltrim(query) ILIKE 'UPDATE%' AND query LIKE '%"projects"%'`;
+          waiting = Number(rows[0]!.n);
+        }
+        expect(waiting).toBe(1);
+        release();
+        await other;
+
+        const res = await pending;
+        expect({ status: res.status, code: res.body.code }).toEqual({ status: 409, code: ERROR_CODES.PROJECT_ARCHIVED });
+        expect(await stored()).toMatchObject({ name: 'A', status: 'ARCHIVED', version: 0 });
+        expect(await ctx.owner.auditLog.count({ where: { companyId, action: 'PROJECT_UPDATED' } })).toBe(0);
+      });
+
+      it('an archived project answers PROJECT_ARCHIVED, not STALE_WRITE', async () => {
+        await ctx.owner.project.update({ where: { id: p }, data: { status: 'ARCHIVED' } });
+        const res = await patch(`/projects/${p}`, { name: 'Renamed', version: 7 }).expect(409);
+        expect(res.body.code).toBe(ERROR_CODES.PROJECT_ARCHIVED);
+      });
     });
 
     async function seatUsers(projectId: string, active: number, inactive = 0) {

@@ -28,6 +28,8 @@ const asset = (over: Record<string, unknown> = {}) => ({
   id: A1, name: 'Concrete mixer', category: 'Machinery', unitPrice: '1500.5', totalQty: 12345, outstandingQty: 2000,
   lostQty: 3, availableQty: 10342, value: '18523000.00', active: true, ...over,
 });
+/** GET /assets?limit= answers one page (M15 Task 13, D-129). */
+const page = (assets: unknown[], nextCursor: string | null = null) => ({ assets, nextCursor });
 const assignment = (over: Record<string, unknown> = {}) => ({
   id: 'g1', qty: 2, projectId: P1, projectName: 'Westlands', personName: null, issuedAt: '2026-11-10T09:00:00.000Z',
   expectedReturn: '2026-12-01', returnedAt: null, condition: null, notes: null, returnNotes: null, issuedById: 'u', issuedByName: 'Saif',
@@ -69,13 +71,13 @@ describe('Assets', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('has one page heading', async () => {
-    openList('ACCOUNTANT', { '/assets': reply(200, [asset()]) });
+    openList('ACCOUNTANT', { '/assets': reply(200, page([asset()])) });
     await screen.findByTestId('asset-row');
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 
   it('an empty list offers a stores manager New asset, which opens the form', async () => {
-    openList('STORES_MANAGER', { '/assets': reply(200, []), '/projects': reply(200, { projects: [] }) });
+    openList('STORES_MANAGER', { '/assets': reply(200, page([])), '/projects': reply(200, { projects: [] }) });
     const empty = await screen.findByTestId('empty-state');
     expect(empty).toHaveTextContent('There are no assets yet.');
     expect(empty).toHaveTextContent('Add an asset to keep track of equipment and tools.');
@@ -84,14 +86,14 @@ describe('Assets', () => {
   });
 
   it('an empty list tells other roles who registers assets, with no action', async () => {
-    openList('ACCOUNTANT', { '/assets': reply(200, []) });
+    openList('ACCOUNTANT', { '/assets': reply(200, page([])) });
     const empty = await screen.findByTestId('empty-state');
     expect(empty).toHaveTextContent('Your stores manager registers assets here.');
     expect(within(empty).queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('list shows server available/value with Western digits', async () => {
-    openList('ACCOUNTANT', { '/assets': reply(200, [asset()]) });
+    openList('ACCOUNTANT', { '/assets': reply(200, page([asset()])) });
     const row = await screen.findByTestId('asset-row');
     const cells = within(row).getAllByRole('cell').map((c) => c.textContent);
     expect(cells).toEqual(['Machinery', '12,345', '2,000', '3', '10,342', '1,500.50', '18,523,000.00']);
@@ -232,15 +234,37 @@ describe('Assets', () => {
   });
 
   it('the list marks a deactivated asset', async () => {
-    openList('ACCOUNTANT', { '/assets': reply(200, [asset({ active: false }), asset({ id: 'x2', name: 'Drill' })]) });
+    openList('ACCOUNTANT', { '/assets': reply(200, page([asset({ active: false }), asset({ id: 'x2', name: 'Drill' })])) });
     const rows = await screen.findAllByTestId('asset-row');
     expect(within(rows[0]!).getByText('Inactive')).toBeInTheDocument();
     expect(within(rows[1]!).queryByText('Inactive')).not.toBeInTheDocument();
   });
 
+  // M15 Task 13 (C12, D-129): the list asks for a page and appends the next one on "Load more".
+  it('Load more fetches the next page', async () => {
+    const mock = openList('ACCOUNTANT', {
+      '/assets?limit=50': reply(200, page([asset({ id: 'a1', name: 'Newest' })], 'c2')),
+      '/assets?limit=50&cursor=c2': reply(200, page([asset({ id: 'a2', name: 'Older' })])),
+    });
+    expect(await screen.findAllByTestId('asset-row')).toHaveLength(1);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(screen.getAllByTestId('asset-row')).toHaveLength(2));
+    expect(screen.getAllByTestId('asset-row').map((r) => within(r).getByRole('link').textContent)).toEqual(['Newest', 'Older']);
+    expect(callsTo(mock, '/assets?limit=50&cursor=c2')).toHaveLength(1);
+    // The last page: nothing more to load.
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+  });
+
+  // Fix round 1 (M6): an API from before paging ignores `limit` and answers the bare array.
+  it('an older API\'s bare array still lists, as one last page', async () => {
+    openList('ACCOUNTANT', { '/assets': reply(200, [asset(), asset({ id: 'x2', name: 'Drill' })]) });
+    expect(await screen.findAllByTestId('asset-row')).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+  });
+
   // O4 (D-107): a project-scoped reader gets no available or value; nothing is drawn in their place, not even 0.
   it('a storekeeper\'s list says it is their project, and has no available or value column', async () => {
-    openList('STOREKEEPER', { '/assets': reply(200, [asset({ outstandingQty: 2, lostQty: 0, availableQty: null, value: null })]) });
+    openList('STOREKEEPER', { '/assets': reply(200, page([asset({ outstandingQty: 2, lostQty: 0, availableQty: null, value: null })])) });
     const row = await screen.findByTestId('asset-row');
     expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual(['Machinery', '12,345', '2', '0', '1,500.50']);
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Asset', 'Category', 'Total', 'Assigned', 'Lost', 'Unit price']);
@@ -248,7 +272,7 @@ describe('Assets', () => {
   });
 
   it('a storekeeper\'s empty list says no asset is assigned to their project', async () => {
-    openList('STOREKEEPER', { '/assets': reply(200, []) });
+    openList('STOREKEEPER', { '/assets': reply(200, page([])) });
     const empty = await screen.findByTestId('empty-state');
     expect(empty).toHaveTextContent('No assets are assigned to your project.');
   });
@@ -328,7 +352,7 @@ describe('Assets', () => {
           created = true;
           return reply(201, asset());
         }
-        return reply(200, created ? [asset({ totalQty: 7, outstandingQty: 0, lostQty: 0, availableQty: 7, value: '10503.50' })] : []);
+        return reply(200, page(created ? [asset({ totalQty: 7, outstandingQty: 0, lostQty: 0, availableQty: 7, value: '10503.50' })] : []));
       },
     });
     const user = userEvent.setup();
@@ -348,7 +372,7 @@ describe('Assets', () => {
   });
 
   it('a total over the cap names the 1,000,000 maximum, in each language, and sends nothing', async () => {
-    const mock = openList('STORES_MANAGER', { '/assets': () => reply(200, []) });
+    const mock = openList('STORES_MANAGER', { '/assets': () => reply(200, page([])) });
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'New asset' }));
     const dialog = await screen.findByRole('dialog');
@@ -382,7 +406,7 @@ describe('Assets', () => {
   });
 
   it('storekeeper sees neither New asset nor Edit', async () => {
-    openList('STOREKEEPER', { '/assets': reply(200, [asset()]) });
+    openList('STOREKEEPER', { '/assets': reply(200, page([asset()])) });
     await screen.findByTestId('asset-row');
     expect(screen.queryByRole('button', { name: 'New asset' })).not.toBeInTheDocument();
   });

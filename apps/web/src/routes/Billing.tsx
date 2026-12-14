@@ -10,6 +10,8 @@ import {
   EXTRA_SEATS_PURCHASE_MAX,
   InvoiceKind,
   InvoiceStatus,
+  PAGE_LIMIT_DEFAULT,
+  PAYMENT_HOLD_MS,
   SubscriptionStatus,
   dayInZone,
   formatInt,
@@ -18,6 +20,7 @@ import {
   type BillingSummary,
   type Invoice,
   type LocaleValue,
+  type PayMethod,
 } from '@raseed/shared';
 import { ApiError } from '../api/client';
 import { useApi } from '../api/queries';
@@ -27,7 +30,8 @@ import { useSubscription } from '../auth/useSubscription';
 import { AppShell } from '../components/shell/AppShell';
 import { ReadOnlyReason } from '../components/ReadOnlyReason';
 import { westernDigits } from '../components/westernDigits';
-import { isolateName } from '../components/isolateName';
+import { isolateName, isolateValues } from '../components/isolateName';
+import { useDownload } from '../components/useDownload';
 import { Alert } from '../components/ui/Alert';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
@@ -39,9 +43,16 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { TABLE, TD, TD_NUM, TH, TH_NUM } from '../components/ui/table';
 import { TableWrap } from '../components/ui/TableWrap';
 
-/** M-Pesa confirmation is polled every 3 s for up to 2 minutes (D-054). */
+/**
+ * M-Pesa confirmation is polled every 3 s (D-054) for up to 3 minutes: as long as the server's hold
+ * (PAYMENT_HOLD_MS, D-123), so the panel never gives up while a second Pay would still be refused.
+ */
 export const POLL_INTERVAL_MS = 3000;
-export const POLL_MAX_TICKS = 40;
+export const POLL_MAX_TICKS = PAYMENT_HOLD_MS / POLL_INTERVAL_MS;
+/** M15 (C21, D-123): every this many ticks (15 s) the poll also asks how the attempt stands, to stop early on a failure. */
+export const ATTEMPT_CHECK_EVERY_TICKS = 5;
+/** What the pay form offers when the summary does not say (an API from before M15): both, as before. */
+const ALL_METHODS: readonly PayMethod[] = ['MPESA', 'CARD'];
 
 /** A quote the user has seen and not yet confirmed: confirming creates the invoice. */
 interface PendingQuote {
@@ -80,11 +91,19 @@ export function Billing() {
   const [plans, setPlans] = useState<BillingPlan[] | null>(null);
   const [summary, setSummary] = useState<BillingSummary | null>(null);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
+  // M15 Task 13 (C12, D-129): invoices are read a page at a time, newest first; null once the last page is in.
+  const [invoiceCursor, setInvoiceCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  // Bumped by each full read: a page asked for before it is dropped, so it never lands after a fresh first page.
+  const invoiceReads = useRef(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [blocked, setBlocked] = useState<DowngradeBlock | null>(null);
   const [pending, setPending] = useState<PendingQuote | null>(null);
   const [payTarget, setPayTarget] = useState<Invoice | null>(null);
+  const invoicePdf = useDownload({ allowWhenReadOnly: true });
+  // T16 minor: the invoice whose PDF is being fetched, so only its own button shows busy.
+  const [pdfInvoiceId, setPdfInvoiceId] = useState<string | null>(null);
   // I1: opened from a provider's return, the panel starts in the polling phase (the payment is in flight).
   const [returning, setReturning] = useState(false);
   const [params, setParams] = useSearchParams();
@@ -101,34 +120,62 @@ export function Billing() {
 
   const signedIn = session !== null;
   const load = useCallback(async () => {
+    invoiceReads.current += 1;
     try {
-      const [p, s, i] = await Promise.all([api.billingPlans(), api.billingSummary(), api.billingInvoices()]);
+      const [p, s, i] = await Promise.all([api.billingPlans(), api.billingSummary(), api.billingInvoicePage({ limit: PAGE_LIMIT_DEFAULT })]);
       setPlans(p.plans);
       setSummary(s);
       setInvoices(i.invoices);
+      setInvoiceCursor(i.nextCursor);
       setLoadError(null);
     } catch (error) {
       setLoadError(forError(error));
     }
   }, [api, forError]);
+
+  /** The next page of invoices, appended below the ones shown. */
+  const loadMoreInvoices = useCallback(async () => {
+    if (invoiceCursor === null) return;
+    const read = invoiceReads.current;
+    setLoadingMore(true);
+    try {
+      const page = await api.billingInvoicePage({ limit: PAGE_LIMIT_DEFAULT, cursor: invoiceCursor });
+      if (read !== invoiceReads.current) return;
+      setInvoices((current) => [...current, ...page.invoices]);
+      setInvoiceCursor(page.nextCursor);
+      setActionError(null);
+    } catch (error) {
+      setActionError(forError(error));
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [api, forError, invoiceCursor]);
   useEffect(() => { if (signedIn) void load(); }, [signedIn, load]);
 
   // I1: back from the card page. Once the invoices are read, open the one the reference names, polling until
   // it is PAID (then `onPaid` re-reads the summary and /me). The query is dropped so a reload does not reopen it.
+  // M15 Task 13 fix round 1 (M3): the list holds one page, so an invoice older than it is looked up among the
+  // summary's open invoices, then read on its own.
   useEffect(() => {
     if (!returnRef || !summary) return;
     const id = invoiceIdFromReference(returnRef);
-    const target = id ? invoices.find((inv) => inv.id === id) : undefined;
+    const target = id ? (invoices.find((inv) => inv.id === id) ?? summary.openInvoices.find((inv) => inv.id === id)) : undefined;
     if (target) {
       setPayTarget(target);
       setReturning(true);
+    } else if (id) {
+      // An unknown or foreign id answers 404: nothing opens, as before.
+      api.billingInvoice(id).then(
+        (found) => { setPayTarget(found); setReturning(true); },
+        () => undefined,
+      );
     }
     setParams((current) => {
       const next = new URLSearchParams(current);
       for (const key of ['ref', 'reference', 'trxref']) next.delete(key);
       return next;
     }, { replace: true });
-  }, [returnRef, summary, invoices, setParams]);
+  }, [api, returnRef, summary, invoices, setParams]);
 
   const reloadAfterPayment = useCallback(async () => {
     await load();
@@ -295,6 +342,7 @@ export function Billing() {
           key={`${payTarget.id}:${returning ? 'return' : 'pay'}`}
           invoice={payTarget}
           kes={kes}
+          methods={summary.paymentMethods ?? ALL_METHODS}
           returning={returning}
           onClose={() => { setPayTarget(null); setReturning(false); }}
           onPaid={reloadAfterPayment}
@@ -545,17 +593,36 @@ export function Billing() {
                       </Badge>
                     </td>
                     <td className={TD}>
-                      {inv.status === InvoiceStatus.OPEN && (
-                        <Button aria-label={t('billing:invoices.payLabel', { number: inv.displayNumber })} onClick={() => openPay(inv)}>
-                          {t('billing:invoices.pay')}
+                      <div className="flex flex-wrap gap-2">
+                        {inv.status === InvoiceStatus.OPEN && (
+                          <Button aria-label={t('billing:invoices.payLabel', { number: inv.displayNumber })} onClick={() => openPay(inv)}>
+                            {t('billing:invoices.pay')}
+                          </Button>
+                        )}
+                        {/* C20 (D-131): every invoice as a PDF. P-b: open to a read-only company, so not gated on writing. */}
+                        <Button
+                          variant="ghost"
+                          aria-label={t('billing:invoices.pdfLabel', { number: inv.displayNumber })}
+                          loading={invoicePdf.busy && pdfInvoiceId === inv.id}
+                          disabled={invoicePdf.busy}
+                          onClick={() => {
+                            setPdfInvoiceId(inv.id);
+                            void invoicePdf.run(() => api.downloadInvoicePdf(inv.id));
+                          }}
+                        >
+                          {t('billing:invoices.pdf')}
                         </Button>
-                      )}
+                      </div>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </TableWrap>
+        )}
+        {invoicePdf.error && <Alert>{invoicePdf.error}</Alert>}
+        {invoiceCursor && (
+          <Button variant="ghost" className="min-h-11" loading={loadingMore} onClick={() => void loadMoreInvoices()}>{t('billing:invoices.more')}</Button>
         )}
       </Card>
 
@@ -677,12 +744,17 @@ function DowngradeBlocked({ block, summary }: { block: DowngradeBlock; summary: 
   );
 }
 
-type Phase = 'form' | 'waiting' | 'paid' | 'timeout';
+type Phase = 'form' | 'waiting' | 'paid' | 'timeout' | 'failed';
 
-/** Pays one OPEN invoice: M-Pesa (phone, then waits and polls) or card (redirects). Open to a read-only company (D-049). */
-function PayPanel({ invoice, kes, returning = false, onClose, onPaid }: {
+/**
+ * Pays one OPEN invoice: M-Pesa (phone, then waits and polls) or card (redirects). Open to a read-only company (D-049).
+ * M15 (C18, C21, D-123): the methods come from the summary (M-Pesa is absent for a company outside Kenya); while
+ * waiting, every 5th tick also asks the attempt route, and a FAILED answer stops the wait with the provider's reason.
+ */
+function PayPanel({ invoice, kes, methods, returning = false, onClose, onPaid }: {
   invoice: Invoice;
   kes: (n: number) => string;
+  methods: readonly PayMethod[];
   /** I1: back from the provider's page; the payment is already in flight, so the panel only confirms it. */
   returning?: boolean;
   onClose: () => void;
@@ -691,7 +763,8 @@ function PayPanel({ invoice, kes, returning = false, onClose, onPaid }: {
   const { t } = useTranslation(['billing', 'common']);
   const api = useApi();
   const { forError } = useErrorText();
-  const [method, setMethod] = useState<'MPESA' | 'CARD'>('MPESA');
+  const [method, setMethod] = useState<PayMethod>(methods.includes('MPESA') ? 'MPESA' : 'CARD');
+  const [failure, setFailure] = useState<string | null>(null);
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [needEmail, setNeedEmail] = useState(false);
@@ -722,6 +795,17 @@ function PayPanel({ invoice, kes, returning = false, onClose, onPaid }: {
             await paidRef.current();
             return;
           }
+          if (ticks % ATTEMPT_CHECK_EVERY_TICKS === 0) {
+            const attempt = await api.billingAttempt(invoice.id);
+            if (done) return;
+            if (attempt.status === 'FAILED') {
+              done = true;
+              clearInterval(timer);
+              setFailure(attempt.reason);
+              setPhase('failed');
+              return;
+            }
+          }
         } catch {
           // A failed poll is retried on the next tick until the time is up.
         } finally {
@@ -741,7 +825,7 @@ function PayPanel({ invoice, kes, returning = false, onClose, onPaid }: {
     event.preventDefault();
     setError(null);
     setPhoneError(null);
-    const body: { method: 'MPESA' | 'CARD'; phone?: string; email?: string } = { method };
+    const body: { method: PayMethod; phone?: string; email?: string } = { method };
     if (method === 'MPESA') {
       const digits = westernDigits(phone).trim();
       if (!/^\+?[0-9 ]{9,20}$/.test(digits)) {
@@ -772,7 +856,7 @@ function PayPanel({ invoice, kes, returning = false, onClose, onPaid }: {
         <form onSubmit={(e) => void submit(e)} className="space-y-3" noValidate>
           <fieldset className="flex flex-wrap gap-4">
             <legend className="mb-1 text-sm font-semibold text-ink">{t('billing:pay.method')}</legend>
-            {(['MPESA', 'CARD'] as const).map((m) => (
+            {methods.map((m) => (
               <label key={m} className="flex min-h-11 items-center gap-2">
                 <input type="radio" name={`method-${invoice.id}`} checked={method === m} onChange={() => setMethod(m)} />
                 {t(m === 'MPESA' ? 'billing:pay.mpesa' : 'billing:pay.card')}
@@ -801,6 +885,15 @@ function PayPanel({ invoice, kes, returning = false, onClose, onPaid }: {
         <>
           <p role="status" className="font-semibold text-success-700">{t('billing:pay.paid')}</p>
           <Button variant="ghost" onClick={onClose}>{t('billing:pay.close')}</Button>
+        </>
+      )}
+      {phase === 'failed' && (
+        <>
+          <Alert>{failure ? isolateValues(t, 'billing:pay.failedReason', { reason: <bdi>{failure}</bdi> }) : t('billing:pay.failed')}</Alert>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => { setFailure(null); setPhase('form'); }}>{t('billing:pay.tryAgain')}</Button>
+            <Button variant="ghost" onClick={onClose}>{t('billing:pay.close')}</Button>
+          </div>
         </>
       )}
       {phase === 'timeout' && (

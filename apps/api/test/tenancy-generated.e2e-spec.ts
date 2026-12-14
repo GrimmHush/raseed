@@ -1,10 +1,12 @@
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { DiscoveryModule } from '@nestjs/core';
 import type { z } from 'zod';
 import { movementInputByType, Role, type RoleValue } from '@raseed/shared';
 import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
 import { discoverRoutes, pathParams, type Route } from './helpers/route-inventory';
+import { withoutRequestId } from './helpers/error-contract';
 import { buildTenantFixture, snapshotTenant, type TenantFixture } from './helpers/tenancy-fixtures';
 
 /**
@@ -28,7 +30,9 @@ export const PARAM_FIXTURES: Record<string, string> = {
   'POST /assets/:id/assign:id': 'asset',
   'POST /assets/assignments/:id/return:id': 'assetAssignment',
   'GET /billing/invoices/:id:id': 'invoice',
+  'GET /billing/invoices/:id.pdf:id': 'invoice',
   'POST /billing/invoices/:id/pay:id': 'invoice',
+  'GET /billing/invoices/:id/attempt:id': 'invoice',
   'PATCH /catalog/categories/:id:id': 'category',
   'GET /catalog/items/:id:id': 'item',
   'PATCH /catalog/items/:id:id': 'item',
@@ -39,6 +43,7 @@ export const PARAM_FIXTURES: Record<string, string> = {
   'GET /imports/:id:id': 'importJob',
   'GET /imports/:id/issues.xlsx:id': 'importJob',
   'POST /imports/:id/commit:id': 'importJob',
+  'POST /imports/:id/undo:id': 'importJob',
   'PATCH /movements/:id/price:id': 'movement',
   'POST /movements/:id/void:id': 'movement',
   'POST /movements/:id/correct:id': 'movement',
@@ -76,6 +81,7 @@ const PROJECT_QUERY_ROUTES = new Set([
   'GET /reports/:id.xlsx',
   'GET /items/:itemId/card',
   'GET /items/:itemId/card.pdf',
+  'GET /items/:itemId/card.xlsx',
 ]);
 
 /** Company-wide resources: any project's storekeeper reaches them by design, so the cross-project test skips their routes. */
@@ -104,6 +110,7 @@ const bodies = (ids: Record<string, string>): Record<string, object> => {
     },
     'POST /transfers/:id/receive': { occurredAt: anHourAgo, lines: [{ lineId: ids.transferLine, receivedQty: '1' }] },
     'POST /transfers/:id/cancel': { reason: 'tenancy probe' },
+    'POST /imports/:id/undo': { reason: 'tenancy probe' },
     'POST /edit-requests/:id/approve': {},
     'POST /edit-requests/:id/reject': {},
     'PATCH /assets/:id': { name: 'Probe' },
@@ -341,6 +348,7 @@ export const NO_BODY_IDS = new Set([
   'POST /edit-requests/:id/cancel',
   'POST /transfers/:id/cancel',
   'POST /imports/:id/commit',
+  'POST /imports/:id/undo',
 ]);
 
 /** Every path in a zod schema whose last key ends in `Id` or `Ids` (`lines[].itemId` for an array of objects). */
@@ -456,11 +464,19 @@ describe('tenancy, generated from the route inventory (gap 13)', () => {
   const http = () => request(ctx.app.getHttpServer());
   const verbOf = (route: Route) => route.method.toLowerCase() as 'get' | 'post' | 'put' | 'patch' | 'delete';
 
-  /** A token of the fixture's for a role the route admits: management when it may, so the guard is never the refusal. */
-  const tokenFor = (route: Route, f: TenantFixture): string => {
+  /** The role whose token a route is sent with: management when it may, so the guard is never the refusal. */
+  const roleFor = (route: Route): RoleValue => {
     const roles = route.roles ?? [];
-    if (roles.length === 0 || roles.includes(Role.MANAGEMENT)) return f.tokens.management;
-    if (roles.includes(Role.STORES_MANAGER)) return f.tokens.storesManager;
+    if (roles.length === 0 || roles.includes(Role.MANAGEMENT)) return Role.MANAGEMENT;
+    if (roles.includes(Role.STORES_MANAGER)) return Role.STORES_MANAGER;
+    return Role.STOREKEEPER;
+  };
+
+  /** A token of the fixture's for `roleFor(route)` (the P1 storekeeper's for STOREKEEPER). */
+  const tokenFor = (route: Route, f: TenantFixture): string => {
+    const role = roleFor(route);
+    if (role === Role.MANAGEMENT) return f.tokens.management;
+    if (role === Role.STORES_MANAGER) return f.tokens.storesManager;
     return f.tokens.storekeeperP1;
   };
 
@@ -533,6 +549,52 @@ describe('tenancy, generated from the route inventory (gap 13)', () => {
       }
     }
     expect(wrong).toEqual([]);
+    expect(await snapshotTenant(ctx, b.companyId)).toEqual(snapshotB);
+  });
+
+  /**
+   * M15 (C13, audit-12 T-12e): no existence oracle. Another company's id must get exactly the answer a uuid nobody holds
+   * gets (the status and the whole body, code and details, the request id aside: it differs per request by design), on
+   * every tenant route that names a row, reads and writes alike; 403-or-404 above is not enough,
+   * since a 403 for a found-but-foreign row and a 404 for a missing one would tell the two apart. The random variant
+   * swaps every row id in the path, and the read-scope query's project, for a fresh uuid; the token and the body are
+   * the same for both sends, and the body names only A's own rows (A's valid body), so the path id alone differs.
+   */
+  it("cross-tenant: B's id and a random uuid get the same (status, code, details) on every tenant :id route", async () => {
+    const differ: string[] = [];
+    const notRefused: string[] = [];
+    const notAdmitted: string[] = [];
+    const ownBodies = bodies(a.ids);
+    let compared = 0;
+    for (const route of byIdRoutes()) {
+      const fresh: Record<string, string> = { projectP2: randomUUID() };
+      for (const p of pathParams(route.path)) {
+        const name = fixtureFor(route, p)!;
+        if (!(name in CONSTANT_FIXTURES)) fresh[name] = randomUUID();
+      }
+      const randomIds = { ...b.ids, ...fresh };
+      const body = route.method === 'GET' ? undefined : (ownBodies[route.key] ?? {});
+      const answer = async (ids: Record<string, string>) => {
+        const res = await send(route, withQuery(route, resolveParams(route, ids), ids.projectP2!), tokenFor(route, a), body);
+        return { status: res.status, body: withoutRequestId(res.body) };
+      };
+      const foreign = await answer(b.ids);
+      const unknown = await answer(randomIds);
+      compared += 1;
+      if (!isDeepStrictEqual(foreign, unknown)) {
+        differ.push(`${route.key}: B's id -> ${JSON.stringify(foreign)}, a random uuid -> ${JSON.stringify(unknown)}`);
+      }
+      // Not vacuous, as far as this test can tell: both sends were refused with 403 or 404, not stopped by validation
+      // (422) or accepted, and with a role the route admits (asserted below), so a 403 is not the role guard's. It does
+      // not prove the refusal came from the row lookup itself (a project-scope or permission rule may answer first, for
+      // both sends alike); the equality above is what C13 asks for.
+      if (![403, 404].includes(foreign.status)) notRefused.push(`${route.key} ${JSON.stringify(body ?? null)} -> ${JSON.stringify(foreign)}`);
+      if ((route.roles ?? []).length > 0 && !route.roles!.includes(roleFor(route))) notAdmitted.push(`${route.key} (sent as ${roleFor(route)})`);
+    }
+    expect(differ).toEqual([]);
+    expect(notRefused).toEqual([]);
+    expect(notAdmitted).toEqual([]);
+    expect(compared).toBeGreaterThan(30);
     expect(await snapshotTenant(ctx, b.companyId)).toEqual(snapshotB);
   });
 
@@ -674,7 +736,7 @@ describe('tenancy, generated from the route inventory (gap 13)', () => {
   it('the schema reader finds nested, array and union ids', () => {
     const route = routes.find((r) => r.key === 'POST /edit-requests')!;
     expect(bodyIdPaths(route.body!.schema).sort()).toEqual(['movementId', 'proposed.clientCommandId', 'proposed.itemId', 'proposed.projectId'].sort());
-    expect(bodyIdPaths(routes.find((r) => r.key === 'POST /transfers')!.body!.schema)).toEqual(['fromProjectId', 'toProjectId', 'lines[].itemId']);
+    expect(bodyIdPaths(routes.find((r) => r.key === 'POST /transfers')!.body!.schema)).toEqual(['fromProjectId', 'toProjectId', 'clientCommandId', 'lines[].itemId']);
   });
 
   const tokenOf = (route: Route, f: TenantFixture) => {

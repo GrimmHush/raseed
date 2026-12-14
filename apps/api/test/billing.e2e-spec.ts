@@ -1,11 +1,15 @@
 import request from 'supertest';
+import { randomUUID } from 'node:crypto';
 import {
   addInterval,
   billingPlanSchema,
   billingQuoteSchema,
   billingSummarySchema,
   DAY_MS,
+  dayInZone,
   ERROR_CODES,
+  invoiceListSchema,
+  invoicePageSchema,
   invoiceSchema,
   Role,
   UNVERIFIED_TRIAL_DAYS,
@@ -13,8 +17,11 @@ import {
 } from '@raseed/shared';
 import { BillingService, type PaymentInput } from '../src/billing/billing.service';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { systemTenantContext } from '../src/tenancy/tenant-context';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { raceOnCompanyLock } from './helpers/company-lock';
+import { withoutRequestId } from './helpers/error-contract';
+import { readPdfText } from './helpers/pdf-text';
 import { forgeAccess } from './helpers/tenants';
 
 const PASSWORD = 'correct horse battery';
@@ -85,10 +92,10 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
   const sub = () => ctx.owner.subscription.findFirstOrThrow({ where: { companyId } });
   const invoice = (id: string) => ctx.owner.invoice.findUniqueOrThrow({ where: { id } });
   const audits = (action: string) => ctx.owner.auditLog.findMany({ where: { companyId, action }, orderBy: { at: 'asc' } });
-  const setActive = (planId: string, periodEndsAt: Date, interval: 'MONTHLY' | 'ANNUAL' = 'MONTHLY') =>
+  const setActive = (planId: string, periodEndsAt: Date, interval: 'MONTHLY' | 'ANNUAL' = 'MONTHLY', periodStartsAt: Date | null = null) =>
     ctx.owner.subscription.update({
       where: { companyId },
-      data: { status: 'ACTIVE', planId, interval, periodEndsAt, trialEndsAt: null, graceEndsAt: null },
+      data: { status: 'ACTIVE', planId, interval, periodStartsAt, periodEndsAt, trialEndsAt: null, graceEndsAt: null },
     });
   const makeProject = (name: string, extra: { extraSeats?: number; status?: 'ACTIVE' | 'ARCHIVED' } = {}) =>
     ctx.owner.project.create({ data: { companyId, name, ...extra } });
@@ -140,6 +147,172 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       const one = await auth(http().get(`/billing/invoices/${second.id}`)).expect(200);
       expect(invoiceSchema.parse(one.body)).toMatchObject({ id: second.id, number: 2, displayNumber: 'INV-000002', status: 'OPEN' });
       await auth(http().get('/billing/invoices/00000000-0000-4000-8000-000000000000')).expect(404);
+    });
+
+    describe('opt-in pages (M15 Task 13, C12, D-129)', () => {
+      const seed = async (cid: string, n: number) => {
+        const data = Array.from({ length: n }, (_, i) => ({
+          companyId: cid,
+          number: i + 1,
+          kind: 'SUBSCRIPTION' as const,
+          status: 'VOID' as const,
+          amountKes: 1_000,
+          effect: {},
+          description: `Seeded ${i + 1}`,
+          createdAt: T0,
+        }));
+        await ctx.owner.invoice.createMany({ data });
+        return (await ctx.owner.invoice.findMany({ where: { companyId: cid }, select: { id: true } })).map((r) => r.id);
+      };
+
+      it('pages through 120 invoices in 3 pages with no gap or repeat, newest first, and never another company\'s', async () => {
+        const ids = await seed(companyId, 120);
+        const other = await http().post('/auth/signup').send({ companyName: 'Other Co', name: 'Other', email: 'other@billing.test', password: PASSWORD, locale: 'en' }).expect(201);
+        const foreign = await seed(other.body.company.id as string, 5);
+
+        const seen: number[] = [];
+        const seenIds: string[] = [];
+        const sizes: number[] = [];
+        let cursor: string | null = null;
+        do {
+          const path: string = `/billing/invoices?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+          const page = invoicePageSchema.parse((await auth(http().get(path)).expect(200)).body);
+          sizes.push(page.invoices.length);
+          seen.push(...page.invoices.map((i) => i.number));
+          seenIds.push(...page.invoices.map((i) => i.id));
+          cursor = page.nextCursor;
+        } while (cursor !== null);
+
+        expect(sizes).toEqual([50, 50, 20]);
+        expect(seen).toEqual(Array.from({ length: 120 }, (_, i) => 120 - i));
+        expect([...seenIds].sort()).toEqual([...ids].sort());
+        expect(seenIds.filter((id) => foreign.includes(id))).toEqual([]);
+      });
+
+      it('a cursor alone pages at 50', async () => {
+        await seed(companyId, 60);
+        const first = invoicePageSchema.parse((await auth(http().get('/billing/invoices?limit=1')).expect(200)).body);
+        expect(first.invoices.map((i) => i.number)).toEqual([60]);
+        const rest = invoicePageSchema.parse((await auth(http().get(`/billing/invoices?cursor=${encodeURIComponent(first.nextCursor!)}`)).expect(200)).body);
+        expect(rest.invoices.map((i) => i.number)).toEqual(Array.from({ length: 50 }, (_, i) => 59 - i));
+        expect(rest.nextCursor).not.toBeNull();
+      });
+
+      it('limit 101 is 422', async () => {
+        const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+        // Fix round 1 (I1): the last two are well formed, but past what the INT4 column or Postgres accepts (a 500 before).
+        const forged = [b64([0]), b64([3_000_000_000]), b64(['+275760-09-13T00:00:00.000Z', '00000000-0000-4000-8000-000000000000'])];
+        for (const query of ['limit=101', 'limit=0', 'limit=abc', 'cursor=not-a-cursor', ...forged.map((c) => `cursor=${c}`)]) {
+          const res = await auth(http().get(`/billing/invoices?${query}`)).expect(422);
+          expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
+        }
+      });
+
+      it('no limit or cursor gives today\'s shape', async () => {
+        const first = await checkout('BASIC');
+        const second = await checkout('PROFESSIONAL');
+        const res = await auth(http().get('/billing/invoices?unrelated=1')).expect(200);
+        expect(Object.keys(res.body)).toEqual(['invoices']);
+        expect(invoiceListSchema.parse(res.body).invoices.map((i) => i.id)).toEqual([second.id, first.id]);
+      });
+    });
+  });
+
+  // C20 (P-b, D-131): the invoice as a document, MANAGEMENT only, audited.
+  describe('GET /billing/invoices/:id.pdf', () => {
+    const invoicePdf = async (id: string, token = tokens.MANAGEMENT) => {
+      const res = await auth(http().get(`/billing/invoices/${id}.pdf`), token)
+        .buffer(true)
+        .parse((r, cb) => {
+          const chunks: Buffer[] = [];
+          r.on('data', (c: Buffer) => chunks.push(c));
+          r.on('end', () => cb(null, Buffer.concat(chunks)));
+        })
+        .expect(200);
+      return { res, body: res.body as Buffer };
+    };
+    const zoneDay = (iso: string) => dayInZone(iso, 'Africa/Nairobi');
+
+    it('the invoice PDF names company, number, period, amount, status (en and ar)', async () => {
+      const inv = await checkout('BASIC');
+      const quoted = inv.effect as { periodStartsAt: string; periodEndsAt: string };
+
+      // OPEN: the quoted period, labelled so. The route is reached, not swallowed by `invoices/:id` (a uuid pipe would 400).
+      const open = await invoicePdf(inv.id);
+      expect(open.res.headers['content-type']).toBe('application/pdf');
+      expect(open.res.headers['content-disposition']).toMatch(/^attachment; filename="invoice-INV-000001_\d{4}-\d{2}-\d{2}\.pdf"$/);
+      expect(open.res.headers['cache-control']).toBe('no-store');
+      expect(open.body.subarray(0, 4).toString('latin1')).toBe('%PDF');
+      const openText = readPdfText(open.body).text;
+      for (const word of ['Billing Co', 'Invoice', 'INV-000001', 'Subscription', 'KES 10,000', 'Open', 'quoted', 'Generated by']) {
+        expect(openText).toContain(word);
+      }
+      expect(openText).toContain(zoneDay(quoted.periodStartsAt));
+      expect(openText).toContain(zoneDay(quoted.periodEndsAt));
+
+      // PAID: the period the payment applied (its SUBSCRIPTION_RENEWED row), the payment's reference and day.
+      ctx.clock.set(new Date(T0.getTime() + 2 * DAY_MS));
+      await pay(inv.id, inv.amountKes, { providerRef: 'QK7ABC1234' });
+      const renewed = (await audits('SUBSCRIPTION_RENEWED'))[0]!.after as { periodStartsAt: string; periodEndsAt: string };
+      const paid = readPdfText((await invoicePdf(inv.id)).body).text;
+      for (const word of ['INV-000001', 'Paid', 'KES 10,000', 'QK7ABC1234', zoneDay(ctx.clock.now().toISOString())]) expect(paid).toContain(word);
+      expect(paid).toContain(zoneDay(renewed.periodStartsAt));
+      expect(paid).toContain(zoneDay(renewed.periodEndsAt));
+      expect(paid).not.toContain('quoted');
+
+      // O7: each download leaves one INVOICE_DOWNLOADED row.
+      const rows = await audits('INVOICE_DOWNLOADED');
+      expect(rows).toHaveLength(2);
+      expect(rows[1]).toMatchObject({ actorId: founderId, entity: 'Invoice', entityId: inv.id, after: { invoiceId: inv.id, number: 1 } });
+
+      // Arabic: the reader's language, right to left; the number and amount stay as they are.
+      await ctx.owner.user.update({ where: { id: founderId }, data: { locale: 'ar' } });
+      const ar = readPdfText((await invoicePdf(inv.id)).body);
+      expect(ar.rtlRuns).toContain('فاتورة');
+      expect(ar.rtlRuns).toContain('مدفوعة');
+      expect(ar.rtlRuns).toContain('اشتراك');
+      for (const word of ['INV-000001', '10,000', 'QK7ABC1234']) expect(ar.text).toContain(word);
+      // T16 minor: the amount in the web's billing:kes wording.
+      expect(ar.text).toContain('شلن كيني');
+      expect(ar.text).not.toContain('KES 10,000');
+    });
+
+    it('a company billed in another currency still reads KES on its invoice', async () => {
+      await ctx.owner.company.update({ where: { id: companyId }, data: { currency: 'EGP' } });
+      const inv = await checkout('BASIC');
+      const text = readPdfText((await invoicePdf(inv.id)).body).text;
+      expect(text).toContain('Currency: KES');
+      expect(text).not.toContain('EGP');
+    });
+
+    it('an invoice whose effect names no period prints none, and an upgrade its quoted end', async () => {
+      const bare = await ctx.owner.invoice.create({
+        data: { companyId, number: 77, kind: 'SETUP_FEE', status: 'OPEN', amountKes: 5000, effect: {}, description: 'Setup' },
+      });
+      const text = readPdfText((await invoicePdf(bare.id)).body).text;
+      expect(text).toContain('INV-000077');
+      expect(text).toContain('KES 5,000');
+      const odd = await ctx.owner.invoice.create({
+        data: { companyId, number: 78, kind: 'UPGRADE', status: 'PAID', amountKes: 1, effect: { periodEndsAt: 'not a date', planId: 7 }, description: 'Odd' },
+      });
+      expect(readPdfText((await invoicePdf(odd.id)).body).text).toContain('INV-000078');
+    });
+
+    it("another company's invoice id is 404", async () => {
+      const theirs = await ctx.owner.company.create({ data: { name: 'Other Co' } });
+      const foreign = await ctx.owner.invoice.create({
+        data: { companyId: theirs.id, number: 1, kind: 'SUBSCRIPTION', status: 'OPEN', amountKes: 10_000, effect: {}, description: 'Theirs' },
+      });
+      const a = await auth(http().get(`/billing/invoices/${foreign.id}.pdf`)).expect(404);
+      const b = await auth(http().get(`/billing/invoices/${randomUUID()}.pdf`)).expect(404);
+      expect(withoutRequestId(a.body)).toEqual(withoutRequestId(b.body));
+      expect(a.headers['content-type']).toMatch(/application\/json/);
+      expect(await audits('INVOICE_DOWNLOADED')).toHaveLength(0);
+      // MANAGEMENT only, like every invoice route.
+      const mine = await checkout('BASIC');
+      await auth(http().get(`/billing/invoices/${mine.id}.pdf`), tokens.STORES_MANAGER).expect(403);
+      await auth(http().get(`/billing/invoices/${mine.id}.pdf`), tokens.ACCOUNTANT).expect(403);
+      expect(await audits('INVOICE_DOWNLOADED')).toHaveLength(0);
     });
   });
 
@@ -411,7 +584,7 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       await setActive('BASIC', missed);
       ctx.clock.set(new Date(missed.getTime() + DAY_MS));
       const grace = await auth(http().post('/billing/upgrade')).send({ planId: 'PROFESSIONAL' }).expect(409);
-      expect(grace.body).toEqual({ code: ERROR_CODES.SUBSCRIPTION_RENEWAL_DUE, details: { status: 'GRACE' } });
+      expect(grace.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.SUBSCRIPTION_RENEWAL_DUE, details: { status: 'GRACE' } });
       ctx.clock.set(new Date(missed.getTime() + 6 * DAY_MS));
       const ro = await auth(http().post('/billing/upgrade')).send({ planId: 'PROFESSIONAL' }).expect(403);
       expect(ro.body.code).toBe(ERROR_CODES.SUBSCRIPTION_READ_ONLY);
@@ -432,6 +605,7 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       const b = await makeProject('Site B');
       const res = await auth(http().post('/billing/plan')).send({ planId: 'BASIC' }).expect(409);
       expect(res.body).toEqual({
+        requestId: expect.any(String),
         code: ERROR_CODES.PLAN_DOWNGRADE_BLOCKED,
         details: {
           activeProjects: 2,
@@ -634,6 +808,393 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       await ctx.owner.subscription.update({ where: { companyId }, data: { exportUsed: true, exportRequestedAt: null } });
       const used = await auth(http().post('/billing/export-request')).send({}).expect(409);
       expect(used.body.code).toBe(ERROR_CODES.EXPORT_ALREADY_USED);
+    });
+  });
+
+  describe('effective-dated prices (M15, O5, A4, D-117)', () => {
+    // The company existed before every price row below was written, so a rise reaches it only 30 days after its
+    // PRICE_CHANGE notice was sent (A4). Set explicitly: signup stamps the wall clock, not the FakeClock.
+    const BORN = new Date(T0.getTime() - 120 * DAY_MS);
+    beforeEach(async () => {
+      await ctx.owner.company.update({ where: { id: companyId }, data: { createdAt: BORN } });
+    });
+
+    /** A price row as the CLI writes it, after the company was created. Annual is 10 x monthly. */
+    const addPrice = (planId: string, effectiveFrom: Date, monthly: number, extraSeat = 2_000) =>
+      ctx.owner.planPrice.create({
+        data: {
+          planId,
+          effectiveFrom,
+          monthlyPriceKes: monthly,
+          annualPriceKes: monthly * 10,
+          extraSeatPriceKes: extraSeat,
+          extraProjectPriceKes: 5_000,
+          monthlyPriceUsd: 90,
+          annualPriceUsd: 900,
+          extraSeatPriceUsd: 15,
+          extraProjectPriceUsd: 40,
+          createdAt: new Date(BORN.getTime() + DAY_MS),
+          createdBy: 'cli:ops@billing.test',
+        },
+      });
+    /** The sweep's sent-log row for a rise (Task 9 writes it; here the fixture does). */
+    const sendNotice = (planPriceId: string, sentAt: Date) =>
+      ctx.owner.billingNotice.create({
+        // Reserved an hour before it was sent: only sentAt starts the 30 days.
+        data: { companyId, kind: 'PRICE_CHANGE', key: planPriceId, planPriceId, reservedAt: new Date(sentAt.getTime() - 3_600_000), sentAt, recipients: 1 },
+      });
+    const quoteNow = async (planId: string, interval = 'MONTHLY') =>
+      billingQuoteSchema.parse((await auth(http().get(`/billing/quote?kind=SUBSCRIPTION&planId=${planId}&interval=${interval}`)).expect(200)).body);
+
+    describe('Review Focus 1: a rise during an open prompt', () => {
+      // READ_ONLY, so the quoted period starts at the quote (Q). The rise takes effect a day later, its notice sent
+      // 40 days before Q: it reaches this company on its own date.
+      const missed = new Date(T0.getTime() + 2 * DAY_MS);
+      const Q = new Date(missed.getTime() + 6 * DAY_MS);
+      const RISE_FROM = new Date(Q.getTime() + DAY_MS);
+      const arrange = async () => {
+        await setActive('BASIC', missed);
+        ctx.clock.set(Q);
+        const rise = await addPrice('BASIC', RISE_FROM, 12_000);
+        await sendNotice(rise.id, new Date(Q.getTime() - 40 * DAY_MS));
+        const inv = await checkout('BASIC');
+        expect((await sub()).status).toBe('READ_ONLY');
+        expect(inv.amountKes).toBe(10_000);
+        return inv;
+      };
+
+      it('quoted before the rise, paid 3 days after it took effect: applied at the quoted amount', async () => {
+        const inv = await arrange();
+        ctx.clock.set(new Date(RISE_FROM.getTime() + 3 * DAY_MS));
+        // The rise really reaches the company now: a fresh quote is the new price.
+        expect((await quoteNow('BASIC')).amountKes).toBe(12_000);
+        expect(await pay(inv.id, 10_000)).toMatchObject({ outcome: 'APPLIED', invoiceId: inv.id });
+        expect(await sub()).toMatchObject({
+          status: 'ACTIVE',
+          periodStartsAt: ctx.clock.now(),
+          periodEndsAt: addInterval(ctx.clock.now(), 'MONTHLY'),
+        });
+      });
+
+      it('the same invoice paid 8 days after quoting, past its period start: PRICE_CHANGED at the new price', async () => {
+        const inv = await arrange();
+        ctx.clock.set(new Date(Q.getTime() + 8 * DAY_MS));
+        expect(await pay(inv.id, 10_000)).toMatchObject({ outcome: 'UNAPPLIED', reason: 'PRICE_CHANGED' });
+        expect((await audits('PAYMENT_UNAPPLIED'))[0]!.after).toMatchObject({ reason: 'PRICE_CHANGED', quoted: 10_000, required: 12_000 });
+        expect((await invoice(inv.id)).status).toBe('OPEN');
+      });
+
+      it('the honour window is inclusive: paid exactly at quote + 7 days applies; 1 ms later is PRICE_CHANGED', async () => {
+        const inv = await arrange();
+        const until = new Date(Q.getTime() + 7 * DAY_MS);
+        ctx.clock.set(new Date(until.getTime() + 1));
+        expect(await pay(inv.id, 10_000)).toMatchObject({ outcome: 'UNAPPLIED', reason: 'PRICE_CHANGED' });
+        ctx.clock.set(until);
+        expect(await pay(inv.id, 10_000)).toMatchObject({ outcome: 'APPLIED' });
+      });
+
+      it('a manual payment entered after the window, for money paid inside it, is honoured (judged at paidAt)', async () => {
+        const inv = await arrange();
+        ctx.clock.set(new Date(Q.getTime() + 10 * DAY_MS));
+        const paidAt = new Date(Q.getTime() + 6 * DAY_MS);
+        expect(await pay(inv.id, 10_000, { method: 'BANK_TRANSFER', paidAt })).toMatchObject({ outcome: 'APPLIED' });
+        // The period still starts at entry (READ_ONLY: now), as before.
+        expect(await sub()).toMatchObject({ status: 'ACTIVE', periodStartsAt: ctx.clock.now() });
+      });
+
+      it('a second Renew after the rise returns the honoured invoice instead of voiding it; its late approval applies', async () => {
+        const inv = await arrange();
+        ctx.clock.set(new Date(RISE_FROM.getTime() + 3 * DAY_MS));
+        const again = await checkout('BASIC');
+        expect(again).toMatchObject({ id: inv.id, status: 'OPEN', amountKes: 10_000 });
+        expect(await audits('INVOICE_VOIDED')).toHaveLength(0);
+        expect(await pay(inv.id, 10_000)).toMatchObject({ outcome: 'APPLIED' });
+      });
+    });
+
+    it('a Renew past the honour window supersedes the old invoice at the new price', async () => {
+      const missed = new Date(T0.getTime() + 2 * DAY_MS);
+      const Q = new Date(missed.getTime() + 6 * DAY_MS);
+      await setActive('BASIC', missed);
+      ctx.clock.set(Q);
+      const rise = await addPrice('BASIC', new Date(Q.getTime() + DAY_MS), 12_000);
+      await sendNotice(rise.id, new Date(Q.getTime() - 40 * DAY_MS));
+      const old = await checkout('BASIC');
+      ctx.clock.set(new Date(Q.getTime() + 8 * DAY_MS));
+      const fresh = await checkout('BASIC');
+      expect(fresh.id).not.toBe(old.id);
+      expect(fresh.amountKes).toBe(12_000);
+      expect((await invoice(old.id)).status).toBe('VOID');
+    });
+
+    it('a seat purchase spares an honoured renewal; an upgrade still voids it', async () => {
+      await setActive('BASIC', new Date(T0.getTime() + 20 * DAY_MS), 'MONTHLY', new Date(T0.getTime() - 10 * DAY_MS));
+      const p = await makeProject('Site A');
+      const renewal = await checkout('BASIC');
+      const seat = invoiceSchema.parse((await auth(http().post('/billing/extra-seats')).send({ projectId: p.id, qty: 1 }).expect(201)).body);
+      expect((await invoice(renewal.id)).status).toBe('OPEN');
+      expect((await invoice(seat.id)).status).toBe('OPEN');
+      await auth(http().post('/billing/upgrade')).send({ planId: 'PROFESSIONAL' }).expect(201);
+      expect((await invoice(renewal.id)).status).toBe('VOID');
+      expect((await invoice(seat.id)).status).toBe('VOID');
+    });
+
+    it('after an early renewal, a seat bought before the new period starts uses the running period\'s price', async () => {
+      // The running period started 10 days ago at the old seat price; the seat price rises 5 days from now.
+      const start = new Date(T0.getTime() - 10 * DAY_MS);
+      const end = new Date(T0.getTime() + 20 * DAY_MS);
+      await setActive('BASIC', end, 'MONTHLY', start);
+      const p = await makeProject('Site A');
+      const rise = await addPrice('BASIC', new Date(T0.getTime() + 5 * DAY_MS), 10_000, 3_000);
+      await sendNotice(rise.id, new Date(T0.getTime() - 40 * DAY_MS));
+      const renewal = await checkout('BASIC');
+      expect(await pay(renewal.id, renewal.amountKes)).toMatchObject({ outcome: 'APPLIED' });
+      const newEnd = addInterval(end, 'MONTHLY');
+      expect(await sub()).toMatchObject({ periodStartsAt: end, earlierPeriodStarts: [start], periodEndsAt: newEnd });
+      ctx.clock.set(new Date(T0.getTime() + 6 * DAY_MS));
+      const seat = invoiceSchema.parse((await auth(http().post('/billing/extra-seats')).send({ projectId: p.id, qty: 1 }).expect(201)).body);
+      // 2,000 (the running period's seat price) x 45 days left / 30 = 3,000; the coming period's 3,000 would give 4,500.
+      expect(newEnd.getTime() - ctx.clock.now().getTime()).toBe(45 * DAY_MS);
+      expect(seat.amountKes).toBe(3_000);
+      expect(await pay(seat.id, 3_000)).toMatchObject({ outcome: 'APPLIED' });
+    });
+
+    it('two early renewals in a row: prorations follow the period actually in progress (fix round 2)', async () => {
+      // S0..E1 is running. Seat prices: 2,000 now; 3,000 from T0+15d (so for E1..E2); 4,000 from T0+40d (for E2..).
+      const S0 = new Date(T0.getTime() - 10 * DAY_MS);
+      const E1 = new Date(T0.getTime() + 20 * DAY_MS);
+      const E2 = addInterval(E1, 'MONTHLY');
+      const E3 = addInterval(E2, 'MONTHLY');
+      await setActive('BASIC', E1, 'MONTHLY', S0);
+      const p = await makeProject('Site A');
+      const r1 = await addPrice('BASIC', new Date(T0.getTime() + 15 * DAY_MS), 10_000, 3_000);
+      const r2 = await addPrice('BASIC', new Date(T0.getTime() + 40 * DAY_MS), 10_000, 4_000);
+      await sendNotice(r1.id, new Date(T0.getTime() - 40 * DAY_MS));
+      await sendNotice(r2.id, new Date(T0.getTime() - 40 * DAY_MS));
+      for (const _ of [1, 2]) {
+        const renewal = await checkout('BASIC');
+        expect(await pay(renewal.id, renewal.amountKes)).toMatchObject({ outcome: 'APPLIED' });
+      }
+      const seatQuote = async () =>
+        invoiceSchema.parse((await auth(http().post('/billing/extra-seats')).send({ projectId: p.id, qty: 1 }).expect(201)).body).amountKes;
+      const prorated = (price: number) => Math.ceil((price * (E3.getTime() - ctx.clock.now().getTime())) / (30 * DAY_MS));
+      // Before E1 the S0 period is in progress: 2,000.
+      ctx.clock.set(new Date(T0.getTime() + DAY_MS));
+      expect(await seatQuote()).toBe(prorated(2_000));
+      // Between E1 and E2 (today's price is already 4,000): the E1 period's 3,000.
+      ctx.clock.set(new Date(T0.getTime() + 45 * DAY_MS));
+      expect(await seatQuote()).toBe(prorated(3_000));
+      // From E2: 4,000.
+      ctx.clock.set(new Date(E2.getTime() + 4 * DAY_MS));
+      expect(await seatQuote()).toBe(prorated(4_000));
+      expect(await sub()).toMatchObject({ periodStartsAt: E2, earlierPeriodStarts: [S0, E1], periodEndsAt: E3 });
+    });
+
+    describe('a spared renewal and a seat or project quote: whichever is paid first voids the other (fix round 2)', () => {
+      const arrange = async () => {
+        await setActive('BASIC', new Date(T0.getTime() + 20 * DAY_MS), 'MONTHLY', new Date(T0.getTime() - 10 * DAY_MS));
+        const p = await makeProject('Site A');
+        const renewal = await checkout('BASIC');
+        const seat = invoiceSchema.parse((await auth(http().post('/billing/extra-seats')).send({ projectId: p.id, qty: 1 }).expect(201)).body);
+        expect((await invoice(renewal.id)).status).toBe('OPEN');
+        return { p, renewal, seat };
+      };
+      const extraSeats = async (id: string) => (await ctx.owner.project.findUniqueOrThrow({ where: { id } })).extraSeats;
+
+      it('the renewal paid first voids the open seat quote; paying the seat later is INVOICE_NOT_OPEN', async () => {
+        const { p, renewal, seat } = await arrange();
+        expect(await pay(renewal.id, renewal.amountKes)).toMatchObject({ outcome: 'APPLIED' });
+        const before = await sub();
+        // Without the void the seat would now be PRICE_CHANGED: it prorates over the period the renewal extended.
+        expect(await pay(seat.id, seat.amountKes)).toMatchObject({ outcome: 'UNAPPLIED', reason: 'INVOICE_NOT_OPEN' });
+        expect((await invoice(seat.id)).status).toBe('VOID');
+        expect((await audits('INVOICE_VOIDED')).map((a) => a.after)).toEqual([expect.objectContaining({ kind: 'EXTRA_SEAT', reason: 'SUPERSEDED' })]);
+        expect(await extraSeats(p.id)).toBe(0);
+        expect(await audits('EXTRA_SEATS_PURCHASED')).toHaveLength(0);
+        expect(await audits('SUBSCRIPTION_RENEWED')).toHaveLength(1);
+        expect(await sub()).toEqual(before);
+      });
+
+      it('a platform-recorded payment: the sibling INVOICE_VOIDED names the platform admin, like INVOICE_PAID (D-053)', async () => {
+        const { seat, renewal } = await arrange();
+        const admin = await ctx.owner.platformAdmin.create({ data: { email: 'ops@sibling.test', name: 'Ops', passwordHash: 'x' } });
+        // The platform path runs in a system context: no tenant user.
+        const outcome = await prisma.runInTenant(systemTenantContext(companyId), () =>
+          billing.applyPayment(renewal.id, { amountKes: renewal.amountKes, method: 'BANK_TRANSFER', paidAt: ctx.clock.now(), platformAdminId: admin.id }),
+        );
+        expect(outcome).toMatchObject({ outcome: 'APPLIED' });
+        const [paid] = await audits('INVOICE_PAID');
+        const [voided] = await audits('INVOICE_VOIDED');
+        expect(paid).toMatchObject({ actorId: null, after: expect.objectContaining({ platformAdminId: admin.id }) });
+        expect(voided).toMatchObject({ entityId: seat.id, actorId: null, after: expect.objectContaining({ reason: 'SUPERSEDED', platformAdminId: admin.id }) });
+      });
+
+      it('the seat paid first voids the open renewal; paying the renewal later is INVOICE_NOT_OPEN', async () => {
+        const { p, renewal, seat } = await arrange();
+        const before = await sub();
+        expect(await pay(seat.id, seat.amountKes)).toMatchObject({ outcome: 'APPLIED' });
+        // Without the void the renewal would now be PRICE_CHANGED: its live seats went up.
+        expect(await pay(renewal.id, renewal.amountKes)).toMatchObject({ outcome: 'UNAPPLIED', reason: 'INVOICE_NOT_OPEN' });
+        expect((await invoice(renewal.id)).status).toBe('VOID');
+        expect((await audits('INVOICE_VOIDED')).map((a) => a.after)).toEqual([expect.objectContaining({ kind: 'SUBSCRIPTION', reason: 'SUPERSEDED' })]);
+        expect(await audits('SUBSCRIPTION_RENEWED')).toHaveLength(0);
+        expect(await audits('EXTRA_SEATS_PURCHASED')).toHaveLength(1);
+        expect(await extraSeats(p.id)).toBe(1);
+        expect(await sub()).toMatchObject({ periodStartsAt: before.periodStartsAt, periodEndsAt: before.periodEndsAt });
+      });
+
+      it('an extra-project quote spares the renewal too; paying it voids the renewal', async () => {
+        await setActive('BASIC', new Date(T0.getTime() + 20 * DAY_MS), 'MONTHLY', new Date(T0.getTime() - 10 * DAY_MS));
+        const renewal = await checkout('BASIC');
+        const project = invoiceSchema.parse((await auth(http().post('/billing/extra-projects')).send({ qty: 1 }).expect(201)).body);
+        expect((await invoice(renewal.id)).status).toBe('OPEN');
+        expect((await invoice(project.id)).status).toBe('OPEN');
+        expect(await pay(project.id, project.amountKes)).toMatchObject({ outcome: 'APPLIED' });
+        expect((await invoice(renewal.id)).status).toBe('VOID');
+        expect(await pay(renewal.id, renewal.amountKes)).toMatchObject({ outcome: 'UNAPPLIED', reason: 'INVOICE_NOT_OPEN' });
+        expect(await sub()).toMatchObject({ extraProjects: 1 });
+      });
+
+      it('a seat quote voids a renewal past its honour window', async () => {
+        // Quoted in GRACE: the period starts at the missed end, so the renewal is honoured for 7 days from the quote.
+        await setActive('BASIC', new Date(T0.getTime() - DAY_MS), 'MONTHLY', new Date(T0.getTime() - 31 * DAY_MS));
+        const p = await makeProject('Site A');
+        const renewal = await checkout('BASIC');
+        // Eight days on the subscription is ACTIVE again (owner SQL), and a seat is quoted.
+        ctx.clock.set(new Date(T0.getTime() + 8 * DAY_MS));
+        await setActive('BASIC', new Date(T0.getTime() + 30 * DAY_MS), 'MONTHLY', new Date(T0.getTime()));
+        await auth(http().post('/billing/extra-seats')).send({ projectId: p.id, qty: 1 }).expect(201);
+        expect((await invoice(renewal.id)).status).toBe('VOID');
+      });
+    });
+
+    describe('add-on quotes are honoured for 7 days at the row they quoted (fix round 1)', () => {
+      it('an extra seat quoted before a seat-price rise, paid 2 days after it, applies', async () => {
+        await setActive('BASIC', new Date(T0.getTime() + 20 * DAY_MS));
+        const p = await makeProject('Site A');
+        const rise = await addPrice('BASIC', new Date(T0.getTime() + DAY_MS), 10_000, 3_000);
+        await sendNotice(rise.id, new Date(T0.getTime() - 40 * DAY_MS));
+        const seat = invoiceSchema.parse((await auth(http().post('/billing/extra-seats')).send({ projectId: p.id, qty: 1 }).expect(201)).body);
+        expect(seat.amountKes).toBe(1_334);
+        ctx.clock.set(new Date(T0.getTime() + 2 * DAY_MS));
+        // Re-quoted at today's 3,000 it would need 1,800; honoured at its row it needs 1,200.
+        expect(await pay(seat.id, 1_334)).toMatchObject({ outcome: 'APPLIED' });
+      });
+
+      it('an upgrade quoted before the target plan rose, paid 2 days after, applies', async () => {
+        await setActive('BASIC', new Date(T0.getTime() + 20 * DAY_MS));
+        const rise = await addPrice('PROFESSIONAL', new Date(T0.getTime() + DAY_MS), 20_000);
+        await sendNotice(rise.id, new Date(T0.getTime() - 40 * DAY_MS));
+        const up = invoiceSchema.parse((await auth(http().post('/billing/upgrade')).send({ planId: 'PROFESSIONAL' }).expect(201)).body);
+        expect(up.amountKes).toBe(5_334);
+        ctx.clock.set(new Date(T0.getTime() + 2 * DAY_MS));
+        // Re-quoted at the new 20,000 it would need 6,000; honoured at its rows it needs 4,800.
+        expect(await pay(up.id, 5_334)).toMatchObject({ outcome: 'APPLIED' });
+        expect((await sub()).planId).toBe('PROFESSIONAL');
+      });
+    });
+
+    it("a rise whose notice was never sent does not reach the company: the quote stays at today's price", async () => {
+      await addPrice('BASIC', new Date(T0.getTime() + DAY_MS), 12_000);
+      ctx.clock.set(new Date(T0.getTime() + 60 * DAY_MS));
+      expect((await quoteNow('BASIC')).amountKes).toBe(10_000);
+      const plans = (await auth(http().get('/billing/plans')).expect(200)).body.plans.map((p: unknown) => billingPlanSchema.parse(p));
+      expect(plans[0]).toMatchObject({ id: 'BASIC', monthlyPriceKes: 10_000 });
+      // The public list has no company: it shows the new price.
+      const pub = (await http().get('/public/plans').expect(200)).body.plans.map((p: unknown) => billingPlanSchema.parse(p));
+      expect(pub[0]).toMatchObject({ id: 'BASIC', monthlyPriceKes: 12_000, annualPriceKes: 120_000, monthlyPriceUsd: 90 });
+    });
+
+    it('an annual period keeps its price to its end; the renewal pays the new price', async () => {
+      const start = new Date(T0.getTime() - 100 * DAY_MS);
+      const end = new Date(T0.getTime() + 265 * DAY_MS);
+      await setActive('BASIC', end, 'ANNUAL', start);
+      const p = await makeProject('Site A');
+      // Plan and seat prices rise 10 days from now, notice sent 30 days ago.
+      const rise = await addPrice('BASIC', new Date(T0.getTime() + 10 * DAY_MS), 12_000, 3_000);
+      await sendNotice(rise.id, new Date(T0.getTime() - 30 * DAY_MS));
+      ctx.clock.set(new Date(T0.getTime() + 20 * DAY_MS));
+      // A seat bought now prorates at the period's own (old) price: ceil(2,000 x 12 x 245 / 365) = 16,110, not the
+      // 24,165 the new 3,000 would give.
+      const seat = invoiceSchema.parse((await auth(http().post('/billing/extra-seats')).send({ projectId: p.id, qty: 1 }).expect(201)).body);
+      expect(seat.amountKes).toBe(16_110);
+      expect(await pay(seat.id, 16_110)).toMatchObject({ outcome: 'APPLIED' });
+      // The renewal starts at the period end, after the rise: the new plan and seat prices.
+      const renewal = await checkout('BASIC', 'ANNUAL');
+      expect(renewal.amountKes).toBe(120_000 + 3_000 * 12);
+    });
+
+    it("an extra seat mid-period uses the current period's price after a rise", async () => {
+      // The period started 10 days ago; the seat price rose 5 days ago (notice sent well before).
+      await setActive('BASIC', new Date(T0.getTime() + 20 * DAY_MS), 'MONTHLY', new Date(T0.getTime() - 10 * DAY_MS));
+      const p = await makeProject('Site A');
+      const rise = await addPrice('BASIC', new Date(T0.getTime() - 5 * DAY_MS), 10_000, 3_000);
+      await sendNotice(rise.id, new Date(T0.getTime() - 40 * DAY_MS));
+      const inv = invoiceSchema.parse((await auth(http().post('/billing/extra-seats')).send({ projectId: p.id, qty: 1 }).expect(201)).body);
+      // ceil(2,000 x 20 / 30) = 1,334 at the period's price, not 2,000 at today's 3,000.
+      expect(inv.amountKes).toBe(1_334);
+      expect(await pay(inv.id, 1_334)).toMatchObject({ outcome: 'APPLIED' });
+      expect((await ctx.owner.project.findUniqueOrThrow({ where: { id: p.id } })).extraSeats).toBe(1);
+    });
+
+    it('an open invoice created before this release keeps its amount', async () => {
+      // An M14 invoice: no priceId in its effect. READ_ONLY company, quoted at Q; a rise reaches it a day later.
+      const missed = new Date(T0.getTime() + 2 * DAY_MS);
+      const Q = new Date(missed.getTime() + 6 * DAY_MS);
+      await setActive('BASIC', missed);
+      ctx.clock.set(Q);
+      const legacy = await ctx.owner.invoice.create({
+        data: {
+          companyId,
+          number: 1,
+          kind: 'SUBSCRIPTION',
+          status: 'OPEN',
+          amountKes: 10_000,
+          effect: {
+            planId: 'BASIC',
+            interval: 'MONTHLY',
+            periodStartsAt: Q.toISOString(),
+            periodEndsAt: addInterval(Q, 'MONTHLY').toISOString(),
+            activeExtraSeats: 0,
+          },
+          description: 'BASIC plan, monthly',
+          createdAt: Q,
+        },
+      });
+      await ctx.owner.company.update({ where: { id: companyId }, data: { nextInvoiceNumber: 2 } });
+      const rise = await addPrice('BASIC', new Date(Q.getTime() + DAY_MS), 12_000);
+      await sendNotice(rise.id, new Date(Q.getTime() - 40 * DAY_MS));
+      ctx.clock.set(new Date(Q.getTime() + 4 * DAY_MS));
+      expect((await quoteNow('BASIC')).amountKes).toBe(12_000);
+      expect(await pay(legacy.id, 10_000)).toMatchObject({ outcome: 'APPLIED' });
+      expect((await sub()).status).toBe('ACTIVE');
+    });
+
+    describe('O5: a new period pays the price in effect on its start date, not on the quote date', () => {
+      it('ACTIVE early renewal: the period starts after the rise reaches the company, so the quote is the new price', async () => {
+        await setActive('BASIC', new Date(T0.getTime() + 20 * DAY_MS));
+        const rise = await addPrice('BASIC', new Date(T0.getTime() + 10 * DAY_MS), 12_000);
+        await sendNotice(rise.id, new Date(T0.getTime() - 30 * DAY_MS));
+        expect((await checkout('BASIC')).amountKes).toBe(12_000);
+      });
+
+      it('GRACE: the period starts at the missed end, before the rise, so the quote is the old price', async () => {
+        const missed = new Date(T0.getTime() + 2 * DAY_MS);
+        await setActive('BASIC', missed);
+        const rise = await addPrice('BASIC', new Date(T0.getTime() + 3 * DAY_MS), 12_000);
+        await sendNotice(rise.id, new Date(T0.getTime() - 40 * DAY_MS));
+        ctx.clock.set(new Date(T0.getTime() + 4 * DAY_MS));
+        expect((await sub()).periodEndsAt).toEqual(missed);
+        const inv = await checkout('BASIC');
+        expect((await sub()).status).toBe('GRACE');
+        expect(inv.amountKes).toBe(10_000);
+      });
+    });
+
+    it('a quote stores the price row it used', async () => {
+      const inv = await checkout('BASIC');
+      const baseline = await ctx.owner.planPrice.findFirstOrThrow({ where: { planId: 'BASIC', effectiveFrom: new Date(0) } });
+      expect(inv.effect).toMatchObject({ priceId: baseline.id });
     });
   });
 

@@ -170,7 +170,7 @@ describe('forgot-password and reset-password (M8 Task 11)', () => {
 
       const old = await http().get('/me').set('authorization', `Bearer ${oldAccess}`);
       expect(old.status).toBe(401);
-      expect(old.body).toEqual({ code: ERROR_CODES.SESSION_REPLACED });
+      expect(old.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.SESSION_REPLACED });
 
       const ok = await login(founderEmail, NEW_PASSWORD).expect(200);
       expect(ok.body.user.mustChangePassword).toBe(false);
@@ -196,7 +196,7 @@ describe('forgot-password and reset-password (M8 Task 11)', () => {
       await reset(token).expect(204);
       const again = await reset(token, 'yet another passphrase');
       expect(again.status).toBe(400);
-      expect(again.body).toEqual({ code: ERROR_CODES.RESET_LINK_INVALID });
+      expect(again.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.RESET_LINK_INVALID });
       await login(founderEmail, NEW_PASSWORD).expect(200);
     });
 
@@ -227,7 +227,7 @@ describe('forgot-password and reset-password (M8 Task 11)', () => {
 
       const old = await reset(token);
       expect(old.status).toBe(400);
-      expect(old.body).toEqual({ code: ERROR_CODES.RESET_LINK_INVALID });
+      expect(old.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.RESET_LINK_INVALID });
       await reset(newer).expect(204);
     });
 
@@ -236,7 +236,7 @@ describe('forgot-password and reset-password (M8 Task 11)', () => {
       ctx.clock.set(new Date(row.expiresAt.getTime()));
       const late = await reset(token);
       expect(late.status).toBe(400);
-      expect(late.body).toEqual({ code: ERROR_CODES.RESET_LINK_INVALID });
+      expect(late.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.RESET_LINK_INVALID });
 
       ctx.clock.set(new Date(row.expiresAt.getTime() - 1));
       await reset(token).expect(204);
@@ -245,7 +245,7 @@ describe('forgot-password and reset-password (M8 Task 11)', () => {
     it('an unknown token: 400 RESET_LINK_INVALID; a malformed one: 422', async () => {
       const unknown = await reset('A'.repeat(43));
       expect(unknown.status).toBe(400);
-      expect(unknown.body).toEqual({ code: ERROR_CODES.RESET_LINK_INVALID });
+      expect(unknown.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.RESET_LINK_INVALID });
 
       for (const body of [
         { token: 'short', newPassword: NEW_PASSWORD },
@@ -261,7 +261,7 @@ describe('forgot-password and reset-password (M8 Task 11)', () => {
       await ctx.owner.user.update({ where: { id: founderId }, data: { active: false } });
       const res = await reset(token);
       expect(res.status).toBe(400);
-      expect(res.body).toEqual({ code: ERROR_CODES.RESET_LINK_INVALID });
+      expect(res.body).toEqual({ requestId: expect.any(String), code: ERROR_CODES.RESET_LINK_INVALID });
       await ctx.owner.user.update({ where: { id: founderId }, data: { active: true } });
       await login(founderEmail, PASSWORD).expect(200);
     });

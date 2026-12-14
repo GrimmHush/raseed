@@ -249,6 +249,34 @@ describe('SyncIssues (D-046, Task 7)', () => {
     expect((await listMine('u'))[0]!.payload).toEqual({ projectId: P1, itemId: I1, qty: '8', occurredAt: AT });
   });
 
+  // M15 (C9, D-127): an entry set aside after a server failure says its reference, as the forms do.
+  it('SYNC_STUCK after an INTERNAL failure shows the reference', async () => {
+    await seedReference();
+    await seedIssue({ code: 'SYNC_STUCK', details: { lastError: { code: 'INTERNAL', status: 500, requestId: '3f2a9c1e-7b4d-4e8a-9f10-2b3c4d5e6f70' } } });
+    await openOffline();
+    const card = await issueCard();
+    expect(within(card).getByText(/Last error: Something went wrong\. Please try again\. Reference: 3f2a9c1e /)).toBeInTheDocument();
+    expect(card.textContent).not.toContain('7b4d');
+  });
+
+  it('SYNC_STUCK after an INTERNAL failure stored without a requestId (pre-M15) renders without a reference', async () => {
+    await seedReference();
+    await seedIssue({ code: 'SYNC_STUCK', details: { lastError: { code: 'INTERNAL', status: 500 } } });
+    await openOffline();
+    const card = await issueCard();
+    expect(within(card).getByText(/Last error: Something went wrong\. Please try again\. Retry sends it again/)).toBeInTheDocument();
+    expect(card.textContent).not.toContain('Reference');
+  });
+
+  it('SYNC_STUCK with a reference in Arabic isolates the id', async () => {
+    await setLocale('ar');
+    await seedReference();
+    await seedIssue({ code: 'SYNC_STUCK', details: { lastError: { code: 'INTERNAL', status: 500, requestId: '3f2a9c1e-7b4d-4e8a-9f10-2b3c4d5e6f70' } } });
+    await openOffline();
+    const card = await issueCard();
+    expect(card.textContent).toContain('المرجع: ⁨3f2a9c1e⁩');
+  });
+
   it('SYNC_ID_CONFLICT offers Discard, and Retry only behind a "may already be recorded" confirmation; no Edit and retry (Ruling F-3)', async () => {
     await seedReference();
     await seedIssue({ code: 'SYNC_ID_CONFLICT', details: {} });

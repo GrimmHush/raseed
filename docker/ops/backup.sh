@@ -14,7 +14,21 @@
 #   BACKUP_HEARTBEAT_URL   optional; pinged on success, and <url>/fail on any failure (Better Stack)
 #   BACKUP_DATE            optional YYYY-MM-DD, default today in UTC (tests use it to cover the 1st)
 #
-# Exits non-zero on the first failure. Never prints the database URL, its password or the heartbeat URL.
+# After a successful backup, the scheduled jobs (M15, O2, C17, D-122; run_jobs below): POST $JOBS_URL/jobs/<job>
+# with the bearer JOBS_TOKEN, over Railway's private network, every page of each job. Their result never changes
+# the backup's: they run after its heartbeat, have their own, and the script still exits 0. A failed backup exits
+# through the trap before them, so they are skipped that run.
+#   JOBS_URL                  the API's private URL, e.g. http://api.railway.internal:3000 (no /api prefix)
+#   JOBS_TOKEN                the API's JOBS_TOKEN; never printed
+#   RECONCILE_HEARTBEAT_URL   optional; pinged when every job call succeeded and the two reconciliations found
+#                             nothing, <url>/fail otherwise (also when JOBS_URL or JOBS_TOKEN is unset)
+#   JOBS_HOUR_UTC             optional, default the UTC hour when the script STARTS (read before the dump, so a
+#                             backup that runs past the hour still makes the 00 run's Paystack check; FR-M6);
+#                             paystack-reconcile runs only at 00
+#   JOBS_DEADLINE_SECONDS     optional, default 2700 (45 minutes): no job call starts after it; then <url>/fail
+#
+# Exits non-zero on the first failure of the backup. Never prints the database URL, its password, the heartbeat
+# URLs or the jobs token.
 set -euo pipefail
 umask 077
 
@@ -53,6 +67,9 @@ esac
 day=${BACKUP_DATE:-$(date -u +%Y-%m-%d)}
 [[ "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "BACKUP_DATE must be YYYY-MM-DD"
 dest=${BACKUP_BUCKET_PATH%/}
+# The jobs' hour gate is read now, before the dump (FR-M6): read after a backup that took over an hour, the 00 run
+# would see 01 and skip the day's Paystack check.
+jobs_hour=${JOBS_HOUR_UTC:-$(date -u +%H)}
 
 # ---- dump and encrypt ----
 tmp=$(mktemp /tmp/raseed-backup.XXXXXX)
@@ -80,3 +97,103 @@ fi
 
 heartbeat ""
 say "done"
+
+# ---- scheduled jobs (C17, D-122): after the backup, and never part of its result ----
+reconcile_ping() {
+  [ -n "${RECONCILE_HEARTBEAT_URL:-}" ] || return 0
+  curl -fsS --max-time 10 --retry 2 -o /dev/null "${RECONCILE_HEARTBEAT_URL%/}$1" \
+    || printf 'jobs: the reconcile heartbeat ping failed\n' >&2
+}
+
+JOB_FINDINGS=0
+JOBS_DEADLINE=0
+# run_job <name>: every page of one job, at most 200 calls. Sets JOB_FINDINGS to its total; returns 1 on a failed
+# call or an answer that is not the job route's JSON. Every status is checked by hand: run_jobs runs with errexit
+# off (it is called as `run_jobs || true`), so nothing here may rely on set -e.
+run_job() {
+  local name=$1 cursor="" body="" out="" found="" next="" calls=0 total=0
+  JOB_FINDINGS=0
+  while :; do
+    calls=$((calls + 1))
+    if [ "$calls" -gt 200 ]; then
+      printf 'jobs: %s did not finish in 200 calls\n' "$name" >&2
+      return 1
+    fi
+    if [ "$SECONDS" -ge "$JOBS_DEADLINE" ]; then
+      printf 'jobs: %s stopped: the jobs step passed its deadline\n' "$name" >&2
+      return 1
+    fi
+    if [ -z "$cursor" ]; then
+      body='{}'
+    else
+      body=$(jq -nc --arg cursor "$cursor" '{cursor: $cursor}') || return 1
+    fi
+    # The token goes to curl on stdin (-H @-), so it is never in a process listing or a trace.
+    if ! out=$(printf 'authorization: Bearer %s\n' "$JOBS_TOKEN" | curl -fsS --max-time 120 -X POST -H @- \
+      -H 'content-type: application/json' --data "$body" "${JOBS_URL%/}/jobs/$name"); then
+      printf 'jobs: %s failed (call %s)\n' "$name" "$calls" >&2
+      return 1
+    fi
+    if ! found=$(printf '%s' "$out" | jq -er '.findings | if type == "number" and . >= 0 and . == floor then . else error("findings") end' 2>/dev/null) \
+      || ! next=$(printf '%s' "$out" | jq -r '.nextCursor | if . == null then "" elif type == "string" and . != "" then . else error("nextCursor") end' 2>/dev/null); then
+      printf 'jobs: %s answered something that is not a job result (call %s)\n' "$name" "$calls" >&2
+      return 1
+    fi
+    total=$((total + found))
+    [ -n "$next" ] || break
+    if [ "$next" = "$cursor" ]; then
+      printf 'jobs: %s did not advance its cursor (call %s)\n' "$name" "$calls" >&2
+      return 1
+    fi
+    cursor=$next
+  done
+  JOB_FINDINGS=$total
+  say "job $name: $total findings in $calls calls"
+}
+
+# run_jobs: billing-sweep on every run, then paystack-reconcile once a day (the 00 UTC run), then ledger-reconcile on
+# every run (FR-M6: the customer-facing job first, so a long ledger-reconcile can only use up the deadline after the
+# reminders and price notices went out; a long sweep can push ledger-reconcile out of a run instead, which /fails the
+# reconcile heartbeat and is retried 6 hours later). Pings RECONCILE_HEARTBEAT_URL when every call succeeded and both reconciliations found nothing, <url>/fail otherwise.
+run_jobs() {
+  local xtrace="" hour="" name="" failed=0 findings=0
+  # The token must never reach a trace.
+  case $- in *x*) xtrace=1; set +x ;; esac
+  if [ -z "${JOBS_URL:-}" ] || [ -z "${JOBS_TOKEN:-}" ]; then
+    printf 'jobs: JOBS_URL or JOBS_TOKEN is not set; the scheduled jobs did not run\n' >&2
+    reconcile_ping /fail
+    [ -z "$xtrace" ] || set -x
+    return 0
+  fi
+  hour=$jobs_hour
+  local limit=${JOBS_DEADLINE_SECONDS:-2700}
+  [[ "$limit" =~ ^[0-9]+$ ]] || limit=2700
+  JOBS_DEADLINE=$((SECONDS + limit))
+  local -a jobs=(billing-sweep)
+  [ "$hour" != 00 ] || jobs+=(paystack-reconcile)
+  jobs+=(ledger-reconcile)
+  for name in "${jobs[@]}"; do
+    if run_job "$name"; then
+      case $name in ledger-reconcile | paystack-reconcile) findings=$((findings + JOB_FINDINGS)) ;; esac
+    else
+      failed=1
+    fi
+  done
+  if [ "$failed" = 0 ] && [ "$findings" = 0 ]; then
+    say "jobs: done, nothing found"
+    reconcile_ping ""
+  else
+    printf 'jobs: FAILED (a job call failed: %s; reconciliation findings: %s)\n' "$([ "$failed" = 1 ] && echo yes || echo no)" "$findings" >&2
+    reconcile_ping /fail
+  fi
+  [ -z "$xtrace" ] || set -x
+  return 0
+}
+
+# The backup is done and reported: from here no exit (a SIGTERM while the jobs run included) may go through finish()
+# and ping the BACKUP heartbeat's /fail. The temp dump is removed first, as finish() would have.
+rm -f "$tmp"
+tmp=
+trap - EXIT
+run_jobs || true
+exit 0

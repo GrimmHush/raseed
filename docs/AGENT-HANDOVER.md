@@ -6,7 +6,14 @@ first Railway deploy; on 2026-12-11 after M9 went live; on 2026-12-12 after M11 
 specification is `HANDOVER.md`: it is binding, and everything below explains how we have worked
 from it.
 
-## 1. Where the build stands (updated 2026-12-13, M13 released; M14 in progress)
+## 1. Where the build stands (updated 2026-12-14, M13 released; M14 merged; M15 in progress)
+
+> **Update 2026-12-14 (supersedes everything below where they differ):** M14 is merged to master (PR #29, `d95af8f`)
+> and **not released** (`release` = `cd8a4fe`, M13). Before releasing M14 the owner must set `TENANT_MFA_KEY` on the
+> Railway `api` service and raise `AUTH_DATABASE_URL`'s `connection_limit` from 5 to 10 (`docs/M14-CLOSEOUT.md`, "Owed to
+> you"). **M15 (checklists 11–14: data integrity, API design, billing, imports/exports/reports) is in progress on branch
+> `m15-checklists-11-14`**; plan `docs/superpowers/plans/2026-12-14-m15-checklists-11-14.md`, with the owner's rulings
+> O1–O8 in its header. M15 is left as an open PR.
 
 > **Update 2026-12-13 (night, supersedes everything below where they differ):** M13 is merged (PR #28, `cd8a4fe`) and
 > **released** (`release` = `cd8a4fe`; migration `20261213100000_m13_indexes` applied; the production role timeouts and
@@ -261,7 +268,9 @@ and "What is deferred" sections.
   - an entry in `apps/api/src/tenancy/tenant-models.ts` `TENANT_MODELS`;
   - an entry in the TRUNCATE list in `apps/api/test/helpers/app.ts`.
 - **Error codes are append-only.** Never rename one, because offline phones may hold older
-  commands. Each new code needs en and ar text in `apps/web/src/locales/{en,ar}/errors.json`. A new
+  commands. Each new code needs en and ar text in `apps/web/src/locales/{en,ar}/errors.json`, and a
+  line in `ERROR_HTTP_STATUS` (`packages/shared/src/errors.ts`, D-127) with the status it is answered with, chosen
+  by D-127's rule; then `pnpm docs:errors`. An error body is `apiErrorSchema` (strict); every e2e file checks it. A new
   audit action needs labels in `settings.json` `audit.actions` and in
   `apps/api/src/reports/report-labels.ts`.
 - **Web copy and layout:**
@@ -282,11 +291,16 @@ and "What is deferred" sections.
   (`ARG NODE_IMAGE` in both app Dockerfiles) is a manual bump: Dependabot may not follow an `ARG`,
   so check its first monthly docker run (D-115).
 - **Business rules live in API services.** The UI may warn early, but the server decides.
-- **A background job (none exists yet) runs tenant work per company through
+- **A background job runs tenant work per company through
   `prisma.runInTenant(systemTenantContext(companyId, requestId), …)`** (`apps/api/src/tenancy/tenant-context.ts`), as
   the payment webhook and the platform console do: the app role under RLS, with the company id set explicitly per
   run (checklist 09, D-052, D-055). Read-then-decide on company-wide state takes `EntitlementsService.lockCompany()`
-  first (D-114).
+  first (D-114). Since M15 the job route exists: `POST /jobs/:job` in `apps/api/src/jobs/` (`JobsController`,
+  `JobsTokenGuard`, bearer `JOBS_TOKEN`). A new job implements `JobRunner` (`jobs/job-runner.ts`) and joins
+  `JOB_RUNNERS` in `jobs.module.ts`; the controller pages companies and runs each `runCompany` in its own
+  `runInTenant(systemTenantContext(…))`. The `backup` cron calls it after the backup (`docker/ops/backup.sh`
+  `run_jobs`): `billing-sweep`, `paystack-reconcile` (daily) and `ledger-reconcile`, in that order (D-122, D-124,
+  D-125, FR-M6).
 - **Trust boundaries are in `docs/THREAT-MODEL.md`.** A change that adds a realm, role, upload, outbound call,
   background job or secret updates its section in the same commit.
 - **Days are company-zone calendar days** (D-024).
