@@ -68,6 +68,11 @@ password saved before that rule got a 422 instead of being compared.
 **Consequences.**
 - Raising the cost is an env change on Railway; the boot line shows the price. Each user's hash moves up at their next
   sign-in, at one extra hash and one small write, once. Memory per concurrent sign-in grows with `ARGON2_MEMORY_KIB`.
+- Raising the cost opens a temporary enumeration-timing gap. An unknown identifier verifies against the dummy hash at
+  the new cost, while a known account still holding a weaker hash verifies faster. The gap closes for each account at
+  its next sign-in.
+- If the compare-and-set matches nothing (the password changed during the sign-in), the API logs a warning with the user
+  id only, and the newer hash stands.
 - A user who types `07…` still fails sign-in; the hint tells them the form.
 - Tests:
   - `password.service.test.ts`: env parameters, the floor, upgrade-only `needsRehash`, the boot line, and a boot that

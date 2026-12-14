@@ -688,10 +688,12 @@ export class AuthService implements OnModuleDestroy {
     if (!this.passwords.needsRehash(found.passwordHash)) return;
     try {
       const passwordHash = await this.passwords.hash(plain);
-      await this.prisma.runInTenant(
+      const { count } = await this.prisma.runInTenant(
         { companyId: found.companyId, userId: found.id, role: found.role, homeProjectId: found.homeProjectId, requestId },
         (db) => db.user.updateMany({ where: { id: found.id, passwordHash: found.passwordHash }, data: { passwordHash } }),
       );
+      // The hash moved between the verify and this write (a change or reset): theirs stands, nothing to upgrade.
+      if (count === 0) this.logger.warn(`[${requestId ?? 'no-request-id'}] the password hash of user ${found.id} changed during sign-in; not upgraded`);
     } catch (error) {
       this.logger.error(`[${requestId ?? 'no-request-id'}] the password hash of user ${found.id} was not upgraded`, safeTrace(error));
     }

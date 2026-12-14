@@ -118,6 +118,8 @@ describe('PasswordService', () => {
     });
 
     it('logs one boot line with the parameters and the measured time, and warms the dummy hash with that one hash', async () => {
+      delete process.env.ARGON2_MEMORY_KIB;
+      delete process.env.ARGON2_TIME_COST;
       const fresh = new PasswordService();
       const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
       const hash = jest.spyOn(fresh, 'hash');
@@ -131,6 +133,8 @@ describe('PasswordService', () => {
     });
 
     it('does not fail boot when the timing hash fails, and the dummy hash is retried later', async () => {
+      delete process.env.ARGON2_MEMORY_KIB;
+      delete process.env.ARGON2_TIME_COST;
       const fresh = new PasswordService();
       const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
       const hash = jest.spyOn(fresh, 'hash').mockRejectedValueOnce(new Error('boom'));
