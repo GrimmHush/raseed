@@ -128,7 +128,8 @@ railway api 'mutation { serviceInstanceUpdate(serviceId: "<api id>", environment
 `.railway/railway.ts`, is not adopted yet.
 
 The pre-deploy command `npm run db:release` is
-`prisma migrate deploy && node dist/prisma/seed.js`: the migrations, then the plan rows (signup needs
+`node dist/scripts/migrate-release.js && node dist/prisma/seed.js`: the migrations (`prisma migrate deploy` with
+`MIGRATION_DATABASE_URL` pinned to a UTC session, D-119), then the plan rows (signup needs
 them; the seed is an upsert and safe on every deploy). The schema's `directUrl =
 env("MIGRATION_DATABASE_URL")` sends the migrations through `raseed_owner`, so no override is needed.
 

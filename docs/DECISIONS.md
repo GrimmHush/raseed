@@ -890,15 +890,22 @@ test database set to Pacific/Kiritimati, UTC+14):
 - **Migrations assume a UTC session.** They run as the migration role, outside `PrismaService`, and Task 1's
   (`20261215110000_m15_previous_period_start`, `20261215120000_m15_earlier_period_starts`) compare `TIMESTAMP(3)`
   columns with `now()`, which is only right in UTC. From `20261215130000_m15_movement_value_trigger` on, a migration
-  begins with `SET TIME ZONE 'UTC';`.
+  begins with `SET TIME ZONE 'UTC';`. Since the final review (FR-I3) the release pins the migration session too:
+  `db:release` runs `scripts/migrate-release.ts`, which applies `withUtcSession` (now in `src/prisma/utc-session.ts`,
+  free of Nest) to `MIGRATION_DATABASE_URL`, the schema's `directUrl`, and then runs `prisma migrate deploy`. A probe
+  on a scratch database on the test server, whose default was Pacific/Kiritimati, proved Prisma 6.1's schema engine
+  honours the URL option: a migration recording `current_setting('TimeZone')` read `UTC` with source `client`
+  (`Pacific/Kiritimati`, source `database`, without it). `PGTZ` is ignored. `scripts/migrate-release.test.ts` pins the
+  URL and the `db:release` command. A `+` in an existing `options` value is read as a space.
 
 **Consequences.**
 - Mutation-proved: without the transaction `set_config` the `source = session` test fails; without `withUtcSession`
   the outside-a-transaction test fails; without both the raw `INSERT … DEFAULT` row is 14 hours out. The negative
   control (a connection with neither layer) is asserted to be more than 13 hours out.
-- Owner items: run `SHOW TimeZone` on production (the boot log line now shows it), and confirm that nothing between the
-  API and Postgres (a connection pooler) rejects a startup `options` parameter. If one does, the per-transaction layer
-  still covers every ledger write.
+- Owner items: run `SHOW TimeZone` on production through `psql` with a URL that carries no `options` parameter. The
+  boot log line shows the session the API itself set, which is always UTC, not the server's default. Also confirm that
+  nothing between the API and Postgres (a connection pooler) rejects a startup `options` parameter. If one does, the
+  per-transaction layer still covers every ledger write, but the release migration would fail to connect.
 
 ## D-118 — Rounding is half-up everywhere, from one unit-cost rounder; a cents difference is explained, not fixed (M15)
 
@@ -3599,7 +3606,8 @@ deployed to Railway.
   - It is idempotent.
   - It refuses a missing variable before creating anything.
   - The owner role gets no `CREATEDB` in a deployment.
-- **The release is `npm run db:release`:** `prisma migrate deploy`, then the compiled plan seed. It is
+- **The release is `npm run db:release`:** `prisma migrate deploy` (since M15 FR-I3 through
+  `dist/scripts/migrate-release.js`, which pins the session to UTC, D-119), then the compiled plan seed. It is
   Railway's pre-deploy command (`apps/api/railway.json`), because signup needs the BASIC plan row and
   no migration inserts plans.
 - **`docker-compose.staging.yml`** wires the two images the way Railway runs them.

@@ -5,7 +5,7 @@
 # variable in docs/DEPLOY-RAILWAY.md comes from the platform at run time.
 #
 # Also carries the command-line tools a deployment needs, run with plain node (no tsx, no dotenv-cli):
-#   npm run db:release                              migrations + plan seed (Railway's pre-deploy command)
+#   npm run db:release                              migrations in a UTC session + plan seed (Railway's pre-deploy command)
 #   node dist/scripts/create-platform-admin.js ...  the first platform admin (PLATFORM_ADMIN_PASSWORD in env)
 #   node dist/scripts/reset-platform-mfa.js --email ...  a platform admin's lost authenticator (docs/runbooks/platform-mfa.md)
 #   node dist/scripts/reset-tenant-mfa.js --company ... --email|--phone ...  a tenant user's lost authenticator (same runbook, M14)
@@ -47,6 +47,7 @@ RUN rm -rf dist && cp -r /repo/apps/api/dist dist \
  && rm -rf node_modules/@raseed/shared/dist && cp -r /repo/packages/shared/dist node_modules/@raseed/shared/dist \
  && node_modules/.bin/prisma generate --schema prisma/schema.prisma \
  && test -f dist/main.js \
+ && test -f dist/scripts/migrate-release.js \
  && test -f dist/scripts/create-platform-admin.js \
  && test -f dist/scripts/reset-platform-mfa.js \
  && test -f dist/scripts/reset-tenant-mfa.js \

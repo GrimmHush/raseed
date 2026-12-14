@@ -28,7 +28,7 @@
     "pilot:load": "tsx scripts/load-pilot.ts",
     "reports:samples": "dotenv -v REPORT_SAMPLES_OUT=1 -- jest --config jest-e2e.config.js --runInBand test/report-samples.e2e-spec.ts",
     "disposable:update": "tsx scripts/update-disposable-domains.ts",
-    "db:release": "prisma migrate deploy && node dist/prisma/seed.js"
+    "db:release": "node dist/scripts/migrate-release.js && node dist/prisma/seed.js"
   },
   "prisma": {
     "seed": "dotenv -e ../../.env -- tsx prisma/seed.ts"
