@@ -7,6 +7,76 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-132 — Where M15 meets checklists 11 to 14 differently from their wording, on purpose (M15)
+
+**Date:** 2026-12-15
+**Status:** Decided (C6, C16, C19, C25, the audits' recommendations, a Task 5 controller ruling). Written in Task 17,
+docs only. No code changes with this entry.
+
+**Context.** Checklists 11 to 14 ask for some things Raseed does another way, or not yet. The audits (`audit-11.md` to
+`audit-14.md`) recommended recording each one as a decision rather than building it. Without that record, the
+checklist line looks unticked by mistake. Each item below keeps the line's wording in the checklist, with this entry
+cited under it.
+
+**Decision.**
+- **Q6, the cost of a return from site, stays as built (C6, D-019).** A return takes the replayed cost of the issue
+  it names; with no issue named, the current average; onto an empty balance, zero. It stays an owner and client
+  confirmation item. Changing it later is a replay rule, so a different answer needs no data migration.
+- **Trial and grace end at the exact millisecond, not at midnight Nairobi (C16, D-048).** Checklist 13 says a trial
+  "ends at midnight Nairobi time". D-048 counts `TRIAL_DAYS × DAY_MS` from signup instead, and grace the same way.
+  The tests already pin the boundary at ±1 ms on the fake clock. Billing emails use company-zone days only for the
+  once-a-day cap and the grace key (D-125).
+- **A manual payment's evidence is its reference and note (C19, D-053).** `POST /platform/companies/:id/payments`
+  keeps `reference` (1 to 100 characters) and `note` (up to 500). No bank slip is uploaded; the slip stays outside
+  the app. An upload would bring in checklist 10's upload rules for one document.
+- **Import dates are day first, with a warning, and the user is not asked (C25, D-040).** `parseImportDate` reads
+  day first and refuses anything ambiguous or invalid. A Date-typed cell whose day is 12 or less gets
+  `DATE_MAY_BE_SWAPPED`, a warning that shows both readings. No upload asks for the file's date order.
+- **Transactions run at READ COMMITTED with explicit row locks in a fixed order.** No route sets an
+  `isolationLevel`. Correctness comes from `ValuationService.lockLedgers` (items sorted by id), the transfer and edit
+  request row locks, the import job and advisory locks, and `EntitlementsService.lockCompany` (D-114). SERIALIZABLE is
+  not used, so there are no serialization failures to retry. A deadlock (`40P01`) is retried once only on the payment
+  webhook (D-052). Anywhere else it is a 500 and the client's retry repeats the request. A one-retry on keyed routes
+  is deferred to the M15 close-out's list.
+- **The payment webhook is processed inline, not in a job queue (D-052).** `PaymentWebhookService.handle` applies the
+  payment in the request. Paystack retries for 72 hours, and the event-id idempotency (D-052 A1) makes each retry
+  safe, so a queue adds nothing at this scale. The daily Paystack reconciliation (D-124) catches a payment whose
+  webhook never applied.
+- **A failed webhook is replayed from the Paystack dashboard, not from the platform console (D-052, D-053).** The
+  console lists unmatched events (`GET /platform/payment-events/unmatched`), and `docs/runbooks/payment-outage.md`
+  says how to replay them in Paystack. An in-app replay would need the raw body kept, and Raseed never keeps it.
+- **Subscription status is resolved lazily, and the billing sweep calls the resolver (D-048, D-125).**
+  `SubscriptionService.current()` still decides the status at the next request, by the server clock, with a
+  compare-and-set write. No job exists only for transitions. Since M15 the `billing-sweep` job calls `current()` for
+  every company on each cron run (every 6 hours), so a company nobody opens is also written through and gets its
+  emails.
+- **Header matching is the template version check.** The reader matches columns by label or key (`matchHeader`,
+  D-040). A file whose required columns changed is `IMPORT_TEMPLATE_MISMATCH { missing }`; one with only added
+  columns still reads. No version number is written into the template. A version (and `TEMPLATE_OUTDATED`) is
+  deferred, to be added when a column keeps its name but changes its meaning.
+- **Imports are parsed in the request, with no progress bar (D-039, D-043).** A 2,100-row upload takes about 0.8 s
+  and its commit about 5 s, inside the 60 s and 120 s transaction budgets. A background parse is revisited with the
+  export job queue below.
+- **Exports stay synchronous (D-111, C26).** Every export is rendered in the request, under the 5,000-row cap, the
+  20 s render budget, one PDF slot per company and the `export` throttle bucket. `transfers()` and `returns()` count
+  before reading (D-130). Async exports with a notification are revisited before a tenant passes about 3,000 items.
+  Because no export is a link, "signed, short-lived download links" does not apply: each file is an authenticated GET
+  with `Cache-Control: no-store` (D-031, D-033).
+- **An imported category renamed by hand is not protected by an undo (Task 5 ruling).** An undo refuses an
+  item, asset or plan line edited since the commit (`ITEM_EDITED`, `ASSET_EDITED`, `PLAN_LINE_EDITED`, D-121), but
+  there is no `CATEGORY_EDITED`. A category the import created that no item uses any more is deleted, even if it was
+  renamed. An empty category holds no work beyond its name.
+
+**Consequences.**
+- Checklists 11 to 14 tick these lines "amended" or leave them open, citing this entry. The owner can reverse any of
+  them, and each would be a task, not a data migration. A midnight-Nairobi trial end, for example, would change how
+  `trialEndsAt` is computed for new signups only.
+- Owner items stay open: Q6 (C6), and whether a bank slip should be kept in the app (C19).
+- Deferred to later work (the M15 close-out lists them): the `40P01` retry on keyed routes, a template version, a
+  background parse and async exports.
+
+---
+
 ## D-131 — The item card as a workbook, the invoice as a PDF, and `docs/reports.md` (M15)
 
 **Date:** 2026-12-15

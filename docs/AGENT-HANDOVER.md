@@ -291,11 +291,15 @@ and "What is deferred" sections.
   (`ARG NODE_IMAGE` in both app Dockerfiles) is a manual bump: Dependabot may not follow an `ARG`,
   so check its first monthly docker run (D-115).
 - **Business rules live in API services.** The UI may warn early, but the server decides.
-- **A background job (none exists yet) runs tenant work per company through
+- **A background job runs tenant work per company through
   `prisma.runInTenant(systemTenantContext(companyId, requestId), …)`** (`apps/api/src/tenancy/tenant-context.ts`), as
   the payment webhook and the platform console do: the app role under RLS, with the company id set explicitly per
   run (checklist 09, D-052, D-055). Read-then-decide on company-wide state takes `EntitlementsService.lockCompany()`
-  first (D-114).
+  first (D-114). Since M15 the job route exists: `POST /jobs/:job` in `apps/api/src/jobs/` (`JobsController`,
+  `JobsTokenGuard`, bearer `JOBS_TOKEN`). A new job implements `JobRunner` (`jobs/job-runner.ts`) and joins
+  `JOB_RUNNERS` in `jobs.module.ts`; the controller pages companies and runs each `runCompany` in its own
+  `runInTenant(systemTenantContext(…))`. The `backup` cron calls it after the backup (`docker/ops/backup.sh`
+  `run_jobs`): `ledger-reconcile`, `paystack-reconcile` (daily) and `billing-sweep` (D-122, D-124, D-125).
 - **Trust boundaries are in `docs/THREAT-MODEL.md`.** A change that adds a realm, role, upload, outbound call,
   background job or secret updates its section in the same commit.
 - **Days are company-zone calendar days** (D-024).

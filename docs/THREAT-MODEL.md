@@ -212,6 +212,16 @@ with the secret key to `api.paystack.co`, 10 s timeout each.
   (`PAYMENT_HOLD_MS`) of an attempt with no outcome (`PAYMENT_IN_PROGRESS`), under the company lock, so two tabs or two
   invoices cannot send two M-Pesa prompts. Only a definite provider refusal releases it at initiate; a timeout or a 5xx
   holds (the prompt may have been sent). A verify `abandoned` releases it only once the attempt is 180 s old.
+- **The country write (C18, D-123).** `platform/platform.controller.ts:PlatformController.setCountry`
+  (`PUT /platform/companies/:id/country`) is in the platform realm only (a tenant token is 401) and takes a zod body
+  (`platformCompanyCountrySchema`: two capitals or null; the column's CHECK repeats it).
+  `platform/platform.service.ts:PlatformService.setCompanyCountry` writes through
+  `runInTenant(systemTenantContext(companyId, requestId))` as `raseed_app`, so the platform role still holds no UPDATE
+  on `companies`. Each change writes a `PLATFORM_COMPANY_COUNTRY_SET` platform audit row with the old and new value,
+  after the commit. The country only hides M-Pesa (`PAYMENT_METHOD_UNAVAILABLE`);
+  it never changes a price or an invoice. Tests: `apps/api/test/platform-admin.e2e-spec.ts` "the platform admin sets and
+  clears country, audited", "refuses a bad body (422) and an unknown company (404), writing nothing; a tenant token is
+  401"; `payments.e2e-spec.ts` "a non-KE company's MPESA pay is PAYMENT_METHOD_UNAVAILABLE; null country is accepted".
 - Tests: `apps/api/test/payments.e2e-spec.ts` (signature over exact bytes, replay, two event ids, unknown reference, bad
   signature, A1 crash-and-retry, the deadlock race), `apps/api/test/payments-paystack.e2e-spec.ts`,
   `billing/providers/paystack.provider.test.ts`.
