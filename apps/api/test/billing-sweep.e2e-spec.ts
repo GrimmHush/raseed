@@ -2,7 +2,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import request from 'supertest';
 import { DAY_MS, dayInZone, invoiceSchema, jobRunResultSchema } from '@raseed/shared';
-import type { SubscriptionStatus } from '@prisma/client';
+import { PrismaClient, type SubscriptionStatus } from '@prisma/client';
 import { BillingNoticesService } from '../src/billing/billing-notices.service';
 import { BillingService } from '../src/billing/billing.service';
 import { PlanPricesService } from '../src/billing/plan-prices.service';
@@ -405,6 +405,42 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
     expect(await priceAt(id, at(30 * DAY_MS + 2 * HOUR_MS))).toBe(12_000);
     // The capped reminder was not sent again.
     expect(sent()).toHaveLength(1);
+  });
+
+  // Re-review N1: the notice exemption is keyed on the later of effectiveFrom and the trigger-stamped createdAt, so a
+  // rise back-dated by a raw platform-role insert (no constraint refuses a past effectiveFrom) neither prices anyone at
+  // once nor skips anyone's notice. The trigger stamps createdAt with the database's real now(), not the test clock.
+  it('N1: a rise inserted raw by the platform role with effectiveFrom in 2001 is noticed to every existing company and charged to none at once', async () => {
+    const platform = new PrismaClient({ datasourceUrl: process.env.TEST_PLATFORM_DATABASE_URL as string });
+    try {
+      const a = await company('n1a', { status: 'ACTIVE', periodEndsAt: at(20 * DAY_MS) }, [{ locale: 'en', email: 'a@n1.test' }]);
+      const b = await company('n1b', { status: 'ACTIVE', periodEndsAt: at(20 * DAY_MS) }, [{ locale: 'ar', email: 'b@n1.test' }]);
+      await platform.$executeRawUnsafe(
+        `INSERT INTO plan_prices (id, "planId", "effectiveFrom", "monthlyPriceKes", "annualPriceKes", "extraSeatPriceKes",
+           "extraProjectPriceKes", "monthlyPriceUsd", "annualPriceUsd", "extraSeatPriceUsd", "extraProjectPriceUsd", "createdBy", "createdAt")
+         VALUES (gen_random_uuid(), 'BASIC', '2001-01-01T00:00:00Z', 12000, 120000, 2000, 5000, 90, 900, 15, 40, 'cli:stolen@n1.test', '2000-01-01T00:00:00Z')`,
+      );
+      const back = await ctx.owner.planPrice.findFirstOrThrow({ where: { effectiveFrom: new Date('2001-01-01T00:00:00Z') } });
+      expect(back.createdAt.getTime()).toBeGreaterThan(Date.now() - 60_000); // the trigger's now(), not the supplied 2000
+      // A company created at the insert signed up on the new price: the control.
+      const c = await company('n1c', { status: 'ACTIVE', periodEndsAt: at(20 * DAY_MS) }, [{ locale: 'en', email: 'c@n1.test' }]);
+      await ctx.owner.company.update({ where: { id: c }, data: { createdAt: back.createdAt } });
+
+      // No existing company pays the new price at once.
+      for (const id of [a, b]) expect(await priceAt(id, T0)).toBe(10_000);
+      expect(await priceAt(c, T0)).toBe(12_000);
+
+      await sweep();
+      for (const id of [a, b]) {
+        expect(await notices(id)).toEqual([expect.objectContaining({ kind: 'PRICE_CHANGE', planPriceId: back.id, sentAt: T0, recipients: 1 })]);
+        expect(await priceAt(id, at(30 * DAY_MS - 1))).toBe(10_000);
+        expect(await priceAt(id, at(30 * DAY_MS))).toBe(12_000);
+      }
+      expect(await notices(c)).toEqual([]);
+      expect(sent().map((m) => m.to).sort()).toEqual(['a@n1.test', 'b@n1.test']);
+    } finally {
+      await platform.$disconnect();
+    }
   });
 
   describe('FR-M3: one retry on a 429 or 5xx from the email provider', () => {

@@ -1029,9 +1029,10 @@ instead of the prices of the period they prorate.
   rows), never merely its plan predecessor row (fix round 1). So 10,000 → 12,000 (notice never sent) → 11,000 is a rise
   of 1,000 for a company still on 10,000 and needs its own notice; and a lower row dated before an earlier rise has
   slid in cannot reach the company before that rise does. A decrease applies at its `effectiveFrom`. A rise applies at
-  its `effectiveFrom` to a company created at or after that `effectiveFrom` (FR-I1, final review: keyed on
-  `effectiveFrom`, not on when the row was written, since no plan list shows a row before it takes effect, so a company
-  that signed up in between saw the old price); to a company created before it the rise applies only once that company's `PRICE_CHANGE` notice (`billing_notices`, Task 9) has a `sentAt`, and then from
+  its `effectiveFrom` to a company created at or after both that `effectiveFrom` and the row's `createdAt`
+  (`exemptFromNotice`; FR-I1, final review: a company that signed up after the row was written but before it took
+  effect saw the old price, since no plan list shows a row early; re-review N1: a row back-dated by a raw insert, its
+  `effectiveFrom` in the past, exempts no company older than the insert); to any other company the rise applies only once that company's `PRICE_CHANGE` notice (`billing_notices`, Task 9) has a `sentAt`, and then from
   `max(effectiveFrom, sentAt + 30 days)` (`companyEffectiveFrom`). It is `sentAt`, not the reservation, that counts, so
   a failed or late sweep slides the date and can never shorten the notice. A notice with zero recipients counts as
   sent (P-g, owner to confirm). The CLI refuses a rise dated less than 30 days ahead (Task 2). The date a row reached
@@ -1041,9 +1042,9 @@ instead of the prices of the period they prorate.
 - **The server stamps `createdAt` (Task 3).** For any role that is not a member of the table's owner role (so the
   platform role, the CLI's), a `BEFORE INSERT` trigger (`plan_prices_created_now`, migration
   `20261215130000_m15_movement_value_trigger`) sets `createdAt` to `now()`, so a stolen platform URL cannot back-date a
-  row; a column-level grant was rejected because Prisma names `createdAt` in every insert. Since FR-I1 the notice
-  exemption is keyed on `effectiveFrom`, not `createdAt`, so `createdAt` no longer decides who is noticed; it stays a
-  true record of when the row was written.
+  row; a column-level grant was rejected because Prisma names `createdAt` in every insert. The notice exemption is
+  keyed on the later of `effectiveFrom` and this stamped `createdAt` (FR-I1, re-review N1), so a row back-dated to a
+  past `effectiveFrom` still owes every existing company its notice and prices none of them at once.
 - **Honoured quotes (O5, A4).** Every quote stores the `plan_prices` row it used (`effect.priceId`; an upgrade also
   `fromPriceId`). `honourUntil(invoice)` is, for SUBSCRIPTION, the later of the period start it quoted and 7 days
   after the quote; for the other quoted kinds 7 days after the quote; null for a setup fee. The window is judged at

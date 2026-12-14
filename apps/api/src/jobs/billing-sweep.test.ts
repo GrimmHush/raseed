@@ -116,6 +116,14 @@ describe('priceRowsToNotice', () => {
     expect(ids(priceRowsToNotice([BASE, up], { createdAt: at(40 * DAY_MS - 1) }, new Map(), NOW))).toEqual(['up']);
   });
 
+  it('N1: a rise back-dated by a raw insert (effectiveFrom 2001, createdAt now) is noticed to every company older than the insert', () => {
+    const back = row('back', new Date('2001-01-01T00:00:00.000Z'), 12_000, NOW);
+    expect(ids(priceRowsToNotice([BASE, back], company, new Map(), NOW))).toEqual(['back']);
+    expect(ids(priceRowsToNotice([BASE, back], { createdAt: at(-1) }, new Map(), NOW))).toEqual(['back']);
+    // Created at the insert or later: signed up on the new price.
+    expect(ids(priceRowsToNotice([BASE, back], { createdAt: NOW }, new Map(), NOW))).toEqual([]);
+  });
+
   it('a company created at or after the rise took effect needs no notice: it signed up on the new price', () => {
     const up = row('up', at(-DAY_MS), 12_000);
     expect(ids(priceRowsToNotice([BASE, up], { createdAt: at(-DAY_MS) }, new Map(), NOW))).toEqual([]);

@@ -530,11 +530,12 @@ public `GET /public/plans`.
   way, P-e). A cancelled row's notices lose their `planPriceId` (ON DELETE SET NULL).
 - The CLI runs on the operator's machine with the platform URL. A stolen platform URL can insert price rows directly,
   bypassing the CLI's checks: a decrease applies at once, and a rise still needs a sent notice for each company
-  created before its date.
+  created before the later of its `effectiveFrom` and its `createdAt`.
   The row's `createdAt` is not the caller's: for every role that is not a member of the table's owner role, the
-  `plan_prices_created_now` trigger stamps it with the server's `now()` (M15 Task 3, D-117), so the stolen URL cannot
-  back-date a row. (Since FR-I1 who gets a notice is judged on `effectiveFrom`, which the CLI refuses within 30 days
-  for a rise; a raw insert skips that check, as above.) The platform audit trail does not see a raw insert.
+  `plan_prices_created_now` trigger stamps it with the server's `now()` (M15 Task 3, D-117). A raw insert can set a
+  past `effectiveFrom` (no constraint refuses it; only the CLI does), but the exemption uses the later of the two
+  (FR-I1, re-review N1), so a back-dated rise still owes every company created before the insert its 30-day notice
+  and prices none of them at once. The platform audit trail does not see a raw insert.
 - A notice with zero recipients counts as sent (P-g, owner to confirm).
 
 ---

@@ -213,6 +213,19 @@ describe('effective-dated prices (M15, O5, A4, D-117)', () => {
     expect(companyEffectiveFrom(rise, baseline, cohort, at('2027-01-20T00:00:00.000Z'))).toEqual(at('2027-02-19T00:00:00.000Z'));
   });
 
+  it('N1: a rise back-dated by a raw insert (effectiveFrom 2001, createdAt now) exempts no company older than the insert', () => {
+    const backDated = row('back', '2001-01-01T00:00:00.000Z', '2027-03-01T00:00:00.000Z', { monthlyPriceKes: 12_000, annualPriceKes: 120_000 });
+    // Created long after effectiveFrom but before the row was written: still on notice; the rise never applies unsent.
+    expect(resolvePrice([baseline, backDated], at('2027-03-01T00:00:00.000Z'), existing, none).id).toBe('base');
+    expect(companyEffectiveFrom(backDated, baseline, existing, null)).toBeNull();
+    const sent = new Map([['back', at('2027-03-01T00:00:00.000Z')]]);
+    expect(resolvePrice([baseline, backDated], at('2027-03-30T23:59:59.999Z'), existing, sent).id).toBe('base');
+    expect(resolvePrice([baseline, backDated], at('2027-03-31T00:00:00.000Z'), existing, sent).id).toBe('back');
+    // A company created at or after the insert signed up on the new price.
+    expect(companyEffectiveFrom(backDated, baseline, { createdAt: at('2027-03-01T00:00:00.000Z') }, null)).toEqual(backDated.effectiveFrom);
+    expect(companyEffectiveFrom(backDated, baseline, { createdAt: at('2027-02-28T23:59:59.999Z') }, null)).toBeNull();
+  });
+
   it('a decrease applies at effectiveFrom', () => {
     const cut = row('cut', '2027-01-15T00:00:00.000Z', '2027-01-14T00:00:00.000Z', { monthlyPriceKes: 9_000, annualPriceKes: 90_000 });
     expect(resolvePrice([baseline, cut], at('2027-01-14T23:59:59.999Z'), existing, none).id).toBe('base');

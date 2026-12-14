@@ -154,11 +154,22 @@ export function raisesPrice(row: PlanPrices, predecessor: PlanPrices | null): bo
 }
 
 /**
+ * Whether a rise needs no notice for `company` (FR-I1, re-review N1): the company was created at or after both the
+ * row's `effectiveFrom` and the row's trigger-stamped `createdAt`, so it signed up on the new price. Keyed on
+ * `effectiveFrom` alone, a row back-dated by a raw platform-role insert (`effectiveFrom` in the past; no constraint
+ * refuses it) would exempt every company and price them all at once; `createdAt` is `now()` for that role
+ * (`plan_prices_created_now`), so the later of the two keeps every company created before the insert on notice.
+ */
+export function exemptFromNotice(row: Pick<PlanPriceRow, 'effectiveFrom' | 'createdAt'>, company: { createdAt: Date }): boolean {
+  return company.createdAt.getTime() >= Math.max(row.effectiveFrom.getTime(), row.createdAt.getTime());
+}
+
+/**
  * When `row` starts to apply to `company` (O4, O5, A4), or null while it does not apply yet:
  * - the plan's first row, a decrease, or a row that changes nothing upwards: at its `effectiveFrom`;
- * - a rise, for a company created at or after the row's `effectiveFrom` (it signed up on the new price): at
- *   `effectiveFrom`;
- * - a rise, for a company created before the row's `effectiveFrom`: only once its PRICE_CHANGE notice was SENT, and then from
+ * - a rise, for a company created at or after both the row's `effectiveFrom` and its `createdAt` (it signed up on the
+ *   new price, `exemptFromNotice`): at `effectiveFrom`;
+ * - a rise, for any other company: only once its PRICE_CHANGE notice was SENT, and then from
  *   `max(effectiveFrom, sentAt + 30 days)`. A notice that was never sent (a failed sweep) never shortens the
  *   notice; the date slides instead.
  * `predecessor` is the row the company would pay without this one (`resolvePriceDetailed` passes it), so a lower row
@@ -171,9 +182,9 @@ export function companyEffectiveFrom(
   sentAt: Date | null,
 ): Date | null {
   if (!raisesPrice(row, predecessor)) return new Date(row.effectiveFrom.getTime());
-  // FR-I1: keyed on effectiveFrom, not on when the row was written. A company that signed up while a rise was only
-  // scheduled saw the old price everywhere (no plan list shows a row before its effectiveFrom), so it is told too.
-  if (company.createdAt.getTime() >= row.effectiveFrom.getTime()) return new Date(row.effectiveFrom.getTime());
+  // FR-I1: a company that signed up while a rise was only scheduled saw the old price everywhere (no plan list shows a
+  // row before its effectiveFrom), so it is told too. N1: and a back-dated row exempts no company older than the row.
+  if (exemptFromNotice(row, company)) return new Date(row.effectiveFrom.getTime());
   if (sentAt === null) return null;
   return new Date(Math.max(row.effectiveFrom.getTime(), sentAt.getTime() + PRICE_NOTICE_MS));
 }
