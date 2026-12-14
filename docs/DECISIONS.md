@@ -11,7 +11,8 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 **Date:** 2026-12-15
 **Status:** Decided (C6, C16, C19, C25, the audits' recommendations, a Task 5 controller ruling). Written in Task 17,
-docs only. No code changes with this entry.
+docs only. Extended by the M15 final fix wave with the final review's rulings (`Ruling: FR-` lines); the code those
+rulings changed is recorded in the entries each bullet cites.
 
 **Context.** Checklists 11 to 14 ask for some things Raseed does another way, or not yet. The audits (`audit-11.md` to
 `audit-14.md`) recommended recording each one as a decision rather than building it. Without that record, the
@@ -64,13 +65,39 @@ cited under it.
   there is no `CATEGORY_EDITED`. A category the import created that no item uses any more is deleted, even if it was
   renamed. An empty category holds no work beyond its name.
 
+**Final review rulings (M15 fix wave).** Each is marked **owner item**, **M16**, or **fixed** (with where).
+- **Quote and notice windows are counted in 24-hour days from the moment, not in company calendar days (owner
+  item).** `honourUntil` is 7×24 h after the quote (`QUOTE_HONOUR_MS`, D-117), and a price rise starts for a noticed
+  company no earlier than 30×24 h after its notice was sent (`PRICE_NOTICE_MS`). A quote made at 15:00 Nairobi lapses
+  at 15:00 a week later, not at that day's midnight; a notice sent at 06:00 UTC on 1 March holds the rise off until
+  06:00 UTC on 31 March, mid-day in Nairobi.
+  The owner is to confirm. Moving either to company midnight is a pricing change, not a migration.
+- **Migrations run in a UTC session (fixed, D-119).** The probe on a scratch database whose default zone was
+  Pacific/Kiritimati showed Prisma Migrate applying `options=-c TimeZone=UTC` from the URL (and ignoring `PGTZ`).
+  `db:release` now runs `migrate-release.js`, which pins the option on `MIGRATION_DATABASE_URL` before
+  `prisma migrate deploy`. Checking production's `SHOW TimeZone` through psql stays an owner check, no longer a
+  blocking release step.
+- **The fourth append-only trigger rule is deferred (M16).** A rule that `pricePending` may go true→false only with a
+  `unitPrice` needs a migration. `MovementsService.setPrice`, the only writer, always writes both together, so the gap
+  is defence in depth. Bundle it with the next migration.
+- **A PDF whose render fails after the commit keeps its audit row (decided, D-130).** A row with no file is
+  preferred to a file with no row; the export count may over-count by the failed renders.
+- **An index on `movements.reversedById` is deferred (M16).** It needs a migration (final review, Task 4 minor).
+- **The heartbeat tail past 50 items is deferred (M16, FR-M4).**
+- **Fixed in the wave:** the price-notice cohort (FR-I1, D-117); no email provider leaves exempt notices unstamped
+  (FR-I2, D-125); one retry of a refused send (FR-M3, D-125); an edit of a plan line an undo deleted is 404 (FR-M2);
+  the backup job order and the hour read before the dump (FR-M6, D-122); the web reads error bodies leniently (FR-M5,
+  D-127).
+
 **Consequences.**
 - Checklists 11 to 14 tick these lines "amended" or leave them open, citing this entry. The owner can reverse any of
   them, and each would be a task, not a data migration. A midnight-Nairobi trial end, for example, would change how
   `trialEndsAt` is computed for new signups only.
-- Owner items stay open: Q6 (C6), and whether a bank slip should be kept in the app (C19).
+- Owner items stay open: Q6 (C6), whether a bank slip should be kept in the app (C19), the 24-hour-day windows, and
+  production's `SHOW TimeZone`.
 - Deferred to later work (the M15 close-out lists them): the `40P01` retry on keyed routes, a template version, a
-  background parse and async exports.
+  background parse and async exports; for M16, the fourth trigger rule, the `reversedById` index and the heartbeat
+  tail.
 
 ---
 
