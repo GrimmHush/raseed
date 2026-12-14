@@ -21,6 +21,8 @@ describe('tenant:delete (M16 Task 3)', () => {
   const apiRoot = join(__dirname, '..');
   const runCli = (args: string[], env: NodeJS.ProcessEnv = process.env) =>
     spawnSync(process.execPath, [require.resolve('tsx/cli'), 'scripts/tenant-delete.ts', ...args], { cwd: apiRoot, env, encoding: 'utf8', timeout: 90_000 });
+  /** Exit 0 and no refusal or error on stderr (a runtime warning on stderr is not a failure). */
+  const ok = (run: { status: number | null; stderr: string }) => ({ status: run.status, failed: /refusing|Error|usage:/.test(run.stderr) });
   const ago = (days: number) => new Date(Date.now() - days * DAY_MS);
   const monthsAgo = (months: number) => addUtcMonths(new Date(), -months);
 
@@ -113,7 +115,7 @@ describe('tenant:delete (M16 Task 3)', () => {
     const globalsBefore = await globals();
 
     const run = runCli([a.companyId, '--execute', '--billing-saved', '--export-offered']);
-    expect({ status: run.status, stderr: run.stderr }).toEqual({ status: 0, stderr: '' });
+    expect(ok(run)).toEqual({ status: 0, failed: false });
     expect(run.stdout).toContain(`deleted company ${a.companyId} (cancelled,`);
     const register = run.stdout.split('\n').find((l) => l.startsWith('REGISTER\t'));
     expect(register).toMatch(new RegExp(`^REGISTER\\t\\S+Z\\t${a.companyId}\\tcancelled\\tsince=\\S+Z\\taudit=[0-9a-f-]{36}$`));
@@ -128,10 +130,11 @@ describe('tenant:delete (M16 Task 3)', () => {
       action: 'COMPANY_DELETED',
       platformAdminId: null,
       companyId: a.companyId,
-      details: { via: 'cli', rule: 'cancelled', exportUsed: false, exportOffered: true, billingSaved: true, counts: aBefore },
+      details: { via: 'cli', dbRole: 'raseed_owner', rule: 'cancelled', exportUsed: false, exportOffered: true, billingSaved: true, counts: aBefore },
     });
     expect(register).toContain(`audit=${audit[0]!.id}`);
-    // Counts and flags only: no company, user or person name.
+    // The spawned CLI ran as the owner role (dbRole is its current_user). Counts and flags only: no company, user or
+    // person name.
     const text = JSON.stringify(audit[0]!.details);
     for (const name of [a.companyName, 'Founder', 'Manager', 'del-a@example.com']) expect(text).not.toContain(name);
   }, 300_000);
@@ -143,7 +146,7 @@ describe('tenant:delete (M16 Task 3)', () => {
     const seeded = await counts(a.companyId);
 
     const run = runCli([a.companyId]);
-    expect({ status: run.status, stderr: run.stderr }).toEqual({ status: 0, stderr: '' });
+    expect(ok(run)).toEqual({ status: 0, failed: false });
     expect(run.stdout).toMatch(/ELIGIBLE: cancelled since /);
     expect(run.stdout).toContain('DRY RUN: nothing was changed.');
     for (const [table, n] of Object.entries(seeded)) expect(run.stdout).toMatch(new RegExp(`^  ${table} +${n}$`, 'm'));
@@ -202,6 +205,39 @@ describe('tenant:delete (M16 Task 3)', () => {
     expect(await ctx.owner.platformAuditLog.count({ where: { action: 'COMPANY_DELETED', companyId: id } })).toBe(1);
   }, 120_000);
 
+  it('the company lock: a payment in flight holds --execute, which then re-reads the subscription and refuses', async () => {
+    const id = await company('Paying now', cancelledLongAgo());
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
+    // As a payment does: EntitlementsService.lockCompany's FOR NO KEY UPDATE, then the subscription turns ACTIVE.
+    const payment = ctx.owner.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM companies WHERE id = ${id}::uuid FOR NO KEY UPDATE`;
+        await tx.subscription.update({ where: { companyId: id }, data: { status: 'ACTIVE', periodEndsAt: ago(-30), cancelledAt: null } });
+        locked();
+        await gate;
+      },
+      { timeout: 30_000 },
+    );
+    await isLocked;
+    const deletion = executeDeletion(owner, id, { exportOffered: true, billingSaved: true }, new Date(), []);
+    const state = await Promise.race([
+      deletion.then(
+        () => 'resolved',
+        () => 'rejected',
+      ),
+      new Promise((r) => setTimeout(() => r('pending'), 1000)),
+    ]);
+    expect(state).toBe('pending');
+    release();
+    await payment;
+    await expect(deletion).rejects.toThrow(/not eligible for deletion: status is ACTIVE/);
+    expect(await ctx.owner.company.count({ where: { id } })).toBe(1);
+    expect(await ctx.owner.platformAuditLog.count()).toBe(0);
+  }, 60_000);
+
   it('list prints the companies eligible under each O1 rule and marks the skip list', async () => {
     const cancelled = await company('Cancelled long ago', cancelledLongAgo());
     const neverPaid = await company('Never paid', { status: 'TRIALING', trialEndsAt: monthsAgo(7) });
@@ -238,7 +274,7 @@ describe('tenant:delete (M16 Task 3)', () => {
     await fullTenant('bill-b');
     const before = await snapshotTenant(ctx, a.companyId);
     const run = runCli(['billing-export', a.companyId]);
-    expect({ status: run.status, stderr: run.stderr }).toEqual({ status: 0, stderr: '' });
+    expect(ok(run)).toEqual({ status: 0, failed: false });
     const json = JSON.parse(run.stdout);
     expect(json).toMatchObject({ format: 'raseed-billing-export/1', company: { id: a.companyId, name: a.companyName } });
     const invoices = await ctx.owner.invoice.findMany({ where: { companyId: a.companyId } });

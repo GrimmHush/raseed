@@ -69,6 +69,13 @@ describe('retentionVerdict (O1)', () => {
     expect(retentionVerdict(sub({ status: 'ACTIVE', periodEndsAt: at('2027-02-01T00:00:00.000Z') }), now)).toMatchObject({ eligible: false, reason: expect.stringMatching(/ACTIVE/) });
     expect(retentionVerdict(sub({ status: 'ACTIVE', periodEndsAt: at('2026-12-30T00:00:00.000Z') }), now)).toMatchObject({ eligible: false, reason: expect.stringMatching(/GRACE/) });
     expect(retentionVerdict(null, now)).toMatchObject({ eligible: false, reason: expect.stringMatching(/no subscription/) });
+    // A stored ACTIVE or GRACE row without a period end is a data fault, never the 6-month never-paid rule.
+    for (const status of ['ACTIVE', 'GRACE'] as const) {
+      expect(retentionVerdict(sub({ status, trialEndsAt: at('2020-01-01T00:00:00.000Z') }), now)).toMatchObject({
+        eligible: false,
+        reason: expect.stringMatching(new RegExp(`stored status ${status} without a periodEndsAt`)),
+      });
+    }
     // READ_ONLY with neither date: never eligible.
     expect(retentionVerdict(sub({ status: 'READ_ONLY' }), now)).toMatchObject({ eligible: false, reason: expect.stringMatching(/trialEndsAt/) });
   });
