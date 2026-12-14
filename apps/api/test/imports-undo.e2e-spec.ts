@@ -11,6 +11,7 @@ import {
   type ImportKindValue,
   type RoleValue,
 } from '@raseed/shared';
+import { ProjectAccessService } from '../src/projects/project-access.service';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { forgeAccess, makeTenant, type Tenant } from './helpers/tenants';
 
@@ -495,6 +496,32 @@ describe('imports: undo (O1, C22-C24, D-121)', () => {
       expect(await ctx.owner.planLine.findUnique({ where: { id: hand.body.id } })).not.toBeNull();
       const audit = await ctx.owner.auditLog.findFirstOrThrow({ where: { companyId: a.companyId, action: 'IMPORT_REVERSED' } });
       expect(audit.after).toMatchObject({ kind: 'PLAN_LINES', projectId: a.projectId, counts: { planLines: 1 }, mode: 'DELETED' });
+    });
+  });
+
+  describe('FR-M2: a plan-line edit after an undo deleted the line', () => {
+    it('an edit sent after the undo answers 404 NOT_FOUND', async () => {
+      const id = await imported('PLAN_LINES', [{ itemCode: 'TIL-002', plannedQty: 12 }]);
+      const line = await ctx.owner.planLine.findFirstOrThrow({ where: { companyId: a.companyId, importJobId: id } });
+      await undo(id).expect(200);
+      const res = await request(server()).patch(`/plans/${line.id}`).set(auth(sm)).send({ plannedQty: '15' }).expect(404);
+      expect(res.body.code).toBe('NOT_FOUND');
+    });
+
+    it('an edit that read the line just before the undo deleted it answers 404 NOT_FOUND, not 500', async () => {
+      const id = await imported('PLAN_LINES', [{ itemCode: 'TIL-002', plannedQty: 12 }]);
+      const line = await ctx.owner.planLine.findFirstOrThrow({ where: { companyId: a.companyId, importJobId: id } });
+      // The interleave: the PATCH has read the line (writableLine), then the undo commits, then the PATCH writes.
+      const access = ctx.app.get(ProjectAccessService);
+      const writable = access.assertWritable.bind(access);
+      jest.spyOn(access, 'assertWritable').mockImplementationOnce(async (projectId: string) => {
+        await writable(projectId);
+        await undo(id).expect(200);
+      });
+      const res = await request(server()).patch(`/plans/${line.id}`).set(auth(sm)).send({ plannedQty: '15' }).expect(404);
+      expect(res.body.code).toBe('NOT_FOUND');
+      expect(await ctx.owner.planLine.findUnique({ where: { id: line.id } })).toBeNull();
+      expect(await ctx.owner.auditLog.count({ where: { companyId: a.companyId, action: 'PLAN_LINE_UPDATED' } })).toBe(0);
     });
   });
 
