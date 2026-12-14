@@ -114,9 +114,9 @@ describe('Postgres Row Level Security', () => {
     expect(row?.name).toBe('Site B');
   });
 
-  it('forbids the app role from writing the platform price list', async () => {
+  it('forbids the app role from writing the platform plan list', async () => {
     await expect(
-      app.$executeRaw`UPDATE plans SET "monthlyPriceKes" = 1 WHERE id = 'BASIC'`,
+      app.$executeRaw`UPDATE plans SET "maxProjects" = 1 WHERE id = 'BASIC'`,
     ).rejects.toThrow(/permission denied/i);
   });
 

@@ -87,6 +87,7 @@ interface Invoice {
   id: string;
   amountKes: number;
 }
+/** `GET /billing/plans`: the API fills the prices from the `plan_prices` row in effect (planView, D-117), never from `plans`. */
 interface Plan {
   id: string;
   maxProjects: number | null;
