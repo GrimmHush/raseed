@@ -86,7 +86,18 @@ const transactionSchema = z.object({
   // Read leniently: a list must not fail on one odd date (an unreadable one is null).
   paid_at: z.string().nullish(),
 });
-const listMetaSchema = z.object({ pageCount: z.number().int().nonnegative(), total: z.number().int().nonnegative().optional() }).passthrough();
+
+/** Whether an unparsed list entry carries one of this app's references (`rsd_…`, D-052). */
+function isOurReference(entry: unknown): boolean {
+  const ref = typeof entry === 'object' && entry !== null ? (entry as { reference?: unknown }).reference : undefined;
+  return typeof ref === 'string' && ref.startsWith('rsd_');
+}
+
+// pageCount may be missing only on a quiet day's empty first page (total 0); listTransactions refuses it anywhere else.
+const listMetaSchema = z
+  .object({ pageCount: z.number().int().nonnegative().optional(), total: z.number().int().nonnegative().optional() })
+  .passthrough()
+  .refine((m) => m.pageCount !== undefined || m.total === 0);
 /** perPage for the list call; and a stop, so a provider that keeps answering pages cannot loop the job forever. */
 const LIST_PER_PAGE = 100;
 const LIST_MAX_PAGES = 50;
@@ -223,7 +234,9 @@ export class PaystackPaymentProvider implements PaymentProvider {
    * unreadable `meta` (without pageCount there is no telling whether more pages follow), and an empty page before the
    * last (Task 8 fix round 1: only page 1 with `meta.total` 0, or a page at or past `pageCount`, ends the list empty).
    * One entry that does not parse (a reference over 100 characters, say) is skipped and counted in a warning, not a 503:
-   * a single odd transaction of another integration must not fail every daily run. An entry this app wrote always parses.
+   * a single odd transaction of another integration must not fail every daily run. An entry whose reference starts
+   * `rsd_` (this app's, D-052) that does not parse is a 503 instead (T8 minor): skipping it could hide our own payment.
+   * A quiet day's empty first page may omit `pageCount` when `total` is 0 (T8 minor; to confirm in the sandbox run).
    */
   async listTransactions(from: Date, to: Date): Promise<ProviderTransaction[]> {
     const out: ProviderTransaction[] = [];
@@ -242,13 +255,18 @@ export class PaystackPaymentProvider implements PaymentProvider {
       const meta = listMetaSchema.safeParse(envelope.meta);
       if (!meta.success) throw this.unavailable('/transaction', `list page ${page}`, 'unreadable meta');
       if (entries.data.length === 0) {
-        if (page >= meta.data.pageCount || (page === 1 && meta.data.total === 0)) return out;
-        throw this.unavailable('/transaction', `list page ${page}`, `empty page of ${meta.data.pageCount}`);
+        if ((page === 1 && meta.data.total === 0) || (meta.data.pageCount !== undefined && page >= meta.data.pageCount)) return out;
+        throw this.unavailable('/transaction', `list page ${page}`, `empty page of ${meta.data.pageCount ?? 'unknown'}`);
       }
+      // Entries with no pageCount: no telling whether more pages follow.
+      const pageCount = meta.data.pageCount;
+      if (pageCount === undefined) throw this.unavailable('/transaction', `list page ${page}`, 'unreadable meta');
       let skipped = 0;
       for (const entry of entries.data) {
         const parsed = transactionSchema.safeParse(entry);
         if (!parsed.success) {
+          // One of OUR references that does not parse cannot be skipped: it may be a payment this app started.
+          if (isOurReference(entry)) throw this.unavailable('/transaction', `list page ${page}`, 'unreadable entry with an rsd_ reference');
           skipped += 1;
           continue;
         }
@@ -263,7 +281,7 @@ export class PaystackPaymentProvider implements PaymentProvider {
         });
       }
       if (skipped > 0) this.logger.warn(`paystack list page ${page}: skipped ${skipped} unreadable entries`);
-      if (page >= meta.data.pageCount) return out;
+      if (page >= pageCount) return out;
     }
     throw this.unavailable('/transaction', 'list', `more than ${LIST_MAX_PAGES} pages`);
   }

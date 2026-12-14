@@ -400,6 +400,24 @@ describe('PaystackPaymentProvider.listTransactions (M15, C14, D-123)', () => {
     expect(warn).toHaveBeenCalledWith('paystack list page 1: skipped 3 unreadable entries');
   });
 
+  it('an unreadable entry with one of OUR references (rsd_) is PAYMENT_PROVIDER_UNAVAILABLE, not skipped (T8 minor)', async () => {
+    const good = { status: 'success', reference: 'rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_1', amount: 450_000 };
+    // Ours, but the amount is not a number: skipping it would hide a payment this app started.
+    const oursBroken = { status: 'success', reference: 'rsd_0f8b5c2e6a4d4c1e9b7a3d2c1b0a9f8e_2', amount: 'lots' };
+    const http = fakeFetch(200, { status: true, data: [good, oursBroken], meta: { total: 2, page: 1, pageCount: 1 } });
+    expect(await codeOf(() => new PaystackPaymentProvider(SECRET, { fetch: http.fn }).listTransactions(from, to))).toBe(ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE);
+  });
+
+  it('an empty first page with total 0 and no pageCount is an empty list; a non-empty one without pageCount is not (T8 minor)', async () => {
+    const quiet = fakeFetch(200, { status: true, data: [], meta: { total: 0, page: 1 } });
+    expect(await new PaystackPaymentProvider(SECRET, { fetch: quiet.fn }).listTransactions(from, to)).toEqual([]);
+    expect(quiet.calls).toHaveLength(1);
+    const notQuiet = fakeFetch(200, { status: true, data: [], meta: { total: 3, page: 1 } });
+    expect(await codeOf(() => new PaystackPaymentProvider(SECRET, { fetch: notQuiet.fn }).listTransactions(from, to))).toBe(ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE);
+    const entries = fakeFetch(200, { status: true, data: [{ status: 'success', reference: 'r', amount: 100 }], meta: { total: 0 } });
+    expect(await codeOf(() => new PaystackPaymentProvider(SECRET, { fetch: entries.fn }).listTransactions(from, to))).toBe(ERROR_CODES.PAYMENT_PROVIDER_UNAVAILABLE);
+  });
+
   it('stops after 50 pages with PAYMENT_PROVIDER_UNAVAILABLE rather than loop', async () => {
     const endless: PaystackFetch = async () =>
       new Response(JSON.stringify({ status: true, data: [{ status: 'success', reference: 'r', amount: 100 }], meta: { pageCount: 1_000 } }), { status: 200 });

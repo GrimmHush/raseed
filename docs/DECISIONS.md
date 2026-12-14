@@ -578,8 +578,11 @@ did not apply (UNAPPLIED, refunded by hand, M6-b) stayed invisible unless someon
   `^[A-Za-z0-9._=-]{1,100}$`, else as `<invalid len=N>` (`loggableReference`). Informational lines are
   `paystack info company=… …` at info level.
 - **The list (fix round 1).** One list entry that does not parse (a reference over 100 characters, say) is skipped and
-  counted in a warning rather than failing the page; an unreadable page or `meta`, and an empty page before
-  `meta.pageCount` (only page 1 with `meta.total` 0, or a page at or past `pageCount`, ends the list empty), stay 503. Sent from `afterCommit`. The caps are shared with the ledger job
+  counted in a warning rather than failing the page, unless its reference starts `rsd_` (this app's own: then 503, so
+  our payment is never skipped; final review, T8 minor); an unreadable page or `meta`, and an empty page before
+  `meta.pageCount` (only page 1 with `meta.total` 0, or a page at or past `pageCount`, ends the list empty), stay 503.
+  `pageCount` may be absent only on that empty first page with `total` 0 (if Paystack omits it on a quiet day, the
+  daily run must not fail; to confirm in the sandbox run). Sent from `afterCommit`. The caps are shared with the ledger job
   (`jobs/finding-summary.ts:summarizeFindings`; `summarizeMismatches` now delegates to it, unchanged output).
 - **Fake provider.** `FakePaymentProvider.listTransactions` lists the paid webhooks the process parsed (process memory,
   like its method map), so a development run does not read every fake payment as RECORDED_NOT_PAID.
