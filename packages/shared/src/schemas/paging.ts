@@ -12,8 +12,11 @@ export const PAGE_LIMIT_DEFAULT = 50;
  * Not strict: these routes ignored unknown query keys before paging existed and still do.
  */
 export const pageQuerySchema = z.object({
-  /** Opaque; the service decodes and validates it (a malformed one is 422 VALIDATION_FAILED on `cursor`). */
-  cursor: z.string().min(1).max(200).optional(),
+  /**
+   * Opaque; the service decodes and validates it (a malformed one is 422 VALIDATION_FAILED on `cursor`). Room for an
+   * asset page's `(name, id)` key: a 120-character name, JSON-escaped and base64url-encoded, stays under 2048.
+   */
+  cursor: z.string().min(1).max(2048).optional(),
   limit: z.coerce.number().int().min(1).max(PAGE_LIMIT_MAX).optional(),
 });
 export type PageQuery = z.infer<typeof pageQuerySchema>;

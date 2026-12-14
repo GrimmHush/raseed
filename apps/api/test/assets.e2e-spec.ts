@@ -403,58 +403,77 @@ describe('assets', () => {
   });
 
   describe('opt-in pages (M15 Task 13, C12, D-129)', () => {
-    /** 120 assets sharing one createdAt, so only the id tie-break orders them; names deliberately not in id order. */
+    /** Assets made with the admin client. Each name is used three times, so the id tie-break orders within a name. */
     const seed = async (cid: string, n: number, prefix: string) => {
-      const at = new Date('2026-11-01T08:00:00.000Z');
       const data = Array.from({ length: n }, (_, i) => ({
         id: randomUUID() as string,
         companyId: cid,
-        name: `${prefix} ${String(n - i).padStart(3, '0')}`,
+        name: `${prefix} ${String(i % Math.ceil(n / 3)).padStart(3, '0')}`,
         unitPrice: '10',
         totalQty: 1,
-        createdAt: at,
       }));
       await ctx.owner.asset.createMany({ data });
       return data.map((a) => a.id);
     };
-
-    it('pages through 120 assets in 3 pages with no gap or repeat, newest first, and never another company\'s', async () => {
-      const ids = await seed(companyId, 120, 'Asset');
-      const other = await makeTenant(app, ctx, 'asset-pages');
-      const foreign = await seed(other.companyId, 5, 'Foreign');
-
+    const pageAll = async (token: string, limit: number) => {
       const seen: string[] = [];
       const sizes: number[] = [];
       let cursor: string | null = null;
       do {
-        const path: string = `/assets?limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
-        const page = assetPageSchema.parse((await get(path, sm.token).expect(200)).body);
+        const path: string = `/assets?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+        const page = assetPageSchema.parse((await get(path, token).expect(200)).body);
         sizes.push(page.assets.length);
         seen.push(...page.assets.map((a) => a.id));
         cursor = page.nextCursor;
       } while (cursor !== null);
+      return { seen, sizes };
+    };
 
+    it('pages through 120 assets in 3 pages with no gap or repeat, in the unpaged order, and never another company\'s', async () => {
+      const ids = await seed(companyId, 120, 'Asset');
+      const other = await makeTenant(app, ctx, 'asset-pages');
+      const foreign = await seed(other.companyId, 5, 'Foreign');
+
+      const { seen, sizes } = await pageAll(sm.token, 50);
       expect(sizes).toEqual([50, 50, 20]);
       expect(new Set(seen).size).toBe(120);
       expect([...seen].sort()).toEqual([...ids].sort());
       expect(seen.filter((id) => foreign.includes(id))).toEqual([]);
-      // One createdAt: the order is the id tie-break, descending.
-      expect(seen).toEqual([...ids].sort().reverse());
+      // Fix round 1 (I2): (name, id) ascending, the same order as the unpaged list, so the screen stays A to Z.
+      const all = assetListSchema.parse((await get('/assets', sm.token).expect(200)).body);
+      expect(seen).toEqual(all.map((a) => a.id));
+      const names = new Map(all.map((a) => [a.id, a.name]));
+      for (let i = 1; i < seen.length; i += 1) {
+        if (names.get(seen[i - 1]!) === names.get(seen[i]!)) expect(seen[i - 1]! < seen[i]!).toBe(true);
+      }
     });
 
-    it('newer assets come first, and a cursor alone pages at 50', async () => {
-      const older = await seed(companyId, 60, 'Old');
-      const newer = (await makeAsset({ name: 'Brand new' })) as { id: string };
-      const first = assetPageSchema.parse((await get('/assets?limit=1', sm.token).expect(200)).body);
-      expect(first.assets.map((a) => a.id)).toEqual([newer.id]);
-      const rest = assetPageSchema.parse((await get(`/assets?cursor=${encodeURIComponent(first.nextCursor!)}`, sm.token).expect(200)).body);
+    it('a cursor alone pages at 50; a page boundary inside a long Arabic name holds', async () => {
+      await seed(companyId, 60, 'Asset');
+      const long = 'ب'.repeat(120);
+      const first = (await makeAsset({ name: long })) as { id: string };
+      const second = (await makeAsset({ name: long })) as { id: string };
+      const one = assetPageSchema.parse((await get('/assets?limit=1', sm.token).expect(200)).body);
+      const rest = assetPageSchema.parse((await get(`/assets?cursor=${encodeURIComponent(one.nextCursor!)}`, sm.token).expect(200)).body);
       expect(rest.assets).toHaveLength(50);
-      expect(rest.assets.every((a) => older.includes(a.id))).toBe(true);
       expect(rest.nextCursor).not.toBeNull();
+      // Arabic sorts after the Latin names: the last two, split across pages of one.
+      const { seen } = await pageAll(sm.token, 1);
+      expect(seen.slice(-2).sort()).toEqual([first.id, second.id].sort());
+      expect(seen).toHaveLength(62);
     });
 
     it('limit 101 is 422', async () => {
-      for (const query of ['limit=101', 'limit=0', 'limit=abc', 'cursor=not-a-cursor', `cursor=${Buffer.from('["x","y"]').toString('base64url')}`]) {
+      const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+      const forged = [
+        b64(['x', 'y']),
+        // Fix round 1 (I1): well formed, but values the database would refuse with a 500.
+        b64([3_000_000_000]),
+        b64(['a\u0000b', randomUUID()]),
+        b64(['\ud800', randomUUID()]),
+        b64(['x'.repeat(121), randomUUID()]),
+      ];
+      for (const query of ['limit=101', 'limit=0', 'limit=abc', 'cursor=not-a-cursor', ...forged.map((c) => `cursor=${c}`)]) {
         const res = await get(`/assets?${query}`, sm.token).expect(422);
         expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
       }
@@ -471,12 +490,19 @@ describe('assets', () => {
     it('a scoped STOREKEEPER\'s pages hold only their project\'s assets, with the scoped figures', async () => {
       const held = await makeAsset({ name: 'Held' });
       await assign(held.id, { qty: 1 }).expect(201);
+      // Fix round 1 (M8): assigned, but only to another project of the same company.
+      const elsewhere = await makeAsset({ name: 'Elsewhere' });
+      const projectB = (await ctx.owner.project.create({ data: { companyId, name: 'Site B' } })).id;
+      await assign(elsewhere.id, { qty: 1, projectId: projectB }).expect(201);
       await seed(companyId, 3, 'Unheld');
       const page = assetPageSchema.parse((await get('/assets?limit=10', sk.token).expect(200)).body);
       expect(page).toEqual({
         assets: [{ id: held.id, name: 'Held', category: null, unitPrice: '250.5', totalQty: 5, outstandingQty: 1, lostQty: 0, availableQty: null, value: null, active: true }],
         nextCursor: null,
       });
+      // The stores manager's page does hold it.
+      const full = assetPageSchema.parse((await get('/assets?limit=10', sm.token).expect(200)).body);
+      expect(full.assets.map((a) => a.id)).toContain(elsewhere.id);
     });
   });
 });

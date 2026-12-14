@@ -1,6 +1,6 @@
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
-import { ERROR_CODES, formatMoney, formatQty, itemCardResponseSchema, type RoleValue } from '@raseed/shared';
+import { ERROR_CODES, formatMoney, formatQty, itemCardResponseSchema, stockBalanceLookupSchema, type RoleValue } from '@raseed/shared';
 import { ReportLimits } from '../src/reports/report-limits';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { readPdfText } from './helpers/pdf-text';
@@ -283,7 +283,8 @@ describe('GET /items/:itemId/card and /stock/balance', () => {
       expect(before.pricePendingCount).toBe(1);
       expect(before.balance).toMatchObject({ qty: '150', provisional: true });
       expect(before.rows[1]).toMatchObject({ pricePending: true });
-      expect((await balance(`&projectId=${projectId}`).expect(200)).body.provisional).toBe(true);
+      // Fix round 1 (M9): GET /stock/balance has its own strict schema, with the in-transit quantity.
+      expect(stockBalanceLookupSchema.parse((await balance(`&projectId=${projectId}`).expect(200)).body).provisional).toBe(true);
 
       await http().patch(`/movements/${pending.id}/price`).set('authorization', `Bearer ${accToken}`).send({ unitPrice: '900' }).expect(200);
 

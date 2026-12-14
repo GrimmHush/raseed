@@ -255,7 +255,10 @@ describe('platform admin (D-053)', () => {
 
       it('limit 101 is 422', async () => {
         const token = await adminToken();
-        for (const query of ['limit=101', 'limit=0', 'limit=abc', 'cursor=not-a-cursor', `cursor=${Buffer.from('["x","y"]').toString('base64url')}`]) {
+        const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+        // Fix round 1 (I1): the last two are well formed, but past what Prisma or Postgres accepts (a 500 before).
+        const forged = [b64(['x', 'y']), b64([3_000_000_000]), b64(['+275760-09-13T00:00:00.000Z', randomUUID()])];
+        for (const query of ['limit=101', 'limit=0', 'limit=abc', 'cursor=not-a-cursor', ...forged.map((c) => `cursor=${c}`)]) {
           const res = await list(token, `?${query}`).expect(422);
           expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
         }

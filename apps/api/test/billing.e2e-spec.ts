@@ -194,7 +194,10 @@ describe('billing: quotes, invoices, checkout, upgrade, downgrade, extra seats, 
       });
 
       it('limit 101 is 422', async () => {
-        for (const query of ['limit=101', 'limit=0', 'limit=abc', 'cursor=not-a-cursor', `cursor=${Buffer.from('[0]').toString('base64url')}`]) {
+        const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+        // Fix round 1 (I1): the last two are well formed, but past what the INT4 column or Postgres accepts (a 500 before).
+        const forged = [b64([0]), b64([3_000_000_000]), b64(['+275760-09-13T00:00:00.000Z', '00000000-0000-4000-8000-000000000000'])];
+        for (const query of ['limit=101', 'limit=0', 'limit=abc', 'cursor=not-a-cursor', ...forged.map((c) => `cursor=${c}`)]) {
           const res = await auth(http().get(`/billing/invoices?${query}`)).expect(422);
           expect(res.body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
         }

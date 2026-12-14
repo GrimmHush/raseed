@@ -150,20 +150,28 @@ export function Billing() {
 
   // I1: back from the card page. Once the invoices are read, open the one the reference names, polling until
   // it is PAID (then `onPaid` re-reads the summary and /me). The query is dropped so a reload does not reopen it.
+  // M15 Task 13 fix round 1 (M3): the list holds one page, so an invoice older than it is looked up among the
+  // summary's open invoices, then read on its own.
   useEffect(() => {
     if (!returnRef || !summary) return;
     const id = invoiceIdFromReference(returnRef);
-    const target = id ? invoices.find((inv) => inv.id === id) : undefined;
+    const target = id ? (invoices.find((inv) => inv.id === id) ?? summary.openInvoices.find((inv) => inv.id === id)) : undefined;
     if (target) {
       setPayTarget(target);
       setReturning(true);
+    } else if (id) {
+      // An unknown or foreign id answers 404: nothing opens, as before.
+      api.billingInvoice(id).then(
+        (found) => { setPayTarget(found); setReturning(true); },
+        () => undefined,
+      );
     }
     setParams((current) => {
       const next = new URLSearchParams(current);
       for (const key of ['ref', 'reference', 'trxref']) next.delete(key);
       return next;
     }, { replace: true });
-  }, [returnRef, summary, invoices, setParams]);
+  }, [api, returnRef, summary, invoices, setParams]);
 
   const reloadAfterPayment = useCallback(async () => {
     await load();

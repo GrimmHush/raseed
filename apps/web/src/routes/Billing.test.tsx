@@ -590,9 +590,32 @@ describe('Billing', () => {
     });
 
     it('a reference that names no invoice of this company opens nothing', async () => {
-      open(READ_ONLY, {}, {}, [invoice()], 'MANAGEMENT', '/settings/billing?ref=rsd_ffffffffffffffffffffffffffffffff_1');
+      const mock = open(READ_ONLY, {
+        '/billing/invoices/ffffffff-ffff-ffff-ffff-ffffffffffff': reply(404, { code: 'NOT_FOUND', message: 'Not found', requestId: 'r' }),
+      }, {}, [invoice()], 'MANAGEMENT', '/settings/billing?ref=rsd_ffffffffffffffffffffffffffffffff_1');
       await screen.findByRole('table', { name: 'Plans' });
+      await waitFor(() => expect(callsTo(mock, '/billing/invoices/ffffffff-ffff-ffff-ffff-ffffffffffff')).toHaveLength(1));
       expect(screen.queryByRole('region', { name: /Pay invoice/ })).not.toBeInTheDocument();
+    });
+
+    // M15 Task 13 fix round 1 (M3): the invoices card holds one page; an older invoice is still found.
+    it('an invoice not on the loaded page is taken from the summary\'s open invoices', async () => {
+      const mock = open(READ_ONLY, {
+        '/billing/summary': reply(200, { ...summaryOf(READ_ONLY), openInvoices: [invoice()] }),
+        [`/billing/invoices/${INV}`]: reply(200, invoice()),
+      }, {}, [], 'MANAGEMENT', `/settings/billing?ref=${REF}`);
+      expect(await screen.findByRole('region', { name: 'Pay invoice INV-000007' })).toBeInTheDocument();
+      expect(screen.getByText('Confirming your payment with the provider…')).toBeInTheDocument();
+      expect(callsTo(mock, '/billing/invoices?limit=50')).toHaveLength(1);
+      // Found in the summary: not read on its own (the panel's poll comes later, every 3 s).
+      expect(callsTo(mock, `/billing/invoices/${INV}`)).toHaveLength(0);
+    });
+
+    it('an invoice on neither the page nor the summary is read on its own', async () => {
+      const mock = open(READ_ONLY, { [`/billing/invoices/${INV}`]: reply(200, invoice()) }, {}, [], 'MANAGEMENT', `/settings/billing?ref=${REF}`);
+      expect(await screen.findByRole('region', { name: 'Pay invoice INV-000007' })).toBeInTheDocument();
+      expect(screen.getByText('Confirming your payment with the provider…')).toBeInTheDocument();
+      expect(callsTo(mock, `/billing/invoices/${INV}`).length).toBeGreaterThanOrEqual(1);
     });
   });
 

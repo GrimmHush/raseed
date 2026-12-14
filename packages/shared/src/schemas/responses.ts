@@ -64,6 +64,10 @@ const balanceFigures = z.object({ qty: decimal, avgCost: decimal, value: decimal
 export const stockBalanceSchema = balanceFigures.extend({ provisional: z.boolean() }).strict();
 export type StockBalanceResponse = z.infer<typeof stockBalanceSchema>;
 
+/** `GET /stock/balance`: the cached balance behind the over-issue warning, and the quantity in transit (section 7.5). */
+export const stockBalanceLookupSchema = stockBalanceSchema.extend({ inTransitQty: decimal }).strict();
+export type StockBalanceLookupResponse = z.infer<typeof stockBalanceLookupSchema>;
+
 /** The server's verdict on what the reader may do to a card row (`actionsFor`). */
 export const cardRowActionsSchema = z.object({ void: z.boolean(), correct: z.boolean(), requestEdit: z.boolean() }).strict();
 

@@ -12,7 +12,7 @@ import {
   type ReturnAssetInput,
   type UpdateAssetInput,
 } from '@raseed/shared';
-import { AuditService, decodeCursor, encodeCursor } from '../audit/audit.service';
+import { AuditService } from '../audit/audit.service';
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessService } from '../projects/project-access.service';
@@ -71,6 +71,27 @@ function blankToNull(v: string | undefined): string | null | undefined {
   return v.trim() === '' ? null : v;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The `(name, id)` an asset page ended at, opaque to the client. */
+export function encodeAssetCursor(row: { name: string; id: string }): string {
+  return Buffer.from(JSON.stringify([row.name, row.id])).toString('base64url');
+}
+
+/** The `(name, id)` a cursor names; a malformed one is 422 VALIDATION_FAILED on `cursor`, never a 500. */
+export function decodeAssetCursor(cursor: string): { name: string; id: string } {
+  try {
+    const [name, id] = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as unknown[];
+    // A name longer than the column, holding a NUL or a lone surrogate (which Postgres text refuses), is no asset's.
+    const valid =
+      typeof name === 'string' && name.length <= 120 && !name.includes('\u0000') && Buffer.from(name, 'utf8').toString('utf8') === name;
+    if (valid && typeof id === 'string' && UUID.test(id)) return { name, id };
+  } catch {
+    // falls through to the refusal below
+  }
+  throw new DomainException(ERROR_CODES.VALIDATION_FAILED, 422, { fields: [{ path: 'cursor', code: 'custom' }] });
+}
+
 function day(d: Date | null): string | null {
   return d ? d.toISOString().slice(0, 10) : null;
 }
@@ -114,8 +135,8 @@ export class AssetsService {
    * counted from those assignments alone; `availableQty` and `value` need every project's assignments, so they are
    * not served (null) rather than served wrong.
    *
-   * With `limit` or `cursor` (M15 Task 13, D-129) it is `{ assets, nextCursor }`: one keyset page, newest first by
-   * `(createdAt DESC, id DESC)`, with the same scope and figures. With neither, the bare array by name, as before.
+   * With `limit` or `cursor` (M15 Task 13, D-129) it is `{ assets, nextCursor }`: one keyset page in the same order,
+   * `(name, id)` ascending, with the same scope and figures. With neither, the bare array, as before.
    */
   async list(query: PageQuery = {}) {
     const size = pageSize(query);
@@ -131,28 +152,26 @@ export class AssetsService {
     return assets.map((a) => this.scopedView(a, tallies.get(a.id) ?? emptyTally()));
   }
 
-  /** One page of `list`. `createdAt` is read for the cursor only; the views do not carry it. */
+  /** One page of `list`, keyed on `(name, id)` as the item list is (M15 Task 13 fix round 1). */
   private async page(size: number, cursor: string | undefined) {
     const scope = this.projects.scopeFilter();
     const scoped = scope.projectId !== undefined;
-    const after = cursor === undefined ? null : decodeCursor(cursor);
+    const after = cursor === undefined ? null : decodeAssetCursor(cursor);
     const and: Prisma.AssetWhereInput[] = [];
     if (scoped) and.push({ assignments: { some: scope } });
-    if (after) and.push({ OR: [{ createdAt: { lt: after.at } }, { createdAt: after.at, id: { lt: after.id } }] });
+    if (after) and.push({ OR: [{ name: { gt: after.name } }, { name: after.name, id: { gt: after.id } }] });
     const rows = await this.prisma.db.asset.findMany({
       where: { AND: and },
-      select: { ...ASSET_SELECT, createdAt: true },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: ASSET_SELECT,
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
       take: size + 1,
     });
     const page = rows.slice(0, size);
     const last = page[page.length - 1];
     const tallies = await this.tallies(page.map((a) => a.id), scoped ? scope : {});
     return {
-      assets: page.map(({ createdAt: _createdAt, ...a }) =>
-        scoped ? this.scopedView(a, tallies.get(a.id) ?? emptyTally()) : this.view(a, tallies.get(a.id) ?? emptyTally()),
-      ),
-      nextCursor: rows.length > page.length && last ? encodeCursor({ at: last.createdAt, id: last.id }) : null,
+      assets: page.map((a) => (scoped ? this.scopedView(a, tallies.get(a.id) ?? emptyTally()) : this.view(a, tallies.get(a.id) ?? emptyTally()))),
+      nextCursor: rows.length > page.length && last ? encodeAssetCursor(last) : null,
     };
   }
 

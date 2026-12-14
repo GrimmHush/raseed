@@ -1172,15 +1172,21 @@ export class BillingService {
 }
 
 /** The invoice number a page ended at, opaque to the client (M15 Task 13, D-129). */
-function encodeInvoiceCursor(number: number): string {
+export function encodeInvoiceCursor(number: number): string {
   return Buffer.from(JSON.stringify([number])).toString('base64url');
 }
 
-/** The number a cursor names; a malformed one is 422 VALIDATION_FAILED on `cursor`, never a 500. */
-function decodeInvoiceCursor(cursor: string): number {
+/** The largest `invoices.number` (a Postgres integer): a larger one would reach the query and fail there with a 500. */
+const INVOICE_NUMBER_MAX = 2_147_483_647;
+
+/** The number a cursor names; a malformed or out-of-range one is 422 VALIDATION_FAILED on `cursor`, never a 500. */
+export function decodeInvoiceCursor(cursor: string): number {
   try {
     const decoded = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as unknown;
-    if (Array.isArray(decoded) && decoded.length === 1 && Number.isSafeInteger(decoded[0]) && (decoded[0] as number) > 0) return decoded[0] as number;
+    if (Array.isArray(decoded) && decoded.length === 1 && Number.isSafeInteger(decoded[0])) {
+      const number = decoded[0] as number;
+      if (number > 0 && number <= INVOICE_NUMBER_MAX) return number;
+    }
   } catch {
     // falls through to the refusal below
   }

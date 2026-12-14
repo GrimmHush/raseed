@@ -61,10 +61,12 @@ import type {
   CreatedUserResponse,
   InvoicePage,
   ItemCardResponse,
+  ItemDetailResponse,
   ItemPageResponse,
   ItemResponse,
   ProjectListResponse,
   ProjectResponse,
+  StockBalanceLookupResponse,
   StockBalanceResponse,
   TransferViewResponse,
   UserChangeResponse,
@@ -182,13 +184,10 @@ export interface Category {
 export type Item = ItemResponse;
 
 /**
- * One item as GET /catalog/items/:id returns it. `hasMovements` freezes the code (section 7.1). It is
- * optional here on purpose: a missing signal leaves the code field editable and the API's
- * ITEM_CODE_IMMUTABLE refuses, because the disabled field is a courtesy and the refusal is the guarantee.
+ * One item as GET /catalog/items/:id returns it (the shared `itemDetailSchema`). `hasMovements` freezes the code
+ * (section 7.1). The disabled field is a courtesy; the API's ITEM_CODE_IMMUTABLE refusal is the guarantee.
  */
-export interface ItemDetail extends Item {
-  hasMovements?: boolean;
-}
+export type ItemDetail = ItemDetailResponse;
 
 export type ItemPage = ItemPageResponse;
 
@@ -327,8 +326,11 @@ export interface Movement {
   pricePending: boolean;
 }
 
-/** `provisional` is true while any receipt in scope still waits for a price (section 7.3). */
+/** The card's closing balance. `provisional` is true while any receipt in scope still waits for a price (section 7.3). */
 export type StockBalance = StockBalanceResponse;
+
+/** GET /stock/balance: the cached balance behind the over-issue warning, plus the quantity in transit (section 7.5). */
+export type StockBalanceLookup = StockBalanceLookupResponse;
 
 /** One item card row. `actions` is the server's verdict on what this reader may do (actionsFor); the UI decides nothing. */
 export type CardRow = CardRowResponse;
@@ -628,7 +630,7 @@ export function createApi(fetcher: Fetcher) {
      */
     setPrice: (id: string, input: SetReceiptPriceInput) => fetcher<Movement>(`/movements/${id}/price`, json('PATCH', input)),
     /** The cached balance behind the over-issue warning. Early warning only: the server decides (section 7.2). */
-    stockBalance: (itemId: string, projectId: string) => fetcher<StockBalance>(`/stock/balance${qs({ itemId, projectId })}`),
+    stockBalance: (itemId: string, projectId: string) => fetcher<StockBalanceLookup>(`/stock/balance${qs({ itemId, projectId })}`),
     /** MANAGEMENT only (D-023). */
     listAuditLogs: (params: AuditListParams = {}) => fetcher<AuditPage>(`/audit-logs${qs({ ...params })}`),
     listTransfers: (params: TransferListParams = {}) => fetcher<TransferPage>(`/transfers${qs({ ...params })}`),

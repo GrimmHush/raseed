@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { COMPANY_WIDE_ROLES, formatInt, formatMoney, PAGE_LIMIT_DEFAULT, Role, type LocaleValue, type RoleValue } from '@raseed/shared';
+import { COMPANY_WIDE_ROLES, formatInt, formatMoney, PAGE_LIMIT_DEFAULT, Role, type AssetPage, type LocaleValue, type RoleValue } from '@raseed/shared';
 import { useApi, type Asset } from '../api/queries';
 import { useAuth } from '../auth/AuthProvider';
 import { useErrorText } from '../auth/formErrors';
@@ -45,7 +45,7 @@ export function Assets() {
   const load = useCallback(async () => {
     const mine = ++latest.current;
     try {
-      const page = await api.listAssetPage({ limit: PAGE_LIMIT_DEFAULT });
+      const page = asPage(await api.listAssetPage({ limit: PAGE_LIMIT_DEFAULT }));
       if (mine !== latest.current) return;
       setAssets(page.assets);
       setCursor(page.nextCursor);
@@ -64,7 +64,7 @@ export function Assets() {
     const mine = ++latest.current;
     setLoadingMore(true);
     try {
-      const page = await api.listAssetPage({ limit: PAGE_LIMIT_DEFAULT, cursor });
+      const page = asPage(await api.listAssetPage({ limit: PAGE_LIMIT_DEFAULT, cursor }));
       if (mine !== latest.current) return;
       setAssets((current) => [...(current ?? []), ...page.assets]);
       setCursor(page.nextCursor);
@@ -155,4 +155,12 @@ export function Assets() {
       </main>
     </AppShell>
   );
+}
+
+/**
+ * M15 Task 13 fix round 1 (M6): an API from before paging ignores `limit` and answers the bare array of every asset.
+ * Read that as one last page, so a web build that reaches an older server still shows the list.
+ */
+function asPage(answer: AssetPage | Asset[]): AssetPage {
+  return Array.isArray(answer) ? { assets: answer, nextCursor: null } : answer;
 }

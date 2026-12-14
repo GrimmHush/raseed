@@ -255,6 +255,13 @@ describe('Assets', () => {
     expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
   });
 
+  // Fix round 1 (M6): an API from before paging ignores `limit` and answers the bare array.
+  it('an older API\'s bare array still lists, as one last page', async () => {
+    openList('ACCOUNTANT', { '/assets': reply(200, [asset(), asset({ id: 'x2', name: 'Drill' })]) });
+    expect(await screen.findAllByTestId('asset-row')).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+  });
+
   // O4 (D-107): a project-scoped reader gets no available or value; nothing is drawn in their place, not even 0.
   it('a storekeeper\'s list says it is their project, and has no available or value column', async () => {
     openList('STOREKEEPER', { '/assets': reply(200, page([asset({ outstandingQty: 2, lostQty: 0, availableQty: null, value: null })])) });

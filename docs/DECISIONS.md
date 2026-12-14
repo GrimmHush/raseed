@@ -27,14 +27,20 @@ they are today, so paging could not change them (A2).
   is a plain string, so a newer API's type does not fail an older client's parse. Each schema `.parse`s its endpoint's
   body in the existing e2e (catalog, item-card, projects, users, transfers), under each role whose body differs.
 - **The web's response types are `z.infer` of them** (`Item`, `Project`, `User`, `CardRow`, `ItemCard`,
-  `TransferView`, `Asset` and the rest), and the create bodies are `SchemaInput<typeof create…Schema>`, a re-export
+  `TransferView`, `Asset`, `ItemDetail` and the rest; `GET /stock/balance` has its own `stockBalanceLookupSchema`, the
+  card balance plus `inTransitQty`), and the create bodies are `SchemaInput<typeof create…Schema>`, a re-export
   of `z.input` so the web needs no zod dependency of its own. The offline cache's placeholder item and project carry
   `version: 0`: no entry screen saves them, and a save that sent it would be refused STALE_WRITE, never applied.
 - **Opt-in paging** (`pageQuerySchema`): `limit` 1 to 100 and an opaque `cursor`, both optional with no default.
   When either is sent, the answer is `{ <list key>, nextCursor }` (default size 50 when only `cursor` is sent, and
   `nextCursor` null on the last page). When neither is sent, the answer is today's, byte for byte: the same body, no
-  `nextCursor` key, the same order. `limit` 101, 0 or not a number is 422 VALIDATION_FAILED from the pipe. A malformed
-  or forged cursor is 422 VALIDATION_FAILED on `cursor` from the decoder, never a 500, and no new error code is added.
+  `nextCursor` key, the same order. Each list pages in its unpaged order. `limit` 101, 0 or not a number is 422
+  VALIDATION_FAILED from the pipe. A malformed or forged cursor is 422 VALIDATION_FAILED on `cursor` from the decoder,
+  never a 500, and no new error code is added. The decoders bound what reaches the query (fix round 1): an `(at, id)`
+  instant must be its own ISO form in years 2000 to 9999 (a year such as +275760 parses in JavaScript but not in
+  Prisma or Postgres); an invoice number must be at most 2,147,483,647 (the INT4 column); an asset name must be at
+  most 120 characters with no NUL or lone surrogate. The cursor itself may be up to 2,048 characters, room for a
+  120-character Arabic name.
   The query is not strict: these routes ignored unknown keys before and still do.
   - **Companies:** `{ companies, nextCursor }` in today's order, `(createdAt DESC, id ASC)`, keyed on `(createdAt,
     id)`. Still cross-tenant call 4 of 24 (`PlatformDirectoryService.listCompanies` gains a `page` option; no new call
@@ -42,21 +48,22 @@ they are today, so paging could not change them (A2).
   - **Invoices:** `{ invoices, nextCursor }` in today's order, `number DESC`, keyed on the company-scoped unique
     `number` (index `(companyId, number)` already exists). Inside the request's tenant transaction, so RLS scopes it.
   - **Assets:** today's unpaged answer is a bare array with no key, so the paged answer names it: `{ assets,
-    nextCursor }`. A page is **newest first**, `(createdAt DESC, id DESC)`, while the unpaged array stays sorted by
-    name. The scope is the same as the unpaged list's (O4, D-107): a STOREKEEPER or ACCOUNTANT pages through their
-    project's assets with the scoped figures. Inside RLS. `register()` (the ASSETS report) stays unpaged.
+    nextCursor }`. A page is in the unpaged order, `(name, id)` ascending, keyed on `(name, id)` as the item list is,
+    so the screen stays A to Z (controller ruling, fix round 1: newest first was meant for platform companies only).
+    The scope is the same as the unpaged list's (O4, D-107): a STOREKEEPER or ACCOUNTANT pages through their project's
+    assets with the scoped figures. Inside RLS. `register()` (the ASSETS report) stays unpaged. The web reads a bare
+    array (an API from before paging) as one last page.
 - **The web lists send `limit=50`** and show "Load more" (en and ar): the platform Companies screen, Assets and the
   Billing invoices card.
 
 **Consequences.**
 - A key the API adds, drops or renames on these resources now fails an e2e parse rather than a screen.
-- The Assets screen lists newest first instead of A to Z, because it reads pages. The unpaged API answer is unchanged.
-- Billing's return-from-provider step looks for the returned invoice among the invoices loaded, which are now the 50
-  newest. The invoice just paid is almost always among them; if a company pays one older than its 50 newest, the
-  screen does not reopen the pay panel on return (the payment itself is unaffected, and the summary still updates).
-- No migration. `assets` and `companies` have no index on `createdAt`, so a page sorts the company's assets (or every
-  company) in memory. This is cheap at today's sizes; if either grows large, add `(companyId, createdAt, id)` on assets
-  and `(createdAt, id)` on companies.
+- Billing's return-from-provider step looks for the returned invoice among the invoices loaded (now the 50 newest),
+  then among the summary's open invoices, then reads it on its own (`GET /billing/invoices/:id`), so an older invoice
+  still reopens the pay panel.
+- No migration. `assets` has no index for its page order and `companies` none on `createdAt`, so a page sorts the
+  company's assets (or every company) in memory. This is cheap at today's sizes; if either grows large, add
+  `(companyId, name, id)` on assets and `(createdAt, id)` on companies. Invoices use the existing `(companyId, number)`.
 - The web test stub (`stubApi`) now falls back to matching a path without its query, so a stub keyed `/assets`
   answers `/assets?limit=50`. `callsTo` still matches exactly; `callsToPath` ignores the query.
 
