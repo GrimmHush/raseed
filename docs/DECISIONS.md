@@ -975,8 +975,9 @@ instead of the prices of the period they prorate.
   rows), never merely its plan predecessor row (fix round 1). So 10,000 → 12,000 (notice never sent) → 11,000 is a rise
   of 1,000 for a company still on 10,000 and needs its own notice; and a lower row dated before an earlier rise has
   slid in cannot reach the company before that rise does. A decrease applies at its `effectiveFrom`. A rise applies at
-  its `effectiveFrom` to a company created at or after the row was written; to a company that already existed it
-  applies only once that company's `PRICE_CHANGE` notice (`billing_notices`, Task 9) has a `sentAt`, and then from
+  its `effectiveFrom` to a company created at or after that `effectiveFrom` (FR-I1, final review: keyed on
+  `effectiveFrom`, not on when the row was written, since no plan list shows a row before it takes effect, so a company
+  that signed up in between saw the old price); to a company created before it the rise applies only once that company's `PRICE_CHANGE` notice (`billing_notices`, Task 9) has a `sentAt`, and then from
   `max(effectiveFrom, sentAt + 30 days)` (`companyEffectiveFrom`). It is `sentAt`, not the reservation, that counts, so
   a failed or late sweep slides the date and can never shorten the notice. A notice with zero recipients counts as
   sent (P-g, owner to confirm). The CLI refuses a rise dated less than 30 days ahead (Task 2). The date a row reached

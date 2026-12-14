@@ -97,11 +97,18 @@ describe('PlanPricesService (M15, D-117)', () => {
     expect(prices.priceId).toBe('basic-0');
   });
 
-  it('a company that signed up after the rise was written pays it from its effectiveFrom', async () => {
+  it('a company that signed up once the rise took effect pays it from its effectiveFrom', async () => {
+    const service = new PlanPricesService({} as PrismaService);
+    const db = fakeDb([], at('2027-01-15T00:00:00.000Z'));
+    const prices = await inTenant(db, () => service.priceAt('BASIC', 'ANNUAL', at('2027-01-15T00:00:00.000Z')));
+    expect(prices).toMatchObject({ priceId: 'basic-rise', effectiveForCompanyFrom: at('2027-01-15T00:00:00.000Z') });
+  });
+
+  it('FR-I1: a company that signed up after the rise was written but before it took effect keeps the old price until noticed', async () => {
     const service = new PlanPricesService({} as PrismaService);
     const db = fakeDb([], at('2026-12-05T00:00:00.000Z'));
     const prices = await inTenant(db, () => service.priceAt('BASIC', 'ANNUAL', at('2027-01-15T00:00:00.000Z')));
-    expect(prices).toMatchObject({ priceId: 'basic-rise', effectiveForCompanyFrom: at('2027-01-15T00:00:00.000Z') });
+    expect(prices.priceId).toBe('basic-0');
   });
 
   it('an unknown plan is NOT_FOUND', async () => {

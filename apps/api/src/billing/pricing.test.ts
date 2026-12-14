@@ -195,11 +195,22 @@ describe('effective-dated prices (M15, O5, A4, D-117)', () => {
     expect(resolvePrice([baseline, mixed], at('2030-01-01T00:00:00.000Z'), existing, none).id).toBe('base');
   });
 
-  it('a company created after the row is priced at effectiveFrom', () => {
-    const later = { createdAt: new Date('2026-12-02T00:00:00.000Z') };
+  it('a company created at or after the rise took effect is priced at effectiveFrom (it signed up on the new price)', () => {
+    const later = { createdAt: new Date('2027-01-15T00:00:00.000Z') };
     expect(resolvePrice([baseline, rise], at('2027-01-14T23:59:59.999Z'), later, none).id).toBe('base');
     expect(resolvePrice([baseline, rise], at('2027-01-15T00:00:00.000Z'), later, none).id).toBe('rise');
     expect(companyEffectiveFrom(rise, baseline, later, null)).toEqual(rise.effectiveFrom);
+  });
+
+  it('FR-I1: a company created after the rise was scheduled but before it took effect saw the old price: it needs the notice and gets its own 30-day slide', () => {
+    // Created 1 ms before effectiveFrom, long after the row was written (2026-12-01).
+    const cohort = { createdAt: new Date('2027-01-14T23:59:59.999Z') };
+    expect(resolvePrice([baseline, rise], at('2030-01-01T00:00:00.000Z'), cohort, none).id).toBe('base');
+    expect(companyEffectiveFrom(rise, baseline, cohort, null)).toBeNull();
+    const sent = new Map([['rise', at('2027-01-20T00:00:00.000Z')]]);
+    expect(resolvePrice([baseline, rise], at('2027-02-18T23:59:59.999Z'), cohort, sent).id).toBe('base');
+    expect(resolvePrice([baseline, rise], at('2027-02-19T00:00:00.000Z'), cohort, sent).id).toBe('rise');
+    expect(companyEffectiveFrom(rise, baseline, cohort, at('2027-01-20T00:00:00.000Z'))).toEqual(at('2027-02-19T00:00:00.000Z'));
   });
 
   it('a decrease applies at effectiveFrom', () => {

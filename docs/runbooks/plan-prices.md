@@ -33,8 +33,9 @@ second row for the same plan and date.
 
 The CLI checks only the date. The notice itself is enforced when prices are read: an existing company pays a rise from
 `max(from, the day its price-change email was sent + 30 days)`, and never before that email has been sent, so a failed
-email run slides the date and never shortens the notice (D-117, A4). A company created after the row was written signs
-up at the new price. The platform role cannot see notices, so the CLI cannot judge them.
+email run slides the date and never shortens the notice (D-117, A4). A company created on or after the row's date signs
+up at the new price; one that signed up between your command and that date saw the old price, so it gets the email and
+its own 30 days too (FR-I1). The platform role cannot see notices, so the CLI cannot judge them.
 
 ### One pending row per plan
 

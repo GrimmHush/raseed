@@ -156,8 +156,9 @@ export function raisesPrice(row: PlanPrices, predecessor: PlanPrices | null): bo
 /**
  * When `row` starts to apply to `company` (O4, O5, A4), or null while it does not apply yet:
  * - the plan's first row, a decrease, or a row that changes nothing upwards: at its `effectiveFrom`;
- * - a rise, for a company created at or after the row was written (it signed up on the new list): at `effectiveFrom`;
- * - a rise, for a company that existed before the row: only once its PRICE_CHANGE notice was SENT, and then from
+ * - a rise, for a company created at or after the row's `effectiveFrom` (it signed up on the new price): at
+ *   `effectiveFrom`;
+ * - a rise, for a company created before the row's `effectiveFrom`: only once its PRICE_CHANGE notice was SENT, and then from
  *   `max(effectiveFrom, sentAt + 30 days)`. A notice that was never sent (a failed sweep) never shortens the
  *   notice; the date slides instead.
  * `predecessor` is the row the company would pay without this one (`resolvePriceDetailed` passes it), so a lower row
@@ -170,7 +171,9 @@ export function companyEffectiveFrom(
   sentAt: Date | null,
 ): Date | null {
   if (!raisesPrice(row, predecessor)) return new Date(row.effectiveFrom.getTime());
-  if (company.createdAt.getTime() >= row.createdAt.getTime()) return new Date(row.effectiveFrom.getTime());
+  // FR-I1: keyed on effectiveFrom, not on when the row was written. A company that signed up while a rise was only
+  // scheduled saw the old price everywhere (no plan list shows a row before its effectiveFrom), so it is told too.
+  if (company.createdAt.getTime() >= row.effectiveFrom.getTime()) return new Date(row.effectiveFrom.getTime());
   if (sentAt === null) return null;
   return new Date(Math.max(row.effectiveFrom.getTime(), sentAt.getTime() + PRICE_NOTICE_MS));
 }

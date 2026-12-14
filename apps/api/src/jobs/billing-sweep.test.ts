@@ -104,9 +104,21 @@ describe('priceRowsToNotice', () => {
     expect(ids(priceRowsToNotice([BASE, up, back], company, sent, NOW))).toEqual([]);
   });
 
-  it('a row already noticed, or written before the company existed, needs none', () => {
+  it('a row already noticed needs none', () => {
     const up = row('up', at(40 * DAY_MS), 12_000);
     expect(ids(priceRowsToNotice([BASE, up], company, new Map([['up', at(-DAY_MS)]]), NOW))).toEqual([]);
+  });
+
+  it('FR-I1: a company created after the rise was written but before it takes effect is noticed (it saw the old price)', () => {
+    const up = row('up', at(40 * DAY_MS), 12_000);
+    expect(up.createdAt.getTime()).toBeLessThan(NOW.getTime());
+    expect(ids(priceRowsToNotice([BASE, up], { createdAt: at(-1) }, new Map(), NOW))).toEqual(['up']);
+    expect(ids(priceRowsToNotice([BASE, up], { createdAt: at(40 * DAY_MS - 1) }, new Map(), NOW))).toEqual(['up']);
+  });
+
+  it('a company created at or after the rise took effect needs no notice: it signed up on the new price', () => {
+    const up = row('up', at(-DAY_MS), 12_000);
+    expect(ids(priceRowsToNotice([BASE, up], { createdAt: at(-DAY_MS) }, new Map(), NOW))).toEqual([]);
     expect(ids(priceRowsToNotice([BASE, up], { createdAt: at(-1) }, new Map(), NOW))).toEqual([]);
   });
 

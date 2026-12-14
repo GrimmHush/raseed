@@ -66,8 +66,9 @@ export function dueReminders(sub: Pick<CurrentSubscription, 'status' | 'trialEnd
  * O4/A4: the price rows of the company's plan that need a PRICE_CHANGE notice now. Pure. A row needs one when it would
  * RAISE this company's price and has not reached it: judged, as `resolvePriceDetailed` does, against what the company
  * would pay at the row's date WITHOUT it (the older rows, with the notices actually sent), never against the plan's
- * previous row, so a 10k → 12k (unsent) → 11k list notices the 11k row too. Only for a company created before the row
- * (a later one signed up on the new list), with no sent notice for it, and not superseded: a row is skipped when a later
+ * previous row, so a 10k → 12k (unsent) → 11k list notices the 11k row too. Only for a company created before the
+ * row's `effectiveFrom` (a later one signed up on the new price; FR-I1: one that signed up while the rise was only
+ * scheduled saw the old price, so it is noticed and gets its own 30-day slide), with no sent notice for it, and not superseded: a row is skipped when a later
  * row takes effect no later than the earliest the notice could let it reach the company (`max(effectiveFrom, now + 30
  * d)`), since it would never price a charge (fix round 1). The rows are every row with
  * `effectiveFrom > now`, plus the plan's current row when only a missing notice keeps it from the company (a sweep that
@@ -92,7 +93,7 @@ export function priceRowsToNotice(
     // announce a price the company never pays, beside the later row's own notice.
     const earliest = Math.max(row.effectiveFrom.getTime(), now.getTime() + PRICE_NOTICE_MS);
     if (sorted.slice(i + 1).some((later) => later.effectiveFrom.getTime() <= earliest)) return;
-    if (sent.has(row.id) || company.createdAt.getTime() >= row.createdAt.getTime()) return;
+    if (sent.has(row.id) || company.createdAt.getTime() >= row.effectiveFrom.getTime()) return;
     const at = future ? row.effectiveFrom : now;
     const predecessor = resolvePriceDetailed(sorted.slice(0, i), at, company, sent)?.row ?? null;
     if (raisesPrice(row, predecessor)) out.push(row);
