@@ -222,6 +222,17 @@ with the secret key to `api.paystack.co`, 10 s timeout each.
   it never changes a price or an invoice. Tests: `apps/api/test/platform-admin.e2e-spec.ts` "the platform admin sets and
   clears country, audited", "refuses a bad body (422) and an unknown company (404), writing nothing; a tenant token is
   401"; `payments.e2e-spec.ts` "a non-KE company's MPESA pay is PAYMENT_METHOD_UNAVAILABLE; null country is accepted".
+- **Resolving an unapplied payment (M16, M15 ruling 36).** `PlatformController.resolvePayment`
+  (`POST /platform/payments/:id/resolve`) is in the platform realm only (a tenant token is 401) and takes a zod body
+  (`platformResolvePaymentSchema`: a note of 1 to 500 characters). It writes no tenant row: payments stay insert-only.
+  The payment's company is found by id across tenants (`PlatformDirectoryService.findPaymentCompany`, cross-tenant
+  call 25: the company id only); its `PAYMENT_UNAPPLIED` row is read under RLS in that company's transaction, under a
+  transaction-scoped advisory lock on the payment (class 4047), so two resolves give one 200 and one 409
+  `PAYMENT_ALREADY_RESOLVED`. The marker is a `PAYMENT_UNAPPLIED_RESOLVED` platform audit row (`{ paymentId,
+  invoiceId, note }`, append-only), written under that lock and not best-effort (a failed write fails the request). The
+  console and the Paystack reconciliation read it (cross-tenant call 26, one company's markers). Tests:
+  `apps/api/test/platform-admin.e2e-spec.ts` "resolving an unapplied payment", `jobs.e2e-spec.ts` "a resolved unapplied
+  payment".
 - Tests: `apps/api/test/payments.e2e-spec.ts` (signature over exact bytes, replay, two event ids, unknown reference, bad
   signature, A1 crash-and-retry, the deadlock race), `apps/api/test/payments-paystack.e2e-spec.ts`,
   `billing/providers/paystack.provider.test.ts`.
@@ -585,7 +596,7 @@ from the API (the cron never holds the key).
 - **Tenancy.** Each company runs in its own `runInTenant(systemTenantContext(companyId, requestId))` (60 s
   transaction, `JOB_COMPANY_TIMEOUT_MS`), as `raseed_app` under RLS, the webhook's pattern (section 3). The only
   cross-tenant read is the company id list, `platform/platform-directory.service.ts:listCompanyIdsAfter` (cross-tenant
-  call 23 of 24: ids only, keyset by id; call 24 is the Paystack job's reference owners, below). `JOBS_SKIP_COMPANY_IDS` passes over the synthetic tenant (P-c).
+  call 23 of 27: ids only, keyset by id; call 24 is the Paystack job's reference owners, below). `JOBS_SKIP_COMPANY_IDS` passes over the synthetic tenant (P-c).
 - **Alert, never fix (C7).** `jobs/ledger-reconcile.ts:LedgerReconcileJob` reads through `ValuationService.readLedgers`
   and the pure `replay`, never `recompute`; a mismatch is a log line naming company, project, item and field plus a
   `LedgerMismatchError` Sentry event per company per run (ids and counts only; at most 200 log lines), sent after the
@@ -605,9 +616,11 @@ from the API (the cron never holds the key).
   provider outage makes the job call 503 and the cron pings /fail"; `scripts/ops-job-test.sh` step 8
   `jobs-paystackdown`). The comparison only alerts; it never pays, voids or writes (the e2e snapshots both companies,
   `payment_events` and `platform_audit_logs`). Which company a reference belongs to is read under RLS in that company's
-  transaction; the one cross-tenant read is `PlatformDirectoryService.findAttemptOwners` (cross-tenant call 24 of 24:
+  transaction; the cross-tenant reads are `PlatformDirectoryService.findAttemptOwners` (cross-tenant call 24 of 27:
   reference to company id, nothing else), used only to tell references no company owns (`UNKNOWN_REFERENCE`, reported
-  with no company). Log lines and the one Sentry event per company carry ids, references and kinds, never an amount.
+  with no company), and `listUnappliedResolutions` (call 26: the company's own `PAYMENT_UNAPPLIED_RESOLVED` markers in
+  `platform_audit_logs`, which `raseed_app` cannot read), so a resolved unapplied payment is neither counted nor listed
+  (M16, M15 ruling 36). Log lines and the one Sentry event per company carry ids, references and kinds, never an amount.
 - **The billing sweep sends only what O6 allows (Task 9, D-125).** `jobs/billing-sweep.ts:BillingSweepJob` reserves
   each email in `billing_notices` (`BillingNoticesService.reserve`: `INSERT … ON CONFLICT DO NOTHING RETURNING id` in
   the company's transaction, RLS) before it is sent, so any number of calls or concurrent runs send a reminder once:

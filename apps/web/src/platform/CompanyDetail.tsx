@@ -10,11 +10,13 @@ import {
   formatInt,
   platformCompanyCountrySchema,
   platformManualPaymentSchema,
+  platformResolvePaymentSchema,
   platformSetupFeeSchema,
   type Invoice,
   type LocaleValue,
   type PlatformCompanyDetail,
   type PlatformCompanyRow,
+  type PlatformPayment,
   type PlatformPaymentResult,
 } from '@raseed/shared';
 import type { DownloadedFile } from '../api/client';
@@ -24,6 +26,7 @@ import { saveFile } from '../components/useDownload';
 import { westernDigits } from '../components/westernDigits';
 import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
+import { Dialog } from '../components/ui/Dialog';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { SelectField } from '../components/ui/SelectField';
@@ -375,6 +378,89 @@ function CountryBox({ company, onDone }: { company: PlatformCompanyRow; onDone: 
   );
 }
 
+/**
+ * M16 (M15 ruling 36): an unapplied payment's state in the payments table. Unresolved: a Resolve button opening a
+ * dialog that asks what was done (the note, required); resolved: the day and the note.
+ */
+function UnappliedCell({ payment, onDone }: { payment: PlatformPayment; onDone: () => void }) {
+  const { t } = useTranslation(['platform', 'common']);
+  const { forError, forIssues } = useErrorText();
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState('');
+  const [fieldError, setFieldError] = useState<string | undefined>(undefined);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const noteId = `resolve-note-${payment.id}`;
+
+  function close() {
+    setOpen(false);
+    setNote('');
+    setFieldError(undefined);
+    setFormError(null);
+  }
+
+  async function submit() {
+    setFormError(null);
+    const parsed = platformResolvePaymentSchema.safeParse({ note });
+    if (!parsed.success) {
+      setFieldError(forIssues(parsed.error.issues)['note']);
+      return;
+    }
+    setFieldError(undefined);
+    setBusy(true);
+    try {
+      await platformPost(`/platform/payments/${payment.id}/resolve`, parsed.data);
+      close();
+      setDone(true);
+      onDone();
+    } catch (error) {
+      setFormError(forError(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const reason = t('platform:detail.unapplied', { reason: payment.unappliedReason ?? '' });
+  if (payment.resolvedAt) {
+    return (
+      <>
+        <span className="block">{reason}</span>
+        <span className="block text-slate-600 tabular-nums">{t('platform:detail.resolvedOn', { day: dayInZone(payment.resolvedAt, DEFAULT_TIMEZONE) })}</span>
+        {payment.resolvedNote && <bdi className="block text-slate-600">{payment.resolvedNote}</bdi>}
+      </>
+    );
+  }
+  return (
+    <>
+      <span className="block">{reason}</span>
+      {done && <span role="status" className="block text-emerald-700">{t('platform:detail.resolve.done')}</span>}
+      <Button variant="ghost" className="mt-1 border border-brand-700" onClick={() => setOpen(true)}>{t('platform:detail.resolve.button')}</Button>
+      {open && (
+        <Dialog
+          open
+          onClose={close}
+          title={t('platform:detail.resolve.title')}
+          footer={
+            <>
+              <Button variant="ghost" className="min-h-11" disabled={busy} onClick={close}>{t('common:actions.cancel')}</Button>
+              <Button className="min-h-11" loading={busy} onClick={() => void submit()}>{t('platform:detail.resolve.confirm')}</Button>
+            </>
+          }
+        >
+          <form className="space-y-3" noValidate onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+            <p className="text-sm text-ink-muted">{t('platform:detail.resolve.body')}</p>
+            <Field id={noteId} label={t('platform:detail.resolve.note')} error={fieldError}>
+              <Input name="note" autoComplete="off" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
+            </Field>
+            {formError && <Alert>{formError}</Alert>}
+          </form>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
 export function CompanyDetail() {
   const { t, i18n } = useTranslation(['platform', 'common']);
   const locale = i18n.language as LocaleValue;
@@ -459,7 +545,7 @@ export function CompanyDetail() {
                         <td className={tdMoney}>{kes(p.amountKes)}</td>
                         <td className={td}>{t(`platform:method.${p.method}`)}</td>
                         <td className={td} dir="ltr">{p.providerRef ?? t('platform:none')}</td>{/* logical-css-ignore: provider references are direction-fixed */}
-                        <td className={td}>{p.applied ? t('platform:detail.applied') : t('platform:detail.unapplied', { reason: p.unappliedReason ?? '' })}</td>
+                        <td className={td}>{p.applied ? t('platform:detail.applied') : <UnappliedCell payment={p} onDone={reload} />}</td>
                       </tr>
                     ))}
                   </tbody>

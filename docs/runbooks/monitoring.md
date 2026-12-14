@@ -193,7 +193,10 @@ an answer that is not the job's JSON) or any finding, and also when `JOBS_URL` o
 a `/fail`:** read the `backup` service's log for the `jobs:` lines (which job, which call), then the API's log and
 Sentry: a company's ledger findings are ONE `LedgerMismatchError` event (counts by field, the first 10 ledgers) and up
 to 200 log lines `reconcile mismatch company=… project=… item=… field=…`. A `reconcile unconfirmed` line is not a
-finding: a ledger lock was busy, and the next run checks it again. Nothing is fixed automatically (C7): a mismatch means a
+finding: either a ledger lock was busy (the next run checks it again), or the company had more suspect items than the
+50 the run re-checks under lock (`items=N` counts the rest; FR-M4, M16). The first 50 are still checked, so a real
+drift that wide still shows as findings; a tail with no findings beside it was most likely a big import landing during
+the scan. Nothing is fixed automatically (C7): a mismatch means a
 stored balance or cost disagrees with the replayed ledger, so find the cause (a hand edit, a bug) before anything is
 rewritten; the replay is the truth, and the next movement on that ledger rewrites its balance from it.
 
@@ -202,11 +205,12 @@ event per company (counts by kind, the first 10 references or payment ids) and l
 company=… kind=…`. Kinds: `PAID_NOT_RECORDED` (Paystack took the money, no payment row: replay the webhook from the
 Paystack dashboard, `docs/runbooks/payment-outage.md`, or record it manually), `AMOUNT_MISMATCH`, `RECORDED_NOT_PAID`
 (a webhook payment Paystack does not list as paid: check the transaction in the dashboard before anything else),
-`UNAPPLIED` (a payment that did not apply, recorded in the last 48 h: refund or apply it by hand), and
+`UNAPPLIED` (a payment that did not apply, recorded in the last 48 h: refund or apply it by hand, then press Resolve on
+it in the platform console's company page, with a note saying what was done), and
 `UNKNOWN_REFERENCE` (`company=none`: a success in Raseed's `rsd_…` format that no attempt owns). Not findings (info
 lines `paystack info …`, never counted): unapplied payments older than 48 h (one line per company per run with the count
-and the first 10 payment ids; they are not alerted again, and nothing marks one resolved until M16, so work them from
-this line or the platform console), an unapplied payment Paystack lists as `reversed` (refunded), and the count of
+and the first 10 payment ids; they are not alerted again; work them from this line or the platform console, and Resolve each once
+dealt with, after which it leaves this line too), an unapplied payment Paystack lists as `reversed` (refunded), and the count of
 successes in other reference formats (another integration on the same Paystack account). A reference with unusual
 characters is logged as `<invalid len=N>`; look it up in the dashboard by date. A `jobs: paystack-reconcile failed` line with a 503 is Paystack unreachable (or the key refused): nothing
 was compared; the next 00 UTC run tries again. Nothing is fixed automatically.

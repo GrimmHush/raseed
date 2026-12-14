@@ -6,12 +6,14 @@ import {
   platformAuditQuerySchema,
   platformCompanyCountrySchema,
   platformManualPaymentSchema,
+  platformResolvePaymentSchema,
   platformSetupFeeSchema,
   type PageQuery,
   type PlatformAdmin,
   type PlatformAuditQuery,
   type PlatformCompanyCountryInput,
   type PlatformManualPaymentInput,
+  type PlatformResolvePaymentInput,
   type PlatformSetupFeeInput,
 } from '@raseed/shared';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
@@ -19,6 +21,7 @@ import { CurrentPlatformAdmin, PlatformAuth } from './platform-auth.decorator';
 import { PlatformService, type PlatformActor } from './platform.service';
 
 const companyIdParam = new ZodValidationPipe(z.string().uuid());
+const paymentIdParam = new ZodValidationPipe(z.string().uuid());
 /** The reset and export take no input; anything sent must at least be an empty object. */
 const emptyBody = new ZodValidationPipe(z.object({}).strict().optional());
 
@@ -66,6 +69,21 @@ export class PlatformController {
     @Req() req: Request,
   ) {
     return this.platform.recordPayment(id, body, actor(admin, req));
+  }
+
+  /**
+   * M16 (M15 ruling 36): mark an unapplied payment resolved, with a note. 200 with `{ paymentId, companyId, resolvedAt }`;
+   * 409 PAYMENT_ALREADY_RESOLVED the second time; 404 for an unknown or an applied payment.
+   */
+  @Post('payments/:id/resolve')
+  @HttpCode(200)
+  resolvePayment(
+    @Param('id', paymentIdParam) id: string,
+    @Body(new ZodValidationPipe(platformResolvePaymentSchema)) body: PlatformResolvePaymentInput,
+    @CurrentPlatformAdmin() admin: PlatformAdmin,
+    @Req() req: Request,
+  ) {
+    return this.platform.resolvePayment(id, body, actor(admin, req));
   }
 
   /** M15 (C18, D-123): set or clear the company's country (M-Pesa is offered unless it is set and not KE). 200 with the row. */
