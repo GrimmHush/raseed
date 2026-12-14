@@ -476,6 +476,30 @@ describe('scheduled jobs: POST /jobs/:job (D-122)', () => {
 
       // Alerts only: nothing written anywhere.
       expect({ a: await snapshotTenant(ctx, a.id), b: await snapshotTenant(ctx, b.id), ...(await counts()) }).toEqual(before);
+
+      // Paged one company per call: each call reads the list once (prepare), the unknown reference is reported once
+      // (runGlobal, the call with no cursor), and the run's total is the same.
+      const paged = paystack((url) => json(200, pages[Number(url.searchParams.get('page')) - 1]));
+      const saved = JOB_LIMITS.companiesPerCall;
+      JOB_LIMITS.companiesPerCall = 1;
+      reports.length = 0;
+      const calls: { findings: number; nextCursor: string | null }[] = [];
+      try {
+        let cursor: string | null = null;
+        do {
+          const r = jobRunResultSchema.parse((await job('paystack-reconcile', cursor === null ? {} : { cursor }).expect(200)).body);
+          calls.push(r);
+          cursor = r.nextCursor;
+        } while (cursor !== null && calls.length < 5);
+      } finally {
+        JOB_LIMITS.companiesPerCall = saved;
+        paged.restore();
+      }
+      expect(calls).toHaveLength(2);
+      expect(calls[0]!.findings + calls[1]!.findings).toBe(5);
+      expect(paged.calls.map((c) => c.url.searchParams.get('page'))).toEqual(['1', '2', '1', '2']);
+      expect(reports.filter((r) => r.ctx.companyId === undefined)).toHaveLength(1);
+      expect(reports).toHaveLength(3);
     });
 
     it('a provider outage makes the job call 503 and the cron pings /fail', async () => {

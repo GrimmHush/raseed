@@ -607,3 +607,7 @@ from the API (the cron never holds the key).
   internet, still behind the token.
 - A company whose run throws is reported and counted as a finding, and the run goes on; the same failure recurs every
   run until fixed, visible as a `/fail` on the reconcile heartbeat.
+- `UNKNOWN_REFERENCE` (Task 8) writes the provider's reference string verbatim (at most 100 characters, as Paystack's
+  list gives it) to the log line and the Sentry event: a reference another integration on the same Paystack account
+  chose could carry what that integration put in it. Raseed's own references are `rsd_<invoice id>_<n>`, ids only.
+  Amounts, names and phone numbers are never written.
