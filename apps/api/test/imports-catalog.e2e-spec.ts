@@ -436,6 +436,67 @@ describe('imports: ITEMS, ASSETS and PLAN_LINES pipelines (D-041)', () => {
       expect(await ctx.owner.importJob.count({ where: { companyId: a.companyId } })).toBe(0);
     });
   });
+  /**
+   * C24 (M15 Task 4): every row an import writes carries its job's id, the categories the ITEMS import creates
+   * included, so an undo can find them. A row made by hand through the app carries none.
+   */
+  describe('every row an import writes carries its job id', () => {
+    const post = (path: string, body: object) => request(server()).post(path).set(auth(sm)).send(body);
+
+    it('ITEMS: the items and the categories it created; an item and a category made by hand have no importJobId', async () => {
+      const hand = (await post('/catalog/categories', { nameEn: 'Hand' }).expect(201)).body as { id: string };
+      const handItem = (await post('/catalog/items', { code: 'HAND-1', nameEn: 'By hand', categoryId: hand.id, unit: 'bag' }).expect(201)).body as { id: string };
+      // code, nameEn, nameAr, category, unit: one row in the hand-made category, two in a new one.
+      const res = await upload(
+        await workbook('ITEMS', [
+          ['IMP-1', 'One', null, 'Hand', 'bag'],
+          ['IMP-2', 'Two', null, 'Imported cat', 'box'],
+          ['IMP-3', 'Three', null, 'Imported cat', 'box'],
+        ]),
+        { kind: 'ITEMS' },
+      ).expect(201);
+      expect(res.body.status).toBe('VALIDATED');
+      await commit(res.body.id).expect(200);
+
+      const items = await ctx.owner.item.findMany({ where: { companyId: a.companyId }, select: { id: true, code: true, importJobId: true } });
+      expect(items).toHaveLength(4);
+      for (const i of items) expect(i.importJobId).toBe(i.id === handItem.id ? null : res.body.id);
+      const categories = await ctx.owner.category.findMany({ where: { companyId: a.companyId }, select: { id: true, nameEn: true, importJobId: true } });
+      expect(categories).toHaveLength(2);
+      expect(categories.find((c) => c.id === hand.id)?.importJobId).toBeNull();
+      expect(categories.find((c) => c.id !== hand.id)).toMatchObject({ nameEn: 'Imported cat', importJobId: res.body.id });
+    });
+
+    it('ASSETS: every asset it wrote; an asset made by hand has no importJobId', async () => {
+      const hand = (await post('/assets', { name: 'Hand drill', unitPrice: '10', totalQty: 1 }).expect(201)).body as { id: string };
+      // name, category, unitPrice, totalQty
+      const res = await upload(await workbook('ASSETS', [['Mixer', null, 100, 2], ['Pump', 'Water', 50, 1]]), { kind: 'ASSETS' }).expect(201);
+      expect(res.body.status).toBe('VALIDATED');
+      await commit(res.body.id).expect(200);
+
+      const assets = await ctx.owner.asset.findMany({ where: { companyId: a.companyId }, select: { id: true, importJobId: true } });
+      expect(assets).toHaveLength(3);
+      for (const x of assets) expect(x.importJobId).toBe(x.id === hand.id ? null : res.body.id);
+    });
+
+    it('PLAN_LINES: every line it wrote; a line made by hand has no importJobId', async () => {
+      const cat = (await post('/catalog/categories', { nameEn: 'Cement' }).expect(201)).body as { id: string };
+      const cem = (await post('/catalog/items', { code: 'CEM-001', nameEn: 'Cement', categoryId: cat.id, unit: 'bag' }).expect(201)).body as { id: string };
+      const hand = (await post('/plans', { projectId: a.projectId, itemId: cem.id, block: 'A', plannedQty: '10' }).expect(201)).body as { id: string };
+      // itemCode, block, element, plannedQty
+      const res = await upload(await workbook('PLAN_LINES', [['CEM-001', 'B', null, 5], ['CEM-001', 'C', null, 7]]), {
+        kind: 'PLAN_LINES',
+        projectId: a.projectId,
+      }).expect(201);
+      expect(res.body).toMatchObject({ status: 'VALIDATED', issues: [] });
+      await commit(res.body.id).expect(200);
+
+      const lines = await ctx.owner.planLine.findMany({ where: { companyId: a.companyId }, select: { id: true, importJobId: true } });
+      expect(lines).toHaveLength(3);
+      for (const l of lines) expect(l.importJobId).toBe(l.id === hand.id ? null : res.body.id);
+    });
+  });
+
   describe('issue report workbook (Task 5)', () => {
     const OB = IMPORT_TEMPLATES.OPENING_BALANCES.columns;
     const binary = (res: request.Response, cb: (err: Error | null, body: Buffer) => void) => {

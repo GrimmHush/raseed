@@ -1,7 +1,9 @@
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
 import { ERROR_CODES, type RoleValue } from '@raseed/shared';
+import { PrismaService } from '../src/prisma/prisma.service';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
+import { pgRejection } from './helpers/pg-error';
 import { forgeAccess, makeTenant } from './helpers/tenants';
 
 const PASSWORD = 'correct horse battery';
@@ -265,6 +267,25 @@ describe('assets', () => {
     expect((await get('/assets', osm.token).expect(200)).body).toEqual([]);
     // A foreign project cannot be assigned to either.
     await assign(asset.id, { qty: 1, projectId: other.projectId }).expect(404);
+  });
+
+  // C23 (Task 4): the app role holds DELETE on assets (an asset import's undo), but an asset ever assigned keeps its
+  // history: asset_assignments' foreign key (NO ACTION) refuses the delete, open or returned.
+  it('an assigned asset cannot be deleted (FK)', async () => {
+    const tenant = { companyId, userId: sm.id, role: 'STORES_MANAGER' as const, homeProjectId: projectId };
+    const remove = (id: string) =>
+      app.get(PrismaService).runInTenant(tenant, (db) => db.$executeRaw`DELETE FROM assets WHERE id = ${id}::uuid`);
+    const assigned = await makeAsset();
+    const open = (await assign(assigned.id, { qty: 1 }).expect(201)).body;
+    expect((await pgRejection(remove(assigned.id))).code).toBe('23503');
+    await giveBack(open.id).expect(201);
+    expect((await pgRejection(remove(assigned.id))).code).toBe('23503');
+    expect(await ctx.owner.asset.count({ where: { id: assigned.id } })).toBe(1);
+
+    // Control: a never-assigned asset is deleted.
+    const spare = await makeAsset({ name: 'Spare' });
+    await expect(remove(spare.id)).resolves.toBe(1);
+    expect(await ctx.owner.asset.count({ where: { id: spare.id } })).toBe(0);
   });
 
   /**

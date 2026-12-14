@@ -249,6 +249,8 @@ export const ImportStatus = {
   INVALID: 'INVALID',
   VALIDATED: 'VALIDATED',
   COMMITTED: 'COMMITTED',
+  /** Undone (C23, C24): keeps its commit stamp and adds `reversedAt` / `reversedById`. */
+  REVERSED: 'REVERSED',
 } as const;
 export type ImportStatusValue = (typeof ImportStatus)[keyof typeof ImportStatus];
 

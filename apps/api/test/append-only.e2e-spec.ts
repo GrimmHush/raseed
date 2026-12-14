@@ -330,7 +330,7 @@ describe('transfers, transfer lines and edit requests are insert-once documents 
  * The M3a tables' least-privilege grants, asserted for EQUALITY like the M2 ones above. A list
  * entry is added or removed, never renamed (its value is what movements were tagged with); a plan
  * line changes only its quantity; a per-project minimum only its value; an asset is edited freely
- * but deactivated, never deleted; an assignment is closed by its return and never deleted.
+ * but deactivated, and deleted only by an import undo while never assigned (C23); an assignment is closed by its return and never deleted.
  */
 const M3A_GRANTS: Record<string, { update: string[]; delete: boolean }> = {
   project_list_entries: { update: [], delete: true },
@@ -338,7 +338,9 @@ const M3A_GRANTS: Record<string, { update: string[]; delete: boolean }> = {
   project_item_settings: { update: ['minQty'], delete: true },
   assets: {
     update: ['active', 'category', 'createdAt', 'name', 'notes', 'serialNumbers', 'totalQty', 'unitPrice', 'updatedAt'],
-    delete: false,
+    // C23 (M15 Task 4): an asset import's undo deletes the never-assigned assets it wrote; an assigned one is kept by
+    // asset_assignments' foreign key (assets.e2e-spec.ts 'an assigned asset cannot be deleted (FK)').
+    delete: true,
   },
   asset_assignments: { update: ['condition', 'returnNotes', 'returnedAt', 'returnedById'], delete: false },
 };
@@ -387,10 +389,7 @@ describe('M3a tables carry least-privilege grants for the application role', () 
     },
   );
 
-  it.each([
-    ['assets', () => m.assetId],
-    ['asset_assignments', () => m.assetAssignmentId],
-  ])('refuses to delete from %s (deactivate or return instead)', async (table, id) => {
+  it.each([['asset_assignments', () => m.assetAssignmentId]])('refuses to delete from %s (return instead)', async (table, id) => {
     const refusal = await pgRejection(asApp(`DELETE FROM "${table}" WHERE "id" = $1::uuid`, id()));
     expect(refusal.code).toBe('42501');
   });

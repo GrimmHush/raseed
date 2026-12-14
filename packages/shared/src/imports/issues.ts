@@ -37,6 +37,9 @@ export const importJobDtoSchema = z.object({
   createdById: z.string().uuid(),
   committedAt: z.string().nullable(),
   committedById: z.string().uuid().nullable(),
+  /** Set when the job is REVERSED (C24), and only then. */
+  reversedAt: z.string().nullable(),
+  reversedById: z.string().uuid().nullable(),
   /**
    * Ruling T6-c: the sha256 (hex) of the job's stored NEGATIVE_BALANCE set, null when it has none.
    * A commit with `acceptNegative` sends back the key of the job it displayed.

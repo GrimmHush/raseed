@@ -72,6 +72,8 @@ const DTO_SELECT = {
   createdById: true,
   committedAt: true,
   committedById: true,
+  reversedAt: true,
+  reversedById: true,
 } satisfies Prisma.ImportJobSelect;
 
 type JobRow = Prisma.ImportJobGetPayload<{ select: typeof DTO_SELECT }>;
@@ -138,6 +140,8 @@ function toDto(job: JobRow): ImportJobDto {
     createdById: job.createdById,
     committedAt: job.committedAt?.toISOString() ?? null,
     committedById: job.committedById,
+    reversedAt: job.reversedAt?.toISOString() ?? null,
+    reversedById: job.reversedById,
     negativeKey: negativeKeyOf(job.issues as unknown as ImportIssue[]),
   };
 }
@@ -326,6 +330,8 @@ export class ImportsService {
       createdById: job.createdById,
       committedAt: job.committedAt?.toISOString() ?? null,
       committedById: job.committedById,
+      reversedAt: job.reversedAt?.toISOString() ?? null,
+      reversedById: job.reversedById,
       errorCount: byId.get(job.id)?.errorCount ?? 0,
       warningCount: byId.get(job.id)?.warningCount ?? 0,
     }));

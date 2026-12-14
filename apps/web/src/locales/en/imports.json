@@ -73,7 +73,8 @@
   "status": {
     "INVALID": "Has errors",
     "VALIDATED": "Ready to confirm",
-    "COMMITTED": "Imported"
+    "COMMITTED": "Imported",
+    "REVERSED": "Undone"
   },
   "history": {
     "title": "Past imports",

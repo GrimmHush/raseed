@@ -17,10 +17,11 @@ interface ImportHistoryProps {
   onOpen: (id: string) => void;
 }
 
-const STATUS_TONE: Record<ImportJobListItem['status'], 'danger' | 'warning' | 'success'> = {
+const STATUS_TONE: Record<ImportJobListItem['status'], 'danger' | 'warning' | 'success' | 'neutral'> = {
   INVALID: 'danger',
   VALIDATED: 'warning',
   COMMITTED: 'success',
+  REVERSED: 'neutral',
 };
 
 /** Past imports, newest first as the API sends them. The date is the company-zone day (D-024). */

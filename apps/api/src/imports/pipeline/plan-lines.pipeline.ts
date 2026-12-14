@@ -41,7 +41,7 @@ const text = (v: CellValue | undefined): string | undefined => (v === undefined 
  * - a duplicate under `plan_lines_unique` (item, lower(block or ''), lower(element or '')), against
  *   the stored lines (ALREADY_EXISTS) or an earlier row (DUPLICATE_IN_FILE, `detail.firstRow`). Both
  *   are row-level, column null, since the key is three columns.
- * The commit writes what `PlansService.create` writes (`roundQty`), with `createMany`.
+ * The commit writes what `PlansService.create` writes (`roundQty`), plus the job's `importJobId` (C24), with `createMany`.
  */
 @Injectable()
 export class PlanLinesImportPipeline implements ImportPipeline, OnModuleInit {
@@ -133,7 +133,7 @@ export class PlanLinesImportPipeline implements ImportPipeline, OnModuleInit {
     return { issues, plan: { lines: accepted } };
   }
 
-  async commit(plan: unknown): Promise<Record<string, number>> {
+  async commit(plan: unknown, ctx: PipelineContext): Promise<Record<string, number>> {
     const { lines } = plan as PlanLinesPlan;
     for (const chunk of chunks(lines)) {
       await this.prisma.db.planLine.createMany({
@@ -144,6 +144,7 @@ export class PlanLinesImportPipeline implements ImportPipeline, OnModuleInit {
             block: l.block ?? null,
             element: l.element ?? null,
             plannedQty: roundQty(l.plannedQty).toString(),
+            importJobId: ctx.jobId,
           }),
         ),
       });

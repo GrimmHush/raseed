@@ -30,6 +30,8 @@ const job = (over: Partial<ImportJobDto> = {}): ImportJobDto => ({
   createdById: USER,
   committedAt: null,
   committedById: null,
+  reversedAt: null,
+  reversedById: null,
   negativeKey: null,
   ...over,
 });

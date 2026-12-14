@@ -249,6 +249,14 @@ downloads.
   `apps/api/test/xlsx-formula-injection.test.ts` covers all four xlsx writers with `=HYPERLINK(...)`, `+`, `-`, `@`,
   tab and CR payloads. No `'` prefix, so the issue report round-trips.
 - **Rate.** The `import` bucket, 20 per 10 minutes per user (`TenantRateLimit`, D-111).
+- **The import tag (C24, M15 Task 4).** Every row an import writes (movements, items, categories, assets, plan lines)
+  carries `importJobId`, a composite foreign key to its own company's job (D-014). It is set once at insert: the column
+  UPDATE grants on movements, assets and plan_lines leave it out, and the `import_job_id_fixed` trigger refuses any
+  change on all five tables, so a hand-made row cannot be tagged into a later undo (migration
+  `20261215140100_m15_import_job_tags`; `apps/api/test/imports-upload.e2e-spec.ts` "importJobId cannot be updated by the
+  app role"). The same migration grants `raseed_app` DELETE on `assets` for an asset import's undo (C23): RLS keeps it
+  to the company's rows, and `asset_assignments`' foreign key keeps any asset ever assigned (`rls.e2e-spec.ts`,
+  `assets.e2e-spec.ts`).
 
 **Residual risk.**
 - exceljs still builds the whole workbook in memory, from up to 50 MiB of XML; the heap cost of a worst-case sheet

@@ -39,7 +39,7 @@ describe('ImportsService.commit: lock, gate and archived project (D-042, D-043, 
     const job = {
       id: JOB, kind: opts.kind ?? 'MOVEMENTS', projectId: opts.kind === 'ASSETS' || opts.kind === 'ITEMS' ? null : PROJECT, rowsSha256: 'a'.repeat(64), status: 'VALIDATED', fileName: 'm.xlsx', rowCount: 1,
       issues: [{ row: 0, column: null, code: 'UNKNOWN_COLUMN', severity: 'WARNING' }, ...(opts.stored ?? [])], summary: null,
-      createdAt: new Date('2026-12-01T00:00:00Z'), createdById: JOB, committedAt: null, committedById: null,
+      createdAt: new Date('2026-12-01T00:00:00Z'), createdById: JOB, committedAt: null, committedById: null, reversedAt: null, reversedById: null,
       rows: [{ row: 3, cells: {}, custom: {} }], date1904: false,
     };
     const db = {
@@ -217,7 +217,7 @@ describe('ImportsService.list (Ruling T2-c)', () => {
     const JOB = '22222222-2222-4222-8222-222222222222';
     const row = {
       id: JOB, kind: 'ITEMS', projectId: null, status: 'INVALID', fileName: 'items.xlsx', rowCount: 3, summary: null,
-      createdAt: new Date('2026-12-01T08:00:00Z'), createdById: JOB, committedAt: null, committedById: null,
+      createdAt: new Date('2026-12-01T08:00:00Z'), createdById: JOB, committedAt: null, committedById: null, reversedAt: null, reversedById: null,
     };
     const db = {
       importJob: { findMany: jest.fn(async () => [row]) },
@@ -238,7 +238,7 @@ describe('ImportsService.list (Ruling T2-c)', () => {
     expect(listed).toEqual([
       {
         id: JOB, kind: 'ITEMS', projectId: null, status: 'INVALID', fileName: 'items.xlsx', rowCount: 3, summary: null,
-        createdAt: '2026-12-01T08:00:00.000Z', createdById: JOB, committedAt: null, committedById: null, errorCount: 2, warningCount: 1,
+        createdAt: '2026-12-01T08:00:00.000Z', createdById: JOB, committedAt: null, committedById: null, reversedAt: null, reversedById: null, errorCount: 2, warningCount: 1,
       },
     ]);
   });

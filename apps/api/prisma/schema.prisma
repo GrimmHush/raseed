@@ -212,31 +212,31 @@ model PlanPrice {
 }
 
 model Subscription {
-  id                String             @id @default(uuid()) @db.Uuid
-  companyId         String             @unique @db.Uuid
-  planId            String             @db.VarChar(20)
-  interval          BillingInterval
-  status            SubscriptionStatus
-  trialEndsAt       DateTime?
-  periodEndsAt      DateTime?
+  id                  String             @id @default(uuid()) @db.Uuid
+  companyId           String             @unique @db.Uuid
+  planId              String             @db.VarChar(20)
+  interval            BillingInterval
+  status              SubscriptionStatus
+  trialEndsAt         DateTime?
+  periodEndsAt        DateTime?
   /// M15 (O5, D-117): the start of the paid period `periodEndsAt` ends; picks the price row prorations use.
   /// Backfilled as periodEndsAt minus one interval; written by every SUBSCRIPTION payment.
-  periodStartsAt    DateTime?
+  periodStartsAt      DateTime?
   /// M15 (D-117, fix round 2): after early renewals `periodStartsAt` is the start of a period still to come. These
   /// are the starts of the paid periods before it that have not all ended: the one in progress and any later ones,
   /// ascending. Prorations price the latest start <= now among these and `periodStartsAt`. Empty once the stored
   /// period has begun.
-  earlierPeriodStarts    DateTime[]         @default([])
-  graceEndsAt       DateTime?
-  cancelledAt       DateTime?
+  earlierPeriodStarts DateTime[]         @default([])
+  graceEndsAt         DateTime?
+  cancelledAt         DateTime?
   /// A cancelled tenant may request exactly one full export (HANDOVER section 6).
-  exportUsed        Boolean            @default(false)
+  exportUsed          Boolean            @default(false)
   /// When the one export of a cancelled tenant was requested (M6).
-  exportRequestedAt DateTime?
+  exportRequestedAt   DateTime?
   /// M8: projects bought beyond the plan's maxProjects (R4).
-  extraProjects     Int                @default(0)
-  createdAt         DateTime           @default(now())
-  updatedAt         DateTime           @updatedAt
+  extraProjects       Int                @default(0)
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   plan    Plan    @relation(fields: [planId], references: [id])
@@ -333,6 +333,7 @@ model User {
   assetsReturned          AssetAssignment[]        @relation("AssetAssignmentReturnedBy")
   importsCreated          ImportJob[]              @relation("ImportJobCreatedBy")
   importsCommitted        ImportJob[]              @relation("ImportJobCommittedBy")
+  importsReversed         ImportJob[]              @relation("ImportJobReversedBy")
   syncCommands            SyncCommand[]
   paymentsRecorded        Payment[]                @relation("PaymentRecordedBy")
   passwordResetTokens     PasswordResetToken[]
@@ -368,21 +369,26 @@ model AuditLog {
 }
 
 model Category {
-  id        String   @id @default(uuid()) @db.Uuid
-  companyId String   @db.Uuid
-  nameEn    String?  @db.VarChar(120)
-  nameAr    String?  @db.VarChar(120)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @db.Uuid
+  nameEn      String?  @db.VarChar(120)
+  nameAr      String?  @db.VarChar(120)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  /// The import that wrote this row (C24): set once at insert, never changed (no UPDATE grant, or the
+  /// import_job_id_fixed trigger, migration 20261215140100_m15_import_job_tags). NULL for a row made by hand.
+  importJobId String?  @db.Uuid
 
-  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  items   Item[]
+  company   Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  items     Item[]
+  importJob ImportJob? @relation(fields: [companyId, importJobId], references: [companyId, id], onDelete: NoAction)
 
   // Each nullable: Postgres treats NULLs as distinct, so an Arabic-only category
   // does not collide with every English-only one.
   @@unique([companyId, nameEn])
   @@unique([companyId, nameAr])
   @@unique([companyId, id])
+  @@index([companyId, importJobId])
   @@map("categories")
 }
 
@@ -407,9 +413,13 @@ model Item {
   active       Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+  /// The import that wrote this row (C24): set once at insert, never changed (no UPDATE grant, or the
+  /// import_job_id_fixed trigger, migration 20261215140100_m15_import_job_tags). NULL for a row made by hand.
+  importJobId  String?  @db.Uuid
 
   company         Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
   category        Category             @relation(fields: [companyId, categoryId], references: [companyId, id], onDelete: NoAction)
+  importJob       ImportJob?           @relation(fields: [companyId, importJobId], references: [companyId, id], onDelete: NoAction)
   movements       Movement[]
   itemBalances    ItemBalance[]
   transferLines   TransferLine[]
@@ -419,6 +429,7 @@ model Item {
   @@unique([companyId, code])
   @@unique([companyId, id])
   @@index([companyId, categoryId])
+  @@index([companyId, importJobId])
   @@map("items")
 }
 
@@ -480,6 +491,9 @@ model Movement {
   /// TRANSFER_RECEIVE writes several rows with one id. `sync_commands` is the idempotency authority.
   clientCommandId    String?           @db.VarChar(64)
   customFields       Json?
+  /// The import that wrote this row (C24): set once at insert, never changed (no UPDATE grant, or the
+  /// import_job_id_fixed trigger, migration 20261215140100_m15_import_job_tags). NULL for a row made by hand.
+  importJobId        String?           @db.Uuid
 
   company                Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
   project                Project       @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: NoAction)
@@ -499,6 +513,7 @@ model Movement {
   editRequests           EditRequest[] @relation("EditRequestTarget")
   voidForRequests        EditRequest[] @relation("EditRequestVoid")
   replacementForRequests EditRequest[] @relation("EditRequestReplacement")
+  importJob              ImportJob?    @relation(fields: [companyId, importJobId], references: [companyId, id], onDelete: NoAction)
 
   @@unique([companyId, id])
   // The replay read order, so a 10k-movement item card needs no sort.
@@ -515,6 +530,8 @@ model Movement {
   // edit request scans movements to check the NoAction constraint.
   @@index([companyId, createdById])
   @@index([companyId, editRequestId])
+  // The rows one import wrote (C24): its undo finds them by this.
+  @@index([companyId, importJobId])
   // Also on movements, in SQL only (Prisma cannot model a partial index), migration 20261213100000_m13_indexes:
   // "movements_companyId_occurredAt_issue_idx" ("companyId", "occurredAt") WHERE type = 'ISSUE' AND NOT voided.
   @@map("movements")
@@ -664,22 +681,27 @@ model ProjectListEntry {
 /// Unique per (project, item, block, element), a missing block or element counting as one value:
 /// the plan_lines_unique index on coalesce(...), in the m3a migration, as is plan_lines_planned_positive.
 model PlanLine {
-  id         String   @id @default(uuid()) @db.Uuid
-  companyId  String   @db.Uuid
-  projectId  String   @db.Uuid
-  itemId     String   @db.Uuid
-  block      String?  @db.VarChar(100)
-  element    String?  @db.VarChar(100)
-  plannedQty Decimal  @db.Decimal(18, 3)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @db.Uuid
+  projectId   String   @db.Uuid
+  itemId      String   @db.Uuid
+  block       String?  @db.VarChar(100)
+  element     String?  @db.VarChar(100)
+  plannedQty  Decimal  @db.Decimal(18, 3)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  /// The import that wrote this row (C24): set once at insert, never changed (no UPDATE grant, or the
+  /// import_job_id_fixed trigger, migration 20261215140100_m15_import_job_tags). NULL for a row made by hand.
+  importJobId String?  @db.Uuid
 
-  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  project Project @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: NoAction)
-  item    Item    @relation(fields: [companyId, itemId], references: [companyId, id], onDelete: NoAction)
+  company   Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  project   Project    @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: NoAction)
+  item      Item       @relation(fields: [companyId, itemId], references: [companyId, id], onDelete: NoAction)
+  importJob ImportJob? @relation(fields: [companyId, importJobId], references: [companyId, id], onDelete: NoAction)
 
   @@unique([companyId, id])
   @@index([companyId, projectId, itemId])
+  @@index([companyId, importJobId])
   @@map("plan_lines")
 }
 
@@ -701,7 +723,8 @@ model ProjectItemSetting {
 }
 
 /// Company equipment (HANDOVER section 15), tracked by count and kept out of the stock ledger.
-/// Deactivated, never deleted (no DELETE grant); assets_total_qty_non_negative in the m3a migration.
+/// Deactivated, not deleted, by the app; DELETE is granted for an import undo (C23), and an asset ever assigned is
+/// kept by asset_assignments' foreign key. assets_total_qty_non_negative in the m3a migration.
 model Asset {
   id            String   @id @default(uuid()) @db.Uuid
   companyId     String   @db.Uuid
@@ -714,12 +737,17 @@ model Asset {
   active        Boolean  @default(true)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+  /// The import that wrote this row (C24): set once at insert, never changed (no UPDATE grant, or the
+  /// import_job_id_fixed trigger, migration 20261215140100_m15_import_job_tags). NULL for a row made by hand.
+  importJobId   String?  @db.Uuid
 
   company     Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
   assignments AssetAssignment[]
+  importJob   ImportJob?        @relation(fields: [companyId, importJobId], references: [companyId, id], onDelete: NoAction)
 
   @@unique([companyId, id])
   @@index([companyId, active])
+  @@index([companyId, importJobId])
   @@map("assets")
 }
 
@@ -803,11 +831,13 @@ enum ImportStatus {
   INVALID
   VALIDATED
   COMMITTED
+  /// Undone (C23, C24): keeps its commit stamp and adds reversedAt/reversedById.
+  REVERSED
 }
 
 /// One uploaded import file and its report (D-039). Never deleted (no DELETE grant): a job is the
 /// saved import report. Column UPDATE only on status, issues, summary, committedById, committedAt,
-/// so the parsed rows, their hash and the file identity are fixed at upload. `rows` holds only the
+/// reversedById, reversedAt, so the parsed rows, their hash and the file identity are fixed at upload. `rows` holds only the
 /// reader's normalised ImportCell shapes (A1); `rowsSha256` is the sha256 of their canonical JSON.
 model ImportJob {
   id            String       @id @default(uuid()) @db.Uuid
@@ -829,11 +859,20 @@ model ImportJob {
   createdAt     DateTime     @default(now())
   committedById String?      @db.Uuid
   committedAt   DateTime?
+  /// Set with status REVERSED, and only then (import_jobs_reversed_iff_status).
+  reversedById  String?      @db.Uuid
+  reversedAt    DateTime?
 
-  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  project     Project? @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: NoAction)
-  createdBy   User     @relation("ImportJobCreatedBy", fields: [companyId, createdById], references: [companyId, id], onDelete: NoAction)
-  committedBy User?    @relation("ImportJobCommittedBy", fields: [companyId, committedById], references: [companyId, id], onDelete: NoAction)
+  company     Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  project     Project?   @relation(fields: [companyId, projectId], references: [companyId, id], onDelete: NoAction)
+  createdBy   User       @relation("ImportJobCreatedBy", fields: [companyId, createdById], references: [companyId, id], onDelete: NoAction)
+  committedBy User?      @relation("ImportJobCommittedBy", fields: [companyId, committedById], references: [companyId, id], onDelete: NoAction)
+  reversedBy  User?      @relation("ImportJobReversedBy", fields: [companyId, reversedById], references: [companyId, id], onDelete: NoAction)
+  movements   Movement[]
+  items       Item[]
+  categories  Category[]
+  assets      Asset[]
+  planLines   PlanLine[]
 
   @@unique([companyId, id])
   @@index([companyId, createdAt])

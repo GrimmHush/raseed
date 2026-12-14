@@ -373,6 +373,26 @@ describe('Postgres Row Level Security', () => {
       expect(refusal.code).toBe('42501');
       expect(refusal.message).toMatch(/row-level security/i);
     });
+
+    // C23 (Task 4): an asset import's undo deletes the assets it wrote that were never assigned. The DELETE grant is
+    // the app role's; RLS keeps it to its own company.
+    it('the app role may DELETE an unassigned asset of its own company and none of another', async () => {
+      const spare = randomUUID();
+      await admin.$executeRaw`INSERT INTO assets (id, "companyId", name, "unitPrice", "totalQty", "updatedAt")
+        VALUES (${spare}::uuid, ${a.companyId}::uuid, 'Spare mixer', 100, 1, now())`;
+      const exists = async () =>
+        (await admin.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM assets WHERE id = ${spare}::uuid`)[0]?.n;
+
+      // Company B names A's asset: RLS hides it, so nothing is deleted.
+      await expect(inTenant(b.companyId, (tx) => tx.$executeRaw`DELETE FROM assets WHERE id = ${spare}::uuid`)).resolves.toBe(0);
+      expect(await exists()).toBe(1);
+      // Company B deleting with no filter at all still reaches none of A's assets.
+      await expect(inTenant(b.companyId, (tx) => tx.$executeRaw`DELETE FROM assets`)).resolves.toBe(0);
+      expect(await exists()).toBe(1);
+      // Company A deletes its own.
+      await expect(inTenant(a.companyId, (tx) => tx.$executeRaw`DELETE FROM assets WHERE id = ${spare}::uuid`)).resolves.toBe(1);
+      expect(await exists()).toBe(0);
+    });
   });
 
   // M8 Task 11: reset-link tokens. raseed_auth reads them by hash (the reset form has no tenant), and

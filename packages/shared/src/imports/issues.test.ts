@@ -24,19 +24,24 @@ describe('import issue schemas', () => {
       createdById: '8f6c1b0e-6a54-4c43-9b5f-0a6a3f3a9a12',
       committedAt: null,
       committedById: null,
+      reversedAt: null,
+      reversedById: null,
       negativeKey: null,
     };
     expect(importJobDtoSchema.safeParse(job).success).toBe(true);
     expect(importJobDtoSchema.safeParse({ ...job, negativeKey: 'a'.repeat(64) }).success).toBe(true);
     expect(importJobDtoSchema.safeParse({ ...job, negativeKey: undefined }).success).toBe(false);
     expect(importJobDtoSchema.safeParse({ ...job, status: 'DONE' }).success).toBe(false);
+    // C24: a REVERSED job carries its reversal.
+    const reversed = { ...job, status: 'REVERSED', committedAt: job.createdAt, committedById: job.createdById, reversedAt: job.createdAt, reversedById: job.createdById };
+    expect(importJobDtoSchema.safeParse(reversed).success).toBe(true);
   });
 
   it('a list item carries counts, never issues', () => {
     const item = {
       id: '8f6c1b0e-6a54-4c43-9b5f-0a6a3f3a9a11', kind: 'ITEMS', projectId: null, status: 'INVALID', fileName: 'a.xlsx', rowCount: 2,
       summary: null, createdAt: '2026-12-03T10:00:00.000Z', createdById: '8f6c1b0e-6a54-4c43-9b5f-0a6a3f3a9a12',
-      committedAt: null, committedById: null, errorCount: 1, warningCount: 0,
+      committedAt: null, committedById: null, reversedAt: null, reversedById: null, errorCount: 1, warningCount: 0,
     };
     expect(importJobListItemSchema.parse(item)).toEqual(item);
     expect(importJobListItemSchema.parse({ ...item, issues: [] })).not.toHaveProperty('issues');
