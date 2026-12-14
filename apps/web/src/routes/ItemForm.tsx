@@ -51,6 +51,7 @@ export function ItemForm() {
   const { id } = useParams();
   const api = useApi();
   const { forError } = useErrorText();
+  const { session } = useAuth();
   const [categories, setCategories] = useState<Category[] | null>(null);
   const [existing, setExisting] = useState<ItemDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -102,6 +103,9 @@ export function ItemForm() {
             codeLockedAtStart={current?.hasMovements ?? false}
           />
         )}
+        {/* Outside the keyed editor (and outside its form: each row saves itself, and Enter in a row must not submit
+            the item). Keyed by the item only, so a Reload of the item after STALE_WRITE keeps minimums typed here. */}
+        {ready && id && session?.user.role === Role.STORES_MANAGER && <ProjectMinTable key={id} itemId={id} />}
       </main>
     </AppShell>
   );
@@ -125,7 +129,6 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
   const navigate = useNavigate();
   const { forCode, forError } = useErrorText();
   const locale = i18n.language as LocaleValue;
-  const { session } = useAuth();
 
   const [values, setValues] = useState(initial);
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -220,7 +223,6 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
   const categoryHint = errors.categoryId ?? (categories.length === 0 ? t('catalog:form.noCategories') : undefined);
 
   return (
-    <div className="space-y-8">
     <Card>
     <form onSubmit={(event) => void onSubmit(event)} noValidate className="space-y-4">
       {formError && <Alert>{formError}</Alert>}
@@ -319,8 +321,5 @@ function ItemEditor({ itemId, version, onReload, categories, initial, initialCus
       </div>
     </form>
     </Card>
-    {/* Outside the form: each row saves itself, and Enter in a row must not submit the item. */}
-    {itemId && session?.user.role === Role.STORES_MANAGER && <ProjectMinTable itemId={itemId} />}
-    </div>
   );
 }

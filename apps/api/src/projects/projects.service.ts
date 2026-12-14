@@ -126,7 +126,8 @@ export class ProjectsService {
     ) {
       throw DomainException.forbidden();
     }
-    // ARCHIVED never reverts, so this early read cannot go stale in a way that matters.
+    // ARCHIVED never reverts, so an early read of it is final; a project archived after it is caught by the write's
+    // own WHERE below.
     const current = await this.find(id);
     if (current.status === ProjectStatus.ARCHIVED) {
       throw DomainException.conflict(ERROR_CODES.PROJECT_ARCHIVED, { projectId: id });
@@ -172,13 +173,19 @@ export class ProjectsService {
     let count;
     try {
       ({ count } = await this.prisma.db.project.updateMany({
-        where: { id, ...expectVersion(expected) },
+        // ACTIVE in the same WHERE: the ARCHIVED check above is an unlocked read, and archive does not bump the version,
+        // so a PATCH racing an archive would otherwise write to the project it just archived.
+        where: { id, status: ProjectStatus.ACTIVE, ...expectVersion(expected) },
         data: { ...(data as Prisma.ProjectUpdateManyMutationInput), ...BUMP_VERSION },
       }));
     } catch (error) {
       throw this.translateUniqueViolation(error);
     }
-    if (count === 0) throw staleWrite(await this.find(id));
+    if (count === 0) {
+      const now = await this.find(id);
+      if (now.status === ProjectStatus.ARCHIVED) throw DomainException.conflict(ERROR_CODES.PROJECT_ARCHIVED, { projectId: id });
+      throw staleWrite(now);
+    }
     const after = await this.find(id);
     await this.audit.record({
       action: 'PROJECT_UPDATED',

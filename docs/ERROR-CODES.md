@@ -127,7 +127,7 @@ marks a code that only appears inside a 200 (a sync result), as a validation mes
 | `IMPORT_UNDO_UNSAFE` | 409 | This import cannot be undone because later entries depend on it. Nothing was changed. | لا يمكن التراجع عن هذا الاستيراد لأن قيودًا لاحقة تعتمد عليه. لم يتغير شيء. | `components/imports/ImportUndo.tsx` |
 | `PAYMENT_IN_PROGRESS` | 409 | A payment for your company was started a moment ago. Check your phone, then try again in a few minutes. | بدأت عملية دفع لشركتك قبل قليل. تحقق من هاتفك، ثم حاول مجددًا بعد بضع دقائق. | (text only) |
 | `PAYMENT_METHOD_UNAVAILABLE` | 422 | This payment method is not available for your company. Pay by card instead. | طريقة الدفع هذه غير متاحة لشركتك. ادفع بالبطاقة بدلًا من ذلك. | (text only) |
-| `STALE_WRITE` | 409 | Someone changed this since you opened it. Reload to see their changes, then save again. | غيّر شخص آخر هذا منذ أن فتحته. أعد التحميل لرؤية التغييرات، ثم احفظ مجددًا. | (text only) |
+| `STALE_WRITE` | 409 | Someone changed this since you opened it. Reload to see their changes, then save again. | غيّر شخص آخر هذا منذ أن فتحته. أعد التحميل لرؤية التغييرات، ثم احفظ مجددًا. | `components/StaleWriteAlert.tsx` |
 
 ## Client-side keys
 

@@ -520,4 +520,30 @@ describe('ItemForm stale saves (O8, D-128)', () => {
     await waitFor(() => expect(patches(mock)).toHaveLength(2));
     expect(bodyOf(patches(mock)[1])).toMatchObject({ unit: 'sack', version: 6 });
   });
+
+  it('a Reload of the item keeps the per-project minimums typed but not saved', async () => {
+    await setLocale('en');
+    let reads = 0;
+    let minReads = 0;
+    open('/items/i1/edit', {
+      '/items/i1/project-settings': () => {
+        minReads += 1;
+        return reply(200, [{ projectId: P1, projectName: 'Westlands', minQty: null, version: 0 }]);
+      },
+      '/catalog/items/i1': (init) => {
+        if (init.method === 'PATCH') return reply(409, staleBody(item({ unit: 'sack', version: 6 })));
+        reads += 1;
+        return reply(200, reads === 1 ? item({ version: 5 }) : item({ unit: 'sack', version: 6 }));
+      },
+    });
+    const u = userEvent.setup();
+    const westlands = await screen.findByLabelText('Minimum for Westlands');
+    await u.type(westlands, '12');
+    await u.click(screen.getByRole('button', { name: STALE_TEXT.en.save }));
+    await u.click(await screen.findByRole('button', { name: STALE_TEXT.en.reload }));
+    expect(await screen.findByDisplayValue('sack')).toBeInTheDocument();
+    // The item form was rebuilt from the new version; the minimum table was not, and was not read again.
+    expect(screen.getByLabelText('Minimum for Westlands')).toHaveValue('12');
+    expect(minReads).toBe(1);
+  });
 });

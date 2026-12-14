@@ -153,6 +153,24 @@ describe('item settings (per-project minimum quantities)', () => {
   });
 
   describe('stale saves (O8, D-128)', () => {
+    /**
+     * Waits until `n` statements (`verb`: INSERT or UPDATE) on project_item_settings in this test database are waiting
+     * on a lock, and returns how many are. Only this database's sessions and only those statements count, so a lock
+     * wait elsewhere on the server (another suite, another shard) cannot satisfy it early.
+     */
+    async function waitForBlocked(verb: 'INSERT' | 'UPDATE', n: number): Promise<number> {
+      let waiting = 0;
+      for (let i = 0; i < 250 && waiting < n; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        const rows = await ctx.owner.$queryRaw<{ n: bigint }[]>`
+          SELECT count(*)::bigint AS n FROM pg_stat_activity
+          WHERE datname = current_database() AND pid <> pg_backend_pid() AND wait_event_type = 'Lock'
+            AND ltrim(query) ILIKE ${`${verb}%`} AND query LIKE '%"project_item_settings"%'`;
+        waiting = Number(rows[0]!.n);
+      }
+      return waiting;
+    }
+
     const stored = () => ctx.owner.projectItemSetting.findUnique({ where: { projectId_itemId: { projectId: projectA, itemId } } });
     const audits = () => ctx.owner.auditLog.count({ where: { companyId, action: 'ITEM_MIN_SET' } });
 
@@ -216,6 +234,32 @@ describe('item settings (per-project minimum quantities)', () => {
       expect(await stored()).toMatchObject({ version: 2 });
     });
 
+    it('an old client (no version) whose override is cleared meanwhile sets it again, last-write-wins, not a 409', async () => {
+      await put(path(), { projectId: projectA, minQty: '5' }, sm).expect(200);
+      // Another writer's clear is held uncommitted: the PUT still reads the override, then its UPDATE waits on the row
+      // and finds nothing once the clear commits.
+      let deleted!: () => void;
+      let release!: () => void;
+      const deletedNow = new Promise<void>((resolve) => { deleted = resolve; });
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      const other = ctx.owner.$transaction(async (tx) => {
+        await tx.projectItemSetting.delete({ where: { projectId_itemId: { projectId: projectA, itemId } } });
+        deleted();
+        await held;
+      }, { timeout: 15_000 });
+      await deletedNow;
+
+      const pending = put(path(), { projectId: projectA, minQty: '6' }, sm).then((res) => res);
+      expect(await waitForBlocked('UPDATE', 1)).toBe(1);
+      release();
+      await other;
+
+      const res = await pending;
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ projectId: projectA, itemId, minQty: '6', version: 1 });
+      expect((await stored())!.minQty!.toString()).toBe('6');
+    });
+
     it('a concurrent insert of the same override answers 409 STALE_WRITE, never a 500', async () => {
       // Another writer's insert is held uncommitted, so each PUT reads no override and inserts too; the insert waits on
       // the primary key, then finds the row taken once the other commits.
@@ -234,12 +278,7 @@ describe('item settings (per-project minimum quantities)', () => {
       const puts = [{ projectId: projectA, minQty: '5', version: 0 }, { projectId: projectA, minQty: '5' }].map((body) =>
         put(path(), body, sm).then((res) => res),
       );
-      let waiting = 0n;
-      for (let i = 0; i < 250 && waiting < 2n; i += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        waiting = (await ctx.owner.$queryRaw<{ n: bigint }[]>`SELECT count(*)::bigint AS n FROM pg_locks WHERE NOT granted`)[0]!.n;
-      }
-      expect(waiting).toBe(2n);
+      expect(await waitForBlocked('INSERT', 2)).toBe(2);
       release();
       await other;
 

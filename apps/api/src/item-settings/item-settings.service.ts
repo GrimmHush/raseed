@@ -84,12 +84,14 @@ export class ItemSettingsService {
       }
     } else {
       after = roundQty(input.minQty).toString();
-      let count: number;
+      let count = 0;
       if (existing) {
         ({ count } = await this.prisma.db.projectItemSetting.updateMany({ where, data: { minQty: after, ...BUMP_VERSION } }));
-      } else if (expected !== undefined && expected !== 0) {
-        count = 0;
-      } else {
+      }
+      // Inserted when there was no override, or (an older client, A2: no version) when the one read was cleared
+      // meanwhile, so the update found nothing: last-write-wins sets it again rather than answering a 409.
+      const insert = existing ? count === 0 && expected === undefined : expected === undefined || expected === 0;
+      if (insert) {
         ({ count } = await this.prisma.db.projectItemSetting.createMany({
           data: [tenantCreate<Prisma.ProjectItemSettingCreateManyInput>({ projectId, itemId, minQty: after, version: 1 })],
           skipDuplicates: true,

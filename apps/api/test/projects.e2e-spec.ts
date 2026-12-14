@@ -310,6 +310,40 @@ describe('/projects', () => {
         expect(await stored()).toMatchObject({ version: 1 });
       });
 
+      it('a PATCH racing an archive does not write to the archived project; it answers PROJECT_ARCHIVED', async () => {
+        // The archive is held uncommitted: the PATCH's early read still sees ACTIVE, then its UPDATE waits on the row
+        // and re-checks its WHERE against the archived row once the archive commits.
+        let archived!: () => void;
+        let release!: () => void;
+        const archivedNow = new Promise<void>((resolve) => { archived = resolve; });
+        const held = new Promise<void>((resolve) => { release = resolve; });
+        const other = ctx.owner.$transaction(async (tx) => {
+          await tx.project.update({ where: { id: p }, data: { status: 'ARCHIVED' } });
+          archived();
+          await held;
+        }, { timeout: 15_000 });
+        await archivedNow;
+
+        const pending = patch(`/projects/${p}`, { name: 'Renamed', version: 0 }).then((res) => res);
+        let waiting = 0;
+        for (let i = 0; i < 250 && waiting < 1; i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          const rows = await ctx.owner.$queryRaw<{ n: bigint }[]>`
+            SELECT count(*)::bigint AS n FROM pg_stat_activity
+            WHERE datname = current_database() AND pid <> pg_backend_pid() AND wait_event_type = 'Lock'
+              AND ltrim(query) ILIKE 'UPDATE%' AND query LIKE '%"projects"%'`;
+          waiting = Number(rows[0]!.n);
+        }
+        expect(waiting).toBe(1);
+        release();
+        await other;
+
+        const res = await pending;
+        expect({ status: res.status, code: res.body.code }).toEqual({ status: 409, code: ERROR_CODES.PROJECT_ARCHIVED });
+        expect(await stored()).toMatchObject({ name: 'A', status: 'ARCHIVED', version: 0 });
+        expect(await ctx.owner.auditLog.count({ where: { companyId, action: 'PROJECT_UPDATED' } })).toBe(0);
+      });
+
       it('an archived project answers PROJECT_ARCHIVED, not STALE_WRITE', async () => {
         await ctx.owner.project.update({ where: { id: p }, data: { status: 'ARCHIVED' } });
         const res = await patch(`/projects/${p}`, { name: 'Renamed', version: 7 }).expect(409);
