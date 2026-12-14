@@ -10,11 +10,16 @@ import { Alert } from '../components/ui/Alert';
 import { Button } from '../components/ui/Button';
 import { Field } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
+import { isolateValues } from '../components/isolateName';
 import { Splash } from './HomeGate';
 import { LoginMfaStep } from './LoginMfaStep';
 
 // deviceId belongs to the provider, not the form: the user never types it.
 const loginFormSchema = loginSchema.omit({ deviceId: true });
+
+// M14-c: the hint's example number, isolated LTR so the Arabic sentence does not move its `+` to the end.
+const PHONE_EXAMPLE_NUMBER = '+254712345678';
+const PHONE_EXAMPLE = <bdi dir="ltr" /* logical-css-ignore: a phone number is direction-fixed content */>{PHONE_EXAMPLE_NUMBER}</bdi>;
 
 export function Login() {
   const { t } = useTranslation(['auth', 'common']);
@@ -104,7 +109,7 @@ export function Login() {
     >
       <form onSubmit={(e) => void onSubmit(e)} noValidate className="space-y-4">
         {/* Email or a phone number (normalised to E.164 by the shared schema, M14-c): both read LTR. */}
-        <Field id="identifier" label={t('auth:login.identifier')} hint={t('auth:login.identifierHint')} error={fieldErrors['identifier']}>
+        <Field id="identifier" label={t('auth:login.identifier')} hint={isolateValues(t, 'auth:login.identifierHint', { example: PHONE_EXAMPLE })} error={fieldErrors['identifier']}>
           <Input name="identifier" autoComplete="username" autoCapitalize="none" defaultValue={identifier} ltr required />
         </Field>
         <Field id="password" label={t('auth:login.password')} error={fieldErrors['password']}>

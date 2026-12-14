@@ -96,9 +96,16 @@ describe('Login', () => {
     stubApi();
     await setLocale('en');
     renderLogin();
-    expect(await screen.findByLabelText('Email or phone')).toHaveAccessibleDescription('For a phone, start with the country code, for example +254712345678.');
+    // The hint is the field's description (Field wires aria-describedby to it first).
+    const hintOf = (field: HTMLElement) => document.getElementById(field.getAttribute('aria-describedby')!.split(' ')[0]!)!;
+    expect(hintOf(await screen.findByLabelText('Email or phone'))).toHaveTextContent('For a phone, start with the country code, for example +254712345678.');
     await setLocale('ar');
-    expect(await screen.findByLabelText('البريد الإلكتروني أو الهاتف')).toHaveAccessibleDescription('للهاتف، ابدأ برمز الدولة، مثل +254712345678.');
+    const hint = hintOf(await screen.findByLabelText('البريد الإلكتروني أو الهاتف'));
+    expect(hint).toHaveTextContent('للهاتف، ابدأ برمز الدولة، مثل +254712345678.');
+    // Review fix: on the RTL page a bare `+254…` displays as `254…+`; the example is an LTR isolate.
+    const example = hint.querySelector('bdi');
+    expect(example).toHaveAttribute('dir', 'ltr');
+    expect(example).toHaveTextContent(/^\+254712345678$/);
   });
 
   it('never puts the access token in localStorage', async () => {

@@ -179,12 +179,19 @@ describe('AuthService auth-event auditing (D-009)', () => {
     record: jest.Mock;
     runInTenant: jest.Mock;
     logged: jest.SpyInstance;
+    db: { user: { update: jest.Mock; updateMany: jest.Mock } };
   }
 
-  function auditHarness(options: { auditFails?: boolean | Error; noRunInTenant?: boolean; rehashFails?: boolean } = {}): AuditHarness {
+  function auditHarness(options: { auditFails?: boolean | Error; noRunInTenant?: boolean; rehash?: 'fails' | number } = {}): AuditHarness {
     const failure = options.auditFails instanceof Error ? options.auditFails : new Error('permission denied for table audit_logs');
     const record = jest.fn(options.auditFails ? () => Promise.reject(failure) : () => Promise.resolve());
-    const db = { user: { update: jest.fn().mockResolvedValue({ ...user, sessionVersion: 2 }) } };
+    const db = {
+      user: {
+        update: jest.fn().mockResolvedValue({ ...user, sessionVersion: 2 }),
+        // M14-a: the hash upgrade's compare-and-set; `rehash` as a number is the count it reports.
+        updateMany: jest.fn().mockResolvedValue({ count: typeof options.rehash === 'number' ? options.rehash : 1 }),
+      },
+    };
     const runInTenant = jest.fn((_ctx: unknown, fn: (db: unknown) => Promise<unknown>) => fn(db));
 
     const prisma = {
@@ -204,9 +211,9 @@ describe('AuthService auth-event auditing (D-009)', () => {
     } as unknown as PrismaService;
 
     const passwords = {
-      hash: options.rehashFails ? jest.fn().mockRejectedValue(new Error('argon2 out of memory')) : jest.fn().mockResolvedValue('hash'),
+      hash: options.rehash === 'fails' ? jest.fn().mockRejectedValue(new Error('argon2 out of memory')) : jest.fn().mockResolvedValue('new-hash'),
       verify: jest.fn().mockResolvedValue(true),
-      needsRehash: jest.fn().mockReturnValue(Boolean(options.rehashFails)),
+      needsRehash: jest.fn().mockReturnValue(options.rehash !== undefined),
       dummyVerify: jest.fn().mockResolvedValue(undefined),
     } as unknown as PasswordService;
     const tokens = {
@@ -217,7 +224,7 @@ describe('AuthService auth-event auditing (D-009)', () => {
     // Swallowed failures are logged at error level; silence it and assert on it.
     const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
 
-    return { service: new AuthService(prisma, passwords, tokens, { record } as unknown as AuditService, new Clock(), noEmail, noLock, noBreach, {} as PgThrottlerStorage), record, runInTenant, logged };
+    return { service: new AuthService(prisma, passwords, tokens, { record } as unknown as AuditService, new Clock(), noEmail, noLock, noBreach, {} as PgThrottlerStorage), record, runInTenant, logged, db };
   }
 
   const loginInput = { identifier: 'a@b.co', password: 'longenough-1', deviceId: 'device-a' } as LoginInput;
@@ -263,13 +270,31 @@ describe('AuthService auth-event auditing (D-009)', () => {
   });
 
   it('M14-a (D-113): still logs the user in when the hash upgrade fails, and logs the loss without the password', async () => {
-    const { service, logged, runInTenant } = auditHarness({ rehashFails: true });
+    const { service, logged, runInTenant } = auditHarness({ rehash: 'fails' });
     await expect(service.login(loginInput)).resolves.toMatchObject({ accessToken: 'access' });
     expect(logged).toHaveBeenCalledTimes(1);
     expect(String(logged.mock.calls[0]![0])).toContain('was not upgraded');
     expect(JSON.stringify(logged.mock.calls)).not.toContain(loginInput.password);
     // The session bind and the audit row still ran.
     expect(runInTenant).toHaveBeenCalledTimes(2);
+  });
+
+  it('M14-a (D-113): the upgrade is a compare-and-set on the hash that verified, and never touches sessionVersion', async () => {
+    const { service, db } = auditHarness({ rehash: 1 });
+    await expect(service.login(loginInput)).resolves.toMatchObject({ accessToken: 'access' });
+    expect(db.user.updateMany).toHaveBeenCalledTimes(1);
+    expect(db.user.updateMany).toHaveBeenCalledWith({ where: { id: user.id, passwordHash: user.passwordHash }, data: { passwordHash: 'new-hash' } });
+  });
+
+  it('M14-a: a compare-and-set that matched nothing (the password changed meanwhile) is a warning with the user id only', async () => {
+    const warned = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { service } = auditHarness({ rehash: 0 });
+    await expect(service.login(loginInput)).resolves.toMatchObject({ accessToken: 'access' });
+    expect(warned).toHaveBeenCalledTimes(1);
+    expect(String(warned.mock.calls[0]![0])).toContain(`user ${user.id}`);
+    expect(JSON.stringify(warned.mock.calls)).not.toContain(loginInput.password);
+    expect(JSON.stringify(warned.mock.calls)).not.toContain('new-hash');
+    warned.mockRestore();
   });
 
   it('still logs the user in when the audit insert fails, and logs the loss', async () => {

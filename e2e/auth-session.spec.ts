@@ -141,6 +141,9 @@ test('no token in localStorage or sessionStorage after sign-in and refresh', asy
     const loginResponse = page.waitForResponse((r) => r.url().endsWith('/api/auth/login') && r.request().method() === 'POST');
     await logIn(page, email);
     const signInToken = ((await (await loginResponse).json()) as { accessToken: string }).accessToken;
+    // Right after sign-in, before any reload: what the sign-in itself wrote.
+    await page.waitForLoadState('networkidle');
+    const afterSignIn = await dumpBrowserStorage(page);
 
     const refreshResponse = page.waitForResponse((r) => r.url().endsWith('/api/auth/refresh') && r.request().method() === 'POST');
     await page.reload();
@@ -154,11 +157,14 @@ test('no token in localStorage or sessionStorage after sign-in and refresh', asy
     // The dump is real: the app did persist things (its device id, its locale, the offline snapshot).
     expect(stored).toContain('raseed.deviceId');
     expect(stored).toContain('raseed.session:');
-    for (const token of [signInToken, refreshToken]) {
-      expect(token.split('.')).toHaveLength(3);
-      // The whole token, and its signature alone (a token stored re-encoded or split would still carry it).
-      expect(stored).not.toContain(token);
-      expect(stored).not.toContain(token.split('.')[2]!);
+    expect(afterSignIn).toContain('raseed.deviceId');
+    for (const [dump, tokens] of [[afterSignIn, [signInToken]], [stored, [signInToken, refreshToken]]] as const) {
+      for (const token of tokens) {
+        expect(token.split('.')).toHaveLength(3);
+        // The whole token, and its signature alone (a token stored re-encoded or split would still carry it).
+        expect(dump).not.toContain(token);
+        expect(dump).not.toContain(token.split('.')[2]!);
+      }
     }
   } finally {
     await signupContext.close();
