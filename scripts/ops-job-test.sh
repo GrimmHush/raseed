@@ -30,7 +30,8 @@
 #      is a 422): 200s exit 0, a 500 or a bad login exits 1 and pings /fail, and the password and token
 #      never appear in its output;
 #   8. backup.sh's scheduled jobs (M15 Task 6, D-122) against a stub job route: a good run calls every page of each
-#      job (paystack-reconcile only at 00 UTC) and pings the reconcile heartbeat; findings, an API that is down or
+#      job, billing-sweep first, then paystack-reconcile (only at 00 UTC), then ledger-reconcile (FR-M6), with the hour
+#      read before the dump, and pings the reconcile heartbeat; findings, an API that is down or
 #      answers non-JSON, a Paystack outage (paystack-reconcile alone answers 503; the jobs after it still run, M15
 #      Task 8), a wrong token, and an unset JOBS_TOKEN (Review Focus 2) each ping <reconcile>/fail while the
 #      backup object is written, its heartbeat is OK and the script exits 0; a repeated cursor and the step's
@@ -390,7 +391,17 @@ for r in "JOB ok ledger-reconcile -" "JOB ok ledger-reconcile page-2" "JOB ok pa
   hit "$r" || fail "the good run did not make: $r"
 done
 ! hit "GET /hb/jobs-ok-rec/fail" || fail "the good run pinged the reconcile /fail"
-pass "good run (00 UTC): both ledger-reconcile pages, paystack-reconcile, billing-sweep; reconcile heartbeat OK; exit 0"
+# FR-M6: the customer-facing job first. Line numbers of the first call of each job in the request log.
+first_call() { grep -nxF "JOB ok $1 -" "$REQLOG" | head -1 | cut -d: -f1; }
+[ "$(first_call billing-sweep)" -lt "$(first_call paystack-reconcile)" ] && [ "$(first_call paystack-reconcile)" -lt "$(first_call ledger-reconcile)" ] \
+  || fail "the jobs did not run billing-sweep, then paystack-reconcile, then ledger-reconcile: $(grep '^JOB ok' "$REQLOG" | tr '\n' ',')"
+pass "good run (00 UTC): billing-sweep, then paystack-reconcile, then both ledger-reconcile pages; reconcile heartbeat OK; exit 0"
+# FR-M6: the hour gate is read before the dump starts (a backup past the hour still makes the 00 run's Paystack check).
+hour_line=$(grep -n 'jobs_hour=\${JOBS_HOUR_UTC:-\$(date -u +%H)}' docker/ops/backup.sh | head -1 | cut -d: -f1)
+dump_line=$(grep -n '^pg_dump ' docker/ops/backup.sh | head -1 | cut -d: -f1)
+[ -n "$hour_line" ] && [ -n "$dump_line" ] && [ "$hour_line" -lt "$dump_line" ] || fail "backup.sh does not read the jobs' hour before pg_dump"
+! grep -q 'date -u +%H' <(sed -n "${dump_line},\$p" docker/ops/backup.sh) || fail "backup.sh reads the hour again after the dump"
+pass "the jobs' hour gate is read before the dump (line $hour_line < pg_dump at line $dump_line)"
 
 run_jobs_backup jobs-day ok 07 || { cat "$WORK/jobs-day.out" >&2; fail "backup.sh at 07 UTC exited non-zero"; }
 backup_ok jobs-day
@@ -413,9 +424,10 @@ pass "a job that answers the same nextCursor twice stops at once (not 200 calls)
 
 # M15 Task 8 (D-124): a Paystack outage is the paystack-reconcile call alone answering 503; the jobs after it still run.
 hit "JOB paystackdown paystack-reconcile -" || fail "jobs-paystackdown: paystack-reconcile was not called"
-hit "JOB paystackdown billing-sweep -" || fail "jobs-paystackdown: billing-sweep did not run after the failed paystack-reconcile"
+hit "JOB paystackdown billing-sweep -" || fail "jobs-paystackdown: billing-sweep did not run"
+hit "JOB paystackdown ledger-reconcile -" || fail "jobs-paystackdown: ledger-reconcile did not run after the failed paystack-reconcile"
 grep -q 'jobs: paystack-reconcile failed' "$WORK/jobs-paystackdown.out" || fail "jobs-paystackdown: the failed call is not named"
-pass "a Paystack outage (paystack-reconcile 503): named, billing-sweep still runs, reconcile /fail, backup OK, exit 0"
+pass "a Paystack outage (paystack-reconcile 503): named, ledger-reconcile still runs after it, reconcile /fail, backup OK, exit 0"
 
 before=$(grep -c '^JOB ' "$REQLOG" || true)
 run_jobs_backup jobs-deadline ok 00 -e JOBS_DEADLINE_SECONDS=0 || { cat "$WORK/jobs-deadline.out" >&2; fail "deadline: exit non-zero"; }

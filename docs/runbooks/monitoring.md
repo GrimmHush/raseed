@@ -171,8 +171,9 @@ turn green, and list the bucket (`rclone lsl offsite:<bucket>/<prefix>/daily/`).
 #### Scheduled jobs (M15, O2, C17, D-122)
 
 After `backup: done`, the same run calls the API's `POST /jobs/<job>` over the private network, every page of
-each job (`nextCursor`, at most 200 calls a job, 120 s a call): `ledger-reconcile` every run, `paystack-reconcile`
-on the 00 UTC run only, `billing-sweep` every run. Their result never changes the backup's: the backup heartbeat is
+each job (`nextCursor`, at most 200 calls a job, 120 s a call), in this order: `billing-sweep` every run,
+`paystack-reconcile` on the 00 UTC run only (the hour is read when the backup starts, so a slow backup keeps it), then
+`ledger-reconcile` every run (FR-M6). Their result never changes the backup's: the backup heartbeat is
 already pinged, and the script exits 0 whatever the jobs did. A failed backup exits before them, so that run has no
 jobs (the backup heartbeat's `/fail` is the alert).
 

@@ -299,7 +299,8 @@ and "What is deferred" sections.
   `JobsTokenGuard`, bearer `JOBS_TOKEN`). A new job implements `JobRunner` (`jobs/job-runner.ts`) and joins
   `JOB_RUNNERS` in `jobs.module.ts`; the controller pages companies and runs each `runCompany` in its own
   `runInTenant(systemTenantContext(…))`. The `backup` cron calls it after the backup (`docker/ops/backup.sh`
-  `run_jobs`): `ledger-reconcile`, `paystack-reconcile` (daily) and `billing-sweep` (D-122, D-124, D-125).
+  `run_jobs`): `billing-sweep`, `paystack-reconcile` (daily) and `ledger-reconcile`, in that order (D-122, D-124,
+  D-125, FR-M6).
 - **Trust boundaries are in `docs/THREAT-MODEL.md`.** A change that adds a realm, role, upload, outbound call,
   background job or secret updates its section in the same commit.
 - **Days are company-zone calendar days** (D-024).

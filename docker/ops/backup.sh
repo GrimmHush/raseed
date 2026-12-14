@@ -22,7 +22,9 @@
 #   JOBS_TOKEN                the API's JOBS_TOKEN; never printed
 #   RECONCILE_HEARTBEAT_URL   optional; pinged when every job call succeeded and the two reconciliations found
 #                             nothing, <url>/fail otherwise (also when JOBS_URL or JOBS_TOKEN is unset)
-#   JOBS_HOUR_UTC             optional, default the current UTC hour; paystack-reconcile runs only at 00
+#   JOBS_HOUR_UTC             optional, default the UTC hour when the script STARTS (read before the dump, so a
+#                             backup that runs past the hour still makes the 00 run's Paystack check; FR-M6);
+#                             paystack-reconcile runs only at 00
 #   JOBS_DEADLINE_SECONDS     optional, default 2700 (45 minutes): no job call starts after it; then <url>/fail
 #
 # Exits non-zero on the first failure of the backup. Never prints the database URL, its password, the heartbeat
@@ -65,6 +67,9 @@ esac
 day=${BACKUP_DATE:-$(date -u +%Y-%m-%d)}
 [[ "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "BACKUP_DATE must be YYYY-MM-DD"
 dest=${BACKUP_BUCKET_PATH%/}
+# The jobs' hour gate is read now, before the dump (FR-M6): read after a backup that took over an hour, the 00 run
+# would see 01 and skip the day's Paystack check.
+jobs_hour=${JOBS_HOUR_UTC:-$(date -u +%H)}
 
 # ---- dump and encrypt ----
 tmp=$(mktemp /tmp/raseed-backup.XXXXXX)
@@ -146,8 +151,10 @@ run_job() {
   say "job $name: $total findings in $calls calls"
 }
 
-# run_jobs: ledger-reconcile on every run, paystack-reconcile once a day (the 00 UTC run), billing-sweep on every run.
-# Pings RECONCILE_HEARTBEAT_URL when every call succeeded and both reconciliations found nothing, <url>/fail otherwise.
+# run_jobs: billing-sweep on every run, then paystack-reconcile once a day (the 00 UTC run), then ledger-reconcile on
+# every run (FR-M6: the customer-facing job first, so a long ledger-reconcile can only use up the deadline after the
+# reminders and price notices went out; a long sweep can push ledger-reconcile out of a run instead, which /fails the
+# reconcile heartbeat and is retried 6 hours later). Pings RECONCILE_HEARTBEAT_URL when every call succeeded and both reconciliations found nothing, <url>/fail otherwise.
 run_jobs() {
   local xtrace="" hour="" name="" failed=0 findings=0
   # The token must never reach a trace.
@@ -158,13 +165,13 @@ run_jobs() {
     [ -z "$xtrace" ] || set -x
     return 0
   fi
-  hour=${JOBS_HOUR_UTC:-$(date -u +%H)}
+  hour=$jobs_hour
   local limit=${JOBS_DEADLINE_SECONDS:-2700}
   [[ "$limit" =~ ^[0-9]+$ ]] || limit=2700
   JOBS_DEADLINE=$((SECONDS + limit))
-  local -a jobs=(ledger-reconcile)
+  local -a jobs=(billing-sweep)
   [ "$hour" != 00 ] || jobs+=(paystack-reconcile)
-  jobs+=(billing-sweep)
+  jobs+=(ledger-reconcile)
   for name in "${jobs[@]}"; do
     if run_job "$name"; then
       case $name in ledger-reconcile | paystack-reconcile) findings=$((findings + JOB_FINDINGS)) ;; esac

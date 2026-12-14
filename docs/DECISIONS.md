@@ -714,8 +714,10 @@ the Paystack key and the email sender (Tasks 8 and 9) live in the API (C17).
   sent from the runner's `afterCommit`, which the controller calls once the company's transaction has committed, so no
   alert is sent while a lock is held. Never a write.
 - **Cron.** `docker/ops/backup.sh` `run_jobs`, after `heartbeat ""` and `say "done"`, as `run_jobs || true` then
-  `exit 0`: `ledger-reconcile` every run, `paystack-reconcile` only when `${JOBS_HOUR_UTC:-$(date -u +%H)}` is `00`,
-  `billing-sweep` every run; every page while `nextCursor` is non-null (at most 200 calls a job; `curl -fsS
+  `exit 0`, in this order (FR-M6, final review: the customer-facing job first): `billing-sweep` every run, then
+  `paystack-reconcile` only when the hour read at the script's START, before the dump (`jobs_hour`,
+  `${JOBS_HOUR_UTC:-$(date -u +%H)}`), is `00`, so a backup that runs past the hour keeps the day's check, then
+  `ledger-reconcile` every run (a long sweep can push it out of a run: reconcile `/fail`, retried 6 h later); every page while `nextCursor` is non-null (at most 200 calls a job; `curl -fsS
   --max-time 120`, the bearer on stdin; a `nextCursor` equal to the one just sent stops the job; no call starts after
   the step's 45-minute deadline, `JOBS_DEADLINE_SECONDS`). Before the jobs the temp dump is removed and the EXIT trap
   cleared (`trap - EXIT`), so nothing during the jobs, a SIGTERM included, can ping the backup's `/fail`.
