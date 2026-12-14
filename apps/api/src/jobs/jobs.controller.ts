@@ -68,7 +68,7 @@ export class JobsController {
     @Req() req: Request,
   ): Promise<JobRunResult> {
     const runner = this.runners.find((r) => r.name === job);
-    // Named but not built yet (billing-sweep is Task 9's).
+    // Every name in JOB_NAMES is registered (JobsModule); kept for a name added before its runner.
     if (!runner) throw DomainException.notFound('job');
     const cursor = companyCursor.parse(body).cursor ?? null;
     const requestId = req.requestId;
@@ -98,9 +98,10 @@ export class JobsController {
           timeoutMs: JOB_COMPANY_TIMEOUT_MS,
         });
         findings += result.findings;
-        // After the commit: the company's locks are released before any alert is sent.
+        // After the commit: the company's locks are released before any alert or email is sent. Awaited, so a call
+        // answers once its companies' emails went out (the next call, or the next run, sees them stamped).
         try {
-          result.afterCommit?.();
+          await result.afterCommit?.();
         } catch (err) {
           this.logger.error(`job ${job} alerting failed company=${companyId}`, safeTrace(err));
         }

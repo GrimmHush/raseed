@@ -1,0 +1,486 @@
+import { createHmac, randomUUID } from 'node:crypto';
+import request from 'supertest';
+import { DAY_MS, dayInZone, invoiceSchema, jobRunResultSchema } from '@raseed/shared';
+import type { SubscriptionStatus } from '@prisma/client';
+import { BillingNoticesService } from '../src/billing/billing-notices.service';
+import { BillingService } from '../src/billing/billing.service';
+import { PlanPricesService } from '../src/billing/plan-prices.service';
+import { resetEnvCache } from '../src/config/env';
+import { EmailRegistry } from '../src/email/email.registry';
+import type { EmailMessage } from '../src/email/email-provider';
+import { FakeEmailProvider } from '../src/email/fake.provider';
+import { graceDayEmail, readOnlyEmail, renewalDueEmail, trialEndingEmail } from '../src/email/templates';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { systemTenantContext } from '../src/tenancy/tenant-context';
+import { createTestApp, resetDb, type TestApp } from './helpers/app';
+
+const TOKEN = `jobs-${'s'.repeat(40)}`;
+/** 11:00 in Nairobi (UTC+3), the companies' zone: the company-zone day is 2027-03-01 until 21:00 UTC. */
+const T0 = new Date('2027-03-01T08:00:00.000Z');
+const HOUR_MS = 3_600_000;
+/** Every company here existed before every price row the tests write, so a rise needs its 30-day notice (A4). */
+const BORN = new Date(T0.getTime() - 120 * DAY_MS);
+const at = (ms: number) => new Date(T0.getTime() + ms);
+
+interface Person {
+  locale: 'en' | 'ar';
+  email: string | null;
+  role?: 'MANAGEMENT' | 'STOREKEEPER';
+  active?: boolean;
+}
+
+/**
+ * M15 Task 9 (O4, O6, C20, A1, A4, P-a, P-c, P-g, D-125): the billing sweep (`POST /jobs/billing-sweep`) and the
+ * receipt. Every email goes to each active MANAGEMENT user with an email, in their own language, reserved in the
+ * `billing_notices` sent-log before it is sent; at most one capped reminder per company per company-zone day.
+ */
+describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () => {
+  let ctx: TestApp;
+  let fake: FakeEmailProvider;
+  const saved = { token: process.env.JOBS_TOKEN, skip: process.env.JOBS_SKIP_COMPANY_IDS };
+  const http = () => request(ctx.app.getHttpServer());
+  const setEnv = (skip?: string) => {
+    process.env.JOBS_TOKEN = TOKEN;
+    if (skip === undefined) delete process.env.JOBS_SKIP_COMPANY_IDS;
+    else process.env.JOBS_SKIP_COMPANY_IDS = skip;
+    resetEnvCache();
+  };
+  /** One full run of the sweep (every page). */
+  const sweep = async () => {
+    let cursor: string | null = null;
+    let calls = 0;
+    do {
+      const res = await http()
+        .post('/jobs/billing-sweep')
+        .set('authorization', `Bearer ${TOKEN}`)
+        .send(cursor === null ? {} : { cursor })
+        .expect(200);
+      const body = jobRunResultSchema.parse(res.body);
+      expect(body.findings).toBe(0);
+      cursor = body.nextCursor;
+      calls += 1;
+    } while (cursor !== null && calls < 10);
+  };
+  const sent = () => fake.sent.map((m) => ({ to: m.to, subject: m.subject }));
+  const notices = (companyId: string) => ctx.owner.billingNotice.findMany({ where: { companyId }, orderBy: { reservedAt: 'asc' } });
+
+  /** A company in the Nairobi zone with a subscription and the given people (email addresses unique per slug). */
+  const company = async (
+    slug: string,
+    sub: { status: SubscriptionStatus; trialEndsAt?: Date; periodEndsAt?: Date; graceEndsAt?: Date; interval?: 'MONTHLY' | 'ANNUAL' },
+    people: Person[],
+  ) => {
+    const c = await ctx.owner.company.create({ data: { name: `Company ${slug}`, defaultLocale: 'en', createdAt: BORN } });
+    await ctx.owner.subscription.create({
+      data: {
+        companyId: c.id,
+        planId: 'BASIC',
+        interval: sub.interval ?? 'MONTHLY',
+        status: sub.status,
+        trialEndsAt: sub.trialEndsAt ?? null,
+        periodEndsAt: sub.periodEndsAt ?? null,
+        graceEndsAt: sub.graceEndsAt ?? null,
+      },
+    });
+    for (const [i, p] of people.entries()) {
+      await ctx.owner.user.create({
+        data: {
+          companyId: c.id,
+          role: p.role ?? 'MANAGEMENT',
+          name: `${slug} ${i}`,
+          email: p.email,
+          locale: p.locale,
+          active: p.active ?? true,
+          passwordHash: 'not-a-real-hash',
+        },
+      });
+    }
+    return c.id;
+  };
+  /** A BASIC price row written after the companies were created (the CLI's shape). */
+  const addPrice = (effectiveFrom: Date, monthly: number) =>
+    ctx.owner.planPrice.create({
+      data: {
+        planId: 'BASIC',
+        effectiveFrom,
+        monthlyPriceKes: monthly,
+        annualPriceKes: monthly * 10,
+        extraSeatPriceKes: 2_000,
+        extraProjectPriceKes: 5_000,
+        monthlyPriceUsd: 90,
+        annualPriceUsd: 900,
+        extraSeatPriceUsd: 15,
+        extraProjectPriceUsd: 40,
+        createdAt: new Date(BORN.getTime() + DAY_MS),
+        createdBy: 'cli:ops@sweep.test',
+      },
+    });
+  const priceAt = (companyId: string, when: Date) =>
+    ctx.app
+      .get(PrismaService)
+      .runInTenant(systemTenantContext(companyId), () => ctx.app.get(PlanPricesService).priceAt('BASIC', 'MONTHLY', when))
+      .then((p) => p.monthlyPriceKes);
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    const provider = ctx.app.get(EmailRegistry).provider();
+    if (!(provider instanceof FakeEmailProvider)) throw new Error('the suite expects EMAIL_PROVIDER=fake');
+    fake = provider;
+  });
+  afterAll(async () => {
+    if (saved.token === undefined) delete process.env.JOBS_TOKEN;
+    else process.env.JOBS_TOKEN = saved.token;
+    if (saved.skip === undefined) delete process.env.JOBS_SKIP_COMPANY_IDS;
+    else process.env.JOBS_SKIP_COMPANY_IDS = saved.skip;
+    resetEnvCache();
+    await ctx.close();
+  });
+  beforeEach(async () => {
+    jest.restoreAllMocks();
+    await resetDb(ctx);
+    setEnv();
+    ctx.clock.set(T0);
+    fake.sent.length = 0;
+  });
+
+  it('Review Focus 5: two MANAGEMENT users (ar, en) and one without email, trial ending the day a price notice goes out', async () => {
+    const trialEndsAt = at(36 * HOUR_MS);
+    const id = await company('rf5', { status: 'TRIALING', trialEndsAt }, [
+      { locale: 'ar', email: 'ar@rf5.test' },
+      { locale: 'en', email: 'en@rf5.test' },
+      { locale: 'en', email: null },
+      // Controls: not MANAGEMENT, and not active.
+      { locale: 'en', email: 'storekeeper@rf5.test', role: 'STOREKEEPER' },
+      { locale: 'en', email: 'gone@rf5.test', active: false },
+    ]);
+    const rise = await addPrice(at(40 * DAY_MS), 12_000);
+
+    await sweep();
+    const endsOn = dayInZone(trialEndsAt, 'Africa/Nairobi');
+    const reachesOn = dayInZone(at(40 * DAY_MS), 'Africa/Nairobi');
+    expect(sent()).toHaveLength(4);
+    expect(sent()).toEqual(
+      expect.arrayContaining([
+        { to: 'ar@rf5.test', subject: trialEndingEmail('ar', { endsOn }).subject },
+        { to: 'en@rf5.test', subject: trialEndingEmail('en', { endsOn }).subject },
+        { to: 'ar@rf5.test', subject: 'تغيير في سعر اشتراكك في رصيد' },
+        { to: 'en@rf5.test', subject: 'A change to your Raseed price' },
+      ]),
+    );
+    const enNotice = fake.sent.find((m) => m.to === 'en@rf5.test' && m.subject.includes('price'))!;
+    expect(enNotice.text).toContain('KES 10,000');
+    expect(enNotice.text).toContain('KES 12,000');
+    expect(enNotice.text).toContain(reachesOn);
+    expect(fake.sent.find((m) => m.to === 'ar@rf5.test' && m.text.includes('شلن'))!.text).toContain('12,000 شلن كيني');
+
+    expect(await notices(id)).toHaveLength(2);
+    expect(await notices(id)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'TRIAL_ENDING', key: trialEndsAt.toISOString(), capDay: new Date('2027-03-01'), sentAt: T0, recipients: 2 }),
+        expect.objectContaining({ kind: 'PRICE_CHANGE', key: rise.id, planPriceId: rise.id, capDay: null, sentAt: T0, recipients: 2 }),
+      ]),
+    );
+
+    // A second run, the same instant and six hours later, sends nothing.
+    fake.sent.length = 0;
+    await sweep();
+    ctx.clock.advance(6 * HOUR_MS);
+    await sweep();
+    expect(sent()).toEqual([]);
+    expect(await notices(id)).toHaveLength(2);
+  });
+
+  describe('one email per kind, once, in the user language', () => {
+    const cases: { kind: string; sub: Parameters<typeof company>[1]; subject: (locale: 'en' | 'ar') => string }[] = [
+      { kind: 'TRIAL_ENDING', sub: { status: 'TRIALING', trialEndsAt: at(2 * DAY_MS) }, subject: (l) => trialEndingEmail(l, { endsOn: '' }).subject },
+      { kind: 'RENEWAL_DUE_7', sub: { status: 'ACTIVE', periodEndsAt: at(7 * DAY_MS) }, subject: (l) => renewalDueEmail(l, 7, { endsOn: '' }).subject },
+      { kind: 'RENEWAL_DUE_1', sub: { status: 'ACTIVE', periodEndsAt: at(DAY_MS) }, subject: (l) => renewalDueEmail(l, 1, { endsOn: '' }).subject },
+      // Stored ACTIVE past its period end: the sweep's current() writes GRACE through, then the grace email goes.
+      { kind: 'GRACE_DAY', sub: { status: 'ACTIVE', periodEndsAt: at(-DAY_MS) }, subject: (l) => graceDayEmail(l, { readOnlyOn: '' }).subject },
+      // Grace ended a day ago (period end 6 days ago, 5 days of grace).
+      { kind: 'READ_ONLY', sub: { status: 'ACTIVE', periodEndsAt: at(-6 * DAY_MS) }, subject: (l) => readOnlyEmail(l).subject },
+      // A trial that ran out a day ago: read-only with no grace end, keyed by the trial end.
+      { kind: 'READ_ONLY', sub: { status: 'TRIALING', trialEndsAt: at(-DAY_MS) }, subject: (l) => readOnlyEmail(l).subject },
+    ];
+    for (const c of cases) {
+      it(`${c.kind} (${c.sub.status})`, async () => {
+        const id = await company('kind', c.sub, [
+          { locale: 'ar', email: 'ar@kind.test' },
+          { locale: 'en', email: 'en@kind.test' },
+        ]);
+        await sweep();
+        expect(sent()).toEqual(
+          expect.arrayContaining([
+            { to: 'ar@kind.test', subject: c.subject('ar') },
+            { to: 'en@kind.test', subject: c.subject('en') },
+          ]),
+        );
+        expect(sent()).toHaveLength(2);
+        expect(await notices(id)).toEqual([expect.objectContaining({ kind: c.kind, capDay: new Date('2027-03-01'), sentAt: T0, recipients: 2 })]);
+        if (c.kind === 'GRACE_DAY' || c.kind === 'READ_ONLY') {
+          expect((await ctx.owner.subscription.findFirstOrThrow({ where: { companyId: id } })).status).toBe(c.kind === 'GRACE_DAY' ? 'GRACE' : 'READ_ONLY');
+        }
+        fake.sent.length = 0;
+        await sweep();
+        expect(sent()).toEqual([]);
+      });
+    }
+
+    it('no reminder outside the windows (trial 2 d + 1 ms, renewal 7 d + 1 ms, read-only 3 d ago) and none when cancelled', async () => {
+      await company('a', { status: 'TRIALING', trialEndsAt: at(2 * DAY_MS + 1) }, [{ locale: 'en', email: 'a@none.test' }]);
+      await company('b', { status: 'ACTIVE', periodEndsAt: at(7 * DAY_MS + 1) }, [{ locale: 'en', email: 'b@none.test' }]);
+      await company('c', { status: 'READ_ONLY', graceEndsAt: at(-3 * DAY_MS) }, [{ locale: 'en', email: 'c@none.test' }]);
+      await company('d', { status: 'CANCELLED', periodEndsAt: at(DAY_MS) }, [{ locale: 'en', email: 'd@none.test' }]);
+      await sweep();
+      expect(sent()).toEqual([]);
+      expect(await ctx.owner.billingNotice.count()).toBe(0);
+    });
+  });
+
+  it('a second run the same day sends nothing; grace sends again the next company-zone day', async () => {
+    const id = await company('grace', { status: 'GRACE', periodEndsAt: at(-HOUR_MS) }, [{ locale: 'en', email: 'm@grace.test' }]);
+    await sweep();
+    expect(sent()).toHaveLength(1);
+    // 20:59 in Nairobi: still 2027-03-01.
+    ctx.clock.set(new Date('2027-03-01T17:59:00.000Z'));
+    await sweep();
+    expect(sent()).toHaveLength(1);
+    // 00:01 the next Nairobi day (21:01 UTC the same UTC day): grace's daily email.
+    ctx.clock.set(new Date('2027-03-01T21:01:00.000Z'));
+    await sweep();
+    expect(sent()).toHaveLength(2);
+    expect((await notices(id)).map((n) => n.key)).toEqual(['2027-03-01', '2027-03-02']);
+  });
+
+  it('two concurrent runs send each email once', async () => {
+    const id = await company('race', { status: 'ACTIVE', periodEndsAt: at(12 * HOUR_MS) }, [{ locale: 'en', email: 'm@race.test' }]);
+    await addPrice(at(40 * DAY_MS), 12_000);
+    // The first send waits until a second send starts or 1 s passes, so a run that sends what another run reserved
+    // would send while the first is still in flight (sentAt still null).
+    const send = fake.send.bind(fake);
+    let waiting: (() => void) | null = null;
+    jest.spyOn(fake, 'send').mockImplementation(async (msg: EmailMessage) => {
+      if (waiting) {
+        waiting();
+        waiting = null;
+      } else if (fake.sent.length === 0) {
+        await new Promise<void>((resolve) => {
+          waiting = resolve;
+          setTimeout(resolve, 1_000);
+        });
+      }
+      return send(msg);
+    });
+    await Promise.all([sweep(), sweep()]);
+    expect(sent().map((m) => m.subject).sort()).toEqual(['A change to your Raseed price', 'Your Raseed subscription renews tomorrow']);
+    expect((await notices(id)).map((n) => [n.kind, n.recipients])).toEqual(
+      expect.arrayContaining([
+        ['RENEWAL_DUE_1', 1],
+        ['PRICE_CHANGE', 1],
+      ]),
+    );
+  });
+
+  it('the cap: grace day and renewal due the same day send one; read-only waits for the next day', async () => {
+    // The period ends at 18:00 Nairobi: renewal due at 11:00, grace from 18:00, both on 2027-03-01.
+    const id = await company('cap', { status: 'ACTIVE', periodEndsAt: at(7 * HOUR_MS) }, [{ locale: 'en', email: 'm@cap.test' }]);
+    await sweep();
+    expect(sent().map((m) => m.subject)).toEqual(['Your Raseed subscription renews tomorrow']);
+    ctx.clock.set(at(8 * HOUR_MS));
+    await sweep();
+    expect(sent()).toHaveLength(1);
+    expect((await ctx.owner.subscription.findFirstOrThrow({ where: { companyId: id } })).status).toBe('GRACE');
+    expect((await notices(id)).map((n) => n.kind)).toEqual(['RENEWAL_DUE_1']);
+    // The next day: grace's email.
+    ctx.clock.set(at(DAY_MS));
+    await sweep();
+    expect(sent().map((m) => m.subject)).toEqual(['Your Raseed subscription renews tomorrow', 'Your Raseed subscription has not been renewed']);
+
+    // Grace ends at 18:00 Nairobi on 2027-03-06 (period end + 5 days). That morning's grace email takes the day's cap, so
+    // the read-only email goes the next day (inside its 3-day window), once.
+    fake.sent.length = 0;
+    ctx.clock.set(at(5 * DAY_MS));
+    await sweep();
+    ctx.clock.set(at(5 * DAY_MS + 8 * HOUR_MS));
+    await sweep();
+    expect(sent().map((m) => m.subject)).toEqual(['Your Raseed subscription has not been renewed']);
+    ctx.clock.set(at(6 * DAY_MS));
+    await sweep();
+    ctx.clock.set(at(7 * DAY_MS));
+    await sweep();
+    expect(sent().map((m) => m.subject)).toEqual(['Your Raseed subscription has not been renewed', 'Your Raseed account is now read-only']);
+  });
+
+  it('a price notice is sent beside a capped reminder (exempt from the cap)', async () => {
+    const id = await company('beside', { status: 'GRACE', periodEndsAt: at(-HOUR_MS) }, [{ locale: 'ar', email: 'm@beside.test' }]);
+    const rise = await addPrice(at(40 * DAY_MS), 12_000);
+    await sweep();
+    expect(sent().map((m) => m.subject).sort()).toEqual([graceDayEmail('ar', { readOnlyOn: '' }).subject, 'تغيير في سعر اشتراكك في رصيد'].sort());
+    expect((await notices(id)).find((n) => n.kind === 'PRICE_CHANGE')).toMatchObject({ planPriceId: rise.id, capDay: null, recipients: 1 });
+  });
+
+  it('a failed price-notice send is retried and the rise slides to 30 days after the retry', async () => {
+    const id = await company('retry', { status: 'ACTIVE', periodEndsAt: at(20 * DAY_MS) }, [{ locale: 'en', email: 'm@retry.test' }]);
+    // Effective 30 days and 30 minutes from now: a notice sent now would just make it.
+    const RISE_FROM = at(30 * DAY_MS + 30 * 60_000);
+    const rise = await addPrice(RISE_FROM, 12_000);
+    const failing = jest.spyOn(fake, 'send').mockRejectedValue(new Error('provider down'));
+    await sweep();
+    expect(failing).toHaveBeenCalledTimes(1);
+    expect(await notices(id)).toEqual([expect.objectContaining({ kind: 'PRICE_CHANGE', key: rise.id, sentAt: null, recipients: null })]);
+    // Unsent: the rise never reaches the company.
+    expect(await priceAt(id, at(60 * DAY_MS))).toBe(10_000);
+
+    failing.mockRestore();
+    // Not retried before an hour has passed since the reservation.
+    ctx.clock.set(at(59 * 60_000));
+    await sweep();
+    expect(sent()).toEqual([]);
+    ctx.clock.set(at(HOUR_MS));
+    await sweep();
+    expect(sent().map((m) => m.subject)).toEqual(['A change to your Raseed price']);
+    expect(await notices(id)).toEqual([expect.objectContaining({ kind: 'PRICE_CHANGE', sentAt: at(HOUR_MS), recipients: 1 })]);
+    // The rise slid: not at its own date, only 30 days after the retry sent it.
+    expect(await priceAt(id, RISE_FROM)).toBe(10_000);
+    expect(await priceAt(id, at(30 * DAY_MS + HOUR_MS - 1))).toBe(10_000);
+    expect(await priceAt(id, at(30 * DAY_MS + HOUR_MS))).toBe(12_000);
+    // And it goes once.
+    await sweep();
+    expect(sent()).toHaveLength(1);
+  });
+
+  it('a failed capped reminder is not retried (at most once)', async () => {
+    const id = await company('once', { status: 'ACTIVE', periodEndsAt: at(5 * DAY_MS) }, [{ locale: 'en', email: 'm@once.test' }]);
+    const failing = jest.spyOn(fake, 'send').mockRejectedValue(new Error('provider down'));
+    await sweep();
+    failing.mockRestore();
+    ctx.clock.set(at(2 * HOUR_MS));
+    await sweep();
+    ctx.clock.set(at(DAY_MS));
+    await sweep();
+    expect(sent()).toEqual([]);
+    expect(await notices(id)).toEqual([expect.objectContaining({ kind: 'RENEWAL_DUE_7', sentAt: null })]);
+  });
+
+  it('P-g: with no MANAGEMENT email the price notice counts as sent with 0 recipients, and the rise applies 30 days later', async () => {
+    const id = await company('nobody', { status: 'ACTIVE', periodEndsAt: at(20 * DAY_MS) }, [
+      { locale: 'en', email: null },
+      { locale: 'en', email: 'sk@nobody.test', role: 'STOREKEEPER' },
+    ]);
+    const rise = await addPrice(at(10 * DAY_MS), 12_000);
+    await sweep();
+    expect(sent()).toEqual([]);
+    expect((await notices(id)).find((n) => n.kind === 'PRICE_CHANGE')).toMatchObject({ planPriceId: rise.id, sentAt: T0, recipients: 0 });
+    expect(await priceAt(id, at(30 * DAY_MS - 1))).toBe(10_000);
+    expect(await priceAt(id, at(30 * DAY_MS))).toBe(12_000);
+  });
+
+  it('P-g: no email provider configured counts as sent with 0 recipients', async () => {
+    const id = await company('noprov', { status: 'ACTIVE', periodEndsAt: at(5 * DAY_MS) }, [{ locale: 'en', email: 'm@noprov.test' }]);
+    jest.spyOn(ctx.app.get(EmailRegistry), 'provider').mockReturnValue(null);
+    await sweep();
+    expect(await notices(id)).toEqual([expect.objectContaining({ kind: 'RENEWAL_DUE_7', sentAt: T0, recipients: 0 })]);
+  });
+
+  it('the synthetic company id is skipped (P-c)', async () => {
+    const skipped = await company('synthetic', { status: 'ACTIVE', periodEndsAt: at(-HOUR_MS) }, [{ locale: 'en', email: 'm@synthetic.test' }]);
+    await addPrice(at(40 * DAY_MS), 12_000);
+    const other = await company('real', { status: 'ACTIVE', periodEndsAt: at(5 * DAY_MS) }, [{ locale: 'en', email: 'm@real.test' }]);
+    setEnv(` ${skipped.toUpperCase()} `);
+    await sweep();
+    expect(sent().map((m) => m.to).sort()).toEqual(['m@real.test', 'm@real.test']);
+    expect(await notices(skipped)).toEqual([]);
+    expect(await notices(other)).toHaveLength(2);
+    // Never read: its stored status is not even written through.
+    expect((await ctx.owner.subscription.findFirstOrThrow({ where: { companyId: skipped } })).status).toBe('ACTIVE');
+  });
+
+  describe('the receipt (C20, P-a)', () => {
+    const PASSWORD = 'correct horse battery';
+    const sign = (raw: string) => createHmac('sha256', process.env.FAKE_PAYMENT_SECRET as string).update(raw).digest('hex');
+    /** Posts a signed fake webhook; answers the outcome its `payment_events` row records. */
+    const webhook = async (raw: string) => {
+      await http().post('/billing/webhooks/fake').set('content-type', 'application/json').set('x-fake-signature', sign(raw)).send(raw).expect(200);
+      const eventId = (JSON.parse(raw) as { id: string }).id;
+      return (await ctx.owner.paymentEvent.findUniqueOrThrow({ where: { provider_eventId: { provider: 'fake', eventId } } })).outcome;
+    };
+    const body = (eventId: string, reference: string, amountKes: number) =>
+      JSON.stringify({ id: eventId, reference, amountKes, currency: 'KES', status: 'paid', method: 'CARD', paidAt: ctx.clock.now().toISOString() });
+
+    /** A signed-up company (an en MANAGEMENT founder) with an ar MANAGEMENT colleague, an open renewal and a card attempt. */
+    const arrange = async () => {
+      const signup = await http()
+        .post('/auth/signup')
+        .send({ companyName: 'Receipt Co', name: 'Founder', email: 'founder@receipt.test', password: PASSWORD, locale: 'en' })
+        .expect(201);
+      const companyId: string = signup.body.company.id;
+      await ctx.owner.user.create({ data: { companyId, role: 'MANAGEMENT', name: 'Colleague', email: 'ar@receipt.test', locale: 'ar', passwordHash: 'x' } });
+      const login = await http().post('/auth/login').send({ identifier: 'founder@receipt.test', password: PASSWORD, deviceId: 'd-receipt' }).expect(200);
+      const auth = (r: request.Test) => r.set('Authorization', `Bearer ${login.body.accessToken as string}`);
+      const inv = invoiceSchema.parse((await auth(http().post('/billing/checkout')).send({ planId: 'BASIC', interval: 'MONTHLY' }).expect(201)).body);
+      await auth(http().post(`/billing/invoices/${inv.id}/pay`)).send({ method: 'CARD' }).expect(200);
+      const ref = (await ctx.owner.invoice.findUniqueOrThrow({ where: { id: inv.id } })).providerRef!;
+      fake.sent.length = 0;
+      return { companyId, inv, ref };
+    };
+
+    it('a payment applied sends one receipt; UNAPPLIED and DUPLICATE send none', async () => {
+      const { companyId, inv, ref } = await arrange();
+      const first = body(randomUUID(), ref, inv.amountKes);
+      expect(await webhook(first)).toBe('APPLIED');
+      expect(sent()).toEqual(
+        expect.arrayContaining([
+          { to: 'founder@receipt.test', subject: `Payment received for INV-${String(inv.number).padStart(6, '0')}` },
+          { to: 'ar@receipt.test', subject: `تم استلام الدفعة للفاتورة INV-${String(inv.number).padStart(6, '0')}` },
+        ]),
+      );
+      expect(sent()).toHaveLength(2);
+      expect(fake.sent[0]!.text).toContain('10,000');
+      const receipts = await ctx.owner.billingNotice.findMany({ where: { companyId, kind: 'PAYMENT_RECEIVED' } });
+      expect(receipts).toEqual([expect.objectContaining({ capDay: null, sentAt: T0, recipients: 2 })]);
+
+      // The same event again: DUPLICATE, nothing sent. Another event for the paid invoice: UNAPPLIED, nothing sent.
+      // A replay keeps its row's first outcome (APPLIED); the delivery itself answered DUPLICATE (payment-webhook.service).
+      expect(await webhook(first)).toBe('APPLIED');
+      expect(await ctx.owner.payment.count({ where: { companyId } })).toBe(1);
+      expect(await webhook(body(randomUUID(), ref, inv.amountKes))).toBe('UNAPPLIED');
+      expect(sent()).toHaveLength(2);
+      expect(await ctx.owner.billingNotice.count({ where: { companyId, kind: 'PAYMENT_RECEIVED' } })).toBe(1);
+      // The sweep has nothing to re-send.
+      ctx.clock.advance(2 * HOUR_MS);
+      await sweep();
+      expect(sent().filter((m) => m.subject.includes('INV-'))).toHaveLength(2);
+    });
+
+    it('a receipt whose send failed is sent by the sweep an hour later, beside a capped reminder the same day', async () => {
+      const { companyId, inv, ref } = await arrange();
+      const failing = jest.spyOn(fake, 'send').mockRejectedValue(new Error('provider down'));
+      expect(await webhook(body(randomUUID(), ref, inv.amountKes))).toBe('APPLIED');
+      failing.mockRestore();
+      expect(await ctx.owner.billingNotice.findMany({ where: { companyId } })).toEqual([expect.objectContaining({ kind: 'PAYMENT_RECEIVED', sentAt: null })]);
+      // The paid period ends in 30 days; move to its last day, an hour on: the renewal reminder and the retried receipt.
+      const periodEndsAt = (await ctx.owner.subscription.findFirstOrThrow({ where: { companyId } })).periodEndsAt!;
+      ctx.clock.set(new Date(periodEndsAt.getTime() - 12 * HOUR_MS));
+      await sweep();
+      expect(sent().filter((m) => m.to === 'founder@receipt.test').map((m) => m.subject).sort()).toEqual(
+        [`Payment received for INV-${String(inv.number).padStart(6, '0')}`, 'Your Raseed subscription renews tomorrow'].sort(),
+      );
+    });
+
+    it('applyPayment only reserves the receipt; sendReceipt after the commit sends it once', async () => {
+      const { companyId, inv } = await arrange();
+      const recorded = await ctx.app
+        .get(PrismaService)
+        .runInTenant(systemTenantContext(companyId), () =>
+          ctx.app.get(BillingService).applyPayment(inv.id, { amountKes: inv.amountKes, method: 'BANK_TRANSFER', paidAt: T0 }),
+        );
+      if (recorded.outcome !== 'APPLIED') throw new Error(`expected APPLIED, got ${recorded.outcome}`);
+      // applyPayment only reserves; the caller sends after the commit.
+      expect(sent()).toEqual([]);
+      await ctx.app.get(BillingNoticesService).sendReceipt(companyId, recorded.paymentId);
+      expect(sent()).toHaveLength(2);
+      await ctx.app.get(BillingNoticesService).sendReceipt(companyId, recorded.paymentId);
+      expect(sent()).toHaveLength(2);
+    });
+  });
+});

@@ -27,6 +27,7 @@ import {
 import { AuditService } from '../audit/audit.service';
 import { AccountLockService, isFirstLockout } from '../auth/account-lock.service';
 import { PasswordService } from '../auth/password.service';
+import { BillingNoticesService } from '../billing/billing-notices.service';
 import { BillingService, toInvoice } from '../billing/billing.service';
 import { SubscriptionService, type CurrentSubscription } from '../billing/subscription.service';
 import { Clock } from '../common/clock';
@@ -94,6 +95,7 @@ export class PlatformService {
     private readonly audit: AuditService,
     private readonly fullExport: FullExportService,
     private readonly accountLock: AccountLockService,
+    private readonly notices: BillingNoticesService,
   ) {}
 
   // ---------------------------------------------------------------- sign-in
@@ -367,6 +369,8 @@ export class PlatformService {
       throw new DomainException(ERROR_CODES.INTERNAL, HttpStatus.INTERNAL_SERVER_ERROR, { reason: 'manual payment reported DUPLICATE' });
     }
     this.logger.log({ msg: 'platform manual payment', platformAdminId: actor.admin.id, companyId, outcome: result.outcome, requestId: actor.requestId });
+    // C20 (D-125): the receipt, after the commit; never throws (a lost send is retried by the billing sweep).
+    if (result.outcome === 'APPLIED') await this.notices.sendReceipt(companyId, result.paymentId, actor.requestId);
     await this.trail('PAYMENT_RECORDED', {
       ...byActor(actor, companyId),
       details: {
@@ -406,6 +410,7 @@ export class PlatformService {
         platformAdminId: actor.admin.id,
       }),
     );
+    await this.notices.sendInvoiceReceipt(companyId, invoice.id, actor.requestId);
     await this.trail('SETUP_FEE_RECORDED', {
       ...byActor(actor, companyId),
       details: { invoiceId: invoice.id, amountKes: input.amountKes, withMigration: input.withMigration },

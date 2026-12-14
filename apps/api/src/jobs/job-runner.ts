@@ -22,12 +22,13 @@ export interface JobRunContext {
 
 /**
  * One company's result. `afterCommit` runs once the company's transaction has committed and its locks are released
- * (the controller calls it): alerts go out from there, never while a lock is held. A throw from it is logged only.
+ * (the controller calls and awaits it): alerts and the billing sweep's emails (Task 9) go out from there, never while a
+ * lock is held. A throw or rejection from it is logged only.
  */
 export interface JobCompanyResult {
   findings: number;
-  afterCommit?: () => void;
+  afterCommit?: () => void | Promise<void>;
 }
 
-/** The injection token of the registered runners (`JobsModule`): ledger-reconcile, paystack-reconcile; Task 9 adds its own. */
+/** The injection token of the registered runners (`JobsModule`): ledger-reconcile, paystack-reconcile, billing-sweep. */
 export const JOB_RUNNERS = Symbol('JOB_RUNNERS');

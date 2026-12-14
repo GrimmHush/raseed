@@ -19,6 +19,8 @@ import {
   TRIAL_DAYS,
 } from '@raseed/shared';
 import { BillingService } from '../src/billing/billing.service';
+import { EmailRegistry } from '../src/email/email.registry';
+import { FakeEmailProvider } from '../src/email/fake.provider';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { PasswordService } from '../src/auth/password.service';
 import { OffChecker } from '../src/auth/breached-password/breached-password.checker';
@@ -52,6 +54,12 @@ describe('platform admin (D-053)', () => {
 
   const login = (email = ADMIN_EMAIL, password = ADMIN_PASSWORD) => http().post('/platform/auth/login').send({ email, password });
   const adminToken = async () => (await platformLogin(ctx, ADMIN_EMAIL, ADMIN_PASSWORD)).accessToken;
+  /** The receipts the fake email provider sent (C20, D-125): to whom, with which subject. */
+  const receipts = () => {
+    const fake = ctx.app.get(EmailRegistry).provider();
+    if (!(fake instanceof FakeEmailProvider)) throw new Error('the suite expects EMAIL_PROVIDER=fake');
+    return fake.sent.filter((m) => m.subject.startsWith('Payment received')).map((m) => ({ to: m.to, subject: m.subject }));
+  };
 
   const signup = async (companyName: string, email: string) => {
     const res = await http().post('/auth/signup').send({ companyName, name: 'Founder', email, password: PASSWORD, locale: 'en' }).expect(201);
@@ -74,6 +82,8 @@ describe('platform admin (D-053)', () => {
     });
     adminId = admin.id;
     ({ companyId, token: founder } = await signup('Platform Co', 'founder@platform.test'));
+    const fake = ctx.app.get(EmailRegistry).provider();
+    if (fake instanceof FakeEmailProvider) fake.sent.length = 0;
   });
 
   describe('login', () => {
@@ -297,6 +307,8 @@ describe('platform admin (D-053)', () => {
       const paid = await ctx.owner.auditLog.findFirstOrThrow({ where: { companyId, action: 'INVOICE_PAID' } });
       expect(paid.actorId).toBeNull();
       expect(paid.requestId).not.toBeNull();
+      // C20 (D-125): the receipt went to the company's MANAGEMENT user after the commit, once.
+      expect(receipts()).toEqual([{ to: 'founder@platform.test', subject: `Payment received for INV-${String(inv.number).padStart(6, '0')}` }]);
     });
 
     it('records the platform admin on every effect audit of a manual payment, and reads "Platform admin" in the audit log; a tenant-side payment reads "System"', async () => {
@@ -372,6 +384,8 @@ describe('platform admin (D-053)', () => {
       const detail = platformCompanyDetailSchema.parse((await bearer(http().get(`/platform/companies/${companyId}`), token).expect(200)).body);
       expect(detail.payments).toHaveLength(1);
       expect(detail.payments[0]).toMatchObject({ applied: false, unappliedReason: 'SHORT_PAYMENT', platformAdminId: adminId });
+      // Unapplied: no receipt (D-125).
+      expect(receipts()).toEqual([]);
     });
 
     it("another company's invoice is 404 and records nothing; an unknown company is 404; a card method is 422", async () => {
@@ -426,6 +440,8 @@ describe('platform admin (D-053)', () => {
       expect(audit.after).toMatchObject({ platformAdminId: adminId, invoiceId: invoice.id, amountKes: 30_000, withMigration: true });
       expect((await ctx.owner.invoice.findUniqueOrThrow({ where: { id: quote.id } })).status).toBe('OPEN');
       expect((await ctx.owner.subscription.findFirstOrThrow({ where: { companyId } })).status).toBe('TRIALING');
+      // C20 (D-125): a setup fee is a payment too: one receipt.
+      expect(receipts()).toEqual([{ to: 'founder@platform.test', subject: `Payment received for INV-${String(invoice.number).padStart(6, '0')}` }]);
     });
 
     it('M2: refuses a paidAt more than 5 minutes in the future: 422 VALIDATION_FAILED on paidAt, nothing recorded', async () => {

@@ -5,6 +5,7 @@ import { DomainException } from '../common/errors/domain.exception';
 import { PlatformDirectoryService, type AttemptOwner } from '../platform/platform-directory.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { systemTenantContext } from '../tenancy/tenant-context';
+import { BillingNoticesService } from './billing-notices.service';
 import { BillingService, type PaymentOutcome } from './billing.service';
 import { FAKE_SIGNATURE_HEADER, type FakeWebhookBody } from './providers/fake.provider';
 import type { ParsedWebhook, PaymentProvider } from './providers/payment-provider';
@@ -49,6 +50,7 @@ export class PaymentWebhookService {
     private readonly billing: BillingService,
     private readonly directory: PlatformDirectoryService,
     private readonly providers: PaymentProviderRegistry,
+    private readonly notices: BillingNoticesService,
   ) {}
 
   async handle(
@@ -124,6 +126,9 @@ export class PaymentWebhookService {
     if (!owner) return { outcome: 'UNMATCHED' };
     if (event.currency !== 'KES' || !event.paid) return { outcome: 'IGNORED' };
     const result = await this.apply(provider, event, owner, requestId);
+    // C20 (D-125): after the payment's transaction committed. Only the delivery that applied it sends (a replay is
+    // DUPLICATE); a failed send never fails the webhook (sendReceipt never throws) and is retried by the billing sweep.
+    if (result.outcome === 'APPLIED') await this.notices.sendReceipt(owner.companyId, result.paymentId, requestId);
     return result.outcome === 'DUPLICATE' ? { outcome: 'DUPLICATE', original: result.original } : { outcome: result.outcome };
   }
 

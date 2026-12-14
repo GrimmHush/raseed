@@ -1,4 +1,4 @@
-import { accountLockedEmail, mfaResetEmail } from './templates';
+import { accountLockedEmail, graceDayEmail, mfaResetEmail, paymentReceivedEmail, priceChangeEmail, readOnlyEmail, renewalDueEmail, trialEndingEmail } from './templates';
 
 /** O2 (D-109): the email a user gets when the per-account sign-in lock trips. */
 describe('accountLockedEmail', () => {
@@ -59,5 +59,86 @@ describe('mfaResetEmail', () => {
     expect(mail.text).toContain('التحقق بخطوتين');
     expect(mail.html).toContain('lang="ar" dir="rtl"');
     expect(mfaResetEmail('fr').subject).toBe(mail.subject);
+  });
+});
+
+/**
+ * M15 (O4, O6, C20, D-125): the billing emails. Every one in en and ar (any locale but en reads Arabic), Western digits
+ * only, no link. Grace and read-only subjects carry no amount (a subject shows on a locked screen).
+ */
+describe('billing emails (D-125)', () => {
+  const EASTERN_DIGITS = /[٠-٩۰-۹]/;
+  const all = (locale: string) => [
+    trialEndingEmail(locale, { endsOn: '2027-03-04' }),
+    renewalDueEmail(locale, 7, { endsOn: '2027-03-04' }),
+    renewalDueEmail(locale, 1, { endsOn: '2027-03-04' }),
+    graceDayEmail(locale, { readOnlyOn: '2027-03-09' }),
+    readOnlyEmail(locale),
+    priceChangeEmail(locale, { planId: 'BASIC', interval: 'MONTHLY', oldKes: 10_000, newKes: 12_000, reachesYouOn: '2027-04-01' }),
+    paymentReceivedEmail(locale, { invoiceNumber: 'INV-000042', amountKes: 12_000, paidAt: '2027-03-04' }),
+  ];
+
+  it('each template has an English and an Arabic version, in its direction, with Western digits and no link', () => {
+    for (const mail of all('en')) {
+      expect(mail.html).toContain('lang="en" dir="ltr"');
+      expect(mail.subject).not.toMatch(/[؀-ۿ]/);
+      expect(`${mail.subject}${mail.text}${mail.html}`).not.toMatch(/https?:\/\/|<a /);
+    }
+    for (const mail of all('ar')) {
+      expect(mail.html).toContain('lang="ar" dir="rtl"');
+      expect(mail.subject).toMatch(/[؀-ۿ]/);
+      expect(`${mail.subject}${mail.text}${mail.html}`).not.toMatch(EASTERN_DIGITS);
+      expect(`${mail.subject}${mail.text}${mail.html}`).not.toMatch(/https?:\/\/|<a /);
+    }
+    // Any locale but en is Arabic, as every other template.
+    expect(all('fr').map((m) => m.subject)).toEqual(all('ar').map((m) => m.subject));
+    // Seven distinct subjects per language: no two kinds read alike.
+    expect(new Set(all('en').map((m) => m.subject)).size).toBe(7);
+    expect(new Set(all('ar').map((m) => m.subject)).size).toBe(7);
+  });
+
+  it('trial ending and renewal due name the date; renewal says 7 days or tomorrow', () => {
+    expect(trialEndingEmail('en', { endsOn: '2027-03-04' }).text).toContain('2027-03-04');
+    expect(trialEndingEmail('ar', { endsOn: '2027-03-04' }).text).toContain('2027-03-04');
+    expect(renewalDueEmail('en', 7, { endsOn: '2027-03-04' }).subject).toMatch(/7 days/);
+    expect(renewalDueEmail('en', 1, { endsOn: '2027-03-04' }).subject).toMatch(/tomorrow/);
+    expect(renewalDueEmail('ar', 7, { endsOn: '2027-03-04' }).subject).toContain('7 أيام');
+    expect(renewalDueEmail('ar', 1, { endsOn: '2027-03-04' }).subject).toContain('غدًا');
+    for (const locale of ['en', 'ar']) expect(renewalDueEmail(locale, 1, { endsOn: '2027-03-04' }).text).toContain('2027-03-04');
+  });
+
+  it('grace and read-only subjects carry no amount and no digit at all', () => {
+    for (const locale of ['en', 'ar']) {
+      expect(graceDayEmail(locale, { readOnlyOn: '2027-03-09' }).subject).not.toMatch(/\d/);
+      expect(readOnlyEmail(locale).subject).not.toMatch(/\d/);
+      expect(graceDayEmail(locale, { readOnlyOn: '2027-03-09' }).text).toContain('2027-03-09');
+    }
+  });
+
+  it('the price notice names the plan, both prices with KES and thousands separators, and the date it reaches you', () => {
+    const facts = { planId: 'PROFESSIONAL', interval: 'ANNUAL' as const, oldKes: 250_000, newKes: 300_000, reachesYouOn: '2027-05-01' };
+    const en = priceChangeEmail('en', facts);
+    expect(en.text).toContain('Professional');
+    expect(en.text).toContain('KES 250,000');
+    expect(en.text).toContain('KES 300,000');
+    expect(en.text).toContain('2027-05-01');
+    expect(en.text).toMatch(/annual/i);
+    const ar = priceChangeEmail('ar', facts);
+    expect(ar.text).toContain('الاحترافية');
+    expect(ar.text).toContain('250,000 شلن كيني');
+    expect(ar.text).toContain('300,000 شلن كيني');
+    expect(ar.text).toContain('2027-05-01');
+    expect(ar.html).toContain('<span dir="ltr">2027-05-01</span>');
+  });
+
+  it('the receipt names the invoice number, the amount and the payment date; escapes in HTML', () => {
+    const facts = { invoiceNumber: 'INV-000042', amountKes: 12_000, paidAt: '2027-03-04' };
+    for (const locale of ['en', 'ar']) {
+      const mail = paymentReceivedEmail(locale, facts);
+      expect(mail.subject).toContain('INV-000042');
+      expect(mail.text).toContain('12,000');
+      expect(mail.text).toContain('2027-03-04');
+    }
+    expect(paymentReceivedEmail('en', { ...facts, invoiceNumber: '<b>x</b>' }).html).toContain('&lt;b&gt;x&lt;/b&gt;');
   });
 });

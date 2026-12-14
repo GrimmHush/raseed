@@ -7,6 +7,92 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-125 — Billing emails: a reserved sent-log, one capped reminder a company a day, price notices and receipts exempt (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (owner rulings O4, O6; controller ruling C20; advisor additions A1, A4; plan rulings P-a, P-c, P-g).
+Built on `m15-checklists-11-14` (Task 9). Audit-13 task 4.
+
+**Context.** Billing reminders were in-app only (the `SubscriptionBanner`, D-054): `email/templates.ts` had no billing
+template and nothing sent one (audit-13 "Reminders ... in the user's language: PARTIAL"). The 30-day price notice A4
+counts from (`billing_notices.sentAt`, D-117) had no writer, so a rise could never reach an existing company. A
+company nobody opens stayed stored TRIALING or ACTIVE (D-048), harmless for enforcement but wrong for dunning.
+
+**Decision.**
+- **Sweep.** `jobs/billing-sweep.ts:BillingSweepJob`, `billing-sweep` on the job route (D-122), called by the backup
+  cron every run (6-hourly). Per company, in its tenant transaction: `SubscriptionService.current()` (writes the status
+  through: GRACE and READ_ONLY now happen on time for an unopened company), then it reserves and never sends:
+  - at most one **capped** reminder, highest priority first (`READ_ONLY > GRACE_DAY > RENEWAL_DUE_1 > TRIAL_ENDING >
+    RENEWAL_DUE_7`; the effective status makes at most one due): `dueReminders` — TRIAL_ENDING while `0 < trialEndsAt −
+    now ≤ 2 d` (key `trialEndsAt`); RENEWAL_DUE_7 while `1 d < periodEndsAt − now ≤ 7 d` and RENEWAL_DUE_1 while
+    `0 < … ≤ 1 d` (key `periodEndsAt`); GRACE_DAY each company-zone day of grace (key the day); READ_ONLY for 3 days
+    after it was entered (key the instant: `graceEndsAt`, or `trialEndsAt` for a trial that ran out, whose READ_ONLY
+    has no grace end — an interpretation of the brief's "key `graceEndsAt`"). `capDay` = the company-zone day; the
+    partial unique index `billing_notices_one_capped_a_day` allows one per company per day, so a later run that day
+    reserves nothing. CANCELLED: none;
+  - a **PRICE_CHANGE** per row `priceRowsToNotice` returns (key and `planPriceId` = the `plan_prices` id, `capDay` null):
+    a row of the company's plan that would RAISE this company's price, judged as `resolvePriceDetailed` does —
+    against what the company would pay at the row's date without it (the older rows, with the notices actually sent),
+    never the plan's previous row — so 10k → 12k (unsent) → 11k notices the 11k row too. Only for a company created
+    before the row, never twice. The rows are every row with `effectiveFrom > now`, plus the plan's current row when
+    only a missing notice keeps it from the company (a sweep down past a rise's date: without it the rise would never
+    apply). Not for a CANCELLED company;
+  - and picks up every exempt notice (price notice, receipt) reserved over 1 h ago (`NOTICE_RETRY_MS`) and unsent.
+- **Reserve → commit → send → stamp.** `billing/billing-notices.service.ts:BillingNoticesService.reserve` is
+  `INSERT … ON CONFLICT DO NOTHING RETURNING id` with no conflict target (both unique indexes answer "nothing", never
+  23505), `reservedAt` = the app Clock. Only the transaction whose insert returned the id sends it. `deliver` runs from
+  the job's `afterCommit` (now awaited by `JobsController`, `JobCompanyResult.afterCommit: () => void | Promise<void>`):
+  a short read-only transaction reads what to send, the sends happen outside any transaction, a second short
+  transaction stamps `sentAt` and `recipients` (`updateMany … where sentAt is null`; the only columns raseed_app may
+  update). `sentAt` is fixed before the first send; a price notice's "reaches you on" date is
+  `companyEffectiveFrom(row, predecessor, company, sentAt)`, then the company's next period start on or after it
+  (`nextPeriodStartFrom`: `periodEndsAt` and every interval after while ACTIVE or GRACE, the trial end at the earliest
+  while TRIALING, else the date itself), and that same `sentAt` is written, so the 30 days `priceAt` counts start at
+  the instant the email states.
+- **Recipients.** Every active MANAGEMENT user with an email, each in their own `users.locale` (the lockout email's
+  precedent, A5). No recipient, or no email provider configured: stamped with `recipients = 0` and a warning line (P-g:
+  a price notice then counts as sent). At least one recipient reached: sent, `recipients` = how many (a partial failure
+  is a warning). Every send failed: nothing stamped, an error line and a Sentry event; a capped reminder is then never
+  retried (at most once), an exempt one is sent by the next sweep an hour or more later (a failed price notice slides
+  the rise to 30 days after the retry; it never shortens notice). The job's `findings` stay 0: a failed email never
+  turns the reconcile heartbeat red.
+- **Receipt (C20, P-a).** `BillingService.applyPayment` reserves `PAYMENT_RECEIVED` (key the payment id) in its own
+  transaction on APPLIED only. After the commit the caller sends it (`BillingNoticesService.sendReceipt`, never throws):
+  `PaymentWebhookService.handle` (via `decide`), `PlatformService.recordPayment`, and `PlatformService.recordSetupFee`
+  (`sendInvoiceReceipt`, by the invoice: the setup fee is a payment too). A replay (DUPLICATE) and an UNAPPLIED payment
+  reserve nothing. `sendReceipt` is keyed by the payment id, so it cannot send a notice a concurrent sweep reserved.
+- **Templates.** `email/templates.ts`: `trialEndingEmail`, `renewalDueEmail(locale, 7 | 1, …)`, `graceDayEmail`,
+  `readOnlyEmail`, `priceChangeEmail`, `paymentReceivedEmail`, en and ar (any other locale reads Arabic), Western
+  digits, company-zone dates as YYYY-MM-DD, amounts `KES 12,000` / `12,000 شلن كيني`, the plan names the web shows, no
+  link (sign in and open Billing). Grace and read-only subjects carry no amount (no digit at all). In the Arabic HTML a
+  date, an amount or an invoice number sits in `<span dir="ltr">`; plain text has no isolation (as the other templates).
+- **Synthetic tenant (P-c).** `JOBS_SKIP_COMPANY_IDS` (the controller): the company is not read, so not even its status
+  is written through.
+- Tests: `jobs/billing-sweep.test.ts` (the windows to the millisecond, the notice rows, the period start),
+  `email/templates.test.ts`, `apps/api/test/billing-sweep.e2e-spec.ts` (Review Focus 5, each kind once in each
+  language, a second run, two concurrent runs, the cap, a notice beside a reminder, the failed notice and the slide,
+  a failed reminder not retried, P-g both ways, P-c, receipts by webhook, replay and UNAPPLIED). Mutation-checked:
+  a naive claim (the existing row's id on conflict) fails the concurrency test; `capDay` null fails the cap; no retry
+  fails the slide; no receipt reservation fails the receipts; dropping the role filter fails Review Focus 5; one
+  locale for all fails each kind; the plan's previous row as predecessor fails 10k → 12k → 11k; not awaiting
+  `afterCommit` fails Review Focus 5 and the second run.
+
+**Consequences.**
+- Two sweeps running at once can both re-send an exempt notice whose first send failed over an hour before: the app
+  role can update only `sentAt` and `recipients`, so a retry cannot be claimed. Fresh reservations are exactly-once.
+  The cron is the only caller and runs one job call at a time, so this needs two cron runs overlapping by hours.
+- A capped reminder whose every send failed is lost (O6: at most once). The error line and the Sentry event say so.
+- A price notice names the plan price at the company's interval. A rise of the extra seat or project price alone is
+  noticed too (any KES column is a rise, `raisesPrice`), and then states the same plan price twice. Rare (the CLI
+  writes whole rows); a follow-up could list the add-on prices.
+- The facts are read at send time, seconds after the reservation: a GRACE_DAY whose grace a payment ended in between
+  is left unsent (and not retried); a renewal or read-only email reserved just before a payment still goes out. An
+  exempt notice that cannot be built (its price row deleted by owner SQL, P-e) is left unsent and skipped each run.
+- The renewal email does not state an amount: the price may change before the renewal is paid (O5); the Billing page
+  quotes it.
+
+---
+
 ## D-124 — The daily Paystack reconciliation: the last 48 h compared with payments, alerts only (M15)
 
 **Date:** 2026-12-14
@@ -225,7 +311,8 @@ the Paystack key and the email sender (Tasks 8 and 9) live in the API (C17).
   (`JOB_LIMITS.callBudgetMs` = 0: one company per call, `nextCursor` the company it ran); ops step 8 adds a repeated
   cursor and the deadline; `apps/web/security-headers.test.ts` holds the Caddy block before the `/api/*` proxy.
 - Until Tasks 8 and 9 register `paystack-reconcile` and `billing-sweep`, those calls answer 404 and the reconcile
-  heartbeat reports `/fail`; nothing ships before the milestone does. (Task 8 registered `paystack-reconcile`, D-124.)
+  heartbeat reports `/fail`; nothing ships before the milestone does. (Task 8 registered `paystack-reconcile`, D-124;
+  Task 9 `billing-sweep`, D-125.)
 - Release items: set `JOBS_TOKEN` on `api` and `backup`, `JOBS_URL` and `RECONCILE_HEARTBEAT_URL` on `backup`,
   `JOBS_SKIP_COMPANY_IDS` on `api`; create the `reconcile` heartbeat (`docs/runbooks/monitoring.md`).
 - A drifted ledger alerts every run until someone fixes its cause; the next movement on it rewrites the balance from

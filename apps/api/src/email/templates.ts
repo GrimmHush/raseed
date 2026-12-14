@@ -1,4 +1,4 @@
-import { EMAIL_VERIFICATION_LINK_HOURS, TRIAL_DAYS } from '@raseed/shared';
+import { EMAIL_VERIFICATION_LINK_HOURS, GRACE_DAYS, TRIAL_DAYS } from '@raseed/shared';
 import type { EmailMessage } from './email-provider';
 
 /** What a template produces; the caller adds `to`. */
@@ -195,6 +195,174 @@ export function accountLockedEmail(locale: string, facts: AccountLockedFacts): E
       escapeHtml(head),
       ...(ip ? [`${escapeHtml(ipLead)} <span dir="ltr">${escapeHtml(ip)}</span>`] : []),
       ...tail.map(escapeHtml),
+    ]),
+  };
+}
+
+// ---------------------------------------------------------------- billing emails (M15, O4, O6, C20, D-125)
+//
+// Sent by the billing sweep (jobs/billing-sweep.ts) and, for the receipt, after a payment applies
+// (billing/billing-notices.service.ts), to every active MANAGEMENT user with an email, each in their own `users.locale`.
+// No link: the reader opens Raseed as they always do (a link in a billing email is what a phishing copy carries).
+// Dates are the company-zone calendar day, YYYY-MM-DD; amounts are whole KES with thousands separators; Western digits
+// in both languages. In the Arabic HTML a date, an invoice number or an amount sits in `<span dir="ltr">`.
+
+/** The plan names the web shows (apps/web/src/locales/{en,ar}/billing.json `plans`). */
+const PLAN_NAMES: Record<Lang, Record<string, string>> = {
+  en: { BASIC: 'Basic', PROFESSIONAL: 'Professional', ENTERPRISE: 'Enterprise' },
+  ar: { BASIC: 'الأساسية', PROFESSIONAL: 'الاحترافية', ENTERPRISE: 'المؤسسات' },
+};
+
+/** Whole KES with thousands separators and Western digits, whatever the runtime's locale data. */
+const kesDigits = (amount: number): string => String(Math.round(amount)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+const kes = (lang: Lang, amount: number): string => (lang === 'en' ? `KES ${kesDigits(amount)}` : `${kesDigits(amount)} شلن كيني`);
+
+/**
+ * Arabic text and HTML from one list of lines: `{ ltr }` marks a token (date, number, amount) the HTML isolates in
+ * `<span dir="ltr">`; plain text has no isolation (the existing templates' convention).
+ */
+type ArPart = string | { ltr: string };
+function arBody(lines: ArPart[][]): { text: string; html: string } {
+  const text = lines.map((parts) => parts.map((p) => (typeof p === 'string' ? p : p.ltr)).join('')).join('\n\n');
+  const htmlLines = lines.map((parts) => parts.map((p) => (typeof p === 'string' ? escapeHtml(p) : `<span dir="ltr">${escapeHtml(p.ltr)}</span>`)).join(''));
+  return { text, html: html('ar', htmlLines) };
+}
+
+const enBody = (subject: string, lines: string[]): EmailContent => ({ subject, text: lines.join('\n\n'), html: html('en', lines.map(escapeHtml)) });
+
+const EN_WHERE_TO_PAY = 'To pay, sign in to Raseed and open Billing.';
+const AR_WHERE_TO_PAY = 'للدفع، سجّل الدخول إلى رصيد وافتح صفحة الفوترة.';
+
+/** O6: the trial ends in 2 days or less (TRIAL_ENDING). `endsOn` is the company-zone day the trial ends. */
+export function trialEndingEmail(locale: string, facts: { endsOn: string }): EmailContent {
+  if (langOf(locale) === 'en') {
+    return enBody('Your Raseed free trial ends soon', [
+      `Your company's free trial of Raseed ends on ${facts.endsOn}.`,
+      'Choose a plan and pay before then to keep adding and changing records. After the trial your data stays, but the account becomes read-only until you pay.',
+      EN_WHERE_TO_PAY,
+    ]);
+  }
+  return {
+    subject: 'تنتهي فترة التجربة المجانية في رصيد قريبًا',
+    ...arBody([
+      ['تنتهي فترة التجربة المجانية لشركتك في رصيد في ', { ltr: facts.endsOn }, '.'],
+      ['اختر خطة وادفع قبل ذلك لتواصل إضافة السجلات وتعديلها. بعد انتهاء التجربة تبقى بياناتك محفوظة، لكن الحساب يصبح للقراءة فقط حتى تدفع.'],
+      [AR_WHERE_TO_PAY],
+    ]),
+  };
+}
+
+/** O6: the paid period ends in 7 days (RENEWAL_DUE_7) or in 1 day (RENEWAL_DUE_1). `endsOn`: the company-zone day. */
+export function renewalDueEmail(locale: string, days: 7 | 1, facts: { endsOn: string }): EmailContent {
+  if (langOf(locale) === 'en') {
+    return enBody(days === 7 ? 'Your Raseed subscription renews in 7 days' : 'Your Raseed subscription renews tomorrow', [
+      `Your company's Raseed subscription is paid until ${facts.endsOn}.`,
+      `Renew it before then to keep working without a break. If it is not renewed, you have ${GRACE_DAYS} days of grace, then the account becomes read-only until you pay.`,
+      EN_WHERE_TO_PAY,
+    ]);
+  }
+  return {
+    subject: days === 7 ? 'يتجدد اشتراكك في رصيد بعد 7 أيام' : 'يتجدد اشتراكك في رصيد غدًا',
+    ...arBody([
+      ['اشتراك شركتك في رصيد مدفوع حتى ', { ltr: facts.endsOn }, '.'],
+      [`جدّد الاشتراك قبل ذلك لتواصل العمل دون انقطاع. إذا لم يُجدَّد فلديك مهلة ${GRACE_DAYS} أيام، ثم يصبح الحساب للقراءة فقط حتى تدفع.`],
+      [AR_WHERE_TO_PAY],
+    ]),
+  };
+}
+
+/** O6: daily while the subscription is in grace (GRACE_DAY). `readOnlyOn`: the company-zone day grace ends. No amount in the subject. */
+export function graceDayEmail(locale: string, facts: { readOnlyOn: string }): EmailContent {
+  if (langOf(locale) === 'en') {
+    return enBody('Your Raseed subscription has not been renewed', [
+      "Your company's Raseed subscription has ended and has not been renewed. You can keep working during the grace period.",
+      `On ${facts.readOnlyOn} the account becomes read-only until you pay. Your data is never deleted.`,
+      EN_WHERE_TO_PAY,
+    ]);
+  }
+  return {
+    subject: 'لم يُجدَّد اشتراكك في رصيد',
+    ...arBody([
+      ['انتهى اشتراك شركتك في رصيد ولم يُجدَّد بعد. يمكنك مواصلة العمل خلال فترة المهلة.'],
+      ['في ', { ltr: facts.readOnlyOn }, ' يصبح الحساب للقراءة فقط حتى تدفع. لا تُحذف بياناتك أبدًا.'],
+      [AR_WHERE_TO_PAY],
+    ]),
+  };
+}
+
+/** O6: once, when the account goes read-only (READ_ONLY). No amount in the subject. */
+export function readOnlyEmail(locale: string): EmailContent {
+  if (langOf(locale) === 'en') {
+    return enBody('Your Raseed account is now read-only', [
+      "Your company's Raseed account is now read-only: everyone can still sign in, view and print, but nothing can be added or changed.",
+      'Your data is kept and never deleted. Paying makes the account fully usable again at once.',
+      EN_WHERE_TO_PAY,
+    ]);
+  }
+  return {
+    subject: 'أصبح حسابك في رصيد للقراءة فقط',
+    ...arBody([
+      ['أصبح حساب شركتك في رصيد للقراءة فقط: يمكن للجميع تسجيل الدخول والاطلاع والطباعة، لكن لا يمكن إضافة أي شيء أو تعديله.'],
+      ['بياناتك محفوظة ولا تُحذف أبدًا. بمجرد الدفع يعود الحساب إلى العمل الكامل فورًا.'],
+      [AR_WHERE_TO_PAY],
+    ]),
+  };
+}
+
+/** What a price notice states (O4): the company's plan and interval, its price now and after, and the first day it pays the new one. */
+export interface PriceChangeFacts {
+  planId: string;
+  interval: 'MONTHLY' | 'ANNUAL';
+  oldKes: number;
+  newKes: number;
+  /** The company-zone day of the first period the new price applies to. */
+  reachesYouOn: string;
+}
+
+/** O4 (A4): the 30-day notice of a rise on the company's plan (PRICE_CHANGE). Exempt from the daily cap. */
+export function priceChangeEmail(locale: string, facts: PriceChangeFacts): EmailContent {
+  const lang = langOf(locale);
+  const plan = PLAN_NAMES[lang][facts.planId] ?? facts.planId;
+  if (lang === 'en') {
+    const per = facts.interval === 'ANNUAL' ? 'year' : 'month';
+    return enBody('A change to your Raseed price', [
+      `The price of the ${plan} plan your company is on changes from ${kes('en', facts.oldKes)} to ${kes('en', facts.newKes)} a ${per} (${facts.interval === 'ANNUAL' ? 'annual' : 'monthly'} billing).`,
+      `Your company first pays the new price for the period starting on ${facts.reachesYouOn}. Until then you keep paying the current price, including for any period you renew before that day.`,
+      'There is nothing you need to do now.',
+    ]);
+  }
+  const per = facts.interval === 'ANNUAL' ? 'سنويًا' : 'شهريًا';
+  return {
+    subject: 'تغيير في سعر اشتراكك في رصيد',
+    ...arBody([
+      ['يتغير سعر خطة «', plan, '» التي تشترك فيها شركتك من ', { ltr: kes('ar', facts.oldKes) }, ' إلى ', { ltr: kes('ar', facts.newKes) }, ` ${per}.`],
+      ['تدفع شركتك السعر الجديد أول مرة عن الفترة التي تبدأ في ', { ltr: facts.reachesYouOn }, '. حتى ذلك اليوم تواصل دفع السعر الحالي، بما في ذلك أي فترة تجددها قبله.'],
+      ['لا يلزمك فعل أي شيء الآن.'],
+    ]),
+  };
+}
+
+/** What a receipt states (C20): the invoice number (`formatInvoiceNumber`), the amount paid, and the company-zone payment day. */
+export interface PaymentReceivedFacts {
+  invoiceNumber: string;
+  amountKes: number;
+  paidAt: string;
+}
+
+/** C20 (P-a): a payment applied to an invoice (PAYMENT_RECEIVED). Exempt from the daily cap. */
+export function paymentReceivedEmail(locale: string, facts: PaymentReceivedFacts): EmailContent {
+  const lang = langOf(locale);
+  if (lang === 'en') {
+    return enBody(`Payment received for ${facts.invoiceNumber}`, [
+      `We received your company's payment of ${kes('en', facts.amountKes)} for invoice ${facts.invoiceNumber}, paid on ${facts.paidAt}. Thank you.`,
+      'The invoice and its receipt are on the Billing page in Raseed.',
+    ]);
+  }
+  return {
+    subject: `تم استلام الدفعة للفاتورة ${facts.invoiceNumber}`,
+    ...arBody([
+      ['استلمنا دفعة شركتك بمبلغ ', { ltr: kes('ar', facts.amountKes) }, ' للفاتورة ', { ltr: facts.invoiceNumber }, '، المدفوعة في ', { ltr: facts.paidAt }, '. شكرًا لك.'],
+      ['الفاتورة وإيصالها في صفحة الفوترة في رصيد.'],
     ]),
   };
 }

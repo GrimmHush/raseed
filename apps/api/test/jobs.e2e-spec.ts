@@ -120,11 +120,12 @@ describe('scheduled jobs: POST /jobs/:job (D-122)', () => {
       expect(log).not.toContain(sameLength);
     });
 
-    it('validates the job name and the body; a named job not built yet is 404', async () => {
+    it('validates the job name and the body; every named job is built', async () => {
       expect((await job('drop-tables').expect(422)).body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
       expect((await job('ledger-reconcile', { cursor: 'x', companyId: randomUUID() }).expect(422)).body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
       expect((await job('ledger-reconcile', { cursor: 'not-a-uuid' }).expect(422)).body.code).toBe(ERROR_CODES.VALIDATION_FAILED);
-      expect((await job('billing-sweep').expect(404)).body.code).toBe(ERROR_CODES.NOT_FOUND);
+      // billing-sweep (Task 9, D-125): registered; with no company it does nothing.
+      expect((await job('billing-sweep').expect(200)).body).toEqual({ job: 'billing-sweep', processed: 0, findings: 0, nextCursor: null });
     });
   });
 

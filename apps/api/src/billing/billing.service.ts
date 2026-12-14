@@ -26,6 +26,7 @@ import { EntitlementsService } from '../entitlements/entitlements.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
+import { BillingNoticesService } from './billing-notices.service';
 import { PlanPricesService, quoted, type QuotedPrices } from './plan-prices.service';
 import { planList, planView } from './plan-view';
 import { extraProjectAmount, extraSeatAmount, honourUntil, newPeriod, planPrice, subscriptionAmount, upgradeAmount } from './pricing';
@@ -203,6 +204,7 @@ export class BillingService {
     private readonly entitlements: EntitlementsService,
     private readonly subscriptions: SubscriptionService,
     private readonly prices: PlanPricesService,
+    private readonly notices: BillingNoticesService,
   ) {}
 
   // ---------------------------------------------------------------- reads
@@ -602,6 +604,9 @@ export class BillingService {
     // voided one later is INVOICE_NOT_OPEN, as for any superseded quote (controller ruling, fix round 2).
     const siblings = SPARED_SIBLINGS[invoice.kind];
     if (siblings) await this.voidOpenInvoices({ kinds: siblings, reason: 'SUPERSEDED' });
+    // C20 (P-a, D-125): the receipt is reserved in this transaction, so it exists exactly when the payment applied; the
+    // caller sends it after the commit (BillingNoticesService.sendReceipt), the sweep retries a lost send.
+    await this.notices.reserveReceipt(recorded.id);
     return { outcome: 'APPLIED', paymentId: recorded.id, invoiceId };
   }
 

@@ -595,6 +595,15 @@ from the API (the cron never holds the key).
   transaction; the one cross-tenant read is `PlatformDirectoryService.findAttemptOwners` (cross-tenant call 24 of 24:
   reference to company id, nothing else), used only to tell references no company owns (`UNKNOWN_REFERENCE`, reported
   with no company). Log lines and the one Sentry event per company carry ids, references and kinds, never an amount.
+- **The billing sweep sends only what O6 allows (Task 9, D-125).** `jobs/billing-sweep.ts:BillingSweepJob` reserves
+  each email in `billing_notices` (`BillingNoticesService.reserve`: `INSERT … ON CONFLICT DO NOTHING RETURNING id` in
+  the company's transaction, RLS) before it is sent, so any number of calls or concurrent runs send a reminder once:
+  at most one capped reminder per company per company-zone day (the partial unique index), a price notice once per
+  price row, a receipt once per payment (`apps/api/test/billing-sweep.e2e-spec.ts` "two concurrent runs send each
+  email once", "the cap: …"). Emails go out after the commit, outside any transaction, only to the company's own
+  active MANAGEMENT users with an email (read under RLS in that company's transaction), with no link and no amount in
+  a grace or read-only subject; log lines carry the company id, notice id and kind, never an address. A rise's 30 days
+  count from the stamped `sentAt` only, so a failed or skipped send slides the rise and never shortens notice (A4).
 - **The backup is never at stake.** The jobs run after the backup's heartbeat, report to their own heartbeat
   (`RECONCILE_HEARTBEAT_URL`), and `backup.sh` exits 0 whatever they do (`scripts/ops-job-test.sh` step 8, Review
   Focus 2).
@@ -611,3 +620,7 @@ from the API (the cron never holds the key).
   `<invalid len=N>`, fix round 1), and `UNKNOWN_REFERENCE` is raised only for Raseed's own `rsd_<invoice>_<n>` format;
   another integration's references are only counted. A plain foreign reference on a company's own attempt cannot
   occur (attempts are only ever `rsd_…`). Amounts, names and phone numbers are never written.
+- Two billing sweeps running at the same time can both re-send an exempt notice (price notice, receipt) whose first
+  send failed over an hour earlier: raseed_app can update only `sentAt` and `recipients`, so a retry cannot be claimed
+  (D-125). Fresh reservations are exactly-once. A billing email goes through the configured provider (Resend) to the
+  addresses the company's managers entered; a wrong address there receives the company's billing dates and amounts.

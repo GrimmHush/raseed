@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
+import { EmailModule } from '../email/email.module';
 import { EntitlementsModule } from '../entitlements/entitlements.module';
 import { PlatformDirectoryModule } from '../platform/platform-directory.module';
+import { BillingNoticesService } from './billing-notices.service';
 import { BillingController } from './billing.controller';
 import { BillingService } from './billing.service';
 import { FakeProviderOnly, PaymentWebhookController } from './payment-webhook.controller';
@@ -15,10 +17,12 @@ import { SubscriptionService } from './subscription.service';
  * D-051), and payments through a provider with idempotent webhooks (D-052). Imported by ProjectsModule for invoice voiding, so it must never import ProjectsModule.
  */
 @Module({
-  imports: [EntitlementsModule, PlatformDirectoryModule],
+  imports: [EntitlementsModule, PlatformDirectoryModule, EmailModule],
   controllers: [BillingController, PaymentWebhookController],
-  providers: [SubscriptionService, PlanPricesService, BillingService, PaymentProviderRegistry, PaymentsService, PaymentWebhookService, FakeProviderOnly],
+  providers: [SubscriptionService, PlanPricesService, BillingNoticesService, BillingService, PaymentProviderRegistry, PaymentsService, PaymentWebhookService, FakeProviderOnly],
   // PaymentProviderRegistry: the one provider instance, also read by the Paystack reconciliation (JobsModule, D-124).
-  exports: [SubscriptionService, BillingService, PlanPricesService, PaymentProviderRegistry],
+  // BillingNoticesService: the billing email sent-log, also driven by the billing sweep (JobsModule) and the platform's
+  // manual payments (D-125).
+  exports: [SubscriptionService, BillingService, PlanPricesService, PaymentProviderRegistry, BillingNoticesService],
 })
 export class BillingModule {}

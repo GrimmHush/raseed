@@ -4,6 +4,7 @@ import type { EntitlementsService } from '../entitlements/entitlements.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import { BillingService } from './billing.service';
 import type { PlanPricesService } from './plan-prices.service';
+import type { BillingNoticesService } from './billing-notices.service';
 import type { CurrentSubscription, SubscriptionService } from './subscription.service';
 
 const NOW = new Date('2026-12-10T09:00:00.000Z');
@@ -39,7 +40,7 @@ describe('BillingService lock order', () => {
     const entitlements = { lockCompany: jest.fn(async () => { calls.push('lockCompany'); }) } as unknown as EntitlementsService;
     const subscriptions = { current: jest.fn(async () => { calls.push('current'); return sub(status); }) } as unknown as SubscriptionService;
     const clock = { now: () => NOW } as Clock;
-    const service = new BillingService({} as PrismaService, clock, {} as AuditService, entitlements, subscriptions, {} as PlanPricesService);
+    const service = new BillingService({} as PrismaService, clock, {} as AuditService, entitlements, subscriptions, {} as PlanPricesService, {} as BillingNoticesService);
     return { service, calls };
   }
 
