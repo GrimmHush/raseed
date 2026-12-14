@@ -720,3 +720,63 @@ the dry run and `--execute` (the owner role, `MIGRATION_DATABASE_URL`).
 - Copies outside the database age out on their own schedule: backups up to 400 days, Railway logs and Sentry by plan,
   Resend and Paystack by theirs, tenants' phones at the next sign-out (`docs/runbooks/tenant-deletion.md`).
 - No signup-email tombstone (M16-d): a deleted mailbox can start a new trial.
+
+## 11. Privacy requests (the privacy:user-export and privacy:anonymise-user CLIs)
+
+Added in M16 Task 4 (audit-15 L24, L25; owner ruling O4; ruling M16-c).
+
+**Assets.** One person's data across the tenant tables (the `users` row, its secrets and link digests, the audit rows
+and records that name them); the other users and companies; the integrity of the ledger and the audit trail, which keep
+the person's id; the last manager of a company.
+
+**Entry points.** `apps/api/scripts/privacy-user-export.ts` and `apps/api/scripts/privacy-anonymise-user.ts`, run by an
+operator inside the api container (`railway ssh`), after the routing and identity check in
+`docs/runbooks/privacy-requests.md`. Both find the user's company by paging company ids through
+`PlatformDirectoryService.listCompanyIdsAfter` (cross-tenant call 23, ids only) and asking each company inside
+`runInTenant(systemTenantContext(companyId))` as the app role; no new cross-tenant call site.
+
+**Threats.**
+
+| STRIDE | Threat |
+|---|---|
+| S | Someone posing as a user or a manager obtains a person's export, or has a colleague erased. |
+| I | The export carries a password hash, a TOTP secret, a recovery or link digest, another user's data, or another company's rows. |
+| I | The export lands on the container's disk, or its stdout is mixed with log lines and the file is passed on broken. |
+| T | An anonymisation leaves a company without an active manager, or two run at once and both pass the check. |
+| T | Anonymisation half-applies (the name cleared, the links or the authenticator kept), or reaches beyond one company. |
+| E | The anonymised account still signs in or refreshes a session. |
+| R | An anonymisation leaves no trace, or the trace keeps the identity it removed. |
+
+**Controls.**
+- **Process before tooling (O4).** Requests go to the company's managers first; the runbook's identity check comes
+  before any command; exports go only to the verified address. The CLIs cannot check this.
+- **Export allowlist.** `privacy-user-export.ts:tenantUserData` selects named columns per table and never spreads a
+  row: no `passwordHash`, `sessionVersion`, `activeDeviceId`, `tokenHash`, TOTP secrets or recovery hashes; `before` and
+  `after` only on audit rows about the user. Reads run as the app role in the user's company only. Test:
+  `apps/api/test/privacy-cli.e2e-spec.ts` "streams only that user's rows …" (decoy secrets and digests for the user, a
+  colleague and another company; `$argon2` absent; record ids equal to the database's) and "a platform admin: …".
+- **Nothing on disk, clean stdout (M16-c).** The export writes JSON to stdout only; `logToStderr` sends Nest's log
+  lines (the PrismaService boot line) to stderr. Test: the spawned CLI's stdout passes `JSON.parse`.
+- **One company, all or nothing.** `privacy-anonymise-user.ts:anonymiseUser` runs in one owner transaction through
+  `tenant-delete.ts:inCompany` (`app.current_company_id` set; the owner is NOBYPASSRLS, every table FORCE RLS). The
+  owner role is needed because the app role has no DELETE on `password_reset_tokens` or `email_verification_tokens`
+  (migrations m8_password_reset_tokens, m11_email_verification). The audit row's `dbRole` is asserted `raseed_owner`
+  and the other company's snapshot unchanged (test "Review Focus 2: …").
+- **The last manager stays.** The company row is locked `FOR NO KEY UPDATE` (the lock `UsersService.update` takes)
+  before the count; a company in use (resolved TRIALING, ACTIVE or GRACE) never loses its last active MANAGEMENT user,
+  a READ_ONLY one only with `--company-deleted-next`. Tests: "refuses the signup owner … and the last active
+  MANAGEMENT …", "the company lock: two managers anonymised at once …" (red with the lock removed).
+- **Sessions end.** Email and phone are cleared (no sign-in identifier left), the password hash is replaced,
+  `sessionVersion` moves, `active=false`, the authenticator and links are deleted. Test: login and refresh 200 before,
+  401 after.
+- **Trail without the identity.** `USER_ANONYMISED` (tenant audit) with no actor and `after: { name: <placeholder>,
+  via: 'cli', dbRole }`, no old value; a second run is refused because that row exists.
+
+**Residual risk.**
+- Earlier audit rows keep the names and addresses they recorded (`before`/`after`); rewriting them waits for counsel
+  (audit-15 question 6). Free text typed by other users is not touched.
+- The signup owner's address stays in `companies.signupEmailKey` until the company is deleted; a signup owner whose
+  address changed after signup is not recognised as the key's owner.
+- Whoever holds the owner URL can change a user by hand without the CLI's checks or its audit row (as in section 10).
+- Finding the company asks every company in turn: one short transaction per company, acceptable for an operator CLI at
+  today's size.

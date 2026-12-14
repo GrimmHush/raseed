@@ -25,6 +25,8 @@
     "billing:set-price": "dotenv -e ../../.env -- tsx scripts/set-plan-price.ts",
     "platform:admin": "dotenv -e ../../.env -- tsx scripts/platform-admin.ts",
     "tenant:delete": "dotenv -e ../../.env -- tsx scripts/tenant-delete.ts",
+    "privacy:user-export": "dotenv -e ../../.env -- tsx scripts/privacy-user-export.ts",
+    "privacy:anonymise-user": "dotenv -e ../../.env -- tsx scripts/privacy-anonymise-user.ts",
     "pilot:migrate": "tsx --no-experimental-require-module scripts/migrate-pilot.ts",
     "pilot:load": "tsx scripts/load-pilot.ts",
     "reports:samples": "dotenv -v REPORT_SAMPLES_OUT=1 -- jest --config jest-e2e.config.js --runInBand test/report-samples.e2e-spec.ts",
