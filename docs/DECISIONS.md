@@ -12,8 +12,8 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 **Date:** 2026-12-14
 **Status:** Decided. It records a choice that was already built (`EntitlementsService.lockCompany`, before M14) and
 that checklist 09 ("`SELECT ... FOR UPDATE` on the company row") and the earlier decisions describe only as "the
-company lock". M14 Task 3 proved it at the checklist's shape. Built on `m14-checklists-08-10` (Task 13, audit-09
-"Limits checked in a transaction").
+company lock". M14 Task 3 proved it at the checklist's shape. Recorded on `m14-checklists-08-10` (Task 13, from
+audit-09).
 
 **Context.** Plan and seat limits are read-then-decide: count the active projects or the seat holders, compare with
 the plan, then insert. Two requests that both read before either inserts would both pass. The checklist asks for
@@ -43,7 +43,9 @@ mistake) becomes a deadlock.
   - billing: `BillingService.applyPayment`, `recordSetupFee`, `voidOpenInvoices` and `locked()` (checkout, upgrade,
     extra seats, plan change, cancel, export request), and `PaymentsService.pay` (attempt numbering).
 - **Lock order.** Subscription row, then company row (D-052: `current()` before `lockCompany()`), then a project row.
-  Every path above follows it; `applyPayment`'s doc comment forbids taking the company lock before calling it.
+  D-052 set this order (its Task 4 review for `applyPayment`, its I4 follow-up for `BillingService.locked()`), and
+  `applyPayment`'s doc comment forbids taking the company lock before calling it. Each caller was not re-traced for
+  M14.
 - It is re-entrant within a transaction (taking it twice is a no-op) and is released only at commit or rollback.
 
 **Consequences.**
