@@ -1178,18 +1178,7 @@ export class AuthService implements OnModuleDestroy {
       if (!provider) return null;
       const sends = await this.rateLimits.hit(`verify-resend:user:${found.id}`, RESEND_WINDOW_MS);
       if (sends > RESEND_LIMIT) throw new DomainException(ERROR_CODES.RATE_LIMITED, HttpStatus.TOO_MANY_REQUESTS);
-      const now = this.clock.now();
-      await db.emailVerificationToken.updateMany({ where: { userId: found.id, usedAt: null }, data: { usedAt: now } });
-      await db.emailVerificationToken.create({
-        data: {
-          companyId: found.companyId,
-          userId: found.id,
-          tokenHash: sha256Hex(token),
-          email: found.email,
-          createdAt: now,
-          expiresAt: new Date(now.getTime() + VERIFY_LINK_MS),
-        },
-      });
+      await this.replaceVerificationLinks(db, { id: found.id, companyId: found.companyId, email: found.email }, token);
       return { id: found.id, email: found.email, locale: found.locale };
     });
 
@@ -1219,26 +1208,12 @@ export class AuthService implements OnModuleDestroy {
     db: TenantContext['db'],
     target: { id: string; companyId: string; locale: string; active: boolean; email: string; oldEmail: string | null },
   ): Promise<((meta: AuthRequestMeta) => void) | null> {
-    const now = this.clock.now();
-    await db.emailVerificationToken.updateMany({ where: { userId: target.id, usedAt: null }, data: { usedAt: now } });
     const provider = this.email.provider();
+    const token = provider && target.active ? randomBytes(RESET_TOKEN_BYTES).toString('base64url') : null;
+    await this.replaceVerificationLinks(db, target, token);
     if (!provider) {
       this.logger.warn(`email change for user ${target.id}: EMAIL_PROVIDER is unset; no email sent`);
       return null;
-    }
-    let token: string | null = null;
-    if (target.active) {
-      token = randomBytes(RESET_TOKEN_BYTES).toString('base64url');
-      await db.emailVerificationToken.create({
-        data: {
-          companyId: target.companyId,
-          userId: target.id,
-          tokenHash: sha256Hex(token),
-          email: target.email,
-          createdAt: now,
-          expiresAt: new Date(now.getTime() + VERIFY_LINK_MS),
-        },
-      });
     }
     if (token === null && target.oldEmail === null) return null;
     const { name: companyName } = await db.company.findUniqueOrThrow({ where: { id: target.companyId }, select: { name: true } });
@@ -1252,6 +1227,30 @@ export class AuthService implements OnModuleDestroy {
         this.deliver(provider, { to: target.oldEmail, ...notice }, 'email changed notice', target.id, meta);
       }
     };
+  }
+
+  /**
+   * Ruling M11-e, in the caller's transaction: every unspent verification link of the user is spent, then, given a
+   * `token`, a new one (its SHA-256, 48 hours) is bound to `user.email`. Shared by the resend and a manager's change.
+   */
+  private async replaceVerificationLinks(
+    db: TenantContext['db'],
+    user: { id: string; companyId: string; email: string },
+    token: string | null,
+  ): Promise<void> {
+    const now = this.clock.now();
+    await db.emailVerificationToken.updateMany({ where: { userId: user.id, usedAt: null }, data: { usedAt: now } });
+    if (token === null) return;
+    await db.emailVerificationToken.create({
+      data: {
+        companyId: user.companyId,
+        userId: user.id,
+        tokenHash: sha256Hex(token),
+        email: user.email,
+        createdAt: now,
+        expiresAt: new Date(now.getTime() + VERIFY_LINK_MS),
+      },
+    });
   }
 
   /** The web page that posts the token to POST /auth/verify-email. The link is the secret: never log it. */
