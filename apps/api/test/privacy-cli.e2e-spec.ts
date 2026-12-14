@@ -77,6 +77,13 @@ describe('privacy CLIs (M16 Task 4)', () => {
       const other = await seedSecrets(b, b.ids.storesManagerUser!, 'other');
       await ctx.owner.user.update({ where: { id: target }, data: { lastLoginAt: ago(1), lastLoginIp: '203.0.113.7', lastLoginDevice: 'Chrome · Windows', lastLoginDeviceId: 'device-target' } });
       const payment = await ctx.owner.payment.create({ data: { companyId: a.companyId, invoiceId: a.ids.invoice!, amountKes: 1000, method: 'BANK_TRANSFER', paidAt: ago(2), recordedById: target } });
+      // About the user: one made by a manager (the manager's ip and device), one with no actor (a failed sign-in).
+      const byManager = await ctx.owner.auditLog.create({
+        data: { companyId: a.companyId, actorId: a.ids.founder!, action: 'USER_UPDATED', entity: 'User', entityId: target, ip: '192.0.2.50', deviceId: 'device-founder', after: { role: 'STORES_MANAGER' } },
+      });
+      const noActor = await ctx.owner.auditLog.create({
+        data: { companyId: a.companyId, actorId: null, action: 'USER_LOGIN_FAILED', entity: 'User', entityId: target, ip: '192.0.2.77', deviceId: 'device-attempt' },
+      });
 
       // Mixed case and spaces: the CLI normalises the address as signup stores it.
       const run = runCli('privacy-user-export', ['  Manager-PX-A@Example.com ']);
@@ -125,6 +132,12 @@ describe('privacy CLIs (M16 Task 4)', () => {
         const about = row.entity === 'User' && row.entityId === target;
         expect({ id: row.id, about, hasBody: 'after' in row || 'before' in row }).toEqual({ id: row.id, about, hasBody: about });
       }
+      const exported = (id: string) => out.auditLogs.find((r) => r.id === id);
+      expect(exported(byManager.id)).toMatchObject({ actorId: a.ids.founder, after: { role: 'STORES_MANAGER' } });
+      expect(exported(byManager.id)).not.toHaveProperty('ip');
+      expect(exported(byManager.id)).not.toHaveProperty('deviceId');
+      expect(run.stdout).not.toContain('192.0.2.50');
+      expect(exported(noActor.id)).toMatchObject({ actorId: null, ip: '192.0.2.77', deviceId: 'device-attempt' });
 
       // By id, B's founder: only B.
       const byId = runCli('privacy-user-export', [b.ids.founder!]);
@@ -196,6 +209,7 @@ describe('privacy CLIs (M16 Task 4)', () => {
       const run = runCli('privacy-anonymise-user', [target, '--execute']);
       expect({ status: run.status, stderr: run.status === 0 ? '' : run.stderr }).toEqual({ status: 0, stderr: '' });
       expect(run.stdout).toContain(`anonymised user ${target}`);
+      expect(run.stdout).toContain('(database role raseed_owner)'); // the CLI's connection: the owner, not the superuser
 
       const row = await ctx.owner.user.findUniqueOrThrow({ where: { id: target } });
       expect(row).toMatchObject({
@@ -223,7 +237,7 @@ describe('privacy CLIs (M16 Task 4)', () => {
       const [audit, ...more] = await ctx.owner.auditLog.findMany({ where: { action: 'USER_ANONYMISED' } });
       expect(more).toEqual([]);
       expect(audit).toMatchObject({ companyId: a.companyId, actorId: null, entity: 'User', entityId: target, before: null });
-      expect(audit!.after).toEqual({ name: 'Former user #1', via: 'cli', dbRole: 'raseed_owner' });
+      expect(audit!.after).toEqual({ name: 'Former user #1', via: 'cli' });
       // The ledger and the trail keep the id.
       expect(await ctx.owner.movement.count({ where: { createdById: target } })).toBeGreaterThan(0);
       expect(await snapshotTenant(ctx, b.companyId)).toEqual(bBefore);
@@ -231,6 +245,8 @@ describe('privacy CLIs (M16 Task 4)', () => {
       // Can no longer sign in, refresh or be found by the address.
       await http().post('/auth/login').send({ identifier: email, password: PASSWORD, deviceId: 'device-an' }).expect(401);
       await http().post('/auth/refresh').set('Cookie', cookie).send({}).expect(401);
+      const lookup = runCli('privacy-user-export', [email]);
+      expect({ status: lookup.status, stdout: lookup.stdout }).toEqual({ status: 1, stdout: '' });
 
       // What they did still renders, under the placeholder.
       const mgmt = (path: string) => http().get(path).set('Authorization', `Bearer ${a.tokens.management}`);
@@ -273,6 +289,7 @@ describe('privacy CLIs (M16 Task 4)', () => {
         data: { companyId: a.companyId, homeProjectId: a.ids.projectP1, role: 'MANAGEMENT', name: 'Second ar-a', email: 'second-ar-a@example.com', passwordHash: 'x' },
       });
       await ctx.owner.user.update({ where: { id: founder }, data: { active: false } });
+      await unchanged(() => go(founder), 'refusing: this is the signup owner'); // inactive, not a manager any more: still the key's owner
       await unchanged(() => go(second.id), 'refusing: the last active MANAGEMENT user of a company that is TRIALING');
       await unchanged(() => go(second.id, true), 'refusing: the last active MANAGEMENT user of a company that is TRIALING'); // the flag never covers a live company
       for (const status of ['ACTIVE', 'GRACE'] as const) {

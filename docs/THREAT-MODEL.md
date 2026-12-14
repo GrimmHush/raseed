@@ -752,7 +752,7 @@ operator inside the api container (`railway ssh`), after the routing and identit
   before any command; exports go only to the verified address. The CLIs cannot check this.
 - **Export allowlist.** `privacy-user-export.ts:tenantUserData` selects named columns per table and never spreads a
   row: no `passwordHash`, `sessionVersion`, `activeDeviceId`, `tokenHash`, TOTP secrets or recovery hashes; `before` and
-  `after` only on audit rows about the user. Reads run as the app role in the user's company only. Test:
+  `after` only on audit rows about the user; no ip or device on a row another user made. Reads run as the app role in the user's company only. Test:
   `apps/api/test/privacy-cli.e2e-spec.ts` "streams only that user's rows …" (decoy secrets and digests for the user, a
   colleague and another company; `$argon2` absent; record ids equal to the database's) and "a platform admin: …".
 - **Nothing on disk, clean stdout (M16-c).** The export writes JSON to stdout only; `logToStderr` sends Nest's log
@@ -760,8 +760,9 @@ operator inside the api container (`railway ssh`), after the routing and identit
 - **One company, all or nothing.** `privacy-anonymise-user.ts:anonymiseUser` runs in one owner transaction through
   `tenant-delete.ts:inCompany` (`app.current_company_id` set; the owner is NOBYPASSRLS, every table FORCE RLS). The
   owner role is needed because the app role has no DELETE on `password_reset_tokens` or `email_verification_tokens`
-  (migrations m8_password_reset_tokens, m11_email_verification). The audit row's `dbRole` is asserted `raseed_owner`
-  and the other company's snapshot unchanged (test "Review Focus 2: …").
+  (migrations m8_password_reset_tokens, m11_email_verification). Every query also names the company. The CLI prints
+  its database role (`current_user`), asserted `raseed_owner` on the spawned run, and the other company's snapshot is
+  unchanged (test "Review Focus 2: …").
 - **The last manager stays.** The company row is locked `FOR NO KEY UPDATE` (the lock `UsersService.update` takes)
   before the count; a company in use (resolved TRIALING, ACTIVE or GRACE) never loses its last active MANAGEMENT user,
   a READ_ONLY one only with `--company-deleted-next`. Tests: "refuses the signup owner … and the last active
@@ -770,7 +771,7 @@ operator inside the api container (`railway ssh`), after the routing and identit
   `sessionVersion` moves, `active=false`, the authenticator and links are deleted. Test: login and refresh 200 before,
   401 after.
 - **Trail without the identity.** `USER_ANONYMISED` (tenant audit) with no actor and `after: { name: <placeholder>,
-  via: 'cli', dbRole }`, no old value; a second run is refused because that row exists.
+  via: 'cli' }`, no old value; a second run is refused because that row exists.
 
 **Residual risk.**
 - Earlier audit rows keep the names and addresses they recorded (`before`/`after`); rewriting them waits for counsel
