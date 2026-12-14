@@ -165,6 +165,16 @@
       "resetBody": "هذا يتيح تقديم التصدير الوحيد للشركة مرة أخرى. افعل ذلك فقط إذا ضاع الملف الأول.",
       "resetConfirm": "السماح بتصدير آخر",
       "resetDone": "يمكن تقديم التصدير مرة أخرى."
+    },
+    "country": {
+      "title": "البلد",
+      "hint": "يُعرض إم-بيسا ما لم يُحدَّد بلد غير KE. اتركه دون تحديد إن لم تكن تعرفه.",
+      "current": "الحالي: {{country}}",
+      "unset": "الحالي: غير محدد (إم-بيسا معروض)",
+      "label": "رمز البلد من حرفين، مثل KE",
+      "save": "حفظ البلد",
+      "clear": "مسح البلد",
+      "saved": "تم حفظ البلد."
     }
   },
   "audit": {
@@ -185,6 +195,7 @@
       "PLATFORM_SIGN_IN_FAILED": "فشل تسجيل الدخول",
       "PLATFORM_SIGN_IN_LOCKED": "إيقاف تسجيل الدخول مؤقتًا",
       "PLAN_PRICE_SCHEDULED": "جدولة سعر باقة",
+      "PLATFORM_COMPANY_COUNTRY_SET": "تعيين بلد الشركة",
       "PLATFORM_MFA_ENROLLED": "إعداد التحقق بخطوتين",
       "PLATFORM_MFA_FAILED": "فشل التحقق بخطوتين",
       "PLATFORM_RECOVERY_CODE_USED": "استخدام رمز استرداد",

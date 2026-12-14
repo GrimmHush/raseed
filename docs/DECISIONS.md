@@ -7,6 +7,62 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-123 — The pay form: a 2-minute hold per invoice, M-Pesa by company country, failed pushes found by verify (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (controller rulings C14, C18, C19, C21; plan ruling P-d). Built on `m15-checklists-11-14` (Task 7).
+Audit-12 "Idempotency-Key" payments paragraph; audit-13 tasks 6 and 7.
+
+**Context.** Every Pay wrote attempt n+1 and sent a new M-Pesa prompt, so a second tab or an impatient retry could
+charge twice (the second charge is UNAPPLIED and refunded by hand, M6-b). M-Pesa was offered to every company, and a
+declined, cancelled or wrong-PIN push was invisible: Paystack documents no failure webhook for a charge, so the panel
+simply timed out after 2 minutes.
+
+**Decision.**
+- **Hold (C14).** `PaymentsService.pay`, in order: the session check, the phone check and the country rule (before
+  any lock); `EntitlementsService.lockCompany`; the invoice lookup (404) and `INVOICE_NOT_PAYABLE`; then the hold: the
+  invoice's latest attempt younger than `PAYMENT_HOLD_MS` (120 s, by the Clock) with no outcome row is 409
+  `PAYMENT_IN_PROGRESS { retryAfterSeconds }` (whole seconds, at least 1); then the attempt (with `method` and the
+  Clock's `createdAt`). Under the company lock, two parallel pays write one attempt. The hold is per invoice and for
+  card too. `pay` voids and creates no invoice, so every refusal leaves D-117's honoured quotes and sibling voids as
+  they were; `checkout` is unchanged.
+- **Outcomes (C21, A5 C14 x C21).** `payment_attempt_outcomes` (tenant, insert-only, key `attemptId`, composite FK to
+  `payment_attempts (companyId, id)`): `outcome` FAILED, `source` INITIATE | VERIFY | WEBHOOK, `reason` (the provider's
+  text, cut to 60). Written with `createMany({ skipDuplicates: true })` (ON CONFLICT DO NOTHING), so racing writers
+  never 500. A row releases the hold at once. An `initiate` that throws writes an INITIATE outcome in its own short
+  transaction and rethrows the provider's error whatever that write does.
+- **Verify (P-d).** `PaymentProvider.verifyTransaction(reference)` (Paystack `GET /transaction/verify/:reference`:
+  failed/abandoned → FAILED with `gateway_response`, success → SUCCESS, anything else, a 4xx or `status: false` →
+  PENDING; unreachable → 503) and `listTransactions(from, to)` (`GET /transaction?from&to&perPage=100&page=n`, every
+  page, at most 50; any failure is 503, never a partial list) for Task 8. `GET /billing/invoices/:id/attempt`
+  (MANAGEMENT, `@ManualTenantTransaction`) answers NONE | PENDING | FAILED | PAID: one short read, then, for an MPESA
+  attempt at least 15 s old with no outcome on an OPEN invoice through the configured provider, one provider call
+  outside any transaction, at most once per attempt per 10 s per process (an in-process map, stamped before the call,
+  stale stamps evicted on every insert and capped at 10,000). A FAILED answer is a VERIFY outcome. SUCCESS is not a
+  payment: only the signed webhook pays (D-052), so it reads PENDING. A provider error reads PENDING, never 5xx.
+- **Method column (departure).** `payment_attempts.method` (MPESA | CARD, NULL before M15) was added, beyond the brief:
+  without it the route could not tell a card checkout, which Paystack reports `abandoned` while the customer is still on
+  its page, from an M-Pesa push; verifying a card attempt would release the hold falsely. Only MPESA attempts are verified.
+- **No failure webhook.** Paystack's webhook event list (docs-v2, read 2026-12-14; the current docs answered 403) has
+  `charge.success` and no failed-charge event, so the webhook is unchanged: a `charge.failed`-shaped body is IGNORED and
+  writes no outcome (`payments-paystack.e2e-spec.ts`). The `WEBHOOK` source is kept for a provider that sends one.
+- **Country (C18).** `companies.country` (two capitals, CHECK, or NULL), backfilled KE for Africa/Nairobi; signup
+  writes `timezone: DEFAULT_TIMEZONE` and `country: countryForTimezone(DEFAULT_TIMEZONE)` (KE; signup takes no zone, so
+  "another zone leaves null" is a unit test of `countryForTimezone`). `paymentMethodsFor(country)`: MPESA and CARD
+  unless the country is set and is not KE, then CARD only. The summary's `paymentMethods` drives the web form; `pay`
+  refuses MPESA by the same rule with 422 `PAYMENT_METHOD_UNAVAILABLE`. The platform admin sets or clears it with
+  `PUT /platform/companies/:id/country` (`runInTenant(systemTenantContext)` as the app role), audited
+  `PLATFORM_COMPANY_COUNTRY_SET { from, to }`. A later company zone change does not move the country.
+- **Web.** The pay form lists `paymentMethods` (M-Pesa first when offered, CARD chosen when it is not); the poll asks
+  `/attempt` every 5th tick (15 s) and stops with the provider's reason on FAILED, with Try again.
+- **Manual payments (C19).** A manual payment keeps its reference and note as the evidence; no upload is built.
+
+**Consequences.**
+- A customer who closes a card checkout waits up to 2 minutes before paying again (card attempts are never verified).
+- Up to 8 verify calls per M-Pesa attempt (2 minutes / 15 s), per API instance.
+- A failed push is shown within about 15 s of Paystack recording it, or at the 2-minute timeout if Paystack never
+  reports `failed`/`abandoned`.
+
 ## D-122 — Scheduled work is an API job route the backup cron calls; the ledger reconciliation alerts, never fixes (M15)
 
 **Date:** 2026-12-14

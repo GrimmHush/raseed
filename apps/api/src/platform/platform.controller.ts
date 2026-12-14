@@ -1,12 +1,14 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, Res, StreamableFile } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req, Res, StreamableFile } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import {
   platformAuditQuerySchema,
+  platformCompanyCountrySchema,
   platformManualPaymentSchema,
   platformSetupFeeSchema,
   type PlatformAdmin,
   type PlatformAuditQuery,
+  type PlatformCompanyCountryInput,
   type PlatformManualPaymentInput,
   type PlatformSetupFeeInput,
 } from '@raseed/shared';
@@ -61,6 +63,17 @@ export class PlatformController {
     @Req() req: Request,
   ) {
     return this.platform.recordPayment(id, body, actor(admin, req));
+  }
+
+  /** M15 (C18, D-123): set or clear the company's country (M-Pesa is offered unless it is set and not KE). 200 with the row. */
+  @Put('companies/:id/country')
+  setCountry(
+    @Param('id', companyIdParam) id: string,
+    @Body(new ZodValidationPipe(platformCompanyCountrySchema)) body: PlatformCompanyCountryInput,
+    @CurrentPlatformAdmin() admin: PlatformAdmin,
+    @Req() req: Request,
+  ) {
+    return this.platform.setCompanyCountry(id, body, actor(admin, req));
   }
 
   /** 201 with the PAID SETUP_FEE invoice. */

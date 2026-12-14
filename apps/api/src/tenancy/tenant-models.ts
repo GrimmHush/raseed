@@ -37,6 +37,8 @@ export const TENANT_MODELS: Record<string, 'id' | 'companyId'> = {
   UserMfa: 'companyId',
   // M15 (D-117): the billing email sent-log.
   BillingNotice: 'companyId',
+  // M15 (C14, C21, D-123): how a payment attempt failed before any payment (insert-only).
+  PaymentAttemptOutcome: 'companyId',
 };
 
 /** Models deliberately NOT tenant-scoped. Kept explicit so the guard test can tell "global" from "forgotten". */

@@ -125,6 +125,10 @@ model Company {
   /// D-095: emailIdentityKey(signup email), written once at signup. UNIQUE, so variants of one mailbox start one
   /// trial. NULL for companies created before the column (no backfill) and never updated afterwards.
   signupEmailKey      String?  @unique @db.VarChar(254)
+  /// M15 (C18, D-123): ISO 3166-1 alpha-2 (CHECK '^[A-Z]{2}$'), or NULL. Set at signup from the company zone
+  /// (`countryForTimezone`: Africa/Nairobi -> KE) and edited by the platform admin. M-Pesa is offered unless it is
+  /// set and is not KE; NULL keeps M-Pesa offered.
+  country             String?  @db.VarChar(2)
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
@@ -155,6 +159,7 @@ model Company {
   payments                Payment[]
   paymentAttempts         PaymentAttempt[]
   billingNotices          BillingNotice[]
+  paymentAttemptOutcomes  PaymentAttemptOutcome[]
 
   @@map("companies")
 }
@@ -994,14 +999,39 @@ model PaymentAttempt {
   invoiceId   String   @db.Uuid
   provider    String   @db.VarChar(20)
   providerRef String   @db.VarChar(100)
+  /// M15 (C21, D-123): MPESA | CARD (CHECK), the method the attempt was started with. NULL for attempts made before
+  /// the column; only an MPESA attempt is ever verified with the provider (a card checkout still open would read
+  /// "abandoned").
+  method      String?  @db.VarChar(10)
   createdAt   DateTime @default(now())
 
-  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  invoice Invoice @relation(fields: [companyId, invoiceId], references: [companyId, id], onDelete: NoAction)
+  company  Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoice  Invoice                 @relation(fields: [companyId, invoiceId], references: [companyId, id], onDelete: NoAction)
+  /// At most one (the outcome's key is attemptId); a list because the reference is composite (D-014).
+  outcomes PaymentAttemptOutcome[]
 
   @@unique([provider, providerRef])
+  @@unique([companyId, id])
   @@index([companyId, invoiceId])
   @@map("payment_attempts")
+}
+
+/// M15 (C14, C21, D-123): how an attempt ended before any payment, when the app learned it did. Insert-only
+/// (grants SELECT, INSERT), at most one row per attempt (`attemptId` is the key), written with ON CONFLICT DO
+/// NOTHING: the initiate refusal, the verify poll and a webhook may race. A row releases the 2-minute pay hold.
+/// outcome: FAILED (CHECK). source: INITIATE | VERIFY | WEBHOOK (CHECK). reason: the provider's text, cut to 60.
+model PaymentAttemptOutcome {
+  attemptId  String   @id @db.Uuid
+  companyId  String   @db.Uuid
+  outcome    String   @db.VarChar(10)
+  reason     String?  @db.VarChar(60)
+  source     String   @db.VarChar(10)
+  recordedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  company Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  attempt PaymentAttempt @relation(fields: [companyId, attemptId], references: [companyId, id], onDelete: NoAction)
+
+  @@map("payment_attempt_outcomes")
 }
 
 /// M15 (A1, A4, D-117): the billing email sent-log. One row per (company, kind, key), reserved before the send

@@ -7,6 +7,8 @@ import {
   type ParsedWebhook,
   type PaymentProvider,
   type ProviderPaymentMethod,
+  type ProviderTransaction,
+  type VerifyResult,
 } from './payment-provider';
 
 /** The fake provider's signature header: hex HMAC-SHA256 of the raw body with FAKE_PAYMENT_SECRET. */
@@ -40,6 +42,8 @@ export class FakePaymentProvider implements PaymentProvider {
    * Only the fake needs it: a real provider's webhook carries the channel.
    */
   private readonly methods = new Map<string, ProviderPaymentMethod>();
+  /** M15: what `verifyTransaction` answers per reference (PENDING when unset). Set by tests and by nothing else. */
+  private readonly verifyAnswers = new Map<string, VerifyResult>();
 
   constructor(
     private readonly secret: string,
@@ -50,6 +54,21 @@ export class FakePaymentProvider implements PaymentProvider {
     this.methods.set(req.reference, req.method);
     if (req.method === 'MPESA') return { kind: 'STK_SENT' };
     return { kind: 'REDIRECT', url: `${this.publicWebUrl.replace(/\/+$/, '')}/billing/fake-checkout?ref=${encodeURIComponent(req.reference)}` };
+  }
+
+  /** M15 (C21): the fake has no real push; a reference is PENDING until a test says otherwise. */
+  async verifyTransaction(reference: string): Promise<VerifyResult> {
+    return this.verifyAnswers.get(reference) ?? { status: 'PENDING', reason: null };
+  }
+
+  /** M15: the fake keeps no transaction list. */
+  async listTransactions(_from: Date, _to: Date): Promise<ProviderTransaction[]> {
+    return [];
+  }
+
+  /** Test hook: what `verifyTransaction` answers for `reference` from now on. */
+  setVerifyAnswer(reference: string, answer: VerifyResult): void {
+    this.verifyAnswers.set(reference, answer);
   }
 
   methodFor(reference: string): ProviderPaymentMethod {

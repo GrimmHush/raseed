@@ -2,7 +2,7 @@ import request from 'supertest';
 import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DAY_MS, ERROR_CODES, invoiceSchema } from '@raseed/shared';
+import { DAY_MS, ERROR_CODES, invoiceSchema, PAYMENT_HOLD_MS } from '@raseed/shared';
 import { resetEnvCache } from '../src/config/env';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
@@ -60,7 +60,9 @@ describe('payments through Paystack (D-052, Task 5c)', () => {
     const calls: { url: string; body: Record<string, unknown>; headers: Record<string, string> }[] = [];
     const spy = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input);
-      calls.push({ url, body: JSON.parse(String(init?.body)) as Record<string, unknown>, headers: (init?.headers ?? {}) as Record<string, string> });
+      // A GET (verify, M15) sends no body.
+      const body = init?.body === undefined ? {} : (JSON.parse(String(init.body)) as Record<string, unknown>);
+      calls.push({ url, body, headers: (init?.headers ?? {}) as Record<string, string> });
       return answer(url, init ?? {});
     });
     return { calls, restore: () => spy.mockRestore() };
@@ -172,6 +174,10 @@ describe('payments through Paystack (D-052, Task 5c)', () => {
         down.restore();
       }
       expect(await attempts(inv.id)).toHaveLength(1);
+      // M15 (C14 x C21): nothing was started, so the attempt holds nothing (an INITIATE outcome); no clock move needed.
+      expect(await ctx.owner.paymentAttemptOutcome.findMany({ where: { companyId } })).toEqual([
+        expect.objectContaining({ attemptId: (await attempts(inv.id))[0]!.id, outcome: 'FAILED', source: 'INITIATE', reason: null }),
+      ]);
       const up = mockFetch(() => jsonResponse(200, fixture('initialize-response')));
       try {
         await pay(inv.id).expect(200);
@@ -214,6 +220,73 @@ describe('payments through Paystack (D-052, Task 5c)', () => {
       } finally {
         fetch.restore();
       }
+    });
+  });
+
+  describe('GET /billing/invoices/:id/attempt through Paystack (M15, C21, P-d, D-123)', () => {
+    const attemptOf = (invoiceId: string) => http().get(`/billing/invoices/${invoiceId}/attempt`).set('Authorization', `Bearer ${token}`);
+    const payMpesa = async (invoiceId: string) => {
+      const initiate = mockFetch(() => jsonResponse(200, fixture('charge-mpesa-response')));
+      try {
+        await pay(invoiceId, { method: 'MPESA', phone: '+254710000000' }).expect(200);
+      } finally {
+        initiate.restore();
+      }
+    };
+
+    it("the attempt route reports FAILED with Paystack's reason (wrong PIN fixture); the call holds no transaction; the hold is released", async () => {
+      const inv = await checkout();
+      await payMpesa(inv.id);
+      ctx.clock.advance(15_000);
+      const { seen, restore } = watchTransactions();
+      const during: number[] = [];
+      const fetch = mockFetch(() => {
+        during.push(seen.open);
+        return jsonResponse(200, { ...fixture('verify-failed-mpesa'), data: { ...(fixture('verify-failed-mpesa').data as object), reference: refOf(inv.id, 1) } });
+      });
+      try {
+        expect((await attemptOf(inv.id).expect(200)).body).toEqual({ status: 'FAILED', reason: 'Wrong PIN entered' });
+        // Recorded: the next poll reads it from the database and asks Paystack nothing.
+        ctx.clock.advance(10_000);
+        expect((await attemptOf(inv.id).expect(200)).body).toEqual({ status: 'FAILED', reason: 'Wrong PIN entered' });
+      } finally {
+        fetch.restore();
+        restore();
+      }
+      expect(fetch.calls).toHaveLength(1);
+      expect(fetch.calls[0]!.url).toBe(`https://api.paystack.co/transaction/verify/${refOf(inv.id, 1)}`);
+      expect(fetch.calls[0]!.headers.Authorization).toBe(`Bearer ${SECRET}`);
+      expect(during).toEqual([0]);
+      expect(await ctx.owner.paymentAttemptOutcome.findMany({ where: { companyId } })).toEqual([
+        expect.objectContaining({ outcome: 'FAILED', source: 'VERIFY', reason: 'Wrong PIN entered' }),
+      ]);
+      // C14 x C21: a second Pay is accepted at once.
+      await payMpesa(inv.id);
+      expect(await attempts(inv.id)).toHaveLength(2);
+    });
+
+    it('Paystack success, an unknown reference or Paystack down: PENDING, nothing recorded, and the hold stays', async () => {
+      const inv = await checkout();
+      await payMpesa(inv.id);
+      const answers = [
+        () => jsonResponse(200, { status: true, message: 'Verification successful', data: { status: 'success', reference: refOf(inv.id, 1), amount: inv.amountKes * 100, gateway_response: 'Approved' } }),
+        () => jsonResponse(400, { status: false, message: 'Transaction reference not found' }),
+        () => Promise.reject(new TypeError('fetch failed')),
+      ];
+      for (const answer of answers) {
+        ctx.clock.advance(15_000);
+        const fetch = mockFetch(answer);
+        try {
+          expect((await attemptOf(inv.id).expect(200)).body).toEqual({ status: 'PENDING', reason: null });
+        } finally {
+          fetch.restore();
+        }
+        expect(fetch.calls).toHaveLength(1);
+      }
+      expect(await ctx.owner.paymentAttemptOutcome.count({ where: { companyId } })).toBe(0);
+      expect(await ctx.owner.invoice.findUniqueOrThrow({ where: { id: inv.id } })).toMatchObject({ status: 'OPEN' });
+      ctx.clock.set(new Date(T0.getTime() + PAYMENT_HOLD_MS - 1));
+      expect((await pay(inv.id, { method: 'MPESA', phone: '+254710000000' }).expect(409)).body.code).toBe(ERROR_CODES.PAYMENT_IN_PROGRESS);
     });
   });
 
@@ -278,6 +351,20 @@ describe('payments through Paystack (D-052, Task 5c)', () => {
       expect(await ctx.owner.paymentEvent.findMany({ where: { provider: 'paystack' } })).toEqual([expect.objectContaining({ outcome: 'IGNORED' })]);
       expect(await ctx.owner.payment.count({ where: { companyId } })).toBe(0);
       expect(await ctx.owner.invoice.findUniqueOrThrow({ where: { id: inv.id } })).toMatchObject({ status: 'OPEN' });
+    });
+
+    it('no failure event is documented (M15, D-123): a charge.failed-shaped body is IGNORED and writes no outcome', async () => {
+      const inv = await checkout();
+      const initiate = mockFetch(() => jsonResponse(200, fixture('charge-mpesa-response')));
+      try {
+        await pay(inv.id, { method: 'MPESA', phone: '+254710000000' }).expect(200);
+      } finally {
+        initiate.restore();
+      }
+      const raw = JSON.stringify({ event: 'charge.failed', data: { id: 7, reference: refOf(inv.id, 1), status: 'failed', gateway_response: 'Wrong PIN entered' } });
+      await postWebhook(raw).expect(200);
+      expect(await ctx.owner.paymentEvent.findMany({ where: { provider: 'paystack' } })).toEqual([expect.objectContaining({ outcome: 'IGNORED' })]);
+      expect(await ctx.owner.paymentAttemptOutcome.count({ where: { companyId } })).toBe(0);
     });
 
     it('another event type is 200 and recorded IGNORED', async () => {

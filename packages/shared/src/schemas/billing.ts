@@ -177,9 +177,38 @@ export const billingSummarySchema = z
       })
       .strict(),
     openInvoices: z.array(invoiceSchema),
+    /** M15 (C18, D-123): the methods the pay form offers this company, in display order (`paymentMethodsFor`). */
+    paymentMethods: z.array(z.enum(['MPESA', 'CARD'])),
   })
   .strict();
 export type BillingSummary = z.infer<typeof billingSummarySchema>;
+
+/** A method the pay endpoint takes (D-052). */
+export type PayMethod = 'MPESA' | 'CARD';
+
+/**
+ * M15 (C18, D-123): M-Pesa is offered unless the company's country is set and is not KE; a null country keeps today's
+ * behaviour (offered). Card is always offered. The pay endpoint refuses MPESA by the same rule.
+ */
+export function paymentMethodsFor(country: string | null): PayMethod[] {
+  return country === null || country === 'KE' ? ['MPESA', 'CARD'] : ['CARD'];
+}
+
+/** The 2-minute hold on a second Pay for the same invoice (C14, D-123), in milliseconds. */
+export const PAYMENT_HOLD_MS = 120_000;
+
+/**
+ * `GET /billing/invoices/:id/attempt` (M15, C21, D-123): how the invoice's latest payment attempt stands.
+ * NONE: no attempt yet. PAID: the invoice is paid. FAILED: the attempt is known to have failed (`reason` is the
+ * provider's text, when it gave one). PENDING: anything else, including a provider that could not be asked.
+ */
+export const paymentAttemptStatusSchema = z
+  .object({
+    status: z.enum(['NONE', 'PENDING', 'FAILED', 'PAID']),
+    reason: z.string().max(60).nullable(),
+  })
+  .strict();
+export type PaymentAttemptStatus = z.infer<typeof paymentAttemptStatusSchema>;
 
 /**
  * `POST /billing/invoices/:id/pay` (D-052): start paying an OPEN invoice through the configured provider.

@@ -86,3 +86,14 @@ describe('system tenant context (A8)', () => {
     expect(tenantStorage.run({ ...system, userId: 'u1', db }, requireUserId)).toBe('u1');
   });
 });
+
+describe('FakePaymentProvider verify and list (M15, D-123)', () => {
+  it('a reference is PENDING until a test sets an answer; the list is empty', async () => {
+    const p = fake();
+    expect(await p.verifyTransaction('rsd_x_1')).toEqual({ status: 'PENDING', reason: null });
+    p.setVerifyAnswer('rsd_x_1', { status: 'FAILED', reason: 'Wrong PIN entered' });
+    expect(await p.verifyTransaction('rsd_x_1')).toEqual({ status: 'FAILED', reason: 'Wrong PIN entered' });
+    expect(await p.verifyTransaction('rsd_x_2')).toEqual({ status: 'PENDING', reason: null });
+    expect(await p.listTransactions(new Date(0), new Date())).toEqual([]);
+  });
+});

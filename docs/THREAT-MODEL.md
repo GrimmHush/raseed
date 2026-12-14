@@ -166,7 +166,10 @@ IndexedDB and localStorage; a phone left unlocked.
 outbound calls and verifies webhooks); `payment_events` (global, idempotency).
 
 **Entry points.** `POST /billing/webhooks/:provider` (public, raw body); `POST /billing/fake/complete` (fake provider
-only); `POST /billing/invoices/:id/pay` (MANAGEMENT).
+only); `POST /billing/invoices/:id/pay` (MANAGEMENT); `GET /billing/invoices/:id/attempt` (MANAGEMENT, M15);
+`PUT /platform/companies/:id/country` (platform realm, M15). **Outbound calls** (D-123): `GET /transaction/verify/:reference`
+(from the attempt route) and `GET /transaction?from&to&perPage&page` (`listTransactions`, the reconciliation job), both
+with the secret key to `api.paystack.co`, 10 s timeout each.
 
 **Threats.**
 
@@ -179,6 +182,8 @@ only); `POST /billing/invoices/:id/pay` (MANAGEMENT).
 | D | A webhook flood, or a deadlock between a webhook and a write request. |
 | R | A payment cannot be traced to its provider event. |
 | I | Logs carry the body or the key. |
+| D | Pay-panel polling turns into a flood of outbound verify calls, or an unbounded in-process map. |
+| T | A verify answer, or the client, marks an invoice paid. |
 
 **Controls.**
 - **Signature over the raw bytes.** `billing/providers/paystack.provider.ts:PaystackPaymentProvider` (`parseWebhook`):
@@ -198,6 +203,13 @@ only); `POST /billing/invoices/:id/pay` (MANAGEMENT).
   fake; the API refuses to boot with the fake provider unless `NODE_ENV` is `development` or `test`
   (`config/env.ts:parseEnv`, D-052).
 - **Logs** carry provider, event id, reference and outcome, never the body or the key.
+- **Verify never pays (D-123).** `billing/payments.service.ts:PaymentsService.attemptStatus` records only a FAILED
+  outcome; a provider SUCCESS reads PENDING, so payment still comes from the signed webhook alone. The call is made
+  outside any transaction, only for an MPESA attempt at least 15 s old with no outcome, at most once per attempt per
+  10 s per process (`takeVerifySlot`: stamped before the call, stale stamps evicted, capped at 10,000 entries). A
+  provider error reads PENDING, never a 5xx. The route is MANAGEMENT, tenant-scoped, and 404 for another company's invoice.
+- **Two-minute hold (D-123).** `pay` refuses a second attempt on the same invoice within 120 s of the last one with no
+  outcome (`PAYMENT_IN_PROGRESS`), under the company lock, so two tabs cannot send two M-Pesa prompts.
 - Tests: `apps/api/test/payments.e2e-spec.ts` (signature over exact bytes, replay, two event ids, unknown reference, bad
   signature, A1 crash-and-retry, the deadlock race), `apps/api/test/payments-paystack.e2e-spec.ts`,
   `billing/providers/paystack.provider.test.ts`.
@@ -207,6 +219,8 @@ only); `POST /billing/invoices/:id/pay` (MANAGEMENT).
 - Paystack's newer `Paystack-Signature` scheme (timestamped, per-endpoint secret) is not used; the documented
   `x-paystack-signature` has no timestamp, so replay protection rests on the event-id idempotency (D-052).
 - The same key signs outbound calls and webhooks; rotation is `docs/runbooks/credential-rotation.md` "Paystack".
+- The verify rate map is per process: N API instances may each make one call per attempt per 10 s.
+- Paystack documents no failed-charge webhook, so a failure is learned only by polling verify (D-123).
 - Webhooks are never rate limited, on purpose (`billing/payment-webhook.controller.ts` `@SkipThrottle`, D-111: a
   refused webhook would be retried or lost); a signature failure costs one HMAC.
 

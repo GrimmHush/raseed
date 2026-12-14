@@ -296,6 +296,14 @@ export const ERROR_CODES = {
    * reason; deactivating keeps every item and its edits): send `deactivateItems: true` to deactivate the imported items instead.
    */
   IMPORT_UNDO_UNSAFE: 'IMPORT_UNDO_UNSAFE',
+  /**
+   * M15 (C14, D-123): POST /billing/invoices/:id/pay while the invoice's latest attempt is under 2 minutes old and not
+   * known to have failed (a second M-Pesa prompt could charge twice). HTTP 409; nothing is written.
+   * details: { retryAfterSeconds } (whole seconds, at least 1).
+   */
+  PAYMENT_IN_PROGRESS: 'PAYMENT_IN_PROGRESS',
+  /** M15 (C18, D-123): POST /billing/invoices/:id/pay with MPESA for a company whose country is set and is not KE. HTTP 422. */
+  PAYMENT_METHOD_UNAVAILABLE: 'PAYMENT_METHOD_UNAVAILABLE',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

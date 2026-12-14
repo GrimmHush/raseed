@@ -10,6 +10,7 @@ import {
   type PlatformAuditAction,
   type PlatformAuditList,
   type PlatformAuditQuery,
+  type PlatformCompanyCountryInput,
   type PlatformCompanyRow,
   type PlatformLoginInput,
   type PlatformLoginResult,
@@ -477,6 +478,26 @@ export class PlatformService {
     return companyRow(company, totals.get(companyId) ?? 0, this.clock.now());
   }
 
+  /**
+   * `PUT /platform/companies/:id/country` (M15, C18, D-123): set or clear a company's country, which decides whether
+   * its pay form offers M-Pesa. Written in the company's tenant transaction as the app role (system context: the
+   * platform role holds no UPDATE on companies); the platform audit row `PLATFORM_COMPANY_COUNTRY_SET` names the
+   * old and the new value, after the commit. Setting the value it already has still answers 200 and is audited.
+   */
+  async setCompanyCountry(companyId: string, input: PlatformCompanyCountryInput, actor: PlatformActor): Promise<PlatformCompanyRow> {
+    await this.companyOr404(companyId);
+    const before = await this.prisma.runInTenant(systemTenantContext(companyId, actor.requestId), async (db) => {
+      const row = await db.company.findFirst({ select: { country: true } });
+      await db.company.update({ where: { id: companyId }, data: { country: input.country } });
+      return row?.country ?? null;
+    });
+    this.logger.log({ msg: 'platform company country set', platformAdminId: actor.admin.id, companyId, requestId: actor.requestId });
+    await this.trail('PLATFORM_COMPANY_COUNTRY_SET', { ...byActor(actor, companyId), details: { from: before, to: input.country } });
+    const company = await this.companyOr404(companyId);
+    const totals = await this.directory.openInvoiceTotals([companyId]);
+    return companyRow(company, totals.get(companyId) ?? 0, this.clock.now());
+  }
+
   // ---------------------------------------------------------------- the platform audit trail (M10 Task 5)
 
   /**
@@ -577,6 +598,7 @@ function companyRow(c: DirectoryCompany, openInvoiceTotalKes: number, now: Date)
     openInvoiceTotalKes,
     exportRequestedAt: iso(s?.exportRequestedAt),
     exportUsed: s?.exportUsed ?? false,
+    country: c.country,
   };
 }
 

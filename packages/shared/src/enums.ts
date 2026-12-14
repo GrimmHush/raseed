@@ -205,6 +205,14 @@ export const DEFAULT_CURRENCY: CurrencyValue = Currency.KES;
 /** Company timezone assigned until a company sets its own. */
 export const DEFAULT_TIMEZONE = 'Africa/Nairobi';
 
+/**
+ * M15 (C18, D-123): the country a company zone implies at signup: KE for Africa/Nairobi, otherwise null (unknown; M-Pesa
+ * stays offered). Deliberately narrow: only the zone M-Pesa is for is mapped, and the platform admin corrects the rest.
+ */
+export function countryForTimezone(timezone: string): string | null {
+  return timezone === 'Africa/Nairobi' ? 'KE' : null;
+}
+
 /** The eight M3b reports (D-030..D-032) and the two asset reports (D-038). */
 export const ReportId = {
   STOCK_ON_HAND: 'STOCK_ON_HAND',

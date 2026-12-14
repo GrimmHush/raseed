@@ -24,6 +24,7 @@ import type {
   Invoice,
   PayInvoiceInput,
   PayInvoiceResult,
+  PaymentAttemptStatus,
   PlanChangeInput,
   UpgradeInput,
   DashboardResponse,
@@ -678,6 +679,8 @@ export function createApi(fetcher: Fetcher) {
     billingCancel: () => fetcher<BillingSummary>('/billing/cancel', json('POST', { confirm: true })),
     billingRequestExport: () => fetcher<BillingSummary>('/billing/export-request', json('POST', {})),
     billingPayInvoice: (id: string, input: PayInvoiceInput) => fetcher<PayInvoiceResult>(`/billing/invoices/${id}/pay`, json('POST', input)),
+    /** M15 (C21, D-123): how the invoice's latest payment attempt stands; the pay panel polls it every 5th tick. */
+    billingAttempt: (id: string) => fetcher<PaymentAttemptStatus>(`/billing/invoices/${id}/attempt`),
     /** The fake provider's checkout page (dev and test only; the API answers 404 otherwise). */
     billingFakeComplete: (ref: string) => fetcher<{ outcome: string }>('/billing/fake/complete', json('POST', { ref })),
     getCompany: () => fetcher<CompanySettings>('/company'),

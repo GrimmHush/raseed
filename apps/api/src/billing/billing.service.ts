@@ -5,6 +5,7 @@ import {
   EXTRA_PROJECTS_MAX,
   formatInvoiceNumber,
   InvoiceKind,
+  paymentMethodsFor,
   ProjectStatus,
   subscriptionWritable,
   type BillingIntervalValue,
@@ -229,6 +230,7 @@ export class BillingService {
     });
     const usedBy = new Map(counts.map((c) => [c.homeProjectId, c._count._all]));
     const openInvoices = await db.invoice.findMany({ where: { status: 'OPEN' }, orderBy: { number: 'desc' } });
+    const company = await db.company.findFirst({ select: { country: true } });
     return {
       subscription: {
         status: sub.status,
@@ -256,6 +258,8 @@ export class BillingService {
         })),
       },
       openInvoices: openInvoices.map(toInvoice),
+      // M15 (C18, D-123): what the pay form offers; the pay endpoint refuses MPESA by the same rule.
+      paymentMethods: paymentMethodsFor(company?.country ?? null),
     };
   }
 

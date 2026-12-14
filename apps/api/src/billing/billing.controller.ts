@@ -105,6 +105,23 @@ export class BillingController {
     });
   }
 
+  /**
+   * M15 (C21, P-d, D-123): how the invoice's latest payment attempt stands (NONE | PENDING | FAILED | PAID), for the
+   * pay panel's poll. `@ManualTenantTransaction` like pay: the service reads in one short transaction and asks the
+   * provider (an MPESA attempt at least 15 s old, at most once per 10 s per attempt) with no transaction open.
+   */
+  @Get('invoices/:id/attempt')
+  @ManualTenantTransaction()
+  attempt(@Param('id', idParam) id: string, @Req() req: Request) {
+    const auth = req.auth;
+    if (!auth) throw DomainException.unauthenticated();
+    return this.payments.attemptStatus(id, {
+      partial: TenantSessionCheck.contextFor(req, auth),
+      auth,
+      gate: { access: 'exempt', subscriptions: this.subscriptions },
+    });
+  }
+
   @Post('upgrade')
   upgrade(@Body(new ZodValidationPipe(upgradeSchema)) body: UpgradeInput) {
     return this.billing.upgrade(body);

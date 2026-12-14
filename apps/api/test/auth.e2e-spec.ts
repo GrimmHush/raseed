@@ -66,6 +66,14 @@ describe('auth', () => {
       expect(res.body.user.emailVerified).toBe(false);
     });
 
+    it('signup in Africa/Nairobi sets KE (M15, C18, D-123): the zone and the country come from one constant, through raseed_auth', async () => {
+      // Signup takes no zone: every company starts in DEFAULT_TIMEZONE (Africa/Nairobi), so the country is KE. Another
+      // zone leaving null is countryForTimezone's unit test (packages/shared enums.test.ts).
+      const res = await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
+      const company = await ctx.owner.company.findUniqueOrThrow({ where: { id: res.body.company.id } });
+      expect(company).toMatchObject({ timezone: 'Africa/Nairobi', country: 'KE' });
+    });
+
     it('sets an httpOnly refresh cookie', async () => {
       const res = await request(app.getHttpServer()).post('/auth/signup').send(signup).expect(201);
       const cookie = (res.headers['set-cookie'] as unknown as string[]).find((c) => c.startsWith('raseed_rt='));

@@ -205,6 +205,87 @@ describe('Billing', () => {
     expect(polls).toBe(40);
   });
 
+  it('hides M-Pesa when paymentMethods lacks it (M15, C18): card is the only choice and is chosen', async () => {
+    const mock = open(PRO_ACTIVE, {
+      '/billing/summary': reply(200, { ...summaryOf(PRO_ACTIVE), paymentMethods: ['CARD'] }),
+      [`/billing/invoices/${INV}/pay`]: reply(200, { kind: 'REDIRECT', url: 'https://checkout.example/x' }),
+    }, {}, [invoice()]);
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Pay INV-000007' }));
+    expect(screen.queryByRole('radio', { name: 'M-Pesa' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('M-Pesa phone number')).not.toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Card' })).toBeChecked();
+    await u.click(screen.getByRole('button', { name: 'Continue to card payment' }));
+    expect(bodyOf(posts(mock, `/billing/invoices/${INV}/pay`)[0])).toEqual({ method: 'CARD' });
+  });
+
+  it('offers M-Pesa first when paymentMethods has it', async () => {
+    open(PRO_ACTIVE, { '/billing/summary': reply(200, { ...summaryOf(PRO_ACTIVE), paymentMethods: ['MPESA', 'CARD'] }) }, {}, [invoice()]);
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Pay INV-000007' }));
+    expect(screen.getByRole('radio', { name: 'M-Pesa' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Card' })).not.toBeChecked();
+  });
+
+  it.each([
+    ['en', 'Pay INV-000007', 'M-Pesa phone number', 'Send payment request', 'The M-Pesa payment did not go through. The provider said: Wrong PIN entered'],
+    ['ar', 'دفع INV-000007', 'رقم هاتف إم-بيسا', 'إرسال طلب الدفع', 'لم تتم عملية الدفع عبر إم-بيسا. رسالة مزوّد الدفع: Wrong PIN entered'],
+  ])('stops polling and shows the failure reason (%s; M15, C21)', async (locale, payName, phoneLabel, sendName, message) => {
+    await setLocale(locale as 'en' | 'ar');
+    let polls = 0;
+    let checks = 0;
+    open(PRO_ACTIVE, {
+      [`/billing/invoices/${INV}/pay`]: reply(200, { kind: 'STK_SENT' }),
+      [`/billing/invoices/${INV}/attempt`]: () => { checks += 1; return reply(200, { status: 'FAILED', reason: 'Wrong PIN entered' }); },
+      [`/billing/invoices/${INV}`]: () => { polls += 1; return reply(200, invoice()); },
+    }, {}, [invoice()]);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const u = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+    await u.click(await screen.findByRole('button', { name: payName }));
+    await u.type(screen.getByLabelText(phoneLabel), '0712345678');
+    await u.click(screen.getByRole('button', { name: sendName }));
+    // Ticks 1-4 read the invoice only; tick 5 (15 s) also asks how the attempt stands.
+    await act(async () => { await vi.advanceTimersByTimeAsync(12_000); });
+    expect([polls, checks]).toEqual([4, 0]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(checks).toBe(1);
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    // Stopped: no more polls.
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect([polls, checks]).toEqual([5, 1]);
+  });
+
+  it('a failure with no reason says so plainly, and Try again goes back to the form', async () => {
+    open(PRO_ACTIVE, {
+      [`/billing/invoices/${INV}/pay`]: reply(200, { kind: 'STK_SENT' }),
+      [`/billing/invoices/${INV}/attempt`]: reply(200, { status: 'FAILED', reason: null }),
+      [`/billing/invoices/${INV}`]: reply(200, invoice()),
+    }, {}, [invoice()]);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const u = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+    await u.click(await screen.findByRole('button', { name: 'Pay INV-000007' }));
+    await u.type(screen.getByLabelText('M-Pesa phone number'), '0712345678');
+    await u.click(screen.getByRole('button', { name: 'Send payment request' }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(await screen.findByText('The M-Pesa payment did not go through.')).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByRole('button', { name: 'Send payment request' })).toBeInTheDocument();
+  });
+
+  it('PAYMENT_IN_PROGRESS shows its message and stays on the form', async () => {
+    open(PRO_ACTIVE, {
+      [`/billing/invoices/${INV}/pay`]: reply(409, { code: 'PAYMENT_IN_PROGRESS', details: { retryAfterSeconds: 90 } }),
+    }, {}, [invoice()]);
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole('button', { name: 'Pay INV-000007' }));
+    await u.type(screen.getByLabelText('M-Pesa phone number'), '0712345678');
+    await u.click(screen.getByRole('button', { name: 'Send payment request' }));
+    expect(await screen.findByText(/A payment for this invoice was started less than 2 minutes ago/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send payment request' })).toBeInTheDocument();
+  });
+
   it('card: redirects to the provider url', async () => {
     const assign = vi.fn();
     vi.stubGlobal('location', { ...window.location, assign });

@@ -16,6 +16,8 @@ export interface DirectoryCompany {
   id: string;
   name: string;
   createdAt: Date;
+  /** M15 (C18): ISO 3166-1 alpha-2, or null. */
+  country: string | null;
   subscription: {
     planId: string;
     interval: 'MONTHLY' | 'ANNUAL';
@@ -224,6 +226,7 @@ export class PlatformDirectoryService {
         id: true,
         name: true,
         createdAt: true,
+        country: true,
         subscription: {
           select: {
             planId: true,

@@ -12,6 +12,7 @@ import {
   Role,
   platformCompanyDetailSchema,
   platformCompanyListSchema,
+  platformCompanyRowSchema,
   platformLoginResultSchema,
   platformPaymentResultSchema,
   platformUnmatchedEventsSchema,
@@ -233,6 +234,43 @@ describe('platform admin (D-053)', () => {
       const token = await adminToken();
       const { events } = platformUnmatchedEventsSchema.parse((await bearer(http().get('/platform/payment-events/unmatched'), token).expect(200)).body);
       expect(events.map((e) => e.eventId)).toEqual(['evt-stray']);
+    });
+  });
+
+  describe('company country (M15, C18, D-123)', () => {
+    const setCountry = (token: string, country: unknown, id = companyId) => bearer(http().put(`/platform/companies/${id}/country`), token).send({ country });
+
+    it('the platform admin sets and clears country, audited', async () => {
+      const token = await adminToken();
+      // Signup in Africa/Nairobi set KE.
+      const listed = platformCompanyListSchema.parse((await bearer(http().get('/platform/companies'), token).expect(200)).body);
+      expect(listed.companies.find((c) => c.id === companyId)!.country).toBe('KE');
+
+      const set = platformCompanyRowSchema.parse((await setCountry(token, 'eg').expect(200)).body);
+      expect(set).toMatchObject({ id: companyId, country: 'EG' });
+      expect((await ctx.owner.company.findUniqueOrThrow({ where: { id: companyId } })).country).toBe('EG');
+      // The tenant sees it at once: M-Pesa is gone from its pay form.
+      expect((await bearer(http().get('/billing/summary'), founder).expect(200)).body.paymentMethods).toEqual(['CARD']);
+
+      expect((await setCountry(token, null).expect(200)).body.country).toBeNull();
+      expect((await ctx.owner.company.findUniqueOrThrow({ where: { id: companyId } })).country).toBeNull();
+      expect((await bearer(http().get('/billing/summary'), founder).expect(200)).body.paymentMethods).toEqual(['MPESA', 'CARD']);
+
+      const trail = await ctx.owner.platformAuditLog.findMany({ where: { action: 'PLATFORM_COMPANY_COUNTRY_SET' }, orderBy: { at: 'asc' } });
+      expect(trail.map((r) => [r.platformAdminId, r.companyId, r.details])).toEqual([
+        [adminId, companyId, { from: 'KE', to: 'EG' }],
+        [adminId, companyId, { from: 'EG', to: null }],
+      ]);
+    });
+
+    it('refuses a bad body (422) and an unknown company (404), writing nothing; a tenant token is 401', async () => {
+      const token = await adminToken();
+      for (const country of ['KEN', 'K', '12', undefined]) await setCountry(token, country).expect(422);
+      await bearer(http().put(`/platform/companies/${companyId}/country`), token).send({ country: 'KE', extra: 1 }).expect(422);
+      await setCountry(token, 'KE', randomUUID()).expect(404);
+      await setCountry(founder, 'EG').expect(401);
+      expect((await ctx.owner.company.findUniqueOrThrow({ where: { id: companyId } })).country).toBe('KE');
+      expect(await ctx.owner.platformAuditLog.count({ where: { action: 'PLATFORM_COMPANY_COUNTRY_SET' } })).toBe(0);
     });
   });
 

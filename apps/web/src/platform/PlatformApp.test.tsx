@@ -27,6 +27,7 @@ const row = (over: Record<string, unknown> = {}) => ({
   openInvoiceTotalKes: 15000,
   exportRequestedAt: null,
   exportUsed: false,
+  country: 'KE',
   ...over,
 });
 
@@ -293,6 +294,39 @@ describe('PlatformApp', () => {
       renderAt(`/platform/companies/${COMPANY}`);
       await screen.findByRole('heading', { name: 'Data export' });
       expect(screen.queryByRole('button', { name: 'Download export' })).not.toBeInTheDocument();
+    });
+
+    it('sets the country (upper-cased) and clears it (M15, C18): PUT /platform/companies/:id/country', async () => {
+      signedIn();
+      const api = stubDetail(row({ country: 'KE' }), {
+        [`/platform/companies/${COMPANY}/country`]: (init: RequestInit) => reply(200, row({ country: (JSON.parse(String(init.body)) as { country: string | null }).country })),
+      });
+      renderAt(`/platform/companies/${COMPANY}`);
+      expect(await screen.findByText('Current: KE')).toBeInTheDocument();
+      const input = screen.getByLabelText('Two-letter country code, for example KE');
+      await userEvent.clear(input);
+      await userEvent.type(input, 'eg');
+      await userEvent.click(screen.getByRole('button', { name: 'Save country' }));
+      await waitFor(() => expect(callsTo(api, '/country')).toHaveLength(1));
+      const [put] = callsTo(api, '/country');
+      expect((put![1] as RequestInit).method).toBe('PUT');
+      expect(bodyOf(put)).toEqual({ country: 'EG' });
+      expect(await screen.findByText('Country saved.')).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Clear country' }));
+      await waitFor(() => expect(callsTo(api, '/country')).toHaveLength(2));
+      expect(bodyOf(callsTo(api, '/country')[1])).toEqual({ country: null });
+    });
+
+    it('a country that is not two letters is refused on the page, with no call', async () => {
+      signedIn();
+      const api = stubDetail(row({ country: null }));
+      renderAt(`/platform/companies/${COMPANY}`);
+      expect(await screen.findByText('Current: not set (M-Pesa offered)')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Clear country' })).not.toBeInTheDocument();
+      await userEvent.type(screen.getByLabelText('Two-letter country code, for example KE'), 'K');
+      await userEvent.click(screen.getByRole('button', { name: 'Save country' }));
+      expect(callsTo(api, '/country')).toHaveLength(0);
     });
 
     it('resets a used export only after a confirmation', async () => {

@@ -1,8 +1,11 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { z } from 'zod';
+import { ERROR_CODES } from '@raseed/shared';
+import { DomainException } from '../../common/errors/domain.exception';
 import {
   mpesaPhoneRequired,
+  outcomeReason,
   paymentRequestDeclined,
   providerUnavailable,
   webhookSignatureInvalid,
@@ -10,6 +13,8 @@ import {
   type InitiateResult,
   type ParsedWebhook,
   type PaymentProvider,
+  type ProviderTransaction,
+  type VerifyResult,
 } from './payment-provider';
 
 /*
@@ -43,6 +48,15 @@ import {
  *     /^[0-9a-f]{128}$/, timingSafeEqual). Fixtures: __fixtures__/paystack-*.json (response and event
  *     values verbatim from the snippet repository, re-indented; the two request bodies composed).
  * Unverified against a live sandbox: there is no merchant account yet (HANDOVER Q4).
+ *
+ * M15 Task 7 (C21, P-d, D-123), read 2026-12-14 (paystack.com/docs answered 403 again; docs-v2 read):
+ *   - https://docs-v2.paystack.com/docs/api/transaction/ (GET /transaction/verify/:reference -> data.status,
+ *     data.gateway_response, data.reference, data.amount; GET /transaction with perPage (default 50), page, from, to
+ *     (datetime), status failed | success | abandoned -> data[] and meta { total, skipped, perPage, page, pageCount })
+ *   - https://docs-v2.paystack.com/docs/payments/webhooks/ (the event list: charge.success is the only charge event;
+ *     no failed-charge event is documented, so the webhook still reads charge.success alone)
+ *   The verify body for a failed M-Pesa push (__fixtures__/paystack-verify-failed-mpesa.json) is composed, not a docs
+ *   sample: the docs show only a successful verify.
  */
 
 /** Paystack's webhook signature header: hex HMAC-SHA512 of the raw body keyed with the secret key. */
@@ -62,6 +76,27 @@ const STK_STATUSES = new Set(['pay_offline', 'pending', 'success']);
 const envelopeSchema = z.object({ status: z.boolean(), message: z.string().optional(), data: z.unknown().optional() });
 const initializeDataSchema = z.object({ authorization_url: z.string().url().startsWith('https://') });
 const chargeDataSchema = z.object({ status: z.string() });
+/** The parts of a transaction (verify, or a list entry) the app reads. */
+const transactionSchema = z.object({
+  status: z.string(),
+  reference: z.string().min(1).max(100),
+  amount: z.number().nonnegative(),
+  currency: z.string().max(10).nullish(),
+  gateway_response: z.string().nullish(),
+  // Read leniently: a list must not fail on one odd date (an unreadable one is null).
+  paid_at: z.string().nullish(),
+});
+const listMetaSchema = z.object({ pageCount: z.number().int().nonnegative() }).passthrough();
+/** perPage for the list call; and a stop, so a provider that keeps answering pages cannot loop the job forever. */
+const LIST_PER_PAGE = 100;
+const LIST_MAX_PAGES = 50;
+
+/** Paystack's transaction status, provider-neutral: failed and abandoned ended unpaid; success; anything else pending. */
+function transactionStatus(status: string): VerifyResult['status'] {
+  if (status === 'success') return 'SUCCESS';
+  if (status === 'failed' || status === 'abandoned') return 'FAILED';
+  return 'PENDING';
+}
 
 /**
  * The parts of `charge.success` the app reads. `id` is the transaction id (Paystack: unsigned 64-bit,
@@ -144,8 +179,86 @@ export class PaystackPaymentProvider implements PaymentProvider {
     return { kind: 'REDIRECT', url: init.data.authorization_url };
   }
 
+  /**
+   * M15 (C21, P-d): `GET /transaction/verify/:reference`. failed/abandoned -> FAILED with `gateway_response` (cut to 60),
+   * success -> SUCCESS (information only), anything else -> PENDING. A reference Paystack refuses (4xx, `status: false`)
+   * is PENDING: the push may not be recorded yet. Unreachable, 5xx, 429, our key refused or an unreadable body:
+   * 503 PAYMENT_PROVIDER_UNAVAILABLE (the caller answers PENDING).
+   */
+  async verifyTransaction(reference: string): Promise<VerifyResult> {
+    const path = `/transaction/verify/${encodeURIComponent(reference)}`;
+    let data: unknown;
+    try {
+      data = await this.request('GET', path, undefined, reference);
+    } catch (error) {
+      if (error instanceof DomainException && error.code === ERROR_CODES.PAYMENT_REQUEST_DECLINED) return { status: 'PENDING', reason: null };
+      throw error;
+    }
+    const tx = transactionSchema.safeParse(data);
+    if (!tx.success) throw this.unavailable(path, reference, 'no transaction');
+    const status = transactionStatus(tx.data.status);
+    this.logger.log(`paystack verify: ref=${reference} txStatus=${tx.data.status}`);
+    return { status, reason: status === 'FAILED' ? outcomeReason(tx.data.gateway_response) : null };
+  }
+
+  /**
+   * M15 (C14): `GET /transaction?from&to&perPage=100&page=n`, every page (stops at `meta.pageCount`, an empty page or
+   * 50 pages). Any refusal or failure is 503 PAYMENT_PROVIDER_UNAVAILABLE: a partial list must never read as complete.
+   */
+  async listTransactions(from: Date, to: Date): Promise<ProviderTransaction[]> {
+    const out: ProviderTransaction[] = [];
+    for (let page = 1; page <= LIST_MAX_PAGES; page++) {
+      const query = new URLSearchParams({ from: from.toISOString(), to: to.toISOString(), perPage: String(LIST_PER_PAGE), page: String(page) });
+      const path = `/transaction?${query.toString()}`;
+      let envelope: z.infer<typeof envelopeSchema> & { meta?: unknown };
+      try {
+        envelope = await this.request('GET', path, undefined, `list page ${page}`, { whole: true });
+      } catch (error) {
+        if (error instanceof DomainException && error.code === ERROR_CODES.PAYMENT_REQUEST_DECLINED) throw this.unavailable('/transaction', `list page ${page}`, 'refused');
+        throw error;
+      }
+      const rows = z.array(transactionSchema).safeParse(envelope.data);
+      if (!rows.success) throw this.unavailable('/transaction', `list page ${page}`, 'unreadable list');
+      for (const tx of rows.data) {
+        out.push({
+          reference: tx.reference,
+          status: transactionStatus(tx.status),
+          amountKes: tx.amount / 100,
+          currency: tx.currency ?? 'KES',
+          paidAt: tx.paid_at && !Number.isNaN(Date.parse(tx.paid_at)) ? new Date(tx.paid_at) : null,
+          reason: outcomeReason(tx.gateway_response),
+        });
+      }
+      const meta = listMetaSchema.safeParse(envelope.meta);
+      if (rows.data.length === 0 || !meta.success || page >= meta.data.pageCount) return out;
+    }
+    throw this.unavailable('/transaction', 'list', `more than ${LIST_MAX_PAGES} pages`);
+  }
+
   /** POSTs `body` and returns the envelope's `data`, mapping every failure to a DomainException. */
-  private async post(path: string, body: Record<string, unknown>, reference: string): Promise<unknown> {
+  private post(path: string, body: Record<string, unknown>, reference: string): Promise<unknown> {
+    return this.request('POST', path, body, reference);
+  }
+
+  /**
+   * One call: the envelope's `data` (or, with `whole`, the envelope itself, for the list's `meta`), mapping every
+   * failure to a DomainException as `initiate` always has.
+   */
+  private request(method: 'GET' | 'POST', path: string, body: Record<string, unknown> | undefined, reference: string): Promise<unknown>;
+  private request(
+    method: 'GET' | 'POST',
+    path: string,
+    body: Record<string, unknown> | undefined,
+    reference: string,
+    opts: { whole: true },
+  ): Promise<z.infer<typeof envelopeSchema> & { meta?: unknown }>;
+  private async request(
+    method: 'GET' | 'POST',
+    path: string,
+    body: Record<string, unknown> | undefined,
+    reference: string,
+    opts: { whole?: boolean } = {},
+  ): Promise<unknown> {
     const controller = new AbortController();
     // The timer covers reading the body too: a server that sends headers and then stalls is cut off.
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
@@ -154,9 +267,13 @@ export class PaystackPaymentProvider implements PaymentProvider {
       let text: string;
       try {
         res = await this.fetchFn(`${BASE_URL}${path}`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${this.secretKey}`, 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify(body),
+          method,
+          headers: {
+            Authorization: `Bearer ${this.secretKey}`,
+            Accept: 'application/json',
+            ...(body ? { 'Content-Type': 'application/json' } : {}),
+          },
+          ...(body ? { body: JSON.stringify(body) } : {}),
           signal: controller.signal,
         });
         text = await res.text();
@@ -167,11 +284,12 @@ export class PaystackPaymentProvider implements PaymentProvider {
       if (res.status >= 500 || res.status === 429 || res.status === 401 || res.status === 403) {
         throw this.unavailable(path, reference, `http ${res.status}`);
       }
-      let envelope: z.infer<typeof envelopeSchema>;
+      let envelope: z.infer<typeof envelopeSchema> & { meta?: unknown };
       try {
-        const parsed = envelopeSchema.safeParse(JSON.parse(text));
+        const json: unknown = JSON.parse(text);
+        const parsed = envelopeSchema.safeParse(json);
         if (!parsed.success) throw new Error('not the envelope');
-        envelope = parsed.data;
+        envelope = { ...parsed.data, meta: (json as { meta?: unknown }).meta };
       } catch {
         throw this.unavailable(path, reference, `http ${res.status}, unreadable body`);
       }
@@ -179,7 +297,7 @@ export class PaystackPaymentProvider implements PaymentProvider {
         this.logger.warn(`paystack ${path} declined: ref=${reference} http=${res.status}`);
         throw paymentRequestDeclined();
       }
-      return envelope.data;
+      return opts.whole ? envelope : envelope.data;
     } finally {
       clearTimeout(timer);
     }

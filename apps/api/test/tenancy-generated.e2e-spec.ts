@@ -29,6 +29,7 @@ export const PARAM_FIXTURES: Record<string, string> = {
   'POST /assets/assignments/:id/return:id': 'assetAssignment',
   'GET /billing/invoices/:id:id': 'invoice',
   'POST /billing/invoices/:id/pay:id': 'invoice',
+  'GET /billing/invoices/:id/attempt:id': 'invoice',
   'PATCH /catalog/categories/:id:id': 'category',
   'GET /catalog/items/:id:id': 'item',
   'PATCH /catalog/items/:id:id': 'item',

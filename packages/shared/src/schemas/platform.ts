@@ -170,9 +170,17 @@ export const platformCompanyRowSchema = z
     openInvoiceTotalKes: z.number().int().nonnegative(),
     exportRequestedAt: z.string().datetime().nullable(),
     exportUsed: z.boolean(),
+    /** M15 (C18, D-123): ISO 3166-1 alpha-2, or null (unknown: M-Pesa stays offered). */
+    country: z.string().length(2).nullable(),
   })
   .strict();
 export type PlatformCompanyRow = z.infer<typeof platformCompanyRowSchema>;
+
+/** `PUT /platform/companies/:id/country` (M15, C18, D-123): set or clear a company's country. */
+export const platformCompanyCountrySchema = z
+  .object({ country: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/).nullable() })
+  .strict();
+export type PlatformCompanyCountryInput = z.infer<typeof platformCompanyCountrySchema>;
 
 export const platformCompanyListSchema = z.object({ companies: z.array(platformCompanyRowSchema) }).strict();
 export type PlatformCompanyList = z.infer<typeof platformCompanyListSchema>;
@@ -257,6 +265,8 @@ export const PLATFORM_AUDIT_ACTIONS = [
   'PLATFORM_SIGN_IN_LOCKED',
   // M15 (D-117): a price row added by the billing:set-price CLI.
   'PLAN_PRICE_SCHEDULED',
+  // M15 (C18, D-123): the platform admin set or cleared a company's country.
+  'PLATFORM_COMPANY_COUNTRY_SET',
 ] as const;
 export type PlatformAuditAction = (typeof PLATFORM_AUDIT_ACTIONS)[number];
 

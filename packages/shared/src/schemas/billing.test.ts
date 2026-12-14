@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { billingQuoteQuerySchema, cancelSchema, extraSeatsPurchaseSchema, formatInvoiceNumber } from './billing';
+import { billingQuoteQuerySchema, cancelSchema, extraSeatsPurchaseSchema, formatInvoiceNumber, paymentMethodsFor } from './billing';
+import { platformCompanyCountrySchema } from './platform';
 
 describe('billing schemas (D-050, D-051)', () => {
   it('formats invoice numbers as INV-000123', () => {
@@ -30,5 +31,23 @@ describe('billing schemas (D-050, D-051)', () => {
     expect(cancelSchema.safeParse({ confirm: true }).success).toBe(true);
     expect(cancelSchema.safeParse({ confirm: false }).success).toBe(false);
     expect(cancelSchema.safeParse({}).success).toBe(false);
+  });
+});
+
+describe('payment methods by country (M15, C18, D-123)', () => {
+  it('offers M-Pesa to KE and to a company with no country; a set non-KE country gets card only', () => {
+    expect(paymentMethodsFor('KE')).toEqual(['MPESA', 'CARD']);
+    expect(paymentMethodsFor(null)).toEqual(['MPESA', 'CARD']);
+    expect(paymentMethodsFor('EG')).toEqual(['CARD']);
+    expect(paymentMethodsFor('TR')).toEqual(['CARD']);
+  });
+
+  it('the platform country body takes two letters (upper-cased) or null, and nothing else', () => {
+    expect(platformCompanyCountrySchema.parse({ country: 'ke' })).toEqual({ country: 'KE' });
+    expect(platformCompanyCountrySchema.parse({ country: null })).toEqual({ country: null });
+    for (const country of ['K', 'KEN', '1A', '', undefined]) {
+      expect(platformCompanyCountrySchema.safeParse({ country }).success).toBe(false);
+    }
+    expect(platformCompanyCountrySchema.safeParse({ country: 'KE', extra: 1 }).success).toBe(false);
   });
 });

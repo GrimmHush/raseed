@@ -86,6 +86,7 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'GET /billing/invoices': tenant([M]),
   'GET /billing/invoices/:id': tenant([M]),
   'POST /billing/invoices/:id/pay': tenant([M]),
+  'GET /billing/invoices/:id/attempt': tenant([M]), // M15 (C21, D-123): the pay panel's poll
   'POST /billing/plan': tenant([M]),
   'GET /billing/plans': tenant('ANY'),
   'GET /billing/quote': tenant([M]),
@@ -180,6 +181,7 @@ export const ROLE_MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'POST /platform/companies/:id/export/reset': PLATFORM,
   'POST /platform/companies/:id/payments': PLATFORM,
   'POST /platform/companies/:id/setup-fee': PLATFORM,
+  'PUT /platform/companies/:id/country': PLATFORM, // M15 (C18, D-123)
   'GET /platform/payment-events/unmatched': PLATFORM,
 
   // Projects: every role lists them (scoped in the service); MANAGEMENT creates and archives.

@@ -155,7 +155,10 @@
     "paid": "Payment received. Thank you.",
     "timeout": "We did not receive the payment confirmation yet. If you approved the prompt, it may still arrive: refresh this page in a few minutes.",
     "close": "Close",
-    "confirming": "Confirming your payment with the provider…"
+    "confirming": "Confirming your payment with the provider…",
+    "failed": "The M-Pesa payment did not go through.",
+    "failedReason": "The M-Pesa payment did not go through. The provider said: {{reason}}",
+    "tryAgain": "Try again"
   },
   "cancel": {
     "title": "Cancel subscription",
