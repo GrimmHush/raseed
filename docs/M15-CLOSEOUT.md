@@ -16,8 +16,8 @@ Every log named below lives in that folder.
   them. Its scoped re-review (`fix-wave-rereview.md`) found two new Important items (N1, N2) and two Minor (N3, N4).
   N1 to N3 were fixed as a completion of the same wave (`2c023d1`, `765ff7b`, `8d18e7c`), each with a RED-first test.
   **Those three commits were not re-reviewed a second time** (ledger ruling; the owner reviews the PR).
-- **The gate has not run whole at the final head `8d18e7c`.** Several gates are PENDING (see "Gates"). Do not merge on
-  this record alone.
+- **The whole gate at the final head runs in GitHub CI on the M15 PR** (`ci.yml` and `secrets.yml`), not locally
+  (owner direction, 2026-12-15). Read the PR's checks before merging.
 - Nothing was released. No Railway command was run and no production URL was touched. **M14 is also still unreleased,
   and its two Railway prerequisites still apply (see "Owed to you").**
 
@@ -199,7 +199,8 @@ ticks its async-export line as amended by D-111 (Task 17 dispatch). Both cite th
 | `8d18e7c` (tree) | Completion: API e2e shard 1, shard 2 | **538/538**, **724/724** |
 | `8d18e7c` (tree) | Completion: API e2e shard 3 | **Reaped**, not retried: 513 passed, 6 failed before the stop. All 6 are CLI child processes (`platform-admin-cli`, `plan-prices-cli`) that failed to start with `0xC0000142` (STATUS_DLL_INIT_FAILED, low memory); environmental, not behavioural. |
 | `8d18e7c` (tree) | Completion: full unit run | **Reaped**, not retried |
-| **`8d18e7c`: PENDING** | **Not yet run at the final head:** API e2e shard 3; the full unit run; `pnpm build`; browser e2e (`pnpm test:e2e:browser`); `bash scripts/ops-job-test.sh`; the docker builds of `api`, `web`, `ops`; gitleaks | **PENDING. None of these has passed at `8d18e7c`.** |
+| **PR head: GitHub CI** | Lint, typecheck, unit, the full API e2e, browser e2e, `pnpm build`, the docker builds of `api`, `web`, `ops` (`ci.yml`) and gitleaks (`secrets.yml`) | **Run by GitHub on the M15 PR**; see its checks. Not claimed here. |
+| `f2a7625` | `bash scripts/ops-job-test.sh` (not in CI) | PASS (fix wave); `backup.sh` and the script are unchanged since `2a3acb2` |
 
 The three completion commits change 13 files (billing, payments, email, sweep, their tests, DECISIONS, THREAT-MODEL) and
 no lockfile or migration. The machine is short of memory, so the API e2e runs as three sequential shards; CI runs it
@@ -358,8 +359,7 @@ Residual risks worth knowing:
 
 ## Release steps, in order
 
-1. Run the PENDING gates at the final head (e2e shard 3, full unit, `pnpm build`, browser e2e, `ops-job-test.sh`, the
-   three docker builds, gitleaks) and record them with their SHA.
+1. Confirm the M15 PR's GitHub checks (`ci.yml`, `secrets.yml`) are green at its head.
 2. Owner reviews and merges the M15 PR (it includes the three un-re-reviewed completion commits).
 3. On Railway: the M14 prerequisites (`TENANT_MFA_KEY`, auth pool 10), then `JOBS_TOKEN` (api and backup), `JOBS_URL`
    and `RECONCILE_HEARTBEAT_URL` (backup), `JOBS_SKIP_COMPANY_IDS` (api); confirm `EMAIL_PROVIDER=resend`.
