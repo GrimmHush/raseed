@@ -91,7 +91,7 @@ describe('priceRowsToNotice', () => {
     expect(ids(priceRowsToNotice([BASE, seat], company, new Map(), NOW))).toEqual(['seat']);
   });
 
-  it('10k → 12k (unsent) → 11k: the 11k row raises THIS company price too, so both need a notice', () => {
+  it('10k → 12k (unsent) → 11k, both future and 40 days apart (not via the CLI, which refuses a second future row): the 11k row raises THIS company price too, so both need a notice', () => {
     const up = row('up', at(40 * DAY_MS), 12_000);
     const back = row('back', at(80 * DAY_MS), 11_000);
     expect(ids(priceRowsToNotice([BASE, up, back], company, new Map(), NOW))).toEqual(['up', 'back']);
@@ -108,6 +108,28 @@ describe('priceRowsToNotice', () => {
     const up = row('up', at(40 * DAY_MS), 12_000);
     expect(ids(priceRowsToNotice([BASE, up], company, new Map([['up', at(-DAY_MS)]]), NOW))).toEqual([]);
     expect(ids(priceRowsToNotice([BASE, up], { createdAt: at(-1) }, new Map(), NOW))).toEqual([]);
+  });
+
+  it('a past unsent 12k superseded by an 11k dated under 30 days ahead: only the 11k row is noticed (fix round 1)', () => {
+    const up = row('up', at(-DAY_MS), 12_000);
+    const back = row('back', at(29 * DAY_MS), 11_000);
+    expect(ids(priceRowsToNotice([BASE, up, back], company, new Map(), NOW))).toEqual(['back']);
+    // Exactly at now + 30 d the 11k row still supersedes it (≤).
+    const edge = row('edge', at(PRICE_NOTICE_MS), 11_000);
+    expect(ids(priceRowsToNotice([BASE, up, edge], company, new Map(), NOW))).toEqual(['edge']);
+  });
+
+  it('a past unsent 12k with an 11k dated 30 days + 1 ms or more ahead: both are noticed (the 12k prices a charge first)', () => {
+    const up = row('up', at(-DAY_MS), 12_000);
+    const back = row('back', at(PRICE_NOTICE_MS + 1), 11_000);
+    expect(ids(priceRowsToNotice([BASE, up, back], company, new Map(), NOW))).toEqual(['up', 'back']);
+  });
+
+  it('a future rise followed by another row before it could reach the company is not noticed', () => {
+    // 12k on day 10 (reaches day 30 at the earliest), 11k on day 20: the 12k never prices a charge.
+    const up = row('up', at(10 * DAY_MS), 12_000);
+    const back = row('back', at(20 * DAY_MS), 11_000);
+    expect(ids(priceRowsToNotice([BASE, up, back], company, new Map(), NOW))).toEqual(['back']);
   });
 
   it('a past rise that never reached the company for want of a notice gets one; a reached one does not', () => {

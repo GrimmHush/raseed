@@ -265,7 +265,7 @@ export function renewalDueEmail(locale: string, days: 7 | 1, facts: { endsOn: st
     subject: days === 7 ? 'يتجدد اشتراكك في رصيد بعد 7 أيام' : 'يتجدد اشتراكك في رصيد غدًا',
     ...arBody([
       ['اشتراك شركتك في رصيد مدفوع حتى ', { ltr: facts.endsOn }, '.'],
-      [`جدّد الاشتراك قبل ذلك لتواصل العمل دون انقطاع. إذا لم يُجدَّد فلديك مهلة ${GRACE_DAYS} أيام، ثم يصبح الحساب للقراءة فقط حتى تدفع.`],
+      [`جدّد الاشتراك قبل ذلك لتواصل العمل دون انقطاع. إذا لم يُجدَّد فلديك مهلة ${arCount(GRACE_DAYS, 'يوم واحد', 'يومين', 'أيام', 'يومًا')}، ثم يصبح الحساب للقراءة فقط حتى تدفع.`],
       [AR_WHERE_TO_PAY],
     ]),
   };
@@ -309,34 +309,68 @@ export function readOnlyEmail(locale: string): EmailContent {
   };
 }
 
-/** What a price notice states (O4): the company's plan and interval, its price now and after, and the first day it pays the new one. */
+/** One price before and after a rise, whole KES. */
+export interface KesChange {
+  old: number;
+  new: number;
+}
+
+/**
+ * What a price notice states (O4, fix round 1): every KES price of the company's plan before and after the row — the
+ * plan at each interval, and the extra seat and extra project (per month, as stored) — the company's own interval, and
+ * the first day it pays the new prices. The email lists only the prices that change, the company's own interval first,
+ * and says so when the company's own plan price does not change (a seat-only rise, or a rise of the other interval).
+ */
 export interface PriceChangeFacts {
   planId: string;
   interval: 'MONTHLY' | 'ANNUAL';
-  oldKes: number;
-  newKes: number;
-  /** The company-zone day of the first period the new price applies to. */
+  monthly: KesChange;
+  annual: KesChange;
+  seat: KesChange;
+  project: KesChange;
+  /** The company-zone day of the first period the new prices apply to. */
   reachesYouOn: string;
 }
+
+const changed = (c: KesChange): boolean => c.old !== c.new;
 
 /** O4 (A4): the 30-day notice of a rise on the company's plan (PRICE_CHANGE). Exempt from the daily cap. */
 export function priceChangeEmail(locale: string, facts: PriceChangeFacts): EmailContent {
   const lang = langOf(locale);
   const plan = PLAN_NAMES[lang][facts.planId] ?? facts.planId;
+  const annual = facts.interval === 'ANNUAL';
+  const own = annual ? facts.annual : facts.monthly;
+  const other = annual ? facts.monthly : facts.annual;
   if (lang === 'en') {
-    const per = facts.interval === 'ANNUAL' ? 'year' : 'month';
+    const per = (isAnnual: boolean) => (isAnnual ? 'year' : 'month');
+    const billing = (isAnnual: boolean) => (isAnnual ? 'annual' : 'monthly');
+    const from = (c: KesChange) => `from ${kes('en', c.old)} to ${kes('en', c.new)}`;
     return enBody('A change to your Raseed price', [
-      `The price of the ${plan} plan your company is on changes from ${kes('en', facts.oldKes)} to ${kes('en', facts.newKes)} a ${per} (${facts.interval === 'ANNUAL' ? 'annual' : 'monthly'} billing).`,
-      `Your company first pays the new price for the period starting on ${facts.reachesYouOn}. Until then you keep paying the current price, including for any period you renew before that day.`,
+      `Raseed's prices for the ${plan} plan your company is on are changing:`,
+      changed(own)
+        ? `Your plan (${billing(annual)} billing): ${from(own)} a ${per(annual)}.`
+        : `Your plan (${billing(annual)} billing) stays at ${kes('en', own.old)} a ${per(annual)}.`,
+      ...(changed(other) ? [`The plan with ${billing(!annual)} billing: ${from(other)} a ${per(!annual)}.`] : []),
+      ...(changed(facts.seat) ? [`An extra seat: ${from(facts.seat)} a month.`] : []),
+      ...(changed(facts.project) ? [`An extra project: ${from(facts.project)} a month.`] : []),
+      `Your company first pays the new prices for the period starting on ${facts.reachesYouOn}. Until then you keep paying the current prices, including for any period you renew before that day.`,
       'There is nothing you need to do now.',
     ]);
   }
-  const per = facts.interval === 'ANNUAL' ? 'سنويًا' : 'شهريًا';
+  const per = (isAnnual: boolean) => (isAnnual ? 'سنويًا' : 'شهريًا');
+  const billing = (isAnnual: boolean) => (isAnnual ? 'الفوترة السنوية' : 'الفوترة الشهرية');
+  const from = (c: KesChange): ArPart[] => ['من ', { ltr: kes('ar', c.old) }, ' إلى ', { ltr: kes('ar', c.new) }];
   return {
     subject: 'تغيير في سعر اشتراكك في رصيد',
     ...arBody([
-      ['يتغير سعر خطة «', plan, '» التي تشترك فيها شركتك من ', { ltr: kes('ar', facts.oldKes) }, ' إلى ', { ltr: kes('ar', facts.newKes) }, ` ${per}.`],
-      ['تدفع شركتك السعر الجديد أول مرة عن الفترة التي تبدأ في ', { ltr: facts.reachesYouOn }, '. حتى ذلك اليوم تواصل دفع السعر الحالي، بما في ذلك أي فترة تجددها قبله.'],
+      ['تتغير أسعار خطة «', plan, '» التي تشترك فيها شركتك في رصيد:'],
+      changed(own)
+        ? [`سعر خطتك (${billing(annual)}): `, ...from(own), ` ${per(annual)}.`]
+        : [`يبقى سعر خطتك (${billing(annual)}) `, { ltr: kes('ar', own.old) }, ` ${per(annual)}.`],
+      ...(changed(other) ? [[`سعر الخطة مع ${billing(!annual)}: `, ...from(other), ` ${per(!annual)}.`]] : []),
+      ...(changed(facts.seat) ? [['المقعد الإضافي: ', ...from(facts.seat), ' شهريًا.']] : []),
+      ...(changed(facts.project) ? [['المشروع الإضافي: ', ...from(facts.project), ' شهريًا.']] : []),
+      ['تدفع شركتك الأسعار الجديدة أول مرة عن الفترة التي تبدأ في ', { ltr: facts.reachesYouOn }, '. حتى ذلك اليوم تواصل دفع الأسعار الحالية، بما في ذلك أي فترة تجددها قبله.'],
       ['لا يلزمك فعل أي شيء الآن.'],
     ]),
   };

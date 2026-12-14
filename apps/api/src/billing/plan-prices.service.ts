@@ -4,6 +4,7 @@ import { ERROR_CODES, type BillingIntervalValue, type PlanIdValue } from '@rasee
 import { DomainException } from '../common/errors/domain.exception';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
+import type { TenantDb } from '../tenancy/tenant.extension';
 import { resolvePriceDetailed, type PlanPrices, type PlanPriceRow } from './pricing';
 
 /** The prices one charge is quoted at: a `plan_prices` row, and when it reached the company. */
@@ -69,12 +70,7 @@ export class PlanPricesService {
     const rows = await db.planPrice.findMany({ where: planIds ? { planId: { in: [...planIds] } } : {} });
     const company = await db.company.findFirst({ select: { createdAt: true } });
     if (!company) throw new DomainException(ERROR_CODES.INTERNAL, HttpStatus.INTERNAL_SERVER_ERROR, { reason: 'no company in context' });
-    const notices = await db.billingNotice.findMany({
-      where: { kind: 'PRICE_CHANGE', sentAt: { not: null }, planPriceId: { in: rows.map((r) => r.id) } },
-      select: { planPriceId: true, sentAt: true },
-    });
-    const sent = new Map<string, Date>();
-    for (const n of notices) if (n.planPriceId && n.sentAt) sent.set(n.planPriceId, n.sentAt);
+    const sent = await sentPriceNotices(db, rows.map((r) => r.id));
 
     const out = new Map<string, QuotedPrices>();
     for (const [planId, planRows] of groupByPlan(rows)) {
@@ -100,6 +96,21 @@ export class PlanPricesService {
     }
     return out;
   }
+}
+
+/**
+ * The company's SENT PRICE_CHANGE notices among `rowIds`: price row id → `sentAt`. The one reader of "sent" for both the
+ * resolver (`companyPricesAt`) and the billing sweep (D-125), so they can never disagree on it. Only `sentAt` counts,
+ * never `reservedAt` (A4).
+ */
+export async function sentPriceNotices(db: TenantDb, rowIds: readonly string[]): Promise<Map<string, Date>> {
+  const notices = await db.billingNotice.findMany({
+    where: { kind: 'PRICE_CHANGE', sentAt: { not: null }, planPriceId: { in: [...rowIds] } },
+    select: { planPriceId: true, sentAt: true },
+  });
+  const sent = new Map<string, Date>();
+  for (const n of notices) if (n.planPriceId && n.sentAt) sent.set(n.planPriceId, n.sentAt);
+  return sent;
 }
 
 function groupByPlan(rows: PlanPrice[]): Map<string, PlanPriceRow[]> {

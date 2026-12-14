@@ -5,7 +5,7 @@ import { Clock } from '../common/clock';
 import { getErrorReporter } from '../common/errors/error-reporter';
 import { safeTrace } from '../common/errors/safe-error';
 import { EmailRegistry } from '../email/email.registry';
-import type { EmailContent } from '../email/templates';
+import type { EmailContent, PriceChangeFacts } from '../email/templates';
 import {
   graceDayEmail,
   paymentReceivedEmail,
@@ -17,7 +17,8 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant, systemTenantContext } from '../tenancy/tenant-context';
 import type { TenantDb } from '../tenancy/tenant.extension';
-import { companyEffectiveFrom, planPrice, resolvePriceDetailed, sortPriceRows } from './pricing';
+import { sentPriceNotices } from './plan-prices.service';
+import { companyEffectiveFrom, resolvePriceDetailed, sortPriceRows } from './pricing';
 
 /**
  * The reminder kinds O6 caps at one per company per company-zone day (`capDay`, the partial unique index
@@ -218,7 +219,10 @@ export class BillingNoticesService {
         }
         case 'GRACE_DAY': {
           const graceEndsAt = effective?.graceEndsAt;
-          if (!graceEndsAt) break;
+          if (!graceEndsAt) {
+            this.unbuildable(row, 'grace already ended');
+            break;
+          }
           notices.push({ id: row.id, kind: row.kind, content: (l) => graceDayEmail(l, { readOnlyOn: day(graceEndsAt) }) });
           break;
         }
@@ -226,14 +230,21 @@ export class BillingNoticesService {
           notices.push({ id: row.id, kind: row.kind, content: (l) => readOnlyEmail(l) });
           break;
         case 'PRICE_CHANGE': {
-          if (!effective || !row.planPriceId) break;
+          if (!effective || !row.planPriceId) {
+            this.unbuildable(row, effective ? 'price row deleted' : 'no subscription');
+            break;
+          }
           const facts = await this.priceChangeFacts(db, row.planPriceId, effective, company, sentAt);
-          if (facts) notices.push({ id: row.id, kind: row.kind, content: (l) => priceChangeEmail(l, { ...facts, reachesYouOn: day(facts.reaches) }) });
+          if (!facts) this.unbuildable(row, 'price row deleted');
+          else notices.push({ id: row.id, kind: row.kind, content: (l) => priceChangeEmail(l, { ...facts, reachesYouOn: day(facts.reaches) }) });
           break;
         }
         case 'PAYMENT_RECEIVED': {
           const payment = await db.payment.findFirst({ where: { id: row.key }, select: { amountKes: true, paidAt: true, invoice: { select: { number: true } } } });
-          if (!payment) break;
+          if (!payment) {
+            this.unbuildable(row, 'payment missing');
+            break;
+          }
           const facts = { invoiceNumber: formatInvoiceNumber(payment.invoice.number), amountKes: payment.amountKes, paidAt: day(payment.paidAt) };
           notices.push({ id: row.id, kind: row.kind, content: (l) => paymentReceivedEmail(l, facts) });
           break;
@@ -244,7 +255,8 @@ export class BillingNoticesService {
   }
 
   /**
-   * A price notice's facts at `sentAt`: the company's plan price before and after the row (at its interval), and the
+   * A price notice's facts at `sentAt`: every KES price of the plan before and after the row (fix round 1: the email lists
+   * the ones that change, so a seat-only rise or a rise of the other interval never reads "X to X"), and the
    * first period start on or after the day the row reaches the company (`companyEffectiveFrom` with this `sentAt`).
    * "Before" is what the company would pay without the row (`resolvePriceDetailed` over the older rows), never the
    * plan's previous row.
@@ -255,7 +267,7 @@ export class BillingNoticesService {
     sub: { planId: string; interval: BillingIntervalValue; status: string; trialEndsAt: Date | null; periodEndsAt: Date | null },
     company: { createdAt: Date },
     sentAt: Date,
-  ): Promise<{ planId: string; interval: BillingIntervalValue; oldKes: number; newKes: number; reaches: Date } | null> {
+  ): Promise<(Omit<PriceChangeFacts, 'reachesYouOn'> & { reaches: Date }) | null> {
     const target = await db.planPrice.findFirst({ where: { id: planPriceId } });
     if (!target) return null;
     const rows = sortPriceRows<PlanPrice>(await db.planPrice.findMany({ where: { planId: target.planId } }));
@@ -265,30 +277,31 @@ export class BillingNoticesService {
     const at = new Date(Math.max(target.effectiveFrom.getTime(), sentAt.getTime()));
     const predecessor = resolvePriceDetailed(older, at, company, sent)?.row ?? null;
     const from = companyEffectiveFrom(target, predecessor, company, sentAt) ?? target.effectiveFrom;
+    const before = predecessor ?? target;
     return {
       planId: target.planId,
       interval: sub.interval,
-      oldKes: planPrice(predecessor ?? target, sub.interval),
-      newKes: planPrice(target, sub.interval),
+      monthly: { old: before.monthlyPriceKes, new: target.monthlyPriceKes },
+      annual: { old: before.annualPriceKes, new: target.annualPriceKes },
+      seat: { old: before.extraSeatPriceKes, new: target.extraSeatPriceKes },
+      project: { old: before.extraProjectPriceKes, new: target.extraProjectPriceKes },
       reaches: nextPeriodStartFrom(sub, from),
     };
+  }
+
+  /**
+   * A reserved notice whose email cannot be built (fix round 1): left unsent, with one warning. The sweep never selects
+   * it for a retry again (billing-sweep.ts retries only price notices still needed on the current plan and receipts
+   * whose payment exists), so this logs once per notice.
+   */
+  private unbuildable(row: { id: string; kind: string; companyId: string }, why: string): void {
+    this.logger.warn(`billing notice left unsent company=${row.companyId} kind=${row.kind} notice=${row.id} reason=${why}`);
   }
 
   private failed(companyId: string, what: string, err: unknown, requestId?: string): void {
     this.logger.error(`billing notice not sent company=${companyId} ${what}`, safeTrace(err));
     getErrorReporter().report(err ?? new Error('billing notice not sent'), { companyId, ...(requestId ? { requestId } : {}) });
   }
-}
-
-/** The company's sent PRICE_CHANGE notices among `rowIds`: price row id → `sentAt` (what `priceAt` reads). */
-export async function sentPriceNotices(db: TenantDb, rowIds: readonly string[]): Promise<Map<string, Date>> {
-  const notices = await db.billingNotice.findMany({
-    where: { kind: 'PRICE_CHANGE', sentAt: { not: null }, planPriceId: { in: [...rowIds] } },
-    select: { planPriceId: true, sentAt: true },
-  });
-  const sent = new Map<string, Date>();
-  for (const n of notices) if (n.planPriceId && n.sentAt) sent.set(n.planPriceId, n.sentAt);
-  return sent;
 }
 
 /**

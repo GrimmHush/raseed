@@ -1,12 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import { DAY_MS, dayInZone } from '@raseed/shared';
-import { BillingNoticesService, CAPPED_KINDS, EXEMPT_KINDS, NOTICE_RETRY_MS, sentPriceNotices, type CappedKind } from '../billing/billing-notices.service';
-import { raisesPrice, resolvePriceDetailed, sortPriceRows, type PlanPriceRow } from '../billing/pricing';
+import { BillingNoticesService, CAPPED_KINDS, EXEMPT_KINDS, NOTICE_RETRY_MS, type CappedKind } from '../billing/billing-notices.service';
+import { sentPriceNotices } from '../billing/plan-prices.service';
+import { PRICE_NOTICE_MS, raisesPrice, resolvePriceDetailed, sortPriceRows, type PlanPriceRow } from '../billing/pricing';
 import { SubscriptionService, type CurrentSubscription } from '../billing/subscription.service';
 import { Clock } from '../common/clock';
 import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import type { JobCallState, JobCompanyResult, JobRunner } from './job-runner';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** TRIAL_ENDING is due while the trial ends in (0, 2 days] (O6). */
 export const TRIAL_ENDING_MS = 2 * DAY_MS;
@@ -64,7 +67,9 @@ export function dueReminders(sub: Pick<CurrentSubscription, 'status' | 'trialEnd
  * RAISE this company's price and has not reached it: judged, as `resolvePriceDetailed` does, against what the company
  * would pay at the row's date WITHOUT it (the older rows, with the notices actually sent), never against the plan's
  * previous row, so a 10k → 12k (unsent) → 11k list notices the 11k row too. Only for a company created before the row
- * (a later one signed up on the new list) and with no sent notice for it. The rows are every row with
+ * (a later one signed up on the new list), with no sent notice for it, and not superseded: a row is skipped when a later
+ * row takes effect no later than the earliest the notice could let it reach the company (`max(effectiveFrom, now + 30
+ * d)`), since it would never price a charge (fix round 1). The rows are every row with
  * `effectiveFrom > now`, plus the plan's current row when only a missing notice keeps it from the company (a sweep that
  * was down past a rise's date: without the notice the rise would never apply).
  */
@@ -82,6 +87,11 @@ export function priceRowsToNotice(
   sorted.forEach((row, i) => {
     const future = row.effectiveFrom.getTime() > now.getTime();
     if (!future && (row !== latestPast || applies?.id === row.id)) return;
+    // Superseded before it can price any charge (fix round 1 ruling): a notice sent now reaches the company at
+    // max(effectiveFrom, now + 30 d) at the earliest, and a later row in effect by then replaces it. Noticing it would
+    // announce a price the company never pays, beside the later row's own notice.
+    const earliest = Math.max(row.effectiveFrom.getTime(), now.getTime() + PRICE_NOTICE_MS);
+    if (sorted.slice(i + 1).some((later) => later.effectiveFrom.getTime() <= earliest)) return;
     if (sent.has(row.id) || company.createdAt.getTime() >= row.createdAt.getTime()) return;
     const at = future ? row.effectiveFrom : now;
     const predecessor = resolvePriceDetailed(sorted.slice(0, i), at, company, sent)?.row ?? null;
@@ -100,9 +110,10 @@ export function priceRowsToNotice(
  * - at most one capped reminder (`dueReminders`, highest priority first; the partial unique index allows one per
  *   company-zone day, so a later run that day reserves nothing);
  * - a PRICE_CHANGE notice per row `priceRowsToNotice` returns, keyed by the price row id (`planPriceId` set);
- * - and picks up every exempt notice (price notice, receipt) reserved over NOTICE_RETRY_MS ago and still unsent.
- * Skipped for a CANCELLED company, but its stale receipts are still retried. The emails go out from `afterCommit`,
- * after the transaction committed (`BillingNoticesService.deliver`). Findings are always 0: a failed send is logged and
+ * - and picks up the exempt notices reserved over NOTICE_RETRY_MS ago and still unsent that are still true (a price
+ *   row still needing a notice on the current plan; a receipt whose payment exists).
+ * Skipped for a CANCELLED company (and its stale price notices), but its stale receipts are still retried. The emails
+ * go out from `afterCommit`, after the transaction committed (`BillingNoticesService.deliver`). Findings are always 0: a failed send is logged and
  * reported to Sentry, never counted against the reconcile heartbeat.
  */
 @Injectable()
@@ -122,6 +133,8 @@ export class BillingSweepJob implements JobRunner {
     const ids: string[] = [];
     const sub = await this.subscriptions.current();
     const company = await db.company.findFirst({ select: { timezone: true, createdAt: true } });
+    // The price rows that still need a notice: reserved now when new, and the only PRICE_CHANGE rows a retry may send.
+    let toNotice = new Set<string>();
     if (sub && company && sub.status !== 'CANCELLED') {
       const today = dayInZone(now, company.timezone);
       for (const due of dueReminders(sub, now, today)) {
@@ -133,17 +146,30 @@ export class BillingSweepJob implements JobRunner {
       }
       const rows = await db.planPrice.findMany({ where: { planId: sub.planId } });
       const sent = await sentPriceNotices(db, rows.map((r) => r.id));
-      for (const row of priceRowsToNotice(rows, company, sent, now)) {
+      const needed = priceRowsToNotice(rows, company, sent, now);
+      toNotice = new Set(needed.map((r) => r.id));
+      for (const row of needed) {
         const id = await this.notices.reserve({ kind: 'PRICE_CHANGE', key: row.id, capDay: null, planPriceId: row.id });
         if (id) ids.push(id);
       }
     }
+    // Exempt notices reserved over NOTICE_RETRY_MS ago and still unsent (fix round 1: only those that can still be
+    // built and are still true): a price notice only while its row still needs one on the company's CURRENT plan (not
+    // after a plan change, a cancellation, a superseding row, or the row's deletion, which nulls planPriceId); a receipt
+    // only while its payment exists. The rest stay unsent and are never selected again.
     const stale = await db.billingNotice.findMany({
       where: { kind: { in: [...EXEMPT_KINDS] }, sentAt: null, reservedAt: { lte: new Date(now.getTime() - NOTICE_RETRY_MS) }, id: { notIn: ids } },
-      select: { id: true },
+      select: { id: true, kind: true, key: true, planPriceId: true },
       orderBy: { reservedAt: 'asc' },
     });
-    ids.push(...stale.map((s) => s.id));
+    const receiptKeys = stale.filter((n) => n.kind === 'PAYMENT_RECEIVED').map((n) => n.key);
+    const payments =
+      receiptKeys.length === 0
+        ? new Set<string>()
+        : new Set((await db.payment.findMany({ where: { id: { in: receiptKeys.filter((k) => UUID.test(k)) } }, select: { id: true } })).map((p) => p.id));
+    for (const n of stale) {
+      if (n.kind === 'PRICE_CHANGE' ? n.planPriceId !== null && toNotice.has(n.planPriceId) : payments.has(n.key)) ids.push(n.id);
+    }
     const { requestId } = currentTenant();
     return {
       findings: 0,

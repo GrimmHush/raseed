@@ -369,8 +369,6 @@ export class PlatformService {
       throw new DomainException(ERROR_CODES.INTERNAL, HttpStatus.INTERNAL_SERVER_ERROR, { reason: 'manual payment reported DUPLICATE' });
     }
     this.logger.log({ msg: 'platform manual payment', platformAdminId: actor.admin.id, companyId, outcome: result.outcome, requestId: actor.requestId });
-    // C20 (D-125): the receipt, after the commit; never throws (a lost send is retried by the billing sweep).
-    if (result.outcome === 'APPLIED') await this.notices.sendReceipt(companyId, result.paymentId, actor.requestId);
     await this.trail('PAYMENT_RECORDED', {
       ...byActor(actor, companyId),
       details: {
@@ -382,6 +380,9 @@ export class PlatformService {
         ...(result.outcome === 'UNAPPLIED' ? { reason: result.reason } : {}),
       },
     });
+    // C20 (D-125): the receipt, after the commit and the platform trail (fix round 1); never throws (a lost send is
+    // retried by the billing sweep).
+    if (result.outcome === 'APPLIED') await this.notices.sendReceipt(companyId, result.paymentId, actor.requestId);
     return result;
   }
 
@@ -410,11 +411,12 @@ export class PlatformService {
         platformAdminId: actor.admin.id,
       }),
     );
-    await this.notices.sendInvoiceReceipt(companyId, invoice.id, actor.requestId);
     await this.trail('SETUP_FEE_RECORDED', {
       ...byActor(actor, companyId),
       details: { invoiceId: invoice.id, amountKes: input.amountKes, withMigration: input.withMigration },
     });
+    // C20 (D-125): a setup fee is a payment too; its receipt after the commit and the trail (fix round 1).
+    await this.notices.sendInvoiceReceipt(companyId, invoice.id, actor.requestId);
     return invoice;
   }
 

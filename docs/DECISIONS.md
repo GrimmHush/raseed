@@ -66,10 +66,18 @@ company nobody opens stayed stored TRIALING or ACTIVE (D-048), harmless for enfo
     a row of the company's plan that would RAISE this company's price, judged as `resolvePriceDetailed` does —
     against what the company would pay at the row's date without it (the older rows, with the notices actually sent),
     never the plan's previous row — so 10k → 12k (unsent) → 11k notices the 11k row too. Only for a company created
-    before the row, never twice. The rows are every row with `effectiveFrom > now`, plus the plan's current row when
-    only a missing notice keeps it from the company (a sweep down past a rise's date: without it the rise would never
-    apply). Not for a CANCELLED company;
-  - and picks up every exempt notice (price notice, receipt) reserved over 1 h ago (`NOTICE_RETRY_MS`) and unsent.
+    before the row, never twice, and not when it is superseded (fix round 1 ruling): a row is skipped when a later row
+    takes effect at or before `max(row.effectiveFrom, now + 30 d)`, the earliest a notice sent now could let it reach
+    the company, so it would never price a charge (a past unsent 12k with an 11k dated under 30 days ahead: only the 11k
+    is noticed). The rows are every row with `effectiveFrom > now`, plus the plan's current row when only a missing
+    notice keeps it from the company (a sweep down past a rise's date: without it the rise would never apply). Not for
+    a CANCELLED company. "Sent" is read by one function, `plan-prices.service.ts:sentPriceNotices`, which the resolver
+    (`companyPricesAt`) uses too;
+  - and picks up the exempt notices reserved over 1 h ago (`NOTICE_RETRY_MS`) and unsent that are still true (fix
+    round 1): a price notice only while its row still needs one on the company's current plan (not after a plan change,
+    a cancellation, a superseding row, or the row's deletion by owner SQL, which nulls `planPriceId`); a receipt only
+    while its payment exists. A reserved notice that cannot be built at send time is left unsent with one warning line,
+    and the retry filter never selects it again.
 - **Reserve → commit → send → stamp.** `billing/billing-notices.service.ts:BillingNoticesService.reserve` is
   `INSERT … ON CONFLICT DO NOTHING RETURNING id` with no conflict target (both unique indexes answer "nothing", never
   23505), `reservedAt` = the app Clock. Only the transaction whose insert returned the id sends it. `deliver` runs from
@@ -90,11 +98,17 @@ company nobody opens stayed stored TRIALING or ACTIVE (D-048), harmless for enfo
   turns the reconcile heartbeat red.
 - **Receipt (C20, P-a).** `BillingService.applyPayment` reserves `PAYMENT_RECEIVED` (key the payment id) in its own
   transaction on APPLIED only. After the commit the caller sends it (`BillingNoticesService.sendReceipt`, never throws):
-  `PaymentWebhookService.handle` (via `decide`), `PlatformService.recordPayment`, and `PlatformService.recordSetupFee`
-  (`sendInvoiceReceipt`, by the invoice: the setup fee is a payment too). A replay (DUPLICATE) and an UNAPPLIED payment
+  `PaymentWebhookService.handle`, `PlatformService.recordPayment`, and `PlatformService.recordSetupFee`
+  (`sendInvoiceReceipt`, by the invoice: the setup fee is a payment too), each after its own records are written (fix
+  round 1): the webhook after the `payment_events` outcome, the platform after its `PAYMENT_RECORDED` /
+  `SETUP_FEE_RECORDED` trail row. A replay (DUPLICATE) and an UNAPPLIED payment
   reserve nothing. `sendReceipt` is keyed by the payment id, so it cannot send a notice a concurrent sweep reserved.
 - **Templates.** `email/templates.ts`: `trialEndingEmail`, `renewalDueEmail(locale, 7 | 1, …)`, `graceDayEmail`,
-  `readOnlyEmail`, `priceChangeEmail`, `paymentReceivedEmail`, en and ar (any other locale reads Arabic), Western
+  `readOnlyEmail`, `priceChangeEmail`, `paymentReceivedEmail`. The price notice (fix round 1) carries every KES price
+  of the plan before and after (`monthly`, `annual`, `seat`, `project`) and lists only those that change, the company's
+  own interval first; when its own plan price does not change (a seat- or project-only rise, or a rise of the other
+  interval only) it says "Your plan (… billing) stays at KES X". The Arabic grace days take their plural form by count
+  (`arCount`). en and ar (any other locale reads Arabic), Western
   digits, company-zone dates as YYYY-MM-DD, amounts `KES 12,000` / `12,000 شلن كيني`, the plan names the web shows, no
   link (sign in and open Billing). Grace and read-only subjects carry no amount (no digit at all). In the Arabic HTML a
   date, an amount or an invoice number sits in `<span dir="ltr">`; plain text has no isolation (as the other templates).
@@ -107,16 +121,23 @@ company nobody opens stayed stored TRIALING or ACTIVE (D-048), harmless for enfo
   a naive claim (the existing row's id on conflict) fails the concurrency test; `capDay` null fails the cap; no retry
   fails the slide; no receipt reservation fails the receipts; dropping the role filter fails Review Focus 5; one
   locale for all fails each kind; the plan's previous row as predecessor fails 10k → 12k → 11k; not awaiting
-  `afterCommit` fails Review Focus 5 and the second run.
+  `afterCommit` fails Review Focus 5 and the second run. Fix round 1: dropping the superseded rule fails the unit and
+  e2e superseded tests; retrying every stale notice fails "not retried after a plan change…"; sending the receipt
+  before the webhook's outcome write fails "the receipt is sent after the webhook recorded its outcome".
 
 **Consequences.**
 - Two sweeps running at once can both re-send an exempt notice whose first send failed over an hour before: the app
   role can update only `sentAt` and `recipients`, so a retry cannot be claimed. Fresh reservations are exactly-once.
   The cron is the only caller and runs one job call at a time, so this needs two cron runs overlapping by hours.
-- A capped reminder whose every send failed is lost (O6: at most once). The error line and the Sentry event say so.
-- A price notice names the plan price at the company's interval. A rise of the extra seat or project price alone is
-  noticed too (any KES column is a rise, `raisesPrice`), and then states the same plan price twice. Rare (the CLI
-  writes whole rows); a follow-up could list the add-on prices.
+- A capped reminder whose every send failed is lost (O6: at most once), even to a one-off provider blip; the next
+  reminder kind or day goes out as usual. The error line and the Sentry event say so.
+- The sweep's emails are sent inside the job call (awaited `afterCommit`), so they count toward the call's 20 s company
+  budget (`JOB_LIMITS.callBudgetMs`, checked before each company) and the cron's 120 s `curl --max-time`: a slow
+  provider shortens a call to fewer companies (the cursor carries on), and one company with very many managers and
+  notices could in theory pass 120 s (the cron then records that call as failed; the reserved notices stay and the
+  exempt ones are retried).
+- An exempt notice whose every send fails is retried every run (each 6 h) for as long as it fails and is still true;
+  there is no attempt cap. Each failure is an error line and a Sentry event.
 - The facts are read at send time, seconds after the reservation: a GRACE_DAY whose grace a payment ended in between
   is left unsent (and not retried); a renewal or read-only email reserved just before a payment still goes out. An
   exempt notice that cannot be built (its price row deleted by owner SQL, P-e) is left unsent and skipped each run.
