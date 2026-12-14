@@ -15,7 +15,7 @@ runs:
 
 | Rule (as the CLI prints it) | Eligible from |
 |---|---|
-| `cancelled` | 12 months after `cancelledAt` |
+| `cancelled` | 12 months after the later of `cancelledAt` and the end of the period it paid for (cancelling takes effect at once, and a prepaid period runs on) |
 | `formerly-paying-read-only` | 90 days + 12 months after the read-only start: the end of the last paid period plus the 5 grace days |
 | `never-paid-trial` | 6 months after the trial ended (`trialEndsAt`) |
 
@@ -25,6 +25,8 @@ is measured from its latest lapse only. Months are calendar months in UTC (31 Ma
 also refuses:
 - a company in `JOBS_SKIP_COMPANY_IDS` (the synthetic monitoring tenant): `list` marks it `skip: monitoring tenant`;
 - a company that has not used its one export, unless you pass `--export-offered` (you offered it, step 2);
+- a company that **requested** its export and has not been served it (`export: requested, not served`), even with
+  `--export-offered`: serve the export first (step 2);
 - any `--execute` without `--billing-saved` (you ran `billing-export` and kept the file, step 3).
 
 No signup-email tombstone is kept (M16-d): once deleted, the same mailbox can start a new trial.
@@ -44,7 +46,7 @@ Locally or on staging: `pnpm --filter @raseed/api tenant:delete --help`.
 `list` reads through the platform role. Every other command connects as the schema owner (`MIGRATION_DATABASE_URL`,
 the role migrations run as) with the company's id set for the transaction, so it sees only that company. A refusal
 exits 1 and changes nothing. An error that is not a refusal prints its class and stack, never a message that could
-quote a connection string; nothing was changed unless a `REGISTER` line was printed.
+quote a connection string; nothing was changed unless a `REGISTER` (or `REAPPLIED`) line was printed.
 
 ## 1. Verify the request, or find who is due
 
@@ -57,12 +59,15 @@ quote a connection string; nothing was changed unless a `REGISTER` line was prin
   railway ssh --service api -- node dist/scripts/tenant-delete.js list
   ```
 
-  One line per eligible company: `id`, `name`, `rule`, `since`, `export` (`used` or `not used`) and `note`. A company
+  One line per eligible company: `id`, `name`, `rule`, `since`, `export` (`used`, `requested, not served` or
+  `not used`) and `note`. A company
   whose window has not passed is not listed. Ask the owner before deleting any of them.
 
 ## 2. Offer the export
 
-If `export` says `not used`, offer the company its one data export first (the platform console serves it, D-053) and
+If `export` says `requested, not served`, the company asked for its export and has not had it: serve it (the platform
+console, D-053) before anything else; `--execute` refuses until it is served. If it says `not used`, offer the company
+its one data export first (the platform console serves it, D-053) and
 give it reasonable time to answer. Record the date of the offer. Pass `--export-offered` only after you have offered
 it. A company that already used its export needs no flag.
 
@@ -73,8 +78,16 @@ railway ssh --service api -- node dist/scripts/tenant-delete.js billing-export <
 ```
 
 Standard output is JSON only: `format`, `exportedAt`, `company` (id, name, country, currency, createdAt), `invoices`
-and `payments` (every column). Check the file parses and has the rows you expect (for example
-`node -e "const j=require('./billing-<companyId>.json'); console.log(j.invoices.length, j.payments.length)"`). Keep it
+and `payments` (every column). **Before you pass `--billing-saved`, check the saved file parses**, since it is not
+confirmed that `railway ssh` passes standard output through untouched:
+
+```bash
+jq . billing-<companyId>.json > /dev/null && echo parses
+jq '.invoices | length, (.payments | length)' billing-<companyId>.json   # the rows you expect
+```
+
+If it does not parse (a banner or a warning got into it), do not pass `--billing-saved`; run the export again, or
+open an interactive `railway ssh` session and copy the output by hand, and check again. Keep it
 where Raseed keeps its own accounting records, not in the repository and not in `out/` on a shared machine.
 
 ## 4. Dry run
@@ -84,7 +97,7 @@ railway ssh --service api -- node dist/scripts/tenant-delete.js <companyId>
 ```
 
 It prints the verdict (`ELIGIBLE: <rule> since <date>`, `NOT ELIGIBLE: <reason>`, or `REFUSED: skip: monitoring
-tenant`), whether the export was used, and the number of rows in every tenant table, in a read-only transaction.
+tenant`), the export's state, and the number of rows in every tenant table, in a read-only transaction.
 Nothing is changed. Read the counts: they are what step 5 deletes.
 
 ## 5. Execute (owner's go; not in production until counsel answers)
@@ -95,24 +108,37 @@ railway ssh --service api -- node dist/scripts/tenant-delete.js <companyId> --ex
 
 In one transaction it locks the company, checks the rules again, deletes the company (every tenant table follows by
 `ON DELETE CASCADE`), checks no row of it is left in any tenant table, and writes a `COMPANY_DELETED` row to the platform
-audit log (`details`: the rule, the dates, the flags, the row counts and the database role; no name). Then it prints the counts and one
-line:
+audit log (`details`: the rule, the dates, the flags, the row counts and the database role; no name). Then it prints the
+counts, one register line and the command that re-applies it after a restore:
 
 ```
-REGISTER	<deletedAt>	<companyId>	<rule>	since=<date>	audit=<audit row id>
+REGISTER	<deletedAt>	<companyId>	<rule>	since=<date>	export=used|offered	flags=--billing-saved[,--export-offered]	audit=<audit row id>
+After a restore, re-apply it with: node dist/scripts/tenant-delete.js <companyId> --execute --reapply-register <deletedAt>
 ```
 
 ## 6. Record it in the deletion register
 
 The register is a document the owner keeps outside the database (with the password manager's other records), one line
-per deletion: the `REGISTER` line, who asked and when (step 1), when the export was offered (step 2), and where the
+per deletion: the `REGISTER` line and the re-apply command, who asked and when (step 1), when the export was offered (step 2), and where the
 billing file is (step 3). It must outlive the database: a restore from a backup taken before the deletion brings the
 company back, together with the platform audit log, and the register is how it is deleted again
 (`docs/runbooks/restore.md`, "The rules, always").
 
-**Re-applying after a restore.** For every register line whose `deletedAt` is after the backup's time, run step 4
-(the dry run) and step 5 again for that id, with `--billing-saved` (the file from step 3 still stands) and
-`--export-offered` if the line needed it. If the CLI refuses a line, stop and ask the owner; do not delete by hand.
+**Re-applying after a restore.** Right after the API is redeployed on the restored database, for every register line
+whose `deletedAt` is after the backup's time, run its re-apply command:
+
+```bash
+railway ssh --service api -- node dist/scripts/tenant-delete.js <companyId> --execute --reapply-register <deletedAt>
+```
+
+A re-apply is never refused for the retention window, the export or the billing file: they held when the company was
+first deleted, and the restored row may be older than any of them. It still refuses a company in
+`JOBS_SKIP_COMPANY_IDS` and a date in the future, and it is still one owner-role delete with the company's id set. It
+prints `REAPPLIED <now> <companyId> original=<deletedAt> audit=<id>` and writes a `COMPANY_DELETED` row with
+`reapplied: true` and the original date; note the `REAPPLIED` line beside the original in the register. If the
+company is not in the restored database (the backup predates it, or the line was already re-applied) it prints
+`nothing to re-apply` and changes nothing. If it refuses for any other reason, stop and ask the owner; do not delete
+by hand.
 
 ## What remains after a deletion
 

@@ -1,8 +1,19 @@
 # Runbook: plan prices (billing:set-price)
 
 Prices live in the `plan_prices` table (D-117), one row per plan and effective date. A deploy never changes them: the
-seed only creates a missing plan or a missing starting row. Use the CLI below, on a machine with the production
+seed only creates a missing plan or a missing starting row. Use the CLI below. It connects with
 `PLATFORM_DATABASE_URL` (the `raseed_platform` role: it can read and insert price rows, never update or delete).
+
+In production, run it inside the api container, where the variables are set and the database is on the private
+network (`docs/DEPLOY-RAILWAY.md` section 6 has the one-time `railway ssh` setup; a workstation cannot reach
+`postgres.railway.internal`). The image carries it as `dist/scripts/set-plan-price.js`:
+
+    railway ssh --service api -- node dist/scripts/set-plan-price.js list
+    railway ssh --service api -- node dist/scripts/set-plan-price.js set --plan BASIC --from 2027-02-01 \
+      --monthly-kes 11000 --annual-kes 110000 --by <your name>
+
+Pass `--by` in production: the container's operating-system user is `node`, which names nobody. Locally or on staging,
+use the `pnpm --filter @raseed/api billing:set-price ...` form below with the same arguments.
 
 ## 1. List the price list
 

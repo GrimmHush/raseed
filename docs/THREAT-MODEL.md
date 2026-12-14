@@ -681,7 +681,9 @@ the dry run and `--execute` (the owner role, `MIGRATION_DATABASE_URL`).
 **Controls.**
 - **Rules before anything (O1, M16-f).** `scripts/tenant-delete.ts:retentionVerdict` on `resolveSubscription` (the
   API's own status logic): CANCELLED 12 months, formerly paying READ_ONLY 90 days + 12 months, never-paid trial 6
-  months; fail closed on a missing date, and a stored ACTIVE or GRACE row without a period end is never "never paid". `--execute` also needs `--billing-saved`, and `--export-offered` unless the
+  months; fail closed on a missing date, and a stored ACTIVE or GRACE row without a period end is never "never paid".
+  A cancellation's 12 months count from the later of `cancelledAt` and the prepaid period's end. An export requested
+  and not served refuses `--execute` even with `--export-offered`. `--execute` also needs `--billing-saved`, and `--export-offered` unless the
   export was used; `JOBS_SKIP_COMPANY_IDS` is refused. Tests: `scripts/tenant-delete.test.ts`;
   `apps/api/test/tenant-delete.e2e-spec.ts` "refuses ACTIVE, GRACE, recently lapsed and an unknown id …", "refuses
   without --billing-saved, … each guard alone".
@@ -700,14 +702,19 @@ the dry run and `--execute` (the owner role, `MIGRATION_DATABASE_URL`).
   owner; the m10 migration revokes only from PUBLIC and the three request roles). Any failure rolls everything back.
 - **Trail without personal data.** The audit row's `details` are the rule, dates, flags, row counts and the database
   role that ran it (`dbRole`, asserted `raseed_owner` on the spawned CLI); the register
-  line is ids and dates (test: "… no company, user or person name"). `docs/runbooks/restore.md` re-applies the register
-  after any restore.
+  line is ids, dates and flags (test: "… no company, user or person name"). `docs/runbooks/restore.md` re-applies the
+  register after any restore with `--reapply-register`, which skips only the retention, export and billing checks
+  (the skip list, the setting, the 1-row delete and the audit row, `reapplied: true`, stay; test: "--reapply-register
+  deletes a restored company whatever its state, but never a skip-listed one").
 - **Nothing on the container's disk (M16-c).** `billing-export` streams JSON to stdout; the CLI writes no file.
 
 **Residual risk.**
 - **Counsel hold.** Whether Raseed must keep its own invoices and payments in the database is open (audit-15 question
   4). The runbook and the CLI's help say no production `--execute` until counsel answers; the CLI does not enforce it.
 - The operator's `--export-offered` and `--billing-saved` are declarations the CLI cannot check.
+- `--reapply-register` deletes any company not on the skip list, whatever its state (by ruling: a restore re-apply
+  must never be refused). Misused with a wrong id it deletes a live company; its audit row is marked `reapplied` with
+  the date given, and the runbook allows it only for a line in the owner's register.
 - Whoever holds the owner URL can delete a company by hand without the CLI's checks or its audit row (the owner role
   is the migration role; that has always been so).
 - Copies outside the database age out on their own schedule: backups up to 400 days, Railway logs and Sentry by plan,

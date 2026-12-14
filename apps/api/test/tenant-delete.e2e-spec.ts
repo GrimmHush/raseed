@@ -5,7 +5,7 @@ import type { PrismaClient } from '@prisma/client';
 import { DAY_MS } from '@raseed/shared';
 import { PlatformDirectoryService } from '../src/platform/platform-directory.service';
 import { TENANT_MODELS } from '../src/tenancy/tenant-models';
-import { addUtcMonths, dryRun, executeDeletion, formatEligibleList, listEligible, ownerClient, tenantTables } from '../scripts/tenant-delete';
+import { addUtcMonths, dryRun, executeDeletion, formatDryRun, formatEligibleList, listEligible, ownerClient, reapplyDeletion, tenantTables } from '../scripts/tenant-delete';
 import { createTestApp, resetDb, type TestApp } from './helpers/app';
 import { buildTenantFixture, snapshotTenant, type TenantFixture } from './helpers/tenancy-fixtures';
 
@@ -118,7 +118,11 @@ describe('tenant:delete (M16 Task 3)', () => {
     expect(ok(run)).toEqual({ status: 0, failed: false });
     expect(run.stdout).toContain(`deleted company ${a.companyId} (cancelled,`);
     const register = run.stdout.split('\n').find((l) => l.startsWith('REGISTER\t'));
-    expect(register).toMatch(new RegExp(`^REGISTER\\t\\S+Z\\t${a.companyId}\\tcancelled\\tsince=\\S+Z\\taudit=[0-9a-f-]{36}$`));
+    expect(register).toMatch(
+      new RegExp(`^REGISTER\\t\\S+Z\\t${a.companyId}\\tcancelled\\tsince=\\S+Z\\texport=offered\\tflags=--billing-saved,--export-offered\\taudit=[0-9a-f-]{36}$`),
+    );
+    const deletedAt = register!.split('\t')[1]!;
+    expect(run.stdout).toContain(`After a restore, re-apply it with: node dist/scripts/tenant-delete.js ${a.companyId} --execute --reapply-register ${deletedAt}`);
 
     expect(Object.entries(await counts(a.companyId)).filter(([, n]) => n !== 0)).toEqual([]);
     expect(await snapshotTenant(ctx, b.companyId)).toEqual(bBefore);
@@ -198,6 +202,15 @@ describe('tenant:delete (M16 Task 3)', () => {
     expect({ status: skipped.status, stderr: skipped.stderr }).toEqual({ status: 1, stderr: expect.stringMatching(/JOBS_SKIP_COMPANY_IDS \(skip: monitoring tenant\)/) });
     expect(await snapshotTenant(ctx, id)).toEqual(before);
 
+    // An export requested and not served blocks the deletion even with --export-offered, and both views say so.
+    await ctx.owner.subscription.update({ where: { companyId: id }, data: { exportRequestedAt: ago(3) } });
+    const requested = await snapshotTenant(ctx, id);
+    await expect(run({ exportOffered: true, billingSaved: true })).rejects.toThrow(/requested its export and it has not been served/);
+    expect(formatDryRun(await dryRun(owner, id, new Date(), []))).toContain('export: requested, not served');
+    expect((await listEligible(directory, new Date(), [])).find((r) => r.id === id)).toMatchObject({ export: 'requested, not served' });
+    expect(await snapshotTenant(ctx, id)).toEqual(requested);
+    expect(await ctx.owner.platformAuditLog.count()).toBe(0);
+
     // A served export stands in for --export-offered; with every guard met it deletes.
     await ctx.owner.subscription.update({ where: { companyId: id }, data: { exportUsed: true } });
     await expect(run({ exportOffered: false, billingSaved: true })).resolves.toMatchObject({ companyId: id, rule: 'cancelled' });
@@ -237,6 +250,43 @@ describe('tenant:delete (M16 Task 3)', () => {
     expect(await ctx.owner.company.count({ where: { id } })).toBe(1);
     expect(await ctx.owner.platformAuditLog.count()).toBe(0);
   }, 60_000);
+
+  it('--reapply-register deletes a restored company whatever its state, but never a skip-listed one', async () => {
+    // A restore brought back a company the register says was deleted; in the backup it was still ACTIVE, export unused.
+    const a = await fullTenant('reapply-a');
+    await ctx.owner.subscription.update({ where: { companyId: a.companyId }, data: { status: 'ACTIVE', periodEndsAt: ago(-20), exportRequestedAt: ago(1) } });
+    const original = ago(30).toISOString();
+    const before = await counts(a.companyId);
+
+    const run = runCli([a.companyId, '--execute', '--reapply-register', original]);
+    expect(ok(run)).toEqual({ status: 0, failed: false });
+    expect(run.stdout).toContain(`re-applied the deletion of company ${a.companyId} (originally ${original})`);
+    expect(run.stdout).toMatch(new RegExp(`^REAPPLIED\\t\\S+Z\\t${a.companyId}\\toriginal=${original}\\taudit=[0-9a-f-]{36}$`, 'm'));
+    expect(Object.entries(await counts(a.companyId)).filter(([, n]) => n !== 0)).toEqual([]);
+    const audit = await ctx.owner.platformAuditLog.findMany();
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({
+      action: 'COMPANY_DELETED',
+      companyId: a.companyId,
+      details: { via: 'cli', dbRole: 'raseed_owner', reapplied: true, originalDeletedAt: original, counts: before },
+    });
+
+    // Run again: the company is gone, so there is nothing to re-apply (exit 0, no second row).
+    const again = runCli([a.companyId, '--execute', '--reapply-register', original]);
+    expect(ok(again)).toEqual({ status: 0, failed: false });
+    expect(again.stdout).toContain('nothing to re-apply');
+    expect(await ctx.owner.platformAuditLog.count()).toBe(1);
+
+    // The skip list is still refused, from the environment too; a future date is refused.
+    const monitor = await company('Synthetic monitor', { status: 'TRIALING', trialEndsAt: ago(-3) });
+    const snap = await snapshotTenant(ctx, monitor);
+    await expect(reapplyDeletion(owner, monitor, new Date(original), new Date(), [monitor])).rejects.toThrow(/skip: monitoring tenant/);
+    const skipped = runCli([monitor, '--execute', '--reapply-register', original], { ...process.env, JOBS_SKIP_COMPANY_IDS: monitor });
+    expect({ status: skipped.status, stderr: skipped.stderr }).toEqual({ status: 1, stderr: expect.stringMatching(/skip: monitoring tenant/) });
+    await expect(reapplyDeletion(owner, monitor, new Date(Date.now() + DAY_MS), new Date(), [])).rejects.toThrow(/in the future/);
+    expect(await snapshotTenant(ctx, monitor)).toEqual(snap);
+    expect(await ctx.owner.platformAuditLog.count()).toBe(1);
+  }, 300_000);
 
   it('list prints the companies eligible under each O1 rule and marks the skip list', async () => {
     const cancelled = await company('Cancelled long ago', cancelledLongAgo());
