@@ -681,7 +681,7 @@ the dry run and `--execute` (the owner role, `MIGRATION_DATABASE_URL`).
 **Controls.**
 - **Rules before anything (O1, M16-f).** `scripts/tenant-delete.ts:retentionVerdict` on `resolveSubscription` (the
   API's own status logic): CANCELLED 12 months, formerly paying READ_ONLY 90 days + 12 months, never-paid trial 6
-  months; fail closed on a missing date. `--execute` also needs `--billing-saved`, and `--export-offered` unless the
+  months; fail closed on a missing date, and a stored ACTIVE or GRACE row without a period end is never "never paid". `--execute` also needs `--billing-saved`, and `--export-offered` unless the
   export was used; `JOBS_SKIP_COMPANY_IDS` is refused. Tests: `scripts/tenant-delete.test.ts`;
   `apps/api/test/tenant-delete.e2e-spec.ts` "refuses ACTIVE, GRACE, recently lapsed and an unknown id …", "refuses
   without --billing-saved, … each guard alone".
@@ -693,11 +693,13 @@ the dry run and `--execute` (the owner role, `MIGRATION_DATABASE_URL`).
   plan_prices and payment_events are unchanged" (seeded with a row in every `TENANT_MODELS` table, checked from the list,
   so a new table fails until covered).
 - **No race with a payment.** `executeDeletion` locks the company row `FOR UPDATE` (waits for
-  `EntitlementsService.lockCompany` and any payment in flight) and re-checks the rules inside the transaction.
+  `EntitlementsService.lockCompany` and any payment in flight) and re-checks the rules inside the transaction. Test:
+  "the company lock: a payment in flight holds --execute, which then re-reads the subscription and refuses".
 - **All or nothing.** `DELETE FROM companies` must match exactly 1 row; every tenant table must then hold 0 rows for the
   company; the `COMPANY_DELETED` platform audit row is inserted in the same transaction by the owner (the table's
   owner; the m10 migration revokes only from PUBLIC and the three request roles). Any failure rolls everything back.
-- **Trail without personal data.** The audit row's `details` are the rule, dates, flags and row counts; the register
+- **Trail without personal data.** The audit row's `details` are the rule, dates, flags, row counts and the database
+  role that ran it (`dbRole`, asserted `raseed_owner` on the spawned CLI); the register
   line is ids and dates (test: "… no company, user or person name"). `docs/runbooks/restore.md` re-applies the register
   after any restore.
 - **Nothing on the container's disk (M16-c).** `billing-export` streams JSON to stdout; the CLI writes no file.

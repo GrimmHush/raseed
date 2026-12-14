@@ -13,9 +13,9 @@ the bottom of this file. Change them in `docs/DECISIONS.md` D-084 when the owner
 - `out/` is git-ignored. Work under `out/` on the workstation.
 - Docker must be running (the scripts use the `postgres:16` image so the client matches the server).
 - **After any restore (A or B), re-apply the deletion register.** A backup taken before a tenant deletion brings the
-  company back, and the platform audit log with it. Before reopening the API to customers, re-apply every deletion in
-  the owner's register made after the backup's time (`docs/runbooks/tenant-deletion.md`, "Re-applying after a
-  restore").
+  company back, and the platform audit log with it. Immediately after the API is redeployed on the restored database
+  (the CLI runs in the api container), re-apply every deletion in the owner's register made after the backup's time
+  (`docs/runbooks/tenant-deletion.md`, "Re-applying after a restore").
 
 ## 1. Which restore do I need?
 

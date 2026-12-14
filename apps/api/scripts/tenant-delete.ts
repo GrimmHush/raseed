@@ -20,8 +20,8 @@ import { TENANT_MODELS } from '../src/tenancy/tenant-models';
  * O1: a CANCELLED company is eligible 12 months after `cancelledAt`; a formerly paying company 90 days + 12 months
  * after its read-only start; a never-paid trial 6 months after `trialEndsAt`. The read-only start is derived, never
  * stored (M16-f): `resolveSubscription` (packages/shared/src/subscription.ts, the logic SubscriptionService.current
- * runs) must give READ_ONLY now; "never paid" is `periodEndsAt` null (the same test auth.service.ts uses before it
- * restores a trial), and then the start is `trialEndsAt`; otherwise it is the later of `trialEndsAt` and the period
+ * runs) must give READ_ONLY now; "never paid" is `periodEndsAt` null on a row stored TRIALING or READ_ONLY (the same
+ * test auth.service.ts uses before it restores a trial), and then the start is `trialEndsAt`; otherwise it is the later of `trialEndsAt` and the period
  * end plus GRACE_DAYS. Months are UTC calendar months with the day clamped to the target month (as `addInterval`);
  * the 90 days are exact 24-hour days (D-048).
  *
@@ -33,7 +33,7 @@ import { TENANT_MODELS } from '../src/tenancy/tenant-models';
  * eligibility inside the transaction, runs `DELETE FROM companies WHERE id = $1` (exactly 1 row, or it rolls back),
  * checks every TENANT_MODELS table is empty for the company, and inserts the COMPANY_DELETED platform audit row in
  * the same transaction, as the owner: the table's owner, which the m10 migration revokes nothing from (only PUBLIC,
- * raseed_app, raseed_auth and raseed_platform). Its `details` hold counts and flags, never a name.
+ * raseed_app, raseed_auth and raseed_platform). Its `details` hold counts, flags and the database role, never a name.
  *
  * `list` reads every company through PlatformDirectoryService.listCompanies (cross-tenant call 4; the owner sees no
  * company without the setting). Companies in JOBS_SKIP_COMPANY_IDS (the synthetic monitoring tenant) are marked
@@ -105,6 +105,10 @@ export function retentionVerdict(sub: RetentionSubscription | null, now: Date): 
     eligibleFrom = addUtcMonths(since, 12);
   } else if (status === 'READ_ONLY') {
     if (sub.periodEndsAt === null) {
+      // Never paid only from a trial: a stored ACTIVE or GRACE row without a period end is a data fault, not a trial.
+      if (sub.status !== 'TRIALING' && sub.status !== 'READ_ONLY') {
+        return { eligible: false, reason: `stored status ${sub.status} without a periodEndsAt date (a data fault): not deleted` };
+      }
       if (!sub.trialEndsAt) return { eligible: false, reason: 'READ_ONLY, never paid, without a trialEndsAt date' };
       rule = 'never-paid-trial';
       since = sub.trialEndsAt;
@@ -317,8 +321,10 @@ export async function executeDeletion(owner: PrismaClient, companyId: string, fl
     if (left.length > 0) throw new Error(`refusing: rows survived the cascade (${left.map(([t, n]) => `${t} ${n}`).join(', ')}); nothing was changed`);
 
     const auditId = randomUUID();
+    const [who] = await tx.$queryRaw<{ role: string }[]>`SELECT current_user AS role`;
     const details = {
       via: 'cli',
+      dbRole: who!.role,
       rule: verdict.rule,
       since: verdict.since.toISOString(),
       exportUsed,

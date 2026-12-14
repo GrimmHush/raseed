@@ -95,7 +95,7 @@ railway ssh --service api -- node dist/scripts/tenant-delete.js <companyId> --ex
 
 In one transaction it locks the company, checks the rules again, deletes the company (every tenant table follows by
 `ON DELETE CASCADE`), checks no row of it is left in any tenant table, and writes a `COMPANY_DELETED` row to the platform
-audit log (`details`: the rule, the dates, the flags and the row counts; no name). Then it prints the counts and one
+audit log (`details`: the rule, the dates, the flags, the row counts and the database role; no name). Then it prints the counts and one
 line:
 
 ```
