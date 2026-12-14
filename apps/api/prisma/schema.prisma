@@ -164,25 +164,20 @@ model Company {
   billingNotices          BillingNotice[]
   paymentAttemptOutcomes  PaymentAttemptOutcome[]
 
+  // The platform console's keyset page (D-129), in its exact order (M16 Task 1).
+  @@index([createdAt(sort: Desc), id])
   @@map("companies")
 }
 
-/// Platform-wide price list, NOT tenant data. Prices live in the DB, never in
-/// code (HANDOVER section 5).
+/// Platform-wide plan list (the limits), NOT tenant data. Prices live in the DB, never in
+/// code (HANDOVER section 5): in `plan_prices` since M15 (D-117).
 model Plan {
-  id                   String @id @db.VarChar(20) // BASIC | PROFESSIONAL | ENTERPRISE
-  monthlyPriceKes      Int
-  annualPriceKes       Int
-  maxProjects          Int? // null = unlimited
-  seatsPerProject      Int    @default(3)
-  extraSeatPriceKes    Int    @default(2000)
-  /// M8: the MONTHLY price of one extra project, offered on every plan (R1).
-  extraProjectPriceKes Int    @default(5000)
-  /// M8: USD reference prices, whole dollars, display only (R6).
-  monthlyPriceUsd      Int
-  annualPriceUsd       Int
-  extraSeatPriceUsd    Int    @default(15)
-  extraProjectPriceUsd Int    @default(40)
+  id              String @id @db.VarChar(20) // BASIC | PROFESSIONAL | ENTERPRISE
+  maxProjects     Int? // null = unlimited
+  seatsPerProject Int    @default(3)
+  // M16 (ruling M16-a): the eight price columns (monthlyPriceKes ... extraProjectPriceUsd) are still in the table,
+  // nullable with no default (migration 20261215180000_m16_carryover), and left out of this model so nothing reads
+  // or writes them. A later release drops them. Prices are `plan_prices` rows, read through PlanPricesService.
 
   subscriptions Subscription[]
   prices        PlanPrice[]
@@ -192,8 +187,9 @@ model Plan {
 
 /// M15 (O3, C15, D-117): the effective-dated price list. Platform-global like `plans` (no RLS). Append-only by
 /// grant: raseed_app reads, raseed_platform reads and inserts (the `billing:set-price` CLI), nobody updates or
-/// deletes but the owner (P-e: cancelling a scheduled rise is owner SQL). The price columns on `plans` are
-/// stale from this release and dropped in M16; every reader goes through `PlanPricesService`.
+/// deletes but the owner (P-e: cancelling a scheduled rise is owner SQL). The price columns on `plans` left the
+/// Plan model in M16 (nullable, still in the table until a later release drops them); every reader goes through
+/// `PlanPricesService`.
 model PlanPrice {
   id                   String   @id @default(uuid()) @db.Uuid
   planId               String   @db.VarChar(20)
@@ -767,6 +763,8 @@ model Asset {
   @@unique([companyId, id])
   @@index([companyId, active])
   @@index([companyId, importJobId])
+  // The assets keyset page (D-129), (name, id) ascending inside the company (M16 Task 1).
+  @@index([companyId, name, id])
   @@map("assets")
 }
 
@@ -896,6 +894,8 @@ model ImportJob {
   @@unique([companyId, id])
   @@index([companyId, createdAt])
   @@index([companyId, kind, projectId, status])
+  // The NoAction reversedBy foreign key (M16 Task 1, D-132): deleting a user does not scan import_jobs.
+  @@index([companyId, reversedById])
   @@map("import_jobs")
 }
 
