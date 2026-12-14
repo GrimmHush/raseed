@@ -163,7 +163,7 @@ section 2. `<host>` is `postgres.railway.internal:5432` and `<db>` is `${{Postgr
 | `MAIL_FROM` | for example `no-reply@<your domain>` | Your mail domain. |
 | `PAYMENT_PROVIDER` | `paystack`, or unset for manual payments only | `fake` is refused in production. |
 | `PAYSTACK_SECRET_KEY` | `sk_live_…` (`sk_test_…` on staging) | Paystack dashboard, API keys. Required with `paystack`. |
-| `EMAIL_PROVIDER` | `resend`, or unset to send no email | `fake` is refused in production. Unset: forgot-password still answers 202 and sends nothing (R9); MANAGEMENT resets passwords instead. |
+| `EMAIL_PROVIDER` | `resend`, or unset to send no email | `fake` is refused in production. Unset: forgot-password still answers 202 and sends nothing (R9); MANAGEMENT resets passwords instead. Unset also holds every price-change email and receipt unsent, so a scheduled price rise does not reach any company until email works again (FR-I2, D-125). |
 | `RESEND_API_KEY` | `re_…` | Resend dashboard, API keys (a sending-only key is enough). Required with `resend`. |
 | `EMAIL_FROM` | `Raseed <no-reply@<your domain>>` or `no-reply@<your domain>` | An address on a domain verified in Resend (see below). Required with `resend`. `MAIL_FROM` is older and sends nothing; keep it set. |
 | `BREACHED_PASSWORD_CHECK` | optional: `hibp` or `off` | M10 gap 10 (Ruling M10-f). Refuses a chosen password found in a known breach (400 `PASSWORD_BREACHED`) through the Have I Been Pwned range API: only a 5-character hash prefix leaves the server. Fail-open with a 3 s timeout. Default `hibp` in production, `off` elsewhere. |

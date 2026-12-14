@@ -1,3 +1,4 @@
+import { EmailSendError, isRetryableSend } from './email-provider';
 import { ResendEmailProvider, type ResendFetch } from './resend.provider';
 
 const msg = {
@@ -45,6 +46,24 @@ describe('ResendEmailProvider (M8 Task 11)', () => {
     expect(error!.message).toContain(String(status));
     expect(error!.message).not.toContain('SECRET_TOKEN_VALUE');
     expect(error!.message).not.toContain('re_key_123');
+  });
+
+  it('FR-M3: a refusal carries its status and Retry-After, so a caller can retry a 429 or 5xx once', async () => {
+    const at = (status: number, headers: Record<string, string> = {}) =>
+      jest.fn<ReturnType<ResendFetch>, Parameters<ResendFetch>>().mockResolvedValue(new Response('{}', { status, headers }));
+    const refused = (fetch: ResendFetch) => new ResendEmailProvider('re_key_123', 'no-reply@raseed.example', { fetch }).send(msg).catch((e: unknown) => e);
+    const limited = await refused(at(429, { 'retry-after': '1' }));
+    expect(limited).toBeInstanceOf(EmailSendError);
+    expect(limited).toMatchObject({ status: 429, retryAfterMs: 1_000 });
+    expect(isRetryableSend(limited)).toBe(true);
+    expect(await refused(at(503))).toMatchObject({ status: 503, retryAfterMs: null });
+    expect(isRetryableSend(await refused(at(503)))).toBe(true);
+    expect(isRetryableSend(await refused(at(422)))).toBe(false);
+    expect(await refused(at(429, { 'retry-after': 'soon' }))).toMatchObject({ status: 429, retryAfterMs: null });
+    // A transport failure or a timeout is not retried: a timeout already spent its 10 s.
+    const down = jest.fn<ReturnType<ResendFetch>, Parameters<ResendFetch>>().mockRejectedValue(new TypeError('fetch failed'));
+    expect(isRetryableSend(await refused(down))).toBe(false);
+    expect(isRetryableSend(new Error('resend: send refused (http 429)'))).toBe(false);
   });
 
   it('throws on a transport failure without leaking the link or the key', async () => {

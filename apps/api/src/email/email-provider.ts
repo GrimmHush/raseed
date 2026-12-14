@@ -16,3 +16,23 @@ export interface EmailMessage {
 export interface EmailProvider {
   send(msg: EmailMessage): Promise<void>;
 }
+
+/**
+ * A send the email service refused with an HTTP status (FR-M3). `retryAfterMs` is the answer's `Retry-After` in
+ * milliseconds when it gave a number of seconds, else null. Like every send error, its message never carries the body.
+ */
+export class EmailSendError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly retryAfterMs: number | null,
+  ) {
+    super(message);
+    this.name = 'EmailSendError';
+  }
+}
+
+/** FR-M3: whether one more attempt may succeed: a 429 (rate limited) or a 5xx. A transport failure or timeout is not. */
+export function isRetryableSend(err: unknown): err is EmailSendError {
+  return err instanceof EmailSendError && (err.status === 429 || (err.status >= 500 && err.status <= 599));
+}

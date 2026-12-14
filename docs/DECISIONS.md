@@ -458,9 +458,15 @@ company nobody opens stayed stored TRIALING or ACTIVE (D-048), harmless for enfo
   while TRIALING, else the date itself), and that same `sentAt` is written, so the 30 days `priceAt` counts start at
   the instant the email states.
 - **Recipients.** Every active MANAGEMENT user with an email, each in their own `users.locale` (the lockout email's
-  precedent, A5). No recipient, or no email provider configured: stamped with `recipients = 0` and a warning line (P-g:
-  a price notice then counts as sent). At least one recipient reached: sent, `recipients` = how many (a partial failure
-  is a warning). Every send failed: nothing stamped, an error line and a Sentry event; a capped reminder is then never
+  precedent, A5). No recipient: stamped with `recipients = 0` and a warning line (P-g: a price notice then counts as
+  sent). No email provider configured (FR-I2, final review; the earlier "counts as sent" widening was never put to the
+  owner): only a capped reminder is stamped `recipients = 0`; a `PRICE_CHANGE` or `PAYMENT_RECEIVED` stays unsent and
+  is retried by every sweep, with a warning line each time, so a rise slides until its notice is really sent (a rise
+  can wait indefinitely while email is down; that is the ruling's accepted cost). With no provider P-g is not yet
+  judged: a company with no MANAGEMENT email is stamped `recipients = 0` once a provider exists. A send the provider
+  refuses with 429 or a 5xx is retried once, after its `Retry-After` (default 1 s, at most 2 s; FR-M3); a transport
+  failure, a timeout or any other status is not. At least one recipient reached: sent, `recipients` = how many (a
+  partial failure is a warning). Every send failed, the retry included: nothing stamped, an error line and a Sentry event; a capped reminder is then never
   retried (at most once), an exempt one is sent by the next sweep an hour or more later (a failed price notice slides
   the rise to 30 days after the retry; it never shortens notice). The job's `findings` stay 0: a failed email never
   turns the reconcile heartbeat red.

@@ -4,6 +4,7 @@ import { addInterval, dayInZone, formatInvoiceNumber, resolveSubscription, type 
 import { Clock } from '../common/clock';
 import { getErrorReporter } from '../common/errors/error-reporter';
 import { safeTrace } from '../common/errors/safe-error';
+import { isRetryableSend, type EmailMessage, type EmailProvider } from '../email/email-provider';
 import { EmailRegistry } from '../email/email.registry';
 import type { EmailContent, PriceChangeFacts } from '../email/templates';
 import {
@@ -29,6 +30,12 @@ export type CappedKind = (typeof CAPPED_KINDS)[number];
 /** The kinds exempt from the cap (O4, P-a): `capDay` null. A failed send of one of these is retried. */
 export const EXEMPT_KINDS = ['PRICE_CHANGE', 'PAYMENT_RECEIVED'] as const;
 export type BillingNoticeKind = CappedKind | (typeof EXEMPT_KINDS)[number];
+
+const isExemptKind = (kind: string): boolean => (EXEMPT_KINDS as readonly string[]).includes(kind);
+
+/** FR-M3: the pause before retrying a send refused with 429 or 5xx: its Retry-After, else 1 s, at most 2 s. */
+export const SEND_RETRY_DEFAULT_MS = 1_000;
+export const SEND_RETRY_MAX_MS = 2_000;
 
 /** An exempt notice reserved this long ago and still unsent is sent again by the next sweep. */
 export const NOTICE_RETRY_MS = 60 * 60_000;
@@ -62,8 +69,10 @@ interface Prepared {
  * `sentAt` and `recipients` in a second short transaction. Those two columns are all raseed_app may UPDATE.
  *
  * Recipients: every active MANAGEMENT user with an email, each in their own `users.locale` (O6; the lockout email is
- * the precedent). Zero recipients, or no email provider configured, stamps `sentAt` with `recipients = 0` and logs a
- * warning (P-g: a price notice then counts as sent, so the rise applies 30 days later). If at least one recipient was
+ * the precedent). Zero recipients stamps `sentAt` with `recipients = 0` and logs a warning (P-g: a price notice then
+ * counts as sent, so the rise applies 30 days later). No email provider configured (FR-I2) stamps only the capped
+ * reminders that way; a PRICE_CHANGE or PAYMENT_RECEIVED stays unsent and is retried, so a rise waits for a real
+ * notice. A send refused with 429 or a 5xx is retried once after a short pause (FR-M3). If at least one recipient was
  * reached the notice is sent (`recipients` = how many); if every send failed nothing is stamped: a capped reminder is
  * then never retried (at most once), an exempt one is sent again by the sweep after NOTICE_RETRY_MS.
  */
@@ -76,6 +85,25 @@ export class BillingNoticesService {
     private readonly clock: Clock,
     private readonly email: EmailRegistry,
   ) {}
+
+  /**
+   * FR-M3: one send, retried once when the provider answered 429 or a 5xx, after its `Retry-After` (default 1 s,
+   * never more than 2 s). Anything else, or a second refusal, rejects.
+   */
+  private async sendWithRetry(provider: EmailProvider, msg: EmailMessage): Promise<void> {
+    try {
+      await provider.send(msg);
+    } catch (err) {
+      if (!isRetryableSend(err)) throw err;
+      await this.retryPause(Math.min(err.retryAfterMs ?? SEND_RETRY_DEFAULT_MS, SEND_RETRY_MAX_MS));
+      await provider.send(msg);
+    }
+  }
+
+  /** FR-M3: the pause before the one retry of a refused send; replaced in tests. */
+  retryPause(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
 
   /**
    * Reserves one notice in the caller's tenant transaction. The id when this call reserved it, null when the row
@@ -140,10 +168,15 @@ export class BillingNoticesService {
 
       const provider = this.email.provider();
       const outcome = new Map<string, number | null>();
-      if (!provider || read.recipients.length === 0) {
-        this.logger.warn(
-          `billing notices with no recipient company=${companyId} reason=${provider ? 'no active MANAGEMENT user with an email' : 'no email provider'} kinds=${read.notices.map((n) => n.kind).join(',')}`,
-        );
+      if (!provider) {
+        // FR-I2: nothing can be sent. A capped reminder is at most once either way, so it counts as sent with 0
+        // recipients; a price notice or a receipt stays unsent and is retried by the sweep, so a rise slides until its
+        // notice really goes out. P-g (no MANAGEMENT email) is decided only once a provider exists. A warning, not a
+        // Sentry event: this repeats every sweep while the provider is missing.
+        this.logger.warn(`billing notices not sent company=${companyId} reason=no email provider kinds=${read.notices.map((n) => n.kind).join(',')}`);
+        for (const n of read.notices) outcome.set(n.id, isExemptKind(n.kind) ? null : 0);
+      } else if (read.recipients.length === 0) {
+        this.logger.warn(`billing notices with no recipient company=${companyId} reason=no active MANAGEMENT user with an email kinds=${read.notices.map((n) => n.kind).join(',')}`);
         for (const n of read.notices) outcome.set(n.id, 0);
       } else {
         for (const n of read.notices) {
@@ -151,7 +184,7 @@ export class BillingNoticesService {
           let lastError: unknown = null;
           for (const r of read.recipients) {
             try {
-              await provider.send({ to: r.email, ...n.content(r.locale) });
+              await this.sendWithRetry(provider, { to: r.email, ...n.content(r.locale) });
               reached += 1;
             } catch (err) {
               lastError = err;

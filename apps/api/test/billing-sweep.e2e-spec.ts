@@ -8,7 +8,7 @@ import { BillingService } from '../src/billing/billing.service';
 import { PlanPricesService } from '../src/billing/plan-prices.service';
 import { resetEnvCache } from '../src/config/env';
 import { EmailRegistry } from '../src/email/email.registry';
-import type { EmailMessage } from '../src/email/email-provider';
+import { EmailSendError, type EmailMessage } from '../src/email/email-provider';
 import { FakeEmailProvider } from '../src/email/fake.provider';
 import { graceDayEmail, readOnlyEmail, renewalDueEmail, trialEndingEmail } from '../src/email/templates';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -377,11 +377,93 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
     expect(await priceAt(id, at(30 * DAY_MS))).toBe(12_000);
   });
 
-  it('P-g: no email provider configured counts as sent with 0 recipients', async () => {
+  it('FR-I2: no email provider configured: a capped reminder counts as sent with 0 recipients, but a price notice stays unsent and the rise slides until it is really sent', async () => {
     const id = await company('noprov', { status: 'ACTIVE', periodEndsAt: at(5 * DAY_MS) }, [{ locale: 'en', email: 'm@noprov.test' }]);
-    jest.spyOn(ctx.app.get(EmailRegistry), 'provider').mockReturnValue(null);
+    // No MANAGEMENT email either: with no provider, P-g is not decided yet, so it stays unsent too.
+    const nobody = await company('noprov-nobody', { status: 'ACTIVE', periodEndsAt: at(20 * DAY_MS) }, [{ locale: 'en', email: null }]);
+    const rise = await addPrice(at(10 * DAY_MS), 12_000);
+    const none = jest.spyOn(ctx.app.get(EmailRegistry), 'provider').mockReturnValue(null);
     await sweep();
-    expect(await notices(id)).toEqual([expect.objectContaining({ kind: 'RENEWAL_DUE_7', sentAt: T0, recipients: 0 })]);
+    const reminder = (await notices(id)).find((n) => n.kind === 'RENEWAL_DUE_7');
+    expect(reminder).toMatchObject({ sentAt: T0, recipients: 0 });
+    expect((await notices(id)).find((n) => n.kind === 'PRICE_CHANGE')).toMatchObject({ planPriceId: rise.id, sentAt: null, recipients: null });
+    expect((await notices(nobody)).find((n) => n.kind === 'PRICE_CHANGE')).toMatchObject({ sentAt: null, recipients: null });
+    expect(await priceAt(id, at(90 * DAY_MS))).toBe(10_000);
+    // Still none at the retry: still unsent.
+    ctx.clock.set(at(HOUR_MS));
+    await sweep();
+    expect((await notices(id)).find((n) => n.kind === 'PRICE_CHANGE')).toMatchObject({ sentAt: null });
+
+    none.mockRestore();
+    ctx.clock.set(at(2 * HOUR_MS));
+    await sweep();
+    expect(sent()).toEqual([{ to: 'm@noprov.test', subject: 'A change to your Raseed price' }]);
+    expect((await notices(id)).find((n) => n.kind === 'PRICE_CHANGE')).toMatchObject({ sentAt: at(2 * HOUR_MS), recipients: 1 });
+    // P-g once a provider exists: no MANAGEMENT email counts as sent with 0 recipients.
+    expect((await notices(nobody)).find((n) => n.kind === 'PRICE_CHANGE')).toMatchObject({ sentAt: at(2 * HOUR_MS), recipients: 0 });
+    expect(await priceAt(id, at(30 * DAY_MS + 2 * HOUR_MS - 1))).toBe(10_000);
+    expect(await priceAt(id, at(30 * DAY_MS + 2 * HOUR_MS))).toBe(12_000);
+    // The capped reminder was not sent again.
+    expect(sent()).toHaveLength(1);
+  });
+
+  describe('FR-M3: one retry on a 429 or 5xx from the email provider', () => {
+    const pauses: number[] = [];
+    beforeEach(() => {
+      pauses.length = 0;
+      jest.spyOn(ctx.app.get(BillingNoticesService), 'retryPause').mockImplementation(async (ms: number) => void pauses.push(ms));
+    });
+
+    it('a 429 is retried once after its Retry-After (at most 2 s), and the notice is sent', async () => {
+      const id = await company('limited', { status: 'ACTIVE', periodEndsAt: at(5 * DAY_MS) }, [{ locale: 'en', email: 'm@limited.test' }]);
+      const send = fake.send.bind(fake);
+      const calls = jest.spyOn(fake, 'send').mockRejectedValueOnce(new EmailSendError('resend: send refused (http 429)', 429, 1_000)).mockImplementation(send);
+      await sweep();
+      expect(calls).toHaveBeenCalledTimes(2);
+      expect(pauses).toEqual([1_000]);
+      expect(await notices(id)).toEqual([expect.objectContaining({ kind: 'RENEWAL_DUE_7', sentAt: T0, recipients: 1 })]);
+    });
+
+    it('a 503 is retried once with the default pause; a long Retry-After is capped at 2 s; a 422 is not retried', async () => {
+      await company('flaky', { status: 'ACTIVE', periodEndsAt: at(5 * DAY_MS) }, [
+        { locale: 'en', email: 'a@flaky.test' },
+        { locale: 'en', email: 'b@flaky.test' },
+        { locale: 'en', email: 'c@flaky.test' },
+      ]);
+      const send = fake.send.bind(fake);
+      // Per recipient, the refusals its sends meet in turn (recipients go in user-id order, which is random here).
+      const refusals: Record<string, EmailSendError[]> = {
+        'a@flaky.test': [new EmailSendError('resend: send refused (http 503)', 503, null)],
+        'b@flaky.test': [new EmailSendError('resend: send refused (http 429)', 429, 60_000), new EmailSendError('resend: send refused (http 429)', 429, 60_000)],
+        'c@flaky.test': [new EmailSendError('resend: send refused (http 422)', 422, null)],
+      };
+      const calls = jest.spyOn(fake, 'send').mockImplementation(async (msg: EmailMessage) => {
+        const refusal = refusals[msg.to]?.shift();
+        if (refusal) throw refusal;
+        return send(msg);
+      });
+      await sweep();
+      // a: 503 then sent; b: 429 twice, given up; c: 422, not retried.
+      const tally = (to: string) => calls.mock.calls.filter(([m]) => m.to === to).length;
+      expect([tally('a@flaky.test'), tally('b@flaky.test'), tally('c@flaky.test')]).toEqual([2, 2, 1]);
+      expect([...pauses].sort()).toEqual([1_000, 2_000]);
+      expect(sent().map((m) => m.to)).toEqual(['a@flaky.test']);
+    });
+
+    it('a capped reminder whose every send failed, retry included, is not stamped as sent (and never retried)', async () => {
+      const id = await company('allfail', { status: 'ACTIVE', periodEndsAt: at(5 * DAY_MS) }, [
+        { locale: 'en', email: 'a@allfail.test' },
+        { locale: 'ar', email: 'b@allfail.test' },
+      ]);
+      const calls = jest.spyOn(fake, 'send').mockRejectedValue(new EmailSendError('resend: send refused (http 429)', 429, null));
+      await sweep();
+      expect(calls).toHaveBeenCalledTimes(4);
+      expect(await notices(id)).toEqual([expect.objectContaining({ kind: 'RENEWAL_DUE_7', sentAt: null, recipients: null })]);
+      calls.mockRestore();
+      ctx.clock.set(at(2 * HOUR_MS));
+      await sweep();
+      expect(sent()).toEqual([]);
+    });
   });
 
   it('the synthetic company id is skipped (P-c)', async () => {
@@ -576,6 +658,22 @@ describe('billing emails: POST /jobs/billing-sweep and the receipt (D-125)', () 
       expect(sent().filter((m) => m.to === 'founder@receipt.test').map((m) => m.subject).sort()).toEqual(
         [`Payment received for INV-${String(inv.number).padStart(6, '0')}`, 'Your Raseed subscription renews tomorrow'].sort(),
       );
+    });
+
+    it('FR-I2: with no email provider the receipt stays unsent, and the sweep sends it once a provider is back', async () => {
+      const { companyId, inv, ref } = await arrange();
+      const none = jest.spyOn(ctx.app.get(EmailRegistry), 'provider').mockReturnValue(null);
+      expect(await webhook(body(randomUUID(), ref, inv.amountKes))).toBe('APPLIED');
+      expect(await ctx.owner.billingNotice.findMany({ where: { companyId } })).toEqual([
+        expect.objectContaining({ kind: 'PAYMENT_RECEIVED', sentAt: null, recipients: null }),
+      ]);
+      none.mockRestore();
+      ctx.clock.advance(2 * HOUR_MS);
+      await sweep();
+      expect(sent().filter((m) => m.subject.includes('INV-'))).toHaveLength(2);
+      expect(await ctx.owner.billingNotice.findMany({ where: { companyId, kind: 'PAYMENT_RECEIVED' } })).toEqual([
+        expect.objectContaining({ sentAt: at(2 * HOUR_MS), recipients: 2 }),
+      ]);
     });
 
     it('applyPayment only reserves the receipt; sendReceipt after the commit sends it once', async () => {
