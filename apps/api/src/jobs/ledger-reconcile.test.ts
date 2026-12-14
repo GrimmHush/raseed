@@ -1,6 +1,15 @@
 import { MovementDirection, dec } from '@raseed/shared';
 import { replay, type LedgerMovement, type ReplayResult } from '../valuation/replay';
-import { compareLedger, type ReconcileRow, type StoredBalance, type TransferLineCopy } from './ledger-reconcile';
+import {
+  compareLedger,
+  EVENT_LEDGER_CAP,
+  LOG_LINE_CAP,
+  summarizeMismatches,
+  type LedgerFinding,
+  type ReconcileRow,
+  type StoredBalance,
+  type TransferLineCopy,
+} from './ledger-reconcile';
 
 /**
  * The pure ledger-vs-balance comparison (checklist 11, C7, D-122). Each case starts from a ledger whose stored figures
@@ -149,5 +158,38 @@ describe('compareLedger (C7, D-122)', () => {
     const i1 = src.rows.find((r) => r.id === 'i1')!;
     expect([i1.unitCost, i1.totalValue]).toEqual(['999', '999']);
     expect(compareLedger(src.rows, src.balance, src.replayed, [line()])).toEqual([]);
+  });
+});
+
+describe('summarizeMismatches (fix round 1: bounded alerts)', () => {
+  const finding = (i: number, field: LedgerFinding['field'] = 'movement.unitCost'): LedgerFinding => ({
+    projectId: 'p',
+    itemId: `item-${String(i).padStart(3, '0')}`,
+    field,
+    movementId: `m-${i}`,
+    stored: '1',
+    expected: '2',
+  });
+
+  it('nothing to report: no line, no event', () => {
+    expect(summarizeMismatches('c', [])).toEqual({ lines: [], event: null });
+  });
+
+  it('one finding: one line naming the ledger, one event with its count', () => {
+    const { lines, event } = summarizeMismatches('c', [finding(1, 'balance.qty')]);
+    expect(lines).toEqual(['reconcile mismatch company=c project=p item=item-001 field=balance.qty movement=m-1']);
+    expect(event).toBe('ledger mismatch company=c findings=1 ledgers=1 fields=balance.qty:1 first=p:item-001');
+  });
+
+  it(`a systemic drift: ${LOG_LINE_CAP} lines and a count of the rest, ONE event with counts by field and ${EVENT_LEDGER_CAP} ledgers`, () => {
+    const many = [
+      ...Array.from({ length: 240 }, (_, i) => finding(i)),
+      ...Array.from({ length: 10 }, (_, i) => finding(i, 'balance.value')),
+    ];
+    const { lines, event } = summarizeMismatches('c', many);
+    expect(lines).toHaveLength(LOG_LINE_CAP + 1);
+    expect(lines[LOG_LINE_CAP]).toBe('reconcile mismatch company=c: 50 more not logged (250 in all)');
+    const first = Array.from({ length: EVENT_LEDGER_CAP }, (_, i) => `p:item-${String(i).padStart(3, '0')}`).join(',');
+    expect(event).toBe(`ledger mismatch company=c findings=250 ledgers=240 fields=movement.unitCost:240,balance.value:10 first=${first} (+230 more)`);
   });
 });

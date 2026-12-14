@@ -27,8 +27,8 @@
 #   8. backup.sh's scheduled jobs (M15 Task 6, D-122) against a stub job route: a good run calls every page of each
 #      job (paystack-reconcile only at 00 UTC) and pings the reconcile heartbeat; findings, an API that is down or
 #      answers non-JSON, a wrong token, and an unset JOBS_TOKEN (Review Focus 2) each ping <reconcile>/fail while the
-#      backup object is written, its heartbeat is OK and the script exits 0; a failed backup runs no job; the jobs
-#      token never appears in the output.
+#      backup object is written, its heartbeat is OK and the script exits 0; a repeated cursor and the step's
+#      deadline stop the jobs with /fail; a failed backup runs no job; the jobs token never appears in the output.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -393,7 +393,7 @@ backup_ok jobs-day
 hit "GET /hb/jobs-day-rec" || fail "the 07 UTC run did not ping the reconcile heartbeat"
 pass "at 07 UTC paystack-reconcile is not called; the rest run and the reconcile heartbeat is OK"
 
-for c in "jobs-findings findings" "jobs-down down" "jobs-notjson notjson"; do
+for c in "jobs-findings findings" "jobs-down down" "jobs-notjson notjson" "jobs-stuck stuck"; do
   read -r name mode <<<"$c"
   run_jobs_backup "$name" "$mode" 00 || { cat "$WORK/$name.out" >&2; fail "$name: backup.sh exited non-zero"; }
   backup_ok "$name"
@@ -401,6 +401,17 @@ for c in "jobs-findings findings" "jobs-down down" "jobs-notjson notjson"; do
   ! hit "GET /hb/$name-rec" || fail "$name: the reconcile heartbeat got a success ping"
   pass "$name: backup heartbeat OK, reconcile /fail, exit 0 ($(grep -m1 '^jobs: ' "$WORK/$name.out"))"
 done
+
+grep -q 'did not advance its cursor' "$WORK/jobs-stuck.out" || fail "a repeated nextCursor is not named as such"
+pass "a job that answers the same nextCursor twice stops at once (not 200 calls)"
+
+before=$(grep -c '^JOB ' "$REQLOG" || true)
+run_jobs_backup jobs-deadline ok 00 -e JOBS_DEADLINE_SECONDS=0 || { cat "$WORK/jobs-deadline.out" >&2; fail "deadline: exit non-zero"; }
+backup_ok jobs-deadline
+hit "GET /hb/jobs-deadline-rec/fail" || fail "a passed deadline did not ping the reconcile /fail"
+[ "$(grep -c '^JOB ' "$REQLOG" || true)" = "$before" ] || fail "a job call started after the deadline"
+grep -q 'passed its deadline' "$WORK/jobs-deadline.out" || fail "the deadline is not named in the output"
+pass "the jobs step's deadline (45 minutes by default; 0 here): no call starts past it, reconcile /fail, exit 0"
 
 # Review Focus 2: the API refuses the token (here a wrong one; an unset JOBS_TOKEN on the API is a 404, refused alike),
 # and the cron's own JOBS_TOKEN unset.

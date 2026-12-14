@@ -138,6 +138,24 @@ export class ValuationService {
   }
 
   /**
+   * The ledger lock alone, for a reader that only needs writers held off while it reads (the ledger reconciliation's
+   * re-check, D-122): the same `FOR NO KEY UPDATE` on the same item rows `lockLedgers` takes, in ONE statement and
+   * without its balance reads. Rows are locked in ascending id order (the lock is taken above the sort), the order
+   * `lockLedgers` uses, so the two cannot deadlock each other. Returns the ids locked; an id that is not one of this
+   * company's items is simply absent (RLS and the explicit company both apply).
+   */
+  async lockItems(itemIds: readonly string[]): Promise<string[]> {
+    if (itemIds.length === 0) return [];
+    const { companyId } = currentTenant();
+    const rows = await this.prisma.db.$queryRaw<{ id: string }[]>`
+      SELECT "id"::text AS id FROM "items"
+      WHERE "companyId" = ${companyId}::uuid AND "id" = ANY(${[...itemIds]}::uuid[])
+      ORDER BY "id"
+      FOR NO KEY UPDATE`;
+    return rows.map((row) => row.id);
+  }
+
+  /**
    * The quantity on hand in one ledger, as its `item_balances` row records it.
    *
    * Precondition: the caller holds that item's ledger lock (`lockLedgers`), taken earlier in

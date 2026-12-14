@@ -11,8 +11,17 @@ export type JobCallState = Record<string, unknown>;
 export interface JobRunner {
   readonly name: JobName;
   prepare?(): Promise<JobCallState>;
-  runCompany(companyId: string, state: JobCallState): Promise<{ findings: number }>;
+  runCompany(companyId: string, state: JobCallState): Promise<JobCompanyResult>;
   runGlobal?(state: JobCallState): Promise<{ findings: number }>;
+}
+
+/**
+ * One company's result. `afterCommit` runs once the company's transaction has committed and its locks are released
+ * (the controller calls it): alerts go out from there, never while a lock is held. A throw from it is logged only.
+ */
+export interface JobCompanyResult {
+  findings: number;
+  afterCommit?: () => void;
 }
 
 /** The injection token of the registered runners (`JobsModule`); Tasks 8 and 9 add theirs to it. */

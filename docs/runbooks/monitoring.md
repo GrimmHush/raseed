@@ -183,13 +183,16 @@ jobs (the backup heartbeat's `/fail` is the alert).
 | `RECONCILE_HEARTBEAT_URL` | `backup` | the Better Stack `reconcile` heartbeat URL |
 | `JOBS_SKIP_COMPANY_IDS` | `api` | the synthetic tenant's company id (P-c), comma-separated if more |
 | `JOBS_HOUR_UTC` | leave unset | tests only: the hour the paystack gate reads |
+| `JOBS_DEADLINE_SECONDS` | leave unset | default 2700 (45 minutes): no job call starts after it, then `/fail` |
 
 The `reconcile` heartbeat gets a success ping only when every job call succeeded and both reconciliations found
 nothing; it gets `/fail` on any failed call (the API down, a 401 or 404 because `JOBS_TOKEN` is missing or differs,
 an answer that is not the job's JSON) or any finding, and also when `JOBS_URL` or `JOBS_TOKEN` is unset on the
-`backup` service. **Response to a `/fail`:** read the `backup` service's log for the `jobs:` lines (which job, which
-call), then the API's log and Sentry: a ledger finding is a `LedgerMismatchError` event and a log line
-`reconcile mismatch company=… project=… item=… field=…`. Nothing is fixed automatically (C7): a mismatch means a
+`backup` service, when a job's cursor does not advance, or when the step passes its 45-minute deadline. **Response to
+a `/fail`:** read the `backup` service's log for the `jobs:` lines (which job, which call), then the API's log and
+Sentry: a company's ledger findings are ONE `LedgerMismatchError` event (counts by field, the first 10 ledgers) and up
+to 200 log lines `reconcile mismatch company=… project=… item=… field=…`. A `reconcile unconfirmed` line is not a
+finding: a ledger lock was busy, and the next run checks it again. Nothing is fixed automatically (C7): a mismatch means a
 stored balance or cost disagrees with the replayed ledger, so find the cause (a hand edit, a bug) before anything is
 rewritten; the replay is the truth, and the next movement on that ledger rewrites its balance from it.
 

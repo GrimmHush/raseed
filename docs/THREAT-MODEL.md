@@ -556,11 +556,14 @@ public domain of its own (`docs/DEPLOY-RAILWAY.md`). No outbound call is made by
   call 23 of 23: ids only, keyset by id). `JOBS_SKIP_COMPANY_IDS` passes over the synthetic tenant (P-c).
 - **Alert, never fix (C7).** `jobs/ledger-reconcile.ts:LedgerReconcileJob` reads through `ValuationService.readLedgers`
   and the pure `replay`, never `recompute`; a mismatch is a log line naming company, project, item and field plus a
-  `LedgerMismatchError` Sentry event (ids only). The e2e test "an item_balances row corrupted by the owner connection
-  is reported, names the ledger, and is left as it was" proves nothing is written. It takes item locks
-  (`lockLedgers`) only to re-check an item that showed a finding, at the end of that company's transaction.
-- **Bounded work.** At most 25 companies per call and no new company after 20 s (`JOB_COMPANIES_PER_CALL`,
-  `JOB_CALL_BUDGET_MS`); the cron makes at most 200 calls per job with a 120 s timeout each. `@SkipThrottle` for the
+  `LedgerMismatchError` Sentry event per company per run (ids and counts only; at most 200 log lines), sent after the
+  company's transaction commits. The e2e test "an item_balances row corrupted by the owner connection is reported,
+  names the ledger, and is left as it was" proves nothing is written. It takes item locks (`ValuationService.lockItems`)
+  only to re-check at most 50 items that showed a finding, waiting at most 3 s for each batch (`lock_timeout`), at the
+  end of that company's transaction.
+- **Bounded work.** At most 25 companies per call and no new company after 20 s (`JOB_LIMITS`); the cron makes at
+  most 200 calls per job with a 120 s timeout each, stops a job whose cursor does not advance, and starts no call
+  after the step's 45-minute deadline. `@SkipThrottle` for the
   tenant buckets (no tenant is charged for the cron's work); the token is the limit.
 - **The backup is never at stake.** The jobs run after the backup's heartbeat, report to their own heartbeat
   (`RECONCILE_HEARTBEAT_URL`), and `backup.sh` exits 0 whatever they do (`scripts/ops-job-test.sh` step 8, Review

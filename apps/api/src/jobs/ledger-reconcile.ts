@@ -5,7 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { currentTenant } from '../tenancy/tenant-context';
 import { replay, type ReplayResult, type ValuedMovement } from '../valuation/replay';
 import { ledgerKey, toEngine, ValuationService, type LedgerKey, type LedgerRow } from '../valuation/valuation.service';
-import type { JobRunner } from './job-runner';
+import type { JobCompanyResult, JobRunner } from './job-runner';
 
 /** A stored decimal as Prisma returns it (a Prisma Decimal), or as a test writes it. */
 type Stored = { toString(): string } | string;
@@ -136,19 +136,64 @@ export function compareLedger(
   return found;
 }
 
-/** The Sentry event of one mismatch (C7): ids and the field only, never a name or an amount. */
+/**
+ * The ONE Sentry event of a company's run with confirmed mismatches (C7, controller ruling on fix round 1): counts by
+ * field and the first EVENT_LEDGER_CAP ledgers, ids only, never a name or an amount. One per company per run, so a
+ * systemic cause (every live row drifting at once) costs one event per company, not one per row.
+ */
 export class LedgerMismatchError extends Error {
-  constructor(readonly ledger: LedgerKey & { field: LedgerField; movementId?: string; transferLineId?: string }) {
-    super(
-      `ledger mismatch project=${ledger.projectId} item=${ledger.itemId} field=${ledger.field}` +
-        (ledger.movementId ? ` movement=${ledger.movementId}` : '') +
-        (ledger.transferLineId ? ` transferLine=${ledger.transferLineId}` : ''),
-    );
+  constructor(message: string) {
+    super(message);
     this.name = 'LedgerMismatchError';
   }
 }
 
-type Finding = LedgerMismatch & LedgerKey;
+/** A mismatch and the ledger it is in. */
+export type LedgerFinding = LedgerMismatch & LedgerKey;
+type Finding = LedgerFinding;
+
+/** Mismatch log lines per company per run; past it one line says how many more there were (`findings` stays exact). */
+export const LOG_LINE_CAP = 200;
+/** Ledgers named in the company's Sentry event. */
+export const EVENT_LEDGER_CAP = 10;
+/** Items re-checked under their locks per company per run; items past it are reported from the unlocked scan. */
+export const RECHECK_ITEM_CAP = 50;
+/** How long the re-check waits for one batch of item locks before leaving those items for the next run. */
+export const RECHECK_LOCK_TIMEOUT = '3s';
+
+const mismatchLine = (companyId: string, f: Finding): string =>
+  `reconcile mismatch company=${companyId} project=${f.projectId} item=${f.itemId} field=${f.field}` +
+  (f.movementId ? ` movement=${f.movementId}` : '') +
+  (f.transferLineId ? ` transferLine=${f.transferLineId}` : '');
+
+/**
+ * What a company's confirmed mismatches become (pure): at most LOG_LINE_CAP log lines, plus one line counting the rest,
+ * and the message of the one Sentry event (null when there is nothing to report).
+ */
+export function summarizeMismatches(companyId: string, findings: readonly Finding[]): { lines: string[]; event: string | null } {
+  if (findings.length === 0) return { lines: [], event: null };
+  const lines = findings.slice(0, LOG_LINE_CAP).map((f) => mismatchLine(companyId, f));
+  if (findings.length > LOG_LINE_CAP) {
+    lines.push(`reconcile mismatch company=${companyId}: ${findings.length - LOG_LINE_CAP} more not logged (${findings.length} in all)`);
+  }
+  const byField = new Map<string, number>();
+  for (const f of findings) byField.set(f.field, (byField.get(f.field) ?? 0) + 1);
+  const ledgers = [...new Set(findings.map((f) => ledgerKey(f)))];
+  const named = ledgers.slice(0, EVENT_LEDGER_CAP).join(',') + (ledgers.length > EVENT_LEDGER_CAP ? ` (+${ledgers.length - EVENT_LEDGER_CAP} more)` : '');
+  const fields = [...byField].map(([field, n]) => `${field}:${n}`).join(',');
+  return {
+    lines,
+    event: `ledger mismatch company=${companyId} findings=${findings.length} ledgers=${ledgers.length} fields=${fields} first=${named}`,
+  };
+}
+
+/** Postgres 55P03 (lock_not_available: `lock_timeout` expired), as Prisma reports a failed raw query. */
+function isLockTimeout(error: unknown): boolean {
+  const meta = (error as { meta?: { code?: unknown } } | null)?.meta;
+  if (meta?.code === '55P03') return true;
+  const message = error instanceof Error ? error.message : '';
+  return /55P03|lock timeout/i.test(message);
+}
 
 /** Ledgers per `readLedgers` call, rounded up to a whole item: one company's movements are never all in memory at once. */
 const KEYS_PER_READ = 500;
@@ -175,12 +220,17 @@ function byItem(keys: readonly LedgerKey[]): LedgerKey[][] {
 /**
  * `ledger-reconcile` (checklist 11, O2, C7, D-122): replays every ledger of the company with the engine the write path
  * uses (`ValuationService.readLedgers`, `toEngine`, `replay`; never `recompute`, which writes) and compares the stored
- * figures. Alerts only: a log line and a Sentry event per mismatch, never a fix (C7).
+ * figures. Alerts only, never a fix (C7).
  *
- * The scan takes no lock, so a write committing between two of its reads could look like drift. Every item with a
- * finding is therefore checked again at the end, under its ledger locks (`lockLedgers`, the item rows every writer
- * takes), which no write can interleave with; only what that second read still finds is reported. The locks are held
- * only from there to the end of the company's transaction, and only on items that showed a finding.
+ * The scan takes no lock, so a write committing between two of its reads could look like drift. Items with a finding
+ * are therefore checked again, under their ledger locks (`ValuationService.lockItems`, the item rows every writer
+ * takes), which no write can interleave with; only what that second read still finds is reported. Bounded (fix round
+ * 1): at most RECHECK_ITEM_CAP items, in whole-item batches, each lock wait capped by `lock_timeout`
+ * (RECHECK_LOCK_TIMEOUT) inside a savepoint. A batch whose lock is busy (a long import commit, say) is UNCONFIRMED:
+ * one log line, not a finding, checked again next run. Suspect items past the cap are reported from the scan as they
+ * are (a cause that drifts that many items at once is not a passing write). The locks last until the company's
+ * transaction ends, right after; the log lines and the one Sentry event are sent from `afterCommit`, once they are
+ * released.
  */
 @Injectable()
 export class LedgerReconcileJob implements JobRunner {
@@ -192,31 +242,49 @@ export class LedgerReconcileJob implements JobRunner {
     private readonly valuation: ValuationService,
   ) {}
 
-  async runCompany(companyId: string): Promise<{ findings: number }> {
+  async runCompany(companyId: string): Promise<JobCompanyResult> {
     const keys = await this.ledgerKeys(companyId);
-    const suspects = new Set<string>();
-    for (const chunk of byItem(keys)) {
-      for (const finding of await this.check(chunk)) suspects.add(finding.itemId);
-    }
-    if (suspects.size === 0) return { findings: 0 };
+    const scanned: Finding[] = [];
+    for (const chunk of byItem(keys)) scanned.push(...(await this.check(chunk)));
+    if (scanned.length === 0) return { findings: 0 };
 
-    const suspectKeys = keys.filter((key) => suspects.has(key.itemId));
-    await this.valuation.lockLedgers(suspectKeys);
-    const confirmed = await this.check(suspectKeys);
-    const { requestId } = currentTenant();
-    for (const finding of confirmed) {
-      const { projectId, itemId, field, movementId, transferLineId } = finding;
-      this.logger.warn(
-        `reconcile mismatch company=${companyId} project=${projectId} item=${itemId} field=${field}` +
-          (movementId ? ` movement=${movementId}` : '') +
-          (transferLineId ? ` transferLine=${transferLineId}` : ''),
-      );
-      getErrorReporter().report(new LedgerMismatchError({ projectId, itemId, field, movementId, transferLineId }), {
-        companyId,
-        ...(requestId ? { requestId } : {}),
-      });
+    const suspects = [...new Set(scanned.map((f) => f.itemId))].sort();
+    const recheck = new Set(suspects.slice(0, RECHECK_ITEM_CAP));
+    const confirmed: Finding[] = scanned.filter((f) => !recheck.has(f.itemId));
+    const unconfirmed: string[] = [];
+    const db = this.prisma.db;
+    // SET LOCAL lock_timeout: transaction-local, like the statement_timeout runInTenant sets.
+    await db.$executeRaw`SELECT set_config('lock_timeout', ${RECHECK_LOCK_TIMEOUT}, true)`;
+    for (const chunk of byItem(keys.filter((key) => recheck.has(key.itemId)))) {
+      const itemIds = [...new Set(chunk.map((key) => key.itemId))];
+      // A failed statement aborts the transaction; the savepoint is what lets a lock timeout be survived.
+      await db.$executeRaw`SAVEPOINT reconcile_recheck`;
+      try {
+        await this.valuation.lockItems(itemIds);
+      } catch (err) {
+        if (!isLockTimeout(err)) throw err;
+        await db.$executeRaw`ROLLBACK TO SAVEPOINT reconcile_recheck`;
+        unconfirmed.push(...itemIds);
+        continue;
+      }
+      await db.$executeRaw`RELEASE SAVEPOINT reconcile_recheck`;
+      confirmed.push(...(await this.check(chunk)));
     }
-    return { findings: confirmed.length };
+
+    const { requestId } = currentTenant();
+    const { lines, event } = summarizeMismatches(companyId, confirmed);
+    return {
+      findings: confirmed.length,
+      afterCommit: () => {
+        for (const line of lines) this.logger.warn(line);
+        if (unconfirmed.length > 0) {
+          this.logger.warn(
+            `reconcile unconfirmed company=${companyId} items=${unconfirmed.length}: a ledger lock was busy for ${RECHECK_LOCK_TIMEOUT}; checked again next run`,
+          );
+        }
+        if (event) getErrorReporter().report(new LedgerMismatchError(event), { companyId, ...(requestId ? { requestId } : {}) });
+      },
+    };
   }
 
   /** Every ledger the company has: the distinct (projectId, itemId) of its movements UNION its balance rows, by item. */

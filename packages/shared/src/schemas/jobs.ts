@@ -10,7 +10,8 @@ export const jobNameSchema = z.enum(JOB_NAMES);
 
 /**
  * One call of a job. `cursor` is the `nextCursor` the previous call answered (absent on the first call of a run);
- * opaque to the caller, which only passes it back.
+ * opaque to the caller, which only passes it back. Deliberately not a uuid here: the API's company paging re-parses it as
+ * one (`apps/api/src/jobs/jobs.controller.ts`, `companyCursor`), and a later job may page by something else.
  */
 export const jobRunBodySchema = z.object({ cursor: z.string().max(200).optional() }).strict();
 export type JobRunBody = z.infer<typeof jobRunBodySchema>;

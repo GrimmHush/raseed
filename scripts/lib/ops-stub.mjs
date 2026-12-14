@@ -21,7 +21,8 @@
 //                               shape of jobRunBodySchema (an object with at most an optional string `cursor`);
 //                               404 for a job not in JOB_NAMES. ledger-reconcile answers two pages (nextCursor
 //                               "page-2", then null), the others one. <mode>: ok (no findings), findings (2 on
-//                               ledger-reconcile's second page), down (500), notjson (200 with a text body).
+//                               ledger-reconcile's second page), down (500), notjson (200 with a text body),
+//                               stuck (ledger-reconcile answers nextCursor "page-2" forever).
 //                               Each job call also logs "JOB <mode> <job> <cursor or ->" (the cursor is no secret).
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -55,7 +56,7 @@ function job(res, mode, name, req, raw) {
     return res.end('ok');
   }
   const first = body.cursor === undefined;
-  if (name === 'ledger-reconcile' && first) return send(res, 200, { job: name, processed: 25, findings: 0, nextCursor: 'page-2' });
+  if (name === 'ledger-reconcile' && (first || mode === 'stuck')) return send(res, 200, { job: name, processed: 25, findings: 0, nextCursor: 'page-2' });
   const findings = mode === 'findings' && name === 'ledger-reconcile' ? 2 : 0;
   return send(res, 200, { job: name, processed: first ? 4 : 3, findings, nextCursor: null });
 }
@@ -85,7 +86,7 @@ const server = createServer((req, res) => {
   req.on('data', (chunk) => (raw += chunk));
   req.on('end', () => {
     if (path.startsWith('/hb/')) return send(res, 200, { ok: true });
-    const j = /^\/jobs-(ok|findings|down|notjson)\/jobs\/([^/]+)$/.exec(path);
+    const j = /^\/jobs-(ok|findings|down|notjson|stuck)\/jobs\/([^/]+)$/.exec(path);
     if (j && req.method === 'POST') return job(res, j[1], j[2], req, raw);
     const m = /^\/(ok|dashfail|down)(\/api\/.*)$/.exec(path);
     if (!m) return send(res, 404, { error: 'not found' });

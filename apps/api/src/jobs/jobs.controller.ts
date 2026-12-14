@@ -17,13 +17,19 @@ import { systemTenantContext } from '../tenancy/tenant-context';
 import { JOB_RUNNERS, type JobRunner } from './job-runner';
 import { JobsTokenGuard } from './jobs-token.guard';
 
-/** Companies read per call; the call also stops starting new ones after JOB_CALL_BUDGET_MS. */
-export const JOB_COMPANIES_PER_CALL = 25;
-export const JOB_CALL_BUDGET_MS = 20_000;
+/**
+ * Companies read per call, and the time after which a call starts no new company. Mutable for the e2e test only, which
+ * shrinks the budget to prove the early stop (no other code writes them).
+ */
+export const JOB_LIMITS = { companiesPerCall: 25, callBudgetMs: 20_000 };
 /** One company's transaction (the import commit's precedent is 120 s; a reconcile reads, it never writes). */
 export const JOB_COMPANY_TIMEOUT_MS = 60_000;
 
-/** The company cursor is the last company id a call passed: a uuid, or the keyset read would fail at the database. */
+/**
+ * `jobRunBodySchema` (packages/shared/src/schemas/jobs.ts) keeps `cursor` an opaque string of at most 200 characters,
+ * so a later job may page by something else. The company paging here needs it to be the last company id a call
+ * passed: re-parsed as a uuid (422 otherwise), or the keyset read would fail at the database.
+ */
 const companyCursor = z.object({ cursor: z.string().uuid().optional() });
 
 /**
@@ -35,8 +41,8 @@ const companyCursor = z.object({ cursor: z.string().uuid().optional() });
  * password gate applies, and no tenant bucket counts it (`@SkipThrottle(SKIP_TENANT_THROTTLERS)`). The guard answers
  * 404 while `JOBS_TOKEN` is unset and 401 to anything else, before the body is parsed.
  *
- * Each call is stateless: `prepare`, then `runGlobal` on the call with no cursor, then up to JOB_COMPANIES_PER_CALL
- * companies after the cursor (fewer once JOB_CALL_BUDGET_MS has passed), each in its own
+ * Each call is stateless: `prepare`, then `runGlobal` on the call with no cursor, then up to `JOB_LIMITS.companiesPerCall`
+ * companies after the cursor (fewer once `JOB_LIMITS.callBudgetMs` has passed), each in its own
  * `runInTenant(systemTenantContext(companyId))`. Companies in JOBS_SKIP_COMPANY_IDS are passed over (P-c). A company
  * whose run throws is logged, reported, counted as one finding, and the call goes on: one broken company must not stop
  * every company after it from being checked, run after run.
@@ -72,14 +78,15 @@ export class JobsController {
     if (cursor === null && runner.runGlobal) findings += (await runner.runGlobal(state)).findings;
 
     const skip = new Set(getEnv().JOBS_SKIP_COMPANY_IDS);
-    const page = await this.directory.listCompanyIdsAfter(cursor, JOB_COMPANIES_PER_CALL + 1);
+    const { companiesPerCall, callBudgetMs } = JOB_LIMITS;
+    const page = await this.directory.listCompanyIdsAfter(cursor, companiesPerCall + 1);
     const started = performance.now();
     let processed = 0;
     let passed = 0;
     let last: string | null = null;
     let outOfTime = false;
-    for (const companyId of page.slice(0, JOB_COMPANIES_PER_CALL)) {
-      if (processed > 0 && performance.now() - started >= JOB_CALL_BUDGET_MS) {
+    for (const companyId of page.slice(0, companiesPerCall)) {
+      if (processed > 0 && performance.now() - started >= callBudgetMs) {
         outOfTime = true;
         break;
       }
@@ -91,6 +98,12 @@ export class JobsController {
           timeoutMs: JOB_COMPANY_TIMEOUT_MS,
         });
         findings += result.findings;
+        // After the commit: the company's locks are released before any alert is sent.
+        try {
+          result.afterCommit?.();
+        } catch (err) {
+          this.logger.error(`job ${job} alerting failed company=${companyId}`, safeTrace(err));
+        }
       } catch (err) {
         this.logger.error(`job ${job} failed company=${companyId}`, safeTrace(err));
         getErrorReporter().report(err, { companyId, ...(requestId ? { requestId } : {}) });
@@ -99,7 +112,7 @@ export class JobsController {
       processed += 1;
     }
 
-    const more = outOfTime || page.length > JOB_COMPANIES_PER_CALL;
+    const more = outOfTime || page.length > companiesPerCall;
     this.logger.log(`job ${job} processed=${processed} passed=${passed} findings=${findings} more=${more}`);
     return { job, processed, findings, nextCursor: more ? last : null };
   }

@@ -5,12 +5,14 @@ import ExcelJS from 'exceljs';
 import { addDays, bilingualHeader, dayInZone, ERROR_CODES, EXAMPLE_MARKER, IMPORT_TEMPLATES, jobRunResultSchema } from '@raseed/shared';
 import * as errorReporter from '../src/common/errors/error-reporter';
 import { resetEnvCache } from '../src/config/env';
-import { JOB_COMPANIES_PER_CALL } from '../src/jobs/jobs.controller';
-import { LedgerMismatchError } from '../src/jobs/ledger-reconcile';
+import { JOB_LIMITS } from '../src/jobs/jobs.controller';
+import { LedgerMismatchError, LedgerReconcileJob } from '../src/jobs/ledger-reconcile';
+import { ValuationService } from '../src/valuation/valuation.service';
 import { createTestApp, resetDb, resetThrottle, type TestApp } from './helpers/app';
 import { buildTenantFixture, snapshotTenant, type TenantFixture } from './helpers/tenancy-fixtures';
 
 const TOKEN = `jobs-${'k'.repeat(40)}`;
+const PER_CALL = JOB_LIMITS.companiesPerCall;
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 /** A MOVEMENTS import workbook (the template's own header and example rows, then these rows). */
@@ -207,7 +209,9 @@ describe('scheduled jobs: POST /jobs/:job (D-122)', () => {
       expect(lines.filter((l) => l.includes('reconcile mismatch')).map((l) => JSON.parse(l).msg)).toEqual([line]);
       expect(reports).toHaveLength(1);
       expect(reports[0]!.err).toBeInstanceOf(LedgerMismatchError);
-      expect((reports[0]!.err as Error).message).toBe(`ledger mismatch project=${projectP2} item=${item} field=balance.qty`);
+      expect((reports[0]!.err as Error).message).toBe(
+        `ledger mismatch company=${f.companyId} findings=1 ledgers=1 fields=balance.qty:1 first=${projectP2}:${item}`,
+      );
       expect(reports[0]!.ctx).toMatchObject({ companyId: f.companyId });
 
       // Alert only (C7): the corrupted row, and every other row of the company, as they were.
@@ -235,25 +239,86 @@ describe('scheduled jobs: POST /jobs/:job (D-122)', () => {
         ].sort(),
       );
       expect(calls[0]!.findings).toBe(3);
-      expect(reports.map((r) => r.ctx.companyId)).toEqual([f.companyId, f.companyId, f.companyId]);
+      // ONE Sentry event for the company's run (fix round 1), with the counts by field.
+      expect(reports.map((r) => r.ctx.companyId)).toEqual([f.companyId]);
+      const event = (reports[0]!.err as Error).message;
+      expect(event).toMatch(new RegExp(`^ledger mismatch company=${f.companyId} findings=3 ledgers=2 fields=`));
+      for (const field of ['transferLine.unitCost:1', 'movement.unitCost:1', 'balance.missing:1']) expect(event).toContain(field);
     });
+
+    it('a drift that a write fixes before the re-check takes its locks is not reported (the re-check, D-122)', async () => {
+      await seedBusyLedger();
+      const [projectP2, item] = [f.ids.projectP2!, f.ids.item!];
+      await ctx.owner.$executeRaw`UPDATE item_balances SET qty = qty + 1 WHERE "projectId" = ${projectP2}::uuid AND "itemId" = ${item}::uuid`;
+      // A writer that commits between the unlocked scan and the re-check: it puts the row right, then the locks are taken.
+      const original = ValuationService.prototype.lockItems;
+      const spy = jest.spyOn(ValuationService.prototype, 'lockItems').mockImplementation(async function (this: ValuationService, ids) {
+        await ctx.owner.$executeRaw`UPDATE item_balances SET qty = qty - 1 WHERE "projectId" = ${projectP2}::uuid AND "itemId" = ${item}::uuid`;
+        return original.call(this, ids);
+      });
+      try {
+        expect(await runAll()).toEqual([{ job: 'ledger-reconcile', processed: 1, findings: 0, nextCursor: null }]);
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(spy.mock.calls[0]![0]).toEqual([item]);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(reports).toEqual([]);
+      expect(lines.join('\n')).not.toContain('reconcile mismatch');
+    });
+
+    it('a re-check whose item lock is busy past lock_timeout is unconfirmed: one line, no finding, no event, the call goes on', async () => {
+      await seedBusyLedger();
+      const [projectP2, item] = [f.ids.projectP2!, f.ids.item!];
+      await ctx.owner.$executeRaw`UPDATE item_balances SET qty = qty + 1 WHERE "projectId" = ${projectP2}::uuid AND "itemId" = ${item}::uuid`;
+      // Another transaction holds the item's ledger lock (a long import commit, say) for longer than the 3 s timeout.
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => (release = resolve));
+      let locked!: () => void;
+      const isLocked = new Promise<void>((resolve) => (locked = resolve));
+      const holder = ctx.owner.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT id FROM items WHERE id = ${item}::uuid FOR NO KEY UPDATE`;
+          locked();
+          await released;
+        },
+        { timeout: 30_000, maxWait: 5_000 },
+      );
+      await isLocked;
+      try {
+        const started = Date.now();
+        expect(await runAll()).toEqual([{ job: 'ledger-reconcile', processed: 1, findings: 0, nextCursor: null }]);
+        expect(Date.now() - started).toBeGreaterThanOrEqual(2_900);
+      } finally {
+        release();
+        await holder;
+      }
+      expect(reports).toEqual([]);
+      const unconfirmed = lines.filter((l) => l.includes('reconcile unconfirmed')).map((l) => JSON.parse(l).msg);
+      expect(unconfirmed).toEqual([`reconcile unconfirmed company=${f.companyId} items=1: a ledger lock was busy for 3s; checked again next run`]);
+      expect(lines.join('\n')).not.toContain('reconcile mismatch');
+      expect(lines.join('\n')).not.toContain('failed company=');
+      // Next run, with the lock free, it is found.
+      lines.length = 0;
+      expect((await runAll())[0]!.findings).toBe(1);
+    }, 30_000);
   });
 
   it('pages companies with nextCursor and skips JOBS_SKIP_COMPANY_IDS', async () => {
     // One company with a drifted ledger, then enough bare companies to need a second page.
     const f = await buildTenantFixture(ctx.app, ctx, 'jobs-p');
     await ctx.owner.$executeRaw`UPDATE item_balances SET value = value + 1 WHERE "companyId" = ${f.companyId}::uuid`;
-    for (let i = 0; i < JOB_COMPANIES_PER_CALL + 5; i++) {
+    for (let i = 0; i < PER_CALL + 5; i++) {
       await ctx.owner.$executeRaw`INSERT INTO companies (id, name, "defaultLocale", "createdAt", "updatedAt")
         VALUES (${randomUUID()}::uuid, ${`Bare ${i}`}, 'en', now(), now())`;
     }
     const ids = (await ctx.owner.company.findMany({ select: { id: true }, orderBy: { id: 'asc' } })).map((c) => c.id);
-    expect(ids).toHaveLength(JOB_COMPANIES_PER_CALL + 6);
+    expect(ids).toHaveLength(PER_CALL + 6);
 
     // Unskipped: the drift is found, across two pages, with no company run twice or missed.
     let calls = await runAll();
     expect(calls).toEqual([
-      { job: 'ledger-reconcile', processed: JOB_COMPANIES_PER_CALL, findings: expect.any(Number), nextCursor: ids[JOB_COMPANIES_PER_CALL - 1] },
+      { job: 'ledger-reconcile', processed: PER_CALL, findings: expect.any(Number), nextCursor: ids[PER_CALL - 1] },
       { job: 'ledger-reconcile', processed: 6, findings: expect.any(Number), nextCursor: null },
     ]);
     expect(calls[0]!.findings + calls[1]!.findings).toBeGreaterThan(0);
@@ -262,10 +327,10 @@ describe('scheduled jobs: POST /jobs/:job (D-122)', () => {
     setEnv({ token: TOKEN, skip: ` ${randomUUID()}, ${f.companyId.toUpperCase()} ` });
     reports.length = 0;
     calls = await runAll();
-    const onFirstPage = ids.indexOf(f.companyId) < JOB_COMPANIES_PER_CALL;
+    const onFirstPage = ids.indexOf(f.companyId) < PER_CALL;
     // A skipped company still moves the cursor: the pages are the same, each run company fewer.
-    expect(calls.map((c) => c.processed)).toEqual(onFirstPage ? [JOB_COMPANIES_PER_CALL - 1, 6] : [JOB_COMPANIES_PER_CALL, 5]);
-    expect(calls.map((c) => c.nextCursor)).toEqual([ids[JOB_COMPANIES_PER_CALL - 1], null]);
+    expect(calls.map((c) => c.processed)).toEqual(onFirstPage ? [PER_CALL - 1, 6] : [PER_CALL, 5]);
+    expect(calls.map((c) => c.nextCursor)).toEqual([ids[PER_CALL - 1], null]);
     expect(calls.map((c) => c.findings)).toEqual([0, 0]);
     expect(reports).toEqual([]);
 
@@ -276,6 +341,50 @@ describe('scheduled jobs: POST /jobs/:job (D-122)', () => {
       findings: 0,
       nextCursor: null,
     });
+  });
+
+  it('a company whose run throws is reported and counted as one finding, and the next company still runs', async () => {
+    const f = await buildTenantFixture(ctx.app, ctx, 'jobs-x');
+    await ctx.owner.$executeRaw`UPDATE item_balances SET qty = qty + 1 WHERE "projectId" = ${f.ids.projectP2!}::uuid`;
+    const bad = randomUUID();
+    await ctx.owner.$executeRaw`INSERT INTO companies (id, name, "defaultLocale", "createdAt", "updatedAt") VALUES (${bad}::uuid, 'Broken', 'en', now(), now())`;
+    const original = LedgerReconcileJob.prototype.runCompany;
+    const spy = jest.spyOn(LedgerReconcileJob.prototype, 'runCompany').mockImplementation(async function (this: LedgerReconcileJob, companyId: string) {
+      if (companyId === bad) throw new Error('planted failure');
+      return original.call(this, companyId);
+    });
+    try {
+      // Both companies run whatever their order: the broken one is one finding, the drifted one another.
+      expect(await runAll()).toEqual([{ job: 'ledger-reconcile', processed: 2, findings: 2, nextCursor: null }]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(reports.map((r) => r.ctx.companyId).sort()).toEqual([bad, f.companyId].sort());
+    expect((reports.find((r) => r.ctx.companyId === bad)!.err as Error).message).toBe('planted failure');
+    expect(reports.find((r) => r.ctx.companyId === f.companyId)!.err).toBeInstanceOf(LedgerMismatchError);
+    expect(lines.some((l) => JSON.parse(l).msg === `job ledger-reconcile failed company=${bad}`)).toBe(true);
+  });
+
+  it('past the time budget a call stops starting companies; nextCursor is the last company it passed', async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const id = randomUUID();
+      ids.push(id);
+      await ctx.owner.$executeRaw`INSERT INTO companies (id, name, "defaultLocale", "createdAt", "updatedAt") VALUES (${id}::uuid, ${`Bare ${i}`}, 'en', now(), now())`;
+    }
+    ids.sort();
+    const saved = JOB_LIMITS.callBudgetMs;
+    JOB_LIMITS.callBudgetMs = 0;
+    try {
+      // One company per call (a call always runs at least one), each call's cursor the company it ran.
+      expect(await runAll()).toEqual([
+        { job: 'ledger-reconcile', processed: 1, findings: 0, nextCursor: ids[0] },
+        { job: 'ledger-reconcile', processed: 1, findings: 0, nextCursor: ids[1] },
+        { job: 'ledger-reconcile', processed: 1, findings: 0, nextCursor: null },
+      ]);
+    } finally {
+      JOB_LIMITS.callBudgetMs = saved;
+    }
   });
 
   it('a tenant request is never charged / no tenant session needed', async () => {

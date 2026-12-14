@@ -44,16 +44,27 @@ the Paystack key and the email sender (Tasks 8 and 9) live in the API (C17).
   keep history the write path never rewrites either); and D-018's copies: each live TRANSFER_IN's `sourceUnitCost` and
   each line's `TransferLine.unitCost` against its live TRANSFER_OUT's replayed unit cost (a cancelled line, whose OUT is
   voided, is not checked). Numbers are compared as decimals, not strings.
-- **Concurrent writes.** The scan takes no lock, so a write committing between two of its reads could look like drift.
-  Every item with a finding is re-checked at the end of the company's transaction under `lockLedgers` (the item rows
-  every writer takes); only what that read still finds is reported. Clean items take no lock.
-- **Alerts only.** Per confirmed mismatch: one log line `reconcile mismatch company=... project=... item=... field=...`
-  (plus `movement=`/`transferLine=` when the field is a row's) and `getErrorReporter().report(new
-  LedgerMismatchError(...), { companyId })`. Never a write.
+- **Concurrent writes (bounded, fix round 1).** The scan takes no lock, so a write committing between two of its reads
+  could look like drift. Items with a finding are re-checked at the end of the company's transaction, at most 50 items
+  (`RECHECK_ITEM_CAP`), in whole-item batches, each under `SET LOCAL lock_timeout = '3s'` and a savepoint, locked by
+  `ValuationService.lockItems` (the item rows every writer takes, one statement, ascending id, no balance reads); only
+  what that read still finds is reported. A batch whose lock is still busy after 3 s (a 120 s import commit, say) is
+  UNCONFIRMED: one log line `reconcile unconfirmed company=... items=N`, not a finding and not a failed company,
+  checked again next run. Suspect items past the cap are reported from the scan without a re-check (a cause drifting
+  more than 50 items at once is not a passing write). Clean items take no lock.
+- **Alerts only, bounded (controller ruling, fix round 1).** Per company per run: at most 200 log lines `reconcile
+  mismatch company=... project=... item=... field=...` (plus `movement=`/`transferLine=`), then one line counting the
+  rest; and at most ONE Sentry event, `LedgerMismatchError` `ledger mismatch company=... findings=N ledgers=L
+  fields=<field>:<count>,... first=<the first 10 ledgers>` (`summarizeMismatches`). `findings` stays exact. Both are
+  sent from the runner's `afterCommit`, which the controller calls once the company's transaction has committed, so no
+  alert is sent while a lock is held. Never a write.
 - **Cron.** `docker/ops/backup.sh` `run_jobs`, after `heartbeat ""` and `say "done"`, as `run_jobs || true` then
   `exit 0`: `ledger-reconcile` every run, `paystack-reconcile` only when `${JOBS_HOUR_UTC:-$(date -u +%H)}` is `00`,
   `billing-sweep` every run; every page while `nextCursor` is non-null (at most 200 calls a job; `curl -fsS
-  --max-time 120`, the bearer on stdin). `RECONCILE_HEARTBEAT_URL` gets a success ping when every call succeeded and both
+  --max-time 120`, the bearer on stdin; a `nextCursor` equal to the one just sent stops the job; no call starts after
+  the step's 45-minute deadline, `JOBS_DEADLINE_SECONDS`). Before the jobs the temp dump is removed and the EXIT trap
+  cleared (`trap - EXIT`), so nothing during the jobs, a SIGTERM included, can ping the backup's `/fail`.
+  `RECONCILE_HEARTBEAT_URL` gets a success ping when every call succeeded and both
   reconciliations found nothing, `/fail` otherwise or when `JOBS_URL`/`JOBS_TOKEN` is unset. A failed backup exits
   through its trap first, so its run has no jobs.
 - **Public edge.** `apps/web/Caddyfile` answers `/api/jobs` and `/api/jobs/*` with 404 before `/api/*` is proxied; the
@@ -66,7 +77,11 @@ the Paystack key and the email sender (Tasks 8 and 9) live in the API (C17).
   ledger through every movement writer reports 0, an owner-corrupted balance reported and left as it was, three kinds
   of drift named, paging and the skip list, no tenant charged); `config/env.test.ts`; `scripts/ops-job-test.sh` step 8
   (Review Focus 2). Mutation-checked: comparing every stored row instead of the replay's live rows fails the clean
-  ledger (unit and e2e).
+  ledger (unit and e2e). Fix round 1 adds `summarizeMismatches` unit tests (the caps) and e2e tests for a drift fixed
+  before the re-check (suppressed; removing the re-check fails it), a busy lock past `lock_timeout` (unconfirmed;
+  rethrowing the timeout fails it), a throwing company (one finding, the next company still runs) and the time budget
+  (`JOB_LIMITS.callBudgetMs` = 0: one company per call, `nextCursor` the company it ran); ops step 8 adds a repeated
+  cursor and the deadline; `apps/web/security-headers.test.ts` holds the Caddy block before the `/api/*` proxy.
 - Until Tasks 8 and 9 register `paystack-reconcile` and `billing-sweep`, those calls answer 404 and the reconcile
   heartbeat reports `/fail`; nothing ships before the milestone does.
 - Release items: set `JOBS_TOKEN` on `api` and `backup`, `JOBS_URL` and `RECONCILE_HEARTBEAT_URL` on `backup`,

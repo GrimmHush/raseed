@@ -23,6 +23,7 @@
 #   RECONCILE_HEARTBEAT_URL   optional; pinged when every job call succeeded and the two reconciliations found
 #                             nothing, <url>/fail otherwise (also when JOBS_URL or JOBS_TOKEN is unset)
 #   JOBS_HOUR_UTC             optional, default the current UTC hour; paystack-reconcile runs only at 00
+#   JOBS_DEADLINE_SECONDS     optional, default 2700 (45 minutes): no job call starts after it; then <url>/fail
 #
 # Exits non-zero on the first failure of the backup. Never prints the database URL, its password, the heartbeat
 # URLs or the jobs token.
@@ -100,6 +101,7 @@ reconcile_ping() {
 }
 
 JOB_FINDINGS=0
+JOBS_DEADLINE=0
 # run_job <name>: every page of one job, at most 200 calls. Sets JOB_FINDINGS to its total; returns 1 on a failed
 # call or an answer that is not the job route's JSON. Every status is checked by hand: run_jobs runs with errexit
 # off (it is called as `run_jobs || true`), so nothing here may rely on set -e.
@@ -110,6 +112,10 @@ run_job() {
     calls=$((calls + 1))
     if [ "$calls" -gt 200 ]; then
       printf 'jobs: %s did not finish in 200 calls\n' "$name" >&2
+      return 1
+    fi
+    if [ "$SECONDS" -ge "$JOBS_DEADLINE" ]; then
+      printf 'jobs: %s stopped: the jobs step passed its deadline\n' "$name" >&2
       return 1
     fi
     if [ -z "$cursor" ]; then
@@ -130,6 +136,10 @@ run_job() {
     fi
     total=$((total + found))
     [ -n "$next" ] || break
+    if [ "$next" = "$cursor" ]; then
+      printf 'jobs: %s did not advance its cursor (call %s)\n' "$name" "$calls" >&2
+      return 1
+    fi
     cursor=$next
   done
   JOB_FINDINGS=$total
@@ -149,6 +159,9 @@ run_jobs() {
     return 0
   fi
   hour=${JOBS_HOUR_UTC:-$(date -u +%H)}
+  local limit=${JOBS_DEADLINE_SECONDS:-2700}
+  [[ "$limit" =~ ^[0-9]+$ ]] || limit=2700
+  JOBS_DEADLINE=$((SECONDS + limit))
   local -a jobs=(ledger-reconcile)
   [ "$hour" != 00 ] || jobs+=(paystack-reconcile)
   jobs+=(billing-sweep)
@@ -170,5 +183,10 @@ run_jobs() {
   return 0
 }
 
+# The backup is done and reported: from here no exit (a SIGTERM while the jobs run included) may go through finish()
+# and ping the BACKUP heartbeat's /fail. The temp dump is removed first, as finish() would have.
+rm -f "$tmp"
+tmp=
+trap - EXIT
 run_jobs || true
 exit 0
