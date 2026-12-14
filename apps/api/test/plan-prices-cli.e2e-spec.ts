@@ -164,10 +164,14 @@ describe('billing:set-price (M15 Task 2)', () => {
   });
 
   it('runs as a CLI process (exit 0 / 1 and usage)', async () => {
+    // The baseline's author depends on how the database was built: 'migration' where plans existed before M15's
+    // backfill, 'seed' on a fresh database (CI). Read it, so the list is checked for the row it must print.
+    const [baseline] = await rows();
+    expect(baseline!.createdBy).toMatch(/^(migration|seed)$/);
     const list = runCli(['list']);
     expect({ status: list.status }).toEqual({ status: 0 });
     expect(list.stdout).toContain('BASIC');
-    expect(list.stdout).toContain('migration');
+    expect(list.stdout).toContain(baseline!.createdBy);
 
     const today = new Date(Date.now() + NAIROBI_OFFSET).toISOString().slice(0, 10);
     const ok = runCli(['set', '--plan', 'BASIC', '--from', today, '--monthly-kes', '9000', '--annual-kes', '90000']);
