@@ -98,6 +98,9 @@ const en = {
     slow: 'Slow movers',
     overPlan: 'Over plan',
     planNote: 'Plan vs actual is cumulative to date; it does not depend on a period.',
+    /** C5 (D-118): the stock valuation's note on rounding. */
+    valuationNote:
+      "Each value is rounded to two decimal places on its own, so a stock value can differ by a few hundredths from the sum of its movements' values.",
     allProjects: 'All projects',
     generated: 'Generated',
     currency: 'Currency',
@@ -322,6 +325,7 @@ const ar: ReportLabels = {
     slow: 'الأصناف بطيئة الحركة',
     overPlan: 'تجاوز الخطة',
     planNote: 'المخطط مقابل الفعلي تراكمي حتى اليوم ولا يعتمد على فترة.',
+    valuationNote: 'تُقرَّب كل قيمة إلى منزلتين عشريتين على حدة، لذا قد تختلف قيمة المخزون ببضعة أجزاء من المئة عن مجموع قيم حركاتها.',
     allProjects: 'كل المشاريع',
     generated: 'تاريخ الإنشاء',
     currency: 'العملة',

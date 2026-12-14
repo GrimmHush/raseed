@@ -90,6 +90,20 @@ describe('Reports', () => {
     expect(urlsWith(mock, 'STOCK_ON_HAND')).toHaveLength(0);
   });
 
+  // C5 (D-118): the valuation explains why its value can differ by cents from the movements' values; no other report.
+  it('the stock valuation carries its rounding help', async () => {
+    open('MANAGEMENT', null, {
+      [`/reports/STOCK_VALUATION?projectId=${P2}`]: reply(200, result({ id: 'STOCK_VALUATION', title: 'Stock valuation' })),
+    }, `/reports?report=STOCK_VALUATION&projectId=${P2}`);
+    expect(await screen.findByText(/rounded to two decimal places on its own/)).toBeInTheDocument();
+  });
+
+  it('stock on hand shows no rounding help', async () => {
+    open('MANAGEMENT', null, { '/reports/STOCK_ON_HAND': reply(200, result()) });
+    await screen.findByRole('table', { name: /Stock on hand/ });
+    expect(screen.queryByText(/rounded to two decimal places on its own/)).not.toBeInTheDocument();
+  });
+
   it('a period report opens on the window the link names', async () => {
     const mock = open('MANAGEMENT', null, {
       '/reports/MOVERS?from=2026-10-01&to=2026-10-31': reply(200, result({ id: 'MOVERS', title: 'Fast and slow movers' })),

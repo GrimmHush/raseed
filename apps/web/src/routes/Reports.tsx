@@ -13,6 +13,7 @@ import {
   isPeriodReport,
   reportQuerySchemaFor,
   reportsFor,
+  ReportId,
   type LocaleValue,
   type ReportIdValue,
   type ReportQuery,
@@ -200,6 +201,8 @@ function ReportsBody({ role, homeProjectId }: { role: RoleValue; homeProjectId: 
         </div>
       </Card>
 
+      {/* C5 (D-118): why a valuation's value can differ by cents from the movements' values. */}
+      {id === ReportId.STOCK_VALUATION && <p className="text-sm text-ink-muted">{t('reports:valuationHelp')}</p>}
       {!canAsk && <p className="text-ink-muted">{t('reports:noHomeProject')}</p>}
       {canAsk && !valid && <p role="status" className="text-ink-muted">{t('reports:invalidFilters')}</p>}
 

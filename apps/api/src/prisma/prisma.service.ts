@@ -1,4 +1,4 @@
-import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { PlanId } from '@raseed/shared';
 import { getEnv } from '../config/env';
@@ -16,6 +16,34 @@ export const DEFAULT_TX_TIMEOUT_MS = 15_000;
  */
 export function statementTimeoutFor(timeoutMs: number): string {
   return `${Math.ceil(timeoutMs)}ms`;
+}
+
+/** The startup option that makes a connection's session zone UTC, as it appears in a connection URL's query. */
+const UTC_SESSION_OPTION = '-c TimeZone=UTC';
+
+/**
+ * C2 (D-119): `url` with the Postgres startup option `-c TimeZone=UTC`, so every connection the client opens starts
+ * its session in UTC whatever the server, database or role default is. The ledger's timestamps are `TIMESTAMP(3)`
+ * without time zone: `DEFAULT CURRENT_TIMESTAMP` and `now()` write the session's wall clock and Prisma reads it back
+ * as UTC, so a non-UTC session would shift them by hours. Prisma 6.1's postgres connector passes the URL's `options`
+ * parameter to the server at connection start (test/db-timezone.e2e-spec.ts proves it over a role default of UTC+14);
+ * a client-sent option outranks the role and database settings.
+ *
+ * An `options` parameter already in the URL is kept and the zone appended to it. The value is percent-encoded with
+ * `%20`, not `+`: that is the form the test proves.
+ */
+export function withUtcSession(url: string): string {
+  const q = url.indexOf('?');
+  const base = q === -1 ? url : url.slice(0, q);
+  const params = q === -1 || q === url.length - 1 ? [] : url.slice(q + 1).split('&');
+  const at = params.findIndex((p) => p.startsWith('options='));
+  if (at === -1) {
+    params.push(`options=${encodeURIComponent(UTC_SESSION_OPTION)}`);
+  } else {
+    const existing = decodeURIComponent(params[at]!.slice('options='.length));
+    params[at] = `options=${encodeURIComponent(`${existing} ${UTC_SESSION_OPTION}`)}`;
+  }
+  return `${base}?${params.join('&')}`;
 }
 
 @Injectable()
@@ -73,11 +101,12 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
 
   constructor() {
     const env = getEnv();
-    this.raw = new PrismaClient({ datasourceUrl: env.DATABASE_URL });
+    // Every client opens its sessions in UTC (C2, D-119); runInTenant also sets it per transaction.
+    this.raw = new PrismaClient({ datasourceUrl: withUtcSession(env.DATABASE_URL) });
     // eslint-disable-next-line no-restricted-syntax -- the declaring class constructs it
-    this.unsafeCrossTenantAuth = new PrismaClient({ datasourceUrl: env.AUTH_DATABASE_URL });
+    this.unsafeCrossTenantAuth = new PrismaClient({ datasourceUrl: withUtcSession(env.AUTH_DATABASE_URL) });
     // eslint-disable-next-line no-restricted-syntax -- the declaring class constructs it (D-055)
-    this.unsafeCrossTenantPlatform = new PrismaClient({ datasourceUrl: env.PLATFORM_DATABASE_URL });
+    this.unsafeCrossTenantPlatform = new PrismaClient({ datasourceUrl: withUtcSession(env.PLATFORM_DATABASE_URL) });
   }
 
   async onModuleInit(): Promise<void> {
@@ -87,6 +116,31 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     await this.unsafeCrossTenantPlatform.$connect();
     await this.assertCannotBypassRls();
     await this.assertPlansSeeded();
+    await this.logSessionTimeZones();
+  }
+
+  /**
+   * C2 (D-119): one boot line with each client's session zone, so a deploy log shows what the database handed out.
+   * Logged, never refused: production's server default is unverified, and both layers set UTC regardless. A failure
+   * to read it is logged too and does not stop boot.
+   */
+  private async logSessionTimeZones(): Promise<void> {
+    const logger = new Logger(PrismaService.name);
+    const zoneOf = async (client: PrismaClient): Promise<string> => {
+      try {
+        return (await client.$queryRaw<{ TimeZone: string }[]>`SHOW TimeZone`)[0]?.TimeZone ?? 'unknown';
+      } catch (error) {
+        return `unreadable (${error instanceof Error ? error.message : String(error)})`;
+      }
+    };
+    const zones = [
+      `DATABASE_URL=${await zoneOf(this.raw)}`,
+      // eslint-disable-next-line no-restricted-syntax -- the boot log reports this connection too
+      `AUTH_DATABASE_URL=${await zoneOf(this.unsafeCrossTenantAuth)}`,
+      // eslint-disable-next-line no-restricted-syntax -- the boot log reports this connection too (D-055)
+      `PLATFORM_DATABASE_URL=${await zoneOf(this.unsafeCrossTenantPlatform)}`,
+    ];
+    logger.log(`database session TimeZone: ${zones.join(', ')}`);
   }
 
   /**
@@ -274,9 +328,11 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     const timeoutMs = opts?.timeoutMs ?? DEFAULT_TX_TIMEOUT_MS;
     return scoped.$transaction(
       async (tx) => {
-        // One round trip. Both are transaction-local (is_local = true): they end with the transaction and never
-        // leak to the next one on this pooled connection. statement_timeout is the transaction's own (M13-a).
-        await tx.$executeRaw`SELECT set_config('app.current_company_id', ${partial.companyId}, true), set_config('statement_timeout', ${statementTimeoutFor(timeoutMs)}, true)`;
+        // One round trip. All three are transaction-local (is_local = true): they end with the transaction and never
+        // leak to the next one on this pooled connection. statement_timeout is the transaction's own (M13-a); the
+        // TimeZone makes every ledger write's DEFAULT CURRENT_TIMESTAMP and now() UTC, whatever the session's
+        // default (C2, D-119; withUtcSession covers the work outside a transaction).
+        await tx.$executeRaw`SELECT set_config('app.current_company_id', ${partial.companyId}, true), set_config('statement_timeout', ${statementTimeoutFor(timeoutMs)}, true), set_config('TimeZone', 'UTC', true)`;
         const db = tx as TenantDb;
         return tenantStorage.run({ ...partial, db }, () => fn(db));
       },

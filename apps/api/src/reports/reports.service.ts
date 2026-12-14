@@ -390,6 +390,8 @@ export class ReportsService {
         ['avgCost', 'money'],
         ['value', 'money'],
       ]),
+      // C5 (D-118): the value is rounded per row, as each movement's is, so the two sums can differ by cents.
+      notes: [ctx.labels.words.valuationNote],
       rows,
       totals: { value: str(total) },
     };

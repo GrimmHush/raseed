@@ -74,6 +74,41 @@ const CROSS_TENANT_CLIENT = Object.entries(CROSS_TENANT_FIELDS).flatMap(([name, 
   crossTenantSelectors(name, message),
 );
 
+/**
+ * Checklist 11 (C1, D-118): the valuation computes in decimal.js only. A JavaScript number in a money, quantity or
+ * cost calculation rounds in binary and drifts by cents, so these four ways of making one are banned in the code
+ * that values the ledger and reports it, and in the shared money helpers. A display boundary that needs a number
+ * (exceljs writes numeric cells) is a named exemption, below; nothing else is.
+ *
+ * Syntactic, like the rule above: it sees the name where it is written (`Number(x)`, `Number.parseFloat(x)`,
+ * `parseInt(x)`, `Math.round(x)`), not an alias or `+x`.
+ */
+const NO_FLOAT_MESSAGE =
+  'Money, quantities and costs are decimal.js only in the valuation (C1, docs/DECISIONS.md D-118): use dec() and the rounders in @raseed/shared money.ts, never a JavaScript number.';
+const NO_FLOAT_ARITHMETIC = [
+  { selector: "CallExpression[callee.type='Identifier'][callee.name='Number']", message: NO_FLOAT_MESSAGE },
+  { selector: "NewExpression[callee.type='Identifier'][callee.name='Number']", message: NO_FLOAT_MESSAGE },
+  { selector: "CallExpression[callee.type='Identifier'][callee.name=/^parse(Float|Int)$/]", message: NO_FLOAT_MESSAGE },
+  { selector: "MemberExpression[object.name='Number'][property.name=/^parse(Float|Int)$/]", message: NO_FLOAT_MESSAGE },
+  { selector: "MemberExpression[object.name='Math'][property.name='round']", message: NO_FLOAT_MESSAGE },
+];
+/**
+ * The files it guards. PACKAGE-RELATIVE ON PURPOSE: `pnpm -r lint` runs ESLint in each package, whose .eslintrc.cjs
+ * EXTENDS this file, and an extended config's override globs resolve against the extending config's directory
+ * (apps/api, packages/shared), not this one; an `apps/api/src/...` glob here matched nothing. So `src/money.ts` is
+ * packages/shared's (the only package with one), and the four directories are apps/api's (apps/web has none of
+ * them). test/valuation-lint.test.ts lints through the real config chain from both packages.
+ */
+const VALUATION_FILES = [
+  'src/valuation/**',
+  'src/movements/**',
+  'src/reports/**',
+  'src/dashboard/**',
+  'src/money.ts',
+];
+/** exceljs writes numeric cells: the display boundary (D-033), and the one named exemption. */
+const VALUATION_FILES_EXEMPT = ['src/reports/excel.renderer.ts'];
+
 module.exports = {
   root: true,
   parser: '@typescript-eslint/parser',
@@ -94,4 +129,13 @@ module.exports = {
     'no-console': ['warn', { allow: ['warn', 'error'] }],
     'no-restricted-syntax': ['error', ...CROSS_TENANT_CLIENT],
   },
+  overrides: [
+    {
+      // An override's no-restricted-syntax REPLACES the array above, so the cross-tenant selectors are spread back in:
+      // without them these four directories could read either cross-tenant client.
+      files: VALUATION_FILES,
+      excludedFiles: VALUATION_FILES_EXEMPT,
+      rules: { 'no-restricted-syntax': ['error', ...CROSS_TENANT_CLIENT, ...NO_FLOAT_ARITHMETIC] },
+    },
+  ],
 };

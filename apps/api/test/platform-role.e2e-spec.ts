@@ -116,6 +116,43 @@ describe('raseed_platform (D-055)', () => {
       }
     });
 
+    // D-117 residual risk, closed by migration 20261215130000 (trigger plan_prices_created_now): a rise reaches a company
+    // created at or after its row's createdAt without notice, so the platform role must not be able to back-date it.
+    it('cannot back-date a plan_prices row: the server stamps createdAt for the platform role', async () => {
+      const at = '2031-07-01T00:00:00Z';
+      try {
+        await platform.$executeRawUnsafe(
+          `INSERT INTO plan_prices (id, "planId", "effectiveFrom", "monthlyPriceKes", "annualPriceKes", "extraSeatPriceKes",
+             "extraProjectPriceKes", "monthlyPriceUsd", "annualPriceUsd", "extraSeatPriceUsd", "extraProjectPriceUsd", "createdBy", "createdAt")
+           VALUES (gen_random_uuid(), 'BASIC', '${at}', 11000, 110000, 2000, 5000, 80, 800, 15, 40, 'cli:ops@example.com', '2020-01-01T00:00:00Z')`,
+        );
+        const rows = await ctx.owner.$queryRawUnsafe<{ createdAt: Date }[]>(
+          `SELECT "createdAt" FROM plan_prices WHERE "effectiveFrom" = '${at}'`,
+        );
+        expect(rows).toHaveLength(1);
+        expect(Math.abs(rows[0]!.createdAt.getTime() - Date.now())).toBeLessThan(5_000);
+      } finally {
+        await ctx.owner.$executeRawUnsafe(`DELETE FROM plan_prices WHERE "effectiveFrom" = '${at}'`);
+      }
+    });
+
+    it('the owner connection keeps a createdAt it supplies (fixtures and the runbook date rows on purpose)', async () => {
+      const at = '2031-08-01T00:00:00Z';
+      try {
+        await ctx.owner.$executeRawUnsafe(
+          `INSERT INTO plan_prices (id, "planId", "effectiveFrom", "monthlyPriceKes", "annualPriceKes", "extraSeatPriceKes",
+             "extraProjectPriceKes", "monthlyPriceUsd", "annualPriceUsd", "extraSeatPriceUsd", "extraProjectPriceUsd", "createdBy", "createdAt")
+           VALUES (gen_random_uuid(), 'BASIC', '${at}', 11000, 110000, 2000, 5000, 80, 800, 15, 40, 'migration', '2020-01-01T00:00:00Z')`,
+        );
+        const rows = await ctx.owner.$queryRawUnsafe<{ createdAt: Date }[]>(
+          `SELECT "createdAt" FROM plan_prices WHERE "effectiveFrom" = '${at}'`,
+        );
+        expect(rows[0]?.createdAt.toISOString()).toBe('2020-01-01T00:00:00.000Z');
+      } finally {
+        await ctx.owner.$executeRawUnsafe(`DELETE FROM plan_prices WHERE "effectiveFrom" = '${at}'`);
+      }
+    });
+
     it('holds nothing on billing_notices (42501)', async () => {
       const refusal = await pgRejection(platform.$queryRawUnsafe(`SELECT 1 FROM billing_notices LIMIT 1`));
       expect(refusal.code).toBe('42501');

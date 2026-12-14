@@ -7,6 +7,108 @@ Open questions from `HANDOVER.md` section 18 are tracked at the bottom until ans
 
 ---
 
+## D-120 — A database trigger enforces the movement value rules the grants cannot (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (controller ruling C4; advisor addition A3). Built on `m15-checklists-11-14` (Task 3).
+
+**Context.** Audit-11 headline 4. `raseed_app` may UPDATE six movement columns (`unitCost`, `totalValue`,
+`unitPrice`, `pricePending`, `voided`, `sourceUnitCost`; D-018). A column grant says which columns, not to what, so
+the role could re-price a priced receipt, set `pricePending` back to true, or un-void a row. Only the services
+prevented it (`MovementsService.setPrice`'s `PRICE_NOT_PENDING`; only `CorrectionsService.writeVoid` writes
+`voided`). Checklist 11 asks for the database too.
+
+**Decision.**
+- Migration `20261215130000_m15_movement_value_trigger`: `movements_value_rules`, a `BEFORE UPDATE OF "voided",
+  "pricePending", "unitPrice"` row trigger (plpgsql, `SECURITY INVOKER`, owned by the migration role). It raises
+  SQLSTATE `P0001` with a message naming the column when:
+  1. `OLD.voided AND NOT NEW.voided` (a void is never undone);
+  2. `NOT OLD."pricePending" AND NEW."pricePending"`;
+  3. `NEW."unitPrice" IS DISTINCT FROM OLD."unitPrice"`, unless `OLD."pricePending" AND NOT NEW."pricePending" AND
+     OLD.type = 'RECEIPT' AND NOT OLD.voided` (pricing a pending, unvoided receipt is the only price change).
+- It binds every role, the owner and a superuser included. `UPDATE OF` keeps it off the replay's hot path.
+- **A3, every application UPDATE on movements, by symbol:** `CorrectionsService.writeVoid` (`voided` → true),
+  `MovementsService.setPrice` (`unitPrice`, `pricePending` → false on a pending, unvoided RECEIPT),
+  `ValuationService.recomputeOne` (`unitCost`, `totalValue`) and `ValuationService.carryTransferCosts`
+  (`sourceUnitCost`). Import commit and undo make no direct UPDATE on movements (they insert; an undo's voids go through
+  `writeVoid`). The test fixtures that update movements on the admin connection (`createdAt`, `editWindowFrom`,
+  `voided` → true, `unitCost`/`totalValue`) are all allowed transitions.
+
+**Consequences.**
+- Tests: `append-only.e2e-spec.ts` "movement value rules hold for every role" (the four refusals as the app role and on
+  the admin connection, with controls) and "the trigger allows every app UPDATE" (the four symbols, through HTTP). Its
+  "allows the valuation columns to be written" now writes legal transitions only. Mutation-proved: with the trigger
+  disabled the eight refusals and the presence check fail; without the `NOT OLD.voided` conjunct the voided-receipt
+  refusal fails.
+- A later change that needs another value transition (say, an un-void) changes the trigger in a migration, in review.
+
+## D-119 — The API sets its database sessions to UTC itself (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (controller ruling C2). Built on `m15-checklists-11-14` (Task 3).
+
+**Context.** Audit-11 headline 2. 53 columns, `movements.createdAt` and `audit_logs.at` among them, are `TIMESTAMP(3)`
+without time zone. `DEFAULT CURRENT_TIMESTAMP` and `now()` write the session's wall clock there, and Prisma reads it
+back as UTC, so a database whose `TimeZone` is not UTC would shift them by hours. `createdAt` is the ledger's second
+sort key and starts the 24-hour edit window. Nothing set or checked the zone.
+
+**Decision.** Two layers, each proven on its own (`test/db-timezone.e2e-spec.ts`, with the app role's default on the
+test database set to Pacific/Kiritimati, UTC+14):
+- **Per transaction.** `runInTenant` adds `set_config('TimeZone', 'UTC', true)` to its existing `set_config` round trip,
+  so every tenant transaction, which is every ledger write, runs in UTC (pg_settings source `session`).
+- **Per connection.** `withUtcSession(url)` adds the startup option `options=-c%20TimeZone%3DUTC` to each of the three
+  `PrismaService` URLs, so the work outside a transaction (boot checks, the auth and platform clients) is UTC too
+  (source `client`). Prisma 6.1's postgres connector passes `options` to the server: tested, not assumed. A
+  client-sent option outranks role and database settings.
+- **Boot log, no refusal.** `onModuleInit` logs one line with each client's `SHOW TimeZone`. Boot is not refused on a
+  non-UTC answer, because both layers set UTC anyway and production's server default is unverified.
+- **Migrations assume a UTC session.** They run as the migration role, outside `PrismaService`, and Task 1's
+  (`20261215110000_m15_previous_period_start`, `20261215120000_m15_earlier_period_starts`) compare `TIMESTAMP(3)`
+  columns with `now()`, which is only right in UTC. From `20261215130000_m15_movement_value_trigger` on, a migration
+  begins with `SET TIME ZONE 'UTC';`.
+
+**Consequences.**
+- Mutation-proved: without the transaction `set_config` the `source = session` test fails; without `withUtcSession`
+  the outside-a-transaction test fails; without both the raw `INSERT … DEFAULT` row is 14 hours out. The negative
+  control (a connection with neither layer) is asserted to be more than 13 hours out.
+- Owner items: run `SHOW TimeZone` on production (the boot log line now shows it), and confirm that nothing between the
+  API and Postgres (a connection pooler) rejects a startup `options` parameter. If one does, the per-transaction layer
+  still covers every ledger write.
+
+## D-118 — Rounding is half-up everywhere, from one unit-cost rounder; a cents difference is explained, not fixed (M15)
+
+**Date:** 2026-12-14
+**Status:** Decided (controller rulings C1, C5). Built on `m15-checklists-11-14` (Task 3). **Records the rounding mode
+D-013 left unstated.**
+
+**Context.** Audit-11 headline 6. D-013 fixes the places (quantity 3, unit and average cost 4, money 2) and
+`packages/shared/src/money.ts` sets `ROUND_HALF_UP` globally, but no decision named the mode, and the rounding of a
+unit cost to 4 places was written three times (`replay.ts`, `movements.service.ts`, `stock-figures.ts`). Nothing stopped
+a JavaScript number entering the valuation.
+
+**Decision.**
+- **Half-up (away from zero on a tie) everywhere.** 4/2/3 places as D-013; every stored money figure derives from the
+  stored, rounded cost beside it (D-013). The mode is the one `Decimal.set` line in `money.ts`, so changing it later is
+  a code change, not a migration.
+- **One unit-cost rounder.** `roundUnitCost` is exported from `money.ts` and used by the replay, a late price entry,
+  a correction's price comparison and `combineBalances`. (`money.test.ts`: `'1.00005'` → `'1.0001'`, `'-1.00005'` →
+  `'-1.0001'`.)
+- **No JavaScript numbers in the valuation.** The root `.eslintrc.cjs` bans `Number(`, `new Number(`, `parseFloat`,
+  `parseInt` (bare and on `Number`) and `Math.round` in `apps/api/src/{valuation,movements,reports,dashboard}/**` and
+  `packages/shared/src/money.ts`; the override spreads the cross-tenant selectors back in, because it replaces the base
+  array. Its globs are package-relative, since each package's config extends the root one. Named exemption:
+  `apps/api/src/reports/excel.renderer.ts` (exceljs numeric cells, D-033). One line-level exemption with its reason:
+  `reports/pdf/report.template.ts`'s whole-count cell handed to `Intl`. `test/valuation-lint.test.ts` lints through the
+  real config chain from both packages.
+- **C5.** Negative stock from imported history stays an acknowledged exception (D-016, D-042); new negatives stay
+  refused. A stock value can differ by cents from the sum of its movement values because each is rounded on its own
+  (D-013). That is accepted, and explained: the stock valuation report's note (`valuationNote`, en and ar, in the PDF,
+  the Excel file and on screen) and the Reports screen's help line (`reports:valuationHelp`).
+
+**Consequences.**
+- A reviewer no longer has to grep for a float in the valuation; the lint fails the build.
+- Owner item (C1): the precision in D-013 stays to be confirmed by the owner.
+
 ## D-117 — Effective-dated plan prices, honoured quotes, and the 30-day notice (M15)
 
 **Date:** 2026-12-14
@@ -64,6 +166,10 @@ instead of the prices of the period they prorate.
   the company (`effectiveForCompanyFrom`, which Task 9 dates notices with) is the first instant of the unbroken run,
   up to the charge date, in which it has priced that company (fix round 2): a lower row behind a rise that slid reaches
   the company with the rise, not on its own `effectiveFrom`.
+- **The server stamps `createdAt` (Task 3).** For any role that is not the table's owner (so the platform role, the
+  CLI's), a `BEFORE INSERT` trigger (`plan_prices_created_now`, migration `20261215130000_m15_movement_value_trigger`)
+  sets `createdAt` to `now()`, so a stolen platform URL cannot back-date a row to skip a company's notice; a
+  column-level grant was rejected because Prisma names `createdAt` in every insert.
 - **Honoured quotes (O5, A4).** Every quote stores the `plan_prices` row it used (`effect.priceId`; an upgrade also
   `fromPriceId`). `honourUntil(invoice)` is, for SUBSCRIPTION, the later of the period start it quoted and 7 days
   after the quote; for the other quoted kinds 7 days after the quote; null for a setup fee. The window is judged at

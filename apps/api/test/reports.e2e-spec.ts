@@ -326,6 +326,10 @@ describe('reports', () => {
       expect(before.totals).toEqual({ value: grand.toString() });
       const items = before.rows.filter((x) => x.rowKind === 'ITEM').reduce((s, x) => s.plus(x.value!), dec(0));
       expect(items.toString()).toBe(grand.toString());
+      // C5 (D-118): the note explaining a cents difference from the movements' values.
+      expect(before.notes).toEqual([
+        "Each value is rounded to two decimal places on its own, so a stock value can differ by a few hundredths from the sum of its movements' values.",
+      ]);
 
       // A receipt without a price makes the figures provisional (D-032).
       await post('/movements/receipt', { projectId: projectA, itemId: sand, qty: '1', occurredAt: ago(HOUR) }, skA.token).expect(201);

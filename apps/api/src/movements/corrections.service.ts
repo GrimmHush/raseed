@@ -6,6 +6,7 @@ import {
   MovementDirection,
   MovementType,
   movementInputByType,
+  roundUnitCost,
   type MovementTypeValue,
 } from '@raseed/shared';
 import { ZodError } from 'zod';
@@ -18,7 +19,7 @@ import { currentTenant, requireUserId } from '../tenancy/tenant-context';
 import { tenantCreate } from '../tenancy/tenant-create';
 import { ValuationService, type LedgerKey } from '../valuation/valuation.service';
 import { actionsFor } from './movement-actions';
-import { MovementsService, entryFor, roundUnitCost, type EntryInput } from './movements.service';
+import { MovementsService, entryFor, type EntryInput } from './movements.service';
 
 /** Everything the void path decides on, read under the ledger lock. */
 const TARGET_SELECT = {

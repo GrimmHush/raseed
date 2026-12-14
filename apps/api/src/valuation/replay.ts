@@ -2,10 +2,10 @@ import {
   Decimal,
   MovementDirection,
   MovementType,
-  UNIT_COST_DP,
   dec,
   roundMoney,
   roundQty,
+  roundUnitCost,
   weightedAverage,
   type MovementDirectionValue,
   type MovementTypeValue,
@@ -71,11 +71,6 @@ export interface ReplayResult {
    * below zero it went.
    */
   negativeAt: string[];
-}
-
-/** Unit costs and average costs land in a Decimal(18,4) column. */
-function roundUnitCost(value: Decimal.Value): Decimal {
-  return dec(value).toDecimalPlaces(UNIT_COST_DP);
 }
 
 /**

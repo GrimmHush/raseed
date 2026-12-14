@@ -55,6 +55,7 @@ function cell(kind: ReportColumnKind, raw: string | null | undefined, locale: Lo
     case 'percent':
       return ltr(`${formatQty(raw, locale)}%`);
     case 'int':
+      // eslint-disable-next-line no-restricted-syntax -- display boundary: a whole count handed to Intl, never summed (C1, D-118)
       return ltr(formatInt(Number(raw), locale));
     case 'date':
     case 'datetime':

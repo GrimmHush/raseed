@@ -6,12 +6,12 @@ import {
   MovementDirection,
   MovementType,
   Role,
-  UNIT_COST_DP,
   addDays,
   dayInZone,
   dec,
   fixedDirectionOf,
   roundQty,
+  roundUnitCost,
   type CreateAdjustmentInput,
   type CreateIssueInput,
   type CreateOpeningBalanceInput,
@@ -111,11 +111,6 @@ export function directionFor(type: MovementTypeValue): MovementDirectionValue {
  */
 export function isBeyondBackdateLimit(occurredAt: Date, limitDays: number, tz: string, now: Date = new Date()): boolean {
   return dayInZone(occurredAt, tz) < addDays(dayInZone(now, tz), -limitDays);
-}
-
-/** Prices land in a Decimal(18,4) column; rounding them as money (2dp) would lose a real digit. */
-export function roundUnitCost(value: string): Decimal {
-  return dec(value).toDecimalPlaces(UNIT_COST_DP);
 }
 
 /** The shape AllExceptionsFilter renders for a ZodError, so a client handles one 422. */
