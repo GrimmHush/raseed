@@ -24,7 +24,11 @@ async function messagesFor(cwd: string, file: string, code: string): Promise<str
     linters.set(cwd, eslint);
   }
   const [result] = await eslint.lintText(code, { filePath: path.join(cwd, file) });
-  return (result?.messages ?? []).filter((m) => m.ruleId === 'no-restricted-syntax').map((m) => m.message);
+  const messages = result?.messages ?? [];
+  // A fatal message (parse error, file outside the TS project) fails loudly instead of reading as "no ban fired".
+  const fatal = messages.filter((m) => m.fatal || m.ruleId === null).map((m) => `fatal: ${m.message}`);
+  if (fatal.length > 0) throw new Error(`ESLint could not lint ${file}: ${fatal.join('; ')}`);
+  return messages.filter((m) => m.ruleId === 'no-restricted-syntax').map((m) => m.message);
 }
 
 describe('the valuation float ban (C1, D-118)', () => {
@@ -35,20 +39,20 @@ describe('the valuation float ban (C1, D-118)', () => {
     ['Math.round', 'export const f = (x: number): number => Math.round(x * 100) / 100;\n'],
   ])('refuses %s in apps/api/src/valuation', async (_name, code) => {
     const messages = await messagesFor(API, 'src/valuation/replay.ts', code);
-    expect(messages.some((m) => FLOAT_BAN.test(m))).toBe(true);
+    expect(messages).toEqual(expect.arrayContaining([expect.stringMatching(FLOAT_BAN)]));
   });
 
   it.each(['src/movements/stock-figures.ts', 'src/reports/reports.service.ts', 'src/dashboard/dashboard.service.ts'])(
     'refuses Number(x) * y in %s too',
     async (file) => {
       const messages = await messagesFor(API, file, 'export const f = (x: string, y: number): number => Number(x) * y;\n');
-      expect(messages.some((m) => FLOAT_BAN.test(m))).toBe(true);
+      expect(messages).toEqual(expect.arrayContaining([expect.stringMatching(FLOAT_BAN)]));
     },
   );
 
   it('refuses it in packages/shared money.ts', async () => {
     const messages = await messagesFor(SHARED, 'src/money.ts', 'export const f = (x: string, y: number): number => Number(x) * y;\n');
-    expect(messages.some((m) => FLOAT_BAN.test(m))).toBe(true);
+    expect(messages).toEqual(expect.arrayContaining([expect.stringMatching(FLOAT_BAN)]));
   });
 
   it('keeps the cross-tenant ban in force there (the override replaces the base array, so it spreads it back in)', async () => {
