@@ -376,6 +376,29 @@ describe('platform admin (D-053)', () => {
       expect(receipts()).toEqual([{ to: 'founder@platform.test', subject: `Payment received for INV-${String(inv.number).padStart(6, '0')}` }]);
     });
 
+    it('the receipt is sent after the platform trail is written, for a manual payment and a setup fee (T9 minor, D-125)', async () => {
+      const inv = await checkout();
+      const token = await adminToken();
+      const fake = ctx.app.get(EmailRegistry).provider() as FakeEmailProvider;
+      const send = fake.send.bind(fake);
+      // At each receipt's send: the platform trail actions already written for this company.
+      const seen: string[][] = [];
+      jest.spyOn(fake, 'send').mockImplementation(async (msg) => {
+        const rows = await ctx.owner.platformAuditLog.findMany({ where: { companyId }, orderBy: { at: 'asc' }, select: { action: true } });
+        seen.push(rows.map((r) => r.action));
+        return send(msg);
+      });
+      await bearer(http().post(`/platform/companies/${companyId}/payments`), token)
+        .send({ invoiceId: inv.id, amountKes: inv.amountKes, method: 'BANK_TRANSFER', reference: 'EQUITY-ORDER', paidAt: T0.toISOString() })
+        .expect(200);
+      await bearer(http().post(`/platform/companies/${companyId}/setup-fee`), token)
+        .send({ withMigration: false, amountKes: 20_000, reference: 'EQUITY-ORDER-FEE', paidAt: T0.toISOString() })
+        .expect(201);
+      jest.restoreAllMocks();
+      expect(seen).toEqual([['PAYMENT_RECORDED'], ['PAYMENT_RECORDED', 'SETUP_FEE_RECORDED']]);
+      expect(receipts()).toHaveLength(2);
+    });
+
     it('records the platform admin on every effect audit of a manual payment, and reads "Platform admin" in the audit log; a tenant-side payment reads "System"', async () => {
       const token = await adminToken();
       const manual = (inv: { id: string; amountKes: number }, amountKes: number, reference: string) =>

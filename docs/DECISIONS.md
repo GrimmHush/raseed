@@ -519,7 +519,8 @@ company nobody opens stayed stored TRIALING or ACTIVE (D-048), harmless for enfo
   there is no attempt cap. Each failure is an error line and a Sentry event.
 - The facts are read at send time, seconds after the reservation: a GRACE_DAY whose grace a payment ended in between
   is left unsent (and not retried); a renewal or read-only email reserved just before a payment still goes out. An
-  exempt notice that cannot be built (its price row deleted by owner SQL, P-e) is left unsent and skipped each run.
+  exempt notice that cannot be built (its price row deleted by owner SQL, P-e) is left unsent with one warning line;
+  the retry filter never selects it again.
 - The renewal email does not state an amount: the price may change before the renewal is paid (O5); the Billing page
   quotes it.
 
